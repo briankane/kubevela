@@ -175,6 +175,10 @@ type lang struct {
 	fmt func(parts, args []string) string
 	// kindFunc is a kind's constructor; kinds records those the code uses.
 	kindFunc func(k kubeKind) string
+	// attrName is an attribute helper as spelled, from its Go name; attrs
+	// records those the code uses.
+	attrName func(helper string) string
+	attrs    map[string]bool
 	kinds    map[string]bool
 	// typed are the Kubernetes kinds whose readers the definition reads through.
 	typed map[string]bool
@@ -266,6 +270,17 @@ func (l lang) node(n gNode, ind string) string {
 		return l.used(l.schema(x.name))
 	case gTypeOp:
 		return l.typeOp(x, ind)
+	case gMapOf:
+		// The value is the callback's, given each field's name.
+		l.loopVars[x.alias]++
+		param := l.local(x.alias)
+		body := l.node(x.value, ind+"\t")
+		l.loopVars[x.alias]--
+		t := l.call(l.used(l.names["mapTypeOf"]), l.lambda([]string{param}, body, ind))
+		if x.keys != nil {
+			t = l.method(t, l.types["keys"]) + "(" + l.node(x.keys, ind) + ")"
+		}
+		return t
 	case gFmt:
 		args := make([]string, len(x.args))
 		for i, a := range x.args {
@@ -305,8 +320,8 @@ func (l lang) node(n gNode, ind string) string {
 			}
 			var k string
 			v := l.node(f.val, in)
-			if f.step > 0 {
-				v = l.call(l.used(l.names["step"]), strconv.Itoa(f.step), v)
+			for i := len(f.attrs) - 1; i >= 0; i-- {
+				v = l.attr(f.attrs[i], v, in)
 			}
 			if len(f.doc) > 0 && f.kind == fPlain {
 				v = l.marked(v, f.doc)
@@ -438,6 +453,23 @@ func (l lang) schemaType(t string) string {
 	return l.used(l.types[kind])
 }
 
+// attr is v with the attribute a on its field: a's helper, or the generic
+// attribute with a's text.
+func (l lang) attr(a gAttr, v, ind string) string {
+	if a.helper == "" {
+		return l.call(l.used(l.names["attribute"]), l.str(a.text), v)
+	}
+	name := l.attrName(a.helper)
+	if l.attrs != nil {
+		l.attrs[name] = true
+	}
+	args := make([]string, 0, len(a.args)+1)
+	for _, x := range a.args {
+		args = append(args, l.node(x, ind))
+	}
+	return l.call(name, append(args, v)...)
+}
+
 // typeOp is a type built from others, in l's spelling.
 func (l lang) typeOp(x gTypeOp, ind string) string {
 	args := make([]string, len(x.args))
@@ -463,8 +495,9 @@ func (l lang) typeOp(x gTypeOp, ind string) string {
 	return t
 }
 
-// typeMethods are the constraint methods' names, as Go spells them.
-var typeMethods = []string{"Matches", "NotMatches", "Min", "Max", "Above", "Below", "NotEqual"}
+// typeMethods are the methods on a type taking one value, as Go spells them:
+// the constraints, and Keys on a map.
+var typeMethods = []string{"Matches", "NotMatches", "Min", "Max", "Above", "Below", "NotEqual", "Keys"}
 
 // withTypeOps is types with the names typeOp reads: each of ops (any,
 // object, list, map, oneOf, closed) as spelled, and the constraint methods
@@ -708,7 +741,7 @@ var tsLang = lang{
 	},
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "step": "stepOrder", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "attribute": "attribute", "mapTypeOf": "mapTypeOf", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"intDiv": "intDiv", "intMod": "intMod", "intQuo": "intQuo", "intRem": "intRem", "slice": "slice", "sliceFrom": "sliceFrom", "sliceTo": "sliceTo", "bottom": "bottom", "bytes": "bytes", "add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
@@ -719,6 +752,7 @@ var tsLang = lang{
 	schema:   func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
 	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return kindFunc(k, false) },
+	attrName: lowerCamel,
 	label:    func(n string) string { return strings.ToLower(n[:1]) + n[1:] },
 }
 
@@ -816,6 +850,7 @@ func emitTS(d *sdkDef) (string, error) {
 	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
+	l.attrs = map[string]bool{}
 	l.typed = map[string]bool{}
 	l.stds = map[string]bool{}
 	used := map[string]bool{}
@@ -850,7 +885,7 @@ func emitTS(d *sdkDef) (string, error) {
 	for _, n := range imports {
 		importSet[n] = true
 	}
-	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, l.kinds, setOf(std), map[string]bool{fn: true}),
+	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, l.kinds, l.attrs, setOf(std), map[string]bool{fn: true}),
 		func(id, kind, n string) string {
 			if action, method, ok := l.resultOf(kind, n); ok {
 				return "const " + id + " = " + l.method(action, method+"("+jsString(n)+")") + ";\n"
@@ -863,6 +898,9 @@ func emitTS(d *sdkDef) (string, error) {
 		"import { " + fn + " } from \"../../ts/roles\";\n"
 	if len(l.kinds) > 0 {
 		head += "import { " + strings.Join(sortedSet(l.kinds), ", ") + " } from \"../../ts/kinds\";\n"
+	}
+	if len(l.attrs) > 0 {
+		head += "import { " + strings.Join(sortedSet(l.attrs), ", ") + " } from \"../../ts/attributes\";\n"
 	}
 	if len(std) > 0 {
 		head += "import { " + strings.Join(std, ", ") + " } from \"../../ts/stdlib\";\n"
@@ -944,7 +982,7 @@ var pyLang = lang{
 	key:    jsString,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "step": "step_order", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
+	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "attribute": "attribute", "mapTypeOf": "map_type_of", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
 		"all": "all_of", "with": "with_", "marked": "marked", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"intDiv": "int_div", "intMod": "int_mod", "intQuo": "int_quo", "intRem": "int_rem", "slice": "slice_", "sliceFrom": "slice_from", "sliceTo": "slice_to", "bottom": "bottom", "bytes": "bytes_", "add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
@@ -955,6 +993,7 @@ var pyLang = lang{
 	schema:   func(n string) string { return pySnake(n) + "_schema" },
 	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return kindFunc(k, true) },
+	attrName: func(h string) string { return pySnake(lowerCamel(h)) },
 	label:    screaming,
 }
 
@@ -1055,6 +1094,7 @@ func emitPy(d *sdkDef) (string, error) {
 	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
+	l.attrs = map[string]bool{}
 	l.typed = map[string]bool{}
 	l.stds = map[string]bool{}
 	used := map[string]bool{}
@@ -1094,7 +1134,7 @@ func emitPy(d *sdkDef) (string, error) {
 		sort.Strings(core)
 	}
 	std := stdNames(l.stds, stdlibPyName)
-	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, l.kinds, setOf(std), map[string]bool{fn: true})
+	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, l.kinds, l.attrs, setOf(std), map[string]bool{fn: true})
 	for _, n := range imports {
 		taken[n] = true
 	}
@@ -1115,6 +1155,9 @@ func emitPy(d *sdkDef) (string, error) {
 		"from vela_definitions.roles import " + fn + "\n"
 	if len(l.kinds) > 0 {
 		head += "from vela_definitions.kinds import " + strings.Join(sortedSet(l.kinds), ", ") + "\n"
+	}
+	if len(l.attrs) > 0 {
+		head += "from vela_definitions.attributes import " + strings.Join(sortedSet(l.attrs), ", ") + "\n"
 	}
 	if len(std) > 0 {
 		head += "from vela_definitions.stdlib import " + strings.Join(std, ", ") + "\n"
@@ -1146,7 +1189,7 @@ var goLang = lang{
 	key:    strconv.Quote,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "sdk.Raw", "satisfies": "sdk.Satisfies", "step": "sdk.StepOrder", "isSet": "IsSet()", "isUnset": "IsUnset()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
+	names: map[string]string{"cue": "sdk.Raw", "satisfies": "sdk.Satisfies", "attribute": "sdk.Attribute", "mapTypeOf": "sdk.MapTypeOf", "isSet": "IsSet()", "isUnset": "IsUnset()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
 		"or": "sdk.Or", "all": "sdk.All", "with": "With", "marked": "sdk.Marked", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
 		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "intDiv": "sdk.IntDiv", "intMod": "sdk.IntMod", "intQuo": "sdk.IntQuo", "intRem": "sdk.IntRem", "slice": "sdk.Slice", "sliceFrom": "sdk.SliceFrom", "sliceTo": "sdk.SliceTo", "bottom": "sdk.Bottom", "bytes": "sdk.Bytes", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "at": "sdk.At", "listFor": "sdk.ListFor", "listForKV": "sdk.ListForKV", "objFor": "sdk.ObjFor", "objForKV": "sdk.ObjForKV", "thenFor": "sdk.ThenFor", "thenForKV": "sdk.ThenForKV", "onlyIf": "sdk.OnlyIf", "letIn": "sdk.LetIn",
@@ -1158,6 +1201,7 @@ var goLang = lang{
 	schema:   func(n string) string { return "sdk." + n + "Schema" },
 	withDef:  func(t, d string) string { return t + ".Default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return "sdk.New" + k.kind },
+	attrName: func(h string) string { return "sdk." + h },
 	label:    func(n string) string { return "sdk." + n },
 }
 

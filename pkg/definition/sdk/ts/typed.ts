@@ -258,8 +258,8 @@ function publishable(v: unknown): unknown {
       if (x instanceof Marked) {
         out["$doc " + k] = x.lines.join("\n");
         x = x.value;
-      } else if (x instanceof Stepped) {
-        out["$attr " + k] = `@step(${x.n})`;
+      } else if (x instanceof Attributed) {
+        out["$attr " + k] = out["$attr " + k] ? `${out["$attr " + k]} ${x.text}` : x.text;
         x = x.value;
       } else {
         break;
@@ -652,6 +652,14 @@ export class SchemaType {
   default(v: unknown): SchemaType { return new SchemaType({ $default: [v, this] }); }
   /** with is the type holding values too. */
   with(...values: unknown[]): Unified { return all(this, ...values); }
+  /** keys is the type, a mapType or mapTypeOf, with its field names of type k. */
+  keys(k: unknown): SchemaType {
+    const d = (this.doc ?? {}) as Record<string, unknown>;
+    const [key, ...more] = Object.keys(d);
+    if (more.length === 0 && key === "$mapOf") return new SchemaType({ $keys: [k, d.$mapOf] });
+    if (more.length === 0 && key?.startsWith("$keys")) return new SchemaType({ [key]: [k, (d[key] as unknown[])[1]] });
+    throw new Error("keys is for a mapType or mapTypeOf");
+  }
   /** matches and notMatches constrain a string to match a regular expression, or not to. */
   matches(re: string): SchemaType { return this.constrain("=~", re); }
   notMatches(re: string): SchemaType { return this.constrain("!~", re); }
@@ -695,6 +703,11 @@ export function listType(elem: unknown): SchemaType { return new SchemaType({ $l
 
 /** mapType is an object of elem by name. */
 export function mapType(elem: unknown): SchemaType { return new SchemaType({ $mapOf: elem }); }
+/** mapTypeOf is an object of what fn gives for each field, from the field's name: the value may read its own key. */
+export function mapTypeOf(fn: (key: Ref<Dyn>) => unknown): SchemaType {
+  const k = loopVar("k");
+  return new SchemaType({ [`$keys ${cueOf(k)}`]: [stringType, fn(k)] });
+}
 
 /** oneOf is any of types: types, defs or values. */
 export function oneOf(...types: unknown[]): SchemaType { return new SchemaType({ $oneOf: types }); }
@@ -775,10 +788,19 @@ export class Marked {
 /** marked is v as a field's value, with the field's markers added by Marked's methods: marked(env).patchKey("name"). */
 export function marked(v: unknown): Marked { return new Marked(v); }
 
-/** Stepped is a workflow step's task with its place in the step's order, as stepOrder builds it. */
-export class Stepped {
-  constructor(readonly n: number, readonly value: unknown) {}
+/** Attributed is a field's value with a CUE attribute on the field, as attribute and the helpers generated from attributes.cue build it. */
+export class Attributed {
+  constructor(readonly text: string, readonly value: unknown) {}
 }
 
-/** stepOrder is task as the nth of a step's tasks: the workflow engine runs a step's tasks in this order. */
-export function stepOrder(n: number, task: unknown): Stepped { return new Stepped(n, task); }
+/** attribute is v with the attribute text, as CUE writes it after the @: attribute("go(Name)", v) is a field `v @go(Name)`. */
+export function attribute(text: string, v: unknown): Attributed { return new Attributed("@" + text, v); }
+
+/** attrText is the attribute name with args, those that are empty left out; for the generated helpers. */
+export function attrText(name: string, ...args: string[]): string { return `${name}(${args.filter((a) => a !== "").join(", ")})`; }
+
+/** attrString is s as an attribute's arg: as is where it is one word, quoted otherwise. */
+export function attrString(s: string): string { return s === "" || /^[A-Za-z0-9_.:/-]+$/.test(s) ? s : JSON.stringify(s); }
+
+/** attrKey is key=s as an attribute's arg, or nothing where s is empty. */
+export function attrKey(key: string, s: string): string { return s === "" ? "" : `${key}=${attrString(s)}`; }

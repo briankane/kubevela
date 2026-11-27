@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any, Callable, Dict, Generic, Sequence, Tuple, TypeVar
 
-from .core import Action, Loop, Marked, P, Ref, Stepped, Val, _Carried, _cue, _loop_var, _name_loop_vars, _origin, _publish, _When, _with_origin, marked, step_order
+from .core import Action, Attributed, Loop, Marked, P, Ref, Val, _Carried, _cue, _loop_var, _name_loop_vars, _origin, _publish, _When, _with_origin, attribute, marked
 
 NULL: Ref[Any] = Ref("null")
 """CUE's null: a None is left out of a published dict."""
@@ -378,6 +378,17 @@ class SchemaType:
     def __init__(self, doc: Any) -> None:
         self._doc = doc
 
+    def keys(self, k: Any) -> "SchemaType":
+        """The type, a map_type or map_type_of, with its field names of type k."""
+        d = self._doc if isinstance(self._doc, dict) else {}
+        if len(d) == 1:
+            (key, val), = d.items()
+            if key == "$mapOf":
+                return SchemaType({"$keys": [k, val]})
+            if key.startswith("$keys") and isinstance(val, list) and len(val) == 2:
+                return SchemaType({key: [k, val[1]]})
+        raise TypeError("keys is for a map_type or map_type_of")
+
     def _document(self) -> Any:
         return self._doc
 
@@ -459,6 +470,13 @@ def list_type(elem: Any) -> SchemaType:
 def map_type(elem: Any) -> SchemaType:
     """An object of elem by name."""
     return SchemaType({"$mapOf": elem})
+
+
+def map_type_of(fn: Callable[[Dyn], Any]) -> SchemaType:
+    """An object of what fn gives for each field, from the field's name: the
+    value may read its own key."""
+    k = _loop_var("k")
+    return SchemaType({f"$keys {k._path}": [string_type, fn(k)]})
 
 
 def one_of(*types: Any) -> SchemaType:

@@ -245,7 +245,7 @@ func originPath(path []string, key string) ([]string, bool) {
 		}
 	}
 	switch {
-	case key == "$and", key == "$oneOf", key == "$default":
+	case key == "$and", key == "$oneOf", key == "$default", key == "$keys", strings.HasPrefix(key, "$keys "):
 		return path, true
 	case key == "$cue", key == "$listOf", key == "$mapOf", key == "$closed", key == "$open", key == "$rest",
 		strings.HasPrefix(key, "$if "), strings.HasPrefix(key, "$for "), strings.HasPrefix(key, "$key "),

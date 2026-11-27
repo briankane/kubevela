@@ -56,7 +56,7 @@ var ktLang = lang{
 	key:    ktString,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "step": "stepOrder", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "attribute": "attribute", "mapTypeOf": "mapTypeOf", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required", "markers": "markers", "usage": "usage", "patchKey": "patchKey",
 		"patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "defaultFrom",
 		"intDiv": "intDiv", "intMod": "intMod", "intQuo": "intQuo", "intRem": "intRem", "slice": "slice", "sliceFrom": "sliceFrom", "sliceTo": "sliceTo", "bottom": "bottom", "bytes": "bytes", "add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
@@ -67,6 +67,7 @@ var ktLang = lang{
 	schema:   func(n string) string { return strings.ToLower(n[:1]) + n[1:] + "Schema" },
 	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return kindFunc(k, false) },
+	attrName: lowerCamel,
 	label:    func(n string) string { return strings.ToLower(n[:1]) + n[1:] },
 	// An integer past Int's range is a Long.
 	num: func(n string) string {
@@ -143,6 +144,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
+	l.attrs = map[string]bool{}
 	l.typed = map[string]bool{}
 	l.stds = map[string]bool{}
 	usesSet := false
@@ -161,7 +163,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 		func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }, func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }))
 	b.WriteString(")\n")
 	// A port's variables are private to its file, as each is its own.
-	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, l.kinds, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
+	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, l.kinds, l.attrs, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
 		func(id, kind, n string) string {
 			if action, method, ok := l.resultOf(kind, n); ok {
 				return "private val " + id + " = " + l.method(action, method+"("+ktString(n)+")") + "\n"

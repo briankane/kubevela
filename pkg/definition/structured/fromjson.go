@@ -48,7 +48,8 @@ import (
 //	                    other fields added
 //
 // Types are values too: {"$listOf": T} is a list of T, {"$mapOf": T} a
-// struct of T by name, {"$oneOf": [...]} any of the values, {"$default":
+// struct of T by name, {"$keys": [K, T]} one whose names are K, and
+// {"$keys k": [K, T]} one whose T reads its name as k. {"$oneOf": [...]} is any of the values, {"$default":
 // [d, T]} T taking d when nothing else is given, {"$closed": T} T with
 // no fields but its own, and {"$open": T} T allowing any other field. A
 // list's last element {"$rest": true} allows any more elements.
@@ -275,6 +276,9 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 		if name, ok := strings.CutPrefix(key, "$let "); ok {
 			lets = append(lets[:len(lets):len(lets)], name)
 		}
+		if name, ok := strings.CutPrefix(key, "$keys "); ok {
+			lets = append(lets[:len(lets):len(lets)], name)
+		}
 		val, err := jsonValue(dec, false, lets)
 		if err != nil {
 			return "", err
@@ -288,16 +292,33 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 			}
 			return only(key, text)
 		case key == "$and":
-			// The values unified: an action and its $params.
-			items := splitList(val)
-			for i, it := range items {
-				items[i] = parenDisjunction(it)
+			// The values unified: an action and its $params. Top (_) adds
+			// nothing to a unification, so it is left out unless it is all there is.
+			var items []string
+			for _, it := range splitList(val) {
+				if strings.TrimSpace(it) != "_" {
+					items = append(items, parenDisjunction(it))
+				}
+			}
+			if len(items) == 0 {
+				items = []string{"_"}
 			}
 			return only(key, strings.Join(items, " & "))
 		case key == "$listOf":
 			return only(key, "[..."+val+"]")
 		case key == "$mapOf":
 			return only(key, "{[string]: "+val+"}")
+		case key == "$keys" || strings.HasPrefix(key, "$keys "):
+			// A map whose names are of the first type, the alias naming each.
+			items := splitList(val)
+			if len(items) != 2 {
+				return "", fmt.Errorf("%s is [names, value]: %q", key, val)
+			}
+			names := items[0]
+			if alias, ok := strings.CutPrefix(key, "$keys "); ok {
+				names = alias + "=" + names
+			}
+			return only(key, "{["+names+"]: "+items[1]+"}")
 		case key == "$oneOf":
 			return only(key, strings.Join(splitList(val), " | "))
 		case key == "$default":

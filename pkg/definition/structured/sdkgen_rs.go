@@ -64,7 +64,7 @@ var rsLang = lang{
 	key:    rsString,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "step": "step_order", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "attribute": "attribute", "mapTypeOf": "map_type_of", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all!", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required", "markers": "markers!", "usage": "usage", "patchKey": "patch_key",
 		"patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default_from",
 		"intDiv": "int_div", "intMod": "int_mod", "intQuo": "int_quo", "intRem": "int_rem", "slice": "slice", "sliceFrom": "slice_from", "sliceTo": "slice_to", "bottom": "bottom", "bytes": "bytes", "add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
@@ -75,6 +75,7 @@ var rsLang = lang{
 	schema:   func(n string) string { return pySnake(n) + "_schema()" },
 	withDef:  func(t, d string) string { return t + ".default(" + d + ")" },
 	kindFunc: func(k kubeKind) string { return kindFunc(k, true) },
+	attrName: func(h string) string { return rsFnName(pySnake(lowerCamel(h))) },
 	label:    screaming,
 	// An integer past i32's range, which a bare literal is, is an i64.
 	num: func(n string) string {
@@ -159,6 +160,7 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
 	l.kinds = map[string]bool{}
+	l.attrs = map[string]bool{}
 	l.typed = map[string]bool{}
 	l.stds = map[string]bool{}
 	// A port named after a kind calls the kind's constructor by its path.
@@ -197,7 +199,7 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 		return "vec![" + strings.Join(xs, ", ") + "]"
 	}, func(xs []string) string { return "vec![" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("\t\t..Default::default()\n\t}\n\t.publish()\n}\n")
-	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, l.kinds, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
+	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, l.kinds, l.attrs, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
 		func(id, kind, n string) string {
 			if action, method, ok := l.resultOf(kind, n); ok {
 				return "\tlet " + id + " = " + l.method(action, method+"("+rsString(n)+")") + ";\n"

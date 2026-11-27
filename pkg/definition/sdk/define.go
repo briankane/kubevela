@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -344,6 +345,28 @@ func ListType(elem any) Type { return Type{Obj{{"$listOf", elem}}} }
 // MapType is an object of elem by name.
 func MapType(elem any) Type { return Type{Obj{{"$mapOf", elem}}} }
 
+// MapTypeOf is an object of what fn gives for each field, from the field's
+// name: the value may read its own key.
+func MapTypeOf(fn func(key Dyn) any) Type {
+	k := loopVar("k")
+	return Type{Obj{{"$keys " + k.path, []any{StringType, fn(k)}}}}
+}
+
+// Keys is t, a MapType or MapTypeOf, with its field names of type k.
+func (t Type) Keys(k any) Type {
+	if o, ok := t.doc.(Obj); ok && len(o) == 1 {
+		switch key, _ := o[0][0].(string); {
+		case key == "$mapOf":
+			return Type{Obj{{"$keys", []any{k, o[0][1]}}}}
+		case strings.HasPrefix(key, "$keys"):
+			if kv, ok := o[0][1].([]any); ok && len(kv) == 2 {
+				return Type{Obj{{key, []any{k, kv[1]}}}}
+			}
+		}
+	}
+	panic("sdk: Keys is for a MapType or MapTypeOf")
+}
+
 // OneOf is any of types: types, definitions or values.
 func OneOf(types ...any) Type { return Type{Obj{{"$oneOf", types}}} }
 
@@ -434,19 +457,50 @@ func (n Noted) Sensitive() Noted             { return n.line("+sensitive") }
 // Comment adds text to the field's doc comment.
 func (n Noted) Comment(text string) Noted { return n.line(text) }
 
-// Stepped is a workflow step's task with its place in the step's order, as
-// StepOrder builds it.
-type Stepped struct {
-	n int
-	v any
+// Attributed is a field's value with a CUE attribute on the field, as
+// Attribute and the helpers generated from attributes.cue build it.
+type Attributed struct {
+	text string
+	v    any
 }
 
-// StepOrder is task as the nth of a step's tasks: the workflow engine runs
-// a step's tasks in this order.
-func StepOrder(n int, task any) Stepped { return Stepped{n: n, v: task} }
+// Attribute is v with the attribute text, as CUE writes it after the @:
+// Attribute("go(Name)", v) is a field `v @go(Name)`.
+func Attribute(text string, v any) Attributed { return Attributed{text: "@" + text, v: v} }
+
+// attrText is the attribute name with args, those that are empty left out.
+func attrText(name string, args ...string) string {
+	var kept []string
+	for _, a := range args {
+		if a != "" {
+			kept = append(kept, a)
+		}
+	}
+	return name + "(" + strings.Join(kept, ", ") + ")"
+}
+
+var attrBare = regexp.MustCompile(`^[A-Za-z0-9_.:/-]+$`)
+
+// attrString is s as an attribute's arg: as is where it is one word, quoted
+// otherwise.
+func attrString(s string) string {
+	if s == "" || attrBare.MatchString(s) {
+		return s
+	}
+	return strconv.Quote(s)
+}
+
+// attrKey is key=s as an attribute's arg, or nothing where s is empty.
+func attrKey(key, s string) string {
+	if s == "" {
+		return ""
+	}
+	return key + "=" + attrString(s)
+}
 
 // unnote is o with each Noted value as its field and the field's doc
-// comment, and each Stepped value as its field and the field's @step.
+// comment, and each Attributed value as its field and the field's
+// attributes, in the order they wrap it.
 func unnote(o Obj) Obj {
 	out := make(Obj, 0, len(o))
 	for _, kv := range o {
@@ -455,18 +509,22 @@ func unnote(o Obj) Obj {
 			key = name.Cue()
 		}
 		v := kv[1]
+		var attrs []string
 		for {
 			if n, ok := v.(Noted); ok {
 				out = append(out, KV{"$doc " + key, strings.Join(n.lines, "\n")})
 				v = n.v
 				continue
 			}
-			if s, ok := v.(Stepped); ok {
-				out = append(out, KV{"$attr " + key, fmt.Sprintf("@step(%d)", s.n)})
-				v = s.v
+			if a, ok := v.(Attributed); ok {
+				attrs = append(attrs, a.text)
+				v = a.v
 				continue
 			}
 			break
+		}
+		if len(attrs) > 0 {
+			out = append(out, KV{"$attr " + key, strings.Join(attrs, " ")})
 		}
 		out = append(out, KV{kv[0], v})
 	}

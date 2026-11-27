@@ -1,0 +1,309 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package structured
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/literal"
+)
+
+//go:embed attributes.cue
+var attributesCUE string
+
+// attrEntry is one attribute of attributes.cue.
+type attrEntry struct {
+	Name   string    `json:"-"`
+	Doc    string    `json:"doc"`
+	Helper string    `json:"helper"`
+	Args   []attrArg `json:"args"`
+}
+
+type attrArg struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Key      string `json:"key"`
+	Optional bool   `json:"optional"`
+}
+
+// attrs are the attributes of attributes.cue, by name.
+var attrs = loadAttributes()
+
+func loadAttributes() map[string]attrEntry {
+	v := cuecontext.New().CompileString(attributesCUE).LookupPath(cue.ParsePath("attributes"))
+	var out map[string]attrEntry
+	if err := v.Decode(&out); err != nil {
+		panic(fmt.Sprintf("attributes.cue: %v", err))
+	}
+	for name, e := range out {
+		e.Name = name
+		out[name] = e
+	}
+	return out
+}
+
+// attrNames are the attributes in name order.
+func attrNames() []string {
+	names := make([]string, 0, len(attrs))
+	for n := range attrs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// gAttr is an attribute on a field: an entry's helper with its args, or the
+// text as is where no entry fits.
+type gAttr struct {
+	helper string
+	args   []gNode
+	text   string
+}
+
+// attrOf is the attribute name(body) as its entry's helper, or as text
+// where there is no entry or the body does not fit it.
+func attrOf(name, body string) gAttr {
+	generic := gAttr{text: name + "(" + body + ")"}
+	e, ok := attrs[name]
+	if !ok {
+		return generic
+	}
+	if len(e.Args) == 1 && e.Args[0].Type == "raw" {
+		return gAttr{helper: e.Helper, args: []gNode{gLit{strings.TrimSpace(body)}}}
+	}
+	parts := attrParts(body)
+	keyed := map[string]string{}
+	var plain []string
+	for _, p := range parts {
+		if k, v, ok := strings.Cut(p, "="); ok && !strings.HasPrefix(p, `"`) {
+			keyed[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		} else {
+			plain = append(plain, p)
+		}
+	}
+	args := make([]gNode, 0, len(e.Args))
+	for _, a := range e.Args {
+		var text string
+		if a.Key != "" {
+			t, ok := keyed[a.Key]
+			delete(keyed, a.Key)
+			if !ok && !a.Optional {
+				return generic
+			}
+			text = t
+		} else if len(plain) > 0 {
+			text, plain = plain[0], plain[1:]
+		} else if !a.Optional {
+			return generic
+		}
+		v, ok := attrValue(a.Type, text)
+		if !ok {
+			return generic
+		}
+		args = append(args, v)
+	}
+	if len(plain) > 0 || len(keyed) > 0 {
+		return generic
+	}
+	return gAttr{helper: e.Helper, args: args}
+}
+
+// attrValue is an arg's text as a value of its type.
+func attrValue(typ, text string) (gNode, bool) {
+	switch typ {
+	case "int":
+		n, err := strconv.Atoi(text)
+		return gLit{json.Number(strconv.Itoa(n))}, err == nil
+	case "string":
+		if strings.HasPrefix(text, `"`) {
+			s, err := literal.Unquote(text)
+			return gLit{s}, err == nil
+		}
+		return gLit{text}, true
+	}
+	return nil, false
+}
+
+// attrParts are an attribute body's args, split at the commas outside
+// quotes and brackets.
+func attrParts(body string) []string {
+	var out []string
+	depth, quoted, start := 0, false, 0
+	for i := 0; i < len(body); i++ {
+		switch c := body[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '(' || c == '[' || c == '{':
+			depth++
+		case c == ')' || c == ']' || c == '}':
+			depth--
+		case c == ',' && depth == 0:
+			out = append(out, strings.TrimSpace(body[start:i]))
+			start = i + 1
+		}
+	}
+	if last := strings.TrimSpace(body[start:]); last != "" || len(out) > 0 {
+		out = append(out, last)
+	}
+	return out
+}
+
+// attrArgCode is the expression formatting arg a, read from the parameter
+// named v, in the generated helpers' spelling: the runtime's attrString,
+// attrKey and the language's own int to string.
+func attrArgCode(a attrArg, v, intText, str, key string) string {
+	switch {
+	case a.Type == "int":
+		return fmt.Sprintf(intText, v)
+	case a.Type == "raw":
+		return v
+	case a.Key != "":
+		return fmt.Sprintf("%s(%q, %s)", key, a.Key, v)
+	}
+	return str + "(" + v + ")"
+}
+
+// GenerateGoAttributes writes the Go SDK's attribute helpers.
+func GenerateGoAttributes(pkg string) string {
+	var b strings.Builder
+	b.WriteString("// Code generated by structured.GenerateGoAttributes. DO NOT EDIT.\n\npackage " + pkg + "\n")
+	ints := false
+	for _, n := range attrNames() {
+		e := attrs[n]
+		var params, args []string
+		for _, a := range e.Args {
+			typ := "string"
+			if a.Type == "int" {
+				typ, ints = "int", true
+			}
+			params = append(params, a.Name+" "+typ)
+			args = append(args, attrArgCode(a, a.Name, "strconv.Itoa(%s)", "attrString", "attrKey"))
+		}
+		params = append(params, "v any")
+		fmt.Fprintf(&b, "\n// %s is v with @%s, which %s.\nfunc %s(%s) Attributed {\n\treturn Attributed{text: \"@\" + attrText(%s), v: v}\n}\n",
+			e.Helper, n, e.Doc, e.Helper, strings.Join(params, ", "), strings.Join(append([]string{strconv.Quote(n)}, args...), ", "))
+	}
+	if ints {
+		return strings.Replace(b.String(), "package "+pkg+"\n", "package "+pkg+"\n\nimport \"strconv\"\n", 1)
+	}
+	return b.String()
+}
+
+// GenerateTSAttributes writes the TypeScript SDK's attribute helpers.
+func GenerateTSAttributes() string {
+	var b strings.Builder
+	b.WriteString("// Code generated by structured.GenerateTSAttributes. DO NOT EDIT.\nimport { Attributed, attrKey, attrString, attrText } from \"./typed\";\n")
+	for _, n := range attrNames() {
+		e := attrs[n]
+		var params, args []string
+		for _, a := range e.Args {
+			typ := "string"
+			if a.Type == "int" {
+				typ = "number"
+			}
+			params = append(params, a.Name+": "+typ)
+			args = append(args, attrArgCode(a, a.Name, "String(%s)", "attrString", "attrKey"))
+		}
+		params = append(params, "v: unknown")
+		fmt.Fprintf(&b, "\n/** %s is v with @%s, which %s. */\nexport function %s(%s): Attributed {\n  return new Attributed(\"@\" + attrText(%s), v);\n}\n",
+			lowerCamel(e.Helper), n, e.Doc, lowerCamel(e.Helper), strings.Join(params, ", "), strings.Join(append([]string{strconv.Quote(n)}, args...), ", "))
+	}
+	return b.String()
+}
+
+// GeneratePyAttributes writes the Python SDK's attribute helpers.
+func GeneratePyAttributes() string {
+	var b strings.Builder
+	b.WriteString("\"\"\"Code generated by structured.GeneratePyAttributes. DO NOT EDIT.\n\nThe attributes of attributes.cue, each a helper putting it on a field.\"\"\"\n")
+	b.WriteString("from typing import Any\n\nfrom vela_definitions.core import Attributed, _attr_key, _attr_string, _attr_text\n")
+	for _, n := range attrNames() {
+		e := attrs[n]
+		var params, args []string
+		for _, a := range e.Args {
+			typ := "str"
+			if a.Type == "int" {
+				typ = "int"
+			}
+			params = append(params, pySnake(a.Name)+": "+typ)
+			args = append(args, attrArgCode(a, pySnake(a.Name), "str(%s)", "_attr_string", "_attr_key"))
+		}
+		params = append(params, "v: Any")
+		fmt.Fprintf(&b, "\n\ndef %s(%s) -> Attributed:\n    \"\"\"v with @%s, which %s.\"\"\"\n    return Attributed(\"@\" + _attr_text(%s), v)\n",
+			pySnake(lowerCamel(e.Helper)), strings.Join(params, ", "), n, e.Doc, strings.Join(append([]string{strconv.Quote(n)}, args...), ", "))
+	}
+	return b.String()
+}
+
+// GenerateKtAttributes writes the Kotlin SDK's attribute helpers.
+func GenerateKtAttributes(pkg string) string {
+	var b strings.Builder
+	b.WriteString("// Code generated by structured.GenerateKtAttributes. DO NOT EDIT.\n@file:JvmName(\"Attributes\")\n\npackage " + pkg + "\n")
+	for _, n := range attrNames() {
+		e := attrs[n]
+		var params, args []string
+		for _, a := range e.Args {
+			typ := "String"
+			if a.Type == "int" {
+				typ = "Int"
+			}
+			params = append(params, a.Name+": "+typ)
+			args = append(args, attrArgCode(a, a.Name, "%s.toString()", "attrString", "attrKey"))
+		}
+		params = append(params, "v: Any?")
+		fmt.Fprintf(&b, "\n/** %s is v with @%s, which %s. */\nfun %s(%s): Attributed = Attributed(\"@\" + attrText(%s), v)\n",
+			lowerCamel(e.Helper), n, e.Doc, lowerCamel(e.Helper), strings.Join(params, ", "), strings.Join(append([]string{strconv.Quote(n)}, args...), ", "))
+	}
+	return b.String()
+}
+
+// GenerateRsAttributes writes the Rust SDK's attribute helpers.
+func GenerateRsAttributes() string {
+	var b strings.Builder
+	b.WriteString("// Code generated by structured.GenerateRsAttributes. DO NOT EDIT.\nuse crate::{attr_key, attr_string, attr_text, IntoValue, Value};\n")
+	for _, n := range attrNames() {
+		e := attrs[n]
+		var params, args []string
+		for _, a := range e.Args {
+			typ := "&str"
+			if a.Type == "int" {
+				typ = "i64"
+			}
+			name := pySnake(a.Name)
+			params = append(params, name+": "+typ)
+			args = append(args, attrArgCode(a, name, "%s.to_string()", "attr_string", "attr_key"))
+		}
+		for i, a := range e.Args {
+			if a.Type == "raw" {
+				args[i] += ".to_string()"
+			}
+		}
+		params = append(params, "v: impl IntoValue")
+		fmt.Fprintf(&b, "\n/// %s is v with @%s, which %s.\npub fn %s(%s) -> Value {\n    Value::Attributed(format!(\"@{}\", attr_text(%q, &[%s])), Box::new(v.into_value()))\n}\n",
+			rsFnName(pySnake(lowerCamel(e.Helper))), n, e.Doc, rsFnName(pySnake(lowerCamel(e.Helper))), strings.Join(params, ", "), n, strings.Join(args, ", "))
+	}
+	return b.String()
+}

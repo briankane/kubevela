@@ -81,6 +81,86 @@ template: {
 	}}
 	parameter: {file: string, from: string, to: string}
 }`},
+		// Every way CUE writes a number is a number.
+		"number-forms": {kind: "component", params: []string{`{}`}, src: `
+"number-forms": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", spec: {
+		kibi: 1Ki, hex: 0x1f, sep: 1_000, oct: 0o17, bin: 0b101, mega: 1.5M, neg: -2Ki, exp: 1e3
+	}}
+	parameter: {}
+}`},
+		// and() and or() over a list are the bounds and choices they list.
+		"and-or-lists": {kind: "component", params: []string{`{}`, `{n: 2}`, `{n: 5}`, `{n: 20}`}, src: `
+"and-or-lists": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", data: n: "\(parameter.n)"}
+	parameter: n: *1 | int & and([>0, <10]) & or([1, 2, 3, 5])
+}`},
+		"raw-strings": {kind: "component", params: []string{`{}`, `{s: "q"}`}, src: `
+"raw-strings": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", data: {
+		plain: #"back\slash "q" \(not)"#
+		held:  #"back\slash "q" \#(parameter.s) \(not)"#
+		two:   ##"a "#" \##(parameter.s)"##
+	}}
+	parameter: s: *"x" | string
+}`},
+		"key-pattern": {kind: "component", params: []string{`{}`, `{labels: {"x-a": "1"}}`, `{labels: {"y": "1"}}`}, src: `
+"key-pattern": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", data: {
+		if parameter.labels != _|_ for k, v in parameter.labels {(k): v}
+	}}
+	parameter: labels?: {[=~"^x-"]: string}
+}`},
+		// A map's value may read the name it is under.
+		"key-alias": {kind: "component", params: []string{`{}`, `{ports: {web: {}}}`, `{ports: {web: {name: "w", port: 8080}}}`}, src: `
+"key-alias": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", data: {
+		if parameter.ports != _|_ for k, v in parameter.ports {(k): "\(v.name):\(v.port)"}
+	}}
+	parameter: ports?: [Name=string]: {name: *Name | string, port: *80 | int}
+}`},
+		// An alias of a field declared once is a let the field and its readers share.
+		"field-alias": {kind: "component", params: []string{`{}`, `{name: "n"}`}, src: `
+"field-alias": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", data: {
+		S=src: "s-\(parameter.name)"
+		copy:  S
+		upper: "\(S)!"
+	}}
+	parameter: name: *"x" | string
+}`},
+		// A value alias read as V.field reads that field's let.
+		"value-alias": {kind: "component", params: []string{`{}`, `{n: 4}`}, src: `
+"value-alias": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", spec: V={x: parameter.n, y: V.x + 1, z: V.y * 2}}
+	parameter: n: *1 | int
+}`},
+		// Each attribute of attributes.cue is its helper; any other stays as written.
+		"field-attributes": {kind: "component", params: []string{`{}`},
+			contains: []string{`@go(At)`, `@deprecated()`, `@deprecated("use b")`, `@pending("needs a fix")`,
+				`@upgrade(generic-default-guard, reason="known gap")`, `@label(slow, env:prod)`, `@go(Two) @custom(a, b=1)`, `@protobuf(1,bytes,opt,name=x)`},
+			src: `
+"field-attributes": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", data: {
+		a:   "a" @go(At)
+		b:   "b" @deprecated()
+		c:   "c" @deprecated("use b")
+		d:   "d" @pending(needs a fix)
+		e:   "e" @upgrade(generic-default-guard, reason="known gap")
+		f:   "f" @label(slow, env:prod)
+		g:   "g" @go(Two) @custom(a, b=1)
+		h:   "h" @protobuf(1,bytes,opt,name=x)
+	}}
+	parameter: {}
+}`},
 		"value-of-a-type": {kind: "component", params: []string{`{n: 3}`, `{n: 0}`, `{}`}, src: `
 "value-of-a-type": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
 template: {

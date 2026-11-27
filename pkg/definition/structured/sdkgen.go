@@ -21,10 +21,10 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
@@ -41,13 +41,13 @@ type (
 	gRaw   struct{ src string }
 	gAll   struct{ items []gNode }
 	gField struct {
-		kind fieldKind
-		key  string   // a field's name, a let's name, or an if's CUE
-		cond gNode    // fIf; fKey's name
-		doc  []string // markers, which the document carries
-		note []string // the rest of the doc comment, as the code's comment
-		step int      // the field's @step, a task's place in its step's order
-		val  gNode
+		kind  fieldKind
+		key   string   // a field's name, a let's name, or an if's CUE
+		cond  gNode    // fIf; fKey's name
+		doc   []string // markers, which the document carries
+		note  []string // the rest of the doc comment, as the code's comment
+		attrs []gAttr  // the field's attributes, in order
+		val   gNode
 	}
 	// gLoop is a comprehension: its clauses and the element, or fields,
 	// each round gives. Its variables are its callbacks' parameters.
@@ -103,6 +103,12 @@ type (
 		lit  gNode
 		def  gNode
 	}
+	// gMapOf is a map whose value reads its own name, alias, with the names
+	// of type keys (nil for any string).
+	gMapOf struct {
+		alias       string
+		keys, value gNode
+	}
 	gParams struct{ params []gParam }
 	gParam  struct {
 		// node is the parameter declared whole, and typNode its type, where
@@ -141,6 +147,7 @@ func readSDKDef(src string, bindings Bindings, exact bool) (*sdkDef, error) {
 	if err != nil {
 		return nil, err
 	}
+	unalias(f)
 	alias := definitionImport(f)
 	if alias == "" {
 		return nil, fmt.Errorf("not written against %s", importPath)
@@ -291,8 +298,8 @@ func (c *converter) value(e ast.Expr) gNode {
 				return gOp{"bytes", []gNode{gLit{s}}}
 			}
 		case token.INT, token.FLOAT:
-			if json.Valid([]byte(x.Value)) {
-				return gLit{json.Number(x.Value)}
+			if n, ok := number(x.Value); ok {
+				return gLit{n}
 			}
 		case token.TRUE:
 			return gLit{true}
@@ -339,6 +346,9 @@ func (c *converter) value(e ast.Expr) gNode {
 			return f
 		}
 	case *ast.CallExpr:
+		if chain, ok := c.listed(x); ok {
+			return c.value(chain)
+		}
 		if isIdentNamed(x.Fun, "close") && len(x.Args) == 1 {
 			if v := c.value(x.Args[0]); !isRaw(v) {
 				return gTypeOp{op: "closed", args: []gNode{v}}
@@ -423,8 +433,10 @@ func (c *converter) value(e ast.Expr) gNode {
 			}
 		}
 		if x.Op == token.SUB {
-			if b, isLit := x.X.(*ast.BasicLit); isLit && (b.Kind == token.INT || b.Kind == token.FLOAT) && json.Valid([]byte("-"+b.Value)) {
-				return gLit{json.Number("-" + b.Value)}
+			if b, isLit := x.X.(*ast.BasicLit); isLit && (b.Kind == token.INT || b.Kind == token.FLOAT) {
+				if n, ok := number("-" + b.Value); ok {
+					return gLit{n}
+				}
 			}
 			if _, isLit := x.X.(*ast.BasicLit); !isLit {
 				return gOp{"neg", []gNode{c.operand(x.X)}}
@@ -525,6 +537,11 @@ func (c *converter) interpolation(x *ast.Interpolation) (gNode, bool) {
 	const hole = "\uE000"
 	var b strings.Builder
 	var f gFmt
+	// A raw string (#"..."#) opens each value with as many #s as it is quoted with.
+	open := `\(`
+	if l, ok := x.Elts[0].(*ast.BasicLit); ok {
+		open = `\` + l.Value[:len(l.Value)-len(strings.TrimLeft(l.Value, "#"))] + `(`
+	}
 	for i, e := range x.Elts {
 		if i%2 == 1 {
 			f.args = append(f.args, c.operand(e))
@@ -540,7 +557,7 @@ func (c *converter) interpolation(x *ast.Interpolation) (gNode, bool) {
 			b.WriteString(hole)
 		}
 		if i < len(x.Elts)-1 {
-			t = strings.TrimSuffix(t, `\(`)
+			t = strings.TrimSuffix(t, open)
 		}
 		b.WriteString(t)
 	}
@@ -555,6 +572,52 @@ func (c *converter) interpolation(x *ast.Interpolation) (gNode, bool) {
 // schemaNames are the definition package's schemas the SDKs name.
 var schemaNames = map[string]bool{"#Component": true, "#Trait": true, "#Policy": true, "#WorkflowStep": true,
 	"#Source": true, "#Parameter": true, "#Params": true, "#Status": true}
+
+// number is a CUE number literal (1Ki, 0x1f, 1_000, 1.5M) as the JSON
+// number CUE evaluates it to.
+func number(lit string) (json.Number, bool) {
+	if json.Valid([]byte(lit)) {
+		return json.Number(lit), true
+	}
+	var n literal.NumInfo
+	if literal.ParseNum(lit, &n) != nil {
+		return "", false
+	}
+	bs, err := cuecontext.New().CompileString(lit).MarshalJSON()
+	if err != nil || !json.Valid(bs) {
+		return "", false
+	}
+	return json.Number(bs), true
+}
+
+// listed is and([a, b]) as a & b, and or([a, b]) as a | b, where the
+// argument is a list literal and the builtin is not shadowed.
+func (c *converter) listed(x *ast.CallExpr) (ast.Expr, bool) {
+	op := map[string]token.Token{"and": token.AND, "or": token.OR}
+	id, ok := x.Fun.(*ast.Ident)
+	if !ok || op[id.Name] == 0 || c.scope[id.Name] != 0 || len(x.Args) != 1 {
+		return nil, false
+	}
+	l, ok := x.Args[0].(*ast.ListLit)
+	if !ok || len(l.Elts) == 0 {
+		return nil, false
+	}
+	var chain ast.Expr
+	for _, e := range l.Elts {
+		if _, isEllipsis := e.(*ast.Ellipsis); isEllipsis {
+			return nil, false
+		}
+		if _, isFor := e.(*ast.Comprehension); isFor {
+			return nil, false
+		}
+		if chain == nil {
+			chain = e
+		} else {
+			chain = &ast.BinaryExpr{X: chain, Op: op[id.Name], Y: e}
+		}
+	}
+	return &ast.ParenExpr{X: chain}, true
+}
 
 // sizedTypes are CUE's predeclared numbers of a size or kind, each an SDK
 // type of its own beside int and number.
@@ -590,19 +653,14 @@ func (c *converter) satisfies(e ast.Expr) (gNode, bool) {
 	return gOp{"satisfies", []gNode{c.operand(cs[0]), t}}, true
 }
 
-// stepOf is the n of a field's @step(n), 0 for a field with no attribute,
-// and whether the SDKs write every attribute it has.
-func stepOf(f *ast.Field) (int, bool) {
-	step := 0
+// attrsOf are a field's attributes, each its entry's helper or as written.
+func attrsOf(f *ast.Field) []gAttr {
+	var out []gAttr
 	for _, a := range f.Attrs {
 		key, body := a.Split()
-		n, err := strconv.Atoi(strings.TrimSpace(body))
-		if key != "step" || err != nil || n <= 0 || step != 0 {
-			return 0, false
-		}
-		step = n
+		out = append(out, attrOf(key, body))
 	}
-	return step, true
+	return out
 }
 
 // orderOps are the bounds that order values, which the SDKs take numbers
@@ -662,11 +720,35 @@ func (c *converter) structType(s *ast.StructLit) (gNode, bool) {
 		}
 	case *ast.Field:
 		l, ok := x.Label.(*ast.ListLit)
-		if !ok || len(l.Elts) != 1 || !isIdentNamed(l.Elts[0], "string") || x.Constraint != token.ILLEGAL {
+		if !ok || len(l.Elts) != 1 || x.Constraint != token.ILLEGAL {
 			return nil, false
 		}
+		// [string]: T, [K]: T or [name=K]: T, where T may read name.
+		key, alias := l.Elts[0], ""
+		if a, ok := key.(*ast.Alias); ok {
+			key, alias = a.Expr, a.Ident.Name
+		}
+		var keys gNode
+		if !isIdentNamed(key, "string") {
+			if keys = c.value(key); isRaw(keys) {
+				return nil, false
+			}
+		}
+		if alias != "" {
+			unbind := c.enter([]string{alias})
+			v := c.value(x.Value)
+			unbind()
+			if isRaw(v) {
+				return nil, false
+			}
+			return gMapOf{alias: alias, keys: keys, value: v}, true
+		}
 		if v := c.value(x.Value); !isRaw(v) {
-			return gTypeOp{op: "map", args: []gNode{v}}, true
+			m := gTypeOp{op: "map", args: []gNode{v}}
+			if keys != nil {
+				return gTypeOp{op: "keys", args: []gNode{m}, lit: keys}, true
+			}
+			return m, true
 		}
 	}
 	return nil, false
@@ -1014,10 +1096,7 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 		switch x := e.(type) {
 		case *ast.CommentGroup:
 		case *ast.Field:
-			step, ok := stepOf(x)
-			if !ok {
-				return gObj{}, false
-			}
+			attrs := attrsOf(x)
 			name, ok := plainLabel(x.Label)
 			if !ok {
 				k, isKey := keyLabel(x.Label)
@@ -1025,7 +1104,7 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 					return gObj{}, false
 				}
 				t, err := nodeText(x.Label)
-				if err != nil || step != 0 {
+				if err != nil || len(attrs) != 0 {
 					return gObj{}, false
 				}
 				_, note := docOf(x)
@@ -1042,7 +1121,7 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 			if c.describing {
 				doc, note = docLines(x)
 			}
-			f := gField{kind: fPlain, key: name, doc: doc, note: note, step: step}
+			f := gField{kind: fPlain, key: name, doc: doc, note: note, attrs: attrs}
 			if ps, ok := x.Value.(*ast.StructLit); ok && top && name == "params" {
 				if p, ok := c.params(ps); ok {
 					f.val = p

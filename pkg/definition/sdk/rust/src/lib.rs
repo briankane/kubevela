@@ -21,6 +21,7 @@ limitations under the License.
 
 use std::marker::PhantomData;
 
+mod attributes;
 mod crates;
 pub mod k8s;
 pub mod providers;
@@ -32,6 +33,7 @@ pub mod source;
 mod typed;
 pub mod workload;
 
+pub use attributes::*;
 pub use crates::*;
 pub use kinds::*;
 pub use stdlib::*;
@@ -59,8 +61,9 @@ pub enum Value {
     Carried(String, Box<Value>),
     /// A field's value with the field's doc comment.
     Noted(String, Box<Value>),
-    /// A workflow step's task with its @step, as step_order builds it.
-    Stepped(i64, Box<Value>),
+    /// A field's value with a CUE attribute on the field, as attribute and
+    /// the helpers generated from attributes.cue build it.
+    Attributed(String, Box<Value>),
     /// A value with where the author's code made it, when origins are on.
     At(String, Box<Value>),
 }
@@ -1097,7 +1100,7 @@ pub(crate) fn selector(path: &str, key: &str) -> String {
 pub(crate) fn cue_of(v: impl IntoValue) -> String {
     match v.into_value() {
         Value::Cue(s) => s,
-        Value::When(_, inner) | Value::Noted(_, inner) | Value::Stepped(_, inner) | Value::At(_, inner) => cue_of(*inner),
+        Value::When(_, inner) | Value::Noted(_, inner) | Value::Attributed(_, inner) | Value::At(_, inner) => cue_of(*inner),
         Value::List(xs) => {
             // A list holding a loop or a conditional element is a document.
             let loops = xs.iter().any(|x| matches!(x, Value::Loop(..) | Value::When(..) | Value::Carried(..)));
@@ -1146,7 +1149,7 @@ pub fn to_json(v: &Value) -> String {
         Value::Float(f) => f.to_string(),
         Value::Str(s) => quote(s),
         Value::Cue(s) => format!("{{\"$cue\":{}}}", quote(s)),
-        Value::When(_, inner) | Value::Noted(_, inner) | Value::Stepped(_, inner) => to_json(inner),
+        Value::When(_, inner) | Value::Noted(_, inner) | Value::Attributed(_, inner) => to_json(inner),
         // An origin is a field of the object it is on; a scalar has none.
         Value::At(at, inner) => match to_json(inner) {
             s if s == "{}" => format!("{{\"$at\":{}}}", quote(at)),
@@ -1162,6 +1165,7 @@ pub fn to_json(v: &Value) -> String {
             fs.iter()
                 .flat_map(|(k, x)| {
                     let mut out = Vec::new();
+                    let mut attrs = Vec::new();
                     let mut x = x;
                     loop {
                         match x {
@@ -1169,12 +1173,15 @@ pub fn to_json(v: &Value) -> String {
                                 out.push((format!("$doc {k}"), Value::Str(doc.clone())));
                                 x = inner;
                             }
-                            Value::Stepped(n, inner) => {
-                                out.push((format!("$attr {k}"), Value::Str(format!("@step({n})"))));
+                            Value::Attributed(text, inner) => {
+                                attrs.push(text.clone());
                                 x = inner;
                             }
                             _ => break,
                         }
+                    }
+                    if !attrs.is_empty() {
+                        out.push((format!("$attr {k}"), Value::Str(attrs.join(" "))));
                     }
                     out.push((k.clone(), x.clone()));
                     out
@@ -1199,6 +1206,25 @@ pub fn to_json(v: &Value) -> String {
 pub struct SchemaType(Value);
 
 impl SchemaType {
+    /// keys is the type, a map_type or map_type_of, with its field names of
+    /// type k.
+    pub fn keys(self, k: impl IntoValue) -> SchemaType {
+        if let Value::Obj(mut fields) = self.0 {
+            if fields.len() == 1 {
+                let (key, v) = fields.remove(0);
+                if key == "$mapOf" {
+                    return SchemaType(Value::Obj(vec![("$keys".to_string(), Value::List(vec![k.into_value(), v]))]));
+                }
+                if let Value::List(mut kv) = v {
+                    if key.starts_with("$keys") && kv.len() == 2 {
+                        let elem = kv.remove(1);
+                        return SchemaType(Value::Obj(vec![(key, Value::List(vec![k.into_value(), elem]))]));
+                    }
+                }
+            }
+        }
+        panic!("keys is for a map_type or map_type_of")
+    }
     /// default is the type, taking v when nothing else is given.
     pub fn default(self, v: impl IntoValue) -> SchemaType {
         SchemaType(obj! {"$default" => arr![v, self]})
@@ -1319,6 +1345,14 @@ pub fn list_type(elem: impl IntoValue) -> SchemaType {
 /// map_type is an object of elem by name.
 pub fn map_type(elem: impl IntoValue) -> SchemaType {
     SchemaType(obj! {"$mapOf" => elem})
+}
+
+/// map_type_of is an object of what f gives for each field, from the
+/// field's name: the value may read its own key.
+pub fn map_type_of<R: IntoValue>(f: impl FnOnce(Cue) -> R) -> SchemaType {
+    let k = loop_var("k");
+    let key = format!("$keys {}", k.0);
+    SchemaType(Value::Obj(vec![(key, Value::List(vec![string_type().into_value(), f(k).into_value()]))]))
 }
 
 /// one_of_values is any of types: types, defs or values; one_of! takes
@@ -1488,8 +1522,33 @@ impl IntoValue for Marked {
     }
 }
 
-/// step_order is task as the nth of a step's tasks: the workflow engine
-/// runs a step's tasks in this order.
-pub fn step_order(n: i64, task: impl IntoValue) -> Value {
-    Value::Stepped(n, Box::new(task.into_value()))
+/// attribute is v with the attribute text, as CUE writes it after the @:
+/// attribute("go(Name)", v) is a field `v @go(Name)`.
+pub fn attribute(text: &str, v: impl IntoValue) -> Value {
+    Value::Attributed(format!("@{text}"), Box::new(v.into_value()))
+}
+
+/// attr_text is the attribute name with args, those that are empty left out.
+pub(crate) fn attr_text(name: &str, args: &[String]) -> String {
+    let kept: Vec<&str> = args.iter().map(String::as_str).filter(|a| !a.is_empty()).collect();
+    format!("{name}({})", kept.join(", "))
+}
+
+/// attr_string is s as an attribute's arg: as is where it is one word,
+/// quoted otherwise.
+pub(crate) fn attr_string(s: &str) -> String {
+    if s.is_empty() || s.chars().all(|c| c.is_ascii_alphanumeric() || "_.:/-".contains(c)) {
+        s.to_string()
+    } else {
+        quote(s)
+    }
+}
+
+/// attr_key is key=s as an attribute's arg, or nothing where s is empty.
+pub(crate) fn attr_key(key: &str, s: &str) -> String {
+    if s.is_empty() {
+        String::new()
+    } else {
+        format!("{key}={}", attr_string(s))
+    }
 }

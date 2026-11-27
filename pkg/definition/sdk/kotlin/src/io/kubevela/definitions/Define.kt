@@ -544,6 +544,17 @@ class SchemaType internal constructor(private val doc: Any?) : Published {
     /** with is this holding values too. */
     fun with(vararg values: Any?): Obj = all(this, *values)
 
+    /** keys is the type, a mapType or mapTypeOf, with its field names of type k. */
+    fun keys(k: Any?): SchemaType {
+        val f = (doc as? Obj)?.fields?.singleOrNull() ?: throw IllegalArgumentException("keys is for a mapType or mapTypeOf")
+        val (key, v) = f
+        return when {
+            key == "\$mapOf" -> SchemaType(obj("\$keys" to listOf(k, v)))
+            key.startsWith("\$keys") && v is List<*> && v.size == 2 -> SchemaType(obj(key to listOf(k, v[1])))
+            else -> throw IllegalArgumentException("keys is for a mapType or mapTypeOf")
+        }
+    }
+
     /** default is the type, taking v when nothing else is given. */
     fun default(v: Any?): SchemaType = SchemaType(obj("\$default" to listOf(v, this)))
     /** matches and notMatches constrain a string to match a regular expression, or not to. */
@@ -589,6 +600,12 @@ fun listType(elem: Any?): SchemaType = SchemaType(obj("\$listOf" to elem))
 
 /** mapType is an object of elem by name. */
 fun mapType(elem: Any?): SchemaType = SchemaType(obj("\$mapOf" to elem))
+
+/** mapTypeOf is an object of what fn gives for each field, from the field's name: the value may read its own key. */
+fun mapTypeOf(fn: (Ref<Nothing>) -> Any?): SchemaType {
+    val k = loopVar("k")
+    return SchemaType(obj("\$keys ${k.cue}" to listOf(stringType, fn(k))))
+}
 
 /** oneOf is any of types: types, defs or values. */
 fun oneOf(vararg types: Any?): SchemaType = SchemaType(obj("\$oneOf" to types.toList()))
@@ -665,15 +682,34 @@ class Marked internal constructor(val value: Any?, val lines: List<String> = lis
 /** marked is v as a field's value, with the field's markers added by Marked's methods: marked(env).patchKey("name"). */
 fun marked(v: Any?): Marked = Marked(v)
 
-/** Stepped is a workflow step's task with its place in the step's order, as stepOrder builds it. */
-class Stepped internal constructor(val n: Int, val value: Any?)
+/** Attributed is a field's value with a CUE attribute on the field, as attribute and the helpers generated from attributes.cue build it. */
+class Attributed internal constructor(val text: String, val value: Any?)
 
-/** stepOrder is task as the nth of a step's tasks: the workflow engine runs a step's tasks in this order. */
-fun stepOrder(n: Int, task: Any?): Stepped = Stepped(n, task)
+/** attribute is v with the attribute text, as CUE writes it after the @: attribute("go(Name)", v) is a field `v @go(Name)`. */
+fun attribute(text: String, v: Any?): Attributed = Attributed("@$text", v)
 
-/** unwrapped is field k as its value, after the $doc of each Marked and the $attr of each Stepped around it. */
-private fun unwrapped(k: String, v: Any?): List<Pair<String, Any?>> = when (v) {
-    is Marked -> listOf("\$doc $k" to v.lines.joinToString("\n")) + unwrapped(k, v.value)
-    is Stepped -> listOf("\$attr $k" to "@step(${v.n})") + unwrapped(k, v.value)
-    else -> listOf(k to v)
+/** attrText is the attribute name with args, those that are empty left out. */
+internal fun attrText(name: String, vararg args: String): String = "$name(" + args.filter { it.isNotEmpty() }.joinToString(", ") + ")"
+
+/** attrString is s as an attribute's arg: as is where it is one word, quoted otherwise. */
+internal fun attrString(s: String): String = if (s.isEmpty() || Regex("[A-Za-z0-9_.:/-]+").matches(s)) s else toJson(s)
+
+/** attrKey is key=s as an attribute's arg, or nothing where s is empty. */
+internal fun attrKey(key: String, s: String): String = if (s.isEmpty()) "" else "$key=" + attrString(s)
+
+/** unwrapped is field k as its value, after the $doc of each Marked and the $attr of the Attributeds around it, joined in order. */
+private fun unwrapped(k: String, v: Any?): List<Pair<String, Any?>> {
+    val out = mutableListOf<Pair<String, Any?>>()
+    val attrs = mutableListOf<String>()
+    var x = v
+    while (true) {
+        x = when (x) {
+            is Marked -> { out += "\$doc $k" to x.lines.joinToString("\n"); x.value }
+            is Attributed -> { attrs += x.text; x.value }
+            else -> break
+        }
+    }
+    if (attrs.isNotEmpty()) out += "\$attr $k" to attrs.joinToString(" ")
+    out += k to x
+    return out
 }

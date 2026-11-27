@@ -118,6 +118,10 @@ func TestGeneratedSDKs(t *testing.T) {
 	files["stdlib_gen.go"], files["ts/stdlib.ts"] = structured.GenerateGoStdlib("sdk"), structured.GenerateTSStdlib()
 	files["python/vela_definitions/stdlib.py"] = structured.GeneratePyStdlib()
 	files[ktDir+"Stdlib.kt"], files["rust/src/stdlib.rs"] = structured.GenerateKtStdlib(structured.KotlinPackage), structured.GenerateRsStdlib()
+	// A helper per attribute of attributes.cue, by language.
+	files["attributes_gen.go"], files["ts/attributes.ts"] = structured.GenerateGoAttributes("sdk"), structured.GenerateTSAttributes()
+	files["python/vela_definitions/attributes.py"] = structured.GeneratePyAttributes()
+	files[ktDir+"Attributes.kt"], files["rust/src/attributes.rs"] = structured.GenerateKtAttributes(structured.KotlinPackage), structured.GenerateRsAttributes()
 	for file, want := range map[string]string{
 		"python/vela_definitions/schema.py": pySchema, "python/vela_definitions/k8s.py": pyKube,
 		"python/vela_definitions/providers.py": pyProviders,

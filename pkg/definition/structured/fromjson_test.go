@@ -44,6 +44,11 @@ func TestFromJSON(t *testing.T) {
 			doc:  `{"kind": "trait", "name": "x", "spec": {"$let filter": {"a": 1}, "out": {"filter": {"$cue": "filter"}, "other": 1}}}`,
 			want: []string{`"filter": filter`, "other: 1"},
 		},
+		// Top adds nothing to a unification, so AnyType.Above(0) is stored as >0.
+		"top drops out of a unification": {
+			doc:  `{"kind": "trait", "name": "x", "spec": {"n": {"$and": [{"$cue": "parameter.n"}, {"$and": [{"$cue": "_"}, {"$cue": ">0"}]}]}, "any": {"$and": [{"$cue": "_"}]}}}`,
+			want: []string{"n: parameter.n & >0\n", "any: _\n"},
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

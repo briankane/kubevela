@@ -311,20 +311,37 @@ def _publish(v: Any) -> Any:
     return v
 
 
-class Stepped:
-    """A workflow step's task with its place in the step's order, as
-    step_order builds it."""
+class Attributed:
+    """A field's value with a CUE attribute on the field, as attribute and the
+    helpers generated from attributes.cue build it."""
 
-    __slots__ = ("n", "value")
+    __slots__ = ("text", "value")
 
-    def __init__(self, n: int, value: Any) -> None:
-        self.n, self.value = n, value
+    def __init__(self, text: str, value: Any) -> None:
+        self.text, self.value = text, value
 
 
-def step_order(n: int, task: Any) -> Stepped:
-    """task as the nth of a step's tasks: the workflow engine runs a step's
-    tasks in this order."""
-    return Stepped(n, task)
+def attribute(text: str, v: Any) -> Attributed:
+    """v with the attribute text, as CUE writes it after the @:
+    attribute("go(Name)", v) is a field `v @go(Name)`."""
+    return Attributed("@" + text, v)
+
+
+def _attr_text(name: str, *args: str) -> str:
+    """The attribute name with args, those that are empty left out."""
+    return name + "(" + ", ".join(a for a in args if a != "") + ")"
+
+
+def _attr_string(s: str) -> str:
+    """s as an attribute's arg: as is where it is one word, quoted otherwise."""
+    import json
+    import re
+    return s if s == "" or re.fullmatch(r"[A-Za-z0-9_.:/-]+", s) else json.dumps(s)
+
+
+def _attr_key(key: str, s: str) -> str:
+    """key=s as an attribute's arg, or nothing where s is empty."""
+    return "" if s == "" else key + "=" + _attr_string(s)
 
 
 class Marked:
@@ -372,12 +389,15 @@ def _publish_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
         name = key._path if isinstance(key, Ref) else key
         if x is None:
             continue
-        while isinstance(x, (Marked, Stepped)):
+        attrs = []
+        while isinstance(x, (Marked, Attributed)):
             if isinstance(x, Marked):
                 out["$doc " + name] = "\n".join(x.lines)
             else:
-                out["$attr " + name] = f"@step({x.n})"
+                attrs.append(x.text)
             x = x.value
+        if attrs:
+            out["$attr " + name] = " ".join(attrs)
         cond = _condition(x)
         if cond:
             group = out.setdefault("$if " + cond, {})
