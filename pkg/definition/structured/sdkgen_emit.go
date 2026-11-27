@@ -33,6 +33,9 @@ type SDKCode struct {
 	TS, Go, Python, Kotlin, Rust string
 	// KtFunc and RsFunc are the Kotlin and Rust functions that publish it.
 	KtFunc, RsFunc string
+	// Raw are the parts of a decompiled definition no SDK says in its own
+	// terms, which the code writes as CUE through the SDK's raw escape.
+	Raw []string
 }
 
 // GenerateSDK writes a definition, as Split or LoadDir writes it, as code
@@ -74,8 +77,10 @@ func generateSDK(src string, bindings Bindings, exact bool) (*SDKCode, error) {
 		}
 	}
 	// A port is SDK code only: what the SDKs cannot say is a gap to close in
-	// them, not CUE to pass through.
-	if len(d.cue) > 0 {
+	// them, not CUE to pass through. A decompiled document says it anyway.
+	if exact {
+		out.Raw = d.cue
+	} else if len(d.cue) > 0 {
 		return nil, fmt.Errorf("%s: no SDK writes %d part(s) of it, starting %q", d.name, len(d.cue), firstLine(d.cue[0]))
 	}
 	return out, nil

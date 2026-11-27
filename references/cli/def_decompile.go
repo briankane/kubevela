@@ -46,7 +46,8 @@ func NewDefinitionDecompileCommand() *cobra.Command {
 		Use:   "decompile DOCUMENT.json",
 		Short: "Write a definition document as SDK code.",
 		Long: "Write a definition document, as any SDK publishes it, as code for the Go, TypeScript, Python, Kotlin or Rust SDK. " +
-			"The code publishes the same definition again; comments other than field docs, and the names of loop variables, are not in the document and do not come back.",
+			"The code publishes the same definition again; comments other than field docs, and the names of loop variables, are not in the document and do not come back. " +
+			"CUE no SDK says in its own terms is written through the SDK's raw escape, and each such part is named on stderr.",
 		Example: "> vela def decompile scaler.json --lang go\n" +
 			"> vela def decompile scaler.json --lang typescript > scaler.ts",
 		Args: cobra.ExactArgs(1),
@@ -70,12 +71,27 @@ func NewDefinitionDecompileCommand() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("decompile %s: %w", args[0], err)
 			}
-			_, err = fmt.Fprint(cmd.OutOrStdout(), pick(code))
-			return err
+			if _, err := fmt.Fprint(cmd.OutOrStdout(), pick(code)); err != nil {
+				return err
+			}
+			// Raw CUE is the SDK saying what it has no terms for: name each part,
+			// so it is seen rather than found later in the code.
+			if len(code.Raw) > 0 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "%s: %d part(s) written as raw CUE, which no SDK says in its own terms:\n", code.Name, len(code.Raw))
+				for _, r := range code.Raw {
+					fmt.Fprintf(cmd.ErrOrStderr(), "  %s\n", firstLineOf(r))
+				}
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&lang, FlagLang, "go", "the SDK to write: go, typescript, python, kotlin or rust")
 	return cmd
+}
+
+func firstLineOf(s string) string {
+	first, _, _ := strings.Cut(s, "\n")
+	return first
 }
 
 // packageBindings are the built-in packages' functions, so a document's

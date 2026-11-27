@@ -32,6 +32,7 @@ import (
 	"cuelang.org/go/cue/token"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oam-dev/kubevela/pkg/definition/sdk"
 	"github.com/oam-dev/kubevela/pkg/definition/sdk/ported"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
@@ -49,6 +50,16 @@ func TestDecompiledPortsRoundTrip(t *testing.T) {
 		want[n] = doc
 		code, err := structured.Decompile(doc, bindings)
 		require.NoError(t, err, n)
+		require.Empty(t, code.Raw, "%s decompiles through the raw escape", n)
+		codes[n] = code
+	}
+	for n, c := range rawCases {
+		doc, err := c.publish()
+		require.NoError(t, err, n)
+		want[n] = doc
+		code, err := structured.Decompile(doc, bindings)
+		require.NoError(t, err, n)
+		require.Equal(t, c.raw, code.Raw, n)
 		codes[n] = code
 	}
 	// Beside ported, so each language's code reaches its SDK as ported's does.
@@ -86,6 +97,33 @@ func TestDecompiledPortsRoundTrip(t *testing.T) {
 			require.Empty(t, differ, "published a different definition")
 		})
 	}
+}
+
+// rawCases are definitions written through the SDKs' raw escapes, each with
+// the parts its decompiled code writes as raw CUE: a parameter's CUE type is
+// the SDKs' own, a CUE value they cannot type is not.
+var rawCases = map[string]struct {
+	publish func() ([]byte, error)
+	raw     []string
+}{
+	"raw-arithmetic": {func() ([]byte, error) {
+		return sdk.TraitDefinition{
+			Name:   "raw-arithmetic",
+			Params: sdk.Decl(sdk.Obj{{"replicas", sdk.Int().Default(3)}}),
+			More: sdk.Obj{{"patch", sdk.Obj{{"spec", sdk.Obj{
+				{"replicas", sdk.Raw("(parameter.replicas * 2) div 3")},
+			}}}}},
+		}.Publish()
+	}, []string{"(parameter.replicas * 2) div 3"}},
+	"raw-param": {func() ([]byte, error) {
+		return sdk.TraitDefinition{
+			Name: "raw-param",
+			Params: sdk.Decl(sdk.Obj{
+				{"ports", sdk.RawParam("[...int & >0 & <65536]")},
+			}),
+			More: sdk.Obj{{"patch", sdk.Obj{{"spec", sdk.Obj{{"ports", sdk.P("ports")}}}}}},
+		}.Publish()
+	}, nil},
 }
 
 // sameDefinition is whether got is the definition want is. Go's document
