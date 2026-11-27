@@ -148,6 +148,31 @@ func Sub(a, b any) Dyn { return arith("-", a, b) }
 func Mul(a, b any) Dyn { return arith("*", a, b) }
 func Div(a, b any) Dyn { return arith("/", a, b) }
 
+// IntDiv, IntMod, IntQuo and IntRem are integer division: div and mod
+// round towards negative infinity, quo and rem towards zero.
+func IntDiv(a, b any) Dyn { return arith("div", a, b) }
+func IntMod(a, b any) Dyn { return arith("mod", a, b) }
+func IntQuo(a, b any) Dyn { return arith("quo", a, b) }
+func IntRem(a, b any) Dyn { return arith("rem", a, b) }
+
+// Slice is the elements of a list from index from up to to; SliceFrom runs
+// to its end, and SliceTo starts at its beginning.
+func Slice(x, from, to any) Dyn {
+	return Dyn{path: cueOf(x) + "[" + cueOf(from) + ":" + cueOf(to) + "]"}
+}
+func SliceFrom(x, from any) Dyn { return Dyn{path: cueOf(x) + "[" + cueOf(from) + ":]"} }
+func SliceTo(x, to any) Dyn     { return Dyn{path: cueOf(x) + "[:" + cueOf(to) + "]"} }
+
+// Bottom is CUE's error value: a field holding it fails the definition.
+func Bottom() Dyn { return Dyn{path: "_|_"} }
+
+// Bytes is s as bytes, rather than a string.
+func Bytes(s string) Dyn {
+	return Dyn{path: "'" + bytesEscaper.Replace(s) + "'"}
+}
+
+var bytesEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\t", `\t`, "\r", `\r`)
+
 // Neg is -a.
 func Neg(a any) Dyn { return Dyn{path: "-" + cueOf(a)} }
 

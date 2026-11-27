@@ -51,12 +51,12 @@ func TestDefinitionDecompile(t *testing.T) {
 	}
 	t.Run("CUE no SDK types is named", func(t *testing.T) {
 		doc, err := sdk.TraitDefinition{
-			Name:   "halved",
+			Name:   "seeded",
 			Params: sdk.Decl(sdk.Obj{{"replicas", sdk.Int().Default(4)}}),
-			More:   sdk.Obj{{"patch", sdk.Obj{{"replicas", sdk.Raw("parameter.replicas div 2")}}}},
+			More:   sdk.Obj{{"patch", sdk.Obj{{"seed", sdk.Raw(`'\x00'`)}}}},
 		}.Publish()
 		require.NoError(t, err)
-		raw := filepath.Join(t.TempDir(), "halved.json")
+		raw := filepath.Join(t.TempDir(), "seeded.json")
 		require.NoError(t, os.WriteFile(raw, doc, 0o600))
 		cmd := NewDefinitionDecompileCommand()
 		var out, stderr bytes.Buffer
@@ -64,8 +64,8 @@ func TestDefinitionDecompile(t *testing.T) {
 		cmd.SetErr(&stderr)
 		cmd.SetArgs([]string{raw, "--lang", "rust"})
 		require.NoError(t, cmd.Execute())
-		require.Contains(t, out.String(), "parameter.replicas div 2")
-		require.Equal(t, "halved: 1 part(s) written as raw CUE, which no SDK says in its own terms:\n  parameter.replicas div 2\n", stderr.String())
+		require.Contains(t, out.String(), `'\\x00'`)
+		require.Equal(t, "seeded: 1 part(s) written as raw CUE, which no SDK says in its own terms:\n  '\\x00'\n", stderr.String())
 	})
 	t.Run("a typed definition names none", func(t *testing.T) {
 		cmd := NewDefinitionDecompileCommand()

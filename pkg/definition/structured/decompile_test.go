@@ -100,21 +100,32 @@ func TestDecompiledPortsRoundTrip(t *testing.T) {
 }
 
 // rawCases are definitions written through the SDKs' raw escapes, each with
-// the parts its decompiled code writes as raw CUE: a parameter's CUE type is
-// the SDKs' own, a CUE value they cannot type is not.
+// the parts its decompiled code still writes as raw CUE: none where the SDKs
+// have a term for it.
 var rawCases = map[string]struct {
 	publish func() ([]byte, error)
 	raw     []string
 }{
-	"raw-arithmetic": {func() ([]byte, error) {
-		return sdk.TraitDefinition{
-			Name:   "raw-arithmetic",
-			Params: sdk.Decl(sdk.Obj{{"replicas", sdk.Int().Default(3)}}),
-			More: sdk.Obj{{"patch", sdk.Obj{{"spec", sdk.Obj{
-				{"replicas", sdk.Raw("(parameter.replicas * 2) div 3")},
-			}}}}},
-		}.Publish()
-	}, []string{"(parameter.replicas * 2) div 3"}},
+	"raw-integer-division": {rawTrait("raw-integer-division", sdk.Obj{
+		{"div", sdk.Raw("(parameter.replicas * 2) div 3")},
+		{"mod", sdk.Raw("parameter.replicas mod 2")},
+		{"quo", sdk.Raw("-parameter.replicas quo 2")},
+		{"rem", sdk.Raw("-parameter.replicas rem 2")},
+	}), nil},
+	"raw-slices": {rawTrait("raw-slices", sdk.Obj{
+		{"both", sdk.Raw("parameter.hosts[1:3]")},
+		{"from", sdk.Raw("parameter.hosts[1:]")},
+		{"to", sdk.Raw("parameter.hosts[:parameter.replicas]")},
+	}), nil},
+	"raw-bottom": {rawTrait("raw-bottom", sdk.Obj{
+		{sdk.If(sdk.Gt(sdk.P("replicas"), 9)), sdk.Obj{{"tooMany", sdk.Raw("_|_")}}},
+	}), nil},
+	"raw-bytes": {rawTrait("raw-bytes", sdk.Obj{
+		{"plain", sdk.Raw(`'hello'`)},
+		{"escaped", sdk.Raw(`'it\'s\n\ta \\ path'`)},
+		{"unicode", sdk.Raw(`'héllo'`)},
+		{"control", sdk.Raw(`'\x00'`)},
+	}), []string{`'\x00'`}},
 	"raw-param": {func() ([]byte, error) {
 		return sdk.TraitDefinition{
 			Name: "raw-param",
@@ -126,40 +137,90 @@ var rawCases = map[string]struct {
 	}, nil},
 }
 
-// sameDefinition is whether got is the definition want is. Go's document
-// differs from want at most in the numbering of its embeds, which reads back
-// the same; the other SDKs may write an object's fields in any order.
+// rawTrait publishes a trait patching spec, with the parameters the raw
+// cases read.
+func rawTrait(name string, spec sdk.Obj) func() ([]byte, error) {
+	return func() ([]byte, error) {
+		return sdk.TraitDefinition{
+			Name: name,
+			Params: sdk.Decl(sdk.Obj{
+				{"replicas", sdk.Int().Default(3)},
+				{"hosts", sdk.ListOf(sdk.String()).Optional()},
+			}),
+			More: sdk.Obj{{"patch", sdk.Obj{{"spec", spec}}}},
+		}.Publish()
+	}
+}
+
+// sameDefinition is whether got is the definition want is: the same CUE, in
+// which the SDKs bracket every operation they write. Go writes an object's
+// fields as want does, and the others in any order.
 func sameDefinition(t *testing.T, lang string, want, got []byte) bool {
 	if bytes.Equal(bytes.TrimSpace(want), bytes.TrimSpace(got)) {
 		return true
 	}
-	if lang == "go" {
-		a, err := structured.FromJSON(want)
-		require.NoError(t, err)
-		b, err := structured.FromJSON(got)
-		require.NoError(t, err)
-		return a == b
-	}
-	return canonicalDoc(t, want) == canonicalDoc(t, got)
+	sortFields := lang != "go"
+	return canonicalDoc(t, want, sortFields) == canonicalDoc(t, got, sortFields)
 }
 
-// canonicalDoc is the CUE a document reads as, with each run of fields
-// sorted by label: an SDK may write an object's fields in any order.
-func canonicalDoc(t *testing.T, doc []byte) string {
+// canonicalDoc is the CUE a document reads as, with every operand that is
+// itself an operation bracketed and no other brackets, and, where
+// sortFields is set, each run of fields sorted by label.
+func canonicalDoc(t *testing.T, doc []byte, sortFields bool) string {
 	src, err := structured.FromJSON(doc)
 	require.NoError(t, err)
+	return canonicalCUE(t, src, sortFields)
+}
+
+func canonicalCUE(t *testing.T, src string, sortFields bool) string {
 	f, err := parser.ParseFile("doc.cue", src)
 	require.NoError(t, err)
-	astutil.Apply(f, func(c astutil.Cursor) bool {
-		if s, ok := c.Node().(*ast.StructLit); ok {
-			sortFieldRuns(s.Elts)
+	astutil.Apply(f, nil, func(c astutil.Cursor) bool {
+		switch x := c.Node().(type) {
+		case *ast.ParenExpr:
+			// A bracketed label, (k): v, is a dynamic field, not a grouping.
+			if f, ok := c.Parent().Node().(*ast.Field); !ok || f.Label != ast.Label(x) {
+				c.Replace(x.X)
+			}
+		case *ast.BinaryExpr:
+			x.X, x.Y = bracketed(x.X), bracketed(x.Y)
+		case *ast.UnaryExpr:
+			x.X = bracketed(x.X)
+			ast.SetPos(x, token.NoPos)
+		case *ast.StructLit:
+			if sortFields {
+				sortFieldRuns(x.Elts)
+			}
 		}
 		return true
-	}, nil)
-	sortFieldRuns(f.Decls)
+	})
+	if sortFields {
+		sortFieldRuns(f.Decls)
+	}
 	bs, err := format.Node(f)
 	require.NoError(t, err)
 	return string(bs)
+}
+
+// Brackets that group nothing compare equal; ones that change what groups
+// with what do not.
+func TestCanonicalBrackets(t *testing.T) {
+	same := func(a, b string) bool { return canonicalCUE(t, a, false) == canonicalCUE(t, b, false) }
+	require.True(t, same("x: (a mod 2)", "x: a mod 2"))
+	require.True(t, same("x: ((a * 2)) div 3", "x: (a * 2) div 3"))
+	require.True(t, same("x: (-a) quo 2", "x: -a quo 2"))
+	require.True(t, same("x: {(k): 1}", "x: {(k): 1}"))
+	require.False(t, same("x: (a + 2) * 3", "x: a + 2 * 3"))
+	require.False(t, same("x: a - (b - c)", "x: a - b - c"))
+}
+
+// bracketed is e in brackets where it is an operation.
+func bracketed(e ast.Expr) ast.Expr {
+	switch e.(type) {
+	case *ast.BinaryExpr, *ast.UnaryExpr:
+		return &ast.ParenExpr{X: e}
+	}
+	return e
 }
 
 // sortFieldRuns sorts each run of consecutive fields by label, leaving what

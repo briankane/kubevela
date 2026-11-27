@@ -140,6 +140,54 @@ def div(a: Any, b: Any) -> Dyn:
     return Dyn(f"({_cue(a)} / {_cue(b)})")
 
 
+def int_div(a: Any, b: Any) -> Dyn:
+    """a div b: integer division, rounding towards negative infinity."""
+    return Dyn(f"({_cue(a)} div {_cue(b)})")
+
+
+def int_mod(a: Any, b: Any) -> Dyn:
+    """a mod b: the remainder of int_div."""
+    return Dyn(f"({_cue(a)} mod {_cue(b)})")
+
+
+def int_quo(a: Any, b: Any) -> Dyn:
+    """a quo b: integer division, rounding towards zero."""
+    return Dyn(f"({_cue(a)} quo {_cue(b)})")
+
+
+def int_rem(a: Any, b: Any) -> Dyn:
+    """a rem b: the remainder of int_quo."""
+    return Dyn(f"({_cue(a)} rem {_cue(b)})")
+
+
+def slice_(x: Any, start: Any, end: Any) -> Dyn:
+    """The elements of a list from index start up to end."""
+    return Dyn(f"{_cue(x)}[{_cue(start)}:{_cue(end)}]")
+
+
+def slice_from(x: Any, start: Any) -> Dyn:
+    """The elements of a list from index start to its end."""
+    return Dyn(f"{_cue(x)}[{_cue(start)}:]")
+
+
+def slice_to(x: Any, end: Any) -> Dyn:
+    """The elements of a list from its beginning up to end."""
+    return Dyn(f"{_cue(x)}[:{_cue(end)}]")
+
+
+def bottom() -> Dyn:
+    """CUE's error value: a field holding it fails the definition."""
+    return Dyn("_|_")
+
+
+_BYTES_ESCAPES = str.maketrans({"\\": "\\\\", "'": "\\'", "\n": "\\n", "\t": "\\t", "\r": "\\r"})
+
+
+def bytes_(s: str) -> Dyn:
+    """s as bytes, rather than a string."""
+    return Dyn("'" + s.translate(_BYTES_ESCAPES) + "'")
+
+
 def neg(a: Any) -> Dyn:
     """-a."""
     return Dyn(f"-{_cue(a)}")

@@ -294,6 +294,23 @@ fun sub(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " - " + cueOf(b) 
 fun mul(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " * " + cueOf(b) + ")")
 fun div(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " / " + cueOf(b) + ")")
 
+/** intDiv, intMod, intQuo and intRem are integer division: div and mod round towards negative infinity, quo and rem towards zero. */
+fun intDiv(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " div " + cueOf(b) + ")")
+fun intMod(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " mod " + cueOf(b) + ")")
+fun intQuo(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " quo " + cueOf(b) + ")")
+fun intRem(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " rem " + cueOf(b) + ")")
+
+/** slice is the elements of a list from index from up to to; sliceFrom runs to its end, and sliceTo starts at its beginning. */
+fun slice(x: Any?, from: Any?, to: Any?): Ref<Nothing> = Ref(cueOf(x) + "[" + cueOf(from) + ":" + cueOf(to) + "]")
+fun sliceFrom(x: Any?, from: Any?): Ref<Nothing> = Ref(cueOf(x) + "[" + cueOf(from) + ":]")
+fun sliceTo(x: Any?, to: Any?): Ref<Nothing> = Ref(cueOf(x) + "[:" + cueOf(to) + "]")
+
+/** bottom is CUE's error value: a field holding it fails the definition. */
+fun bottom(): Ref<Nothing> = Ref("_|_")
+
+/** bytes is s as bytes, rather than a string. */
+fun bytes(s: String): Ref<Nothing> = Ref("'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r") + "'")
+
 /** neg is -a. */
 fun neg(a: Any?): Ref<Nothing> = Ref("-" + cueOf(a))
 

@@ -655,6 +655,55 @@ pub fn div(a: impl IntoValue, b: impl IntoValue) -> Cue {
     binary("/", a, b)
 }
 
+/// int_div, int_mod, int_quo and int_rem are integer division: div and mod
+/// round towards negative infinity, quo and rem towards zero.
+pub fn int_div(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("div", a, b)
+}
+pub fn int_mod(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("mod", a, b)
+}
+pub fn int_quo(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("quo", a, b)
+}
+pub fn int_rem(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    binary("rem", a, b)
+}
+
+/// slice is the elements of a list from index from up to to; slice_from
+/// runs to its end, and slice_to starts at its beginning.
+pub fn slice(x: impl IntoValue, from: impl IntoValue, to: impl IntoValue) -> Cue {
+    Cue(format!("{}[{}:{}]", cue_of(x), cue_of(from), cue_of(to)), None)
+}
+pub fn slice_from(x: impl IntoValue, from: impl IntoValue) -> Cue {
+    Cue(format!("{}[{}:]", cue_of(x), cue_of(from)), None)
+}
+pub fn slice_to(x: impl IntoValue, to: impl IntoValue) -> Cue {
+    Cue(format!("{}[:{}]", cue_of(x), cue_of(to)), None)
+}
+
+/// bottom is CUE's error value: a field holding it fails the definition.
+pub fn bottom() -> Cue {
+    Cue("_|_".into(), None)
+}
+
+/// bytes is s as bytes, rather than a string.
+pub fn bytes(s: &str) -> Cue {
+    let mut out = String::from("'");
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    Cue(out, None)
+}
+
 /// neg is -a.
 pub fn neg(a: impl IntoValue) -> Cue {
     Cue(format!("-{}", cue_of(a)), None)

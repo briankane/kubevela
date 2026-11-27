@@ -284,6 +284,8 @@ func (c *converter) value(e ast.Expr) gNode {
 		case token.STRING:
 			if s, err := literal.Unquote(x.Value); err == nil && !strings.HasPrefix(strings.TrimLeft(x.Value, "#"), "'") {
 				return gLit{s}
+			} else if err == nil && quoteBytes(s) == x.Value {
+				return gOp{"bytes", []gNode{gLit{s}}}
 			}
 		case token.INT, token.FLOAT:
 			if json.Valid([]byte(x.Value)) {
@@ -308,6 +310,17 @@ func (c *converter) value(e ast.Expr) gNode {
 			return gType{typ: x.Name}
 		case "_":
 			return gTypeOp{op: "any"}
+		}
+	case *ast.BottomLit:
+		return gOp{"bottom", nil}
+	case *ast.SliceExpr:
+		switch {
+		case x.Low != nil && x.High != nil:
+			return gOp{"slice", []gNode{c.operand(x.X), c.operand(x.Low), c.operand(x.High)}}
+		case x.Low != nil:
+			return gOp{"sliceFrom", []gNode{c.operand(x.X), c.operand(x.Low)}}
+		case x.High != nil:
+			return gOp{"sliceTo", []gNode{c.operand(x.X), c.operand(x.High)}}
 		}
 	case *ast.SelectorExpr:
 		if isIdentNamed(x.X, c.alias) && schemaNames[labelName(x.Sel)] {
@@ -466,6 +479,7 @@ func (c *converter) value(e ast.Expr) gNode {
 // binaryOps are the SDK's functions for CUE's arithmetic, comparison and
 // matching operators.
 var binaryOps = map[token.Token]string{token.ADD: "add", token.SUB: "sub", token.MUL: "mul", token.QUO: "div",
+	token.IDIV: "intDiv", token.IMOD: "intMod", token.IQUO: "intQuo", token.IREM: "intRem",
 	token.GTR: "gt", token.GEQ: "ge", token.LSS: "lt", token.LEQ: "le", token.MAT: "matches", token.NMAT: "notMatches"}
 
 // std is x as a call of a standard library function the SDKs have.

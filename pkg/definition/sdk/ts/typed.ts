@@ -396,6 +396,25 @@ export function sub(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)}
 export function mul(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} * ${cueOf(b)})`); }
 export function div(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} / ${cueOf(b)})`); }
 
+/** intDiv, intMod, intQuo and intRem are integer division: div and mod round towards negative infinity, quo and rem towards zero. */
+export function intDiv(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} div ${cueOf(b)})`); }
+export function intMod(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} mod ${cueOf(b)})`); }
+export function intQuo(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} quo ${cueOf(b)})`); }
+export function intRem(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} rem ${cueOf(b)})`); }
+
+/** slice is the elements of a list from index from up to to; sliceFrom runs to its end, and sliceTo starts at its beginning. */
+export function slice(x: unknown, from: unknown, to: unknown): Ref<Dyn> { return ref(`${cueOf(x)}[${cueOf(from)}:${cueOf(to)}]`); }
+export function sliceFrom(x: unknown, from: unknown): Ref<Dyn> { return ref(`${cueOf(x)}[${cueOf(from)}:]`); }
+export function sliceTo(x: unknown, to: unknown): Ref<Dyn> { return ref(`${cueOf(x)}[:${cueOf(to)}]`); }
+
+/** bottom is CUE's error value: a field holding it fails the definition. */
+export function bottom(): Ref<Dyn> { return ref("_|_"); }
+
+const bytesEscapes: Record<string, string> = { "\\": "\\\\", "'": "\\'", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+
+/** bytes is s as bytes, rather than a string. */
+export function bytes(s: string): Ref<Dyn> { return ref("'" + s.replace(/[\\'\n\t\r]/g, (c) => bytesEscapes[c]) + "'"); }
+
 /** neg is -a. */
 export function neg(a: unknown): Ref<Dyn> { return ref(`-${cueOf(a)}`); }
 
