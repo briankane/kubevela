@@ -43,7 +43,7 @@ type SDKCode struct {
 // document the definition reads back as, in the SDK's own terms only: a
 // definition holding anything the SDKs cannot say is an error.
 func GenerateSDK(src string, bindings Bindings) (*SDKCode, error) {
-	return generateSDK(src, bindings, false)
+	return generateSDK(src, bindings, false, false)
 }
 
 // Decompile writes a definition document, as any SDK publishes it, as code
@@ -53,10 +53,13 @@ func Decompile(doc []byte, bindings Bindings) (*SDKCode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return generateSDK(src, bindings, true)
+	return generateSDK(src, bindings, true, true)
 }
 
-func generateSDK(src string, bindings Bindings, exact bool) (*SDKCode, error) {
+// generateSDK writes src as SDK code. exact writes what publishes a
+// document as it is, where idiom would publish one meaning the same; raw
+// writes what no SDK says through its raw escape, rather than refusing it.
+func generateSDK(src string, bindings Bindings, exact, raw bool) (*SDKCode, error) {
 	d, err := readSDKDef(src, bindings, exact)
 	if err != nil {
 		return nil, err
@@ -77,8 +80,8 @@ func generateSDK(src string, bindings Bindings, exact bool) (*SDKCode, error) {
 		}
 	}
 	// A port is SDK code only: what the SDKs cannot say is a gap to close in
-	// them, not CUE to pass through. A decompiled document says it anyway.
-	if exact {
+	// them, not CUE to pass through. A decompiled definition says it anyway.
+	if raw {
 		out.Raw = d.cue
 	} else if len(d.cue) > 0 {
 		return nil, fmt.Errorf("%s: no SDK writes %d part(s) of it, starting %q", d.name, len(d.cue), firstLine(d.cue[0]))

@@ -18,6 +18,8 @@ package structured_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,16 +27,19 @@ import (
 	"strings"
 	"testing"
 
+	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
+	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 
 	"github.com/oam-dev/kubevela/pkg/definition/sdk"
 	"github.com/oam-dev/kubevela/pkg/definition/sdk/ported"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 )
 
 // Every port's document, decompiled, is code in every SDK that publishes the
@@ -62,6 +67,46 @@ func TestDecompiledPortsRoundTrip(t *testing.T) {
 		require.Equal(t, c.raw, code.Raw, n)
 		codes[n] = code
 	}
+	requirePublishedAgain(t, codes, want)
+}
+
+// Every port as a Definition stores it, its spec, joins back into a file
+// that reads as the same spec, and decompiles to code in every SDK that
+// publishes the port's document again.
+func TestDecompiledDefinitionsRoundTrip(t *testing.T) {
+	bindings := packageBindings(t)
+	compile := func(s string) (cue.Value, error) {
+		return providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), s, cuex.DisableResolveProviderFunctions{})
+	}
+	want := map[string][]byte{}
+	codes := map[string]*structured.SDKCode{}
+	for n, src := range allPorts(t) {
+		spec, _, err := structured.Read(src, compile)
+		if errors.Is(err, structured.ErrNotSynthesized) {
+			continue
+		}
+		require.NoError(t, err, n)
+		joined, err := structured.Join(spec)
+		require.NoError(t, err, n)
+		again, _, err := structured.Read(joined, compile)
+		require.NoError(t, err, "%s joined:\n%s", n, joined)
+		require.Equal(t, spec, again, "%s joined:\n%s", n, joined)
+		code, err := structured.DecompileDefinition(spec, bindings)
+		require.NoError(t, err, n)
+		require.Empty(t, code.Raw, "%s decompiles through the raw escape", n)
+		codes[n] = code
+		doc, err := ported.Definitions[n]()
+		require.NoError(t, err, n)
+		want[n] = doc
+	}
+	t.Logf("%d of the ports are roles a Definition stores", len(codes))
+	require.NotEmpty(t, codes)
+	requirePublishedAgain(t, codes, want)
+}
+
+// requirePublishedAgain builds and runs codes in every SDK whose toolchain
+// is here, and requires each to publish the definition want holds for it.
+func requirePublishedAgain(t *testing.T, codes map[string]*structured.SDKCode, want map[string][]byte) {
 	// Beside ported, so each language's code reaches its SDK as ported's does.
 	root, err := os.MkdirTemp("../sdk", "zz-decompiled-ported-")
 	require.NoError(t, err)
