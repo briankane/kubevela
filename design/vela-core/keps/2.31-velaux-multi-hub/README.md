@@ -4,7 +4,7 @@
 
 **Status:** Drafting (Not ready for consumption)
 **Parent:** [vNext Roadmap](../README.md)
-**Repos:** velaux (Global Portal, access keys, acting as a user, releases, SCIM), catalog (`addons/velaux`: RBAC, `mode`, `portal.*` and the portal's settings)
+**Repos:** velaux (Global Portal, access keys, acting as a user, releases, SCIM), catalog (`addons/velaux`: the hub's RBAC and `portal.*` to join; `addons/velaux-portal`: the portal, its RBAC and settings)
 **KubeVela versions:** each hub may run any release VelaUX supports (today 1.10 to 1.12)
 
 One Global Portal (a VelaUX in portal mode) in front of N hub VelaUXes. A user signs in once, picks a hub from the
@@ -425,7 +425,7 @@ along the portal's release path: steps chosen by hub labels, such as `env=dev` t
 
 Hubs below KubeVela 1.12, and hubs whose version isn't known yet, are skipped and say why.
 Releases are experimental. VelaUX offers them only when started with the `EnableRollouts` feature gate
-(the addon's `enableRollouts`, off by default), and then an admin switches them on in the portal's
+(each addon's `enableRollouts`, off by default), and then an admin switches them on in the portal's
 settings. A hub without the gate refuses the installs a release makes.
 
 ## SCIM
