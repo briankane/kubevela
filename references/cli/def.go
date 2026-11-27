@@ -115,6 +115,7 @@ func DefinitionCommandGroup(c common.Args, order string, ioStreams util.IOStream
 		NewDefinitionListCommand(c),
 		NewDefinitionEditCommand(c),
 		NewDefinitionRenderCommand(c),
+		NewDefinitionDecompileCommand(),
 		NewDefinitionTestCommand(),
 		NewDefinitionApplyCommand(c, ioStreams),
 		NewDefinitionDelCommand(c),

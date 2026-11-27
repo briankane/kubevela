@@ -78,17 +78,37 @@ func allPorts(t *testing.T) map[string]string {
 // writes it, and otherwise what is committed must be current.
 func TestGeneratedSDKCode(t *testing.T) {
 	ports := allPorts(t)
-	names := make([]string, 0, len(ports))
-	for n := range ports {
+	codes := map[string]*structured.SDKCode{}
+	bindings := packageBindings(t)
+	for n, src := range ports {
+		code, err := structured.GenerateSDK(src, bindings)
+		require.NoError(t, err, n)
+		codes[n] = code
+	}
+	for path, want := range portTree(t, portedDir, codes) {
+		if os.Getenv("UPDATE") != "" {
+			require.NoError(t, os.WriteFile(path, []byte(want), 0o600))
+			continue
+		}
+		got, err := os.ReadFile(path)
+		require.NoError(t, err, "run with UPDATE=1")
+		require.Equal(t, want, string(got), "%s is stale: run with UPDATE=1", path)
+	}
+}
+
+// portTree is the ported tree of codes under root, each language's code and
+// the mains that print every document, by path.
+func portTree(t *testing.T, root string, codes map[string]*structured.SDKCode) map[string]string {
+	portedDir := root
+	names := make([]string, 0, len(codes))
+	for n := range codes {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 	files := map[string]string{}
 	var reg, ktReg, rsMods, rsReg strings.Builder
-	bindings := packageBindings(t)
 	for _, n := range names {
-		code, err := structured.GenerateSDK(ports[n], bindings)
-		require.NoError(t, err, n)
+		code := codes[n]
 		files[filepath.Join(portedDir, "ts", n+".ts")] = code.TS
 		files[filepath.Join(portedDir, "py", n+".py")] = code.Python
 		files[filepath.Join(portedDir, n+".go")] = code.Go
@@ -143,17 +163,10 @@ fn main() {
 			}
 			bs, err := format.Source([]byte(want))
 			require.NoError(t, err, path)
-			want = string(bs)
-			files[path] = want
+			files[path] = string(bs)
 		}
-		if os.Getenv("UPDATE") != "" {
-			require.NoError(t, os.WriteFile(path, []byte(want), 0o600))
-			continue
-		}
-		got, err := os.ReadFile(path)
-		require.NoError(t, err, "run with UPDATE=1")
-		require.Equal(t, want, string(got), "%s is stale: run with UPDATE=1", path)
 	}
+	return files
 }
 
 // Each generated definition, run in its language, publishes a document that
@@ -168,10 +181,10 @@ func TestGeneratedSDKPorts(t *testing.T) {
 		require.NoError(t, err, n)
 		docs["go"][n] = doc
 	}
-	tsDocs(t, docs["typescript"])
-	pyDocs(t, docs["python"])
-	ktDocs(t, docs["kotlin"])
-	rsDocs(t, docs["rust"])
+	tsDocs(t, portedDir, docs["typescript"])
+	pyDocs(t, portedDir, docs["python"])
+	ktDocs(t, portedDir, docs["kotlin"])
+	rsDocs(t, portedDir, docs["rust"])
 	for _, lang := range []string{"go", "typescript", "python", "kotlin", "rust"} {
 		if len(docs[lang]) == 0 {
 			continue
@@ -191,7 +204,7 @@ func TestGeneratedSDKPorts(t *testing.T) {
 	}
 }
 
-func tsDocs(t *testing.T, out map[string][]byte) {
+func tsDocs(t *testing.T, portedDir string, out map[string][]byte) {
 	tsc := os.Getenv("TSC")
 	if tsc == "" {
 		tsc = "../../../../../vela-vscode/node_modules/typescript/bin/tsc"
@@ -219,7 +232,7 @@ func tsDocs(t *testing.T, out map[string][]byte) {
 
 // ktDocs compiles the Kotlin SDK and ports into one jar, whose main prints
 // every document: kotlinc starts once rather than for each port.
-func ktDocs(t *testing.T, out map[string][]byte) {
+func ktDocs(t *testing.T, portedDir string, out map[string][]byte) {
 	kotlinc, err := exec.LookPath("kotlinc")
 	if err != nil {
 		t.Log("no kotlinc: Kotlin not checked")
@@ -254,7 +267,7 @@ func ktDocs(t *testing.T, out map[string][]byte) {
 }
 
 // rsDocs builds the Rust ports, whose main prints every document.
-func rsDocs(t *testing.T, out map[string][]byte) {
+func rsDocs(t *testing.T, portedDir string, out map[string][]byte) {
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Log("no cargo: Rust not checked")
@@ -273,7 +286,7 @@ func rsDocs(t *testing.T, out map[string][]byte) {
 	}
 }
 
-func pyDocs(t *testing.T, out map[string][]byte) {
+func pyDocs(t *testing.T, portedDir string, out map[string][]byte) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Log("no python3: Python not checked")

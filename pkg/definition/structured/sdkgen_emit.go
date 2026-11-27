@@ -40,7 +40,21 @@ type SDKCode struct {
 // document the definition reads back as, in the SDK's own terms only: a
 // definition holding anything the SDKs cannot say is an error.
 func GenerateSDK(src string, bindings Bindings) (*SDKCode, error) {
-	d, err := readSDKDef(src, bindings)
+	return generateSDK(src, bindings, false)
+}
+
+// Decompile writes a definition document, as any SDK publishes it, as code
+// for every SDK that publishes the same document.
+func Decompile(doc []byte, bindings Bindings) (*SDKCode, error) {
+	src, err := FromJSON(doc)
+	if err != nil {
+		return nil, err
+	}
+	return generateSDK(src, bindings, true)
+}
+
+func generateSDK(src string, bindings Bindings, exact bool) (*SDKCode, error) {
+	d, err := readSDKDef(src, bindings, exact)
 	if err != nil {
 		return nil, err
 	}

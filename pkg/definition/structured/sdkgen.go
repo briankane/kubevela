@@ -133,7 +133,7 @@ type sdkDef struct {
 }
 
 // readSDKDef reads one definition's source, as Split or LoadDir writes it.
-func readSDKDef(src string, bindings Bindings) (*sdkDef, error) {
+func readSDKDef(src string, bindings Bindings, exact bool) (*sdkDef, error) {
 	f, err := parser.ParseFile("-", src, parser.ParseComments)
 	if err != nil {
 		return nil, err
@@ -189,7 +189,7 @@ func readSDKDef(src string, bindings Bindings) (*sdkDef, error) {
 	if d.kind, _, err = roleMarkers(role); err != nil {
 		return nil, err
 	}
-	c := &converter{scope: map[string]int{}, alias: alias, imports: aliases, bind: bindings[roleSet(d.kind)]}
+	c := &converter{scope: map[string]int{}, alias: alias, imports: aliases, bind: bindings[roleSet(d.kind)], exact: exact}
 	if len(rest) > 0 {
 		if o, ok := c.object(&ast.StructLit{Elts: rest}, false); ok {
 			d.helpers = o
@@ -244,6 +244,9 @@ type converter struct {
 	alias      string
 	imports    map[string]string              // import path by the name the file uses
 	bind       map[string]map[string]*genType // what each package function takes
+	// exact writes what publishes the document as it is, where idiom would
+	// publish one meaning the same.
+	exact bool
 }
 
 func (c *converter) raw(e ast.Node) gNode {
@@ -836,6 +839,31 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 	return out, true
 }
 
+// comprehensionsInline are elts with each embedded struct that holds only
+// comprehensions replaced by them, which is the same value: a document
+// embedding a loop reads back as one.
+func comprehensionsInline(elts []ast.Decl) []ast.Decl {
+	var out []ast.Decl
+	for _, e := range elts {
+		if emb, ok := e.(*ast.EmbedDecl); ok {
+			if s, ok := emb.Expr.(*ast.StructLit); ok && len(s.Elts) > 0 {
+				only := true
+				for _, x := range s.Elts {
+					if _, ok := x.(*ast.Comprehension); !ok {
+						only = false
+					}
+				}
+				if only {
+					out = append(out, comprehensionsInline(s.Elts)...)
+					continue
+				}
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 // embedOnly is the expression s embeds, when that is all s holds.
 func embedOnly(s *ast.StructLit) (ast.Expr, bool) {
 	var e ast.Expr
@@ -904,7 +932,7 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 	}
 	defer c.enter(lets)()
 	var fields []gField
-	for _, e := range s.Elts {
+	for _, e := range comprehensionsInline(s.Elts) {
 		switch x := e.(type) {
 		case *ast.CommentGroup:
 		case *ast.Field:
@@ -1310,8 +1338,12 @@ func (c *converter) param(name string, v ast.Expr) gParam {
 		return rawParam()
 	}
 	// A parameter neither required nor defaulted is absent until set: the
-	// SDKs call that optional, and require the rest unless defaulted.
+	// SDKs call that optional, and require the rest unless defaulted. Exact,
+	// one that does not say it is optional is declared whole, as it is.
 	if !required && !hasDefault {
+		if c.exact && !p.optional {
+			return rawParam()
+		}
 		p.optional = true
 	}
 	return p

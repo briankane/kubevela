@@ -1,0 +1,195 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package structured_test
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/ast/astutil"
+	"cuelang.org/go/cue/format"
+	"cuelang.org/go/cue/parser"
+	"cuelang.org/go/cue/token"
+	"github.com/stretchr/testify/require"
+
+	"github.com/oam-dev/kubevela/pkg/definition/sdk/ported"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
+)
+
+// Every port's document, decompiled, is code in every SDK that publishes the
+// same definition again: as the same CUE from Go, whose document it is, and
+// from the others with their fields in their own order.
+func TestDecompiledPortsRoundTrip(t *testing.T) {
+	bindings := packageBindings(t)
+	want := map[string][]byte{}
+	codes := map[string]*structured.SDKCode{}
+	for n, publish := range ported.Definitions {
+		doc, err := publish()
+		require.NoError(t, err, n)
+		want[n] = doc
+		code, err := structured.Decompile(doc, bindings)
+		require.NoError(t, err, n)
+		codes[n] = code
+	}
+	// Beside ported, so each language's code reaches its SDK as ported's does.
+	root, err := os.MkdirTemp("../sdk", "zz-decompiled-ported-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	for path, src := range portTree(t, root, codes) {
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(src), 0o600))
+	}
+	for _, f := range []string{"Cargo.toml", "Cargo.lock"} {
+		bs, err := os.ReadFile(filepath.Join(portedDir, "rs", f))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(root, "rs", f), bs, 0o600))
+	}
+	docs := map[string]map[string][]byte{"go": {}, "typescript": {}, "python": {}, "kotlin": {}, "rust": {}}
+	goDocs(t, root, docs["go"])
+	tsDocs(t, root, docs["typescript"])
+	pyDocs(t, root, docs["python"])
+	ktDocs(t, root, docs["kotlin"])
+	rsDocs(t, root, docs["rust"])
+	for _, lang := range []string{"go", "typescript", "python", "kotlin", "rust"} {
+		if len(docs[lang]) == 0 {
+			continue
+		}
+		t.Run(lang, func(t *testing.T) {
+			require.Len(t, docs[lang], len(want))
+			var differ []string
+			for n, doc := range docs[lang] {
+				if !sameDefinition(t, lang, want[n], doc) {
+					differ = append(differ, n)
+				}
+			}
+			sort.Strings(differ)
+			require.Empty(t, differ, "published a different definition")
+		})
+	}
+}
+
+// sameDefinition is whether got is the definition want is. Go's document
+// differs from want at most in the numbering of its embeds, which reads back
+// the same; the other SDKs may write an object's fields in any order.
+func sameDefinition(t *testing.T, lang string, want, got []byte) bool {
+	if bytes.Equal(bytes.TrimSpace(want), bytes.TrimSpace(got)) {
+		return true
+	}
+	if lang == "go" {
+		a, err := structured.FromJSON(want)
+		require.NoError(t, err)
+		b, err := structured.FromJSON(got)
+		require.NoError(t, err)
+		return a == b
+	}
+	return canonicalDoc(t, want) == canonicalDoc(t, got)
+}
+
+// canonicalDoc is the CUE a document reads as, with each run of fields
+// sorted by label: an SDK may write an object's fields in any order.
+func canonicalDoc(t *testing.T, doc []byte) string {
+	src, err := structured.FromJSON(doc)
+	require.NoError(t, err)
+	f, err := parser.ParseFile("doc.cue", src)
+	require.NoError(t, err)
+	astutil.Apply(f, func(c astutil.Cursor) bool {
+		if s, ok := c.Node().(*ast.StructLit); ok {
+			sortFieldRuns(s.Elts)
+		}
+		return true
+	}, nil)
+	sortFieldRuns(f.Decls)
+	bs, err := format.Node(f)
+	require.NoError(t, err)
+	return string(bs)
+}
+
+// sortFieldRuns sorts each run of consecutive fields by label, leaving what
+// is between them, whose order can matter, where it is.
+func sortFieldRuns(elts []ast.Decl) {
+	label := func(d ast.Decl) string {
+		f := d.(*ast.Field)
+		s, _, _ := ast.LabelName(f.Label)
+		return s
+	}
+	for i := 0; i < len(elts); {
+		if _, ok := elts[i].(*ast.Field); !ok {
+			i++
+			continue
+		}
+		j := i
+		for j < len(elts) {
+			if _, ok := elts[j].(*ast.Field); !ok {
+				break
+			}
+			j++
+		}
+		run := elts[i:j]
+		sort.SliceStable(run, func(a, b int) bool { return label(run[a]) < label(run[b]) })
+		for _, d := range run {
+			ast.SetPos(d, token.NoPos)
+		}
+		i = j
+	}
+}
+
+// goDocs runs the Go ports under root, through a main printing each by name.
+func goDocs(t *testing.T, root string, out map[string][]byte) {
+	pkg, err := filepath.Abs(root)
+	require.NoError(t, err)
+	mod, err := filepath.Abs("../../..")
+	require.NoError(t, err)
+	rel, err := filepath.Rel(mod, pkg)
+	require.NoError(t, err)
+	main := filepath.Join(root, "cmd", "main.go")
+	require.NoError(t, os.MkdirAll(filepath.Dir(main), 0o750))
+	require.NoError(t, os.WriteFile(main, []byte(`package main
+
+import (
+	"fmt"
+
+	ported "github.com/oam-dev/kubevela/`+filepath.ToSlash(rel)+`"
+)
+
+func main() {
+	for n, publish := range ported.Definitions {
+		doc, err := publish()
+		if err != nil {
+			panic(n + ": " + err.Error())
+		}
+		fmt.Printf("%s\t%s\n", n, doc)
+	}
+}
+`), 0o600))
+	cmd := exec.Command("go", "run", "./"+filepath.ToSlash(filepath.Join(rel, "cmd")))
+	cmd.Dir = mod
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	lines, err := cmd.Output()
+	require.NoError(t, err, stderr.String())
+	for _, line := range strings.Split(strings.TrimSpace(string(lines)), "\n") {
+		name, doc, ok := strings.Cut(line, "\t")
+		require.True(t, ok, line)
+		out[name] = []byte(doc)
+	}
+}
