@@ -424,7 +424,9 @@ along the portal's release path: steps chosen by hub labels, such as `env=dev` t
    Deploying stays with people.
 
 Hubs below KubeVela 1.12, and hubs whose version isn't known yet, are skipped and say why.
-Releases are experimental, behind a switch in the portal's settings.
+Releases are experimental. VelaUX offers them only when started with the `EnableRollouts` feature gate
+(the addon's `enableRollouts`, off by default), and then an admin switches them on in the portal's
+settings. A hub without the gate refuses the installs a release makes.
 
 ## SCIM
 
