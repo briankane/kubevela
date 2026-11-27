@@ -26,6 +26,7 @@ def define_component(
     status: Any = None,
     podDisruptive: Any = None,
     workload: Any = None,
+    errors: Any = None,
 ) -> str:
     """A component definition: with are the values its spec is unified with, and more
     the spec's lets, conditions, hidden fields and markers."""
@@ -43,6 +44,7 @@ def define_component(
         ("status", status),
         ("podDisruptive", podDisruptive),
         ("workload", workload),
+        ("errors", errors),
     ])
 
 
@@ -118,6 +120,7 @@ def define_policy(
     priority: Any = None,
     enabled: Any = None,
     output: Any = None,
+    outputs: Any = None,
     ctx: Any = None,
     status: Any = None,
 ) -> str:
@@ -137,6 +140,7 @@ def define_policy(
         ("priority", priority),
         ("enabled", enabled),
         ("output", output),
+        ("outputs", outputs),
         ("ctx", ctx),
         ("status", status),
     ])

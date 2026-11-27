@@ -53,7 +53,12 @@ var schemaPreamble = regexp.MustCompile(`(?m)^(package \w+|@go\(.*\))\s*$`)
 // Convert returns src in the header-and-template form, computed by the
 // schema's conversions, and ok false when src is not written against
 // vela/definition.
-func Convert(src string, compile Compile) (string, bool, error) {
+func Convert(src string, compile Compile) (out string, ok bool, err error) {
+	defer cuePanicOf(&ok, &err)
+	return convert(src, compile)
+}
+
+func convert(src string, compile Compile) (string, bool, error) {
 	pf, ok, err := parse(src)
 	if !ok || err != nil {
 		return "", ok, err
@@ -373,4 +378,22 @@ func nodeText(n ast.Node) (string, error) {
 
 func unquote(s string) (string, error) {
 	return strings.Trim(s, `"`), nil
+}
+
+// cuePanic turns a panic inside CUE's evaluator, which some programs reach
+// (v0.14 validating an unused let over context.artifacts, for one), into an
+// error rather than a crash of whatever is converting the definition.
+func cuePanic(err *error) {
+	if r := recover(); r != nil {
+		*err = fmt.Errorf("CUE failed evaluating the definition: %v", r)
+	}
+}
+
+// cuePanicOf is cuePanic for a reader that reports whether src is a
+// vela/definition file: CUE evaluates one only once it is known to be.
+func cuePanicOf(ok *bool, err *error) {
+	if r := recover(); r != nil {
+		*ok = true
+		*err = fmt.Errorf("CUE failed evaluating the definition: %v", r)
+	}
 }

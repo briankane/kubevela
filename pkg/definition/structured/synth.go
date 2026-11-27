@@ -34,7 +34,12 @@ import (
 // Synthesize writes d in the header-and-template form a legacy definition
 // stores: its header, with the status programs its status slots need, and
 // its program as the template.
-func Synthesize(d *Definition) (string, error) {
+func Synthesize(d *Definition) (out string, err error) {
+	defer cuePanic(&err)
+	return synthesize(d)
+}
+
+func synthesize(d *Definition) (string, error) {
 	program, err := Program(d)
 	if err != nil {
 		return "", err
@@ -85,7 +90,11 @@ func program(d *Definition, checking bool) (string, error) {
 			}
 		}
 	}
-	params := parameterBlock(d.Params)
+	// A parameter's type may read another parameter, as users set it.
+	params, _, err := readsOfParameter(parameterBlock(d.Params), "{}")
+	if err != nil {
+		return "", fmt.Errorf("%s: parameter: %w", d.Name, err)
+	}
 	if d.Parameter != nil {
 		params = wholeParameterBlock(d.Parameter)
 	}

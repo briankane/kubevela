@@ -100,7 +100,12 @@ var synthesized = map[string]bool{"#Component": true, "#Trait": true, "#Workflow
 // Read evaluates a vela/definition file against the schema and returns the
 // definition as data. The schema's markers say what each field is: the
 // header, the parameters, or the runtime slot it feeds.
-func Read(src string, compile Compile) (*Definition, bool, error) {
+func Read(src string, compile Compile) (d *Definition, ok bool, err error) {
+	defer cuePanicOf(&ok, &err)
+	return read(src, compile)
+}
+
+func read(src string, compile Compile) (*Definition, bool, error) {
 	pf, ok, err := parse(src)
 	if !ok || err != nil {
 		return nil, ok, err

@@ -26,6 +26,8 @@ type Component struct {
 	Common
 	PodDisruptive *bool    `json:"podDisruptive,omitzero"`
 	Workload      Workload `json:"workload"`
+	// errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads.
+	Errors Val[[]string] `json:"errors,omitzero"`
 }
 
 type Output struct {
@@ -68,6 +70,8 @@ type Policy struct {
 	// enabled, if given, decides whether an Application-scoped policy applies.
 	Enabled Val[bool]      `json:"enabled,omitzero"`
 	Output  map[string]any `json:"output,omitzero"`
+	// outputs are the resources a policy reading context.artifacts renders beside output.
+	Outputs Outputs `json:"outputs,omitzero"`
 	// ctx is the shape of what output.ctx sets, read as context.custom.
 	Ctx    map[string]any `json:"ctx,omitzero"`
 	Status Status         `json:"status,omitzero"`
@@ -107,7 +111,8 @@ type Trait struct {
 	WorkloadRefPath string                    `json:"workloadRefPath,omitzero"`
 	Patch           map[string]any            `json:"patch,omitzero"`
 	PatchOutputs    map[string]map[string]any `json:"patchOutputs,omitzero"`
-	Errors          Val[[]string]             `json:"errors,omitzero"`
+	// errors are why the trait refuses what a user set, in its own words. Last, so it publishes after patch, which it reads.
+	Errors Val[[]string] `json:"errors,omitzero"`
 }
 
 type WholeParameter struct {

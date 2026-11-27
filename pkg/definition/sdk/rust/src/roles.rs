@@ -29,6 +29,8 @@ pub struct ComponentDefinition<'a> {
     pub status: Field,
     pub pod_disruptive: Field,
     pub workload: Field,
+    /// errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads.
+    pub errors: Field,
 }
 
 impl ComponentDefinition<'_> {
@@ -49,6 +51,7 @@ impl ComponentDefinition<'_> {
             ("status", self.status),
             ("podDisruptive", self.pod_disruptive),
             ("workload", self.workload),
+            ("errors", self.errors),
         ])
     }
 }
@@ -84,6 +87,7 @@ pub struct TraitDefinition<'a> {
     pub workload_ref_path: Field,
     pub patch: Field,
     pub patch_outputs: Field,
+    /// errors are why the trait refuses what a user set, in its own words. Last, so it publishes after patch, which it reads.
     pub errors: Field,
 }
 
@@ -143,6 +147,8 @@ pub struct PolicyDefinition<'a> {
     /// enabled, if given, decides whether an Application-scoped policy applies.
     pub enabled: Field,
     pub output: Field,
+    /// outputs are the resources a policy reading context.artifacts renders beside output.
+    pub outputs: Field,
     /// ctx is the shape of what output.ctx sets, read as context.custom.
     pub ctx: Field,
     pub status: Field,
@@ -166,6 +172,7 @@ impl PolicyDefinition<'_> {
             ("priority", self.priority),
             ("enabled", self.enabled),
             ("output", self.output),
+            ("outputs", self.outputs),
             ("ctx", self.ctx),
             ("status", self.status),
         ])

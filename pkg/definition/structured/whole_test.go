@@ -66,3 +66,18 @@ d: definition.#Trait & {
 }`, nil)
 	require.ErrorContains(t, err, "params and parameter are both set")
 }
+
+// CUE panicking on a definition is an error, not a crash of what loads it.
+func TestCUEPanicIsAnError(t *testing.T) {
+	def := &definition.Definition{Unstructured: unstructured.Unstructured{}}
+	err := def.FromCUEString(`
+import "vela/definition"
+p: definition.#Policy & {
+	description: "x"
+	let outputs = {
+		for comp, a in context.artifacts {(comp): {kind: "NetworkPolicy", spec: a.workload.spec}}
+	}
+	output: {apiVersion: "v1", kind: "ConfigMap"}
+}`, nil)
+	require.ErrorContains(t, err, "CUE failed evaluating the definition")
+}

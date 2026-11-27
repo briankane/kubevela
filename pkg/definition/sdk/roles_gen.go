@@ -28,6 +28,8 @@ type ComponentDefinition struct {
 	Status        any
 	PodDisruptive any
 	Workload      any
+	// errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads.
+	Errors any
 }
 
 // Publish is the document of d.
@@ -46,6 +48,7 @@ func (d ComponentDefinition) Publish() ([]byte, error) {
 		{"status", d.Status},
 		{"podDisruptive", d.PodDisruptive},
 		{"workload", d.Workload},
+		{"errors", d.Errors},
 	})
 }
 
@@ -80,7 +83,8 @@ type TraitDefinition struct {
 	WorkloadRefPath any
 	Patch           any
 	PatchOutputs    any
-	Errors          any
+	// errors are why the trait refuses what a user set, in its own words. Last, so it publishes after patch, which it reads.
+	Errors any
 }
 
 // Publish is the document of d.
@@ -136,6 +140,8 @@ type PolicyDefinition struct {
 	// enabled, if given, decides whether an Application-scoped policy applies.
 	Enabled any
 	Output  any
+	// outputs are the resources a policy reading context.artifacts renders beside output.
+	Outputs any
 	// ctx is the shape of what output.ctx sets, read as context.custom.
 	Ctx    any
 	Status any
@@ -157,6 +163,7 @@ func (d PolicyDefinition) Publish() ([]byte, error) {
 		{"priority", d.Priority},
 		{"enabled", d.Enabled},
 		{"output", d.Output},
+		{"outputs", d.Outputs},
 		{"ctx", d.Ctx},
 		{"status", d.Status},
 	})

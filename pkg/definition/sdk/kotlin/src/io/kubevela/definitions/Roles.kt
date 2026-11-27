@@ -26,6 +26,7 @@ fun defineComponent(
     status: Any? = Absent,
     podDisruptive: Any? = Absent,
     workload: Any? = Absent,
+    errors: Any? = Absent,
 ): String = publishRole("component", name, imports, helpers, with, more, listOf(
     "description" to description,
     "alias" to alias,
@@ -40,6 +41,7 @@ fun defineComponent(
     "status" to status,
     "podDisruptive" to podDisruptive,
     "workload" to workload,
+    "errors" to errors,
 ))
 
 /**
@@ -116,6 +118,7 @@ fun definePolicy(
     priority: Any? = Absent,
     enabled: Any? = Absent,
     output: Any? = Absent,
+    outputs: Any? = Absent,
     ctx: Any? = Absent,
     status: Any? = Absent,
 ): String = publishRole("policy", name, imports, helpers, with, more, listOf(
@@ -132,6 +135,7 @@ fun definePolicy(
     "priority" to priority,
     "enabled" to enabled,
     "output" to output,
+    "outputs" to outputs,
     "ctx" to ctx,
     "status" to status,
 ))

@@ -169,6 +169,11 @@ package definition
 	// +header=attributes.podDisruptive
 	podDisruptive?: bool
 	workload:       #Workload
+	// errors are why the component refuses what a user set, in its own
+	// words. Last, so it publishes after what it reads.
+	// +expr
+	// +render=errs
+	errors?: [...string]
 }
 
 // +kind=trait
@@ -190,6 +195,8 @@ package definition
 	patch?: {...}
 	// +render=patchOutputs
 	patchOutputs?: [string]: {...}
+	// errors are why the trait refuses what a user set, in its own words.
+	// Last, so it publishes after patch, which it reads.
 	// +expr
 	// +render=errs
 	errors?: [...string]
@@ -215,6 +222,10 @@ package definition
 	enabled?: bool
 	// +render=output
 	output?: {...}
+	// outputs are the resources a policy reading context.artifacts renders
+	// beside output.
+	// +render=outputs
+	outputs?: #Outputs
 	// ctx is the shape of what output.ctx sets, read as context.custom.
 	// +template=schema.ctx
 	ctx?: {...}

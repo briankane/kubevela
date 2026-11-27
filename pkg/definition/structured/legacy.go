@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 
+	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/cuecontext"
@@ -42,7 +43,12 @@ const descriptionAnnotation = "definition.oam.dev/description"
 // and render. A definition the vela/definition form cannot say, such as one
 // whose parameter is a map rather than named parameters, is an error naming
 // what.
-func FromLegacy(src string) (string, error) {
+func FromLegacy(src string) (out string, err error) {
+	defer cuePanic(&err)
+	return fromLegacy(src)
+}
+
+func fromLegacy(src string) (string, error) {
 	// A legacy definition runs upgraded to the CUE this KubeVela evaluates
 	// with; it converts as it runs.
 	upgraded, err := upgrade.Upgrade(src)
@@ -119,9 +125,17 @@ func (c *legacyConverter) addImport(s *ast.ImportSpec) {
 
 // file is the vela/definition file holding body under the definition's name.
 func (c *legacyConverter) file(body *ast.StructLit) (string, error) {
+	f := &ast.File{Decls: c.top}
+	role := &ast.BinaryExpr{Op: token.AND, X: ast.NewSel(ast.NewIdent(PackageName), c.role), Y: body}
+	f.Decls = append(f.Decls, &ast.Field{Label: ast.NewString(c.name), Value: role})
+	// A legacy template tolerates an import it never uses; the converted
+	// file is compiled whole, which does not.
+	used := selectorRoots(f)
 	paths := make([]string, 0, len(c.imports))
-	for p := range c.imports {
-		paths = append(paths, p)
+	for p, s := range c.imports {
+		if used[importName(s)] {
+			paths = append(paths, p)
+		}
 	}
 	sort.Strings(paths)
 	var imports strings.Builder
@@ -134,9 +148,6 @@ func (c *legacyConverter) file(body *ast.StructLit) (string, error) {
 		imports.WriteString(strconv.Quote(p) + "\n")
 	}
 	imports.WriteString(")\n\n")
-	f := &ast.File{Decls: c.top}
-	role := &ast.BinaryExpr{Op: token.AND, X: ast.NewSel(ast.NewIdent(PackageName), c.role), Y: body}
-	f.Decls = append(f.Decls, &ast.Field{Label: ast.NewString(c.name), Value: role})
 	bs, err := format.Node(f)
 	if err != nil {
 		return "", err
@@ -149,6 +160,50 @@ func (c *legacyConverter) file(body *ast.StructLit) (string, error) {
 		return "", fmt.Errorf("write %s: %w", c.name, err)
 	}
 	return string(out), nil
+}
+
+// readsWholeParameter is whether n reads parameter other than through one
+// of its fields.
+func readsWholeParameter(n ast.Node) bool {
+	found := false
+	astutil.Apply(n, func(c astutil.Cursor) bool {
+		id, ok := c.Node().(*ast.Ident)
+		if !ok || id.Name != "parameter" {
+			return !found
+		}
+		switch p := c.Parent().Node().(type) {
+		case *ast.Field:
+			if p.Label == ast.Label(id) {
+				return true
+			}
+		case *ast.SelectorExpr:
+			if p.X == ast.Expr(id) || p.Sel == ast.Label(id) {
+				return true
+			}
+		case *ast.IndexExpr:
+			if p.X == ast.Expr(id) {
+				return true
+			}
+		}
+		found = true
+		return false
+	}, nil)
+	return found
+}
+
+// selectorRoots are the names n reads a selector from, x of x.y: the
+// packages it uses among them.
+func selectorRoots(n ast.Node) map[string]bool {
+	out := map[string]bool{}
+	ast.Walk(n, func(n ast.Node) bool {
+		if s, ok := n.(*ast.SelectorExpr); ok {
+			if id, ok := s.X.(*ast.Ident); ok {
+				out[id.Name] = true
+			}
+		}
+		return true
+	}, nil)
+	return out
 }
 
 func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*ast.StructLit, error) {
@@ -203,18 +258,25 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 		add(f.path, e)
 	}
 
+	hasParameter := false
 	for _, d := range tmpl.Elts {
 		if f, ok := d.(*ast.Field); ok && labelName(f.Label) == "parameter" {
+			hasParameter = true
 			if !namedParameters(f.Value) {
 				c.wholeType, c.wholeDoc = f.Value, docText(f)
 				continue
 			}
-			p, err := legacyParams(f.Value)
+			p, _, err := legacyParams(f.Value)
 			if err != nil {
 				return nil, err
 			}
 			c.whole = wholeParams(p)
 		}
+	}
+	// Undeclared, parameter is whatever users set: read whole, it is a
+	// whole parameter open to anything.
+	if !hasParameter && readsWholeParameter(tmpl) {
+		c.wholeType = &ast.StructLit{Elts: []ast.Decl{&ast.Ellipsis{}}}
 	}
 	c.rewriteReads(tmpl)
 	if err := dropUnofferedGuards(c.role, tmpl); err != nil {
@@ -374,11 +436,12 @@ func (c *legacyConverter) template(elts []ast.Decl, top bool) ([]ast.Decl, *ast.
 			switch {
 			case label == "parameter" && top && c.wholeType != nil:
 			case label == "parameter" && top:
-				p, err := legacyParams(x.Value)
+				p, defs, err := legacyParams(x.Value)
 				if err != nil {
 					return nil, nil, err
 				}
 				params = p
+				c.top = append(c.top, defs...)
 			case strings.HasPrefix(label, "#") && top:
 				c.top = append(c.top, x)
 			case program:
@@ -428,10 +491,23 @@ func (c *legacyConverter) member(x *ast.Field, label string, isIdent, top bool) 
 	case !isIdent || x.Constraint != token.ILLEGAL:
 		return nil, fmt.Errorf("helper field %s: a let needs a plain name", label)
 	}
-	l := &ast.LetClause{Ident: ast.NewIdent(label), Expr: x.Value}
-	ast.SetComments(l, ast.Comments(x))
-	c.lets = append(c.lets, l)
+	c.lets = addLet(c.lets, x)
 	return nil, nil
+}
+
+// addLet adds field f to decls as a let of its name: a field declared again
+// unifies with the let it already is, as its declarations would.
+func addLet(decls []ast.Decl, f *ast.Field) []ast.Decl {
+	name := labelName(f.Label)
+	for _, d := range decls {
+		if l, ok := d.(*ast.LetClause); ok && l.Ident.Name == name {
+			l.Expr = &ast.BinaryExpr{Op: token.AND, X: l.Expr, Y: f.Value}
+			return decls
+		}
+	}
+	l := &ast.LetClause{Ident: ast.NewIdent(name), Expr: f.Value}
+	ast.SetComments(l, ast.Comments(f))
+	return append(decls, l)
 }
 
 // referenced are the names n reads: identifiers other than field labels and
@@ -597,9 +673,7 @@ func (c *legacyConverter) liftTypeHelpers(params *ast.StructLit, routed []ast.De
 	var out []ast.Decl
 	for _, d := range routed {
 		if f, ok := d.(*ast.Field); ok && lift[labelName(f.Label)] && f.Constraint == token.ILLEGAL {
-			l := &ast.LetClause{Ident: ast.NewIdent(labelName(f.Label)), Expr: f.Value}
-			ast.SetComments(l, ast.Comments(f))
-			c.top = append(c.top, l)
+			c.top = addLet(c.top, f)
 			continue
 		}
 		out = append(out, d)
@@ -671,6 +745,12 @@ func wrapOutputs(elts []ast.Decl, resource string) ([]ast.Decl, error) {
 		case *ast.CommentGroup, *ast.LetClause:
 			out = append(out, d)
 		case *ast.Field:
+			// A hidden field or #definition is a helper the outputs read,
+			// not one of them: the controller renders regular fields only.
+			if name, isIdent, _ := ast.LabelName(x.Label); isIdent && (strings.HasPrefix(name, "_") || strings.HasPrefix(name, "#")) {
+				out = append(out, d)
+				continue
+			}
 			f := *x
 			f.Value = &ast.StructLit{Elts: []ast.Decl{&ast.Field{Label: ast.NewIdent(resource), Value: x.Value}}}
 			out = append(out, &f)
@@ -692,22 +772,112 @@ func wrapOutputs(elts []ast.Decl, resource string) ([]ast.Decl, error) {
 }
 
 // legacyParams writes a parameter struct, one namedParameters accepts, as
-// named parameters.
-func legacyParams(v ast.Expr) (*ast.StructLit, error) {
+// named parameters, and returns the #definitions it declares apart: types
+// the parameters share, which the file declares at its top.
+func legacyParams(v ast.Expr) (*ast.StructLit, []ast.Decl, error) {
 	out := &ast.StructLit{}
+	var defs []ast.Decl
+	siblingReads(v.(*ast.StructLit))
 	for _, d := range v.(*ast.StructLit).Elts {
 		switch x := d.(type) {
 		case *ast.CommentGroup:
 			out.Elts = append(out.Elts, d)
 		case *ast.Field:
+			if name, isIdent, _ := ast.LabelName(x.Label); isIdent && strings.HasPrefix(name, "#") {
+				defs = append(defs, x)
+				continue
+			}
 			p, err := legacyParam(x)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			out.Elts = append(out.Elts, p)
 		}
 	}
-	return out, nil
+	return out, defs, nil
+}
+
+// siblingReads rewrites each read of a parameter from inside the parameter
+// struct, as min in replicas: *min | int, as params.min.value: inside
+// params, min is the parameter's declaration. A field, let or comprehension
+// name of the same name nearer the read keeps it.
+func siblingReads(s *ast.StructLit) {
+	names := map[string]bool{}
+	for _, d := range s.Elts {
+		if f, ok := d.(*ast.Field); ok {
+			if name, isIdent, _ := ast.LabelName(f.Label); isIdent && !strings.HasPrefix(name, "#") {
+				names[name] = true
+			}
+		}
+	}
+	for _, d := range s.Elts {
+		if f, ok := d.(*ast.Field); ok {
+			f.Value = readsOf(f.Value, names).(ast.Expr)
+		}
+	}
+}
+
+// readsOf rewrites, under n, each name in names that nothing nearer
+// declares, as params.<name>.value.
+func readsOf(n ast.Node, names map[string]bool) ast.Node {
+	shadow := func(declared ...string) map[string]bool {
+		inner := map[string]bool{}
+		for k := range names {
+			inner[k] = true
+		}
+		for _, d := range declared {
+			delete(inner, d)
+		}
+		return inner
+	}
+	return astutil.Apply(n, func(c astutil.Cursor) bool {
+		switch x := c.Node().(type) {
+		case *ast.StructLit:
+			var declared []string
+			for _, d := range x.Elts {
+				switch d := d.(type) {
+				case *ast.Field:
+					if name, isIdent, _ := ast.LabelName(d.Label); isIdent {
+						declared = append(declared, name)
+					}
+				case *ast.LetClause:
+					declared = append(declared, d.Ident.Name)
+				}
+			}
+			for i, d := range x.Elts {
+				x.Elts[i] = readsOf(d, shadow(declared...)).(ast.Decl)
+			}
+			return false
+		case *ast.Field:
+			// A label is a declaration, not a read.
+			x.Value = readsOf(x.Value, names).(ast.Expr)
+			return false
+		case *ast.Comprehension:
+			var declared []string
+			for _, cl := range x.Clauses {
+				if f, ok := cl.(*ast.ForClause); ok {
+					if f.Key != nil {
+						declared = append(declared, f.Key.Name)
+					}
+					declared = append(declared, f.Value.Name)
+				}
+			}
+			inner := shadow(declared...)
+			for i, cl := range x.Clauses {
+				x.Clauses[i] = readsOf(cl, inner).(ast.Clause)
+			}
+			x.Value = readsOf(x.Value, inner).(ast.Expr)
+			return false
+		case *ast.SelectorExpr:
+			x.X = readsOf(x.X, names).(ast.Expr)
+			return false
+		case *ast.Ident:
+			if names[x.Name] {
+				c.Replace(ast.NewSel(ast.NewSel(ast.NewIdent("params"), x.Name), "value"))
+			}
+		}
+		return true
+	}, nil)
 }
 
 // legacyParam writes one parameter: x?: T optional, x: *d | T defaulted,
@@ -807,10 +977,6 @@ func splitDefault(v ast.Expr) (ast.Expr, ast.Expr) {
 	for _, a := range alts {
 		if u, ok := a.(*ast.UnaryExpr); ok && u.Op == token.MUL && def == nil {
 			def = u.X
-			// The default is one of the values the type allows.
-			if _, isLit := u.X.(*ast.BasicLit); isLit {
-				rest = append(rest, u.X)
-			}
 			continue
 		}
 		rest = append(rest, a)
@@ -818,11 +984,38 @@ func splitDefault(v ast.Expr) (ast.Expr, ast.Expr) {
 	if def == nil || len(rest) == 0 {
 		return v, nil
 	}
+	// The default is one of the values the type allows: one of its shapes,
+	// unless the others already allow it.
+	if !allows(rest, def) {
+		rest = append([]ast.Expr{def}, rest...)
+	}
 	typ := rest[0]
 	for _, r := range rest[1:] {
 		typ = &ast.BinaryExpr{Op: token.OR, X: typ, Y: r}
 	}
 	return typ, def
+}
+
+// allows is whether one of alts, written alone, takes def. A shape CUE
+// cannot evaluate alone, such as one reading a #definition, is taken as not
+// allowing it, which keeps def in the type.
+func allows(alts []ast.Expr, def ast.Expr) bool {
+	if _, isLit := def.(*ast.BasicLit); isLit {
+		// A literal default stays one of the values the type lists, as
+		// "x" in *"x" | "y".
+		return false
+	}
+	ctx := cuecontext.New()
+	d := ctx.BuildExpr(def)
+	if d.Err() != nil {
+		return false
+	}
+	for _, a := range alts {
+		if t := ctx.BuildExpr(a); t.Err() == nil && t.Unify(d).Validate(cue.Concrete(true)) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // status writes a legacy status's programs as the role's status: each a

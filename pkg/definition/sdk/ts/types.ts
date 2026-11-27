@@ -56,6 +56,8 @@ export interface Common extends Base {
 export interface Component extends Common {
   podDisruptive?: boolean;
   workload: Workload;
+  /** errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads. */
+  errors?: Expr<Array<string>>;
 }
 
 export interface ComponentContext extends AppIdentity, DeliveryIdentity, ClusterIdentity, ComponentIdentity, PublishedContext {
@@ -133,6 +135,8 @@ export interface Policy extends Base {
   /** enabled, if given, decides whether an Application-scoped policy applies. */
   enabled?: Expr<boolean>;
   output?: Record<string, unknown>;
+  /** outputs are the resources a policy reading context.artifacts renders beside output. */
+  outputs?: Outputs;
   /** ctx is the shape of what output.ctx sets, read as context.custom. */
   ctx?: Record<string, unknown>;
   status?: Status;
@@ -210,6 +214,7 @@ export interface Trait extends Common {
   workloadRefPath?: string;
   patch?: Record<string, unknown>;
   patchOutputs?: Record<string, Record<string, unknown>>;
+  /** errors are why the trait refuses what a user set, in its own words. Last, so it publishes after patch, which it reads. */
   errors?: Expr<Array<string>>;
 }
 

@@ -18,11 +18,13 @@ export interface ComponentDefinition extends RoleDefinition {
   status?: unknown;
   podDisruptive?: unknown;
   workload?: unknown;
+  /** errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads. */
+  errors?: unknown;
 }
 
 /** defineComponent publishes a component definition. */
 export function defineComponent(d: ComponentDefinition): string {
-  return publishRole("component", d, ["description", "alias", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "workload"]);
+  return publishRole("component", d, ["description", "alias", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "workload", "errors"]);
 }
 
 /** TraitDefinition is a trait definition: its schema's fields, built like a spec. */
@@ -47,6 +49,7 @@ export interface TraitDefinition extends RoleDefinition {
   workloadRefPath?: unknown;
   patch?: unknown;
   patchOutputs?: unknown;
+  /** errors are why the trait refuses what a user set, in its own words. Last, so it publishes after patch, which it reads. */
   errors?: unknown;
 }
 
@@ -74,6 +77,8 @@ export interface PolicyDefinition extends RoleDefinition {
   /** enabled, if given, decides whether an Application-scoped policy applies. */
   enabled?: unknown;
   output?: unknown;
+  /** outputs are the resources a policy reading context.artifacts renders beside output. */
+  outputs?: unknown;
   /** ctx is the shape of what output.ctx sets, read as context.custom. */
   ctx?: unknown;
   status?: unknown;
@@ -81,7 +86,7 @@ export interface PolicyDefinition extends RoleDefinition {
 
 /** definePolicy publishes a policy definition. */
 export function definePolicy(d: PolicyDefinition): string {
-  return publishRole("policy", d, ["description", "alias", "labels", "annotations", "params", "parameter", "attributes", "manageHealthCheck", "scope", "global", "priority", "enabled", "output", "ctx", "status"]);
+  return publishRole("policy", d, ["description", "alias", "labels", "annotations", "params", "parameter", "attributes", "manageHealthCheck", "scope", "global", "priority", "enabled", "output", "outputs", "ctx", "status"]);
 }
 
 /** WorkflowStepDefinition is a workflow-step definition: its schema's fields, built like a spec. */
