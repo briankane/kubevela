@@ -36,6 +36,7 @@ impl<T> TypeOf<T> {
 }
 
 /// of declares a parameter of a type KubeVela supplies, such as HTTP_GET_TYPE.
+#[track_caller]
 pub fn of<T>(ty: TypeOf<T>) -> Param<T> {
     Param::of(ty.cue)
 }

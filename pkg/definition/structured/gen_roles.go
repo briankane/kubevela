@@ -335,7 +335,7 @@ func GenerateRsRoles() (string, error) {
 			}
 			fmt.Fprintf(&b, "    pub %s: Field,\n", rsName(f.name))
 		}
-		fmt.Fprintf(&b, "}\n\nimpl %s<'_> {\n    /// publish is the document the engine reads.\n    pub fn publish(self) -> String {\n", r.name)
+		fmt.Fprintf(&b, "}\n\nimpl %s<'_> {\n    /// publish is the document the engine reads.\n    #[track_caller]\n    pub fn publish(self) -> String {\n", r.name)
 		fmt.Fprintf(&b, "        publish_role(%q, self.name, self.imports, self.helpers, self.with, self.more, vec![\n", r.kind)
 		for _, f := range r.fields {
 			fmt.Fprintf(&b, "            (%q, self.%s),\n", f.name, rsName(f.name))

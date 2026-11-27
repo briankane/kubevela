@@ -31,6 +31,7 @@ pub struct ComponentDefinition<'a> {
 
 impl ComponentDefinition<'_> {
     /// publish is the document the engine reads.
+    #[track_caller]
     pub fn publish(self) -> String {
         publish_role("component", self.name, self.imports, self.helpers, self.with, self.more, vec![
             ("description", self.description),
@@ -83,6 +84,7 @@ pub struct TraitDefinition<'a> {
 
 impl TraitDefinition<'_> {
     /// publish is the document the engine reads.
+    #[track_caller]
     pub fn publish(self) -> String {
         publish_role("trait", self.name, self.imports, self.helpers, self.with, self.more, vec![
             ("description", self.description),
@@ -140,6 +142,7 @@ pub struct PolicyDefinition<'a> {
 
 impl PolicyDefinition<'_> {
     /// publish is the document the engine reads.
+    #[track_caller]
     pub fn publish(self) -> String {
         publish_role("policy", self.name, self.imports, self.helpers, self.with, self.more, vec![
             ("description", self.description),
@@ -187,6 +190,7 @@ pub struct WorkflowStepDefinition<'a> {
 
 impl WorkflowStepDefinition<'_> {
     /// publish is the document the engine reads.
+    #[track_caller]
     pub fn publish(self) -> String {
         publish_role("workflow-step", self.name, self.imports, self.helpers, self.with, self.more, vec![
             ("description", self.description),
@@ -229,6 +233,7 @@ pub struct SourceDefinition<'a> {
 
 impl SourceDefinition<'_> {
     /// publish is the document the engine reads.
+    #[track_caller]
     pub fn publish(self) -> String {
         publish_role("source", self.name, self.imports, self.helpers, self.with, self.more, vec![
             ("description", self.description),

@@ -59,6 +59,8 @@ pub enum Value {
     Carried(String, Box<Value>),
     /// A field's value with the field's doc comment.
     Noted(String, Box<Value>),
+    /// A value with where the author's code made it, when origins are on.
+    At(String, Box<Value>),
 }
 
 /// IntoValue is anything with a document form.
@@ -133,21 +135,22 @@ value_from!(&str, String, bool, i32, i64, f64);
 /// written as is: any field of it reads further, and it goes wherever a value
 /// of any type does.
 #[derive(Clone, Debug)]
-pub struct Cue(pub String);
+pub struct Cue(pub String, pub(crate) Option<String>);
 
 impl Cue {
     /// get reads the field at keys: one key, or an array of them, one inside
     /// the next: get(["spec", "template"]).
+    #[track_caller]
     pub fn get(&self, keys: impl Keys) -> Cue {
-        Cue(keys.keys().iter().fold(self.0.clone(), |p, k| selector(&p, k)))
+        Cue(keys.keys().iter().fold(self.0.clone(), |p, k| selector(&p, k)), origin())
     }
     /// is_set is whether the value is set.
     pub fn is_set(&self) -> Cue {
-        Cue(format!("({} != _|_)", self.0))
+        Cue(format!("({} != _|_)", self.0), None)
     }
     /// is_unset is whether the value is not set.
     pub fn is_unset(&self) -> Cue {
-        Cue(format!("({} == _|_)", self.0))
+        Cue(format!("({} == _|_)", self.0), None)
     }
 }
 
@@ -168,7 +171,10 @@ impl<const N: usize> Keys for [&str; N] {
 
 impl IntoValue for Cue {
     fn into_value(self) -> Value {
-        Value::Cue(self.0)
+        match self.1 {
+            Some(at) => Value::At(at, Box::new(Value::Cue(self.0))),
+            None => Value::Cue(self.0),
+        }
     }
 }
 
@@ -188,7 +194,7 @@ impl<T> Ref<T> {
     /// get reads the field at keys inside the value, of a type the SDK does
     /// not know.
     pub fn get(&self, keys: impl Keys) -> Cue {
-        Cue(self.cue.clone()).get(keys)
+        Cue(self.cue.clone(), None).get(keys)
     }
     /// optional is a reference to a value that may be unset.
     pub fn optional(cue: impl Into<String>) -> Self {
@@ -395,18 +401,39 @@ pub trait With: IntoValue + Sized {
 impl<T: IntoValue> With for T {}
 
 /// p reads a parameter's value.
+#[track_caller]
 pub fn p(name: &str) -> Cue {
-    Cue(selector("params", name) + ".value")
+    Cue(selector("params", name) + ".value", origin())
+}
+
+/// ORIGINS_ENV turns origins on: each parameter, read, call and definition
+/// carries "$at", where the author's code made it, so a refusal names the
+/// line. Off, a document is the same from every language.
+pub const ORIGINS_ENV: &str = "VELA_ORIGINS";
+
+/// origin is the caller's file and line, when origins are on.
+#[track_caller]
+pub(crate) fn origin() -> Option<String> {
+    let at = std::panic::Location::caller();
+    std::env::var_os(ORIGINS_ENV).filter(|v| !v.is_empty()).map(|_| format!("{}:{}", at.file(), at.line()))
+}
+
+/// with_origin is v carrying at, when there is one.
+fn with_origin(v: Value, at: Option<String>) -> Value {
+    match at {
+        Some(at) => Value::At(at, Box::new(v)),
+        None => v,
+    }
 }
 
 /// ctx reads the context.
 pub fn ctx() -> Cue {
-    Cue("context".to_string())
+    Cue("context".to_string(), None)
 }
 
 /// cue is CUE written as is, read further like any reference.
 pub fn cue(src: &str) -> Cue {
-    Cue(src.to_string())
+    Cue(src.to_string(), None)
 }
 
 /// If is the key of fields present when cond holds.
@@ -419,7 +446,7 @@ static LOOP_VARS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsiz
 /// loop_var is a variable of a loop, named once the document is whole, as
 /// name_loop_vars names it.
 fn loop_var(kind: &str) -> Cue {
-    Cue(format!("~~{kind}{}~~", LOOP_VARS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1))
+    Cue(format!("~~{kind}{}~~", LOOP_VARS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1), None)
 }
 
 /// name_loop_vars names each loop variable in doc by its kind and the order
@@ -569,25 +596,25 @@ pub fn Let(name: &str) -> String {
 
 /// eq and ne compare any two values.
 pub fn eq(a: impl IntoValue, b: impl IntoValue) -> Cue {
-    Cue(format!("({} == {})", cue_of(a), cue_of(b)))
+    Cue(format!("({} == {})", cue_of(a), cue_of(b)), None)
 }
 pub fn ne(a: impl IntoValue, b: impl IntoValue) -> Cue {
-    Cue(format!("({} != {})", cue_of(a), cue_of(b)))
+    Cue(format!("({} != {})", cue_of(a), cue_of(b)), None)
 }
 
 /// not, and and or combine conditions.
 pub fn not(a: impl IntoValue) -> Cue {
-    Cue(format!("!({})", cue_of(a)))
+    Cue(format!("!({})", cue_of(a)), None)
 }
 pub fn and(a: impl IntoValue, b: impl IntoValue) -> Cue {
-    Cue(format!("({} && {})", cue_of(a), cue_of(b)))
+    Cue(format!("({} && {})", cue_of(a), cue_of(b)), None)
 }
 pub fn or(a: impl IntoValue, b: impl IntoValue) -> Cue {
-    Cue(format!("({} || {})", cue_of(a), cue_of(b)))
+    Cue(format!("({} || {})", cue_of(a), cue_of(b)), None)
 }
 
 fn binary(op: &str, a: impl IntoValue, b: impl IntoValue) -> Cue {
-    Cue(format!("({} {op} {})", cue_of(a), cue_of(b)))
+    Cue(format!("({} {op} {})", cue_of(a), cue_of(b)), None)
 }
 
 /// gt, ge, lt and le compare numbers.
@@ -630,17 +657,17 @@ pub fn div(a: impl IntoValue, b: impl IntoValue) -> Cue {
 
 /// neg is -a.
 pub fn neg(a: impl IntoValue) -> Cue {
-    Cue(format!("-{}", cue_of(a)))
+    Cue(format!("-{}", cue_of(a)), None)
 }
 
 /// len is the length of a string, list or object.
 pub fn len(x: impl IntoValue) -> Cue {
-    Cue(format!("len({})", cue_of(x)))
+    Cue(format!("len({})", cue_of(x)), None)
 }
 
 /// at is the element i of a list, or the field i of an object.
 pub fn at(x: impl IntoValue, i: impl IntoValue) -> Cue {
-    Cue(format!("{}[{}]", cue_of(x), cue_of(i)))
+    Cue(format!("{}[{}]", cue_of(x), cue_of(i)), None)
 }
 
 /// field_at is the field at path of v, a value that is not a reference,
@@ -655,7 +682,7 @@ pub fn field_at(v: Value, path: &[&str]) -> Cue {
             out += &format!("[{}]", quote(p));
         }
     }
-    Cue(out)
+    Cue(out, None)
 }
 
 /// field! is the field at the path of its first argument.
@@ -669,7 +696,7 @@ macro_rules! field {
 /// first_of_values is the first of values present: only_if(c, v) is
 /// present only when c holds; first_of! takes them as arguments.
 pub fn first_of_values(values: Vec<Value>) -> Cue {
-    Cue(format!("{}[0]", cue_of(Value::List(values))))
+    Cue(format!("{}[0]", cue_of(Value::List(values))), None)
 }
 
 /// first_of! is the first of its arguments present.
@@ -682,7 +709,7 @@ macro_rules! first_of {
 
 /// std_call is the standard library function name called with args.
 pub fn std_call(name: &str, args: Vec<Value>) -> Cue {
-    Cue(format!("{name}({})", args.into_iter().map(cue_of).collect::<Vec<_>>().join(", ")))
+    Cue(format!("{name}({})", args.into_iter().map(cue_of).collect::<Vec<_>>().join(", ")), None)
 }
 
 /// Action is a function of a package: what it takes, P, and returns, R.
@@ -767,14 +794,14 @@ impl<R, RR> CallResult<R, RR> {
     }
     /// get reads the field at keys of the call.
     pub fn get(&self, keys: impl Keys) -> Cue {
-        Cue(self.name.clone()).get(keys)
+        Cue(self.name.clone(), None).get(keys)
     }
     /// is_set and is_unset are whether the field holding the call is set.
     pub fn is_set(&self) -> Cue {
-        Cue(self.name.clone()).is_set()
+        Cue(self.name.clone(), None).is_set()
     }
     pub fn is_unset(&self) -> Cue {
-        Cue(self.name.clone()).is_unset()
+        Cue(self.name.clone(), None).is_unset()
     }
 }
 
@@ -793,19 +820,22 @@ impl<R, RR> IntoValue for CallResult<R, RR> {
 }
 
 /// call is a package function called with params: list its package in imports.
+#[track_caller]
 pub fn call<P: IntoValue, R, RR>(action: Action<P, R, RR>, params: P) -> Value {
-    all!(cue(action.action), obj! {"$params" => params})
+    with_origin(all!(cue(action.action), obj! {"$params" => params}), origin())
 }
 
 /// Param declares a parameter of type T; its modifiers each return a new one.
 pub struct Param<T> {
     pub(crate) decl: Vec<(String, Value)>,
+    at: Option<String>,
     _t: PhantomData<fn() -> T>,
 }
 
 impl<T> Param<T> {
+    #[track_caller]
     pub(crate) fn of(ty: &str) -> Self {
-        Param { decl: vec![("type".to_string(), Value::Cue(ty.to_string()))], _t: PhantomData }
+        Param { decl: vec![("type".to_string(), Value::Cue(ty.to_string()))], at: origin(), _t: PhantomData }
     }
     fn with(mut self, key: &str, v: Value) -> Self {
         self.decl.push((key.to_string(), v));
@@ -866,6 +896,9 @@ impl<T> IntoValue for Param<T> {
         if required {
             decl.push(("required".to_string(), Value::Bool(true)));
         }
+        if let Some(at) = self.at {
+            decl.push(("$at".to_string(), Value::Str(at)));
+        }
         Value::Obj(decl)
     }
 }
@@ -874,22 +907,28 @@ impl<T> IntoValue for Param<T> {
 pub mod t {
     use super::{Param, Value};
 
+    #[track_caller]
     pub fn string() -> Param<String> {
         Param::of("string")
     }
+    #[track_caller]
     pub fn int() -> Param<i64> {
         Param::of("int")
     }
+    #[track_caller]
     pub fn bool() -> Param<bool> {
         Param::of("bool")
     }
+    #[track_caller]
     pub fn number() -> Param<f64> {
         Param::of("number")
     }
     /// one_of declares a string parameter of one of values.
+    #[track_caller]
     pub fn one_of(values: &[&str]) -> Param<String> {
         Param::of(&values.iter().map(|v| super::quote(v)).collect::<Vec<_>>().join(" | "))
     }
+    #[track_caller]
     pub fn list<T>(elem: Param<T>) -> Param<Vec<T>> {
         let ty = match &elem.decl[0].1 {
             Value::Cue(s) => s.clone(),
@@ -900,6 +939,7 @@ pub mod t {
     pub use crate::typed::of;
 
     /// cue declares a parameter of a CUE type the SDK has no Rust type for.
+    #[track_caller]
     pub fn cue(src: &str) -> Param<Value> {
         Param::of(src)
     }
@@ -912,8 +952,9 @@ pub fn raw_param(src: &str) -> Cue {
 
 /// param_of declares a parameter of the type t: a type, a def or an object
 /// of types.
+#[track_caller]
 pub fn param_of(t: impl IntoValue) -> Param<Value> {
-    Param { decl: vec![("type".to_string(), t.into_value())], _t: PhantomData }
+    Param { decl: vec![("type".to_string(), t.into_value())], at: origin(), _t: PhantomData }
 }
 
 /// decl declares parameters: each value a Param, or a parameter declared
@@ -951,6 +992,7 @@ impl<T: IntoValue> From<T> for Field {
 
 /// publish_role is the document of a definition of kind: its spec is the
 /// fields set and then more, unified with with.
+#[track_caller]
 pub fn publish_role(kind: &str, name: &str, imports: Vec<&str>, helpers: Option<Value>, with: Vec<Value>, more: Value, fields: Vec<(&str, Field)>) -> String {
     let mut spec: Vec<(String, Value)> = fields.into_iter().filter_map(|(k, Field(v))| v.map(|v| (k.to_string(), v))).collect();
     if let Value::Obj(kvs) = more {
@@ -968,7 +1010,9 @@ pub fn publish_role(kind: &str, name: &str, imports: Vec<&str>, helpers: Option<
 
 impl Def<'_> {
     /// publish is the document the engine reads.
+    #[track_caller]
     pub fn publish(self) -> String {
+        let at = origin();
         let mut doc = vec![
             ("kind".to_string(), self.kind.into_value()),
             ("name".to_string(), self.name.into_value()),
@@ -978,6 +1022,9 @@ impl Def<'_> {
             doc.push(("helpers".to_string(), h));
         }
         doc.push(("spec".to_string(), self.spec));
+        if let Some(at) = at {
+            doc.push(("$at".to_string(), Value::Str(at)));
+        }
         name_loop_vars(&to_json(&Value::Obj(doc)))
     }
 }
@@ -991,7 +1038,7 @@ pub(crate) fn selector(path: &str, key: &str) -> String {
 pub(crate) fn cue_of(v: impl IntoValue) -> String {
     match v.into_value() {
         Value::Cue(s) => s,
-        Value::When(_, inner) | Value::Noted(_, inner) => cue_of(*inner),
+        Value::When(_, inner) | Value::Noted(_, inner) | Value::At(_, inner) => cue_of(*inner),
         Value::List(xs) => {
             // A list holding a loop or a conditional element is a document.
             let loops = xs.iter().any(|x| matches!(x, Value::Loop(..) | Value::When(..) | Value::Carried(..)));
@@ -1037,6 +1084,12 @@ pub fn to_json(v: &Value) -> String {
         Value::Str(s) => quote(s),
         Value::Cue(s) => format!("{{\"$cue\":{}}}", quote(s)),
         Value::When(_, inner) | Value::Noted(_, inner) => to_json(inner),
+        // An origin is a field of the object it is on; a scalar has none.
+        Value::At(at, inner) => match to_json(inner) {
+            s if s == "{}" => format!("{{\"$at\":{}}}", quote(at)),
+            s if s.starts_with('{') => format!("{},\"$at\":{}}}", &s[..s.len() - 1], quote(at)),
+            s => s,
+        },
         Value::Loop(true, clauses, body) => format!("{{{}:{}}}", quote(&format!("${}", clauses.join(" "))), to_json(body)),
         Value::Loop(false, ..) | Value::Carried(..) => format!("[{}]", to_json(&list_element(v))),
         Value::List(xs) => format!("[{}]", xs.iter().map(|x| to_json(&list_element(x))).collect::<Vec<_>>().join(",")),
@@ -1208,7 +1261,7 @@ pub fn status_schema() -> Cue {
 /// or_else is v when it is set, otherwise d.
 pub fn or_else(v: impl IntoValue, d: impl IntoValue) -> Cue {
     let src = cue_of(v);
-    Cue(format!("[if {src} != _|_ {{{src}}}, {}][0]", cue_of(d)))
+    Cue(format!("[if {src} != _|_ {{{src}}}, {}][0]", cue_of(d)), None)
 }
 
 /// local reads the let or for variable, or the field, name.
@@ -1219,13 +1272,13 @@ pub fn local(name: &str) -> Cue {
 /// def is the definition name: a schema a definition declares for its own
 /// use, no part of what it renders. A key as well as a value.
 pub fn def(name: &str) -> Cue {
-    Cue(format!("#{name}"))
+    Cue(format!("#{name}"), None)
 }
 
 /// hidden is the hidden field name: a value a definition keeps for its own
 /// use, no part of what it renders. A key as well as a value.
 pub fn hidden(name: &str) -> Cue {
-    Cue(format!("_{name}"))
+    Cue(format!("_{name}"), None)
 }
 
 impl std::fmt::Display for Cue {

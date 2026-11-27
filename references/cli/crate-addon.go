@@ -17,6 +17,7 @@ limitations under the License.
 package cli
 
 import (
+	"fmt"
 	"io"
 	"os"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/spf13/cobra"
 
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -56,6 +58,9 @@ func NewCrateAddonCommand(_ common.Args, ioStreams cmdutil.IOStreams) *cobra.Com
 				return err
 			}
 			if err := pkgaddon.WriteDocumentDir(data, args[1]); err != nil {
+				if at := structured.AtOf(err); at != "" {
+					return fmt.Errorf("%s: %w", at, err)
+				}
 				return err
 			}
 			ioStreams.Infof("wrote addon to %s\n", args[1])
