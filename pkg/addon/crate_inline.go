@@ -39,8 +39,8 @@ import (
 // per group (the same fs.FS type the external OCI fetch path builds), and
 // parses each group as an inline crate -- read from the addon's own bundled
 // files via reader, no registry, no fetch. Every immediate subdirectory of
-// crates/ is expected to be an inline crate; one with no _crate.cue at
-// its root is a packaging mistake, not a legitimately-unrelated folder,
+// crates/ is expected to be an inline crate; one with no _crate.cue,
+// crate.json or crate.cue at its root is a packaging mistake, not a legitimately-unrelated folder,
 // so it fails --the same way the external path's ParseCrate/
 // ParseCrateDir already fails loudly on a tree missing _crate.cue.
 //
@@ -89,9 +89,12 @@ func readInlineCratesDir(a *InstallPackage, reader AsyncReader, items []Item, ro
 
 	for _, name := range order {
 		fsys := groups[name]
-		if _, ok := fsys["_crate.cue"]; !ok {
-			return fmt.Errorf("crates/%s: missing _crate.cue; every directory directly under "+
-				"crates/ must be an inline crate (external references belong in "+
+		_, tree := fsys["_crate.cue"]
+		_, doc := fsys[crate.DocumentFileName]
+		_, cueDoc := fsys[crate.CUEFileName]
+		if !tree && !doc && !cueDoc {
+			return fmt.Errorf("crates/%s: missing _crate.cue, crate.json or crate.cue; every directory "+
+				"directly under crates/ must be an inline crate (external references belong in "+
 				"crates/_imports.cue instead)", name)
 		}
 		parsed, err := crate.ParseCrate(fsys)

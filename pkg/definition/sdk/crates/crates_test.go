@@ -33,10 +33,15 @@ import (
 	"cuelang.org/go/cue/token"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 
+	"github.com/oam-dev/kubevela/pkg/addon"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	craterender "github.com/oam-dev/kubevela/pkg/crate/service"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
+	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/registry/component"
 )
 
 func TestMain(m *testing.M) {
@@ -383,4 +388,48 @@ func renderedAddon(t *testing.T, doc []byte) string {
 		out = append(out, rendered(t, c))
 	}
 	return strings.Join(out, "\n---\n")
+}
+
+// The addon written with the SDK is an addon: written out as a directory,
+// it loads as the controller loads one, and installs acme-web with its args
+// as the install values.
+func TestAddonFromSDK(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableCrateComponent, true)
+	dir := filepath.Join(t.TempDir(), "acme-web")
+	require.NoError(t, addon.WriteDocumentDir(goDocument(t, true), dir))
+
+	param, err := os.ReadFile(filepath.Join(dir, addon.GlobalParameterFileName))
+	require.NoError(t, err)
+	require.Equal(t, `parameter: {
+	// +usage=The team that owns the platform
+	team: *"platform" | string
+	// +usage=The service tier
+	tier: *"standard" | string
+}
+`, string(param))
+
+	reader := component.NewLocalReader(dir, "acme-web")
+	metas, err := reader.ListAddonMeta()
+	require.NoError(t, err)
+	meta := metas["acme-web"]
+	pkg, err := addon.GetInstallPackageFromReader(reader, &meta, &addon.UIData{Meta: addon.Meta{Name: "acme-web"}})
+	require.NoError(t, err)
+	require.Len(t, pkg.InlineCrates, 1)
+
+	comps, err := addon.RenderInlineCrateComponents(pkg, nil, nil, "vela-system", nil, map[string]interface{}{"team": "payments"})
+	require.NoError(t, err)
+	require.Len(t, comps, 1)
+	var props struct {
+		Objects []map[string]interface{} `json:"objects"`
+	}
+	require.NoError(t, json.Unmarshal(comps[0].Properties.Raw, &props))
+	var names []string
+	for _, o := range props.Objects {
+		names = append(names, o["kind"].(string)+"/"+o["metadata"].(map[string]interface{})["name"].(string))
+	}
+	require.Equal(t, []string{"Definition/acme-web-install", "SourceDefinition/acme-web-v2-enabled", "Application/crate-acme-web"}, names,
+		"the members the crate's Application renders with install ahead of it")
+	bs, err := json.Marshal(props.Objects[2])
+	require.NoError(t, err)
+	require.Contains(t, string(bs), `"name":"acme-web-install","properties":{"team":"payments"},"type":"acme-web-install"`)
 }
