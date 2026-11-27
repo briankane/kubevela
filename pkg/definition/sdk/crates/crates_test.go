@@ -30,6 +30,7 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/parser"
+	"cuelang.org/go/cue/token"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 
@@ -145,6 +146,11 @@ func sortedLines(c *crate.Crate) []string {
 func rendered(t *testing.T, doc []byte) string {
 	c, err := crate.ReadDocument(doc)
 	require.NoError(t, err)
+	return renderedCrate(t, c)
+}
+
+// renderedCrate is a crate as it installs.
+func renderedCrate(t *testing.T, c *crate.Crate) string {
 	app, err := craterender.RenderApplicationWith(c, "vela-system", nil, craterender.RenderOptions{Install: map[string]any{"team": "payments"}})
 	require.NoError(t, err)
 	out := canonical(t, map[string]any{"bootstrap": craterender.Bootstrap(c, "vela-system"), "application": app})
@@ -156,7 +162,8 @@ func rendered(t *testing.T, doc []byte) string {
 // cueKeys are the fields of a rendered crate holding CUE source.
 var cueKeys = map[string]bool{"body": true, "helpers": true, "template": true}
 
-// canonical is v with its CUE sources' struct fields in name order. A field's
+// canonical is v with its CUE sources' struct fields in name order, laid out
+// one way and without comments. A field's
 // order means nothing to CUE, and an SDK may publish a typed value's fields
 // in either its own order or by name.
 func canonical(t *testing.T, v any) any {
@@ -165,14 +172,32 @@ func canonical(t *testing.T, v any) any {
 		out := make(map[string]any, len(x))
 		for k, e := range x {
 			if s, ok := e.(string); ok && cueKeys[k] && s != "" {
-				f, err := parser.ParseFile(k, s, parser.ParseComments)
+				f, err := parser.ParseFile(k, s)
 				require.NoError(t, err, s)
 				ast.Walk(f, func(n ast.Node) bool {
-					if s, ok := n.(*ast.StructLit); ok {
-						sortFields(s.Elts)
+					switch x := n.(type) {
+					case *ast.StructLit:
+						sortFields(x.Elts)
+						// A struct written on one line or many is one value.
+						if x.Lbrace.IsValid() && len(x.Elts) > 0 {
+							for _, e := range x.Elts {
+								ast.SetRelPos(e, token.Newline)
+							}
+							x.Rbrace = token.Newline.Pos()
+						}
+					case *ast.Field:
+						// So is a field's whole value, bracketed or not.
+						if p, ok := x.Value.(*ast.ParenExpr); ok {
+							x.Value = p.X
+						}
 					}
 					return true
 				}, nil)
+				for _, d := range f.Decls {
+					if d.Pos().RelPos() == token.NewSection {
+						ast.SetRelPos(d, token.Newline)
+					}
+				}
 				src, err := format.Node(f)
 				require.NoError(t, err)
 				out[k] = string(src)
@@ -334,6 +359,16 @@ func TestCrateInEveryLanguage(t *testing.T) {
 			require.Equal(t, wantAddon, renderedAddon(t, doc(t, true)), "the addon")
 		})
 	}
+	// CUE has no SDK: its crate is crate.cue and the definition files it names.
+	t.Run("cue", func(t *testing.T) {
+		c, err := crate.ReadCUEFS(os.DirFS(acmeWeb))
+		require.NoError(t, err)
+		got := renderedCrate(t, c)
+		if d := os.Getenv("DUMP"); d != "" {
+			require.NoError(t, os.WriteFile(filepath.Join(d, "cue.json"), []byte(got), 0o600))
+		}
+		require.Equal(t, want, got)
+	})
 }
 
 // renderedAddon is an addon document with each crate rendered as it installs.

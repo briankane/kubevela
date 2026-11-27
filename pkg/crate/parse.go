@@ -44,6 +44,9 @@ func ParseCrate(fsys fs.FS) (*Crate, error) {
 	if _, err := fs.Stat(fsys, DocumentFileName); err == nil {
 		return ReadDocumentFS(fsys)
 	}
+	if _, err := fs.Stat(fsys, CUEFileName); err == nil {
+		return ReadCUEFS(fsys)
+	}
 	name, err := readCUEStringField(fsys, "_crate.cue", "crate")
 	if err != nil {
 		return nil, fmt.Errorf("parse crate: read crate name: %w", err)

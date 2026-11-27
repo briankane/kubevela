@@ -21,8 +21,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	pathpkg "path"
+	"strings"
+	"unicode"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
 	cuev1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
@@ -72,6 +76,93 @@ type LineDocument struct {
 type PackageDocument struct {
 	Name      string            `json:"name"`
 	Templates map[string]string `json:"templates"`
+}
+
+// CUEFileName is the crate document written in CUE: the same fields as
+// crate.json, with each definition and package file named by its path in the
+// crate tree. A definition file is a v2 definition as CUE writes one.
+const CUEFileName = "crate.cue"
+
+// cueDocument is crate.cue as it decodes: Document with files for members.
+type cueDocument struct {
+	Crate       string                   `json:"crate"`
+	Version     string                   `json:"version"`
+	Description string                   `json:"description,omitempty"`
+	Install     string                   `json:"install,omitempty"`
+	Auxiliary   []map[string]interface{} `json:"auxiliary,omitempty"`
+	Lines       []struct {
+		APIVersion string `json:"apiVersion"`
+		Enabled    *bool  `json:"enabled,omitempty"`
+		When       string `json:"when,omitempty"`
+		Packages   []struct {
+			Name  string   `json:"name"`
+			Files []string `json:"files"`
+		} `json:"packages,omitempty"`
+		Definitions []string                 `json:"definitions,omitempty"`
+		Resources   []map[string]interface{} `json:"resources,omitempty"`
+	} `json:"lines"`
+}
+
+// ReadCUEFS reads a crate tree holding crate.cue: the document it describes,
+// with every file it names read from fsys.
+func ReadCUEFS(fsys fs.FS) (*Crate, error) {
+	src, err := fs.ReadFile(fsys, CUEFileName)
+	if err != nil {
+		return nil, err
+	}
+	v := cuecontext.New().CompileBytes(src, cue.Filename(CUEFileName))
+	if err := v.Validate(cue.Concrete(true)); err != nil {
+		return nil, fmt.Errorf("read %s: %w", CUEFileName, err)
+	}
+	var in cueDocument
+	if err := v.Decode(&in); err != nil {
+		return nil, fmt.Errorf("read %s: %w", CUEFileName, err)
+	}
+	file := func(path string) (json.RawMessage, error) {
+		bs, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", CUEFileName, err)
+		}
+		return json.Marshal(string(bs))
+	}
+	doc := Document{Crate: in.Crate, Version: in.Version, Description: in.Description, Auxiliary: in.Auxiliary}
+	if in.Install != "" {
+		if doc.Install, err = file(in.Install); err != nil {
+			return nil, err
+		}
+	}
+	for _, l := range in.Lines {
+		line := LineDocument{APIVersion: l.APIVersion, Enabled: l.Enabled, Resources: l.Resources}
+		if l.When != "" {
+			if line.When, err = file(l.When); err != nil {
+				return nil, err
+			}
+		}
+		for _, p := range l.Packages {
+			pkg := PackageDocument{Name: p.Name, Templates: map[string]string{}}
+			for _, f := range p.Files {
+				bs, err := fs.ReadFile(fsys, f)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", CUEFileName, err)
+				}
+				pkg.Templates[pathpkg.Base(f)] = string(bs)
+			}
+			line.Packages = append(line.Packages, pkg)
+		}
+		for _, d := range l.Definitions {
+			raw, err := file(d)
+			if err != nil {
+				return nil, err
+			}
+			line.Definitions = append(line.Definitions, raw)
+		}
+		doc.Lines = append(doc.Lines, line)
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	return ReadDocument(data)
 }
 
 // PackagePath is the import path of a crate's package member.
@@ -239,13 +330,9 @@ func packageMember(crateName, apiVersion string, p PackageDocument) (map[string]
 // v2alpha1 Definition; any other role (policy, source) as the legacy
 // definition the converter writes.
 func definitionMember(raw json.RawMessage, compile structured.Compile) (map[string]interface{}, string, error) {
-	var head structured.Document
-	if err := json.Unmarshal(raw, &head); err != nil {
-		return nil, "", err
-	}
-	src, err := structured.FromJSON(raw)
+	src, head, err := definitionSource(raw)
 	if err != nil {
-		return nil, "", fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
+		return nil, "", err
 	}
 	spec, _, err := structured.Read(src, compile)
 	switch {
@@ -261,7 +348,7 @@ func definitionMember(raw json.RawMessage, compile structured.Compile) (map[stri
 		}
 		meta, _ := obj["metadata"].(map[string]interface{})
 		delete(meta, "creationTimestamp")
-		return obj, head.Kind, nil
+		return obj, roleKind(spec.Role), nil
 	case err == structured.ErrNotSynthesized:
 		legacy, _, err := structured.Convert(src, compile)
 		if err != nil {
@@ -271,10 +358,44 @@ func definitionMember(raw json.RawMessage, compile structured.Compile) (map[stri
 		if err := def.FromCUEString(legacy, nil); err != nil {
 			return nil, "", fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
 		}
-		return def.Object, head.Kind, nil
+		return def.Object, def.GetType(), nil
 	default:
 		return nil, "", fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
 	}
+}
+
+// roleKind is a role's kind as a definition document names it: #Component
+// is component, #WorkflowStep workflow-step.
+func roleKind(role string) string {
+	var b strings.Builder
+	for i, r := range strings.TrimPrefix(role, "#") {
+		if unicode.IsUpper(r) {
+			if i > 0 {
+				b.WriteByte('-')
+			}
+			r = unicode.ToLower(r)
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// definitionSource is a definition member's CUE: a definition document,
+// written as CUE by FromJSON, or the CUE itself, given as a string.
+func definitionSource(raw json.RawMessage) (string, structured.Document, error) {
+	var src string
+	if json.Unmarshal(raw, &src) == nil {
+		return src, structured.Document{Kind: "definition"}, nil
+	}
+	var head structured.Document
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return "", head, err
+	}
+	src, err := structured.FromJSON(raw)
+	if err != nil {
+		return "", head, fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
+	}
+	return src, head, nil
 }
 
 func nameOf(obj map[string]interface{}) string {
