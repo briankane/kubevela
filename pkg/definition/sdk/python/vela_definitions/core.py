@@ -363,9 +363,15 @@ def _publish_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
         if cond:
             group = out.setdefault("$if " + cond, {})
             group[name] = _publish(x)
+        elif name in _VALUE_LISTS and isinstance(x, (list, tuple)):
+            out[name] = [_publish(v) for v in x]
         else:
             out[name] = _publish(x)
     return out
+
+
+# The keys whose list holds an operator's operands: values, not a list's elements.
+_VALUE_LISTS = {"$and", "$oneOf", "$default"}
 
 
 class TypeOf(Generic[T]):

@@ -1122,6 +1122,10 @@ pub(crate) fn quote(s: &str) -> String {
     b
 }
 
+/// VALUE_LISTS are the keys whose list holds an operator's operands: values,
+/// not a list's elements.
+const VALUE_LISTS: [&str; 3] = ["$and", "$oneOf", "$default"];
+
 /// to_json writes v as JSON: fields in order, CUE as {"$cue": ...}.
 pub fn to_json(v: &Value) -> String {
     match v {
@@ -1152,6 +1156,9 @@ pub fn to_json(v: &Value) -> String {
                 })
                 .map(|(k, x)| match &x {
                     Value::When(c, inner) => format!("{}:{{{}:{}}}", quote(&format!("$if {c}")), quote(&k), to_json(inner)),
+                    Value::List(xs) if VALUE_LISTS.contains(&k.as_str()) => {
+                        format!("{}:[{}]", quote(&k), xs.iter().map(to_json).collect::<Vec<_>>().join(","))
+                    }
                     x => format!("{}:{}", quote(&k), to_json(x)),
                 })
                 .collect::<Vec<_>>()

@@ -294,7 +294,7 @@ func jsonObject(dec *json.Decoder, inList bool, lets []string) (string, error) {
 		case key == "$default":
 			items := splitList(val)
 			if len(items) != 2 {
-				return "", fmt.Errorf("$default is [default, type]")
+				return "", fmt.Errorf("$default is [default, type]: %q", val)
 			}
 			return only(key, "*"+items[0]+" | "+items[1])
 		case key == "$closed":
@@ -400,6 +400,10 @@ func splitList(list string) []string {
 	}
 	var out []string
 	for _, e := range ll.Elts {
+		// A comprehension is no item of its own: the list is one value.
+		if _, ok := e.(*ast.Comprehension); ok {
+			return []string{list}
+		}
 		t, err := nodeText(e)
 		if err != nil {
 			return []string{list}

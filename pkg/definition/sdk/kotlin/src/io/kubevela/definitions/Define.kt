@@ -506,6 +506,9 @@ internal fun quote(s: String): String {
     return b.append('"').toString()
 }
 
+/** valueLists are the keys whose list holds an operator's operands: values, not a list's elements. */
+private val valueLists = setOf("\$and", "\$oneOf", "\$default")
+
 /** toJson writes v as JSON: fields in order, references as {"$cue": ...}. */
 fun toJson(v: Any?): String = when (v) {
     null -> "null"
@@ -517,7 +520,11 @@ fun toJson(v: Any?): String = when (v) {
     // A value present only when a condition holds is its field under that condition.
     is Obj -> v.fields.flatMap { (k, x) -> if (x is Marked) listOf("\$doc $k" to x.lines.joinToString("\n"), k to x.value) else listOf(k to x) }
         .joinToString(",", "{", "}") { (k, x) ->
-        if (x is When<*>) quote("\$if " + x.cond) + ":" + toJson(obj(k to x.v)) else quote(k) + ":" + toJson(x)
+        when {
+            x is When<*> -> quote("\$if " + x.cond) + ":" + toJson(obj(k to x.v))
+            k in valueLists && x is Iterable<*> -> quote(k) + ":" + x.joinToString(",", "[", "]") { toJson(it) }
+            else -> quote(k) + ":" + toJson(x)
+        }
     }
     is Published -> toJson(v.publish())
     is Map<*, *> -> v.entries.joinToString(",", "{", "}") { (k, x) -> quote(k.toString()) + ":" + toJson(x) }

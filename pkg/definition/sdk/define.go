@@ -205,7 +205,7 @@ func Spread(v any) KV { return KV{"$embed " + strconv.FormatInt(embeds.Add(1), 1
 func Let(name string) string { return "$let " + name }
 
 // All is the values unified; a value's With is the same, read from the value.
-func All(vs ...any) Obj { return Obj{{"$and", Arr(vs)}} }
+func All(vs ...any) Obj { return Obj{{"$and", vs}} }
 
 // With is d holding vs too: a schema with values filled in, such as
 // ComponentSchema.With(sdk.Obj{...}).
@@ -289,7 +289,7 @@ type Type struct{ doc any }
 func (t Type) inner() any { return t.doc }
 
 // Default is t, taking v when nothing else is given.
-func (t Type) Default(v any) Type { return Type{Obj{{"$default", Arr{v, t}}}} }
+func (t Type) Default(v any) Type { return Type{Obj{{"$default", []any{v, t}}}} }
 
 // Matches and NotMatches constrain a string to match a regular expression,
 // or not to.
@@ -322,7 +322,7 @@ func ListType(elem any) Type { return Type{Obj{{"$listOf", elem}}} }
 func MapType(elem any) Type { return Type{Obj{{"$mapOf", elem}}} }
 
 // OneOf is any of types: types, definitions or values.
-func OneOf(types ...any) Type { return Type{Obj{{"$oneOf", Arr(types)}}} }
+func OneOf(types ...any) Type { return Type{Obj{{"$oneOf", types}}} }
 
 // Closed is the object type o with no fields but its own.
 func Closed(o any) Type { return Type{Obj{{"$closed", o}}} }

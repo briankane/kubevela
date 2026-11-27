@@ -269,12 +269,17 @@ function publishable(v: unknown): unknown {
     } else if (when) {
       const key = `$if ${when}`;
       out[key] = { ...((out[key] as object) ?? {}), [k]: publishable(x) };
+    } else if (VALUE_LISTS.has(k) && Array.isArray(x)) {
+      out[k] = x.map(publishable);
     } else {
       out[k] = publishable(x);
     }
   }
   return out;
 }
+
+/** VALUE_LISTS are the keys whose list holds an operator's operands: values, not a list's elements. */
+const VALUE_LISTS = new Set(["$and", "$oneOf", "$default"]);
 
 /** Provider is an action of a provider package: what it takes, and returns. */
 export interface Provider<Params, Returns> {
