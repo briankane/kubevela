@@ -155,6 +155,38 @@ type Trait struct {
 	engine       definition.AbstractEngine
 }
 
+// Stage is the trait's stage: its TraitDefinition's, or for one stored as a
+// v2 Definition, its header's attributes.stage.
+func (t *Trait) Stage() v1beta1.StageType {
+	switch {
+	case t.FullTemplate == nil:
+		return ""
+	case t.FullTemplate.TraitDefinition != nil:
+		return t.FullTemplate.TraitDefinition.Spec.Stage
+	case t.FullTemplate.Definition != nil && t.FullTemplate.Definition.Spec.Header != nil:
+		var h struct {
+			Attributes struct {
+				Stage v1beta1.StageType `json:"stage"`
+			} `json:"attributes"`
+		}
+		_ = json.Unmarshal(t.FullTemplate.Definition.Spec.Header.Raw, &h)
+		return h.Attributes.Stage
+	}
+	return ""
+}
+
+// ManagesWorkload reports whether the trait applies its component's workload
+// itself, which only a TraitDefinition can declare.
+func (t *Trait) ManagesWorkload() bool {
+	return t.FullTemplate != nil && t.FullTemplate.TraitDefinition != nil && t.FullTemplate.TraitDefinition.Spec.ManageWorkload
+}
+
+// ControlPlaneOnly reports whether the trait's resources stay on the hub,
+// which only a TraitDefinition can declare.
+func (t *Trait) ControlPlaneOnly() bool {
+	return t.FullTemplate != nil && t.FullTemplate.TraitDefinition != nil && t.FullTemplate.TraitDefinition.Spec.ControlPlaneOnly
+}
+
 // GetTypeLabel returns TypeLabel, falling back to Name for a Trait built
 // without one.
 func (trait *Trait) GetTypeLabel() string {

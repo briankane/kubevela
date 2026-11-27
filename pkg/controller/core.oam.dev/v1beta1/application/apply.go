@@ -313,7 +313,7 @@ func (h *AppHandler) collectTraitHealthStatus(comp *appfile.Component, tr *appfi
 		traitOverrideNamespace = overrideNamespace
 		err                    error
 	)
-	if tr.FullTemplate.TraitDefinition.Spec.ControlPlaneOnly {
+	if tr.ControlPlaneOnly() {
 		traitOverrideNamespace = appRev.GetNamespace()
 		pCtx.SetCtx(pkgmulticluster.WithCluster(pCtx.GetCtx(), pkgmulticluster.Local))
 	}
@@ -999,7 +999,7 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 		// Filter to keep ONLY PostDispatch traits
 		var postDispatchTraits []*appfile.Trait
 		for _, trait := range wl.Traits {
-			if trait.FullTemplate.TraitDefinition.Spec.Stage == v1beta1.PostDispatch {
+			if trait.Stage() == v1beta1.PostDispatch {
 				postDispatchTraits = append(postDispatchTraits, trait)
 			}
 		}

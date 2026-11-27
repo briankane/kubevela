@@ -170,8 +170,7 @@ func validatedTraits(wl *Component) []*Trait {
 		if tr.CapabilityCategory != types.CUECategory {
 			continue
 		}
-		if tr.FullTemplate != nil &&
-			tr.FullTemplate.TraitDefinition.Spec.Stage == v1beta1.PostDispatch {
+		if tr.Stage() == v1beta1.PostDispatch {
 			continue
 		}
 		out = append(out, tr)
