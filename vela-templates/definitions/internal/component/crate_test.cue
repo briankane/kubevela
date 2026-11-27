@@ -140,3 +140,14 @@ _rendered: $returns: application: {
 	mocks: "vela/crate": "#Render": _rendered
 	expect: error: =~"namespace is no longer accepted"
 }
+
+"install values pass through to crate render": test.#ComponentRender & {
+	definition: "crate"
+	context: {
+		name:      "acme-web"
+		namespace: "vela-system"
+	}
+	parameter: install: team:       "payments"
+	mocks: "vela/crate": "#Render": _rendered
+	expect: calls: "vela/crate": "#Render": [{$params: install: team: "payments", ...}]
+}

@@ -211,23 +211,44 @@ func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []com
 		if err != nil {
 			return nil, fmt.Errorf("render inline crate %q for addon %q: %w", inlineCrate.Name, addon.Name, err)
 		}
-		// The members the Application renders with install ahead of it.
-		objects := []interface{}{}
-		for _, o := range craterender.Bootstrap(inlineCrate, namespace) {
-			objects = append(objects, o)
+		dependsOn := append([]string{}, resourceComponentNames...)
+		// The members the Application renders with install ahead of it, in a
+		// component of their own: its dry run reads them.
+		if bootstrap := craterender.Bootstrap(inlineCrate, namespace); len(bootstrap) > 0 {
+			objects := make([]interface{}, 0, len(bootstrap))
+			for _, o := range bootstrap {
+				objects = append(objects, o)
+			}
+			name := uniqueImportedComponentName(inlineCrate.Name+"-bootstrap", usedNames)
+			c, err := objectsComponent(name, objects, dependsOn)
+			if err != nil {
+				return nil, fmt.Errorf("render inline crate %q for addon %q: %w", inlineCrate.Name, addon.Name, err)
+			}
+			comps = append(comps, c)
+			usedNames[name] = true
+			dependsOn = []string{name}
 		}
-		raw, err := json.Marshal(map[string]interface{}{"objects": append(objects, app)})
+		componentName := uniqueImportedComponentName(inlineCrate.Name, usedNames)
+		c, err := objectsComponent(componentName, []interface{}{app}, dependsOn)
 		if err != nil {
 			return nil, fmt.Errorf("render inline crate %q for addon %q: %w", inlineCrate.Name, addon.Name, err)
 		}
-		componentName := uniqueImportedComponentName(inlineCrate.Name, usedNames)
-		comps = append(comps, common2.ApplicationComponent{
-			Name:       componentName,
-			Type:       "k8s-objects",
-			Properties: &runtime.RawExtension{Raw: raw},
-			DependsOn:  append([]string{}, resourceComponentNames...),
-		})
+		comps = append(comps, c)
 		usedNames[componentName] = true
 	}
 	return comps, nil
+}
+
+// objectsComponent is a k8s-objects component applying objects.
+func objectsComponent(name string, objects []interface{}, dependsOn []string) (common2.ApplicationComponent, error) {
+	raw, err := json.Marshal(map[string]interface{}{"objects": objects})
+	if err != nil {
+		return common2.ApplicationComponent{}, err
+	}
+	return common2.ApplicationComponent{
+		Name:       name,
+		Type:       "k8s-objects",
+		Properties: &runtime.RawExtension{Raw: raw},
+		DependsOn:  dependsOn,
+	}, nil
 }

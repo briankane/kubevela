@@ -61,7 +61,7 @@ func NewCrateCommand(c common.Args, order string, ioStreams cmdutil.IOStreams) *
 			types.TagCommandType:  types.TypeExtension,
 		},
 	}
-	cmd.AddCommand(NewCrateRegistryCommand(c, ioStreams), NewCratePublishCommand(c, ioStreams), NewCrateDeployCommand(c, ioStreams), NewCrateInitCommand(c, ioStreams))
+	cmd.AddCommand(NewCrateRegistryCommand(c, ioStreams), NewCratePublishCommand(c, ioStreams), NewCrateDeployCommand(c, ioStreams), NewCrateInitCommand(c, ioStreams), NewCrateAddonCommand(c, ioStreams))
 	return cmd
 }
 

@@ -36,11 +36,13 @@ import (
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/pkg/addon"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	craterender "github.com/oam-dev/kubevela/pkg/crate/service"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
 )
 
@@ -130,7 +132,7 @@ func TestGoCrate(t *testing.T) {
 		`"name": "acme-web-v1-web-service"`, `"name": "acme-web-v1-scaler"`, `"name": "acme-web-v2-web-service"`,
 		`"path": "acme-web/v1/naming"`, `"type": "acme-web-install"`, `"team": "payments"`,
 		`"type": "crate-line"`, `"type": "acme-web-v2-enabled"`, `"type": "crate-line-installed"`,
-		`"enabled": "$(source.v2-enabled.enabled)"`,
+		`"enabled": "$(source.v2_enabled.enabled)"`,
 	} {
 		require.Contains(t, s, want)
 	}
@@ -418,18 +420,57 @@ func TestAddonFromSDK(t *testing.T) {
 
 	comps, err := addon.RenderInlineCrateComponents(pkg, nil, nil, "vela-system", nil, map[string]interface{}{"team": "payments"})
 	require.NoError(t, err)
-	require.Len(t, comps, 1)
-	var props struct {
-		Objects []map[string]interface{} `json:"objects"`
+	objects := func(c common.ApplicationComponent) ([]map[string]interface{}, []string) {
+		var props struct {
+			Objects []map[string]interface{} `json:"objects"`
+		}
+		require.NoError(t, json.Unmarshal(c.Properties.Raw, &props))
+		var names []string
+		for _, o := range props.Objects {
+			names = append(names, o["kind"].(string)+"/"+o["metadata"].(map[string]interface{})["name"].(string))
+		}
+		return props.Objects, names
 	}
-	require.NoError(t, json.Unmarshal(comps[0].Properties.Raw, &props))
-	var names []string
-	for _, o := range props.Objects {
-		names = append(names, o["kind"].(string)+"/"+o["metadata"].(map[string]interface{})["name"].(string))
-	}
-	require.Equal(t, []string{"Definition/acme-web-install", "SourceDefinition/acme-web-v2-enabled", "Application/crate-acme-web"}, names,
-		"the members the crate's Application renders with install ahead of it")
-	bs, err := json.Marshal(props.Objects[2])
+	// The members the crate's Application renders with install, and are
+	// checked by a dry run, ahead of it: a component of their own it waits on.
+	require.Len(t, comps, 2)
+	_, boot := objects(comps[0])
+	require.Equal(t, "acme-web-bootstrap", comps[0].Name)
+	require.Equal(t, []string{"Definition/acme-web-install", "SourceDefinition/acme-web-v2-enabled"}, boot)
+	app, names := objects(comps[1])
+	require.Equal(t, "acme-web", comps[1].Name)
+	require.Equal(t, []string{"acme-web-bootstrap"}, comps[1].DependsOn)
+	require.Equal(t, []string{"Application/crate-acme-web"}, names)
+	bs, err := json.Marshal(app[0])
 	require.NoError(t, err)
 	require.Contains(t, string(bs), `"name":"acme-web-install","properties":{"team":"payments"},"type":"acme-web-install"`)
+}
+
+// A crate whose line has a condition reads it through source expressions,
+// so its Application opts in to them; without the opt-in, admission refuses
+// it once expressions are opt-in.
+func TestConditionalCrateOptsInToExpressions(t *testing.T) {
+	c, err := crate.ReadDocument(goDocument(t, false))
+	require.NoError(t, err)
+	app, err := craterender.RenderApplicationWith(c, "vela-system", nil, craterender.RenderOptions{})
+	require.NoError(t, err)
+	annos := app["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})
+	require.Equal(t, "true", annos[oam.AnnotationCelExpressions])
+}
+
+// A line's condition is stored under its crate's name for it, and its
+// output's cache key is derived from that name, as admission derives it.
+func TestConditionKeyIsItsStoredName(t *testing.T) {
+	c, err := crate.ReadDocument(goDocument(t, false))
+	require.NoError(t, err)
+	var found bool
+	for _, o := range c.Bootstrap {
+		if o["kind"] != "SourceDefinition" {
+			continue
+		}
+		found = true
+		tmpl := o["spec"].(map[string]interface{})["schematic"].(map[string]interface{})["cue"].(map[string]interface{})["template"].(string)
+		require.Contains(t, tmpl, `key: "acme-web-v2-enabled-\(context.namespace)"`)
+	}
+	require.True(t, found)
 }

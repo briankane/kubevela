@@ -215,6 +215,16 @@ func RenderApplicationWith(parsed *crate.Crate, definitionNamespace string, plac
 		sources = append(sources, srcs...)
 	}
 
+	annotations := map[string]interface{}{
+		// parsed.Version is parsed from the fetched crate's own _crate.cue,
+		// so it is always the concrete tag that was actually fetched --
+		// including when the fetch request asked for "latest".
+		types.AnnoDefinitionCrateVersion: parsed.Version,
+	}
+	if len(sources) > 0 {
+		// A conditional line reads its sources through expressions.
+		annotations[oam.AnnotationCelExpressions] = "true"
+	}
 	return map[string]interface{}{
 		"apiVersion": "core.oam.dev/v1beta1",
 		"kind":       "Application",
@@ -224,12 +234,7 @@ func RenderApplicationWith(parsed *crate.Crate, definitionNamespace string, plac
 			"labels": map[string]interface{}{
 				types.LabelDefinitionCrate: parsed.Name,
 			},
-			"annotations": map[string]interface{}{
-				// parsed.Version is parsed from the fetched crate's own _crate.cue,
-				// so it is always the concrete tag that was actually fetched --
-				// including when the fetch request asked for "latest".
-				types.AnnoDefinitionCrateVersion: parsed.Version,
-			},
+			"annotations": annotations,
 		},
 		"spec": crateSpec(comps, sources),
 	}, nil
@@ -260,7 +265,8 @@ const crateLineInstalledType = "crate-line-installed"
 // reads: the line's condition, and whether its definitions are already
 // installed. Both refresh live, so a change re-renders the tier.
 func conditionalTier(name, crateName, apiVersion, condition string, defs []interface{}, dependsOn string) (map[string]interface{}, []interface{}) {
-	enabled, installed := apiVersion+"-enabled", apiVersion+"-installed"
+	// A binding is read as source.<name>, so its name is an identifier.
+	enabled, installed := apiVersion+"_enabled", apiVersion+"_installed"
 	c := map[string]interface{}{
 		"name": name,
 		"type": crateLineType,

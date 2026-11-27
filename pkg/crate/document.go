@@ -26,7 +26,10 @@ import (
 	"unicode"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/format"
+	"cuelang.org/go/cue/parser"
 	cuev1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
@@ -230,7 +233,7 @@ func ReadDocument(data []byte) (*Crate, error) {
 	compile := memberCompiler(allPkgs)
 
 	if len(doc.Install) > 0 {
-		obj, kind, err := definitionMember(doc.Install, compile)
+		obj, kind, err := definitionMember(doc.Install, InstallDefinitionName(doc.Crate), compile)
 		if err != nil {
 			return nil, fmt.Errorf("install: %w", err)
 		}
@@ -258,7 +261,7 @@ func ReadDocument(data []byte) (*Crate, error) {
 			names[p.Name] = true
 		}
 		for i, raw := range l.Definitions {
-			obj, _, err := definitionMember(raw, compile)
+			obj, _, err := definitionMember(raw, "", compile)
 			if err != nil {
 				return nil, fmt.Errorf("%s: definition %d: %w", where, i, err)
 			}
@@ -274,7 +277,7 @@ func ReadDocument(data []byte) (*Crate, error) {
 		}
 
 		if len(l.When) > 0 {
-			obj, kind, err := definitionMember(l.When, compile)
+			obj, kind, err := definitionMember(l.When, ConditionSourceName(doc.Crate, l.APIVersion), compile)
 			if err != nil {
 				return nil, fmt.Errorf("%s: when: %w", where, err)
 			}
@@ -329,8 +332,8 @@ func packageMember(crateName, apiVersion string, p PackageDocument) (map[string]
 // installs as, and its kind. A role the engine renders installs as a
 // v2alpha1 Definition; any other role (policy, source) as the legacy
 // definition the converter writes.
-func definitionMember(raw json.RawMessage, compile structured.Compile) (map[string]interface{}, string, error) {
-	src, head, err := definitionSource(raw)
+func definitionMember(raw json.RawMessage, name string, compile structured.Compile) (map[string]interface{}, string, error) {
+	src, head, err := definitionSource(raw, name)
 	if err != nil {
 		return nil, "", err
 	}
@@ -381,11 +384,29 @@ func roleKind(role string) string {
 }
 
 // definitionSource is a definition member's CUE: a definition document,
-// written as CUE by FromJSON, or the CUE itself, given as a string.
-func definitionSource(raw json.RawMessage) (string, structured.Document, error) {
+// written as CUE by FromJSON, or the CUE itself, given as a string. A
+// non-empty name is the name it is stored under, set before it is read,
+// since what is derived from a definition's name (a source's cache key)
+// must be derived from that one.
+func definitionSource(raw json.RawMessage, name string) (string, structured.Document, error) {
 	var src string
 	if json.Unmarshal(raw, &src) == nil {
-		return src, structured.Document{Kind: "definition"}, nil
+		if name == "" {
+			return src, structured.Document{Kind: "definition"}, nil
+		}
+		renamed, err := renameCUE(src, name)
+		return renamed, structured.Document{Kind: "definition", Name: name}, err
+	}
+	if name != "" {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return "", structured.Document{}, err
+		}
+		fields["name"], _ = json.Marshal(name)
+		var err error
+		if raw, err = json.Marshal(fields); err != nil {
+			return "", structured.Document{}, err
+		}
 	}
 	var head structured.Document
 	if err := json.Unmarshal(raw, &head); err != nil {
@@ -396,6 +417,30 @@ func definitionSource(raw json.RawMessage) (string, structured.Document, error) 
 		return "", head, fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
 	}
 	return src, head, nil
+}
+
+// renameCUE is a definition file with its definition, the file's one
+// top-level field, named name.
+func renameCUE(src, name string) (string, error) {
+	f, err := parser.ParseFile("definition.cue", src, parser.ParseComments)
+	if err != nil {
+		return "", err
+	}
+	var field *ast.Field
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.Field); ok {
+			if field != nil {
+				return "", fmt.Errorf("a definition file holds one definition")
+			}
+			field = fd
+		}
+	}
+	if field == nil {
+		return "", fmt.Errorf("a definition file holds one definition")
+	}
+	field.Label = ast.NewString(name)
+	out, err := format.Node(f)
+	return string(out), err
 }
 
 func nameOf(obj map[string]interface{}) string {

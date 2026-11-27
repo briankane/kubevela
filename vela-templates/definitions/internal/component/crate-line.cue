@@ -4,7 +4,7 @@
 	labels: {}
 	description: "Installs a crate API line's definitions while its condition holds, and keeps them, deprecated, once it stops holding."
 	attributes: {
-		workload: type: "autodetects.core.oam.dev"
+		workload: type:       "autodetects.core.oam.dev"
 		status: healthPolicy: "isHealth: true"
 	}
 }
@@ -41,8 +41,8 @@ template: {
 		crate: string
 		// +usage=The API line
 		apiVersion: string
-		// +usage=Whether the line's condition holds
-		enabled: bool
+		// +usage=Whether the line's condition holds; a line with none is enabled
+		enabled: *true | bool
 		// +usage=Whether the line's definitions are already installed
 		installed: *false | bool
 		// +usage=The line's definitions

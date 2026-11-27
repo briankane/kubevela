@@ -42,8 +42,9 @@ type Document struct {
 }
 
 // WriteDocumentDir writes the addon an addon document describes into dir:
-// metadata.yaml, parameter.cue from the crates' install parameters, and each
-// crate as crates/<name>/crate.json. Every crate is read first, so a
+// metadata.yaml, parameter.cue from the crates' install parameters, a
+// template.cue whose Application holds nothing of its own, and each crate as
+// crates/<name>/crate.json. Every crate is read first, so a
 // document that would not install writes nothing.
 func WriteDocumentDir(data []byte, dir string) error {
 	var doc Document
@@ -74,6 +75,7 @@ func WriteDocumentDir(data []byte, dir string) error {
 	}
 	files[MetadataFileName] = meta
 	files[GlobalParameterFileName] = []byte(parameterCUE(params))
+	files[AppTemplateCueFileName] = []byte(documentTemplate)
 	for name, bs := range files {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -85,6 +87,17 @@ func WriteDocumentDir(data []byte, dir string) error {
 	}
 	return nil
 }
+
+// documentTemplate is the addon's own Application: its crates are its only
+// members, and install as components beside whatever this holds.
+const documentTemplate = `package main
+
+output: {
+	apiVersion: "core.oam.dev/v1beta1"
+	kind:       "Application"
+	spec: components: []
+}
+`
 
 // installParams are a crate's install parameters, from its install component.
 func installParams(c *crate.Crate) []v2alpha1.DefinitionParam {
