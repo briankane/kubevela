@@ -20,7 +20,9 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -31,8 +33,8 @@ import (
 	"cuelang.org/go/cue/token"
 )
 
-// schemas stands in for DefinitionSchema objects: per role, the header and
-// render conversions.
+// schemas stands in for DefinitionSchema objects: per role, what the
+// conversion to a legacy X-Definition computes beyond the schema's markers.
 //
 //go:embed schemas
 var schemas embed.FS
@@ -57,12 +59,17 @@ func Convert(src string, compile Compile) (string, bool, error) {
 		return "", ok, err
 	}
 	imports, name, body, top, role, kind := pf.imports, pf.name, pf.body, pf.top, pf.role, pf.kind
+	m, err := mappingOf(kind)
+	if err != nil {
+		return "", true, err
+	}
 	var run []ast.Decl
 	usesParams := false
-	if kind == "source" {
-		// The source controller reads schema as source text, on its own.
-		if f := findField(body, "schema", false); f != nil {
-			run = append(run, &ast.Field{Label: ast.NewIdent("schema"), Value: f.Value})
+	// A field the template carries as written is read as source text, on its
+	// own, as the source controller reads schema.
+	for _, name := range slices.Sorted(maps.Keys(m.asWritten)) {
+		if f := findField(body, name, false); f != nil {
+			run = append(run, &ast.Field{Label: ast.NewIdent(name), Value: f.Value})
 		}
 	}
 	if programRoles[kind] {
@@ -82,6 +89,14 @@ func Convert(src string, compile Compile) (string, bool, error) {
 		bs, err := schemas.ReadFile("schemas/" + p)
 		if err != nil {
 			panic(err)
+		}
+		return string(bs) + "\n"
+	}
+	// computed is the role's CUE beyond its markers, if it has any.
+	computed := func(p string) string {
+		bs, err := schemas.ReadFile("schemas/" + p)
+		if err != nil {
+			return ""
 		}
 		return string(bs) + "\n"
 	}
@@ -111,7 +126,7 @@ func Convert(src string, compile Compile) (string, bool, error) {
 		program += runText + "\n"
 	}
 
-	hv, err := compile(importText + "\n" + program + part(kind+"/header.cue") + "context: {...}\n")
+	hv, err := compile(importText + "\n" + program + m.forwardHeader() + computed(kind+"/header.cue") + "context: {...}\n")
 	if err != nil {
 		return "", true, fmt.Errorf("%s: %w", labelName(name), err)
 	}
@@ -148,7 +163,7 @@ func Convert(src string, compile Compile) (string, bool, error) {
 		return "", true, err
 	}
 	nameText = strings.TrimSuffix(strings.TrimSpace(nameText), "null")
-	out := importText + "\n" + nameText + string(hj) + "\ntemplate: {\n" + program + part(kind+"/render.cue") + "}\n"
+	out := importText + "\n" + nameText + string(hj) + "\ntemplate: {\n" + program + m.forwardRender() + computed(kind+"/render.cue") + "}\n"
 	return out, true, nil
 }
 

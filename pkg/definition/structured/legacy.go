@@ -18,6 +18,7 @@ package structured
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -35,28 +36,6 @@ import (
 )
 
 const descriptionAnnotation = "definition.oam.dev/description"
-
-// legacyRoles are the roles of a legacy definition's types.
-var legacyRoles = map[string]string{
-	"component": "#Component", "trait": "#Trait", "policy": "#Policy",
-	"workflow-step": "#WorkflowStep", "source": "#Source",
-}
-
-// legacyAttributes are the attributes each role names as fields, by the
-// attribute; the rest pass through attributes.
-var legacyAttributes = map[string]map[string]string{
-	"#Component": {"podDisruptive": "podDisruptive"},
-	"#Trait": {"podDisruptive": "podDisruptive", "stage": "stage", "appliesToWorkloads": "appliesTo",
-		"conflictsWith": "conflictsWith", "workloadRefPath": "workloadRefPath"},
-	"#Policy": {"manageHealthCheck": "manageHealthCheck", "scope": "scope", "global": "global", "priority": "priority"},
-}
-
-// legacyPrograms are the roles whose template, parameters and the fields
-// named here aside, is a program: their run.
-var legacyPrograms = map[string]map[string]bool{
-	"#WorkflowStep": {},
-	"#Source":       {"schema": true, "storage": true},
-}
 
 // FromLegacy writes a legacy X-Definition, its header and template as CUE,
 // as a vela/definition file meaning the same: the same header, parameters
@@ -120,7 +99,8 @@ func FromLegacy(src string) (string, error) {
 type legacyConverter struct {
 	name    string
 	role    string
-	whole   string // what the template reads as parameter
+	m       *roleMapping // where the role's fields sit in the legacy form
+	whole   string       // what the template reads as parameter
 	imports map[string]*ast.ImportSpec
 	top     []ast.Decl // #definitions lifted from the template
 	lets    []ast.Decl // helper fields, as lets
@@ -174,76 +154,49 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 		return nil, fmt.Errorf("read header: %w", err)
 	}
 	typ, _ := header["type"].(string)
-	c.role = legacyRoles[typ]
-	if c.role == "" {
-		return nil, fmt.Errorf("type %q: no role of %s", typ, importPath)
+	m, err := mappingOfLegacyType(typ)
+	if err != nil {
+		return nil, err
+	}
+	c.m = m
+	for role, kind := range kinds {
+		if kind == m.kind {
+			c.role = role
+		}
 	}
 	body := &ast.StructLit{}
 	add := func(label string, v ast.Expr) {
 		body.Elts = append(body.Elts, &ast.Field{Label: ast.NewIdent(label), Value: v})
 	}
-	labels, _ := header["labels"].(map[string]any)
-	annotations, _ := header["annotations"].(map[string]any)
 	// The description is written as its annotation, which a header may set
 	// directly instead.
+	annotations, _ := header["annotations"].(map[string]any)
 	desc, _ := header["description"].(string)
 	if a, ok := annotations[descriptionAnnotation].(string); ok && desc == "" {
 		desc = a
 		delete(annotations, descriptionAnnotation)
 	}
-	add("description", ast.NewString(desc))
-	if a, ok := header["alias"].(string); ok {
-		add("alias", ast.NewString(a))
-	}
-	if c.role == "#WorkflowStep" {
-		if s, ok := labels["scope"].(string); ok {
-			add("scope", ast.NewString(s))
-			delete(labels, "scope")
-		}
-		if s, ok := annotations["category"].(string); ok {
-			add("category", ast.NewString(s))
-			delete(annotations, "category")
-		}
-	}
-	for _, kv := range []struct {
-		label string
-		m     map[string]any
-	}{{"labels", labels}, {"annotations", annotations}} {
-		if len(kv.m) > 0 {
-			v, err := literalExpr(kv.m)
-			if err != nil {
-				return nil, err
-			}
-			add(kv.label, v)
-		}
-	}
-
-	attrs, _ := header["attributes"].(map[string]any)
-	rest := map[string]any{}
+	header["description"] = desc
+	// A role that is not a program has its status as programs in the
+	// attributes, which convert on their own.
 	var status map[string]any
-	for k, v := range attrs {
-		if f, ok := legacyAttributes[c.role][k]; ok {
-			e, err := literalExpr(v)
-			if err != nil {
-				return nil, err
-			}
-			add(f, e)
+	if attrs, ok := header["attributes"].(map[string]any); ok && !programRoles[m.kind] {
+		status, _ = attrs["status"].(map[string]any)
+		delete(attrs, "status")
+	}
+	fields, err := nested(m.headerFields(header))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range fields {
+		if s, ok := f.value.(map[string]any); ok && len(s) == 0 {
 			continue
 		}
-		switch {
-		case k == "status" && c.role != "#WorkflowStep" && c.role != "#Source":
-			status, _ = v.(map[string]any)
-		case k == "workload" && c.role == "#Component":
-		default:
-			rest[k] = v
-		}
-	}
-	if len(rest) > 0 {
-		e, err := literalExpr(rest)
+		e, err := literalExpr(f.value)
 		if err != nil {
 			return nil, err
 		}
-		add("attributes", e)
+		add(f.path, e)
 	}
 
 	for _, d := range tmpl.Elts {
@@ -286,20 +239,6 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 	guardParameterLoops(&ast.StructLit{Elts: routed})
 	add("params", params)
 
-	if c.role == "#Component" {
-		w, _ := attrs["workload"].(map[string]any)
-		workload := &ast.StructLit{}
-		for _, k := range []string{"definition", "type"} {
-			if v, ok := w[k]; ok {
-				e, err := literalExpr(v)
-				if err != nil {
-					return nil, err
-				}
-				workload.Elts = append(workload.Elts, &ast.Field{Label: ast.NewIdent(k), Value: e})
-			}
-		}
-		add("workload", workload)
-	}
 	if status != nil {
 		s, err := c.status(status)
 		if err != nil {
@@ -310,10 +249,11 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 		}
 	}
 
-	if fields, ok := legacyPrograms[c.role]; ok {
+	if programRoles[m.kind] {
+		own := m.renderFields()
 		run := &ast.StructLit{}
 		for _, d := range routed {
-			if f, ok := d.(*ast.Field); ok && fields[labelName(f.Label)] {
+			if f, ok := d.(*ast.Field); ok && own[labelName(f.Label)] {
 				body.Elts = append(body.Elts, f)
 				continue
 			}
@@ -386,7 +326,7 @@ func outputsUnder(d ast.Decl) (ast.Decl, bool) {
 func (c *legacyConverter) template(elts []ast.Decl, top bool) ([]ast.Decl, *ast.StructLit, error) {
 	var out []ast.Decl
 	var params *ast.StructLit
-	_, program := legacyPrograms[c.role]
+	program := programRoles[c.m.kind]
 	for _, d := range elts {
 		switch x := d.(type) {
 		case *ast.CommentGroup, *ast.LetClause:
@@ -440,35 +380,24 @@ func (c *legacyConverter) member(x *ast.Field, label string, isIdent, top bool) 
 	if isIdentNamed(x.Value, "_") {
 		return nil, nil
 	}
-	switch {
-	case label == "output" && c.role == "#Component":
-		return []ast.Decl{&ast.Field{Label: ast.NewIdent("workload"), Value: &ast.StructLit{Elts: []ast.Decl{
-			&ast.Field{Label: ast.NewIdent("resource"), Value: x.Value},
-		}}}}, nil
-	case label == "outputs" && (c.role == "#Component" || c.role == "#Trait"):
+	if c.m.asWritten[label] {
+		return []ast.Decl{x}, nil
+	}
+	if o := c.m.outputs; o != nil && label == o.legacy {
 		s, ok := x.Value.(*ast.StructLit)
 		if !ok {
-			return nil, fmt.Errorf("outputs is not a struct")
+			return nil, fmt.Errorf("%s is not a struct", label)
 		}
-		wrapped, err := wrapOutputs(s.Elts)
+		wrapped, err := wrapOutputs(s.Elts, o.resource)
 		if err != nil {
 			return nil, err
 		}
-		return []ast.Decl{&ast.Field{Label: x.Label, Value: &ast.StructLit{Elts: wrapped}}}, nil
-	case (label == "patch" || label == "patchOutputs") && c.role == "#Trait",
-		label == "output" && c.role == "#Policy":
-		return []ast.Decl{x}, nil
-	case label == "errs" && c.role == "#Trait":
-		f := *x
-		f.Label = ast.NewIdent("errors")
-		return []ast.Decl{&f}, nil
-	case label == "config" && c.role == "#Policy":
-		if s, ok := x.Value.(*ast.StructLit); ok && len(s.Elts) == 1 {
-			if e, ok := s.Elts[0].(*ast.Field); ok && labelName(e.Label) == "enabled" {
-				return []ast.Decl{&ast.Field{Label: ast.NewIdent("enabled"), Value: e.Value}}, nil
-			}
-		}
-		return nil, fmt.Errorf("config holds more than enabled")
+		return []ast.Decl{&ast.Field{Label: ast.NewIdent(o.field), Value: &ast.StructLit{Elts: wrapped}}}, nil
+	}
+	if e, ok := c.m.templateEntry(label); ok {
+		return mappedField(x, e)
+	}
+	switch {
 	case strings.HasPrefix(label, "_"):
 		return []ast.Decl{x}, nil
 	case !top:
@@ -599,7 +528,7 @@ func guardedBy(clauses []ast.Clause, i int, src ast.Expr) bool {
 // top level, where a type, compiled on its own, can read them: a helper let,
 // or a program's plain field. It returns routed without those fields.
 func (c *legacyConverter) liftTypeHelpers(params *ast.StructLit, routed []ast.Decl) []ast.Decl {
-	_, program := legacyPrograms[c.role]
+	program := programRoles[c.m.kind]
 	// The helpers a type reads, and those they read in turn.
 	values := map[string]ast.Expr{}
 	for _, d := range c.lets {
@@ -659,12 +588,10 @@ func (c *legacyConverter) liftTypeHelpers(params *ast.StructLit, routed []ast.De
 // context field the role is never offered, such as a component's
 // context.config: it never renders.
 func dropUnofferedGuards(role string, n ast.Node) error {
-	// A source reads no context surface.
-	if role == "#Source" {
-		return nil
-	}
 	surface, err := roleContext(role)
-	if err != nil {
+	if errors.Is(err, errNoContext) {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	offered, err := propexpr.Readable(surface)
@@ -712,9 +639,9 @@ func dropDeadGuards(n ast.Node, never func(r ast.Expr) bool) {
 	}, nil)
 }
 
-// wrapOutputs writes each output's resource as {resource: r}, through the
-// conditions and loops that produce it.
-func wrapOutputs(elts []ast.Decl) ([]ast.Decl, error) {
+// wrapOutputs writes each output's resource r as {<resource>: r}, through
+// the conditions and loops that produce it.
+func wrapOutputs(elts []ast.Decl, resource string) ([]ast.Decl, error) {
 	var out []ast.Decl
 	for _, d := range elts {
 		switch x := d.(type) {
@@ -722,14 +649,14 @@ func wrapOutputs(elts []ast.Decl) ([]ast.Decl, error) {
 			out = append(out, d)
 		case *ast.Field:
 			f := *x
-			f.Value = &ast.StructLit{Elts: []ast.Decl{&ast.Field{Label: ast.NewIdent("resource"), Value: x.Value}}}
+			f.Value = &ast.StructLit{Elts: []ast.Decl{&ast.Field{Label: ast.NewIdent(resource), Value: x.Value}}}
 			out = append(out, &f)
 		case *ast.Comprehension:
 			s, ok := x.Value.(*ast.StructLit)
 			if !ok {
 				return nil, fmt.Errorf("an outputs comprehension whose value is not a struct")
 			}
-			inner, err := wrapOutputs(s.Elts)
+			inner, err := wrapOutputs(s.Elts, resource)
 			if err != nil {
 				return nil, err
 			}
@@ -1055,4 +982,93 @@ func DecompileCUE(src string, bindings Bindings) (*SDKCode, error) {
 		return generateSDK(src, bindings, false, true)
 	}
 	return DecompileLegacy(src, bindings)
+}
+
+// mappedField is the legacy template field x as the role's fields, by its
+// mapping e.
+func mappedField(x *ast.Field, e mapEntry) ([]ast.Decl, error) {
+	if e.sub == nil && e.spread == "" {
+		if e.to == labelName(x.Label) {
+			return []ast.Decl{x}, nil
+		}
+		f := atPath(e.to, x.Value)
+		ast.SetComments(f, ast.Comments(x))
+		return []ast.Decl{f}, nil
+	}
+	s, ok := x.Value.(*ast.StructLit)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a struct", e.legacy)
+	}
+	var out []ast.Decl
+	for _, d := range s.Elts {
+		f, ok := d.(*ast.Field)
+		if !ok {
+			return nil, fmt.Errorf("%s holds %s, which the role does not map", e.legacy, nodeKind(d))
+		}
+		name := labelName(f.Label)
+		var sub *mapEntry
+		for i := range e.sub {
+			if e.sub[i].legacy == name {
+				sub = &e.sub[i]
+			}
+		}
+		if sub == nil {
+			return nil, fmt.Errorf("%s.%s: the role has no field for it", e.legacy, name)
+		}
+		fs, err := mappedField(f, *sub)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, fs...)
+	}
+	return out, nil
+}
+
+// atPath is the field at the dotted path p holding v: a: b: v for "a.b".
+func atPath(p string, v ast.Expr) *ast.Field {
+	parts := strings.Split(p, ".")
+	f := &ast.Field{Label: ast.NewIdent(parts[len(parts)-1]), Value: v}
+	for i := len(parts) - 2; i >= 0; i-- {
+		f = &ast.Field{Label: ast.NewIdent(parts[i]), Value: &ast.StructLit{Elts: []ast.Decl{f}}}
+	}
+	return f
+}
+
+// nested gathers fields by dotted path into one value per top-level field,
+// in the order first set.
+func nested(fields []pathValue) ([]pathValue, error) {
+	var out []pathValue
+	index := map[string]int{}
+	for _, f := range fields {
+		parts := strings.Split(f.path, ".")
+		top := parts[0]
+		if len(parts) == 1 {
+			if _, ok := index[top]; ok {
+				return nil, fmt.Errorf("%s is mapped twice", top)
+			}
+			index[top] = len(out)
+			out = append(out, pathValue{top, f.value})
+			continue
+		}
+		i, ok := index[top]
+		if !ok {
+			i = len(out)
+			index[top] = i
+			out = append(out, pathValue{top, map[string]any{}})
+		}
+		m, ok := out[i].value.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s is both a value and a struct", top)
+		}
+		for _, k := range parts[1 : len(parts)-1] {
+			sub, ok := m[k].(map[string]any)
+			if !ok {
+				sub = map[string]any{}
+				m[k] = sub
+			}
+			m = sub
+		}
+		m[parts[len(parts)-1]] = f.value
+	}
+	return out, nil
 }

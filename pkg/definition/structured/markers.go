@@ -17,6 +17,7 @@ limitations under the License.
 package structured
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -43,7 +44,8 @@ var slots = map[string]bool{
 
 // markerKeys are the markers a schema may carry; usage and reason are the
 // documentation markers the context registry shares with parameters.
-var markerKeys = map[string]bool{"usage": true, "reason": true, "builtin": true, "kind": true, "context": true, "header": true, "gvk": true, "render": true, "params": true, "expr": true, "cue": true, "internal": true}
+var markerKeys = map[string]bool{"usage": true, "reason": true, "builtin": true, "kind": true, "context": true, "header": true, "gvk": true, "render": true, "params": true, "expr": true, "cue": true, "internal": true,
+	"template": true, "written": true}
 
 var schemaDefs = sync.OnceValues(func() (map[string]*ast.Field, error) {
 	f, err := parser.ParseFile("schema.cue", Schema, parser.ParseComments)
@@ -109,8 +111,12 @@ func roleContext(role string) (string, error) {
 			return m.value, nil
 		}
 	}
-	return "", fmt.Errorf("%s has no +context marker", role)
+	return "", fmt.Errorf("%s: %w", role, errNoContext)
 }
+
+// errNoContext is a role whose schema has no +context marker: it reads no
+// context surface.
+var errNoContext = errors.New("no +context marker")
 
 // roleMarkers is a role's kind and its marked fields, following embedded and
 // referenced schema types.

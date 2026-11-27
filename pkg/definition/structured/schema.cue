@@ -14,6 +14,9 @@ package definition
 //	                patchOutputs, errs, health, message, details, or run: a
 //	                program whose fields are lifted to the template's top
 //	                level, where the workflow engine runs them
+//	+template=<path> the field is this path of a legacy X-Definition's
+//	                template, for a field that feeds no runtime slot
+//	+written        the template carries the field as written, as source text
 //	+params         the field holds the definition's parameters
 //	+expr           the field takes a runtime expression of its type
 //	+cue            the field holds CUE source, such as a type
@@ -25,7 +28,7 @@ package definition
 #Parameter: {
 	// type is the CUE type of the value, with any constraints: int & >0.
 	// +cue
-	type!: _
+	type!:        _
 	description?: string
 	// required means a user must set it; a parameter with a default never is.
 	required: *false | bool
@@ -131,6 +134,7 @@ package definition
 // #Common is what the roles rendering resources share.
 #Common: {
 	#Base
+
 	// +header=extends
 	extends?: string
 	// +header=abstract
@@ -144,6 +148,7 @@ package definition
 // +context=component
 #Component: {
 	#Common
+
 	// +header=attributes.podDisruptive
 	podDisruptive?: bool
 	workload:       #Workload
@@ -153,6 +158,7 @@ package definition
 // +context=trait
 #Trait: {
 	#Common
+
 	// +header=attributes.podDisruptive
 	podDisruptive?: bool
 	// +header=attributes.stage
@@ -176,17 +182,25 @@ package definition
 // +context=policy-rendered
 #Policy: {
 	#Base
+
+	// +header=attributes.manageHealthCheck
 	manageHealthCheck?: bool
 	// scope Application makes the policy transform the Application through output.
-	scope?:    "Application"
-	global?:   bool
+	// +header=attributes.scope
+	scope?: "Application"
+	// +header=attributes.global
+	global?: bool
+	// +header=attributes.priority
 	priority?: int
 	// enabled, if given, decides whether an Application-scoped policy applies.
 	// +expr
+	// +template=config.enabled
 	enabled?: bool
+	// +render=output
 	output?: {...}
 	// ctx is the shape of what output.ctx sets, read as context.custom.
-	ctx?:    {...}
+	// +template=schema.ctx
+	ctx?: {...}
 	status?: #Status
 }
 
@@ -194,6 +208,7 @@ package definition
 // +context=workflowstep-template
 #WorkflowStep: {
 	#Base
+
 	// category groups the step in a catalogue.
 	// +header=annotations.category
 	category?: string
@@ -214,9 +229,14 @@ package definition
 // +kind=source
 #Source: {
 	#Base
+
 	// schema is the shape of the source's output.
+	// +template=schema
+	// +written
 	schema!: {...}
+	// +template=storage
 	storage?: #Storage
 	// run computes output, which must match schema.
+	// +render=run
 	run?: #Program
 }
