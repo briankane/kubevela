@@ -139,6 +139,15 @@ fun worker(): String = defineComponent(
 			"name" to marked(stringType).usage("Environment variable name"),
 			optional("value") to marked(stringType).usage("The value of the environment variable"),
 			optional("valueFrom") to marked(obj(
+				optional("fieldRef") to marked(obj(
+					"fieldPath" to marked(stringType).usage("Path of the field to select, such as metadata.namespace"),
+					optional("apiVersion") to marked(stringType).usage("Version of the schema the fieldPath is written in, v1 by default"),
+				)).usage("Selects a field of the pod, such as metadata.name or status.podIP"),
+				optional("resourceFieldRef") to marked(obj(
+					"resource" to marked(stringType).usage("The resource to select, such as limits.cpu or requests.memory"),
+					optional("containerName") to marked(stringType).usage("Container to read the resource from, this container by default"),
+					optional("divisor") to marked(oneOf(stringType, intType)).usage("Unit the value is expressed in, such as 1Mi, 1 by default"),
+				)).usage("Selects a resource limit or request of a container, such as limits.memory"),
 				optional("secretKeyRef") to marked(obj(
 					"name" to marked(stringType).usage("The name of the secret in the pod's namespace to select from"),
 					"key" to marked(stringType).usage("The key of the secret to select from. Must be a valid secret key"),

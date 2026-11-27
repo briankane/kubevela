@@ -319,7 +319,7 @@ func GenerateGoProviders(pkg string, pkgs map[string]string) (string, error) {
 				continue
 			}
 			s, ok := fd.Value.(*ast.StructLit)
-			if !ok || !hasField(s, "#do") {
+			if !ok || !isFunction(s) {
 				continue
 			}
 			name := ns + strings.TrimPrefix(labelName(fd.Label), "#")

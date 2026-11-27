@@ -1,12 +1,12 @@
 // addon, generated from its CUE by structured.GenerateSDK.
-import { and, at, boolType, componentSchema, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, len, Let, listFor, listType, local, mapType, ne, not, objectType, onlyIf, optional, orElse, paramOf, paramRefs, statusSchema, stringType, sub, t } from "../../ts/typed";
+import { and, at, boolType, componentSchema, context, decl, def, eq, field, firstOf, fmt, gt, hidden, If, len, Let, listFor, listType, local, mapType, marked, ne, not, objectType, onlyIf, optional, orElse, paramOf, paramRefs, statusSchema, stringType, sub, t } from "../../ts/typed";
 import { defineComponent } from "../../ts/roles";
 import { addon } from "../../ts/workload";
 
 const p = paramRefs();
 const ctx = context();
+const addonPlacement = def("AddonPlacement");
 const ownedAppStatus = def("OwnedAppStatus");
-const placement = def("Placement");
 const registry = local("Registry");
 const render = addon.Render.hidden("render");
 const first = local("first");
@@ -33,10 +33,10 @@ console.log(defineComponent({
 			// With nothing to count yet, the phase is all there is to report.
 			message: firstOf(onlyIf(gt(len(services), 0), fmt`Ready:${sub(len(services), len(unhealthy))}/${len(services)}${reason}`), onlyIf(eq(phase, ""), "pending"), phase),
 		}),
-		[placement]: {
-			[optional("clusters")]: listType(stringType),
-			[optional("clusterLabelSelector")]: mapType(stringType),
-			[optional("allowEmpty")]: boolType,
+		[addonPlacement]: {
+			[optional("clusters")]: marked(listType(stringType)).usage("Names of the clusters, as `vela cluster list` shows them. `local` is the hub. Do not set it together with `clusterLabelSelector`."),
+			[optional("clusterLabelSelector")]: marked(mapType(stringType)).usage("Cluster labels to match. All labels must match. Do not set it together with `clusters`."),
+			[optional("allowEmpty")]: marked(boolType).usage("If true, the install succeeds when `clusterLabelSelector` matches no cluster."),
 		},
 		// Registry is a component rendering an owned Application. What it renders can
 		// change while the properties stay the same (a new tag, or a tag re-pushed), so
@@ -60,7 +60,7 @@ console.log(defineComponent({
 			properties: p.properties,
 			skipVersionValidate: p.skipVersionValidation,
 			// The owned Application lives in vela-system, so this is the only
-			// record of where its modules install their definitions.
+			// record of where its crates install their definitions.
 			namespace: ctx.namespace,
 			[If(p.placement.isSet())]: {
 				placement: p.placement,
@@ -69,12 +69,12 @@ console.log(defineComponent({
 	},
 	description: "Install an addon as a component; the addon's Application is tracked by this Application.",
 	params: decl({
-		"addon": t.string().describe("Addon name; defaults to the component name.").default(ctx.name),
-		"version": t.string().describe("Exact version; empty means latest stable version.").default(""),
-		"registry": t.string().describe("Registry name; empty means the configured default.").default(""),
-		"properties": paramOf(objectType).describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
-		"skipVersionValidation": t.bool().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(false),
-		"placement": paramOf(placement).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
+		"addon": t.string().describe("Addon name. Defaults to the component name.").default(ctx.name),
+		"version": t.string().describe("Exact addon version. Empty selects the latest stable version.").default(""),
+		"registry": t.string().describe("Name of an addon registry added with `vela addon registry add`. Empty searches the configured registries.").default(""),
+		"properties": paramOf(objectType).describe("The parameters of the addon itself, passed to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
+		"skipVersionValidation": t.bool().describe("If true, skip the check of the KubeVela and Kubernetes versions that the addon requires.").default(false),
+		"placement": paramOf(addonPlacement).describe("Clusters that the addon installs on. Its inline crates, and its imported crates that set no placement of their own, follow it and keep their hub objects on the hub. Refused for an addon that defines its own topology policy or workflow.").optional(),
 	}),
 	workload: {
 		resource: render.returns().application,

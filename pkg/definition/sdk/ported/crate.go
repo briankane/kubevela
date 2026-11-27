@@ -23,15 +23,15 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/sdk/workload"
 )
 
-// Module publishes module.
-func Module() ([]byte, error) {
+// Crate publishes crate.
+func Crate() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	cratePlacement := sdk.Definition("CratePlacement")
 	ownedAppStatus := sdk.Definition("OwnedAppStatus")
-	placement := sdk.Definition("Placement")
 	registry := sdk.Local("Registry")
 	namespace := sdk.Hidden("namespace")
-	render := workload.ModuleRender.Hidden("render")
+	render := workload.CrateRender.Hidden("render")
 	first := sdk.Local("first")
 	fromAddon := sdk.Local("fromAddon")
 	phase := sdk.Local("phase")
@@ -40,8 +40,8 @@ func Module() ([]byte, error) {
 	st := sdk.Local("st")
 	unhealthy := sdk.Local("unhealthy")
 	return sdk.ComponentDefinition{
-		Name:    "module",
-		Imports: []string{"vela/module"},
+		Name:    "crate",
+		Imports: []string{"vela/crate"},
 		Helpers: sdk.Obj{
 			// #OwnedAppStatus reports the owned Application's health: Ready:<healthy>/<total>
 			// of its components, the shape webservice reports, naming the first failing one.
@@ -58,10 +58,10 @@ func Module() ([]byte, error) {
 				// With nothing to count yet, the phase is all there is to report.
 				{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(services), 0), sdk.Fmt("Ready:%v/%v%v", sdk.Sub(sdk.Len(services), sdk.Len(unhealthy)), sdk.Len(services), reason)), sdk.OnlyIf(sdk.Eq(phase, ""), "pending"), phase)},
 			})},
-			{placement, sdk.Obj{
-				{sdk.Optional("clusters"), sdk.ListType(sdk.StringType)},
-				{sdk.Optional("clusterLabelSelector"), sdk.MapType(sdk.StringType)},
-				{sdk.Optional("allowEmpty"), sdk.BoolType},
+			{cratePlacement, sdk.Obj{
+				{sdk.Optional("clusters"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Names of the clusters, as `vela cluster list` shows them. `local` is the hub. Do not set it together with `clusterLabelSelector`.")},
+				{sdk.Optional("clusterLabelSelector"), sdk.Marked(sdk.MapType(sdk.StringType)).Usage("Cluster labels to match. All labels must match. Do not set it together with `clusters`.")},
+				{sdk.Optional("allowEmpty"), sdk.Marked(sdk.BoolType).Usage("If true, the install succeeds when `clusterLabelSelector` matches no cluster. A name in `clusters` that is not a cluster always fails.")},
 			}},
 			// Registry is a component rendering an owned Application. What it renders can
 			// change while the properties stay the same (a new tag, or a tag re-pushed), so
@@ -79,31 +79,45 @@ func Module() ([]byte, error) {
 		With: []any{registry},
 		More: sdk.Obj{
 			// The definitions install into the namespace of the Application installing
-			// the module. An owned addon Application lives in vela-system, so it carries
+			// the crate. An owned addon Application lives in vela-system, so it carries
 			// the installing namespace in an annotation, honoured only there.
-			{sdk.Let("fromAddon"), sdk.And(sdk.At(ctx.Get("appLabels"), "addons.oam.dev/name").IsSet(), sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace").IsSet())},
-			{namespace, sdk.FirstOf(sdk.OnlyIf(fromAddon, sdk.At(ctx.Get("appAnnotations"), "modules.oam.dev/install-namespace")), ctx.Get("namespace"))},
+			{sdk.Let("fromAddon"), sdk.And(sdk.At(ctx.Get("appLabels"), "addons.oam.dev/name").IsSet(), sdk.At(ctx.Get("appAnnotations"), "crates.oam.dev/install-namespace").IsSet())},
+			{namespace, sdk.FirstOf(sdk.OnlyIf(fromAddon, sdk.At(ctx.Get("appAnnotations"), "crates.oam.dev/install-namespace")), ctx.Get("namespace"))},
 			// The provider checks placement, during admission too.
-			{render, workload.ModuleRender.CallWith(sdk.Obj{
-				{"module", sdk.P("module")},
+			{render, workload.CrateRender.CallWith(sdk.Obj{
+				{"crate", sdk.P("crate")},
 				{"registry", sdk.P("registry")},
 				{"namespace", namespace},
 				{"version", sdk.P("version")},
 				{sdk.If(sdk.P("placement").IsSet()), sdk.Obj{
 					{"placement", sdk.P("placement")},
 				}},
+				{sdk.If(sdk.P("install").IsSet()), sdk.Obj{
+					{"install", sdk.P("install")},
+				}},
 			})},
 		},
-		Description: "Install a module: fetch it and render its owned Application",
+		Description: "Install a crate: fetch it and render its owned Application",
 		Params: sdk.Decl(sdk.Obj{
-			{"module", sdk.String().Describe("Module name; defaults to the component name.").DefaultFrom(ctx.Get("name"))},
-			{"registry", sdk.String().Describe("Registry name; empty means the configured default.").Default("")},
-			{"version", sdk.String().Describe("Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected.").Default("")},
-			{"placement", sdk.ParamOf(placement).Describe("Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector.").Optional()},
-			{"namespace", sdk.ParamOf(sdk.AnyType).Optional().Removed("namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it")},
+			{"crate", sdk.String().Describe("Crate name. It must match `crate` in the `_crate.cue` of the package. Defaults to the component name.").DefaultFrom(ctx.Get("name"))},
+			{"registry", sdk.String().Describe("Name of a crate registry added with `vela crate registry add`. Empty selects the only configured registry, or the one named `catalog` when several exist.").Default("")},
+			{"version", sdk.String().Describe("Package version, which is the OCI tag that `vela crate publish` writes from the `version` field of `_crate.cue`. Empty selects the highest published semver tag when the workflow of the Application runs. This is not the API line (`v1`, `v2`).").Default("")},
+			{"placement", sdk.ParamOf(cratePlacement).Describe("Clusters that receive the objects that the crate marks `runtime`. Objects with no mark and definitions stay on the hub. Without `placement`, all objects install on the hub.").Optional()},
+			{"install", sdk.ParamOf(sdk.ObjectType).Describe("Values of the crate's install parameters").Optional()},
+			{"namespace", sdk.ParamOf(sdk.AnyType).Optional().Removed("namespace is no longer accepted: a crate's definitions install into the namespace of the Application that installs it")},
 		}),
 		Workload: sdk.Obj{
 			{"resource", render.Returns().Application()},
+		},
+		// The members the crate's Application renders with install beside it.
+		Outputs: sdk.Obj{
+			sdk.Spread(sdk.ObjForKV(render.Returns().Bootstrap(), func(i, o sdk.Dyn) any {
+				return sdk.Obj{
+					{sdk.Key(sdk.Fmt("bootstrap-%v", i)), sdk.Obj{
+						{"resource", o},
+					}},
+				}
+			})),
 		},
 	}.Publish()
 }

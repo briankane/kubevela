@@ -173,7 +173,7 @@ func checkCrateNameCollisions(declaredBy map[string][]string) error {
 // place is the addon's placement from the type: addon component. Each inline
 // crate's runtime objects go to those clusters, the same as an imported
 // crate that sets no placement of its own. Nil keeps everything on the hub.
-func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []common2.ApplicationComponent, resourceComponentNames []string, namespace string, place *v1alpha1.Placement) ([]common2.ApplicationComponent, error) {
+func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []common2.ApplicationComponent, resourceComponentNames []string, namespace string, place *v1alpha1.Placement, args ...map[string]interface{}) ([]common2.ApplicationComponent, error) {
 	if len(addon.InlineCrates) == 0 {
 		return nil, nil
 	}
@@ -198,11 +198,22 @@ func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []com
 
 	var comps []common2.ApplicationComponent
 	for _, inlineCrate := range addon.InlineCrates {
-		app, err := craterender.RenderApplication(inlineCrate, namespace, place)
+		// An addon is a crate with install parameters: its args are the values
+		// of its inline crates' install parameters.
+		var values map[string]interface{}
+		if len(args) > 0 {
+			values = args[0]
+		}
+		app, err := craterender.RenderApplicationWith(inlineCrate, namespace, place, craterender.RenderOptions{Install: values})
 		if err != nil {
 			return nil, fmt.Errorf("render inline crate %q for addon %q: %w", inlineCrate.Name, addon.Name, err)
 		}
-		raw, err := json.Marshal(map[string]interface{}{"objects": []interface{}{app}})
+		// The members the Application renders with install ahead of it.
+		objects := []interface{}{}
+		for _, o := range craterender.Bootstrap(inlineCrate, namespace) {
+			objects = append(objects, o)
+		}
+		raw, err := json.Marshal(map[string]interface{}{"objects": append(objects, app)})
 		if err != nil {
 			return nil, fmt.Errorf("render inline crate %q for addon %q: %w", inlineCrate.Name, addon.Name, err)
 		}

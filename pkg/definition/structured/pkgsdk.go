@@ -19,7 +19,6 @@ package structured
 import (
 	"bytes"
 	"fmt"
-	goast "go/ast"
 	"go/format"
 	goparser "go/parser"
 	"go/token"
@@ -55,14 +54,17 @@ func qualifySDK(src string) (string, error) {
 			id.Name = "sdk." + id.Name
 		}
 	}
-	f.Decls = append([]goast.Decl{&goast.GenDecl{Tok: token.IMPORT, Specs: []goast.Spec{
-		&goast.ImportSpec{Path: &goast.BasicLit{Kind: token.STRING, Value: strconv.Quote(sdkImport)}},
-	}}}, f.Decls...)
 	var b bytes.Buffer
 	if err := format.Node(&b, fset, f); err != nil {
 		return src, err
 	}
-	out, err := format.Source(b.Bytes())
+	// The import goes in as text after the package clause: an import added
+	// to the tree has no position, so the printer puts the first
+	// declaration's comment inside it.
+	s := b.String()
+	end := strings.Index(s, "\npackage ") + 1
+	end += strings.IndexByte(s[end:], '\n') + 1
+	out, err := format.Source([]byte(s[:end] + "\nimport " + strconv.Quote(sdkImport) + "\n" + s[end:]))
 	if err != nil {
 		return b.String(), err
 	}

@@ -14,9 +14,11 @@ package crate
 			clusterLabelSelector?: [string]: string
 			allowEmpty?:           bool
 		}
+		install?: {...}
 	}
 	$returns?: {
 		application: {...}
+		bootstrap: [...{...}]
 		...
 	}
 	...

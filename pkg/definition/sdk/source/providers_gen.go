@@ -2,11 +2,9 @@
 
 package source
 
-import
+import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 
 // Base64EncodeParams is what Base64Encode takes.
-"github.com/oam-dev/kubevela/pkg/definition/sdk"
-
 type Base64EncodeParams struct {
 	sdk.ValOf[Base64EncodeParams] `json:"-"`
 }
@@ -434,6 +432,60 @@ func (r RegistryReadFileReturnsRef) Found() sdk.Ref[bool] { return sdk.Child[boo
 // RegistryReadFile is the action registry.#ReadFile of vela/registry.
 var RegistryReadFile = sdk.NewAction[RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef]("vela/registry", "registry.#ReadFile", RegistryReadFileReturnsAt)
 
+// RegistryMustReadFileParams is what RegistryMustReadFile takes.
+type RegistryMustReadFileParams struct {
+	sdk.ValOf[RegistryMustReadFileParams] `json:"-"`
+	Registry                              sdk.Val[string] `json:"registry,omitzero"`
+	Path                                  sdk.Val[string] `json:"path,omitzero"`
+	Ref                                   sdk.Val[string] `json:"ref,omitzero"`
+}
+
+// RegistryMustReadFileParamsRef reads a RegistryMustReadFileParams through its fields.
+type RegistryMustReadFileParamsRef struct {
+	sdk.Ref[RegistryMustReadFileParams]
+}
+
+// RegistryMustReadFileParamsAt reads r through its fields.
+func RegistryMustReadFileParamsAt(r sdk.Ref[RegistryMustReadFileParams]) RegistryMustReadFileParamsRef {
+	return RegistryMustReadFileParamsRef{r}
+}
+
+func (r RegistryMustReadFileParamsRef) Registry() sdk.Ref[string] {
+	return sdk.Child[string](r.Ref, "registry")
+}
+
+func (r RegistryMustReadFileParamsRef) Path() sdk.Ref[string] {
+	return sdk.Child[string](r.Ref, "path")
+}
+
+func (r RegistryMustReadFileParamsRef) Ref_() sdk.Ref[string] { return sdk.Child[string](r.Ref, "ref") }
+
+// RegistryMustReadFileReturns is what RegistryMustReadFile returns.
+type RegistryMustReadFileReturns struct {
+	sdk.ValOf[RegistryMustReadFileReturns] `json:"-"`
+	Content                                sdk.Val[any]  `json:"content,omitzero"`
+	Found                                  sdk.Val[bool] `json:"found,omitzero"`
+}
+
+// RegistryMustReadFileReturnsRef reads a RegistryMustReadFileReturns through its fields.
+type RegistryMustReadFileReturnsRef struct {
+	sdk.Ref[RegistryMustReadFileReturns]
+}
+
+// RegistryMustReadFileReturnsAt reads r through its fields.
+func RegistryMustReadFileReturnsAt(r sdk.Ref[RegistryMustReadFileReturns]) RegistryMustReadFileReturnsRef {
+	return RegistryMustReadFileReturnsRef{r}
+}
+
+func (r RegistryMustReadFileReturnsRef) Content() sdk.Ref[any] {
+	return sdk.Child[any](r.Ref, "content")
+}
+
+func (r RegistryMustReadFileReturnsRef) Found() sdk.Ref[bool] { return sdk.Child[bool](r.Ref, "found") }
+
+// RegistryMustReadFile is the action registry.#MustReadFile of vela/registry.
+var RegistryMustReadFile = sdk.NewAction[RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef]("vela/registry", "registry.#MustReadFile", RegistryMustReadFileReturnsAt)
+
 // VelaconfigReadParams is what VelaconfigRead takes.
 type VelaconfigReadParams struct {
 	sdk.ValOf[VelaconfigReadParams] `json:"-"`
@@ -544,8 +596,8 @@ var HttpOPTIONS = sdk.NewPackageSchema("vela/http", "http.#OPTIONS")
 // HttpTRACE is the definition http.#TRACE of vela/http.
 var HttpTRACE = sdk.NewPackageSchema("vela/http", "http.#TRACE")
 
-// RegistryMustReadFile is the definition registry.#MustReadFile of vela/registry.
-var RegistryMustReadFile = sdk.NewPackageSchema("vela/registry", "registry.#MustReadFile")
+// HttpHead is the definition http.#Head of vela/http.
+var HttpHead = sdk.NewPackageSchema("vela/http", "http.#Head")
 
 // VelaconfigObjectRef is the definition velaconfig.#ObjectRef of vela/velaconfig.
 var VelaconfigObjectRef = sdk.NewPackageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

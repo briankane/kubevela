@@ -393,6 +393,55 @@ RegistryReadFile: Action[RegistryReadFileParams, RegistryReadFileReturnsRef] = A
 
 
 @dataclass
+class RegistryMustReadFileParams:
+    """RegistryMustReadFileParams is what RegistryMustReadFile takes."""
+
+    registry: Optional[Val[str]] = None
+    path: Optional[Val[str]] = None
+    ref: Optional[Val[str]] = None
+
+
+class RegistryMustReadFileParamsRef(Ref["RegistryMustReadFileParams"]):
+    """Reads a RegistryMustReadFileParams through its fields."""
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def path(self) -> Ref[str]:
+        return Ref(self._child("path"))
+
+    @property
+    def ref(self) -> Ref[str]:
+        return Ref(self._child("ref"))
+
+
+@dataclass
+class RegistryMustReadFileReturns:
+    """RegistryMustReadFileReturns is what RegistryMustReadFile returns."""
+
+    content: Optional[Val[Any]] = None
+    found: Optional[Val[bool]] = None
+
+
+class RegistryMustReadFileReturnsRef(Ref["RegistryMustReadFileReturns"]):
+    """Reads a RegistryMustReadFileReturns through its fields."""
+
+    @property
+    def content(self) -> Ref[Any]:
+        return Ref(self._child("content"))
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+
+RegistryMustReadFile: Action[RegistryMustReadFileParams, RegistryMustReadFileReturnsRef] = Action("vela/registry", "registry.#MustReadFile", RegistryMustReadFileReturnsRef)
+"""The action registry.#MustReadFile of vela/registry."""
+
+
+@dataclass
 class VelaconfigReadParams:
     """VelaconfigReadParams is what VelaconfigRead takes."""
 
@@ -496,8 +545,8 @@ HttpTRACE: SchemaType = package_schema("vela/http", "http.#TRACE")
 """The definition http.#TRACE of vela/http."""
 
 
-RegistryMustReadFile: SchemaType = package_schema("vela/registry", "registry.#MustReadFile")
-"""The definition registry.#MustReadFile of vela/registry."""
+HttpHead: SchemaType = package_schema("vela/http", "http.#Head")
+"""The definition http.#Head of vela/http."""
 
 
 VelaconfigObjectRef: SchemaType = package_schema("vela/velaconfig", "velaconfig.#ObjectRef")

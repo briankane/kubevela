@@ -46,12 +46,17 @@ type CrateRequest struct {
 	// objects land. Nil means the installer did not ask. A runtime marker on the
 	// crate can still partition the render on its own.
 	Placement *v1alpha1.Placement
+	// Install are the values of the crate's install parameters.
+	Install map[string]interface{}
 }
 
 // CrateResult is the rendered output: the crate's owned Application as a
 // generic map, ready to hand back to CUE.
 type CrateResult struct {
 	Application map[string]interface{}
+	// Bootstrap are the objects the Application renders with, installed
+	// beside it and ahead of it.
+	Bootstrap []map[string]interface{}
 }
 
 // Renderer fetches a crate and renders its owned Application without

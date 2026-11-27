@@ -28,7 +28,7 @@ class AddonRenderParams(
     val registry: Val<String>? = null,
     val properties: Val<Map<String, Val<Any?>>>? = null,
     val skipVersionValidate: Val<Boolean>? = null,
-    /** Namespace of the Application that installs the addon; the addon's modules install their definitions into it. */
+    /** Namespace of the Application that installs the addon; the addon's crates install their definitions into it. */
     val namespace: Val<String>? = null,
     /** Where the installer wants the addon. Absent means the addon places itself, if at all. */
     val placement: Val<AddonRenderParamsPlacement>? = null,
@@ -339,6 +339,61 @@ class ConfigListConfigReturnsRef(val ref: Ref<ConfigListConfigReturns>) {
 
 /** The action config.#ListConfig of vela/config. */
 val ConfigListConfig: Action<ConfigListConfigParams, ConfigListConfigReturns, ConfigListConfigReturnsRef> = Action("vela/config", "config.#ListConfig", ::ConfigListConfigReturnsRef)
+
+/** CrateRenderParamsPlacement is generated. */
+class CrateRenderParamsPlacement(
+    val clusters: Val<List<Val<String>>>? = null,
+    val clusterLabelSelector: Val<Map<String, Val<String>>>? = null,
+    val allowEmpty: Val<Boolean>? = null,
+) : Val<CrateRenderParamsPlacement>, Published {
+    override fun publish(): Any? = fields("clusters" to clusters, "clusterLabelSelector" to clusterLabelSelector, "allowEmpty" to allowEmpty)
+}
+
+/** CrateRenderParamsPlacementRef reads a CrateRenderParamsPlacement through its fields. */
+class CrateRenderParamsPlacementRef(val ref: Ref<CrateRenderParamsPlacement>) {
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+    val clusterLabelSelector: Ref<Map<String, Val<String>>> get() = ref.child("clusterLabelSelector")
+    val allowEmpty: Ref<Boolean> get() = ref.child("allowEmpty")
+}
+
+/** CrateRenderParams is what CrateRender takes. */
+class CrateRenderParams(
+    val crate: Val<String>? = null,
+    val registry: Val<String>? = null,
+    val namespace: Val<String>? = null,
+    val version: Val<String>? = null,
+    val placement: Val<CrateRenderParamsPlacement>? = null,
+    val install: Val<Map<String, Val<Any?>>>? = null,
+) : Val<CrateRenderParams>, Published {
+    override fun publish(): Any? = fields("crate" to crate, "registry" to registry, "namespace" to namespace, "version" to version, "placement" to placement, "install" to install)
+}
+
+/** CrateRenderParamsRef reads a CrateRenderParams through its fields. */
+class CrateRenderParamsRef(val ref: Ref<CrateRenderParams>) {
+    val crate: Ref<String> get() = ref.child("crate")
+    val registry: Ref<String> get() = ref.child("registry")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val version: Ref<String> get() = ref.child("version")
+    val placement: CrateRenderParamsPlacementRef get() = CrateRenderParamsPlacementRef(ref.child("placement"))
+    val install: Ref<Map<String, Val<Any?>>> get() = ref.child("install")
+}
+
+/** CrateRenderReturns is what CrateRender returns. */
+class CrateRenderReturns(
+    val application: Val<Map<String, Val<Any?>>>? = null,
+    val bootstrap: Val<List<Val<Map<String, Val<Any?>>>>>? = null,
+) : Val<CrateRenderReturns>, Published {
+    override fun publish(): Any? = fields("application" to application, "bootstrap" to bootstrap)
+}
+
+/** CrateRenderReturnsRef reads a CrateRenderReturns through its fields. */
+class CrateRenderReturnsRef(val ref: Ref<CrateRenderReturns>) {
+    val application: Ref<Map<String, Val<Any?>>> get() = ref.child("application")
+    val bootstrap: Ref<List<Val<Map<String, Val<Any?>>>>> get() = ref.child("bootstrap")
+}
+
+/** The action crate.#Render of vela/crate. */
+val CrateRender: Action<CrateRenderParams, CrateRenderReturns, CrateRenderReturnsRef> = Action("vela/crate", "crate.#Render", ::CrateRenderReturnsRef)
 
 /** EmailSendEmailParamsFrom is generated. */
 class EmailSendEmailParamsFrom(
@@ -1207,57 +1262,6 @@ class MetricsPromCheckReturnsRef(val ref: Ref<MetricsPromCheckReturns>) {
 
 /** The action metrics.#PromCheck of vela/metrics. */
 val MetricsPromCheck: Action<MetricsPromCheckParams, MetricsPromCheckReturns, MetricsPromCheckReturnsRef> = Action("vela/metrics", "metrics.#PromCheck", ::MetricsPromCheckReturnsRef)
-
-/** ModuleRenderParamsPlacement is generated. */
-class ModuleRenderParamsPlacement(
-    val clusters: Val<List<Val<String>>>? = null,
-    val clusterLabelSelector: Val<Map<String, Val<String>>>? = null,
-    val allowEmpty: Val<Boolean>? = null,
-) : Val<ModuleRenderParamsPlacement>, Published {
-    override fun publish(): Any? = fields("clusters" to clusters, "clusterLabelSelector" to clusterLabelSelector, "allowEmpty" to allowEmpty)
-}
-
-/** ModuleRenderParamsPlacementRef reads a ModuleRenderParamsPlacement through its fields. */
-class ModuleRenderParamsPlacementRef(val ref: Ref<ModuleRenderParamsPlacement>) {
-    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
-    val clusterLabelSelector: Ref<Map<String, Val<String>>> get() = ref.child("clusterLabelSelector")
-    val allowEmpty: Ref<Boolean> get() = ref.child("allowEmpty")
-}
-
-/** ModuleRenderParams is what ModuleRender takes. */
-class ModuleRenderParams(
-    val module: Val<String>? = null,
-    val registry: Val<String>? = null,
-    val namespace: Val<String>? = null,
-    val version: Val<String>? = null,
-    val placement: Val<ModuleRenderParamsPlacement>? = null,
-) : Val<ModuleRenderParams>, Published {
-    override fun publish(): Any? = fields("module" to module, "registry" to registry, "namespace" to namespace, "version" to version, "placement" to placement)
-}
-
-/** ModuleRenderParamsRef reads a ModuleRenderParams through its fields. */
-class ModuleRenderParamsRef(val ref: Ref<ModuleRenderParams>) {
-    val module: Ref<String> get() = ref.child("module")
-    val registry: Ref<String> get() = ref.child("registry")
-    val namespace: Ref<String> get() = ref.child("namespace")
-    val version: Ref<String> get() = ref.child("version")
-    val placement: ModuleRenderParamsPlacementRef get() = ModuleRenderParamsPlacementRef(ref.child("placement"))
-}
-
-/** ModuleRenderReturns is what ModuleRender returns. */
-class ModuleRenderReturns(
-    val application: Val<Map<String, Val<Any?>>>? = null,
-) : Val<ModuleRenderReturns>, Published {
-    override fun publish(): Any? = fields("application" to application)
-}
-
-/** ModuleRenderReturnsRef reads a ModuleRenderReturns through its fields. */
-class ModuleRenderReturnsRef(val ref: Ref<ModuleRenderReturns>) {
-    val application: Ref<Map<String, Val<Any?>>> get() = ref.child("application")
-}
-
-/** The action module.#Render of vela/module. */
-val ModuleRender: Action<ModuleRenderParams, ModuleRenderReturns, ModuleRenderReturnsRef> = Action("vela/module", "module.#Render", ::ModuleRenderReturnsRef)
 
 /** MulticlusterListClustersParams is what MulticlusterListClusters takes. */
 class MulticlusterListClustersParams : Val<MulticlusterListClustersParams>, Published {
@@ -3187,6 +3191,39 @@ class RegistryReadFileReturnsRef(val ref: Ref<RegistryReadFileReturns>) {
 /** The action registry.#ReadFile of vela/registry. */
 val RegistryReadFile: Action<RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef> = Action("vela/registry", "registry.#ReadFile", ::RegistryReadFileReturnsRef)
 
+/** RegistryMustReadFileParams is what RegistryMustReadFile takes. */
+class RegistryMustReadFileParams(
+    val registry: Val<String>? = null,
+    val path: Val<String>? = null,
+    val ref: Val<String>? = null,
+) : Val<RegistryMustReadFileParams>, Published {
+    override fun publish(): Any? = fields("registry" to registry, "path" to path, "ref" to ref)
+}
+
+/** RegistryMustReadFileParamsRef reads a RegistryMustReadFileParams through its fields. */
+class RegistryMustReadFileParamsRef(val ref: Ref<RegistryMustReadFileParams>) {
+    val registry: Ref<String> get() = ref.child("registry")
+    val path: Ref<String> get() = ref.child("path")
+    val ref_: Ref<String> get() = ref.child("ref")
+}
+
+/** RegistryMustReadFileReturns is what RegistryMustReadFile returns. */
+class RegistryMustReadFileReturns(
+    val content: Val<Any?>? = null,
+    val found: Val<Boolean>? = null,
+) : Val<RegistryMustReadFileReturns>, Published {
+    override fun publish(): Any? = fields("content" to content, "found" to found)
+}
+
+/** RegistryMustReadFileReturnsRef reads a RegistryMustReadFileReturns through its fields. */
+class RegistryMustReadFileReturnsRef(val ref: Ref<RegistryMustReadFileReturns>) {
+    val content: Ref<Any?> get() = ref.child("content")
+    val found: Ref<Boolean> get() = ref.child("found")
+}
+
+/** The action registry.#MustReadFile of vela/registry. */
+val RegistryMustReadFile: Action<RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef> = Action("vela/registry", "registry.#MustReadFile", ::RegistryMustReadFileReturnsRef)
+
 /** TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes. */
 class TerraformLoadTerraformComponentsParams : Val<TerraformLoadTerraformComponentsParams>, Published {
     override fun publish(): Any? = fields()
@@ -4335,9 +4372,6 @@ val OpHTTPDelete: SchemaType = packageSchema("vela/op", "op.#HTTPDelete")
 
 /** The definition op.#Steps of vela/op. */
 val OpSteps: SchemaType = packageSchema("vela/op", "op.#Steps")
-
-/** The definition registry.#MustReadFile of vela/registry. */
-val RegistryMustReadFile: SchemaType = packageSchema("vela/registry", "registry.#MustReadFile")
 
 /** The definition velaconfig.#ObjectRef of vela/velaconfig. */
 val VelaconfigObjectRef: SchemaType = packageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

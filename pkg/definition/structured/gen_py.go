@@ -262,10 +262,16 @@ func packageSchemas(pkgs map[string]string, each func(path, name, def string)) e
 	return nil
 }
 
-// isAction is whether fd declares an action: a definition with #do.
+// isFunction is whether s is a package's function: an action a provider
+// runs (#do), or one written in CUE alone, which takes $params all the same.
+func isFunction(s *ast.StructLit) bool {
+	return hasField(s, "#do") || hasField(s, "$params")
+}
+
+// isAction is whether fd declares a function of its package.
 func isAction(fd *ast.Field) bool {
 	s, ok := fd.Value.(*ast.StructLit)
-	return ok && isDefinition(fd.Label) && hasField(s, "#do")
+	return ok && isDefinition(fd.Label) && isFunction(s)
 }
 
 // providerActions calls each with every action of pkgs, keyed by import
@@ -291,7 +297,7 @@ func providerActions(pkgs map[string]string, each func(path, name, action string
 				continue
 			}
 			s, ok := fd.Value.(*ast.StructLit)
-			if !ok || !hasField(s, "#do") {
+			if !ok || !isFunction(s) {
 				continue
 			}
 			name := ns + strings.TrimPrefix(labelName(fd.Label), "#")

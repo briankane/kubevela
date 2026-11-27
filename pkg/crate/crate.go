@@ -43,6 +43,16 @@ type Line struct {
 	// Definitions are the rendered ComponentDefinitions (or other
 	// X-Definitions) under v<N>/definitions/, in sorted filename order.
 	Definitions []map[string]interface{}
+	// Condition is the stored name of the source whose output says whether
+	// the line installs, read live. Empty means Enabled alone decides.
+	Condition string
+}
+
+// Install is a crate's install parameters, as the component definition that
+// renders the crate's objects from them.
+type Install struct {
+	// Definition is the component's stored name.
+	Definition string
 }
 
 // Crate is a parsed crate source tree: its identity, crate-wide auxiliary
@@ -73,4 +83,12 @@ type Crate struct {
 	Auxiliary []map[string]interface{}
 	// Lines are the crate's API lines, keyed by APIVersion.
 	Lines map[string]Line
+	// Description says what the crate is for.
+	Description string
+	// Install is the crate's install parameters; nil when it has none.
+	Install *Install
+	// Bootstrap are the members the crate's own Application uses (its install
+	// component, its lines' condition sources), so they install beside that
+	// Application rather than inside it.
+	Bootstrap []map[string]interface{}
 }

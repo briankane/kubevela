@@ -174,7 +174,7 @@ fun affinity(): String = defineTrait(
 							"operator" to fmt("{}", k["operator"]),
 						),
 						If(k["operator"].isUnset()) to obj(
-							"operator" to "equal",
+							"operator" to "Equal",
 						),
 					) }),
 			),
@@ -197,11 +197,11 @@ fun affinity(): String = defineTrait(
 				)) })),
 			spread(podSpec),
 		),
-		// For Application outputs (type: addon / type: module):
+		// For Application outputs (type: addon / type: crate):
 		// 1) upsert this affinity trait onto each non-skipped component so child
-		//    workloads (webservice, helmchart, nested module, …) honor it;
+		//    workloads (webservice, helmchart, nested crate, …) honor it;
 		// 2) overlay PodSpec fields onto any k8s-objects that already embed a
-		//    pod template (module aux controllers).
+		//    pod template (crate aux controllers).
 		Let("scheduleAppComponents") to obj(
 			"components" to anyType,
 			"out" to listFor(components, { c -> obj(
@@ -365,12 +365,12 @@ fun affinity(): String = defineTrait(
 				) })),
 		)).patchStrategy("jsonMergePatch"),
 	),
-	description = "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
+	description = "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: crate) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 	labels = obj(
 		"ui-hidden" to "true",
 	),
 	podDisruptive = true,
-	// "*" so helmchart, type: addon, and type: module (Application primary) can carry the trait.
+	// "*" so helmchart, type: addon, and type: crate (Application primary) can carry the trait.
 	appliesTo = arr(
 		"*",
 	),
@@ -390,7 +390,7 @@ fun affinity(): String = defineTrait(
 		)).describe("Specify the node affinity scheduling rules (ignored when affinity is set)").optional(),
 		"tolerations" to paramOf(listType(obj(
 			optional("key") to stringType,
-			optional("operator") to oneOf("Exists").default("equal"),
+			optional("operator") to oneOf("Exists").default("Equal"),
 			optional("value") to stringType,
 			optional("effect") to enumType("NoSchedule", "PreferNoSchedule", "NoExecute"),
 			optional("tolerationSeconds") to marked(intType).usage("Specify the period of time the toleration"),

@@ -2,11 +2,9 @@
 
 package workload
 
-import
+import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 
 // AddonRenderParamsPlacement is generated.
-"github.com/oam-dev/kubevela/pkg/definition/sdk"
-
 type AddonRenderParamsPlacement struct {
 	sdk.ValOf[AddonRenderParamsPlacement] `json:"-"`
 	Clusters                              sdk.Val[[]string]          `json:"clusters,omitzero"`
@@ -44,7 +42,7 @@ type AddonRenderParams struct {
 	Registry                     sdk.Val[string]         `json:"registry,omitzero"`
 	Properties                   sdk.Val[map[string]any] `json:"properties,omitzero"`
 	SkipVersionValidate          sdk.Val[bool]           `json:"skipVersionValidate,omitzero"`
-	// Namespace of the Application that installs the addon; the addon's modules install their definitions into it.
+	// Namespace of the Application that installs the addon; the addon's crates install their definitions into it.
 	Namespace sdk.Val[string] `json:"namespace,omitzero"`
 	// Where the installer wants the addon. Absent means the addon places itself, if at all.
 	Placement sdk.Val[AddonRenderParamsPlacement] `json:"placement,omitzero"`
@@ -337,6 +335,99 @@ func (r ConfigHelmRepositoryReturnsRef) Message() sdk.Ref[string] {
 
 // ConfigHelmRepository is the action config.#HelmRepository of vela/config.
 var ConfigHelmRepository = sdk.NewAction[ConfigHelmRepositoryParams, ConfigHelmRepositoryReturns, ConfigHelmRepositoryReturnsRef]("vela/config", "config.#HelmRepository", ConfigHelmRepositoryReturnsAt)
+
+// CrateRenderParamsPlacement is generated.
+type CrateRenderParamsPlacement struct {
+	sdk.ValOf[CrateRenderParamsPlacement] `json:"-"`
+	Clusters                              sdk.Val[[]string]          `json:"clusters,omitzero"`
+	ClusterLabelSelector                  sdk.Val[map[string]string] `json:"clusterLabelSelector,omitzero"`
+	AllowEmpty                            sdk.Val[bool]              `json:"allowEmpty,omitzero"`
+}
+
+// CrateRenderParamsPlacementRef reads a CrateRenderParamsPlacement through its fields.
+type CrateRenderParamsPlacementRef struct {
+	sdk.Ref[CrateRenderParamsPlacement]
+}
+
+// CrateRenderParamsPlacementAt reads r through its fields.
+func CrateRenderParamsPlacementAt(r sdk.Ref[CrateRenderParamsPlacement]) CrateRenderParamsPlacementRef {
+	return CrateRenderParamsPlacementRef{r}
+}
+
+func (r CrateRenderParamsPlacementRef) Clusters() sdk.Ref[[]string] {
+	return sdk.Child[[]string](r.Ref, "clusters")
+}
+
+func (r CrateRenderParamsPlacementRef) ClusterLabelSelector() sdk.Ref[map[string]string] {
+	return sdk.Child[map[string]string](r.Ref, "clusterLabelSelector")
+}
+
+func (r CrateRenderParamsPlacementRef) AllowEmpty() sdk.Ref[bool] {
+	return sdk.Child[bool](r.Ref, "allowEmpty")
+}
+
+// CrateRenderParams is what CrateRender takes.
+type CrateRenderParams struct {
+	sdk.ValOf[CrateRenderParams] `json:"-"`
+	Crate                        sdk.Val[string]                     `json:"crate,omitzero"`
+	Registry                     sdk.Val[string]                     `json:"registry,omitzero"`
+	Namespace                    sdk.Val[string]                     `json:"namespace,omitzero"`
+	Version                      sdk.Val[string]                     `json:"version,omitzero"`
+	Placement                    sdk.Val[CrateRenderParamsPlacement] `json:"placement,omitzero"`
+	Install                      sdk.Val[map[string]any]             `json:"install,omitzero"`
+}
+
+// CrateRenderParamsRef reads a CrateRenderParams through its fields.
+type CrateRenderParamsRef struct{ sdk.Ref[CrateRenderParams] }
+
+// CrateRenderParamsAt reads r through its fields.
+func CrateRenderParamsAt(r sdk.Ref[CrateRenderParams]) CrateRenderParamsRef {
+	return CrateRenderParamsRef{r}
+}
+
+func (r CrateRenderParamsRef) Crate() sdk.Ref[string] { return sdk.Child[string](r.Ref, "crate") }
+
+func (r CrateRenderParamsRef) Registry() sdk.Ref[string] { return sdk.Child[string](r.Ref, "registry") }
+
+func (r CrateRenderParamsRef) Namespace() sdk.Ref[string] {
+	return sdk.Child[string](r.Ref, "namespace")
+}
+
+func (r CrateRenderParamsRef) Version() sdk.Ref[string] { return sdk.Child[string](r.Ref, "version") }
+
+func (r CrateRenderParamsRef) Placement() CrateRenderParamsPlacementRef {
+	return CrateRenderParamsPlacementAt(sdk.Child[CrateRenderParamsPlacement](r.Ref, "placement"))
+}
+
+func (r CrateRenderParamsRef) Install() sdk.Ref[map[string]any] {
+	return sdk.Child[map[string]any](r.Ref, "install")
+}
+
+// CrateRenderReturns is what CrateRender returns.
+type CrateRenderReturns struct {
+	sdk.ValOf[CrateRenderReturns] `json:"-"`
+	Application                   sdk.Val[map[string]any]   `json:"application,omitzero"`
+	Bootstrap                     sdk.Val[[]map[string]any] `json:"bootstrap,omitzero"`
+}
+
+// CrateRenderReturnsRef reads a CrateRenderReturns through its fields.
+type CrateRenderReturnsRef struct{ sdk.Ref[CrateRenderReturns] }
+
+// CrateRenderReturnsAt reads r through its fields.
+func CrateRenderReturnsAt(r sdk.Ref[CrateRenderReturns]) CrateRenderReturnsRef {
+	return CrateRenderReturnsRef{r}
+}
+
+func (r CrateRenderReturnsRef) Application() sdk.Ref[map[string]any] {
+	return sdk.Child[map[string]any](r.Ref, "application")
+}
+
+func (r CrateRenderReturnsRef) Bootstrap() sdk.Ref[[]map[string]any] {
+	return sdk.Child[[]map[string]any](r.Ref, "bootstrap")
+}
+
+// CrateRender is the action crate.#Render of vela/crate.
+var CrateRender = sdk.NewAction[CrateRenderParams, CrateRenderReturns, CrateRenderReturnsRef]("vela/crate", "crate.#Render", CrateRenderReturnsAt)
 
 // CueStrategyUnifyParams is what CueStrategyUnify takes.
 type CueStrategyUnifyParams struct {
@@ -1363,91 +1454,6 @@ func KubePatchReturnsAt(r sdk.Ref[KubePatchReturns]) KubePatchReturnsRef {
 // KubePatch is the action kube.#Patch of vela/kube.
 var KubePatch = sdk.NewAction[KubePatchParams, KubePatchReturns, KubePatchReturnsRef]("vela/kube", "kube.#Patch", KubePatchReturnsAt)
 
-// ModuleRenderParamsPlacement is generated.
-type ModuleRenderParamsPlacement struct {
-	sdk.ValOf[ModuleRenderParamsPlacement] `json:"-"`
-	Clusters                               sdk.Val[[]string]          `json:"clusters,omitzero"`
-	ClusterLabelSelector                   sdk.Val[map[string]string] `json:"clusterLabelSelector,omitzero"`
-	AllowEmpty                             sdk.Val[bool]              `json:"allowEmpty,omitzero"`
-}
-
-// ModuleRenderParamsPlacementRef reads a ModuleRenderParamsPlacement through its fields.
-type ModuleRenderParamsPlacementRef struct {
-	sdk.Ref[ModuleRenderParamsPlacement]
-}
-
-// ModuleRenderParamsPlacementAt reads r through its fields.
-func ModuleRenderParamsPlacementAt(r sdk.Ref[ModuleRenderParamsPlacement]) ModuleRenderParamsPlacementRef {
-	return ModuleRenderParamsPlacementRef{r}
-}
-
-func (r ModuleRenderParamsPlacementRef) Clusters() sdk.Ref[[]string] {
-	return sdk.Child[[]string](r.Ref, "clusters")
-}
-
-func (r ModuleRenderParamsPlacementRef) ClusterLabelSelector() sdk.Ref[map[string]string] {
-	return sdk.Child[map[string]string](r.Ref, "clusterLabelSelector")
-}
-
-func (r ModuleRenderParamsPlacementRef) AllowEmpty() sdk.Ref[bool] {
-	return sdk.Child[bool](r.Ref, "allowEmpty")
-}
-
-// ModuleRenderParams is what ModuleRender takes.
-type ModuleRenderParams struct {
-	sdk.ValOf[ModuleRenderParams] `json:"-"`
-	Module                        sdk.Val[string]                      `json:"module,omitzero"`
-	Registry                      sdk.Val[string]                      `json:"registry,omitzero"`
-	Namespace                     sdk.Val[string]                      `json:"namespace,omitzero"`
-	Version                       sdk.Val[string]                      `json:"version,omitzero"`
-	Placement                     sdk.Val[ModuleRenderParamsPlacement] `json:"placement,omitzero"`
-}
-
-// ModuleRenderParamsRef reads a ModuleRenderParams through its fields.
-type ModuleRenderParamsRef struct{ sdk.Ref[ModuleRenderParams] }
-
-// ModuleRenderParamsAt reads r through its fields.
-func ModuleRenderParamsAt(r sdk.Ref[ModuleRenderParams]) ModuleRenderParamsRef {
-	return ModuleRenderParamsRef{r}
-}
-
-func (r ModuleRenderParamsRef) Module() sdk.Ref[string] { return sdk.Child[string](r.Ref, "module") }
-
-func (r ModuleRenderParamsRef) Registry() sdk.Ref[string] {
-	return sdk.Child[string](r.Ref, "registry")
-}
-
-func (r ModuleRenderParamsRef) Namespace() sdk.Ref[string] {
-	return sdk.Child[string](r.Ref, "namespace")
-}
-
-func (r ModuleRenderParamsRef) Version() sdk.Ref[string] { return sdk.Child[string](r.Ref, "version") }
-
-func (r ModuleRenderParamsRef) Placement() ModuleRenderParamsPlacementRef {
-	return ModuleRenderParamsPlacementAt(sdk.Child[ModuleRenderParamsPlacement](r.Ref, "placement"))
-}
-
-// ModuleRenderReturns is what ModuleRender returns.
-type ModuleRenderReturns struct {
-	sdk.ValOf[ModuleRenderReturns] `json:"-"`
-	Application                    sdk.Val[map[string]any] `json:"application,omitzero"`
-}
-
-// ModuleRenderReturnsRef reads a ModuleRenderReturns through its fields.
-type ModuleRenderReturnsRef struct{ sdk.Ref[ModuleRenderReturns] }
-
-// ModuleRenderReturnsAt reads r through its fields.
-func ModuleRenderReturnsAt(r sdk.Ref[ModuleRenderReturns]) ModuleRenderReturnsRef {
-	return ModuleRenderReturnsRef{r}
-}
-
-func (r ModuleRenderReturnsRef) Application() sdk.Ref[map[string]any] {
-	return sdk.Child[map[string]any](r.Ref, "application")
-}
-
-// ModuleRender is the action module.#Render of vela/module.
-var ModuleRender = sdk.NewAction[ModuleRenderParams, ModuleRenderReturns, ModuleRenderReturnsRef]("vela/module", "module.#Render", ModuleRenderReturnsAt)
-
 // RegistryReadFileParams is what RegistryReadFile takes.
 type RegistryReadFileParams struct {
 	sdk.ValOf[RegistryReadFileParams] `json:"-"`
@@ -1504,6 +1510,60 @@ func (r RegistryReadFileReturnsRef) Found() sdk.Ref[bool] { return sdk.Child[boo
 
 // RegistryReadFile is the action registry.#ReadFile of vela/registry.
 var RegistryReadFile = sdk.NewAction[RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef]("vela/registry", "registry.#ReadFile", RegistryReadFileReturnsAt)
+
+// RegistryMustReadFileParams is what RegistryMustReadFile takes.
+type RegistryMustReadFileParams struct {
+	sdk.ValOf[RegistryMustReadFileParams] `json:"-"`
+	Registry                              sdk.Val[string] `json:"registry,omitzero"`
+	Path                                  sdk.Val[string] `json:"path,omitzero"`
+	Ref                                   sdk.Val[string] `json:"ref,omitzero"`
+}
+
+// RegistryMustReadFileParamsRef reads a RegistryMustReadFileParams through its fields.
+type RegistryMustReadFileParamsRef struct {
+	sdk.Ref[RegistryMustReadFileParams]
+}
+
+// RegistryMustReadFileParamsAt reads r through its fields.
+func RegistryMustReadFileParamsAt(r sdk.Ref[RegistryMustReadFileParams]) RegistryMustReadFileParamsRef {
+	return RegistryMustReadFileParamsRef{r}
+}
+
+func (r RegistryMustReadFileParamsRef) Registry() sdk.Ref[string] {
+	return sdk.Child[string](r.Ref, "registry")
+}
+
+func (r RegistryMustReadFileParamsRef) Path() sdk.Ref[string] {
+	return sdk.Child[string](r.Ref, "path")
+}
+
+func (r RegistryMustReadFileParamsRef) Ref_() sdk.Ref[string] { return sdk.Child[string](r.Ref, "ref") }
+
+// RegistryMustReadFileReturns is what RegistryMustReadFile returns.
+type RegistryMustReadFileReturns struct {
+	sdk.ValOf[RegistryMustReadFileReturns] `json:"-"`
+	Content                                sdk.Val[any]  `json:"content,omitzero"`
+	Found                                  sdk.Val[bool] `json:"found,omitzero"`
+}
+
+// RegistryMustReadFileReturnsRef reads a RegistryMustReadFileReturns through its fields.
+type RegistryMustReadFileReturnsRef struct {
+	sdk.Ref[RegistryMustReadFileReturns]
+}
+
+// RegistryMustReadFileReturnsAt reads r through its fields.
+func RegistryMustReadFileReturnsAt(r sdk.Ref[RegistryMustReadFileReturns]) RegistryMustReadFileReturnsRef {
+	return RegistryMustReadFileReturnsRef{r}
+}
+
+func (r RegistryMustReadFileReturnsRef) Content() sdk.Ref[any] {
+	return sdk.Child[any](r.Ref, "content")
+}
+
+func (r RegistryMustReadFileReturnsRef) Found() sdk.Ref[bool] { return sdk.Child[bool](r.Ref, "found") }
+
+// RegistryMustReadFile is the action registry.#MustReadFile of vela/registry.
+var RegistryMustReadFile = sdk.NewAction[RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef]("vela/registry", "registry.#MustReadFile", RegistryMustReadFileReturnsAt)
 
 // VelaconfigReadParams is what VelaconfigRead takes.
 type VelaconfigReadParams struct {
@@ -1614,6 +1674,9 @@ var HttpOPTIONS = sdk.NewPackageSchema("vela/http", "http.#OPTIONS")
 
 // HttpTRACE is the definition http.#TRACE of vela/http.
 var HttpTRACE = sdk.NewPackageSchema("vela/http", "http.#TRACE")
+
+// HttpHead is the definition http.#Head of vela/http.
+var HttpHead = sdk.NewPackageSchema("vela/http", "http.#Head")
 
 // K8sAWSElasticBlockStoreVolumeSource is the definition k8s.#AWSElasticBlockStoreVolumeSource of vela/k8s.
 var K8sAWSElasticBlockStoreVolumeSource = sdk.NewPackageSchema("vela/k8s", "k8s.#AWSElasticBlockStoreVolumeSource")
@@ -2337,9 +2400,6 @@ var K8sWorkloadPodGroupSchedulingPolicy = sdk.NewPackageSchema("vela/k8s", "k8s.
 
 // K8sWorkloadPodGroupSingleDisruptionMode is the definition k8s.#WorkloadPodGroupSingleDisruptionMode of vela/k8s.
 var K8sWorkloadPodGroupSingleDisruptionMode = sdk.NewPackageSchema("vela/k8s", "k8s.#WorkloadPodGroupSingleDisruptionMode")
-
-// RegistryMustReadFile is the definition registry.#MustReadFile of vela/registry.
-var RegistryMustReadFile = sdk.NewPackageSchema("vela/registry", "registry.#MustReadFile")
 
 // VelaconfigObjectRef is the definition velaconfig.#ObjectRef of vela/velaconfig.
 var VelaconfigObjectRef = sdk.NewPackageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

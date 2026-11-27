@@ -57,7 +57,7 @@ print(define_workflow_step(
 	category="Scripts \u0026 Commands",
 	params=decl({
 		"command": list_of(string()).describe("Specify the vela command"),
-		"image": string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
+		"image": string().describe("Specify the image").default("oamdev/vela-cli:v1.12.0-alpha.2"),
 		"serviceAccountName": string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
 		"storage": param_of({
 	optional("secret"): marked(list_type({

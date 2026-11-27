@@ -24,6 +24,10 @@ export namespace config {
   export const ListConfig = provider<{ template: Expr<string>; namespace: Expr<string> }, { configs: Expr<Array<Expr<Record<string, Expr<unknown>>>>> }>("vela/config", "config.#ListConfig");
 }
 
+export namespace crate {
+  export const Render = provider<{ crate: Expr<string>; registry?: Expr<string>; namespace?: Expr<string>; version?: Expr<string>; placement?: Expr<{ clusters?: Expr<Array<Expr<string>>>; clusterLabelSelector?: Expr<Record<string, Expr<string>>>; allowEmpty?: Expr<boolean> }>; install?: Expr<Record<string, Expr<unknown>>> }, { application: Expr<Record<string, Expr<unknown>>>; bootstrap: Expr<Array<Expr<Record<string, Expr<unknown>>>>>; [field: string]: unknown }>("vela/crate", "crate.#Render");
+}
+
 export namespace definition {
   /** The definition definition.#Parameter of vela/definition. */
   export const Parameter = packageSchema("vela/definition", "definition.#Parameter");
@@ -581,10 +585,6 @@ export namespace metrics {
   export const PromCheck = provider<{ query: Expr<string>; metricEndpoint?: Expr<string>; condition: Expr<string>; failDuration?: Expr<string>; duration?: Expr<string> }, { message?: Expr<string>; failed: Expr<boolean>; result: Expr<boolean> }>("vela/metrics", "metrics.#PromCheck");
 }
 
-export namespace module_ {
-  export const Render = provider<{ module: Expr<string>; registry?: Expr<string>; namespace?: Expr<string>; version?: Expr<string>; placement?: Expr<{ clusters?: Expr<Array<Expr<string>>>; clusterLabelSelector?: Expr<Record<string, Expr<string>>>; allowEmpty?: Expr<boolean> }> }, { application: Expr<Record<string, Expr<unknown>>>; [field: string]: unknown }>("vela/module", "module.#Render");
-}
-
 export namespace multicluster {
   export const ListClusters = provider<Record<string, never>, { outputs: Expr<{ clusters: Expr<Array<Expr<string>>> }> }>("vela/multicluster", "multicluster.#ListClusters");
   export const GetPlacementsFromTopologyPolicies = provider<{ policies: Expr<Array<Expr<string>>> }, { placements: Expr<Array<Expr<{ cluster: Expr<string>; namespace: Expr<string> }>>> }>("vela/multicluster", "multicluster.#GetPlacementsFromTopologyPolicies");
@@ -725,8 +725,8 @@ export namespace query {
 export namespace registry {
   /** #ReadFile fetches a single file from a named addon registry. The registry is looked up in the cluster's registry ConfigMap, so a SourceDefinition names a registry the platform has already configured rather than carrying a URL and a token of its own. Whatever auth that registry was registered with is what the read uses. */
   export const ReadFile = provider<{ registry: Expr<string>; path: Expr<string>; ref?: Expr<string> }, { content: Expr<string>; found: Expr<boolean>; [field: string]: unknown }>("vela/registry", "registry.#ReadFile");
-  /** The definition registry.#MustReadFile of vela/registry. */
-  export const MustReadFile = packageSchema("vela/registry", "registry.#MustReadFile");
+  /** #MustReadFile reads a file that has to be there. #ReadFile hands a missing file back as found: false, which is what an optional override wants. A required file wants the opposite - noticing at resolution time rather than rendering an empty value that looks like data - so this asserts found and lets the unification fail if the file is absent. */
+  export const MustReadFile = provider<{ registry: Expr<string>; path: Expr<string>; ref?: Expr<string> }, { content: Expr<unknown>; found: Expr<boolean> }>("vela/registry", "registry.#MustReadFile");
 }
 
 export namespace terraform {

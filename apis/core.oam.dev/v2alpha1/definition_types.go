@@ -48,6 +48,11 @@ type DefinitionSpec struct {
 	// Role is the schema type the definition is written against, such as #Component.
 	Role string `json:"role"`
 	Name string `json:"name"`
+	// Crate is the crate the definition is a member of. Empty for a
+	// definition applied on its own.
+	Crate string `json:"crate,omitempty"`
+	// APIVersion is the crate's API line the definition is a member of.
+	APIVersion string `json:"apiVersion,omitempty"`
 	// Header is the definition's header, from the schema's +header markers.
 	Header *runtime.RawExtension `json:"header"`
 	Params []DefinitionParam     `json:"params"`

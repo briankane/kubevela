@@ -175,7 +175,7 @@ console.log(defineTrait({
 							operator: fmt`${k.operator}`,
 						},
 						[If(k.operator.isUnset())]: {
-							operator: "equal",
+							operator: "Equal",
 						},
 					})),
 			},
@@ -198,11 +198,11 @@ console.log(defineTrait({
 				}))),
 			...spread(podSpec),
 		},
-		// For Application outputs (type: addon / type: module):
+		// For Application outputs (type: addon / type: crate):
 		// 1) upsert this affinity trait onto each non-skipped component so child
-		//    workloads (webservice, helmchart, nested module, …) honor it;
+		//    workloads (webservice, helmchart, nested crate, …) honor it;
 		// 2) overlay PodSpec fields onto any k8s-objects that already embed a
-		//    pod template (module aux controllers).
+		//    pod template (crate aux controllers).
 		[Let("scheduleAppComponents")]: {
 			components: anyType,
 			out: listFor(components, (c) => ({
@@ -366,12 +366,12 @@ console.log(defineTrait({
 				}))),
 		}).patchStrategy("jsonMergePatch"),
 	},
-	description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
+	description: "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: crate) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present.",
 	labels: {
 		"ui-hidden": "true",
 	},
 	podDisruptive: true,
-	// "*" so helmchart, type: addon, and type: module (Application primary) can carry the trait.
+	// "*" so helmchart, type: addon, and type: crate (Application primary) can carry the trait.
 	appliesTo: [
 		"*",
 	],
@@ -391,7 +391,7 @@ console.log(defineTrait({
 }).describe("Specify the node affinity scheduling rules (ignored when affinity is set)").optional(),
 		"tolerations": paramOf(listType({
 	[optional("key")]: stringType,
-	[optional("operator")]: oneOf("Exists").default("equal"),
+	[optional("operator")]: oneOf("Exists").default("Equal"),
 	[optional("value")]: stringType,
 	[optional("effect")]: enumType("NoSchedule", "PreferNoSchedule", "NoExecute"),
 	[optional("tolerationSeconds")]: marked(intType).usage("Specify the period of time the toleration"),

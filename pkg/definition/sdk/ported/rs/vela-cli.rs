@@ -51,7 +51,7 @@ pub fn vela_cli() -> String {
 		category: "Scripts & Commands".into(),
 		params: decl(obj! {
 			"command" => t::list(t::string()).describe("Specify the vela command"),
-			"image" => t::string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
+			"image" => t::string().describe("Specify the image").default("oamdev/vela-cli:v1.12.0-alpha.2"),
 			"serviceAccountName" => t::string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
 			"storage" => param_of(obj! {
 			optional("secret") => marked(list_type(obj! {

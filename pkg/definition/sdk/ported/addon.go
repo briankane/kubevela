@@ -27,8 +27,8 @@ import (
 func Addon() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	addonPlacement := sdk.Definition("AddonPlacement")
 	ownedAppStatus := sdk.Definition("OwnedAppStatus")
-	placement := sdk.Definition("Placement")
 	registry := sdk.Local("Registry")
 	render := workload.AddonRender.Hidden("render")
 	first := sdk.Local("first")
@@ -56,10 +56,10 @@ func Addon() ([]byte, error) {
 				// With nothing to count yet, the phase is all there is to report.
 				{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(services), 0), sdk.Fmt("Ready:%v/%v%v", sdk.Sub(sdk.Len(services), sdk.Len(unhealthy)), sdk.Len(services), reason)), sdk.OnlyIf(sdk.Eq(phase, ""), "pending"), phase)},
 			})},
-			{placement, sdk.Obj{
-				{sdk.Optional("clusters"), sdk.ListType(sdk.StringType)},
-				{sdk.Optional("clusterLabelSelector"), sdk.MapType(sdk.StringType)},
-				{sdk.Optional("allowEmpty"), sdk.BoolType},
+			{addonPlacement, sdk.Obj{
+				{sdk.Optional("clusters"), sdk.Marked(sdk.ListType(sdk.StringType)).Usage("Names of the clusters, as `vela cluster list` shows them. `local` is the hub. Do not set it together with `clusterLabelSelector`.")},
+				{sdk.Optional("clusterLabelSelector"), sdk.Marked(sdk.MapType(sdk.StringType)).Usage("Cluster labels to match. All labels must match. Do not set it together with `clusters`.")},
+				{sdk.Optional("allowEmpty"), sdk.Marked(sdk.BoolType).Usage("If true, the install succeeds when `clusterLabelSelector` matches no cluster.")},
 			}},
 			// Registry is a component rendering an owned Application. What it renders can
 			// change while the properties stay the same (a new tag, or a tag re-pushed), so
@@ -83,7 +83,7 @@ func Addon() ([]byte, error) {
 				{"properties", sdk.P("properties")},
 				{"skipVersionValidate", sdk.P("skipVersionValidation")},
 				// The owned Application lives in vela-system, so this is the only
-				// record of where its modules install their definitions.
+				// record of where its crates install their definitions.
 				{"namespace", ctx.Get("namespace")},
 				{sdk.If(sdk.P("placement").IsSet()), sdk.Obj{
 					{"placement", sdk.P("placement")},
@@ -92,12 +92,12 @@ func Addon() ([]byte, error) {
 		},
 		Description: "Install an addon as a component; the addon's Application is tracked by this Application.",
 		Params: sdk.Decl(sdk.Obj{
-			{"addon", sdk.String().Describe("Addon name; defaults to the component name.").DefaultFrom(ctx.Get("name"))},
-			{"version", sdk.String().Describe("Exact version; empty means latest stable version.").Default("")},
-			{"registry", sdk.String().Describe("Registry name; empty means the configured default.").Default("")},
-			{"properties", sdk.ParamOf(sdk.ObjectType).Describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code.")},
-			{"skipVersionValidation", sdk.Bool().Describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").Default(false)},
-			{"placement", sdk.ParamOf(placement).Describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").Optional()},
+			{"addon", sdk.String().Describe("Addon name. Defaults to the component name.").DefaultFrom(ctx.Get("name"))},
+			{"version", sdk.String().Describe("Exact addon version. Empty selects the latest stable version.").Default("")},
+			{"registry", sdk.String().Describe("Name of an addon registry added with `vela addon registry add`. Empty searches the configured registries.").Default("")},
+			{"properties", sdk.ParamOf(sdk.ObjectType).Describe("The parameters of the addon itself, passed to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code.")},
+			{"skipVersionValidation", sdk.Bool().Describe("If true, skip the check of the KubeVela and Kubernetes versions that the addon requires.").Default(false)},
+			{"placement", sdk.ParamOf(addonPlacement).Describe("Clusters that the addon installs on. Its inline crates, and its imported crates that set no placement of their own, follow it and keep their hub objects on the hub. Refused for an addon that defines its own topology policy or workflow.").Optional()},
 		}),
 		Workload: sdk.Obj{
 			{"resource", render.Returns().Application()},

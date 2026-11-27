@@ -137,6 +137,15 @@ pub fn worker() -> String {
 			"name" => marked(string_type()).usage("Environment variable name"),
 			optional("value") => marked(string_type()).usage("The value of the environment variable"),
 			optional("valueFrom") => marked(obj! {
+				optional("fieldRef") => marked(obj! {
+					"fieldPath" => marked(string_type()).usage("Path of the field to select, such as metadata.namespace"),
+					optional("apiVersion") => marked(string_type()).usage("Version of the schema the fieldPath is written in, v1 by default"),
+				}).usage("Selects a field of the pod, such as metadata.name or status.podIP"),
+				optional("resourceFieldRef") => marked(obj! {
+					"resource" => marked(string_type()).usage("The resource to select, such as limits.cpu or requests.memory"),
+					optional("containerName") => marked(string_type()).usage("Container to read the resource from, this container by default"),
+					optional("divisor") => marked(one_of!(string_type(), int_type())).usage("Unit the value is expressed in, such as 1Mi, 1 by default"),
+				}).usage("Selects a resource limit or request of a container, such as limits.memory"),
 				optional("secretKeyRef") => marked(obj! {
 					"name" => marked(string_type()).usage("The name of the secret in the pod's namespace to select from"),
 					"key" => marked(string_type()).usage("The key of the secret to select from. Must be a valid secret key"),

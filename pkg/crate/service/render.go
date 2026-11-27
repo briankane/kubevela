@@ -67,11 +67,41 @@ func (r *rendererImpl) RenderCrate(ctx context.Context, req api.CrateRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	app, err := RenderApplication(parsed, req.Namespace, req.Placement)
+	app, err := RenderApplicationWith(parsed, req.Namespace, req.Placement, RenderOptions{Install: req.Install})
 	if err != nil {
 		return nil, err
 	}
-	return &api.CrateResult{Application: app}, nil
+	return &api.CrateResult{Application: app, Bootstrap: Bootstrap(parsed, req.Namespace)}, nil
+}
+
+// RenderOptions are what one install of a crate brings to its render.
+type RenderOptions struct {
+	// Install are the install parameters' values, the properties of the
+	// crate's install component.
+	Install map[string]interface{}
+}
+
+// Bootstrap returns the crate's bootstrap members as they install: in the
+// definitions' namespace, labelled with the crate. They install beside the
+// crate's Application, ahead of it, because it renders with them.
+func Bootstrap(parsed *crate.Crate, definitionNamespace string) []map[string]interface{} {
+	if definitionNamespace == "" {
+		definitionNamespace = types.DefaultKubeVelaNS
+	}
+	out := make([]map[string]interface{}, 0, len(parsed.Bootstrap))
+	for _, obj := range parsed.Bootstrap {
+		o := deepCopyMap(obj)
+		meta, _ := o["metadata"].(map[string]interface{})
+		meta["namespace"] = definitionNamespace
+		labels, _ := meta["labels"].(map[string]interface{})
+		if labels == nil {
+			labels = map[string]interface{}{}
+			meta["labels"] = labels
+		}
+		labels[types.LabelDefinitionCrate] = parsed.Name
+		out = append(out, o)
+	}
+	return out
 }
 
 // RenderApplication builds the crate's owned Application. It is pure: given a
@@ -100,6 +130,12 @@ func (r *rendererImpl) RenderCrate(ctx context.Context, req api.CrateRequest) (*
 // request, the Application is the flat shape this function has always
 // returned.
 func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v1alpha1.Placement) (map[string]interface{}, error) {
+	return RenderApplicationWith(parsed, definitionNamespace, place, RenderOptions{})
+}
+
+// RenderApplicationWith is RenderApplication for one install: its install
+// values become the install component's properties.
+func RenderApplicationWith(parsed *crate.Crate, definitionNamespace string, place *v1alpha1.Placement, opts RenderOptions) (map[string]interface{}, error) {
 	if parsed == nil || parsed.Name == "" {
 		return nil, fmt.Errorf("render crate: crate has no name")
 	}
@@ -115,6 +151,9 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 		return nil, err
 	}
 	if triggered {
+		if hasMembersOnly(parsed) {
+			return nil, fmt.Errorf("render crate %s: install parameters and line conditions do not take a placement yet", parsed.Name)
+		}
 		return renderPartitioned(parsed, definitionNamespace, place)
 	}
 
@@ -130,6 +169,23 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 		comps = append(comps, objectsTier(crateDep, toObjects(parsed.Auxiliary, definitionNamespace), ""))
 	}
 
+	if parsed.Install != nil {
+		values := opts.Install
+		if values == nil {
+			values = map[string]interface{}{}
+		}
+		c := map[string]interface{}{
+			"name":       parsed.Name + "-install",
+			"type":       parsed.Install.Definition,
+			"properties": values,
+		}
+		if crateDep != "" {
+			c["dependsOn"] = []interface{}{crateDep}
+		}
+		comps = append(comps, c)
+	}
+
+	var sources []interface{}
 	for _, apiVersion := range enabledLines(parsed) {
 		line := parsed.Lines[apiVersion]
 
@@ -149,7 +205,14 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 		for _, def := range line.Definitions {
 			defs = append(defs, stampIdentity(def, parsed.Name, apiVersion, definitionNamespace))
 		}
-		comps = append(comps, objectsTier(fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion), defs, dep))
+		tier := fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
+		if line.Condition == "" {
+			comps = append(comps, objectsTier(tier, defs, dep))
+			continue
+		}
+		c, srcs := conditionalTier(tier, parsed.Name, apiVersion, line.Condition, defs, dep)
+		comps = append(comps, c)
+		sources = append(sources, srcs...)
 	}
 
 	return map[string]interface{}{
@@ -168,11 +231,72 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 				types.AnnoDefinitionCrateVersion: parsed.Version,
 			},
 		},
-		"spec": map[string]interface{}{
-			"components": comps,
-			"policies":   []interface{}{crateStateKeepPolicy()},
-		},
+		"spec": crateSpec(comps, sources),
 	}, nil
+}
+
+// crateSpec is the owned Application's spec: its sources only when a line
+// reads one.
+func crateSpec(comps, sources []interface{}) map[string]interface{} {
+	spec := map[string]interface{}{
+		"components": comps,
+		"policies":   []interface{}{crateStateKeepPolicy()},
+	}
+	if len(sources) > 0 {
+		spec["sources"] = sources
+	}
+	return spec
+}
+
+// crateLineType is the shipped component installing a line's definitions
+// while its condition holds, and keeping them, deprecated, once it stops.
+const crateLineType = "crate-line"
+
+// crateLineInstalledType is the shipped source reporting whether a line's
+// definitions are installed.
+const crateLineInstalledType = "crate-line-installed"
+
+// conditionalTier is a conditional line's definitions tier and the sources it
+// reads: the line's condition, and whether its definitions are already
+// installed. Both refresh live, so a change re-renders the tier.
+func conditionalTier(name, crateName, apiVersion, condition string, defs []interface{}, dependsOn string) (map[string]interface{}, []interface{}) {
+	enabled, installed := apiVersion+"-enabled", apiVersion+"-installed"
+	c := map[string]interface{}{
+		"name": name,
+		"type": crateLineType,
+		"properties": map[string]interface{}{
+			"crate":      crateName,
+			"apiVersion": apiVersion,
+			"enabled":    "$(source." + enabled + ".enabled)",
+			"installed":  "$(source." + installed + ".installed)",
+			"objects":    defs,
+		},
+	}
+	if dependsOn != "" {
+		c["dependsOn"] = []interface{}{dependsOn}
+	}
+	sources := []interface{}{
+		map[string]interface{}{"name": enabled, "type": condition, "autoUpdate": true},
+		map[string]interface{}{
+			"name": installed, "type": crateLineInstalledType, "autoUpdate": true,
+			"properties": map[string]interface{}{"crate": crateName, "apiVersion": apiVersion},
+		},
+	}
+	return c, sources
+}
+
+// hasMembersOnly reports whether the crate uses what only a crate document
+// gives it: install parameters or a line condition.
+func hasMembersOnly(parsed *crate.Crate) bool {
+	if parsed.Install != nil {
+		return true
+	}
+	for _, l := range parsed.Lines {
+		if l.Condition != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // cratePlacementNames are the policy and workflow step names the crate

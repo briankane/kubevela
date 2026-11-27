@@ -16,6 +16,10 @@ export namespace config {
   export const HelmRepository = provider<{ url: Expr<string>; username?: Expr<string>; password?: Expr<string>; caFile?: Expr<string> }, { result: Expr<boolean>; message: Expr<string>; [field: string]: unknown }>("vela/config", "config.#HelmRepository");
 }
 
+export namespace crate {
+  export const Render = provider<{ crate: Expr<string>; registry?: Expr<string>; namespace?: Expr<string>; version?: Expr<string>; placement?: Expr<{ clusters?: Expr<Array<Expr<string>>>; clusterLabelSelector?: Expr<Record<string, Expr<string>>>; allowEmpty?: Expr<boolean> }>; install?: Expr<Record<string, Expr<unknown>>> }, { application: Expr<Record<string, Expr<unknown>>>; bootstrap: Expr<Array<Expr<Record<string, Expr<unknown>>>>>; [field: string]: unknown }>("vela/crate", "crate.#Render");
+}
+
 export namespace cue {
   export const StrategyUnify = provider<{ value: Expr<Record<string, Expr<unknown>>>; patch: Expr<Record<string, Expr<unknown>>> }, Record<string, Expr<unknown>>>("vela/cue", "cue.#StrategyUnify");
 }
@@ -25,7 +29,7 @@ export namespace helm {
 }
 
 export namespace http {
-  export const Do = provider<{ method?: Expr<"GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "CONNECT" | "OPTIONS" | "TRACE">; url: Expr<string>; request?: Expr<{ body?: Expr<string>; header?: Expr<Record<string, Expr<string>>>; trailer?: Expr<Record<string, Expr<string>>>; [field: string]: unknown }> }, { body?: Expr<string>; header?: Expr<Record<string, Expr<Array<Expr<string>>>>>; trailer?: Expr<Record<string, Expr<Array<Expr<string>>>>>; statusCode?: Expr<number>; [field: string]: unknown }>("vela/http", "http.#Do");
+  export const Do = provider<{ method?: Expr<"GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "CONNECT" | "OPTIONS" | "TRACE" | "HEAD">; url: Expr<string>; request?: Expr<{ body?: Expr<string>; header?: Expr<Record<string, Expr<string>>>; trailer?: Expr<Record<string, Expr<string>>>; [field: string]: unknown }> }, { body?: Expr<string>; header?: Expr<Record<string, Expr<Array<Expr<string>>>>>; trailer?: Expr<Record<string, Expr<Array<Expr<string>>>>>; statusCode?: Expr<number>; [field: string]: unknown }>("vela/http", "http.#Do");
   /** The definition http.#Get of vela/http. */
   export const Get = packageSchema("vela/http", "http.#Get");
   /** The definition http.#Post of vela/http. */
@@ -42,6 +46,8 @@ export namespace http {
   export const OPTIONS = packageSchema("vela/http", "http.#OPTIONS");
   /** The definition http.#TRACE of vela/http. */
   export const TRACE = packageSchema("vela/http", "http.#TRACE");
+  /** The definition http.#Head of vela/http. */
+  export const Head = packageSchema("vela/http", "http.#Head");
 }
 
 export namespace k8s {
@@ -536,15 +542,11 @@ export namespace kube {
   export const Patch = provider<{ cluster?: Expr<string>; resource: Expr<{ apiVersion: Expr<string>; kind: Expr<string>; metadata: Expr<{ name: Expr<string>; namespace?: Expr<string> }> }>; patch?: Expr<unknown> }, Record<string, Expr<unknown>>>("vela/kube", "kube.#Patch");
 }
 
-export namespace module_ {
-  export const Render = provider<{ module: Expr<string>; registry?: Expr<string>; namespace?: Expr<string>; version?: Expr<string>; placement?: Expr<{ clusters?: Expr<Array<Expr<string>>>; clusterLabelSelector?: Expr<Record<string, Expr<string>>>; allowEmpty?: Expr<boolean> }> }, { application: Expr<Record<string, Expr<unknown>>>; [field: string]: unknown }>("vela/module", "module.#Render");
-}
-
 export namespace registry {
   /** #ReadFile fetches a single file from a named addon registry. The registry is looked up in the cluster's registry ConfigMap, so a SourceDefinition names a registry the platform has already configured rather than carrying a URL and a token of its own. Whatever auth that registry was registered with is what the read uses. */
   export const ReadFile = provider<{ registry: Expr<string>; path: Expr<string>; ref?: Expr<string> }, { content: Expr<string>; found: Expr<boolean>; [field: string]: unknown }>("vela/registry", "registry.#ReadFile");
-  /** The definition registry.#MustReadFile of vela/registry. */
-  export const MustReadFile = packageSchema("vela/registry", "registry.#MustReadFile");
+  /** #MustReadFile reads a file that has to be there. #ReadFile hands a missing file back as found: false, which is what an optional override wants. A required file wants the opposite - noticing at resolution time rather than rendering an empty value that looks like data - so this asserts found and lets the unification fail if the file is absent. */
+  export const MustReadFile = provider<{ registry: Expr<string>; path: Expr<string>; ref?: Expr<string> }, { content: Expr<unknown>; found: Expr<boolean> }>("vela/registry", "registry.#MustReadFile");
 }
 
 export namespace velaconfig {

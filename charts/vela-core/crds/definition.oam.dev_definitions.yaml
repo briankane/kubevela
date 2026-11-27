@@ -55,15 +55,28 @@ spec:
               declared order, the runtime slots it feeds, and its logic as CUE source.
               Types and defaults are CUE source as written.
             properties:
+              apiVersion:
+                description: APIVersion is the crate's API line the definition is
+                  a member of.
+                type: string
               body:
                 description: Body is the definition itself, read against the role's
                   schema type.
+                type: string
+              crate:
+                description: |-
+                  Crate is the crate the definition is a member of. Empty for a
+                  definition applied on its own.
                 type: string
               header:
                 description: Header is the definition's header, from the schema's
                   +header markers.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
+              helpers:
+                description: 'Helpers are the lets, #definitions and hidden fields
+                  the body reads.'
+                type: string
               imports:
                 items:
                   type: string
@@ -104,10 +117,6 @@ spec:
                   - type
                   type: object
                 type: array
-              helpers:
-                description: 'Helpers are the lets, #definitions and hidden fields
-                  the body reads.'
-                type: string
               role:
                 description: 'Role is the schema type the definition is written against,
                   such as #Component.'

@@ -707,6 +707,87 @@ impl RegistryReadFileReturnsRef {
 /// The action registry.#ReadFile of vela/registry.
 pub const REGISTRY_READ_FILE: Action<RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef> = Action::new("vela/registry", "registry.#ReadFile", RegistryReadFileReturnsRef);
 
+/// RegistryMustReadFileParams is what RegistryMustReadFile takes.
+#[derive(Default)]
+pub struct RegistryMustReadFileParams {
+    pub registry: Val<String>,
+    pub path: Val<String>,
+    pub r#ref: Val<String>,
+}
+
+impl IntoValue for RegistryMustReadFileParams {
+    fn into_value(self) -> Value {
+        fields(vec![("registry", self.registry.into_value()), ("path", self.path.into_value()), ("ref", self.r#ref.into_value())])
+    }
+}
+
+impl From<RegistryMustReadFileParams> for Val<RegistryMustReadFileParams> {
+    fn from(x: RegistryMustReadFileParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryMustReadFileParamsRef reads a RegistryMustReadFileParams through its fields.
+pub struct RegistryMustReadFileParamsRef(pub Ref<RegistryMustReadFileParams>);
+
+impl From<Ref<RegistryMustReadFileParams>> for RegistryMustReadFileParamsRef {
+    fn from(r: Ref<RegistryMustReadFileParams>) -> Self {
+        RegistryMustReadFileParamsRef(r)
+    }
+}
+
+impl RegistryMustReadFileParamsRef {
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn path(&self) -> Ref<String> {
+        self.0.child("path")
+    }
+    pub fn r#ref(&self) -> Ref<String> {
+        self.0.child("ref")
+    }
+}
+
+/// RegistryMustReadFileReturns is what RegistryMustReadFile returns.
+#[derive(Default)]
+pub struct RegistryMustReadFileReturns {
+    pub content: Val<Value>,
+    pub found: Val<bool>,
+}
+
+impl IntoValue for RegistryMustReadFileReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("content", self.content.into_value()), ("found", self.found.into_value())])
+    }
+}
+
+impl From<RegistryMustReadFileReturns> for Val<RegistryMustReadFileReturns> {
+    fn from(x: RegistryMustReadFileReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryMustReadFileReturnsRef reads a RegistryMustReadFileReturns through its fields.
+pub struct RegistryMustReadFileReturnsRef(pub Ref<RegistryMustReadFileReturns>);
+
+impl From<Ref<RegistryMustReadFileReturns>> for RegistryMustReadFileReturnsRef {
+    fn from(r: Ref<RegistryMustReadFileReturns>) -> Self {
+        RegistryMustReadFileReturnsRef(r)
+    }
+}
+
+impl RegistryMustReadFileReturnsRef {
+    pub fn content(&self) -> Ref<Value> {
+        self.0.child("content")
+    }
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+}
+
+/// The action registry.#MustReadFile of vela/registry.
+pub const REGISTRY_MUST_READ_FILE: Action<RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef> = Action::new("vela/registry", "registry.#MustReadFile", RegistryMustReadFileReturnsRef);
+
 /// VelaconfigReadParams is what VelaconfigRead takes.
 #[derive(Default)]
 pub struct VelaconfigReadParams {
@@ -859,8 +940,8 @@ pub const HTTP_OPTIONS: PackageSchema = PackageSchema::new("vela/http", "http.#O
 /// The definition http.#TRACE of vela/http.
 pub const HTTP_TRACE: PackageSchema = PackageSchema::new("vela/http", "http.#TRACE");
 
-/// The definition registry.#MustReadFile of vela/registry.
-pub const REGISTRY_MUST_READ_FILE: PackageSchema = PackageSchema::new("vela/registry", "registry.#MustReadFile");
+/// The definition http.#Head of vela/http.
+pub const HTTP_HEAD: PackageSchema = PackageSchema::new("vela/http", "http.#Head");
 
 /// The definition velaconfig.#ObjectRef of vela/velaconfig.
 pub const VELACONFIG_OBJECT_REF: PackageSchema = PackageSchema::new("vela/velaconfig", "velaconfig.#ObjectRef");

@@ -53,7 +53,7 @@ func Request() ([]byte, error) {
 				{"header", sdk.Marked(sdk.StringType).Usage("The HTTP header name to set")},
 				{"secret", sdk.Marked(sdk.StringType).Usage("The name of the Kubernetes Secret")},
 				{"key", sdk.Marked(sdk.StringType).Usage("The key within Secret.Data whose value becomes the header value")},
-			})).Describe("Headers whose values are sourced from Kubernetes Secrets").Optional()},
+			})).Describe("Headers whose values are sourced from Kubernetes Secrets in the Application's namespace").Optional()},
 			{"ratelimiter", sdk.ParamOf(sdk.Obj{
 				{"limit", sdk.Marked(sdk.IntType.Above(0)).Usage("The maximum number of requests allowed within the period. Must be greater than 0.")},
 				{"period", sdk.Marked(sdk.StringType.Matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")).Usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\").")},

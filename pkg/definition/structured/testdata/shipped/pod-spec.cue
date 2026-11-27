@@ -137,10 +137,10 @@ topologyspreadconstraints: PodTrait & {
 }
 
 affinity: definition.#Trait & {
-	description:   "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: module) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present."
+	description:   "Universal pod scheduling trait (nodeSelector, affinity, tolerations, …). Patches workloads with spec.template, helmchart chart resources, and when the component output is an Application (type: addon / type: crate) upserts itself onto that Application's components and overlays auxiliary controller Deployments. Trait fields overlay any values already present."
 	labels: "ui-hidden": "true"
 	podDisruptive: true
-	// "*" so helmchart, type: addon, and type: module (Application primary) can carry the trait.
+	// "*" so helmchart, type: addon, and type: crate (Application primary) can carry the trait.
 	appliesTo: ["*"]
 
 	params: {
@@ -164,7 +164,7 @@ affinity: definition.#Trait & {
 			description: "Standard Kubernetes tolerations; overlays any existing tolerations"
 			type: [...{
 				key?:      string
-				operator?: *"equal" | "Exists"
+				operator?: *"Equal" | "Exists"
 				value?:    string
 				effect?:   "NoSchedule" | "PreferNoSchedule" | "NoExecute"
 				// +usage=Specify the period of time the toleration
@@ -231,7 +231,7 @@ affinity: definition.#Trait & {
 					operator: "\(k.operator)"
 				}
 				if k.operator == _|_ {
-					operator: "equal"
+					operator: "Equal"
 				}
 			}]
 		}
@@ -248,11 +248,11 @@ affinity: definition.#Trait & {
 		podSpec
 	}
 
-	// For Application outputs (type: addon / type: module):
+	// For Application outputs (type: addon / type: crate):
 	// 1) upsert this affinity trait onto each non-skipped component so child
-	//    workloads (webservice, helmchart, nested module, …) honor it;
+	//    workloads (webservice, helmchart, nested crate, …) honor it;
 	// 2) overlay PodSpec fields onto any k8s-objects that already embed a
-	//    pod template (module aux controllers).
+	//    pod template (crate aux controllers).
 	let scheduleAppComponents = {
 		components: _
 		out: [
@@ -313,7 +313,7 @@ affinity: definition.#Trait & {
 							[if c.traits != _|_ for t in c.traits if t.type != "affinity" && t.type != "scheduling" {t}],
 							// Trait properties copied onto owned Application components (same
 							// fields the author set on this trait). Child components then apply
-							// scheduling when they render (webservice, helmchart, type: module, …).
+							// scheduling when they render (webservice, helmchart, type: crate, …).
 							[{type: "affinity", properties: given}],
 						])
 					}
@@ -332,7 +332,7 @@ affinity: definition.#Trait & {
 			spec: jobTemplate: spec: template: spec: podSpec
 		}
 
-		// type: module (and inline modules as k8s-objects) render an Application.
+		// type: crate (and inline crates as k8s-objects) render an Application.
 		if context.output.kind == "Application" && context.output.spec != _|_ && context.output.spec.components != _|_ {
 			spec: components: (scheduleAppComponents & {components: context.output.spec.components}).out
 		}

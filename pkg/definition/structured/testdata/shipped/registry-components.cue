@@ -1,7 +1,7 @@
 import (
 	"vela/addon"
 	"vela/definition"
-	"vela/module"
+	"vela/crate"
 )
 
 // The components that fetch a package from a registry and render its own
@@ -29,9 +29,21 @@ import (
 	][0]
 }
 
-#Placement: {
+#AddonPlacement: {
+	// +usage=Names of the clusters, as `vela cluster list` shows them. `local` is the hub. Do not set it together with `clusterLabelSelector`.
 	clusters?: [...string]
+	// +usage=Cluster labels to match. All labels must match. Do not set it together with `clusters`.
 	clusterLabelSelector?: [string]: string
+	// +usage=If true, the install succeeds when `clusterLabelSelector` matches no cluster.
+	allowEmpty?: bool
+}
+
+#CratePlacement: {
+	// +usage=Names of the clusters, as `vela cluster list` shows them. `local` is the hub. Do not set it together with `clusterLabelSelector`.
+	clusters?: [...string]
+	// +usage=Cluster labels to match. All labels must match. Do not set it together with `clusters`.
+	clusterLabelSelector?: [string]: string
+	// +usage=If true, the install succeeds when `clusterLabelSelector` matches no cluster. A name in `clusters` that is not a cluster always fails.
 	allowEmpty?: bool
 }
 
@@ -48,22 +60,22 @@ let Registry = definition.#Component & {
 "addon": Registry & {
 	description: "Install an addon as a component; the addon's Application is tracked by this Application."
 	params: {
-		addon: {type: string, default: context.name, required: true, description: "Addon name; defaults to the component name."}
-		version: {type: string, default: "", description: "Exact version; empty means latest stable version."}
-		registry: {type: string, default: "", description: "Registry name; empty means the configured default."}
+		addon: {type: string, default: context.name, required: true, description: "Addon name. Defaults to the component name."}
+		version: {type: string, default: "", description: "Exact addon version. Empty selects the latest stable version."}
+		registry: {type: string, default: "", description: "Name of an addon registry added with `vela addon registry add`. Empty searches the configured registries."}
 		properties: {
 			type: {...}
 			required:    true
-			description: "The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."
+			description: "The parameters of the addon itself, passed to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."
 		}
 		skipVersionValidation: {
 			type:        bool
 			default:     false
-			description: "Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it."
+			description: "If true, skip the check of the KubeVela and Kubernetes versions that the addon requires."
 		}
 		placement: {
-			type:        #Placement
-			description: "Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow."
+			type:        #AddonPlacement
+			description: "Clusters that the addon installs on. Its inline crates, and its imported crates that set no placement of their own, follow it and keep their hub objects on the hub. Refused for an addon that defines its own topology policy or workflow."
 		}
 	}
 
@@ -75,7 +87,7 @@ let Registry = definition.#Component & {
 			properties:          params.properties.value
 			skipVersionValidate: params.skipVersionValidation.value
 			// The owned Application lives in vela-system, so this is the only
-			// record of where its modules install their definitions.
+			// record of where its crates install their definitions.
 			namespace: context.namespace
 			if params.placement.value != _|_ {
 				placement: params.placement.value
@@ -85,45 +97,55 @@ let Registry = definition.#Component & {
 	workload: resource: _render.$returns.application
 }
 
-"module": Registry & {
-	description: "Install a module: fetch it and render its owned Application"
+"crate": Registry & {
+	description: "Install a crate: fetch it and render its owned Application"
 	params: {
-		module: {type: string, default: context.name, required: true, description: "Module name; defaults to the component name."}
-		registry: {type: string, default: "", description: "Registry name; empty means the configured default."}
+		crate: {type: string, default: context.name, required: true, description: "Crate name. It must match `crate` in the `_crate.cue` of the package. Defaults to the component name."}
+		registry: {type: string, default: "", description: "Name of a crate registry added with `vela crate registry add`. Empty selects the only configured registry, or the one named `catalog` when several exist."}
 		version: {
 			type:        string
 			default:     ""
-			description: "Module package version (the OCI/ECR tag vela module publish writes from\n_module.cue's version field). Empty means the latest published version.\nThis is not the API line (apiVersion v1/v2), which is unaffected."
+			description: "Package version, which is the OCI tag that `vela crate publish` writes from the `version` field of `_crate.cue`. Empty selects the highest published semver tag when the workflow of the Application runs. This is not the API line (`v1`, `v2`)."
 		}
 		placement: {
-			type:        #Placement
-			description: "Where objects marked runtime are installed. Unmarked objects and\ndefinitions stay on the hub. Set clusters or clusterLabelSelector."
+			type:        #CratePlacement
+			description: "Clusters that receive the objects that the crate marks `runtime`. Objects with no mark and definitions stay on the hub. Without `placement`, all objects install on the hub."
 		}
+		install: {type: {...}, description: "Values of the crate's install parameters"}
 		namespace: {
-			type:    _
-			// A namespace set here would install the module somewhere its
+			type: _
+			// A namespace set here would install the crate somewhere its
 			// author did not ask for.
-			removed: "namespace is no longer accepted: a module's definitions install into the namespace of the Application that installs it"
+			removed: "namespace is no longer accepted: a crate's definitions install into the namespace of the Application that installs it"
 		}
 	}
 
 	// The definitions install into the namespace of the Application installing
-	// the module. An owned addon Application lives in vela-system, so it carries
+	// the crate. An owned addon Application lives in vela-system, so it carries
 	// the installing namespace in an annotation, honoured only there.
-	let fromAddon = context.appLabels["addons.oam.dev/name"] != _|_ && context.appAnnotations["modules.oam.dev/install-namespace"] != _|_
-	_namespace: [if fromAddon {context.appAnnotations["modules.oam.dev/install-namespace"]}, context.namespace][0]
+	let fromAddon = context.appLabels["addons.oam.dev/name"] != _|_ && context.appAnnotations["crates.oam.dev/install-namespace"] != _|_
+	_namespace: [if fromAddon {context.appAnnotations["crates.oam.dev/install-namespace"]}, context.namespace][0]
 
 	// The provider checks placement, during admission too.
-	_render: module.#Render & {
+	_render: crate.#Render & {
 		$params: {
-			module:    params.module.value
+			crate:     params.crate.value
 			registry:  params.registry.value
 			namespace: _namespace
 			version:   params.version.value
 			if params.placement.value != _|_ {
 				placement: params.placement.value
 			}
+			if params.install.value != _|_ {
+				install: params.install.value
+			}
 		}
 	}
 	workload: resource: _render.$returns.application
+	// The members the crate's Application renders with install beside it.
+	outputs: {
+		for i, o in _render.$returns.bootstrap {
+			"bootstrap-\(i)": resource: o
+		}
+	}
 }

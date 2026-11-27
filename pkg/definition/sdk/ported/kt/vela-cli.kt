@@ -52,7 +52,7 @@ fun velaCli(): String = defineWorkflowStep(
 	category = "Scripts & Commands",
 	params = decl(obj(
 		"command" to t.list(t.string()).describe("Specify the vela command"),
-		"image" to t.string().describe("Specify the image").default("oamdev/vela-cli:v1.6.4"),
+		"image" to t.string().describe("Specify the image").default("oamdev/vela-cli:v1.12.0-alpha.2"),
 		"serviceAccountName" to t.string().describe("The service account the Job runs as, in the Application's namespace").default("default"),
 		"storage" to paramOf(obj(
 			optional("secret") to marked(listType(obj(

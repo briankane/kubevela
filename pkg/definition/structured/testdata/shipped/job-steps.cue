@@ -26,7 +26,7 @@ import (
 	category:    "Scripts & Commands"
 	params: {
 		command: {type: [...string], required: true, description: "Specify the vela command"}
-		image: {type: string, default: "oamdev/vela-cli:v1.6.4", description: "Specify the image"}
+		image: {type: string, default: "oamdev/vela-cli:v1.12.0-alpha.2", description: "Specify the image"}
 		serviceAccountName: {type: string, default: "default", description: "The service account the Job runs as, in the Application's namespace"}
 		storage: {
 			type: {

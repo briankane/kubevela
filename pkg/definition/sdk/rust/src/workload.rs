@@ -52,7 +52,7 @@ pub struct AddonRenderParams {
     pub registry: Val<String>,
     pub properties: Val<std::collections::BTreeMap<String, Val<Value>>>,
     pub skip_version_validate: Val<bool>,
-    /// Namespace of the Application that installs the addon; the addon's modules install their definitions into it.
+    /// Namespace of the Application that installs the addon; the addon's crates install their definitions into it.
     pub namespace: Val<String>,
     /// Where the installer wants the addon. Absent means the addon places itself, if at all.
     pub placement: Val<AddonRenderParamsPlacement>,
@@ -482,6 +482,140 @@ impl ConfigHelmRepositoryReturnsRef {
 
 /// The action config.#HelmRepository of vela/config.
 pub const CONFIG_HELM_REPOSITORY: Action<ConfigHelmRepositoryParams, ConfigHelmRepositoryReturns, ConfigHelmRepositoryReturnsRef> = Action::new("vela/config", "config.#HelmRepository", ConfigHelmRepositoryReturnsRef);
+
+/// CrateRenderParamsPlacement is generated.
+#[derive(Default)]
+pub struct CrateRenderParamsPlacement {
+    pub clusters: Val<Vec<Val<String>>>,
+    pub cluster_label_selector: Val<std::collections::BTreeMap<String, Val<String>>>,
+    pub allow_empty: Val<bool>,
+}
+
+impl IntoValue for CrateRenderParamsPlacement {
+    fn into_value(self) -> Value {
+        fields(vec![("clusters", self.clusters.into_value()), ("clusterLabelSelector", self.cluster_label_selector.into_value()), ("allowEmpty", self.allow_empty.into_value())])
+    }
+}
+
+impl From<CrateRenderParamsPlacement> for Val<CrateRenderParamsPlacement> {
+    fn from(x: CrateRenderParamsPlacement) -> Self {
+        as_val(x)
+    }
+}
+
+/// CrateRenderParamsPlacementRef reads a CrateRenderParamsPlacement through its fields.
+pub struct CrateRenderParamsPlacementRef(pub Ref<CrateRenderParamsPlacement>);
+
+impl From<Ref<CrateRenderParamsPlacement>> for CrateRenderParamsPlacementRef {
+    fn from(r: Ref<CrateRenderParamsPlacement>) -> Self {
+        CrateRenderParamsPlacementRef(r)
+    }
+}
+
+impl CrateRenderParamsPlacementRef {
+    pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("clusters")
+    }
+    pub fn cluster_label_selector(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("clusterLabelSelector")
+    }
+    pub fn allow_empty(&self) -> Ref<bool> {
+        self.0.child("allowEmpty")
+    }
+}
+
+/// CrateRenderParams is what CrateRender takes.
+#[derive(Default)]
+pub struct CrateRenderParams {
+    pub crate_: Val<String>,
+    pub registry: Val<String>,
+    pub namespace: Val<String>,
+    pub version: Val<String>,
+    pub placement: Val<CrateRenderParamsPlacement>,
+    pub install: Val<std::collections::BTreeMap<String, Val<Value>>>,
+}
+
+impl IntoValue for CrateRenderParams {
+    fn into_value(self) -> Value {
+        fields(vec![("crate", self.crate_.into_value()), ("registry", self.registry.into_value()), ("namespace", self.namespace.into_value()), ("version", self.version.into_value()), ("placement", self.placement.into_value()), ("install", self.install.into_value())])
+    }
+}
+
+impl From<CrateRenderParams> for Val<CrateRenderParams> {
+    fn from(x: CrateRenderParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// CrateRenderParamsRef reads a CrateRenderParams through its fields.
+pub struct CrateRenderParamsRef(pub Ref<CrateRenderParams>);
+
+impl From<Ref<CrateRenderParams>> for CrateRenderParamsRef {
+    fn from(r: Ref<CrateRenderParams>) -> Self {
+        CrateRenderParamsRef(r)
+    }
+}
+
+impl CrateRenderParamsRef {
+    pub fn crate_(&self) -> Ref<String> {
+        self.0.child("crate")
+    }
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn version(&self) -> Ref<String> {
+        self.0.child("version")
+    }
+    pub fn placement(&self) -> CrateRenderParamsPlacementRef {
+        CrateRenderParamsPlacementRef(self.0.child("placement"))
+    }
+    pub fn install(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("install")
+    }
+}
+
+/// CrateRenderReturns is what CrateRender returns.
+#[derive(Default)]
+pub struct CrateRenderReturns {
+    pub application: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    pub bootstrap: Val<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>>,
+}
+
+impl IntoValue for CrateRenderReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("application", self.application.into_value()), ("bootstrap", self.bootstrap.into_value())])
+    }
+}
+
+impl From<CrateRenderReturns> for Val<CrateRenderReturns> {
+    fn from(x: CrateRenderReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// CrateRenderReturnsRef reads a CrateRenderReturns through its fields.
+pub struct CrateRenderReturnsRef(pub Ref<CrateRenderReturns>);
+
+impl From<Ref<CrateRenderReturns>> for CrateRenderReturnsRef {
+    fn from(r: Ref<CrateRenderReturns>) -> Self {
+        CrateRenderReturnsRef(r)
+    }
+}
+
+impl CrateRenderReturnsRef {
+    pub fn application(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("application")
+    }
+    pub fn bootstrap(&self) -> Ref<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>> {
+        self.0.child("bootstrap")
+    }
+}
+
+/// The action crate.#Render of vela/crate.
+pub const CRATE_RENDER: Action<CrateRenderParams, CrateRenderReturns, CrateRenderReturnsRef> = Action::new("vela/crate", "crate.#Render", CrateRenderReturnsRef);
 
 /// CueStrategyUnifyParams is what CueStrategyUnify takes.
 #[derive(Default)]
@@ -1976,132 +2110,6 @@ impl From<Ref<KubePatchReturns>> for KubePatchReturnsRef {
 /// The action kube.#Patch of vela/kube.
 pub const KUBE_PATCH: Action<KubePatchParams, KubePatchReturns, KubePatchReturnsRef> = Action::new("vela/kube", "kube.#Patch", KubePatchReturnsRef);
 
-/// ModuleRenderParamsPlacement is generated.
-#[derive(Default)]
-pub struct ModuleRenderParamsPlacement {
-    pub clusters: Val<Vec<Val<String>>>,
-    pub cluster_label_selector: Val<std::collections::BTreeMap<String, Val<String>>>,
-    pub allow_empty: Val<bool>,
-}
-
-impl IntoValue for ModuleRenderParamsPlacement {
-    fn into_value(self) -> Value {
-        fields(vec![("clusters", self.clusters.into_value()), ("clusterLabelSelector", self.cluster_label_selector.into_value()), ("allowEmpty", self.allow_empty.into_value())])
-    }
-}
-
-impl From<ModuleRenderParamsPlacement> for Val<ModuleRenderParamsPlacement> {
-    fn from(x: ModuleRenderParamsPlacement) -> Self {
-        as_val(x)
-    }
-}
-
-/// ModuleRenderParamsPlacementRef reads a ModuleRenderParamsPlacement through its fields.
-pub struct ModuleRenderParamsPlacementRef(pub Ref<ModuleRenderParamsPlacement>);
-
-impl From<Ref<ModuleRenderParamsPlacement>> for ModuleRenderParamsPlacementRef {
-    fn from(r: Ref<ModuleRenderParamsPlacement>) -> Self {
-        ModuleRenderParamsPlacementRef(r)
-    }
-}
-
-impl ModuleRenderParamsPlacementRef {
-    pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
-        self.0.child("clusters")
-    }
-    pub fn cluster_label_selector(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
-        self.0.child("clusterLabelSelector")
-    }
-    pub fn allow_empty(&self) -> Ref<bool> {
-        self.0.child("allowEmpty")
-    }
-}
-
-/// ModuleRenderParams is what ModuleRender takes.
-#[derive(Default)]
-pub struct ModuleRenderParams {
-    pub module: Val<String>,
-    pub registry: Val<String>,
-    pub namespace: Val<String>,
-    pub version: Val<String>,
-    pub placement: Val<ModuleRenderParamsPlacement>,
-}
-
-impl IntoValue for ModuleRenderParams {
-    fn into_value(self) -> Value {
-        fields(vec![("module", self.module.into_value()), ("registry", self.registry.into_value()), ("namespace", self.namespace.into_value()), ("version", self.version.into_value()), ("placement", self.placement.into_value())])
-    }
-}
-
-impl From<ModuleRenderParams> for Val<ModuleRenderParams> {
-    fn from(x: ModuleRenderParams) -> Self {
-        as_val(x)
-    }
-}
-
-/// ModuleRenderParamsRef reads a ModuleRenderParams through its fields.
-pub struct ModuleRenderParamsRef(pub Ref<ModuleRenderParams>);
-
-impl From<Ref<ModuleRenderParams>> for ModuleRenderParamsRef {
-    fn from(r: Ref<ModuleRenderParams>) -> Self {
-        ModuleRenderParamsRef(r)
-    }
-}
-
-impl ModuleRenderParamsRef {
-    pub fn module(&self) -> Ref<String> {
-        self.0.child("module")
-    }
-    pub fn registry(&self) -> Ref<String> {
-        self.0.child("registry")
-    }
-    pub fn namespace(&self) -> Ref<String> {
-        self.0.child("namespace")
-    }
-    pub fn version(&self) -> Ref<String> {
-        self.0.child("version")
-    }
-    pub fn placement(&self) -> ModuleRenderParamsPlacementRef {
-        ModuleRenderParamsPlacementRef(self.0.child("placement"))
-    }
-}
-
-/// ModuleRenderReturns is what ModuleRender returns.
-#[derive(Default)]
-pub struct ModuleRenderReturns {
-    pub application: Val<std::collections::BTreeMap<String, Val<Value>>>,
-}
-
-impl IntoValue for ModuleRenderReturns {
-    fn into_value(self) -> Value {
-        fields(vec![("application", self.application.into_value())])
-    }
-}
-
-impl From<ModuleRenderReturns> for Val<ModuleRenderReturns> {
-    fn from(x: ModuleRenderReturns) -> Self {
-        as_val(x)
-    }
-}
-
-/// ModuleRenderReturnsRef reads a ModuleRenderReturns through its fields.
-pub struct ModuleRenderReturnsRef(pub Ref<ModuleRenderReturns>);
-
-impl From<Ref<ModuleRenderReturns>> for ModuleRenderReturnsRef {
-    fn from(r: Ref<ModuleRenderReturns>) -> Self {
-        ModuleRenderReturnsRef(r)
-    }
-}
-
-impl ModuleRenderReturnsRef {
-    pub fn application(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
-        self.0.child("application")
-    }
-}
-
-/// The action module.#Render of vela/module.
-pub const MODULE_RENDER: Action<ModuleRenderParams, ModuleRenderReturns, ModuleRenderReturnsRef> = Action::new("vela/module", "module.#Render", ModuleRenderReturnsRef);
-
 /// RegistryReadFileParams is what RegistryReadFile takes.
 #[derive(Default)]
 pub struct RegistryReadFileParams {
@@ -2187,6 +2195,87 @@ impl RegistryReadFileReturnsRef {
 
 /// The action registry.#ReadFile of vela/registry.
 pub const REGISTRY_READ_FILE: Action<RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef> = Action::new("vela/registry", "registry.#ReadFile", RegistryReadFileReturnsRef);
+
+/// RegistryMustReadFileParams is what RegistryMustReadFile takes.
+#[derive(Default)]
+pub struct RegistryMustReadFileParams {
+    pub registry: Val<String>,
+    pub path: Val<String>,
+    pub r#ref: Val<String>,
+}
+
+impl IntoValue for RegistryMustReadFileParams {
+    fn into_value(self) -> Value {
+        fields(vec![("registry", self.registry.into_value()), ("path", self.path.into_value()), ("ref", self.r#ref.into_value())])
+    }
+}
+
+impl From<RegistryMustReadFileParams> for Val<RegistryMustReadFileParams> {
+    fn from(x: RegistryMustReadFileParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryMustReadFileParamsRef reads a RegistryMustReadFileParams through its fields.
+pub struct RegistryMustReadFileParamsRef(pub Ref<RegistryMustReadFileParams>);
+
+impl From<Ref<RegistryMustReadFileParams>> for RegistryMustReadFileParamsRef {
+    fn from(r: Ref<RegistryMustReadFileParams>) -> Self {
+        RegistryMustReadFileParamsRef(r)
+    }
+}
+
+impl RegistryMustReadFileParamsRef {
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn path(&self) -> Ref<String> {
+        self.0.child("path")
+    }
+    pub fn r#ref(&self) -> Ref<String> {
+        self.0.child("ref")
+    }
+}
+
+/// RegistryMustReadFileReturns is what RegistryMustReadFile returns.
+#[derive(Default)]
+pub struct RegistryMustReadFileReturns {
+    pub content: Val<Value>,
+    pub found: Val<bool>,
+}
+
+impl IntoValue for RegistryMustReadFileReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("content", self.content.into_value()), ("found", self.found.into_value())])
+    }
+}
+
+impl From<RegistryMustReadFileReturns> for Val<RegistryMustReadFileReturns> {
+    fn from(x: RegistryMustReadFileReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryMustReadFileReturnsRef reads a RegistryMustReadFileReturns through its fields.
+pub struct RegistryMustReadFileReturnsRef(pub Ref<RegistryMustReadFileReturns>);
+
+impl From<Ref<RegistryMustReadFileReturns>> for RegistryMustReadFileReturnsRef {
+    fn from(r: Ref<RegistryMustReadFileReturns>) -> Self {
+        RegistryMustReadFileReturnsRef(r)
+    }
+}
+
+impl RegistryMustReadFileReturnsRef {
+    pub fn content(&self) -> Ref<Value> {
+        self.0.child("content")
+    }
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+}
+
+/// The action registry.#MustReadFile of vela/registry.
+pub const REGISTRY_MUST_READ_FILE: Action<RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef> = Action::new("vela/registry", "registry.#MustReadFile", RegistryMustReadFileReturnsRef);
 
 /// VelaconfigReadParams is what VelaconfigRead takes.
 #[derive(Default)]
@@ -2339,6 +2428,9 @@ pub const HTTP_OPTIONS: PackageSchema = PackageSchema::new("vela/http", "http.#O
 
 /// The definition http.#TRACE of vela/http.
 pub const HTTP_TRACE: PackageSchema = PackageSchema::new("vela/http", "http.#TRACE");
+
+/// The definition http.#Head of vela/http.
+pub const HTTP_HEAD: PackageSchema = PackageSchema::new("vela/http", "http.#Head");
 
 /// The definition k8s.#AWSElasticBlockStoreVolumeSource of vela/k8s.
 pub const K8S_AWS_ELASTIC_BLOCK_STORE_VOLUME_SOURCE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#AWSElasticBlockStoreVolumeSource");
@@ -3062,9 +3154,6 @@ pub const K8S_WORKLOAD_POD_GROUP_SCHEDULING_POLICY: PackageSchema = PackageSchem
 
 /// The definition k8s.#WorkloadPodGroupSingleDisruptionMode of vela/k8s.
 pub const K8S_WORKLOAD_POD_GROUP_SINGLE_DISRUPTION_MODE: PackageSchema = PackageSchema::new("vela/k8s", "k8s.#WorkloadPodGroupSingleDisruptionMode");
-
-/// The definition registry.#MustReadFile of vela/registry.
-pub const REGISTRY_MUST_READ_FILE: PackageSchema = PackageSchema::new("vela/registry", "registry.#MustReadFile");
 
 /// The definition velaconfig.#ObjectRef of vela/velaconfig.
 pub const VELACONFIG_OBJECT_REF: PackageSchema = PackageSchema::new("vela/velaconfig", "velaconfig.#ObjectRef");

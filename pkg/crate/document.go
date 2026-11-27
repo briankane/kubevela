@@ -1,0 +1,295 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package crate
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+
+	"cuelang.org/go/cue"
+	cuev1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
+	"github.com/kubevela/pkg/cue/cuex"
+	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/definition"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers"
+)
+
+// DocumentFileName is the crate document in a crate tree. A tree holding it
+// is read from it, in place of _crate.cue and the v<N>/ directories.
+const DocumentFileName = "crate.json"
+
+// Document is a crate as data: what every SDK publishes. Its members are
+// definition documents (structured.Document), package sources and plain
+// objects; the reader checks each one and turns the crate into the model
+// a crate tree parses to.
+type Document struct {
+	Crate       string `json:"crate"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+	// Install is a component definition whose parameters are the crate's
+	// install parameters and whose outputs are the objects built from them.
+	Install json.RawMessage `json:"install,omitempty"`
+	// Auxiliary are crate-wide objects.
+	Auxiliary []map[string]interface{} `json:"auxiliary,omitempty"`
+	Lines     []LineDocument           `json:"lines"`
+}
+
+// LineDocument is one API line and its members.
+type LineDocument struct {
+	APIVersion string `json:"apiVersion"`
+	// Enabled is the author's switch; absent means true.
+	Enabled *bool `json:"enabled,omitempty"`
+	// When is a source definition whose output is {enabled: bool}: the line
+	// installs while it holds, read live through the crate's Application.
+	When        json.RawMessage          `json:"when,omitempty"`
+	Packages    []PackageDocument        `json:"packages,omitempty"`
+	Definitions []json.RawMessage        `json:"definitions,omitempty"`
+	Resources   []map[string]interface{} `json:"resources,omitempty"`
+}
+
+// PackageDocument is a CueX package member: its CUE files by name.
+type PackageDocument struct {
+	Name      string            `json:"name"`
+	Templates map[string]string `json:"templates"`
+}
+
+// PackagePath is the import path of a crate's package member.
+func PackagePath(crateName, apiVersion, name string) string {
+	return crateName + "/" + apiVersion + "/" + name
+}
+
+// InstallDefinitionName is the stored name of a crate's install component.
+func InstallDefinitionName(crateName string) string { return crateName + "-install" }
+
+// ConditionSourceName is the stored name of a line's condition source.
+func ConditionSourceName(crateName, apiVersion string) string {
+	return crateName + "-" + apiVersion + "-enabled"
+}
+
+// ReadDocumentFS reads the crate document of a crate tree.
+func ReadDocumentFS(fsys fs.FS) (*Crate, error) {
+	data, err := fs.ReadFile(fsys, DocumentFileName)
+	if err != nil {
+		return nil, err
+	}
+	return ReadDocument(data)
+}
+
+// ReadDocument checks every member of a crate document and returns the crate
+// it describes. Definitions are read against vela/definition, with the
+// line's packages importable as PackagePath, exactly as they will be on the
+// cluster.
+func ReadDocument(data []byte) (*Crate, error) {
+	var doc Document
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("read %s: %w", DocumentFileName, err)
+	}
+	if err := validateCrateName(doc.Crate, DocumentFileName); err != nil {
+		return nil, err
+	}
+	if err := validateCrateVersion(doc.Version, DocumentFileName); err != nil {
+		return nil, err
+	}
+	if len(doc.Lines) == 0 {
+		return nil, fmt.Errorf("%s: crate %q has no API lines", DocumentFileName, doc.Crate)
+	}
+	out := &Crate{
+		Name:        doc.Crate,
+		Version:     doc.Version,
+		Description: doc.Description,
+		Auxiliary:   doc.Auxiliary,
+		Lines:       map[string]Line{},
+	}
+
+	// A crate's packages are importable by every member: the install
+	// component and the line's definitions alike.
+	var allPkgs []cuexruntime.Package
+	pkgObjs := map[string][]map[string]interface{}{}
+	for _, l := range doc.Lines {
+		for _, p := range l.Packages {
+			obj, pkg, err := packageMember(doc.Crate, l.APIVersion, p)
+			if err != nil {
+				return nil, err
+			}
+			allPkgs = append(allPkgs, pkg)
+			pkgObjs[l.APIVersion] = append(pkgObjs[l.APIVersion], obj)
+		}
+	}
+	compile := memberCompiler(allPkgs)
+
+	if len(doc.Install) > 0 {
+		obj, kind, err := definitionMember(doc.Install, compile)
+		if err != nil {
+			return nil, fmt.Errorf("install: %w", err)
+		}
+		if kind != "component" {
+			return nil, fmt.Errorf("install: is a %s, not a component", kind)
+		}
+		setName(obj, InstallDefinitionName(doc.Crate))
+		out.Install = &Install{Definition: InstallDefinitionName(doc.Crate)}
+		out.Bootstrap = append(out.Bootstrap, obj)
+	}
+
+	for _, l := range doc.Lines {
+		where := fmt.Sprintf("%s: line %s", DocumentFileName, l.APIVersion)
+		if err := validateAPIVersion(l.APIVersion, where); err != nil {
+			return nil, err
+		}
+		if _, dup := out.Lines[l.APIVersion]; dup {
+			return nil, fmt.Errorf("%s: declared twice", where)
+		}
+		line := Line{APIVersion: l.APIVersion, Enabled: l.Enabled == nil || *l.Enabled}
+		line.Auxiliary = append(append(line.Auxiliary, pkgObjs[l.APIVersion]...), l.Resources...)
+
+		names := map[string]bool{}
+		for _, p := range l.Packages {
+			names[p.Name] = true
+		}
+		for i, raw := range l.Definitions {
+			obj, _, err := definitionMember(raw, compile)
+			if err != nil {
+				return nil, fmt.Errorf("%s: definition %d: %w", where, i, err)
+			}
+			name := nameOf(obj)
+			if names[name] {
+				return nil, fmt.Errorf("%s: %q names two members", where, name)
+			}
+			names[name] = true
+			line.Definitions = append(line.Definitions, obj)
+		}
+		if len(line.Definitions) == 0 {
+			return nil, fmt.Errorf("%s: has no definitions", where)
+		}
+
+		if len(l.When) > 0 {
+			obj, kind, err := definitionMember(l.When, compile)
+			if err != nil {
+				return nil, fmt.Errorf("%s: when: %w", where, err)
+			}
+			if kind != "source" {
+				return nil, fmt.Errorf("%s: when: is a %s, not a source", where, kind)
+			}
+			setName(obj, ConditionSourceName(doc.Crate, l.APIVersion))
+			line.Condition = ConditionSourceName(doc.Crate, l.APIVersion)
+			out.Bootstrap = append(out.Bootstrap, obj)
+		}
+		out.Lines[l.APIVersion] = line
+	}
+	return out, nil
+}
+
+// memberCompiler compiles a member with the workflow packages and the
+// crate's own, so an import of a package member is checked against it.
+func memberCompiler(pkgs []cuexruntime.Package) structured.Compile {
+	c := cuex.NewCompilerWithInternalPackages(append(providers.WorkflowPackages(), pkgs...)...)
+	return func(src string) (cue.Value, error) {
+		return c.CompileStringWithOptions(context.Background(), src, cuex.DisableResolveProviderFunctions{})
+	}
+}
+
+// packageMember is a package member as the Package it installs as, and as a
+// package the crate's other members import.
+func packageMember(crateName, apiVersion string, p PackageDocument) (map[string]interface{}, cuexruntime.Package, error) {
+	where := fmt.Sprintf("%s: line %s: package %q", DocumentFileName, apiVersion, p.Name)
+	if p.Name == "" || len(p.Templates) == 0 {
+		return nil, nil, fmt.Errorf("%s: needs a name and its CUE", where)
+	}
+	pkg := &cuev1alpha1.Package{
+		TypeMeta:   metav1.TypeMeta{APIVersion: cuev1alpha1.GroupVersion.String(), Kind: "Package"},
+		ObjectMeta: metav1.ObjectMeta{Name: crateName + "-" + apiVersion + "-" + p.Name},
+		Spec:       cuev1alpha1.PackageSpec{Path: PackagePath(crateName, apiVersion, p.Name), Templates: p.Templates},
+	}
+	rt, err := cuexruntime.NewExternalPackage(pkg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", where, err)
+	}
+	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(pkg)
+	if err != nil {
+		return nil, nil, err
+	}
+	delete(obj, "status")
+	meta, _ := obj["metadata"].(map[string]interface{})
+	delete(meta, "creationTimestamp")
+	return obj, rt, nil
+}
+
+// definitionMember reads one definition document and returns the object it
+// installs as, and its kind. A role the engine renders installs as a
+// v2alpha1 Definition; any other role (policy, source) as the legacy
+// definition the converter writes.
+func definitionMember(raw json.RawMessage, compile structured.Compile) (map[string]interface{}, string, error) {
+	var head structured.Document
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return nil, "", err
+	}
+	src, err := structured.FromJSON(raw)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
+	}
+	spec, _, err := structured.Read(src, compile)
+	switch {
+	case err == nil:
+		d := &v2alpha1.Definition{
+			TypeMeta:   metav1.TypeMeta{APIVersion: v2alpha1.SchemeGroupVersion.String(), Kind: v2alpha1.DefinitionKind},
+			ObjectMeta: metav1.ObjectMeta{Name: spec.Name},
+			Spec:       *spec,
+		}
+		obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(d)
+		if err != nil {
+			return nil, "", err
+		}
+		meta, _ := obj["metadata"].(map[string]interface{})
+		delete(meta, "creationTimestamp")
+		return obj, head.Kind, nil
+	case err == structured.ErrNotSynthesized:
+		legacy, _, err := structured.Convert(src, compile)
+		if err != nil {
+			return nil, "", fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
+		}
+		def := &definition.Definition{}
+		if err := def.FromCUEString(legacy, nil); err != nil {
+			return nil, "", fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
+		}
+		return def.Object, head.Kind, nil
+	default:
+		return nil, "", fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)
+	}
+}
+
+func nameOf(obj map[string]interface{}) string {
+	meta, _ := obj["metadata"].(map[string]interface{})
+	n, _ := meta["name"].(string)
+	return n
+}
+
+// setName names a bootstrap member as it is stored: it carries no line, so
+// stampIdentity does not name it.
+func setName(obj map[string]interface{}, name string) {
+	meta, _ := obj["metadata"].(map[string]interface{})
+	if meta == nil {
+		meta = map[string]interface{}{}
+		obj["metadata"] = meta
+	}
+	meta["name"] = name
+}

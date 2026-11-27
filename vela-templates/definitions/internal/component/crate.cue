@@ -119,10 +119,20 @@ template: {
 			if parameter.placement != _|_ {
 				placement: parameter.placement
 			}
+			if parameter.install != _|_ {
+				install: parameter.install
+			}
 		}
 	}
 
 	output: _render.$returns.application
+
+	// The members the crate's Application renders with install beside it.
+	outputs: {
+		for i, o in _render.$returns.bootstrap {
+			"bootstrap-\(i)": o
+		}
+	}
 
 	parameter: {
 		// +usage=Crate name. It must match `crate` in the `_crate.cue` of the package. Defaults to the component name.
@@ -140,5 +150,7 @@ template: {
 			// +usage=If true, the install succeeds when `clusterLabelSelector` matches no cluster. A name in `clusters` that is not a cluster always fails.
 			allowEmpty?: bool
 		}
+		// +usage=Values of the crate's install parameters
+		install?: {...}
 	}
 }

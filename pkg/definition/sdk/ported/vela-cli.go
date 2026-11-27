@@ -69,7 +69,7 @@ func VelaCli() ([]byte, error) {
 		Category:    "Scripts & Commands",
 		Params: sdk.Decl(sdk.Obj{
 			{"command", sdk.ListOf(sdk.String()).Describe("Specify the vela command")},
-			{"image", sdk.String().Describe("Specify the image").Default("oamdev/vela-cli:v1.6.4")},
+			{"image", sdk.String().Describe("Specify the image").Default("oamdev/vela-cli:v1.12.0-alpha.2")},
 			{"serviceAccountName", sdk.String().Describe("The service account the Job runs as, in the Application's namespace").Default("default")},
 			{"storage", sdk.ParamOf(sdk.Obj{
 				{sdk.Optional("secret"), sdk.Marked(sdk.ListType(sdk.Obj{

@@ -54,11 +54,15 @@ type RenderVars struct {
 	// Placement is the installer's cluster request. Nil means they did not ask.
 	// Objects marked runtime follow it. Unmarked objects stay on the hub.
 	Placement *v1alpha1.Placement `json:"placement,omitempty"`
+	// Install are the values of the crate's install parameters.
+	Install map[string]interface{} `json:"install,omitempty"`
 }
 
 // ResultVars is the $returns shape.
 type ResultVars struct {
 	Application map[string]interface{} `json:"application"`
+	// Bootstrap are the objects the Application renders with.
+	Bootstrap []map[string]interface{} `json:"bootstrap"`
 }
 
 // RenderParams is the params for the render action.
@@ -97,6 +101,7 @@ func Render(ctx context.Context, params *RenderParams) (*RenderReturns, error) {
 		Namespace: p.Namespace,
 		Version:   p.Version,
 		Placement: p.Placement,
+		Install:   p.Install,
 	})
 	if err != nil {
 		return nil, err
@@ -104,7 +109,11 @@ func Render(ctx context.Context, params *RenderParams) (*RenderReturns, error) {
 	if res == nil {
 		return nil, fmt.Errorf("crate renderer returned no result")
 	}
-	return &RenderReturns{Returns: ResultVars{Application: res.Application}}, nil
+	bootstrap := res.Bootstrap
+	if bootstrap == nil {
+		bootstrap = []map[string]interface{}{}
+	}
+	return &RenderReturns{Returns: ResultVars{Application: res.Application, Bootstrap: bootstrap}}, nil
 }
 
 // placeholderReturns is what Render yields under a validation-only context: an
@@ -137,6 +146,7 @@ func placeholderReturns(p RenderVars) *RenderReturns {
 				"components": []interface{}{},
 			},
 		},
+		Bootstrap: []map[string]interface{}{},
 	}}
 }
 

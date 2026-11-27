@@ -254,7 +254,7 @@ func goWebServiceNamed(t *testing.T, name string) []byte {
 		At: sdk.DeploymentAt,
 		Status: func(out sdk.DeploymentRef, _ sdk.ComponentContextRef) sdk.Status {
 			ready := out.Status().ReadyReplicas().Default(sdk.V(0))
-			return sdk.Status{Healthy: sdk.Gt[int](ready, sdk.V(0)), Message: sdk.Fmt("Ready: %v", ready)}
+			return sdk.Status{Healthy: sdk.Gt(ready, sdk.V(0)), Message: sdk.Fmt("Ready: %v", ready)}
 		},
 	})
 	require.NoError(t, err)

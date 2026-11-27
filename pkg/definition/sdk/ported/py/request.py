@@ -39,7 +39,7 @@ print(define_workflow_step(
 	"header": marked(string_type).usage("The HTTP header name to set"),
 	"secret": marked(string_type).usage("The name of the Kubernetes Secret"),
 	"key": marked(string_type).usage("The key within Secret.Data whose value becomes the header value"),
-})).describe("Headers whose values are sourced from Kubernetes Secrets").optional(),
+})).describe("Headers whose values are sourced from Kubernetes Secrets in the Application's namespace").optional(),
 		"ratelimiter": param_of({
 	"limit": marked(int_type.above(0)).usage("The maximum number of requests allowed within the period. Must be greater than 0."),
 	"period": marked(string_type.matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")).usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),

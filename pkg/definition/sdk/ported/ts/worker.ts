@@ -140,6 +140,15 @@ console.log(defineComponent({
 	name: marked(stringType).usage("Environment variable name"),
 	[optional("value")]: marked(stringType).usage("The value of the environment variable"),
 	[optional("valueFrom")]: marked({
+		[optional("fieldRef")]: marked({
+			fieldPath: marked(stringType).usage("Path of the field to select, such as metadata.namespace"),
+			[optional("apiVersion")]: marked(stringType).usage("Version of the schema the fieldPath is written in, v1 by default"),
+		}).usage("Selects a field of the pod, such as metadata.name or status.podIP"),
+		[optional("resourceFieldRef")]: marked({
+			resource: marked(stringType).usage("The resource to select, such as limits.cpu or requests.memory"),
+			[optional("containerName")]: marked(stringType).usage("Container to read the resource from, this container by default"),
+			[optional("divisor")]: marked(oneOf(stringType, intType)).usage("Unit the value is expressed in, such as 1Mi, 1 by default"),
+		}).usage("Selects a resource limit or request of a container, such as limits.memory"),
 		[optional("secretKeyRef")]: marked({
 			name: marked(stringType).usage("The name of the secret in the pod's namespace to select from"),
 			key: marked(stringType).usage("The key of the secret to select from. Must be a valid secret key"),

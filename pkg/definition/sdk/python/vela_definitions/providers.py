@@ -485,6 +485,93 @@ ConfigListConfig: Action[ConfigListConfigParams, ConfigListConfigReturnsRef] = A
 
 
 @dataclass
+class CrateRenderParamsPlacement:
+    clusters: Optional[Val[Sequence[Val[str]]]] = None
+    clusterLabelSelector: Optional[Val[Mapping[str, Val[str]]]] = None
+    allowEmpty: Optional[Val[bool]] = None
+
+
+class CrateRenderParamsPlacementRef(Ref["CrateRenderParamsPlacement"]):
+    """Reads a CrateRenderParamsPlacement through its fields."""
+
+    @property
+    def clusters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("clusters"))
+
+    @property
+    def clusterLabelSelector(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("clusterLabelSelector"))
+
+    @property
+    def allowEmpty(self) -> Ref[bool]:
+        return Ref(self._child("allowEmpty"))
+
+
+@dataclass
+class CrateRenderParams:
+    """CrateRenderParams is what CrateRender takes."""
+
+    crate: Optional[Val[str]] = None
+    registry: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    version: Optional[Val[str]] = None
+    placement: Optional[Val[CrateRenderParamsPlacement]] = None
+    install: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class CrateRenderParamsRef(Ref["CrateRenderParams"]):
+    """Reads a CrateRenderParams through its fields."""
+
+    @property
+    def crate(self) -> Ref[str]:
+        return Ref(self._child("crate"))
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def version(self) -> Ref[str]:
+        return Ref(self._child("version"))
+
+    @property
+    def placement(self) -> CrateRenderParamsPlacementRef:
+        return CrateRenderParamsPlacementRef(self._child("placement"))
+
+    @property
+    def install(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("install"))
+
+
+@dataclass
+class CrateRenderReturns:
+    """CrateRenderReturns is what CrateRender returns."""
+
+    application: Optional[Val[Mapping[str, Val[Any]]]] = None
+    bootstrap: Optional[Val[Sequence[Val[Mapping[str, Any]]]]] = None
+
+
+class CrateRenderReturnsRef(Ref["CrateRenderReturns"]):
+    """Reads a CrateRenderReturns through its fields."""
+
+    @property
+    def application(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("application"))
+
+    @property
+    def bootstrap(self) -> Ref[Sequence[Mapping[str, Any]]]:
+        return Ref(self._child("bootstrap"))
+
+
+CrateRender: Action[CrateRenderParams, CrateRenderReturnsRef] = Action("vela/crate", "crate.#Render", CrateRenderReturnsRef)
+"""The action crate.#Render of vela/crate."""
+
+
+@dataclass
 class EmailSendEmailParamsFrom:
     address: Optional[Val[str]] = None
     alias: Optional[Val[str]] = None
@@ -1643,83 +1730,6 @@ class MetricsPromCheckReturnsRef(Ref["MetricsPromCheckReturns"]):
 
 MetricsPromCheck: Action[MetricsPromCheckParams, MetricsPromCheckReturnsRef] = Action("vela/metrics", "metrics.#PromCheck", MetricsPromCheckReturnsRef)
 """The action metrics.#PromCheck of vela/metrics."""
-
-
-@dataclass
-class ModuleRenderParamsPlacement:
-    clusters: Optional[Val[Sequence[Val[str]]]] = None
-    clusterLabelSelector: Optional[Val[Mapping[str, Val[str]]]] = None
-    allowEmpty: Optional[Val[bool]] = None
-
-
-class ModuleRenderParamsPlacementRef(Ref["ModuleRenderParamsPlacement"]):
-    """Reads a ModuleRenderParamsPlacement through its fields."""
-
-    @property
-    def clusters(self) -> Ref[Sequence[str]]:
-        return Ref(self._child("clusters"))
-
-    @property
-    def clusterLabelSelector(self) -> Ref[Mapping[str, str]]:
-        return Ref(self._child("clusterLabelSelector"))
-
-    @property
-    def allowEmpty(self) -> Ref[bool]:
-        return Ref(self._child("allowEmpty"))
-
-
-@dataclass
-class ModuleRenderParams:
-    """ModuleRenderParams is what ModuleRender takes."""
-
-    module: Optional[Val[str]] = None
-    registry: Optional[Val[str]] = None
-    namespace: Optional[Val[str]] = None
-    version: Optional[Val[str]] = None
-    placement: Optional[Val[ModuleRenderParamsPlacement]] = None
-
-
-class ModuleRenderParamsRef(Ref["ModuleRenderParams"]):
-    """Reads a ModuleRenderParams through its fields."""
-
-    @property
-    def module(self) -> Ref[str]:
-        return Ref(self._child("module"))
-
-    @property
-    def registry(self) -> Ref[str]:
-        return Ref(self._child("registry"))
-
-    @property
-    def namespace(self) -> Ref[str]:
-        return Ref(self._child("namespace"))
-
-    @property
-    def version(self) -> Ref[str]:
-        return Ref(self._child("version"))
-
-    @property
-    def placement(self) -> ModuleRenderParamsPlacementRef:
-        return ModuleRenderParamsPlacementRef(self._child("placement"))
-
-
-@dataclass
-class ModuleRenderReturns:
-    """ModuleRenderReturns is what ModuleRender returns."""
-
-    application: Optional[Val[Mapping[str, Val[Any]]]] = None
-
-
-class ModuleRenderReturnsRef(Ref["ModuleRenderReturns"]):
-    """Reads a ModuleRenderReturns through its fields."""
-
-    @property
-    def application(self) -> Ref[Mapping[str, Any]]:
-        return Ref(self._child("application"))
-
-
-ModuleRender: Action[ModuleRenderParams, ModuleRenderReturnsRef] = Action("vela/module", "module.#Render", ModuleRenderReturnsRef)
-"""The action module.#Render of vela/module."""
 
 
 @dataclass
@@ -4660,6 +4670,55 @@ RegistryReadFile: Action[RegistryReadFileParams, RegistryReadFileReturnsRef] = A
 
 
 @dataclass
+class RegistryMustReadFileParams:
+    """RegistryMustReadFileParams is what RegistryMustReadFile takes."""
+
+    registry: Optional[Val[str]] = None
+    path: Optional[Val[str]] = None
+    ref: Optional[Val[str]] = None
+
+
+class RegistryMustReadFileParamsRef(Ref["RegistryMustReadFileParams"]):
+    """Reads a RegistryMustReadFileParams through its fields."""
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def path(self) -> Ref[str]:
+        return Ref(self._child("path"))
+
+    @property
+    def ref(self) -> Ref[str]:
+        return Ref(self._child("ref"))
+
+
+@dataclass
+class RegistryMustReadFileReturns:
+    """RegistryMustReadFileReturns is what RegistryMustReadFile returns."""
+
+    content: Optional[Val[Any]] = None
+    found: Optional[Val[bool]] = None
+
+
+class RegistryMustReadFileReturnsRef(Ref["RegistryMustReadFileReturns"]):
+    """Reads a RegistryMustReadFileReturns through its fields."""
+
+    @property
+    def content(self) -> Ref[Any]:
+        return Ref(self._child("content"))
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+
+RegistryMustReadFile: Action[RegistryMustReadFileParams, RegistryMustReadFileReturnsRef] = Action("vela/registry", "registry.#MustReadFile", RegistryMustReadFileReturnsRef)
+"""The action registry.#MustReadFile of vela/registry."""
+
+
+@dataclass
 class TerraformLoadTerraformComponentsParams:
     """TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes."""
 
@@ -6179,10 +6238,6 @@ OpHTTPDelete: SchemaType = package_schema("vela/op", "op.#HTTPDelete")
 
 OpSteps: SchemaType = package_schema("vela/op", "op.#Steps")
 """The definition op.#Steps of vela/op."""
-
-
-RegistryMustReadFile: SchemaType = package_schema("vela/registry", "registry.#MustReadFile")
-"""The definition registry.#MustReadFile of vela/registry."""
 
 
 VelaconfigObjectRef: SchemaType = package_schema("vela/velaconfig", "velaconfig.#ObjectRef")

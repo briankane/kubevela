@@ -223,7 +223,7 @@ console.log(defineWorkflowStep({
 		body: marked(stringType).usage("Specify the context body of the email"),
 	}).usage("Specify the content of the email"),
 }).describe("Please fulfill its from, to and content if you want to send email").optional(),
-		"timeout": paramOf(duration).describe("The timeout of HTTP notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs.").optional(),
+		"timeout": paramOf(duration).describe("The timeout of the DingTalk, Lark and Slack notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs. Email notifications do not use it.").optional(),
 	}),
 	run: {
 		[Let("opts")]: {

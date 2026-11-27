@@ -4,8 +4,8 @@ use vela_definitions::workload::*;
 
 /// addon publishes addon.
 pub fn addon() -> String {
+	let addonPlacement = def("AddonPlacement");
 	let ownedAppStatus = def("OwnedAppStatus");
-	let placement = def("Placement");
 	let registry = local("Registry");
 	let render = ADDON_RENDER.hidden("render");
 	let first = local("first");
@@ -31,10 +31,10 @@ pub fn addon() -> String {
 				// With nothing to count yet, the phase is all there is to report.
 				"message" => first_of!(only_if(gt(len(services.clone()), 0), fmt!("Ready:{}/{}{}", sub(len(services.clone()), len(unhealthy.clone())), len(services.clone()), reason.clone())), only_if(eq(phase.clone(), ""), "pending"), phase.clone()),
 			}),
-			placement => obj! {
-				optional("clusters") => list_type(string_type()),
-				optional("clusterLabelSelector") => map_type(string_type()),
-				optional("allowEmpty") => bool_type(),
+			addonPlacement => obj! {
+				optional("clusters") => marked(list_type(string_type())).usage("Names of the clusters, as `vela cluster list` shows them. `local` is the hub. Do not set it together with `clusterLabelSelector`."),
+				optional("clusterLabelSelector") => marked(map_type(string_type())).usage("Cluster labels to match. All labels must match. Do not set it together with `clusters`."),
+				optional("allowEmpty") => marked(bool_type()).usage("If true, the install succeeds when `clusterLabelSelector` matches no cluster."),
 			},
 			// Registry is a component rendering an owned Application. What it renders can
 			// change while the properties stay the same (a new tag, or a tag re-pushed), so
@@ -58,7 +58,7 @@ pub fn addon() -> String {
 				"properties" => p("properties"),
 				"skipVersionValidate" => p("skipVersionValidation"),
 				// The owned Application lives in vela-system, so this is the only
-				// record of where its modules install their definitions.
+				// record of where its crates install their definitions.
 				"namespace" => ctx().get("namespace"),
 				If(p("placement").is_set()) => obj! {
 					"placement" => p("placement"),
@@ -67,12 +67,12 @@ pub fn addon() -> String {
 		},
 		description: "Install an addon as a component; the addon's Application is tracked by this Application.".into(),
 		params: decl(obj! {
-			"addon" => t::string().describe("Addon name; defaults to the component name.").default_from(ctx().get("name")),
-			"version" => t::string().describe("Exact version; empty means latest stable version.").default(""),
-			"registry" => t::string().describe("Registry name; empty means the configured default.").default(""),
-			"properties" => param_of(object_type()).describe("The addon's own parameters, passed through to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
-			"skipVersionValidation" => t::bool().describe("Skip the addon's vela/kubernetes SystemRequirements check (mirrors the\nimperative skipVersionValidate escape hatch). Defaults to enforcing it.").default(false),
-			"placement" => param_of(placement.clone()).describe("Where the addon installs, in the same form as a type: module\ncomponent's placement. Its imported modules follow it, keeping their\nhub objects on the hub. Set clusters or clusterLabelSelector. Refused\nfor an addon that defines its own topology policy or workflow.").optional(),
+			"addon" => t::string().describe("Addon name. Defaults to the component name.").default_from(ctx().get("name")),
+			"version" => t::string().describe("Exact addon version. Empty selects the latest stable version.").default(""),
+			"registry" => t::string().describe("Name of an addon registry added with `vela addon registry add`. Empty searches the configured registries.").default(""),
+			"properties" => param_of(object_type()).describe("The parameters of the addon itself, passed to its templates.\nAn open struct (defaults to empty) so any addon-specific parameters\nare accepted; kept as a plain struct (not a \"*{} | {...}\" union) so\nthe SDK generator produces valid code."),
+			"skipVersionValidation" => t::bool().describe("If true, skip the check of the KubeVela and Kubernetes versions that the addon requires.").default(false),
+			"placement" => param_of(addonPlacement.clone()).describe("Clusters that the addon installs on. Its inline crates, and its imported crates that set no placement of their own, follow it and keep their hub objects on the hub. Refused for an addon that defines its own topology policy or workflow.").optional(),
 		}).into(),
 		workload: obj! {
 			"resource" => render.returns().application(),

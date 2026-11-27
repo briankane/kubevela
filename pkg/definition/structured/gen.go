@@ -567,7 +567,7 @@ func GenerateTSProviders(pkgs map[string]string) (string, error) {
 		types := map[string]*genType{}
 		for _, d := range f.Decls {
 			if fd, ok := d.(*ast.Field); ok && isDefinition(fd.Label) {
-				if s, ok := fd.Value.(*ast.StructLit); !ok || !hasField(s, "#do") {
+				if s, ok := fd.Value.(*ast.StructLit); !ok || !isFunction(s) {
 					if t, err := genOf(fd.Value); err == nil {
 						types[strings.TrimPrefix(labelName(fd.Label), "#")] = t
 					}
@@ -583,7 +583,7 @@ func GenerateTSProviders(pkgs map[string]string) (string, error) {
 				continue
 			}
 			s, ok := fd.Value.(*ast.StructLit)
-			if !ok || !hasField(s, "#do") {
+			if !ok || !isFunction(s) {
 				continue
 			}
 			name := strings.TrimPrefix(labelName(fd.Label), "#")

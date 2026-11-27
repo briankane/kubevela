@@ -293,6 +293,39 @@ class RegistryReadFileReturnsRef(val ref: Ref<RegistryReadFileReturns>) {
 /** The action registry.#ReadFile of vela/registry. */
 val RegistryReadFile: Action<RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef> = Action("vela/registry", "registry.#ReadFile", ::RegistryReadFileReturnsRef)
 
+/** RegistryMustReadFileParams is what RegistryMustReadFile takes. */
+class RegistryMustReadFileParams(
+    val registry: Val<String>? = null,
+    val path: Val<String>? = null,
+    val ref: Val<String>? = null,
+) : Val<RegistryMustReadFileParams>, Published {
+    override fun publish(): Any? = fields("registry" to registry, "path" to path, "ref" to ref)
+}
+
+/** RegistryMustReadFileParamsRef reads a RegistryMustReadFileParams through its fields. */
+class RegistryMustReadFileParamsRef(val ref: Ref<RegistryMustReadFileParams>) {
+    val registry: Ref<String> get() = ref.child("registry")
+    val path: Ref<String> get() = ref.child("path")
+    val ref_: Ref<String> get() = ref.child("ref")
+}
+
+/** RegistryMustReadFileReturns is what RegistryMustReadFile returns. */
+class RegistryMustReadFileReturns(
+    val content: Val<Any?>? = null,
+    val found: Val<Boolean>? = null,
+) : Val<RegistryMustReadFileReturns>, Published {
+    override fun publish(): Any? = fields("content" to content, "found" to found)
+}
+
+/** RegistryMustReadFileReturnsRef reads a RegistryMustReadFileReturns through its fields. */
+class RegistryMustReadFileReturnsRef(val ref: Ref<RegistryMustReadFileReturns>) {
+    val content: Ref<Any?> get() = ref.child("content")
+    val found: Ref<Boolean> get() = ref.child("found")
+}
+
+/** The action registry.#MustReadFile of vela/registry. */
+val RegistryMustReadFile: Action<RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef> = Action("vela/registry", "registry.#MustReadFile", ::RegistryMustReadFileReturnsRef)
+
 /** VelaconfigReadParams is what VelaconfigRead takes. */
 class VelaconfigReadParams(
     /** Name of the Config */
@@ -372,8 +405,8 @@ val HttpOPTIONS: SchemaType = packageSchema("vela/http", "http.#OPTIONS")
 /** The definition http.#TRACE of vela/http. */
 val HttpTRACE: SchemaType = packageSchema("vela/http", "http.#TRACE")
 
-/** The definition registry.#MustReadFile of vela/registry. */
-val RegistryMustReadFile: SchemaType = packageSchema("vela/registry", "registry.#MustReadFile")
+/** The definition http.#Head of vela/http. */
+val HttpHead: SchemaType = packageSchema("vela/http", "http.#Head")
 
 /** The definition velaconfig.#ObjectRef of vela/velaconfig. */
 val VelaconfigObjectRef: SchemaType = packageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

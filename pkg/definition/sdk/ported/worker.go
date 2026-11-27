@@ -184,6 +184,15 @@ func Worker() ([]byte, error) {
 				{"name", sdk.Marked(sdk.StringType).Usage("Environment variable name")},
 				{sdk.Optional("value"), sdk.Marked(sdk.StringType).Usage("The value of the environment variable")},
 				{sdk.Optional("valueFrom"), sdk.Marked(sdk.Obj{
+					{sdk.Optional("fieldRef"), sdk.Marked(sdk.Obj{
+						{"fieldPath", sdk.Marked(sdk.StringType).Usage("Path of the field to select, such as metadata.namespace")},
+						{sdk.Optional("apiVersion"), sdk.Marked(sdk.StringType).Usage("Version of the schema the fieldPath is written in, v1 by default")},
+					}).Usage("Selects a field of the pod, such as metadata.name or status.podIP")},
+					{sdk.Optional("resourceFieldRef"), sdk.Marked(sdk.Obj{
+						{"resource", sdk.Marked(sdk.StringType).Usage("The resource to select, such as limits.cpu or requests.memory")},
+						{sdk.Optional("containerName"), sdk.Marked(sdk.StringType).Usage("Container to read the resource from, this container by default")},
+						{sdk.Optional("divisor"), sdk.Marked(sdk.OneOf(sdk.StringType, sdk.IntType)).Usage("Unit the value is expressed in, such as 1Mi, 1 by default")},
+					}).Usage("Selects a resource limit or request of a container, such as limits.memory")},
 					{sdk.Optional("secretKeyRef"), sdk.Marked(sdk.Obj{
 						{"name", sdk.Marked(sdk.StringType).Usage("The name of the secret in the pod's namespace to select from")},
 						{"key", sdk.Marked(sdk.StringType).Usage("The key of the secret to select from. Must be a valid secret key")},

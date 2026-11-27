@@ -40,7 +40,7 @@ type AddonRenderParams struct {
 	Registry                 Val[string]         `json:"registry,omitzero"`
 	Properties               Val[map[string]any] `json:"properties,omitzero"`
 	SkipVersionValidate      Val[bool]           `json:"skipVersionValidate,omitzero"`
-	// Namespace of the Application that installs the addon; the addon's modules install their definitions into it.
+	// Namespace of the Application that installs the addon; the addon's crates install their definitions into it.
 	Namespace Val[string] `json:"namespace,omitzero"`
 	// Where the installer wants the addon. Absent means the addon places itself, if at all.
 	Placement Val[AddonRenderParamsPlacement] `json:"placement,omitzero"`
@@ -489,6 +489,97 @@ func (r ConfigListConfigReturnsRef) Configs() Ref[[]map[string]any] {
 
 // ConfigListConfig is the action config.#ListConfig of vela/config.
 var ConfigListConfig = NewAction[ConfigListConfigParams, ConfigListConfigReturns, ConfigListConfigReturnsRef]("vela/config", "config.#ListConfig", ConfigListConfigReturnsAt)
+
+// CrateRenderParamsPlacement is generated.
+type CrateRenderParamsPlacement struct {
+	ValOf[CrateRenderParamsPlacement] `json:"-"`
+	Clusters                          Val[[]string]          `json:"clusters,omitzero"`
+	ClusterLabelSelector              Val[map[string]string] `json:"clusterLabelSelector,omitzero"`
+	AllowEmpty                        Val[bool]              `json:"allowEmpty,omitzero"`
+}
+
+// CrateRenderParamsPlacementRef reads a CrateRenderParamsPlacement through its fields.
+type CrateRenderParamsPlacementRef struct {
+	Ref[CrateRenderParamsPlacement]
+}
+
+// CrateRenderParamsPlacementAt reads r through its fields.
+func CrateRenderParamsPlacementAt(r Ref[CrateRenderParamsPlacement]) CrateRenderParamsPlacementRef {
+	return CrateRenderParamsPlacementRef{r}
+}
+
+func (r CrateRenderParamsPlacementRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+func (r CrateRenderParamsPlacementRef) ClusterLabelSelector() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "clusterLabelSelector")
+}
+
+func (r CrateRenderParamsPlacementRef) AllowEmpty() Ref[bool] {
+	return Child[bool](r.Ref, "allowEmpty")
+}
+
+// CrateRenderParams is what CrateRender takes.
+type CrateRenderParams struct {
+	ValOf[CrateRenderParams] `json:"-"`
+	Crate                    Val[string]                     `json:"crate,omitzero"`
+	Registry                 Val[string]                     `json:"registry,omitzero"`
+	Namespace                Val[string]                     `json:"namespace,omitzero"`
+	Version                  Val[string]                     `json:"version,omitzero"`
+	Placement                Val[CrateRenderParamsPlacement] `json:"placement,omitzero"`
+	Install                  Val[map[string]any]             `json:"install,omitzero"`
+}
+
+// CrateRenderParamsRef reads a CrateRenderParams through its fields.
+type CrateRenderParamsRef struct{ Ref[CrateRenderParams] }
+
+// CrateRenderParamsAt reads r through its fields.
+func CrateRenderParamsAt(r Ref[CrateRenderParams]) CrateRenderParamsRef {
+	return CrateRenderParamsRef{r}
+}
+
+func (r CrateRenderParamsRef) Crate() Ref[string] { return Child[string](r.Ref, "crate") }
+
+func (r CrateRenderParamsRef) Registry() Ref[string] { return Child[string](r.Ref, "registry") }
+
+func (r CrateRenderParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r CrateRenderParamsRef) Version() Ref[string] { return Child[string](r.Ref, "version") }
+
+func (r CrateRenderParamsRef) Placement() CrateRenderParamsPlacementRef {
+	return CrateRenderParamsPlacementAt(Child[CrateRenderParamsPlacement](r.Ref, "placement"))
+}
+
+func (r CrateRenderParamsRef) Install() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "install")
+}
+
+// CrateRenderReturns is what CrateRender returns.
+type CrateRenderReturns struct {
+	ValOf[CrateRenderReturns] `json:"-"`
+	Application               Val[map[string]any]   `json:"application,omitzero"`
+	Bootstrap                 Val[[]map[string]any] `json:"bootstrap,omitzero"`
+}
+
+// CrateRenderReturnsRef reads a CrateRenderReturns through its fields.
+type CrateRenderReturnsRef struct{ Ref[CrateRenderReturns] }
+
+// CrateRenderReturnsAt reads r through its fields.
+func CrateRenderReturnsAt(r Ref[CrateRenderReturns]) CrateRenderReturnsRef {
+	return CrateRenderReturnsRef{r}
+}
+
+func (r CrateRenderReturnsRef) Application() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "application")
+}
+
+func (r CrateRenderReturnsRef) Bootstrap() Ref[[]map[string]any] {
+	return Child[[]map[string]any](r.Ref, "bootstrap")
+}
+
+// CrateRender is the action crate.#Render of vela/crate.
+var CrateRender = NewAction[CrateRenderParams, CrateRenderReturns, CrateRenderReturnsRef]("vela/crate", "crate.#Render", CrateRenderReturnsAt)
 
 // EmailSendEmailParamsFrom is generated.
 type EmailSendEmailParamsFrom struct {
@@ -1762,87 +1853,6 @@ func (r MetricsPromCheckReturnsRef) Result() Ref[bool] { return Child[bool](r.Re
 
 // MetricsPromCheck is the action metrics.#PromCheck of vela/metrics.
 var MetricsPromCheck = NewAction[MetricsPromCheckParams, MetricsPromCheckReturns, MetricsPromCheckReturnsRef]("vela/metrics", "metrics.#PromCheck", MetricsPromCheckReturnsAt)
-
-// ModuleRenderParamsPlacement is generated.
-type ModuleRenderParamsPlacement struct {
-	ValOf[ModuleRenderParamsPlacement] `json:"-"`
-	Clusters                           Val[[]string]          `json:"clusters,omitzero"`
-	ClusterLabelSelector               Val[map[string]string] `json:"clusterLabelSelector,omitzero"`
-	AllowEmpty                         Val[bool]              `json:"allowEmpty,omitzero"`
-}
-
-// ModuleRenderParamsPlacementRef reads a ModuleRenderParamsPlacement through its fields.
-type ModuleRenderParamsPlacementRef struct {
-	Ref[ModuleRenderParamsPlacement]
-}
-
-// ModuleRenderParamsPlacementAt reads r through its fields.
-func ModuleRenderParamsPlacementAt(r Ref[ModuleRenderParamsPlacement]) ModuleRenderParamsPlacementRef {
-	return ModuleRenderParamsPlacementRef{r}
-}
-
-func (r ModuleRenderParamsPlacementRef) Clusters() Ref[[]string] {
-	return Child[[]string](r.Ref, "clusters")
-}
-
-func (r ModuleRenderParamsPlacementRef) ClusterLabelSelector() Ref[map[string]string] {
-	return Child[map[string]string](r.Ref, "clusterLabelSelector")
-}
-
-func (r ModuleRenderParamsPlacementRef) AllowEmpty() Ref[bool] {
-	return Child[bool](r.Ref, "allowEmpty")
-}
-
-// ModuleRenderParams is what ModuleRender takes.
-type ModuleRenderParams struct {
-	ValOf[ModuleRenderParams] `json:"-"`
-	Module                    Val[string]                      `json:"module,omitzero"`
-	Registry                  Val[string]                      `json:"registry,omitzero"`
-	Namespace                 Val[string]                      `json:"namespace,omitzero"`
-	Version                   Val[string]                      `json:"version,omitzero"`
-	Placement                 Val[ModuleRenderParamsPlacement] `json:"placement,omitzero"`
-}
-
-// ModuleRenderParamsRef reads a ModuleRenderParams through its fields.
-type ModuleRenderParamsRef struct{ Ref[ModuleRenderParams] }
-
-// ModuleRenderParamsAt reads r through its fields.
-func ModuleRenderParamsAt(r Ref[ModuleRenderParams]) ModuleRenderParamsRef {
-	return ModuleRenderParamsRef{r}
-}
-
-func (r ModuleRenderParamsRef) Module() Ref[string] { return Child[string](r.Ref, "module") }
-
-func (r ModuleRenderParamsRef) Registry() Ref[string] { return Child[string](r.Ref, "registry") }
-
-func (r ModuleRenderParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
-
-func (r ModuleRenderParamsRef) Version() Ref[string] { return Child[string](r.Ref, "version") }
-
-func (r ModuleRenderParamsRef) Placement() ModuleRenderParamsPlacementRef {
-	return ModuleRenderParamsPlacementAt(Child[ModuleRenderParamsPlacement](r.Ref, "placement"))
-}
-
-// ModuleRenderReturns is what ModuleRender returns.
-type ModuleRenderReturns struct {
-	ValOf[ModuleRenderReturns] `json:"-"`
-	Application                Val[map[string]any] `json:"application,omitzero"`
-}
-
-// ModuleRenderReturnsRef reads a ModuleRenderReturns through its fields.
-type ModuleRenderReturnsRef struct{ Ref[ModuleRenderReturns] }
-
-// ModuleRenderReturnsAt reads r through its fields.
-func ModuleRenderReturnsAt(r Ref[ModuleRenderReturns]) ModuleRenderReturnsRef {
-	return ModuleRenderReturnsRef{r}
-}
-
-func (r ModuleRenderReturnsRef) Application() Ref[map[string]any] {
-	return Child[map[string]any](r.Ref, "application")
-}
-
-// ModuleRender is the action module.#Render of vela/module.
-var ModuleRender = NewAction[ModuleRenderParams, ModuleRenderReturns, ModuleRenderReturnsRef]("vela/module", "module.#Render", ModuleRenderReturnsAt)
 
 // MulticlusterListClustersParams is what MulticlusterListClusters takes.
 type MulticlusterListClustersParams struct {
@@ -4886,6 +4896,56 @@ func (r RegistryReadFileReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref
 // RegistryReadFile is the action registry.#ReadFile of vela/registry.
 var RegistryReadFile = NewAction[RegistryReadFileParams, RegistryReadFileReturns, RegistryReadFileReturnsRef]("vela/registry", "registry.#ReadFile", RegistryReadFileReturnsAt)
 
+// RegistryMustReadFileParams is what RegistryMustReadFile takes.
+type RegistryMustReadFileParams struct {
+	ValOf[RegistryMustReadFileParams] `json:"-"`
+	Registry                          Val[string] `json:"registry,omitzero"`
+	Path                              Val[string] `json:"path,omitzero"`
+	Ref                               Val[string] `json:"ref,omitzero"`
+}
+
+// RegistryMustReadFileParamsRef reads a RegistryMustReadFileParams through its fields.
+type RegistryMustReadFileParamsRef struct {
+	Ref[RegistryMustReadFileParams]
+}
+
+// RegistryMustReadFileParamsAt reads r through its fields.
+func RegistryMustReadFileParamsAt(r Ref[RegistryMustReadFileParams]) RegistryMustReadFileParamsRef {
+	return RegistryMustReadFileParamsRef{r}
+}
+
+func (r RegistryMustReadFileParamsRef) Registry() Ref[string] {
+	return Child[string](r.Ref, "registry")
+}
+
+func (r RegistryMustReadFileParamsRef) Path() Ref[string] { return Child[string](r.Ref, "path") }
+
+func (r RegistryMustReadFileParamsRef) Ref_() Ref[string] { return Child[string](r.Ref, "ref") }
+
+// RegistryMustReadFileReturns is what RegistryMustReadFile returns.
+type RegistryMustReadFileReturns struct {
+	ValOf[RegistryMustReadFileReturns] `json:"-"`
+	Content                            Val[any]  `json:"content,omitzero"`
+	Found                              Val[bool] `json:"found,omitzero"`
+}
+
+// RegistryMustReadFileReturnsRef reads a RegistryMustReadFileReturns through its fields.
+type RegistryMustReadFileReturnsRef struct {
+	Ref[RegistryMustReadFileReturns]
+}
+
+// RegistryMustReadFileReturnsAt reads r through its fields.
+func RegistryMustReadFileReturnsAt(r Ref[RegistryMustReadFileReturns]) RegistryMustReadFileReturnsRef {
+	return RegistryMustReadFileReturnsRef{r}
+}
+
+func (r RegistryMustReadFileReturnsRef) Content() Ref[any] { return Child[any](r.Ref, "content") }
+
+func (r RegistryMustReadFileReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+// RegistryMustReadFile is the action registry.#MustReadFile of vela/registry.
+var RegistryMustReadFile = NewAction[RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef]("vela/registry", "registry.#MustReadFile", RegistryMustReadFileReturnsAt)
+
 // TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes.
 type TerraformLoadTerraformComponentsParams struct {
 	ValOf[TerraformLoadTerraformComponentsParams] `json:"-"`
@@ -6168,9 +6228,6 @@ var OpHTTPDelete = NewPackageSchema("vela/op", "op.#HTTPDelete")
 
 // OpSteps is the definition op.#Steps of vela/op.
 var OpSteps = NewPackageSchema("vela/op", "op.#Steps")
-
-// RegistryMustReadFile is the definition registry.#MustReadFile of vela/registry.
-var RegistryMustReadFile = NewPackageSchema("vela/registry", "registry.#MustReadFile")
 
 // VelaconfigObjectRef is the definition velaconfig.#ObjectRef of vela/velaconfig.
 var VelaconfigObjectRef = NewPackageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

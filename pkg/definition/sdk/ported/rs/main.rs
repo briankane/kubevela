@@ -27,6 +27,8 @@ mod collect_service_endpoints;
 mod configmap_local;
 #[path = "cpuscaler.rs"]
 mod cpuscaler;
+#[path = "crate.rs"]
+mod crate_;
 #[path = "create-config.rs"]
 mod create_config;
 #[path = "cron-task.rs"]
@@ -81,8 +83,6 @@ mod k8s_update_strategy;
 mod lifecycle;
 #[path = "list-config.rs"]
 mod list_config;
-#[path = "module.rs"]
-mod module;
 #[path = "nocalhost.rs"]
 mod nocalhost;
 #[path = "notification.rs"]
@@ -176,6 +176,7 @@ fn main() {
 		("collect-service-endpoints", collect_service_endpoints::collect_service_endpoints),
 		("configmap-local", configmap_local::configmap_local),
 		("cpuscaler", cpuscaler::cpuscaler),
+		("crate", crate_::crate_),
 		("create-config", create_config::create_config),
 		("cron-task", cron_task::cron_task),
 		("daemon", daemon::daemon),
@@ -203,7 +204,6 @@ fn main() {
 		("k8s-update-strategy", k8s_update_strategy::k8s_update_strategy),
 		("lifecycle", lifecycle::lifecycle),
 		("list-config", list_config::list_config),
-		("module", module::module),
 		("nocalhost", nocalhost::nocalhost),
 		("notification", notification::notification),
 		("override", r#override::r#override),

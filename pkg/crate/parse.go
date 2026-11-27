@@ -41,6 +41,9 @@ import (
 // nothing to a cluster and performs no identity or structural validation
 // beyond what validate.go covers.
 func ParseCrate(fsys fs.FS) (*Crate, error) {
+	if _, err := fs.Stat(fsys, DocumentFileName); err == nil {
+		return ReadDocumentFS(fsys)
+	}
 	name, err := readCUEStringField(fsys, "_crate.cue", "crate")
 	if err != nil {
 		return nil, fmt.Errorf("parse crate: read crate name: %w", err)

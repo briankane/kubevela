@@ -48,7 +48,7 @@ func NewBindings(sets map[string]map[string]string) (Bindings, error) {
 				}
 				s, ok := fd.Value.(*ast.StructLit)
 				name := strings.TrimPrefix(labelName(fd.Label), "#")
-				if !ok || !hasField(s, "#do") {
+				if !ok || !isFunction(s) {
 					// A definition that is no action is a value.
 					if fns[name] == nil {
 						fns[name] = schemaBinding
