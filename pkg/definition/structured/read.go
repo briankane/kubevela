@@ -19,6 +19,7 @@ package structured
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"cuelang.org/go/cue"
@@ -54,6 +55,12 @@ func parse(src string) (*parsedFile, bool, error) {
 	p := &parsedFile{alias: definitionImport(f)}
 	if p.alias == "" {
 		return nil, false, nil
+	}
+	// Resolving names marks the tree, so the check reads a copy of it.
+	if check, err := parser.ParseFile("-", src); err == nil {
+		if names := unreadLets(check); len(names) > 0 {
+			return nil, true, fmt.Errorf("let %s is never read", strings.Join(names, ", "))
+		}
 	}
 	for _, d := range f.Decls {
 		switch d := d.(type) {
@@ -120,8 +127,7 @@ func read(src string, compile Compile) (*Definition, bool, error) {
 	}
 	d := &Definition{Role: pf.role, Name: name, Slots: map[string]string{}}
 	for _, s := range pf.imports {
-		path, _ := unquote(s.Path.Value)
-		d.Imports = append(d.Imports, path)
+		d.Imports = append(d.Imports, importEntry(s))
 	}
 	if d.Helpers, err = nodeText(&ast.File{Decls: pf.top}); err != nil {
 		return nil, true, err
@@ -174,6 +180,13 @@ func read(src string, compile Compile) (*Definition, bool, error) {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
 
+	// A required slot the definition leaves as the schema has it renders
+	// nothing.
+	bare, err := compile(schemaText() + "_def: " + schemaLet + "." + pf.role + "\n" + ctxText)
+	if err != nil {
+		return nil, true, fmt.Errorf("%s: %w", name, err)
+	}
+	bareDef := Hidden(bare, "_def")
 	header := map[string]any{"type": kind}
 	var gvks []markedField
 	for _, f := range fields {
@@ -201,7 +214,7 @@ func read(src string, compile Compile) (*Definition, bool, error) {
 				w.Description, _ = fv.LookupPath(cue.ParsePath("description")).String()
 				d.Parameter = w
 			case "render":
-				if fv.Exists() {
+				if fv.Exists() && !(requiredIn(bareDef, f.path) && sameValue(fv, bareDef.LookupPath(cue.ParsePath(strings.Join(f.path, "."))))) {
 					d.Slots[m.value] = strings.Join(f.path, ".")
 				}
 			case "header":
@@ -416,12 +429,27 @@ func contextText(role string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	for _, f := range renderFields[surface] {
+		text += "\n" + f + "?: _"
+	}
 	return "context: {\n" + text + "\noutput?: _\noutputs?: [string]: _\nstatus?: _\n}\n", nil
 }
 
 // templateOnly are the context fields a template reads beside its surface:
 // the rendered objects and, in status, the status computed so far.
 var templateOnly = map[string]bool{"output": true, "outputs": true, "status": true}
+
+// renderFields are the context fields a surface's template reads that its
+// property expressions do not: the controller pushes the Application's
+// components into every component render, and a trait renders in its
+// component's context.
+var renderFields = map[string][]string{"component": {"components"}, "trait": {"components"}}
+
+// templateReads is whether a template on surface reads context.field
+// beside what the surface offers.
+func templateReads(surface, field string) bool {
+	return templateOnly[field] || slices.Contains(renderFields[surface], field)
+}
 
 // checkContextReads refuses a read of a context field the role's surface does
 // not offer, naming where it is offered. A missing field of a closed struct is
@@ -453,7 +481,7 @@ func checkContextReads(role string, decls []ast.Decl) error {
 					}
 				}
 			}
-			if field == "" || seen[field] || templateOnly[field] || offered.Offers(field) {
+			if field == "" || seen[field] || templateReads(surface, field) || offered.Offers(field) {
 				return true
 			}
 			seen[field] = true
@@ -575,13 +603,18 @@ func sourceText(v cue.Value) string {
 	return strings.Join(parts, " & ")
 }
 
-func importsText(paths []string) string {
-	if len(paths) == 0 {
+func importsText(entries []string) string {
+	if len(entries) == 0 {
 		return ""
 	}
-	specs := make([]*ast.ImportSpec, 0, len(paths))
-	for _, p := range paths {
-		specs = append(specs, &ast.ImportSpec{Path: ast.NewString(p)})
+	specs := make([]*ast.ImportSpec, 0, len(entries))
+	for _, e := range entries {
+		name, path := importParts(e)
+		s := &ast.ImportSpec{Path: ast.NewString(path)}
+		if name != "" {
+			s.Name = ast.NewIdent(name)
+		}
+		specs = append(specs, s)
 	}
 	text, _ := nodeText(&ast.File{Decls: []ast.Decl{&ast.ImportDecl{Lparen: token.Blank.Pos(), Specs: specs, Rparen: token.Newline.Pos()}}})
 	return text + "\n"
@@ -645,4 +678,26 @@ func unquoteOr(s string) string {
 		return u
 	}
 	return s
+}
+
+// requiredIn is whether path is a required field of v: one that exists
+// whether or not a definition sets it.
+func requiredIn(v cue.Value, path []string) bool {
+	parent := v.LookupPath(cue.ParsePath(strings.Join(path[:len(path)-1], ".")))
+	iter, err := parent.Fields(cue.Optional(true))
+	if err != nil {
+		return false
+	}
+	for iter.Next() {
+		if iter.Selector().String() == path[len(path)-1] {
+			return !iter.IsOptional()
+		}
+	}
+	return false
+}
+
+// sameValue is whether a and b each subsume the other and are written the
+// same: a condition left unresolved subsumes as nothing, but still renders.
+func sameValue(a, b cue.Value) bool {
+	return b.Exists() && a.Subsume(b) == nil && b.Subsume(a) == nil && sourceText(a) == sourceText(b)
 }

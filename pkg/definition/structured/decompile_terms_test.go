@@ -161,6 +161,15 @@ template: {
 	}}
 	parameter: {}
 }`},
+		// A package imported under another name, here because a field shadows its own.
+		"named-import": {kind: "component", params: []string{`{}`}, src: `
+import cuelist "list"
+
+"named-import": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", spec: list: cuelist.Concat([[1], [2]])}
+	parameter: {}
+}`},
 		"value-of-a-type": {kind: "component", params: []string{`{n: 3}`, `{n: 0}`, `{}`}, src: `
 "value-of-a-type": {type: "component", attributes: workload: definition: {apiVersion: "v1", kind: "ConfigMap"}}
 template: {

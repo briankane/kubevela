@@ -264,13 +264,17 @@ func findField(v ast.Expr, name string, remove bool) *ast.Field {
 // statusPrograms are the status snippets the controller evaluates on their
 // own: the whole definition plus the one field it reads.
 func statusPrograms(v cue.Value, program string) map[string]any {
-	reads := map[string]string{"healthy": "isHealth: _def.status.healthy", "message": "message: _def.status.message", "details": "_def.status.details"}
-	attrs := map[string]string{"healthy": "healthPolicy", "message": "customStatus", "details": "details"}
+	reads := map[string]string{"healthy": "isHealth: _def.status.healthy", "message": "message: _def.status.message"}
+	attrs := map[string]string{"healthy": "healthPolicy", "message": "customStatus"}
+	status := Hidden(v, "_def").LookupPath(cue.ParsePath("status"))
 	out := map[string]any{}
 	for field, read := range reads {
-		if Hidden(v, "_def").LookupPath(cue.MakePath(cue.Str("status"), cue.Str(field))).Exists() {
+		if status.LookupPath(cue.ParsePath(field)).Exists() {
 			out[attrs[field]] = program + read + "\n"
 		}
+	}
+	if status.LookupPath(cue.ParsePath("details")).Exists() {
+		out["details"] = detailsProgram(program, "status.details")
 	}
 	return out
 }

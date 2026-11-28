@@ -106,14 +106,14 @@ func lastStruct(e ast.Expr) *ast.StructLit {
 	return nil
 }
 
-func joinedImports(paths []string) string {
-	if len(paths) == 0 {
+func joinedImports(entries []string) string {
+	if len(entries) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("import (\n")
-	for _, p := range paths {
-		b.WriteString("\t" + strconv.Quote(p) + "\n")
+	for _, e := range entries {
+		b.WriteString("\t" + importLine(e) + "\n")
 	}
 	b.WriteString(")\n\n")
 	return b.String()

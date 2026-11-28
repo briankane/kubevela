@@ -22,6 +22,7 @@ import (
 	_ "embed"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"cuelang.org/go/cue"
@@ -198,4 +199,33 @@ func Hidden(v cue.Value, name string) cue.Value {
 		}
 	}
 	return cue.Value{}
+}
+
+// importEntry is s as Definition.Imports holds it: the path, or, for a
+// package imported under another name, the name and path as CUE writes them.
+func importEntry(s *ast.ImportSpec) string {
+	path, _ := literal.Unquote(s.Path.Value)
+	if s.Name != nil {
+		return s.Name.Name + " " + strconv.Quote(path)
+	}
+	return path
+}
+
+// importParts are an import entry's name, empty where it has none, and path.
+func importParts(entry string) (name, path string) {
+	if n, p, ok := strings.Cut(entry, " "); ok {
+		if path, err := literal.Unquote(p); err == nil {
+			return n, path
+		}
+	}
+	return "", entry
+}
+
+// importLine is an import entry as a line of an import block.
+func importLine(entry string) string {
+	name, path := importParts(entry)
+	if name != "" {
+		return name + " " + strconv.Quote(path)
+	}
+	return strconv.Quote(path)
 }

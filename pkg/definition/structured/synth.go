@@ -85,8 +85,11 @@ func program(d *Definition, checking bool) (string, error) {
 	var b strings.Builder
 	if !checking {
 		for _, imp := range d.Imports {
-			if names, ok := typeOnlyPackages[imp]; ok {
-				b.WriteString(openPackageText(imp, names()))
+			if name, path := importParts(imp); typeOnlyPackages[path] != nil {
+				if name == "" {
+					name = path[strings.LastIndex(path, "/")+1:]
+				}
+				b.WriteString(openPackageText(name, typeOnlyPackages[path]()))
 			}
 		}
 	}
@@ -243,7 +246,8 @@ func readsOfParameter(helpers, body string) (string, string, error) {
 }
 
 // wholeParameterBlock writes a whole parameter as the field users set, with
-// its description as the doc comment the schema generator reads.
+// its description as the doc comment the schema generator reads. The type's
+// reads of parameter.value are of that field.
 func wholeParameterBlock(p *WholeParameter) string {
 	var b strings.Builder
 	for _, l := range strings.Split(p.Description, "\n") {
@@ -251,7 +255,13 @@ func wholeParameterBlock(p *WholeParameter) string {
 			b.WriteString("// " + strings.TrimSpace(l) + "\n")
 		}
 	}
-	b.WriteString("parameter: " + p.Type + "\n")
+	typ := p.Type
+	if e, err := parser.ParseExpr("-", typ, parser.ParseComments); err == nil {
+		if text, err := nodeText(wholeReads(e).(ast.Expr)); err == nil {
+			typ = text
+		}
+	}
+	b.WriteString("parameter: " + typ + "\n")
 	return b.String()
 }
 
@@ -371,11 +381,10 @@ func valueWiring(params []Param) string {
 }
 
 // statusReads is the field each status slot is read as by a legacy status
-// program.
+// program; details are read whole, by detailsProgram.
 var statusReads = map[string]struct{ attr, read string }{
 	"health":  {"healthPolicy", "isHealth: "},
 	"message": {"customStatus", "message: "},
-	"details": {"details", ""},
 }
 
 func statusAttributes(slots map[string]string, program string) map[string]any {
@@ -385,7 +394,33 @@ func statusAttributes(slots map[string]string, program string) map[string]any {
 			out[r.attr] = program + r.read + "_def." + path + "\n"
 		}
 	}
+	if path, ok := slots["details"]; ok {
+		out["details"] = detailsProgram(program, path)
+	}
 	return out
+}
+
+// detailsProgram is program as a details program, its result the fields of
+// _def.path. The controller takes each top-level field of a details program
+// for a detail and refuses any that is not a scalar, so the program sits in a
+// $ field, which it keeps local, with the parameter it supplies bound in.
+func detailsProgram(program, path string) string {
+	f, err := parser.ParseFile("-", program, parser.ParseComments)
+	if err != nil {
+		return program + "_def." + path + "\n"
+	}
+	var imports, rest []ast.Decl
+	for _, d := range f.Decls {
+		if _, ok := d.(*ast.ImportDecl); ok {
+			imports = append(imports, d)
+			continue
+		}
+		rest = append(rest, d)
+	}
+	head, _ := nodeText(&ast.File{Decls: imports})
+	body, _ := nodeText(&ast.File{Decls: rest})
+	return head + "\n$vela_parameter: parameter\n$vela_program: {\nparameter: $vela_parameter\n" + body + "\n}\n" +
+		"$vela_details: $vela_program._def." + path + "\n$vela_details\n"
 }
 
 func label(name string) string {
@@ -446,7 +481,7 @@ var typeOnlyPackages = map[string]func() []string{
 func RuntimeImports(d *Definition) []string {
 	var out []string
 	for _, imp := range d.Imports {
-		if _, ok := typeOnlyPackages[imp]; !ok {
+		if _, path := importParts(imp); typeOnlyPackages[path] == nil {
 			out = append(out, imp)
 		}
 	}
@@ -462,7 +497,7 @@ func RuntimeImports(d *Definition) []string {
 func statusProgram(d *Definition, program string) string {
 	var std, vela []string
 	for _, imp := range RuntimeImports(d) {
-		if strings.HasPrefix(imp, "vela/") {
+		if _, path := importParts(imp); strings.HasPrefix(path, "vela/") {
 			vela = append(vela, imp)
 		} else {
 			std = append(std, imp)
@@ -477,7 +512,10 @@ func statusProgram(d *Definition, program string) string {
 	}
 	var b strings.Builder
 	for _, imp := range vela {
-		name := imp[strings.LastIndex(imp, "/")+1:]
+		name, path := importParts(imp)
+		if name == "" {
+			name = path[strings.LastIndex(path, "/")+1:]
+		}
 		bound := "_vela_" + name
 		seen := map[string]bool{}
 		var used []string
@@ -504,10 +542,11 @@ func statusProgram(d *Definition, program string) string {
 	return importsText(std) + b.String() + text
 }
 
-// openPackageText binds a package's name to an open copy of its definitions.
-func openPackageText(path string, names []string) string {
+// openPackageText binds the name a package is imported by to an open copy
+// of its definitions.
+func openPackageText(name string, names []string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "let %s = {\n", path[strings.LastIndex(path, "/")+1:])
+	fmt.Fprintf(&b, "let %s = {\n", name)
 	for _, n := range names {
 		fmt.Fprintf(&b, "\t%s: {...}\n", n)
 	}

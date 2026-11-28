@@ -159,7 +159,9 @@ func (c *legacyConverter) file(body *ast.StructLit) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("write %s: %w", c.name, err)
 	}
-	return string(out), nil
+	// A legacy template may hold a field nothing reads, which as a let CUE
+	// refuses.
+	return dropUnreadLets(string(out))
 }
 
 // readsWholeParameter is whether n reads parameter other than through one
@@ -223,6 +225,9 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 			c.role = role
 		}
 	}
+	if m.kind == "policy" {
+		rootEnabled(tmpl)
+	}
 	body := &ast.StructLit{}
 	add := func(label string, v ast.Expr) {
 		body.Elts = append(body.Elts, &ast.Field{Label: ast.NewIdent(label), Value: v})
@@ -273,9 +278,10 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 			c.whole = wholeParams(p)
 		}
 	}
-	// Undeclared, parameter is whatever users set: read whole, it is a
-	// whole parameter open to anything.
-	if !hasParameter && readsWholeParameter(tmpl) {
+	// Undeclared or declared empty, parameter is whatever users set: read
+	// whole, it is a whole parameter open to anything.
+	if (!hasParameter || emptyParameter(tmpl)) && readsWholeParameter(tmpl) {
+		c.whole = ""
 		c.wholeType = &ast.StructLit{Elts: []ast.Decl{&ast.Ellipsis{}}}
 	}
 	c.rewriteReads(tmpl)
@@ -315,7 +321,7 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 			&ast.Field{Label: ast.NewIdent("hidden"), Value: ast.NewBool(true)},
 		}}})
 	}
-	guardParameterLoops(&ast.StructLit{Elts: routed})
+	c.guardOutputLoops(routed)
 	add("params", params)
 	return c.finish(body, routed, status, add)
 }
@@ -350,6 +356,8 @@ func (c *legacyConverter) finish(body *ast.StructLit, routed []ast.Decl, status 
 	}
 	body.Elts = append(body.Elts, c.lets...)
 	body.Elts = append(body.Elts, sinkOutputs(routed)...)
+	c.hideProviderCalls(body)
+	renameClashingLets(body)
 	return body, nil
 }
 
@@ -565,28 +573,41 @@ func undeclaredReads(n ast.Node, declared map[string]bool) []string {
 	return names
 }
 
-// guardParameterLoops guards each loop over a parameter read with the read's
-// presence: a legacy definition renders each output on its own, so a loop
-// over an unset parameter renders nothing rather than failing the rest.
-func guardParameterLoops(n ast.Node) {
-	ast.Walk(n, func(n ast.Node) bool {
-		var clauses *[]ast.Clause
-		switch x := n.(type) {
-		case *ast.Comprehension:
-			clauses = &x.Clauses
-		default:
-			return true
+// guardOutputLoops guards each loop generating outputs over a parameter read
+// with the read's presence: the controller reads a legacy definition's
+// outputs field by field, which leaves out those of a loop over an unset
+// parameter rather than failing the rest. Elsewhere the loop fails the
+// render, as it did.
+func (c *legacyConverter) guardOutputLoops(routed []ast.Decl) {
+	if c.m.outputs == nil {
+		return
+	}
+	for _, d := range routed {
+		f, ok := d.(*ast.Field)
+		if !ok || labelName(f.Label) != c.m.outputs.field {
+			continue
 		}
-		var out []ast.Clause
-		for i, cl := range *clauses {
-			if f, ok := cl.(*ast.ForClause); ok && readsParams(f.Source) && !guardedBy(*clauses, i, f.Source) {
-				out = append(out, &ast.IfClause{Condition: &ast.BinaryExpr{Op: token.NEQ, X: f.Source, Y: &ast.BottomLit{}}})
+		if s, ok := f.Value.(*ast.StructLit); ok {
+			for _, e := range s.Elts {
+				if x, ok := e.(*ast.Comprehension); ok {
+					guardParameterLoops(x)
+				}
 			}
-			out = append(out, cl)
 		}
-		*clauses = out
-		return true
-	}, nil)
+	}
+}
+
+// guardParameterLoops guards the loops of comprehension x over a parameter
+// read with the read's presence.
+func guardParameterLoops(x *ast.Comprehension) {
+	var out []ast.Clause
+	for i, cl := range x.Clauses {
+		if f, ok := cl.(*ast.ForClause); ok && readsParams(f.Source) && !guardedBy(x.Clauses, i, f.Source) {
+			out = append(out, &ast.IfClause{Condition: &ast.BinaryExpr{Op: token.NEQ, X: f.Source, Y: &ast.BottomLit{}}})
+		}
+		out = append(out, cl)
+	}
+	x.Clauses = out
 }
 
 // readsParams is whether e reads through params.
@@ -696,20 +717,34 @@ func dropUnofferedGuards(role string, n ast.Node) error {
 		return err
 	}
 	dropDeadGuards(n, func(r ast.Expr) bool {
-		var field string
-		switch r := r.(type) {
-		case *ast.SelectorExpr:
-			if isIdentNamed(r.X, "context") {
-				field = labelName(r.Sel)
-			}
-		case *ast.IndexExpr:
-			if lit, ok := r.Index.(*ast.BasicLit); ok && isIdentNamed(r.X, "context") {
-				field, _ = unquote(lit.Value)
-			}
-		}
-		return field != "" && !templateOnly[field] && !offered.Offers(field)
+		field := contextField(r)
+		return field != "" && !templateReads(surface, field) && !offered.Offers(field)
 	})
 	return nil
+}
+
+// contextField is the field of context that r reads, at any depth:
+// context.parameter.weight reads parameter.
+func contextField(r ast.Expr) string {
+	for {
+		var x ast.Expr
+		var field string
+		switch e := r.(type) {
+		case *ast.SelectorExpr:
+			x, field = e.X, labelName(e.Sel)
+		case *ast.IndexExpr:
+			x = e.X
+			if lit, ok := e.Index.(*ast.BasicLit); ok {
+				field, _ = unquote(lit.Value)
+			}
+		default:
+			return ""
+		}
+		if isIdentNamed(x, "context") {
+			return field
+		}
+		r = x
+	}
 }
 
 // dropDeadGuards removes each block guarded only by r != _|_ where never(r):
@@ -1025,6 +1060,8 @@ func (c *legacyConverter) status(status map[string]any) (*ast.StructLit, error) 
 	for _, s := range []struct{ attr, let, read, field string }{
 		{"healthPolicy", "_health", "isHealth", "healthy"},
 		{"customStatus", "_status", "message", "message"},
+		// Each field of a details program is a detail.
+		{"details", "_details", "", "details"},
 	} {
 		src, ok := status[s.attr].(string)
 		if !ok || strings.TrimSpace(src) == "" {
@@ -1045,13 +1082,20 @@ func (c *legacyConverter) status(status map[string]any) (*ast.StructLit, error) 
 			prog.Elts = append(prog.Elts, d)
 		}
 		c.rewriteReads(prog)
+		if err := dropUnofferedGuards(c.role, prog); err != nil {
+			return nil, err
+		}
+		var read ast.Expr = ast.NewIdent(s.let)
+		if s.read != "" {
+			read = ast.NewSel(ast.NewIdent(s.let), s.read)
+		}
 		out.Elts = append(out.Elts,
 			&ast.LetClause{Ident: ast.NewIdent(s.let), Expr: prog},
-			&ast.Field{Label: ast.NewIdent(s.field), Value: ast.NewSel(ast.NewIdent(s.let), s.read)})
+			&ast.Field{Label: ast.NewIdent(s.field), Value: read})
 	}
 	for k := range status {
-		if k != "healthPolicy" && k != "customStatus" {
-			return nil, fmt.Errorf("status %s: only healthPolicy and customStatus", k)
+		if k != "healthPolicy" && k != "customStatus" && k != "details" {
+			return nil, fmt.Errorf("status %s: only healthPolicy, customStatus and details", k)
 		}
 	}
 	if len(out.Elts) == 0 {
@@ -1071,14 +1115,11 @@ func (c *legacyConverter) rewriteReads(n ast.Node) {
 }
 
 // rewriteWholeParameterReads rewrites each read of parameter as
-// parameter.value, leaving the parameter's declaration as it is.
+// parameter.value, the declaration's own included: there, as everywhere
+// in a legacy template, parameter is what users set.
 func rewriteWholeParameterReads(n ast.Node) {
 	astutil.Apply(n, func(c astutil.Cursor) bool {
 		switch x := c.Node().(type) {
-		case *ast.Field:
-			if labelName(x.Label) == "parameter" {
-				return false
-			}
 		case *ast.Ident:
 			if x.Name != "parameter" {
 				return true
@@ -1326,4 +1367,85 @@ func nested(fields []pathValue) ([]pathValue, error) {
 		m[parts[len(parts)-1]] = f.value
 	}
 	return out, nil
+}
+
+// rootEnabled moves a policy's top-level enabled to config.enabled: the
+// controller reads it in either place, and the schema maps the second.
+func rootEnabled(tmpl *ast.StructLit) {
+	var enabled *ast.Field
+	for _, d := range tmpl.Elts {
+		if f, ok := d.(*ast.Field); ok && labelName(f.Label) == "enabled" && f.Constraint == 0 {
+			if enabled != nil {
+				return
+			}
+			enabled = f
+		}
+	}
+	if enabled == nil {
+		return
+	}
+	for _, d := range tmpl.Elts {
+		if f, ok := d.(*ast.Field); ok && labelName(f.Label) == "config" {
+			return
+		}
+	}
+	enabled.Label = ast.NewIdent("config")
+	enabled.Value = &ast.StructLit{Elts: []ast.Decl{&ast.Field{Label: ast.NewIdent("enabled"), Value: enabled.Value}}}
+}
+
+// hideProviderCalls writes each let of body that calls a provider as a hidden
+// field, which the provider resolver runs and a let it would not, and
+// renames the reads of it.
+func (c *legacyConverter) hideProviderCalls(body *ast.StructLit) {
+	providers := map[string]bool{}
+	for path, s := range c.imports {
+		if strings.HasPrefix(path, "vela/") {
+			providers[importName(s)] = true
+		}
+	}
+	if len(providers) == 0 {
+		return
+	}
+	for i, d := range body.Elts {
+		l, ok := d.(*ast.LetClause)
+		if !ok || !callsProvider(l.Expr, providers) {
+			continue
+		}
+		from, to := l.Ident.Name, "_"+l.Ident.Name
+		for n := 2; namedUnder(body, to); n++ {
+			to = fmt.Sprintf("_%s%d", from, n)
+		}
+		f := &ast.Field{Label: ast.NewIdent(to), Value: l.Expr}
+		ast.SetComments(f, ast.Comments(l))
+		body.Elts[i] = f
+		for _, e := range body.Elts {
+			renameRead(e, from, to)
+		}
+	}
+}
+
+// callsProvider is whether e unifies with a definition of one of the
+// provider packages named in providers, such as kube.#Get.
+func callsProvider(e ast.Expr, providers map[string]bool) bool {
+	switch x := e.(type) {
+	case *ast.BinaryExpr:
+		return x.Op == token.AND && (callsProvider(x.X, providers) || callsProvider(x.Y, providers))
+	case *ast.ParenExpr:
+		return callsProvider(x.X, providers)
+	case *ast.SelectorExpr:
+		id, ok := x.X.(*ast.Ident)
+		return ok && providers[id.Name] && isDefinition(x.Sel)
+	}
+	return false
+}
+
+// emptyParameter is whether tmpl declares parameter as an empty struct.
+func emptyParameter(tmpl *ast.StructLit) bool {
+	for _, d := range tmpl.Elts {
+		if f, ok := d.(*ast.Field); ok && labelName(f.Label) == "parameter" {
+			s, ok := f.Value.(*ast.StructLit)
+			return ok && len(s.Elts) == 0
+		}
+	}
+	return false
 }

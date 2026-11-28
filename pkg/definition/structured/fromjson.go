@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 
 	"cuelang.org/go/cue/ast"
@@ -95,14 +97,14 @@ func FromJSON(doc []byte) (string, error) {
 	}
 	rest := helpers + "\n" + fmt.Sprintf("%s: %s.%s & %s\n", literal.String.Quote(d.Name), PackageName, role, body)
 	imports := append([]string{importPath}, d.Imports...)
-	std, err := stdlibRead(imports, rest)
+	std, rest, err := stdlibRead(imports, rest)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", d.Name, err)
 	}
 	var b strings.Builder
 	b.WriteString("import (\n")
 	for _, i := range append(imports, std...) {
-		fmt.Fprintf(&b, "\t%q\n", i)
+		b.WriteString("\t" + importLine(i) + "\n")
 	}
 	b.WriteString(")\n\n" + rest)
 	return b.String(), nil
@@ -115,26 +117,66 @@ var stdlibPackages = map[string]string{"strings": "strings", "list": "list", "st
 	"json": "encoding/json", "yaml": "encoding/yaml", "base64": "encoding/base64", "hex": "encoding/hex",
 	"csv": "encoding/csv", "sha256": "crypto/sha256", "uuid": "uuid"}
 
-// stdlibRead is the standard packages src reads and imports does not have:
-// each name read as a package that nothing in src declares.
-func stdlibRead(imports []string, src string) ([]string, error) {
+// stdlibRead is the standard packages src reads and imports does not have,
+// as import entries, and src reading them: a name read as a package that
+// nothing in src declares, or a call of a standard function through a name a
+// field shadows, which a field cannot be. A shadowed package is imported
+// under a name nothing in src uses.
+func stdlibRead(imports []string, src string) ([]string, string, error) {
 	var b strings.Builder
 	b.WriteString("import (\n")
 	declared := map[string]bool{}
 	for _, i := range imports {
-		fmt.Fprintf(&b, "\t%q\n", i)
-		declared[i] = true
+		b.WriteString("\t" + importLine(i) + "\n")
+		_, path := importParts(i)
+		declared[path] = true
 	}
-	b.WriteString(")\n\n" + src)
-	f, err := parser.ParseFile("document", b.String(), parser.ParseComments)
+	b.WriteString(")\n\n")
+	head := b.Len()
+	f, err := parser.ParseFile("document", b.String()+src, parser.ParseComments)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	astutil.Resolve(f, func(token.Pos, string, ...interface{}) {})
-	need := map[string]bool{}
+	names := map[string]bool{}
 	ast.Walk(f, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok {
-			if id, ok := sel.X.(*ast.Ident); ok && id.Node == nil && id.Scope == nil {
+		if id, ok := n.(*ast.Ident); ok {
+			names[id.Name] = true
+		}
+		return true
+	}, nil)
+	need := map[string]bool{}
+	renamed := map[string]string{}
+	var shadowed []*ast.Ident
+	ast.Walk(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			sel, ok := x.Fun.(*ast.SelectorExpr)
+			if !ok {
+				break
+			}
+			id, ok := sel.X.(*ast.Ident)
+			if !ok || id.Node == nil && id.Scope == nil {
+				break
+			}
+			if _, isImport := id.Node.(*ast.ImportSpec); isImport {
+				break
+			}
+			p, ok := stdlibPackages[id.Name]
+			if pkg, fn := stdlibFunc(p, labelName(sel.Sel)); !ok || pkg == nil || fn.name == "" {
+				break
+			}
+			if renamed[p] == "" {
+				alias := "cue" + id.Name
+				for i := 2; names[alias]; i++ {
+					alias = fmt.Sprintf("cue%s%d", id.Name, i)
+				}
+				names[alias] = true
+				renamed[p] = alias
+			}
+			shadowed = append(shadowed, id)
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Node == nil && id.Scope == nil {
 				if p, ok := stdlibPackages[id.Name]; ok && !declared[p] {
 					need[p] = true
 				}
@@ -142,7 +184,18 @@ func stdlibRead(imports []string, src string) ([]string, error) {
 		}
 		return true
 	}, nil)
-	return slices.Sorted(maps.Keys(need)), nil
+	out := slices.Sorted(maps.Keys(need))
+	for _, p := range slices.Sorted(maps.Keys(renamed)) {
+		out = append(out, renamed[p]+" "+strconv.Quote(p))
+	}
+	// Each shadowed name is replaced in place, from the last, so the earlier
+	// offsets stay true.
+	sort.Slice(shadowed, func(i, j int) bool { return shadowed[i].Pos().Offset() > shadowed[j].Pos().Offset() })
+	for _, id := range shadowed {
+		at := id.Pos().Offset() - head
+		src = src[:at] + renamed[stdlibPackages[id.Name]] + src[at+len(id.Name):]
+	}
+	return out, src, nil
 }
 
 // helpersCUE is a document's helpers as file-level CUE.

@@ -67,17 +67,18 @@ d: definition.#Trait & {
 	require.ErrorContains(t, err, "params and parameter are both set")
 }
 
-// CUE panicking on a definition is an error, not a crash of what loads it.
-func TestCUEPanicIsAnError(t *testing.T) {
-	def := &definition.Definition{Unstructured: unstructured.Unstructured{}}
-	err := def.FromCUEString(`
-import "vela/definition"
-p: definition.#Policy & {
-	description: "x"
-	let outputs = {
-		for comp, a in context.artifacts {(comp): {kind: "NetworkPolicy", spec: a.workload.spec}}
+// A let nothing reads is refused by name, in every role; CUE would report it
+// for most, and panic validating a policy.
+func TestUnreadLetRefused(t *testing.T) {
+	for role, body := range map[string]string{
+		"#Policy":    `output: {apiVersion: "v1", kind: "ConfigMap"}`,
+		"#Trait":     `appliesTo: ["*"], patch: metadata: annotations: a: "b"`,
+		"#Component": `workload: {definition: {apiVersion: "v1", kind: "ConfigMap"}, resource: {apiVersion: "v1", kind: "ConfigMap"}}`,
+	} {
+		for _, at := range []string{"\tlet outputs = {for comp, a in context.artifacts {(comp): a}}\n", "\tmeta: {let unused = 1}\n"} {
+			def := &definition.Definition{Unstructured: unstructured.Unstructured{}}
+			err := def.FromCUEString("import \"vela/definition\"\np: definition."+role+" & {\n\tdescription: \"x\"\n"+at+"\t"+body+"\n}", nil)
+			require.ErrorContains(t, err, "is never read", role)
+		}
 	}
-	output: {apiVersion: "v1", kind: "ConfigMap"}
-}`, nil)
-	require.ErrorContains(t, err, "CUE failed evaluating the definition")
 }
