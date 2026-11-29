@@ -81,6 +81,9 @@ func parse(src string) (*parsedFile, bool, error) {
 				return nil, true, fmt.Errorf("%s: one definition per file", labelName(d.Label))
 			}
 			p.name, p.body = d.Label, d.Value
+		case *ast.CommentGroup, *ast.Package:
+		default:
+			return nil, true, fmt.Errorf("line %d: only imports, lets, #definitions and the definition belong at the top of a definition file", d.Pos().Line())
 		}
 	}
 	if p.body == nil {

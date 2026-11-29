@@ -98,3 +98,86 @@ func TestKubeTypedMistakes(t *testing.T) {
 		})
 	}
 }
+
+// A definition's parameters keep the order they are written in, whatever
+// the compiler read before: one compiler reads every member of a crate.
+func TestParamsKeepTheirWrittenOrder(t *testing.T) {
+	compile := func(s string) (cue.Value, error) {
+		return providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), s, cuex.DisableResolveProviderFunctions{})
+	}
+	def := func(name string, params ...string) string {
+		var b strings.Builder
+		b.WriteString("import \"vela/definition\"\n\n\"" + name + "\": definition.#Component & {\n\tparams: {\n")
+		for _, p := range params {
+			b.WriteString("\t\t" + p + ": type: string\n")
+		}
+		b.WriteString("\t}\n\tworkload: {\n\t\ttype: \"autodetects.core.oam.dev\"\n\t\tresource: {apiVersion: \"v1\", kind: \"ConfigMap\", data: {")
+		for _, p := range params {
+			b.WriteString(p + ": params." + p + ".value, ")
+		}
+		b.WriteString("}}\n\t}\n}\n")
+		return b.String()
+	}
+	_, _, err := structured.Read(def("first", "zone", "region", "class"), compile)
+	require.NoError(t, err)
+	d, _, err := structured.Read(def("second", "bucketName", "class", "zone", "region"), compile)
+	require.NoError(t, err)
+	var names []string
+	for _, p := range d.Params {
+		names = append(names, p.Name)
+	}
+	require.Equal(t, []string{"bucketName", "class", "zone", "region"}, names)
+}
+
+// A definition file holds imports, lets, #definitions and the definition:
+// anything else at its top is refused, not dropped.
+func TestReadRefusesStrayTopLevelCUE(t *testing.T) {
+	compile := func(s string) (cue.Value, error) {
+		return providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), s, cuex.DisableResolveProviderFunctions{})
+	}
+	body := "\"b\": definition.#Component & {\n\tparams: {}\n\tworkload: {type: \"autodetects.core.oam.dev\", resource: {apiVersion: \"v1\", kind: \"ConfigMap\"}}\n}\n"
+	for name, top := range map[string]string{
+		"an expression":   "x\n",
+		"a comprehension": "if true {#T: string}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := structured.Read("import \"vela/definition\"\n\n"+top+body, compile)
+			require.ErrorContains(t, err, "only imports, lets, #definitions and the definition")
+		})
+	}
+}
+
+// A legacy status field may be written as CUE rather than as a string of it,
+// as vela def get writes one: both convert to the same definition.
+func TestLegacyStatusWrittenAsCUE(t *testing.T) {
+	asString := `"ws": {
+	type: "component"
+	attributes: {
+		workload: type: "autodetects.core.oam.dev"
+		status: {
+			customStatus: #"""
+				message: "Ready:\(context.output.status.readyReplicas)"
+				"""#
+			healthPolicy: #"""
+				isHealth: context.output.status.readyReplicas == context.output.spec.replicas
+				"""#
+		}
+	}
+}
+template: {
+	output: {apiVersion: "apps/v1", kind: "Deployment", spec: replicas: parameter.replicas}
+	parameter: replicas: *1 | int
+}
+`
+	asCUE := strings.Replace(strings.Replace(asString,
+		"customStatus: #\"\"\"\n\t\t\t\tmessage: \"Ready:\\(context.output.status.readyReplicas)\"\n\t\t\t\t\"\"\"#",
+		"customStatus: {\n\t\t\t\tmessage: \"Ready:\\(context.output.status.readyReplicas)\"\n\t\t\t}", 1),
+		"healthPolicy: #\"\"\"\n\t\t\t\tisHealth: context.output.status.readyReplicas == context.output.spec.replicas\n\t\t\t\t\"\"\"#",
+		"healthPolicy: {\n\t\t\t\tisHealth: context.output.status.readyReplicas == context.output.spec.replicas\n\t\t\t}", 1)
+	require.NotEqual(t, asString, asCUE)
+	want, err := structured.FromLegacy(asString)
+	require.NoError(t, err)
+	got, err := structured.FromLegacy(asCUE)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+}

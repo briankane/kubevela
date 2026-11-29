@@ -210,6 +210,9 @@ func selectorRoots(n ast.Node) map[string]bool {
 
 func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*ast.StructLit, error) {
 	var header map[string]any
+	if err := statusAsText(headerExpr); err != nil {
+		return nil, err
+	}
 	hv := cuecontext.New().BuildExpr(headerExpr)
 	if err := hv.Decode(&header); err != nil {
 		return nil, fmt.Errorf("read header: %w", err)
@@ -1448,4 +1451,50 @@ func emptyParameter(tmpl *ast.StructLit) bool {
 		}
 	}
 	return false
+}
+
+// statusAsText rewrites each status program the header writes as CUE, as
+// vela def get does, as the string of it a legacy header holds: a program
+// reads context, so as CUE it does not evaluate on its own.
+func statusAsText(header ast.Expr) error {
+	field := func(e ast.Expr, name string) *ast.Field {
+		s, ok := e.(*ast.StructLit)
+		if !ok {
+			return nil
+		}
+		for _, el := range s.Elts {
+			if f, ok := el.(*ast.Field); ok && labelName(f.Label) == name {
+				return f
+			}
+		}
+		return nil
+	}
+	attrs := field(header, "attributes")
+	if attrs == nil {
+		return nil
+	}
+	status := field(attrs.Value, "status")
+	if status == nil {
+		return nil
+	}
+	s, ok := status.Value.(*ast.StructLit)
+	if !ok {
+		return nil
+	}
+	for _, el := range s.Elts {
+		f, ok := el.(*ast.Field)
+		if !ok {
+			continue
+		}
+		prog, ok := f.Value.(*ast.StructLit)
+		if !ok {
+			continue
+		}
+		text, err := nodeText(&ast.File{Decls: prog.Elts})
+		if err != nil {
+			return fmt.Errorf("attributes.status.%s: %w", labelName(f.Label), err)
+		}
+		f.Value = ast.NewString(text)
+	}
+	return nil
 }
