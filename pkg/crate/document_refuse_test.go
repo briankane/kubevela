@@ -141,3 +141,27 @@ func TestReadDocumentRefuses(t *testing.T) {
 		require.ErrorContains(t, err, DocumentFileName)
 	})
 }
+
+// A definition member's labels and annotations are on the object it installs
+// as, whether it was written as CUE or published as a document.
+func TestDocumentDefinitionsKeepTheirMetadata(t *testing.T) {
+	d := refuseBase(t)
+	line := d["lines"].([]any)[0].(map[string]any)
+	doc := line["definitions"].([]any)[1].(map[string]any)
+	doc["spec"].(map[string]any)["annotations"] = map[string]any{"resource.oam.dev/placement": "runtime", "definition.oam.dev/redispatch-on-workflow-run": "true"}
+	doc["spec"].(map[string]any)["labels"] = map[string]any{"custom.definition.oam.dev/team": "store"}
+	bs, err := json.Marshal(d)
+	require.NoError(t, err)
+	c, err := ReadDocument(bs)
+	require.NoError(t, err)
+	var got map[string]interface{}
+	for _, obj := range c.Lines["v1"].Definitions {
+		if nameOf(obj) == "other" {
+			got = obj
+		}
+	}
+	require.NotNil(t, got)
+	meta := got["metadata"].(map[string]interface{})
+	require.Equal(t, map[string]interface{}{"resource.oam.dev/placement": "runtime", "definition.oam.dev/redispatch-on-workflow-run": "true"}, meta["annotations"])
+	require.Equal(t, map[string]interface{}{"custom.definition.oam.dev/team": "store"}, meta["labels"])
+}

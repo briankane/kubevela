@@ -376,9 +376,20 @@ func definitionMember(raw json.RawMessage, name string, compile structured.Compi
 	case err == nil && spec.Name == "":
 		return nil, "", fmt.Errorf("a definition needs a name")
 	case err == nil:
+		// The header's labels and annotations are the object's, as a legacy
+		// definition's are.
+		var head struct {
+			Labels      map[string]string `json:"labels"`
+			Annotations map[string]string `json:"annotations"`
+		}
+		if spec.Header != nil {
+			if err := json.Unmarshal(spec.Header.Raw, &head); err != nil {
+				return nil, "", fmt.Errorf("definition %s header: %w", spec.Name, err)
+			}
+		}
 		d := &v2alpha1.Definition{
 			TypeMeta:   metav1.TypeMeta{APIVersion: v2alpha1.SchemeGroupVersion.String(), Kind: v2alpha1.DefinitionKind},
-			ObjectMeta: metav1.ObjectMeta{Name: spec.Name},
+			ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Labels: head.Labels, Annotations: head.Annotations},
 			Spec:       *spec,
 		}
 		obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(d)

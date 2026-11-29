@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -346,4 +347,60 @@ func TestDefinitionExists(t *testing.T) {
 	boom := errors.New("apiserver unavailable")
 	err = DefinitionExists(appCtx(), faultyReader{Reader: cli, getErr: boom}, "s3-v1-note", capType)
 	assert.ErrorIs(t, err, boom, "only not-found gets the friendly wording")
+}
+
+// v2Definition is a definition.oam.dev Definition of role, stamped as the
+// crate render service stamps a member.
+func v2Definition(ns, name, role string, labels map[string]string) *v2alpha1.Definition {
+	return &v2alpha1.Definition{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: labels},
+		Spec:       v2alpha1.DefinitionSpec{Role: role, Name: name, Crate: labels[types.LabelDefinitionCrate], APIVersion: labels[types.LabelDefinitionCrateAPIVersion]},
+	}
+}
+
+// A crate member installed as a v2 Definition resolves by Form 1 as one
+// installed as a legacy definition does: never by its bare name.
+func TestResolveCrateTypeForm1SeesV2Definitions(t *testing.T) {
+	capType := types.TypeComponentDefinition
+	v2Client := func(t *testing.T, objs ...client.Object) client.Client {
+		scheme := runtime.NewScheme()
+		require.NoError(t, v1beta1.AddToScheme(scheme))
+		require.NoError(t, v2alpha1.AddToScheme(scheme))
+		return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+	}
+
+	t.Run("a short name two lines install is ambiguous", func(t *testing.T) {
+		cli := v2Client(t,
+			v2Definition(oam.SystemDefinitionNamespace, "store-v1-bucket", "#Component", stampedLabels("store", "v1", "bucket")),
+			v2Definition(oam.SystemDefinitionNamespace, "store-v2-bucket", "#Component", stampedLabels("store", "v2", "bucket")),
+		)
+		_, err := ResolveCrateType(appCtx(), cli, "bucket", capType)
+		require.ErrorContains(t, err, "is ambiguous")
+	})
+
+	t.Run("a short name one line installs is sent to Form 3", func(t *testing.T) {
+		cli := v2Client(t, v2Definition(oam.SystemDefinitionNamespace, "store-v1-bucket", "#Component", stampedLabels("store", "v1", "bucket")))
+		_, err := ResolveCrateType(appCtx(), cli, "bucket", capType)
+		require.ErrorContains(t, err, "Form 3")
+	})
+
+	t.Run("the installed name of a crate member is sent to Form 3", func(t *testing.T) {
+		cli := v2Client(t, v2Definition(oam.SystemDefinitionNamespace, "store-v1-bucket", "#Component", stampedLabels("store", "v1", "bucket")))
+		_, err := ResolveCrateType(appCtx(), cli, "store-v1-bucket", capType)
+		require.ErrorContains(t, err, "Form 3")
+	})
+
+	t.Run("a member of another role does not count", func(t *testing.T) {
+		cli := v2Client(t, v2Definition(oam.SystemDefinitionNamespace, "store-v1-bucket", "#Trait", stampedLabels("store", "v1", "bucket")))
+		got, err := ResolveCrateType(appCtx(), cli, "bucket", capType)
+		require.NoError(t, err)
+		assert.Equal(t, "bucket", got)
+	})
+
+	t.Run("a v2 Definition outside a crate resolves by its name", func(t *testing.T) {
+		cli := v2Client(t, v2Definition(oam.SystemDefinitionNamespace, "bucket", "#Component", nil))
+		got, err := ResolveCrateType(appCtx(), cli, "bucket", capType)
+		require.NoError(t, err)
+		assert.Equal(t, "bucket", got)
+	})
 }
