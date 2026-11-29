@@ -392,9 +392,9 @@ refuse what can't be found.
 | Release | 1.13. The catalog keeps `hack/addon-optional` until it ships. |
 | The `installDependency` early return | Filed as its own bug, #7783, to fix ahead of this KEP. |
 | Requirements that aren't addons | `system.apis` in this KEP; its results are visible to conditions, to dependencies' plans and to the template. |
+| A definition that stops applying but is in use | The upgrade is refused before anything changes, naming the Applications, as `vela addon disable` refuses today. |
 | `godef/` modules | Aligned with CUE files: the same condition and evaluator, set per definition through defkit and emitted as the same `+if` marker, so the plan and VelaUX treat both alike. |
 
 ## Open Questions
 
-1. **Pruning an in-use definition: refuse (recommended), or keep it and warn?** Keeping leaves a definition the
-   addon's parameters say shouldn't exist, but never breaks an Application on upgrade.
+None left from the draft; new ones go here.
