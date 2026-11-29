@@ -194,6 +194,9 @@ func readSDKDef(src string, bindings Bindings, exact bool) (*sdkDef, error) {
 		return nil, fmt.Errorf("no definition")
 	}
 	d.name = labelName(def.Label)
+	if d.name == "" {
+		return nil, fmt.Errorf("the definition has no name")
+	}
 	role, ok := kindOf(def.Value, alias, topDefinitions(shared), nil)
 	if !ok {
 		return nil, fmt.Errorf("%s: no role", d.name)

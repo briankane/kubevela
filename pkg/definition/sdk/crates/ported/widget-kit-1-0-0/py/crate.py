@@ -1,0 +1,228 @@
+"""The widget-kit crate, decompiled by structured.DecompileCrate. It prints the crate document."""
+from vela_definitions.crate import Crate
+
+from v1_labeler import v1_labeler
+from v1_note import v1_note
+from v1_widget import v1_widget
+from v1beta1_widget import v1beta1_widget
+from v2_labeler import v2_labeler
+from v2_widget import v2_widget
+
+c = Crate("widget-kit", "1.0.0")
+c.resource({
+    "apiVersion": "apiextensions.k8s.io/v1",
+    "kind": "CustomResourceDefinition",
+    "metadata": {
+        "name": "widgets.kit.example.com",
+    },
+    "spec": {
+        "group": "kit.example.com",
+        "names": {
+            "kind": "Widget",
+            "listKind": "WidgetList",
+            "plural": "widgets",
+            "singular": "widget",
+        },
+        "scope": "Namespaced",
+        "versions": [
+            {
+                "additionalPrinterColumns": [
+                    {
+                        "jsonPath": ".spec.classRef",
+                        "name": "Class",
+                        "type": "string",
+                    },
+                    {
+                        "jsonPath": ".spec.apiLine",
+                        "name": "Line",
+                        "type": "string",
+                    },
+                ],
+                "name": "v1alpha1",
+                "schema": {
+                    "openAPIV3Schema": {
+                        "properties": {
+                            "spec": {
+                                "type": "object",
+                                "x-kubernetes-preserve-unknown-fields": True,
+                            },
+                        },
+                        "type": "object",
+                    },
+                },
+                "served": True,
+                "storage": True,
+            },
+        ],
+    },
+})
+c.resource({
+    "apiVersion": "apiextensions.k8s.io/v1",
+    "kind": "CustomResourceDefinition",
+    "metadata": {
+        "name": "widgetclasses.kit.example.com",
+    },
+    "spec": {
+        "group": "kit.example.com",
+        "names": {
+            "kind": "WidgetClass",
+            "listKind": "WidgetClassList",
+            "plural": "widgetclasses",
+            "singular": "widgetclass",
+        },
+        "scope": "Cluster",
+        "versions": [
+            {
+                "name": "v1alpha1",
+                "schema": {
+                    "openAPIV3Schema": {
+                        "properties": {
+                            "spec": {
+                                "type": "object",
+                                "x-kubernetes-preserve-unknown-fields": True,
+                            },
+                        },
+                        "type": "object",
+                    },
+                },
+                "served": True,
+                "storage": True,
+            },
+        ],
+    },
+})
+c.resource({
+    "apiVersion": "v1",
+    "data": {
+        "crate": "widget-kit",
+        "crateVersion": "1.0.0",
+        "disabledLines": "v1beta1",
+        "renderedFrom": "auxiliary/10-crate-info.cue",
+        "servedLines": "v1,v2",
+    },
+    "kind": "ConfigMap",
+    "metadata": {
+        "labels": {
+            "kit.example.com/tier": "crate",
+        },
+        "name": "widget-kit-crate-info",
+    },
+})
+c.resource({
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRole",
+    "metadata": {
+        "labels": {
+            "kit.example.com/tier": "crate",
+        },
+        "name": "widget-kit-viewer",
+    },
+    "rules": [
+        {
+            "apiGroups": [
+                "kit.example.com",
+            ],
+            "resources": [
+                "widgets",
+                "widgetclasses",
+            ],
+            "verbs": [
+                "get",
+                "list",
+                "watch",
+            ],
+        },
+    ],
+})
+(c.line("v1")
+    .definition(v1_labeler)
+    .definition(v1_note)
+    .definition(v1_widget)
+    .resource({
+        "apiVersion": "kit.example.com/v1alpha1",
+        "kind": "WidgetClass",
+        "metadata": {
+            "labels": {
+                "kit.example.com/line": "v1",
+                "kit.example.com/tier": "line",
+            },
+            "name": "widget-kit-v1-standard",
+        },
+        "spec": {
+            "colors": [
+                "blue",
+                "red",
+                "green",
+            ],
+            "line": "v1",
+            "maxReplicas": 3,
+        },
+    })
+    .resource({
+        "apiVersion": "v1",
+        "data": {
+            "configRevision": "1",
+            "defaultClass": "widget-kit-v1-standard",
+            "line": "v1",
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+            "labels": {
+                "kit.example.com/line": "v1",
+                "kit.example.com/tier": "line",
+            },
+            "name": "widget-kit-v1-line-config",
+        },
+    }))
+(c.line("v1beta1")
+    .enabled(False)
+    .definition(v1beta1_widget)
+    .resource({
+        "apiVersion": "v1",
+        "data": {
+            "line": "v1beta1",
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+            "name": "widget-kit-v1beta1-preview",
+        },
+    }))
+(c.line("v2")
+    .definition(v2_labeler)
+    .definition(v2_widget)
+    .resource({
+        "apiVersion": "kit.example.com/v1alpha1",
+        "kind": "WidgetClass",
+        "metadata": {
+            "labels": {
+                "kit.example.com/line": "v2",
+                "kit.example.com/tier": "line",
+            },
+            "name": "widget-kit-v2-premium",
+        },
+        "spec": {
+            "line": "v2",
+            "sizes": [
+                "S",
+                "M",
+                "L",
+            ],
+        },
+    })
+    .resource({
+        "apiVersion": "v1",
+        "data": {
+            "defaultClass": "widget-kit-v2-premium",
+            "line": "v2",
+        },
+        "kind": "ConfigMap",
+        "metadata": {
+            "labels": {
+                "kit.example.com/line": "v2",
+                "kit.example.com/tier": "line",
+            },
+            "name": "widget-kit-v2-line-config",
+        },
+    }))
+
+print(c.publish())

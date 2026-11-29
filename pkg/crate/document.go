@@ -39,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 )
 
@@ -54,6 +55,9 @@ type Document struct {
 	Crate       string `json:"crate"`
 	Version     string `json:"version"`
 	Description string `json:"description,omitempty"`
+	// Placement is where the crate's objects install by default, hub or
+	// runtime; a line's placement and an object's annotation win over it.
+	Placement string `json:"placement,omitempty"`
 	// Install is a component definition whose parameters are the crate's
 	// install parameters and whose outputs are the objects built from them.
 	Install json.RawMessage `json:"install,omitempty"`
@@ -67,6 +71,8 @@ type LineDocument struct {
 	APIVersion string `json:"apiVersion"`
 	// Enabled is the author's switch; absent means true.
 	Enabled *bool `json:"enabled,omitempty"`
+	// Placement is where the line's objects install by default.
+	Placement string `json:"placement,omitempty"`
 	// When is a source definition whose output is {enabled: bool}: the line
 	// installs while it holds, read live through the crate's Application.
 	When        json.RawMessage          `json:"when,omitempty"`
@@ -91,11 +97,13 @@ type cueDocument struct {
 	Crate       string                   `json:"crate"`
 	Version     string                   `json:"version"`
 	Description string                   `json:"description,omitempty"`
+	Placement   string                   `json:"placement,omitempty"`
 	Install     string                   `json:"install,omitempty"`
 	Auxiliary   []map[string]interface{} `json:"auxiliary,omitempty"`
 	Lines       []struct {
 		APIVersion string `json:"apiVersion"`
 		Enabled    *bool  `json:"enabled,omitempty"`
+		Placement  string `json:"placement,omitempty"`
 		When       string `json:"when,omitempty"`
 		Packages   []struct {
 			Name  string   `json:"name"`
@@ -138,14 +146,14 @@ func CUEDocument(fsys fs.FS) ([]byte, error) {
 		}
 		return json.Marshal(string(bs))
 	}
-	doc := Document{Crate: in.Crate, Version: in.Version, Description: in.Description, Auxiliary: in.Auxiliary}
+	doc := Document{Crate: in.Crate, Version: in.Version, Description: in.Description, Placement: in.Placement, Auxiliary: in.Auxiliary}
 	if in.Install != "" {
 		if doc.Install, err = file(in.Install); err != nil {
 			return nil, err
 		}
 	}
 	for _, l := range in.Lines {
-		line := LineDocument{APIVersion: l.APIVersion, Enabled: l.Enabled, Resources: l.Resources}
+		line := LineDocument{APIVersion: l.APIVersion, Enabled: l.Enabled, Placement: l.Placement, Resources: l.Resources}
 		if l.When != "" {
 			if line.When, err = file(l.When); err != nil {
 				return nil, err
@@ -214,10 +222,14 @@ func ReadDocument(data []byte) (*Crate, error) {
 	if len(doc.Lines) == 0 {
 		return nil, fmt.Errorf("%s: crate %q has no API lines", DocumentFileName, doc.Crate)
 	}
+	if err := documentPlacement(doc.Placement, DocumentFileName); err != nil {
+		return nil, err
+	}
 	out := &Crate{
 		Name:        doc.Crate,
 		Version:     doc.Version,
 		Description: doc.Description,
+		Placement:   doc.Placement,
 		Auxiliary:   doc.Auxiliary,
 		Lines:       map[string]Line{},
 	}
@@ -259,7 +271,10 @@ func ReadDocument(data []byte) (*Crate, error) {
 		if _, dup := out.Lines[l.APIVersion]; dup {
 			return nil, fmt.Errorf("%s: declared twice", where)
 		}
-		line := Line{APIVersion: l.APIVersion, Enabled: l.Enabled == nil || *l.Enabled}
+		if err := documentPlacement(l.Placement, where); err != nil {
+			return nil, err
+		}
+		line := Line{APIVersion: l.APIVersion, Enabled: l.Enabled == nil || *l.Enabled, Placement: l.Placement}
 		line.Auxiliary = append(append(line.Auxiliary, pkgObjs[l.APIVersion]...), l.Resources...)
 
 		names := map[string]bool{}
@@ -464,4 +479,15 @@ func setName(obj map[string]interface{}, name string) {
 		obj["metadata"] = meta
 	}
 	meta["name"] = name
+}
+
+// documentPlacement checks a placement the document sets; empty sets none.
+func documentPlacement(p, where string) error {
+	if p == "" {
+		return nil
+	}
+	if err := oam.ValidatePlacement(p); err != nil {
+		return fmt.Errorf("%s: %w", where, err)
+	}
+	return nil
 }

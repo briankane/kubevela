@@ -902,6 +902,8 @@ func makeWorkloadWithContext(pCtx process.Context, comp *Component, ns, appName 
 			resolvedType = comp.FullTemplate.ComponentDefinition.Name
 		} else if comp.FullTemplate.WorkloadDefinition != nil && comp.FullTemplate.WorkloadDefinition.Name != "" {
 			resolvedType = comp.FullTemplate.WorkloadDefinition.Name
+		} else if comp.FullTemplate.Definition != nil && comp.FullTemplate.Definition.Name != "" {
+			resolvedType = comp.FullTemplate.Definition.Name
 		}
 	}
 	util.AddLabels(workload, util.MergeMapOverrideWithDst(commonLabels, map[string]string{oam.WorkloadTypeLabel: resolvedType}))

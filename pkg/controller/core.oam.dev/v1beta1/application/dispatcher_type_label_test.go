@@ -22,10 +22,14 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
 func outputLabelled(typeLabel string) *unstructured.Unstructured {
@@ -63,4 +67,23 @@ func TestByTraitTypeMatchesOnTypeLabel(t *testing.T) {
 	filter = ByTraitType(ready, []*unstructured.Unstructured{outputLabelled("widget-kit-v1-note")})
 	require.False(t, filter(crateTrait), "a trait in the stage being checked is excluded")
 	require.True(t, filter(legacyTrait))
+}
+
+// A crate trait stored as a v2 Definition is not in the revision's
+// TraitDefinitions: its stage is read from its header.
+func TestGetTraitDispatchStageReadsAV2Definition(t *testing.T) {
+	def := &v2alpha1.Definition{
+		ObjectMeta: metav1.ObjectMeta{Name: "widget-kit-v1-note", Namespace: oam.SystemDefinitionNamespace},
+		Spec:       v2alpha1.DefinitionSpec{Header: &runtime.RawExtension{Raw: []byte(`{"type":"trait","attributes":{"stage":"PostDispatch"}}`)}},
+	}
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(def).Build()
+	stage, err := getTraitDispatchStage(cli, "widget-kit-v1-note", &v1beta1.ApplicationRevision{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, PostDispatch, stage)
+
+	def.Name, def.ResourceVersion, def.Spec.Header.Raw = "widget-kit-v1-labeler", "", []byte(`{"type":"trait"}`)
+	cli = fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(def).Build()
+	stage, err = getTraitDispatchStage(cli, "widget-kit-v1-labeler", &v1beta1.ApplicationRevision{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, DefaultDispatch, stage)
 }

@@ -65,7 +65,23 @@ func generateSDK(src string, bindings Bindings, exact, raw bool) (*SDKCode, erro
 	if err != nil {
 		return nil, err
 	}
-	out := &SDKCode{Name: d.name, GoFunc: goName(d.name), KtFunc: ktFunc(d.name), RsFunc: rsIdent(rsSnake(d.name))}
+	out, err := emitSDK(d, d.name)
+	if err != nil {
+		return nil, err
+	}
+	// A port is SDK code only: what the SDKs cannot say is a gap to close in
+	// them, not CUE to pass through. A decompiled definition says it anyway.
+	if raw {
+		out.Raw = d.cue
+	} else if len(d.cue) > 0 {
+		return nil, fmt.Errorf("%s: no SDK writes %d part(s) of it, starting %q", d.name, len(d.cue), firstLine(d.cue[0]))
+	}
+	return out, nil
+}
+
+// emitSDK is d as code in every SDK, its functions named for fn.
+func emitSDK(d *sdkDef, fn string) (*SDKCode, error) {
+	out := &SDKCode{Name: d.name, GoFunc: goName(fn), KtFunc: ktFunc(fn), RsFunc: rsIdent(rsSnake(fn))}
 	for _, e := range []struct {
 		out  *string
 		emit func() (string, error)
@@ -76,16 +92,10 @@ func generateSDK(src string, bindings Bindings, exact, raw bool) (*SDKCode, erro
 		{&out.Kotlin, func() (string, error) { return emitKt(d, out.KtFunc) }},
 		{&out.Rust, func() (string, error) { return emitRs(d, out.RsFunc) }},
 	} {
+		var err error
 		if *e.out, err = e.emit(); err != nil {
 			return nil, err
 		}
-	}
-	// A port is SDK code only: what the SDKs cannot say is a gap to close in
-	// them, not CUE to pass through. A decompiled definition says it anyway.
-	if raw {
-		out.Raw = d.cue
-	} else if len(d.cue) > 0 {
-		return nil, fmt.Errorf("%s: no SDK writes %d part(s) of it, starting %q", d.name, len(d.cue), firstLine(d.cue[0]))
 	}
 	return out, nil
 }

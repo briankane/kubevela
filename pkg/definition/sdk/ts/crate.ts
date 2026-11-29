@@ -5,6 +5,7 @@
 /** Crate is a crate and its members. */
 export class Crate {
   private installDoc?: unknown;
+  private placementOf?: string;
   private readonly auxiliary: unknown[] = [];
   private readonly lines: Line[] = [];
 
@@ -13,6 +14,12 @@ export class Crate {
   /** install sets the install parameters: a component whose params an install sets, as its define result. */
   install(doc: string): this {
     this.installDoc = JSON.parse(doc);
+    return this;
+  }
+
+  /** placement is where the crate's objects install by default, hub or runtime. */
+  placement(p: string): this {
+    this.placementOf = p;
     return this;
   }
 
@@ -36,6 +43,7 @@ export class Crate {
   document(): object {
     const doc: Record<string, unknown> = { crate: this.name, version: this.version, lines: this.lines.map((l) => l.document()) };
     if (this.description) doc.description = this.description;
+    if (this.placementOf) doc.placement = this.placementOf;
     if (this.installDoc) doc.install = this.installDoc;
     if (this.auxiliary.length) doc.auxiliary = this.auxiliary;
     return doc;
@@ -50,6 +58,8 @@ export class Crate {
 /** Line is one API line of a crate. */
 export class Line {
   private when?: unknown;
+  private placementOf?: string;
+  private enabledOf?: boolean;
   private readonly packages: { name: string; templates: Record<string, string> }[] = [];
   private readonly definitions: unknown[] = [];
   private readonly resources: unknown[] = [];
@@ -74,6 +84,18 @@ export class Line {
     return this;
   }
 
+  /** placement is where the line's objects install by default, hub or runtime. */
+  placement(p: string): this {
+    this.placementOf = p;
+    return this;
+  }
+
+  /** enabled is the author's switch for the line: a line not enabled is left out of every install. */
+  enabled(on: boolean): this {
+    this.enabledOf = on;
+    return this;
+  }
+
   /** enabledWhen installs the line while a source's output holds enabled: true, read live; once it stops
    * holding, an installed line stays, deprecated. */
   enabledWhen(doc: string): this {
@@ -83,6 +105,8 @@ export class Line {
 
   document(): object {
     const doc: Record<string, unknown> = { apiVersion: this.apiVersion, definitions: this.definitions };
+    if (this.placementOf) doc.placement = this.placementOf;
+    if (this.enabledOf !== undefined) doc.enabled = this.enabledOf;
     if (this.when) doc.when = this.when;
     if (this.packages.length) doc.packages = this.packages;
     if (this.resources.length) doc.resources = this.resources;

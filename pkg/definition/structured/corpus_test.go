@@ -27,13 +27,14 @@ import (
 )
 
 // corpusDirs are where this repository keeps legacy definitions: shipped,
-// in tests and fixtures, and in the docs' references.
+// in tests and fixtures, in the docs' references and in the example crate.
 var corpusDirs = []string{
 	"../../../vela-templates/definitions",
 	"../../../test",
 	"../../../e2e",
 	"../../../references",
 	"../../../pkg",
+	"../../../docs/examples/crate",
 }
 
 // brokenHere are this repository's definitions that fail as written, by
@@ -41,6 +42,7 @@ var corpusDirs = []string{
 // fail so: one that is fixed is taken off.
 var brokenHere = map[string]struct{ outcome, why string }{
 	"pkg/definition/gen_sdk/testdata/apply-terraform-provider.cue": {origInvalid, "a fixture on an API since dropped"},
+	"crates/invalid/missing-def-name/v1/definitions/noname.yaml":   {decompileError, "a crate fixture with no definition name"},
 }
 
 // brokenElsewhere are definitions of other repositories, read with

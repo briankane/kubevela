@@ -11,18 +11,25 @@ pub struct Crate {
     pub version: String,
     pub description: String,
     install: Option<String>,
+    placement: Option<String>,
     auxiliary: Vec<String>,
     lines: Vec<Line>,
 }
 
 impl Crate {
     pub fn new(name: &str, version: &str, description: &str) -> Self {
-        Crate { name: name.into(), version: version.into(), description: description.into(), install: None, auxiliary: vec![], lines: vec![] }
+        Crate { name: name.into(), version: version.into(), description: description.into(), install: None, placement: None, auxiliary: vec![], lines: vec![] }
     }
 
     /// install sets the install parameters: a component whose params an install sets, as its publish result.
     pub fn install(&mut self, doc: String) -> &mut Self {
         self.install = Some(doc);
+        self
+    }
+
+    /// placement is where the crate's objects install by default, hub or runtime.
+    pub fn placement(&mut self, p: &str) -> &mut Self {
+        self.placement = Some(p.into());
         self
     }
 
@@ -50,6 +57,7 @@ impl Crate {
             ("crate", Some(quote(&self.name))),
             ("version", Some(quote(&self.version))),
             ("description", (!self.description.is_empty()).then(|| quote(&self.description))),
+            ("placement", self.placement.as_deref().map(quote)),
             ("install", self.install.clone()),
             ("auxiliary", (!self.auxiliary.is_empty()).then(|| json_list(&self.auxiliary))),
             ("lines", Some(json_list(&self.lines.iter().map(Line::publish).collect::<Vec<_>>()))),
@@ -61,6 +69,8 @@ impl Crate {
 pub struct Line {
     pub api_version: String,
     when: Option<String>,
+    placement: Option<String>,
+    enabled: Option<bool>,
     packages: Vec<String>,
     definitions: Vec<String>,
     resources: Vec<String>,
@@ -68,7 +78,7 @@ pub struct Line {
 
 impl Line {
     fn new(api_version: &str) -> Self {
-        Line { api_version: api_version.into(), when: None, packages: vec![], definitions: vec![], resources: vec![] }
+        Line { api_version: api_version.into(), when: None, placement: None, enabled: None, packages: vec![], definitions: vec![], resources: vec![] }
     }
 
     /// definition adds a component, trait, policy or workflow step, as its publish result.
@@ -90,6 +100,18 @@ impl Line {
         self
     }
 
+    /// placement is where the line's objects install by default, hub or runtime.
+    pub fn placement(&mut self, p: &str) -> &mut Self {
+        self.placement = Some(p.into());
+        self
+    }
+
+    /// enabled is the author's switch for the line: a line not enabled is left out of every install.
+    pub fn enabled(&mut self, on: bool) -> &mut Self {
+        self.enabled = Some(on);
+        self
+    }
+
     /// enabled_when installs the line while a source's output holds enabled: true, read live; once it
     /// stops holding, an installed line stays, deprecated.
     pub fn enabled_when(&mut self, doc: String) -> &mut Self {
@@ -100,6 +122,8 @@ impl Line {
     fn publish(&self) -> String {
         json_obj(vec![
             ("apiVersion", Some(quote(&self.api_version))),
+            ("placement", self.placement.as_deref().map(quote)),
+            ("enabled", self.enabled.map(|on| on.to_string())),
             ("when", self.when.clone()),
             ("packages", (!self.packages.is_empty()).then(|| json_list(&self.packages))),
             ("definitions", Some(json_list(&self.definitions))),

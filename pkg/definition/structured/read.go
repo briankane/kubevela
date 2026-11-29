@@ -268,6 +268,10 @@ func read(src string, compile Compile) (*Definition, bool, error) {
 	if err := checkProgram(d, compile, ctxText, samples); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
+	// The Definition CRD requires params, so none is an empty list.
+	if d.Params == nil {
+		d.Params = []Param{}
+	}
 	return d, true, nil
 }
 

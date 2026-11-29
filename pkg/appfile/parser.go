@@ -887,13 +887,20 @@ func (p *Parser) convertTemplate2Trait(name string, properties map[string]interf
 // stores the definition under. Every other trait keeps its name, so legacy and
 // revisioned traits ("scaler", "scaler-v1") are labelled as before.
 func traitTypeLabel(traitName string, templ *Template) string {
-	if templ == nil || templ.TraitDefinition == nil || templ.TraitDefinition.Name == "" {
+	if templ == nil {
 		return traitName
 	}
-	if templ.TraitDefinition.Labels[types.LabelDefinitionCrate] == "" {
+	var meta metav1.ObjectMeta
+	switch {
+	case templ.TraitDefinition != nil:
+		meta = templ.TraitDefinition.ObjectMeta
+	case templ.Definition != nil:
+		meta = templ.Definition.ObjectMeta
+	}
+	if meta.Name == "" || meta.Labels[types.LabelDefinitionCrate] == "" {
 		return traitName
 	}
-	return templ.TraitDefinition.Name
+	return meta.Name
 }
 
 // ValidateComponentNames validate all component names whether repeat in app

@@ -29,6 +29,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/cue/definition"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
@@ -67,6 +68,12 @@ func TestWorkloadTypeLabelForCrateReferences(t *testing.T) {
 
 	t.Run("Form 3 takes the installed ComponentDefinition name", func(t *testing.T) {
 		comp := &Component{Name: "my-bucket", Type: "s3/v1/bucket", FullTemplate: &Template{ComponentDefinition: compDef}}
+		assert.Equal(t, "s3-v1-bucket", renderedWorkloadTypeLabel(t, comp), "a slash is not a valid label value")
+	})
+
+	t.Run("Form 3 takes the installed v2 Definition name", func(t *testing.T) {
+		def := &v2alpha1.Definition{ObjectMeta: metav1.ObjectMeta{Name: "s3-v1-bucket"}}
+		comp := &Component{Name: "my-bucket", Type: "s3/v1/bucket", FullTemplate: &Template{Definition: def}}
 		assert.Equal(t, "s3-v1-bucket", renderedWorkloadTypeLabel(t, comp), "a slash is not a valid label value")
 	})
 

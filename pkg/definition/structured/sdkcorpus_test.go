@@ -27,8 +27,11 @@ import (
 
 	"cuelang.org/go/cue"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/pkg/cue/upgrade"
+	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
 
@@ -438,6 +441,17 @@ func legacyDefinitions(t *testing.T, dirs ...string) map[string]string {
 				}
 				return nil
 			}
+			if crateYAMLDefinition(path) {
+				src, err := yamlDefinition(path)
+				if err != nil {
+					return err
+				}
+				if !seen[src] {
+					seen[src] = true
+					out[path] = src
+				}
+				return nil
+			}
 			if !strings.HasSuffix(path, ".cue") || strings.HasSuffix(path, "_test.cue") {
 				return nil
 			}
@@ -453,4 +467,28 @@ func legacyDefinitions(t *testing.T, dirs ...string) map[string]string {
 		}))
 	}
 	return out
+}
+
+// crateYAMLDefinition says whether path is a definition a crate tree holds
+// as YAML: a file in a line's definitions/.
+func crateYAMLDefinition(path string) bool {
+	if !strings.HasSuffix(path, ".yaml") && !strings.HasSuffix(path, ".yml") || filepath.Base(filepath.Dir(path)) != "definitions" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(filepath.Dir(filepath.Dir(path)), "_version.cue"))
+	return err == nil
+}
+
+// yamlDefinition is a definition object as legacy CUE, as vela def writes it.
+func yamlDefinition(path string) (string, error) {
+	bs, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	obj := map[string]interface{}{}
+	if err := yaml.Unmarshal(bs, &obj); err != nil {
+		return "", fmt.Errorf("%s: %w", path, err)
+	}
+	def := &definition.Definition{Unstructured: unstructured.Unstructured{Object: obj}}
+	return def.ToCUEString()
 }

@@ -8,11 +8,15 @@ package io.kubevela.definitions
 /** Crate is a crate and its members. */
 class Crate(val name: String, val version: String, val description: String = "") {
     private var install: String? = null
+    private var placement: String? = null
     private val auxiliary = mutableListOf<String>()
     private val lines = mutableListOf<Line>()
 
     /** install sets the install parameters: a component whose params an install sets, as its define result. */
     fun install(doc: String): Crate = apply { install = doc }
+
+    /** placement is where the crate's objects install by default, hub or runtime. */
+    fun placement(p: String): Crate = apply { placement = p }
 
     /** resource adds a crate-wide object. A resource is data: one built from install parameters belongs in install. */
     fun resource(obj: Map<String, Any?>): Crate = apply { auxiliary += data(obj) }
@@ -25,6 +29,7 @@ class Crate(val name: String, val version: String, val description: String = "")
         "crate" to quote(name),
         "version" to quote(version),
         "description" to description.takeIf { it.isNotEmpty() }?.let(::quote),
+        "placement" to placement?.let(::quote),
         "install" to install,
         "auxiliary" to auxiliary.takeIf { it.isNotEmpty() }?.let(::jsonList),
         "lines" to jsonList(lines.map { it.publish() }),
@@ -34,6 +39,8 @@ class Crate(val name: String, val version: String, val description: String = "")
 /** Line is one API line of a crate. */
 class Line(val apiVersion: String) {
     private var whenDoc: String? = null
+    private var placement: String? = null
+    private var enabled: Boolean? = null
     private val packages = mutableListOf<String>()
     private val definitions = mutableListOf<String>()
     private val resources = mutableListOf<String>()
@@ -49,12 +56,20 @@ class Line(val apiVersion: String) {
     /** resource adds an object the line installs before its definitions. */
     fun resource(obj: Map<String, Any?>): Line = apply { resources += data(obj) }
 
+    /** placement is where the line's objects install by default, hub or runtime. */
+    fun placement(p: String): Line = apply { placement = p }
+
+    /** enabled is the author's switch for the line: a line not enabled is left out of every install. */
+    fun enabled(on: Boolean): Line = apply { enabled = on }
+
     /** enabledWhen installs the line while a source's output holds enabled: true, read live; once it stops
      * holding, an installed line stays, deprecated. */
     fun enabledWhen(doc: String): Line = apply { whenDoc = doc }
 
     internal fun publish(): String = jsonObj(
         "apiVersion" to quote(apiVersion),
+        "placement" to placement?.let(::quote),
+        "enabled" to enabled?.toString(),
         "when" to whenDoc,
         "packages" to packages.takeIf { it.isNotEmpty() }?.let(::jsonList),
         "definitions" to jsonList(definitions),

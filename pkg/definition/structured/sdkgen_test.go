@@ -365,3 +365,9 @@ tags: definition.#Trait & {
 	_, err := structured.GenerateSDK(src, packageBindings(t))
 	require.ErrorContains(t, err, `tags: no SDK writes 1 part(s) of it, starting "[1, ...int]"`)
 }
+
+// A definition with no name has nothing to name its code by, and is refused.
+func TestDecompileRefusesANamelessDefinition(t *testing.T) {
+	_, err := structured.DecompileLegacy("\"\": {\n\ttype: \"trait\"\n}\ntemplate: patch: {}\n", packageBindings(t))
+	require.ErrorContains(t, err, "has no name")
+}

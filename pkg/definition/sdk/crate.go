@@ -26,9 +26,9 @@ import (
 // Crate is a crate as it is published: its install parameters and its API
 // lines, each holding definitions, packages and resources. Every member is
 // a document of its own; Publish is the crate document vela crate publish
-// reads.
+// reads. Placement is where its objects install by default, hub or runtime.
 type Crate struct {
-	Name, Version, Description string
+	Name, Version, Description, Placement string
 
 	install   json.RawMessage
 	auxiliary []any
@@ -39,6 +39,8 @@ type Crate struct {
 // Line is one API line of a crate.
 type Line struct {
 	apiVersion  string
+	placement   string
+	enabled     *bool
 	when        json.RawMessage
 	packages    []cratePackage
 	definitions []json.RawMessage
@@ -98,6 +100,19 @@ func (l *Line) Package(name string, templates map[string]string) *Line {
 	return l
 }
 
+// Placement is where the line's objects install by default, hub or runtime.
+func (l *Line) Placement(p string) *Line {
+	l.placement = p
+	return l
+}
+
+// Enabled is the author's switch for the line: a line not enabled is left
+// out of every install.
+func (l *Line) Enabled(on bool) *Line {
+	l.enabled = &on
+	return l
+}
+
 // Resource adds an object the line installs before its definitions.
 func (l *Line) Resource(obj any) *Line {
 	if r, err := resource(obj); err != nil {
@@ -123,7 +138,8 @@ func (c *Crate) keep(what string, doc []byte, err error) json.RawMessage {
 	return doc
 }
 
-// resource is an object as data: a value holding an expression is refused.
+// resource is an object as data, its fields in the order written: a value
+// holding an expression is refused.
 func resource(obj any) (any, error) {
 	v := publish(reflect.ValueOf(obj))
 	bs, err := json.Marshal(v)
@@ -137,7 +153,7 @@ func resource(obj any) (any, error) {
 	if hasExpr(plain) {
 		return nil, fmt.Errorf("a resource is data; one built from install parameters belongs in Install")
 	}
-	return plain, nil
+	return json.RawMessage(bs), nil
 }
 
 func hasExpr(v any) bool {
@@ -166,6 +182,12 @@ func (c *Crate) Document() (map[string]any, error) {
 	lines := make([]any, 0, len(c.lines))
 	for _, l := range c.lines {
 		line := map[string]any{"apiVersion": l.apiVersion, "definitions": l.definitions}
+		if l.placement != "" {
+			line["placement"] = l.placement
+		}
+		if l.enabled != nil {
+			line["enabled"] = *l.enabled
+		}
 		if l.when != nil {
 			line["when"] = l.when
 		}
@@ -180,6 +202,9 @@ func (c *Crate) Document() (map[string]any, error) {
 	doc := map[string]any{"crate": c.Name, "version": c.Version, "lines": lines}
 	if c.Description != "" {
 		doc["description"] = c.Description
+	}
+	if c.Placement != "" {
+		doc["placement"] = c.Placement
 	}
 	if c.install != nil {
 		doc["install"] = c.install

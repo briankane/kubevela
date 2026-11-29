@@ -20,6 +20,8 @@ class Line:
     def __init__(self, api_version: str) -> None:
         self.api_version = api_version
         self._when: Optional[Any] = None
+        self._placement = ""
+        self._enabled: Optional[bool] = None
         self._packages: List[Dict[str, Any]] = []
         self._definitions: List[Any] = []
         self._resources: List[Any] = []
@@ -39,6 +41,16 @@ class Line:
         self._resources.append(_data(obj))
         return self
 
+    def placement(self, p: str) -> "Line":
+        """Where the line's objects install by default, hub or runtime."""
+        self._placement = p
+        return self
+
+    def enabled(self, on: bool) -> "Line":
+        """The author's switch for the line: a line not enabled is left out of every install."""
+        self._enabled = on
+        return self
+
     def enabled_when(self, doc: str) -> "Line":
         """Installs the line while a source's output holds enabled: true, read
         live; once it stops holding, an installed line stays, deprecated."""
@@ -47,6 +59,10 @@ class Line:
 
     def document(self) -> Dict[str, Any]:
         doc: Dict[str, Any] = {"apiVersion": self.api_version, "definitions": self._definitions}
+        if self._placement:
+            doc["placement"] = self._placement
+        if self._enabled is not None:
+            doc["enabled"] = self._enabled
         if self._when is not None:
             doc["when"] = self._when
         if self._packages:
@@ -62,12 +78,18 @@ class Crate:
     def __init__(self, name: str, version: str, description: str = "") -> None:
         self.name, self.version, self.description = name, version, description
         self._install: Optional[Any] = None
+        self._placement = ""
         self._auxiliary: List[Any] = []
         self._lines: List[Line] = []
 
     def install(self, doc: str) -> "Crate":
         """Sets the install parameters: a component whose params an install sets."""
         self._install = json.loads(doc)
+        return self
+
+    def placement(self, p: str) -> "Crate":
+        """Where the crate's objects install by default, hub or runtime."""
+        self._placement = p
         return self
 
     def resource(self, obj: Any) -> "Crate":
@@ -88,6 +110,8 @@ class Crate:
         doc: Dict[str, Any] = {"crate": self.name, "version": self.version, "lines": [l.document() for l in self._lines]}
         if self.description:
             doc["description"] = self.description
+        if self._placement:
+            doc["placement"] = self._placement
         if self._install is not None:
             doc["install"] = self._install
         if self._auxiliary:
