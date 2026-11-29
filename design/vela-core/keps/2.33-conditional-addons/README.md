@@ -134,14 +134,42 @@ A condition is one CUE expression that must evaluate to a `bool`.
 
 | Rule | Why |
 | --- | --- |
-| It sees `parameter`, and only `parameter` | The same parameters always give the same answer, offline, in VelaUX, in the doc generator. `clusters` is a parameter already, so it is visible. KubeVela and Kubernetes versions belong to `system`, not to conditions (issue question 5). |
+| It sees `parameter` and `system.apis` | `parameter` is what the person asked for; `system.apis` is what discovery found (below), read once per plan and recorded with it. `clusters` is a parameter already, so it is visible. KubeVela and Kubernetes versions stay in `system` requirements, not conditions. |
 | `parameter` is the args over `parameter.cue`'s defaults, exactly what `resources/` see | One meaning of `parameter.x` in the whole addon |
-| Imports, other identifiers and `context` are refused at load | No cluster, network or file reads, and nothing but `parameter` to read |
+| Imports, other identifiers and `context` are refused at load | No reads beyond `parameter` and the discovery the plan already did |
 | Every `parameter.<path>` it reads must be declared in `parameter.cue`, refused at load otherwise | A misspelt parameter would otherwise make a condition quietly false |
 | An optional parameter left unset makes the condition false | `parameter.llm == true` reads naturally; in CUE `==` on a missing field is an incomplete error, and `&&` does not short-circuit, so authors could not guard it in the expression |
 | Any other error, or a non-`bool`, refuses the enable | |
 | One `+if` per file, in the file's first comment group | Write `&&` to combine; two markers is ambiguous |
 | `+if-label` and `+if-text` beside it are display text | The catalog uses them already ("Crossplane 2"); VelaUX and the docs show the label where there is one, the expression otherwise |
+
+### Requirements that aren't addons: `system.apis`
+
+Some requirements are an API being served, whoever installed it: Argo CD put in outside KubeVela, or any Gateway API
+implementation. `system.apis` names them, and the plan reads them from discovery once, as it reads the Kubernetes
+version.
+
+```yaml
+system:
+  apis:
+    argocd:      {group: argoproj.io, kind: Application}
+    gateway:     {group: gateway.networking.k8s.io, kind: Gateway}
+  conditional:
+    - api: argocd                    # refuse unless served
+      if: parameter.installWith == "argo"
+dependencies:
+  - name: envoy-gateway
+    if: parameter.llm && !system.apis.gateway   # install one only if none is there
+```
+
+| Rule | Why |
+| --- | --- |
+| Each entry is named, and its result is a `bool` at `system.apis.<name>` | Conditions on dependencies, other requirements and definitions read it: "install an implementation only if there isn't one" |
+| The template sees the same results as `context.system.apis` | A template can render for what is there (an `HTTPRoute` only when Gateway API is served) without its own cluster read |
+| A dependency's own plan sees the results of the addon that brought it in | One discovery per enable, so an addon and its dependencies agree on what the cluster serves |
+| Results are recorded with the plan on the addon Application | Upgrade compares old and new results as it compares parameters; VelaUX shows what was found |
+| Offline (`vela addon plan`, the doc generator) takes `--apis gateway=true` or reports each branch | The same inputs still give the same plan |
+| An `api` entry under `conditional` refuses when not served, naming the condition | As for the Kubernetes floor |
 
 ### Where conditions go
 
@@ -306,7 +334,7 @@ are recorded and conflict-checked from then on, and Applications using them carr
 
 ## Security
 
-- Conditions are pure CUE over `parameter`: no imports, no `context`, no CueX providers, no other identifiers.
+- Conditions are pure CUE over `parameter` and `system.apis`: no imports, no `context`, no CueX providers, no other identifiers. Discovery reads only which API kinds are served, with the identity already enabling the addon.
   Evaluated in the CLI or VelaUX process with plain `cuecontext`, bounded by the nesting check the addon render
   already applies to its parameters (`pkg/cue/nesting`) and a size limit on the expression.
 - A condition only selects among what the addon declares. It cannot add a dependency, a file or a requirement, so it
@@ -335,7 +363,7 @@ nothing in 2.32.
 | | KEP-2.33 condition | KEP-2.32 line condition |
 | --- | --- | --- |
 | Question it answers | Did the person enabling this ask for it? | Does this cluster support it? |
-| Reads | `parameter` only | The cluster, through a Source (KEP-2.16) |
+| Reads | `parameter`, and `system.apis` from one discovery per plan | The cluster, through a Source (KEP-2.16) |
 | Evaluated | Once per enable or upgrade, before installing | Live, re-checked as the Source refreshes |
 | When it turns false | Definition pruned if unused, refused if used | The line is deprecated (KEP-2.20); nothing is removed |
 
@@ -363,14 +391,10 @@ refuse what can't be found.
 | An unset optional parameter | Makes the condition false; typos are caught by the declared-path check. |
 | Release | 1.13. The catalog keeps `hack/addon-optional` until it ships. |
 | The `installDependency` early return | Filed as its own bug, #7783, to fix ahead of this KEP. |
+| Requirements that aren't addons | `system.apis` in this KEP; its results are visible to conditions, to dependencies' plans and to the template. |
+| `godef/` modules | Aligned with CUE files: the same condition and evaluator, set per definition through defkit and emitted as the same `+if` marker, so the plan and VelaUX treat both alike. |
 
 ## Open Questions
 
 1. **Pruning an in-use definition: refuse (recommended), or keep it and warn?** Keeping leaves a definition the
    addon's parameters say shouldn't exist, but never breaks an Application on upgrade.
-2. **Requirements that aren't addons.** `installWith=argo` needs Argo CD, often installed outside KubeVela, and the
-   KServe LLM path needs any Gateway API implementation. A `system.apis` entry (an API group and kind that must be
-   served, read from discovery as the Kubernetes version is) would cover both under the same `if`. In this KEP or
-   after?
-3. **`godef/` modules and inline `crates/`.** A Go definition module is compiled whole. Conditions on its output, or
-   leave Go-authored addons to 2.32's member conditions?
