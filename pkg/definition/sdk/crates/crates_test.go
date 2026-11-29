@@ -19,6 +19,7 @@ package crates_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -28,6 +29,7 @@ import (
 	"testing"
 
 	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
@@ -150,30 +152,31 @@ func sortedLines(c *crate.Crate) []string {
 
 // rendered is a crate document as it installs: its bootstrap members and its
 // Application, with fixed install values.
-func rendered(t *testing.T, doc []byte) string {
+func rendered(t require.TestingT, doc []byte) string {
 	c, err := crate.ReadDocument(doc)
 	require.NoError(t, err)
 	return renderedCrate(t, c)
 }
 
 // renderedCrate is a crate as it installs.
-func renderedCrate(t *testing.T, c *crate.Crate) string {
-	app, err := craterender.RenderApplicationWith(c, "vela-system", nil, craterender.RenderOptions{Install: map[string]any{"team": "payments"}})
+func renderedCrate(t require.TestingT, c *crate.Crate) string {
+	// Installed where no object names, so an object's own namespace shows.
+	app, err := craterender.RenderApplicationWith(c, "crates-test", nil, craterender.RenderOptions{Install: map[string]any{"team": "payments"}})
 	require.NoError(t, err)
-	out := canonical(t, map[string]any{"bootstrap": craterender.Bootstrap(c, "vela-system"), "application": app})
+	out := canonical(t, map[string]any{"bootstrap": craterender.Bootstrap(c, "crates-test"), "application": app})
 	bs, err := json.MarshalIndent(out, "", "  ")
 	require.NoError(t, err)
 	return string(bs)
 }
 
 // cueKeys are the fields of a rendered crate holding CUE source.
-var cueKeys = map[string]bool{"body": true, "helpers": true, "template": true}
+var cueKeys = map[string]bool{"body": true, "helpers": true, "template": true, "run": true}
 
-// canonical is v with its CUE sources' struct fields in name order, laid out
-// one way and without comments. A field's
-// order means nothing to CUE, and an SDK may publish a typed value's fields
-// in either its own order or by name.
-func canonical(t *testing.T, v any) any {
+// canonical is v with its CUE sources' struct fields in name order, imports
+// sorted, structs and lists laid out one way, conditions unbracketed and
+// comments dropped. A field's order means nothing to CUE, and an SDK may
+// publish a typed value's fields in either its own order or by name.
+func canonical(t require.TestingT, v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
@@ -181,6 +184,7 @@ func canonical(t *testing.T, v any) any {
 			if s, ok := e.(string); ok && cueKeys[k] && s != "" {
 				f, err := parser.ParseFile(k, s)
 				require.NoError(t, err, s)
+				oneSpelling(f)
 				ast.Walk(f, func(n ast.Node) bool {
 					switch x := n.(type) {
 					case *ast.StructLit:
@@ -192,10 +196,33 @@ func canonical(t *testing.T, v any) any {
 							}
 							x.Rbrace = token.Newline.Pos()
 						}
+					case *ast.ListLit:
+						// And a list.
+						if x.Lbrack.IsValid() && len(x.Elts) > 0 {
+							for _, e := range x.Elts {
+								ast.SetRelPos(e, token.Newline)
+							}
+							x.Rbrack = token.Newline.Pos()
+						}
 					case *ast.Field:
 						// So is a field's whole value, bracketed or not.
 						if p, ok := x.Value.(*ast.ParenExpr); ok {
 							x.Value = p.X
+						}
+					case *ast.IfClause:
+						// And a condition.
+						for {
+							p, ok := x.Condition.(*ast.ParenExpr)
+							if !ok {
+								break
+							}
+							x.Condition = p.X
+						}
+					case *ast.ImportDecl:
+						// Imports are a set.
+						sort.SliceStable(x.Specs, func(i, j int) bool { return x.Specs[i].Path.Value < x.Specs[j].Path.Value })
+						for _, sp := range x.Specs {
+							ast.SetRelPos(sp, token.Newline)
 						}
 					}
 					return true
@@ -227,6 +254,85 @@ func canonical(t *testing.T, v any) any {
 		return out
 	}
 	return v
+}
+
+// oneSpelling rewrites f's spellings of one value to one of them: a
+// comprehension's variables named by position, nested clauses chained on one
+// line, a binary expression on one line, a struct that only embeds a struct
+// written as that struct, and brackets dropped wherever their parent does not
+// need them.
+func oneSpelling(f *ast.File) {
+	names := map[*ast.Ident]string{}
+	loops := 0
+	ast.Walk(f, func(n ast.Node) bool {
+		if fc, ok := n.(*ast.ForClause); ok {
+			for i, id := range []*ast.Ident{fc.Key, fc.Value} {
+				if id != nil {
+					names[id] = fmt.Sprintf("loop%d_%d", loops, i)
+				}
+			}
+			loops++
+		}
+		return true
+	}, nil)
+	astutil.Apply(f, nil, func(c astutil.Cursor) bool {
+		switch x := c.Node().(type) {
+		case *ast.Ident:
+			if name, ok := names[x]; ok {
+				x.Name = name
+			} else if decl, ok := x.Node.(*ast.Ident); ok && names[decl] != "" {
+				x.Name = names[decl]
+			}
+		case *ast.Comprehension:
+			if st, ok := x.Value.(*ast.StructLit); ok && len(st.Elts) == 1 {
+				if inner, ok := st.Elts[0].(*ast.Comprehension); ok {
+					x.Clauses = append(x.Clauses, inner.Clauses...)
+					x.Value = inner.Value
+				}
+			}
+			for _, cl := range x.Clauses[1:] {
+				ast.SetRelPos(cl, token.Blank)
+			}
+		case *ast.StructLit:
+			if len(x.Elts) == 1 {
+				if e, ok := x.Elts[0].(*ast.EmbedDecl); ok {
+					if inner, ok := e.Expr.(*ast.StructLit); ok {
+						x.Elts = inner.Elts
+					}
+				}
+			}
+		case *ast.BinaryExpr:
+			ast.SetRelPos(x.Y, token.Blank)
+		case *ast.ParenExpr:
+			if needsBrackets(c.Parent().Node(), x.X) {
+				return true
+			}
+			if f, ok := c.Parent().Node().(*ast.Field); ok && f.Label == ast.Label(x) {
+				if _, ok := x.X.(ast.Label); !ok {
+					return true
+				}
+			}
+			c.Replace(x.X)
+		}
+		return true
+	})
+}
+
+// needsBrackets is whether inner, bracketed, means something else unbracketed
+// under parent: a binary operand of lower or equal precedence, or any binary
+// expression under an operator, selector, index or call.
+func needsBrackets(parent ast.Node, inner ast.Expr) bool {
+	in, ok := inner.(*ast.BinaryExpr)
+	if !ok {
+		return false
+	}
+	switch p := parent.(type) {
+	case *ast.BinaryExpr:
+		return in.Op.Precedence() <= p.Op.Precedence()
+	case *ast.UnaryExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.SliceExpr, *ast.CallExpr:
+		return true
+	}
+	return false
 }
 
 // sortFields sorts each run of plain fields by name, leaving anything else
@@ -271,7 +377,7 @@ func tsDocument(t *testing.T, addon bool) []byte {
 	tsc, err = filepath.Abs(tsc)
 	require.NoError(t, err)
 	out := t.TempDir()
-	bs, err := exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--outDir", out,
+	bs, err := exec.Command(node, tsc, "--strict", "--target", "es2020", "--module", "commonjs", "--outDir", out,
 		filepath.Join(acmeWeb, "ts", "crate.ts")).CombinedOutput()
 	require.NoError(t, err, string(bs))
 	var js string

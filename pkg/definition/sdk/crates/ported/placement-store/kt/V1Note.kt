@@ -8,6 +8,9 @@ fun v1Note(): String = defineComponent(
 	name = "note",
 	description = "",
 	alias = "",
+	annotations = obj(
+		"resource.oam.dev/placement" to "runtime",
+	),
 	params = decl(obj(
 		"message" to paramOf(oneOf("v1", stringType)).default("v1"),
 	)),

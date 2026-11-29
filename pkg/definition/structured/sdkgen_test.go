@@ -217,7 +217,7 @@ func tsDocs(t *testing.T, portedDir string, out map[string][]byte) {
 	files, err := filepath.Glob(filepath.Join(portedDir, "ts", "*.ts"))
 	require.NoError(t, err)
 	dir := t.TempDir()
-	bs, err := exec.Command(node, append([]string{tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--outDir", dir}, files...)...).CombinedOutput()
+	bs, err := exec.Command(node, append([]string{tsc, "--strict", "--target", "es2020", "--module", "commonjs", "--outDir", dir}, files...)...).CombinedOutput()
 	require.NoError(t, err, string(bs))
 	require.NoError(t, filepath.WalkDir(dir, func(p string, e fs.DirEntry, _ error) error {
 		if e.IsDir() || filepath.Base(filepath.Dir(p)) != "ts" || !strings.HasSuffix(p, ".js") || !strings.Contains(p, "ported") {

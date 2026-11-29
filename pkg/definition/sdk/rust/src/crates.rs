@@ -153,11 +153,19 @@ impl Addon<'_> {
 }
 
 fn data(obj: Value) -> String {
-    let s = to_json(&obj);
-    let b = s.as_bytes();
-    let built = (0..b.len().saturating_sub(2)).any(|i| b[i] == b'"' && b[i + 1] == b'$' && b[i + 2].is_ascii_lowercase());
-    assert!(!built, "a resource is data; one built from install parameters belongs in install");
-    s
+    assert!(plain(&obj), "a resource is data; one built from install parameters belongs in install");
+    to_json(&obj)
+}
+
+/// plain is a value of data alone: no SDK term, and no key starting with "$",
+/// which a document reads as one. A string is data whatever it holds.
+fn plain(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_) => true,
+        Value::List(xs) => xs.iter().all(plain),
+        Value::Obj(fs) => fs.iter().all(|(k, v)| !k.starts_with('$') && plain(v)),
+        _ => false,
+    }
 }
 
 fn quote(s: &str) -> String {

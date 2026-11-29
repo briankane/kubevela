@@ -1,0 +1,7 @@
+# Placed where the crate is, so the crate's placement shows on it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lines-marker
+data:
+  note: takes the crate's placement

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -481,6 +482,8 @@ func tsData(v *jsonVal, ind string) string {
 		return jsString(v.text)
 	case 'z':
 		return "null"
+	case 'n':
+		return jsNumber(v.text)
 	}
 	return v.text
 }
@@ -680,9 +683,7 @@ func ktData(v *jsonVal, ind string) string {
 	case 'z':
 		return "null"
 	case 'n':
-		if n, err := strconv.ParseInt(v.text, 10, 64); err == nil && (n > 1<<31-1 || n < -1<<31) {
-			return v.text + "L"
-		}
+		return ktNumber(v.text)
 	}
 	return v.text
 }
@@ -828,9 +829,37 @@ func decodeValue(dec *json.Decoder) (*jsonVal, error) {
 	case string:
 		return &jsonVal{kind: 's', text: t}, nil
 	case json.Number:
-		return &jsonVal{kind: 'n', text: t.String()}, nil
+		return &jsonVal{kind: 'n', text: numberText(t.String())}, nil
 	case bool:
 		return &jsonVal{kind: 'b', text: strconv.FormatBool(t)}, nil
 	}
 	return &jsonVal{kind: 'z'}, nil
+}
+
+// numberText is a JSON number written one way whichever language published
+// it: an integer as its digits, any other number in its shortest form, an
+// exponent lower case and free of a plus sign and leading zeros (1e-7, not
+// 1e-07, 1.0e-7 or 0.0000001).
+func numberText(n string) string {
+	if !strings.ContainsAny(n, ".eE") {
+		return n
+	}
+	f, err := strconv.ParseFloat(n, 64)
+	if err != nil {
+		return n
+	}
+	// Plain decimals between 1e-6 and 1e21, as encoding/json writes them.
+	if a := math.Abs(f); a == 0 || (a >= 1e-6 && a < 1e21) {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	out := strconv.FormatFloat(f, 'e', -1, 64)
+	i := strings.IndexByte(out, 'e')
+	if i < 0 {
+		return out
+	}
+	exp, sign := out[i+1:], ""
+	if exp[0] == '-' {
+		sign = "-"
+	}
+	return out[:i] + "e" + sign + strings.TrimLeft(exp[1:], "0")
 }

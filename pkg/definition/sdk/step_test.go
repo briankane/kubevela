@@ -69,7 +69,7 @@ func typescript(t *testing.T) (node, tsc string) {
 // do not compile.
 func TestTypedWorkflowStep(t *testing.T) {
 	node, tsc := typescript(t)
-	args := []string{tsc, "--strict", "--target", "es2019", "--module", "commonjs"}
+	args := []string{tsc, "--strict", "--target", "es2020", "--module", "commonjs"}
 
 	bs, err := exec.Command(node, append(args, "--noEmit", "testdata/step-mistakes.ts")...).CombinedOutput()
 	require.NoError(t, err, "a mistake compiled:\n%s", bs)

@@ -82,5 +82,29 @@ path = "placement-flat/rs/main.rs"
 name = "placement-store"
 path = "placement-store/rs/main.rs"
 
+[[bin]]
+name = "dollar-data"
+path = "dollar-data/rs/main.rs"
+
+[[bin]]
+name = "keywords"
+path = "keywords/rs/main.rs"
+
+[[bin]]
+name = "lines"
+path = "lines/rs/main.rs"
+
+[[bin]]
+name = "long-names-for-the-kubernetes-limits"
+path = "long-names-for-the-kubernetes-limits/rs/main.rs"
+
+[[bin]]
+name = "numbers"
+path = "numbers/rs/main.rs"
+
+[[bin]]
+name = "text"
+path = "text/rs/main.rs"
+
 [dependencies]
 vela-definitions = { path = "../../rust" }

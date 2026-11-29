@@ -10,6 +10,9 @@ export const v1Note = defineComponent({
 	name: "note",
 	description: "",
 	alias: "",
+	annotations: {
+		"resource.oam.dev/placement": "runtime",
+	},
 	params: decl({
 		"message": paramOf(oneOf("v1", stringType)).default("v1"),
 	}),

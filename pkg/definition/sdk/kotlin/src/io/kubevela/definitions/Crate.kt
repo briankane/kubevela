@@ -89,9 +89,15 @@ class Addon(val name: String, val version: String, val description: String, val 
 }
 
 private fun data(obj: Map<String, Any?>): String {
-    val s = toJson(obj)
-    require(!Regex("\"\\$[a-z]").containsMatchIn(s)) { "a resource is data; one built from install parameters belongs in install" }
-    return s
+    require(plain(obj)) { "a resource is data; one built from install parameters belongs in install" }
+    return toJson(obj)
+}
+
+/** plain is whether v is data alone: no key starting with "$", which a document reads as an SDK term. A string is data whatever it holds. */
+private fun plain(v: Any?): Boolean = when (v) {
+    is Map<*, *> -> v.all { (k, e) -> !(k as String).startsWith("$") && plain(e) }
+    is List<*> -> v.all(::plain)
+    else -> v == null || v is String || v is Number || v is Boolean
 }
 
 private fun jsonObj(vararg fields: Pair<String, String?>): String =

@@ -7,11 +7,21 @@ import json
 from typing import Any, Dict, List, Optional
 
 
+def _plain(v: Any) -> bool:
+    """Whether v is data alone: no key starting with "$", which a document
+    reads as an SDK term. A string is data whatever it holds."""
+    if isinstance(v, dict):
+        return all(not k.startswith("$") and _plain(e) for k, e in v.items())
+    if isinstance(v, list):
+        return all(_plain(e) for e in v)
+    return True
+
+
 def _data(obj: Any) -> Any:
-    s = json.dumps(obj)
-    if '"$' in s:
+    plain = json.loads(json.dumps(obj))
+    if not _plain(plain):
         raise ValueError("a resource is data; one built from install parameters belongs in install")
-    return json.loads(s)
+    return plain
 
 
 class Line:

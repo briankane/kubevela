@@ -19,6 +19,7 @@ package structured
 import (
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"regexp"
 	"slices"
 	"sort"
@@ -735,6 +736,7 @@ func jsString(s string) string {
 // ---- TypeScript
 
 var tsLang = lang{
+	num:      jsNumber,
 	comment:  "//",
 	str:      jsString,
 	null:     "null",
@@ -929,9 +931,10 @@ func emitTS(d *sdkDef) (string, error) {
 // and the types, schemas and operators it uses.
 func tsImports(used map[string]bool, code string) []string {
 	names := map[string]bool{"context": true, "paramRefs": true}
+	code = tsCodeOnly(code)
 	for _, n := range []string{"all", "and", "call", "cue", "decl", "eq", "If", "Let",
 		"ne", "not", "or", "rawParam", "t"} {
-		if regexp.MustCompile(`\b` + n + `[(.]`).MatchString(code) {
+		if regexp.MustCompile(`(^|[^.\w$])` + n + `[(.]`).MatchString(code) {
 			names[n] = true
 		}
 	}
@@ -941,6 +944,39 @@ func tsImports(used map[string]bool, code string) []string {
 	out := sortedSet(names)
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
 	return out
+}
+
+// tsCodeOnly is TypeScript source with its comments and string literals
+// blanked, so a name is found only where the code uses it.
+func tsCodeOnly(src string) string {
+	var b strings.Builder
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		switch {
+		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			b.WriteByte('\n')
+		case c == '/' && i+1 < len(src) && src[i+1] == '*':
+			end := strings.Index(src[i+2:], "*/")
+			if end < 0 {
+				return b.String()
+			}
+			i += end + 3
+			b.WriteByte(' ')
+		case c == '"' || c == '\'' || c == '`':
+			for i++; i < len(src) && src[i] != c; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+			}
+			b.WriteString(`""`)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 const tsKeywords = `break case catch class const continue debugger default delete do else enum export extends false finally
@@ -1560,4 +1596,16 @@ func returnsField(t *genType, name string) *genField {
 		}
 	}
 	return nil
+}
+
+// jsNumber is a number literal JavaScript reads exactly: an integer past
+// 2^53 as a BigInt.
+func jsNumber(n string) string {
+	if strings.ContainsAny(n, ".eE") {
+		return n
+	}
+	if i, ok := new(big.Int).SetString(n, 10); ok && new(big.Int).Abs(i).Cmp(big.NewInt(1<<53-1)) > 0 {
+		return n + "n"
+	}
+	return n
 }

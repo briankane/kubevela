@@ -132,7 +132,7 @@ console.log(define({
 		}
 		compile := func(app string) ([]byte, error) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "use.ts"), []byte(use(app)), 0o600))
-			return exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--outDir", outDir,
+			return exec.Command(node, tsc, "--strict", "--target", "es2020", "--module", "commonjs", "--outDir", outDir,
 				filepath.Join(dir, "use.ts")).CombinedOutput()
 		}
 		out, err := compile("ap")

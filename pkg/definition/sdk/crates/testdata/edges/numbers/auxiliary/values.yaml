@@ -1,0 +1,14 @@
+apiVersion: kit.example.com/v1
+kind: Numbers
+metadata:
+  name: numbers-values
+spec:
+  big: 9007199254740993
+  max: 9223372036854775807
+  negative: -42
+  zero: 0
+  half: 0.5
+  tiny: 1.0e-07
+  float: 3.14159
+  wholeFloat: 2.0
+  list: [1, -1, 1.5, 9007199254740993]

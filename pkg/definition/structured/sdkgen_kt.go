@@ -69,13 +69,7 @@ var ktLang = lang{
 	kindFunc: func(k kubeKind) string { return kindFunc(k, false) },
 	attrName: lowerCamel,
 	label:    func(n string) string { return strings.ToLower(n[:1]) + n[1:] },
-	// An integer past Int's range is a Long.
-	num: func(n string) string {
-		if i, err := strconv.ParseInt(n, 10, 64); err == nil && (i > math.MaxInt32 || i < math.MinInt32) {
-			return n + "L"
-		}
-		return n
-	},
+	num:      ktNumber,
 }
 
 func init() {
@@ -246,4 +240,19 @@ func ktLiteral(l lang, name string, t *genType, o gObj, ind, of string) string {
 	}
 	b.WriteString(ind + ")")
 	return b.String()
+}
+
+// ktNumber is a number literal Kotlin reads exactly: an integer past Int's
+// range is a Long, and the least Long, whose digits alone overflow, is named.
+func ktNumber(n string) string {
+	i, err := strconv.ParseInt(n, 10, 64)
+	switch {
+	case err != nil:
+		return n
+	case i == math.MinInt64:
+		return "Long.MIN_VALUE"
+	case i > math.MaxInt32 || i < math.MinInt32:
+		return n + "L"
+	}
+	return n
 }

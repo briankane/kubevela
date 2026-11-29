@@ -1,3 +1,4 @@
+import { jsonMarked, parseExact, stringify } from "./typed";
 // A crate as it is published: its install parameters and its API lines,
 // each holding definitions, packages and resources. Every member is a
 // document of its own; publish is the crate document vela crate publish reads.
@@ -13,7 +14,7 @@ export class Crate {
 
   /** install sets the install parameters: a component whose params an install sets, as its define result. */
   install(doc: string): this {
-    this.installDoc = JSON.parse(doc);
+    this.installDoc = parseExact(doc);
     return this;
   }
 
@@ -51,7 +52,7 @@ export class Crate {
 
   /** publish is the crate document as JSON. */
   publish(): string {
-    return JSON.stringify(this.document());
+    return stringify(this.document());
   }
 }
 
@@ -68,7 +69,7 @@ export class Line {
 
   /** definition adds a component, trait, policy or workflow step, as its define result. */
   definition(doc: string): this {
-    this.definitions.push(JSON.parse(doc));
+    this.definitions.push(parseExact(doc));
     return this;
   }
 
@@ -99,7 +100,7 @@ export class Line {
   /** enabledWhen installs the line while a source's output holds enabled: true, read live; once it stops
    * holding, an installed line stays, deprecated. */
   enabledWhen(doc: string): this {
-    this.when = JSON.parse(doc);
+    this.when = parseExact(doc);
     return this;
   }
 
@@ -120,12 +121,19 @@ export class Addon {
 
   /** publish is the addon document as JSON. */
   publish(): string {
-    return JSON.stringify({ addon: this.name, version: this.version, description: this.description, crates: this.crates.map((c) => c.document()) });
+    return stringify({ addon: this.name, version: this.version, description: this.description, crates: this.crates.map((c) => c.document()) });
   }
 }
 
+/** plain is whether v is data alone: no key starting with "$", which a document reads as an SDK term. A string is data whatever it holds. */
+function plain(v: unknown): boolean {
+  if (Array.isArray(v)) return v.every(plain);
+  if (v !== null && typeof v === "object") return Object.entries(v).every(([k, e]) => !k.startsWith("$") && plain(e));
+  return true;
+}
+
 function data(obj: object): unknown {
-  const s = JSON.stringify(obj);
-  if (/"\$[a-z]/.test(s)) throw new Error("a resource is data; one built from install parameters belongs in install");
-  return JSON.parse(s);
+  const v = parseExact(jsonMarked(obj));
+  if (!plain(v)) throw new Error("a resource is data; one built from install parameters belongs in install");
+  return v;
 }

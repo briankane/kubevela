@@ -7,6 +7,9 @@ pub fn v1_note() -> String {
 		name: "note",
 		description: "".into(),
 		alias: "".into(),
+		annotations: obj! {
+			"resource.oam.dev/placement" => "runtime",
+		}.into(),
 		params: decl(obj! {
 			"message" => param_of(one_of!("v1", string_type())).default("v1"),
 		}).into(),

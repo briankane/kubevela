@@ -28,6 +28,9 @@ func V1Note() ([]byte, error) {
 		Name:        "note",
 		Description: "",
 		Alias:       "",
+		Annotations: sdk.Obj{
+			{"resource.oam.dev/placement", "runtime"},
+		},
 		Params: sdk.Decl(sdk.Obj{
 			{"message", sdk.ParamOf(sdk.OneOf("v1", sdk.StringType)).Default("v1")},
 		}),

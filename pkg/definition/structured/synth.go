@@ -423,8 +423,10 @@ func detailsProgram(program, path string) string {
 		"$vela_details: $vela_program._def." + path + "\n$vela_details\n"
 }
 
+// label is name as a field label: quoted unless it is an identifier, and
+// quoted when it is true, false or null, which CUE reads bare as a literal.
 func label(name string) string {
-	if ast.IsValidIdent(name) && !strings.HasPrefix(name, "#") && !strings.HasPrefix(name, "_") {
+	if ast.IsValidIdent(name) && !strings.HasPrefix(name, "#") && !strings.HasPrefix(name, "_") && name != "true" && name != "false" && name != "null" {
 		return name
 	}
 	return literal.String.Quote(name)

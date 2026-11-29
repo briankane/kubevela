@@ -10,6 +10,9 @@ v1_note = define_component(
 	"note",
 	description="",
 	alias="",
+	annotations={
+		"resource.oam.dev/placement": "runtime",
+	},
 	params=decl({
 		"message": param_of(one_of("v1", string_type)).default("v1"),
 	}),

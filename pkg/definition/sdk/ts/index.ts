@@ -2,6 +2,7 @@
 // vela/definition schema; these are the few helpers they need. Logic stays
 // CUE: cue() and param() are CUE expressions, published as {"$cue": source}.
 import { Cue } from "./types";
+import { stringify } from "./typed";
 export * from "./types";
 
 /** cue is CUE source, an expression or a type. Its type is what the caller
@@ -29,5 +30,5 @@ export const ctx = {
 
 /** publish is the document the engine reads a definition of a kind from. */
 export function publish(kind: string, name: string, spec: unknown, opts: { imports?: string[]; helpers?: string } = {}): string {
-  return JSON.stringify({ kind, name, imports: opts.imports, helpers: opts.helpers, spec });
+  return stringify({ kind, name, imports: opts.imports, helpers: opts.helpers, spec });
 }

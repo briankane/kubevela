@@ -284,7 +284,7 @@ func tsDocument(t *testing.T, file string) []byte {
 		return nil
 	}
 	out := t.TempDir()
-	bs, err := exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--outDir", out, file).CombinedOutput()
+	bs, err := exec.Command(node, tsc, "--strict", "--target", "es2020", "--module", "commonjs", "--outDir", out, file).CombinedOutput()
 	require.NoError(t, err, string(bs))
 	js := ""
 	base := strings.TrimSuffix(filepath.Base(file), ".ts") + ".js"
@@ -422,7 +422,7 @@ func TestDefinitionsV2Typed(t *testing.T) {
 		t.Skip("no node or TypeScript compiler (set TSC)")
 	}
 	// Every line marked @ts-expect-error must be an error, or tsc fails.
-	bs, err := exec.Command(node, tsc, "--noEmit", "--strict", "--target", "es2019", "--module", "commonjs", "testdata/v2/web/mistakes.ts").CombinedOutput()
+	bs, err := exec.Command(node, tsc, "--noEmit", "--strict", "--target", "es2020", "--module", "commonjs", "testdata/v2/web/mistakes.ts").CombinedOutput()
 	require.NoError(t, err, "a mistake compiled:\n%s", bs)
 
 	doc := tsDocument(t, "testdata/v2/web/web-typed.ts")

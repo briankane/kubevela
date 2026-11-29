@@ -144,7 +144,7 @@ func TestRefusalsTraceInEveryLanguage(t *testing.T) {
 			root, err := filepath.Abs(".")
 			require.NoError(t, err)
 			out := t.TempDir()
-			bs, err := exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--sourceMap",
+			bs, err := exec.Command(node, tsc, "--strict", "--target", "es2020", "--module", "commonjs", "--sourceMap",
 				"--rootDir", ".", "--sourceRoot", root, "--outDir", out, filepath.Join(dir, "main.ts")).CombinedOutput()
 			require.NoError(t, err, string(bs))
 			return exec.Command(node, "--enable-source-maps", filepath.Join(out, "testdata", "origins", "ts", "main.js"))

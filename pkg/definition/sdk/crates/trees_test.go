@@ -53,7 +53,7 @@ type treeCase struct {
 // many copies of it there are, keyed by where they sit.
 func treeCases(t *testing.T) []treeCase {
 	var dirs []string
-	for _, root := range []string{"../../../../test", "../../../../docs/examples"} {
+	for _, root := range []string{"../../../../test", "../../../../docs/examples", "testdata"} {
 		require.NoError(t, filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err == nil && d.Name() == "_crate.cue" {
 				dirs = append(dirs, filepath.Dir(p))
@@ -112,6 +112,11 @@ func treeBindings(t *testing.T) structured.Bindings {
 
 // decompiledTree is a crate document's code, by path under portedCrates.
 func decompiledTree(t *testing.T, key string, doc []byte, bindings structured.Bindings) map[string]string {
+	return decompiledUnder(t, portedCrates, key, doc, bindings)
+}
+
+// decompiledUnder is a crate document's code, by path under root.
+func decompiledUnder(t *testing.T, root, key string, doc []byte, bindings structured.Bindings) map[string]string {
 	code, err := structured.DecompileCrate(doc, bindings, structured.CrateLayout{Package: ktPackage(key), TSRoot: "../../../../ts"})
 	require.NoError(t, err, key)
 	require.Empty(t, code.Raw, "%s decompiles through the raw escape", key)
@@ -123,7 +128,7 @@ func decompiledTree(t *testing.T, key string, doc []byte, bindings structured.Bi
 			require.NoError(t, err, "%s/%s:\n%s", key, path, src)
 			src = string(bs)
 		}
-		out[filepath.Join(portedCrates, key, path)] = src
+		out[filepath.Join(root, key, path)] = src
 	}
 	return out
 }
@@ -232,7 +237,9 @@ func TestPortedCratesPublish(t *testing.T) {
 // identity and header rather than its logic.
 func installShape(t *testing.T, doc []byte) string {
 	var v any
-	require.NoError(t, json.Unmarshal([]byte(rendered(t, doc)), &v))
+	dec := json.NewDecoder(strings.NewReader(rendered(t, doc)))
+	dec.UseNumber()
+	require.NoError(t, dec.Decode(&v))
 	var walk func(any)
 	walk = func(x any) {
 		switch o := x.(type) {
@@ -285,17 +292,25 @@ func output(t *testing.T, cmd *exec.Cmd) []byte {
 }
 
 func goCrates(t *testing.T, cases []treeCase) map[string][]byte {
+	return goCratesIn(t, portedCrates, cases)
+}
+
+func goCratesIn(t *testing.T, root string, cases []treeCase) map[string][]byte {
 	bin := t.TempDir()
 	out := map[string][]byte{}
 	for _, c := range cases {
 		exe := filepath.Join(bin, c.key)
-		output(t, exec.Command("go", "build", "-o", exe, "./"+filepath.Join(portedCrates, c.key, "go")))
+		output(t, exec.Command("go", "build", "-o", exe, "./"+filepath.Join(root, c.key, "go")))
 		out[c.key] = output(t, exec.Command(exe))
 	}
 	return out
 }
 
 func tsCrates(t *testing.T, cases []treeCase) map[string][]byte {
+	return tsCratesIn(t, portedCrates, cases)
+}
+
+func tsCratesIn(t *testing.T, root string, cases []treeCase) map[string][]byte {
 	node, err := exec.LookPath("node")
 	tsc := os.Getenv("TSC")
 	if tsc == "" {
@@ -307,18 +322,22 @@ func tsCrates(t *testing.T, cases []treeCase) map[string][]byte {
 	}
 	var srcs []string
 	for _, c := range cases {
-		srcs = append(srcs, filepath.Join(portedCrates, c.key, "ts", "crate.ts"))
+		srcs = append(srcs, filepath.Join(root, c.key, "ts", "crate.ts"))
 	}
 	dir := t.TempDir()
-	output(t, exec.Command(node, append([]string{tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--rootDir", "..", "--outDir", dir}, srcs...)...))
+	output(t, exec.Command(node, append([]string{tsc, "--strict", "--target", "es2020", "--module", "commonjs", "--rootDir", "..", "--outDir", dir}, srcs...)...))
 	out := map[string][]byte{}
 	for _, c := range cases {
-		out[c.key] = output(t, exec.Command(node, filepath.Join(dir, "crates", portedCrates, c.key, "ts", "crate.js")))
+		out[c.key] = output(t, exec.Command(node, filepath.Join(dir, "crates", root, c.key, "ts", "crate.js")))
 	}
 	return out
 }
 
 func pyCrates(t *testing.T, cases []treeCase) map[string][]byte {
+	return pyCratesIn(t, portedCrates, cases)
+}
+
+func pyCratesIn(t *testing.T, root string, cases []treeCase) map[string][]byte {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Log("no python3: Python not checked")
@@ -328,7 +347,7 @@ func pyCrates(t *testing.T, cases []treeCase) map[string][]byte {
 	require.NoError(t, err)
 	out := map[string][]byte{}
 	for _, c := range cases {
-		cmd := exec.Command(python, filepath.Join(portedCrates, c.key, "py", "crate.py"))
+		cmd := exec.Command(python, filepath.Join(root, c.key, "py", "crate.py"))
 		cmd.Env = append(os.Environ(), "PYTHONPATH="+sdk, "PYTHONDONTWRITEBYTECODE=1")
 		out[c.key] = output(t, cmd)
 	}
@@ -336,41 +355,60 @@ func pyCrates(t *testing.T, cases []treeCase) map[string][]byte {
 }
 
 func ktCrates(t *testing.T, cases []treeCase) map[string][]byte {
+	return ktCratesIn(t, portedCrates, cases)
+}
+
+func ktCratesIn(t *testing.T, root string, cases []treeCase) map[string][]byte {
 	kotlinc, err := exec.LookPath("kotlinc")
 	if err != nil {
 		t.Log("no kotlinc: Kotlin not checked")
 		return nil
 	}
-	var srcs []string
-	for _, dir := range []string{"../kotlin/src", portedCrates} {
+	ktFiles := func(dir string) []string {
+		var out []string
 		require.NoError(t, filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
 			if strings.HasSuffix(p, ".kt") {
-				srcs = append(srcs, p)
+				out = append(out, p)
 			}
 			return err
 		}))
+		return out
 	}
-	jar := filepath.Join(t.TempDir(), "crates.jar")
-	output(t, exec.Command(kotlinc, append(srcs, "-nowarn", "-include-runtime", "-d", jar)...))
+	sdk := ktFiles("../kotlin/src")
 	java := "java"
 	if home := os.Getenv("JAVA_HOME"); home != "" {
 		java = filepath.Join(home, "bin", "java")
 	}
+	// Compiled a hundred crates at a time: kotlinc's memory grows with its
+	// sources, and a few hundred crates at once is more than it is given.
 	out := map[string][]byte{}
-	for _, c := range cases {
-		out[c.key] = output(t, exec.Command(java, "-cp", jar, ktPackage(c.key)+".CrateKt"))
+	for start := 0; start < len(cases); start += 100 {
+		batch := cases[start:min(start+100, len(cases))]
+		srcs := append([]string(nil), sdk...)
+		for _, c := range batch {
+			srcs = append(srcs, ktFiles(filepath.Join(root, c.key, "kt"))...)
+		}
+		jar := filepath.Join(t.TempDir(), "crates.jar")
+		output(t, exec.Command(kotlinc, append(srcs, "-nowarn", "-include-runtime", "-d", jar)...))
+		for _, c := range batch {
+			out[c.key] = output(t, exec.Command(java, "-cp", jar, ktPackage(c.key)+".CrateKt"))
+		}
 	}
 	return out
 }
 
 func rsCrates(t *testing.T, cases []treeCase) map[string][]byte {
+	return rsCratesIn(t, portedCrates, cases)
+}
+
+func rsCratesIn(t *testing.T, root string, cases []treeCase) map[string][]byte {
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Log("no cargo: Rust not checked")
 		return nil
 	}
 	target := t.TempDir()
-	build := exec.Command(cargo, "build", "-q", "--manifest-path", filepath.Join(portedCrates, "Cargo.toml"))
+	build := exec.Command(cargo, "build", "-q", "--manifest-path", filepath.Join(root, "Cargo.toml"))
 	build.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
 	output(t, build)
 	out := map[string][]byte{}

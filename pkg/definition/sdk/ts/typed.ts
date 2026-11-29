@@ -88,6 +88,40 @@ export type Ref<T> = Cue<T> &
   (NonNullable<T> extends boolean ? BoolOps : unknown) &
   Fields<NonNullable<T>>;
 
+/** stringify is JSON.stringify, with a BigInt written as its digits: an integer past 2^53 is published exactly. */
+export function stringify(v: unknown): string {
+  return jsonMarked(v).replace(/"\\u0001bigint:(-?\d+)"/g, "$1");
+}
+
+/** jsonMarked is v as JSON, with a BigInt as a string naming it, which stringify writes as its digits. */
+export function jsonMarked(v: unknown): string {
+  return JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? "\u0001bigint:" + x.toString() : x));
+}
+
+/** parseExact is JSON.parse, with an integer past 2^53 read as the string jsonMarked writes for a BigInt. */
+export function parseExact(text: string): unknown {
+  let out = "", inStr = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      out += c;
+      if (c === "\\") out += text[++i];
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') { inStr = true; out += c; continue; }
+    const m = /^-?\d+(?![.eE\d])/.exec(text.slice(i, i + 40));
+    if (m && (c === "-" || (c >= "0" && c <= "9"))) {
+      const n = m[0];
+      out += Number.isSafeInteger(Number(n)) ? n : `"\\u0001bigint:${n}"`;
+      i += n.length - 1;
+      continue;
+    }
+    out += c;
+  }
+  return JSON.parse(out);
+}
+
 /** cueOf is a value's CUE: a reference's expression, a list of values', a literal's JSON, or any other value as
  * its document between NULs, which FromJSON writes as CUE. */
 function cueOf(v: unknown): string {
@@ -96,12 +130,12 @@ function cueOf(v: unknown): string {
     const loops = v.some((x) => x instanceof Loop || x instanceof Conditional);
     const out = loops ? "\u0000" : `[${v.map(cueOf).join(", ")}]`;
     if (!out.includes("\u0000")) return out;
-    return "\u0000" + JSON.stringify(publishable(v)) + "\u0000";
+    return "\u0000" + stringify(publishable(v)) + "\u0000";
   }
   const src = v !== null && typeof v === "object" ? (v as Cue).$cue : undefined;
   if (typeof src === "string") return src;
-  if (v !== null && typeof v === "object") return "\u0000" + JSON.stringify(publishable(v)) + "\u0000";
-  return JSON.stringify(v);
+  if (v !== null && typeof v === "object") return "\u0000" + stringify(publishable(v)) + "\u0000";
+  return stringify(v);
 }
 
 function selector(path: string, key: string): string {
@@ -169,11 +203,11 @@ export class P<T, Optional extends boolean> {
   private with(d: Partial<Parameter>): this {
     return new P({ ...this.decl, ...d }) as this;
   }
-  private bound(op: string, n: number): this {
+  private bound(op: string, n: number | bigint): this {
     return this.with({ type: { $cue: `${this.decl.type.$cue} & ${op}${n}` } });
   }
-  min(n: number): this { return this.bound(">=", n); }
-  max(n: number): this { return this.bound("<=", n); }
+  min(n: number | bigint): this { return this.bound(">=", n); }
+  max(n: number | bigint): this { return this.bound("<=", n); }
   describe(description: string): this { return this.with({ description }); }
   /** default makes the parameter present with v unless a user sets it. */
   default(v: T | Cue<unknown>): P<T, Optional> { return this.with({ default: v as Expr<unknown> }) as P<T, Optional>; }
@@ -188,7 +222,7 @@ export const t = {
   number: () => new P<number, false>({ type: { $cue: "number" } }),
   bool: () => new P<boolean, false>({ type: { $cue: "bool" } }),
   enum: <V extends string>(...values: V[]) =>
-    new P<V, false>({ type: { $cue: values.map((v) => JSON.stringify(v)).join(" | ") } }),
+    new P<V, false>({ type: { $cue: values.map((v) => stringify(v)).join(" | ") } }),
   /** of is a parameter of a type KubeVela supplies, such as HTTPGetType. */
   of: <T>(type: Cue<T>) => new P<T, false>({ type: { $cue: type.$cue } }),
   /** cue is a parameter of a CUE type the SDK has no TypeScript type for. */
@@ -235,7 +269,7 @@ export function component<D, W extends object>(def: ComponentDef<D, W>): string 
   if (def.status) {
     spec.status = def.status(ref<W>("context.output"), ctx);
   }
-  return nameLoopVars(JSON.stringify({ kind: "component", name: def.name, spec: publishable(spec) }));
+  return nameLoopVars(stringify({ kind: "component", name: def.name, spec: publishable(spec) }));
 }
 
 /** publishable is v as JSON: references as {"$cue": ...}, and a field whose
@@ -364,7 +398,7 @@ export function step<D>(def: StepDef<D>): string {
   };
   def.run(def.params.refs, ref<WorkflowstepTemplateContext>("context"), task);
   const spec = { description: def.description, category: def.category, scope: def.scope, params: def.params.decl, run };
-  return nameLoopVars(JSON.stringify({ kind: "workflow-step", name: def.name, imports: [...imports].sort(), spec: publishable(spec) }));
+  return nameLoopVars(stringify({ kind: "workflow-step", name: def.name, imports: [...imports].sort(), spec: publishable(spec) }));
 }
 
 export type { Dyn };
@@ -639,7 +673,7 @@ export interface DefineDoc {
 
 /** define publishes a definition of any role as the document the engine reads. */
 export function define(d: DefineDoc): string {
-  return nameLoopVars(JSON.stringify(withOrigin({ kind: d.kind, name: d.name, imports: d.imports ?? [], helpers: typeof d.helpers === "object" ? publishable(d.helpers) : d.helpers ?? "", spec: publishable(d.spec) }, origin())));
+  return nameLoopVars(stringify(withOrigin({ kind: d.kind, name: d.name, imports: d.imports ?? [], helpers: typeof d.helpers === "object" ? publishable(d.helpers) : d.helpers ?? "", spec: publishable(d.spec) }, origin())));
 }
 
 /**
@@ -664,10 +698,10 @@ export class SchemaType {
   matches(re: string): SchemaType { return this.constrain("=~", re); }
   notMatches(re: string): SchemaType { return this.constrain("!~", re); }
   /** min and max bound a number inclusively, above and below exclusively. */
-  min(n: number): SchemaType { return this.constrain(">=", n); }
-  max(n: number): SchemaType { return this.constrain("<=", n); }
-  above(n: number): SchemaType { return this.constrain(">", n); }
-  below(n: number): SchemaType { return this.constrain("<", n); }
+  min(n: number | bigint): SchemaType { return this.constrain(">=", n); }
+  max(n: number | bigint): SchemaType { return this.constrain("<=", n); }
+  above(n: number | bigint): SchemaType { return this.constrain(">", n); }
+  below(n: number | bigint): SchemaType { return this.constrain("<", n); }
   /** notEqual excludes the value v. */
   notEqual(v: unknown): SchemaType { return this.constrain("!=", v); }
   private constrain(op: string, v: unknown): SchemaType { return new SchemaType({ $and: [this, { $cue: op + cueOf(v) }] }); }
@@ -723,7 +757,7 @@ export function open(o: unknown): SchemaType { return new SchemaType({ $open: o 
 
 /** enumType is one of values. */
 export function enumType(...values: string[]): SchemaType {
-  return new SchemaType({ $cue: values.map((v) => JSON.stringify(v)).join(" | ") });
+  return new SchemaType({ $cue: values.map((v) => stringify(v)).join(" | ") });
 }
 
 /** The definition package's schemas: a role, a parameter, a role's parameters and a status. */

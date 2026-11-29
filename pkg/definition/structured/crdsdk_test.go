@@ -88,7 +88,7 @@ func crdRun(t *testing.T, lang, code, use string) (doc []byte, out string, err e
 		outDir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "gen.ts"), []byte(code), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "use.ts"), []byte(use), 0o600))
-		b, err := exec.Command(node, tsc, "--strict", "--target", "es2019", "--module", "commonjs", "--outDir", outDir, filepath.Join(dir, "use.ts")).CombinedOutput()
+		b, err := exec.Command(node, tsc, "--strict", "--target", "es2020", "--module", "commonjs", "--outDir", outDir, filepath.Join(dir, "use.ts")).CombinedOutput()
 		if err != nil {
 			return nil, string(b), err
 		}
