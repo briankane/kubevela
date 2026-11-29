@@ -21,9 +21,15 @@ print(define_trait(
 		# The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 		Let("aliases"): p.hostAliases,
 		Let("existing"): or_else(ctx.output.spec.template.spec.hostAliases, []),
-		Let("existingIPs"): list_for(existing, lambda e: e.ip),
+		Let("existingIPs"): list_for(existing, lambda existing2: existing2.ip),
 	},
 	description="Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params=decl({
+		"hostAliases": param_of(list_type({
+	"ip": string_type,
+	"hostnames": list_type(string_type),
+})).describe("Specify the hostAliases to add"),
+	}),
 	podDisruptive=False,
 	appliesTo=[
 		"deployments.apps",
@@ -31,37 +37,30 @@ print(define_trait(
 		"daemonsets.apps",
 		"jobs.batch",
 	],
-	params=decl({
-		"hostAliases": param_of(list_type({
-	"ip": string_type,
-	"hostnames": list_type(string_type),
-})).describe("Specify the hostAliases to add"),
-	}),
-	errors=list_for(aliases, lambda a: only_if(a.ip.is_unset(), fmt("a host alias needs an ip: {}", strings.join(a.hostnames, ", ")))),
 	patch={
 		"spec": {
 			"template": {
 				"spec": {
 					"hostAliases": marked(list_.concat([
 						[
-							list_for(existing, lambda e: {
+							list_for(existing, lambda existing2: {
 									# a pod's alias may have no hostnames
-									Let("have"): or_else(e.hostnames, []),
-									Let("extra"): list_.concat(list_for(aliases, lambda a: only_if(eq(a.ip, e.ip), a.hostnames))),
-									"ip": e.ip,
+									Let("have"): or_else(existing2.hostnames, []),
+									Let("extra"): list_.concat(list_for(aliases, lambda aliase: only_if(eq(aliase.ip, existing2.ip), aliase.hostnames))),
+									"ip": existing2.ip,
 									"hostnames": list_.concat([
 										have,
 										[
-											list_for_kv(extra, lambda i, h: only_if(and_(not_(list_.contains(have, h)), not_(list_.contains(list_.slice(extra, 0, i), h))), h)),
+											list_for_kv(extra, lambda key_, extra2: only_if(and_(not_(list_.contains(have, extra2)), not_(list_.contains(list_.slice(extra, 0, key_), extra2))), extra2)),
 										],
 									]),
 								}),
 						],
 						[
-							list_for_kv(aliases, lambda i, a: only_if(and_(not_(list_.contains(existingIPs, a.ip)), not_(list_.contains(list_for(list_.slice(aliases, 0, i), lambda b: b.ip), a.ip))), {
-									Let("names"): list_.concat(list_for(aliases, lambda b: only_if(eq(b.ip, a.ip), b.hostnames))),
-									"ip": a.ip,
-									"hostnames": list_for_kv(names, lambda j, h: only_if(not_(list_.contains(list_.slice(names, 0, j), h)), h)),
+							list_for_kv(aliases, lambda key_, aliase: only_if(and_(not_(list_.contains(existingIPs, aliase.ip)), not_(list_.contains(list_for(list_.slice(aliases, 0, key_), lambda item: item.ip), aliase.ip))), {
+									Let("names"): list_.concat(list_for(aliases, lambda aliase2: only_if(eq(aliase2.ip, aliase.ip), aliase2.hostnames))),
+									"ip": aliase.ip,
+									"hostnames": list_for_kv(names, lambda key2, name: only_if(not_(list_.contains(list_.slice(names, 0, key2), name)), name)),
 								})),
 						],
 					])).patch_strategy("replace"),
@@ -69,4 +68,5 @@ print(define_trait(
 			},
 		},
 	},
+	errors=list_for(aliases, lambda aliase: only_if(aliase.ip.is_unset(), fmt("a host alias needs an ip: {}", strings.join(aliase.hostnames, ", ")))),
 ))

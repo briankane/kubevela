@@ -30,19 +30,19 @@ pub fn restart_workflow() -> String {
 			},
 		}.into_value()),
 		description: "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals".into(),
-		category: "Workflow Control".into(),
-		scope: "Application".into(),
 		params: decl(obj! {
 			"at" => param_of(string_type().matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$")).describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").optional(),
 			"after" => param_of(string_type().matches("^[0-9]+(s|m|h|d)$")).describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").optional(),
 			"every" => param_of(string_type().matches("^[0-9]+(s|m|h|d)$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 		}).into(),
+		category: "Workflow Control".into(),
+		scope: "Application".into(),
 		run: obj! {
 			paramCount => len(list_for(arr![
 				"at",
 				"after",
 				"every",
-			], |k| only_if(field!(at(params.clone(), k.clone()), "value").is_set(), 1))),
+			], |item| only_if(field!(at(params.clone(), item.clone()), "value").is_set(), 1))),
 			If(ne(paramCount.clone(), 1)) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {
 					message: as_val(fmt!("Exactly one of 'at', 'after', or 'every' parameters must be specified (found {})", paramCount.clone())),

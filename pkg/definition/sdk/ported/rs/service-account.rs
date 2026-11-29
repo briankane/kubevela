@@ -37,19 +37,19 @@ pub fn service_account() -> String {
 				"metadata" => obj! {
 					"name" => name.clone(),
 				},
-				"rules" => list_for(privileges_.clone(), |p_| obj! {
-						"verbs" => p_.get("verbs"),
-						If(p_.get("apiGroups").is_set()) => obj! {
-							"apiGroups" => p_.get("apiGroups"),
+				"rules" => list_for(privileges_.clone(), |privilege| obj! {
+						"verbs" => privilege.get("verbs"),
+						If(privilege.get("apiGroups").is_set()) => obj! {
+							"apiGroups" => privilege.get("apiGroups"),
 						},
-						If(p_.get("resources").is_set()) => obj! {
-							"resources" => p_.get("resources"),
+						If(privilege.get("resources").is_set()) => obj! {
+							"resources" => privilege.get("resources"),
 						},
-						If(p_.get("resourceNames").is_set()) => obj! {
-							"resourceNames" => p_.get("resourceNames"),
+						If(privilege.get("resourceNames").is_set()) => obj! {
+							"resourceNames" => privilege.get("resourceNames"),
 						},
-						If(p_.get("nonResourceURLs").is_set()) => obj! {
-							"nonResourceURLs" => p_.get("nonResourceURLs"),
+						If(privilege.get("nonResourceURLs").is_set()) => obj! {
+							"nonResourceURLs" => privilege.get("nonResourceURLs"),
 						},
 					}),
 			},
@@ -83,31 +83,15 @@ pub fn service_account() -> String {
 			Let("account") => p("name"),
 			Let("clusterName") => fmt!("{}:{}", ctx().get("namespace"), account_.clone()),
 			Let("granted") => one_of!(arr![]).default(p("privileges")),
-			Let("cluster") => list_for(granted.clone(), |p_| only_if(eq(p_.get("scope"), "cluster"), p_.clone())),
-			Let("namespaced") => list_for(granted.clone(), |p_| only_if(eq(p_.get("scope"), "namespace"), p_.clone())),
+			Let("cluster") => list_for(granted.clone(), |granted2| only_if(eq(granted2.get("scope"), "cluster"), granted2.clone())),
+			Let("namespaced") => list_for(granted.clone(), |granted2| only_if(eq(granted2.get("scope"), "namespace"), granted2.clone())),
 		},
 		description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.".into(),
-		pod_disruptive: false.into(),
-		applies_to: arr![
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		].into(),
 		params: decl(obj! {
 			"name" => t::string().describe("Specify the name of ServiceAccount"),
 			"create" => t::bool().describe("Specify whether to create new ServiceAccount or not").default(false),
 			"privileges" => param_of(list_type(privileges.clone())).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 		}).into(),
-		patch: marked(obj! {
-			"spec" => obj! {
-				"template" => obj! {
-					"spec" => obj! {
-						"serviceAccountName" => p("name"),
-					},
-				},
-			},
-		}).patch_strategy("retainKeys").into(),
 		outputs: obj! {
 			"service-account" => obj! {
 				"when" => p("create"),
@@ -150,6 +134,22 @@ pub fn service_account() -> String {
 				}),
 			},
 		}.into(),
+		pod_disruptive: false.into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		].into(),
+		patch: marked(obj! {
+			"spec" => obj! {
+				"template" => obj! {
+					"spec" => obj! {
+						"serviceAccountName" => p("name"),
+					},
+				},
+			},
+		}).patch_strategy("retainKeys").into(),
 		..Default::default()
 	}
 	.publish()

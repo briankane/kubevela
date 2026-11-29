@@ -48,16 +48,16 @@ func VelaAddon() ([]byte, error) {
 		},
 		With:        []any{liveStatus},
 		Description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Name of the addon, as `vela addon list` reports it")},
+			{"namespace", sdk.String().Describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").Default("vela-system")},
+		}),
 		Schema: sdk.Obj{
 			{"installed", sdk.BoolType},
 			{"running", sdk.BoolType},
 			{"app", sdk.StringType},
 			{"namespace", sdk.StringType},
 		},
-		Params: sdk.Decl(sdk.Obj{
-			{"name", sdk.String().Describe("Name of the addon, as `vela addon list` reports it")},
-			{"namespace", sdk.String().Describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").Default("vela-system")},
-		}),
 		Run: sdk.Obj{
 			// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
 			{addonNamespace, sdk.Fmt("%v", sdk.P("namespace"))},

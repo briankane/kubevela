@@ -16,8 +16,6 @@ print(define_workflow_step(
 	"export-service",
 	imports=["vela/kube", "vela/op"],
 	description="Export service to clusters specified by topology.",
-	category="Application Delivery",
-	scope="Application",
 	params=decl({
 		"name": string().describe("Specify the name of the export destination").optional(),
 		"namespace": string().describe("Specify the namespace of the export destination").optional(),
@@ -26,6 +24,8 @@ print(define_workflow_step(
 		"targetPort": integer().describe("Specify the port to be export"),
 		"topology": string().describe("Specify the topology to export").optional(),
 	}),
+	category="Application Delivery",
+	scope="Application",
 	run={
 		"meta": {
 			"name": string_type.default(ctx.name),
@@ -78,11 +78,11 @@ print(define_workflow_step(
 			},
 		}),
 		"apply": {
-			**spread(obj_for(getPlacements.placements, lambda p_: {
-					**spread(obj_for(objects, lambda o: {
-							key(fmt("{}-{}", p_.cluster, o.kind)): call(KubeApply, KubeApplyParams(
-								value=o,
-								cluster=p_.cluster,
+			**spread(obj_for(getPlacements.placements, lambda placement: {
+					**spread(obj_for(objects, lambda object: {
+							key(fmt("{}-{}", placement.cluster, object.kind)): call(KubeApply, KubeApplyParams(
+								cluster=placement.cluster,
+								value=object,
 							)),
 						})),
 				})),

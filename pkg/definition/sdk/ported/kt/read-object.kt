@@ -9,7 +9,6 @@ fun readObject(): String = defineWorkflowStep(
 	name = "read-object",
 	imports = listOf("vela/kube"),
 	description = "Read Kubernetes objects from cluster for your workflow steps",
-	category = "Resource Management",
 	params = decl(obj(
 		"apiVersion" to t.string().describe("Specify the apiVersion of the object, defaults to 'core.oam.dev/v1beta1'").default("core.oam.dev/v1beta1"),
 		"kind" to t.string().describe("Specify the kind of the object, defaults to Application").default("Application"),
@@ -17,6 +16,7 @@ fun readObject(): String = defineWorkflowStep(
 		"namespace" to t.string().describe("The namespace of the resource you want to read").default("default"),
 		"cluster" to t.string().describe("The cluster you want to apply the resource to, default is the current control plane cluster").default(""),
 	)),
+	category = "Resource Management",
 	run = obj(
 		"output" to call(KubeRead, KubeReadParams(
 			cluster = p("cluster"),

@@ -26,7 +26,7 @@ pub fn crate_() -> String {
 				Let("st") => ctx().get(["output", "status"]),
 				Let("phase") => or_else(st.get("status"), ""),
 				Let("services") => or_else(st.get("services"), arr![]),
-				Let("unhealthy") => list_for(services.clone(), |s| only_if(not(s.get("healthy")), s.clone())),
+				Let("unhealthy") => list_for(services.clone(), |service| only_if(not(service.get("healthy")), service.clone())),
 				Let("first") => first_of!(only_if(gt(len(unhealthy.clone()), 0), only_if(field!(at(unhealthy.clone(), 0), "name").is_set(), field!(at(unhealthy.clone(), 0), "name"))), ""),
 				Let("reason") => first_of!(only_if(gt(len(unhealthy.clone()), 0), fmt!(" {} unhealthy", first.clone())), only_if(and(ne(phase.clone(), "running"), ne(phase.clone(), "")), fmt!(" {}", phase.clone())), ""),
 				"healthy" => and(eq(phase.clone(), "running"), eq(len(unhealthy.clone()), 0)),
@@ -81,16 +81,16 @@ pub fn crate_() -> String {
 			"install" => param_of(object_type()).describe("Values of the crate's install parameters").optional(),
 			"namespace" => param_of(any_type()).optional().removed("namespace is no longer accepted: a crate's definitions install into the namespace of the Application that installs it"),
 		}).into(),
-		workload: obj! {
-			"resource" => render.returns().application(),
-		}.into(),
 		// The members the crate's Application renders with install beside it.
 		outputs: obj! {
-			..obj_for_kv(render.returns().bootstrap(), |i, o| obj! {
-					key(fmt!("bootstrap-{}", i.clone())) => obj! {
-						"resource" => o.clone(),
+			..obj_for_kv(render.returns().bootstrap(), |key_, bootstrap2| obj! {
+					key(fmt!("bootstrap-{}", key_.clone())) => obj! {
+						"resource" => bootstrap2.clone(),
 					},
 				}),
+		}.into(),
+		workload: obj! {
+			"resource" => render.returns().application(),
 		}.into(),
 		..Default::default()
 	}

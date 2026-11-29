@@ -144,7 +144,6 @@ pub fn notification() -> String {
 			},
 		}.into_value()),
 		description: "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow.".into(),
-		category: "External Integration".into(),
 		params: decl(obj! {
 			"lark" => param_of(obj! {
 			"url" => marked(notifyURL.clone()).usage("Specify the the lark url, you can either sepcify it in value or use secretRef"),
@@ -225,6 +224,7 @@ pub fn notification() -> String {
 		}).describe("Please fulfill its from, to and content if you want to send email").optional(),
 			"timeout" => param_of(duration.clone()).describe("The timeout of the DingTalk, Lark and Slack notifications (Go duration string, e.g. \"30s\", \"2m\", \"500ms\"). Defaults to 3s when omitted; must be greater than 0 and at most the controller's maximum, 60s by default. Invalid values fail when the step runs. Email notifications do not use it.").optional(),
 		}).into(),
+		category: "External Integration".into(),
 		run: obj! {
 			Let("opts") => obj! {
 				If(p("timeout").is_set()) => obj! {

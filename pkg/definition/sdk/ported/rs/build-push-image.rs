@@ -24,8 +24,6 @@ pub fn build_push_image() -> String {
 		}.into_value()),
 		description: "Build and push image from git url".into(),
 		alias: "".into(),
-		attributes: obj! {}.into(),
-		category: "CI Integration".into(),
 		params: decl(obj! {
 			"kanikoExecutor" => t::string().describe("Specify the kaniko executor image, default to ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37").default("ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37"),
 			"context" => param_of(one_of!(git.clone(), string_type())).describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
@@ -45,6 +43,8 @@ pub fn build_push_image() -> String {
 		}).describe("Specify the credentials to access git and image registry").optional(),
 			"verbosity" => t::one_of(&["panic", "fatal", "error", "warn", "debug", "trace", "info"]).describe("Specify the verbosity level").default("info"),
 		}).into(),
+		attributes: obj! {}.into(),
+		category: "CI Integration".into(),
 		run: obj! {
 			Let("build") => p("context"),
 			Let("creds") => p("credentials"),
@@ -73,7 +73,7 @@ pub fn build_push_image() -> String {
 									fmt!("--destination={}", p("image")),
 									fmt!("--verbosity={}", p("verbosity")),
 									only_if(p("platform").is_set(), fmt!("--customPlatform={}", p("platform"))),
-									only_if(p("buildArgs").is_set(), list_for(p("buildArgs"), |arg| fmt!("--build-arg={}", arg.clone()))),
+									only_if(p("buildArgs").is_set(), list_for(p("buildArgs"), |buildArg| fmt!("--build-arg={}", buildArg.clone()))),
 								],
 								"image" => p("kanikoExecutor"),
 								"name" => "kaniko",

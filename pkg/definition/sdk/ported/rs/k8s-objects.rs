@@ -25,9 +25,9 @@ pub fn k8s_objects() -> String {
 					}),
 				},
 				"outputs" => obj! {
-					..only_if(p("objects").is_set(), obj_for_kv(p("objects"), |i, v| only_if(gt(i.clone(), 0), obj! {
-							key(fmt!("objects-{}", i.clone())) => obj! {
-								"resource" => v.clone(),
+					..only_if(p("objects").is_set(), obj_for_kv(p("objects"), |key_, object| only_if(gt(key_.clone(), 0), obj! {
+							key(fmt!("objects-{}", key_.clone())) => obj! {
+								"resource" => object.clone(),
 							},
 						}))),
 				},

@@ -23,8 +23,6 @@ fun request(): String = defineWorkflowStep(
 	),
 	description = "Send request to the url",
 	alias = "",
-	attributes = obj(),
-	category = "External Integration",
 	params = decl(obj(
 		"url" to t.string(),
 		"method" to t.enum("GET", "POST", "PUT", "DELETE").default("GET"),
@@ -41,6 +39,8 @@ fun request(): String = defineWorkflowStep(
 			"period" to marked(stringType.matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\$")).usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
 		)).describe("The rate limiter of the request").optional(),
 	)),
+	attributes = obj(),
+	category = "External Integration",
 	run = obj(
 		"req" to HttpHTTPDo.callWith(obj(
 			"method" to p("method"),
@@ -54,8 +54,8 @@ fun request(): String = defineWorkflowStep(
 					"timeout",
 					"headersFromSecret",
 					"ratelimiter",
-				), { f -> onlyIf(field(at(params, f), "value").isSet(), obj(
-						key(f) to field(at(params, f), "value"),
+				), { item -> onlyIf(field(at(params, item), "value").isSet(), obj(
+						key(item) to field(at(params, item), "value"),
 					)) })),
 			),
 		)),

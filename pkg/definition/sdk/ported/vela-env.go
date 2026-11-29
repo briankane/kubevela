@@ -33,6 +33,7 @@ func VelaEnv() ([]byte, error) {
 		Name:        "vela-env",
 		Imports:     []string{"vela/kube"},
 		Description: "The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only.",
+		Params:      sdk.Decl(sdk.Obj{}),
 		Schema: sdk.Obj{
 			{"name", sdk.StringType},
 			{"namespace", sdk.StringType},
@@ -44,7 +45,6 @@ func VelaEnv() ([]byte, error) {
 			{"storageTTL", "5m"},
 			{"onStaleFailure", "use-stale"},
 		},
-		Params: sdk.Decl(sdk.Obj{}),
 		Run: sdk.Obj{
 			{ns, sdk.Call(source.KubeGet, source.KubeGetParams{
 				Resource: sdk.As[source.KubeGetParamsResource](sdk.NewNamespace(sdk.Obj{

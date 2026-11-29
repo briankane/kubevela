@@ -11,13 +11,13 @@ print(define_trait(
 	labels={
 		"ui-hidden": "true",
 	},
+	params=decl({
+		"operations": param_of(list_type(object_type)),
+	}),
 	podDisruptive=True,
 	appliesTo=[
 		"*",
 	],
-	params=decl({
-		"operations": param_of(list_type(object_type)),
-	}),
 	patch=marked({
 		"operations": p.operations,
 	}).patch_strategy("jsonPatch"),

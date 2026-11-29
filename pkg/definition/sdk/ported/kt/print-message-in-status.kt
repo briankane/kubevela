@@ -9,10 +9,10 @@ fun printMessageInStatus(): String = defineWorkflowStep(
 	name = "print-message-in-status",
 	imports = listOf("vela/builtin"),
 	description = "print message in workflow step status",
-	category = "Process Control",
 	params = decl(obj(
 		"message" to t.string(),
 	)),
+	category = "Process Control",
 	run = obj(
 		"msg" to call(BuiltinMessage, BuiltinMessageParams(
 			message = p("message"),

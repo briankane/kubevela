@@ -46,6 +46,12 @@ func GitFile() ([]byte, error) {
 			}},
 		},
 		Description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
+		Params: sdk.Decl(sdk.Obj{
+			{"registry", sdk.String().Describe("Name of a registry configured in this cluster")},
+			{"path", sdk.String().Describe("Path of the file within that registry")},
+			{"ref", sdk.String().Describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").Optional()},
+			{"required", sdk.Bool().Describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").Default(true)},
+		}),
 		Schema: sdk.Obj{
 			{"content", sdk.AnyType},
 			{"found", sdk.BoolType},
@@ -54,12 +60,6 @@ func GitFile() ([]byte, error) {
 			{"storageTTL", "30m"},
 			{"onStaleFailure", "use-stale"},
 		},
-		Params: sdk.Decl(sdk.Obj{
-			{"registry", sdk.String().Describe("Name of a registry configured in this cluster")},
-			{"path", sdk.String().Describe("Path of the file within that registry")},
-			{"ref", sdk.String().Describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").Optional()},
-			{"required", sdk.Bool().Describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").Default(true)},
-		}),
 		Run: sdk.Obj{
 			{file, source.RegistryReadFile.CallWith(sdk.Obj{
 				{"registry", sdk.P("registry")},

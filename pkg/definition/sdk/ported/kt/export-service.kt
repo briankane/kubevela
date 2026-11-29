@@ -13,8 +13,6 @@ fun exportService(): String = defineWorkflowStep(
 	name = "export-service",
 	imports = listOf("vela/kube", "vela/op"),
 	description = "Export service to clusters specified by topology.",
-	category = "Application Delivery",
-	scope = "Application",
 	params = decl(obj(
 		"name" to t.string().describe("Specify the name of the export destination").optional(),
 		"namespace" to t.string().describe("Specify the namespace of the export destination").optional(),
@@ -23,6 +21,8 @@ fun exportService(): String = defineWorkflowStep(
 		"targetPort" to t.int().describe("Specify the port to be export"),
 		"topology" to t.string().describe("Specify the topology to export").optional(),
 	)),
+	category = "Application Delivery",
+	scope = "Application",
 	run = obj(
 		"meta" to obj(
 			"name" to stringType.default(ctx["name"]),
@@ -75,11 +75,11 @@ fun exportService(): String = defineWorkflowStep(
 			),
 		)),
 		"apply" to obj(
-			spread(objFor(getPlacements["placements"], { p_ -> obj(
-					spread(objFor(objects, { o -> obj(
-							key(fmt("{}-{}", p_["cluster"], o["kind"])) to call(KubeApply, KubeApplyParams(
-								value = o,
-								cluster = p_["cluster"],
+			spread(objFor(getPlacements["placements"], { placement -> obj(
+					spread(objFor(objects, { object_ -> obj(
+							key(fmt("{}-{}", placement["cluster"], object_["kind"])) to call(KubeApply, KubeApplyParams(
+								cluster = placement["cluster"],
+								value = object_,
 							)),
 						) })),
 				) })),

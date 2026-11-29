@@ -28,7 +28,7 @@ fun crate(): String = defineComponent(
 			Let("st") to ctx["output", "status"],
 			Let("phase") to orElse(st["status"], ""),
 			Let("services") to orElse(st["services"], arr()),
-			Let("unhealthy") to listFor(services, { s -> onlyIf(not(s["healthy"]), s) }),
+			Let("unhealthy") to listFor(services, { service -> onlyIf(not(service["healthy"]), service) }),
 			Let("first") to firstOf(onlyIf(gt(len(unhealthy), 0), onlyIf(field(at(unhealthy, 0), "name").isSet(), field(at(unhealthy, 0), "name"))), ""),
 			Let("reason") to firstOf(onlyIf(gt(len(unhealthy), 0), fmt(" {} unhealthy", first)), onlyIf(and(ne(phase, "running"), ne(phase, "")), fmt(" {}", phase)), ""),
 			"healthy" to and(eq(phase, "running"), eq(len(unhealthy), 0)),
@@ -83,15 +83,15 @@ fun crate(): String = defineComponent(
 		"install" to paramOf(objectType).describe("Values of the crate's install parameters").optional(),
 		"namespace" to paramOf(anyType).optional().removed("namespace is no longer accepted: a crate's definitions install into the namespace of the Application that installs it"),
 	)),
-	workload = obj(
-		"resource" to render.returns().application,
-	),
 	// The members the crate's Application renders with install beside it.
 	outputs = obj(
-		spread(objForKV(render.returns().bootstrap, { i, o -> obj(
-				key(fmt("bootstrap-{}", i)) to obj(
-					"resource" to o,
+		spread(objForKV(render.returns().bootstrap, { key_, bootstrap2 -> obj(
+				key(fmt("bootstrap-{}", key_)) to obj(
+					"resource" to bootstrap2,
 				),
 			) })),
+	),
+	workload = obj(
+		"resource" to render.returns().application,
 	),
 )

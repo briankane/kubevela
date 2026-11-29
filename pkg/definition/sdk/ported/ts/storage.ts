@@ -60,51 +60,51 @@ console.log(defineTrait({
 		[Let("hostPaths")]: orElse(p.hostPath, []),
 		[Let("vols")]: list.concat([
 			[
-				listFor(pvcs, (v_) => ({
-						name: add("pvc-", v_.name),
+				listFor(pvcs, (pvc2) => ({
+						name: add("pvc-", pvc2.name),
 						persistentVolumeClaim: {
-							claimName: v_.name,
+							claimName: pvc2.name,
 						},
 					})),
 			],
 			[
-				listFor(configMaps, (v_) => onlyIf(v_.mountPath.isSet(), {
-						name: add("configmap-", v_.name),
+				listFor(configMaps, (configMap2) => onlyIf(configMap2.mountPath.isSet(), {
+						name: add("configmap-", configMap2.name),
 						configMap: {
-							defaultMode: v_.defaultMode,
-							name: v_.name,
-							[If(v_.items.isSet())]: {
-								items: v_.items,
+							defaultMode: configMap2.defaultMode,
+							name: configMap2.name,
+							[If(configMap2.items.isSet())]: {
+								items: configMap2.items,
 							},
 						},
 					})),
 			],
 			[
-				listFor(secrets, (v_) => onlyIf(v_.mountPath.isSet(), {
-						name: add("secret-", v_.name),
+				listFor(secrets, (secret2) => onlyIf(secret2.mountPath.isSet(), {
+						name: add("secret-", secret2.name),
 						secret: {
-							defaultMode: v_.defaultMode,
-							secretName: v_.name,
-							[If(v_.items.isSet())]: {
-								items: v_.items,
+							defaultMode: secret2.defaultMode,
+							secretName: secret2.name,
+							[If(secret2.items.isSet())]: {
+								items: secret2.items,
 							},
 						},
 					})),
 			],
 			[
-				listFor(emptyDirs, (v_) => ({
-						name: add("emptydir-", v_.name),
+				listFor(emptyDirs, (emptyDir2) => ({
+						name: add("emptydir-", emptyDir2.name),
 						emptyDir: {
-							medium: v_.medium,
+							medium: emptyDir2.medium,
 						},
 					})),
 			],
 			[
-				listFor(hostPaths, (v_) => ({
-						name: add("hostpath-", v_.name),
+				listFor(hostPaths, (hostPath2) => ({
+						name: add("hostpath-", hostPath2.name),
 						hostPath: {
-							path: v_.path,
-							type: v_.type,
+							path: hostPath2.path,
+							type: hostPath2.type,
 						},
 					})),
 			],
@@ -126,76 +126,76 @@ console.log(defineTrait({
 		},
 		[Let("mounts")]: list.concat([
 			[
-				listFor(pvcs, (v_) => onlyIf(eq(v_.volumeMode, "Filesystem"), mountOf.with({
+				listFor(pvcs, (pvc2) => onlyIf(eq(pvc2.volumeMode, "Filesystem"), mountOf.with({
 						[prefix]: "pvc-",
-						[v]: v_,
+						[v]: pvc2,
 					}))),
 			],
 			[
-				listFor(configMaps, (v_) => onlyIf(v_.mountPath.isSet(), mountOf.with({
+				listFor(configMaps, (configMap2) => onlyIf(configMap2.mountPath.isSet(), mountOf.with({
 						[prefix]: "configmap-",
-						[v]: v_,
+						[v]: configMap2,
 					}))),
 			],
 			[
-				listFor(secrets, (v_) => onlyIf(v_.mountPath.isSet(), mountOf.with({
+				listFor(secrets, (secret2) => onlyIf(secret2.mountPath.isSet(), mountOf.with({
 						[prefix]: "secret-",
-						[v]: v_,
+						[v]: secret2,
 					}))),
 			],
 			[
-				listFor(emptyDirs, (v_) => mountOf.with({
+				listFor(emptyDirs, (emptyDir2) => mountOf.with({
 						[prefix]: "emptydir-",
-						[v]: v_,
+						[v]: emptyDir2,
 					})),
 			],
 			[
-				listFor(hostPaths, (v_) => ({
-						name: add("hostpath-", v_.name),
-						mountPath: v_.mountPath,
+				listFor(hostPaths, (hostPath2) => ({
+						name: add("hostpath-", hostPath2.name),
+						mountPath: hostPath2.mountPath,
 					})),
 			],
 		]),
 		// Each key fed to an environment variable, as [name, source, key].
 		[Let("envKeys")]: list.concat([
 			[
-				listFor(configMaps, (v_) => onlyIf(v_.mountToEnv.isSet(), [
-						v_.mountToEnv.envName,
+				listFor(configMaps, (configMap2) => onlyIf(configMap2.mountToEnv.isSet(), [
+						configMap2.mountToEnv.envName,
 						"configMapKeyRef",
-						v_.name,
-						v_.mountToEnv.configMapKey,
+						configMap2.name,
+						configMap2.mountToEnv.configMapKey,
 					])),
 			],
 			[
-				listFor(configMaps, (v_) => onlyIf(v_.mountToEnvs.isSet(), thenFor(v_.mountToEnvs, (k) => [
-							k.envName,
+				listFor(configMaps, (configMap2) => onlyIf(configMap2.mountToEnvs.isSet(), thenFor(configMap2.mountToEnvs, (mountToEnv2) => [
+							mountToEnv2.envName,
 							"configMapKeyRef",
-							v_.name,
-							k.configMapKey,
+							configMap2.name,
+							mountToEnv2.configMapKey,
 						]))),
 			],
 			[
-				listFor(secrets, (v_) => onlyIf(v_.mountToEnv.isSet(), [
-						v_.mountToEnv.envName,
+				listFor(secrets, (secret2) => onlyIf(secret2.mountToEnv.isSet(), [
+						secret2.mountToEnv.envName,
 						"secretKeyRef",
-						v_.name,
-						v_.mountToEnv.secretKey,
+						secret2.name,
+						secret2.mountToEnv.secretKey,
 					])),
 			],
 			[
-				listFor(secrets, (v_) => onlyIf(v_.mountToEnvs.isSet(), thenFor(v_.mountToEnvs, (k) => [
-							k.envName,
+				listFor(secrets, (secret2) => onlyIf(secret2.mountToEnvs.isSet(), thenFor(secret2.mountToEnvs, (mountToEnv2) => [
+							mountToEnv2.envName,
 							"secretKeyRef",
-							v_.name,
-							k.secretKey,
+							secret2.name,
+							mountToEnv2.secretKey,
 						]))),
 			],
 		]),
-		[Let("devices")]: listFor(pvcs, (v_) => onlyIf(eq(v_.volumeMode, "Block"), {
-				name: add("pvc-", v_.name),
-				devicePath: v_.mountPath,
-				[If(v_.subPath.isSet())]: {
-					subPath: v_.subPath,
+		[Let("devices")]: listFor(pvcs, (pvc2) => onlyIf(eq(pvc2.volumeMode, "Block"), {
+				name: add("pvc-", pvc2.name),
+				devicePath: pvc2.mountPath,
+				[If(pvc2.subPath.isSet())]: {
+					subPath: pvc2.subPath,
 				},
 			})),
 	},
@@ -281,19 +281,82 @@ console.log(defineTrait({
 	type: oneOf("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
 })).describe("Declare host path type storage").optional(),
 	}),
+	outputs: {
+		...spread(objFor(pvcs, (pvc2) => onlyIf(eq(pvc2.mountOnly, false), {
+				[key(fmt`pvc-${pvc2.name}`)]: {
+					resource: persistentVolumeClaim({
+						metadata: {
+							name: pvc2.name,
+						},
+						spec: {
+							accessModes: pvc2.accessModes,
+							volumeMode: pvc2.volumeMode,
+							...spread(objFor([
+								"volumeName",
+								"storageClassName",
+								"dataSourceRef",
+								"dataSource",
+								"selector",
+							], (item) => onlyIf(at(pvc2, item).isSet(), {
+									[key(item)]: at(pvc2, item),
+								}))),
+							resources: {
+								requests: {
+									storage: orElse(pvc2.resources.requests.storage, "8Gi"),
+								},
+							},
+							[If(pvc2.resources.limits.storage.isSet())]: {
+								resources: {
+									limits: {
+										storage: pvc2.resources.limits.storage,
+									},
+								},
+							},
+						},
+					}),
+				},
+			}))),
+		...spread(objFor(configMaps, (configMap2) => onlyIf(eq(configMap2.mountOnly, false), {
+				[key(fmt`configmap-${configMap2.name}`)]: {
+					resource: configMap({
+						metadata: {
+							name: configMap2.name,
+						},
+						[If(configMap2.data.isSet())]: {
+							data: configMap2.data,
+						},
+					}),
+				},
+			}))),
+		...spread(objFor(secrets, (secret2) => onlyIf(eq(secret2.mountOnly, false), {
+				[key(fmt`secret-${secret2.name}`)]: {
+					resource: secret({
+						metadata: {
+							name: secret2.name,
+						},
+						...spread(objFor([
+							"data",
+							"stringData",
+						], (item) => onlyIf(at(secret2, item).isSet(), {
+								[key(item)]: at(secret2, item),
+							}))),
+					}),
+				},
+			}))),
+	},
 	patch: {
 		spec: {
 			template: {
 				spec: {
-					volumes: marked(listForKV(vols, (i, v_) => onlyIf(not(list.contains(listFor(list.slice(vols, 0, i), (w) => w.name), v_.name)), v_))).patchKey("name"),
+					volumes: marked(listForKV(vols, (key_, vol) => onlyIf(not(list.contains(listFor(list.slice(vols, 0, key_), (item) => item.name), vol.name)), vol))).patchKey("name"),
 					containers: [
 						{
-							env: marked(listFor(envKeys, (e) => ({
-									name: at(e, 0),
+							env: marked(listFor(envKeys, (envKey) => ({
+									name: at(envKey, 0),
 									valueFrom: {
-										[key(at(e, 1))]: {
-											name: at(e, 2),
-											key: at(e, 3),
+										[key(at(envKey, 1))]: {
+											name: at(envKey, 2),
+											key: at(envKey, 3),
 										},
 									},
 								}))).patchKey("name").patchStrategy("retainKeys"),
@@ -305,68 +368,5 @@ console.log(defineTrait({
 				},
 			},
 		},
-	},
-	outputs: {
-		...spread(objFor(pvcs, (v_) => onlyIf(eq(v_.mountOnly, false), {
-				[key(fmt`pvc-${v_.name}`)]: {
-					resource: persistentVolumeClaim({
-						metadata: {
-							name: v_.name,
-						},
-						spec: {
-							accessModes: v_.accessModes,
-							volumeMode: v_.volumeMode,
-							...spread(objFor([
-								"volumeName",
-								"storageClassName",
-								"dataSourceRef",
-								"dataSource",
-								"selector",
-							], (k) => onlyIf(at(v_, k).isSet(), {
-									[key(k)]: at(v_, k),
-								}))),
-							resources: {
-								requests: {
-									storage: orElse(v_.resources.requests.storage, "8Gi"),
-								},
-							},
-							[If(v_.resources.limits.storage.isSet())]: {
-								resources: {
-									limits: {
-										storage: v_.resources.limits.storage,
-									},
-								},
-							},
-						},
-					}),
-				},
-			}))),
-		...spread(objFor(configMaps, (v_) => onlyIf(eq(v_.mountOnly, false), {
-				[key(fmt`configmap-${v_.name}`)]: {
-					resource: configMap({
-						metadata: {
-							name: v_.name,
-						},
-						[If(v_.data.isSet())]: {
-							data: v_.data,
-						},
-					}),
-				},
-			}))),
-		...spread(objFor(secrets, (v_) => onlyIf(eq(v_.mountOnly, false), {
-				[key(fmt`secret-${v_.name}`)]: {
-					resource: secret({
-						metadata: {
-							name: v_.name,
-						},
-						...spread(objFor([
-							"data",
-							"stringData",
-						], (k) => onlyIf(at(v_, k).isSet(), {
-								[key(k)]: at(v_, k),
-							}))),
-					}),
-				},
-			}))),
 	},
 }));

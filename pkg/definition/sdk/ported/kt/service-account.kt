@@ -39,19 +39,19 @@ fun serviceAccount(): String = defineTrait(
 			"metadata" to obj(
 				"name" to name,
 			),
-			"rules" to listFor(privileges_, { p_ -> obj(
-					"verbs" to p_["verbs"],
-					If(p_["apiGroups"].isSet()) to obj(
-						"apiGroups" to p_["apiGroups"],
+			"rules" to listFor(privileges_, { privilege -> obj(
+					"verbs" to privilege["verbs"],
+					If(privilege["apiGroups"].isSet()) to obj(
+						"apiGroups" to privilege["apiGroups"],
 					),
-					If(p_["resources"].isSet()) to obj(
-						"resources" to p_["resources"],
+					If(privilege["resources"].isSet()) to obj(
+						"resources" to privilege["resources"],
 					),
-					If(p_["resourceNames"].isSet()) to obj(
-						"resourceNames" to p_["resourceNames"],
+					If(privilege["resourceNames"].isSet()) to obj(
+						"resourceNames" to privilege["resourceNames"],
 					),
-					If(p_["nonResourceURLs"].isSet()) to obj(
-						"nonResourceURLs" to p_["nonResourceURLs"],
+					If(privilege["nonResourceURLs"].isSet()) to obj(
+						"nonResourceURLs" to privilege["nonResourceURLs"],
 					),
 				) }),
 		),
@@ -85,31 +85,15 @@ fun serviceAccount(): String = defineTrait(
 		Let("account") to p("name"),
 		Let("clusterName") to fmt("{}:{}", ctx["namespace"], account_),
 		Let("granted") to oneOf(arr()).default(p("privileges")),
-		Let("cluster") to listFor(granted, { p_ -> onlyIf(eq(p_["scope"], "cluster"), p_) }),
-		Let("namespaced") to listFor(granted, { p_ -> onlyIf(eq(p_["scope"], "namespace"), p_) }),
+		Let("cluster") to listFor(granted, { granted2 -> onlyIf(eq(granted2["scope"], "cluster"), granted2) }),
+		Let("namespaced") to listFor(granted, { granted2 -> onlyIf(eq(granted2["scope"], "namespace"), granted2) }),
 	),
 	description = "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
-	podDisruptive = false,
-	appliesTo = arr(
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-		"jobs.batch",
-	),
 	params = decl(obj(
 		"name" to t.string().describe("Specify the name of ServiceAccount"),
 		"create" to t.bool().describe("Specify whether to create new ServiceAccount or not").default(false),
 		"privileges" to paramOf(listType(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	)),
-	patch = marked(obj(
-		"spec" to obj(
-			"template" to obj(
-				"spec" to obj(
-					"serviceAccountName" to p("name"),
-				),
-			),
-		),
-	)).patchStrategy("retainKeys"),
 	outputs = obj(
 		"service-account" to obj(
 			"when" to p("create"),
@@ -152,4 +136,20 @@ fun serviceAccount(): String = defineTrait(
 			)),
 		),
 	),
+	podDisruptive = false,
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	),
+	patch = marked(obj(
+		"spec" to obj(
+			"template" to obj(
+				"spec" to obj(
+					"serviceAccountName" to p("name"),
+				),
+			),
+		),
+	)).patchStrategy("retainKeys"),
 )

@@ -33,8 +33,8 @@ console.log(defineWorkflowStep({
 	run: {
 		components: oam.LoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		[loadedNames]: listForKV(components.returns().value, (name, _) => name),
-		[missingComponents]: listFor(p.components, (entry) => onlyIf(not(list.contains(loadedNames, entry.name)), entry.name)),
+		[loadedNames]: listForKV(components.returns().value, (key_, item) => key_),
+		[missingComponents]: listFor(p.components, (component) => onlyIf(not(list.contains(loadedNames, component.name)), component.name)),
 		[If(gt(len(missingComponents), 0))]: {
 			validateComponents: call(builtin.Fail, {
 				message: fmt`component(s) not found in application: ${strings.join(missingComponents, ", ")}`,
@@ -42,18 +42,18 @@ console.log(defineWorkflowStep({
 		},
 		[If(eq(len(missingComponents), 0))]: {
 			deploy: {
-				...spread(objForKV(components.returns().value, (name, comp) => ({
-						...spread(objFor(p.components, (entry) => onlyIf(eq(entry.name, name), {
-								[key(fmt`${name}`)]: {
+				...spread(objForKV(components.returns().value, (key_, item) => ({
+						...spread(objFor(p.components, (component) => onlyIf(eq(component.name, key_), {
+								[key(fmt`${key_}`)]: {
 									placements: call(multicluster.GetPlacementsFromTopologyPolicies, {
-										policies: entry.policies,
+										policies: component.policies,
 									}),
 									apply: {
-										...spread(objFor(placements.returns().placements, (p_) => ({
-												[key(fmt`${p_.cluster}-${p_.namespace}`)]: call(oam.ApplyComponent, {
-													value: comp,
-													cluster: p_.cluster,
-													namespace: p_.namespace,
+										...spread(objFor(placements.returns().placements, (placement) => ({
+												[key(fmt`${placement.cluster}-${placement.namespace}`)]: call(oam.ApplyComponent, {
+													cluster: placement.cluster,
+													namespace: placement.namespace,
+													value: item,
 												}),
 											}))),
 									},

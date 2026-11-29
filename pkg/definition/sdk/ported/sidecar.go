@@ -129,10 +129,10 @@ func Sidecar() ([]byte, error) {
 			{kind, "sidecar"},
 			{container, sdk.Obj{
 				{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
-					{"volumeMounts", sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+					{"volumeMounts", sdk.ListFor(sdk.P("volumes"), func(volume sdk.Dyn) any {
 						return sdk.Obj{
-							{"mountPath", v.Get("path")},
-							{"name", v.Get("name")},
+							{"mountPath", volume.Get("path")},
+							{"name", volume.Get("name")},
 						}
 					})},
 				}},

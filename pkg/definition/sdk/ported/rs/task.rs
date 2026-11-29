@@ -166,49 +166,49 @@ pub fn task() -> String {
 										"readinessProbe" => p("readinessProbe"),
 									},
 									If(p("volumes").is_set()) => obj! {
-										"volumeMounts" => list_for(p("volumes"), |v| obj! {
-												"mountPath" => v.get("mountPath"),
-												"name" => v.get("name"),
+										"volumeMounts" => list_for(p("volumes"), |volume| obj! {
+												"mountPath" => volume.get("mountPath"),
+												"name" => volume.get("name"),
 											}),
 									},
 								},
 							],
 							If(p("volumes").is_set()) => obj! {
-								"volumes" => list_for(p("volumes"), |v| obj! {
-										"name" => v.get("name"),
-										If(eq(v.get("type"), "pvc")) => obj! {
+								"volumes" => list_for(p("volumes"), |volume| obj! {
+										"name" => volume.get("name"),
+										If(eq(volume.get("type"), "pvc")) => obj! {
 											"persistentVolumeClaim" => obj! {
-												"claimName" => v.get("claimName"),
+												"claimName" => volume.get("claimName"),
 											},
 										},
-										If(eq(v.get("type"), "configMap")) => obj! {
+										If(eq(volume.get("type"), "configMap")) => obj! {
 											"configMap" => obj! {
-												"defaultMode" => v.get("defaultMode"),
-												"name" => v.get("cmName"),
-												If(v.get("items").is_set()) => obj! {
-													"items" => v.get("items"),
+												"defaultMode" => volume.get("defaultMode"),
+												"name" => volume.get("cmName"),
+												If(volume.get("items").is_set()) => obj! {
+													"items" => volume.get("items"),
 												},
 											},
 										},
-										If(eq(v.get("type"), "secret")) => obj! {
+										If(eq(volume.get("type"), "secret")) => obj! {
 											"secret" => obj! {
-												"defaultMode" => v.get("defaultMode"),
-												"secretName" => v.get("secretName"),
-												If(v.get("items").is_set()) => obj! {
-													"items" => v.get("items"),
+												"defaultMode" => volume.get("defaultMode"),
+												"secretName" => volume.get("secretName"),
+												If(volume.get("items").is_set()) => obj! {
+													"items" => volume.get("items"),
 												},
 											},
 										},
-										If(eq(v.get("type"), "emptyDir")) => obj! {
+										If(eq(volume.get("type"), "emptyDir")) => obj! {
 											"emptyDir" => obj! {
-												"medium" => v.get("medium"),
+												"medium" => volume.get("medium"),
 											},
 										},
 									}),
 							},
 							If(p("imagePullSecrets").is_set()) => obj! {
-								"imagePullSecrets" => list_for(p("imagePullSecrets"), |v| obj! {
-										"name" => v.clone(),
+								"imagePullSecrets" => list_for(p("imagePullSecrets"), |imagePullSecret| obj! {
+										"name" => imagePullSecret.clone(),
 									}),
 							},
 						},

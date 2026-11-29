@@ -58,78 +58,78 @@ func CronTask() ([]byte, error) {
 					"secret",
 					"emptyDir",
 					"hostPath",
-				}, func(kind sdk.Dyn) any {
-					return sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(sdk.At(vm, kind).IsSet(), sdk.ThenFor(sdk.At(vm, kind), func(v sdk.Dyn) any {
+				}, func(item sdk.Dyn) any {
+					return sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(sdk.At(vm, item).IsSet(), sdk.ThenFor(sdk.At(vm, item), func(item2 sdk.Dyn) any {
 						return sdk.Obj{
-							{"mountPath", v.Get("mountPath")},
-							{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
-								{"subPath", v.Get("subPath")},
+							{"mountPath", item2.Get("mountPath")},
+							{sdk.If(item2.Get("subPath").IsSet()), sdk.Obj{
+								{"subPath", item2.Get("subPath")},
 							}},
-							{sdk.If(v.Get("readOnly").IsSet()), sdk.Obj{
-								{"readOnly", v.Get("readOnly")},
+							{sdk.If(item2.Get("readOnly").IsSet()), sdk.Obj{
+								{"readOnly", item2.Get("readOnly")},
 							}},
-							{sdk.If(v.Get("mountPropagation").IsSet()), sdk.Obj{
-								{"mountPropagation", v.Get("mountPropagation")},
+							{sdk.If(item2.Get("mountPropagation").IsSet()), sdk.Obj{
+								{"mountPropagation", item2.Get("mountPropagation")},
 							}},
-							{"name", v.Get("name")},
+							{"name", item2.Get("name")},
 						}
 					})))
 				})},
 				{sdk.Let("volumesList"), sdk.Arr{
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("pvc").IsSet(), sdk.ListFor(vm.Get("pvc"), func(v sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("pvc").IsSet(), sdk.ListFor(vm.Get("pvc"), func(pvc2 sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", v.Get("name")},
+							{"name", pvc2.Get("name")},
 							{"persistentVolumeClaim", sdk.Obj{
-								{"claimName", v.Get("claimName")},
+								{"claimName", pvc2.Get("claimName")},
 							}},
 						}
 					}))),
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("configMap").IsSet(), sdk.ListFor(vm.Get("configMap"), func(v sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("configMap").IsSet(), sdk.ListFor(vm.Get("configMap"), func(configMap2 sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", v.Get("name")},
+							{"name", configMap2.Get("name")},
 							{"configMap", sdk.Obj{
-								{"defaultMode", v.Get("defaultMode")},
-								{"name", v.Get("cmName")},
-								{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-									{"items", v.Get("items")},
+								{"defaultMode", configMap2.Get("defaultMode")},
+								{"name", configMap2.Get("cmName")},
+								{sdk.If(configMap2.Get("items").IsSet()), sdk.Obj{
+									{"items", configMap2.Get("items")},
 								}},
 							}},
 						}
 					}))),
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("secret").IsSet(), sdk.ListFor(vm.Get("secret"), func(v sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("secret").IsSet(), sdk.ListFor(vm.Get("secret"), func(secret2 sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", v.Get("name")},
+							{"name", secret2.Get("name")},
 							{"secret", sdk.Obj{
-								{"defaultMode", v.Get("defaultMode")},
-								{"secretName", v.Get("secretName")},
-								{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-									{"items", v.Get("items")},
+								{"defaultMode", secret2.Get("defaultMode")},
+								{"secretName", secret2.Get("secretName")},
+								{sdk.If(secret2.Get("items").IsSet()), sdk.Obj{
+									{"items", secret2.Get("items")},
 								}},
 							}},
 						}
 					}))),
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("emptyDir").IsSet(), sdk.ListFor(vm.Get("emptyDir"), func(v sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("emptyDir").IsSet(), sdk.ListFor(vm.Get("emptyDir"), func(emptyDir2 sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", v.Get("name")},
+							{"name", emptyDir2.Get("name")},
 							{"emptyDir", sdk.Obj{
-								{"medium", v.Get("medium")},
+								{"medium", emptyDir2.Get("medium")},
 							}},
 						}
 					}))),
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("hostPath").IsSet(), sdk.ListFor(vm.Get("hostPath"), func(v sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("hostPath").IsSet(), sdk.ListFor(vm.Get("hostPath"), func(hostPath2 sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", v.Get("name")},
+							{"name", hostPath2.Get("name")},
 							{"hostPath", sdk.Obj{
-								{"path", v.Get("path")},
+								{"path", hostPath2.Get("path")},
 							}},
 						}
 					}))),
 				}},
 				// The first volume of each name wins.
-				{sdk.Let("podVolumes"), sdk.ListForKV(volumesList, func(i, vi sdk.Dyn) any {
-					return sdk.OnlyIf(sdk.Eq(sdk.Len(sdk.ListForKV(volumesList, func(j, vj sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vj.Get("name"), vi.Get("name"))), vj)
-					})), 0), vi)
+				{sdk.Let("podVolumes"), sdk.ListForKV(volumesList, func(key, volumesList2 sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Eq(sdk.Len(sdk.ListForKV(volumesList, func(key2, volumesList3 sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.And(sdk.Lt(key2, key), sdk.Eq(volumesList3.Get("name"), volumesList2.Get("name"))), volumesList3)
+					})), 0), volumesList2)
 				})},
 				{sdk.Let("legacy"), sdk.And(sdk.P("volumes").IsSet(), sdk.P("volumeMounts").IsUnset())},
 				{pod_, sdk.Obj{
@@ -180,10 +180,10 @@ func CronTask() ([]byte, error) {
 									}},
 								}},
 								{sdk.If(legacy), sdk.Obj{
-									{"volumeMounts", sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+									{"volumeMounts", sdk.ListFor(sdk.P("volumes"), func(volume sdk.Dyn) any {
 										return sdk.Obj{
-											{"mountPath", v.Get("mountPath")},
-											{"name", v.Get("name")},
+											{"mountPath", volume.Get("mountPath")},
+											{"name", volume.Get("name")},
 										}
 									})},
 								}},
@@ -199,42 +199,42 @@ func CronTask() ([]byte, error) {
 							},
 						}},
 						{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
-							{"imagePullSecrets", sdk.ListFor(sdk.P("imagePullSecrets"), func(v sdk.Dyn) any {
+							{"imagePullSecrets", sdk.ListFor(sdk.P("imagePullSecrets"), func(imagePullSecret sdk.Dyn) any {
 								return sdk.Obj{
-									{"name", v},
+									{"name", imagePullSecret},
 								}
 							})},
 						}},
 						{sdk.If(legacy), sdk.Obj{
-							{"volumes", sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+							{"volumes", sdk.ListFor(sdk.P("volumes"), func(volume sdk.Dyn) any {
 								return sdk.Obj{
-									{"name", v.Get("name")},
-									{sdk.If(sdk.Eq(v.Get("type"), "pvc")), sdk.Obj{
+									{"name", volume.Get("name")},
+									{sdk.If(sdk.Eq(volume.Get("type"), "pvc")), sdk.Obj{
 										{"persistentVolumeClaim", sdk.Obj{
-											{"claimName", v.Get("claimName")},
+											{"claimName", volume.Get("claimName")},
 										}},
 									}},
-									{sdk.If(sdk.Eq(v.Get("type"), "configMap")), sdk.Obj{
+									{sdk.If(sdk.Eq(volume.Get("type"), "configMap")), sdk.Obj{
 										{"configMap", sdk.Obj{
-											{"defaultMode", v.Get("defaultMode")},
-											{"name", v.Get("cmName")},
-											{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-												{"items", v.Get("items")},
+											{"defaultMode", volume.Get("defaultMode")},
+											{"name", volume.Get("cmName")},
+											{sdk.If(volume.Get("items").IsSet()), sdk.Obj{
+												{"items", volume.Get("items")},
 											}},
 										}},
 									}},
-									{sdk.If(sdk.Eq(v.Get("type"), "secret")), sdk.Obj{
+									{sdk.If(sdk.Eq(volume.Get("type"), "secret")), sdk.Obj{
 										{"secret", sdk.Obj{
-											{"defaultMode", v.Get("defaultMode")},
-											{"secretName", v.Get("secretName")},
-											{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-												{"items", v.Get("items")},
+											{"defaultMode", volume.Get("defaultMode")},
+											{"secretName", volume.Get("secretName")},
+											{sdk.If(volume.Get("items").IsSet()), sdk.Obj{
+												{"items", volume.Get("items")},
 											}},
 										}},
 									}},
-									{sdk.If(sdk.Eq(v.Get("type"), "emptyDir")), sdk.Obj{
+									{sdk.If(sdk.Eq(volume.Get("type"), "emptyDir")), sdk.Obj{
 										{"emptyDir", sdk.Obj{
-											{"medium", v.Get("medium")},
+											{"medium", volume.Get("medium")},
 										}},
 									}},
 								}
@@ -411,16 +411,34 @@ func CronTask() ([]byte, error) {
 				{"spec", sdk.Obj{
 					{"restartPolicy", sdk.P("restart")},
 					{sdk.If(sdk.P("hostAliases").IsSet()), sdk.Obj{
-						{"hostAliases", sdk.ListFor(sdk.P("hostAliases"), func(v sdk.Dyn) any {
+						{"hostAliases", sdk.ListFor(sdk.P("hostAliases"), func(hostAliase sdk.Dyn) any {
 							return sdk.Obj{
-								{"ip", v.Get("ip")},
-								{"hostnames", v.Get("hostnames")},
+								{"ip", hostAliase.Get("ip")},
+								{"hostnames", hostAliase.Get("hostnames")},
 							}
 						})},
 					}},
 				}},
 			}},
 		},
+		Description: "Describes cron jobs that run code or a script to completion.",
+		Params: sdk.Decl(sdk.Obj{
+			{"schedule", sdk.String().Describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron")},
+			{"startingDeadlineSeconds", sdk.Int().Describe("Specify deadline in seconds for starting the job if it misses scheduled").Optional()},
+			{"suspend", sdk.Bool().Describe("suspend subsequent executions").Default(false)},
+			{"concurrencyPolicy", sdk.Enum("Allow", "Forbid", "Replace").Describe("Specifies how to treat concurrent executions of a Job").Default("Allow")},
+			{"successfulJobsHistoryLimit", sdk.Int().Describe("The number of successful finished jobs to retain").Default(3)},
+			{"failedJobsHistoryLimit", sdk.Int().Describe("The number of failed finished jobs to retain").Default(1)},
+			{"count", sdk.Int().Describe("Specify number of tasks to run in parallel").Default(1).Short("c")},
+			{"restart", sdk.String().Describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").Default("Never")},
+			{"volumeMounts", sdk.ParamOf(volumeMounts).Optional()},
+			{"hostAliases", sdk.ParamOf(hostAliases).Describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").Optional()},
+			{"ttlSecondsAfterFinished", sdk.Int().Describe("Limits the lifetime of a Job that has finished").Optional()},
+			{"activeDeadlineSeconds", sdk.Int().Describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").Optional()},
+			{"backoffLimit", sdk.Int().Describe("The number of retries before marking this job failed").Default(6)},
+			{"livenessProbe", sdk.ParamOf(healthProbe).Optional()},
+			{"readinessProbe", sdk.ParamOf(healthProbe).Optional()},
+		}),
 		// The resource is a CronJob, checked field by field.
 		Workload: sdk.Obj{
 			{"resource", workload.K8sCronJob.With(sdk.Obj{
@@ -459,23 +477,5 @@ func CronTask() ([]byte, error) {
 			})},
 			{"type", "autodetects.core.oam.dev"},
 		},
-		Description: "Describes cron jobs that run code or a script to completion.",
-		Params: sdk.Decl(sdk.Obj{
-			{"schedule", sdk.String().Describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron")},
-			{"startingDeadlineSeconds", sdk.Int().Describe("Specify deadline in seconds for starting the job if it misses scheduled").Optional()},
-			{"suspend", sdk.Bool().Describe("suspend subsequent executions").Default(false)},
-			{"concurrencyPolicy", sdk.Enum("Allow", "Forbid", "Replace").Describe("Specifies how to treat concurrent executions of a Job").Default("Allow")},
-			{"successfulJobsHistoryLimit", sdk.Int().Describe("The number of successful finished jobs to retain").Default(3)},
-			{"failedJobsHistoryLimit", sdk.Int().Describe("The number of failed finished jobs to retain").Default(1)},
-			{"count", sdk.Int().Describe("Specify number of tasks to run in parallel").Default(1).Short("c")},
-			{"restart", sdk.String().Describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").Default("Never")},
-			{"volumeMounts", sdk.ParamOf(volumeMounts).Optional()},
-			{"hostAliases", sdk.ParamOf(hostAliases).Describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").Optional()},
-			{"ttlSecondsAfterFinished", sdk.Int().Describe("Limits the lifetime of a Job that has finished").Optional()},
-			{"activeDeadlineSeconds", sdk.Int().Describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").Optional()},
-			{"backoffLimit", sdk.Int().Describe("The number of retries before marking this job failed").Default(6)},
-			{"livenessProbe", sdk.ParamOf(healthProbe).Optional()},
-			{"readinessProbe", sdk.ParamOf(healthProbe).Optional()},
-		}),
 	}.Publish()
 }

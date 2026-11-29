@@ -12,11 +12,11 @@ fun cleanJobs(): String = defineWorkflowStep(
 	name = "clean-jobs",
 	imports = listOf("vela/kube"),
 	description = "clean applied jobs in the cluster",
-	category = "Resource Management",
 	params = decl(obj(
 		"labelselector" to paramOf(objectType).optional(),
 		"namespace" to t.string().defaultFrom(ctx["namespace"]),
 	)),
+	category = "Resource Management",
 	run = obj(
 		// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 		Let("targetNamespace") to fmt("{}", p("namespace")),

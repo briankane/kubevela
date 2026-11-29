@@ -28,6 +28,12 @@ print(define_source(
 		},
 	},
 	description="Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
+	params=decl({
+		"registry": string().describe("Name of a registry configured in this cluster"),
+		"path": string().describe("Path of the file within that registry"),
+		"ref": string().describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").optional(),
+		"required": boolean().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(True),
+	}),
 	schema={
 		"content": any_type,
 		"found": bool_type,
@@ -36,12 +42,6 @@ print(define_source(
 		"storageTTL": "30m",
 		"onStaleFailure": "use-stale",
 	},
-	params=decl({
-		"registry": string().describe("Name of a registry configured in this cluster"),
-		"path": string().describe("Path of the file within that registry"),
-		"ref": string().describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").optional(),
-		"required": boolean().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(True),
-	}),
 	run={
 		file: RegistryReadFile.call_with({
 			"registry": p.registry,

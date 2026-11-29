@@ -30,13 +30,6 @@ console.log(defineTrait({
 	labels: {
 		"ui-hidden": "true",
 	},
-	podDisruptive: true,
-	appliesTo: [
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-		"jobs.batch",
-	],
 	params: decl({
 		"port": t.int(),
 		"serviceType": t.string().default("deployment"),
@@ -113,6 +106,13 @@ console.log(defineTrait({
 			}),
 		},
 	},
+	podDisruptive: true,
+	appliesTo: [
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	],
 	// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
 	patch: {
 		metadata: {
@@ -146,9 +146,9 @@ console.log(defineTrait({
 									},
 								},
 								[If(p.persistentVolumeDirs.isSet())]: {
-									persistentVolumeDirs: listFor(p.persistentVolumeDirs, (v) => ({
-											path: v.path,
-											capacity: v.capacity,
+									persistentVolumeDirs: listFor(p.persistentVolumeDirs, (persistentVolumeDir) => ({
+											path: persistentVolumeDir.path,
+											capacity: persistentVolumeDir.capacity,
 										})),
 								},
 								command: {
@@ -165,9 +165,9 @@ console.log(defineTrait({
 									ignoreFilePattern: p.sync.ignoreFilePattern,
 								},
 								[If(p.env.isSet())]: {
-									env: listFor(p.env, (v) => ({
-											name: v.name,
-											value: v.value,
+									env: listFor(p.env, (env2) => ({
+											name: env2.name,
+											value: env2.value,
 										})),
 								},
 								portForward: oneOf([

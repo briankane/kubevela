@@ -49,6 +49,12 @@ pub fn vela_component() -> String {
 		}.into_value()),
 		with: vec![liveStatus.clone().into_value()],
 		description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.".into(),
+		params: decl(obj! {
+			"app" => t::string().describe("Name of the Application"),
+			"component" => t::string().describe("Name of the component within it"),
+			"namespace" => t::string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
+			"cluster" => t::string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
+		}).into(),
 		schema: obj! {
 			"name" => string_type(),
 			"healthy" => bool_type(),
@@ -64,12 +70,6 @@ pub fn vela_component() -> String {
 				"details" => map_type(string_type()),
 			}),
 		}.into(),
-		params: decl(obj! {
-			"app" => t::string().describe("Name of the Application"),
-			"component" => t::string().describe("Name of the component within it"),
-			"namespace" => t::string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
-			"cluster" => t::string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
-		}).into(),
 		run: obj! {
 			ns => one_of!(ctx().get("namespace")).default(p("namespace")),
 			app => call(KUBE_GET, KubeGetParams {
@@ -81,16 +81,16 @@ pub fn vela_component() -> String {
 			}),
 			cluster => one_of!("local").default(p("cluster")),
 			services => one_of!(arr![]).default(app.returns().0.get(["status", "services"])),
-			named => list_for(services.clone(), |s| only_if(eq(s.get("name"), p("component")), obj! {
+			named => list_for(services.clone(), |service2| only_if(eq(service2.get("name"), p("component")), obj! {
 					"cluster" => field!(clusterOf.clone().with(obj! {
-						service => s.clone(),
+						service => service2.clone(),
 					}), "out"),
-					"svc" => s.clone(),
+					"svc" => service2.clone(),
 				})),
-			matches_ => list_for(named.clone(), |p_| only_if(eq(p_.get("cluster"), cluster.clone()), p_.clone())),
+			matches_ => list_for(named.clone(), |named2| only_if(eq(named2.get("cluster"), cluster.clone()), named2.clone())),
 			"errs" => arr![
 				only_if(eq(len(named.clone()), 0), fmt!("application {}/{} reports no component {}", ns.clone(), p("app"), p("component"))),
-				only_if(and(gt(len(named.clone()), 0), eq(len(matches_.clone()), 0)), add(fmt!("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns.clone(), p("app"), cluster.clone()), strings::join(list_for(named.clone(), |p_| p_.get("cluster")), ", "))),
+				only_if(and(gt(len(named.clone()), 0), eq(len(matches_.clone()), 0)), add(fmt!("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns.clone(), p("app"), cluster.clone()), strings::join(list_for(named.clone(), |named2| named2.get("cluster")), ", "))),
 			],
 			svc => first_of!(only_if(gt(len(matches_.clone()), 0), field!(at(matches_.clone(), 0), "svc")), obj! {}),
 			traits => one_of!(arr![]).default(svc.get("traits")),
@@ -105,12 +105,12 @@ pub fn vela_component() -> String {
 				// Keyed by type, so where a component carries two traits of one type the first wins:
 				// the guard emits an entry only at the first index of its type.
 				"traits" => obj! {
-					..obj_for_kv(traits.clone(), |i, t_| only_if(eq(first_of!(list_for_kv(traits.clone(), |j, u| only_if(eq(u.get("type"), t_.get("type")), j.clone()))), i.clone()), obj! {
-							key(fmt!("{}", t_.get("type"))) => obj! {
-								"healthy" => t_.get("healthy"),
-								"pending" => one_of!(false).default(t_.get("pending")),
-								"message" => one_of!("").default(t_.get("message")),
-								"details" => one_of!(obj! {}).default(t_.get("details")),
+					..obj_for_kv(traits.clone(), |key_, trait_| only_if(eq(first_of!(list_for_kv(traits.clone(), |key2, trait2| only_if(eq(trait2.get("type"), trait_.get("type")), key2.clone()))), key_.clone()), obj! {
+							key(fmt!("{}", trait_.get("type"))) => obj! {
+								"healthy" => trait_.get("healthy"),
+								"pending" => one_of!(false).default(trait_.get("pending")),
+								"message" => one_of!("").default(trait_.get("message")),
+								"details" => one_of!(obj! {}).default(trait_.get("details")),
 							},
 						})),
 				},

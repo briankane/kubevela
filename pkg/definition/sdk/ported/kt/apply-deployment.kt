@@ -14,13 +14,13 @@ fun applyDeployment(): String = defineWorkflowStep(
 	imports = listOf("vela/builtin", "vela/kube"),
 	description = "Apply deployment with specified image and cmd.",
 	alias = "",
-	category = "Resource Management",
 	params = decl(obj(
 		"image" to t.string(),
 		"replicas" to t.int().default(1),
 		"cluster" to t.string().default(""),
 		"cmd" to t.list(t.string()).optional(),
 	)),
+	category = "Resource Management",
 	run = obj(
 		"output" to call(KubeApply.of(::DeploymentRef), KubeApplyParamsOf<Deployment>(
 			cluster = p("cluster"),

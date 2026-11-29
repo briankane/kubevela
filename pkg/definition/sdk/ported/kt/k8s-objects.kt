@@ -27,9 +27,9 @@ fun k8sObjects(): String = defineComponent(
 				)),
 			),
 			"outputs" to obj(
-				spread(onlyIf(p("objects").isSet(), objForKV(p("objects"), { i, v_ -> onlyIf(gt(i, 0), obj(
-						key(fmt("objects-{}", i)) to obj(
-							"resource" to v_,
+				spread(onlyIf(p("objects").isSet(), objForKV(p("objects"), { key_, object_ -> onlyIf(gt(key_, 0), obj(
+						key(fmt("objects-{}", key_)) to obj(
+							"resource" to object_,
 						),
 					)) }))),
 			),

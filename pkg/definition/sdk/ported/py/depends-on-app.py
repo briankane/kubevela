@@ -18,11 +18,11 @@ print(define_workflow_step(
 	"depends-on-app",
 	imports=["vela/builtin", "vela/kube"],
 	description="Wait for the specified Application to complete.",
-	category="Application Delivery",
 	params=decl({
 		"name": string().describe("Specify the name of the dependent Application"),
 		"namespace": string().describe("Specify the namespace of the dependent Application"),
 	}),
+	category="Application Delivery",
 	run={
 		"dependsOn": call(KubeRead, KubeReadParams(
 			value=application({

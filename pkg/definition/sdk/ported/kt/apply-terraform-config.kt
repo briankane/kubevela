@@ -21,8 +21,6 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 	),
 	description = "Apply terraform configuration in the step",
 	alias = "",
-	attributes = obj(),
-	category = "Terraform",
 	params = decl(obj(
 		"source" to paramOf(oneOf(closed(obj(
 			"hcl" to marked(stringType).usage("directly specify the hcl of the terraform configuration"),
@@ -38,6 +36,8 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 		"jobEnv" to paramOf(objectType).describe("the envs for job").optional(),
 		"forceDelete" to t.bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
 	)),
+	attributes = obj(),
+	category = "Terraform",
 	run = obj(
 		If(and(p("source")["hcl"].isUnset(), p("source")["remote"].isUnset())) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(
@@ -60,16 +60,16 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 						"path",
 						"remote",
 						"hcl",
-					), { f -> onlyIf(at(p("source"), f).isSet(), obj(
-							key(f) to at(p("source"), f),
+					), { item -> onlyIf(at(p("source"), item).isSet(), obj(
+							key(item) to at(p("source"), item),
 						)) })),
 					spread(objFor(arr(
 						"providerRef",
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
-					), { f -> onlyIf(field(at(params, f), "value").isSet(), obj(
-							key(f) to field(at(params, f), "value"),
+					), { item -> onlyIf(field(at(params, item), "value").isSet(), obj(
+							key(item) to field(at(params, item), "value"),
 						)) })),
 				),
 			)),

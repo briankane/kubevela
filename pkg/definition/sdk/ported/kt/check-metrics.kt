@@ -11,7 +11,6 @@ fun checkMetrics(): String = defineWorkflowStep(
 	name = "check-metrics",
 	imports = listOf("vela/builtin", "vela/metrics"),
 	description = "Verify application's metrics",
-	category = "Application Delivery",
 	labels = obj(
 		"catalog" to "Delivery",
 	),
@@ -22,13 +21,14 @@ fun checkMetrics(): String = defineWorkflowStep(
 		"duration" to t.string().describe("Duration defines the duration of time required for this step to be considered successful.").default("5m").optional(),
 		"failDuration" to t.string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 	)),
+	category = "Application Delivery",
 	run = obj(
 		"check" to call(MetricsPromCheck, MetricsPromCheckParams(
 			query = p("query"),
 			metricEndpoint = As<String>(orElse(p("metricEndpoint"), "http://prometheus-server.o11y-system.svc:9090")),
 			condition = p("condition"),
-			duration = As<String>(orElse(p("duration"), "5m")),
 			failDuration = As<String>(orElse(p("failDuration"), "2m")),
+			duration = As<String>(orElse(p("duration"), "5m")),
 		)),
 		"fail" to obj(
 			If(check.returns().failed.isSet()) to obj(

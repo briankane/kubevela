@@ -70,7 +70,6 @@ pub fn hpa() -> String {
 		}.into_value()),
 		with: vec![autoscaler.clone().into_value()],
 		description: "Configure k8s HPA for Deployment or Statefulsets".into(),
-		pod_disruptive: false.into(),
 		params: decl(obj! {
 			"cpu" => param_of(obj! {
 			"type" => marked(one_of!("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
@@ -117,15 +116,15 @@ pub fn hpa() -> String {
 									}),
 								},
 							}),
-							only_if(p("podCustomMetrics").is_set(), list_for(p("podCustomMetrics"), |m| obj! {
+							only_if(p("podCustomMetrics").is_set(), list_for(p("podCustomMetrics"), |podCustomMetric| obj! {
 									"type" => "Pods",
 									"pods" => obj! {
 										"metric" => obj! {
-											"name" => m.get("name"),
+											"name" => podCustomMetric.get("name"),
 										},
 										"target" => obj! {
 											"type" => "AverageValue",
-											"averageValue" => m.get("value"),
+											"averageValue" => podCustomMetric.get("value"),
 										},
 									},
 								})),
@@ -134,6 +133,7 @@ pub fn hpa() -> String {
 				},
 			},
 		}.into(),
+		pod_disruptive: false.into(),
 		..Default::default()
 	}
 	.publish()

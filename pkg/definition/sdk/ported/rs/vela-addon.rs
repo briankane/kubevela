@@ -25,16 +25,16 @@ pub fn vela_addon() -> String {
 		}.into_value()),
 		with: vec![liveStatus.clone().into_value()],
 		description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.".into(),
+		params: decl(obj! {
+			"name" => t::string().describe("Name of the addon, as `vela addon list` reports it"),
+			"namespace" => t::string().describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").default("vela-system"),
+		}).into(),
 		schema: obj! {
 			"installed" => bool_type(),
 			"running" => bool_type(),
 			"app" => string_type(),
 			"namespace" => string_type(),
 		}.into(),
-		params: decl(obj! {
-			"name" => t::string().describe("Name of the addon, as `vela addon list` reports it"),
-			"namespace" => t::string().describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").default("vela-system"),
-		}).into(),
 		run: obj! {
 			// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
 			addonNamespace => fmt!("{}", p("namespace")),

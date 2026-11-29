@@ -15,13 +15,13 @@ console.log(defineWorkflowStep({
 	imports: ["vela/builtin", "vela/kube"],
 	description: "Apply deployment with specified image and cmd.",
 	alias: "",
-	category: "Resource Management",
 	params: decl({
 		"image": t.string(),
 		"replicas": t.int().default(1),
 		"cluster": t.string().default(""),
 		"cmd": t.list(t.string()).optional(),
 	}),
+	category: "Resource Management",
 	run: {
 		output: call(kube.Apply.of<Deployment>(), {
 			cluster: p.cluster,

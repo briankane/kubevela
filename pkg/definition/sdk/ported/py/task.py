@@ -172,49 +172,49 @@ print(define_component(
 									"readinessProbe": p.readinessProbe,
 								},
 								If(p.volumes.is_set()): {
-									"volumeMounts": list_for(p.volumes, lambda v: {
-											"mountPath": v.mountPath,
-											"name": v.name,
+									"volumeMounts": list_for(p.volumes, lambda volume: {
+											"mountPath": volume.mountPath,
+											"name": volume.name,
 										}),
 								},
 							},
 						],
 						If(p.volumes.is_set()): {
-							"volumes": list_for(p.volumes, lambda v: {
-									"name": v.name,
-									If(eq(v.type, "pvc")): {
+							"volumes": list_for(p.volumes, lambda volume: {
+									"name": volume.name,
+									If(eq(volume.type, "pvc")): {
 										"persistentVolumeClaim": {
-											"claimName": v.claimName,
+											"claimName": volume.claimName,
 										},
 									},
-									If(eq(v.type, "configMap")): {
+									If(eq(volume.type, "configMap")): {
 										"configMap": {
-											"defaultMode": v.defaultMode,
-											"name": v.cmName,
-											If(v.items.is_set()): {
-												"items": v.items,
+											"defaultMode": volume.defaultMode,
+											"name": volume.cmName,
+											If(volume.items.is_set()): {
+												"items": volume.items,
 											},
 										},
 									},
-									If(eq(v.type, "secret")): {
+									If(eq(volume.type, "secret")): {
 										"secret": {
-											"defaultMode": v.defaultMode,
-											"secretName": v.secretName,
-											If(v.items.is_set()): {
-												"items": v.items,
+											"defaultMode": volume.defaultMode,
+											"secretName": volume.secretName,
+											If(volume.items.is_set()): {
+												"items": volume.items,
 											},
 										},
 									},
-									If(eq(v.type, "emptyDir")): {
+									If(eq(volume.type, "emptyDir")): {
 										"emptyDir": {
-											"medium": v.medium,
+											"medium": volume.medium,
 										},
 									},
 								}),
 						},
 						If(p.imagePullSecrets.is_set()): {
-							"imagePullSecrets": list_for(p.imagePullSecrets, lambda v: {
-									"name": v,
+							"imagePullSecrets": list_for(p.imagePullSecrets, lambda imagePullSecret: {
+									"name": imagePullSecret,
 								}),
 						},
 					},

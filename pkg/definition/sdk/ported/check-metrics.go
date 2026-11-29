@@ -29,7 +29,6 @@ func CheckMetrics() ([]byte, error) {
 		Name:        "check-metrics",
 		Imports:     []string{"vela/builtin", "vela/metrics"},
 		Description: "Verify application's metrics",
-		Category:    "Application Delivery",
 		Labels: sdk.Obj{
 			{"catalog", "Delivery"},
 		},
@@ -40,13 +39,14 @@ func CheckMetrics() ([]byte, error) {
 			{"duration", sdk.String().Describe("Duration defines the duration of time required for this step to be considered successful.").Default("5m").Optional()},
 			{"failDuration", sdk.String().Describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").Default("2m").Optional()},
 		}),
+		Category: "Application Delivery",
 		Run: sdk.Obj{
 			{"check", sdk.Call(sdk.MetricsPromCheck, sdk.MetricsPromCheckParams{
 				Query:          sdk.As[string](sdk.P("query")),
 				MetricEndpoint: sdk.As[string](sdk.OrElse(sdk.P("metricEndpoint"), "http://prometheus-server.o11y-system.svc:9090")),
 				Condition:      sdk.As[string](sdk.P("condition")),
-				Duration:       sdk.As[string](sdk.OrElse(sdk.P("duration"), "5m")),
 				FailDuration:   sdk.As[string](sdk.OrElse(sdk.P("failDuration"), "2m")),
+				Duration:       sdk.As[string](sdk.OrElse(sdk.P("duration"), "5m")),
 			})},
 			{"fail", sdk.Obj{
 				{sdk.If(check.Returns().Failed().IsSet()), sdk.Obj{

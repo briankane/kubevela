@@ -28,7 +28,6 @@ func ReadObject() ([]byte, error) {
 		Name:        "read-object",
 		Imports:     []string{"vela/kube"},
 		Description: "Read Kubernetes objects from cluster for your workflow steps",
-		Category:    "Resource Management",
 		Params: sdk.Decl(sdk.Obj{
 			{"apiVersion", sdk.String().Describe("Specify the apiVersion of the object, defaults to 'core.oam.dev/v1beta1'").Default("core.oam.dev/v1beta1")},
 			{"kind", sdk.String().Describe("Specify the kind of the object, defaults to Application").Default("Application")},
@@ -36,6 +35,7 @@ func ReadObject() ([]byte, error) {
 			{"namespace", sdk.String().Describe("The namespace of the resource you want to read").Default("default")},
 			{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
 		}),
+		Category: "Resource Management",
 		Run: sdk.Obj{
 			{"output", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
 				Cluster: sdk.As[string](sdk.P("cluster")),

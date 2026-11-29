@@ -56,6 +56,12 @@ print(define_source(
 	},
 	with_=[liveStatus],
 	description="The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
+	params=decl({
+		"app": string().describe("Name of the Application"),
+		"component": string().describe("Name of the component within it"),
+		"namespace": string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
+		"cluster": string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
+	}),
 	schema={
 		"name": string_type,
 		"healthy": bool_type,
@@ -71,12 +77,6 @@ print(define_source(
 			"details": map_type(string_type),
 		}),
 	},
-	params=decl({
-		"app": string().describe("Name of the Application"),
-		"component": string().describe("Name of the component within it"),
-		"namespace": string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
-		"cluster": string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
-	}),
 	run={
 		ns: one_of(ctx.namespace).default(p.namespace),
 		app: call(KubeGet, KubeGetParams(
@@ -87,16 +87,16 @@ print(define_source(
 		)),
 		cluster: one_of("local").default(p.cluster),
 		services: one_of([]).default(app.returns().get("status", "services")),
-		named: list_for(services, lambda s: only_if(eq(s.name, p.component), {
+		named: list_for(services, lambda service2: only_if(eq(service2.name, p.component), {
 				"cluster": field(clusterOf.with_({
-					service: s,
+					service: service2,
 				}), "out"),
-				"svc": s,
+				"svc": service2,
 			})),
-		matches_: list_for(named, lambda p_: only_if(eq(p_.cluster, cluster), p_)),
+		matches_: list_for(named, lambda named2: only_if(eq(named2.cluster, cluster), named2)),
 		"errs": [
 			only_if(eq(len_(named), 0), fmt("application {}/{} reports no component {}", ns, p.app, p.component)),
-			only_if(and_(gt(len_(named), 0), eq(len_(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p.component, ns, p.app, cluster), strings.join(list_for(named, lambda p_: p_.cluster), ", "))),
+			only_if(and_(gt(len_(named), 0), eq(len_(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p.component, ns, p.app, cluster), strings.join(list_for(named, lambda named2: named2.cluster), ", "))),
 		],
 		svc: first_of(only_if(gt(len_(matches_), 0), field(at(matches_, 0), "svc")), {}),
 		traits: one_of([]).default(svc.traits),
@@ -111,12 +111,12 @@ print(define_source(
 			# Keyed by type, so where a component carries two traits of one type the first wins:
 			# the guard emits an entry only at the first index of its type.
 			"traits": {
-				**spread(obj_for_kv(traits, lambda i, t_: only_if(eq(first_of(list_for_kv(traits, lambda j, u: only_if(eq(u.type, t_.type), j))), i), {
-						key(fmt("{}", t_.type)): {
-							"healthy": t_.healthy,
-							"pending": one_of(False).default(t_.pending),
-							"message": one_of("").default(t_.message),
-							"details": one_of({}).default(t_.details),
+				**spread(obj_for_kv(traits, lambda key_, trait: only_if(eq(first_of(list_for_kv(traits, lambda key2, trait2: only_if(eq(trait2.type, trait.type), key2))), key_), {
+						key(fmt("{}", trait.type)): {
+							"healthy": trait.healthy,
+							"pending": one_of(False).default(trait.pending),
+							"message": one_of("").default(trait.message),
+							"details": one_of({}).default(trait.details),
 						},
 					}))),
 			},

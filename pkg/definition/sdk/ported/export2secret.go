@@ -38,7 +38,6 @@ func Export2secret() ([]byte, error) {
 			})},
 		},
 		Description: "Export data to Kubernetes Secret in your workflow.",
-		Category:    "Resource Management",
 		Params: sdk.Decl(sdk.Obj{
 			{"secretName", sdk.String().Describe("Specify the name of the secret")},
 			{"namespace", sdk.String().Describe("Specify the namespace of the secret").Optional()},
@@ -54,6 +53,7 @@ func Export2secret() ([]byte, error) {
 				{"server", sdk.Marked(sdk.StringType.Default("https://index.docker.io/v1/")).Usage("Specify the server of the docker registry")},
 			}).Describe("Specify the docker data").Optional()},
 		}),
+		Category: "Resource Management",
 		Run: sdk.Obj{
 			{"secret", sdk.Obj{
 				{"data", sdk.OneOf(sdk.Obj{}).Default(sdk.P("data"))},
@@ -73,6 +73,7 @@ func Export2secret() ([]byte, error) {
 					}},
 				}},
 				{"apply", sdk.Call(sdk.KubeApplyOf(sdk.SecretAt), sdk.KubeApplyParamsOf[sdk.Secret]{
+					Cluster: sdk.As[string](sdk.P("cluster")),
 					Value: sdk.As[sdk.Secret](sdk.NewSecret(sdk.Obj{
 						{sdk.If(sdk.And(sdk.P("type").IsUnset(), sdk.Eq(sdk.P("kind"), "docker-registry"))), sdk.Obj{
 							{"type", "kubernetes.io/dockerconfigjson"},
@@ -89,7 +90,6 @@ func Export2secret() ([]byte, error) {
 						}},
 						{"stringData", data},
 					})),
-					Cluster: sdk.As[string](sdk.P("cluster")),
 				})},
 			}},
 		},

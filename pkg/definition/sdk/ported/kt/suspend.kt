@@ -9,11 +9,11 @@ fun suspend(): String = defineWorkflowStep(
 	name = "suspend",
 	imports = listOf("vela/builtin"),
 	description = "Suspend the current workflow, it can be resumed by 'vela workflow resume' command.",
-	category = "Process Control",
 	params = decl(obj(
 		"duration" to t.string().describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").optional(),
 		"message" to t.string().describe("The suspend message to show").optional(),
 	)),
+	category = "Process Control",
 	run = obj(
 		"suspend" to BuiltinSuspend.callWith(obj(
 			If(p("duration").isSet()) to obj(

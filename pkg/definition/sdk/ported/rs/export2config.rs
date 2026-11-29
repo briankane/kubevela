@@ -16,7 +16,6 @@ pub fn export2config() -> String {
 			}),
 		}.into_value()),
 		description: "Export data to specified Kubernetes ConfigMap in your workflow.".into(),
-		category: "Resource Management".into(),
 		params: decl(obj! {
 			"configName" => t::string().describe("Specify the name of the config map"),
 			"namespace" => t::string().describe("Specify the namespace of the config map").optional(),
@@ -25,8 +24,10 @@ pub fn export2config() -> String {
 				"description" => "Specify the cluster of the config map",
 			}),
 		}).into(),
+		category: "Resource Management".into(),
 		run: obj! {
 			"apply" => call(KUBE_APPLY.of(ConfigMapRef), KubeApplyParamsOf::<ConfigMap> {
+				cluster: p("cluster").into(),
 				value: as_val(config_map(obj! {
 					"metadata" => obj! {
 						"namespace" => string_type().default(ctx().get("namespace")),
@@ -37,7 +38,6 @@ pub fn export2config() -> String {
 					},
 					"data" => p("data"),
 				})),
-				cluster: p("cluster").into(),
 				..Default::default()
 			}),
 		}.into(),

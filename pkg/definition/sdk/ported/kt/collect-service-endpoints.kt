@@ -18,7 +18,6 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 	name = "collect-service-endpoints",
 	imports = listOf("vela/builtin", "vela/query"),
 	description = "Collect service endpoints for the application.",
-	category = "Application Delivery",
 	params = decl(obj(
 		"name" to t.string().describe("Specify the name of the application").defaultFrom(ctx["name"]),
 		"namespace" to t.string().describe("Specify the namespace of the application").defaultFrom(ctx["namespace"]),
@@ -28,6 +27,7 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 		"outer" to t.bool().describe("Filter the endpoint that are only outer").optional(),
 		"protocal" to t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	)),
+	category = "Application Delivery",
 	run = obj(
 		"collect" to QueryCollectServiceEndpoints.callWith(obj(
 			"app" to obj(
@@ -46,14 +46,14 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 				"eps_port_name_filtered" to collect.returns().list,
 			),
 			If(p("portName").isSet()) to obj(
-				"eps_port_name_filtered" to listFor(collect.returns().list, { ep -> onlyIf(eq(p("portName"), ep["endpoint", "portName"]), ep) }),
+				"eps_port_name_filtered" to listFor(collect.returns().list, { item -> onlyIf(eq(p("portName"), item["endpoint", "portName"]), item) }),
 			),
 			"eps_port_filtered" to oneOf(listType(anyType)).default(arr()),
 			If(p("port").isUnset()) to obj(
 				"eps_port_filtered" to eps_port_name_filtered,
 			),
 			If(p("port").isSet()) to obj(
-				"eps_port_filtered" to listFor(eps_port_name_filtered, { ep -> onlyIf(eq(p("port"), ep["endpoint", "port"]), ep) }),
+				"eps_port_filtered" to listFor(eps_port_name_filtered, { epsPortNameFiltered -> onlyIf(eq(p("port"), epsPortNameFiltered["endpoint", "port"]), epsPortNameFiltered) }),
 			),
 			"eps" to eps_port_filtered,
 			"endpoints" to oneOf(listType(anyType)).default(arr()),
@@ -67,7 +67,7 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 							"outer" to not(ep["endpoint", "inner"]),
 						),
 					) }),
-				"endpoints" to listFor(tmps, { ep -> onlyIf(or(not(p("outer")), ep["outer"]), ep) }),
+				"endpoints" to listFor(tmps, { tmp -> onlyIf(or(not(p("outer")), tmp["outer"]), tmp) }),
 			),
 			If(p("outer").isUnset()) to obj(
 				"endpoints" to eps_port_filtered,

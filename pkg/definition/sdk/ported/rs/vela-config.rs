@@ -10,6 +10,10 @@ pub fn vela_config() -> String {
 		name: "vela-config",
 		imports: vec!["vela/velaconfig"],
 		description: "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.".into(),
+		params: decl(obj! {
+			"name" => t::string().describe("Name of the Config"),
+			"namespace" => t::string().describe("Namespace it lives in. Defaults to vela-system.").optional(),
+		}).into(),
 		schema: obj! {
 			"properties" => marked(any_type()).sensitive(),
 			"template" => obj! {
@@ -33,10 +37,6 @@ pub fn vela_config() -> String {
 			"storageTTL" => "5m",
 			"onStaleFailure" => "use-stale",
 		}.into(),
-		params: decl(obj! {
-			"name" => t::string().describe("Name of the Config"),
-			"namespace" => t::string().describe("Namespace it lives in. Defaults to vela-system.").optional(),
-		}).into(),
 		run: obj! {
 			// Which configs a source may read depends on the namespace of the Application it resolves
 			// for, so the resolved value is cached per namespace rather than shared across them.

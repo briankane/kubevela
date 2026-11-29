@@ -47,13 +47,6 @@ func Nocalhost() ([]byte, error) {
 		Labels: sdk.Obj{
 			{"ui-hidden", "true"},
 		},
-		PodDisruptive: true,
-		AppliesTo: sdk.Arr{
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		},
 		Params: sdk.Decl(sdk.Obj{
 			{"port", sdk.Int()},
 			{"serviceType", sdk.String().Default("deployment")},
@@ -130,6 +123,13 @@ func Nocalhost() ([]byte, error) {
 				})},
 			}},
 		},
+		PodDisruptive: true,
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		},
 		// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
 		Patch: sdk.Obj{
 			{"metadata", sdk.Obj{
@@ -163,10 +163,10 @@ func Nocalhost() ([]byte, error) {
 										}},
 									}},
 									{sdk.If(sdk.P("persistentVolumeDirs").IsSet()), sdk.Obj{
-										{"persistentVolumeDirs", sdk.ListFor(sdk.P("persistentVolumeDirs"), func(v sdk.Dyn) any {
+										{"persistentVolumeDirs", sdk.ListFor(sdk.P("persistentVolumeDirs"), func(persistentVolumeDir sdk.Dyn) any {
 											return sdk.Obj{
-												{"path", v.Get("path")},
-												{"capacity", v.Get("capacity")},
+												{"path", persistentVolumeDir.Get("path")},
+												{"capacity", persistentVolumeDir.Get("capacity")},
 											}
 										})},
 									}},
@@ -184,10 +184,10 @@ func Nocalhost() ([]byte, error) {
 										{"ignoreFilePattern", sdk.P("sync").Get("ignoreFilePattern")},
 									}},
 									{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
-										{"env", sdk.ListFor(sdk.P("env"), func(v sdk.Dyn) any {
+										{"env", sdk.ListFor(sdk.P("env"), func(env2 sdk.Dyn) any {
 											return sdk.Obj{
-												{"name", v.Get("name")},
-												{"value", v.Get("value")},
+												{"name", env2.Get("name")},
+												{"value", env2.Get("value")},
 											}
 										})},
 									}},

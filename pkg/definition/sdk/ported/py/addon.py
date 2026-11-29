@@ -30,7 +30,7 @@ print(define_component(
 			Let("st"): ctx.output.status,
 			Let("phase"): or_else(st.status, ""),
 			Let("services"): or_else(st.services, []),
-			Let("unhealthy"): list_for(services, lambda s: only_if(not_(s.healthy), s)),
+			Let("unhealthy"): list_for(services, lambda service: only_if(not_(service.healthy), service)),
 			Let("first"): first_of(only_if(gt(len_(unhealthy), 0), only_if(field(at(unhealthy, 0), "name").is_set(), field(at(unhealthy, 0), "name"))), ""),
 			Let("reason"): first_of(only_if(gt(len_(unhealthy), 0), fmt(" {} unhealthy", first)), only_if(and_(ne(phase, "running"), ne(phase, "")), fmt(" {}", phase)), ""),
 			"healthy": and_(eq(phase, "running"), eq(len_(unhealthy), 0)),

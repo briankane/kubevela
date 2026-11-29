@@ -56,11 +56,6 @@ pub fn gateway() -> String {
 			Let("ingressName") => add(ctx().get("name"), suffix.clone()),
 		},
 		description: "Enable public web traffic for the component, the ingress API matches K8s v1.20+.".into(),
-		pod_disruptive: false.into(),
-		applies_to: arr![
-			"deployments.apps",
-			"statefulsets.apps",
-		].into(),
 		params: decl(obj! {
 			"domain" => domain.clone(),
 			"http" => http.clone(),
@@ -85,10 +80,10 @@ pub fn gateway() -> String {
 						"selector" => obj! {
 							LABEL_APP_COMPONENT => ctx().get("name"),
 						},
-						"ports" => list_for_kv(p("http"), |_, v| obj! {
-								"name" => add("port-", strconv::format_int(v.clone(), 10)),
-								"port" => v.clone(),
-								"targetPort" => v.clone(),
+						"ports" => list_for_kv(p("http"), |key_, http2| obj! {
+								"name" => add("port-", strconv::format_int(http2.clone(), 10)),
+								"port" => http2.clone(),
+								"targetPort" => http2.clone(),
 							}),
 					},
 				}),
@@ -106,13 +101,13 @@ pub fn gateway() -> String {
 							If(p("gatewayHost").is_set()) => obj! {
 								"ingress.controller/host" => p("gatewayHost"),
 							},
-							..only_if(p("annotations").is_set(), obj_for_kv(p("annotations"), |k, v| obj! {
-									key(fmt!("{}", k.clone())) => fmt!("{}", v.clone()),
+							..only_if(p("annotations").is_set(), obj_for_kv(p("annotations"), |key_, annotation| obj! {
+									key(fmt!("{}", key_.clone())) => fmt!("{}", annotation.clone()),
 								})),
 						},
 						"labels" => obj! {
-							..only_if(p("labels").is_set(), obj_for_kv(p("labels"), |k, v| obj! {
-									key(fmt!("{}", k.clone())) => fmt!("{}", v.clone()),
+							..only_if(p("labels").is_set(), obj_for_kv(p("labels"), |key_, label| obj! {
+									key(fmt!("{}", key_.clone())) => fmt!("{}", label.clone()),
 								})),
 						},
 					},
@@ -136,12 +131,12 @@ pub fn gateway() -> String {
 									"host" => p("domain"),
 								},
 								"http" => obj! {
-									"paths" => list_for_kv(p("http"), |k, v| obj! {
-											"path" => k.clone(),
+									"paths" => list_for_kv(p("http"), |key_, http2| obj! {
+											"path" => key_.clone(),
 											"pathType" => p("pathType"),
 											"backend" => backend.clone().with(obj! {
 												service_ => serviceName.clone(),
-												port => v.clone(),
+												port => http2.clone(),
 											}),
 										}),
 								},
@@ -152,12 +147,17 @@ pub fn gateway() -> String {
 			},
 		}.into(),
 		status: obj! {
-			Let("ingresses") => list_for(ctx().get("outputs"), |i| only_if(eq(i.get("kind"), "Ingress"), only_if(eq(i.get(["metadata", "name"]), ingressName.clone()), i.clone()))),
-			Let("lbs") => list_for(ingresses.clone(), |ig| only_if(ig.get(["status", "loadBalancer", "ingress"]).is_set(), then_for(ig.get(["status", "loadBalancer", "ingress"]), |lb| lb.clone()))),
-			Let("hosts") => list_for(ingresses.clone(), |ig| only_if(ig.get(["spec", "rules"]).is_set(), then_for(ig.get(["spec", "rules"]), |r| only_if(r.get("host").is_set(), r.get("host"))))),
+			Let("ingresses") => list_for(ctx().get("outputs"), |output| only_if(eq(output.get("kind"), "Ingress"), only_if(eq(output.get(["metadata", "name"]), ingressName.clone()), output.clone()))),
+			Let("lbs") => list_for(ingresses.clone(), |ingress2| only_if(ingress2.get(["status", "loadBalancer", "ingress"]).is_set(), then_for(ingress2.get(["status", "loadBalancer", "ingress"]), |ingress3| ingress3.clone()))),
+			Let("hosts") => list_for(ingresses.clone(), |ingress2| only_if(ingress2.get(["spec", "rules"]).is_set(), then_for(ingress2.get(["spec", "rules"]), |rule| only_if(rule.get("host").is_set(), rule.get("host"))))),
 			"healthy" => gt(len(ingresses.clone()), 0),
 			"message" => first_of!(only_if(eq(len(lbs.clone()), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), "'\n")), only_if(field!(at(lbs.clone(), 0), "ip").is_set(), only_if(gt(len(hosts.clone()), 0), fmt!("Visiting URL: {}, IP: {}\n", at(hosts.clone(), 0), field!(at(lbs.clone(), 0), "ip")))), only_if(field!(at(lbs.clone(), 0), "ip").is_set(), fmt!("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field!(at(lbs.clone(), 0), "ip"))), only_if(gt(len(hosts.clone()), 0), fmt!("Visiting URL: {}\n", at(hosts.clone(), 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 		}.into(),
+		pod_disruptive: false.into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+		].into(),
 		..Default::default()
 	}
 	.publish()

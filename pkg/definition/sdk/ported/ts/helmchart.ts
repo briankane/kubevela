@@ -139,6 +139,22 @@ console.log(defineComponent({
 			},
 		},
 	}),
+	// Every rendered resource is an output, keyed by its position.
+	outputs: {
+		...spread(onlyIf(rendered.returns().resources.isSet(), objForKV(rendered.returns().resources, (key_, resource2) => ({
+				[key(fmt`helm-resource-${key_}`)]: {
+					resource: resource2,
+				},
+			})))),
+	},
+	// Healthy when every healthStatus criterion holds: the first output of the
+	// kind (and name, if given) carries the condition with the expected status.
+	status: {
+		[Let("criteria")]: orElse(p.healthStatus, []),
+		[Let("failed")]: listFor(criteria, (criteria2) => letIn(orElse(criteria2.resource.name, ""), (value2) => letIn(orElse(criteria2.condition.status, "True"), (value3) => letIn(listForKV(ctx.outputs, (key_, output) => onlyIf(and(eq(output.kind, criteria2.resource.kind), or(eq(value2, ""), eq(output.metadata.name, value2))), output)), (value4) => letIn(firstOf(onlyIf(gt(len(value4), 0), onlyIf(field(at(value4, 0), "status", "conditions").isSet(), gt(len(listFor(field(at(value4, 0), "status", "conditions"), (item) => onlyIf(and(eq(item.type, criteria2.condition.type), eq(item.status, value3)), item))), 0))), false), (value5) => onlyIf(not(value5), criteria2)))))),
+		healthy: eq(len(failed), 0),
+		message: firstOf(onlyIf(ctx.status.healthy, "Deployed"), "Deploying"),
+	},
 	// The output is a ConfigMap recording the release, a stable primary
 	// resource whatever the chart holds and in whatever order it renders.
 	workload: {
@@ -172,21 +188,5 @@ console.log(defineComponent({
 				resourceCount: fmt`${len(rendered.returns().resources)}`,
 			},
 		}),
-	},
-	// Every rendered resource is an output, keyed by its position.
-	outputs: {
-		...spread(onlyIf(rendered.returns().resources.isSet(), objForKV(rendered.returns().resources, (i, res) => ({
-				[key(fmt`helm-resource-${i}`)]: {
-					resource: res,
-				},
-			})))),
-	},
-	// Healthy when every healthStatus criterion holds: the first output of the
-	// kind (and name, if given) carries the condition with the expected status.
-	status: {
-		[Let("criteria")]: orElse(p.healthStatus, []),
-		[Let("failed")]: listFor(criteria, (c) => letIn(orElse(c.resource.name, ""), (name) => letIn(orElse(c.condition.status, "True"), (want) => letIn(listForKV(ctx.outputs, (_, r) => onlyIf(and(eq(r.kind, c.resource.kind), or(eq(name, ""), eq(r.metadata.name, name))), r)), (matching) => letIn(firstOf(onlyIf(gt(len(matching), 0), onlyIf(field(at(matching, 0), "status", "conditions").isSet(), gt(len(listFor(field(at(matching, 0), "status", "conditions"), (cond) => onlyIf(and(eq(cond.type, c.condition.type), eq(cond.status, want)), cond))), 0))), false), (met) => onlyIf(not(met), c)))))),
-		healthy: eq(len(failed), 0),
-		message: firstOf(onlyIf(ctx.status.healthy, "Deployed"), "Deploying"),
 	},
 }));

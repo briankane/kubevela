@@ -8,7 +8,6 @@ pub fn read_object() -> String {
 		name: "read-object",
 		imports: vec!["vela/kube"],
 		description: "Read Kubernetes objects from cluster for your workflow steps".into(),
-		category: "Resource Management".into(),
 		params: decl(obj! {
 			"apiVersion" => t::string().describe("Specify the apiVersion of the object, defaults to 'core.oam.dev/v1beta1'").default("core.oam.dev/v1beta1"),
 			"kind" => t::string().describe("Specify the kind of the object, defaults to Application").default("Application"),
@@ -16,6 +15,7 @@ pub fn read_object() -> String {
 			"namespace" => t::string().describe("The namespace of the resource you want to read").default("default"),
 			"cluster" => t::string().describe("The cluster you want to apply the resource to, default is the current control plane cluster").default(""),
 		}).into(),
+		category: "Resource Management".into(),
 		run: obj! {
 			"output" => call(KUBE_READ, KubeReadParams {
 				cluster: p("cluster").into(),

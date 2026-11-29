@@ -28,14 +28,8 @@ func Expose() ([]byte, error) {
 	ip := sdk.Local("ip")
 	svc := sdk.Local("svc")
 	return sdk.TraitDefinition{
-		Name:          "expose",
-		Description:   "Expose port to enable web traffic for your component.",
-		PodDisruptive: false,
-		Stage:         "PostDispatch",
-		AppliesTo: sdk.Arr{
-			"deployments.apps",
-			"statefulsets.apps",
-		},
+		Name:        "expose",
+		Description: "Expose port to enable web traffic for your component.",
 		Params: sdk.Decl(sdk.Obj{
 			{"port", sdk.ListOf(sdk.Int()).Describe("Deprecated, the old way to specify the exposion ports").Optional()},
 			{"ports", sdk.ParamOf(sdk.ListType(sdk.Obj{
@@ -66,37 +60,37 @@ func Expose() ([]byte, error) {
 						}},
 						{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
 							{sdk.If(sdk.P("ports").IsUnset()), sdk.Obj{
-								{"ports", sdk.ListFor(sdk.P("port"), func(p_ sdk.Dyn) any {
+								{"ports", sdk.ListFor(sdk.P("port"), func(port2 sdk.Dyn) any {
 									return sdk.Obj{
-										{"name", sdk.Add("port-", sdk.Strconv.FormatInt(p_, 10))},
-										{"port", p_},
-										{"targetPort", p_},
+										{"name", sdk.Add("port-", sdk.Strconv.FormatInt(port2, 10))},
+										{"port", port2},
+										{"targetPort", port2},
 									}
 								})},
 							}},
 						}},
 						{sdk.If(sdk.P("ports").IsSet()), sdk.Obj{
-							{"ports", sdk.ListFor(sdk.P("ports"), func(v sdk.Dyn) any {
+							{"ports", sdk.ListFor(sdk.P("ports"), func(port2 sdk.Dyn) any {
 								return sdk.Obj{
-									{"port", v.Get("port")},
-									{"targetPort", v.Get("port")},
-									{sdk.If(v.Get("name").IsSet()), sdk.Obj{
-										{"name", v.Get("name")},
+									{"port", port2.Get("port")},
+									{"targetPort", port2.Get("port")},
+									{sdk.If(port2.Get("name").IsSet()), sdk.Obj{
+										{"name", port2.Get("name")},
 									}},
-									{sdk.If(v.Get("name").IsUnset()), sdk.Obj{
-										{name, sdk.Add("port-", sdk.Strconv.FormatInt(v.Get("port"), 10))},
+									{sdk.If(port2.Get("name").IsUnset()), sdk.Obj{
+										{name, sdk.Add("port-", sdk.Strconv.FormatInt(port2.Get("port"), 10))},
 										{"name", sdk.StringType.Default(name)},
-										{sdk.If(sdk.Ne(v.Get("protocol"), "TCP")), sdk.Obj{
-											{"name", sdk.Add(sdk.Add(name, "-"), sdk.Strings.ToLower(v.Get("protocol")))},
+										{sdk.If(sdk.Ne(port2.Get("protocol"), "TCP")), sdk.Obj{
+											{"name", sdk.Add(sdk.Add(name, "-"), sdk.Strings.ToLower(port2.Get("protocol")))},
 										}},
 									}},
-									{sdk.If(v.Get("nodePort").IsSet()), sdk.Obj{
+									{sdk.If(port2.Get("nodePort").IsSet()), sdk.Obj{
 										{sdk.If(sdk.Eq(sdk.P("type"), "NodePort")), sdk.Obj{
-											{"nodePort", v.Get("nodePort")},
+											{"nodePort", port2.Get("nodePort")},
 										}},
 									}},
-									{sdk.If(v.Get("protocol").IsSet()), sdk.Obj{
-										{"protocol", v.Get("protocol")},
+									{sdk.If(port2.Get("protocol").IsSet()), sdk.Obj{
+										{"protocol", port2.Get("protocol")},
 									}},
 								}
 							})},
@@ -111,6 +105,12 @@ func Expose() ([]byte, error) {
 			{sdk.Let("ip"), sdk.OrElse(sdk.Field(sdk.At(svc.Get("status", "loadBalancer", "ingress"), 0), "ip"), "")},
 			{"healthy", sdk.Or(sdk.Ne(svc.Get("spec", "type"), "LoadBalancer"), sdk.Ne(ip, ""))},
 			{"message", sdk.FirstOf(sdk.OnlyIf(sdk.Eq(svc.Get("spec", "type"), "ClusterIP"), sdk.Fmt("ClusterIP: %v", svc.Get("spec", "clusterIP"))), sdk.OnlyIf(sdk.And(sdk.Eq(svc.Get("spec", "type"), "LoadBalancer"), sdk.Ne(ip, "")), sdk.Fmt("ExternalIP: %v", ip)), sdk.OnlyIf(sdk.Eq(svc.Get("spec", "type"), "LoadBalancer"), "ExternalIP: Pending"), "")},
+		},
+		PodDisruptive: false,
+		Stage:         "PostDispatch",
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
 		},
 	}.Publish()
 }

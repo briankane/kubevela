@@ -12,18 +12,18 @@ print(define_trait(
 	labels={
 		"ui-hidden": "true",
 	},
-	appliesTo=[
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-		"jobs.batch",
-	],
 	params=decl({
 		"envMappings": param_of(map_type({
 	optional("key"): string_type,
 	"secret": string_type,
 })).describe("The mapping of environment variables to secret"),
 	}),
+	appliesTo=[
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	],
 	patch={
 		"spec": {
 			"template": {
@@ -31,12 +31,12 @@ print(define_trait(
 					"containers": marked([
 						{
 							"name": ctx.name,
-							"env": marked(list_for_kv(p.envMappings, lambda envName, v: {
-									"name": envName,
+							"env": marked(list_for_kv(p.envMappings, lambda key2, envMapping: {
+									"name": key2,
 									"valueFrom": {
 										"secretKeyRef": {
-											"name": v.secret,
-											"key": one_of(envName).default(v.key),
+											"name": envMapping.secret,
+											"key": one_of(key2).default(envMapping.key),
 										},
 									},
 								})).patch_key("name"),

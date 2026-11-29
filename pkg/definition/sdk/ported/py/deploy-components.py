@@ -36,8 +36,8 @@ print(define_workflow_step(
 	run={
 		"components": OamLoadComponets,
 		# Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		loadedNames: list_for_kv(components.returns().value, lambda name, _: name),
-		missingComponents: list_for(p.components, lambda entry: only_if(not_(list_.contains(loadedNames, entry.name)), entry.name)),
+		loadedNames: list_for_kv(components.returns().value, lambda key_, item: key_),
+		missingComponents: list_for(p.components, lambda component: only_if(not_(list_.contains(loadedNames, component.name)), component.name)),
 		If(gt(len_(missingComponents), 0)): {
 			"validateComponents": call(BuiltinFail, BuiltinFailParams(
 				message=fmt("component(s) not found in application: {}", strings.join(missingComponents, ", ")),
@@ -45,18 +45,18 @@ print(define_workflow_step(
 		},
 		If(eq(len_(missingComponents), 0)): {
 			"deploy": {
-				**spread(obj_for_kv(components.returns().value, lambda name, comp: {
-						**spread(obj_for(p.components, lambda entry: only_if(eq(entry.name, name), {
-								key(fmt("{}", name)): {
+				**spread(obj_for_kv(components.returns().value, lambda key_, item: {
+						**spread(obj_for(p.components, lambda component: only_if(eq(component.name, key_), {
+								key(fmt("{}", key_)): {
 									"placements": call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
-										policies=entry.policies,
+										policies=component.policies,
 									)),
 									"apply": {
-										**spread(obj_for(placements.returns().placements, lambda p_: {
-												key(fmt("{}-{}", p_.cluster, p_.namespace)): call(OamApplyComponent, OamApplyComponentParams(
-													value=comp,
-													cluster=p_.cluster,
-													namespace=p_.namespace,
+										**spread(obj_for(placements.returns().placements, lambda placement: {
+												key(fmt("{}-{}", placement.cluster, placement.namespace)): call(OamApplyComponent, OamApplyComponentParams(
+													cluster=placement.cluster,
+													namespace=placement.namespace,
+													value=item,
 												)),
 											})),
 									},

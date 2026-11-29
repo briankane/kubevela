@@ -37,9 +37,9 @@ print(define_component(
 				}),
 			},
 			"outputs": {
-				**spread(only_if(p.objects.is_set(), obj_for_kv(p.objects, lambda i, v: only_if(gt(i, 0), {
-						key(fmt("objects-{}", i)): {
-							"resource": v,
+				**spread(only_if(p.objects.is_set(), obj_for_kv(p.objects, lambda key_, object: only_if(gt(key_, 0), {
+						key(fmt("objects-{}", key_)): {
+							"resource": object,
 						},
 					})))),
 			},

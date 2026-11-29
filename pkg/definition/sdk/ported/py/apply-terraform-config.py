@@ -24,8 +24,6 @@ print(define_workflow_step(
 	},
 	description="Apply terraform configuration in the step",
 	alias="",
-	attributes={},
-	category="Terraform",
 	params=decl({
 		"source": param_of(one_of(closed({
 	"hcl": marked(string_type).usage("directly specify the hcl of the terraform configuration"),
@@ -41,6 +39,8 @@ print(define_workflow_step(
 		"jobEnv": param_of(object_type).describe("the envs for job").optional(),
 		"forceDelete": boolean().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(False),
 	}),
+	attributes={},
+	category="Terraform",
 	run={
 		If(and_(p.source.hcl.is_unset(), p.source.remote.is_unset())): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(
@@ -63,16 +63,16 @@ print(define_workflow_step(
 						"path",
 						"remote",
 						"hcl",
-					], lambda f: only_if(at(p.source, f).is_set(), {
-							key(f): at(p.source, f),
+					], lambda item: only_if(at(p.source, item).is_set(), {
+							key(item): at(p.source, item),
 						}))),
 					**spread(obj_for([
 						"providerRef",
 						"jobEnv",
 						"writeConnectionSecretToRef",
 						"region",
-					], lambda f: only_if(field(at(params, f), "value").is_set(), {
-							key(f): field(at(params, f), "value"),
+					], lambda item: only_if(field(at(params, item), "value").is_set(), {
+							key(item): field(at(params, item), "value"),
 						}))),
 				},
 			},

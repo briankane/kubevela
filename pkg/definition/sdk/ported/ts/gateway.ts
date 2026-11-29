@@ -60,11 +60,6 @@ console.log(defineTrait({
 		[Let("ingressName")]: add(ctx.name, suffix),
 	},
 	description: "Enable public web traffic for the component, the ingress API matches K8s v1.20+.",
-	podDisruptive: false,
-	appliesTo: [
-		"deployments.apps",
-		"statefulsets.apps",
-	],
 	params: decl({
 		"domain": domain,
 		"http": http,
@@ -89,10 +84,10 @@ console.log(defineTrait({
 					selector: {
 						[labelAppComponent]: ctx.name,
 					},
-					ports: listForKV(p.http, (_, v) => ({
-							name: add("port-", strconv.formatInt(v, 10)),
-							port: v,
-							targetPort: v,
+					ports: listForKV(p.http, (key_, http2) => ({
+							name: add("port-", strconv.formatInt(http2, 10)),
+							port: http2,
+							targetPort: http2,
 						})),
 				},
 			}),
@@ -110,13 +105,13 @@ console.log(defineTrait({
 						[If(p.gatewayHost.isSet())]: {
 							"ingress.controller/host": p.gatewayHost,
 						},
-						...spread(onlyIf(p.annotations.isSet(), objForKV(p.annotations, (k, v) => ({
-								[key(fmt`${k}`)]: fmt`${v}`,
+						...spread(onlyIf(p.annotations.isSet(), objForKV(p.annotations, (key_, annotation) => ({
+								[key(fmt`${key_}`)]: fmt`${annotation}`,
 							})))),
 					},
 					labels: {
-						...spread(onlyIf(p.labels.isSet(), objForKV(p.labels, (k, v) => ({
-								[key(fmt`${k}`)]: fmt`${v}`,
+						...spread(onlyIf(p.labels.isSet(), objForKV(p.labels, (key_, label) => ({
+								[key(fmt`${key_}`)]: fmt`${label}`,
 							})))),
 					},
 				},
@@ -140,12 +135,12 @@ console.log(defineTrait({
 								host: p.domain,
 							},
 							http: {
-								paths: listForKV(p.http, (k, v) => ({
-										path: k,
+								paths: listForKV(p.http, (key_, http2) => ({
+										path: key_,
 										pathType: p.pathType,
 										backend: backend.with({
 											[service_]: serviceName,
-											[port]: v,
+											[port]: http2,
 										}),
 									})),
 							},
@@ -156,10 +151,15 @@ console.log(defineTrait({
 		},
 	},
 	status: {
-		[Let("ingresses")]: listFor(ctx.outputs, (i) => onlyIf(eq(i.kind, "Ingress"), onlyIf(eq(i.metadata.name, ingressName), i))),
-		[Let("lbs")]: listFor(ingresses, (ig) => onlyIf(ig.status.loadBalancer.ingress.isSet(), thenFor(ig.status.loadBalancer.ingress, (lb) => lb))),
-		[Let("hosts")]: listFor(ingresses, (ig) => onlyIf(ig.spec.rules.isSet(), thenFor(ig.spec.rules, (r) => onlyIf(r.host.isSet(), r.host)))),
+		[Let("ingresses")]: listFor(ctx.outputs, (output) => onlyIf(eq(output.kind, "Ingress"), onlyIf(eq(output.metadata.name, ingressName), output))),
+		[Let("lbs")]: listFor(ingresses, (ingress2) => onlyIf(ingress2.status.loadBalancer.ingress.isSet(), thenFor(ingress2.status.loadBalancer.ingress, (ingress3) => ingress3))),
+		[Let("hosts")]: listFor(ingresses, (ingress2) => onlyIf(ingress2.spec.rules.isSet(), thenFor(ingress2.spec.rules, (rule) => onlyIf(rule.host.isSet(), rule.host)))),
 		healthy: gt(len(ingresses), 0),
 		message: firstOf(onlyIf(eq(len(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), onlyIf(field(at(lbs, 0), "ip").isSet(), onlyIf(gt(len(hosts), 0), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${field(at(lbs, 0), "ip")}\n`)), onlyIf(field(at(lbs, 0), "ip").isSet(), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${field(at(lbs, 0), "ip")}\n`), onlyIf(gt(len(hosts), 0), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},
+	podDisruptive: false,
+	appliesTo: [
+		"deployments.apps",
+		"statefulsets.apps",
+	],
 }));

@@ -13,6 +13,8 @@ console.log(defineSource({
 	name: "vela-env",
 	imports: ["vela/kube"],
 	description: "The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only.",
+	params: decl({
+	}),
 	schema: {
 		name: stringType,
 		namespace: stringType,
@@ -24,8 +26,6 @@ console.log(defineSource({
 		storageTTL: "5m",
 		onStaleFailure: "use-stale",
 	},
-	params: decl({
-	}),
 	run: {
 		[ns]: call(kube.Get, {
 			resource: namespace({

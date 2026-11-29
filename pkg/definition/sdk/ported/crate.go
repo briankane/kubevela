@@ -49,8 +49,8 @@ func Crate() ([]byte, error) {
 				{sdk.Let("st"), ctx.Get("output", "status")},
 				{sdk.Let("phase"), sdk.OrElse(st.Get("status"), "")},
 				{sdk.Let("services"), sdk.OrElse(st.Get("services"), sdk.Arr{})},
-				{sdk.Let("unhealthy"), sdk.ListFor(services, func(s sdk.Dyn) any {
-					return sdk.OnlyIf(sdk.Not(s.Get("healthy")), s)
+				{sdk.Let("unhealthy"), sdk.ListFor(services, func(service sdk.Dyn) any {
+					return sdk.OnlyIf(sdk.Not(service.Get("healthy")), service)
 				})},
 				{sdk.Let("first"), sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(unhealthy), 0), sdk.OnlyIf(sdk.Field(sdk.At(unhealthy, 0), "name").IsSet(), sdk.Field(sdk.At(unhealthy, 0), "name"))), "")},
 				{sdk.Let("reason"), sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(unhealthy), 0), sdk.Fmt(" %v unhealthy", first)), sdk.OnlyIf(sdk.And(sdk.Ne(phase, "running"), sdk.Ne(phase, "")), sdk.Fmt(" %v", phase)), "")},
@@ -106,18 +106,18 @@ func Crate() ([]byte, error) {
 			{"install", sdk.ParamOf(sdk.ObjectType).Describe("Values of the crate's install parameters").Optional()},
 			{"namespace", sdk.ParamOf(sdk.AnyType).Optional().Removed("namespace is no longer accepted: a crate's definitions install into the namespace of the Application that installs it")},
 		}),
-		Workload: sdk.Obj{
-			{"resource", render.Returns().Application()},
-		},
 		// The members the crate's Application renders with install beside it.
 		Outputs: sdk.Obj{
-			sdk.Spread(sdk.ObjForKV(render.Returns().Bootstrap(), func(i, o sdk.Dyn) any {
+			sdk.Spread(sdk.ObjForKV(render.Returns().Bootstrap(), func(key, bootstrap2 sdk.Dyn) any {
 				return sdk.Obj{
-					{sdk.Key(sdk.Fmt("bootstrap-%v", i)), sdk.Obj{
-						{"resource", o},
+					{sdk.Key(sdk.Fmt("bootstrap-%v", key)), sdk.Obj{
+						{"resource", bootstrap2},
 					}},
 				}
 			})),
+		},
+		Workload: sdk.Obj{
+			{"resource", render.Returns().Application()},
 		},
 	}.Publish()
 }

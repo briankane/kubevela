@@ -10,18 +10,18 @@ fun serviceBinding(): String = defineTrait(
 	labels = obj(
 		"ui-hidden" to "true",
 	),
-	appliesTo = arr(
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-		"jobs.batch",
-	),
 	params = decl(obj(
 		"envMappings" to paramOf(mapType(obj(
 			optional("key") to stringType,
 			"secret" to stringType,
 		))).describe("The mapping of environment variables to secret"),
 	)),
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	),
 	patch = obj(
 		"spec" to obj(
 			"template" to obj(
@@ -29,12 +29,12 @@ fun serviceBinding(): String = defineTrait(
 					"containers" to marked(arr(
 						obj(
 							"name" to ctx["name"],
-							"env" to marked(listForKV(p("envMappings"), { envName, v_ -> obj(
-									"name" to envName,
+							"env" to marked(listForKV(p("envMappings"), { key2, envMapping -> obj(
+									"name" to key2,
 									"valueFrom" to obj(
 										"secretKeyRef" to obj(
-											"name" to v_["secret"],
-											"key" to oneOf(envName).default(v_["key"]),
+											"name" to envMapping["secret"],
+											"key" to oneOf(key2).default(envMapping["key"]),
 										),
 									),
 								) })).patchKey("name"),

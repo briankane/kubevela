@@ -54,6 +54,10 @@ print(define_source(
 	},
 	with_=[liveStatus],
 	description="The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
+	params=decl({
+		"name": string().describe("Name of the Application to read"),
+		"namespace": string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
+	}),
 	schema={
 		"name": string_type,
 		"namespace": string_type,
@@ -79,10 +83,6 @@ print(define_source(
 			}),
 		}),
 	},
-	params=decl({
-		"name": string().describe("Name of the Application to read"),
-		"namespace": string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
-	}),
 	run={
 		ns: one_of(ctx.namespace).default(p.namespace),
 		app: call(KubeGet, KubeGetParams(
@@ -93,30 +93,30 @@ print(define_source(
 		)),
 		status: one_of({}).default(app.returns().get("status")),
 		services: one_of([]).default(status.services),
-		placed: list_for(services, lambda s: {
-				"name": s.name,
+		placed: list_for(services, lambda service2: {
+				"name": service2.name,
 				"cluster": field(clusterOf.with_({
-					service: s,
+					service: service2,
 				}), "out"),
-				"healthy": s.healthy,
-				"message": one_of("").default(s.message),
-				"namespace": one_of("").default(s.namespace),
+				"healthy": service2.healthy,
+				"message": one_of("").default(service2.message),
+				"namespace": one_of("").default(service2.namespace),
 			}),
 		names: list_for({
-			**spread(obj_for(placed, lambda p_: {
-					key(fmt("{}", p_.name)): p_.name,
+			**spread(obj_for(placed, lambda placed2: {
+					key(fmt("{}", placed2.name)): placed2.name,
 				})),
-		}, lambda n: n),
+		}, lambda item: item),
 		clusters: list_for({
-			**spread(obj_for(placed, lambda p_: {
-					key(fmt("{}", p_.cluster)): p_.cluster,
+			**spread(obj_for(placed, lambda placed2: {
+					key(fmt("{}", placed2.cluster)): placed2.cluster,
 				})),
-		}, lambda c: c),
+		}, lambda item: item),
 		"output": {
 			"name": p.name,
 			"namespace": ns,
 			"phase": one_of("unknown").default(status.status),
-			"healthy": and_(gt(len_(services), 0), eq(len_(list_for(services, lambda s: only_if(not_(s.healthy), s))), 0)),
+			"healthy": and_(gt(len_(services), 0), eq(len_(list_for(services, lambda service2: only_if(not_(service2.healthy), service2))), 0)),
 			If(status.latestRevision.is_set()): {
 				"revision": status.latestRevision.name,
 			},
@@ -133,15 +133,15 @@ print(define_source(
 			"components": names,
 			"clusters": clusters,
 			"services": {
-				**spread(obj_for(names, lambda n: {
-						key(fmt("{}", n)): {
-							"healthy": eq(len_(list_for(placed, lambda p_: only_if(eq(p_.name, n), only_if(not_(p_.healthy), p_)))), 0),
+				**spread(obj_for(names, lambda name2: {
+						key(fmt("{}", name2)): {
+							"healthy": eq(len_(list_for(placed, lambda placed2: only_if(eq(placed2.name, name2), only_if(not_(placed2.healthy), placed2)))), 0),
 							"clusters": {
-								**spread(obj_for(placed, lambda p_: only_if(eq(p_.name, n), {
-										key(fmt("{}", p_.cluster)): {
-											"healthy": p_.healthy,
-											"message": p_.message,
-											"namespace": p_.namespace,
+								**spread(obj_for(placed, lambda placed2: only_if(eq(placed2.name, name2), {
+										key(fmt("{}", placed2.cluster)): {
+											"healthy": placed2.healthy,
+											"message": placed2.message,
+											"namespace": placed2.namespace,
 										},
 									}))),
 							},

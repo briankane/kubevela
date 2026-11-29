@@ -24,8 +24,6 @@ console.log(defineWorkflowStep({
 	},
 	description: "Send request to the url",
 	alias: "",
-	attributes: {},
-	category: "External Integration",
 	params: decl({
 		"url": t.string(),
 		"method": t.enum("GET", "POST", "PUT", "DELETE").default("GET"),
@@ -42,6 +40,8 @@ console.log(defineWorkflowStep({
 	period: marked(stringType.matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")).usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
 }).describe("The rate limiter of the request").optional(),
 	}),
+	attributes: {},
+	category: "External Integration",
 	run: {
 		req: http.HTTPDo.callWith({
 			method: p.method,
@@ -55,8 +55,8 @@ console.log(defineWorkflowStep({
 					"timeout",
 					"headersFromSecret",
 					"ratelimiter",
-				], (f) => onlyIf(field(at(params, f), "value").isSet(), {
-						[key(f)]: field(at(params, f), "value"),
+				], (item) => onlyIf(field(at(params, item), "value").isSet(), {
+						[key(item)]: field(at(params, item), "value"),
 					}))),
 			},
 		}),

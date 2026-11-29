@@ -11,12 +11,6 @@ private val svc = local("svc")
 fun expose(): String = defineTrait(
 	name = "expose",
 	description = "Expose port to enable web traffic for your component.",
-	podDisruptive = false,
-	stage = "PostDispatch",
-	appliesTo = arr(
-		"deployments.apps",
-		"statefulsets.apps",
-	),
 	params = decl(obj(
 		"port" to t.list(t.int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
 		"ports" to paramOf(listType(obj(
@@ -47,34 +41,34 @@ fun expose(): String = defineTrait(
 					),
 					If(p("port").isSet()) to obj(
 						If(p("ports").isUnset()) to obj(
-							"ports" to listFor(p("port"), { p_ -> obj(
-									"name" to add("port-", strconv.formatInt(p_, 10)),
-									"port" to p_,
-									"targetPort" to p_,
+							"ports" to listFor(p("port"), { port2 -> obj(
+									"name" to add("port-", strconv.formatInt(port2, 10)),
+									"port" to port2,
+									"targetPort" to port2,
 								) }),
 						),
 					),
 					If(p("ports").isSet()) to obj(
-						"ports" to listFor(p("ports"), { v_ -> obj(
-								"port" to v_["port"],
-								"targetPort" to v_["port"],
-								If(v_["name"].isSet()) to obj(
-									"name" to v_["name"],
+						"ports" to listFor(p("ports"), { port2 -> obj(
+								"port" to port2["port"],
+								"targetPort" to port2["port"],
+								If(port2["name"].isSet()) to obj(
+									"name" to port2["name"],
 								),
-								If(v_["name"].isUnset()) to obj(
-									name to add("port-", strconv.formatInt(v_["port"], 10)),
+								If(port2["name"].isUnset()) to obj(
+									name to add("port-", strconv.formatInt(port2["port"], 10)),
 									"name" to stringType.default(name),
-									If(ne(v_["protocol"], "TCP")) to obj(
-										"name" to add(add(name, "-"), strings.toLower(v_["protocol"])),
+									If(ne(port2["protocol"], "TCP")) to obj(
+										"name" to add(add(name, "-"), strings.toLower(port2["protocol"])),
 									),
 								),
-								If(v_["nodePort"].isSet()) to obj(
+								If(port2["nodePort"].isSet()) to obj(
 									If(eq(p("type"), "NodePort")) to obj(
-										"nodePort" to v_["nodePort"],
+										"nodePort" to port2["nodePort"],
 									),
 								),
-								If(v_["protocol"].isSet()) to obj(
-									"protocol" to v_["protocol"],
+								If(port2["protocol"].isSet()) to obj(
+									"protocol" to port2["protocol"],
 								),
 							) }),
 					),
@@ -88,5 +82,11 @@ fun expose(): String = defineTrait(
 		Let("ip") to orElse(field(at(svc["status", "loadBalancer", "ingress"], 0), "ip"), ""),
 		"healthy" to or(ne(svc["spec", "type"], "LoadBalancer"), ne(ip, "")),
 		"message" to firstOf(onlyIf(eq(svc["spec", "type"], "ClusterIP"), fmt("ClusterIP: {}", svc["spec", "clusterIP"])), onlyIf(and(eq(svc["spec", "type"], "LoadBalancer"), ne(ip, "")), fmt("ExternalIP: {}", ip)), onlyIf(eq(svc["spec", "type"], "LoadBalancer"), "ExternalIP: Pending"), ""),
+	),
+	podDisruptive = false,
+	stage = "PostDispatch",
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
 	),
 )

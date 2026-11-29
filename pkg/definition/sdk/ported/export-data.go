@@ -30,8 +30,6 @@ func ExportData() ([]byte, error) {
 		Name:        "export-data",
 		Imports:     []string{"vela/kube", "vela/op"},
 		Description: "Export data to clusters specified by topology.",
-		Category:    "Application Delivery",
-		Scope:       "Application",
 		Params: sdk.Decl(sdk.Obj{
 			{"name", sdk.String().Describe("Specify the name of the export destination").Optional()},
 			{"namespace", sdk.String().Describe("Specify the namespace of the export destination").Optional()},
@@ -39,6 +37,8 @@ func ExportData() ([]byte, error) {
 			{"data", sdk.ParamOf(sdk.Obj{}).Describe("Specify the data to export")},
 			{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
 		}),
+		Category: "Application Delivery",
+		Scope:    "Application",
 		Run: sdk.Obj{
 			{"object", sdk.Obj{
 				{"apiVersion", "v1"},
@@ -69,11 +69,11 @@ func ExportData() ([]byte, error) {
 				}},
 			})},
 			{"apply", sdk.Obj{
-				sdk.Spread(sdk.ObjFor(getPlacements.Get("placements"), func(p_ sdk.Dyn) any {
+				sdk.Spread(sdk.ObjFor(getPlacements.Get("placements"), func(placement sdk.Dyn) any {
 					return sdk.Obj{
-						{sdk.Key(p_.Get("cluster")), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+						{sdk.Key(placement.Get("cluster")), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+							Cluster: sdk.As[string](placement.Get("cluster")),
 							Value:   sdk.As[map[string]any](object),
-							Cluster: sdk.As[string](p_.Get("cluster")),
 						})},
 					}
 				})),

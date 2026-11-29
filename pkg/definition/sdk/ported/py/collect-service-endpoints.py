@@ -21,7 +21,6 @@ print(define_workflow_step(
 	"collect-service-endpoints",
 	imports=["vela/builtin", "vela/query"],
 	description="Collect service endpoints for the application.",
-	category="Application Delivery",
 	params=decl({
 		"name": string().describe("Specify the name of the application").default(ctx.name),
 		"namespace": string().describe("Specify the namespace of the application").default(ctx.namespace),
@@ -31,6 +30,7 @@ print(define_workflow_step(
 		"outer": boolean().describe("Filter the endpoint that are only outer").optional(),
 		"protocal": enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	}),
+	category="Application Delivery",
 	run={
 		"collect": QueryCollectServiceEndpoints.call_with({
 			"app": {
@@ -49,14 +49,14 @@ print(define_workflow_step(
 				"eps_port_name_filtered": collect.returns().list,
 			},
 			If(p.portName.is_set()): {
-				"eps_port_name_filtered": list_for(collect.returns().list, lambda ep: only_if(eq(p.portName, ep.endpoint.portName), ep)),
+				"eps_port_name_filtered": list_for(collect.returns().list, lambda item: only_if(eq(p.portName, item.endpoint.portName), item)),
 			},
 			"eps_port_filtered": one_of(list_type(any_type)).default([]),
 			If(p.port.is_unset()): {
 				"eps_port_filtered": eps_port_name_filtered,
 			},
 			If(p.port.is_set()): {
-				"eps_port_filtered": list_for(eps_port_name_filtered, lambda ep: only_if(eq(p.port, ep.endpoint.port), ep)),
+				"eps_port_filtered": list_for(eps_port_name_filtered, lambda epsPortNameFiltered: only_if(eq(p.port, epsPortNameFiltered.endpoint.port), epsPortNameFiltered)),
 			},
 			"eps": eps_port_filtered,
 			"endpoints": one_of(list_type(any_type)).default([]),
@@ -70,7 +70,7 @@ print(define_workflow_step(
 							"outer": not_(ep.endpoint.inner),
 						},
 					}),
-				"endpoints": list_for(tmps, lambda ep: only_if(or_(not_(p.outer), ep.outer), ep)),
+				"endpoints": list_for(tmps, lambda tmp: only_if(or_(not_(p.outer), tmp.outer), tmp)),
 			},
 			If(p.outer.is_unset()): {
 				"endpoints": eps_port_filtered,

@@ -26,13 +26,6 @@ pub fn nocalhost() -> String {
 		labels: obj! {
 			"ui-hidden" => "true",
 		}.into(),
-		pod_disruptive: true.into(),
-		applies_to: arr![
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		].into(),
 		params: decl(obj! {
 			"port" => t::int(),
 			"serviceType" => t::string().default("deployment"),
@@ -109,6 +102,13 @@ pub fn nocalhost() -> String {
 				}),
 			},
 		}.into(),
+		pod_disruptive: true.into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		].into(),
 		// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
 		patch: obj! {
 			"metadata" => obj! {
@@ -142,9 +142,9 @@ pub fn nocalhost() -> String {
 										},
 									},
 									If(p("persistentVolumeDirs").is_set()) => obj! {
-										"persistentVolumeDirs" => list_for(p("persistentVolumeDirs"), |v| obj! {
-												"path" => v.get("path"),
-												"capacity" => v.get("capacity"),
+										"persistentVolumeDirs" => list_for(p("persistentVolumeDirs"), |persistentVolumeDir| obj! {
+												"path" => persistentVolumeDir.get("path"),
+												"capacity" => persistentVolumeDir.get("capacity"),
 											}),
 									},
 									"command" => obj! {
@@ -161,9 +161,9 @@ pub fn nocalhost() -> String {
 										"ignoreFilePattern" => p("sync").get("ignoreFilePattern"),
 									},
 									If(p("env").is_set()) => obj! {
-										"env" => list_for(p("env"), |v| obj! {
-												"name" => v.get("name"),
-												"value" => v.get("value"),
+										"env" => list_for(p("env"), |env2| obj! {
+												"name" => env2.get("name"),
+												"value" => env2.get("value"),
 											}),
 									},
 									"portForward" => one_of!(arr![

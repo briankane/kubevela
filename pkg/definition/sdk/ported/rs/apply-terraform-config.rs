@@ -19,8 +19,6 @@ pub fn apply_terraform_config() -> String {
 		}.into_value()),
 		description: "Apply terraform configuration in the step".into(),
 		alias: "".into(),
-		attributes: obj! {}.into(),
-		category: "Terraform".into(),
 		params: decl(obj! {
 			"source" => param_of(one_of!(closed(obj! {
 			"hcl" => marked(string_type()).usage("directly specify the hcl of the terraform configuration"),
@@ -36,6 +34,8 @@ pub fn apply_terraform_config() -> String {
 			"jobEnv" => param_of(object_type()).describe("the envs for job").optional(),
 			"forceDelete" => t::bool().describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").default(false),
 		}).into(),
+		attributes: obj! {}.into(),
+		category: "Terraform".into(),
 		run: obj! {
 			If(and(p("source").get("hcl").is_unset(), p("source").get("remote").is_unset())) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {
@@ -59,16 +59,16 @@ pub fn apply_terraform_config() -> String {
 							"path",
 							"remote",
 							"hcl",
-						], |f| only_if(at(p("source"), f.clone()).is_set(), obj! {
-								key(f.clone()) => at(p("source"), f.clone()),
+						], |item| only_if(at(p("source"), item.clone()).is_set(), obj! {
+								key(item.clone()) => at(p("source"), item.clone()),
 							})),
 						..obj_for(arr![
 							"providerRef",
 							"jobEnv",
 							"writeConnectionSecretToRef",
 							"region",
-						], |f| only_if(field!(at(params.clone(), f.clone()), "value").is_set(), obj! {
-								key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
+						], |item| only_if(field!(at(params.clone(), item.clone()), "value").is_set(), obj! {
+								key(item.clone()) => field!(at(params.clone(), item.clone()), "value"),
 							})),
 					},
 				}),

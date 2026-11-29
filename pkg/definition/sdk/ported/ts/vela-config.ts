@@ -12,6 +12,10 @@ console.log(defineSource({
 	name: "vela-config",
 	imports: ["vela/velaconfig"],
 	description: "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
+	params: decl({
+		"name": t.string().describe("Name of the Config"),
+		"namespace": t.string().describe("Namespace it lives in. Defaults to vela-system.").optional(),
+	}),
 	schema: {
 		properties: marked(anyType).sensitive(),
 		template: {
@@ -35,10 +39,6 @@ console.log(defineSource({
 		storageTTL: "5m",
 		onStaleFailure: "use-stale",
 	},
-	params: decl({
-		"name": t.string().describe("Name of the Config"),
-		"namespace": t.string().describe("Namespace it lives in. Defaults to vela-system.").optional(),
-	}),
 	run: {
 		// Which configs a source may read depends on the namespace of the Application it resolves
 		// for, so the resolved value is cached per namespace rather than shared across them.

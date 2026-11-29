@@ -9,18 +9,18 @@ pub fn service_binding() -> String {
 		labels: obj! {
 			"ui-hidden" => "true",
 		}.into(),
-		applies_to: arr![
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		].into(),
 		params: decl(obj! {
 			"envMappings" => param_of(map_type(obj! {
 			optional("key") => string_type(),
 			"secret" => string_type(),
 		})).describe("The mapping of environment variables to secret"),
 		}).into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		].into(),
 		patch: obj! {
 			"spec" => obj! {
 				"template" => obj! {
@@ -28,12 +28,12 @@ pub fn service_binding() -> String {
 						"containers" => marked(arr![
 							obj! {
 								"name" => ctx().get("name"),
-								"env" => marked(list_for_kv(p("envMappings"), |envName, v| obj! {
-										"name" => envName.clone(),
+								"env" => marked(list_for_kv(p("envMappings"), |key2, envMapping| obj! {
+										"name" => key2.clone(),
 										"valueFrom" => obj! {
 											"secretKeyRef" => obj! {
-												"name" => v.get("secret"),
-												"key" => one_of!(envName.clone()).default(v.get("key")),
+												"name" => envMapping.get("secret"),
+												"key" => one_of!(key2.clone()).default(envMapping.get("key")),
 											},
 										},
 									})).patch_key("name"),

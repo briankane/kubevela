@@ -72,7 +72,6 @@ fun hpa(): String = defineTrait(
 	),
 	with = listOf(autoscaler),
 	description = "Configure k8s HPA for Deployment or Statefulsets",
-	podDisruptive = false,
 	params = decl(obj(
 		"cpu" to paramOf(obj(
 			"type" to marked(oneOf("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
@@ -119,15 +118,15 @@ fun hpa(): String = defineTrait(
 								)),
 							),
 						)),
-						onlyIf(p("podCustomMetrics").isSet(), listFor(p("podCustomMetrics"), { m -> obj(
+						onlyIf(p("podCustomMetrics").isSet(), listFor(p("podCustomMetrics"), { podCustomMetric -> obj(
 								"type" to "Pods",
 								"pods" to obj(
 									"metric" to obj(
-										"name" to m["name"],
+										"name" to podCustomMetric["name"],
 									),
 									"target" to obj(
 										"type" to "AverageValue",
-										"averageValue" to m["value"],
+										"averageValue" to podCustomMetric["value"],
 									),
 								),
 							) })),
@@ -136,4 +135,5 @@ fun hpa(): String = defineTrait(
 			),
 		),
 	),
+	podDisruptive = false,
 )

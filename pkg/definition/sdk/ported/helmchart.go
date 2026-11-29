@@ -159,6 +159,38 @@ func Helmchart() ([]byte, error) {
 				}},
 			}},
 		}),
+		// Every rendered resource is an output, keyed by its position.
+		Outputs: sdk.Obj{
+			sdk.Spread(sdk.OnlyIf(rendered.Returns().Resources().IsSet(), sdk.ObjForKV(rendered.Returns().Resources(), func(key, resource2 sdk.Dyn) any {
+				return sdk.Obj{
+					{sdk.Key(sdk.Fmt("helm-resource-%v", key)), sdk.Obj{
+						{"resource", resource2},
+					}},
+				}
+			}))),
+		},
+		// Healthy when every healthStatus criterion holds: the first output of the
+		// kind (and name, if given) carries the condition with the expected status.
+		Status: sdk.Obj{
+			{sdk.Let("criteria"), sdk.OrElse(sdk.P("healthStatus"), sdk.Arr{})},
+			{sdk.Let("failed"), sdk.ListFor(criteria, func(criteria2 sdk.Dyn) any {
+				return sdk.LetIn(sdk.OrElse(criteria2.Get("resource", "name"), ""), func(value2 sdk.Dyn) any {
+					return sdk.LetIn(sdk.OrElse(criteria2.Get("condition", "status"), "True"), func(value3 sdk.Dyn) any {
+						return sdk.LetIn(sdk.ListForKV(ctx.Get("outputs"), func(key, output sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.And(sdk.Eq(output.Get("kind"), criteria2.Get("resource", "kind")), sdk.Or(sdk.Eq(value2, ""), sdk.Eq(output.Get("metadata", "name"), value2))), output)
+						}), func(value4 sdk.Dyn) any {
+							return sdk.LetIn(sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(value4), 0), sdk.OnlyIf(sdk.Field(sdk.At(value4, 0), "status", "conditions").IsSet(), sdk.Gt(sdk.Len(sdk.ListFor(sdk.Field(sdk.At(value4, 0), "status", "conditions"), func(item sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.And(sdk.Eq(item.Get("type"), criteria2.Get("condition", "type")), sdk.Eq(item.Get("status"), value3)), item)
+							})), 0))), false), func(value5 sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.Not(value5), criteria2)
+							})
+						})
+					})
+				})
+			})},
+			{"healthy", sdk.Eq(sdk.Len(failed), 0)},
+			{"message", sdk.FirstOf(sdk.OnlyIf(ctx.Get("status", "healthy"), "Deployed"), "Deploying")},
+		},
 		// The output is a ConfigMap recording the release, a stable primary
 		// resource whatever the chart holds and in whatever order it renders.
 		Workload: sdk.Obj{
@@ -192,38 +224,6 @@ func Helmchart() ([]byte, error) {
 					{"resourceCount", sdk.Fmt("%v", sdk.Len(rendered.Returns().Resources()))},
 				}},
 			})},
-		},
-		// Every rendered resource is an output, keyed by its position.
-		Outputs: sdk.Obj{
-			sdk.Spread(sdk.OnlyIf(rendered.Returns().Resources().IsSet(), sdk.ObjForKV(rendered.Returns().Resources(), func(i, res sdk.Dyn) any {
-				return sdk.Obj{
-					{sdk.Key(sdk.Fmt("helm-resource-%v", i)), sdk.Obj{
-						{"resource", res},
-					}},
-				}
-			}))),
-		},
-		// Healthy when every healthStatus criterion holds: the first output of the
-		// kind (and name, if given) carries the condition with the expected status.
-		Status: sdk.Obj{
-			{sdk.Let("criteria"), sdk.OrElse(sdk.P("healthStatus"), sdk.Arr{})},
-			{sdk.Let("failed"), sdk.ListFor(criteria, func(c sdk.Dyn) any {
-				return sdk.LetIn(sdk.OrElse(c.Get("resource", "name"), ""), func(name sdk.Dyn) any {
-					return sdk.LetIn(sdk.OrElse(c.Get("condition", "status"), "True"), func(want sdk.Dyn) any {
-						return sdk.LetIn(sdk.ListForKV(ctx.Get("outputs"), func(_, r sdk.Dyn) any {
-							return sdk.OnlyIf(sdk.And(sdk.Eq(r.Get("kind"), c.Get("resource", "kind")), sdk.Or(sdk.Eq(name, ""), sdk.Eq(r.Get("metadata", "name"), name))), r)
-						}), func(matching sdk.Dyn) any {
-							return sdk.LetIn(sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(matching), 0), sdk.OnlyIf(sdk.Field(sdk.At(matching, 0), "status", "conditions").IsSet(), sdk.Gt(sdk.Len(sdk.ListFor(sdk.Field(sdk.At(matching, 0), "status", "conditions"), func(cond sdk.Dyn) any {
-								return sdk.OnlyIf(sdk.And(sdk.Eq(cond.Get("type"), c.Get("condition", "type")), sdk.Eq(cond.Get("status"), want)), cond)
-							})), 0))), false), func(met sdk.Dyn) any {
-								return sdk.OnlyIf(sdk.Not(met), c)
-							})
-						})
-					})
-				})
-			})},
-			{"healthy", sdk.Eq(sdk.Len(failed), 0)},
-			{"message", sdk.FirstOf(sdk.OnlyIf(ctx.Get("status", "healthy"), "Deployed"), "Deploying")},
 		},
 	}.Publish()
 }

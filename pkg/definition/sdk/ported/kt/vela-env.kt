@@ -12,6 +12,8 @@ fun velaEnv(): String = defineSource(
 	name = "vela-env",
 	imports = listOf("vela/kube"),
 	description = "The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only.",
+	params = decl(obj(
+	)),
 	schema = obj(
 		"name" to stringType,
 		"namespace" to stringType,
@@ -23,8 +25,6 @@ fun velaEnv(): String = defineSource(
 		"storageTTL" to "5m",
 		"onStaleFailure" to "use-stale",
 	),
-	params = decl(obj(
-	)),
 	run = obj(
 		ns to call(KubeGet, KubeGetParams(
 			resource = As<KubeGetParamsResource>(namespace(obj(

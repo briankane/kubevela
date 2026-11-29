@@ -33,6 +33,10 @@ func VelaConfig() ([]byte, error) {
 		Name:        "vela-config",
 		Imports:     []string{"vela/velaconfig"},
 		Description: "Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
+		Params: sdk.Decl(sdk.Obj{
+			{"name", sdk.String().Describe("Name of the Config")},
+			{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to vela-system.").Optional()},
+		}),
 		Schema: sdk.Obj{
 			{"properties", sdk.Marked(sdk.AnyType).Sensitive()},
 			{"template", sdk.Obj{
@@ -56,10 +60,6 @@ func VelaConfig() ([]byte, error) {
 			{"storageTTL", "5m"},
 			{"onStaleFailure", "use-stale"},
 		},
-		Params: sdk.Decl(sdk.Obj{
-			{"name", sdk.String().Describe("Name of the Config")},
-			{"namespace", sdk.String().Describe("Namespace it lives in. Defaults to vela-system.").Optional()},
-		}),
 		Run: sdk.Obj{
 			// Which configs a source may read depends on the namespace of the Application it resolves
 			// for, so the resolved value is cached per namespace rather than shared across them.

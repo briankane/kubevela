@@ -34,9 +34,9 @@ console.log(defineComponent({
 				}),
 			},
 			outputs: {
-				...spread(onlyIf(p.objects.isSet(), objForKV(p.objects, (i, v) => onlyIf(gt(i, 0), {
-						[key(fmt`objects-${i}`)]: {
-							resource: v,
+				...spread(onlyIf(p.objects.isSet(), objForKV(p.objects, (key_, object) => onlyIf(gt(key_, 0), {
+						[key(fmt`objects-${key_}`)]: {
+							resource: object,
 						},
 					})))),
 			},

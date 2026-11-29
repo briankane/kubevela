@@ -11,10 +11,10 @@ print(define_workflow_step(
 	"print-message-in-status",
 	imports=["vela/builtin"],
 	description="print message in workflow step status",
-	category="Process Control",
 	params=decl({
 		"message": string(),
 	}),
+	category="Process Control",
 	run={
 		"msg": call(BuiltinMessage, BuiltinMessageParams(
 			message=p.message,

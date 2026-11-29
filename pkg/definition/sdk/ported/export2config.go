@@ -35,7 +35,6 @@ func Export2config() ([]byte, error) {
 			})},
 		},
 		Description: "Export data to specified Kubernetes ConfigMap in your workflow.",
-		Category:    "Resource Management",
 		Params: sdk.Decl(sdk.Obj{
 			{"configName", sdk.String().Describe("Specify the name of the config map")},
 			{"namespace", sdk.String().Describe("Specify the namespace of the config map").Optional()},
@@ -44,8 +43,10 @@ func Export2config() ([]byte, error) {
 				{"description", "Specify the cluster of the config map"},
 			})},
 		}),
+		Category: "Resource Management",
 		Run: sdk.Obj{
 			{"apply", sdk.Call(sdk.KubeApplyOf(sdk.ConfigMapAt), sdk.KubeApplyParamsOf[sdk.ConfigMap]{
+				Cluster: sdk.As[string](sdk.P("cluster")),
 				Value: sdk.As[sdk.ConfigMap](sdk.NewConfigMap(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"namespace", sdk.StringType.Default(ctx.Get("namespace"))},
@@ -56,7 +57,6 @@ func Export2config() ([]byte, error) {
 					}},
 					{"data", sdk.P("data")},
 				})),
-				Cluster: sdk.As[string](sdk.P("cluster")),
 			})},
 		},
 	}.Publish()

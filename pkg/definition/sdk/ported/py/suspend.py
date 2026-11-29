@@ -11,11 +11,11 @@ print(define_workflow_step(
 	"suspend",
 	imports=["vela/builtin"],
 	description="Suspend the current workflow, it can be resumed by 'vela workflow resume' command.",
-	category="Process Control",
 	params=decl({
 		"duration": string().describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").optional(),
 		"message": string().describe("The suspend message to show").optional(),
 	}),
+	category="Process Control",
 	run={
 		"suspend": BuiltinSuspend.call_with({
 			If(p.duration.is_set()): {

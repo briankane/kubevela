@@ -112,9 +112,9 @@ print(define_trait(
 		kind: "sidecar",
 		container: {
 			If(p.volumes.is_set()): {
-				"volumeMounts": list_for(p.volumes, lambda v: {
-						"mountPath": v.path,
-						"name": v.name,
+				"volumeMounts": list_for(p.volumes, lambda volume: {
+						"mountPath": volume.path,
+						"name": volume.name,
 					}),
 			},
 			If(p.livenessProbe.is_set()): {

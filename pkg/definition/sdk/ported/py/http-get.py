@@ -29,6 +29,9 @@ print(define_source(
 		},
 	},
 	description="GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
+	params=decl({
+		"url": string().describe("The URL to GET"),
+	}),
 	schema={
 		"content": any_type,
 		"statusCode": int_type,
@@ -37,9 +40,6 @@ print(define_source(
 		"storageTTL": "5m",
 		"onStaleFailure": "use-stale",
 	},
-	params=decl({
-		"url": string().describe("The URL to GET"),
-	}),
 	run={
 		res: HttpGet.with_({
 			"$params": {

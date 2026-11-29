@@ -7,14 +7,14 @@ import io.kubevela.definitions.*
 fun scaler(): String = defineTrait(
 	name = "scaler",
 	description = "Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params = decl(obj(
+		"replicas" to t.int().describe("Specify the number of workload").default(1),
+	)),
 	podDisruptive = false,
 	appliesTo = arr(
 		"deployments.apps",
 		"statefulsets.apps",
 	),
-	params = decl(obj(
-		"replicas" to t.int().describe("Specify the number of workload").default(1),
-	)),
 	patch = marked(obj(
 		"spec" to obj(
 			"replicas" to p("replicas"),

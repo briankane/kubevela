@@ -19,6 +19,7 @@ package structured
 import (
 	"fmt"
 	"go/format"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,7 +112,7 @@ type roleSpec struct {
 	role   roleDef
 	with   []gNode
 	more   gObj
-	fields []gField // the role's own fields, as the spec orders them
+	fields []gField // the role's own fields, in the schema's order
 }
 
 // splitRole splits d's spec: the role's own fields, each a plain field
@@ -141,6 +142,13 @@ func splitRole(d *sdkDef) (roleSpec, error) {
 		}
 		out.fields = append(out.fields, f)
 	}
+	// In the order the SDKs publish them, so code decompiled from a
+	// publish writes them where the code it came from did.
+	at := map[string]int{}
+	for i, f := range role.fields {
+		at[f.name] = i
+	}
+	slices.SortStableFunc(out.fields, func(a, b gField) int { return at[a.key] - at[b.key] })
 	return out, nil
 }
 

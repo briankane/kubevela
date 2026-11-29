@@ -66,7 +66,6 @@ func VelaCli() ([]byte, error) {
 			})},
 		},
 		Description: "Run a vela command",
-		Category:    "Scripts & Commands",
 		Params: sdk.Decl(sdk.Obj{
 			{"command", sdk.ListOf(sdk.String()).Describe("Specify the vela command")},
 			{"image", sdk.String().Describe("Specify the image").Default("oamdev/vela-cli:v1.12.0-alpha.2")},
@@ -92,68 +91,69 @@ func VelaCli() ([]byte, error) {
 				})).Usage("Declare host path type storage")},
 			}).Optional()},
 		}),
+		Category: "Scripts & Commands",
 		Run: sdk.Obj{
 			{sdk.Let("secrets"), sdk.Arr{
-				sdk.OnlyIf(sdk.P("storage").IsSet(), sdk.OnlyIf(sdk.P("storage").Get("secret").IsSet(), sdk.ListFor(sdk.P("storage").Get("secret"), func(v sdk.Dyn) any {
-					return v
+				sdk.OnlyIf(sdk.P("storage").IsSet(), sdk.OnlyIf(sdk.P("storage").Get("secret").IsSet(), sdk.ListFor(sdk.P("storage").Get("secret"), func(secret2 sdk.Dyn) any {
+					return secret2
 				}))),
 			}},
 			{sdk.Let("hostPaths"), sdk.Arr{
-				sdk.OnlyIf(sdk.P("storage").IsSet(), sdk.OnlyIf(sdk.P("storage").Get("hostPath").IsSet(), sdk.ListFor(sdk.P("storage").Get("hostPath"), func(v sdk.Dyn) any {
-					return v
+				sdk.OnlyIf(sdk.P("storage").IsSet(), sdk.OnlyIf(sdk.P("storage").Get("hostPath").IsSet(), sdk.ListFor(sdk.P("storage").Get("hostPath"), func(hostPath2 sdk.Dyn) any {
+					return hostPath2
 				}))),
 			}},
 			{"mountsArray", sdk.Arr{
-				sdk.ListFor(secrets, func(v sdk.Dyn) any {
+				sdk.ListFor(secrets, func(secret2 sdk.Dyn) any {
 					return sdk.Obj{
-						{"name", sdk.Add("secret-", v.Get("name"))},
-						{"mountPath", v.Get("mountPath")},
-						{sdk.If(v.Get("subPath").IsSet()), sdk.Obj{
-							{"subPath", v.Get("subPath")},
+						{"name", sdk.Add("secret-", secret2.Get("name"))},
+						{"mountPath", secret2.Get("mountPath")},
+						{sdk.If(secret2.Get("subPath").IsSet()), sdk.Obj{
+							{"subPath", secret2.Get("subPath")},
 						}},
 					}
 				}),
-				sdk.ListFor(hostPaths, func(v sdk.Dyn) any {
+				sdk.ListFor(hostPaths, func(hostPath2 sdk.Dyn) any {
 					return sdk.Obj{
-						{"name", sdk.Add("hostpath-", v.Get("name"))},
-						{"mountPath", v.Get("mountPath")},
+						{"name", sdk.Add("hostpath-", hostPath2.Get("name"))},
+						{"mountPath", hostPath2.Get("mountPath")},
 					}
 				}),
 			}},
 			{"volumesList", sdk.Arr{
-				sdk.ListFor(secrets, func(v sdk.Dyn) any {
+				sdk.ListFor(secrets, func(secret2 sdk.Dyn) any {
 					return sdk.Obj{
-						{"name", sdk.Add("secret-", v.Get("name"))},
+						{"name", sdk.Add("secret-", secret2.Get("name"))},
 						{"secret", sdk.Obj{
-							{"defaultMode", v.Get("defaultMode")},
-							{"secretName", v.Get("secretName")},
-							{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-								{"items", v.Get("items")},
+							{"defaultMode", secret2.Get("defaultMode")},
+							{"secretName", secret2.Get("secretName")},
+							{sdk.If(secret2.Get("items").IsSet()), sdk.Obj{
+								{"items", secret2.Get("items")},
 							}},
 						}},
 					}
 				}),
-				sdk.ListFor(hostPaths, func(v sdk.Dyn) any {
+				sdk.ListFor(hostPaths, func(hostPath2 sdk.Dyn) any {
 					return sdk.Obj{
-						{"name", sdk.Add("hostpath-", v.Get("name"))},
+						{"name", sdk.Add("hostpath-", hostPath2.Get("name"))},
 						{"hostPath", sdk.Obj{
-							{"path", v.Get("path")},
-							{"type", v.Get("type")},
+							{"path", hostPath2.Get("path")},
+							{"type", hostPath2.Get("type")},
 						}},
 					}
 				}),
 			}},
-			{"deDupVolumesArray", sdk.ListFor(sdk.ListForKV(volumesList, func(i, vi sdk.Dyn) any {
+			{"deDupVolumesArray", sdk.ListFor(sdk.ListForKV(volumesList, func(key, volumesList2 sdk.Dyn) any {
 				return sdk.Obj{
-					sdk.Spread(sdk.ObjForKV(volumesList, func(j, vj sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.And(sdk.Lt(j, i), sdk.Eq(vi.Get("name"), vj.Get("name"))), sdk.Obj{
+					sdk.Spread(sdk.ObjForKV(volumesList, func(key2, volumesList3 sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.And(sdk.Lt(key2, key), sdk.Eq(volumesList2.Get("name"), volumesList3.Get("name"))), sdk.Obj{
 							{ignore, true},
 						})
 					})),
-					sdk.Spread(vi),
+					sdk.Spread(volumesList2),
 				}
-			}), func(val sdk.Dyn) any {
-				return sdk.OnlyIf(val.Get("_ignore").IsUnset(), val)
+			}), func(item sdk.Dyn) any {
+				return sdk.OnlyIf(item.Get("_ignore").IsUnset(), item)
 			})},
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester

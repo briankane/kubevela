@@ -13,11 +13,11 @@ console.log(defineWorkflowStep({
 	name: "clean-jobs",
 	imports: ["vela/kube"],
 	description: "clean applied jobs in the cluster",
-	category: "Resource Management",
 	params: decl({
 		"labelselector": paramOf(objectType).optional(),
 		"namespace": t.string().default(ctx.namespace),
 	}),
+	category: "Resource Management",
 	run: {
 		// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 		[Let("targetNamespace")]: fmt`${p.namespace}`,

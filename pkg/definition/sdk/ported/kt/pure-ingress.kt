@@ -53,12 +53,6 @@ fun pureIngress(): String = defineTrait(
 		"ui-hidden" to "true",
 		"deprecated" to "true",
 	),
-	podDisruptive = false,
-	appliesTo = arr(
-		"*",
-	),
-	conflictsWith = arr(),
-	workloadRefPath = "",
 	params = decl(obj(
 		"domain" to domain.with(obj(
 			"required" to true,
@@ -78,14 +72,14 @@ fun pureIngress(): String = defineTrait(
 						obj(
 							"host" to p("domain"),
 							"http" to obj(
-								"paths" to listForKV(p("http"), { k, v_ -> obj(
-										"path" to k,
+								"paths" to listForKV(p("http"), { key_, http2 -> obj(
+										"path" to key_,
 										If(not(legacy)) to obj(
 											"pathType" to "ImplementationSpecific",
 										),
 										"backend" to backend.with(obj(
 											service to ctx["name"],
-											port to v_,
+											port to http2,
 										)),
 									) }),
 							),
@@ -101,4 +95,10 @@ fun pureIngress(): String = defineTrait(
 		Let("host") to firstOf(onlyIf(rules.isSet(), onlyIf(gt(len(rules), 0), onlyIf(field(at(rules, 0), "host").isSet(), field(at(rules, 0), "host")))), ""),
 		"message" to firstOf(onlyIf(lb["ingress"].isUnset(), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), " --route'\n")), onlyIf(lb["ingress"].isSet(), onlyIf(gt(len(lb["ingress"]), 0), onlyIf(field(at(lb["ingress"], 0), "ip").isSet(), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb["ingress"], 0), "ip"))))), onlyIf(lb["ingress"].isSet(), onlyIf(gt(len(lb["ingress"]), 0), add("Visiting URL: ", host)))),
 	),
+	podDisruptive = false,
+	appliesTo = arr(
+		"*",
+	),
+	conflictsWith = arr(),
+	workloadRefPath = "",
 )

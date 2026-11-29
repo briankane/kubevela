@@ -72,7 +72,6 @@ console.log(defineTrait({
 	},
 	with: [autoscaler],
 	description: "Configure k8s HPA for Deployment or Statefulsets",
-	podDisruptive: false,
 	params: decl({
 		"cpu": paramOf({
 	type: marked(oneOf("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
@@ -119,15 +118,15 @@ console.log(defineTrait({
 								}),
 							},
 						}),
-						onlyIf(p.podCustomMetrics.isSet(), listFor(p.podCustomMetrics, (m) => ({
+						onlyIf(p.podCustomMetrics.isSet(), listFor(p.podCustomMetrics, (podCustomMetric) => ({
 								type: "Pods",
 								pods: {
 									metric: {
-										name: m.name,
+										name: podCustomMetric.name,
 									},
 									target: {
 										type: "AverageValue",
-										averageValue: m.value,
+										averageValue: podCustomMetric.value,
 									},
 								},
 							}))),
@@ -136,4 +135,5 @@ console.log(defineTrait({
 			},
 		},
 	},
+	podDisruptive: false,
 }));

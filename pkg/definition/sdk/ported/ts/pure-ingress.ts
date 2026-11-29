@@ -53,12 +53,6 @@ console.log(defineTrait({
 		"ui-hidden": "true",
 		deprecated: "true",
 	},
-	podDisruptive: false,
-	appliesTo: [
-		"*",
-	],
-	conflictsWith: [],
-	workloadRefPath: "",
 	params: decl({
 		"domain": domain.with({
 			required: true,
@@ -78,14 +72,14 @@ console.log(defineTrait({
 						{
 							host: p.domain,
 							http: {
-								paths: listForKV(p.http, (k, v) => ({
-										path: k,
+								paths: listForKV(p.http, (key_, http2) => ({
+										path: key_,
 										[If(not(legacy))]: {
 											pathType: "ImplementationSpecific",
 										},
 										backend: backend.with({
 											[service]: ctx.name,
-											[port]: v,
+											[port]: http2,
 										}),
 									})),
 							},
@@ -101,4 +95,10 @@ console.log(defineTrait({
 		[Let("host")]: firstOf(onlyIf(rules.isSet(), onlyIf(gt(len(rules), 0), onlyIf(field(at(rules, 0), "host").isSet(), field(at(rules, 0), "host")))), ""),
 		message: firstOf(onlyIf(lb.ingress.isUnset(), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), " --route'\n")), onlyIf(lb.ingress.isSet(), onlyIf(gt(len(lb.ingress), 0), onlyIf(field(at(lb.ingress, 0), "ip").isSet(), add(add(add("Visiting URL: ", host), ", IP: "), field(at(lb.ingress, 0), "ip"))))), onlyIf(lb.ingress.isSet(), onlyIf(gt(len(lb.ingress), 0), add("Visiting URL: ", host)))),
 	},
+	podDisruptive: false,
+	appliesTo: [
+		"*",
+	],
+	conflictsWith: [],
+	workloadRefPath: "",
 }));

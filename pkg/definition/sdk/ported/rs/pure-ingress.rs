@@ -51,12 +51,6 @@ pub fn pure_ingress() -> String {
 			"ui-hidden" => "true",
 			"deprecated" => "true",
 		}.into(),
-		pod_disruptive: false.into(),
-		applies_to: arr![
-			"*",
-		].into(),
-		conflicts_with: arr![].into(),
-		workload_ref_path: "".into(),
 		params: decl(obj! {
 			"domain" => domain.clone().with(obj! {
 				"required" => true,
@@ -76,14 +70,14 @@ pub fn pure_ingress() -> String {
 							obj! {
 								"host" => p("domain"),
 								"http" => obj! {
-									"paths" => list_for_kv(p("http"), |k, v| obj! {
-											"path" => k.clone(),
+									"paths" => list_for_kv(p("http"), |key_, http2| obj! {
+											"path" => key_.clone(),
 											If(not(legacy.clone())) => obj! {
 												"pathType" => "ImplementationSpecific",
 											},
 											"backend" => backend.clone().with(obj! {
 												service => ctx().get("name"),
-												port => v.clone(),
+												port => http2.clone(),
 											}),
 										}),
 								},
@@ -99,6 +93,12 @@ pub fn pure_ingress() -> String {
 			Let("host") => first_of!(only_if(rules.clone().is_set(), only_if(gt(len(rules.clone()), 0), only_if(field!(at(rules.clone(), 0), "host").is_set(), field!(at(rules.clone(), 0), "host")))), ""),
 			"message" => first_of!(only_if(lb.get("ingress").is_unset(), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), " --route'\n")), only_if(lb.get("ingress").is_set(), only_if(gt(len(lb.get("ingress")), 0), only_if(field!(at(lb.get("ingress"), 0), "ip").is_set(), add(add(add("Visiting URL: ", host.clone()), ", IP: "), field!(at(lb.get("ingress"), 0), "ip"))))), only_if(lb.get("ingress").is_set(), only_if(gt(len(lb.get("ingress")), 0), add("Visiting URL: ", host.clone())))),
 		}.into(),
+		pod_disruptive: false.into(),
+		applies_to: arr![
+			"*",
+		].into(),
+		conflicts_with: arr![].into(),
+		workload_ref_path: "".into(),
 		..Default::default()
 	}
 	.publish()

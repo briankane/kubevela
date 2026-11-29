@@ -51,6 +51,10 @@ console.log(defineSource({
 	},
 	with: [liveStatus],
 	description: "The status of another KubeVela Application - phase, overall health, workflow state, and per-component status broken down by the cluster each is placed in. Status only; never its spec.",
+	params: decl({
+		"name": t.string().describe("Name of the Application to read"),
+		"namespace": t.string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
+	}),
 	schema: {
 		name: stringType,
 		namespace: stringType,
@@ -76,10 +80,6 @@ console.log(defineSource({
 			}),
 		}),
 	},
-	params: decl({
-		"name": t.string().describe("Name of the Application to read"),
-		"namespace": t.string().describe("Namespace it lives in. Defaults to the consuming Application's own.").optional(),
-	}),
 	run: {
 		[ns]: oneOf(ctx.namespace).default(p.namespace),
 		[app]: call(kube.Get, {
@@ -90,30 +90,30 @@ console.log(defineSource({
 		}),
 		[status]: oneOf({}).default(app.returns().get("status")),
 		[services]: oneOf([]).default(status.services),
-		[placed]: listFor(services, (s) => ({
-				name: s.name,
+		[placed]: listFor(services, (service2) => ({
+				name: service2.name,
 				cluster: field(clusterOf.with({
-					[service]: s,
+					[service]: service2,
 				}), "out"),
-				healthy: s.healthy,
-				message: oneOf("").default(s.message),
-				namespace: oneOf("").default(s.namespace),
+				healthy: service2.healthy,
+				message: oneOf("").default(service2.message),
+				namespace: oneOf("").default(service2.namespace),
 			})),
 		[names]: listFor({
-			...spread(objFor(placed, (p_) => ({
-					[key(fmt`${p_.name}`)]: p_.name,
+			...spread(objFor(placed, (placed2) => ({
+					[key(fmt`${placed2.name}`)]: placed2.name,
 				}))),
-		}, (n) => n),
+		}, (item) => item),
 		[clusters]: listFor({
-			...spread(objFor(placed, (p_) => ({
-					[key(fmt`${p_.cluster}`)]: p_.cluster,
+			...spread(objFor(placed, (placed2) => ({
+					[key(fmt`${placed2.cluster}`)]: placed2.cluster,
 				}))),
-		}, (c) => c),
+		}, (item) => item),
 		output: {
 			name: p.name,
 			namespace: ns,
 			phase: oneOf("unknown").default(status.status),
-			healthy: and(gt(len(services), 0), eq(len(listFor(services, (s) => onlyIf(not(s.healthy), s))), 0)),
+			healthy: and(gt(len(services), 0), eq(len(listFor(services, (service2) => onlyIf(not(service2.healthy), service2))), 0)),
 			[If(status.latestRevision.isSet())]: {
 				revision: status.latestRevision.name,
 			},
@@ -130,15 +130,15 @@ console.log(defineSource({
 			components: names,
 			clusters: clusters,
 			services: {
-				...spread(objFor(names, (n) => ({
-						[key(fmt`${n}`)]: {
-							healthy: eq(len(listFor(placed, (p_) => onlyIf(eq(p_.name, n), onlyIf(not(p_.healthy), p_)))), 0),
+				...spread(objFor(names, (name2) => ({
+						[key(fmt`${name2}`)]: {
+							healthy: eq(len(listFor(placed, (placed2) => onlyIf(eq(placed2.name, name2), onlyIf(not(placed2.healthy), placed2)))), 0),
 							clusters: {
-								...spread(objFor(placed, (p_) => onlyIf(eq(p_.name, n), {
-										[key(fmt`${p_.cluster}`)]: {
-											healthy: p_.healthy,
-											message: p_.message,
-											namespace: p_.namespace,
+								...spread(objFor(placed, (placed2) => onlyIf(eq(placed2.name, name2), {
+										[key(fmt`${placed2.cluster}`)]: {
+											healthy: placed2.healthy,
+											message: placed2.message,
+											namespace: placed2.namespace,
 										},
 									}))),
 							},

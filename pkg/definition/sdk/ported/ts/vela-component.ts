@@ -53,6 +53,12 @@ console.log(defineSource({
 	},
 	with: [liveStatus],
 	description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
+	params: decl({
+		"app": t.string().describe("Name of the Application"),
+		"component": t.string().describe("Name of the component within it"),
+		"namespace": t.string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
+		"cluster": t.string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
+	}),
 	schema: {
 		name: stringType,
 		healthy: boolType,
@@ -68,12 +74,6 @@ console.log(defineSource({
 			details: mapType(stringType),
 		}),
 	},
-	params: decl({
-		"app": t.string().describe("Name of the Application"),
-		"component": t.string().describe("Name of the component within it"),
-		"namespace": t.string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
-		"cluster": t.string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
-	}),
 	run: {
 		[ns]: oneOf(ctx.namespace).default(p.namespace),
 		[app]: call(kube.Get, {
@@ -84,16 +84,16 @@ console.log(defineSource({
 		}),
 		[cluster]: oneOf("local").default(p.cluster),
 		[services]: oneOf([]).default(app.returns().get("status", "services")),
-		[named]: listFor(services, (s) => onlyIf(eq(s.name, p.component), {
+		[named]: listFor(services, (service2) => onlyIf(eq(service2.name, p.component), {
 				cluster: field(clusterOf.with({
-					[service]: s,
+					[service]: service2,
 				}), "out"),
-				svc: s,
+				svc: service2,
 			})),
-		[matches_]: listFor(named, (p_) => onlyIf(eq(p_.cluster, cluster), p_)),
+		[matches_]: listFor(named, (named2) => onlyIf(eq(named2.cluster, cluster), named2)),
 		errs: [
 			onlyIf(eq(len(named), 0), fmt`application ${ns}/${p.app} reports no component ${p.component}`),
-			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt`component ${p.component} of application ${ns}/${p.app} is not placed in cluster ${cluster}; it is in: `, strings.join(listFor(named, (p_) => p_.cluster), ", "))),
+			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt`component ${p.component} of application ${ns}/${p.app} is not placed in cluster ${cluster}; it is in: `, strings.join(listFor(named, (named2) => named2.cluster), ", "))),
 		],
 		[svc]: firstOf(onlyIf(gt(len(matches_), 0), field(at(matches_, 0), "svc")), {}),
 		[traits]: oneOf([]).default(svc.traits),
@@ -108,12 +108,12 @@ console.log(defineSource({
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.
 			traits: {
-				...spread(objForKV(traits, (i, t_) => onlyIf(eq(firstOf(listForKV(traits, (j, u) => onlyIf(eq(u.type, t_.type), j))), i), {
-						[key(fmt`${t_.type}`)]: {
-							healthy: t_.healthy,
-							pending: oneOf(false).default(t_.pending),
-							message: oneOf("").default(t_.message),
-							details: oneOf({}).default(t_.details),
+				...spread(objForKV(traits, (key_, trait) => onlyIf(eq(firstOf(listForKV(traits, (key2, trait2) => onlyIf(eq(trait2.type, trait.type), key2))), key_), {
+						[key(fmt`${trait.type}`)]: {
+							healthy: trait.healthy,
+							pending: oneOf(false).default(trait.pending),
+							message: oneOf("").default(trait.message),
+							details: oneOf({}).default(trait.details),
 						},
 					}))),
 			},

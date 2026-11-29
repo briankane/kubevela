@@ -8,14 +8,14 @@ const ctx = context();
 console.log(defineTrait({
 	name: "scaler",
 	description: "Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params: decl({
+		"replicas": t.int().describe("Specify the number of workload").default(1),
+	}),
 	podDisruptive: false,
 	appliesTo: [
 		"deployments.apps",
 		"statefulsets.apps",
 	],
-	params: decl({
-		"replicas": t.int().describe("Specify the number of workload").default(1),
-	}),
 	patch: marked({
 		spec: {
 			replicas: p.replicas,

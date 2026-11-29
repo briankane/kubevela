@@ -42,19 +42,19 @@ print(define_trait(
 			"metadata": {
 				"name": name,
 			},
-			"rules": list_for(privileges_, lambda p_: {
-					"verbs": p_.verbs,
-					If(p_.apiGroups.is_set()): {
-						"apiGroups": p_.apiGroups,
+			"rules": list_for(privileges_, lambda privilege: {
+					"verbs": privilege.verbs,
+					If(privilege.apiGroups.is_set()): {
+						"apiGroups": privilege.apiGroups,
 					},
-					If(p_.resources.is_set()): {
-						"resources": p_.resources,
+					If(privilege.resources.is_set()): {
+						"resources": privilege.resources,
 					},
-					If(p_.resourceNames.is_set()): {
-						"resourceNames": p_.resourceNames,
+					If(privilege.resourceNames.is_set()): {
+						"resourceNames": privilege.resourceNames,
 					},
-					If(p_.nonResourceURLs.is_set()): {
-						"nonResourceURLs": p_.nonResourceURLs,
+					If(privilege.nonResourceURLs.is_set()): {
+						"nonResourceURLs": privilege.nonResourceURLs,
 					},
 				}),
 		},
@@ -88,31 +88,15 @@ print(define_trait(
 		Let("account"): p.name,
 		Let("clusterName"): fmt("{}:{}", ctx.namespace, account_),
 		Let("granted"): one_of([]).default(p.privileges),
-		Let("cluster"): list_for(granted, lambda p_: only_if(eq(p_.scope, "cluster"), p_)),
-		Let("namespaced"): list_for(granted, lambda p_: only_if(eq(p_.scope, "namespace"), p_)),
+		Let("cluster"): list_for(granted, lambda granted2: only_if(eq(granted2.scope, "cluster"), granted2)),
+		Let("namespaced"): list_for(granted, lambda granted2: only_if(eq(granted2.scope, "namespace"), granted2)),
 	},
 	description="Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
-	podDisruptive=False,
-	appliesTo=[
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-		"jobs.batch",
-	],
 	params=decl({
 		"name": string().describe("Specify the name of ServiceAccount"),
 		"create": boolean().describe("Specify whether to create new ServiceAccount or not").default(False),
 		"privileges": param_of(list_type(privileges)).describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").optional(),
 	}),
-	patch=marked({
-		"spec": {
-			"template": {
-				"spec": {
-					"serviceAccountName": p.name,
-				},
-			},
-		},
-	}).patch_strategy("retainKeys"),
 	outputs={
 		"service-account": {
 			"when": p.create,
@@ -155,4 +139,20 @@ print(define_trait(
 			}),
 		},
 	},
+	podDisruptive=False,
+	appliesTo=[
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	],
+	patch=marked({
+		"spec": {
+			"template": {
+				"spec": {
+					"serviceAccountName": p.name,
+				},
+			},
+		},
+	}).patch_strategy("retainKeys"),
 ))

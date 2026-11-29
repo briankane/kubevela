@@ -187,54 +187,54 @@ func Task() ([]byte, error) {
 										{"readinessProbe", sdk.P("readinessProbe")},
 									}},
 									{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
-										{"volumeMounts", sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+										{"volumeMounts", sdk.ListFor(sdk.P("volumes"), func(volume sdk.Dyn) any {
 											return sdk.Obj{
-												{"mountPath", v.Get("mountPath")},
-												{"name", v.Get("name")},
+												{"mountPath", volume.Get("mountPath")},
+												{"name", volume.Get("name")},
 											}
 										})},
 									}},
 								},
 							}},
 							{sdk.If(sdk.P("volumes").IsSet()), sdk.Obj{
-								{"volumes", sdk.ListFor(sdk.P("volumes"), func(v sdk.Dyn) any {
+								{"volumes", sdk.ListFor(sdk.P("volumes"), func(volume sdk.Dyn) any {
 									return sdk.Obj{
-										{"name", v.Get("name")},
-										{sdk.If(sdk.Eq(v.Get("type"), "pvc")), sdk.Obj{
+										{"name", volume.Get("name")},
+										{sdk.If(sdk.Eq(volume.Get("type"), "pvc")), sdk.Obj{
 											{"persistentVolumeClaim", sdk.Obj{
-												{"claimName", v.Get("claimName")},
+												{"claimName", volume.Get("claimName")},
 											}},
 										}},
-										{sdk.If(sdk.Eq(v.Get("type"), "configMap")), sdk.Obj{
+										{sdk.If(sdk.Eq(volume.Get("type"), "configMap")), sdk.Obj{
 											{"configMap", sdk.Obj{
-												{"defaultMode", v.Get("defaultMode")},
-												{"name", v.Get("cmName")},
-												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-													{"items", v.Get("items")},
+												{"defaultMode", volume.Get("defaultMode")},
+												{"name", volume.Get("cmName")},
+												{sdk.If(volume.Get("items").IsSet()), sdk.Obj{
+													{"items", volume.Get("items")},
 												}},
 											}},
 										}},
-										{sdk.If(sdk.Eq(v.Get("type"), "secret")), sdk.Obj{
+										{sdk.If(sdk.Eq(volume.Get("type"), "secret")), sdk.Obj{
 											{"secret", sdk.Obj{
-												{"defaultMode", v.Get("defaultMode")},
-												{"secretName", v.Get("secretName")},
-												{sdk.If(v.Get("items").IsSet()), sdk.Obj{
-													{"items", v.Get("items")},
+												{"defaultMode", volume.Get("defaultMode")},
+												{"secretName", volume.Get("secretName")},
+												{sdk.If(volume.Get("items").IsSet()), sdk.Obj{
+													{"items", volume.Get("items")},
 												}},
 											}},
 										}},
-										{sdk.If(sdk.Eq(v.Get("type"), "emptyDir")), sdk.Obj{
+										{sdk.If(sdk.Eq(volume.Get("type"), "emptyDir")), sdk.Obj{
 											{"emptyDir", sdk.Obj{
-												{"medium", v.Get("medium")},
+												{"medium", volume.Get("medium")},
 											}},
 										}},
 									}
 								})},
 							}},
 							{sdk.If(sdk.P("imagePullSecrets").IsSet()), sdk.Obj{
-								{"imagePullSecrets", sdk.ListFor(sdk.P("imagePullSecrets"), func(v sdk.Dyn) any {
+								{"imagePullSecrets", sdk.ListFor(sdk.P("imagePullSecrets"), func(imagePullSecret sdk.Dyn) any {
 									return sdk.Obj{
-										{"name", v},
+										{"name", imagePullSecret},
 									}
 								})},
 							}},

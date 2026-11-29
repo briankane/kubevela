@@ -72,6 +72,12 @@ func VelaComponent() ([]byte, error) {
 		},
 		With:        []any{liveStatus},
 		Description: "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
+		Params: sdk.Decl(sdk.Obj{
+			{"app", sdk.String().Describe("Name of the Application")},
+			{"component", sdk.String().Describe("Name of the component within it")},
+			{"namespace", sdk.String().Describe("Namespace the Application lives in. Defaults to the consumer's own.").Optional()},
+			{"cluster", sdk.String().Describe("Which placement of the component to read. Defaults to local, the hub.").Optional()},
+		}),
 		Schema: sdk.Obj{
 			{"name", sdk.StringType},
 			{"healthy", sdk.BoolType},
@@ -87,12 +93,6 @@ func VelaComponent() ([]byte, error) {
 				{"details", sdk.MapType(sdk.StringType)},
 			})},
 		},
-		Params: sdk.Decl(sdk.Obj{
-			{"app", sdk.String().Describe("Name of the Application")},
-			{"component", sdk.String().Describe("Name of the component within it")},
-			{"namespace", sdk.String().Describe("Namespace the Application lives in. Defaults to the consumer's own.").Optional()},
-			{"cluster", sdk.String().Describe("Which placement of the component to read. Defaults to local, the hub.").Optional()},
-		}),
 		Run: sdk.Obj{
 			{ns, sdk.OneOf(ctx.Get("namespace")).Default(sdk.P("namespace"))},
 			{app, sdk.Call(source.KubeGet, source.KubeGetParams{
@@ -103,21 +103,21 @@ func VelaComponent() ([]byte, error) {
 			})},
 			{cluster, sdk.OneOf("local").Default(sdk.P("cluster"))},
 			{services, sdk.OneOf(sdk.Arr{}).Default(app.Returns().Get("status", "services"))},
-			{named, sdk.ListFor(services, func(s sdk.Dyn) any {
-				return sdk.OnlyIf(sdk.Eq(s.Get("name"), sdk.P("component")), sdk.Obj{
+			{named, sdk.ListFor(services, func(service2 sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(service2.Get("name"), sdk.P("component")), sdk.Obj{
 					{"cluster", sdk.Field(clusterOf.With(sdk.Obj{
-						{service, s},
+						{service, service2},
 					}), "out")},
-					{"svc", s},
+					{"svc", service2},
 				})
 			})},
-			{matches, sdk.ListFor(named, func(p_ sdk.Dyn) any {
-				return sdk.OnlyIf(sdk.Eq(p_.Get("cluster"), cluster), p_)
+			{matches, sdk.ListFor(named, func(named2 sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(named2.Get("cluster"), cluster), named2)
 			})},
 			{"errs", sdk.Arr{
 				sdk.OnlyIf(sdk.Eq(sdk.Len(named), 0), sdk.Fmt("application %v/%v reports no component %v", ns, sdk.P("app"), sdk.P("component"))),
-				sdk.OnlyIf(sdk.And(sdk.Gt(sdk.Len(named), 0), sdk.Eq(sdk.Len(matches), 0)), sdk.Add(sdk.Fmt("component %v of application %v/%v is not placed in cluster %v; it is in: ", sdk.P("component"), ns, sdk.P("app"), cluster), sdk.Strings.Join(sdk.ListFor(named, func(p_ sdk.Dyn) any {
-					return p_.Get("cluster")
+				sdk.OnlyIf(sdk.And(sdk.Gt(sdk.Len(named), 0), sdk.Eq(sdk.Len(matches), 0)), sdk.Add(sdk.Fmt("component %v of application %v/%v is not placed in cluster %v; it is in: ", sdk.P("component"), ns, sdk.P("app"), cluster), sdk.Strings.Join(sdk.ListFor(named, func(named2 sdk.Dyn) any {
+					return named2.Get("cluster")
 				}), ", "))),
 			}},
 			{svc, sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(matches), 0), sdk.Field(sdk.At(matches, 0), "svc")), sdk.Obj{})},
@@ -133,15 +133,15 @@ func VelaComponent() ([]byte, error) {
 				// Keyed by type, so where a component carries two traits of one type the first wins:
 				// the guard emits an entry only at the first index of its type.
 				{"traits", sdk.Obj{
-					sdk.Spread(sdk.ObjForKV(traits, func(i, t_ sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.Eq(sdk.FirstOf(sdk.ListForKV(traits, func(j, u sdk.Dyn) any {
-							return sdk.OnlyIf(sdk.Eq(u.Get("type"), t_.Get("type")), j)
-						})), i), sdk.Obj{
-							{sdk.Key(sdk.Fmt("%v", t_.Get("type"))), sdk.Obj{
-								{"healthy", t_.Get("healthy")},
-								{"pending", sdk.OneOf(false).Default(t_.Get("pending"))},
-								{"message", sdk.OneOf("").Default(t_.Get("message"))},
-								{"details", sdk.OneOf(sdk.Obj{}).Default(t_.Get("details"))},
+					sdk.Spread(sdk.ObjForKV(traits, func(key, trait sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Eq(sdk.FirstOf(sdk.ListForKV(traits, func(key2, trait2 sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.Eq(trait2.Get("type"), trait.Get("type")), key2)
+						})), key), sdk.Obj{
+							{sdk.Key(sdk.Fmt("%v", trait.Get("type"))), sdk.Obj{
+								{"healthy", trait.Get("healthy")},
+								{"pending", sdk.OneOf(false).Default(trait.Get("pending"))},
+								{"message", sdk.OneOf("").Default(trait.Get("message"))},
+								{"details", sdk.OneOf(sdk.Obj{}).Default(trait.Get("details"))},
 							}},
 						})
 					})),

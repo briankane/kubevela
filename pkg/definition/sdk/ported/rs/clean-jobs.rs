@@ -10,11 +10,11 @@ pub fn clean_jobs() -> String {
 		name: "clean-jobs",
 		imports: vec!["vela/kube"],
 		description: "clean applied jobs in the cluster".into(),
-		category: "Resource Management".into(),
 		params: decl(obj! {
 			"labelselector" => param_of(object_type()).optional(),
 			"namespace" => t::string().default_from(ctx().get("namespace")),
 		}).into(),
+		category: "Resource Management".into(),
 		run: obj! {
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 			Let("targetNamespace") => fmt!("{}", p("namespace")),

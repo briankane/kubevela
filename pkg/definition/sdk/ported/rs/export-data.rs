@@ -10,8 +10,6 @@ pub fn export_data() -> String {
 		name: "export-data",
 		imports: vec!["vela/kube", "vela/op"],
 		description: "Export data to clusters specified by topology.".into(),
-		category: "Application Delivery".into(),
-		scope: "Application".into(),
 		params: decl(obj! {
 			"name" => t::string().describe("Specify the name of the export destination").optional(),
 			"namespace" => t::string().describe("Specify the namespace of the export destination").optional(),
@@ -19,6 +17,8 @@ pub fn export_data() -> String {
 			"data" => param_of(obj! {}).describe("Specify the data to export"),
 			"topology" => t::string().describe("Specify the topology to export").optional(),
 		}).into(),
+		category: "Application Delivery".into(),
+		scope: "Application".into(),
 		run: obj! {
 			"object" => obj! {
 				"apiVersion" => "v1",
@@ -49,10 +49,10 @@ pub fn export_data() -> String {
 				},
 			}),
 			"apply" => obj! {
-				..obj_for(getPlacements.get("placements"), |p_| obj! {
-						key(p_.get("cluster")) => call(KUBE_APPLY, KubeApplyParams {
+				..obj_for(getPlacements.get("placements"), |placement| obj! {
+						key(placement.get("cluster")) => call(KUBE_APPLY, KubeApplyParams {
+							cluster: placement.get("cluster").into(),
 							value: object.clone().into(),
-							cluster: p_.get("cluster").into(),
 							..Default::default()
 						}),
 					}),

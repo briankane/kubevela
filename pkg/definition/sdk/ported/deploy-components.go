@@ -50,11 +50,11 @@ func DeployComponents() ([]byte, error) {
 		Run: sdk.Obj{
 			{"components", sdk.OamLoadComponets},
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-			{loadedNames, sdk.ListForKV(components.Returns().Value(), func(name, _ sdk.Dyn) any {
-				return name
+			{loadedNames, sdk.ListForKV(components.Returns().Value(), func(key, item sdk.Dyn) any {
+				return key
 			})},
-			{missingComponents, sdk.ListFor(sdk.P("components"), func(entry sdk.Dyn) any {
-				return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(loadedNames, entry.Get("name"))), entry.Get("name"))
+			{missingComponents, sdk.ListFor(sdk.P("components"), func(component sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Not(sdk.Lists.Contains(loadedNames, component.Get("name"))), component.Get("name"))
 			})},
 			{sdk.If(sdk.Gt(sdk.Len(missingComponents), 0)), sdk.Obj{
 				{"validateComponents", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
@@ -63,21 +63,21 @@ func DeployComponents() ([]byte, error) {
 			}},
 			{sdk.If(sdk.Eq(sdk.Len(missingComponents), 0)), sdk.Obj{
 				{"deploy", sdk.Obj{
-					sdk.Spread(sdk.ObjForKV(components.Returns().Value(), func(name, comp sdk.Dyn) any {
+					sdk.Spread(sdk.ObjForKV(components.Returns().Value(), func(key, item sdk.Dyn) any {
 						return sdk.Obj{
-							sdk.Spread(sdk.ObjFor(sdk.P("components"), func(entry sdk.Dyn) any {
-								return sdk.OnlyIf(sdk.Eq(entry.Get("name"), name), sdk.Obj{
-									{sdk.Key(sdk.Fmt("%v", name)), sdk.Obj{
+							sdk.Spread(sdk.ObjFor(sdk.P("components"), func(component sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.Eq(component.Get("name"), key), sdk.Obj{
+									{sdk.Key(sdk.Fmt("%v", key)), sdk.Obj{
 										{"placements", sdk.Call(sdk.MulticlusterGetPlacementsFromTopologyPolicies, sdk.MulticlusterGetPlacementsFromTopologyPoliciesParams{
-											Policies: sdk.As[[]string](entry.Get("policies")),
+											Policies: sdk.As[[]string](component.Get("policies")),
 										})},
 										{"apply", sdk.Obj{
-											sdk.Spread(sdk.ObjFor(placements.Returns().Placements(), func(p_ sdk.Dyn) any {
+											sdk.Spread(sdk.ObjFor(placements.Returns().Placements(), func(placement sdk.Dyn) any {
 												return sdk.Obj{
-													{sdk.Key(sdk.Fmt("%v-%v", p_.Get("cluster"), p_.Get("namespace"))), sdk.Call(sdk.OamApplyComponent, sdk.OamApplyComponentParams{
-														Value:     sdk.As[map[string]any](comp),
-														Cluster:   sdk.As[string](p_.Get("cluster")),
-														Namespace: sdk.As[string](p_.Get("namespace")),
+													{sdk.Key(sdk.Fmt("%v-%v", placement.Get("cluster"), placement.Get("namespace"))), sdk.Call(sdk.OamApplyComponent, sdk.OamApplyComponentParams{
+														Cluster:   sdk.As[string](placement.Get("cluster")),
+														Namespace: sdk.As[string](placement.Get("namespace")),
+														Value:     sdk.As[map[string]any](item),
 													})},
 												}
 											})),

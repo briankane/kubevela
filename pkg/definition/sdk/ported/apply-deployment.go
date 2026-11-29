@@ -31,13 +31,13 @@ func ApplyDeployment() ([]byte, error) {
 		Imports:     []string{"vela/builtin", "vela/kube"},
 		Description: "Apply deployment with specified image and cmd.",
 		Alias:       "",
-		Category:    "Resource Management",
 		Params: sdk.Decl(sdk.Obj{
 			{"image", sdk.String()},
 			{"replicas", sdk.Int().Default(1)},
 			{"cluster", sdk.String().Default("")},
 			{"cmd", sdk.ListOf(sdk.String()).Optional()},
 		}),
+		Category: "Resource Management",
 		Run: sdk.Obj{
 			{"output", sdk.Call(sdk.KubeApplyOf(sdk.DeploymentAt), sdk.KubeApplyParamsOf[sdk.Deployment]{
 				Cluster: sdk.As[string](sdk.P("cluster")),

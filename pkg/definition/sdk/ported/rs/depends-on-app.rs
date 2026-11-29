@@ -13,11 +13,11 @@ pub fn depends_on_app() -> String {
 		name: "depends-on-app",
 		imports: vec!["vela/builtin", "vela/kube"],
 		description: "Wait for the specified Application to complete.".into(),
-		category: "Application Delivery".into(),
 		params: decl(obj! {
 			"name" => t::string().describe("Specify the name of the dependent Application"),
 			"namespace" => t::string().describe("Specify the namespace of the dependent Application"),
 		}).into(),
+		category: "Application Delivery".into(),
 		run: obj! {
 			"dependsOn" => call(KUBE_READ, KubeReadParams {
 				value: as_val(application(obj! {

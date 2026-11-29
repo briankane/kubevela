@@ -44,88 +44,88 @@ console.log(defineComponent({
 	},
 	more: {
 		[Let("mountsArray")]: [
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (v) => ({
-					mountPath: v.mountPath,
-					[If(v.subPath.isSet())]: {
-						subPath: v.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (pvc2) => ({
+					mountPath: pvc2.mountPath,
+					[If(pvc2.subPath.isSet())]: {
+						subPath: pvc2.subPath,
 					},
-					name: v.name,
+					name: pvc2.name,
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (v) => ({
-					mountPath: v.mountPath,
-					[If(v.subPath.isSet())]: {
-						subPath: v.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (configMap2) => ({
+					mountPath: configMap2.mountPath,
+					[If(configMap2.subPath.isSet())]: {
+						subPath: configMap2.subPath,
 					},
-					name: v.name,
+					name: configMap2.name,
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (v) => ({
-					mountPath: v.mountPath,
-					[If(v.subPath.isSet())]: {
-						subPath: v.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (secret2) => ({
+					mountPath: secret2.mountPath,
+					[If(secret2.subPath.isSet())]: {
+						subPath: secret2.subPath,
 					},
-					name: v.name,
+					name: secret2.name,
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (v) => ({
-					mountPath: v.mountPath,
-					[If(v.subPath.isSet())]: {
-						subPath: v.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (emptyDir2) => ({
+					mountPath: emptyDir2.mountPath,
+					[If(emptyDir2.subPath.isSet())]: {
+						subPath: emptyDir2.subPath,
 					},
-					name: v.name,
+					name: emptyDir2.name,
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (v) => ({
-					mountPath: v.mountPath,
-					[If(v.subPath.isSet())]: {
-						subPath: v.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (hostPath2) => ({
+					mountPath: hostPath2.mountPath,
+					[If(hostPath2.subPath.isSet())]: {
+						subPath: hostPath2.subPath,
 					},
-					name: v.name,
+					name: hostPath2.name,
 				}))),
 		],
 		[Let("volumesList")]: [
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (v) => ({
-					name: v.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (pvc2) => ({
+					name: pvc2.name,
 					persistentVolumeClaim: {
-						claimName: v.claimName,
+						claimName: pvc2.claimName,
 					},
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (v) => ({
-					name: v.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (configMap2) => ({
+					name: configMap2.name,
 					configMap: {
-						defaultMode: v.defaultMode,
-						name: v.cmName,
-						[If(v.items.isSet())]: {
-							items: v.items,
+						defaultMode: configMap2.defaultMode,
+						name: configMap2.cmName,
+						[If(configMap2.items.isSet())]: {
+							items: configMap2.items,
 						},
 					},
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (v) => ({
-					name: v.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (secret2) => ({
+					name: secret2.name,
 					secret: {
-						defaultMode: v.defaultMode,
-						secretName: v.secretName,
-						[If(v.items.isSet())]: {
-							items: v.items,
+						defaultMode: secret2.defaultMode,
+						secretName: secret2.secretName,
+						[If(secret2.items.isSet())]: {
+							items: secret2.items,
 						},
 					},
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (v) => ({
-					name: v.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (emptyDir2) => ({
+					name: emptyDir2.name,
 					emptyDir: {
-						medium: v.medium,
+						medium: emptyDir2.medium,
 					},
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (v) => ({
-					name: v.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (hostPath2) => ({
+					name: hostPath2.name,
 					hostPath: {
-						path: v.path,
+						path: hostPath2.path,
 					},
 				}))),
 		],
-		[Let("deDupVolumesArray")]: listFor(listForKV(volumesList, (i, vi) => ({
-				...spread(objForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vi.name, vj.name)), {
+		[Let("deDupVolumesArray")]: listFor(listForKV(volumesList, (key_, volumesList2) => ({
+				...spread(objForKV(volumesList, (key2, volumesList3) => onlyIf(and(lt(key2, key_), eq(volumesList2.name, volumesList3.name)), {
 						[ignore]: true,
 					}))),
-				...spread(vi),
-			})), (val) => onlyIf(val._ignore.isUnset(), val)),
+				...spread(volumesList2),
+			})), (item) => onlyIf(item._ignore.isUnset(), item)),
 	},
 	description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels: {
@@ -292,9 +292,9 @@ console.log(defineComponent({
 									},
 								},
 								[If(and(p.volumes.isSet(), p.volumeMounts.isUnset()))]: {
-									volumeMounts: listFor(p.volumes, (v) => ({
-											mountPath: v.mountPath,
-											name: v.name,
+									volumeMounts: listFor(p.volumes, (volume) => ({
+											mountPath: volume.mountPath,
+											name: volume.name,
 										})),
 								},
 								[If(p.volumeMounts.isSet())]: {
@@ -309,39 +309,39 @@ console.log(defineComponent({
 							},
 						],
 						[If(p.imagePullSecrets.isSet())]: {
-							imagePullSecrets: listFor(p.imagePullSecrets, (v) => ({
-									name: v,
+							imagePullSecrets: listFor(p.imagePullSecrets, (imagePullSecret) => ({
+									name: imagePullSecret,
 								})),
 						},
 						[If(and(p.volumes.isSet(), p.volumeMounts.isUnset()))]: {
-							volumes: listFor(p.volumes, (v) => ({
-									name: v.name,
-									[If(eq(v.type, "pvc"))]: {
+							volumes: listFor(p.volumes, (volume) => ({
+									name: volume.name,
+									[If(eq(volume.type, "pvc"))]: {
 										persistentVolumeClaim: {
-											claimName: v.claimName,
+											claimName: volume.claimName,
 										},
 									},
-									[If(eq(v.type, "configMap"))]: {
+									[If(eq(volume.type, "configMap"))]: {
 										configMap: {
-											defaultMode: v.defaultMode,
-											name: v.cmName,
-											[If(v.items.isSet())]: {
-												items: v.items,
+											defaultMode: volume.defaultMode,
+											name: volume.cmName,
+											[If(volume.items.isSet())]: {
+												items: volume.items,
 											},
 										},
 									},
-									[If(eq(v.type, "secret"))]: {
+									[If(eq(volume.type, "secret"))]: {
 										secret: {
-											defaultMode: v.defaultMode,
-											secretName: v.secretName,
-											[If(v.items.isSet())]: {
-												items: v.items,
+											defaultMode: volume.defaultMode,
+											secretName: volume.secretName,
+											[If(volume.items.isSet())]: {
+												items: volume.items,
 											},
 										},
 									},
-									[If(eq(v.type, "emptyDir"))]: {
+									[If(eq(volume.type, "emptyDir"))]: {
 										emptyDir: {
-											medium: v.medium,
+											medium: volume.medium,
 										},
 									},
 								})),

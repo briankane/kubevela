@@ -318,7 +318,9 @@ func compareCorpusDoc(c *corpusCase, doc []byte) (st string) {
 
 // republish decompiles what each passing case published in lang, runs that
 // code, and marks the case not-fixpoint unless both publishes are stored as
-// the same definition.
+// the same definition, and code-changed unless the code decompiled from the
+// publish is the code it came from, comments aside: a document carries no
+// comments.
 func republish(t *testing.T, lang string, batches [][]*corpusCase, got map[string]string, bindings structured.Bindings) {
 	for _, b := range batches {
 		var again []*corpusCase
@@ -354,9 +356,34 @@ func republish(t *testing.T, lang string, batches [][]*corpusCase, got map[strin
 			}
 			if a, z := storedOf(first.docs[lang]), storedOf(doc); a != z {
 				got[c.key] = "not-fixpoint: " + firstDiff(a, z)
+				continue
+			}
+			if a, z := uncommented(langCode(first.code, lang), lang), uncommented(langCode(c.code, lang), lang); a != z {
+				got[c.key] = "code-changed: " + firstDiff(a, z)
 			}
 		}
 	}
+}
+
+// langCode is code's source in lang.
+func langCode(code *structured.SDKCode, lang string) string {
+	return map[string]string{"go": code.Go, "typescript": code.TS, "python": code.Python, "kotlin": code.Kotlin, "rust": code.Rust}[lang]
+}
+
+// uncommented is src without its comment lines, which the SDK code
+// generator writes as whole lines.
+func uncommented(src, lang string) string {
+	mark := "//"
+	if lang == "python" {
+		mark = "#"
+	}
+	var b strings.Builder
+	for _, l := range strings.Split(src, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), mark) {
+			b.WriteString(l + "\n")
+		}
+	}
+	return b.String()
 }
 
 func anyPublished(cases []*corpusCase, lang string) bool {

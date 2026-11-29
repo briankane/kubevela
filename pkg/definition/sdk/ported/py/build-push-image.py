@@ -30,8 +30,6 @@ print(define_workflow_step(
 	},
 	description="Build and push image from git url",
 	alias="",
-	attributes={},
-	category="CI Integration",
 	params=decl({
 		"kanikoExecutor": string().describe("Specify the kaniko executor image, default to ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37").default("ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37"),
 		"context": param_of(one_of(git, string_type)).describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
@@ -51,6 +49,8 @@ print(define_workflow_step(
 }).describe("Specify the credentials to access git and image registry").optional(),
 		"verbosity": enum("panic", "fatal", "error", "warn", "debug", "trace", "info").describe("Specify the verbosity level").default("info"),
 	}),
+	attributes={},
+	category="CI Integration",
 	run={
 		Let("build"): p.context,
 		Let("creds"): p.credentials,
@@ -79,7 +79,7 @@ print(define_workflow_step(
 								fmt("--destination={}", p.image),
 								fmt("--verbosity={}", p.verbosity),
 								only_if(p.platform.is_set(), fmt("--customPlatform={}", p.platform)),
-								only_if(p.buildArgs.is_set(), list_for(p.buildArgs, lambda arg: fmt("--build-arg={}", arg))),
+								only_if(p.buildArgs.is_set(), list_for(p.buildArgs, lambda buildArg: fmt("--build-arg={}", buildArg))),
 							],
 							"image": p.kanikoExecutor,
 							"name": "kaniko",

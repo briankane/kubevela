@@ -13,12 +13,6 @@ const svc = local("svc");
 console.log(defineTrait({
 	name: "expose",
 	description: "Expose port to enable web traffic for your component.",
-	podDisruptive: false,
-	stage: "PostDispatch",
-	appliesTo: [
-		"deployments.apps",
-		"statefulsets.apps",
-	],
 	params: decl({
 		"port": t.list(t.int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
 		"ports": paramOf(listType({
@@ -49,34 +43,34 @@ console.log(defineTrait({
 					},
 					[If(p.port.isSet())]: {
 						[If(p.ports.isUnset())]: {
-							ports: listFor(p.port, (p_) => ({
-									name: add("port-", strconv.formatInt(p_, 10)),
-									port: p_,
-									targetPort: p_,
+							ports: listFor(p.port, (port2) => ({
+									name: add("port-", strconv.formatInt(port2, 10)),
+									port: port2,
+									targetPort: port2,
 								})),
 						},
 					},
 					[If(p.ports.isSet())]: {
-						ports: listFor(p.ports, (v) => ({
-								port: v.port,
-								targetPort: v.port,
-								[If(v.name.isSet())]: {
-									name: v.name,
+						ports: listFor(p.ports, (port2) => ({
+								port: port2.port,
+								targetPort: port2.port,
+								[If(port2.name.isSet())]: {
+									name: port2.name,
 								},
-								[If(v.name.isUnset())]: {
-									[name]: add("port-", strconv.formatInt(v.port, 10)),
+								[If(port2.name.isUnset())]: {
+									[name]: add("port-", strconv.formatInt(port2.port, 10)),
 									name: stringType.default(name),
-									[If(ne(v.protocol, "TCP"))]: {
-										name: add(add(name, "-"), strings.toLower(v.protocol)),
+									[If(ne(port2.protocol, "TCP"))]: {
+										name: add(add(name, "-"), strings.toLower(port2.protocol)),
 									},
 								},
-								[If(v.nodePort.isSet())]: {
+								[If(port2.nodePort.isSet())]: {
 									[If(eq(p.type, "NodePort"))]: {
-										nodePort: v.nodePort,
+										nodePort: port2.nodePort,
 									},
 								},
-								[If(v.protocol.isSet())]: {
-									protocol: v.protocol,
+								[If(port2.protocol.isSet())]: {
+									protocol: port2.protocol,
 								},
 							})),
 					},
@@ -91,4 +85,10 @@ console.log(defineTrait({
 		healthy: or(ne(svc.spec.type, "LoadBalancer"), ne(ip, "")),
 		message: firstOf(onlyIf(eq(svc.spec.type, "ClusterIP"), fmt`ClusterIP: ${svc.spec.clusterIP}`), onlyIf(and(eq(svc.spec.type, "LoadBalancer"), ne(ip, "")), fmt`ExternalIP: ${ip}`), onlyIf(eq(svc.spec.type, "LoadBalancer"), "ExternalIP: Pending"), ""),
 	},
+	podDisruptive: false,
+	stage: "PostDispatch",
+	appliesTo: [
+		"deployments.apps",
+		"statefulsets.apps",
+	],
 }));

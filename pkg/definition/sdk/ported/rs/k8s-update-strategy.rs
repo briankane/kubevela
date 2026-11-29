@@ -28,14 +28,6 @@ pub fn k8s_update_strategy() -> String {
 		},
 		description: "Set k8s update strategy for Deployment/DaemonSet/StatefulSet".into(),
 		alias: "".into(),
-		pod_disruptive: false.into(),
-		applies_to: arr![
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-		].into(),
-		conflicts_with: arr![].into(),
-		workload_ref_path: "".into(),
 		params: decl(obj! {
 			"targetAPIVersion" => t::string().describe("Specify the apiVersion of target").default("apps/v1"),
 			"targetKind" => t::one_of(&["Deployment", "StatefulSet", "DaemonSet"]).describe("Specify the kind of target").default("Deployment"),
@@ -44,6 +36,14 @@ pub fn k8s_update_strategy() -> String {
 			optional("rollingStrategy") => marked(rolling.clone()).usage("Specify the parameters of rollong update strategy"),
 		}).describe("Specify the strategy of update"),
 		}).into(),
+		pod_disruptive: false.into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+		].into(),
+		conflicts_with: arr![].into(),
+		workload_ref_path: "".into(),
 		patch: obj! {
 			"spec" => obj! {
 				If(and(eq(target.clone(), "Deployment"), ne(s.get("type"), "OnDelete"))) => obj! {

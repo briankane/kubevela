@@ -26,7 +26,7 @@ console.log(defineComponent({
 			[Let("st")]: ctx.output.status,
 			[Let("phase")]: orElse(st.status, ""),
 			[Let("services")]: orElse(st.services, []),
-			[Let("unhealthy")]: listFor(services, (s) => onlyIf(not(s.healthy), s)),
+			[Let("unhealthy")]: listFor(services, (service) => onlyIf(not(service.healthy), service)),
 			[Let("first")]: firstOf(onlyIf(gt(len(unhealthy), 0), onlyIf(field(at(unhealthy, 0), "name").isSet(), field(at(unhealthy, 0), "name"))), ""),
 			[Let("reason")]: firstOf(onlyIf(gt(len(unhealthy), 0), fmt` ${first} unhealthy`), onlyIf(and(ne(phase, "running"), ne(phase, "")), fmt` ${phase}`), ""),
 			healthy: and(eq(phase, "running"), eq(len(unhealthy), 0)),

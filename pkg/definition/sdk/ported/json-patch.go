@@ -30,13 +30,13 @@ func JsonPatch() ([]byte, error) {
 		Labels: sdk.Obj{
 			{"ui-hidden", "true"},
 		},
+		Params: sdk.Decl(sdk.Obj{
+			{"operations", sdk.ParamOf(sdk.ListType(sdk.ObjectType))},
+		}),
 		PodDisruptive: true,
 		AppliesTo: sdk.Arr{
 			"*",
 		},
-		Params: sdk.Decl(sdk.Obj{
-			{"operations", sdk.ParamOf(sdk.ListType(sdk.ObjectType))},
-		}),
 		Patch: sdk.Marked(sdk.Obj{
 			{"operations", sdk.P("operations")},
 		}).PatchStrategy("jsonPatch"),

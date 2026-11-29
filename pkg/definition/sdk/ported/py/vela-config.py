@@ -14,6 +14,10 @@ print(define_source(
 	"vela-config",
 	imports=["vela/velaconfig"],
 	description="Reads a KubeVela Config: its properties, the ConfigTemplate it satisfies, and references to the Secret and named objects that template produced. Output values are never returned, only their references. A Config marked sensitive is refused.",
+	params=decl({
+		"name": string().describe("Name of the Config"),
+		"namespace": string().describe("Namespace it lives in. Defaults to vela-system.").optional(),
+	}),
 	schema={
 		"properties": marked(any_type).sensitive(),
 		"template": {
@@ -37,10 +41,6 @@ print(define_source(
 		"storageTTL": "5m",
 		"onStaleFailure": "use-stale",
 	},
-	params=decl({
-		"name": string().describe("Name of the Config"),
-		"namespace": string().describe("Namespace it lives in. Defaults to vela-system.").optional(),
-	}),
 	run={
 		# Which configs a source may read depends on the namespace of the Application it resolves
 		# for, so the resolved value is cached per namespace rather than shared across them.

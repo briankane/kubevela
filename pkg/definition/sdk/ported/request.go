@@ -41,8 +41,6 @@ func Request() ([]byte, error) {
 		},
 		Description: "Send request to the url",
 		Alias:       "",
-		Attributes:  sdk.Obj{},
-		Category:    "External Integration",
 		Params: sdk.Decl(sdk.Obj{
 			{"url", sdk.String()},
 			{"method", sdk.Enum("GET", "POST", "PUT", "DELETE").Default("GET")},
@@ -59,6 +57,8 @@ func Request() ([]byte, error) {
 				{"period", sdk.Marked(sdk.StringType.Matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")).Usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\").")},
 			}).Describe("The rate limiter of the request").Optional()},
 		}),
+		Attributes: sdk.Obj{},
+		Category:   "External Integration",
 		Run: sdk.Obj{
 			{"req", sdk.HttpHTTPDo.CallWith(sdk.Obj{
 				{"method", sdk.P("method")},
@@ -72,9 +72,9 @@ func Request() ([]byte, error) {
 						"timeout",
 						"headersFromSecret",
 						"ratelimiter",
-					}, func(f sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.Field(sdk.At(params, f), "value").IsSet(), sdk.Obj{
-							{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
+					}, func(item sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Field(sdk.At(params, item), "value").IsSet(), sdk.Obj{
+							{sdk.Key(item), sdk.Field(sdk.At(params, item), "value")},
 						})
 					})),
 				}},

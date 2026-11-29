@@ -16,7 +16,6 @@ pub fn collect_service_endpoints() -> String {
 		name: "collect-service-endpoints",
 		imports: vec!["vela/builtin", "vela/query"],
 		description: "Collect service endpoints for the application.".into(),
-		category: "Application Delivery".into(),
 		params: decl(obj! {
 			"name" => t::string().describe("Specify the name of the application").default_from(ctx().get("name")),
 			"namespace" => t::string().describe("Specify the namespace of the application").default_from(ctx().get("namespace")),
@@ -26,6 +25,7 @@ pub fn collect_service_endpoints() -> String {
 			"outer" => t::bool().describe("Filter the endpoint that are only outer").optional(),
 			"protocal" => t::one_of(&["http", "https"]).describe("The protocal of endpoint url").default("http"),
 		}).into(),
+		category: "Application Delivery".into(),
 		run: obj! {
 			"collect" => QUERY_COLLECT_SERVICE_ENDPOINTS.call_with(obj! {
 				"app" => obj! {
@@ -44,14 +44,14 @@ pub fn collect_service_endpoints() -> String {
 					"eps_port_name_filtered" => collect.returns().list(),
 				},
 				If(p("portName").is_set()) => obj! {
-					"eps_port_name_filtered" => list_for(collect.returns().list(), |ep| only_if(eq(p("portName"), ep.get(["endpoint", "portName"])), ep.clone())),
+					"eps_port_name_filtered" => list_for(collect.returns().list(), |item| only_if(eq(p("portName"), item.get(["endpoint", "portName"])), item.clone())),
 				},
 				"eps_port_filtered" => one_of!(list_type(any_type())).default(arr![]),
 				If(p("port").is_unset()) => obj! {
 					"eps_port_filtered" => eps_port_name_filtered.clone(),
 				},
 				If(p("port").is_set()) => obj! {
-					"eps_port_filtered" => list_for(eps_port_name_filtered.clone(), |ep| only_if(eq(p("port"), ep.get(["endpoint", "port"])), ep.clone())),
+					"eps_port_filtered" => list_for(eps_port_name_filtered.clone(), |epsPortNameFiltered| only_if(eq(p("port"), epsPortNameFiltered.get(["endpoint", "port"])), epsPortNameFiltered.clone())),
 				},
 				"eps" => eps_port_filtered.clone(),
 				"endpoints" => one_of!(list_type(any_type())).default(arr![]),
@@ -65,7 +65,7 @@ pub fn collect_service_endpoints() -> String {
 								"outer" => not(ep.get(["endpoint", "inner"])),
 							},
 						}),
-					"endpoints" => list_for(tmps.clone(), |ep| only_if(or(not(p("outer")), ep.get("outer")), ep.clone())),
+					"endpoints" => list_for(tmps.clone(), |tmp| only_if(or(not(p("outer")), tmp.get("outer")), tmp.clone())),
 				},
 				If(p("outer").is_unset()) => obj! {
 					"endpoints" => eps_port_filtered.clone(),

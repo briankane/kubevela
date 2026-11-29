@@ -33,19 +33,19 @@ console.log(defineWorkflowStep({
 		},
 	},
 	description: "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",
-	category: "Workflow Control",
-	scope: "Application",
 	params: decl({
 		"at": paramOf(stringType.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$")).describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").optional(),
 		"after": paramOf(stringType.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").optional(),
 		"every": paramOf(stringType.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	}),
+	category: "Workflow Control",
+	scope: "Application",
 	run: {
 		[paramCount]: len(listFor([
 			"at",
 			"after",
 			"every",
-		], (k) => onlyIf(field(at(params, k), "value").isSet(), 1))),
+		], (item) => onlyIf(field(at(params, item), "value").isSet(), 1))),
 		[If(ne(paramCount, 1))]: {
 			validateParams: call(builtin.Fail, {
 				message: fmt`Exactly one of 'at', 'after', or 'every' parameters must be specified (found ${paramCount})`,

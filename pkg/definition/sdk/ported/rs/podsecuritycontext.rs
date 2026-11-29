@@ -40,8 +40,8 @@ pub fn podsecuritycontext() -> String {
 				"template" => obj! {
 					"spec" => obj! {
 						"securityContext" => obj! {
-							..obj_for_kv(params.clone(), |k, p_| only_if(p_.get("value").is_set(), obj! {
-									key(k.clone()) => p_.get("value"),
+							..obj_for_kv(params.clone(), |key_, param| only_if(param.get("value").is_set(), obj! {
+									key(key_.clone()) => param.get("value"),
 								})),
 						},
 					},

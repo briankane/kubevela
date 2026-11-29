@@ -47,16 +47,8 @@ func K8sUpdateStrategy() ([]byte, error) {
 				}},
 			})},
 		},
-		Description:   "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
-		Alias:         "",
-		PodDisruptive: false,
-		AppliesTo: sdk.Arr{
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-		},
-		ConflictsWith:   sdk.Arr{},
-		WorkloadRefPath: "",
+		Description: "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
+		Alias:       "",
 		Params: sdk.Decl(sdk.Obj{
 			{"targetAPIVersion", sdk.String().Describe("Specify the apiVersion of target").Default("apps/v1")},
 			{"targetKind", sdk.Enum("Deployment", "StatefulSet", "DaemonSet").Describe("Specify the kind of target").Default("Deployment")},
@@ -65,6 +57,14 @@ func K8sUpdateStrategy() ([]byte, error) {
 				{sdk.Optional("rollingStrategy"), sdk.Marked(rolling).Usage("Specify the parameters of rollong update strategy")},
 			}).Describe("Specify the strategy of update")},
 		}),
+		PodDisruptive: false,
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+		},
+		ConflictsWith:   sdk.Arr{},
+		WorkloadRefPath: "",
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
 				{sdk.If(sdk.And(sdk.Eq(target, "Deployment"), sdk.Ne(s.Get("type"), "OnDelete"))), sdk.Obj{

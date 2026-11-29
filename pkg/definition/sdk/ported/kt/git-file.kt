@@ -25,6 +25,12 @@ fun gitFile(): String = defineSource(
 		),
 	),
 	description = "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
+	params = decl(obj(
+		"registry" to t.string().describe("Name of a registry configured in this cluster"),
+		"path" to t.string().describe("Path of the file within that registry"),
+		"ref" to t.string().describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").optional(),
+		"required" to t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
+	)),
 	schema = obj(
 		"content" to anyType,
 		"found" to boolType,
@@ -33,12 +39,6 @@ fun gitFile(): String = defineSource(
 		"storageTTL" to "30m",
 		"onStaleFailure" to "use-stale",
 	),
-	params = decl(obj(
-		"registry" to t.string().describe("Name of a registry configured in this cluster"),
-		"path" to t.string().describe("Path of the file within that registry"),
-		"ref" to t.string().describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").optional(),
-		"required" to t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
-	)),
 	run = obj(
 		file to RegistryReadFile.callWith(obj(
 			"registry" to p("registry"),

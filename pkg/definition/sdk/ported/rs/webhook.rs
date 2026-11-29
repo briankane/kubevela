@@ -88,7 +88,6 @@ pub fn webhook() -> String {
 			},
 		}.into_value()),
 		description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.".into(),
-		category: "External Intergration".into(),
 		params: decl(obj! {
 			"url" => param_of(one_of!(closed(obj! {
 			"value" => string_type(),
@@ -98,6 +97,7 @@ pub fn webhook() -> String {
 			"data" => param_of(object_type()).describe("Specify the data you want to send").optional(),
 			"timeout" => requestTimeout.clone(),
 		}).into(),
+		category: "External Intergration".into(),
 		run: obj! {
 			If(and(p("url").get("value").is_unset(), p("url").get("secretRef").is_unset())) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {

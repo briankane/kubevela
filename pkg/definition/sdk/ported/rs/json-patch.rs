@@ -9,13 +9,13 @@ pub fn json_patch() -> String {
 		labels: obj! {
 			"ui-hidden" => "true",
 		}.into(),
+		params: decl(obj! {
+			"operations" => param_of(list_type(object_type())),
+		}).into(),
 		pod_disruptive: true.into(),
 		applies_to: arr![
 			"*",
 		].into(),
-		params: decl(obj! {
-			"operations" => param_of(list_type(object_type())),
-		}).into(),
 		patch: marked(obj! {
 			"operations" => p("operations"),
 		}).patch_strategy("jsonPatch").into(),

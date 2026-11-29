@@ -30,14 +30,6 @@ fun k8sUpdateStrategy(): String = defineTrait(
 	),
 	description = "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 	alias = "",
-	podDisruptive = false,
-	appliesTo = arr(
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-	),
-	conflictsWith = arr(),
-	workloadRefPath = "",
 	params = decl(obj(
 		"targetAPIVersion" to t.string().describe("Specify the apiVersion of target").default("apps/v1"),
 		"targetKind" to t.enum("Deployment", "StatefulSet", "DaemonSet").describe("Specify the kind of target").default("Deployment"),
@@ -46,6 +38,14 @@ fun k8sUpdateStrategy(): String = defineTrait(
 			optional("rollingStrategy") to marked(rolling).usage("Specify the parameters of rollong update strategy"),
 		)).describe("Specify the strategy of update"),
 	)),
+	podDisruptive = false,
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+	),
+	conflictsWith = arr(),
+	workloadRefPath = "",
 	patch = obj(
 		"spec" to obj(
 			If(and(eq(target, "Deployment"), ne(s["type"], "OnDelete"))) to obj(

@@ -28,7 +28,7 @@ console.log(defineComponent({
 			[Let("st")]: ctx.output.status,
 			[Let("phase")]: orElse(st.status, ""),
 			[Let("services")]: orElse(st.services, []),
-			[Let("unhealthy")]: listFor(services, (s) => onlyIf(not(s.healthy), s)),
+			[Let("unhealthy")]: listFor(services, (service) => onlyIf(not(service.healthy), service)),
 			[Let("first")]: firstOf(onlyIf(gt(len(unhealthy), 0), onlyIf(field(at(unhealthy, 0), "name").isSet(), field(at(unhealthy, 0), "name"))), ""),
 			[Let("reason")]: firstOf(onlyIf(gt(len(unhealthy), 0), fmt` ${first} unhealthy`), onlyIf(and(ne(phase, "running"), ne(phase, "")), fmt` ${phase}`), ""),
 			healthy: and(eq(phase, "running"), eq(len(unhealthy), 0)),
@@ -83,15 +83,15 @@ console.log(defineComponent({
 		"install": paramOf(objectType).describe("Values of the crate's install parameters").optional(),
 		"namespace": paramOf(anyType).optional().removed("namespace is no longer accepted: a crate's definitions install into the namespace of the Application that installs it"),
 	}),
-	workload: {
-		resource: render.returns().application,
-	},
 	// The members the crate's Application renders with install beside it.
 	outputs: {
-		...spread(objForKV(render.returns().bootstrap, (i, o) => ({
-				[key(fmt`bootstrap-${i}`)]: {
-					resource: o,
+		...spread(objForKV(render.returns().bootstrap, (key_, bootstrap2) => ({
+				[key(fmt`bootstrap-${key_}`)]: {
+					resource: bootstrap2,
 				},
 			}))),
+	},
+	workload: {
+		resource: render.returns().application,
 	},
 }));

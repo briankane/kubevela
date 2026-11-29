@@ -11,8 +11,6 @@ pub fn export_service() -> String {
 		name: "export-service",
 		imports: vec!["vela/kube", "vela/op"],
 		description: "Export service to clusters specified by topology.".into(),
-		category: "Application Delivery".into(),
-		scope: "Application".into(),
 		params: decl(obj! {
 			"name" => t::string().describe("Specify the name of the export destination").optional(),
 			"namespace" => t::string().describe("Specify the namespace of the export destination").optional(),
@@ -21,6 +19,8 @@ pub fn export_service() -> String {
 			"targetPort" => t::int().describe("Specify the port to be export"),
 			"topology" => t::string().describe("Specify the topology to export").optional(),
 		}).into(),
+		category: "Application Delivery".into(),
+		scope: "Application".into(),
 		run: obj! {
 			"meta" => obj! {
 				"name" => string_type().default(ctx().get("name")),
@@ -73,11 +73,11 @@ pub fn export_service() -> String {
 				},
 			}),
 			"apply" => obj! {
-				..obj_for(getPlacements.get("placements"), |p_| obj! {
-						..obj_for(objects.clone(), |o| obj! {
-								key(fmt!("{}-{}", p_.get("cluster"), o.get("kind"))) => call(KUBE_APPLY, KubeApplyParams {
-									value: o.clone().into(),
-									cluster: p_.get("cluster").into(),
+				..obj_for(getPlacements.get("placements"), |placement| obj! {
+						..obj_for(objects.clone(), |object| obj! {
+								key(fmt!("{}-{}", placement.get("cluster"), object.get("kind"))) => call(KUBE_APPLY, KubeApplyParams {
+									cluster: placement.get("cluster").into(),
+									value: object.clone().into(),
 									..Default::default()
 								}),
 							}),

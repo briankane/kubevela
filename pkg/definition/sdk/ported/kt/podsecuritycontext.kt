@@ -42,8 +42,8 @@ fun podsecuritycontext(): String = defineTrait(
 			"template" to obj(
 				"spec" to obj(
 					"securityContext" to obj(
-						spread(objForKV(params, { k, p_ -> onlyIf(p_["value"].isSet(), obj(
-								key(k) to p_["value"],
+						spread(objForKV(params, { key_, param -> onlyIf(param["value"].isSet(), obj(
+								key(key_) to param["value"],
 							)) })),
 					),
 				),

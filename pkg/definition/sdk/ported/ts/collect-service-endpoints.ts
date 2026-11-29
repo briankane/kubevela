@@ -19,7 +19,6 @@ console.log(defineWorkflowStep({
 	name: "collect-service-endpoints",
 	imports: ["vela/builtin", "vela/query"],
 	description: "Collect service endpoints for the application.",
-	category: "Application Delivery",
 	params: decl({
 		"name": t.string().describe("Specify the name of the application").default(ctx.name),
 		"namespace": t.string().describe("Specify the namespace of the application").default(ctx.namespace),
@@ -29,6 +28,7 @@ console.log(defineWorkflowStep({
 		"outer": t.bool().describe("Filter the endpoint that are only outer").optional(),
 		"protocal": t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	}),
+	category: "Application Delivery",
 	run: {
 		collect: query.CollectServiceEndpoints.callWith({
 			app: {
@@ -47,14 +47,14 @@ console.log(defineWorkflowStep({
 				eps_port_name_filtered: collect.returns().list,
 			},
 			[If(p.portName.isSet())]: {
-				eps_port_name_filtered: listFor(collect.returns().list, (ep) => onlyIf(eq(p.portName, ep.endpoint.portName), ep)),
+				eps_port_name_filtered: listFor(collect.returns().list, (item) => onlyIf(eq(p.portName, item.endpoint.portName), item)),
 			},
 			eps_port_filtered: oneOf(listType(anyType)).default([]),
 			[If(p.port.isUnset())]: {
 				eps_port_filtered: eps_port_name_filtered,
 			},
 			[If(p.port.isSet())]: {
-				eps_port_filtered: listFor(eps_port_name_filtered, (ep) => onlyIf(eq(p.port, ep.endpoint.port), ep)),
+				eps_port_filtered: listFor(eps_port_name_filtered, (epsPortNameFiltered) => onlyIf(eq(p.port, epsPortNameFiltered.endpoint.port), epsPortNameFiltered)),
 			},
 			eps: eps_port_filtered,
 			endpoints: oneOf(listType(anyType)).default([]),
@@ -68,7 +68,7 @@ console.log(defineWorkflowStep({
 							outer: not(ep.endpoint.inner),
 						},
 					})),
-				endpoints: listFor(tmps, (ep) => onlyIf(or(not(p.outer), ep.outer), ep)),
+				endpoints: listFor(tmps, (tmp) => onlyIf(or(not(p.outer), tmp.outer), tmp)),
 			},
 			[If(p.outer.isUnset())]: {
 				endpoints: eps_port_filtered,

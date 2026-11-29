@@ -19,7 +19,6 @@ console.log(defineWorkflowStep({
 		}),
 	},
 	description: "Export data to specified Kubernetes ConfigMap in your workflow.",
-	category: "Resource Management",
 	params: decl({
 		"configName": t.string().describe("Specify the name of the config map"),
 		"namespace": t.string().describe("Specify the namespace of the config map").optional(),
@@ -28,8 +27,10 @@ console.log(defineWorkflowStep({
 			description: "Specify the cluster of the config map",
 		}),
 	}),
+	category: "Resource Management",
 	run: {
 		apply: call(kube.Apply.of<ConfigMap>(), {
+			cluster: p.cluster,
 			value: cast<ConfigMap>(configMap({
 				metadata: {
 					namespace: stringType.default(ctx.namespace),
@@ -40,7 +41,6 @@ console.log(defineWorkflowStep({
 				},
 				data: p.data,
 			})),
-			cluster: p.cluster,
 		}),
 	},
 }));

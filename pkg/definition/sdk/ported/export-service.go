@@ -31,8 +31,6 @@ func ExportService() ([]byte, error) {
 		Name:        "export-service",
 		Imports:     []string{"vela/kube", "vela/op"},
 		Description: "Export service to clusters specified by topology.",
-		Category:    "Application Delivery",
-		Scope:       "Application",
 		Params: sdk.Decl(sdk.Obj{
 			{"name", sdk.String().Describe("Specify the name of the export destination").Optional()},
 			{"namespace", sdk.String().Describe("Specify the namespace of the export destination").Optional()},
@@ -41,6 +39,8 @@ func ExportService() ([]byte, error) {
 			{"targetPort", sdk.Int().Describe("Specify the port to be export")},
 			{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
 		}),
+		Category: "Application Delivery",
+		Scope:    "Application",
 		Run: sdk.Obj{
 			{"meta", sdk.Obj{
 				{"name", sdk.StringType.Default(ctx.Get("name"))},
@@ -93,13 +93,13 @@ func ExportService() ([]byte, error) {
 				}},
 			})},
 			{"apply", sdk.Obj{
-				sdk.Spread(sdk.ObjFor(getPlacements.Get("placements"), func(p_ sdk.Dyn) any {
+				sdk.Spread(sdk.ObjFor(getPlacements.Get("placements"), func(placement sdk.Dyn) any {
 					return sdk.Obj{
-						sdk.Spread(sdk.ObjFor(objects, func(o sdk.Dyn) any {
+						sdk.Spread(sdk.ObjFor(objects, func(object sdk.Dyn) any {
 							return sdk.Obj{
-								{sdk.Key(sdk.Fmt("%v-%v", p_.Get("cluster"), o.Get("kind"))), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-									Value:   sdk.As[map[string]any](o),
-									Cluster: sdk.As[string](p_.Get("cluster")),
+								{sdk.Key(sdk.Fmt("%v-%v", placement.Get("cluster"), object.Get("kind"))), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+									Cluster: sdk.As[string](placement.Get("cluster")),
+									Value:   sdk.As[map[string]any](object),
 								})},
 							}
 						})),

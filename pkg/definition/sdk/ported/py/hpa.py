@@ -74,7 +74,6 @@ print(define_trait(
 	},
 	with_=[autoscaler],
 	description="Configure k8s HPA for Deployment or Statefulsets",
-	podDisruptive=False,
 	params=decl({
 		"cpu": param_of({
 	"type": marked(one_of("AverageValue").default("Utilization")).usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")"),
@@ -121,15 +120,15 @@ print(define_trait(
 								}),
 							},
 						}),
-						only_if(p.podCustomMetrics.is_set(), list_for(p.podCustomMetrics, lambda m: {
+						only_if(p.podCustomMetrics.is_set(), list_for(p.podCustomMetrics, lambda podCustomMetric: {
 								"type": "Pods",
 								"pods": {
 									"metric": {
-										"name": m.name,
+										"name": podCustomMetric.name,
 									},
 									"target": {
 										"type": "AverageValue",
-										"averageValue": m.value,
+										"averageValue": podCustomMetric.value,
 									},
 								},
 							})),
@@ -138,4 +137,5 @@ print(define_trait(
 			},
 		},
 	},
+	podDisruptive=False,
 ))

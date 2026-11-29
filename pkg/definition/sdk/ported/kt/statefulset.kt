@@ -53,61 +53,61 @@ fun statefulset(): String = defineComponent(
 				"secret",
 				"emptyDir",
 				"hostPath",
-			), { kind_ -> onlyIf(vm.isSet(), onlyIf(at(vm, kind_).isSet(), thenFor(at(vm, kind_), { v_ -> obj(
-						"mountPath" to v_["mountPath"],
-						If(v_["subPath"].isSet()) to obj(
-							"subPath" to v_["subPath"],
+			), { item -> onlyIf(vm.isSet(), onlyIf(at(vm, item).isSet(), thenFor(at(vm, item), { item2 -> obj(
+						"mountPath" to item2["mountPath"],
+						If(item2["subPath"].isSet()) to obj(
+							"subPath" to item2["subPath"],
 						),
-						If(v_["readOnly"].isSet()) to obj(
-							"readOnly" to v_["readOnly"],
+						If(item2["readOnly"].isSet()) to obj(
+							"readOnly" to item2["readOnly"],
 						),
-						If(v_["mountPropagation"].isSet()) to obj(
-							"mountPropagation" to v_["mountPropagation"],
+						If(item2["mountPropagation"].isSet()) to obj(
+							"mountPropagation" to item2["mountPropagation"],
 						),
-						"name" to v_["name"],
+						"name" to item2["name"],
 					) }))) }),
 			Let("volumesList") to arr(
-				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { pvc2 -> obj(
+						"name" to pvc2["name"],
 						"persistentVolumeClaim" to obj(
-							"claimName" to v_["claimName"],
+							"claimName" to pvc2["claimName"],
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["configMap"].isSet(), listFor(vm["configMap"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["configMap"].isSet(), listFor(vm["configMap"], { configMap2 -> obj(
+						"name" to configMap2["name"],
 						"configMap" to obj(
-							"defaultMode" to v_["defaultMode"],
-							"name" to v_["cmName"],
-							If(v_["items"].isSet()) to obj(
-								"items" to v_["items"],
+							"defaultMode" to configMap2["defaultMode"],
+							"name" to configMap2["cmName"],
+							If(configMap2["items"].isSet()) to obj(
+								"items" to configMap2["items"],
 							),
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["secret"].isSet(), listFor(vm["secret"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["secret"].isSet(), listFor(vm["secret"], { secret2 -> obj(
+						"name" to secret2["name"],
 						"secret" to obj(
-							"defaultMode" to v_["defaultMode"],
-							"secretName" to v_["secretName"],
-							If(v_["items"].isSet()) to obj(
-								"items" to v_["items"],
+							"defaultMode" to secret2["defaultMode"],
+							"secretName" to secret2["secretName"],
+							If(secret2["items"].isSet()) to obj(
+								"items" to secret2["items"],
 							),
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["emptyDir"].isSet(), listFor(vm["emptyDir"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["emptyDir"].isSet(), listFor(vm["emptyDir"], { emptyDir2 -> obj(
+						"name" to emptyDir2["name"],
 						"emptyDir" to obj(
-							"medium" to v_["medium"],
+							"medium" to emptyDir2["medium"],
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["hostPath"].isSet(), listFor(vm["hostPath"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["hostPath"].isSet(), listFor(vm["hostPath"], { hostPath2 -> obj(
+						"name" to hostPath2["name"],
 						"hostPath" to obj(
-							"path" to v_["path"],
+							"path" to hostPath2["path"],
 						),
 					) }))),
 			),
 			// The first volume of each name wins.
-			Let("podVolumes") to listForKV(volumesList, { i, vi -> onlyIf(eq(len(listForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vj["name"], vi["name"])), vj) })), 0), vi) }),
+			Let("podVolumes") to listForKV(volumesList, { key_, volumesList2 -> onlyIf(eq(len(listForKV(volumesList, { key2, volumesList3 -> onlyIf(and(lt(key2, key_), eq(volumesList3["name"], volumesList2["name"])), volumesList3) })), 0), volumesList2) }),
 			Let("legacy") to and(p("volumes").isSet(), p("volumeMounts").isUnset()),
 			pod_ to obj(
 				"metadata" to obj(
@@ -157,9 +157,9 @@ fun statefulset(): String = defineComponent(
 								),
 							),
 							If(legacy) to obj(
-								"volumeMounts" to listFor(p("volumes"), { v_ -> obj(
-										"mountPath" to v_["mountPath"],
-										"name" to v_["name"],
+								"volumeMounts" to listFor(p("volumes"), { volume -> obj(
+										"mountPath" to volume["mountPath"],
+										"name" to volume["name"],
 									) }),
 							),
 							If(p("volumeMounts").isSet()) to obj(
@@ -174,39 +174,39 @@ fun statefulset(): String = defineComponent(
 						),
 					),
 					If(p("imagePullSecrets").isSet()) to obj(
-						"imagePullSecrets" to listFor(p("imagePullSecrets"), { v_ -> obj(
-								"name" to v_,
+						"imagePullSecrets" to listFor(p("imagePullSecrets"), { imagePullSecret -> obj(
+								"name" to imagePullSecret,
 							) }),
 					),
 					If(legacy) to obj(
-						"volumes" to listFor(p("volumes"), { v_ -> obj(
-								"name" to v_["name"],
-								If(eq(v_["type"], "pvc")) to obj(
+						"volumes" to listFor(p("volumes"), { volume -> obj(
+								"name" to volume["name"],
+								If(eq(volume["type"], "pvc")) to obj(
 									"persistentVolumeClaim" to obj(
-										"claimName" to v_["claimName"],
+										"claimName" to volume["claimName"],
 									),
 								),
-								If(eq(v_["type"], "configMap")) to obj(
+								If(eq(volume["type"], "configMap")) to obj(
 									"configMap" to obj(
-										"defaultMode" to v_["defaultMode"],
-										"name" to v_["cmName"],
-										If(v_["items"].isSet()) to obj(
-											"items" to v_["items"],
+										"defaultMode" to volume["defaultMode"],
+										"name" to volume["cmName"],
+										If(volume["items"].isSet()) to obj(
+											"items" to volume["items"],
 										),
 									),
 								),
-								If(eq(v_["type"], "secret")) to obj(
+								If(eq(volume["type"], "secret")) to obj(
 									"secret" to obj(
-										"defaultMode" to v_["defaultMode"],
-										"secretName" to v_["secretName"],
-										If(v_["items"].isSet()) to obj(
-											"items" to v_["items"],
+										"defaultMode" to volume["defaultMode"],
+										"secretName" to volume["secretName"],
+										If(volume["items"].isSet()) to obj(
+											"items" to volume["items"],
 										),
 									),
 								),
-								If(eq(v_["type"], "emptyDir")) to obj(
+								If(eq(volume["type"], "emptyDir")) to obj(
 									"emptyDir" to obj(
-										"medium" to v_["medium"],
+										"medium" to volume["medium"],
 									),
 								),
 							) }),
@@ -308,17 +308,17 @@ fun statefulset(): String = defineComponent(
 				),
 			),
 			Let("portList") to arr(
-				onlyIf(p("ports").isSet(), listFor(p("ports"), { v_ -> obj(
-						Let("target") to orElse(v_["containerPort"], v_["port"]),
+				onlyIf(p("ports").isSet(), listFor(p("ports"), { port2 -> obj(
+						Let("target") to orElse(port2["containerPort"], port2["port"]),
 						Let("auto") to add("port-", strconv.formatInt(target, 10)),
-						"port" to v_["port"],
-						"expose" to v_["expose"],
+						"port" to port2["port"],
+						"expose" to port2["expose"],
 						"targetPort" to target,
-						"protocol" to v_["protocol"],
-						"name" to firstOf(onlyIf(v_["name"].isSet(), v_["name"]), onlyIf(ne(v_["protocol"], "TCP"), add(add(auto, "-"), strings.toLower(v_["protocol"]))), auto),
-						If(v_["nodePort"].isSet()) to obj(
+						"protocol" to port2["protocol"],
+						"name" to firstOf(onlyIf(port2["name"].isSet(), port2["name"]), onlyIf(ne(port2["protocol"], "TCP"), add(add(auto, "-"), strings.toLower(port2["protocol"]))), auto),
+						If(port2["nodePort"].isSet()) to obj(
 							If(eq(p("exposeType"), "NodePort")) to obj(
-								"nodePort" to v_["nodePort"],
+								"nodePort" to port2["nodePort"],
 							),
 						),
 					) })),
@@ -328,10 +328,10 @@ fun statefulset(): String = defineComponent(
 					"containers" to arr(
 						obj(
 							If(p("ports").isSet()) to obj(
-								"ports" to listFor(portList, { p_ -> obj(
-										"containerPort" to p_["targetPort"],
-										"protocol" to p_["protocol"],
-										"name" to p_["name"],
+								"ports" to listFor(portList, { portList2 -> obj(
+										"containerPort" to portList2["targetPort"],
+										"protocol" to portList2["protocol"],
+										"name" to portList2["name"],
 									) }),
 							),
 							If(p("args").isSet()) to obj(
@@ -341,13 +341,13 @@ fun statefulset(): String = defineComponent(
 					),
 				),
 			),
-			exposed to listFor(portList, { p_ -> onlyIf(p_["expose"], obj(
-					"port" to p_["port"],
-					"targetPort" to p_["targetPort"],
-					"name" to p_["name"],
-					"protocol" to p_["protocol"],
-					If(p_["nodePort"].isSet()) to obj(
-						"nodePort" to p_["nodePort"],
+			exposed to listFor(portList, { portList2 -> onlyIf(portList2["expose"], obj(
+					"port" to portList2["port"],
+					"targetPort" to portList2["targetPort"],
+					"name" to portList2["name"],
+					"protocol" to portList2["protocol"],
+					If(portList2["nodePort"].isSet()) to obj(
+						"nodePort" to portList2["nodePort"],
 					),
 				)) }),
 		)),
@@ -563,14 +563,14 @@ fun statefulset(): String = defineComponent(
 		kind to "StatefulSet",
 		expose to "statefulsetsExpose",
 	),
-	// The resource is a StatefulSet, checked field by field.
-	workload = obj(
-		"resource" to K8sStatefulSet,
-		"type" to "statefulsets.apps",
-	),
 	description = "Describes long-running, scalable, containerized services used to manage stateful application, like database.",
 	params = decl(obj(
 		"volumeMounts" to paramOf(volumeMounts).optional(),
 	)),
 	status = replicaHealth,
+	// The resource is a StatefulSet, checked field by field.
+	workload = obj(
+		"resource" to K8sStatefulSet,
+		"type" to "statefulsets.apps",
+	),
 )

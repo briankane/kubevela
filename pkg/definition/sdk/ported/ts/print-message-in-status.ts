@@ -10,10 +10,10 @@ console.log(defineWorkflowStep({
 	name: "print-message-in-status",
 	imports: ["vela/builtin"],
 	description: "print message in workflow step status",
-	category: "Process Control",
 	params: decl({
 		"message": t.string(),
 	}),
+	category: "Process Control",
 	run: {
 		msg: call(builtin.Message, {
 			message: p.message,

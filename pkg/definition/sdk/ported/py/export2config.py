@@ -20,7 +20,6 @@ print(define_workflow_step(
 		}),
 	},
 	description="Export data to specified Kubernetes ConfigMap in your workflow.",
-	category="Resource Management",
 	params=decl({
 		"configName": string().describe("Specify the name of the config map"),
 		"namespace": string().describe("Specify the namespace of the config map").optional(),
@@ -29,8 +28,10 @@ print(define_workflow_step(
 			"description": "Specify the cluster of the config map",
 		}),
 	}),
+	category="Resource Management",
 	run={
 		"apply": call(KubeApply.of(ConfigMapRef), KubeApplyParamsOf(
+			cluster=p.cluster,
 			value=config_map({
 				"metadata": {
 					"namespace": string_type.default(ctx.namespace),
@@ -41,7 +42,6 @@ print(define_workflow_step(
 				},
 				"data": p.data,
 			}),
-			cluster=p.cluster,
 		)),
 	},
 ))

@@ -86,7 +86,6 @@ fun webhook(): String = defineWorkflowStep(
 		),
 	),
 	description = "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
-	category = "External Intergration",
 	params = decl(obj(
 		"url" to paramOf(oneOf(closed(obj(
 			"value" to stringType,
@@ -96,6 +95,7 @@ fun webhook(): String = defineWorkflowStep(
 		"data" to paramOf(objectType).describe("Specify the data you want to send").optional(),
 		"timeout" to requestTimeout,
 	)),
+	category = "External Intergration",
 	run = obj(
 		If(and(p("url")["value"].isUnset(), p("url")["secretRef"].isUnset())) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(

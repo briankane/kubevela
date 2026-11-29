@@ -42,8 +42,8 @@ console.log(defineTrait({
 			template: {
 				spec: {
 					securityContext: {
-						...spread(objForKV(params, (k, p_) => onlyIf(p_.value.isSet(), {
-								[key(k)]: p_.value,
+						...spread(objForKV(params, (key_, param) => onlyIf(param.value.isSet(), {
+								[key(key_)]: param.value,
 							}))),
 					},
 				},

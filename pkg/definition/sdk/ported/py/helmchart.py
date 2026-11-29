@@ -144,6 +144,22 @@ print(define_component(
 			},
 		},
 	}),
+	# Every rendered resource is an output, keyed by its position.
+	outputs={
+		**spread(only_if(rendered.returns().resources.is_set(), obj_for_kv(rendered.returns().resources, lambda key_, resource2: {
+				key(fmt("helm-resource-{}", key_)): {
+					"resource": resource2,
+				},
+			}))),
+	},
+	# Healthy when every healthStatus criterion holds: the first output of the
+	# kind (and name, if given) carries the condition with the expected status.
+	status={
+		Let("criteria"): or_else(p.healthStatus, []),
+		Let("failed"): list_for(criteria, lambda criteria2: let_in(or_else(criteria2.resource.name, ""), lambda value2: let_in(or_else(criteria2.condition.status, "True"), lambda value3: let_in(list_for_kv(ctx.outputs, lambda key_, output: only_if(and_(eq(output.kind, criteria2.resource.kind), or_(eq(value2, ""), eq(output.metadata.name, value2))), output)), lambda value4: let_in(first_of(only_if(gt(len_(value4), 0), only_if(field(at(value4, 0), "status", "conditions").is_set(), gt(len_(list_for(field(at(value4, 0), "status", "conditions"), lambda item: only_if(and_(eq(item.type, criteria2.condition.type), eq(item.status, value3)), item))), 0))), False), lambda value5: only_if(not_(value5), criteria2)))))),
+		"healthy": eq(len_(failed), 0),
+		"message": first_of(only_if(ctx.status.healthy, "Deployed"), "Deploying"),
+	},
 	# The output is a ConfigMap recording the release, a stable primary
 	# resource whatever the chart holds and in whatever order it renders.
 	workload={
@@ -177,21 +193,5 @@ print(define_component(
 				"resourceCount": fmt("{}", len_(rendered.returns().resources)),
 			},
 		}),
-	},
-	# Every rendered resource is an output, keyed by its position.
-	outputs={
-		**spread(only_if(rendered.returns().resources.is_set(), obj_for_kv(rendered.returns().resources, lambda i, res: {
-				key(fmt("helm-resource-{}", i)): {
-					"resource": res,
-				},
-			}))),
-	},
-	# Healthy when every healthStatus criterion holds: the first output of the
-	# kind (and name, if given) carries the condition with the expected status.
-	status={
-		Let("criteria"): or_else(p.healthStatus, []),
-		Let("failed"): list_for(criteria, lambda c: let_in(or_else(c.resource.name, ""), lambda name: let_in(or_else(c.condition.status, "True"), lambda want: let_in(list_for_kv(ctx.outputs, lambda _, r: only_if(and_(eq(r.kind, c.resource.kind), or_(eq(name, ""), eq(r.metadata.name, name))), r)), lambda matching: let_in(first_of(only_if(gt(len_(matching), 0), only_if(field(at(matching, 0), "status", "conditions").is_set(), gt(len_(list_for(field(at(matching, 0), "status", "conditions"), lambda cond: only_if(and_(eq(cond.type, c.condition.type), eq(cond.status, want)), cond))), 0))), False), lambda met: only_if(not_(met), c)))))),
-		"healthy": eq(len_(failed), 0),
-		"message": first_of(only_if(ctx.status.healthy, "Deployed"), "Deploying"),
 	},
 ))

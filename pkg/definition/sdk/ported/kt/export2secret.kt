@@ -21,7 +21,6 @@ fun export2secret(): String = defineWorkflowStep(
 		)),
 	),
 	description = "Export data to Kubernetes Secret in your workflow.",
-	category = "Resource Management",
 	params = decl(obj(
 		"secretName" to t.string().describe("Specify the name of the secret"),
 		"namespace" to t.string().describe("Specify the namespace of the secret").optional(),
@@ -37,6 +36,7 @@ fun export2secret(): String = defineWorkflowStep(
 			"server" to marked(stringType.default("https://index.docker.io/v1/")).usage("Specify the server of the docker registry"),
 		)).describe("Specify the docker data").optional(),
 	)),
+	category = "Resource Management",
 	run = obj(
 		"secret" to obj(
 			"data" to oneOf(obj()).default(p("data")),
@@ -56,6 +56,7 @@ fun export2secret(): String = defineWorkflowStep(
 				),
 			),
 			"apply" to call(KubeApply.of(::SecretRef), KubeApplyParamsOf<Secret>(
+				cluster = p("cluster"),
 				value = As<Secret>(secret(obj(
 					If(and(p("type").isUnset(), eq(p("kind"), "docker-registry"))) to obj(
 						"type" to "kubernetes.io/dockerconfigjson",
@@ -72,7 +73,6 @@ fun export2secret(): String = defineWorkflowStep(
 					),
 					"stringData" to data,
 				))),
-				cluster = p("cluster"),
 			)),
 		),
 	),

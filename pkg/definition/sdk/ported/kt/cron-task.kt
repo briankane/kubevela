@@ -37,61 +37,61 @@ fun cronTask(): String = defineComponent(
 				"secret",
 				"emptyDir",
 				"hostPath",
-			), { kind -> onlyIf(vm.isSet(), onlyIf(at(vm, kind).isSet(), thenFor(at(vm, kind), { v_ -> obj(
-						"mountPath" to v_["mountPath"],
-						If(v_["subPath"].isSet()) to obj(
-							"subPath" to v_["subPath"],
+			), { item -> onlyIf(vm.isSet(), onlyIf(at(vm, item).isSet(), thenFor(at(vm, item), { item2 -> obj(
+						"mountPath" to item2["mountPath"],
+						If(item2["subPath"].isSet()) to obj(
+							"subPath" to item2["subPath"],
 						),
-						If(v_["readOnly"].isSet()) to obj(
-							"readOnly" to v_["readOnly"],
+						If(item2["readOnly"].isSet()) to obj(
+							"readOnly" to item2["readOnly"],
 						),
-						If(v_["mountPropagation"].isSet()) to obj(
-							"mountPropagation" to v_["mountPropagation"],
+						If(item2["mountPropagation"].isSet()) to obj(
+							"mountPropagation" to item2["mountPropagation"],
 						),
-						"name" to v_["name"],
+						"name" to item2["name"],
 					) }))) }),
 			Let("volumesList") to arr(
-				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { pvc2 -> obj(
+						"name" to pvc2["name"],
 						"persistentVolumeClaim" to obj(
-							"claimName" to v_["claimName"],
+							"claimName" to pvc2["claimName"],
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["configMap"].isSet(), listFor(vm["configMap"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["configMap"].isSet(), listFor(vm["configMap"], { configMap2 -> obj(
+						"name" to configMap2["name"],
 						"configMap" to obj(
-							"defaultMode" to v_["defaultMode"],
-							"name" to v_["cmName"],
-							If(v_["items"].isSet()) to obj(
-								"items" to v_["items"],
+							"defaultMode" to configMap2["defaultMode"],
+							"name" to configMap2["cmName"],
+							If(configMap2["items"].isSet()) to obj(
+								"items" to configMap2["items"],
 							),
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["secret"].isSet(), listFor(vm["secret"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["secret"].isSet(), listFor(vm["secret"], { secret2 -> obj(
+						"name" to secret2["name"],
 						"secret" to obj(
-							"defaultMode" to v_["defaultMode"],
-							"secretName" to v_["secretName"],
-							If(v_["items"].isSet()) to obj(
-								"items" to v_["items"],
+							"defaultMode" to secret2["defaultMode"],
+							"secretName" to secret2["secretName"],
+							If(secret2["items"].isSet()) to obj(
+								"items" to secret2["items"],
 							),
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["emptyDir"].isSet(), listFor(vm["emptyDir"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["emptyDir"].isSet(), listFor(vm["emptyDir"], { emptyDir2 -> obj(
+						"name" to emptyDir2["name"],
 						"emptyDir" to obj(
-							"medium" to v_["medium"],
+							"medium" to emptyDir2["medium"],
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["hostPath"].isSet(), listFor(vm["hostPath"], { v_ -> obj(
-						"name" to v_["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["hostPath"].isSet(), listFor(vm["hostPath"], { hostPath2 -> obj(
+						"name" to hostPath2["name"],
 						"hostPath" to obj(
-							"path" to v_["path"],
+							"path" to hostPath2["path"],
 						),
 					) }))),
 			),
 			// The first volume of each name wins.
-			Let("podVolumes") to listForKV(volumesList, { i, vi -> onlyIf(eq(len(listForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vj["name"], vi["name"])), vj) })), 0), vi) }),
+			Let("podVolumes") to listForKV(volumesList, { key_, volumesList2 -> onlyIf(eq(len(listForKV(volumesList, { key2, volumesList3 -> onlyIf(and(lt(key2, key_), eq(volumesList3["name"], volumesList2["name"])), volumesList3) })), 0), volumesList2) }),
 			Let("legacy") to and(p("volumes").isSet(), p("volumeMounts").isUnset()),
 			pod_ to obj(
 				"metadata" to obj(
@@ -141,9 +141,9 @@ fun cronTask(): String = defineComponent(
 								),
 							),
 							If(legacy) to obj(
-								"volumeMounts" to listFor(p("volumes"), { v_ -> obj(
-										"mountPath" to v_["mountPath"],
-										"name" to v_["name"],
+								"volumeMounts" to listFor(p("volumes"), { volume -> obj(
+										"mountPath" to volume["mountPath"],
+										"name" to volume["name"],
 									) }),
 							),
 							If(p("volumeMounts").isSet()) to obj(
@@ -158,39 +158,39 @@ fun cronTask(): String = defineComponent(
 						),
 					),
 					If(p("imagePullSecrets").isSet()) to obj(
-						"imagePullSecrets" to listFor(p("imagePullSecrets"), { v_ -> obj(
-								"name" to v_,
+						"imagePullSecrets" to listFor(p("imagePullSecrets"), { imagePullSecret -> obj(
+								"name" to imagePullSecret,
 							) }),
 					),
 					If(legacy) to obj(
-						"volumes" to listFor(p("volumes"), { v_ -> obj(
-								"name" to v_["name"],
-								If(eq(v_["type"], "pvc")) to obj(
+						"volumes" to listFor(p("volumes"), { volume -> obj(
+								"name" to volume["name"],
+								If(eq(volume["type"], "pvc")) to obj(
 									"persistentVolumeClaim" to obj(
-										"claimName" to v_["claimName"],
+										"claimName" to volume["claimName"],
 									),
 								),
-								If(eq(v_["type"], "configMap")) to obj(
+								If(eq(volume["type"], "configMap")) to obj(
 									"configMap" to obj(
-										"defaultMode" to v_["defaultMode"],
-										"name" to v_["cmName"],
-										If(v_["items"].isSet()) to obj(
-											"items" to v_["items"],
+										"defaultMode" to volume["defaultMode"],
+										"name" to volume["cmName"],
+										If(volume["items"].isSet()) to obj(
+											"items" to volume["items"],
 										),
 									),
 								),
-								If(eq(v_["type"], "secret")) to obj(
+								If(eq(volume["type"], "secret")) to obj(
 									"secret" to obj(
-										"defaultMode" to v_["defaultMode"],
-										"secretName" to v_["secretName"],
-										If(v_["items"].isSet()) to obj(
-											"items" to v_["items"],
+										"defaultMode" to volume["defaultMode"],
+										"secretName" to volume["secretName"],
+										If(volume["items"].isSet()) to obj(
+											"items" to volume["items"],
 										),
 									),
 								),
-								If(eq(v_["type"], "emptyDir")) to obj(
+								If(eq(volume["type"], "emptyDir")) to obj(
 									"emptyDir" to obj(
-										"medium" to v_["medium"],
+										"medium" to volume["medium"],
 									),
 								),
 							) }),
@@ -366,14 +366,32 @@ fun cronTask(): String = defineComponent(
 			"spec" to obj(
 				"restartPolicy" to p("restart"),
 				If(p("hostAliases").isSet()) to obj(
-					"hostAliases" to listFor(p("hostAliases"), { v_ -> obj(
-							"ip" to v_["ip"],
-							"hostnames" to v_["hostnames"],
+					"hostAliases" to listFor(p("hostAliases"), { hostAliase -> obj(
+							"ip" to hostAliase["ip"],
+							"hostnames" to hostAliase["hostnames"],
 						) }),
 				),
 			),
 		),
 	),
+	description = "Describes cron jobs that run code or a script to completion.",
+	params = decl(obj(
+		"schedule" to t.string().describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron"),
+		"startingDeadlineSeconds" to t.int().describe("Specify deadline in seconds for starting the job if it misses scheduled").optional(),
+		"suspend" to t.bool().describe("suspend subsequent executions").default(false),
+		"concurrencyPolicy" to t.enum("Allow", "Forbid", "Replace").describe("Specifies how to treat concurrent executions of a Job").default("Allow"),
+		"successfulJobsHistoryLimit" to t.int().describe("The number of successful finished jobs to retain").default(3),
+		"failedJobsHistoryLimit" to t.int().describe("The number of failed finished jobs to retain").default(1),
+		"count" to t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
+		"restart" to t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
+		"volumeMounts" to paramOf(volumeMounts).optional(),
+		"hostAliases" to paramOf(hostAliases).describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
+		"ttlSecondsAfterFinished" to t.int().describe("Limits the lifetime of a Job that has finished").optional(),
+		"activeDeadlineSeconds" to t.int().describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").optional(),
+		"backoffLimit" to t.int().describe("The number of retries before marking this job failed").default(6),
+		"livenessProbe" to paramOf(healthProbe).optional(),
+		"readinessProbe" to paramOf(healthProbe).optional(),
+	)),
 	// The resource is a CronJob, checked field by field.
 	workload = obj(
 		"resource" to K8sCronJob.with(obj(
@@ -412,22 +430,4 @@ fun cronTask(): String = defineComponent(
 		)),
 		"type" to "autodetects.core.oam.dev",
 	),
-	description = "Describes cron jobs that run code or a script to completion.",
-	params = decl(obj(
-		"schedule" to t.string().describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron"),
-		"startingDeadlineSeconds" to t.int().describe("Specify deadline in seconds for starting the job if it misses scheduled").optional(),
-		"suspend" to t.bool().describe("suspend subsequent executions").default(false),
-		"concurrencyPolicy" to t.enum("Allow", "Forbid", "Replace").describe("Specifies how to treat concurrent executions of a Job").default("Allow"),
-		"successfulJobsHistoryLimit" to t.int().describe("The number of successful finished jobs to retain").default(3),
-		"failedJobsHistoryLimit" to t.int().describe("The number of failed finished jobs to retain").default(1),
-		"count" to t.int().describe("Specify number of tasks to run in parallel").default(1).short("c"),
-		"restart" to t.string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
-		"volumeMounts" to paramOf(volumeMounts).optional(),
-		"hostAliases" to paramOf(hostAliases).describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
-		"ttlSecondsAfterFinished" to t.int().describe("Limits the lifetime of a Job that has finished").optional(),
-		"activeDeadlineSeconds" to t.int().describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").optional(),
-		"backoffLimit" to t.int().describe("The number of retries before marking this job failed").default(6),
-		"livenessProbe" to paramOf(healthProbe).optional(),
-		"readinessProbe" to paramOf(healthProbe).optional(),
-	)),
 )

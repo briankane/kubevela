@@ -11,18 +11,18 @@ console.log(defineTrait({
 	labels: {
 		"ui-hidden": "true",
 	},
-	appliesTo: [
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-		"jobs.batch",
-	],
 	params: decl({
 		"envMappings": paramOf(mapType({
 	[optional("key")]: stringType,
 	secret: stringType,
 })).describe("The mapping of environment variables to secret"),
 	}),
+	appliesTo: [
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	],
 	patch: {
 		spec: {
 			template: {
@@ -30,12 +30,12 @@ console.log(defineTrait({
 					containers: marked([
 						{
 							name: ctx.name,
-							env: marked(listForKV(p.envMappings, (envName, v) => ({
-									name: envName,
+							env: marked(listForKV(p.envMappings, (key2, envMapping) => ({
+									name: key2,
 									valueFrom: {
 										secretKeyRef: {
-											name: v.secret,
-											key: oneOf(envName).default(v.key),
+											name: envMapping.secret,
+											key: oneOf(key2).default(envMapping.key),
 										},
 									},
 								}))).patchKey("name"),

@@ -48,7 +48,6 @@ pub fn vela_cli() -> String {
 			}),
 		}.into_value()),
 		description: "Run a vela command".into(),
-		category: "Scripts & Commands".into(),
 		params: decl(obj! {
 			"command" => t::list(t::string()).describe("Specify the vela command"),
 			"image" => t::string().describe("Specify the image").default("oamdev/vela-cli:v1.12.0-alpha.2"),
@@ -74,51 +73,52 @@ pub fn vela_cli() -> String {
 			})).usage("Declare host path type storage"),
 		}).optional(),
 		}).into(),
+		category: "Scripts & Commands".into(),
 		run: obj! {
 			Let("secrets") => arr![
-				only_if(p("storage").is_set(), only_if(p("storage").get("secret").is_set(), list_for(p("storage").get("secret"), |v| v.clone()))),
+				only_if(p("storage").is_set(), only_if(p("storage").get("secret").is_set(), list_for(p("storage").get("secret"), |secret2| secret2.clone()))),
 			],
 			Let("hostPaths") => arr![
-				only_if(p("storage").is_set(), only_if(p("storage").get("hostPath").is_set(), list_for(p("storage").get("hostPath"), |v| v.clone()))),
+				only_if(p("storage").is_set(), only_if(p("storage").get("hostPath").is_set(), list_for(p("storage").get("hostPath"), |hostPath2| hostPath2.clone()))),
 			],
 			"mountsArray" => arr![
-				list_for(secrets.clone(), |v| obj! {
-						"name" => add("secret-", v.get("name")),
-						"mountPath" => v.get("mountPath"),
-						If(v.get("subPath").is_set()) => obj! {
-							"subPath" => v.get("subPath"),
+				list_for(secrets.clone(), |secret2| obj! {
+						"name" => add("secret-", secret2.get("name")),
+						"mountPath" => secret2.get("mountPath"),
+						If(secret2.get("subPath").is_set()) => obj! {
+							"subPath" => secret2.get("subPath"),
 						},
 					}),
-				list_for(hostPaths.clone(), |v| obj! {
-						"name" => add("hostpath-", v.get("name")),
-						"mountPath" => v.get("mountPath"),
+				list_for(hostPaths.clone(), |hostPath2| obj! {
+						"name" => add("hostpath-", hostPath2.get("name")),
+						"mountPath" => hostPath2.get("mountPath"),
 					}),
 			],
 			"volumesList" => arr![
-				list_for(secrets.clone(), |v| obj! {
-						"name" => add("secret-", v.get("name")),
+				list_for(secrets.clone(), |secret2| obj! {
+						"name" => add("secret-", secret2.get("name")),
 						"secret" => obj! {
-							"defaultMode" => v.get("defaultMode"),
-							"secretName" => v.get("secretName"),
-							If(v.get("items").is_set()) => obj! {
-								"items" => v.get("items"),
+							"defaultMode" => secret2.get("defaultMode"),
+							"secretName" => secret2.get("secretName"),
+							If(secret2.get("items").is_set()) => obj! {
+								"items" => secret2.get("items"),
 							},
 						},
 					}),
-				list_for(hostPaths.clone(), |v| obj! {
-						"name" => add("hostpath-", v.get("name")),
+				list_for(hostPaths.clone(), |hostPath2| obj! {
+						"name" => add("hostpath-", hostPath2.get("name")),
 						"hostPath" => obj! {
-							"path" => v.get("path"),
-							"type" => v.get("type"),
+							"path" => hostPath2.get("path"),
+							"type" => hostPath2.get("type"),
 						},
 					}),
 			],
-			"deDupVolumesArray" => list_for(list_for_kv(volumesList.clone(), |i, vi| obj! {
-					..obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
+			"deDupVolumesArray" => list_for(list_for_kv(volumesList.clone(), |key_, volumesList2| obj! {
+					..obj_for_kv(volumesList.clone(), |key2, volumesList3| only_if(and(lt(key2.clone(), key_.clone()), eq(volumesList2.get("name"), volumesList3.get("name"))), obj! {
 							ignore => true,
 						})),
-					..vi.clone(),
-				}), |val| only_if(val.get("_ignore").is_unset(), val.clone())),
+					..volumesList2.clone(),
+				}), |item| only_if(item.get("_ignore").is_unset(), item.clone())),
 			// The Job runs as this account in the Application's namespace. Without it the Job creates no
 			// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 			// who may not get service accounts) leaves the check to the Job itself.

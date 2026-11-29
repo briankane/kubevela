@@ -67,20 +67,20 @@ func Topologyspreadconstraints() ([]byte, error) {
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
-						{"topologySpreadConstraints", sdk.ListFor(sdk.P("constraints"), func(v sdk.Dyn) any {
+						{"topologySpreadConstraints", sdk.ListFor(sdk.P("constraints"), func(constraint sdk.Dyn) any {
 							return sdk.Obj{
-								{"maxSkew", v.Get("maxSkew")},
-								{"topologyKey", v.Get("topologyKey")},
-								{"whenUnsatisfiable", v.Get("whenUnsatisfiable")},
-								{"labelSelector", v.Get("labelSelector")},
+								{"maxSkew", constraint.Get("maxSkew")},
+								{"topologyKey", constraint.Get("topologyKey")},
+								{"whenUnsatisfiable", constraint.Get("whenUnsatisfiable")},
+								{"labelSelector", constraint.Get("labelSelector")},
 								sdk.Spread(sdk.ObjFor(sdk.Arr{
 									"nodeAffinityPolicy",
 									"nodeTaintsPolicy",
 									"minDomains",
 									"matchLabelKeys",
-								}, func(k sdk.Dyn) any {
-									return sdk.OnlyIf(sdk.At(v, k).IsSet(), sdk.Obj{
-										{sdk.Key(k), sdk.At(v, k)},
+								}, func(item sdk.Dyn) any {
+									return sdk.OnlyIf(sdk.At(constraint, item).IsSet(), sdk.Obj{
+										{sdk.Key(item), sdk.At(constraint, item)},
 									})
 								})),
 							}

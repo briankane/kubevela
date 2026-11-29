@@ -9,14 +9,14 @@ ctx = context()
 print(define_trait(
 	"scaler",
 	description="Manually scale K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params=decl({
+		"replicas": integer().describe("Specify the number of workload").default(1),
+	}),
 	podDisruptive=False,
 	appliesTo=[
 		"deployments.apps",
 		"statefulsets.apps",
 	],
-	params=decl({
-		"replicas": integer().describe("Specify the number of workload").default(1),
-	}),
 	patch=marked({
 		"spec": {
 			"replicas": p.replicas,

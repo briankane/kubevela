@@ -26,6 +26,12 @@ console.log(defineSource({
 		},
 	},
 	description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.",
+	params: decl({
+		"registry": t.string().describe("Name of a registry configured in this cluster"),
+		"path": t.string().describe("Path of the file within that registry"),
+		"ref": t.string().describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").optional(),
+		"required": t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
+	}),
 	schema: {
 		content: anyType,
 		found: boolType,
@@ -34,12 +40,6 @@ console.log(defineSource({
 		storageTTL: "30m",
 		onStaleFailure: "use-stale",
 	},
-	params: decl({
-		"registry": t.string().describe("Name of a registry configured in this cluster"),
-		"path": t.string().describe("Path of the file within that registry"),
-		"ref": t.string().describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").optional(),
-		"required": t.bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
-	}),
 	run: {
 		[file]: registry.ReadFile.callWith({
 			registry: p.registry,

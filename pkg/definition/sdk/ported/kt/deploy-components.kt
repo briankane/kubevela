@@ -32,8 +32,8 @@ fun deployComponents(): String = defineWorkflowStep(
 	run = obj(
 		"components" to OamLoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.
-		loadedNames to listForKV(components.returns().value, { name, _ -> name }),
-		missingComponents to listFor(p("components"), { entry -> onlyIf(not(list.contains(loadedNames, entry["name"])), entry["name"]) }),
+		loadedNames to listForKV(components.returns().value, { key_, item -> key_ }),
+		missingComponents to listFor(p("components"), { component -> onlyIf(not(list.contains(loadedNames, component["name"])), component["name"]) }),
 		If(gt(len(missingComponents), 0)) to obj(
 			"validateComponents" to call(BuiltinFail, BuiltinFailParams(
 				message = As<String>(fmt("component(s) not found in application: {}", strings.join(missingComponents, ", "))),
@@ -41,18 +41,18 @@ fun deployComponents(): String = defineWorkflowStep(
 		),
 		If(eq(len(missingComponents), 0)) to obj(
 			"deploy" to obj(
-				spread(objForKV(components.returns().value, { name, comp -> obj(
-						spread(objFor(p("components"), { entry -> onlyIf(eq(entry["name"], name), obj(
-								key(fmt("{}", name)) to obj(
+				spread(objForKV(components.returns().value, { key_, item -> obj(
+						spread(objFor(p("components"), { component -> onlyIf(eq(component["name"], key_), obj(
+								key(fmt("{}", key_)) to obj(
 									"placements" to call(MulticlusterGetPlacementsFromTopologyPolicies, MulticlusterGetPlacementsFromTopologyPoliciesParams(
-										policies = entry["policies"],
+										policies = component["policies"],
 									)),
 									"apply" to obj(
-										spread(objFor(placements.returns().placements, { p_ -> obj(
-												key(fmt("{}-{}", p_["cluster"], p_["namespace"])) to call(OamApplyComponent, OamApplyComponentParams(
-													value = comp,
-													cluster = p_["cluster"],
-													namespace = p_["namespace"],
+										spread(objFor(placements.returns().placements, { placement -> obj(
+												key(fmt("{}-{}", placement["cluster"], placement["namespace"])) to call(OamApplyComponent, OamApplyComponentParams(
+													cluster = placement["cluster"],
+													namespace = placement["namespace"],
+													value = item,
 												)),
 											) })),
 									),

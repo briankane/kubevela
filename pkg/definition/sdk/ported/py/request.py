@@ -27,8 +27,6 @@ print(define_workflow_step(
 	},
 	description="Send request to the url",
 	alias="",
-	attributes={},
-	category="External Integration",
 	params=decl({
 		"url": string(),
 		"method": enum("GET", "POST", "PUT", "DELETE").default("GET"),
@@ -45,6 +43,8 @@ print(define_workflow_step(
 	"period": marked(string_type.matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")).usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
 }).describe("The rate limiter of the request").optional(),
 	}),
+	attributes={},
+	category="External Integration",
 	run={
 		"req": HttpHTTPDo.call_with({
 			"method": p.method,
@@ -58,8 +58,8 @@ print(define_workflow_step(
 					"timeout",
 					"headersFromSecret",
 					"ratelimiter",
-				], lambda f: only_if(field(at(params, f), "value").is_set(), {
-						key(f): field(at(params, f), "value"),
+				], lambda item: only_if(field(at(params, item), "value").is_set(), {
+						key(item): field(at(params, item), "value"),
 					}))),
 			},
 		}),

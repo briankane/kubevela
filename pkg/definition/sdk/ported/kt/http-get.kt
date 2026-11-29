@@ -26,6 +26,9 @@ fun httpGet(): String = defineSource(
 		),
 	),
 	description = "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
+	params = decl(obj(
+		"url" to t.string().describe("The URL to GET"),
+	)),
 	schema = obj(
 		"content" to anyType,
 		"statusCode" to intType,
@@ -34,9 +37,6 @@ fun httpGet(): String = defineSource(
 		"storageTTL" to "5m",
 		"onStaleFailure" to "use-stale",
 	),
-	params = decl(obj(
-		"url" to t.string().describe("The URL to GET"),
-	)),
 	run = obj(
 		res to HttpGet.with(obj(
 			"\$params" to obj(

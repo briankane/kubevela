@@ -12,8 +12,6 @@ fun exportData(): String = defineWorkflowStep(
 	name = "export-data",
 	imports = listOf("vela/kube", "vela/op"),
 	description = "Export data to clusters specified by topology.",
-	category = "Application Delivery",
-	scope = "Application",
 	params = decl(obj(
 		"name" to t.string().describe("Specify the name of the export destination").optional(),
 		"namespace" to t.string().describe("Specify the namespace of the export destination").optional(),
@@ -21,6 +19,8 @@ fun exportData(): String = defineWorkflowStep(
 		"data" to paramOf(obj()).describe("Specify the data to export"),
 		"topology" to t.string().describe("Specify the topology to export").optional(),
 	)),
+	category = "Application Delivery",
+	scope = "Application",
 	run = obj(
 		"object" to obj(
 			"apiVersion" to "v1",
@@ -51,10 +51,10 @@ fun exportData(): String = defineWorkflowStep(
 			),
 		)),
 		"apply" to obj(
-			spread(objFor(getPlacements["placements"], { p_ -> obj(
-					key(p_["cluster"]) to call(KubeApply, KubeApplyParams(
+			spread(objFor(getPlacements["placements"], { placement -> obj(
+					key(placement["cluster"]) to call(KubeApply, KubeApplyParams(
+						cluster = placement["cluster"],
 						value = object_,
-						cluster = p_["cluster"],
 					)),
 				) })),
 		),

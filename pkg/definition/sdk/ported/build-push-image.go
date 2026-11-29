@@ -43,8 +43,6 @@ func BuildPushImage() ([]byte, error) {
 		},
 		Description: "Build and push image from git url",
 		Alias:       "",
-		Attributes:  sdk.Obj{},
-		Category:    "CI Integration",
 		Params: sdk.Decl(sdk.Obj{
 			{"kanikoExecutor", sdk.String().Describe("Specify the kaniko executor image, default to ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37").Default("ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37")},
 			{"context", sdk.ParamOf(sdk.OneOf(git, sdk.StringType)).Describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts")},
@@ -64,6 +62,8 @@ func BuildPushImage() ([]byte, error) {
 			}).Describe("Specify the credentials to access git and image registry").Optional()},
 			{"verbosity", sdk.Enum("panic", "fatal", "error", "warn", "debug", "trace", "info").Describe("Specify the verbosity level").Default("info")},
 		}),
+		Attributes: sdk.Obj{},
+		Category:   "CI Integration",
 		Run: sdk.Obj{
 			{sdk.Let("build"), sdk.P("context")},
 			{sdk.Let("creds"), sdk.P("credentials")},
@@ -92,8 +92,8 @@ func BuildPushImage() ([]byte, error) {
 									sdk.Fmt("--destination=%v", sdk.P("image")),
 									sdk.Fmt("--verbosity=%v", sdk.P("verbosity")),
 									sdk.OnlyIf(sdk.P("platform").IsSet(), sdk.Fmt("--customPlatform=%v", sdk.P("platform"))),
-									sdk.OnlyIf(sdk.P("buildArgs").IsSet(), sdk.ListFor(sdk.P("buildArgs"), func(arg sdk.Dyn) any {
-										return sdk.Fmt("--build-arg=%v", arg)
+									sdk.OnlyIf(sdk.P("buildArgs").IsSet(), sdk.ListFor(sdk.P("buildArgs"), func(buildArg sdk.Dyn) any {
+										return sdk.Fmt("--build-arg=%v", buildArg)
 									})),
 								}},
 								{"image", sdk.P("kanikoExecutor")},

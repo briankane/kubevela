@@ -55,61 +55,61 @@ console.log(defineComponent({
 				"secret",
 				"emptyDir",
 				"hostPath",
-			], (kind_) => onlyIf(vm.isSet(), onlyIf(at(vm, kind_).isSet(), thenFor(at(vm, kind_), (v) => ({
-						mountPath: v.mountPath,
-						[If(v.subPath.isSet())]: {
-							subPath: v.subPath,
+			], (item) => onlyIf(vm.isSet(), onlyIf(at(vm, item).isSet(), thenFor(at(vm, item), (item2) => ({
+						mountPath: item2.mountPath,
+						[If(item2.subPath.isSet())]: {
+							subPath: item2.subPath,
 						},
-						[If(v.readOnly.isSet())]: {
-							readOnly: v.readOnly,
+						[If(item2.readOnly.isSet())]: {
+							readOnly: item2.readOnly,
 						},
-						[If(v.mountPropagation.isSet())]: {
-							mountPropagation: v.mountPropagation,
+						[If(item2.mountPropagation.isSet())]: {
+							mountPropagation: item2.mountPropagation,
 						},
-						name: v.name,
+						name: item2.name,
 					}))))),
 			[Let("volumesList")]: [
-				onlyIf(vm.isSet(), onlyIf(vm.pvc.isSet(), listFor(vm.pvc, (v) => ({
-						name: v.name,
+				onlyIf(vm.isSet(), onlyIf(vm.pvc.isSet(), listFor(vm.pvc, (pvc2) => ({
+						name: pvc2.name,
 						persistentVolumeClaim: {
-							claimName: v.claimName,
+							claimName: pvc2.claimName,
 						},
 					})))),
-				onlyIf(vm.isSet(), onlyIf(vm.configMap.isSet(), listFor(vm.configMap, (v) => ({
-						name: v.name,
+				onlyIf(vm.isSet(), onlyIf(vm.configMap.isSet(), listFor(vm.configMap, (configMap2) => ({
+						name: configMap2.name,
 						configMap: {
-							defaultMode: v.defaultMode,
-							name: v.cmName,
-							[If(v.items.isSet())]: {
-								items: v.items,
+							defaultMode: configMap2.defaultMode,
+							name: configMap2.cmName,
+							[If(configMap2.items.isSet())]: {
+								items: configMap2.items,
 							},
 						},
 					})))),
-				onlyIf(vm.isSet(), onlyIf(vm.secret.isSet(), listFor(vm.secret, (v) => ({
-						name: v.name,
+				onlyIf(vm.isSet(), onlyIf(vm.secret.isSet(), listFor(vm.secret, (secret2) => ({
+						name: secret2.name,
 						secret: {
-							defaultMode: v.defaultMode,
-							secretName: v.secretName,
-							[If(v.items.isSet())]: {
-								items: v.items,
+							defaultMode: secret2.defaultMode,
+							secretName: secret2.secretName,
+							[If(secret2.items.isSet())]: {
+								items: secret2.items,
 							},
 						},
 					})))),
-				onlyIf(vm.isSet(), onlyIf(vm.emptyDir.isSet(), listFor(vm.emptyDir, (v) => ({
-						name: v.name,
+				onlyIf(vm.isSet(), onlyIf(vm.emptyDir.isSet(), listFor(vm.emptyDir, (emptyDir2) => ({
+						name: emptyDir2.name,
 						emptyDir: {
-							medium: v.medium,
+							medium: emptyDir2.medium,
 						},
 					})))),
-				onlyIf(vm.isSet(), onlyIf(vm.hostPath.isSet(), listFor(vm.hostPath, (v) => ({
-						name: v.name,
+				onlyIf(vm.isSet(), onlyIf(vm.hostPath.isSet(), listFor(vm.hostPath, (hostPath2) => ({
+						name: hostPath2.name,
 						hostPath: {
-							path: v.path,
+							path: hostPath2.path,
 						},
 					})))),
 			],
 			// The first volume of each name wins.
-			[Let("podVolumes")]: listForKV(volumesList, (i, vi) => onlyIf(eq(len(listForKV(volumesList, (j, vj) => onlyIf(and(lt(j, i), eq(vj.name, vi.name)), vj))), 0), vi)),
+			[Let("podVolumes")]: listForKV(volumesList, (key_, volumesList2) => onlyIf(eq(len(listForKV(volumesList, (key2, volumesList3) => onlyIf(and(lt(key2, key_), eq(volumesList3.name, volumesList2.name)), volumesList3))), 0), volumesList2)),
 			[Let("legacy")]: and(p.volumes.isSet(), p.volumeMounts.isUnset()),
 			[pod_]: {
 				metadata: {
@@ -159,9 +159,9 @@ console.log(defineComponent({
 								},
 							},
 							[If(legacy)]: {
-								volumeMounts: listFor(p.volumes, (v) => ({
-										mountPath: v.mountPath,
-										name: v.name,
+								volumeMounts: listFor(p.volumes, (volume) => ({
+										mountPath: volume.mountPath,
+										name: volume.name,
 									})),
 							},
 							[If(p.volumeMounts.isSet())]: {
@@ -176,39 +176,39 @@ console.log(defineComponent({
 						},
 					],
 					[If(p.imagePullSecrets.isSet())]: {
-						imagePullSecrets: listFor(p.imagePullSecrets, (v) => ({
-								name: v,
+						imagePullSecrets: listFor(p.imagePullSecrets, (imagePullSecret) => ({
+								name: imagePullSecret,
 							})),
 					},
 					[If(legacy)]: {
-						volumes: listFor(p.volumes, (v) => ({
-								name: v.name,
-								[If(eq(v.type, "pvc"))]: {
+						volumes: listFor(p.volumes, (volume) => ({
+								name: volume.name,
+								[If(eq(volume.type, "pvc"))]: {
 									persistentVolumeClaim: {
-										claimName: v.claimName,
+										claimName: volume.claimName,
 									},
 								},
-								[If(eq(v.type, "configMap"))]: {
+								[If(eq(volume.type, "configMap"))]: {
 									configMap: {
-										defaultMode: v.defaultMode,
-										name: v.cmName,
-										[If(v.items.isSet())]: {
-											items: v.items,
+										defaultMode: volume.defaultMode,
+										name: volume.cmName,
+										[If(volume.items.isSet())]: {
+											items: volume.items,
 										},
 									},
 								},
-								[If(eq(v.type, "secret"))]: {
+								[If(eq(volume.type, "secret"))]: {
 									secret: {
-										defaultMode: v.defaultMode,
-										secretName: v.secretName,
-										[If(v.items.isSet())]: {
-											items: v.items,
+										defaultMode: volume.defaultMode,
+										secretName: volume.secretName,
+										[If(volume.items.isSet())]: {
+											items: volume.items,
 										},
 									},
 								},
-								[If(eq(v.type, "emptyDir"))]: {
+								[If(eq(volume.type, "emptyDir"))]: {
 									emptyDir: {
-										medium: v.medium,
+										medium: volume.medium,
 									},
 								},
 							})),
@@ -310,17 +310,17 @@ console.log(defineComponent({
 				},
 			},
 			[Let("portList")]: [
-				onlyIf(p.ports.isSet(), listFor(p.ports, (v) => ({
-						[Let("target")]: orElse(v.containerPort, v.port),
+				onlyIf(p.ports.isSet(), listFor(p.ports, (port2) => ({
+						[Let("target")]: orElse(port2.containerPort, port2.port),
 						[Let("auto")]: add("port-", strconv.formatInt(target, 10)),
-						port: v.port,
-						expose: v.expose,
+						port: port2.port,
+						expose: port2.expose,
 						targetPort: target,
-						protocol: v.protocol,
-						name: firstOf(onlyIf(v.name.isSet(), v.name), onlyIf(ne(v.protocol, "TCP"), add(add(auto, "-"), strings.toLower(v.protocol))), auto),
-						[If(v.nodePort.isSet())]: {
+						protocol: port2.protocol,
+						name: firstOf(onlyIf(port2.name.isSet(), port2.name), onlyIf(ne(port2.protocol, "TCP"), add(add(auto, "-"), strings.toLower(port2.protocol))), auto),
+						[If(port2.nodePort.isSet())]: {
 							[If(eq(p.exposeType, "NodePort"))]: {
-								nodePort: v.nodePort,
+								nodePort: port2.nodePort,
 							},
 						},
 					}))),
@@ -330,10 +330,10 @@ console.log(defineComponent({
 					containers: [
 						{
 							[If(p.ports.isSet())]: {
-								ports: listFor(portList, (p_) => ({
-										containerPort: p_.targetPort,
-										protocol: p_.protocol,
-										name: p_.name,
+								ports: listFor(portList, (portList2) => ({
+										containerPort: portList2.targetPort,
+										protocol: portList2.protocol,
+										name: portList2.name,
 									})),
 							},
 							[If(p.args.isSet())]: {
@@ -343,13 +343,13 @@ console.log(defineComponent({
 					],
 				},
 			},
-			[exposed]: listFor(portList, (p_) => onlyIf(p_.expose, {
-					port: p_.port,
-					targetPort: p_.targetPort,
-					name: p_.name,
-					protocol: p_.protocol,
-					[If(p_.nodePort.isSet())]: {
-						nodePort: p_.nodePort,
+			[exposed]: listFor(portList, (portList2) => onlyIf(portList2.expose, {
+					port: portList2.port,
+					targetPort: portList2.targetPort,
+					name: portList2.name,
+					protocol: portList2.protocol,
+					[If(portList2.nodePort.isSet())]: {
+						nodePort: portList2.nodePort,
 					},
 				})),
 		}),
@@ -565,14 +565,14 @@ console.log(defineComponent({
 		[kind]: "StatefulSet",
 		[expose]: "statefulsetsExpose",
 	},
-	// The resource is a StatefulSet, checked field by field.
-	workload: {
-		resource: k8s.StatefulSet,
-		type: "statefulsets.apps",
-	},
 	description: "Describes long-running, scalable, containerized services used to manage stateful application, like database.",
 	params: decl({
 		"volumeMounts": paramOf(volumeMounts).optional(),
 	}),
 	status: replicaHealth,
+	// The resource is a StatefulSet, checked field by field.
+	workload: {
+		resource: k8s.StatefulSet,
+		type: "statefulsets.apps",
+	},
 }));

@@ -47,6 +47,9 @@ func HttpGet() ([]byte, error) {
 			}},
 		},
 		Description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.",
+		Params: sdk.Decl(sdk.Obj{
+			{"url", sdk.String().Describe("The URL to GET")},
+		}),
 		Schema: sdk.Obj{
 			{"content", sdk.AnyType},
 			{"statusCode", sdk.IntType},
@@ -55,9 +58,6 @@ func HttpGet() ([]byte, error) {
 			{"storageTTL", "5m"},
 			{"onStaleFailure", "use-stale"},
 		},
-		Params: sdk.Decl(sdk.Obj{
-			{"url", sdk.String().Describe("The URL to GET")},
-		}),
 		Run: sdk.Obj{
 			{res, source.HttpGet.With(sdk.Obj{
 				{"$params", sdk.Obj{

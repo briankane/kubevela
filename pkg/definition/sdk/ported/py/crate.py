@@ -32,7 +32,7 @@ print(define_component(
 			Let("st"): ctx.output.status,
 			Let("phase"): or_else(st.status, ""),
 			Let("services"): or_else(st.services, []),
-			Let("unhealthy"): list_for(services, lambda s: only_if(not_(s.healthy), s)),
+			Let("unhealthy"): list_for(services, lambda service: only_if(not_(service.healthy), service)),
 			Let("first"): first_of(only_if(gt(len_(unhealthy), 0), only_if(field(at(unhealthy, 0), "name").is_set(), field(at(unhealthy, 0), "name"))), ""),
 			Let("reason"): first_of(only_if(gt(len_(unhealthy), 0), fmt(" {} unhealthy", first)), only_if(and_(ne(phase, "running"), ne(phase, "")), fmt(" {}", phase)), ""),
 			"healthy": and_(eq(phase, "running"), eq(len_(unhealthy), 0)),
@@ -87,15 +87,15 @@ print(define_component(
 		"install": param_of(object_type).describe("Values of the crate's install parameters").optional(),
 		"namespace": param_of(any_type).optional().removed("namespace is no longer accepted: a crate's definitions install into the namespace of the Application that installs it"),
 	}),
-	workload={
-		"resource": render.returns().application,
-	},
 	# The members the crate's Application renders with install beside it.
 	outputs={
-		**spread(obj_for_kv(render.returns().bootstrap, lambda i, o: {
-				key(fmt("bootstrap-{}", i)): {
-					"resource": o,
+		**spread(obj_for_kv(render.returns().bootstrap, lambda key_, bootstrap2: {
+				key(fmt("bootstrap-{}", key_)): {
+					"resource": bootstrap2,
 				},
 			})),
+	},
+	workload={
+		"resource": render.returns().application,
 	},
 ))

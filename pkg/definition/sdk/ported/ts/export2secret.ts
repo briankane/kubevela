@@ -23,7 +23,6 @@ console.log(defineWorkflowStep({
 		}),
 	},
 	description: "Export data to Kubernetes Secret in your workflow.",
-	category: "Resource Management",
 	params: decl({
 		"secretName": t.string().describe("Specify the name of the secret"),
 		"namespace": t.string().describe("Specify the namespace of the secret").optional(),
@@ -39,6 +38,7 @@ console.log(defineWorkflowStep({
 	server: marked(stringType.default("https://index.docker.io/v1/")).usage("Specify the server of the docker registry"),
 }).describe("Specify the docker data").optional(),
 	}),
+	category: "Resource Management",
 	run: {
 		secret: {
 			data: oneOf({}).default(p.data),
@@ -58,6 +58,7 @@ console.log(defineWorkflowStep({
 				},
 			},
 			apply: call(kube.Apply.of<Secret>(), {
+				cluster: p.cluster,
 				value: cast<Secret>(secret({
 					[If(and(p.type.isUnset(), eq(p.kind, "docker-registry")))]: {
 						type: "kubernetes.io/dockerconfigjson",
@@ -74,7 +75,6 @@ console.log(defineWorkflowStep({
 					},
 					stringData: data,
 				})),
-				cluster: p.cluster,
 			}),
 		},
 	},

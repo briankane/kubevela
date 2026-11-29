@@ -168,49 +168,49 @@ fun task(): String = defineComponent(
 									"readinessProbe" to p("readinessProbe"),
 								),
 								If(p("volumes").isSet()) to obj(
-									"volumeMounts" to listFor(p("volumes"), { v_ -> obj(
-											"mountPath" to v_["mountPath"],
-											"name" to v_["name"],
+									"volumeMounts" to listFor(p("volumes"), { volume -> obj(
+											"mountPath" to volume["mountPath"],
+											"name" to volume["name"],
 										) }),
 								),
 							),
 						),
 						If(p("volumes").isSet()) to obj(
-							"volumes" to listFor(p("volumes"), { v_ -> obj(
-									"name" to v_["name"],
-									If(eq(v_["type"], "pvc")) to obj(
+							"volumes" to listFor(p("volumes"), { volume -> obj(
+									"name" to volume["name"],
+									If(eq(volume["type"], "pvc")) to obj(
 										"persistentVolumeClaim" to obj(
-											"claimName" to v_["claimName"],
+											"claimName" to volume["claimName"],
 										),
 									),
-									If(eq(v_["type"], "configMap")) to obj(
+									If(eq(volume["type"], "configMap")) to obj(
 										"configMap" to obj(
-											"defaultMode" to v_["defaultMode"],
-											"name" to v_["cmName"],
-											If(v_["items"].isSet()) to obj(
-												"items" to v_["items"],
+											"defaultMode" to volume["defaultMode"],
+											"name" to volume["cmName"],
+											If(volume["items"].isSet()) to obj(
+												"items" to volume["items"],
 											),
 										),
 									),
-									If(eq(v_["type"], "secret")) to obj(
+									If(eq(volume["type"], "secret")) to obj(
 										"secret" to obj(
-											"defaultMode" to v_["defaultMode"],
-											"secretName" to v_["secretName"],
-											If(v_["items"].isSet()) to obj(
-												"items" to v_["items"],
+											"defaultMode" to volume["defaultMode"],
+											"secretName" to volume["secretName"],
+											If(volume["items"].isSet()) to obj(
+												"items" to volume["items"],
 											),
 										),
 									),
-									If(eq(v_["type"], "emptyDir")) to obj(
+									If(eq(volume["type"], "emptyDir")) to obj(
 										"emptyDir" to obj(
-											"medium" to v_["medium"],
+											"medium" to volume["medium"],
 										),
 									),
 								) }),
 						),
 						If(p("imagePullSecrets").isSet()) to obj(
-							"imagePullSecrets" to listFor(p("imagePullSecrets"), { v_ -> obj(
-									"name" to v_,
+							"imagePullSecrets" to listFor(p("imagePullSecrets"), { imagePullSecret -> obj(
+									"name" to imagePullSecret,
 								) }),
 						),
 					),

@@ -9,6 +9,9 @@ pub fn configmap_local() -> String {
 		name: "configmap-local",
 		imports: vec!["vela/kube"],
 		description: "Reads a ConfigMap's data from the Application's own namespace on the cluster being rendered for. Values are strings, as Kubernetes stores them.".into(),
+		params: decl(obj! {
+			"name" => t::string().describe("Name of the ConfigMap, read from the Application's own namespace"),
+		}).into(),
 		schema: obj! {
 			"data" => map_type(string_type()),
 		}.into(),
@@ -16,9 +19,6 @@ pub fn configmap_local() -> String {
 			"storageTTL" => "5m",
 			"onStaleFailure" => "use-stale",
 		}.into(),
-		params: decl(obj! {
-			"name" => t::string().describe("Name of the ConfigMap, read from the Application's own namespace"),
-		}).into(),
 		run: obj! {
 			cm => call(KUBE_GET, KubeGetParams {
 				cluster: ctx().get("cluster").into(),

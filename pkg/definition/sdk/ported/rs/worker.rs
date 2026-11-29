@@ -41,88 +41,88 @@ pub fn worker() -> String {
 		}.into_value()),
 		more: obj! {
 			Let("mountsArray") => arr![
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("pvc").is_set()), list_for(p("volumeMounts").get("pvc"), |v| obj! {
-						"mountPath" => v.get("mountPath"),
-						If(v.get("subPath").is_set()) => obj! {
-							"subPath" => v.get("subPath"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("pvc").is_set()), list_for(p("volumeMounts").get("pvc"), |pvc2| obj! {
+						"mountPath" => pvc2.get("mountPath"),
+						If(pvc2.get("subPath").is_set()) => obj! {
+							"subPath" => pvc2.get("subPath"),
 						},
-						"name" => v.get("name"),
+						"name" => pvc2.get("name"),
 					})),
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("configMap").is_set()), list_for(p("volumeMounts").get("configMap"), |v| obj! {
-						"mountPath" => v.get("mountPath"),
-						If(v.get("subPath").is_set()) => obj! {
-							"subPath" => v.get("subPath"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("configMap").is_set()), list_for(p("volumeMounts").get("configMap"), |configMap2| obj! {
+						"mountPath" => configMap2.get("mountPath"),
+						If(configMap2.get("subPath").is_set()) => obj! {
+							"subPath" => configMap2.get("subPath"),
 						},
-						"name" => v.get("name"),
+						"name" => configMap2.get("name"),
 					})),
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("secret").is_set()), list_for(p("volumeMounts").get("secret"), |v| obj! {
-						"mountPath" => v.get("mountPath"),
-						If(v.get("subPath").is_set()) => obj! {
-							"subPath" => v.get("subPath"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("secret").is_set()), list_for(p("volumeMounts").get("secret"), |secret2| obj! {
+						"mountPath" => secret2.get("mountPath"),
+						If(secret2.get("subPath").is_set()) => obj! {
+							"subPath" => secret2.get("subPath"),
 						},
-						"name" => v.get("name"),
+						"name" => secret2.get("name"),
 					})),
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("emptyDir").is_set()), list_for(p("volumeMounts").get("emptyDir"), |v| obj! {
-						"mountPath" => v.get("mountPath"),
-						If(v.get("subPath").is_set()) => obj! {
-							"subPath" => v.get("subPath"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("emptyDir").is_set()), list_for(p("volumeMounts").get("emptyDir"), |emptyDir2| obj! {
+						"mountPath" => emptyDir2.get("mountPath"),
+						If(emptyDir2.get("subPath").is_set()) => obj! {
+							"subPath" => emptyDir2.get("subPath"),
 						},
-						"name" => v.get("name"),
+						"name" => emptyDir2.get("name"),
 					})),
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("hostPath").is_set()), list_for(p("volumeMounts").get("hostPath"), |v| obj! {
-						"mountPath" => v.get("mountPath"),
-						If(v.get("subPath").is_set()) => obj! {
-							"subPath" => v.get("subPath"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("hostPath").is_set()), list_for(p("volumeMounts").get("hostPath"), |hostPath2| obj! {
+						"mountPath" => hostPath2.get("mountPath"),
+						If(hostPath2.get("subPath").is_set()) => obj! {
+							"subPath" => hostPath2.get("subPath"),
 						},
-						"name" => v.get("name"),
+						"name" => hostPath2.get("name"),
 					})),
 			],
 			Let("volumesList") => arr![
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("pvc").is_set()), list_for(p("volumeMounts").get("pvc"), |v| obj! {
-						"name" => v.get("name"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("pvc").is_set()), list_for(p("volumeMounts").get("pvc"), |pvc2| obj! {
+						"name" => pvc2.get("name"),
 						"persistentVolumeClaim" => obj! {
-							"claimName" => v.get("claimName"),
+							"claimName" => pvc2.get("claimName"),
 						},
 					})),
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("configMap").is_set()), list_for(p("volumeMounts").get("configMap"), |v| obj! {
-						"name" => v.get("name"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("configMap").is_set()), list_for(p("volumeMounts").get("configMap"), |configMap2| obj! {
+						"name" => configMap2.get("name"),
 						"configMap" => obj! {
-							"defaultMode" => v.get("defaultMode"),
-							"name" => v.get("cmName"),
-							If(v.get("items").is_set()) => obj! {
-								"items" => v.get("items"),
+							"defaultMode" => configMap2.get("defaultMode"),
+							"name" => configMap2.get("cmName"),
+							If(configMap2.get("items").is_set()) => obj! {
+								"items" => configMap2.get("items"),
 							},
 						},
 					})),
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("secret").is_set()), list_for(p("volumeMounts").get("secret"), |v| obj! {
-						"name" => v.get("name"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("secret").is_set()), list_for(p("volumeMounts").get("secret"), |secret2| obj! {
+						"name" => secret2.get("name"),
 						"secret" => obj! {
-							"defaultMode" => v.get("defaultMode"),
-							"secretName" => v.get("secretName"),
-							If(v.get("items").is_set()) => obj! {
-								"items" => v.get("items"),
+							"defaultMode" => secret2.get("defaultMode"),
+							"secretName" => secret2.get("secretName"),
+							If(secret2.get("items").is_set()) => obj! {
+								"items" => secret2.get("items"),
 							},
 						},
 					})),
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("emptyDir").is_set()), list_for(p("volumeMounts").get("emptyDir"), |v| obj! {
-						"name" => v.get("name"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("emptyDir").is_set()), list_for(p("volumeMounts").get("emptyDir"), |emptyDir2| obj! {
+						"name" => emptyDir2.get("name"),
 						"emptyDir" => obj! {
-							"medium" => v.get("medium"),
+							"medium" => emptyDir2.get("medium"),
 						},
 					})),
-				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("hostPath").is_set()), list_for(p("volumeMounts").get("hostPath"), |v| obj! {
-						"name" => v.get("name"),
+				only_if(and(p("volumeMounts").is_set(), p("volumeMounts").get("hostPath").is_set()), list_for(p("volumeMounts").get("hostPath"), |hostPath2| obj! {
+						"name" => hostPath2.get("name"),
 						"hostPath" => obj! {
-							"path" => v.get("path"),
+							"path" => hostPath2.get("path"),
 						},
 					})),
 			],
-			Let("deDupVolumesArray") => list_for(list_for_kv(volumesList.clone(), |i, vi| obj! {
-					..obj_for_kv(volumesList.clone(), |j, vj| only_if(and(lt(j.clone(), i.clone()), eq(vi.get("name"), vj.get("name"))), obj! {
+			Let("deDupVolumesArray") => list_for(list_for_kv(volumesList.clone(), |key_, volumesList2| obj! {
+					..obj_for_kv(volumesList.clone(), |key2, volumesList3| only_if(and(lt(key2.clone(), key_.clone()), eq(volumesList2.get("name"), volumesList3.get("name"))), obj! {
 							ignore => true,
 						})),
-					..vi.clone(),
-				}), |val| only_if(val.get("_ignore").is_unset(), val.clone())),
+					..volumesList2.clone(),
+				}), |item| only_if(item.get("_ignore").is_unset(), item.clone())),
 		},
 		description: "Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.".into(),
 		labels: obj! {
@@ -289,9 +289,9 @@ pub fn worker() -> String {
 										},
 									},
 									If(and(p("volumes").is_set(), p("volumeMounts").is_unset())) => obj! {
-										"volumeMounts" => list_for(p("volumes"), |v| obj! {
-												"mountPath" => v.get("mountPath"),
-												"name" => v.get("name"),
+										"volumeMounts" => list_for(p("volumes"), |volume| obj! {
+												"mountPath" => volume.get("mountPath"),
+												"name" => volume.get("name"),
 											}),
 									},
 									If(p("volumeMounts").is_set()) => obj! {
@@ -306,39 +306,39 @@ pub fn worker() -> String {
 								},
 							],
 							If(p("imagePullSecrets").is_set()) => obj! {
-								"imagePullSecrets" => list_for(p("imagePullSecrets"), |v| obj! {
-										"name" => v.clone(),
+								"imagePullSecrets" => list_for(p("imagePullSecrets"), |imagePullSecret| obj! {
+										"name" => imagePullSecret.clone(),
 									}),
 							},
 							If(and(p("volumes").is_set(), p("volumeMounts").is_unset())) => obj! {
-								"volumes" => list_for(p("volumes"), |v| obj! {
-										"name" => v.get("name"),
-										If(eq(v.get("type"), "pvc")) => obj! {
+								"volumes" => list_for(p("volumes"), |volume| obj! {
+										"name" => volume.get("name"),
+										If(eq(volume.get("type"), "pvc")) => obj! {
 											"persistentVolumeClaim" => obj! {
-												"claimName" => v.get("claimName"),
+												"claimName" => volume.get("claimName"),
 											},
 										},
-										If(eq(v.get("type"), "configMap")) => obj! {
+										If(eq(volume.get("type"), "configMap")) => obj! {
 											"configMap" => obj! {
-												"defaultMode" => v.get("defaultMode"),
-												"name" => v.get("cmName"),
-												If(v.get("items").is_set()) => obj! {
-													"items" => v.get("items"),
+												"defaultMode" => volume.get("defaultMode"),
+												"name" => volume.get("cmName"),
+												If(volume.get("items").is_set()) => obj! {
+													"items" => volume.get("items"),
 												},
 											},
 										},
-										If(eq(v.get("type"), "secret")) => obj! {
+										If(eq(volume.get("type"), "secret")) => obj! {
 											"secret" => obj! {
-												"defaultMode" => v.get("defaultMode"),
-												"secretName" => v.get("secretName"),
-												If(v.get("items").is_set()) => obj! {
-													"items" => v.get("items"),
+												"defaultMode" => volume.get("defaultMode"),
+												"secretName" => volume.get("secretName"),
+												If(volume.get("items").is_set()) => obj! {
+													"items" => volume.get("items"),
 												},
 											},
 										},
-										If(eq(v.get("type"), "emptyDir")) => obj! {
+										If(eq(volume.get("type"), "emptyDir")) => obj! {
 											"emptyDir" => obj! {
-												"medium" => v.get("medium"),
+												"medium" => volume.get("medium"),
 											},
 										},
 									}),

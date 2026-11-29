@@ -49,7 +49,6 @@ fun velaCli(): String = defineWorkflowStep(
 		)),
 	),
 	description = "Run a vela command",
-	category = "Scripts & Commands",
 	params = decl(obj(
 		"command" to t.list(t.string()).describe("Specify the vela command"),
 		"image" to t.string().describe("Specify the image").default("oamdev/vela-cli:v1.12.0-alpha.2"),
@@ -75,51 +74,52 @@ fun velaCli(): String = defineWorkflowStep(
 			))).usage("Declare host path type storage"),
 		)).optional(),
 	)),
+	category = "Scripts & Commands",
 	run = obj(
 		Let("secrets") to arr(
-			onlyIf(p("storage").isSet(), onlyIf(p("storage")["secret"].isSet(), listFor(p("storage")["secret"], { v_ -> v_ }))),
+			onlyIf(p("storage").isSet(), onlyIf(p("storage")["secret"].isSet(), listFor(p("storage")["secret"], { secret2 -> secret2 }))),
 		),
 		Let("hostPaths") to arr(
-			onlyIf(p("storage").isSet(), onlyIf(p("storage")["hostPath"].isSet(), listFor(p("storage")["hostPath"], { v_ -> v_ }))),
+			onlyIf(p("storage").isSet(), onlyIf(p("storage")["hostPath"].isSet(), listFor(p("storage")["hostPath"], { hostPath2 -> hostPath2 }))),
 		),
 		"mountsArray" to arr(
-			listFor(secrets, { v_ -> obj(
-					"name" to add("secret-", v_["name"]),
-					"mountPath" to v_["mountPath"],
-					If(v_["subPath"].isSet()) to obj(
-						"subPath" to v_["subPath"],
+			listFor(secrets, { secret2 -> obj(
+					"name" to add("secret-", secret2["name"]),
+					"mountPath" to secret2["mountPath"],
+					If(secret2["subPath"].isSet()) to obj(
+						"subPath" to secret2["subPath"],
 					),
 				) }),
-			listFor(hostPaths, { v_ -> obj(
-					"name" to add("hostpath-", v_["name"]),
-					"mountPath" to v_["mountPath"],
+			listFor(hostPaths, { hostPath2 -> obj(
+					"name" to add("hostpath-", hostPath2["name"]),
+					"mountPath" to hostPath2["mountPath"],
 				) }),
 		),
 		"volumesList" to arr(
-			listFor(secrets, { v_ -> obj(
-					"name" to add("secret-", v_["name"]),
+			listFor(secrets, { secret2 -> obj(
+					"name" to add("secret-", secret2["name"]),
 					"secret" to obj(
-						"defaultMode" to v_["defaultMode"],
-						"secretName" to v_["secretName"],
-						If(v_["items"].isSet()) to obj(
-							"items" to v_["items"],
+						"defaultMode" to secret2["defaultMode"],
+						"secretName" to secret2["secretName"],
+						If(secret2["items"].isSet()) to obj(
+							"items" to secret2["items"],
 						),
 					),
 				) }),
-			listFor(hostPaths, { v_ -> obj(
-					"name" to add("hostpath-", v_["name"]),
+			listFor(hostPaths, { hostPath2 -> obj(
+					"name" to add("hostpath-", hostPath2["name"]),
 					"hostPath" to obj(
-						"path" to v_["path"],
-						"type" to v_["type"],
+						"path" to hostPath2["path"],
+						"type" to hostPath2["type"],
 					),
 				) }),
 		),
-		"deDupVolumesArray" to listFor(listForKV(volumesList, { i, vi -> obj(
-				spread(objForKV(volumesList, { j, vj -> onlyIf(and(lt(j, i), eq(vi["name"], vj["name"])), obj(
+		"deDupVolumesArray" to listFor(listForKV(volumesList, { key_, volumesList2 -> obj(
+				spread(objForKV(volumesList, { key2, volumesList3 -> onlyIf(and(lt(key2, key_), eq(volumesList2["name"], volumesList3["name"])), obj(
 						ignore to true,
 					)) })),
-				spread(vi),
-			) }), { val_ -> onlyIf(val_["_ignore"].isUnset(), val_) }),
+				spread(volumesList2),
+			) }), { item -> onlyIf(item["_ignore"].isUnset(), item) }),
 		// The Job runs as this account in the Application's namespace. Without it the Job creates no
 		// pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		// who may not get service accounts) leaves the check to the Job itself.

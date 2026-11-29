@@ -21,8 +21,6 @@ pub fn request() -> String {
 		}.into_value()),
 		description: "Send request to the url".into(),
 		alias: "".into(),
-		attributes: obj! {}.into(),
-		category: "External Integration".into(),
 		params: decl(obj! {
 			"url" => t::string(),
 			"method" => t::one_of(&["GET", "POST", "PUT", "DELETE"]).default("GET"),
@@ -39,6 +37,8 @@ pub fn request() -> String {
 			"period" => marked(string_type().matches("^(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$")).usage("The time window for rate limiting (Go duration string, e.g. \"1s\", \"100ms\")."),
 		}).describe("The rate limiter of the request").optional(),
 		}).into(),
+		attributes: obj! {}.into(),
+		category: "External Integration".into(),
 		run: obj! {
 			"req" => HTTP_HTTP_DO.call_with(obj! {
 				"method" => p("method"),
@@ -52,8 +52,8 @@ pub fn request() -> String {
 						"timeout",
 						"headersFromSecret",
 						"ratelimiter",
-					], |f| only_if(field!(at(params.clone(), f.clone()), "value").is_set(), obj! {
-							key(f.clone()) => field!(at(params.clone(), f.clone()), "value"),
+					], |item| only_if(field!(at(params.clone(), item.clone()), "value").is_set(), obj! {
+							key(item.clone()) => field!(at(params.clone(), item.clone()), "value"),
 						})),
 				},
 			}),

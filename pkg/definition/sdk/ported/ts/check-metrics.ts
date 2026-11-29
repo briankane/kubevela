@@ -11,7 +11,6 @@ console.log(defineWorkflowStep({
 	name: "check-metrics",
 	imports: ["vela/builtin", "vela/metrics"],
 	description: "Verify application's metrics",
-	category: "Application Delivery",
 	labels: {
 		catalog: "Delivery",
 	},
@@ -22,13 +21,14 @@ console.log(defineWorkflowStep({
 		"duration": t.string().describe("Duration defines the duration of time required for this step to be considered successful.").default("5m").optional(),
 		"failDuration": t.string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 	}),
+	category: "Application Delivery",
 	run: {
 		check: call(metrics.PromCheck, {
 			query: p.query,
 			metricEndpoint: orElse(p.metricEndpoint, "http://prometheus-server.o11y-system.svc:9090"),
 			condition: p.condition,
-			duration: orElse(p.duration, "5m"),
 			failDuration: orElse(p.failDuration, "2m"),
+			duration: orElse(p.duration, "5m"),
 		}),
 		fail: {
 			[If(check.returns().failed.isSet())]: {

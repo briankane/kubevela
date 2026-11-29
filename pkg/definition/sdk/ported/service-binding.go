@@ -30,18 +30,18 @@ func ServiceBinding() ([]byte, error) {
 		Labels: sdk.Obj{
 			{"ui-hidden", "true"},
 		},
-		AppliesTo: sdk.Arr{
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		},
 		Params: sdk.Decl(sdk.Obj{
 			{"envMappings", sdk.ParamOf(sdk.MapType(sdk.Obj{
 				{sdk.Optional("key"), sdk.StringType},
 				{"secret", sdk.StringType},
 			})).Describe("The mapping of environment variables to secret")},
 		}),
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		},
 		Patch: sdk.Obj{
 			{"spec", sdk.Obj{
 				{"template", sdk.Obj{
@@ -49,13 +49,13 @@ func ServiceBinding() ([]byte, error) {
 						{"containers", sdk.Marked(sdk.Arr{
 							sdk.Obj{
 								{"name", ctx.Get("name")},
-								{"env", sdk.Marked(sdk.ListForKV(sdk.P("envMappings"), func(envName, v sdk.Dyn) any {
+								{"env", sdk.Marked(sdk.ListForKV(sdk.P("envMappings"), func(key2, envMapping sdk.Dyn) any {
 									return sdk.Obj{
-										{"name", envName},
+										{"name", key2},
 										{"valueFrom", sdk.Obj{
 											{"secretKeyRef", sdk.Obj{
-												{"name", v.Get("secret")},
-												{"key", sdk.OneOf(envName).Default(v.Get("key"))},
+												{"name", envMapping.Get("secret")},
+												{"key", sdk.OneOf(key2).Default(envMapping.Get("key"))},
 											}},
 										}},
 									}

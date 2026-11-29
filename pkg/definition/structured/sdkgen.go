@@ -19,8 +19,10 @@ package structured
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"cuelang.org/go/cue/ast"
@@ -199,7 +201,7 @@ func readSDKDef(src string, bindings Bindings, exact bool) (*sdkDef, error) {
 	if d.kind, _, err = roleMarkers(role); err != nil {
 		return nil, err
 	}
-	c := &converter{scope: map[string]int{}, alias: alias, imports: aliases, bind: bindings[roleSet(d.kind)], exact: exact}
+	c := &converter{scope: map[string]int{}, loops: map[string][]string{}, locals: localNames(f), alias: alias, imports: aliases, bind: bindings[roleSet(d.kind)], exact: exact}
 	if len(rest) > 0 {
 		if o, ok := c.object(&ast.StructLit{Elts: rest}, false); ok {
 			d.helpers = o
@@ -249,6 +251,11 @@ func conjuncts(e ast.Expr) []ast.Expr {
 
 type converter struct {
 	scope map[string]int // the let and for variables in scope
+	// loops are the names comprehension variables are written as, by their
+	// CUE names, innermost last; locals are the names the code may give
+	// anything else the definition reads, which a loop's name must not take.
+	loops  map[string][]string
+	locals map[string]bool
 	// describing is whether a field's comment is published, as a parameter's is.
 	describing bool
 	alias      string
@@ -461,6 +468,12 @@ func (c *converter) value(e ast.Expr) gNode {
 			for _, p := range conjuncts(x) {
 				v := c.value(p)
 				native = native || !isRaw(v)
+				// One conjunction, however grouped: a document spells
+				// a & (b & c) as a & b & c.
+				if all, ok := v.(gAll); ok {
+					items = append(items, all.items...)
+					continue
+				}
 				items = append(items, v)
 			}
 			if native {
@@ -576,6 +589,16 @@ var schemaNames = map[string]bool{"#Component": true, "#Trait": true, "#Policy":
 // number is a CUE number literal (1Ki, 0x1f, 1_000, 1.5M) as the JSON
 // number CUE evaluates it to.
 func number(lit string) (json.Number, bool) {
+	if strings.ContainsAny(lit, "eE") && !strings.HasPrefix(lit, "0x") {
+		// An exponent is spelt as a document writes the number: 1e3 is
+		// 1000.
+		if f, err := strconv.ParseFloat(lit, 64); err == nil {
+			if a := math.Abs(f); a == 0 || (a >= 1e-6 && a < 1e21) {
+				return json.Number(strconv.FormatFloat(f, 'f', -1, 64)), true
+			}
+			return json.Number(strconv.FormatFloat(f, 'e', -1, 64)), true
+		}
+	}
 	if json.Valid([]byte(lit)) {
 		return json.Number(lit), true
 	}
@@ -736,12 +759,14 @@ func (c *converter) structType(s *ast.StructLit) (gNode, bool) {
 		}
 		if alias != "" {
 			unbind := c.enter([]string{alias})
+			named := c.nameLoop(alias, "name")
 			v := c.value(x.Value)
+			c.loops[alias] = c.loops[alias][:len(c.loops[alias])-1]
 			unbind()
 			if isRaw(v) {
 				return nil, false
 			}
-			return gMapOf{alias: alias, keys: keys, value: v}, true
+			return gMapOf{alias: named, keys: keys, value: v}, true
 		}
 		if v := c.value(x.Value); !isRaw(v) {
 			m := gTypeOp{op: "map", args: []gNode{v}}
@@ -952,7 +977,7 @@ func (c *converter) refOf(e ast.Expr) (gRef, bool) {
 			case x.Name == "params" && len(path) >= 2 && path[1] == "value":
 				return gRef{root: "params", name: path[0], path: path[2:]}, true
 			case c.scope[x.Name] > 0 || c.isName(x.Name):
-				return gRef{root: "local", name: x.Name, path: path}, true
+				return gRef{root: "local", name: c.loopName(x.Name), path: path}, true
 			}
 		}
 		return gRef{}, false
@@ -974,7 +999,7 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 				return gList{}, false
 			}
 			unbind := c.enter(clauseVars(x.Clauses))
-			cls := c.clauses(x.Clauses)
+			cls, unname := c.clauses(x.Clauses)
 			var body gNode
 			// An element that is a value, not an object: {v.name}.
 			if e, isEmbed := embedOnly(s); isEmbed {
@@ -982,6 +1007,7 @@ func (c *converter) list(l *ast.ListLit) (gList, bool) {
 			} else if o, ok := c.object(s, false); ok {
 				body = o
 			}
+			unname()
 			unbind()
 			if body == nil {
 				return gList{}, false
@@ -1042,24 +1068,178 @@ func embedOnly(s *ast.StructLit) (ast.Expr, bool) {
 	return e, e != nil
 }
 
-// clauses are a comprehension's clauses, in order.
-func (c *converter) clauses(clauses []ast.Clause) []gClause {
+// clauses are a comprehension's clauses, in order, and the func that takes
+// their loop variables' names out of scope once the body is read.
+func (c *converter) clauses(clauses []ast.Clause) ([]gClause, func()) {
 	out := make([]gClause, len(clauses))
+	var named []string
 	for i, cl := range clauses {
 		switch x := cl.(type) {
 		case *ast.IfClause:
 			out[i] = gClause{kind: "if", src: c.value(x.Condition)}
 		case *ast.ForClause:
-			vars := []string{x.Value.Name}
+			src := c.value(x.Source)
+			value := c.nameLoop(x.Value.Name, loopNoun(src))
+			vars := []string{value}
 			if x.Key != nil {
-				vars = []string{x.Key.Name, x.Value.Name}
+				vars = []string{c.nameLoop(x.Key.Name, "key"), value}
+				named = append(named, x.Key.Name)
 			}
-			out[i] = gClause{kind: "for", vars: vars, src: c.value(x.Source)}
+			named = append(named, x.Value.Name)
+			out[i] = gClause{kind: "for", vars: vars, src: src}
 		case *ast.LetClause:
-			out[i] = gClause{kind: "let", vars: []string{x.Ident.Name}, src: c.value(x.Expr)}
+			// A let in a comprehension is its callback's parameter, which
+			// the document numbers as it does a loop's.
+			src := c.value(x.Expr)
+			noun := "value"
+			if r, ok := src.(gRef); ok && r.name != "" {
+				noun = lowerCamel(r.name)
+			}
+			out[i] = gClause{kind: "let", vars: []string{c.nameLoop(x.Ident.Name, noun)}, src: src}
+			named = append(named, x.Ident.Name)
 		}
 	}
+	return out, func() {
+		for _, n := range named {
+			c.loops[n] = c.loops[n][:len(c.loops[n])-1]
+		}
+	}
+}
+
+// nameLoop puts the loop variable called name in CUE in scope as noun, or
+// noun with a number where an enclosing loop or a local has it: a document
+// keeps no loop variable's name, so the code reading one names each after
+// what it loops over, the same from either.
+func (c *converter) nameLoop(name, noun string) string {
+	taken := map[string]bool{}
+	for _, ns := range c.loops {
+		for _, n := range ns {
+			taken[n] = true
+		}
+	}
+	id := noun
+	for i := 2; taken[id] || c.locals[id]; i++ {
+		id = noun + strconv.Itoa(i)
+	}
+	c.loops[name] = append(c.loops[name], id)
+	return id
+}
+
+// loopName is how the code writes the variable called name in CUE.
+func (c *converter) loopName(name string) string {
+	if ns := c.loops[name]; len(ns) > 0 {
+		return ns[len(ns)-1]
+	}
+	return name
+}
+
+// loopNoun is what a loop over src calls each element: the singular of the
+// field it reads, buildArg for p.buildArgs, or item.
+func loopNoun(src gNode) string {
+	r, ok := src.(gRef)
+	if !ok {
+		return "item"
+	}
+	last := r.name
+	if len(r.path) > 0 {
+		last = r.path[len(r.path)-1]
+	}
+	if last == "" {
+		return "item"
+	}
+	var words []string
+	for _, w := range nounWords.FindAllString(last, -1) {
+		if len(words) > 0 {
+			w = strings.ToUpper(w[:1]) + w[1:]
+		}
+		words = append(words, w)
+	}
+	noun := lowerCamel(strings.Join(words, ""))
+	switch {
+	case noun == "":
+		return "item"
+	case strings.HasSuffix(noun, "ies") && len(noun) > 3:
+		return noun[:len(noun)-3] + "y"
+	case strings.HasSuffix(noun, "sses"), strings.HasSuffix(noun, "xes"):
+		return noun[:len(noun)-2]
+	case strings.HasSuffix(noun, "s") && !strings.HasSuffix(noun, "ss") && len(noun) > 1:
+		return noun[:len(noun)-1]
+	case genericNouns[noun]:
+		return "item"
+	}
+	return noun
+}
+
+var nounWords = regexp.MustCompile(`[A-Za-z0-9]+`)
+
+// genericNouns are fields whose elements are better called item.
+var genericNouns = map[string]bool{"list": true, "value": true, "data": true, "result": true, "output": true, "array": true, "spec": true, "status": true}
+
+// localNames are the names the code may give anything f reads other than a
+// comprehension's variables: its lets, hidden fields and definitions, and
+// every name it reads, a field among them.
+func localNames(f *ast.File) map[string]bool {
+	out := map[string]bool{}
+	add := func(n string) {
+		out[lowerCamel(strings.ReplaceAll(strings.TrimLeft(n, "_#"), "$", "_"))] = true
+	}
+	labels, bound := map[*ast.Ident]bool{}, map[string]bool{}
+	var lets []string
+	ast.Walk(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.Field:
+			if id, ok := x.Label.(*ast.Ident); ok {
+				labels[id] = true
+				if declared(id.Name) {
+					add(id.Name)
+				}
+			}
+		case *ast.Alias:
+			bound[x.Ident.Name] = true
+		case *ast.Comprehension:
+			for _, cl := range x.Clauses {
+				switch v := cl.(type) {
+				case *ast.ForClause:
+					bound[v.Value.Name] = true
+					if v.Key != nil {
+						bound[v.Key.Name] = true
+					}
+				case *ast.LetClause:
+					bound[v.Ident.Name] = true
+				}
+			}
+		case *ast.LetClause:
+			lets = append(lets, x.Ident.Name)
+		}
+		return true
+	}, nil)
+	for _, n := range lets {
+		if !bound[n] {
+			add(n)
+		}
+	}
+	ast.Walk(f, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && !labels[id] && !bound[id.Name] {
+			add(id.Name)
+		}
+		return true
+	}, nil)
 	return out
+}
+
+// loopIn is the object loop o holds alone, however deeply embedded.
+func loopIn(o gObj) (gLoop, bool) {
+	for len(o.fields) == 1 && o.fields[0].kind == fEmbed {
+		switch v := o.fields[0].val.(type) {
+		case gLoop:
+			return v, v.obj
+		case gObj:
+			o = v
+			continue
+		}
+		break
+	}
+	return gLoop{}, false
 }
 
 func onlyIfs(cls []gClause) bool {
@@ -1143,14 +1323,22 @@ func (c *converter) object(s *ast.StructLit, top bool) (gObj, bool) {
 				return gObj{}, false
 			}
 			unbind := c.enter(clauseVars(x.Clauses))
-			cls := c.clauses(x.Clauses)
+			cls, unname := c.clauses(x.Clauses)
 			o, ok := c.object(s, false)
+			unname()
 			unbind()
 			if !ok {
 				return gObj{}, false
 			}
 			if !onlyIfs(cls) {
 				fields = append(fields, gField{kind: fEmbed, key: fmt.Sprint(len(fields)), val: gLoop{obj: true, clauses: cls, body: o}})
+				continue
+			}
+			// Ifs around nothing but a loop guard the loop, spelt either
+			// way: the SDKs publish both as one document. A loop guarded
+			// already keeps its own, as no SDK guards a guard.
+			if lp, ok := loopIn(o); ok && lp.clauses[0].kind != "if" {
+				fields = append(fields, gField{kind: fEmbed, key: fmt.Sprint(len(fields)), val: gLoop{obj: true, clauses: append(cls, lp.clauses...), body: lp.body}})
 				continue
 			}
 			// Ifs alone are fields under each condition in turn.

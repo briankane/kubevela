@@ -25,7 +25,6 @@ print(define_workflow_step(
 		}),
 	},
 	description="Export data to Kubernetes Secret in your workflow.",
-	category="Resource Management",
 	params=decl({
 		"secretName": string().describe("Specify the name of the secret"),
 		"namespace": string().describe("Specify the namespace of the secret").optional(),
@@ -41,6 +40,7 @@ print(define_workflow_step(
 	"server": marked(string_type.default("https://index.docker.io/v1/")).usage("Specify the server of the docker registry"),
 }).describe("Specify the docker data").optional(),
 	}),
+	category="Resource Management",
 	run={
 		"secret": {
 			"data": one_of({}).default(p.data),
@@ -60,6 +60,7 @@ print(define_workflow_step(
 				},
 			},
 			"apply": call(KubeApply.of(SecretRef), KubeApplyParamsOf(
+				cluster=p.cluster,
 				value=secret({
 					If(and_(p.type.is_unset(), eq(p.kind, "docker-registry"))): {
 						"type": "kubernetes.io/dockerconfigjson",
@@ -76,7 +77,6 @@ print(define_workflow_step(
 					},
 					"stringData": data,
 				}),
-				cluster=p.cluster,
 			)),
 		},
 	},

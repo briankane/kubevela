@@ -90,7 +90,6 @@ print(define_workflow_step(
 		},
 	},
 	description="Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
-	category="External Intergration",
 	params=decl({
 		"url": param_of(one_of(closed({
 	"value": string_type,
@@ -100,6 +99,7 @@ print(define_workflow_step(
 		"data": param_of(object_type).describe("Specify the data you want to send").optional(),
 		"timeout": requestTimeout,
 	}),
+	category="External Intergration",
 	run={
 		If(and_(p.url.value.is_unset(), p.url.secretRef.is_unset())): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(

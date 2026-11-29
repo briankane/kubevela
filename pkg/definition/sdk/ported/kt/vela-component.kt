@@ -51,6 +51,12 @@ fun velaComponent(): String = defineSource(
 	),
 	with = listOf(liveStatus),
 	description = "The status of one placement of one component of a KubeVela Application - health, message, details and traits keyed by type, the first of each type where a component carries more than one. Status only; never its spec.",
+	params = decl(obj(
+		"app" to t.string().describe("Name of the Application"),
+		"component" to t.string().describe("Name of the component within it"),
+		"namespace" to t.string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
+		"cluster" to t.string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
+	)),
 	schema = obj(
 		"name" to stringType,
 		"healthy" to boolType,
@@ -66,12 +72,6 @@ fun velaComponent(): String = defineSource(
 			"details" to mapType(stringType),
 		)),
 	),
-	params = decl(obj(
-		"app" to t.string().describe("Name of the Application"),
-		"component" to t.string().describe("Name of the component within it"),
-		"namespace" to t.string().describe("Namespace the Application lives in. Defaults to the consumer's own.").optional(),
-		"cluster" to t.string().describe("Which placement of the component to read. Defaults to local, the hub.").optional(),
-	)),
 	run = obj(
 		ns to oneOf(ctx["namespace"]).default(p("namespace")),
 		app to call(KubeGet, KubeGetParams(
@@ -82,16 +82,16 @@ fun velaComponent(): String = defineSource(
 		)),
 		cluster to oneOf("local").default(p("cluster")),
 		services to oneOf(arr()).default(app.returns().ref["status", "services"]),
-		named to listFor(services, { s -> onlyIf(eq(s["name"], p("component")), obj(
+		named to listFor(services, { service2 -> onlyIf(eq(service2["name"], p("component")), obj(
 				"cluster" to field(clusterOf.with(obj(
-					service to s,
+					service to service2,
 				)), "out"),
-				"svc" to s,
+				"svc" to service2,
 			)) }),
-		matches_ to listFor(named, { p_ -> onlyIf(eq(p_["cluster"], cluster), p_) }),
+		matches_ to listFor(named, { named2 -> onlyIf(eq(named2["cluster"], cluster), named2) }),
 		"errs" to arr(
 			onlyIf(eq(len(named), 0), fmt("application {}/{} reports no component {}", ns, p("app"), p("component"))),
-			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns, p("app"), cluster), strings.join(listFor(named, { p_ -> p_["cluster"] }), ", "))),
+			onlyIf(and(gt(len(named), 0), eq(len(matches_), 0)), add(fmt("component {} of application {}/{} is not placed in cluster {}; it is in: ", p("component"), ns, p("app"), cluster), strings.join(listFor(named, { named2 -> named2["cluster"] }), ", "))),
 		),
 		svc to firstOf(onlyIf(gt(len(matches_), 0), field(at(matches_, 0), "svc")), obj()),
 		traits to oneOf(arr()).default(svc["traits"]),
@@ -106,12 +106,12 @@ fun velaComponent(): String = defineSource(
 			// Keyed by type, so where a component carries two traits of one type the first wins:
 			// the guard emits an entry only at the first index of its type.
 			"traits" to obj(
-				spread(objForKV(traits, { i, t_ -> onlyIf(eq(firstOf(listForKV(traits, { j, u -> onlyIf(eq(u["type"], t_["type"]), j) })), i), obj(
-						key(fmt("{}", t_["type"])) to obj(
-							"healthy" to t_["healthy"],
-							"pending" to oneOf(false).default(t_["pending"]),
-							"message" to oneOf("").default(t_["message"]),
-							"details" to oneOf(obj()).default(t_["details"]),
+				spread(objForKV(traits, { key_, trait -> onlyIf(eq(firstOf(listForKV(traits, { key2, trait2 -> onlyIf(eq(trait2["type"], trait["type"]), key2) })), key_), obj(
+						key(fmt("{}", trait["type"])) to obj(
+							"healthy" to trait["healthy"],
+							"pending" to oneOf(false).default(trait["pending"]),
+							"message" to oneOf("").default(trait["message"]),
+							"details" to oneOf(obj()).default(trait["details"]),
 						),
 					)) })),
 			),

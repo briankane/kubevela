@@ -8,10 +8,10 @@ pub fn print_message_in_status() -> String {
 		name: "print-message-in-status",
 		imports: vec!["vela/builtin"],
 		description: "print message in workflow step status".into(),
-		category: "Process Control".into(),
 		params: decl(obj! {
 			"message" => t::string(),
 		}).into(),
+		category: "Process Control".into(),
 		run: obj! {
 			"msg" => call(BUILTIN_MESSAGE, BuiltinMessageParams {
 				message: p("message").into(),

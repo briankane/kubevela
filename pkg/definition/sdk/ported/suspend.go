@@ -28,11 +28,11 @@ func Suspend() ([]byte, error) {
 		Name:        "suspend",
 		Imports:     []string{"vela/builtin"},
 		Description: "Suspend the current workflow, it can be resumed by 'vela workflow resume' command.",
-		Category:    "Process Control",
 		Params: sdk.Decl(sdk.Obj{
 			{"duration", sdk.String().Describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").Optional()},
 			{"message", sdk.String().Describe("The suspend message to show").Optional()},
 		}),
+		Category: "Process Control",
 		Run: sdk.Obj{
 			{"suspend", sdk.BuiltinSuspend.CallWith(sdk.Obj{
 				{sdk.If(sdk.P("duration").IsSet()), sdk.Obj{

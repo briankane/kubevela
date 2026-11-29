@@ -17,11 +17,11 @@ console.log(defineWorkflowStep({
 	name: "depends-on-app",
 	imports: ["vela/builtin", "vela/kube"],
 	description: "Wait for the specified Application to complete.",
-	category: "Application Delivery",
 	params: decl({
 		"name": t.string().describe("Specify the name of the dependent Application"),
 		"namespace": t.string().describe("Specify the namespace of the dependent Application"),
 	}),
+	category: "Application Delivery",
 	run: {
 		dependsOn: call(kube.Read, {
 			value: application({

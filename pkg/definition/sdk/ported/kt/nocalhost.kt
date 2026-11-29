@@ -28,13 +28,6 @@ fun nocalhost(): String = defineTrait(
 	labels = obj(
 		"ui-hidden" to "true",
 	),
-	podDisruptive = true,
-	appliesTo = arr(
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-		"jobs.batch",
-	),
 	params = decl(obj(
 		"port" to t.int(),
 		"serviceType" to t.string().default("deployment"),
@@ -111,6 +104,13 @@ fun nocalhost(): String = defineTrait(
 			)),
 		),
 	),
+	podDisruptive = true,
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	),
 	// json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
 	patch = obj(
 		"metadata" to obj(
@@ -144,9 +144,9 @@ fun nocalhost(): String = defineTrait(
 									),
 								),
 								If(p("persistentVolumeDirs").isSet()) to obj(
-									"persistentVolumeDirs" to listFor(p("persistentVolumeDirs"), { v_ -> obj(
-											"path" to v_["path"],
-											"capacity" to v_["capacity"],
+									"persistentVolumeDirs" to listFor(p("persistentVolumeDirs"), { persistentVolumeDir -> obj(
+											"path" to persistentVolumeDir["path"],
+											"capacity" to persistentVolumeDir["capacity"],
 										) }),
 								),
 								"command" to obj(
@@ -163,9 +163,9 @@ fun nocalhost(): String = defineTrait(
 									"ignoreFilePattern" to p("sync")["ignoreFilePattern"],
 								),
 								If(p("env").isSet()) to obj(
-									"env" to listFor(p("env"), { v_ -> obj(
-											"name" to v_["name"],
-											"value" to v_["value"],
+									"env" to listFor(p("env"), { env2 -> obj(
+											"name" to env2["name"],
+											"value" to env2["value"],
 										) }),
 								),
 								"portForward" to oneOf(arr(

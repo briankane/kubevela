@@ -8,11 +8,11 @@ pub fn suspend() -> String {
 		name: "suspend",
 		imports: vec!["vela/builtin"],
 		description: "Suspend the current workflow, it can be resumed by 'vela workflow resume' command.".into(),
-		category: "Process Control".into(),
 		params: decl(obj! {
 			"duration" => t::string().describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").optional(),
 			"message" => t::string().describe("The suspend message to show").optional(),
 		}).into(),
+		category: "Process Control".into(),
 		run: obj! {
 			"suspend" => BUILTIN_SUSPEND.call_with(obj! {
 				If(p("duration").is_set()) => obj! {

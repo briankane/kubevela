@@ -19,7 +19,6 @@ pub fn export2secret() -> String {
 			}),
 		}.into_value()),
 		description: "Export data to Kubernetes Secret in your workflow.".into(),
-		category: "Resource Management".into(),
 		params: decl(obj! {
 			"secretName" => t::string().describe("Specify the name of the secret"),
 			"namespace" => t::string().describe("Specify the namespace of the secret").optional(),
@@ -35,6 +34,7 @@ pub fn export2secret() -> String {
 			"server" => marked(string_type().default("https://index.docker.io/v1/")).usage("Specify the server of the docker registry"),
 		}).describe("Specify the docker data").optional(),
 		}).into(),
+		category: "Resource Management".into(),
 		run: obj! {
 			"secret" => obj! {
 				"data" => one_of!(obj! {}).default(p("data")),
@@ -54,6 +54,7 @@ pub fn export2secret() -> String {
 					},
 				},
 				"apply" => call(KUBE_APPLY.of(SecretRef), KubeApplyParamsOf::<Secret> {
+					cluster: p("cluster").into(),
 					value: as_val(secret(obj! {
 						If(and(p("type").is_unset(), eq(p("kind"), "docker-registry"))) => obj! {
 							"type" => "kubernetes.io/dockerconfigjson",
@@ -70,7 +71,6 @@ pub fn export2secret() -> String {
 						},
 						"stringData" => data.clone(),
 					})),
-					cluster: p("cluster").into(),
 					..Default::default()
 				}),
 			},

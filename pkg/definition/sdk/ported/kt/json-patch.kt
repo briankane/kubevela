@@ -10,13 +10,13 @@ fun jsonPatch(): String = defineTrait(
 	labels = obj(
 		"ui-hidden" to "true",
 	),
+	params = decl(obj(
+		"operations" to paramOf(listType(objectType)),
+	)),
 	podDisruptive = true,
 	appliesTo = arr(
 		"*",
 	),
-	params = decl(obj(
-		"operations" to paramOf(listType(objectType)),
-	)),
 	patch = marked(obj(
 		"operations" to p("operations"),
 	)).patchStrategy("jsonPatch"),

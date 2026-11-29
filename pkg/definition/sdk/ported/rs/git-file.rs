@@ -23,6 +23,12 @@ pub fn git_file() -> String {
 			},
 		}.into_value()),
 		description: "Reads a file from a registry configured in this cluster, optionally at a given branch or tag. YAML and JSON are parsed; anything else comes back as a string.".into(),
+		params: decl(obj! {
+			"registry" => t::string().describe("Name of a registry configured in this cluster"),
+			"path" => t::string().describe("Path of the file within that registry"),
+			"ref" => t::string().describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").optional(),
+			"required" => t::bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
+		}).into(),
 		schema: obj! {
 			"content" => any_type(),
 			"found" => bool_type(),
@@ -31,12 +37,6 @@ pub fn git_file() -> String {
 			"storageTTL" => "30m",
 			"onStaleFailure" => "use-stale",
 		}.into(),
-		params: decl(obj! {
-			"registry" => t::string().describe("Name of a registry configured in this cluster"),
-			"path" => t::string().describe("Path of the file within that registry"),
-			"ref" => t::string().describe("Branch, tag or commit to read at. Defaults to whatever the registry pinned.").optional(),
-			"required" => t::bool().describe("Fail resolution when the file is absent. Set false to read an optional file, which then resolves with found: false and content: null.").default(true),
-		}).into(),
 		run: obj! {
 			file => REGISTRY_READ_FILE.call_with(obj! {
 				"registry" => p("registry"),

@@ -26,8 +26,6 @@ fun buildPushImage(): String = defineWorkflowStep(
 	),
 	description = "Build and push image from git url",
 	alias = "",
-	attributes = obj(),
-	category = "CI Integration",
 	params = decl(obj(
 		"kanikoExecutor" to t.string().describe("Specify the kaniko executor image, default to ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37").default("ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37"),
 		"context" to paramOf(oneOf(git, stringType)).describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
@@ -47,6 +45,8 @@ fun buildPushImage(): String = defineWorkflowStep(
 		)).describe("Specify the credentials to access git and image registry").optional(),
 		"verbosity" to t.enum("panic", "fatal", "error", "warn", "debug", "trace", "info").describe("Specify the verbosity level").default("info"),
 	)),
+	attributes = obj(),
+	category = "CI Integration",
 	run = obj(
 		Let("build") to p("context"),
 		Let("creds") to p("credentials"),
@@ -75,7 +75,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 								fmt("--destination={}", p("image")),
 								fmt("--verbosity={}", p("verbosity")),
 								onlyIf(p("platform").isSet(), fmt("--customPlatform={}", p("platform"))),
-								onlyIf(p("buildArgs").isSet(), listFor(p("buildArgs"), { arg -> fmt("--build-arg={}", arg) })),
+								onlyIf(p("buildArgs").isSet(), listFor(p("buildArgs"), { buildArg -> fmt("--build-arg={}", buildArg) })),
 							),
 							"image" to p("kanikoExecutor"),
 							"name" to "kaniko",

@@ -11,6 +11,9 @@ fun configmapLocal(): String = defineSource(
 	name = "configmap-local",
 	imports = listOf("vela/kube"),
 	description = "Reads a ConfigMap's data from the Application's own namespace on the cluster being rendered for. Values are strings, as Kubernetes stores them.",
+	params = decl(obj(
+		"name" to t.string().describe("Name of the ConfigMap, read from the Application's own namespace"),
+	)),
 	schema = obj(
 		"data" to mapType(stringType),
 	),
@@ -18,9 +21,6 @@ fun configmapLocal(): String = defineSource(
 		"storageTTL" to "5m",
 		"onStaleFailure" to "use-stale",
 	),
-	params = decl(obj(
-		"name" to t.string().describe("Name of the ConfigMap, read from the Application's own namespace"),
-	)),
 	run = obj(
 		cm to call(KubeGet, KubeGetParams(
 			cluster = ctx["cluster"],

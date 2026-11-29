@@ -12,7 +12,6 @@ print(define_workflow_step(
 	"check-metrics",
 	imports=["vela/builtin", "vela/metrics"],
 	description="Verify application's metrics",
-	category="Application Delivery",
 	labels={
 		"catalog": "Delivery",
 	},
@@ -23,13 +22,14 @@ print(define_workflow_step(
 		"duration": string().describe("Duration defines the duration of time required for this step to be considered successful.").default("5m").optional(),
 		"failDuration": string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 	}),
+	category="Application Delivery",
 	run={
 		"check": call(MetricsPromCheck, MetricsPromCheckParams(
 			query=p.query,
 			metricEndpoint=or_else(p.metricEndpoint, "http://prometheus-server.o11y-system.svc:9090"),
 			condition=p.condition,
-			duration=or_else(p.duration, "5m"),
 			failDuration=or_else(p.failDuration, "2m"),
+			duration=or_else(p.duration, "5m"),
 		)),
 		"fail": {
 			If(check.returns().failed.is_set()): {

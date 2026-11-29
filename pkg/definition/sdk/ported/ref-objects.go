@@ -53,10 +53,10 @@ func RefObjects() ([]byte, error) {
 					})},
 				}},
 				{"outputs", sdk.Obj{
-					sdk.Spread(sdk.OnlyIf(sdk.P("objects").IsSet(), sdk.ObjForKV(sdk.P("objects"), func(i, v sdk.Dyn) any {
-						return sdk.OnlyIf(sdk.Gt(i, 0), sdk.Obj{
-							{sdk.Key(sdk.Fmt("objects-%v", i)), sdk.Obj{
-								{"resource", v},
+					sdk.Spread(sdk.OnlyIf(sdk.P("objects").IsSet(), sdk.ObjForKV(sdk.P("objects"), func(key, object sdk.Dyn) any {
+						return sdk.OnlyIf(sdk.Gt(key, 0), sdk.Obj{
+							{sdk.Key(sdk.Fmt("objects-%v", key)), sdk.Obj{
+								{"resource", object},
 							}},
 						})
 					}))),

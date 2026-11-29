@@ -39,8 +39,6 @@ func ApplyTerraformConfig() ([]byte, error) {
 		},
 		Description: "Apply terraform configuration in the step",
 		Alias:       "",
-		Attributes:  sdk.Obj{},
-		Category:    "Terraform",
 		Params: sdk.Decl(sdk.Obj{
 			{"source", sdk.ParamOf(sdk.OneOf(sdk.Closed(sdk.Obj{
 				{"hcl", sdk.Marked(sdk.StringType).Usage("directly specify the hcl of the terraform configuration")},
@@ -56,6 +54,8 @@ func ApplyTerraformConfig() ([]byte, error) {
 			{"jobEnv", sdk.ParamOf(sdk.ObjectType).Describe("the envs for job").Optional()},
 			{"forceDelete", sdk.Bool().Describe("forceDelete will force delete Configuration no matter which state it is or whether it has provisioned some resources").Default(false)},
 		}),
+		Attributes: sdk.Obj{},
+		Category:   "Terraform",
 		Run: sdk.Obj{
 			{sdk.If(sdk.And(sdk.P("source").Get("hcl").IsUnset(), sdk.P("source").Get("remote").IsUnset())), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{
@@ -78,9 +78,9 @@ func ApplyTerraformConfig() ([]byte, error) {
 							"path",
 							"remote",
 							"hcl",
-						}, func(f sdk.Dyn) any {
-							return sdk.OnlyIf(sdk.At(sdk.P("source"), f).IsSet(), sdk.Obj{
-								{sdk.Key(f), sdk.At(sdk.P("source"), f)},
+						}, func(item sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.At(sdk.P("source"), item).IsSet(), sdk.Obj{
+								{sdk.Key(item), sdk.At(sdk.P("source"), item)},
 							})
 						})),
 						sdk.Spread(sdk.ObjFor(sdk.Arr{
@@ -88,9 +88,9 @@ func ApplyTerraformConfig() ([]byte, error) {
 							"jobEnv",
 							"writeConnectionSecretToRef",
 							"region",
-						}, func(f sdk.Dyn) any {
-							return sdk.OnlyIf(sdk.Field(sdk.At(params, f), "value").IsSet(), sdk.Obj{
-								{sdk.Key(f), sdk.Field(sdk.At(params, f), "value")},
+						}, func(item sdk.Dyn) any {
+							return sdk.OnlyIf(sdk.Field(sdk.At(params, item), "value").IsSet(), sdk.Obj{
+								{sdk.Key(item), sdk.Field(sdk.At(params, item), "value")},
 							})
 						})),
 					}},

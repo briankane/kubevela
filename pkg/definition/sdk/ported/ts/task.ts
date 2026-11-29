@@ -169,49 +169,49 @@ console.log(defineComponent({
 									readinessProbe: p.readinessProbe,
 								},
 								[If(p.volumes.isSet())]: {
-									volumeMounts: listFor(p.volumes, (v) => ({
-											mountPath: v.mountPath,
-											name: v.name,
+									volumeMounts: listFor(p.volumes, (volume) => ({
+											mountPath: volume.mountPath,
+											name: volume.name,
 										})),
 								},
 							},
 						],
 						[If(p.volumes.isSet())]: {
-							volumes: listFor(p.volumes, (v) => ({
-									name: v.name,
-									[If(eq(v.type, "pvc"))]: {
+							volumes: listFor(p.volumes, (volume) => ({
+									name: volume.name,
+									[If(eq(volume.type, "pvc"))]: {
 										persistentVolumeClaim: {
-											claimName: v.claimName,
+											claimName: volume.claimName,
 										},
 									},
-									[If(eq(v.type, "configMap"))]: {
+									[If(eq(volume.type, "configMap"))]: {
 										configMap: {
-											defaultMode: v.defaultMode,
-											name: v.cmName,
-											[If(v.items.isSet())]: {
-												items: v.items,
+											defaultMode: volume.defaultMode,
+											name: volume.cmName,
+											[If(volume.items.isSet())]: {
+												items: volume.items,
 											},
 										},
 									},
-									[If(eq(v.type, "secret"))]: {
+									[If(eq(volume.type, "secret"))]: {
 										secret: {
-											defaultMode: v.defaultMode,
-											secretName: v.secretName,
-											[If(v.items.isSet())]: {
-												items: v.items,
+											defaultMode: volume.defaultMode,
+											secretName: volume.secretName,
+											[If(volume.items.isSet())]: {
+												items: volume.items,
 											},
 										},
 									},
-									[If(eq(v.type, "emptyDir"))]: {
+									[If(eq(volume.type, "emptyDir"))]: {
 										emptyDir: {
-											medium: v.medium,
+											medium: volume.medium,
 										},
 									},
 								})),
 						},
 						[If(p.imagePullSecrets.isSet())]: {
-							imagePullSecrets: listFor(p.imagePullSecrets, (v) => ({
-									name: v,
+							imagePullSecrets: listFor(p.imagePullSecrets, (imagePullSecret) => ({
+									name: imagePullSecret,
 								})),
 						},
 					},

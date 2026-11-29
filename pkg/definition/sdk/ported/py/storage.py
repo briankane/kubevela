@@ -64,51 +64,51 @@ print(define_trait(
 		Let("hostPaths"): or_else(p.hostPath, []),
 		Let("vols"): list_.concat([
 			[
-				list_for(pvcs, lambda v_: {
-						"name": add("pvc-", v_.name),
+				list_for(pvcs, lambda pvc2: {
+						"name": add("pvc-", pvc2.name),
 						"persistentVolumeClaim": {
-							"claimName": v_.name,
+							"claimName": pvc2.name,
 						},
 					}),
 			],
 			[
-				list_for(configMaps, lambda v_: only_if(v_.mountPath.is_set(), {
-						"name": add("configmap-", v_.name),
+				list_for(configMaps, lambda configMap2: only_if(configMap2.mountPath.is_set(), {
+						"name": add("configmap-", configMap2.name),
 						"configMap": {
-							"defaultMode": v_.defaultMode,
-							"name": v_.name,
-							If(v_.items.is_set()): {
-								"items": v_.items,
+							"defaultMode": configMap2.defaultMode,
+							"name": configMap2.name,
+							If(configMap2.items.is_set()): {
+								"items": configMap2.items,
 							},
 						},
 					})),
 			],
 			[
-				list_for(secrets, lambda v_: only_if(v_.mountPath.is_set(), {
-						"name": add("secret-", v_.name),
+				list_for(secrets, lambda secret2: only_if(secret2.mountPath.is_set(), {
+						"name": add("secret-", secret2.name),
 						"secret": {
-							"defaultMode": v_.defaultMode,
-							"secretName": v_.name,
-							If(v_.items.is_set()): {
-								"items": v_.items,
+							"defaultMode": secret2.defaultMode,
+							"secretName": secret2.name,
+							If(secret2.items.is_set()): {
+								"items": secret2.items,
 							},
 						},
 					})),
 			],
 			[
-				list_for(emptyDirs, lambda v_: {
-						"name": add("emptydir-", v_.name),
+				list_for(emptyDirs, lambda emptyDir2: {
+						"name": add("emptydir-", emptyDir2.name),
 						"emptyDir": {
-							"medium": v_.medium,
+							"medium": emptyDir2.medium,
 						},
 					}),
 			],
 			[
-				list_for(hostPaths, lambda v_: {
-						"name": add("hostpath-", v_.name),
+				list_for(hostPaths, lambda hostPath2: {
+						"name": add("hostpath-", hostPath2.name),
 						"hostPath": {
-							"path": v_.path,
-							"type": v_.type,
+							"path": hostPath2.path,
+							"type": hostPath2.type,
 						},
 					}),
 			],
@@ -130,76 +130,76 @@ print(define_trait(
 		},
 		Let("mounts"): list_.concat([
 			[
-				list_for(pvcs, lambda v_: only_if(eq(v_.volumeMode, "Filesystem"), mountOf.with_({
+				list_for(pvcs, lambda pvc2: only_if(eq(pvc2.volumeMode, "Filesystem"), mountOf.with_({
 						prefix: "pvc-",
-						v: v_,
+						v: pvc2,
 					}))),
 			],
 			[
-				list_for(configMaps, lambda v_: only_if(v_.mountPath.is_set(), mountOf.with_({
+				list_for(configMaps, lambda configMap2: only_if(configMap2.mountPath.is_set(), mountOf.with_({
 						prefix: "configmap-",
-						v: v_,
+						v: configMap2,
 					}))),
 			],
 			[
-				list_for(secrets, lambda v_: only_if(v_.mountPath.is_set(), mountOf.with_({
+				list_for(secrets, lambda secret2: only_if(secret2.mountPath.is_set(), mountOf.with_({
 						prefix: "secret-",
-						v: v_,
+						v: secret2,
 					}))),
 			],
 			[
-				list_for(emptyDirs, lambda v_: mountOf.with_({
+				list_for(emptyDirs, lambda emptyDir2: mountOf.with_({
 						prefix: "emptydir-",
-						v: v_,
+						v: emptyDir2,
 					})),
 			],
 			[
-				list_for(hostPaths, lambda v_: {
-						"name": add("hostpath-", v_.name),
-						"mountPath": v_.mountPath,
+				list_for(hostPaths, lambda hostPath2: {
+						"name": add("hostpath-", hostPath2.name),
+						"mountPath": hostPath2.mountPath,
 					}),
 			],
 		]),
 		# Each key fed to an environment variable, as [name, source, key].
 		Let("envKeys"): list_.concat([
 			[
-				list_for(configMaps, lambda v_: only_if(v_.mountToEnv.is_set(), [
-						v_.mountToEnv.envName,
+				list_for(configMaps, lambda configMap2: only_if(configMap2.mountToEnv.is_set(), [
+						configMap2.mountToEnv.envName,
 						"configMapKeyRef",
-						v_.name,
-						v_.mountToEnv.configMapKey,
+						configMap2.name,
+						configMap2.mountToEnv.configMapKey,
 					])),
 			],
 			[
-				list_for(configMaps, lambda v_: only_if(v_.mountToEnvs.is_set(), then_for(v_.mountToEnvs, lambda k: [
-							k.envName,
+				list_for(configMaps, lambda configMap2: only_if(configMap2.mountToEnvs.is_set(), then_for(configMap2.mountToEnvs, lambda mountToEnv2: [
+							mountToEnv2.envName,
 							"configMapKeyRef",
-							v_.name,
-							k.configMapKey,
+							configMap2.name,
+							mountToEnv2.configMapKey,
 						]))),
 			],
 			[
-				list_for(secrets, lambda v_: only_if(v_.mountToEnv.is_set(), [
-						v_.mountToEnv.envName,
+				list_for(secrets, lambda secret2: only_if(secret2.mountToEnv.is_set(), [
+						secret2.mountToEnv.envName,
 						"secretKeyRef",
-						v_.name,
-						v_.mountToEnv.secretKey,
+						secret2.name,
+						secret2.mountToEnv.secretKey,
 					])),
 			],
 			[
-				list_for(secrets, lambda v_: only_if(v_.mountToEnvs.is_set(), then_for(v_.mountToEnvs, lambda k: [
-							k.envName,
+				list_for(secrets, lambda secret2: only_if(secret2.mountToEnvs.is_set(), then_for(secret2.mountToEnvs, lambda mountToEnv2: [
+							mountToEnv2.envName,
 							"secretKeyRef",
-							v_.name,
-							k.secretKey,
+							secret2.name,
+							mountToEnv2.secretKey,
 						]))),
 			],
 		]),
-		Let("devices"): list_for(pvcs, lambda v_: only_if(eq(v_.volumeMode, "Block"), {
-				"name": add("pvc-", v_.name),
-				"devicePath": v_.mountPath,
-				If(v_.subPath.is_set()): {
-					"subPath": v_.subPath,
+		Let("devices"): list_for(pvcs, lambda pvc2: only_if(eq(pvc2.volumeMode, "Block"), {
+				"name": add("pvc-", pvc2.name),
+				"devicePath": pvc2.mountPath,
+				If(pvc2.subPath.is_set()): {
+					"subPath": pvc2.subPath,
 				},
 			})),
 	},
@@ -285,19 +285,82 @@ print(define_trait(
 	"type": one_of("DirectoryOrCreate", "FileOrCreate", "File", "Socket", "CharDevice", "BlockDevice").default("Directory"),
 })).describe("Declare host path type storage").optional(),
 	}),
+	outputs={
+		**spread(obj_for(pvcs, lambda pvc2: only_if(eq(pvc2.mountOnly, False), {
+				key(fmt("pvc-{}", pvc2.name)): {
+					"resource": persistent_volume_claim({
+						"metadata": {
+							"name": pvc2.name,
+						},
+						"spec": {
+							"accessModes": pvc2.accessModes,
+							"volumeMode": pvc2.volumeMode,
+							**spread(obj_for([
+								"volumeName",
+								"storageClassName",
+								"dataSourceRef",
+								"dataSource",
+								"selector",
+							], lambda item: only_if(at(pvc2, item).is_set(), {
+									key(item): at(pvc2, item),
+								}))),
+							"resources": {
+								"requests": {
+									"storage": or_else(pvc2.resources.requests.storage, "8Gi"),
+								},
+							},
+							If(pvc2.resources.limits.storage.is_set()): {
+								"resources": {
+									"limits": {
+										"storage": pvc2.resources.limits.storage,
+									},
+								},
+							},
+						},
+					}),
+				},
+			}))),
+		**spread(obj_for(configMaps, lambda configMap2: only_if(eq(configMap2.mountOnly, False), {
+				key(fmt("configmap-{}", configMap2.name)): {
+					"resource": config_map({
+						"metadata": {
+							"name": configMap2.name,
+						},
+						If(configMap2.data.is_set()): {
+							"data": configMap2.data,
+						},
+					}),
+				},
+			}))),
+		**spread(obj_for(secrets, lambda secret2: only_if(eq(secret2.mountOnly, False), {
+				key(fmt("secret-{}", secret2.name)): {
+					"resource": secret({
+						"metadata": {
+							"name": secret2.name,
+						},
+						**spread(obj_for([
+							"data",
+							"stringData",
+						], lambda item: only_if(at(secret2, item).is_set(), {
+								key(item): at(secret2, item),
+							}))),
+					}),
+				},
+			}))),
+	},
 	patch={
 		"spec": {
 			"template": {
 				"spec": {
-					"volumes": marked(list_for_kv(vols, lambda i, v_: only_if(not_(list_.contains(list_for(list_.slice(vols, 0, i), lambda w: w.name), v_.name)), v_))).patch_key("name"),
+					"volumes": marked(list_for_kv(vols, lambda key_, vol: only_if(not_(list_.contains(list_for(list_.slice(vols, 0, key_), lambda item: item.name), vol.name)), vol))).patch_key("name"),
 					"containers": [
 						{
-							"env": marked(list_for(envKeys, lambda e: {
-									"name": at(e, 0),
+							"env": marked(list_for(envKeys, lambda envKey: {
+									"name": at(envKey, 0),
 									"valueFrom": {
-										key(at(e, 1)): {
-											"name": at(e, 2),
-											"key": at(e, 3),
+										key(at(envKey, 1)): {
+											"name": at(envKey, 2),
+											"key": at(envKey, 3),
 										},
 									},
 								})).patch_key("name").patch_strategy("retainKeys"),
@@ -309,68 +372,5 @@ print(define_trait(
 				},
 			},
 		},
-	},
-	outputs={
-		**spread(obj_for(pvcs, lambda v_: only_if(eq(v_.mountOnly, False), {
-				key(fmt("pvc-{}", v_.name)): {
-					"resource": persistent_volume_claim({
-						"metadata": {
-							"name": v_.name,
-						},
-						"spec": {
-							"accessModes": v_.accessModes,
-							"volumeMode": v_.volumeMode,
-							**spread(obj_for([
-								"volumeName",
-								"storageClassName",
-								"dataSourceRef",
-								"dataSource",
-								"selector",
-							], lambda k: only_if(at(v_, k).is_set(), {
-									key(k): at(v_, k),
-								}))),
-							"resources": {
-								"requests": {
-									"storage": or_else(v_.resources.requests.storage, "8Gi"),
-								},
-							},
-							If(v_.resources.limits.storage.is_set()): {
-								"resources": {
-									"limits": {
-										"storage": v_.resources.limits.storage,
-									},
-								},
-							},
-						},
-					}),
-				},
-			}))),
-		**spread(obj_for(configMaps, lambda v_: only_if(eq(v_.mountOnly, False), {
-				key(fmt("configmap-{}", v_.name)): {
-					"resource": config_map({
-						"metadata": {
-							"name": v_.name,
-						},
-						If(v_.data.is_set()): {
-							"data": v_.data,
-						},
-					}),
-				},
-			}))),
-		**spread(obj_for(secrets, lambda v_: only_if(eq(v_.mountOnly, False), {
-				key(fmt("secret-{}", v_.name)): {
-					"resource": secret({
-						"metadata": {
-							"name": v_.name,
-						},
-						**spread(obj_for([
-							"data",
-							"stringData",
-						], lambda k: only_if(at(v_, k).is_set(), {
-								key(k): at(v_, k),
-							}))),
-					}),
-				},
-			}))),
 	},
 ))

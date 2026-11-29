@@ -32,11 +32,11 @@ func DependsOnApp() ([]byte, error) {
 		Name:        "depends-on-app",
 		Imports:     []string{"vela/builtin", "vela/kube"},
 		Description: "Wait for the specified Application to complete.",
-		Category:    "Application Delivery",
 		Params: sdk.Decl(sdk.Obj{
 			{"name", sdk.String().Describe("Specify the name of the dependent Application")},
 			{"namespace", sdk.String().Describe("Specify the namespace of the dependent Application")},
 		}),
+		Category: "Application Delivery",
 		Run: sdk.Obj{
 			{"dependsOn", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
 				Value: sdk.As[map[string]any](sdk.NewApplication(sdk.Obj{

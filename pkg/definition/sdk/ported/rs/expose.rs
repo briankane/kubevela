@@ -9,12 +9,6 @@ pub fn expose() -> String {
 	TraitDefinition {
 		name: "expose",
 		description: "Expose port to enable web traffic for your component.".into(),
-		pod_disruptive: false.into(),
-		stage: "PostDispatch".into(),
-		applies_to: arr![
-			"deployments.apps",
-			"statefulsets.apps",
-		].into(),
 		params: decl(obj! {
 			"port" => t::list(t::int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
 			"ports" => param_of(list_type(obj! {
@@ -45,34 +39,34 @@ pub fn expose() -> String {
 						},
 						If(p("port").is_set()) => obj! {
 							If(p("ports").is_unset()) => obj! {
-								"ports" => list_for(p("port"), |p_| obj! {
-										"name" => add("port-", strconv::format_int(p_.clone(), 10)),
-										"port" => p_.clone(),
-										"targetPort" => p_.clone(),
+								"ports" => list_for(p("port"), |port2| obj! {
+										"name" => add("port-", strconv::format_int(port2.clone(), 10)),
+										"port" => port2.clone(),
+										"targetPort" => port2.clone(),
 									}),
 							},
 						},
 						If(p("ports").is_set()) => obj! {
-							"ports" => list_for(p("ports"), |v| obj! {
-									"port" => v.get("port"),
-									"targetPort" => v.get("port"),
-									If(v.get("name").is_set()) => obj! {
-										"name" => v.get("name"),
+							"ports" => list_for(p("ports"), |port2| obj! {
+									"port" => port2.get("port"),
+									"targetPort" => port2.get("port"),
+									If(port2.get("name").is_set()) => obj! {
+										"name" => port2.get("name"),
 									},
-									If(v.get("name").is_unset()) => obj! {
-										name => add("port-", strconv::format_int(v.get("port"), 10)),
+									If(port2.get("name").is_unset()) => obj! {
+										name => add("port-", strconv::format_int(port2.get("port"), 10)),
 										"name" => string_type().default(name.clone()),
-										If(ne(v.get("protocol"), "TCP")) => obj! {
-											"name" => add(add(name.clone(), "-"), strings::to_lower(v.get("protocol"))),
+										If(ne(port2.get("protocol"), "TCP")) => obj! {
+											"name" => add(add(name.clone(), "-"), strings::to_lower(port2.get("protocol"))),
 										},
 									},
-									If(v.get("nodePort").is_set()) => obj! {
+									If(port2.get("nodePort").is_set()) => obj! {
 										If(eq(p("type"), "NodePort")) => obj! {
-											"nodePort" => v.get("nodePort"),
+											"nodePort" => port2.get("nodePort"),
 										},
 									},
-									If(v.get("protocol").is_set()) => obj! {
-										"protocol" => v.get("protocol"),
+									If(port2.get("protocol").is_set()) => obj! {
+										"protocol" => port2.get("protocol"),
 									},
 								}),
 						},
@@ -87,6 +81,12 @@ pub fn expose() -> String {
 			"healthy" => or(ne(svc.get(["spec", "type"]), "LoadBalancer"), ne(ip.clone(), "")),
 			"message" => first_of!(only_if(eq(svc.get(["spec", "type"]), "ClusterIP"), fmt!("ClusterIP: {}", svc.get(["spec", "clusterIP"]))), only_if(and(eq(svc.get(["spec", "type"]), "LoadBalancer"), ne(ip.clone(), "")), fmt!("ExternalIP: {}", ip.clone())), only_if(eq(svc.get(["spec", "type"]), "LoadBalancer"), "ExternalIP: Pending"), ""),
 		}.into(),
+		pod_disruptive: false.into(),
+		stage: "PostDispatch".into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+		].into(),
 		..Default::default()
 	}
 	.publish()

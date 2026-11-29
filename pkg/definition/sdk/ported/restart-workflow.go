@@ -49,20 +49,20 @@ func RestartWorkflow() ([]byte, error) {
 			}},
 		},
 		Description: "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",
-		Category:    "Workflow Control",
-		Scope:       "Application",
 		Params: sdk.Decl(sdk.Obj{
 			{"at", sdk.ParamOf(sdk.StringType.Matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$")).Describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").Optional()},
 			{"after", sdk.ParamOf(sdk.StringType.Matches("^[0-9]+(s|m|h|d)$")).Describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").Optional()},
 			{"every", sdk.ParamOf(sdk.StringType.Matches("^[0-9]+(s|m|h|d)$")).Describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").Optional()},
 		}),
+		Category: "Workflow Control",
+		Scope:    "Application",
 		Run: sdk.Obj{
 			{paramCount, sdk.Len(sdk.ListFor(sdk.Arr{
 				"at",
 				"after",
 				"every",
-			}, func(k sdk.Dyn) any {
-				return sdk.OnlyIf(sdk.Field(sdk.At(params, k), "value").IsSet(), 1)
+			}, func(item sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Field(sdk.At(params, item), "value").IsSet(), 1)
 			}))},
 			{sdk.If(sdk.Ne(paramCount, 1)), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{

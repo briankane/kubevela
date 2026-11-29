@@ -10,11 +10,11 @@ console.log(defineWorkflowStep({
 	name: "suspend",
 	imports: ["vela/builtin"],
 	description: "Suspend the current workflow, it can be resumed by 'vela workflow resume' command.",
-	category: "Process Control",
 	params: decl({
 		"duration": t.string().describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").optional(),
 		"message": t.string().describe("The suspend message to show").optional(),
 	}),
+	category: "Process Control",
 	run: {
 		suspend: builtin.Suspend.callWith({
 			[If(p.duration.isSet())]: {

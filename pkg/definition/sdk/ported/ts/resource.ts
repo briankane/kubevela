@@ -85,13 +85,6 @@ console.log(defineTrait({
 		}), onlyIf(not(onlyOne), both)),
 	},
 	description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
-	appliesTo: [
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-		"jobs.batch",
-		"cronjobs.batch",
-	],
 	// cpu and memory are optional, so their defaults sit in their types: a default
 	// would set them, and either one set alone patches only itself.
 	params: decl({
@@ -106,6 +99,13 @@ console.log(defineTrait({
 	memory: marked(oneOf(quantity).default("2048Mi")).usage("Specify the amount of memory for limits"),
 }).describe("Specify the resources in limits").optional(),
 	}),
+	appliesTo: [
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+		"cronjobs.batch",
+	],
 	patch: {
 		[If(ctx.output.spec.isSet())]: {
 			[If(ctx.output.spec.template.isSet())]: {

@@ -58,20 +58,20 @@ func ServiceAccount() ([]byte, error) {
 				{"metadata", sdk.Obj{
 					{"name", name},
 				}},
-				{"rules", sdk.ListFor(privileges_, func(p_ sdk.Dyn) any {
+				{"rules", sdk.ListFor(privileges_, func(privilege sdk.Dyn) any {
 					return sdk.Obj{
-						{"verbs", p_.Get("verbs")},
-						{sdk.If(p_.Get("apiGroups").IsSet()), sdk.Obj{
-							{"apiGroups", p_.Get("apiGroups")},
+						{"verbs", privilege.Get("verbs")},
+						{sdk.If(privilege.Get("apiGroups").IsSet()), sdk.Obj{
+							{"apiGroups", privilege.Get("apiGroups")},
 						}},
-						{sdk.If(p_.Get("resources").IsSet()), sdk.Obj{
-							{"resources", p_.Get("resources")},
+						{sdk.If(privilege.Get("resources").IsSet()), sdk.Obj{
+							{"resources", privilege.Get("resources")},
 						}},
-						{sdk.If(p_.Get("resourceNames").IsSet()), sdk.Obj{
-							{"resourceNames", p_.Get("resourceNames")},
+						{sdk.If(privilege.Get("resourceNames").IsSet()), sdk.Obj{
+							{"resourceNames", privilege.Get("resourceNames")},
 						}},
-						{sdk.If(p_.Get("nonResourceURLs").IsSet()), sdk.Obj{
-							{"nonResourceURLs", p_.Get("nonResourceURLs")},
+						{sdk.If(privilege.Get("nonResourceURLs").IsSet()), sdk.Obj{
+							{"nonResourceURLs", privilege.Get("nonResourceURLs")},
 						}},
 					}
 				})},
@@ -106,35 +106,19 @@ func ServiceAccount() ([]byte, error) {
 			{sdk.Let("account"), sdk.P("name")},
 			{sdk.Let("clusterName"), sdk.Fmt("%v:%v", ctx.Get("namespace"), account_)},
 			{sdk.Let("granted"), sdk.OneOf(sdk.Arr{}).Default(sdk.P("privileges"))},
-			{sdk.Let("cluster"), sdk.ListFor(granted, func(p_ sdk.Dyn) any {
-				return sdk.OnlyIf(sdk.Eq(p_.Get("scope"), "cluster"), p_)
+			{sdk.Let("cluster"), sdk.ListFor(granted, func(granted2 sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(granted2.Get("scope"), "cluster"), granted2)
 			})},
-			{sdk.Let("namespaced"), sdk.ListFor(granted, func(p_ sdk.Dyn) any {
-				return sdk.OnlyIf(sdk.Eq(p_.Get("scope"), "namespace"), p_)
+			{sdk.Let("namespaced"), sdk.ListFor(granted, func(granted2 sdk.Dyn) any {
+				return sdk.OnlyIf(sdk.Eq(granted2.Get("scope"), "namespace"), granted2)
 			})},
 		},
-		Description:   "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
-		PodDisruptive: false,
-		AppliesTo: sdk.Arr{
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-		},
+		Description: "Specify serviceAccount for your workload which follows the pod spec in path 'spec.template'.",
 		Params: sdk.Decl(sdk.Obj{
 			{"name", sdk.String().Describe("Specify the name of ServiceAccount")},
 			{"create", sdk.Bool().Describe("Specify whether to create new ServiceAccount or not").Default(false)},
 			{"privileges", sdk.ParamOf(sdk.ListType(privileges)).Describe("Specify the privileges of the ServiceAccount, if not empty, RoleBindings(ClusterRoleBindings) will be created").Optional()},
 		}),
-		Patch: sdk.Marked(sdk.Obj{
-			{"spec", sdk.Obj{
-				{"template", sdk.Obj{
-					{"spec", sdk.Obj{
-						{"serviceAccountName", sdk.P("name")},
-					}},
-				}},
-			}},
-		}).PatchStrategy("retainKeys"),
 		Outputs: sdk.Obj{
 			{"service-account", sdk.Obj{
 				{"when", sdk.P("create")},
@@ -177,5 +161,21 @@ func ServiceAccount() ([]byte, error) {
 				})},
 			}},
 		},
+		PodDisruptive: false,
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+		},
+		Patch: sdk.Marked(sdk.Obj{
+			{"spec", sdk.Obj{
+				{"template", sdk.Obj{
+					{"spec", sdk.Obj{
+						{"serviceAccountName", sdk.P("name")},
+					}},
+				}},
+			}},
+		}).PatchStrategy("retainKeys"),
 	}.Publish()
 }

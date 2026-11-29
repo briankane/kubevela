@@ -89,9 +89,8 @@ func Hpa() ([]byte, error) {
 				{"params", scaleParams},
 			})},
 		},
-		With:          []any{autoscaler},
-		Description:   "Configure k8s HPA for Deployment or Statefulsets",
-		PodDisruptive: false,
+		With:        []any{autoscaler},
+		Description: "Configure k8s HPA for Deployment or Statefulsets",
 		Params: sdk.Decl(sdk.Obj{
 			{"cpu", sdk.ParamOf(sdk.Obj{
 				{"type", sdk.Marked(sdk.OneOf("AverageValue").Default("Utilization")).Usage("Specify resource metrics in terms of percentage(\"Utilization\") or direct value(\"AverageValue\")")},
@@ -138,16 +137,16 @@ func Hpa() ([]byte, error) {
 									})},
 								}},
 							}),
-							sdk.OnlyIf(sdk.P("podCustomMetrics").IsSet(), sdk.ListFor(sdk.P("podCustomMetrics"), func(m sdk.Dyn) any {
+							sdk.OnlyIf(sdk.P("podCustomMetrics").IsSet(), sdk.ListFor(sdk.P("podCustomMetrics"), func(podCustomMetric sdk.Dyn) any {
 								return sdk.Obj{
 									{"type", "Pods"},
 									{"pods", sdk.Obj{
 										{"metric", sdk.Obj{
-											{"name", m.Get("name")},
+											{"name", podCustomMetric.Get("name")},
 										}},
 										{"target", sdk.Obj{
 											{"type", "AverageValue"},
-											{"averageValue", m.Get("value")},
+											{"averageValue", podCustomMetric.Get("value")},
 										}},
 									}},
 								}
@@ -157,5 +156,6 @@ func Hpa() ([]byte, error) {
 				}},
 			}},
 		},
+		PodDisruptive: false,
 	}.Publish()
 }

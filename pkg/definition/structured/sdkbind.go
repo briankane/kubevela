@@ -125,10 +125,12 @@ func (c *converter) action(sel *ast.SelectorExpr) (gCall, bool) {
 	return gCall{path: path, fn: fn, t: t, bare: true}, t != nil
 }
 
-// call is x as a bound call, when every param it sets is one the binding has.
+// call is x as a bound call, when every param it sets is one the binding
+// has. The structs it is unified with are read as one, as a document spells
+// a call's conditional params in a struct of their own.
 func (c *converter) call(x ast.Expr) (gNode, bool) {
 	var sel *ast.SelectorExpr
-	var lit *ast.StructLit
+	var lits []*ast.StructLit
 	for _, p := range conjuncts(x) {
 		switch v := p.(type) {
 		case *ast.SelectorExpr:
@@ -137,15 +139,12 @@ func (c *converter) call(x ast.Expr) (gNode, bool) {
 			}
 			sel = v
 		case *ast.StructLit:
-			if lit != nil {
-				return nil, false
-			}
-			lit = v
+			lits = append(lits, v)
 		default:
 			return nil, false
 		}
 	}
-	if sel == nil || lit == nil {
+	if sel == nil || len(lits) == 0 {
 		return nil, false
 	}
 	id, ok := sel.X.(*ast.Ident)
@@ -158,9 +157,13 @@ func (c *converter) call(x ast.Expr) (gNode, bool) {
 	if t == nil || t == schemaBinding {
 		return nil, false
 	}
-	o, ok := c.object(lit, false)
-	if !ok {
-		return nil, false
+	var o gObj
+	for _, lit := range lits {
+		part, ok := c.object(lit, false)
+		if !ok {
+			return nil, false
+		}
+		o.fields = append(o.fields, part.fields...)
 	}
 	call := gCall{path: path, fn: fn, t: t}
 	found := false
@@ -170,12 +173,31 @@ func (c *converter) call(x ast.Expr) (gNode, bool) {
 			if !ok || found || !bindable(p, t) {
 				return nil, false
 			}
-			call.params, found = p, true
+			call.params, found = typeOrder(p, t), true
 			continue
 		}
 		call.rest = append(call.rest, f)
 	}
 	return call, found
+}
+
+// typeOrder is o with its fields in t's order, nested ones of a type of
+// their own too: the order a typed SDK publishes them in.
+func typeOrder(o gObj, t *genType) gObj {
+	at := map[string]int{}
+	for i, f := range t.fields {
+		at[f.name] = i
+	}
+	fields := slices.Clone(o.fields)
+	for i, f := range fields {
+		if v, ok := f.val.(gObj); ok {
+			if ft := fieldType(t, f.key); ft != nil && mirrored(ft) {
+				fields[i].val = typeOrder(v, ft)
+			}
+		}
+	}
+	slices.SortStableFunc(fields, func(a, b gField) int { return at[a.key] - at[b.key] })
+	return gObj{fields}
 }
 
 // bindable is whether o sets only fields t has, so each SDK can build it as

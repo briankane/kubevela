@@ -30,14 +30,6 @@ console.log(defineTrait({
 	},
 	description: "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
 	alias: "",
-	podDisruptive: false,
-	appliesTo: [
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-	],
-	conflictsWith: [],
-	workloadRefPath: "",
 	params: decl({
 		"targetAPIVersion": t.string().describe("Specify the apiVersion of target").default("apps/v1"),
 		"targetKind": t.enum("Deployment", "StatefulSet", "DaemonSet").describe("Specify the kind of target").default("Deployment"),
@@ -46,6 +38,14 @@ console.log(defineTrait({
 	[optional("rollingStrategy")]: marked(rolling).usage("Specify the parameters of rollong update strategy"),
 }).describe("Specify the strategy of update"),
 	}),
+	podDisruptive: false,
+	appliesTo: [
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+	],
+	conflictsWith: [],
+	workloadRefPath: "",
 	patch: {
 		spec: {
 			[If(and(eq(target, "Deployment"), ne(s.type, "OnDelete")))]: {

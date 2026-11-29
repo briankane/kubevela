@@ -72,12 +72,6 @@ func PureIngress() ([]byte, error) {
 			{"ui-hidden", "true"},
 			{"deprecated", "true"},
 		},
-		PodDisruptive: false,
-		AppliesTo: sdk.Arr{
-			"*",
-		},
-		ConflictsWith:   sdk.Arr{},
-		WorkloadRefPath: "",
 		Params: sdk.Decl(sdk.Obj{
 			{"domain", domain.With(sdk.Obj{
 				{"required", true},
@@ -97,15 +91,15 @@ func PureIngress() ([]byte, error) {
 							sdk.Obj{
 								{"host", sdk.P("domain")},
 								{"http", sdk.Obj{
-									{"paths", sdk.ListForKV(sdk.P("http"), func(k, v sdk.Dyn) any {
+									{"paths", sdk.ListForKV(sdk.P("http"), func(key, http2 sdk.Dyn) any {
 										return sdk.Obj{
-											{"path", k},
+											{"path", key},
 											{sdk.If(sdk.Not(legacy)), sdk.Obj{
 												{"pathType", "ImplementationSpecific"},
 											}},
 											{"backend", backend.With(sdk.Obj{
 												{service, ctx.Get("name")},
-												{port, v},
+												{port, http2},
 											})},
 										}
 									})},
@@ -122,5 +116,11 @@ func PureIngress() ([]byte, error) {
 			{sdk.Let("host"), sdk.FirstOf(sdk.OnlyIf(rules.IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(rules), 0), sdk.OnlyIf(sdk.Field(sdk.At(rules, 0), "host").IsSet(), sdk.Field(sdk.At(rules, 0), "host")))), "")},
 			{"message", sdk.FirstOf(sdk.OnlyIf(lb.Get("ingress").IsUnset(), sdk.Add(sdk.Add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.Get("appName")), " --route'\n")), sdk.OnlyIf(lb.Get("ingress").IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(lb.Get("ingress")), 0), sdk.OnlyIf(sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip").IsSet(), sdk.Add(sdk.Add(sdk.Add("Visiting URL: ", host), ", IP: "), sdk.Field(sdk.At(lb.Get("ingress"), 0), "ip"))))), sdk.OnlyIf(lb.Get("ingress").IsSet(), sdk.OnlyIf(sdk.Gt(sdk.Len(lb.Get("ingress")), 0), sdk.Add("Visiting URL: ", host))))},
 		},
+		PodDisruptive: false,
+		AppliesTo: sdk.Arr{
+			"*",
+		},
+		ConflictsWith:   sdk.Arr{},
+		WorkloadRefPath: "",
 	}.Publish()
 }

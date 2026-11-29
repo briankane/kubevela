@@ -35,19 +35,19 @@ print(define_workflow_step(
 		},
 	},
 	description="Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals",
-	category="Workflow Control",
-	scope="Application",
 	params=decl({
 		"at": param_of(string_type.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$")).describe("Schedule restart at a specific RFC3339 timestamp (e.g., \"2025-01-15T14:30:00Z\")").optional(),
 		"after": param_of(string_type.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").optional(),
 		"every": param_of(string_type.matches("^[0-9]+(s|m|h|d)$")).describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").optional(),
 	}),
+	category="Workflow Control",
+	scope="Application",
 	run={
 		paramCount: len_(list_for([
 			"at",
 			"after",
 			"every",
-		], lambda k: only_if(field(at(params, k), "value").is_set(), 1))),
+		], lambda item: only_if(field(at(params, item), "value").is_set(), 1))),
 		If(ne(paramCount, 1)): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(
 				message=fmt("Exactly one of 'at', 'after', or 'every' parameters must be specified (found {})", paramCount),

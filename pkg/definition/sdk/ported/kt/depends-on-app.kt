@@ -15,11 +15,11 @@ fun dependsOnApp(): String = defineWorkflowStep(
 	name = "depends-on-app",
 	imports = listOf("vela/builtin", "vela/kube"),
 	description = "Wait for the specified Application to complete.",
-	category = "Application Delivery",
 	params = decl(obj(
 		"name" to t.string().describe("Specify the name of the dependent Application"),
 		"namespace" to t.string().describe("Specify the namespace of the dependent Application"),
 	)),
+	category = "Application Delivery",
 	run = obj(
 		"dependsOn" to call(KubeRead, KubeReadParams(
 			value = As<Map<String, Val<Any?>>>(application(obj(

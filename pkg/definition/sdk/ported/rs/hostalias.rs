@@ -16,9 +16,15 @@ pub fn hostalias() -> String {
 			// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 			Let("aliases") => p("hostAliases"),
 			Let("existing") => or_else(ctx().get(["output", "spec", "template", "spec", "hostAliases"]), arr![]),
-			Let("existingIPs") => list_for(existing.clone(), |e| e.get("ip")),
+			Let("existingIPs") => list_for(existing.clone(), |existing2| existing2.get("ip")),
 		},
 		description: "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.".into(),
+		params: decl(obj! {
+			"hostAliases" => param_of(list_type(obj! {
+			"ip" => string_type(),
+			"hostnames" => list_type(string_type()),
+		})).describe("Specify the hostAliases to add"),
+		}).into(),
 		pod_disruptive: false.into(),
 		applies_to: arr![
 			"deployments.apps",
@@ -26,37 +32,30 @@ pub fn hostalias() -> String {
 			"daemonsets.apps",
 			"jobs.batch",
 		].into(),
-		params: decl(obj! {
-			"hostAliases" => param_of(list_type(obj! {
-			"ip" => string_type(),
-			"hostnames" => list_type(string_type()),
-		})).describe("Specify the hostAliases to add"),
-		}).into(),
-		errors: list_for(aliases.clone(), |a| only_if(a.get("ip").is_unset(), fmt!("a host alias needs an ip: {}", strings::join(a.get("hostnames"), ", ")))).into(),
 		patch: obj! {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
 						"hostAliases" => marked(list::concat(arr![
 							arr![
-								list_for(existing.clone(), |e| obj! {
+								list_for(existing.clone(), |existing2| obj! {
 										// a pod's alias may have no hostnames
-										Let("have") => or_else(e.get("hostnames"), arr![]),
-										Let("extra") => list::concat(list_for(aliases.clone(), |a| only_if(eq(a.get("ip"), e.get("ip")), a.get("hostnames")))),
-										"ip" => e.get("ip"),
+										Let("have") => or_else(existing2.get("hostnames"), arr![]),
+										Let("extra") => list::concat(list_for(aliases.clone(), |aliase| only_if(eq(aliase.get("ip"), existing2.get("ip")), aliase.get("hostnames")))),
+										"ip" => existing2.get("ip"),
 										"hostnames" => list::concat(arr![
 											have.clone(),
 											arr![
-												list_for_kv(extra.clone(), |i, h| only_if(and(not(list::contains(have.clone(), h.clone())), not(list::contains(list::slice(extra.clone(), 0, i.clone()), h.clone()))), h.clone())),
+												list_for_kv(extra.clone(), |key_, extra2| only_if(and(not(list::contains(have.clone(), extra2.clone())), not(list::contains(list::slice(extra.clone(), 0, key_.clone()), extra2.clone()))), extra2.clone())),
 											],
 										]),
 									}),
 							],
 							arr![
-								list_for_kv(aliases.clone(), |i, a| only_if(and(not(list::contains(existingIPs.clone(), a.get("ip"))), not(list::contains(list_for(list::slice(aliases.clone(), 0, i.clone()), |b| b.get("ip")), a.get("ip")))), obj! {
-										Let("names") => list::concat(list_for(aliases.clone(), |b| only_if(eq(b.get("ip"), a.get("ip")), b.get("hostnames")))),
-										"ip" => a.get("ip"),
-										"hostnames" => list_for_kv(names.clone(), |j, h| only_if(not(list::contains(list::slice(names.clone(), 0, j.clone()), h.clone())), h.clone())),
+								list_for_kv(aliases.clone(), |key_, aliase| only_if(and(not(list::contains(existingIPs.clone(), aliase.get("ip"))), not(list::contains(list_for(list::slice(aliases.clone(), 0, key_.clone()), |item| item.get("ip")), aliase.get("ip")))), obj! {
+										Let("names") => list::concat(list_for(aliases.clone(), |aliase2| only_if(eq(aliase2.get("ip"), aliase.get("ip")), aliase2.get("hostnames")))),
+										"ip" => aliase.get("ip"),
+										"hostnames" => list_for_kv(names.clone(), |key2, name| only_if(not(list::contains(list::slice(names.clone(), 0, key2.clone()), name.clone())), name.clone())),
 									})),
 							],
 						])).patch_strategy("replace"),
@@ -64,6 +63,7 @@ pub fn hostalias() -> String {
 				},
 			},
 		}.into(),
+		errors: list_for(aliases.clone(), |aliase| only_if(aliase.get("ip").is_unset(), fmt!("a host alias needs an ip: {}", strings::join(aliase.get("hostnames"), ", ")))).into(),
 		..Default::default()
 	}
 	.publish()

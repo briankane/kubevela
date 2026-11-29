@@ -13,6 +13,9 @@ print(define_source(
 	"configmap-local",
 	imports=["vela/kube"],
 	description="Reads a ConfigMap's data from the Application's own namespace on the cluster being rendered for. Values are strings, as Kubernetes stores them.",
+	params=decl({
+		"name": string().describe("Name of the ConfigMap, read from the Application's own namespace"),
+	}),
 	schema={
 		"data": map_type(string_type),
 	},
@@ -20,9 +23,6 @@ print(define_source(
 		"storageTTL": "5m",
 		"onStaleFailure": "use-stale",
 	},
-	params=decl({
-		"name": string().describe("Name of the ConfigMap, read from the Application's own namespace"),
-	}),
 	run={
 		cm: call(KubeGet, KubeGetParams(
 			cluster=ctx.cluster,

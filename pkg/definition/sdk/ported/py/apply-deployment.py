@@ -16,13 +16,13 @@ print(define_workflow_step(
 	imports=["vela/builtin", "vela/kube"],
 	description="Apply deployment with specified image and cmd.",
 	alias="",
-	category="Resource Management",
 	params=decl({
 		"image": string(),
 		"replicas": integer().default(1),
 		"cluster": string().default(""),
 		"cmd": list_of(string()).optional(),
 	}),
+	category="Resource Management",
 	run={
 		"output": call(KubeApply.of(DeploymentRef), KubeApplyParamsOf(
 			cluster=p.cluster,

@@ -64,11 +64,6 @@ print(define_trait(
 		Let("ingressName"): add(ctx.name, suffix),
 	},
 	description="Enable public web traffic for the component, the ingress API matches K8s v1.20+.",
-	podDisruptive=False,
-	appliesTo=[
-		"deployments.apps",
-		"statefulsets.apps",
-	],
 	params=decl({
 		"domain": domain,
 		"http": http,
@@ -93,10 +88,10 @@ print(define_trait(
 					"selector": {
 						LABEL_APP_COMPONENT: ctx.name,
 					},
-					"ports": list_for_kv(p.http, lambda _, v: {
-							"name": add("port-", strconv.format_int(v, 10)),
-							"port": v,
-							"targetPort": v,
+					"ports": list_for_kv(p.http, lambda key_, http2: {
+							"name": add("port-", strconv.format_int(http2, 10)),
+							"port": http2,
+							"targetPort": http2,
 						}),
 				},
 			}),
@@ -114,13 +109,13 @@ print(define_trait(
 						If(p.gatewayHost.is_set()): {
 							"ingress.controller/host": p.gatewayHost,
 						},
-						**spread(only_if(p.annotations.is_set(), obj_for_kv(p.annotations, lambda k, v: {
-								key(fmt("{}", k)): fmt("{}", v),
+						**spread(only_if(p.annotations.is_set(), obj_for_kv(p.annotations, lambda key_, annotation: {
+								key(fmt("{}", key_)): fmt("{}", annotation),
 							}))),
 					},
 					"labels": {
-						**spread(only_if(p.labels.is_set(), obj_for_kv(p.labels, lambda k, v: {
-								key(fmt("{}", k)): fmt("{}", v),
+						**spread(only_if(p.labels.is_set(), obj_for_kv(p.labels, lambda key_, label: {
+								key(fmt("{}", key_)): fmt("{}", label),
 							}))),
 					},
 				},
@@ -144,12 +139,12 @@ print(define_trait(
 								"host": p.domain,
 							},
 							"http": {
-								"paths": list_for_kv(p.http, lambda k, v: {
-										"path": k,
+								"paths": list_for_kv(p.http, lambda key_, http2: {
+										"path": key_,
 										"pathType": p.pathType,
 										"backend": backend.with_({
 											service_: serviceName,
-											port: v,
+											port: http2,
 										}),
 									}),
 							},
@@ -160,10 +155,15 @@ print(define_trait(
 		},
 	},
 	status={
-		Let("ingresses"): list_for(ctx.outputs, lambda i: only_if(eq(i.kind, "Ingress"), only_if(eq(i.metadata.name, ingressName), i))),
-		Let("lbs"): list_for(ingresses, lambda ig: only_if(ig.status.loadBalancer.ingress.is_set(), then_for(ig.status.loadBalancer.ingress, lambda lb: lb))),
-		Let("hosts"): list_for(ingresses, lambda ig: only_if(ig.spec.rules.is_set(), then_for(ig.spec.rules, lambda r: only_if(r.host.is_set(), r.host)))),
+		Let("ingresses"): list_for(ctx.outputs, lambda output: only_if(eq(output.kind, "Ingress"), only_if(eq(output.metadata.name, ingressName), output))),
+		Let("lbs"): list_for(ingresses, lambda ingress2: only_if(ingress2.status.loadBalancer.ingress.is_set(), then_for(ingress2.status.loadBalancer.ingress, lambda ingress3: ingress3))),
+		Let("hosts"): list_for(ingresses, lambda ingress2: only_if(ingress2.spec.rules.is_set(), then_for(ingress2.spec.rules, lambda rule: only_if(rule.host.is_set(), rule.host)))),
 		"healthy": gt(len_(ingresses), 0),
 		"message": first_of(only_if(eq(len_(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), only_if(field(at(lbs, 0), "ip").is_set(), only_if(gt(len_(hosts), 0), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip")))), only_if(field(at(lbs, 0), "ip").is_set(), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), only_if(gt(len_(hosts), 0), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},
+	podDisruptive=False,
+	appliesTo=[
+		"deployments.apps",
+		"statefulsets.apps",
+	],
 ))

@@ -16,12 +16,6 @@ svc = local("svc")
 print(define_trait(
 	"expose",
 	description="Expose port to enable web traffic for your component.",
-	podDisruptive=False,
-	stage="PostDispatch",
-	appliesTo=[
-		"deployments.apps",
-		"statefulsets.apps",
-	],
 	params=decl({
 		"port": list_of(integer()).describe("Deprecated, the old way to specify the exposion ports").optional(),
 		"ports": param_of(list_type({
@@ -52,34 +46,34 @@ print(define_trait(
 					},
 					If(p.port.is_set()): {
 						If(p.ports.is_unset()): {
-							"ports": list_for(p.port, lambda p_: {
-									"name": add("port-", strconv.format_int(p_, 10)),
-									"port": p_,
-									"targetPort": p_,
+							"ports": list_for(p.port, lambda port2: {
+									"name": add("port-", strconv.format_int(port2, 10)),
+									"port": port2,
+									"targetPort": port2,
 								}),
 						},
 					},
 					If(p.ports.is_set()): {
-						"ports": list_for(p.ports, lambda v: {
-								"port": v.port,
-								"targetPort": v.port,
-								If(v.name.is_set()): {
-									"name": v.name,
+						"ports": list_for(p.ports, lambda port2: {
+								"port": port2.port,
+								"targetPort": port2.port,
+								If(port2.name.is_set()): {
+									"name": port2.name,
 								},
-								If(v.name.is_unset()): {
-									name: add("port-", strconv.format_int(v.port, 10)),
+								If(port2.name.is_unset()): {
+									name: add("port-", strconv.format_int(port2.port, 10)),
 									"name": string_type.default(name),
-									If(ne(v.protocol, "TCP")): {
-										"name": add(add(name, "-"), strings.to_lower(v.protocol)),
+									If(ne(port2.protocol, "TCP")): {
+										"name": add(add(name, "-"), strings.to_lower(port2.protocol)),
 									},
 								},
-								If(v.nodePort.is_set()): {
+								If(port2.nodePort.is_set()): {
 									If(eq(p.type, "NodePort")): {
-										"nodePort": v.nodePort,
+										"nodePort": port2.nodePort,
 									},
 								},
-								If(v.protocol.is_set()): {
-									"protocol": v.protocol,
+								If(port2.protocol.is_set()): {
+									"protocol": port2.protocol,
 								},
 							}),
 					},
@@ -94,4 +88,10 @@ print(define_trait(
 		"healthy": or_(ne(svc.spec.type, "LoadBalancer"), ne(ip, "")),
 		"message": first_of(only_if(eq(svc.spec.type, "ClusterIP"), fmt("ClusterIP: {}", svc.spec.clusterIP)), only_if(and_(eq(svc.spec.type, "LoadBalancer"), ne(ip, "")), fmt("ExternalIP: {}", ip)), only_if(eq(svc.spec.type, "LoadBalancer"), "ExternalIP: Pending"), ""),
 	},
+	podDisruptive=False,
+	stage="PostDispatch",
+	appliesTo=[
+		"deployments.apps",
+		"statefulsets.apps",
+	],
 ))

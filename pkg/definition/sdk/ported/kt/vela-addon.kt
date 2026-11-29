@@ -27,16 +27,16 @@ fun velaAddon(): String = defineSource(
 	),
 	with = listOf(liveStatus),
 	description = "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
+	params = decl(obj(
+		"name" to t.string().describe("Name of the addon, as `vela addon list` reports it"),
+		"namespace" to t.string().describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").default("vela-system"),
+	)),
 	schema = obj(
 		"installed" to boolType,
 		"running" to boolType,
 		"app" to stringType,
 		"namespace" to stringType,
 	),
-	params = decl(obj(
-		"name" to t.string().describe("Name of the addon, as `vela addon list` reports it"),
-		"namespace" to t.string().describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").default("vela-system"),
-	)),
 	run = obj(
 		// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
 		addonNamespace to fmt("{}", p("namespace")),

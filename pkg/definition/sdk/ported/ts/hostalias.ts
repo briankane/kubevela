@@ -19,9 +19,15 @@ console.log(defineTrait({
 		// The patch is checked without context, so its values reach the pod's aliases only through loop variables.
 		[Let("aliases")]: p.hostAliases,
 		[Let("existing")]: orElse(ctx.output.spec.template.spec.hostAliases, []),
-		[Let("existingIPs")]: listFor(existing, (e) => e.ip),
+		[Let("existingIPs")]: listFor(existing, (existing2) => existing2.ip),
 	},
 	description: "Add host aliases on K8s pod for your workload which follows the pod spec in path 'spec.template'.",
+	params: decl({
+		"hostAliases": paramOf(listType({
+	ip: stringType,
+	hostnames: listType(stringType),
+})).describe("Specify the hostAliases to add"),
+	}),
 	podDisruptive: false,
 	appliesTo: [
 		"deployments.apps",
@@ -29,37 +35,30 @@ console.log(defineTrait({
 		"daemonsets.apps",
 		"jobs.batch",
 	],
-	params: decl({
-		"hostAliases": paramOf(listType({
-	ip: stringType,
-	hostnames: listType(stringType),
-})).describe("Specify the hostAliases to add"),
-	}),
-	errors: listFor(aliases, (a) => onlyIf(a.ip.isUnset(), fmt`a host alias needs an ip: ${strings.join(a.hostnames, ", ")}`)),
 	patch: {
 		spec: {
 			template: {
 				spec: {
 					hostAliases: marked(list.concat([
 						[
-							listFor(existing, (e) => ({
+							listFor(existing, (existing2) => ({
 									// a pod's alias may have no hostnames
-									[Let("have")]: orElse(e.hostnames, []),
-									[Let("extra")]: list.concat(listFor(aliases, (a) => onlyIf(eq(a.ip, e.ip), a.hostnames))),
-									ip: e.ip,
+									[Let("have")]: orElse(existing2.hostnames, []),
+									[Let("extra")]: list.concat(listFor(aliases, (aliase) => onlyIf(eq(aliase.ip, existing2.ip), aliase.hostnames))),
+									ip: existing2.ip,
 									hostnames: list.concat([
 										have,
 										[
-											listForKV(extra, (i, h) => onlyIf(and(not(list.contains(have, h)), not(list.contains(list.slice(extra, 0, i), h))), h)),
+											listForKV(extra, (key_, extra2) => onlyIf(and(not(list.contains(have, extra2)), not(list.contains(list.slice(extra, 0, key_), extra2))), extra2)),
 										],
 									]),
 								})),
 						],
 						[
-							listForKV(aliases, (i, a) => onlyIf(and(not(list.contains(existingIPs, a.ip)), not(list.contains(listFor(list.slice(aliases, 0, i), (b) => b.ip), a.ip))), {
-									[Let("names")]: list.concat(listFor(aliases, (b) => onlyIf(eq(b.ip, a.ip), b.hostnames))),
-									ip: a.ip,
-									hostnames: listForKV(names, (j, h) => onlyIf(not(list.contains(list.slice(names, 0, j), h)), h)),
+							listForKV(aliases, (key_, aliase) => onlyIf(and(not(list.contains(existingIPs, aliase.ip)), not(list.contains(listFor(list.slice(aliases, 0, key_), (item) => item.ip), aliase.ip))), {
+									[Let("names")]: list.concat(listFor(aliases, (aliase2) => onlyIf(eq(aliase2.ip, aliase.ip), aliase2.hostnames))),
+									ip: aliase.ip,
+									hostnames: listForKV(names, (key2, name) => onlyIf(not(list.contains(list.slice(names, 0, key2), name)), name)),
 								})),
 						],
 					])).patchStrategy("replace"),
@@ -67,4 +66,5 @@ console.log(defineTrait({
 			},
 		},
 	},
+	errors: listFor(aliases, (aliase) => onlyIf(aliase.ip.isUnset(), fmt`a host alias needs an ip: ${strings.join(aliase.hostnames, ", ")}`)),
 }));

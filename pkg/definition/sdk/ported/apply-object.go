@@ -28,15 +28,15 @@ func ApplyObject() ([]byte, error) {
 		Name:        "apply-object",
 		Imports:     []string{"vela/kube"},
 		Description: "Apply raw kubernetes objects for your workflow steps",
-		Category:    "Resource Management",
 		Params: sdk.Decl(sdk.Obj{
 			{"value", sdk.ParamOf(sdk.ObjectType).Describe("Specify Kubernetes native resource object to be applied")},
 			{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
 		}),
+		Category: "Resource Management",
 		Run: sdk.Obj{
 			{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-				Value:   sdk.As[map[string]any](sdk.P("value")),
 				Cluster: sdk.As[string](sdk.P("cluster")),
+				Value:   sdk.As[map[string]any](sdk.P("value")),
 			})},
 		},
 	}.Publish()

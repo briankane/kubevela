@@ -58,11 +58,6 @@ fun gateway(): String = defineTrait(
 		Let("ingressName") to add(ctx["name"], suffix),
 	),
 	description = "Enable public web traffic for the component, the ingress API matches K8s v1.20+.",
-	podDisruptive = false,
-	appliesTo = arr(
-		"deployments.apps",
-		"statefulsets.apps",
-	),
 	params = decl(obj(
 		"domain" to domain,
 		"http" to http,
@@ -87,10 +82,10 @@ fun gateway(): String = defineTrait(
 					"selector" to obj(
 						labelAppComponent to ctx["name"],
 					),
-					"ports" to listForKV(p("http"), { _, v_ -> obj(
-							"name" to add("port-", strconv.formatInt(v_, 10)),
-							"port" to v_,
-							"targetPort" to v_,
+					"ports" to listForKV(p("http"), { key_, http2 -> obj(
+							"name" to add("port-", strconv.formatInt(http2, 10)),
+							"port" to http2,
+							"targetPort" to http2,
 						) }),
 				),
 			)),
@@ -108,13 +103,13 @@ fun gateway(): String = defineTrait(
 						If(p("gatewayHost").isSet()) to obj(
 							"ingress.controller/host" to p("gatewayHost"),
 						),
-						spread(onlyIf(p("annotations").isSet(), objForKV(p("annotations"), { k, v_ -> obj(
-								key(fmt("{}", k)) to fmt("{}", v_),
+						spread(onlyIf(p("annotations").isSet(), objForKV(p("annotations"), { key_, annotation -> obj(
+								key(fmt("{}", key_)) to fmt("{}", annotation),
 							) }))),
 					),
 					"labels" to obj(
-						spread(onlyIf(p("labels").isSet(), objForKV(p("labels"), { k, v_ -> obj(
-								key(fmt("{}", k)) to fmt("{}", v_),
+						spread(onlyIf(p("labels").isSet(), objForKV(p("labels"), { key_, label -> obj(
+								key(fmt("{}", key_)) to fmt("{}", label),
 							) }))),
 					),
 				),
@@ -138,12 +133,12 @@ fun gateway(): String = defineTrait(
 								"host" to p("domain"),
 							),
 							"http" to obj(
-								"paths" to listForKV(p("http"), { k, v_ -> obj(
-										"path" to k,
+								"paths" to listForKV(p("http"), { key_, http2 -> obj(
+										"path" to key_,
 										"pathType" to p("pathType"),
 										"backend" to backend.with(obj(
 											service_ to serviceName,
-											port to v_,
+											port to http2,
 										)),
 									) }),
 							),
@@ -154,10 +149,15 @@ fun gateway(): String = defineTrait(
 		),
 	),
 	status = obj(
-		Let("ingresses") to listFor(ctx["outputs"], { i -> onlyIf(eq(i["kind"], "Ingress"), onlyIf(eq(i["metadata", "name"], ingressName), i)) }),
-		Let("lbs") to listFor(ingresses, { ig -> onlyIf(ig["status", "loadBalancer", "ingress"].isSet(), thenFor(ig["status", "loadBalancer", "ingress"], { lb -> lb })) }),
-		Let("hosts") to listFor(ingresses, { ig -> onlyIf(ig["spec", "rules"].isSet(), thenFor(ig["spec", "rules"], { r -> onlyIf(r["host"].isSet(), r["host"]) })) }),
+		Let("ingresses") to listFor(ctx["outputs"], { output -> onlyIf(eq(output["kind"], "Ingress"), onlyIf(eq(output["metadata", "name"], ingressName), output)) }),
+		Let("lbs") to listFor(ingresses, { ingress2 -> onlyIf(ingress2["status", "loadBalancer", "ingress"].isSet(), thenFor(ingress2["status", "loadBalancer", "ingress"], { ingress3 -> ingress3 })) }),
+		Let("hosts") to listFor(ingresses, { ingress2 -> onlyIf(ingress2["spec", "rules"].isSet(), thenFor(ingress2["spec", "rules"], { rule -> onlyIf(rule["host"].isSet(), rule["host"]) })) }),
 		"healthy" to gt(len(ingresses), 0),
 		"message" to firstOf(onlyIf(eq(len(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), "'\n")), onlyIf(field(at(lbs, 0), "ip").isSet(), onlyIf(gt(len(hosts), 0), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip")))), onlyIf(field(at(lbs, 0), "ip").isSet(), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), onlyIf(gt(len(hosts), 0), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
+	),
+	podDisruptive = false,
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
 	),
 )

@@ -44,8 +44,8 @@ print(define_trait(
 			"template": {
 				"spec": {
 					"securityContext": {
-						**spread(obj_for_kv(params, lambda k, p_: only_if(p_.value.is_set(), {
-								key(k): p_.value,
+						**spread(obj_for_kv(params, lambda key_, param: only_if(param.value.is_set(), {
+								key(key_): param.value,
 							}))),
 					},
 				},

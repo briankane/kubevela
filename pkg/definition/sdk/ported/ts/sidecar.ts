@@ -110,9 +110,9 @@ console.log(defineTrait({
 		[kind]: "sidecar",
 		[container]: {
 			[If(p.volumes.isSet())]: {
-				volumeMounts: listFor(p.volumes, (v) => ({
-						mountPath: v.path,
-						name: v.name,
+				volumeMounts: listFor(p.volumes, (volume) => ({
+						mountPath: volume.path,
+						name: volume.name,
 					})),
 			},
 			[If(p.livenessProbe.isSet())]: {

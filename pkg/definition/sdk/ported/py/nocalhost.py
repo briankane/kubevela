@@ -32,13 +32,6 @@ print(define_trait(
 	labels={
 		"ui-hidden": "true",
 	},
-	podDisruptive=True,
-	appliesTo=[
-		"deployments.apps",
-		"statefulsets.apps",
-		"daemonsets.apps",
-		"jobs.batch",
-	],
 	params=decl({
 		"port": integer(),
 		"serviceType": string().default("deployment"),
@@ -115,6 +108,13 @@ print(define_trait(
 			}),
 		},
 	},
+	podDisruptive=True,
+	appliesTo=[
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+	],
 	# json.Marshal keeps field order, and a parameter's value arrives in its own order, so each object is spelled out.
 	patch={
 		"metadata": {
@@ -148,9 +148,9 @@ print(define_trait(
 									},
 								},
 								If(p.persistentVolumeDirs.is_set()): {
-									"persistentVolumeDirs": list_for(p.persistentVolumeDirs, lambda v: {
-											"path": v.path,
-											"capacity": v.capacity,
+									"persistentVolumeDirs": list_for(p.persistentVolumeDirs, lambda persistentVolumeDir: {
+											"path": persistentVolumeDir.path,
+											"capacity": persistentVolumeDir.capacity,
 										}),
 								},
 								"command": {
@@ -167,9 +167,9 @@ print(define_trait(
 									"ignoreFilePattern": p.sync.ignoreFilePattern,
 								},
 								If(p.env.is_set()): {
-									"env": list_for(p.env, lambda v: {
-											"name": v.name,
-											"value": v.value,
+									"env": list_for(p.env, lambda env2: {
+											"name": env2.name,
+											"value": env2.value,
 										}),
 								},
 								"portForward": one_of([

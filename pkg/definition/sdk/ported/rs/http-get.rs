@@ -24,6 +24,9 @@ pub fn http_get() -> String {
 			},
 		}.into_value()),
 		description: "GETs a URL. The response is parsed when Content-Type says JSON or YAML; a non-2xx fails the source rather than becoming its value.".into(),
+		params: decl(obj! {
+			"url" => t::string().describe("The URL to GET"),
+		}).into(),
 		schema: obj! {
 			"content" => any_type(),
 			"statusCode" => int_type(),
@@ -32,9 +35,6 @@ pub fn http_get() -> String {
 			"storageTTL" => "5m",
 			"onStaleFailure" => "use-stale",
 		}.into(),
-		params: decl(obj! {
-			"url" => t::string().describe("The URL to GET"),
-		}).into(),
 		run: obj! {
 			res => HTTP_GET.with(obj! {
 				"$params" => obj! {

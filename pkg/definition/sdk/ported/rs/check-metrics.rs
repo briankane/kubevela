@@ -9,7 +9,6 @@ pub fn check_metrics() -> String {
 		name: "check-metrics",
 		imports: vec!["vela/builtin", "vela/metrics"],
 		description: "Verify application's metrics".into(),
-		category: "Application Delivery".into(),
 		labels: obj! {
 			"catalog" => "Delivery",
 		}.into(),
@@ -20,13 +19,14 @@ pub fn check_metrics() -> String {
 			"duration" => t::string().describe("Duration defines the duration of time required for this step to be considered successful.").default("5m").optional(),
 			"failDuration" => t::string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 		}).into(),
+		category: "Application Delivery".into(),
 		run: obj! {
 			"check" => call(METRICS_PROM_CHECK, MetricsPromCheckParams {
 				query: p("query").into(),
 				metric_endpoint: as_val(or_else(p("metricEndpoint"), "http://prometheus-server.o11y-system.svc:9090")),
 				condition: p("condition").into(),
-				duration: as_val(or_else(p("duration"), "5m")),
 				fail_duration: as_val(or_else(p("failDuration"), "2m")),
+				duration: as_val(or_else(p("duration"), "5m")),
 				..Default::default()
 			}),
 			"fail" => obj! {

@@ -12,13 +12,13 @@ pub fn apply_deployment() -> String {
 		imports: vec!["vela/builtin", "vela/kube"],
 		description: "Apply deployment with specified image and cmd.".into(),
 		alias: "".into(),
-		category: "Resource Management".into(),
 		params: decl(obj! {
 			"image" => t::string(),
 			"replicas" => t::int().default(1),
 			"cluster" => t::string().default(""),
 			"cmd" => t::list(t::string()).optional(),
 		}).into(),
+		category: "Resource Management".into(),
 		run: obj! {
 			"output" => call(KUBE_APPLY.of(DeploymentRef), KubeApplyParamsOf::<Deployment> {
 				cluster: p("cluster").into(),

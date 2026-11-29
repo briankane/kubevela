@@ -104,13 +104,6 @@ func Resource() ([]byte, error) {
 			}), sdk.OnlyIf(sdk.Not(onlyOne), both))},
 		},
 		Description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
-		AppliesTo: sdk.Arr{
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-			"cronjobs.batch",
-		},
 		// cpu and memory are optional, so their defaults sit in their types: a default
 		// would set them, and either one set alone patches only itself.
 		Params: sdk.Decl(sdk.Obj{
@@ -125,6 +118,13 @@ func Resource() ([]byte, error) {
 				{"memory", sdk.Marked(sdk.OneOf(quantity).Default("2048Mi")).Usage("Specify the amount of memory for limits")},
 			}).Describe("Specify the resources in limits").Optional()},
 		}),
+		AppliesTo: sdk.Arr{
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+			"cronjobs.batch",
+		},
 		Patch: sdk.Obj{
 			{sdk.If(ctx.Get("output", "spec").IsSet()), sdk.Obj{
 				{sdk.If(ctx.Get("output", "spec", "template").IsSet()), sdk.Obj{

@@ -46,18 +46,18 @@ pub fn topologyspreadconstraints() -> String {
 			"spec" => obj! {
 				"template" => obj! {
 					"spec" => obj! {
-						"topologySpreadConstraints" => list_for(p("constraints"), |v| obj! {
-								"maxSkew" => v.get("maxSkew"),
-								"topologyKey" => v.get("topologyKey"),
-								"whenUnsatisfiable" => v.get("whenUnsatisfiable"),
-								"labelSelector" => v.get("labelSelector"),
+						"topologySpreadConstraints" => list_for(p("constraints"), |constraint| obj! {
+								"maxSkew" => constraint.get("maxSkew"),
+								"topologyKey" => constraint.get("topologyKey"),
+								"whenUnsatisfiable" => constraint.get("whenUnsatisfiable"),
+								"labelSelector" => constraint.get("labelSelector"),
 								..obj_for(arr![
 									"nodeAffinityPolicy",
 									"nodeTaintsPolicy",
 									"minDomains",
 									"matchLabelKeys",
-								], |k| only_if(at(v.clone(), k.clone()).is_set(), obj! {
-										key(k.clone()) => at(v.clone(), k.clone()),
+								], |item| only_if(at(constraint.clone(), item.clone()).is_set(), obj! {
+										key(item.clone()) => at(constraint.clone(), item.clone()),
 									})),
 							}),
 					},

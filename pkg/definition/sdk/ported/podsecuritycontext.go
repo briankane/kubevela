@@ -61,9 +61,9 @@ func Podsecuritycontext() ([]byte, error) {
 				{"template", sdk.Obj{
 					{"spec", sdk.Obj{
 						{"securityContext", sdk.Obj{
-							sdk.Spread(sdk.ObjForKV(params, func(k, p_ sdk.Dyn) any {
-								return sdk.OnlyIf(p_.Get("value").IsSet(), sdk.Obj{
-									{sdk.Key(k), p_.Get("value")},
+							sdk.Spread(sdk.ObjForKV(params, func(key, param sdk.Dyn) any {
+								return sdk.OnlyIf(param.Get("value").IsSet(), sdk.Obj{
+									{sdk.Key(key), param.Get("value")},
 								})
 							})),
 						}},

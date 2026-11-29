@@ -47,88 +47,88 @@ print(define_component(
 	},
 	more={
 		Let("mountsArray"): [
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.pvc.is_set()), list_for(p.volumeMounts.pvc, lambda v: {
-					"mountPath": v.mountPath,
-					If(v.subPath.is_set()): {
-						"subPath": v.subPath,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.pvc.is_set()), list_for(p.volumeMounts.pvc, lambda pvc2: {
+					"mountPath": pvc2.mountPath,
+					If(pvc2.subPath.is_set()): {
+						"subPath": pvc2.subPath,
 					},
-					"name": v.name,
+					"name": pvc2.name,
 				})),
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.configMap.is_set()), list_for(p.volumeMounts.configMap, lambda v: {
-					"mountPath": v.mountPath,
-					If(v.subPath.is_set()): {
-						"subPath": v.subPath,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.configMap.is_set()), list_for(p.volumeMounts.configMap, lambda configMap2: {
+					"mountPath": configMap2.mountPath,
+					If(configMap2.subPath.is_set()): {
+						"subPath": configMap2.subPath,
 					},
-					"name": v.name,
+					"name": configMap2.name,
 				})),
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.secret.is_set()), list_for(p.volumeMounts.secret, lambda v: {
-					"mountPath": v.mountPath,
-					If(v.subPath.is_set()): {
-						"subPath": v.subPath,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.secret.is_set()), list_for(p.volumeMounts.secret, lambda secret2: {
+					"mountPath": secret2.mountPath,
+					If(secret2.subPath.is_set()): {
+						"subPath": secret2.subPath,
 					},
-					"name": v.name,
+					"name": secret2.name,
 				})),
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.emptyDir.is_set()), list_for(p.volumeMounts.emptyDir, lambda v: {
-					"mountPath": v.mountPath,
-					If(v.subPath.is_set()): {
-						"subPath": v.subPath,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.emptyDir.is_set()), list_for(p.volumeMounts.emptyDir, lambda emptyDir2: {
+					"mountPath": emptyDir2.mountPath,
+					If(emptyDir2.subPath.is_set()): {
+						"subPath": emptyDir2.subPath,
 					},
-					"name": v.name,
+					"name": emptyDir2.name,
 				})),
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.hostPath.is_set()), list_for(p.volumeMounts.hostPath, lambda v: {
-					"mountPath": v.mountPath,
-					If(v.subPath.is_set()): {
-						"subPath": v.subPath,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.hostPath.is_set()), list_for(p.volumeMounts.hostPath, lambda hostPath2: {
+					"mountPath": hostPath2.mountPath,
+					If(hostPath2.subPath.is_set()): {
+						"subPath": hostPath2.subPath,
 					},
-					"name": v.name,
+					"name": hostPath2.name,
 				})),
 		],
 		Let("volumesList"): [
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.pvc.is_set()), list_for(p.volumeMounts.pvc, lambda v: {
-					"name": v.name,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.pvc.is_set()), list_for(p.volumeMounts.pvc, lambda pvc2: {
+					"name": pvc2.name,
 					"persistentVolumeClaim": {
-						"claimName": v.claimName,
+						"claimName": pvc2.claimName,
 					},
 				})),
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.configMap.is_set()), list_for(p.volumeMounts.configMap, lambda v: {
-					"name": v.name,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.configMap.is_set()), list_for(p.volumeMounts.configMap, lambda configMap2: {
+					"name": configMap2.name,
 					"configMap": {
-						"defaultMode": v.defaultMode,
-						"name": v.cmName,
-						If(v.items.is_set()): {
-							"items": v.items,
+						"defaultMode": configMap2.defaultMode,
+						"name": configMap2.cmName,
+						If(configMap2.items.is_set()): {
+							"items": configMap2.items,
 						},
 					},
 				})),
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.secret.is_set()), list_for(p.volumeMounts.secret, lambda v: {
-					"name": v.name,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.secret.is_set()), list_for(p.volumeMounts.secret, lambda secret2: {
+					"name": secret2.name,
 					"secret": {
-						"defaultMode": v.defaultMode,
-						"secretName": v.secretName,
-						If(v.items.is_set()): {
-							"items": v.items,
+						"defaultMode": secret2.defaultMode,
+						"secretName": secret2.secretName,
+						If(secret2.items.is_set()): {
+							"items": secret2.items,
 						},
 					},
 				})),
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.emptyDir.is_set()), list_for(p.volumeMounts.emptyDir, lambda v: {
-					"name": v.name,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.emptyDir.is_set()), list_for(p.volumeMounts.emptyDir, lambda emptyDir2: {
+					"name": emptyDir2.name,
 					"emptyDir": {
-						"medium": v.medium,
+						"medium": emptyDir2.medium,
 					},
 				})),
-			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.hostPath.is_set()), list_for(p.volumeMounts.hostPath, lambda v: {
-					"name": v.name,
+			only_if(and_(p.volumeMounts.is_set(), p.volumeMounts.hostPath.is_set()), list_for(p.volumeMounts.hostPath, lambda hostPath2: {
+					"name": hostPath2.name,
 					"hostPath": {
-						"path": v.path,
+						"path": hostPath2.path,
 					},
 				})),
 		],
-		Let("deDupVolumesArray"): list_for(list_for_kv(volumesList, lambda i, vi: {
-				**spread(obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
+		Let("deDupVolumesArray"): list_for(list_for_kv(volumesList, lambda key_, volumesList2: {
+				**spread(obj_for_kv(volumesList, lambda key2, volumesList3: only_if(and_(lt(key2, key_), eq(volumesList2.name, volumesList3.name)), {
 						ignore: True,
 					}))),
-				**spread(vi),
-			}), lambda val: only_if(val["_ignore"].is_unset(), val)),
+				**spread(volumesList2),
+			}), lambda item: only_if(item["_ignore"].is_unset(), item)),
 	},
 	description="Describes long-running, scalable, containerized services that running at backend. They do NOT have network endpoint to receive external network traffic.",
 	labels={
@@ -295,9 +295,9 @@ print(define_component(
 									},
 								},
 								If(and_(p.volumes.is_set(), p.volumeMounts.is_unset())): {
-									"volumeMounts": list_for(p.volumes, lambda v: {
-											"mountPath": v.mountPath,
-											"name": v.name,
+									"volumeMounts": list_for(p.volumes, lambda volume: {
+											"mountPath": volume.mountPath,
+											"name": volume.name,
 										}),
 								},
 								If(p.volumeMounts.is_set()): {
@@ -312,39 +312,39 @@ print(define_component(
 							},
 						],
 						If(p.imagePullSecrets.is_set()): {
-							"imagePullSecrets": list_for(p.imagePullSecrets, lambda v: {
-									"name": v,
+							"imagePullSecrets": list_for(p.imagePullSecrets, lambda imagePullSecret: {
+									"name": imagePullSecret,
 								}),
 						},
 						If(and_(p.volumes.is_set(), p.volumeMounts.is_unset())): {
-							"volumes": list_for(p.volumes, lambda v: {
-									"name": v.name,
-									If(eq(v.type, "pvc")): {
+							"volumes": list_for(p.volumes, lambda volume: {
+									"name": volume.name,
+									If(eq(volume.type, "pvc")): {
 										"persistentVolumeClaim": {
-											"claimName": v.claimName,
+											"claimName": volume.claimName,
 										},
 									},
-									If(eq(v.type, "configMap")): {
+									If(eq(volume.type, "configMap")): {
 										"configMap": {
-											"defaultMode": v.defaultMode,
-											"name": v.cmName,
-											If(v.items.is_set()): {
-												"items": v.items,
+											"defaultMode": volume.defaultMode,
+											"name": volume.cmName,
+											If(volume.items.is_set()): {
+												"items": volume.items,
 											},
 										},
 									},
-									If(eq(v.type, "secret")): {
+									If(eq(volume.type, "secret")): {
 										"secret": {
-											"defaultMode": v.defaultMode,
-											"secretName": v.secretName,
-											If(v.items.is_set()): {
-												"items": v.items,
+											"defaultMode": volume.defaultMode,
+											"secretName": volume.secretName,
+											If(volume.items.is_set()): {
+												"items": volume.items,
 											},
 										},
 									},
-									If(eq(v.type, "emptyDir")): {
+									If(eq(volume.type, "emptyDir")): {
 										"emptyDir": {
-											"medium": v.medium,
+											"medium": volume.medium,
 										},
 									},
 								}),

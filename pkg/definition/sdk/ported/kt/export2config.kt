@@ -18,7 +18,6 @@ fun export2config(): String = defineWorkflowStep(
 		)),
 	),
 	description = "Export data to specified Kubernetes ConfigMap in your workflow.",
-	category = "Resource Management",
 	params = decl(obj(
 		"configName" to t.string().describe("Specify the name of the config map"),
 		"namespace" to t.string().describe("Specify the namespace of the config map").optional(),
@@ -27,8 +26,10 @@ fun export2config(): String = defineWorkflowStep(
 			"description" to "Specify the cluster of the config map",
 		)),
 	)),
+	category = "Resource Management",
 	run = obj(
 		"apply" to call(KubeApply.of(::ConfigMapRef), KubeApplyParamsOf<ConfigMap>(
+			cluster = p("cluster"),
 			value = As<ConfigMap>(configMap(obj(
 				"metadata" to obj(
 					"namespace" to stringType.default(ctx["namespace"]),
@@ -39,7 +40,6 @@ fun export2config(): String = defineWorkflowStep(
 				),
 				"data" to p("data"),
 			))),
-			cluster = p("cluster"),
 		)),
 	),
 )

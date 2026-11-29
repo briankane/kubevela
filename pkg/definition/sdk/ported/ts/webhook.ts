@@ -88,7 +88,6 @@ console.log(defineWorkflowStep({
 		},
 	},
 	description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
-	category: "External Intergration",
 	params: decl({
 		"url": paramOf(oneOf(closed({
 	value: stringType,
@@ -98,6 +97,7 @@ console.log(defineWorkflowStep({
 		"data": paramOf(objectType).describe("Specify the data you want to send").optional(),
 		"timeout": requestTimeout,
 	}),
+	category: "External Intergration",
 	run: {
 		[If(and(p.url.value.isUnset(), p.url.secretRef.isUnset()))]: {
 			validateParams: call(builtin.Fail, {

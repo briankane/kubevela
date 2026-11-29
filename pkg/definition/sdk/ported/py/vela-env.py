@@ -14,6 +14,8 @@ print(define_source(
 	"vela-env",
 	imports=["vela/kube"],
 	description="The KubeVela environment an Application is deployed into - its name, namespace, whether the namespace is a managed env, and the labels and annotations a platform keeps there. Reads the Application's own namespace only.",
+	params=decl({
+	}),
 	schema={
 		"name": string_type,
 		"namespace": string_type,
@@ -25,8 +27,6 @@ print(define_source(
 		"storageTTL": "5m",
 		"onStaleFailure": "use-stale",
 	},
-	params=decl({
-	}),
 	run={
 		ns: call(KubeGet, KubeGetParams(
 			resource=namespace({

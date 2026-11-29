@@ -54,7 +54,6 @@ print(define_workflow_step(
 		)),
 	},
 	description="Run a vela command",
-	category="Scripts \u0026 Commands",
 	params=decl({
 		"command": list_of(string()).describe("Specify the vela command"),
 		"image": string().describe("Specify the image").default("oamdev/vela-cli:v1.12.0-alpha.2"),
@@ -80,51 +79,52 @@ print(define_workflow_step(
 	})).usage("Declare host path type storage"),
 }).optional(),
 	}),
+	category="Scripts \u0026 Commands",
 	run={
 		Let("secrets"): [
-			only_if(p.storage.is_set(), only_if(p.storage.secret.is_set(), list_for(p.storage.secret, lambda v: v))),
+			only_if(p.storage.is_set(), only_if(p.storage.secret.is_set(), list_for(p.storage.secret, lambda secret2: secret2))),
 		],
 		Let("hostPaths"): [
-			only_if(p.storage.is_set(), only_if(p.storage.hostPath.is_set(), list_for(p.storage.hostPath, lambda v: v))),
+			only_if(p.storage.is_set(), only_if(p.storage.hostPath.is_set(), list_for(p.storage.hostPath, lambda hostPath2: hostPath2))),
 		],
 		"mountsArray": [
-			list_for(secrets, lambda v: {
-					"name": add("secret-", v.name),
-					"mountPath": v.mountPath,
-					If(v.subPath.is_set()): {
-						"subPath": v.subPath,
+			list_for(secrets, lambda secret2: {
+					"name": add("secret-", secret2.name),
+					"mountPath": secret2.mountPath,
+					If(secret2.subPath.is_set()): {
+						"subPath": secret2.subPath,
 					},
 				}),
-			list_for(hostPaths, lambda v: {
-					"name": add("hostpath-", v.name),
-					"mountPath": v.mountPath,
+			list_for(hostPaths, lambda hostPath2: {
+					"name": add("hostpath-", hostPath2.name),
+					"mountPath": hostPath2.mountPath,
 				}),
 		],
 		"volumesList": [
-			list_for(secrets, lambda v: {
-					"name": add("secret-", v.name),
+			list_for(secrets, lambda secret2: {
+					"name": add("secret-", secret2.name),
 					"secret": {
-						"defaultMode": v.defaultMode,
-						"secretName": v.secretName,
-						If(v.items.is_set()): {
-							"items": v.items,
+						"defaultMode": secret2.defaultMode,
+						"secretName": secret2.secretName,
+						If(secret2.items.is_set()): {
+							"items": secret2.items,
 						},
 					},
 				}),
-			list_for(hostPaths, lambda v: {
-					"name": add("hostpath-", v.name),
+			list_for(hostPaths, lambda hostPath2: {
+					"name": add("hostpath-", hostPath2.name),
 					"hostPath": {
-						"path": v.path,
-						"type": v.type,
+						"path": hostPath2.path,
+						"type": hostPath2.type,
 					},
 				}),
 		],
-		"deDupVolumesArray": list_for(list_for_kv(volumesList, lambda i, vi: {
-				**spread(obj_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vi.name, vj.name)), {
+		"deDupVolumesArray": list_for(list_for_kv(volumesList, lambda key_, volumesList2: {
+				**spread(obj_for_kv(volumesList, lambda key2, volumesList3: only_if(and_(lt(key2, key_), eq(volumesList2.name, volumesList3.name)), {
 						ignore: True,
 					}))),
-				**spread(vi),
-			}), lambda val: only_if(val["_ignore"].is_unset(), val)),
+				**spread(volumesList2),
+			}), lambda item: only_if(item["_ignore"].is_unset(), item)),
 		# The Job runs as this account in the Application's namespace. Without it the Job creates no
 		# pod and never finishes, so the step fails at once instead. Any other read error (a requester
 		# who may not get service accounts) leaves the check to the Job itself.

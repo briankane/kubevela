@@ -27,8 +27,8 @@ func StepGroup() ([]byte, error) {
 	return sdk.WorkflowStepDefinition{
 		Name:        "step-group",
 		Description: "A special step that you can declare 'subSteps' in it, 'subSteps' is an array containing any step type whose valid parameters do not include the `step-group` step type itself. The sub steps were executed in parallel.",
-		Category:    "Process Control",
 		Params:      sdk.Decl(sdk.Obj{}),
+		Category:    "Process Control",
 		// The engine runs the sub steps; nop keeps the template from being empty, which is invalid.
 		Run: sdk.Obj{
 			{"nop", sdk.Obj{}},

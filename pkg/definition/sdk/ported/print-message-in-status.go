@@ -28,10 +28,10 @@ func PrintMessageInStatus() ([]byte, error) {
 		Name:        "print-message-in-status",
 		Imports:     []string{"vela/builtin"},
 		Description: "print message in workflow step status",
-		Category:    "Process Control",
 		Params: sdk.Decl(sdk.Obj{
 			{"message", sdk.String()},
 		}),
+		Category: "Process Control",
 		Run: sdk.Obj{
 			{"msg", sdk.Call(sdk.BuiltinMessage, sdk.BuiltinMessageParams{
 				Message: sdk.As[string](sdk.P("message")),

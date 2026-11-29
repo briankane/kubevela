@@ -103,7 +103,6 @@ func Webhook() ([]byte, error) {
 			}},
 		},
 		Description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.",
-		Category:    "External Intergration",
 		Params: sdk.Decl(sdk.Obj{
 			{"url", sdk.ParamOf(sdk.OneOf(sdk.Closed(sdk.Obj{
 				{"value", sdk.StringType},
@@ -113,6 +112,7 @@ func Webhook() ([]byte, error) {
 			{"data", sdk.ParamOf(sdk.ObjectType).Describe("Specify the data you want to send").Optional()},
 			{"timeout", requestTimeout},
 		}),
+		Category: "External Intergration",
 		Run: sdk.Obj{
 			{sdk.If(sdk.And(sdk.P("url").Get("value").IsUnset(), sdk.P("url").Get("secretRef").IsUnset())), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{

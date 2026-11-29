@@ -83,13 +83,6 @@ pub fn resource() -> String {
 			}), only_if(not(onlyOne.clone()), both.clone())),
 		},
 		description: "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'".into(),
-		applies_to: arr![
-			"deployments.apps",
-			"statefulsets.apps",
-			"daemonsets.apps",
-			"jobs.batch",
-			"cronjobs.batch",
-		].into(),
 		// cpu and memory are optional, so their defaults sit in their types: a default
 		// would set them, and either one set alone patches only itself.
 		params: decl(obj! {
@@ -104,6 +97,13 @@ pub fn resource() -> String {
 			"memory" => marked(one_of!(quantity.clone()).default("2048Mi")).usage("Specify the amount of memory for limits"),
 		}).describe("Specify the resources in limits").optional(),
 		}).into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+			"jobs.batch",
+			"cronjobs.batch",
+		].into(),
 		patch: obj! {
 			If(ctx().get(["output", "spec"]).is_set()) => obj! {
 				If(ctx().get(["output", "spec", "template"]).is_set()) => obj! {

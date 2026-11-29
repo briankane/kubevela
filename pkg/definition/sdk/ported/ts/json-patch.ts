@@ -11,13 +11,13 @@ console.log(defineTrait({
 	labels: {
 		"ui-hidden": "true",
 	},
+	params: decl({
+		"operations": paramOf(listType(objectType)),
+	}),
 	podDisruptive: true,
 	appliesTo: [
 		"*",
 	],
-	params: decl({
-		"operations": paramOf(listType(objectType)),
-	}),
 	patch: marked({
 		operations: p.operations,
 	}).patchStrategy("jsonPatch"),

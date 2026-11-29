@@ -14,11 +14,11 @@ print(define_workflow_step(
 	"clean-jobs",
 	imports=["vela/kube"],
 	description="clean applied jobs in the cluster",
-	category="Resource Management",
 	params=decl({
 		"labelselector": param_of(object_type).optional(),
 		"namespace": string().default(ctx.namespace),
 	}),
+	category="Resource Management",
 	run={
 		# Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 		Let("targetNamespace"): fmt("{}", p.namespace),

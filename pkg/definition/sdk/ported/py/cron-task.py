@@ -41,61 +41,61 @@ print(define_component(
 				"secret",
 				"emptyDir",
 				"hostPath",
-			], lambda kind: only_if(vm.is_set(), only_if(at(vm, kind).is_set(), then_for(at(vm, kind), lambda v: {
-						"mountPath": v.mountPath,
-						If(v.subPath.is_set()): {
-							"subPath": v.subPath,
+			], lambda item: only_if(vm.is_set(), only_if(at(vm, item).is_set(), then_for(at(vm, item), lambda item2: {
+						"mountPath": item2.mountPath,
+						If(item2.subPath.is_set()): {
+							"subPath": item2.subPath,
 						},
-						If(v.readOnly.is_set()): {
-							"readOnly": v.readOnly,
+						If(item2.readOnly.is_set()): {
+							"readOnly": item2.readOnly,
 						},
-						If(v.mountPropagation.is_set()): {
-							"mountPropagation": v.mountPropagation,
+						If(item2.mountPropagation.is_set()): {
+							"mountPropagation": item2.mountPropagation,
 						},
-						"name": v.name,
+						"name": item2.name,
 					})))),
 			Let("volumesList"): [
-				only_if(vm.is_set(), only_if(vm.pvc.is_set(), list_for(vm.pvc, lambda v: {
-						"name": v.name,
+				only_if(vm.is_set(), only_if(vm.pvc.is_set(), list_for(vm.pvc, lambda pvc2: {
+						"name": pvc2.name,
 						"persistentVolumeClaim": {
-							"claimName": v.claimName,
+							"claimName": pvc2.claimName,
 						},
 					}))),
-				only_if(vm.is_set(), only_if(vm.configMap.is_set(), list_for(vm.configMap, lambda v: {
-						"name": v.name,
+				only_if(vm.is_set(), only_if(vm.configMap.is_set(), list_for(vm.configMap, lambda configMap2: {
+						"name": configMap2.name,
 						"configMap": {
-							"defaultMode": v.defaultMode,
-							"name": v.cmName,
-							If(v.items.is_set()): {
-								"items": v.items,
+							"defaultMode": configMap2.defaultMode,
+							"name": configMap2.cmName,
+							If(configMap2.items.is_set()): {
+								"items": configMap2.items,
 							},
 						},
 					}))),
-				only_if(vm.is_set(), only_if(vm.secret.is_set(), list_for(vm.secret, lambda v: {
-						"name": v.name,
+				only_if(vm.is_set(), only_if(vm.secret.is_set(), list_for(vm.secret, lambda secret2: {
+						"name": secret2.name,
 						"secret": {
-							"defaultMode": v.defaultMode,
-							"secretName": v.secretName,
-							If(v.items.is_set()): {
-								"items": v.items,
+							"defaultMode": secret2.defaultMode,
+							"secretName": secret2.secretName,
+							If(secret2.items.is_set()): {
+								"items": secret2.items,
 							},
 						},
 					}))),
-				only_if(vm.is_set(), only_if(vm.emptyDir.is_set(), list_for(vm.emptyDir, lambda v: {
-						"name": v.name,
+				only_if(vm.is_set(), only_if(vm.emptyDir.is_set(), list_for(vm.emptyDir, lambda emptyDir2: {
+						"name": emptyDir2.name,
 						"emptyDir": {
-							"medium": v.medium,
+							"medium": emptyDir2.medium,
 						},
 					}))),
-				only_if(vm.is_set(), only_if(vm.hostPath.is_set(), list_for(vm.hostPath, lambda v: {
-						"name": v.name,
+				only_if(vm.is_set(), only_if(vm.hostPath.is_set(), list_for(vm.hostPath, lambda hostPath2: {
+						"name": hostPath2.name,
 						"hostPath": {
-							"path": v.path,
+							"path": hostPath2.path,
 						},
 					}))),
 			],
 			# The first volume of each name wins.
-			Let("podVolumes"): list_for_kv(volumesList, lambda i, vi: only_if(eq(len_(list_for_kv(volumesList, lambda j, vj: only_if(and_(lt(j, i), eq(vj.name, vi.name)), vj))), 0), vi)),
+			Let("podVolumes"): list_for_kv(volumesList, lambda key_, volumesList2: only_if(eq(len_(list_for_kv(volumesList, lambda key2, volumesList3: only_if(and_(lt(key2, key_), eq(volumesList3.name, volumesList2.name)), volumesList3))), 0), volumesList2)),
 			Let("legacy"): and_(p.volumes.is_set(), p.volumeMounts.is_unset()),
 			pod_: {
 				"metadata": {
@@ -145,9 +145,9 @@ print(define_component(
 								},
 							},
 							If(legacy): {
-								"volumeMounts": list_for(p.volumes, lambda v: {
-										"mountPath": v.mountPath,
-										"name": v.name,
+								"volumeMounts": list_for(p.volumes, lambda volume: {
+										"mountPath": volume.mountPath,
+										"name": volume.name,
 									}),
 							},
 							If(p.volumeMounts.is_set()): {
@@ -162,39 +162,39 @@ print(define_component(
 						},
 					],
 					If(p.imagePullSecrets.is_set()): {
-						"imagePullSecrets": list_for(p.imagePullSecrets, lambda v: {
-								"name": v,
+						"imagePullSecrets": list_for(p.imagePullSecrets, lambda imagePullSecret: {
+								"name": imagePullSecret,
 							}),
 					},
 					If(legacy): {
-						"volumes": list_for(p.volumes, lambda v: {
-								"name": v.name,
-								If(eq(v.type, "pvc")): {
+						"volumes": list_for(p.volumes, lambda volume: {
+								"name": volume.name,
+								If(eq(volume.type, "pvc")): {
 									"persistentVolumeClaim": {
-										"claimName": v.claimName,
+										"claimName": volume.claimName,
 									},
 								},
-								If(eq(v.type, "configMap")): {
+								If(eq(volume.type, "configMap")): {
 									"configMap": {
-										"defaultMode": v.defaultMode,
-										"name": v.cmName,
-										If(v.items.is_set()): {
-											"items": v.items,
+										"defaultMode": volume.defaultMode,
+										"name": volume.cmName,
+										If(volume.items.is_set()): {
+											"items": volume.items,
 										},
 									},
 								},
-								If(eq(v.type, "secret")): {
+								If(eq(volume.type, "secret")): {
 									"secret": {
-										"defaultMode": v.defaultMode,
-										"secretName": v.secretName,
-										If(v.items.is_set()): {
-											"items": v.items,
+										"defaultMode": volume.defaultMode,
+										"secretName": volume.secretName,
+										If(volume.items.is_set()): {
+											"items": volume.items,
 										},
 									},
 								},
-								If(eq(v.type, "emptyDir")): {
+								If(eq(volume.type, "emptyDir")): {
 									"emptyDir": {
-										"medium": v.medium,
+										"medium": volume.medium,
 									},
 								},
 							}),
@@ -370,14 +370,32 @@ print(define_component(
 			"spec": {
 				"restartPolicy": p.restart,
 				If(p.hostAliases.is_set()): {
-					"hostAliases": list_for(p.hostAliases, lambda v: {
-							"ip": v.ip,
-							"hostnames": v.hostnames,
+					"hostAliases": list_for(p.hostAliases, lambda hostAliase: {
+							"ip": hostAliase.ip,
+							"hostnames": hostAliase.hostnames,
 						}),
 				},
 			},
 		},
 	},
+	description="Describes cron jobs that run code or a script to completion.",
+	params=decl({
+		"schedule": string().describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron"),
+		"startingDeadlineSeconds": integer().describe("Specify deadline in seconds for starting the job if it misses scheduled").optional(),
+		"suspend": boolean().describe("suspend subsequent executions").default(False),
+		"concurrencyPolicy": enum("Allow", "Forbid", "Replace").describe("Specifies how to treat concurrent executions of a Job").default("Allow"),
+		"successfulJobsHistoryLimit": integer().describe("The number of successful finished jobs to retain").default(3),
+		"failedJobsHistoryLimit": integer().describe("The number of failed finished jobs to retain").default(1),
+		"count": integer().describe("Specify number of tasks to run in parallel").default(1).short("c"),
+		"restart": string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
+		"volumeMounts": param_of(volumeMounts).optional(),
+		"hostAliases": param_of(hostAliases).describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
+		"ttlSecondsAfterFinished": integer().describe("Limits the lifetime of a Job that has finished").optional(),
+		"activeDeadlineSeconds": integer().describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").optional(),
+		"backoffLimit": integer().describe("The number of retries before marking this job failed").default(6),
+		"livenessProbe": param_of(healthProbe).optional(),
+		"readinessProbe": param_of(healthProbe).optional(),
+	}),
 	# The resource is a CronJob, checked field by field.
 	workload={
 		"resource": K8sCronJob.with_({
@@ -416,22 +434,4 @@ print(define_component(
 		}),
 		"type": "autodetects.core.oam.dev",
 	},
-	description="Describes cron jobs that run code or a script to completion.",
-	params=decl({
-		"schedule": string().describe("Specify the schedule in Cron format, see https://en.wikipedia.org/wiki/Cron"),
-		"startingDeadlineSeconds": integer().describe("Specify deadline in seconds for starting the job if it misses scheduled").optional(),
-		"suspend": boolean().describe("suspend subsequent executions").default(False),
-		"concurrencyPolicy": enum("Allow", "Forbid", "Replace").describe("Specifies how to treat concurrent executions of a Job").default("Allow"),
-		"successfulJobsHistoryLimit": integer().describe("The number of successful finished jobs to retain").default(3),
-		"failedJobsHistoryLimit": integer().describe("The number of failed finished jobs to retain").default(1),
-		"count": integer().describe("Specify number of tasks to run in parallel").default(1).short("c"),
-		"restart": string().describe("Define the job restart policy, the value can only be Never or OnFailure. By default, it's Never.").default("Never"),
-		"volumeMounts": param_of(volumeMounts).optional(),
-		"hostAliases": param_of(hostAliases).describe("An optional list of hosts and IPs that will be injected into the pod's hosts file").optional(),
-		"ttlSecondsAfterFinished": integer().describe("Limits the lifetime of a Job that has finished").optional(),
-		"activeDeadlineSeconds": integer().describe("The duration in seconds relative to the startTime that the job may be continuously active before the system tries to terminate it").optional(),
-		"backoffLimit": integer().describe("The number of retries before marking this job failed").default(6),
-		"livenessProbe": param_of(healthProbe).optional(),
-		"readinessProbe": param_of(healthProbe).optional(),
-	}),
 ))

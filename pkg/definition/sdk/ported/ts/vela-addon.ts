@@ -28,16 +28,16 @@ console.log(defineSource({
 	},
 	with: [liveStatus],
 	description: "Whether a KubeVela addon is installed and running, and the name and namespace of the Application it built - chain into vela-app for the detail.",
+	params: decl({
+		"name": t.string().describe("Name of the addon, as `vela addon list` reports it"),
+		"namespace": t.string().describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").default("vela-system"),
+	}),
 	schema: {
 		installed: boolType,
 		running: boolType,
 		app: stringType,
 		namespace: stringType,
 	},
-	params: decl({
-		"name": t.string().describe("Name of the addon, as `vela addon list` reports it"),
-		"namespace": t.string().describe("Namespace addon Applications are installed into. Set it where the chart was installed with a non-default systemDefinitionNamespace.").default("vela-system"),
-	}),
 	run: {
 		// interpolated, so the parameter's default is settled before it meets kube.#List's own default for filter.namespace
 		[addonNamespace]: fmt`${p.namespace}`,

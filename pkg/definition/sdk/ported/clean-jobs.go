@@ -30,11 +30,11 @@ func CleanJobs() ([]byte, error) {
 		Name:        "clean-jobs",
 		Imports:     []string{"vela/kube"},
 		Description: "clean applied jobs in the cluster",
-		Category:    "Resource Management",
 		Params: sdk.Decl(sdk.Obj{
 			{"labelselector", sdk.ParamOf(sdk.ObjectType).Optional()},
 			{"namespace", sdk.String().DefaultFrom(ctx.Get("namespace"))},
 		}),
+		Category: "Resource Management",
 		Run: sdk.Obj{
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
 			{sdk.Let("targetNamespace"), sdk.Fmt("%v", sdk.P("namespace"))},
