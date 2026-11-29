@@ -357,3 +357,4 @@ This subsumes the current workaround of maintaining manual RBAC groups per defin
 | KEP-2.22 | Multi-Instance Addons | Medium | [2.22-multi-instance-addons/README.md](2.22-multi-instance-addons/README.md) |
 | KEP-2.23 | Plugin Extension Points | High | [2.23-plugins/README.md](2.23-plugins/README.md) |
 | KEP-2.24 | Component Configuration & Policies as Transforms | High | [2.24-component-config-policies/README.md](2.24-component-config-policies/README.md) |
+| KEP-2.33 | Addons Conditioned on Their Parameters | Medium | [2.33-conditional-addons/README.md](2.33-conditional-addons/README.md) |
