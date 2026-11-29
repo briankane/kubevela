@@ -18,6 +18,7 @@ package crate
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
@@ -430,18 +433,22 @@ func decodeAuxiliaryFile(name string, data []byte) ([]map[string]interface{}, er
 }
 
 // decodeYAMLDocuments splits data on YAML document boundaries and unmarshals
-// each into a generic map, skipping empty documents (a leading or trailing
+// each into a generic map, integers as int64, skipping empty documents (a leading or trailing
 // "---" produces one). This is what lets one auxiliary file hold several
 // objects, the same way a plain Kubernetes manifest can.
 func decodeYAMLDocuments(data []byte) ([]map[string]interface{}, error) {
 	decoder := k8syaml.NewYAMLOrJSONDecoder(bytes.NewReader(data), len(data))
 	var docs []map[string]interface{}
 	for {
-		var raw map[string]interface{}
-		if err := decoder.Decode(&raw); err != nil {
+		var js json.RawMessage
+		if err := decoder.Decode(&js); err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
+			return nil, err
+		}
+		var raw map[string]interface{}
+		if err := utiljson.Unmarshal(js, &raw); err != nil {
 			return nil, err
 		}
 		if len(raw) == 0 {
@@ -469,9 +476,15 @@ func decodeCUEObject(data []byte) (map[string]interface{}, error) {
 	return obj, nil
 }
 
+// unmarshalYAML reads an object as the API server would: integers as int64,
+// so one past what a float holds is kept.
 func unmarshalYAML(data []byte) (map[string]interface{}, error) {
+	js, err := yaml.YAMLToJSON(data)
+	if err != nil {
+		return nil, err
+	}
 	obj := map[string]interface{}{}
-	if err := yaml.Unmarshal(data, &obj); err != nil {
+	if err := utiljson.Unmarshal(js, &obj); err != nil {
 		return nil, err
 	}
 	return obj, nil

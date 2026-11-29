@@ -124,13 +124,24 @@ func legacySource(file string, data []byte, warnings *[]string) (string, error) 
 		return "", err
 	}
 	def := &definition.Definition{Unstructured: unstructured.Unstructured{Object: obj}}
-	for what, kv := range map[string]map[string]string{"annotation": def.GetAnnotations(), "label": def.GetLabels()} {
+	carried := func(what string, kv map[string]string) map[string]string {
+		out := map[string]string{}
 		for _, k := range sortedKeys(kv) {
-			if k != definition.DescriptionKey && k != definition.AliasKey && !strings.HasPrefix(k, definition.UserPrefix) {
-				*warnings = append(*warnings, fmt.Sprintf("%s: %s %s is not carried: a definition carries its description, alias and %s metadata", file, what, k, definition.UserPrefix))
+			switch {
+			case k == definition.DescriptionKey || k == definition.AliasKey || strings.HasPrefix(k, definition.UserPrefix):
+				out[k] = kv[k]
+			case strings.Contains(k, "oam.dev"):
+				// The legacy header holds a key naming oam.dev as it is, and
+				// ToCUEString writes a user key into it without its prefix.
+				out[definition.UserPrefix+k] = kv[k]
+			default:
+				*warnings = append(*warnings, fmt.Sprintf("%s: %s %s is not carried: a definition carries its description, alias, %s keys and keys naming oam.dev", file, what, k, definition.UserPrefix))
 			}
 		}
+		return out
 	}
+	def.SetAnnotations(carried("annotation", def.GetAnnotations()))
+	def.SetLabels(carried("label", def.GetLabels()))
 	return def.ToCUEString()
 }
 

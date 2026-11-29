@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 	pathpkg "path"
 	"strings"
 	"unicode"
@@ -210,7 +211,7 @@ func ReadDocumentFS(fsys fs.FS) (*Crate, error) {
 // cluster.
 func ReadDocument(data []byte) (*Crate, error) {
 	var doc Document
-	if err := json.Unmarshal(data, &doc); err != nil {
+	if err := utiljson.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("read %s: %w", DocumentFileName, err)
 	}
 	if err := validateCrateName(doc.Crate, DocumentFileName); err != nil {
@@ -224,6 +225,11 @@ func ReadDocument(data []byte) (*Crate, error) {
 	}
 	if err := documentPlacement(doc.Placement, DocumentFileName); err != nil {
 		return nil, err
+	}
+	for i, obj := range doc.Auxiliary {
+		if err := checkObjectPlacement(obj, fmt.Sprintf("%s: auxiliary[%d]", DocumentFileName, i)); err != nil {
+			return nil, err
+		}
 	}
 	out := &Crate{
 		Name:        doc.Crate,
@@ -273,6 +279,11 @@ func ReadDocument(data []byte) (*Crate, error) {
 		}
 		if err := documentPlacement(l.Placement, where); err != nil {
 			return nil, err
+		}
+		for i, obj := range l.Resources {
+			if err := checkObjectPlacement(obj, fmt.Sprintf("%s: resources[%d]", where, i)); err != nil {
+				return nil, err
+			}
 		}
 		line := Line{APIVersion: l.APIVersion, Enabled: l.Enabled == nil || *l.Enabled, Placement: l.Placement}
 		line.Auxiliary = append(append(line.Auxiliary, pkgObjs[l.APIVersion]...), l.Resources...)
@@ -358,8 +369,12 @@ func definitionMember(raw json.RawMessage, name string, compile structured.Compi
 	if err != nil {
 		return nil, "", err
 	}
-	spec, _, err := structured.Read(src, compile)
+	spec, ok, err := structured.Read(src, compile)
 	switch {
+	case err == nil && !ok:
+		return nil, "", fmt.Errorf("is not a definition: a definition is one field, name: definition.#Role & {...}")
+	case err == nil && spec.Name == "":
+		return nil, "", fmt.Errorf("a definition needs a name")
 	case err == nil:
 		d := &v2alpha1.Definition{
 			TypeMeta:   metav1.TypeMeta{APIVersion: v2alpha1.SchemeGroupVersion.String(), Kind: v2alpha1.DefinitionKind},
@@ -432,6 +447,9 @@ func definitionSource(raw json.RawMessage, name string) (string, structured.Docu
 	var head structured.Document
 	if err := json.Unmarshal(raw, &head); err != nil {
 		return "", head, err
+	}
+	if head.Name == "" {
+		return "", head, fmt.Errorf("%s: a definition needs a name", head.Kind)
 	}
 	src, err := structured.FromJSON(raw)
 	if err != nil {
