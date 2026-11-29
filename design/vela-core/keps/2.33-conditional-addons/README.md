@@ -355,22 +355,22 @@ Two smaller ties. KEP-2.20 says `crates/_imports.cue`'s `enabled` may read `para
 open question 4 (a missing required crate: refuse or install) has a precedent here: addons install what applies, and
 refuse what can't be found.
 
+## Decisions
+
+| Question | Decision |
+| --- | --- |
+| Where conditional requirements go | A sibling `system.conditional` list, so older vela still reads `system.vela` and refuses the addon cleanly. #7778 updated to match. |
+| An unset optional parameter | Makes the condition false; typos are caught by the declared-path check. |
+| Release | 1.13. The catalog keeps `hack/addon-optional` until it ships. |
+| The `installDependency` early return | Filed as its own bug, #7783, to fix ahead of this KEP. |
+
 ## Open Questions
 
-1. **`system.conditional` or #7778's list under `kubernetes`?** The KEP recommends the sibling key, so older vela can
-   still read the floor and refuse with its message. The list reads better but makes older vela fail to read the addon
-   at all.
-2. **Unset optional parameters make a condition false.** The alternative is an error, which forces authors into
-   `(parameter.x & true) != _|_` because CUE's `&&` doesn't short-circuit. The KEP takes false, with typos caught by
-   the declared-path check.
-3. **Pruning an in-use definition: refuse (recommended), or keep it and warn?** Keeping leaves a definition the
+1. **Pruning an in-use definition: refuse (recommended), or keep it and warn?** Keeping leaves a definition the
    addon's parameters say shouldn't exist, but never breaks an Application on upgrade.
-4. **Requirements that aren't addons.** `installWith=argo` needs Argo CD, often installed outside KubeVela, and the
+2. **Requirements that aren't addons.** `installWith=argo` needs Argo CD, often installed outside KubeVela, and the
    KServe LLM path needs any Gateway API implementation. A `system.apis` entry (an API group and kind that must be
    served, read from discovery as the Kubernetes version is) would cover both under the same `if`. In this KEP or
    after?
-5. **`godef/` modules and inline `crates/`.** A Go definition module is compiled whole. Conditions on its output, or
+3. **`godef/` modules and inline `crates/`.** A Go definition module is compiled whole. Conditions on its output, or
    leave Go-authored addons to 2.32's member conditions?
-6. **Release.** Next minor (1.13), or the 1.12 line given the catalog revamp targets 1.12? The floor makes either safe;
-   the catalog keeps `hack/addon-optional` until the release ships.
-7. **The `installDependency` early return.** File and fix it now as its own bug, ahead of this KEP?
