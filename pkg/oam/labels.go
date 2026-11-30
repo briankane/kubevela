@@ -85,6 +85,10 @@ const (
 	// cleared.
 	LabelAddonPending = "addons.oam.dev/pending"
 
+	// AnnotationAddonPendingReason says why a definition stays pending after
+	// its addon's workflow succeeded.
+	AnnotationAddonPendingReason = "addons.oam.dev/pending-reason"
+
 	// LabelAddonAuxiliaryName indicates the name of the auxiliary resource in addon app template
 	LabelAddonAuxiliaryName = "addons.oam.dev/auxiliary-name"
 
