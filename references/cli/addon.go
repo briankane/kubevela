@@ -39,6 +39,8 @@ import (
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubevela/pkg/cue/cuex"
+
 	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
@@ -592,6 +594,8 @@ $ HELM_REPO_USERNAME=name HELM_REPO_PASSWORD=pswd vela addon push mongo-1.0.0.tg
 			if len(args) != 2 {
 				return fmt.Errorf("two arguments are needed: addon directory/package, name/URL of Chart repository")
 			}
+			// The lint renders the addon offline, never with CUE packages from the current cluster.
+			cuex.EnableExternalPackageForDefaultCompiler = false
 
 			p.Out = cmd.OutOrStdout()
 			p.ChartName = args[0]
@@ -1350,6 +1354,8 @@ func NewAddonPackageCommand(_ common.Args) *cobra.Command {
 			if len(args) < 1 {
 				return fmt.Errorf("must specify addon directory path")
 			}
+			// The lint renders the addon offline, never with CUE packages from the current cluster.
+			cuex.EnableExternalPackageForDefaultCompiler = false
 			addonDict, err := filepath.Abs(args[0])
 			if err != nil {
 				return err
