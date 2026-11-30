@@ -312,3 +312,37 @@ template: {
 	require.Equal(t, map[string]interface{}{"type": "terraform"}, want["tf"].(map[string]interface{})["labels"], "the tree keeps a YAML definition's labels")
 	require.Equal(t, want, meta(fromDoc.Lines["v1"].Definitions))
 }
+
+// A definition whose schematic is not CUE has no Definitions 2.0 form: the
+// conversion refuses it, whether written as YAML or as CUE.
+func TestNonCUESchematicHasNoV2Form(t *testing.T) {
+	yamlDef := `apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata:
+  name: aws-acm
+  labels:
+    type: terraform
+spec:
+  schematic:
+    terraform:
+      configuration: https://github.com/terraform-aws-modules/terraform-aws-acm.git
+      type: remote
+  workload:
+    definition:
+      apiVersion: terraform.core.oam.dev/v1beta1
+      kind: Configuration
+`
+	_, err := LegacyMember("definitions/aws-acm.yaml", []byte(yamlDef))
+	require.ErrorContains(t, err, "terraform")
+	cueDef := `"aws-acm": {
+	type: "component"
+	attributes: {
+		workload: definition: {apiVersion: "terraform.core.oam.dev/v1beta1", kind: "Configuration"}
+		schematic: terraform: {configuration: "https://github.com/terraform-aws-modules/terraform-aws-acm.git", type: "remote"}
+	}
+}
+template: {}
+`
+	_, err = LegacyMember("definitions/aws-acm.cue", []byte(cueDef))
+	require.ErrorContains(t, err, "terraform")
+}

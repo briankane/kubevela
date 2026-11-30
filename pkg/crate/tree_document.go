@@ -134,6 +134,11 @@ func legacySource(file string, data []byte) (string, *structured.ObjectMeta, err
 	if err != nil {
 		return "", nil, err
 	}
+	if schematic, ok, _ := unstructured.NestedMap(obj, "spec", "schematic"); ok {
+		if err := structured.CUESchematic(schematic); err != nil {
+			return "", nil, err
+		}
+	}
 	def := &definition.Definition{Unstructured: unstructured.Unstructured{Object: obj}}
 	meta := &structured.ObjectMeta{Labels: def.GetLabels(), Annotations: def.GetAnnotations()}
 	def.SetLabels(nil)

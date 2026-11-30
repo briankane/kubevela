@@ -82,6 +82,17 @@ func FromLegacy(src string) (out string, err error) {
 	return fromLegacy(src, nil)
 }
 
+// CUESchematic is an error unless a legacy definition's schematic is CUE:
+// one rendered outside CUE (terraform, helm, kube) has no vela/definition form.
+func CUESchematic(schematic map[string]any) error {
+	for k := range schematic {
+		if k != "cue" {
+			return fmt.Errorf("a %s schematic, which renders outside CUE", k)
+		}
+	}
+	return nil
+}
+
 // ObjectMeta is a legacy definition object's own labels and annotations.
 type ObjectMeta struct {
 	Labels, Annotations map[string]string
@@ -265,6 +276,13 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 	hv := cuecontext.New().BuildExpr(headerExpr)
 	if err := hv.Decode(&header); err != nil {
 		return nil, fmt.Errorf("read header: %w", err)
+	}
+	if attrs, ok := header["attributes"].(map[string]any); ok {
+		if schematic, ok := attrs["schematic"].(map[string]any); ok {
+			if err := CUESchematic(schematic); err != nil {
+				return nil, err
+			}
+		}
 	}
 	typ, _ := header["type"].(string)
 	m, err := mappingOfLegacyType(typ)
