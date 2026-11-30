@@ -69,7 +69,9 @@ type AddonInput struct {
 
 // AddonFacts stand in for the hub an addon's requirements are checked
 // against: vela-core's version and feature gates, the cluster's version,
-// and the API kinds it serves as Kind.group, beyond those APIs names.
+// and the API kinds it serves as Kind.group, beyond those APIs names. The
+// gates answer metadata.yaml's system.featureGates and those of every
+// system.conditional entry the plan applies.
 type AddonFacts struct {
 	Vela         string          `json:"vela,omitempty"`
 	Kubernetes   string          `json:"kubernetes,omitempty"`

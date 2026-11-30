@@ -57,6 +57,22 @@ import "vela/test"
 	expect: error: =~"Kubernetes >=1.31.0; the cluster is v1.30.2"
 }
 
+"facts: a scenario's feature gate is checked when it holds": test.#AddonRender & {
+	addon: "."
+	parameter: extras: true
+	apis: gateway: true
+	facts: {vela: "v1.12.0", featureGates: {EnableCrateComponent: true, EnableGlobalPolicies: false}, apis: ["Gadget.example.com"]}
+	expect: error: =~"feature gate EnableGlobalPolicies is off in vela-core \\(system.conditional\\[1\\]\\)"
+}
+
+"facts: a scenario's feature gate on": test.#AddonRender & {
+	addon: "."
+	parameter: extras: true
+	apis: gateway: true
+	facts: {vela: "v1.12.0", featureGates: {EnableCrateComponent: true, EnableGlobalPolicies: true}, apis: ["Gadget.example.com"]}
+	expect: plan: scenarios: extras: true
+}
+
 "facts: an inline crate's requirements are checked": test.#AddonRender & {
 	addon: "."
 	facts: {vela: "v1.12.0", kubernetes: "v1.31.0", featureGates: EnableCrateComponent: true}

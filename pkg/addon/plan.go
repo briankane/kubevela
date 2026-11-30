@@ -52,11 +52,12 @@ type Plan struct {
 // PlannedRequirement is a requirement that applies. From is
 // metadata.yaml, or the metadata.cue entry it came from.
 type PlannedRequirement struct {
-	Vela       string   `json:"vela,omitempty"`
-	Kubernetes string   `json:"kubernetes,omitempty"`
-	API        string   `json:"api,omitempty"`
-	From       string   `json:"from"`
-	Scenarios  []string `json:"scenarios,omitempty"`
+	Vela         string   `json:"vela,omitempty"`
+	Kubernetes   string   `json:"kubernetes,omitempty"`
+	API          string   `json:"api,omitempty"`
+	FeatureGates []string `json:"featureGates,omitempty"`
+	From         string   `json:"from"`
+	Scenarios    []string `json:"scenarios,omitempty"`
 }
 
 func (r PlannedRequirement) String() string {
@@ -69,6 +70,9 @@ func (r PlannedRequirement) String() string {
 	}
 	if r.API != "" {
 		parts = append(parts, "api "+r.API)
+	}
+	if len(r.FeatureGates) > 0 {
+		parts = append(parts, "featureGates "+strings.Join(r.FeatureGates, ", "))
 	}
 	return strings.Join(parts, ", ") + " (" + r.From + ")"
 }
@@ -152,7 +156,7 @@ func PlanAddon(ctx context.Context, pkg *InstallPackage, args map[string]any, ap
 
 	for _, r := range c.Requirements {
 		if applies(r.Conditional) {
-			p.Requirements = append(p.Requirements, PlannedRequirement{Vela: r.Vela, Kubernetes: r.Kubernetes, API: r.API, From: r.Path, Scenarios: r.Scenarios})
+			p.Requirements = append(p.Requirements, PlannedRequirement{Vela: r.Vela, Kubernetes: r.Kubernetes, API: r.API, FeatureGates: r.FeatureGates, From: r.Path, Scenarios: r.Scenarios})
 		}
 	}
 	for _, d := range c.Dependencies {
