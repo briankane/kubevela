@@ -317,8 +317,6 @@ func applyComponentStepMap(name, component string) map[string]interface{} {
 	return map[string]interface{}{"name": name, "type": "apply-component", "properties": map[string]interface{}{"component": component}}
 }
 
-// claimName returns a name from base that used does not hold yet, and marks it
-// used.
 // ClaimName returns base, or base with the first free numeric suffix, and
 // marks it used.
 func ClaimName(base string, used map[string]bool) string {
