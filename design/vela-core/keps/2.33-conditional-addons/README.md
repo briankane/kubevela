@@ -605,11 +605,13 @@ written as `metadata.cue` entries by name rather than as `// +if` comments, beca
 | The `installDependency` early return | Its own bug, #7783, fixed ahead of this KEP |
 | `godef/` modules | Covered by name through `metadata.cue`; nothing Go-specific |
 
+Which lines a crate installed is visible after the fact: the crate's Application carries a `definition.oam.dev/crate-lines` annotation, and the `vela-app` source reports `crate: {name, version, lines}` (kubevela `fix/crate-type-resolution`, d5d6b7147).
+
 ## Open Questions
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| 1 | Crates have no `parameter` on master yet, so a crate's `enabled` reading `parameter.*` has no schema to check against. | Refuse `parameter.*` in a crate's `enabled` until crates declare parameters (KEP-2.32); ship the other roots in 1.12. |
+| 1 | ~~Crates have no `parameter`.~~ Settled: `_crate.cue` declares `parameter`, and a crate's `enabled` reads are checked against it at parse (kubevela `fix/crate-type-resolution`). | Closed. |
 | 2 | Which cluster is `context.cluster` for a crate's `enabled`, when its runtime objects go to placement clusters? | The hub (`local`), where its definitions install. Per-placement-cluster evaluation is 2.32's live line conditions. |
 | 3 | Should `metadata.cue` gate a whole crate (`crates.<name>.if`)? | Not in 1.12. Deselecting every line does it, and a struct with an `if` and nested conditional entries isn't an entry `ParseDocument` can read today. |
 | 4 | `_imports.cue`'s `sources[].versions` is an allow-list of lines (unlisted off), not enforced today (`crate_import.go:131` warns). | Enforce it through the same `lines` property in 1.12, unchanged in meaning, as the static narrowing; `metadata.cue` narrows further. |
