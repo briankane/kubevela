@@ -57,8 +57,9 @@ type rendererImpl struct {
 	cli    client.Client
 	config *rest.Config
 
-	// cache maps explicitly versioned requests to their rendered
-	// *api.AddonResult, so repeat requests skip registry I/O and CUE rendering.
+	// cache maps explicitly versioned requests to their renders, so repeat
+	// requests skip registry I/O, and CUE rendering while what the render read
+	// from the cluster is unchanged.
 	// Unpinned requests are deliberately not cached: their empty version means
 	// "latest", whose resolution can change without any request input changing.
 	cache renderCache
@@ -79,6 +80,10 @@ type rendererImpl struct {
 	// only overridden by unit tests that count invocations. Production always
 	// uses the default.
 	resolveFn func(ctx context.Context, req api.AddonRequest) (*api.AddonResult, error)
+
+	// fetchFn lets unit tests supply a pinned package without registry I/O.
+	// Production uses r.fetchPackage.
+	fetchFn func(ctx context.Context, req api.AddonRequest) (*pkgaddon.InstallPackage, string, error)
 
 	// findPackagesFn lets unit tests supply a package without registry I/O.
 	// Production uses pkgaddon.FindAddonPackagesDetailFromRegistry.
@@ -192,7 +197,7 @@ type renderCache struct {
 	lru *lru.Cache
 }
 
-func (c *renderCache) load(key string) (*api.AddonResult, bool) {
+func (c *renderCache) load(key string) (*cachedRender, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.lru == nil {
@@ -202,17 +207,27 @@ func (c *renderCache) load(key string) (*api.AddonResult, bool) {
 	if !ok {
 		return nil, false
 	}
-	res, ok := value.(*api.AddonResult)
-	return res, ok
+	e, ok := value.(*cachedRender)
+	return e, ok
 }
 
-func (c *renderCache) store(key string, res *api.AddonResult) {
+func (c *renderCache) store(key string, e *cachedRender) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.lru == nil {
 		c.lru = lru.New(renderCacheSize)
 	}
-	c.lru.Add(key, res)
+	c.lru.Add(key, e)
+}
+
+// cachedRender is a render with what it was made from: the package, so a
+// render can be redone without registry I/O, and facts, a digest of what the
+// render read from the cluster. Empty facts mean it read nothing.
+type cachedRender struct {
+	res      *api.AddonResult
+	pkg      *pkgaddon.InstallPackage
+	registry string
+	facts    string
 }
 
 // NewRenderer builds a render-only addon service. It reads the Kubernetes
@@ -297,24 +312,21 @@ func hashProperties(properties map[string]interface{}) (string, bool) {
 	return hex.EncodeToString(sum[:]), true
 }
 
-// RenderAddon resolves and renders an addon. Explicit versions are immutable
-// cache keys; an empty version is resolved every time so a newly published
-// registry version is not hidden by a stale in-process result.
+// RenderAddon resolves and renders an addon. Explicit versions are cache
+// keys, and a cached render that read the cluster is checked against it on
+// every request; an empty version is resolved every time so a newly
+// published registry version is not hidden by a stale in-process result.
 func (r *rendererImpl) RenderAddon(ctx context.Context, req api.AddonRequest) (*api.AddonResult, error) {
-	resolve := r.resolveFn
-	if resolve == nil {
-		resolve = r.resolveAndRender
-	}
 	if req.Version == "" {
-		return resolve(ctx, req)
+		return r.resolve(ctx, req)
 	}
 
 	key, cacheable := cacheKey(req)
 	if !cacheable {
-		return resolve(ctx, req)
+		return r.resolve(ctx, req)
 	}
 	if cached, ok := r.cache.load(key); ok {
-		return cached, nil
+		return r.current(ctx, req, key, cached)
 	}
 
 	// singleflight collapses concurrent misses on the same key into one
@@ -333,23 +345,126 @@ func (r *rendererImpl) RenderAddon(ctx context.Context, req api.AddonRequest) (*
 		// later request for this key would queue behind it indefinitely.
 		renderCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), renderTimeout)
 		defer cancel()
-		res, err := resolve(renderCtx, req)
+		e, err := r.resolveEntry(renderCtx, req)
 		if err != nil {
 			return nil, err
 		}
-		r.cache.store(key, res)
-		return res, nil
+		r.cache.store(key, e)
+		return e, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return v.(*api.AddonResult), nil
+	return v.(*cachedRender).res, nil
+}
+
+// current returns a cached render, redone from its package when what it read
+// from the cluster has changed since.
+func (r *rendererImpl) current(ctx context.Context, req api.AddonRequest, key string, e *cachedRender) (*api.AddonResult, error) {
+	if e.facts == "" {
+		return e.res, nil
+	}
+	facts, err := r.clusterFacts(ctx, req, e.pkg)
+	if err == nil && facts == e.facts {
+		return e.res, nil
+	}
+	fresh, err := r.renderEntry(ctx, req, e.pkg, e.registry)
+	if err != nil {
+		return nil, err
+	}
+	r.cache.store(key, fresh)
+	return fresh.res, nil
+}
+
+func (r *rendererImpl) resolve(ctx context.Context, req api.AddonRequest) (*api.AddonResult, error) {
+	e, err := r.resolveEntry(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return e.res, nil
+}
+
+func (r *rendererImpl) resolveEntry(ctx context.Context, req api.AddonRequest) (*cachedRender, error) {
+	if r.resolveFn != nil {
+		res, err := r.resolveFn(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return &cachedRender{res: res}, nil
+	}
+	fetch := r.fetchFn
+	if fetch == nil {
+		fetch = r.fetchPackage
+	}
+	pkg, registry, err := fetch(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return r.renderEntry(ctx, req, pkg, registry)
+}
+
+func (r *rendererImpl) renderEntry(ctx context.Context, req api.AddonRequest, pkg *pkgaddon.InstallPackage, registry string) (*cachedRender, error) {
+	facts, err := r.clusterFacts(ctx, req, pkg)
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.renderPackage(ctx, req, pkg, registry)
+	if err != nil {
+		return nil, err
+	}
+	return &cachedRender{res: res, pkg: pkg, registry: registry, facts: facts}, nil
+}
+
+// clusterFacts digests what a render of pkg reads from the cluster: the plan,
+// which reads system.apis, and each inline crate's enabled decision. Empty
+// when the render reads neither.
+func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, pkg *pkgaddon.InstallPackage) (string, error) {
+	var facts struct {
+		Plan   *pkgaddon.Plan `json:"plan,omitempty"`
+		Crates []*crate.Crate `json:"crates,omitempty"`
+	}
+	decide := r.crateDecider(ctx, req.Namespace)
+	for _, c := range pkg.InlineCrates {
+		if !c.NeedsDecide() {
+			continue
+		}
+		decided, err := decide(c)
+		if err != nil {
+			return "", err
+		}
+		facts.Crates = append(facts.Crates, decided)
+	}
+	if pkg.Conditions != nil {
+		planned, err := pkgaddon.PlanFor(ctx, r.client().RESTMapper(), pkg, req.Properties, nil)
+		if err != nil {
+			return "", err
+		}
+		facts.Plan = planned.Plan
+	}
+	if facts.Plan == nil && len(facts.Crates) == 0 {
+		return "", nil
+	}
+	b, err := json.Marshal(facts)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func (r *rendererImpl) resolveAndRender(ctx context.Context, req api.AddonRequest) (*api.AddonResult, error) {
-	regs, excludedGit, err := r.candidateRegistries(ctx, req.Registry)
+	pkg, registry, err := r.fetchPackage(ctx, req)
 	if err != nil {
 		return nil, err
+	}
+	return r.renderPackage(ctx, req, pkg, registry)
+}
+
+// fetchPackage resolves the requested addon version from the registries.
+func (r *rendererImpl) fetchPackage(ctx context.Context, req api.AddonRequest) (*pkgaddon.InstallPackage, string, error) {
+	regs, excludedGit, err := r.candidateRegistries(ctx, req.Registry)
+	if err != nil {
+		return nil, "", err
 	}
 	findPackages := r.findPackagesFn
 	if findPackages == nil {
@@ -365,22 +480,28 @@ func (r *rendererImpl) resolveAndRender(ctx context.Context, req api.AddonReques
 		// pinned version.
 		pkg, reg, err := r.resolvePinnedVersion(ctx, req.Name, req.Version, regs, excludedGit)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		installPkg, registryName = pkg, reg
 	} else {
 		pkgs, err := findPackages(ctx, r.client(), []string{req.Name}, regs)
 		if err != nil {
-			return nil, fmt.Errorf("addon %q not found in registries %v%s: %w",
+			return nil, "", fmt.Errorf("addon %q not found in registries %v%s: %w",
 				req.Name, regs, skippedGitNote(excludedGit), err)
 		}
 		if len(pkgs) == 0 {
-			return nil, fmt.Errorf("addon %q not found in registries %v%s",
+			return nil, "", fmt.Errorf("addon %q not found in registries %v%s",
 				req.Name, regs, skippedGitNote(excludedGit))
 		}
 		installPkg = &pkgs[0].InstallPackage
 		registryName = pkgs[0].RegistryName
 	}
+	return installPkg, registryName, nil
+}
+
+// renderPackage renders a fetched addon package for req.
+func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, installPkg *pkgaddon.InstallPackage, registryName string) (*api.AddonResult, error) {
+	var err error
 	resolved := installPkg.Version
 
 	// Planned before anything else, so bad arguments are refused first; the

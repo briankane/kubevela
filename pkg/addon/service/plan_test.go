@@ -23,7 +23,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -113,4 +115,41 @@ func TestTheAddonComponentRefusesAMissingDependency(t *testing.T) {
 	}
 	_, err = plannedRenderer(t, enabled).resolveAndRender(context.Background(), api.AddonRequest{Name: "example", SkipVersionValidate: true, Properties: flux})
 	require.NoError(t, err)
+}
+
+// A cached render is reused while what it read from the cluster holds, and
+// redone from the cached package, without a registry read, once it changes.
+func TestACachedRenderFollowsTheCluster(t *testing.T) {
+	c, err := pkgaddon.ParseConditions("gw", `scenarios: "no-gateway": {label: "if the cluster has no Gateway API", hidden: true, when: !system.apis.gateway, example: {}}
+system: apis: gateway: {group: "gateway.networking.k8s.io", kind: "Gateway"}
+definitions: [{name: "route", scenario: "no-gateway"}]`, "")
+	require.NoError(t, err)
+	pkg := &pkgaddon.InstallPackage{
+		Meta:        pkgaddon.Meta{Name: "gw", Version: "1.0.0", Conditions: c},
+		AppTemplate: &v1beta1.Application{},
+		Definitions: []pkgaddon.ElementFile{{Name: "route.yaml", Data: "apiVersion: core.oam.dev/v1beta1\nkind: TraitDefinition\nmetadata:\n  name: route\n"}},
+	}
+	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{{Group: "gateway.networking.k8s.io", Version: "v1"}})
+	fetches := 0
+	r := &rendererImpl{
+		cli: fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithRESTMapper(mapper).Build(),
+		fetchFn: func(context.Context, api.AddonRequest) (*pkgaddon.InstallPackage, string, error) {
+			fetches++
+			return pkg, "fixture", nil
+		},
+	}
+	req := api.AddonRequest{Name: "gw", Version: "1.0.0", SkipVersionValidate: true}
+
+	res, err := r.RenderAddon(context.Background(), req)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"route"}, definitionNames(t, res))
+	again, err := r.RenderAddon(context.Background(), req)
+	require.NoError(t, err)
+	assert.Same(t, res, again, "nothing changed: the cached render")
+
+	mapper.Add(schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"}, meta.RESTScopeNamespace)
+	res, err = r.RenderAddon(context.Background(), req)
+	require.NoError(t, err)
+	assert.Empty(t, definitionNames(t, res), "Gateway API is served now")
+	assert.Equal(t, 1, fetches, "the registry is read once")
 }
