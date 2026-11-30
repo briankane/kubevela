@@ -484,6 +484,10 @@ func checkConflictDefs(ctx context.Context, k8sClient client.Client, defs []*uns
 		err := k8sClient.Get(ctx, client.ObjectKeyFromObject(checkDef), checkDef)
 		if err == nil {
 			owner := metav1.GetControllerOf(checkDef)
+			if owner == nil && checkDef.GetLabels()[oam.LabelAddonPending] == appName {
+				// Left pending by an earlier attempt to enable this addon.
+				continue
+			}
 			if owner == nil || owner.Kind != v1beta1.ApplicationKind {
 				res[checkDef.GetName()] = fmt.Sprintf("definition: %s already exist and not belong to any addon \n", checkDef.GetName())
 				continue

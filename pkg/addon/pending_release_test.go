@@ -18,10 +18,12 @@ package addon
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -104,4 +106,65 @@ func TestReEnablingOwnsADefinitionOnce(t *testing.T) {
 		require.NoError(t, h.dispatchAddonResource(context.Background(), h.addon))
 	}
 	assert.Len(t, waitReady(t, cli).GetOwnerReferences(), 1)
+}
+
+func pendingLeftover(app string) *unstructured.Unstructured {
+	d := &unstructured.Unstructured{}
+	d.SetAPIVersion("core.oam.dev/v1beta1")
+	d.SetKind("WorkflowStepDefinition")
+	d.SetNamespace(velatypes.DefaultKubeVelaNS)
+	d.SetName("wait-ready")
+	d.SetLabels(map[string]string{oam.LabelAddonPending: app})
+	return d
+}
+
+func TestARefusedEnableRemovesTheDefinitionsItAppliedAhead(t *testing.T) {
+	cli := icClient(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*v1beta1.Application); ok {
+				return errors.New("admission webhook refused it")
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	})
+	h := NewAddonInstaller(context.Background(), cli, nil, apply.NewAPIApplicator(cli), nil, &Registry{Name: "r"}, nil, nil, nil)
+	h.addon = stepPackage()
+	err := h.dispatchAddonResource(context.Background(), h.addon)
+	require.ErrorContains(t, err, "admission webhook refused it")
+	d := &unstructured.Unstructured{}
+	d.SetAPIVersion("core.oam.dev/v1beta1")
+	d.SetKind("WorkflowStepDefinition")
+	err = cli.Get(context.Background(), client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: "wait-ready"}, d)
+	assert.True(t, apierrors.IsNotFound(err), "nothing is left behind to block a retry")
+}
+
+func TestARetryIsNotBlockedByItsOwnPendingDefinitions(t *testing.T) {
+	ctx := context.Background()
+	cli := icClient(interceptor.Funcs{}, pendingLeftover("addon-x"))
+	conflicts, err := checkConflictDefs(ctx, cli, []*unstructured.Unstructured{pendingLeftover("addon-x")}, "addon-x")
+	require.NoError(t, err)
+	assert.Empty(t, conflicts)
+
+	conflicts, err = checkConflictDefs(ctx, cli, []*unstructured.Unstructured{pendingLeftover("addon-x")}, "addon-y")
+	require.NoError(t, err)
+	assert.Contains(t, conflicts, "wait-ready", "another addon's pending definition still conflicts")
+
+	h := NewAddonInstaller(ctx, cli, nil, apply.NewAPIApplicator(cli), nil, &Registry{Name: "r"}, nil, nil, nil)
+	h.addon = stepPackage()
+	require.NoError(t, h.dispatchAddonResource(ctx, h.addon))
+	assert.Equal(t, "addon-x", waitReady(t, cli).GetOwnerReferences()[0].Name)
+}
+
+func TestDisableRemovesPendingLeftoversWithoutAnApplication(t *testing.T) {
+	ctx := context.Background()
+	other := pendingLeftover("addon-y")
+	other.SetName("someone-elses")
+	cli := icClient(interceptor.Funcs{}, pendingLeftover("addon-x"), other)
+	require.NoError(t, DisableAddon(ctx, cli, "x", nil, false))
+	d := pendingLeftover("")
+	assert.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKeyFromObject(d), d)))
+	assert.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(other), other), "another addon's leftover stays")
+
+	err := DisableAddon(ctx, cli, "x", nil, false)
+	assert.True(t, apierrors.IsNotFound(err), "with nothing to remove, an addon that is not enabled is still an error")
 }

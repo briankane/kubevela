@@ -274,6 +274,32 @@ func (h *Installer) applyNewDefinitionsAhead(app *v1beta1.Application, defs []*u
 	return nil
 }
 
+// removeUnownedPending deletes the definitions pending for the addon
+// Application appName that nothing owns, ones applied ahead of an
+// Application that was never created, and returns how many it deleted.
+func removeUnownedPending(ctx context.Context, cli client.Client, appName string) (int, error) {
+	var removed int
+	for _, kind := range []string{"ComponentDefinition", "TraitDefinition", "PolicyDefinition", "WorkflowStepDefinition"} {
+		list := &unstructured.UnstructuredList{}
+		list.SetAPIVersion(v1beta1.SchemeGroupVersion.String())
+		list.SetKind(kind + "List")
+		if err := cli.List(ctx, list, client.MatchingLabels{oam.LabelAddonPending: appName}); err != nil {
+			return removed, fmt.Errorf("list %ss pending for %s: %w", kind, appName, err)
+		}
+		for i := range list.Items {
+			d := &list.Items[i]
+			if len(d.GetOwnerReferences()) > 0 {
+				continue
+			}
+			if err := cli.Delete(ctx, d); client.IgnoreNotFound(err) != nil {
+				return removed, fmt.Errorf("delete %s %s: %w", kind, d.GetName(), err)
+			}
+			removed++
+		}
+	}
+	return removed, nil
+}
+
 // ownDefinitionAppliedAhead makes app the owner of a definition
 // applyNewDefinitionsAhead applied. It patches only the owner references,
 // so the Application controller may already have released it.
