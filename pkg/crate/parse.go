@@ -173,6 +173,9 @@ func parseLine(fsys fs.FS, dir string, scope condition.Scope, warnings *[]string
 		if err != nil {
 			return nil, fmt.Errorf("render definition %s: %w", name, err)
 		}
+		if spec, _ := rendered["spec"].(map[string]interface{}); spec["crate"] != nil || spec["apiVersion"] != nil {
+			return nil, fmt.Errorf("%s sets crate or apiVersion; a crate's definitions take both from _crate.cue and the line", defPath)
+		}
 		if err := validateDefinitionName(rendered, defPath); err != nil {
 			return nil, err
 		}

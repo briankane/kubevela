@@ -163,3 +163,17 @@ func TestParseCrateRefusesAnIdentityFieldThatIsNotALiteral(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "field apiVersion in v1/_version.cue must be a literal")
 }
+
+func TestParseCrateRefusesALineDefinitionWithItsOwnCrateIdentity(t *testing.T) {
+	fsys := crossplaneFS("")
+	fsys["v1/definitions/xrd.cue"] = &fstest.MapFile{Data: []byte(`xrd: {
+	type: "component"
+	attributes: {crate: "other", apiVersion: "v1", workload: type: "autodetects.core.oam.dev"}
+}
+template: output: {}
+`)}
+	delete(fsys, "v1/definitions/xrd.yaml")
+	_, err := ParseCrate(fsys)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "v1/definitions/xrd.cue sets crate or apiVersion; a crate's definitions take both from _crate.cue and the line")
+}
