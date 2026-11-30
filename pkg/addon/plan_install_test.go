@@ -1,0 +1,152 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package addon
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	httpoption "github.com/oam-dev/kubevela/pkg/utils/common"
+)
+
+func mapperServing(gvks ...schema.GroupVersionKind) meta.RESTMapper {
+	var gvs []schema.GroupVersion
+	for _, gvk := range gvks {
+		gvs = append(gvs, gvk.GroupVersion())
+	}
+	m := meta.NewDefaultRESTMapper(gvs)
+	for _, gvk := range gvks {
+		m.Add(gvk, meta.RESTScopeNamespace)
+	}
+	return m
+}
+
+func TestDiscoverAPIs(t *testing.T) {
+	decls := map[string]APIRef{
+		"gateway": {Group: "gateway.networking.k8s.io", Kind: "Gateway"},
+		"argocd":  {Group: "argoproj.io", Kind: "Application"},
+		"pods":    {Kind: "Pod"},
+	}
+	mapper := mapperServing(
+		schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"},
+		schema.GroupVersionKind{Version: "v1", Kind: "Pod"},
+	)
+	known := map[string]bool{}
+	got, err := discoverAPIs(mapper, decls, known)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"gateway": true, "argocd": false, "pods": true}, got)
+	assert.Equal(t, got, known, "results are kept, so a dependency's plan reuses them")
+
+	known["gateway"] = false
+	got, err = discoverAPIs(mapperServing(), map[string]APIRef{"gateway": decls["gateway"]}, known)
+	require.NoError(t, err)
+	assert.False(t, got["gateway"], "a result already found is not looked up again")
+}
+
+func TestPlannedDependenciesReplaceTheMetadataList(t *testing.T) {
+	plan := &Plan{Dependencies: []PlannedDependency{
+		{Name: "cert-manager", From: MetadataFileName},
+		{Name: "fluxcd", Version: ">=2.3.0", From: "dependencies[0]"},
+	}}
+	assert.Equal(t, []*Dependency{{Name: "cert-manager"}, {Name: "fluxcd", Version: ">=2.3.0"}}, plannedDependencies(plan))
+}
+
+func TestEnableRefusesBadArgumentsBeforeTouchingAnything(t *testing.T) {
+	pkg := planPackage(t)
+	pkg.Dependencies = []*Dependency{{Name: "not-in-any-registry"}}
+	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithRESTMapper(mapperServing()).Build()
+	h := NewAddonInstaller(context.Background(), cli, nil, nil, nil, &Registry{Name: "r"}, map[string]interface{}{"installWith": "helm"}, nil, nil)
+	h.skipVersionValidate = true
+	_, err := h.enableAddon(context.Background(), pkg)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `addon crossplane: parameter installWith: conflicting values`)
+}
+
+func TestConditionalRequirements(t *testing.T) {
+	pkg := planPackage(t)
+	plan := &Plan{
+		Addon: "crossplane",
+		APIs:  map[string]bool{"argocd": false, "gateway": true},
+		Requirements: []PlannedRequirement{
+			{Vela: ">=1.12.0", From: MetadataFileName},
+			{API: "argocd", From: "system.conditional[1]", Scenarios: []string{"argo"}},
+		},
+	}
+	h := &Installer{ctx: context.Background()}
+	err := h.checkConditionalRequirements(pkg, plan)
+	require.Error(t, err)
+	assert.Equal(t, "addon crossplane requires API argocd (Application.argoproj.io) for Installed with Argo CD; the cluster does not serve it", err.Error())
+
+	plan.APIs["argocd"] = true
+	require.NoError(t, h.checkConditionalRequirements(pkg, plan), "the floor is checked on its own, as before")
+}
+
+func defObj(kind, name string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetKind(kind)
+	u.SetName(name)
+	return u
+}
+
+func TestApplyingDefinitions(t *testing.T) {
+	pkg := planPackage(t)
+	defs := []*unstructured.Unstructured{defObj("ComponentDefinition", "cert-manager-default-issuer"), defObj("TraitDefinition", "always")}
+	schemas := []*unstructured.Unstructured{defObj("ConfigMap", "component-uischema-cert-manager-default-issuer"), defObj("ConfigMap", "trait-uischema-always")}
+
+	plan := &Plan{Definitions: map[string]bool{"cert-manager-default-issuer": false}}
+	gotDefs, err := applyingDefinitions(pkg, plan, defs)
+	require.NoError(t, err)
+	assert.Equal(t, []*unstructured.Unstructured{defs[1]}, gotDefs, "an unlisted definition always applies")
+	assert.Equal(t, []*unstructured.Unstructured{schemas[1]}, applyingSchemas(plan, schemas), "a skipped definition's UI schema is skipped with it")
+
+	plan.Definitions["cert-manager-default-issuer"] = true
+	gotDefs, err = applyingDefinitions(pkg, plan, defs)
+	require.NoError(t, err)
+	assert.Len(t, gotDefs, 2)
+	assert.Len(t, applyingSchemas(plan, schemas), 2)
+
+	_, err = applyingDefinitions(pkg, plan, defs[1:])
+	require.Error(t, err)
+	assert.Equal(t, "addon crossplane: metadata.cue: definitions[0] names cert-manager-default-issuer, which the addon does not ship", err.Error())
+}
+
+func TestRecordPlan(t *testing.T) {
+	app := &v1beta1.Application{}
+	plan := &Plan{Addon: "crossplane", Version: "1.0.0", Scenarios: map[string]bool{"flux": true}}
+	require.NoError(t, recordPlan(app, plan))
+	var got Plan
+	require.NoError(t, json.Unmarshal([]byte(app.Annotations[AnnotationAddonPlan]), &got))
+	assert.Equal(t, *plan, got)
+}
+
+func TestTemplateContextCarriesSystemAPIs(t *testing.T) {
+	pkg := planPackage(t)
+	pkg.Plan = &Plan{APIs: map[string]bool{"gateway": true}}
+	src, err := addonCueTemplateRender{addon: pkg}.formatContext()
+	require.NoError(t, err)
+	assert.Contains(t, src, `"system":{"apis":{"gateway":true}}`)
+	assert.NotContains(t, src, `"scenarios"`, "the template context does not carry metadata.cue")
+}

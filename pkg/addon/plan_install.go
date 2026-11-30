@@ -1,0 +1,187 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package addon
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+)
+
+// AnnotationAddonPlan records, on the addon's Application, the plan it was
+// last enabled or upgraded with.
+const AnnotationAddonPlan = "addons.oam.dev/plan"
+
+// planAddon looks up the APIs metadata.cue declares, reusing what this
+// install already found, and plans the addon with the installer's
+// arguments.
+func (h *Installer) planAddon(ctx context.Context, addon *InstallPackage) (*Plan, error) {
+	var apis map[string]bool
+	if addon.Conditions != nil && len(addon.Conditions.APIs) > 0 {
+		if h.apis == nil {
+			h.apis = map[string]bool{}
+		}
+		var err error
+		if apis, err = discoverAPIs(h.cli.RESTMapper(), addon.Conditions.APIs, h.apis); err != nil {
+			return nil, fmt.Errorf("addon %s: %w", addon.Name, err)
+		}
+	}
+	return PlanAddon(ctx, addon, h.args, apis)
+}
+
+// discoverAPIs reports whether each declared API kind is served, at any
+// version. known holds results found earlier in the same install, and
+// gains the new ones.
+func discoverAPIs(mapper meta.RESTMapper, decls map[string]APIRef, known map[string]bool) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, name := range sortedKeys(decls) {
+		if served, ok := known[name]; ok {
+			out[name] = served
+			continue
+		}
+		ref := decls[name]
+		mappings, err := mapper.RESTMappings(schema.GroupKind{Group: ref.Group, Kind: ref.Kind})
+		switch {
+		case err == nil:
+			out[name] = len(mappings) > 0
+		case meta.IsNoMatchError(err):
+			out[name] = false
+		default:
+			return nil, fmt.Errorf("look up system.apis.%s (%s): %w", name, groupKind(ref), err)
+		}
+		known[name] = out[name]
+	}
+	return out, nil
+}
+
+func groupKind(ref APIRef) string {
+	return schema.GroupKind{Group: ref.Group, Kind: ref.Kind}.String()
+}
+
+// plannedDependencies are the dependencies an enable installs.
+func plannedDependencies(plan *Plan) []*Dependency {
+	out := make([]*Dependency, 0, len(plan.Dependencies))
+	for _, d := range plan.Dependencies {
+		out = append(out, &Dependency{Name: d.Name, Version: d.Version})
+	}
+	return out
+}
+
+// checkConditionalRequirements checks each metadata.cue requirement that
+// applies; the metadata.yaml floor is checked on its own, as for every
+// addon.
+func (h *Installer) checkConditionalRequirements(addon *InstallPackage, plan *Plan) error {
+	for _, r := range plan.Requirements {
+		if r.From == MetadataFileName {
+			continue
+		}
+		why := scenarioLabels(addon, r.Scenarios)
+		if r.API != "" && !plan.APIs[r.API] {
+			return fmt.Errorf("addon %s requires API %s (%s) for %s; the cluster does not serve it",
+				addon.Name, r.API, groupKind(addon.Conditions.APIs[r.API]), why)
+		}
+		if r.Vela != "" || r.Kubernetes != "" {
+			req := &SystemRequirements{VelaVersion: r.Vela, KubernetesVersion: r.Kubernetes}
+			if err := checkAddonVersionMeetRequired(h.ctx, req, h.cli, h.dc); err != nil {
+				return fmt.Errorf("addon %s requires %s for %s: %w", addon.Name, strings.TrimSuffix(r.String(), " ("+r.From+")"), why, err)
+			}
+		}
+	}
+	return nil
+}
+
+// scenarioLabels names scenarios as people read them: by label, else name.
+func scenarioLabels(addon *InstallPackage, names []string) string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if s, ok := addon.Conditions.Scenarios[n]; ok && s.Label != "" {
+			out = append(out, s.Label)
+			continue
+		}
+		out = append(out, n)
+	}
+	return strings.Join(out, " or ")
+}
+
+// applyingDefinitions drops the definitions the plan leaves out. A
+// definition metadata.cue names must be one the addon ships.
+func applyingDefinitions(addon *InstallPackage, plan *Plan, defs []*unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
+	if plan == nil || len(plan.Definitions) == 0 {
+		return defs, nil
+	}
+	shipped := map[string]bool{}
+	for _, d := range defs {
+		shipped[d.GetName()] = true
+	}
+	if addon.Conditions != nil {
+		for _, d := range addon.Conditions.Definitions {
+			if !shipped[d.Name] {
+				return nil, fmt.Errorf("addon %s: %s: %s names %s, which the addon does not ship", addon.Name, MetadataCUEFileName, d.Path, d.Name)
+			}
+		}
+	}
+	var kept []*unstructured.Unstructured
+	for _, d := range defs {
+		if !plan.skipsDefinition(d.GetName()) {
+			kept = append(kept, d)
+		}
+	}
+	return kept, nil
+}
+
+// applyingSchemas drops the UI schemas of the definitions the plan leaves
+// out, named <type>-uischema-<definition>.
+func applyingSchemas(plan *Plan, schemas []*unstructured.Unstructured) []*unstructured.Unstructured {
+	if plan == nil || len(plan.Definitions) == 0 {
+		return schemas
+	}
+	var kept []*unstructured.Unstructured
+	for _, s := range schemas {
+		name := s.GetName()
+		i := strings.Index(name, "-uischema-")
+		if i >= 0 && plan.skipsDefinition(name[i+len("-uischema-"):]) {
+			continue
+		}
+		kept = append(kept, s)
+	}
+	return kept
+}
+
+func (p *Plan) skipsDefinition(name string) bool {
+	on, listed := p.Definitions[name]
+	return listed && !on
+}
+
+// recordPlan writes the plan onto the addon's Application.
+func recordPlan(app *v1beta1.Application, plan *Plan) error {
+	b, err := json.Marshal(plan)
+	if err != nil {
+		return fmt.Errorf("record the addon plan: %w", err)
+	}
+	if app.Annotations == nil {
+		app.Annotations = map[string]string{}
+	}
+	app.Annotations[AnnotationAddonPlan] = string(b)
+	return nil
+}

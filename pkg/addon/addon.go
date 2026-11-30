@@ -848,6 +848,10 @@ type Installer struct {
 	schedulingErr    error
 
 	registries []Registry
+
+	// apis are the system.apis results found in this install, shared with
+	// the dependencies it installs.
+	apis map[string]bool
 }
 
 // NewAddonInstaller will create an installer for addon
@@ -898,11 +902,24 @@ func (h *Installer) enableAddon(ctx context.Context, addon *InstallPackage) (str
 	if h.schedulingErr != nil {
 		return "", errors.Wrap(h.schedulingErr, "invalid addon scheduling args")
 	}
+	plan, err := h.planAddon(ctx, addon)
+	if err != nil {
+		return "", err
+	}
+	// A planned copy: the package may be shared through the registry cache.
+	planned := *addon
+	planned.Plan = plan
+	planned.Dependencies = plannedDependencies(plan)
+	addon = &planned
+	h.addon = addon
 	if !h.skipVersionValidate {
 		err = checkAddonVersionMeetRequired(h.ctx, addon.SystemRequirements, h.cli, h.dc)
 		if err != nil {
 			version := h.getAddonVersionMeetSystemRequirement(addon.Name)
 			return "", VersionUnMatchError{addonName: addon.Name, err: err, userSelectedAddonVersion: addon.Version, availableVersion: version}
+		}
+		if err = h.checkConditionalRequirements(addon, plan); err != nil {
+			return "", err
 		}
 	}
 
@@ -1487,6 +1504,9 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 	if err != nil {
 		return errors.Wrap(err, "render addon definitions fail")
 	}
+	if defs, err = applyingDefinitions(addon, addon.Plan, defs); err != nil {
+		return err
+	}
 
 	if !h.overrideDefs {
 		existDefs, err := checkConflictDefs(h.ctx, h.cli, defs, app.Name)
@@ -1508,6 +1528,12 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 	schemas, err := RenderDefinitionSchema(addon)
 	if err != nil {
 		return errors.Wrap(err, "render addon definitions' schema fail")
+	}
+	schemas = applyingSchemas(addon.Plan, schemas)
+	if addon.Plan != nil && addon.Conditions != nil {
+		if err := recordPlan(app, addon.Plan); err != nil {
+			return err
+		}
 	}
 
 	// Step4: Render the velaQL views

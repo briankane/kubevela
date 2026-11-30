@@ -86,6 +86,9 @@ type InstallPackage struct {
 	// bundled files -- no registry, no fetch.
 	// Empty when the addon has no inline crates.
 	InlineCrates []*crate.Crate `json:"inlineCrates,omitempty"`
+
+	// Plan is what this enable installs, set once the arguments are planned.
+	Plan *Plan `json:"-"`
 }
 
 // WholeAddonPackage contains all infos of an addon
