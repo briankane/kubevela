@@ -238,7 +238,7 @@ func compareFacts(was, now RenderedFacts, wasAPIs, nowAPIs map[string]bool) []Fa
 			add("featureGates."+g, boolFact(was.FeatureGates, g), boolFact(now.FeatureGates, g))
 		}
 	}
-	for _, name := range sortedKeys(was.APIs) {
+	for _, name := range sortedKeys(unionKeys(keySet(was.APIs), keySet(now.APIs))) {
 		add("apis."+name, boolFact(wasAPIs, name), boolFact(nowAPIs, name))
 	}
 	return out
@@ -258,6 +258,14 @@ func unionKeys(a, b map[string]bool) map[string]bool {
 		out[k] = true
 	}
 	for k := range b {
+		out[k] = true
+	}
+	return out
+}
+
+func keySet(m map[string]APIRef) map[string]bool {
+	out := map[string]bool{}
+	for k := range m {
 		out[k] = true
 	}
 	return out
@@ -415,4 +423,61 @@ func (d PlanDiff) Lines() []string {
 	add("crate line %s is added", d.CrateLinesAdded)
 	add("crate line %s is left out", d.CrateLinesLeftOut)
 	return out
+}
+
+// RenderChange is what a render changes from the addon Application it
+// replaces: the facts that differ, and the plan difference.
+type RenderChange struct {
+	Facts []FactChange
+	Plan  PlanDiff
+}
+
+// DescribeRenderChange is what rendered changes from installed; nil when
+// installed records nothing to compare.
+func DescribeRenderChange(installed, rendered *v1beta1.Application) (*RenderChange, error) {
+	wasFacts, err := ReadRenderedFacts(installed)
+	if err != nil {
+		return nil, err
+	}
+	nowFacts, err := ReadRenderedFacts(rendered)
+	if err != nil {
+		return nil, err
+	}
+	wasPlan, err := ReadPlan(installed)
+	if err != nil {
+		return nil, err
+	}
+	nowPlan, err := ReadPlan(rendered)
+	if err != nil {
+		return nil, err
+	}
+	if wasFacts == nil && wasPlan == nil {
+		return nil, nil
+	}
+	c := &RenderChange{Plan: DiffPlans(wasPlan, nowPlan)}
+	if wasFacts != nil && nowFacts != nil {
+		var wasAPIs, nowAPIs map[string]bool
+		if wasPlan != nil {
+			wasAPIs = wasPlan.APIs
+		}
+		if nowPlan != nil {
+			nowAPIs = nowPlan.APIs
+		}
+		c.Facts = compareFacts(*wasFacts, *nowFacts, wasAPIs, nowAPIs)
+	}
+	return c, nil
+}
+
+// Lines describes the change one fact or plan change a line, saying the
+// plan is unaffected when only facts change; empty when nothing does.
+func (c *RenderChange) Lines() []string {
+	var out []string
+	for _, f := range c.Facts {
+		out = append(out, f.String())
+	}
+	plan := c.Plan.Lines()
+	if len(out) > 0 && len(plan) == 0 {
+		return append(out, "the plan is unaffected")
+	}
+	return append(out, plan...)
 }

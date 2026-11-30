@@ -19,13 +19,16 @@ package addon
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -33,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
+	httpoption "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
 var gatewayRef = APIRef{Group: "gateway.networking.k8s.io", Kind: "Gateway"}
@@ -309,4 +313,54 @@ func TestGetAddonStatusReportsRenderDrift(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, disabled, status.AddonPhase)
 	assert.Empty(t, status.RenderDriftError)
+}
+
+// dryRunCrossplane dry-runs crossplane with llm on, against a hub on
+// Kubernetes kubernetes that serves the gateway API or not, over installed.
+func dryRunCrossplane(t *testing.T, installed *v1beta1.Application, kubernetes string, gateway bool) string {
+	t.Helper()
+	ctx := context.Background()
+	llm := map[string]any{"llm": true}
+	var served []schema.GroupVersionKind
+	if gateway {
+		served = append(served, schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"})
+	}
+	b := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithRESTMapper(mapperServing(served...))
+	if installed != nil {
+		b = b.WithObjects(installed)
+	}
+	cli := b.Build()
+	h := icInstaller(cli, llm, DryRunAddon)
+	h.hubReader = driftHub(kubernetes, "v1.12.0", renderedHub().FeatureGates)
+	pkg, err := PlanFor(ctx, cli.RESTMapper(), planPackage(t), llm, nil)
+	require.NoError(t, err)
+	pkg.Hub = &HubContext{KubernetesVersion: kubernetes, VelaVersion: "v1.12.0", FeatureGates: renderedHub().FeatureGates}
+	h.addon = pkg
+	require.NoError(t, h.dispatchAddonResource(ctx, pkg))
+	return h.dryRunBuff.String()
+}
+
+func TestICDryRunShowsWhatTheRenderChanges(t *testing.T) {
+	installed := func() *v1beta1.Application { return driftInstalled(t, map[string]any{"llm": true}, false) }
+
+	out := dryRunCrossplane(t, installed(), "v1.32.0", true)
+	assert.True(t, strings.HasPrefix(out, "# Compared with the installed addon crossplane 1.0.0:\n"+
+		"#   kubernetes v1.31.2 -> v1.32.0\n"+
+		"#   apis.gateway false -> true\n"+
+		"#   scenario llm-without-gateway turns off\n"+
+		"#   dependency envoy-gateway is left out\n"+
+		"apiVersion: "), out)
+
+	out = dryRunCrossplane(t, installed(), "v1.32.0", false)
+	assert.True(t, strings.HasPrefix(out, "# Compared with the installed addon crossplane 1.0.0:\n"+
+		"#   kubernetes v1.31.2 -> v1.32.0\n"+
+		"#   the plan is unaffected\n"+
+		"apiVersion: "), out)
+
+	out = dryRunCrossplane(t, installed(), "v1.31.2", false)
+	assert.True(t, strings.HasPrefix(out, "# Compared with the installed addon crossplane 1.0.0: the facts and the plan are unchanged\n"+
+		"apiVersion: "), out)
+
+	out = dryRunCrossplane(t, nil, "v1.31.2", false)
+	assert.True(t, strings.HasPrefix(out, "apiVersion: "), "a fresh install has nothing to compare with: %s", out)
 }
