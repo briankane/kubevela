@@ -90,6 +90,12 @@ type rendererImpl struct {
 	// clusterFn is a seam for tests; production reads the hub's version.
 	clusterFn func() (crate.Cluster, error)
 
+	// hub is the hub's versions as last read, kept for hubFactsTTL.
+	hub hubClusterCache
+
+	// now is a seam for tests; nil is time.Now.
+	now func() time.Time
+
 	// fetchFn lets unit tests supply a pinned package without registry I/O.
 	// Production uses r.fetchPackage.
 	fetchFn func(ctx context.Context, req api.AddonRequest) (*pkgaddon.InstallPackage, string, error)
@@ -271,8 +277,38 @@ func (r *rendererImpl) hubReader() pkgaddon.HubReader {
 	}
 }
 
-// hubCluster returns the injected cluster (tests) or reads the hub's.
+// hubFactsTTL is how long the hub's versions are kept between reads.
+const hubFactsTTL = time.Minute
+
+// hubClusterCache is the hub's versions and when they were read.
+type hubClusterCache struct {
+	mu      sync.Mutex
+	cluster crate.Cluster
+	read    time.Time
+}
+
+// hubCluster returns the hub's versions, read again once hubFactsTTL has
+// passed since the last successful read.
 func (r *rendererImpl) hubCluster() (crate.Cluster, error) {
+	now := time.Now
+	if r.now != nil {
+		now = r.now
+	}
+	r.hub.mu.Lock()
+	defer r.hub.mu.Unlock()
+	if !r.hub.read.IsZero() && now().Sub(r.hub.read) < hubFactsTTL {
+		return r.hub.cluster, nil
+	}
+	cluster, err := r.readHubCluster()
+	if err != nil {
+		return crate.Cluster{}, err
+	}
+	r.hub.cluster, r.hub.read = cluster, now()
+	return cluster, nil
+}
+
+// readHubCluster returns the injected cluster (tests) or reads the hub's.
+func (r *rendererImpl) readHubCluster() (crate.Cluster, error) {
 	if r.clusterFn != nil {
 		return r.clusterFn()
 	}
