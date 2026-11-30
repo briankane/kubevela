@@ -65,13 +65,20 @@ func (pkg *InstallPackage) installNamespace() string {
 }
 
 // addonContext is the template's context.addon: namespace, the namespace
-// the addon installs into, targetVersion, the version rendered, and
-// previousVersion, the one its most recent version change came from, absent
-// on a fresh install.
+// the addon installs into, targetVersion, the version rendered,
+// previousVersion, the one its most recent version change came from, and
+// previousParameters and previousScenarios, those its most recent parameter
+// change came from. The previous ones are absent on a fresh install.
 func addonContext(pkg *InstallPackage) map[string]any {
 	out := map[string]any{"targetVersion": versionContext(pkg.Version), "namespace": pkg.installNamespace()}
 	if pkg.PreviousVersion != "" {
 		out["previousVersion"] = versionContext(pkg.PreviousVersion)
+	}
+	if pkg.PreviousParameters != nil {
+		out["previousParameters"] = pkg.PreviousParameters
+	}
+	if pkg.PreviousScenarios != nil {
+		out["previousScenarios"] = pkg.PreviousScenarios
 	}
 	return out
 }

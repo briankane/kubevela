@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
@@ -222,4 +223,66 @@ func TestRenderAddonSeesTheHub(t *testing.T) {
 	res, err = r.RenderAddon(ctx, req)
 	require.NoError(t, err)
 	assert.NotContains(t, componentNamesOf(res), "modern", "the cached render is redone on the new version")
+}
+
+const parameterisedTemplate = `output: {
+	apiVersion: "core.oam.dev/v1beta1"
+	kind:       "Application"
+	metadata: annotations: {
+		if context.addon.previousParameters != _|_ {
+			if context.addon.previousParameters.mode != _|_ {
+				"previous-mode": context.addon.previousParameters.mode
+			}
+		}
+	}
+	spec: components: [{name: "app", type: "webservice", properties: image: parameter.mode}]
+}
+`
+
+func argsSecretOf(t *testing.T, res *api.AddonResult) map[string]interface{} {
+	t.Helper()
+	comps, _, _ := unstructured.NestedSlice(res.Application, "spec", "components")
+	for _, c := range comps {
+		comp := c.(map[string]interface{})
+		if comp["name"] != "addon-secret" {
+			continue
+		}
+		objs, _, _ := unstructured.NestedSlice(comp, "properties", "objects")
+		return objs[0].(map[string]interface{})
+	}
+	return nil
+}
+
+// The addon component reads the parameters a change came from from the args
+// Secret it writes, records them there, and re-renders a cached render when
+// they move.
+func TestRenderAddonSeesThePreviousParameters(t *testing.T) {
+	ctx := context.Background()
+	installed := installedKit("1.0.0", "")
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "addon-secret-kit", Namespace: velatypes.DefaultKubeVelaNS},
+		Data: map[string][]byte{pkgaddon.AddonParameterDataKey: []byte(`{"mode":"a"}`)}}
+	cli := icClient(interceptor.Funcs{}, installed, secret)
+	r := icFixed(cli, &pkgaddon.InstallPackage{Meta: pkgaddon.Meta{Name: "kit", Version: "1.0.0"}, Parameters: "parameter: {mode: *\"a\" | string}\n",
+		AppCueTemplate: pkgaddon.ElementFile{Name: "template.cue", Data: parameterisedTemplate}})
+	req := api.AddonRequest{Name: "kit", Version: "1.0.0", SkipVersionValidate: true, Properties: map[string]interface{}{"mode": "b"}}
+
+	res, err := r.RenderAddon(ctx, req)
+	require.NoError(t, err)
+	assert.Equal(t, "a", (&unstructured.Unstructured{Object: res.Application}).GetAnnotations()["previous-mode"])
+	sec := argsSecretOf(t, res)
+	require.NotNil(t, sec)
+	assert.Contains(t, sec["data"], pkgaddon.AddonPreviousParameterDataKey, "recorded in the Secret")
+	assert.NotContains(t, (&unstructured.Unstructured{Object: res.Application}).GetAnnotations()[oam.AnnotationAddonPlan], `"mode"`, "and never on the Application")
+
+	secret.Data = map[string][]byte{pkgaddon.AddonParameterDataKey: []byte(`{"mode":"b"}`), pkgaddon.AddonPreviousParameterDataKey: []byte(`{"mode":"a"}`)}
+	require.NoError(t, cli.Update(ctx, secret))
+	again, err := r.RenderAddon(ctx, req)
+	require.NoError(t, err)
+	assert.Equal(t, res.Application, again.Application, "carried forward once the change lands")
+
+	secret.Data = map[string][]byte{pkgaddon.AddonParameterDataKey: []byte(`{"mode":"c"}`), pkgaddon.AddonPreviousParameterDataKey: []byte(`{"mode":"b"}`)}
+	require.NoError(t, cli.Update(ctx, secret))
+	res, err = r.RenderAddon(ctx, req)
+	require.NoError(t, err)
+	assert.Equal(t, "c", (&unstructured.Unstructured{Object: res.Application}).GetAnnotations()["previous-mode"], "the cached render follows the Secret")
 }

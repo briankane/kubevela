@@ -12,6 +12,16 @@ output: {
 		if context.cluster.velaVersion != _|_ {
 			"kit.oam.dev/vela": context.cluster.velaVersion.semver
 		}
+		if context.addon.previousScenarios != _|_ {
+			if context.addon.previousScenarios.gadgets {
+				"kit.oam.dev/had-gadgets": "true"
+			}
+		}
+		if context.addon.previousParameters != _|_ {
+			if context.addon.previousParameters.extras != _|_ {
+				"kit.oam.dev/previous-extras": "\(context.addon.previousParameters.extras)"
+			}
+		}
 		if context.system.featureGates != _|_ {
 			if context.system.featureGates.EnableGlobalPolicies != _|_ {
 				if context.system.featureGates.EnableGlobalPolicies {

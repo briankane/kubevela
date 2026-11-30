@@ -101,6 +101,12 @@ type InstallPackage struct {
 
 	// Hub is the hub the addon renders against; nil when it is not read.
 	Hub *HubContext `json:"-"`
+
+	// PreviousParameters and PreviousScenarios are the parameters and
+	// scenarios the addon's most recent parameter change came from; nil on a
+	// fresh install.
+	PreviousParameters map[string]any  `json:"-"`
+	PreviousScenarios  map[string]bool `json:"-"`
 }
 
 // HubContext is the hub as an addon's templates see it: the cluster's and

@@ -639,10 +639,11 @@ func (l *loader) addonCase(file, name string, v cue.Value, fileAttrs []cue.Attri
 		}
 	}
 	for field, into := range map[string]any{
-		"namespace":       &c.AddonUpgrade.Namespace,
-		"previousVersion": &c.AddonUpgrade.PreviousVersion,
-		"acknowledge":     &c.AddonUpgrade.Acknowledge,
-		"inUse":           &c.AddonUpgrade.InUse,
+		"namespace":          &c.AddonUpgrade.Namespace,
+		"previousVersion":    &c.AddonUpgrade.PreviousVersion,
+		"previousParameters": &c.AddonUpgrade.PreviousParameters,
+		"acknowledge":        &c.AddonUpgrade.Acknowledge,
+		"inUse":              &c.AddonUpgrade.InUse,
 	} {
 		if f := v.LookupPath(cue.ParsePath(field)); f.Exists() {
 			if err := f.Decode(into); err != nil {

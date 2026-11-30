@@ -202,3 +202,38 @@ import "vela/test"
 		"kit.oam.dev/global-policies"?: _|_
 	}
 }
+
+"previousParameters: switching gadgets off sees the scenario it came from": test.#AddonRender & {
+	addon: "."
+	previousParameters: gadgets: true
+	expect: application: metadata: annotations: {
+		"kit.oam.dev/had-gadgets":       "true"
+		"kit.oam.dev/previous-extras"?: _|_
+	}
+}
+
+"previousParameters: templates see the parameters a change came from": test.#AddonRender & {
+	addon: "."
+	parameter: extras: false
+	previousParameters: extras: true
+	expect: application: metadata: annotations: {
+		"kit.oam.dev/previous-extras": "true"
+		"kit.oam.dev/had-gadgets"?:   _|_
+	}
+}
+
+"previousParameters: unchanged parameters are no change": test.#AddonRender & {
+	addon: "."
+	parameter: extras: true
+	previousParameters: extras: true
+	expect: application: metadata: annotations: {
+		"kit.oam.dev/previous-extras"?: _|_
+		"kit.oam.dev/had-gadgets"?:     _|_
+	}
+}
+
+"previousParameters: a fresh install has none": test.#AddonRender & {
+	addon: "."
+	parameter: extras: true
+	expect: application: metadata: annotations: "kit.oam.dev/previous-extras"?: _|_
+}

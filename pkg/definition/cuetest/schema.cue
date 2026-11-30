@@ -131,6 +131,9 @@ package test
 // takes no mocks. The hub it renders against has registered every cluster
 // parameter.clusters names, so an addon without a template that deploys to
 // runtime clusters gets the topology policy enabling it on those would add.
+// Templates see context.addon, context.cluster and context.system as an
+// enable gives them, from namespace, previousVersion, previousParameters
+// and facts below; metadata.cue's scenarios read none of them.
 #AddonRender: {
 	$test: "addon-render"
 	// addon is the addon's directory, relative to the test file.
@@ -152,6 +155,12 @@ package test
 	// except those comparing a parameter; without it, the render is a
 	// fresh install and no rules apply.
 	previousVersion?: string
+	// previousParameters are the parameters the addon is installed with.
+	// When they differ from parameter, templates see them as
+	// context.addon.previousParameters, and the scenarios they plan as
+	// context.addon.previousScenarios, scenario name to bool; both are absent
+	// on a fresh install, so a template guards each before reading it.
+	previousParameters?: {...}
 	// acknowledge names the upgrades.breaking boundaries the upgrade accepts
 	// crossing, as the CLI's --acknowledge and the addon component's
 	// acknowledge do.

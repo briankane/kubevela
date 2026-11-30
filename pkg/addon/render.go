@@ -67,6 +67,20 @@ type addonCueTemplateRender struct {
 	contextInfo map[string]interface{}
 }
 
+// formatContext is the CUE an addon's templates, resources, workflow and
+// outputs render with: parameter, and context with metadata (metadata.yaml),
+// addon (namespace, targetVersion, and previousVersion, previousParameters
+// and previousScenarios after a change), cluster (kubernetesVersion and
+// velaVersion) and system (apis and featureGates). A version is {semver,
+// major, minor, patch}. Each part that can be unknown is absent then, so a
+// template guards it before reading inside it, in a nested if, since CUE's
+// && does not short-circuit:
+//
+//	if context.addon.previousVersion != _|_ {
+//		if context.addon.previousVersion.major < 2 {...}
+//	}
+//
+// metadata.cue's scenarios read none of it.
 func (a addonCueTemplateRender) formatContext() (string, error) {
 	args := a.inputArgs
 	if args == nil {
