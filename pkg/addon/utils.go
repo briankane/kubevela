@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
@@ -53,6 +54,28 @@ const (
 	policyMapKey              = "policy"
 )
 
+// v2Kinds are the legacy definition kinds each Definitions 2.0 role stands for.
+var v2Kinds = map[string]string{
+	"#Component":    v1beta1.ComponentDefinitionKind,
+	"#Trait":        v1beta1.TraitDefinitionKind,
+	"#WorkflowStep": v1beta1.WorkflowStepDefinitionKind,
+	"#Policy":       v1beta1.PolicyDefinitionKind,
+}
+
+// definitionKind is the definition kind an addon's definition object installs
+// as: a legacy definition's kind, or the kind a v2 Definition's role stands for.
+// A v2 role with no legacy kind is returned as written.
+func definitionKind(def *unstructured.Unstructured) string {
+	if def.GroupVersionKind() != v2alpha1.DefinitionGroupVersionKind {
+		return def.GetKind()
+	}
+	role, _, _ := unstructured.NestedString(def.Object, "spec", "role")
+	if kind, ok := v2Kinds[role]; ok {
+		return kind
+	}
+	return role
+}
+
 // parse addon's created x-defs in addon-app's annotation, this will be used to check whether app still using it while disabling.
 func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Application) error {
 	var comps, traits, workflowSteps, policies []string
@@ -61,7 +84,7 @@ func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Appl
 			// if the definition binding a component, and the component not exist, skip recording.
 			continue
 		}
-		switch def.GetObjectKind().GroupVersionKind().Kind {
+		switch kind := definitionKind(def); kind {
 		case v1beta1.ComponentDefinitionKind:
 			comps = append(comps, def.GetName())
 		case v1beta1.TraitDefinitionKind:
@@ -71,7 +94,7 @@ func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Appl
 		case v1beta1.PolicyDefinitionKind:
 			policies = append(policies, def.GetName())
 		default:
-			return fmt.Errorf("cannot handle definition types %s, name %s", def.GetObjectKind().GroupVersionKind().Kind, def.GetName())
+			return fmt.Errorf("cannot handle definition types %s, name %s", kind, def.GetName())
 		}
 	}
 	if len(comps) != 0 {
@@ -232,7 +255,7 @@ func findLegacyAddonDefs(ctx context.Context, k8sClient client.Client, addonName
 		}
 	}
 	for _, defObject := range defObjects {
-		switch defObject.GetObjectKind().GroupVersionKind().Kind {
+		switch definitionKind(defObject) {
 		case v1beta1.ComponentDefinitionKind:
 			defs[fmt.Sprintf(defKeytemplate, "comp", defObject.GetName())] = true
 		case v1beta1.TraitDefinitionKind:
