@@ -92,3 +92,16 @@ func TestPushLintsAnAddonDirectory(t *testing.T) {
 	assert.Contains(t, err.Error(), "fails its lint")
 	assert.False(t, pushed)
 }
+
+func TestPushSkipLint(t *testing.T) {
+	dir := writeAddonDir(t, map[string]string{
+		"metadata.yaml":       "name: kit\nversion: 1.0.0\n",
+		"template.cue":        "output: {apiVersion: \"core.oam.dev/v1beta1\", kind: \"Application\", spec: components: []}\n",
+		"crates/_imports.cue": "imports: [{crate: \"widget-kit\", sources: [{registry: \"crates\", version: \"1.0.0\"}]}]\n",
+	})
+	pushed := false
+	p := &PushCmd{RepoName: "oci://registry.example.com/addons", ChartName: dir, SkipLint: true,
+		ociPushFn: func(context.Context, *HelmSource, bool) error { pushed = true; return nil }}
+	require.NoError(t, p.Push(context.Background()))
+	assert.True(t, pushed)
+}
