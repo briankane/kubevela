@@ -31,7 +31,6 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	httpoption "github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -86,7 +85,7 @@ func TestPlanAndApplyUpgrade(t *testing.T) {
 	assert.True(t, apierrors.IsNotFound(err), "pruned")
 	issuer := &v1beta1.ComponentDefinition{}
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "issuer"}, issuer))
-	assert.Equal(t, "true", issuer.Labels[velatypes.LabelDefinitionDeprecated])
+	assert.Equal(t, "true", issuer.Labels[oam.LabelDefinitionDeprecated])
 	assert.Equal(t, "x@2.0.0", issuer.Annotations[oam.AnnotationAddonDeprecatedBy])
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "someone-elses"}, &v1beta1.TraitDefinition{}),
 		"a definition the addon never installed is left alone")
@@ -109,7 +108,7 @@ func TestPlanAndApplyUpgrade(t *testing.T) {
 	assert.Equal(t, []DefinitionRef{{Kind: "ComponentDefinition", Name: "issuer"}}, up.Restore)
 	require.NoError(t, applyUpgrade(context.Background(), cli, "x@2.0.1", up))
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "issuer"}, issuer))
-	assert.Empty(t, issuer.Labels[velatypes.LabelDefinitionDeprecated])
+	assert.Empty(t, issuer.Labels[oam.LabelDefinitionDeprecated])
 	assert.Empty(t, issuer.Annotations[oam.AnnotationAddonDeprecatedBy])
 }
 

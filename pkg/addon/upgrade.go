@@ -136,12 +136,13 @@ func applyUpgrade(ctx context.Context, cli client.Client, by string, up *Upgrade
 			if annotations == nil {
 				annotations = map[string]string{}
 			}
-			labels[velatypes.LabelDefinitionDeprecated] = "true"
+			labels[oam.LabelDefinitionDeprecated] = "true"
 			if annotations[oam.AnnotationAddonDeprecatedBy] == "" {
 				annotations[oam.AnnotationAddonDeprecatedBy] = by
 			}
 		} else {
-			delete(labels, velatypes.LabelDefinitionDeprecated)
+			delete(labels, oam.LabelDefinitionDeprecated)
+			delete(labels, oam.LabelDefinitionDeprecatedCustom)
 			delete(annotations, oam.AnnotationAddonDeprecatedBy)
 		}
 		obj.SetLabels(labels)
@@ -329,7 +330,7 @@ func DeprecatedInUse(ctx context.Context, cli client.Client, appName, by string,
 			if annotations == nil {
 				annotations = map[string]string{}
 			}
-			labels[velatypes.LabelDefinitionDeprecated] = "true"
+			labels[oam.LabelDefinitionDeprecated] = "true"
 			annotations[oam.AnnotationAddonDeprecatedBy] = by
 			if d.By != "" {
 				annotations[oam.AnnotationAddonDeprecatedBy] = d.By

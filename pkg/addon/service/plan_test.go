@@ -169,7 +169,7 @@ func TestTheAddonComponentKeepsADeselectedDefinitionInUse(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"always", "issuer"}, definitionNames(t, res))
 	issuer := definitionObject(t, res, "issuer")
-	assert.Equal(t, "true", issuer.GetLabels()["custom.definition.oam.dev/deprecated"])
+	assert.Equal(t, "true", issuer.GetLabels()[oam.LabelDefinitionDeprecated])
 	assert.Equal(t, "example@1.0.0", issuer.GetAnnotations()[oam.AnnotationAddonDeprecatedBy])
 
 	res, err = plannedRenderer(t, installed).resolveAndRender(context.Background(), api.AddonRequest{Name: "example", SkipVersionValidate: true})
