@@ -91,6 +91,7 @@ func (a addonCueTemplateRender) formatContext() (string, error) {
 	meta := a.addon.Meta
 	meta.Conditions = nil
 	contextInfo["metadata"] = meta
+	contextInfo["addon"] = addonContext(a.addon)
 	if a.addon.Plan != nil && len(a.addon.Plan.APIs) > 0 {
 		contextInfo["system"] = map[string]interface{}{"apis": a.addon.Plan.APIs}
 	}
@@ -280,6 +281,9 @@ func generateAppFramework(addon *InstallPackage, parameters map[string]interface
 	}
 	app.Labels[oam.LabelAddonName] = addon.Name
 	app.Labels[oam.LabelAddonVersion] = addon.Version
+	if addon.PreviousVersion != "" {
+		app.SetAnnotations(util.MergeMapOverrideWithDst(app.GetAnnotations(), map[string]string{oam.AnnotationAddonPreviousVersion: addon.PreviousVersion}))
+	}
 
 	for _, aux := range auxiliaryObjects {
 		aux.SetLabels(util.MergeMapOverrideWithDst(aux.GetLabels(), map[string]string{oam.LabelAddonName: addon.Name, oam.LabelAddonVersion: addon.Version}))

@@ -931,6 +931,9 @@ func (h *Installer) enableAddon(ctx context.Context, addon *InstallPackage) (str
 		if note != "" {
 			upgradeNote = "Note: " + note + "\n"
 		}
+		if addon.PreviousVersion, err = PreviousAddonVersion(ctx, h.cli, addon.Name, addon.Version); err != nil {
+			return "", err
+		}
 	}
 	plan := addon.Plan
 	h.addon = addon

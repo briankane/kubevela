@@ -89,6 +89,11 @@ type InstallPackage struct {
 
 	// Plan is what this enable installs, set once the arguments are planned.
 	Plan *Plan `json:"-"`
+
+	// PreviousVersion is the version the addon's most recent version change
+	// came from, read from the installed addon Application; empty on a fresh
+	// install.
+	PreviousVersion string `json:"-"`
 }
 
 // WholeAddonPackage contains all infos of an addon
