@@ -278,7 +278,7 @@ func TestTreeObjectsKeepTheirNumbers(t *testing.T) {
 	dir := t.TempDir()
 	for p, s := range map[string]string{
 		"_crate.cue":           "crate: \"kit\"\nversion: \"1.0.0\"\n",
-		"auxiliary/n.yaml":     "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: n\nspec:\n  big: 9007199254740993\n  max: 9223372036854775807\n  half: 0.5\n",
+		"auxiliary/n.yaml":     "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: num\nspec:\n  big: 9007199254740993\n  max: 9223372036854775807\n  half: 0.5\n",
 		"v1/_version.cue":      "apiVersion: \"v1\"\n",
 		"v1/definitions/w.cue": "\"w\": {\n\ttype: \"component\"\n\tattributes: workload: type: \"autodetects.core.oam.dev\"\n}\ntemplate: output: {apiVersion: \"v1\", kind: \"ConfigMap\"}\n",
 	} {

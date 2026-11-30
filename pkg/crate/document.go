@@ -21,10 +21,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	utiljson "k8s.io/apimachinery/pkg/util/json"
 	pathpkg "path"
 	"strings"
 	"unicode"
+
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
@@ -227,6 +228,9 @@ func ReadDocument(data []byte) (*Crate, error) {
 		return nil, err
 	}
 	for i, obj := range doc.Auxiliary {
+		if err := checkWholeObject(obj, fmt.Sprintf("%s: auxiliary[%d]", DocumentFileName, i)); err != nil {
+			return nil, err
+		}
 		if err := checkObjectPlacement(obj, fmt.Sprintf("%s: auxiliary[%d]", DocumentFileName, i)); err != nil {
 			return nil, err
 		}
@@ -281,6 +285,9 @@ func ReadDocument(data []byte) (*Crate, error) {
 			return nil, err
 		}
 		for i, obj := range l.Resources {
+			if err := checkWholeObject(obj, fmt.Sprintf("%s: resources[%d]", where, i)); err != nil {
+				return nil, err
+			}
 			if err := checkObjectPlacement(obj, fmt.Sprintf("%s: resources[%d]", where, i)); err != nil {
 				return nil, err
 			}

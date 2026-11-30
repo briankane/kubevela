@@ -259,17 +259,23 @@ func readAuxiliaryFiles(fsys fs.FS, dir string, hubFolder bool, warnings *[]stri
 			return nil, fmt.Errorf("decode %s: %w", p, err)
 		}
 		for _, obj := range decoded {
+			if notObject(obj) {
+				*warnings = append(*warnings, p+": a document with no kind or metadata is not a Kubernetes object and is skipped")
+				continue
+			}
+			if err := checkWholeObject(obj, p); err != nil {
+				return nil, err
+			}
 			if err := checkObjectPlacement(obj, p); err != nil {
 				return nil, err
 			}
-			if !hubFolder {
-				continue
+			if hubFolder {
+				if err := applyHubFolder(obj, p, warnings); err != nil {
+					return nil, err
+				}
 			}
-			if err := applyHubFolder(obj, p, warnings); err != nil {
-				return nil, err
-			}
+			objects = append(objects, obj)
 		}
-		objects = append(objects, decoded...)
 	}
 	return objects, nil
 }
@@ -411,6 +417,53 @@ func stampHub(obj map[string]interface{}) error {
 	}
 	anns[oam.AnnotationPlacement] = oam.PlacementHub
 	return nil
+}
+
+// notObject reports whether obj has neither kind nor metadata: a file kept
+// beside the objects, such as a chart's Chart.yaml, which has an apiVersion.
+func notObject(obj map[string]interface{}) bool {
+	_, k := obj["kind"]
+	_, m := obj["metadata"]
+	return !k && !m
+}
+
+// checkWholeObject refuses an object with no apiVersion, kind or
+// metadata.name, naming where it is and which it lacks.
+func checkWholeObject(obj map[string]interface{}, where string) error {
+	str := func(v interface{}) string { s, _ := v.(string); return s }
+	kind := str(obj["kind"])
+	meta, _ := obj["metadata"].(map[string]interface{})
+	name := str(meta["name"])
+	what := strings.TrimSpace(kind + " " + name)
+	if kind == "" && name != "" {
+		what = "an object named " + name
+	}
+	if what != "" {
+		what += " "
+	}
+	switch {
+	case str(obj["apiVersion"]) == "":
+		return fmt.Errorf("%s: %shas no apiVersion", where, what)
+	case kind == "":
+		return fmt.Errorf("%s: %shas no kind", where, what)
+	case meta["name"] != nil && name == "":
+		if b, ok := meta["name"].(bool); ok {
+			return fmt.Errorf("%s: %s's metadata.name is %v, not a string: YAML reads an unquoted %s as a boolean", where, kind, b, yamlBoolWord(b))
+		}
+		return fmt.Errorf("%s: %s's metadata.name is %v, not a string: quote it", where, kind, meta["name"])
+	case name == "":
+		return fmt.Errorf("%s: %shas no metadata.name", where, what)
+	}
+	return nil
+}
+
+// yamlBoolWord is how a boolean name was most likely written: no for false,
+// yes for true.
+func yamlBoolWord(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
 }
 
 // decodeAuxiliaryFile decodes one auxiliary file into the objects it
