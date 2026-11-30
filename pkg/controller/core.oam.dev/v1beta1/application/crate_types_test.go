@@ -115,3 +115,34 @@ func TestASettingSelectsAForm3PolicyByItsInstalledName(t *testing.T) {
 	assert.True(t, policySettingEnabledWith(app, settingApplyPolicyUpdates, "kit/v1/tagger", nil))
 	assert.True(t, policySettingEnabledWith(app, settingApplyPolicyUpdates, "kit/v1/tagger@v2", nil))
 }
+
+// A trait named in Form 3 dispatches at its definition's stage, whether the
+// revision pinned it or it is read from the cluster.
+func TestTraitDispatchStageOfAForm3Reference(t *testing.T) {
+	late := &v1beta1.TraitDefinition{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        naming.DefinitionName("kit", "v1", "late"),
+			Namespace:   oam.SystemDefinitionNamespace,
+			Labels:      naming.IdentityLabels("kit", "v1", "late"),
+			Annotations: map[string]string{naming.AnnoFullNameKey: naming.FullName("kit", "v1", "late")},
+		},
+		Spec: v1beta1.TraitDefinitionSpec{Crate: "kit", APIVersion: "v1", Stage: v1beta1.PostDispatch},
+	}
+	cli := fake.NewClientBuilder().WithScheme(newTestScheme(t)).WithObjects(late).Build()
+
+	t.Run("pinned in the revision", func(t *testing.T) {
+		rev := &v1beta1.ApplicationRevision{}
+		rev.Spec.TraitDefinitions = map[string]*v1beta1.TraitDefinition{late.Name: late.DeepCopy()}
+		stage, err := getTraitDispatchStage(fake.NewClientBuilder().WithScheme(newTestScheme(t)).Build(), "kit/v1/late", rev, nil)
+		require.NoError(t, err)
+		assert.Equal(t, PostDispatch, stage)
+	})
+
+	t.Run("read from the cluster", func(t *testing.T) {
+		for _, traitType := range []string{"kit/v1/late", late.Name} {
+			stage, err := getTraitDispatchStage(cli, traitType, &v1beta1.ApplicationRevision{}, nil)
+			require.NoError(t, err, traitType)
+			assert.Equal(t, PostDispatch, stage, traitType)
+		}
+	})
+}
