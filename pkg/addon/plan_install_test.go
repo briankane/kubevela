@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -266,4 +267,15 @@ spec:
 		"create addon-x",
 		"apply wait-ready owned pending=addon-x",
 	}, events)
+}
+
+// Rendering an addon leaves its package as fetched, so the package can be
+// rendered again.
+func TestGenerateAppFrameworkLeavesTheTemplate(t *testing.T) {
+	pkg := &InstallPackage{Meta: Meta{Name: "example"}, AppTemplate: &v1beta1.Application{}}
+	app, _, err := generateAppFramework(pkg, nil)
+	require.NoError(t, err)
+	app.Spec.Components = append(app.Spec.Components, common2.ApplicationComponent{Name: "added"})
+	assert.Empty(t, pkg.AppTemplate.Spec.Components)
+	assert.Empty(t, pkg.AppTemplate.Name)
 }
