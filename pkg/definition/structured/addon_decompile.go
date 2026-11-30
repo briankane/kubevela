@@ -48,11 +48,11 @@ type addonPkg struct {
 
 // addonArg is one argument of an addon builder call.
 type addonArg struct {
-	str     *string
-	strs    []string
-	data    *jsonVal
-	member  *crateMember
-	isStrs  bool
+	str    *string
+	strs   []string
+	data   *jsonVal
+	member *crateMember
+	isStrs bool
 }
 
 // addonCall is one call on the addon builder, by its Go name.
