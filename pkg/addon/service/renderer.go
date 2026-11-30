@@ -256,13 +256,19 @@ func Register() { api.SetDefaultRenderer(NewRenderer()) }
 
 // crateDecider decides an inline crate against the hub vela-core runs on.
 func (r *rendererImpl) crateDecider(ctx context.Context, namespace string, plan *pkgaddon.Plan) pkgaddon.CrateDecider {
-	return pkgaddon.NewCrateDecider(ctx, namespace, plan, func() (crate.Cluster, crate.Facts, error) {
+	return pkgaddon.NewCrateDecider(ctx, namespace, plan, r.hubReader())
+}
+
+// hubReader reads the hub vela-core runs on: the cluster's version, and
+// vela-core's own version and feature gates.
+func (r *rendererImpl) hubReader() pkgaddon.HubReader {
+	return func() (crate.Cluster, crate.Facts, error) {
 		cluster, err := r.hubCluster()
 		if err != nil {
 			return crate.Cluster{}, crate.Facts{}, err
 		}
 		return cluster, crateservice.HubFacts(cluster, r.client().RESTMapper()), nil
-	})
+	}
 }
 
 // hubCluster returns the injected cluster (tests) or reads the hub's.
@@ -434,16 +440,18 @@ func (r *rendererImpl) renderEntry(ctx context.Context, req api.AddonRequest, pk
 }
 
 // clusterFacts digests what a render of pkg reads from the cluster: the
-// version the addon's most recent version change came from, the plan, which
+// version the addon's most recent version change came from, the hub's
+// versions and feature gates, the plan, which
 // reads system.apis and records the crate lines and members kept while in
 // use, each inline crate's enabled decision, and the definitions kept
 // deprecated while in use.
 func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, pkg *pkgaddon.InstallPackage) (string, error) {
 	var facts struct {
-		Previous string         `json:"previous,omitempty"`
-		Plan     *pkgaddon.Plan `json:"plan,omitempty"`
-		Crates   []*crate.Crate `json:"crates,omitempty"`
-		Kept     []string       `json:"kept,omitempty"`
+		Previous string               `json:"previous,omitempty"`
+		Hub      *pkgaddon.HubContext `json:"hub,omitempty"`
+		Plan     *pkgaddon.Plan       `json:"plan,omitempty"`
+		Crates   []*crate.Crate       `json:"crates,omitempty"`
+		Kept     []string             `json:"kept,omitempty"`
 	}
 	previous, err := pkgaddon.PreviousAddonVersion(ctx, r.client(), pkg.Name, pkg.Version)
 	if err != nil {
@@ -481,6 +489,9 @@ func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, p
 			return "", err
 		}
 		facts.Crates = append(facts.Crates, decided)
+	}
+	if facts.Hub, err = pkgaddon.NewHubContext(r.hubReader()); err != nil {
+		return "", err
 	}
 	b, err := json.Marshal(facts) //nolint:musttag // hashed into the cache key, never decoded
 	if err != nil {
@@ -565,6 +576,9 @@ func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, 
 	}
 	installPkg.Plan.UpgradeVersion = compared
 	if installPkg.PreviousVersion, err = pkgaddon.PreviousAddonVersion(ctx, r.client(), installPkg.Name, installPkg.Version); err != nil {
+		return nil, err
+	}
+	if installPkg.Hub, err = pkgaddon.NewHubContext(r.hubReader()); err != nil {
 		return nil, err
 	}
 

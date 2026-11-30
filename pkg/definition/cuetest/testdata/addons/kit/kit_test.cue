@@ -174,3 +174,31 @@ import "vela/test"
 		spec: workflow: steps: [{name: "migrate-from-0", properties: value: metadata: namespace: "vela-system"}, ...]
 	}
 }
+
+"facts: templates see the hub's versions and feature gates": test.#AddonRender & {
+	addon: "."
+	facts: {vela: "v1.12.0", kubernetes: "v1.31.0", featureGates: {EnableCrateComponent: true, EnableGlobalPolicies: true}, apis: ["Gadget.example.com"]}
+	expect: application: metadata: annotations: {
+		"kit.oam.dev/gateway-api":     "v1"
+		"kit.oam.dev/vela":            "1.12.0"
+		"kit.oam.dev/global-policies": "on"
+	}
+}
+
+"facts: an older cluster and a gate off": test.#AddonRender & {
+	addon: "."
+	facts: {vela: "v1.12.0", kubernetes: "v1.30.2", featureGates: {EnableCrateComponent: true, EnableGlobalPolicies: false}, apis: ["Gadget.example.com"]}
+	expect: application: metadata: annotations: {
+		"kit.oam.dev/gateway-api"?:     _|_
+		"kit.oam.dev/global-policies"?: _|_
+	}
+}
+
+"facts: without them, templates see no hub": test.#AddonRender & {
+	addon: "."
+	expect: application: metadata: annotations: {
+		"kit.oam.dev/gateway-api"?:     _|_
+		"kit.oam.dev/vela"?:            _|_
+		"kit.oam.dev/global-policies"?: _|_
+	}
+}

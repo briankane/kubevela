@@ -18,12 +18,14 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -31,6 +33,8 @@ import (
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
 	"github.com/oam-dev/kubevela/pkg/addon/service/api"
+	"github.com/oam-dev/kubevela/pkg/crate"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -147,7 +151,7 @@ func TestRenderAddonCacheFollowsThePreviousVersion(t *testing.T) {
 func TestClusterFactsDigestThePreviousVersion(t *testing.T) {
 	ctx := context.Background()
 	facts := func(objs ...client.Object) string {
-		f, err := (&rendererImpl{cli: icClient(interceptor.Funcs{}, objs...)}).clusterFacts(ctx, versionedRequest, versionedPackage("2.0.8"))
+		f, err := (&rendererImpl{clusterFn: icHub, cli: icClient(interceptor.Funcs{}, objs...)}).clusterFacts(ctx, versionedRequest, versionedPackage("2.0.8"))
 		require.NoError(t, err)
 		return f
 	}
@@ -156,8 +160,66 @@ func TestClusterFactsDigestThePreviousVersion(t *testing.T) {
 	assert.NotEqual(t, fresh, facts(installedKit("1.20.15", "")))
 	assert.Equal(t, facts(installedKit("1.20.15", "")), facts(installedKit("2.0.8", "1.20.15")))
 
-	_, err := (&rendererImpl{cli: icClient(interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+	_, err := (&rendererImpl{clusterFn: icHub, cli: icClient(interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
 		return errICBoom
 	}})}).clusterFacts(ctx, versionedRequest, versionedPackage("2.0.8"))
 	assert.ErrorIs(t, err, errICBoom)
+}
+
+// icHub is the hub tests render against.
+func icHub() (crate.Cluster, error) {
+	return crate.Cluster{KubernetesVersion: crate.Version{Major: 1, Minor: 31, GitVersion: "v1.31.0"}, VelaVersion: "v1.12.0"}, nil
+}
+
+// hubTemplate adds a component only on Kubernetes 1.31 or later.
+const hubTemplate = `output: {
+	apiVersion: "core.oam.dev/v1beta1"
+	kind:       "Application"
+	spec: components: [
+		if context.cluster.kubernetesVersion != _|_ if context.cluster.kubernetesVersion.minor >= 31 {
+			{name: "modern", type: "webservice"}
+		},
+	]
+	metadata: annotations: {
+		vela: context.cluster.velaVersion.semver
+		gate: "\(context.system.featureGates.EnableAddonComponent)"
+	}
+}
+`
+
+func componentNamesOf(res *api.AddonResult) []string {
+	comps, _, _ := unstructured.NestedSlice(res.Application, "spec", "components")
+	var names []string
+	for _, c := range comps {
+		names = append(names, c.(map[string]interface{})["name"].(string))
+	}
+	return names
+}
+
+// The addon component renders with the hub vela-core runs on, and a cached
+// render is redone when the cluster's version moves.
+func TestRenderAddonSeesTheHub(t *testing.T) {
+	ctx := context.Background()
+	minor := 31
+	r := &rendererImpl{cli: icClient(interceptor.Funcs{}),
+		clusterFn: func() (crate.Cluster, error) {
+			return crate.Cluster{KubernetesVersion: crate.Version{Major: 1, Minor: minor, GitVersion: fmt.Sprintf("v1.%d.0", minor)}, VelaVersion: "v1.12.0"}, nil
+		},
+		fetchFn: func(context.Context, api.AddonRequest) (*pkgaddon.InstallPackage, string, error) {
+			return &pkgaddon.InstallPackage{Meta: pkgaddon.Meta{Name: "kit", Version: "1.0.0"},
+				AppCueTemplate: pkgaddon.ElementFile{Name: "template.cue", Data: hubTemplate}}, "fixture", nil
+		}}
+	req := api.AddonRequest{Name: "kit", Version: "1.0.0", SkipVersionValidate: true}
+
+	res, err := r.RenderAddon(ctx, req)
+	require.NoError(t, err)
+	assert.Contains(t, componentNamesOf(res), "modern")
+	annotations := (&unstructured.Unstructured{Object: res.Application}).GetAnnotations()
+	assert.Equal(t, "1.12.0", annotations["vela"])
+	assert.Equal(t, fmt.Sprint(utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableAddonComponent)), annotations["gate"], "vela-core's own feature gates")
+
+	minor = 30
+	res, err = r.RenderAddon(ctx, req)
+	require.NoError(t, err)
+	assert.NotContains(t, componentNamesOf(res), "modern", "the cached render is redone on the new version")
 }

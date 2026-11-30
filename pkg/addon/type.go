@@ -98,6 +98,19 @@ type InstallPackage struct {
 	// Namespace is the namespace the addon installs into; empty is
 	// types.DefaultKubeVelaNS.
 	Namespace string `json:"-"`
+
+	// Hub is the hub the addon renders against; nil when it is not read.
+	Hub *HubContext `json:"-"`
+}
+
+// HubContext is the hub as an addon's templates see it: the cluster's and
+// vela-core's versions as context.cluster.kubernetesVersion and velaVersion,
+// and vela-core's feature gates as context.system.featureGates. Each is
+// empty when unknown.
+type HubContext struct {
+	KubernetesVersion string          `json:"kubernetesVersion,omitempty"`
+	VelaVersion       string          `json:"velaVersion,omitempty"`
+	FeatureGates      map[string]bool `json:"featureGates,omitempty"`
 }
 
 // WholeAddonPackage contains all infos of an addon

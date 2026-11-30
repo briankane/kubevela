@@ -76,6 +76,32 @@ func addonContext(pkg *InstallPackage) map[string]any {
 	return out
 }
 
+// NewHubContext reads the hub through hub, the reader requirement checks
+// use.
+func NewHubContext(hub HubReader) (*HubContext, error) {
+	cluster, facts, err := hub()
+	if err != nil {
+		return nil, err
+	}
+	return &HubContext{KubernetesVersion: cluster.KubernetesVersion.GitVersion, VelaVersion: cluster.VelaVersion, FeatureGates: facts.FeatureGates}, nil
+}
+
+// clusterContext is the template's context.cluster: kubernetesVersion and
+// velaVersion, each absent when unknown.
+func (h *HubContext) clusterContext() map[string]any {
+	out := map[string]any{}
+	if h == nil {
+		return out
+	}
+	if h.KubernetesVersion != "" {
+		out["kubernetesVersion"] = versionContext(h.KubernetesVersion)
+	}
+	if h.VelaVersion != "" {
+		out["velaVersion"] = versionContext(h.VelaVersion)
+	}
+	return out
+}
+
 // versionContext is v as templates compare it: semver, v without a leading
 // "v", and its major, minor and patch numbers. A version that is not
 // semantic has semver as written and no numbers.

@@ -934,6 +934,9 @@ func (h *Installer) enableAddon(ctx context.Context, addon *InstallPackage) (str
 		if addon.PreviousVersion, err = PreviousAddonVersion(ctx, h.cli, addon.Name, addon.Version); err != nil {
 			return "", err
 		}
+		if addon.Hub, err = NewHubContext(h.hub(ctx)); err != nil {
+			return "", err
+		}
 	}
 	plan := addon.Plan
 	h.addon = addon

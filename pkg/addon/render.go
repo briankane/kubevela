@@ -92,8 +92,18 @@ func (a addonCueTemplateRender) formatContext() (string, error) {
 	meta.Conditions = nil
 	contextInfo["metadata"] = meta
 	contextInfo["addon"] = addonContext(a.addon)
+	system := map[string]interface{}{}
 	if a.addon.Plan != nil && len(a.addon.Plan.APIs) > 0 {
-		contextInfo["system"] = map[string]interface{}{"apis": a.addon.Plan.APIs}
+		system["apis"] = a.addon.Plan.APIs
+	}
+	if a.addon.Hub != nil && a.addon.Hub.FeatureGates != nil {
+		system["featureGates"] = a.addon.Hub.FeatureGates
+	}
+	if len(system) > 0 {
+		contextInfo["system"] = system
+	}
+	if cluster := a.addon.Hub.clusterContext(); len(cluster) > 0 {
+		contextInfo["cluster"] = cluster
 	}
 	contextJSON, err := json.Marshal(contextInfo)
 	if err != nil {

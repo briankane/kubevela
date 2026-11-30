@@ -108,7 +108,9 @@ func RenderAddon(dir string, parameter map[string]any) (*RenderedAddon, error) {
 // definitions are compiled in and it is validated, and a Go definition named
 // as a CUE one is refused, as without --override-definitions. It is planned
 // first, so only what the plan installs is rendered, and its crates become
-// components. Requirements are checked only when in.Facts is given. The hub
+// components. Requirements are checked, and templates see the hub as
+// context.cluster and context.system.featureGates, only when in.Facts is
+// given. The hub
 // it renders against has registered every cluster parameter.clusters names,
 // and, given in.PreviousVersion, has the addon installed at that version:
 // the upgrade rules apply to the move, templates see it as
@@ -154,6 +156,9 @@ func RenderAddonWith(dir string, in AddonInput) (*RenderedAddon, error) {
 	}
 	hub := in.hub(pkg)
 	if in.Facts != nil {
+		if pkg.Hub, err = addon.NewHubContext(hub); err != nil {
+			return nil, err
+		}
 		_, facts, _ := hub()
 		if err := addon.CheckPlannedRequirements(pkg, pkg.Plan, facts); err != nil {
 			return nil, err
@@ -373,6 +378,7 @@ func (in AddonInput) hub(pkg *addon.InstallPackage) addon.HubReader {
 		return cluster, crate.Facts{
 			VelaVersion:       f.Vela,
 			KubernetesVersion: f.Kubernetes,
+			FeatureGates:      f.FeatureGates,
 			Gate: func(name string) (bool, bool) {
 				on, known := f.FeatureGates[name]
 				return on, known

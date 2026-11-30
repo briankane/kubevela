@@ -164,6 +164,10 @@ package test
 	inUse?: [...string]
 	// facts stand in for the hub the addon's and its inline crates'
 	// requirements are checked against; without facts they are not checked.
+	// Templates see them as context.cluster.kubernetesVersion and
+	// velaVersion, each {semver, major, minor, patch}, and as
+	// context.system.featureGates; without facts these are absent, so a
+	// template guards each before reading it.
 	// featureGates are vela-core's gates by name, for metadata.yaml's and
 	// each applying system.conditional entry's; a gate left out is unknown.
 	// apis lists further API kinds served, as Kind.group.

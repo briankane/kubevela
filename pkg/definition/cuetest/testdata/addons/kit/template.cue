@@ -3,6 +3,23 @@ package main
 output: {
 	apiVersion: "core.oam.dev/v1beta1"
 	kind:       "Application"
+	metadata: annotations: {
+		if context.cluster.kubernetesVersion != _|_ {
+			if context.cluster.kubernetesVersion.minor >= 31 {
+				"kit.oam.dev/gateway-api": "v1"
+			}
+		}
+		if context.cluster.velaVersion != _|_ {
+			"kit.oam.dev/vela": context.cluster.velaVersion.semver
+		}
+		if context.system.featureGates != _|_ {
+			if context.system.featureGates.EnableGlobalPolicies != _|_ {
+				if context.system.featureGates.EnableGlobalPolicies {
+					"kit.oam.dev/global-policies": "on"
+				}
+			}
+		}
+	}
 	spec: {
 		components: []
 		// A migration runs only on an upgrade from 0.x; the outer guard keeps
