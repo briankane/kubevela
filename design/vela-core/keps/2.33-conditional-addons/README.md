@@ -22,8 +22,8 @@ system: conditional: [
 	{kubernetes: ">=1.31.0", if: parameter.version =~ "^[^0-9]*2([^0-9]|$)", label: "Crossplane 2"},
 ]
 crates: crossplane: lines: [
-	{apiVersion: "v1", if: parameter.version =~ "^[^0-9]*1([^0-9]|$)", label: "Crossplane 1"},
-	{apiVersion: "v2", if: parameter.version =~ "^[^0-9]*2([^0-9]|$)", label: "Crossplane 2"},
+	{apiVersion: "v1alpha1", if: parameter.version =~ "^[^0-9]*1([^0-9]|$)", label: "Crossplane 1"},
+	{apiVersion: "v2alpha1", if: parameter.version =~ "^[^0-9]*2([^0-9]|$)", label: "Crossplane 2"},
 ]
 ```
 
@@ -246,8 +246,8 @@ only narrow that set.
 ```cue
 // addons/crossplane/metadata.cue
 crates: crossplane: lines: [
-	{apiVersion: "v1", if: parameter.version =~ "^[^0-9]*1([^0-9]|$)", label: "Crossplane 1"},
-	{apiVersion: "v2", if: parameter.version =~ "^[^0-9]*2([^0-9]|$)", label: "Crossplane 2"},
+	{apiVersion: "v1alpha1", if: parameter.version =~ "^[^0-9]*1([^0-9]|$)", label: "Crossplane 1"},
+	{apiVersion: "v2alpha1", if: parameter.version =~ "^[^0-9]*2([^0-9]|$)", label: "Crossplane 2"},
 ]
 
 // addons/kserve/metadata.cue: one member of a line, only on the LLM path
@@ -316,15 +316,15 @@ Each names the entry and its expression, from `*condition.Error`, so the fix is 
 
 | Step | Message |
 | --- | --- |
-| 1 | `addon crossplane: metadata.cue: crates.crossplane.lines[1] (v2): reads parameter.verison, which the parameters do not declare` |
+| 1 | `addon crossplane: metadata.cue: crates.crossplane.lines[1] (v2alpha1): reads parameter.verison, which the parameters do not declare` |
 | 1 | `addon kserve: metadata.cue: dependencies[1] (envoy-gateway): may read only parameter, system; found context` |
 | 1 | `addon kserve: metadata.cue: dependencies[1]: fields other than if must be static` |
 | 3 | `addon crossplane: parameter version: conflicting values 2 and string (from version=2)` |
 | 5 | `addon kueue: metadata.cue: dependencies[0] (hami): if parameter.hamiQuotas: not a bool (found "yes")` |
-| 5 | `addon crossplane: metadata.cue: crates.crossplane.lines[0] selects line v1, which crate crossplane 2.0.0 does not have` |
+| 5 | `addon crossplane: metadata.cue: crates.crossplane.lines[0] selects line v1alpha1, which crate crossplane 2.0.0 does not have` |
 | 6 | `addon crossplane requires kubernetes >=1.31.0 for Crossplane 2 (parameter.version =~ "^[^0-9]*2([^0-9]\|$)"); the cluster runs 1.30.4` |
 | 7 | `addon crossplane requires fluxcd >=2.3.0 for Flux installer; fluxcd 2.1.0 is installed` |
-| 10 | `addon crossplane: line v2 of crate crossplane no longer applies (version is 1.20.0) but crossplane-v2-xrd is used by Applications shop/infra, ops/mrap; move them off it or keep version on 2.x` |
+| 10 | `addon crossplane: line v2alpha1 of crate crossplane no longer applies (version is 1.20.0) but crossplane-v2alpha1-xrd is used by Applications shop/infra, ops/mrap; move them off it or keep version on 2.x` |
 
 An unmet requirement that applies is a refusal, not a warning (issue question 7): it is checked before anything is
 installed, so refusing costs nothing and a warning would leave a half-working addon. `--skip-version-validating` still
@@ -379,11 +379,11 @@ addons/crossplane/                        addons/crossplane/
   conditional/                              template.cue
     crossplane-activation-policy.cue        crates/crossplane/
     crossplane-xrd-v1.cue           ──►       _crate.cue
-    crossplane-xrd-v2.cue                     v1/_version.cue     apiVersion: "v1"
-  definitions/                                v1/definitions/     composition, function, provider, runtime-config, xrd (1's body)
-    crossplane-composition.cue                v2/_version.cue     apiVersion: "v2"
-    crossplane-function.cue                   v2/definitions/     composition, function, provider, runtime-config, xrd (2's body),
-    crossplane-provider.cue                                       activation-policy
+    crossplane-xrd-v2.cue                     v1alpha1/_version.cue apiVersion: "v1alpha1"
+  definitions/                                v1alpha1/definitions/ composition, function, provider, runtime-config, xrd (1's body)
+    crossplane-composition.cue                v2alpha1/_version.cue apiVersion: "v2alpha1"
+    crossplane-function.cue                   v2alpha1/definitions/ composition, function, provider, runtime-config, xrd (2's body),
+    crossplane-provider.cue                                              activation-policy
     crossplane-runtime-config.cue           resources/
   resources/                                  install.cue, migrate/   (conditional.cue gone)
     conditional.cue  (generated)
@@ -397,13 +397,13 @@ self-contained.
 
 | | `version=1.20.0` | upgrade to `version=2.5.0` | back to `version=1.20.0` |
 | --- | --- | --- | --- |
-| Line `v1` (`crossplane-v1-*`) | installed | deselected: removed if unused, refused if used | installed |
-| Line `v2` (`crossplane-v2-*`, incl. `activation-policy`) | not installed | installed | deselected: removed if unused, refused if used |
+| Line `v1alpha1` (`crossplane-v1alpha1-*`) | installed | deselected: removed if unused, refused if used | installed |
+| Line `v2alpha1` (`crossplane-v2alpha1-*`, incl. `activation-policy`) | not installed | installed | deselected: removed if unused, refused if used |
 | `system.conditional` kubernetes `>=1.31.0` | not checked | checked first; a refusal changes nothing | not checked |
 | `fluxcd` (with `installWith=flux`) | installed | unchanged | unchanged |
 
-On 1.12 the upgrade from 1 to 2 refuses while any Application uses a `crossplane-v1-*` definition, which is the honest
-answer: those Applications target Crossplane 1's API. Once line deprecation lands, the same upgrade deprecates `v1`
+On 1.12 the upgrade from 1 to 2 refuses while any Application uses a `crossplane-v1alpha1-*` definition, which is the honest
+answer: those Applications target Crossplane 1's API. Once line deprecation lands, the same upgrade deprecates `v1alpha1`
 instead, and they carry on.
 
 ## Migration from `conditional/` and `hack/addon-optional`
@@ -422,8 +422,8 @@ For a plain `definitions/` move, users see no change: the same definitions insta
 same addon Application. The first upgrade after the move applies them through the definition path instead of as
 `addon-def-*` outputs, so they are recorded and conflict-checked from then on.
 
-For a move into crate lines, the names change (`crossplane-xrd` becomes `crossplane-v2-xrd`, or `type:
-crossplane/v2/xrd`). Crossplane's revamp hasn't shipped, so landing the crate layout in catalog#830 before its first
+For a move into crate lines, the names change (`crossplane-xrd` becomes `crossplane-v2alpha1-xrd`, or `type:
+crossplane/v2alpha1/xrd`). Crossplane's revamp hasn't shipped, so landing the crate layout in catalog#830 before its first
 release means no user ever has the flat names.
 
 ## CLI and VelaUX
@@ -435,7 +435,7 @@ $ vela addon enable crossplane version=2.5.0 installWith=flux --dry-run
 Plan for crossplane 1.0.0
   Requirements  vela >=1.12.0 ok, kubernetes >=1.31.0 (Crossplane 2) ok
   Dependencies  fluxcd >=2.3.0 (Flux installer) will install 2.6.0
-  Crates        crossplane: line v2 (Crossplane 2); v1 not selected
+  Crates        crossplane: line v2alpha1 (Crossplane 2); v1alpha1 not selected
   Definitions   all apply
 ```
 
@@ -449,7 +449,7 @@ VelaUX reads addons through `pkg/addon`, so the parser and evaluator are shared.
 
 | Where | Shows |
 | --- | --- |
-| Addon page, not enabled | Every entry from `metadata.cue` with its condition: "fluxcd, for Flux installer", "Line v2, for Crossplane 2", the expression where there's no label. No plan call: the list endpoints carry `Document.Entries` |
+| Addon page, not enabled | Every entry from `metadata.cue` with its condition: "fluxcd, for Flux installer", "Line v2alpha1, for Crossplane 2", the expression where there's no label. No plan call: the list endpoints carry `Document.Entries` |
 | Enable form | Re-plans as the parameters change: which dependencies will be installed, which lines and definitions apply, requirements not met, before Enable is pressed |
 | Addon page, enabled | What is installed, from the recorded plan; entries that don't apply are greyed with their condition |
 | Upgrade form | What will be installed, updated and pruned; anything that would be pruned but is in use, with its Applications |
@@ -617,6 +617,6 @@ Which lines a crate installed is visible after the fact: the crate's Application
 | 4 | `_imports.cue`'s `sources[].versions` is an allow-list of lines (unlisted off), not enforced today (`crate_import.go:131` warns). | Enforce it through the same `lines` property in 1.12, unchanged in meaning, as the static narrowing; `metadata.cue` narrows further. |
 | 5 | The `addon` component path (`pkg/addon/service`) never installs dependencies. | Refuse there when an applying dependency isn't installed, naming it and its condition; installing from inside a render is out of scope. |
 | 6 | The CLI enable (`dispatchAddonResource`) doesn't render crate components on master; only `pkg/addon/service` does. | Crate selection lands where crates render; whether the CLI path renders crates is the crates work's call, not this KEP's. |
-| 7 | Crossplane as two whole lines duplicates four definitions. | Accept it: a line is self-contained and `vela def test` runs per line. The alternative, shared ones in `definitions/` beside the lines, mixes `crossplane-provider` and `crossplane-v2-xrd` naming. |
+| 7 | Crossplane as two whole lines duplicates four definitions. | Accept it: a line is self-contained and `vela def test` runs per line. The alternative, shared ones in `definitions/` beside the lines, mixes `crossplane-provider` and `crossplane-v2alpha1-xrd` naming. |
 | 8 | Should addon conditions see any `context` (addon name, namespace)? | No in 1.12: none of the scenarios needs it, and the scope can add `context` later without changing a file. |
 | 9 | Views and config templates under a condition. | Not in 1.12; add `views` and `configTemplates` blocks with the same entry shape when an addon needs them. |
