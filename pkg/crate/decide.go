@@ -63,6 +63,11 @@ type Install struct {
 	// first left it out: they install as the crate decides, their
 	// definitions marked deprecated.
 	Deprecated map[string]string
+	// DeprecatedDefinitions are members kept for the Applications that use
+	// them although Definitions leaves them out, keyed <line>/<name>, each
+	// with the <addon>@<version> that first left it out: they install, marked
+	// deprecated.
+	DeprecatedDefinitions map[string]string
 	// Namespace is where the definitions install.
 	Namespace string
 	Cluster   Cluster
@@ -142,10 +147,11 @@ func decide(ctx context.Context, c *Crate, in Install, compiler condition.Compil
 		line.Enabled = on
 		c.Lines[v] = line
 	}
-	if err := narrowMembers(c, in.Definitions); err != nil {
+	if err := narrowMembers(c, in.Definitions, in.DeprecatedDefinitions); err != nil {
 		return err
 	}
 	markDeprecated(c, in.Deprecated)
+	markDeprecatedMembers(c, in.DeprecatedDefinitions)
 	c.decided = true
 	return nil
 }
@@ -191,8 +197,14 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 // narrowMembers drops each member the installer sets false, keyed
-// <line>/<name>; the line's definitions are copied, not edited in place.
-func narrowMembers(c *Crate, sel map[string]bool) error {
+// <line>/<name>, except one kept deprecated; the line's definitions are
+// copied, not edited in place.
+func narrowMembers(c *Crate, sel map[string]bool, kept map[string]string) error {
+	for _, key := range sortedKeys(kept) {
+		if err := checkMember(c, key); err != nil {
+			return err
+		}
+	}
 	drop := map[string]map[string]bool{}
 	for key, on := range sel {
 		v, name, ok := strings.Cut(key, "/")
@@ -243,16 +255,38 @@ func narrowMembers(c *Crate, sel map[string]bool) error {
 	}
 	for v, names := range drop {
 		line := c.Lines[v]
-		kept := make([]map[string]interface{}, 0, len(line.Definitions))
+		out := make([]map[string]interface{}, 0, len(line.Definitions))
 		for _, d := range line.Definitions {
-			if !names[memberName(d)] {
-				kept = append(kept, d)
+			if !names[memberName(d)] || kept[v+"/"+memberName(d)] != "" {
+				out = append(out, d)
 			}
 		}
-		line.Definitions = kept
+		line.Definitions = out
 		c.Lines[v] = line
 	}
 	return nil
+}
+
+// checkMember reports a <line>/<name> key that names no member of c.
+func checkMember(c *Crate, key string) error {
+	v, name, ok := strings.Cut(key, "/")
+	if !ok || v == "" || name == "" {
+		return fmt.Errorf("crate %s: %q: a member is selected as <line>/<name>", c.Name, key)
+	}
+	line, ok := c.Lines[v]
+	if !ok {
+		return fmt.Errorf("crate %s has no line %s; it has %v", c.Name, v, sortedLineNames(c))
+	}
+	var names []string
+	for _, d := range line.Definitions {
+		n := memberName(d)
+		if n == name {
+			return nil
+		}
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return fmt.Errorf("crate %s line %s has no member %s; it has %s", c.Name, v, name, strings.Join(names, ", "))
 }
 
 // markDeprecated marks each definition of a deprecated line as an addon
@@ -262,29 +296,53 @@ func markDeprecated(c *Crate, deprecated map[string]string) {
 		line := c.Lines[v]
 		defs := make([]map[string]interface{}, 0, len(line.Definitions))
 		for _, d := range line.Definitions {
-			d = deepCopyJSON(d)
-			meta, _ := d["metadata"].(map[string]interface{})
-			if meta == nil {
-				meta = map[string]interface{}{}
-				d["metadata"] = meta
+			defs = append(defs, markedDeprecated(d, by))
+		}
+		line.Definitions = defs
+		c.Lines[v] = line
+	}
+}
+
+// markDeprecatedMembers marks each member kept deprecated, keyed
+// <line>/<name>; the line's definitions are copied.
+func markDeprecatedMembers(c *Crate, kept map[string]string) {
+	for key, by := range kept {
+		v, name, _ := strings.Cut(key, "/")
+		line := c.Lines[v]
+		defs := make([]map[string]interface{}, 0, len(line.Definitions))
+		for _, d := range line.Definitions {
+			if memberName(d) == name {
+				d = markedDeprecated(d, by)
 			}
-			labels, _ := meta["labels"].(map[string]interface{})
-			if labels == nil {
-				labels = map[string]interface{}{}
-				meta["labels"] = labels
-			}
-			annotations, _ := meta["annotations"].(map[string]interface{})
-			if annotations == nil {
-				annotations = map[string]interface{}{}
-				meta["annotations"] = annotations
-			}
-			labels[oam.LabelDefinitionDeprecated] = "true"
-			annotations[oam.AnnotationAddonDeprecatedBy] = by
 			defs = append(defs, d)
 		}
 		line.Definitions = defs
 		c.Lines[v] = line
 	}
+}
+
+// markedDeprecated is a copy of d labelled deprecated and annotated with the
+// <addon>@<version> that left it out.
+func markedDeprecated(d map[string]interface{}, by string) map[string]interface{} {
+	d = deepCopyJSON(d)
+	meta, _ := d["metadata"].(map[string]interface{})
+	if meta == nil {
+		meta = map[string]interface{}{}
+		d["metadata"] = meta
+	}
+	labels, _ := meta["labels"].(map[string]interface{})
+	if labels == nil {
+		labels = map[string]interface{}{}
+		meta["labels"] = labels
+	}
+	annotations, _ := meta["annotations"].(map[string]interface{})
+	if annotations == nil {
+		annotations = map[string]interface{}{}
+		meta["annotations"] = annotations
+	}
+	labels[oam.LabelDefinitionDeprecated] = "true"
+	annotations[oam.AnnotationAddonDeprecatedBy] = by
+	return d
 }
 
 // deepCopyJSON copies a decoded object's nested maps and slices.

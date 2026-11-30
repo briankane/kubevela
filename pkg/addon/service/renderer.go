@@ -434,9 +434,9 @@ func (r *rendererImpl) renderEntry(ctx context.Context, req api.AddonRequest, pk
 }
 
 // clusterFacts digests what a render of pkg reads from the cluster: the plan,
-// which reads system.apis and records the crate lines kept while in use, each
-// inline crate's enabled decision, and the definitions kept deprecated while
-// in use. Empty when the render reads none.
+// which reads system.apis and records the crate lines and members kept while
+// in use, each inline crate's enabled decision, and the definitions kept
+// deprecated while in use. Empty when the render reads none.
 func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, pkg *pkgaddon.InstallPackage) (string, error) {
 	var facts struct {
 		Plan   *pkgaddon.Plan `json:"plan,omitempty"`

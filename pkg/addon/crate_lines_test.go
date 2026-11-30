@@ -18,6 +18,7 @@ package addon
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -193,4 +194,64 @@ func TestCrateSelectionSelectsADeprecatedLine(t *testing.T) {
 	assert.Equal(t, map[string]bool{"v1": true}, lines)
 	assert.Equal(t, map[string]string{"v1": "a@1"}, p.CrateDeprecated("kit"))
 	assert.Nil(t, (*Plan)(nil).CrateDeprecated("kit"))
+}
+
+// inlineTwoMemberPackage is an addon whose inline crate's line v1 has a
+// bucket and a queue, with a plan that keeps the line and leaves out queue.
+func inlineTwoMemberPackage(t *testing.T) *InstallPackage {
+	t.Helper()
+	pkg := resourcesPackage("storage")
+	pkg.Version = "2.0.0"
+	files := s3CrateFiles("crates/aws-s3", "aws-s3")
+	files["crates/aws-s3/v1/definitions/queue.yaml"] = strings.Replace(s3BucketDefinitionYAML, "name: bucket", "name: queue", 1)
+	require.NoError(t, readInlineCratesDir(pkg, mapFileReader{files: files}, itemsFor(files), ""))
+	pkg.Plan = &Plan{Addon: "storage", Version: "2.0.0", Definitions: map[string]bool{"aws-s3/v1/queue": false}}
+	return pkg
+}
+
+// memberNames are the definitions a crate Application tier installs, by
+// name, each with its deprecated label.
+func memberNames(comp map[string]interface{}) map[string]string {
+	out := map[string]string{}
+	for _, o := range comp["properties"].(map[string]interface{})["objects"].([]interface{}) {
+		u := &unstructured.Unstructured{Object: o.(map[string]interface{})}
+		out[u.GetName()] = u.GetLabels()[oam.LabelDefinitionDeprecated]
+	}
+	return out
+}
+
+// An upgrade whose plan leaves out one member of a line it keeps keeps the
+// member, marked deprecated, while an Application uses it, and leaves it out
+// once none does.
+func TestCLIUpgradeKeepsADeselectedInlineCrateMemberInUse(t *testing.T) {
+	pkg := inlineTwoMemberPackage(t)
+	installed := installedLine(t, pkg.InlineCrates[0], "v1", nil)
+
+	app, err := cliInstall(t, pkg, append(installed, appUsing("shop", "aws-s3/v1/queue@v2"))...)
+	require.NoError(t, err)
+	owned := ownedComponents(t, cliComponent(t, app, "crate-aws-s3"))
+	assert.Equal(t, map[string]string{"aws-s3-v1-bucket": "", "aws-s3-v1-queue": "true"}, memberNames(owned["aws-s3-v1-defs"]))
+	assert.Equal(t, map[string]string{"v1/queue": "storage@2.0.0"}, pkg.Plan.Crates["aws-s3"].DeprecatedDefinitions, "the plan records the member it keeps")
+	assert.Empty(t, pkg.Plan.Crates["aws-s3"].Deprecated)
+
+	pkg = inlineTwoMemberPackage(t)
+	app, err = cliInstall(t, pkg, installed...)
+	require.NoError(t, err)
+	owned = ownedComponents(t, cliComponent(t, app, "crate-aws-s3"))
+	assert.Equal(t, map[string]string{"aws-s3-v1-bucket": ""}, memberNames(owned["aws-s3-v1-defs"]), "unused: the member goes")
+	assert.Empty(t, pkg.Plan.Crates["aws-s3"].DeprecatedDefinitions)
+}
+
+// A kept member keeps the version that first left it out, and a member the
+// plan selects is never kept.
+func TestKeepCrateLinesInUseKeepsOnlyDeselectedMembers(t *testing.T) {
+	pkg := inlineTwoMemberPackage(t)
+	installed := installedLine(t, pkg.InlineCrates[0], "v1", map[string]string{oam.AnnotationAddonDeprecatedBy: "storage@1.5.0"})
+	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithObjects(append(installed,
+		appUsing("shop", "aws-s3/v1/queue"), appUsing("cart", "aws-s3/v1/bucket"))...).Build()
+
+	require.NoError(t, KeepCrateLinesInUse(context.Background(), cli, pkg))
+	assert.Equal(t, map[string]string{"v1/queue": "storage@1.5.0"}, pkg.Plan.Crates["aws-s3"].DeprecatedDefinitions)
+	assert.Equal(t, map[string]string{"v1/queue": "storage@1.5.0"}, pkg.Plan.CrateDeprecatedDefinitions("aws-s3"))
+	assert.Nil(t, (*Plan)(nil).CrateDeprecatedDefinitions("aws-s3"))
 }

@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -455,4 +456,117 @@ func TestTheAddonComponentKeepsTheInstalledCrateComponent(t *testing.T) {
 	res, err = lineRenderer(t, false).resolveAndRender(context.Background(), api.AddonRequest{Name: "kit", SkipVersionValidate: true})
 	require.NoError(t, err)
 	assert.Equal(t, "crate-kit", crateComponentOf(t, res)["name"])
+}
+
+const memberDoc = `scenarios: one: {label: "Kit 1", when: parameter.major == 1, example: parameter: major: 1}
+definitions: [{name: "kit/v1/queue", scenario: "one"}]
+`
+
+// memberRenderer renders an addon whose inline crate kit has line v1 with a
+// bucket and a queue, and whose plan leaves out the queue.
+func memberRenderer(t *testing.T, objs ...client.Object) *rendererImpl {
+	t.Helper()
+	def := "apiVersion: core.oam.dev/v1beta1\nkind: ComponentDefinition\nmetadata:\n  name: %s\n"
+	c, err := crate.ParseCrate(cratesvc.MapFS{
+		"_crate.cue":                 []byte("crate: \"kit\"\nversion: \"0.1.0\"\n"),
+		"v1/_version.cue":            []byte(`apiVersion: "v1"`),
+		"v1/definitions/bucket.yaml": []byte(fmt.Sprintf(def, "bucket")),
+		"v1/definitions/queue.yaml":  []byte(fmt.Sprintf(def, "queue")),
+	})
+	require.NoError(t, err)
+	conds, err := pkgaddon.ParseConditions("kit", memberDoc, lineParams)
+	require.NoError(t, err)
+	pkg := pkgaddon.InstallPackage{
+		Meta:         pkgaddon.Meta{Name: "kit", Version: "2.0.0", Conditions: conds},
+		Parameters:   lineParams,
+		AppTemplate:  &v1beta1.Application{},
+		InlineCrates: []*crate.Crate{c},
+	}
+	return &rendererImpl{
+		cli:       fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithObjects(objs...).Build(),
+		clusterFn: func() (crate.Cluster, error) { return crate.Cluster{VelaVersion: "v1.12.0"}, nil },
+		findPackagesFn: func(context.Context, client.Client, []string, []string) ([]*pkgaddon.WholeAddonPackage, error) {
+			return []*pkgaddon.WholeAddonPackage{{InstallPackage: pkg, RegistryName: "fixture"}}, nil
+		},
+	}
+}
+
+// installedKitQueue is line v1's queue as the crate Application installs it.
+func installedKitQueue(t *testing.T) client.Object {
+	t.Helper()
+	r := memberRenderer(t)
+	pkgs, err := r.findPackagesFn(context.Background(), nil, nil, nil)
+	require.NoError(t, err)
+	app, err := cratesvc.RenderApplication(pkgs[0].InlineCrates[0], "", nil)
+	require.NoError(t, err)
+	for _, c := range app["spec"].(map[string]interface{})["components"].([]interface{}) {
+		for _, o := range c.(map[string]interface{})["properties"].(map[string]interface{})["objects"].([]interface{}) {
+			if u := (&unstructured.Unstructured{Object: o.(map[string]interface{})}); u.GetName() == "kit-v1-queue" {
+				return u
+			}
+		}
+	}
+	t.Fatal("no kit-v1-queue")
+	return nil
+}
+
+func queueUser() *v1beta1.Application {
+	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team-a"}, Spec: v1beta1.ApplicationSpec{
+		Components: []common.ApplicationComponent{{Name: "c", Type: "kit/v1/queue"}}}}
+}
+
+// renderedKitV1 is what the rendered crate Application installs of line v1,
+// by name, each with its deprecated label.
+func renderedKitV1(t *testing.T, res *api.AddonResult) map[string]string {
+	t.Helper()
+	owned := crateComponentOf(t, res)["properties"].(map[string]interface{})["objects"].([]interface{})[0].(map[string]interface{})
+	out := map[string]string{}
+	for _, c := range owned["spec"].(map[string]interface{})["components"].([]interface{}) {
+		c := c.(map[string]interface{})
+		if c["name"] != "kit-v1-defs" {
+			continue
+		}
+		for _, o := range c["properties"].(map[string]interface{})["objects"].([]interface{}) {
+			u := &unstructured.Unstructured{Object: o.(map[string]interface{})}
+			out[u.GetName()] = u.GetLabels()[oam.LabelDefinitionDeprecated]
+		}
+	}
+	return out
+}
+
+// The addon component keeps an inline crate member its plan leaves out of a
+// line it keeps, marked deprecated, while an Application uses it, and leaves
+// it out, to be collected, once none does.
+func TestTheAddonComponentKeepsADeselectedInlineCrateMemberInUse(t *testing.T) {
+	res, err := memberRenderer(t, installedKitQueue(t), queueUser()).resolveAndRender(context.Background(), api.AddonRequest{Name: "kit", SkipVersionValidate: true})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"kit-v1-bucket": "", "kit-v1-queue": "true"}, renderedKitV1(t, res))
+
+	res, err = memberRenderer(t, installedKitQueue(t)).resolveAndRender(context.Background(), api.AddonRequest{Name: "kit", SkipVersionValidate: true})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"kit-v1-bucket": ""}, renderedKitV1(t, res), "unused: collected")
+}
+
+// Whether a left-out crate member is still used is read from the cluster,
+// so a cached render follows it.
+func TestACachedRenderFollowsCrateMemberUse(t *testing.T) {
+	shop := queueUser()
+	r := memberRenderer(t, installedKitQueue(t), shop)
+	pkgs, err := r.findPackagesFn(context.Background(), nil, nil, nil)
+	require.NoError(t, err)
+	r.fetchFn = func(context.Context, api.AddonRequest) (*pkgaddon.InstallPackage, string, error) {
+		return &pkgs[0].InstallPackage, "fixture", nil
+	}
+	req := api.AddonRequest{Name: "kit", Version: "2.0.0", SkipVersionValidate: true}
+	first, err := r.RenderAddon(context.Background(), req)
+	require.NoError(t, err)
+	again, err := r.RenderAddon(context.Background(), req)
+	require.NoError(t, err)
+	assert.Same(t, first, again, "nothing changed: served from the cache")
+
+	require.NoError(t, r.cli.Delete(context.Background(), shop))
+	second, err := r.RenderAddon(context.Background(), req)
+	require.NoError(t, err)
+	assert.NotSame(t, first, second, "the member is no longer used: rendered again")
+	assert.Equal(t, map[string]string{"kit-v1-bucket": ""}, renderedKitV1(t, second))
 }

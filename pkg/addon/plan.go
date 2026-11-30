@@ -101,6 +101,10 @@ type CratePlan struct {
 	// Applications use them, each with the <addon>@<version> that first left
 	// it out.
 	Deprecated map[string]string `json:"deprecated,omitempty"`
+	// DeprecatedDefinitions are the members, keyed <line>/<name>, the plan
+	// leaves out of a line that stay installed while Applications use them,
+	// each with the <addon>@<version> that first left it out.
+	DeprecatedDefinitions map[string]string `json:"deprecatedDefinitions,omitempty"`
 }
 
 // PlanAddon plans an enable or upgrade without touching the cluster. The
@@ -404,4 +408,13 @@ func (p *Plan) CrateDeprecated(crateName string) map[string]string {
 		return nil
 	}
 	return maps.Clone(p.Crates[crateName].Deprecated)
+}
+
+// CrateDeprecatedDefinitions is the members of one crate the plan keeps
+// deprecated, keyed <line>/<name>, as crate.Install takes them.
+func (p *Plan) CrateDeprecatedDefinitions(crateName string) map[string]string {
+	if p == nil || len(p.Crates[crateName].DeprecatedDefinitions) == 0 {
+		return nil
+	}
+	return maps.Clone(p.Crates[crateName].DeprecatedDefinitions)
 }

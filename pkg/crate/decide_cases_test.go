@@ -18,6 +18,7 @@ package crate
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -92,4 +93,34 @@ func TestDecideRefusesADeprecatedLineTheCrateDoesNotHave(t *testing.T) {
 	_, err = Decide(context.Background(), parsed, Install{Cluster: cluster(31), Deprecated: map[string]string{"v9": "x@1"}}, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "crate crossplane has no line v9")
+}
+
+func TestDecideKeepsADeprecatedMemberAndMarksIt(t *testing.T) {
+	fsys := crossplaneFS("")
+	fsys["v2/definitions/claim.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(lineDef, "name: xrd", "name: claim", 1))}
+	parsed, err := ParseCrate(fsys)
+	require.NoError(t, err)
+	decided, err := Decide(context.Background(), parsed, Install{
+		Cluster:               cluster(31),
+		Definitions:           map[string]bool{"v2/xrd": false, "*/claim": false},
+		DeprecatedDefinitions: map[string]string{"v2/xrd": "crossplane@2.0.8"},
+	}, nil)
+	require.NoError(t, err)
+	defs := decided.Lines["v2"].Definitions
+	require.Len(t, defs, 1, "the member in use stays; the unused one goes")
+	meta := defs[0]["metadata"].(map[string]interface{})
+	assert.Equal(t, "xrd", meta["name"])
+	assert.Equal(t, "true", meta["labels"].(map[string]interface{})[oam.LabelDefinitionDeprecated])
+	assert.Equal(t, "crossplane@2.0.8", meta["annotations"].(map[string]interface{})[oam.AnnotationAddonDeprecatedBy])
+	for _, d := range parsed.Lines["v2"].Definitions {
+		assert.Nil(t, d["metadata"].(map[string]interface{})["labels"], "the parsed crate is left as it was")
+	}
+}
+
+func TestDecideRefusesADeprecatedMemberTheLineDoesNotHave(t *testing.T) {
+	parsed, err := ParseCrate(crossplaneFS(""))
+	require.NoError(t, err)
+	_, err = Decide(context.Background(), parsed, Install{Cluster: cluster(31), DeprecatedDefinitions: map[string]string{"v2/claim": "a@1"}}, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "crate crossplane line v2 has no member claim; it has xrd")
 }
