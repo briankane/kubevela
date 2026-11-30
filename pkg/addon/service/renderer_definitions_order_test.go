@@ -84,7 +84,39 @@ outputs: operator: {
 		Expect(componentNamed(app, "addon-definitions")).NotTo(HaveKey("dependsOn"))
 	})
 
-	It("go ahead of the steps of an addon that writes its own workflow", func() {
+	It("go ahead of an addon's steps when they are step definitions, and behind them otherwise", func() {
+		step := pkgaddon.ElementFile{Name: "note.yaml", Data: "apiVersion: core.oam.dev/v1beta1\nkind: WorkflowStepDefinition\nmetadata:\n  name: note\nspec:\n  schematic:\n    cue:\n      template: \"parameter: {}\"\n"}
+		marker := common2.ApplicationComponent{Name: "marker", Type: "k8s-objects", Properties: rawJSON(map[string]interface{}{"objects": []interface{}{}})}
+		app := renderAddon(pkgaddon.InstallPackage{
+			AppTemplate: &v1beta1.Application{Spec: v1beta1.ApplicationSpec{
+				Components: []common2.ApplicationComponent{marker},
+				Workflow: &v1beta1.Workflow{Steps: []wfv1alpha1.WorkflowStep{
+					{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "apply", Type: "apply-component", Properties: rawJSON(map[string]interface{}{"component": "marker"})}},
+					{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "own", Type: "note"}},
+				}},
+			}},
+			Definitions: []pkgaddon.ElementFile{definition, step},
+		}, nil)
+
+		steps := workflowSteps(app)
+		Expect(stepNames(steps)).To(Equal([]string{"addon-step-definitions", "apply", "own", "addon-definitions"}))
+		Expect(appliedComponent(steps[0])).To(Equal("addon-step-definitions"))
+		Expect(appliedComponent(steps[3])).To(Equal("addon-definitions"))
+	})
+
+	It("keep step definitions out of the wait for resources", func() {
+		step := pkgaddon.ElementFile{Name: "note.yaml", Data: "apiVersion: core.oam.dev/v1beta1\nkind: WorkflowStepDefinition\nmetadata:\n  name: note\nspec:\n  schematic:\n    cue:\n      template: \"parameter: {}\"\n"}
+		app := renderAddon(pkgaddon.InstallPackage{
+			AppTemplate:   &v1beta1.Application{},
+			YAMLTemplates: []pkgaddon.ElementFile{crd},
+			Definitions:   []pkgaddon.ElementFile{definition, step},
+		}, nil)
+
+		Expect(componentNamed(app, "addon-step-definitions")).NotTo(HaveKey("dependsOn"))
+		Expect(componentNamed(app, "addon-definitions")["dependsOn"]).To(ConsistOf("inline-addon-resources"))
+	})
+
+	It("go behind the steps of an addon that writes its own workflow", func() {
 		marker := common2.ApplicationComponent{Name: "marker", Type: "k8s-objects", Properties: rawJSON(map[string]interface{}{"objects": []interface{}{}})}
 		app := renderAddon(pkgaddon.InstallPackage{
 			AppTemplate: &v1beta1.Application{Spec: v1beta1.ApplicationSpec{
@@ -97,6 +129,7 @@ outputs: operator: {
 			Definitions:   []pkgaddon.ElementFile{definition},
 		}, nil)
 
-		Expect(componentNamed(app, "addon-definitions")).NotTo(HaveKey("dependsOn"), "its steps may use the step definitions it carries")
+		Expect(componentNamed(app, "addon-definitions")).NotTo(HaveKey("dependsOn"), "the step order places it")
+		Expect(stepNames(workflowSteps(app))).To(Equal([]string{"apply", "addon-definitions"}))
 	})
 })

@@ -46,6 +46,7 @@ import (
 	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
+	pkgappfile "github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/addon/service/api"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
@@ -644,10 +645,10 @@ func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, 
 	if app.Spec.Workflow == nil {
 		// A definition may name a kind the addon's own resources or outputs
 		// serve, and the definition webhook refuses a kind the cluster does
-		// not serve yet. An addon's own workflow keeps them ahead of its
-		// steps instead, since those may use the step definitions it carries.
+		// not serve yet. An addon's own workflow places them behind its steps
+		// instead.
 		for i := range groups {
-			if groups[i].name == "addon-definitions" {
+			if groups[i].name == addonDefinitionsComponentName {
 				groups[i].after = append(slices.Clone(dependsOn), addonAuxiliariesComponentName)
 			}
 		}
@@ -664,10 +665,19 @@ func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, 
 	appMap["kind"] = "Application"
 	pkgaddon.DropEmptyWorkflow(appMap)
 
-	auxNames := appendAuxComponents(appMap, groups)
+	auxNames, groupNames := appendAuxComponents(appMap, groups)
 	ensureAddonComponentStateKeepPolicy(appMap)
-	crateNames := append(componentNames(crateComps), componentNames(inlineCrateComps)...)
-	if err := pkgaddon.PlaceAddedComponents(appMap, auxNames, crateNames); err != nil {
+	var before, after []string
+	for _, name := range auxNames {
+		if name == groupNames[addonDefinitionsComponentName] {
+			after = append(after, name)
+		} else {
+			before = append(before, name)
+		}
+	}
+	after = append(after, componentNames(crateComps)...)
+	after = append(after, componentNames(inlineCrateComps)...)
+	if err := pkgaddon.PlaceAddedComponents(appMap, before, after); err != nil {
 		return nil, fmt.Errorf("render addon %q: %w", req.Name, err)
 	}
 	sanitizeManifest(appMap)
@@ -759,6 +769,11 @@ const addonComponentStateKeepPolicyName = "addon-component-state-keep"
 // computation in resolveAndRender and the auxComponent this name is built from,
 // so the two never drift apart.
 const addonAuxiliariesComponentName = "addon-auxiliaries"
+
+// addonDefinitionsComponentName holds the definitions an addon ships other
+// than its workflow step definitions, which go in
+// appfile.CarriedDefinitionsComponent.
+const addonDefinitionsComponentName = "addon-definitions"
 
 // ensureAddonComponentStateKeepPolicy disables the legacy implicit apply-once
 // behavior for component-installed addons unless the addon declares its own.
@@ -881,8 +896,17 @@ func (r *rendererImpl) auxComponents(ctx context.Context, installPkg *pkgaddon.I
 			secretObjs = []*unstructured.Unstructured{secret}
 		}
 	}
+	var stepDefs, otherDefs []*unstructured.Unstructured
+	for _, d := range defs {
+		if d.GetKind() == "WorkflowStepDefinition" {
+			stepDefs = append(stepDefs, d)
+		} else {
+			otherDefs = append(otherDefs, d)
+		}
+	}
 	return []auxComponent{
-		{name: "addon-definitions", objects: defs},
+		{name: pkgappfile.CarriedDefinitionsComponent, objects: stepDefs},
+		{name: addonDefinitionsComponentName, objects: otherDefs},
 		{name: "addon-config-templates", objects: configTemplates},
 		{name: "addon-schemas", objects: schemas},
 		{name: "addon-views", objects: views},
@@ -892,9 +916,9 @@ func (r *rendererImpl) auxComponents(ctx context.Context, installPkg *pkgaddon.I
 
 // appendAuxComponents wraps each non-empty group as a k8s-objects component,
 // appends it to the Application's spec.components and returns the names it
-// gave them. Each auxiliary object is sanitized (status + creationTimestamp)
+// gave them, in order and by group name. Each auxiliary object is sanitized (status + creationTimestamp)
 // before nesting so the manifest completes cleanly as CUE.
-func appendAuxComponents(appMap map[string]interface{}, groups []auxComponent) []string {
+func appendAuxComponents(appMap map[string]interface{}, groups []auxComponent) ([]string, map[string]string) {
 	var names []string
 	spec, ok := appMap["spec"].(map[string]interface{})
 	if !ok {
@@ -968,7 +992,7 @@ func appendAuxComponents(appMap map[string]interface{}, groups []auxComponent) [
 		comps = append(comps, comp)
 	}
 	spec["components"] = comps
-	return names
+	return names, groupName
 }
 
 // componentNames returns the Name of each component, in order. Used to turn

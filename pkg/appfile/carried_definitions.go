@@ -31,8 +31,9 @@ import (
 )
 
 // CarriedDefinitionsComponent is the component an addon installed by the
-// addon component carries its definitions in; its own workflow applies them.
-const CarriedDefinitionsComponent = "addon-definitions"
+// addon component carries its workflow step definitions in, applied ahead of
+// the addon's own steps.
+const CarriedDefinitionsComponent = "addon-step-definitions"
 
 // WithCarriedDefinitions returns cli reading, for an addon's own
 // Application, the workflow step definitions that Application carries
