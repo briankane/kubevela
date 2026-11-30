@@ -155,7 +155,7 @@ metadata.cue ──► condition.ParseDocument(scope) ──► Document.Entries
 | Addon conditions read `parameter` and `system.apis`, nothing else | `parameter` is what the person asked for; `system.apis` is what one discovery read found. KubeVela and Kubernetes versions stay in `system` requirements, not conditions |
 | `parameter` is the args over `parameter.cue`'s defaults, exactly what `resources/` see | One meaning of `parameter.x` in the whole addon; a defaulted parameter is set |
 | Every `parameter.<path>` read must be declared in `parameter.cue`, refused at load otherwise | A misspelt parameter would otherwise make a condition quietly false |
-| A condition that reads a parameter left unset is false, whatever the expression does with it | `parameter.llm == true` and `!parameter.llm` are both false when `llm` is unset: in CUE `==` on a missing field is an incomplete error and `&&` does not short-circuit, so authors couldn't guard it in the expression |
+| A term that reads a parameter left unset (and with no default) is false; the rest of the expression still counts | `parameter.a == "x" \|\| parameter.b` is true when `a` is `"x"` and `b` is unset; `parameter.llm == true` and `!parameter.llm` are both false when `llm` is unset. In CUE `==` on a missing field is an incomplete error and `&&` does not short-circuit, so authors couldn't guard it in the expression; the evaluator does it per term |
 | Any other error, or a non-`bool`, refuses the enable with a `*condition.Error` naming the entry and the expression | |
 | Crates use the same package with their own scope (below) | One meaning of "condition" across addons and crates |
 
@@ -522,7 +522,7 @@ Test tiers as the workspace names them: E2E runs against simulated clusters, Acc
 
 | Tier | Covers |
 | --- | --- |
-| Unit, `pkg/cue/condition` | Already in place: listing without parameters, select, unset is false, refusals at parse, errors naming entry and expression, file conditions through a compiler |
+| Unit, `pkg/cue/condition` | Already in place: listing without parameters, select, an unset term is false, refusals at parse, errors naming entry and expression, file conditions through a compiler |
 | Unit, `pkg/addon` | `metadata.cue` read through every reader (git, local dir, versioned registry); merge with `metadata.yaml`; floors refused in `metadata.cue`; the plan, table-driven per scenario above; crate selection AND (the four rows of the table); a selection naming a missing line refused; same-name collisions; order (a fake installer shows step 3 refuses before step 7 calls anything); every applying dependency installed (fails today, #7783); prune and refuse decisions per row of the upgrade table |
 | Unit, compatibility | An addon tree with `metadata.cue` and `crates/` classified by v1.10.10's, v1.11.2's and v1.12.0-alpha.3's pattern rules: `metadata.cue` dropped, the floor read |
 | Unit, `pkg/crate` | `_version.cue` and `_crate.cue` `enabled` as an expression through `condition.ParseFile`; a literal still works; `context.addon` refused; `lines` and `definitions` properties narrowing `enabledLines` |
@@ -597,7 +597,7 @@ written as `metadata.cue` entries by name rather than as `// +if` comments, beca
 | Where conditions go | An optional `metadata.cue` beside `metadata.yaml`; `if` is a field, every other field static |
 | Release | 1.12, alongside crates, as its own PR (`pkg/addon` and the `crate` component, plus VelaUX) |
 | The evaluator | `pkg/cue/condition`, shared with crates; addon scope is `parameter` and `system`, no imports |
-| An unset parameter | Makes the condition false, whatever the expression does with it; typos are caught by the declared-path check |
+| An unset parameter | Makes the term that reads it false; the rest of the expression still counts. Defaults from `parameter.cue` apply first; typos are caught by the declared-path check |
 | Crates | Independent of addons: no `context.addon`; the addon narrows lines and members by crate name; effective set is the crate's `enabled` AND the selection |
 | Per-definition conditions | Kept, as `metadata.cue` `definitions` and `crates.<crate>.definitions` entries by name; `// +if` retired |
 | Requirements that aren't addons | `system.apis`, visible to conditions, to dependencies' plans and to the template |
