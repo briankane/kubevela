@@ -1461,26 +1461,6 @@ func hasNotCoveredClusters(clusterArgValue interface{}, addonClusters []string) 
 	return needInstallAddonDep, depClusters
 }
 
-// checkDependency checks if addon's dependency
-func (h *Installer) checkDependency(addon *InstallPackage) ([]string, error) {
-	var app v1beta1.Application
-	var needEnable []string
-	for _, dep := range addon.Dependencies {
-		err := h.cli.Get(h.ctx, client.ObjectKey{
-			Namespace: types.DefaultKubeVelaNS,
-			Name:      addonutil.Addon2AppName(dep.Name),
-		}, &app)
-		if err == nil {
-			continue
-		}
-		if !apierrors.IsNotFound(err) {
-			return nil, err
-		}
-		needEnable = append(needEnable, dep.Name)
-	}
-	return needEnable, nil
-}
-
 // createOrUpdate will return true if updated
 func (h *Installer) createOrUpdate(app *v1beta1.Application) (bool, error) {
 	// Set the publish version for the addon application
