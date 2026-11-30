@@ -30,6 +30,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	common2 "github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -55,7 +56,7 @@ func TestCarriedDefinitionsReadOnlyStepsFromTheDefinitionsComponent(t *testing.T
 			`{"apiVersion":"core.oam.dev/v1beta1","kind":"WorkflowStepDefinition","metadata":{}}`)
 	app.Spec.Components = append(app.Spec.Components,
 		common.ApplicationComponent{Name: "web", Type: "webservice", Properties: rawJSON(`{"objects":[` + shippedStep + `]}`)},
-		common.ApplicationComponent{Name: carriedDefinitionsComponent, Type: "k8s-objects"},
+		common.ApplicationComponent{Name: appfile.CarriedDefinitionsComponent, Type: "k8s-objects"},
 	)
 	h := cdCarriedHandler(t, app, false)
 	assert.False(t, h.carried, "nothing usable is carried, so the handler is returned as it was")
