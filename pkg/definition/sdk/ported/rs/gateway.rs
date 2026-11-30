@@ -148,8 +148,8 @@ pub fn gateway() -> String {
 		}.into(),
 		status: obj! {
 			Let("ingresses") => list_for(ctx().get("outputs"), |output| only_if(eq(output.get("kind"), "Ingress"), only_if(eq(output.get(["metadata", "name"]), ingressName.clone()), output.clone()))),
-			Let("lbs") => list_for(ingresses.clone(), |ingress2| only_if(ingress2.get(["status", "loadBalancer", "ingress"]).is_set(), then_for(ingress2.get(["status", "loadBalancer", "ingress"]), |ingress3| ingress3.clone()))),
-			Let("hosts") => list_for(ingresses.clone(), |ingress2| only_if(ingress2.get(["spec", "rules"]).is_set(), then_for(ingress2.get(["spec", "rules"]), |rule| only_if(rule.get("host").is_set(), rule.get("host"))))),
+			Let("lbs") => list_for(ingresses.clone(), |ingress| only_if(ingress.get(["status", "loadBalancer", "ingress"]).is_set(), then_for(ingress.get(["status", "loadBalancer", "ingress"]), |ingress2| ingress2.clone()))),
+			Let("hosts") => list_for(ingresses.clone(), |ingress| only_if(ingress.get(["spec", "rules"]).is_set(), then_for(ingress.get(["spec", "rules"]), |rule| only_if(rule.get("host").is_set(), rule.get("host"))))),
 			"healthy" => gt(len(ingresses.clone()), 0),
 			"message" => first_of!(only_if(eq(len(lbs.clone()), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx().get("appName")), "'\n")), only_if(field!(at(lbs.clone(), 0), "ip").is_set(), only_if(gt(len(hosts.clone()), 0), fmt!("Visiting URL: {}, IP: {}\n", at(hosts.clone(), 0), field!(at(lbs.clone(), 0), "ip")))), only_if(field!(at(lbs.clone(), 0), "ip").is_set(), fmt!("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field!(at(lbs.clone(), 0), "ip"))), only_if(gt(len(hosts.clone()), 0), fmt!("Visiting URL: {}\n", at(hosts.clone(), 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 		}.into(),

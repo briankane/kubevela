@@ -74,42 +74,42 @@ print(define_component(
 						"name": item2.name,
 					})))),
 			Let("volumesList"): [
-				only_if(vm.is_set(), only_if(vm.pvc.is_set(), list_for(vm.pvc, lambda pvc2: {
-						"name": pvc2.name,
+				only_if(vm.is_set(), only_if(vm.pvc.is_set(), list_for(vm.pvc, lambda pvc: {
+						"name": pvc.name,
 						"persistentVolumeClaim": {
-							"claimName": pvc2.claimName,
+							"claimName": pvc.claimName,
 						},
 					}))),
-				only_if(vm.is_set(), only_if(vm.configMap.is_set(), list_for(vm.configMap, lambda configMap2: {
-						"name": configMap2.name,
+				only_if(vm.is_set(), only_if(vm.configMap.is_set(), list_for(vm.configMap, lambda configMap: {
+						"name": configMap.name,
 						"configMap": {
-							"defaultMode": configMap2.defaultMode,
-							"name": configMap2.cmName,
-							If(configMap2.items.is_set()): {
-								"items": configMap2.items,
+							"defaultMode": configMap.defaultMode,
+							"name": configMap.cmName,
+							If(configMap.items.is_set()): {
+								"items": configMap.items,
 							},
 						},
 					}))),
-				only_if(vm.is_set(), only_if(vm.secret.is_set(), list_for(vm.secret, lambda secret2: {
-						"name": secret2.name,
+				only_if(vm.is_set(), only_if(vm.secret.is_set(), list_for(vm.secret, lambda secret: {
+						"name": secret.name,
 						"secret": {
-							"defaultMode": secret2.defaultMode,
-							"secretName": secret2.secretName,
-							If(secret2.items.is_set()): {
-								"items": secret2.items,
+							"defaultMode": secret.defaultMode,
+							"secretName": secret.secretName,
+							If(secret.items.is_set()): {
+								"items": secret.items,
 							},
 						},
 					}))),
-				only_if(vm.is_set(), only_if(vm.emptyDir.is_set(), list_for(vm.emptyDir, lambda emptyDir2: {
-						"name": emptyDir2.name,
+				only_if(vm.is_set(), only_if(vm.emptyDir.is_set(), list_for(vm.emptyDir, lambda emptyDir: {
+						"name": emptyDir.name,
 						"emptyDir": {
-							"medium": emptyDir2.medium,
+							"medium": emptyDir.medium,
 						},
 					}))),
-				only_if(vm.is_set(), only_if(vm.hostPath.is_set(), list_for(vm.hostPath, lambda hostPath2: {
-						"name": hostPath2.name,
+				only_if(vm.is_set(), only_if(vm.hostPath.is_set(), list_for(vm.hostPath, lambda hostPath: {
+						"name": hostPath.name,
 						"hostPath": {
-							"path": hostPath2.path,
+							"path": hostPath.path,
 						},
 					}))),
 			],
@@ -315,17 +315,17 @@ print(define_component(
 				},
 			},
 			Let("portList"): [
-				only_if(p.ports.is_set(), list_for(p.ports, lambda port2: {
-						Let("target"): or_else(port2.containerPort, port2.port),
+				only_if(p.ports.is_set(), list_for(p.ports, lambda port: {
+						Let("target"): or_else(port.containerPort, port.port),
 						Let("auto"): add("port-", strconv.format_int(target, 10)),
-						"port": port2.port,
-						"expose": port2.expose,
+						"port": port.port,
+						"expose": port.expose,
 						"targetPort": target,
-						"protocol": port2.protocol,
-						"name": first_of(only_if(port2.name.is_set(), port2.name), only_if(ne(port2.protocol, "TCP"), add(add(auto, "-"), strings.to_lower(port2.protocol))), auto),
-						If(port2.nodePort.is_set()): {
+						"protocol": port.protocol,
+						"name": first_of(only_if(port.name.is_set(), port.name), only_if(ne(port.protocol, "TCP"), add(add(auto, "-"), strings.to_lower(port.protocol))), auto),
+						If(port.nodePort.is_set()): {
 							If(eq(p.exposeType, "NodePort")): {
-								"nodePort": port2.nodePort,
+								"nodePort": port.nodePort,
 							},
 						},
 					})),

@@ -85,9 +85,9 @@ console.log(defineComponent({
 	}),
 	// The members the crate's Application renders with install beside it.
 	outputs: {
-		...spread(objForKV(render.returns().bootstrap, (key_, bootstrap2) => ({
+		...spread(objForKV(render.returns().bootstrap, (key_, bootstrap) => ({
 				[key(fmt`bootstrap-${key_}`)]: {
-					resource: bootstrap2,
+					resource: bootstrap,
 				},
 			}))),
 	},

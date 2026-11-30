@@ -67,42 +67,42 @@ fun webservice(): String = defineComponent(
 						"name" to item2["name"],
 					) }))) }),
 			Let("volumesList") to arr(
-				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { pvc2 -> obj(
-						"name" to pvc2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { pvc -> obj(
+						"name" to pvc["name"],
 						"persistentVolumeClaim" to obj(
-							"claimName" to pvc2["claimName"],
+							"claimName" to pvc["claimName"],
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["configMap"].isSet(), listFor(vm["configMap"], { configMap2 -> obj(
-						"name" to configMap2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["configMap"].isSet(), listFor(vm["configMap"], { configMap -> obj(
+						"name" to configMap["name"],
 						"configMap" to obj(
-							"defaultMode" to configMap2["defaultMode"],
-							"name" to configMap2["cmName"],
-							If(configMap2["items"].isSet()) to obj(
-								"items" to configMap2["items"],
+							"defaultMode" to configMap["defaultMode"],
+							"name" to configMap["cmName"],
+							If(configMap["items"].isSet()) to obj(
+								"items" to configMap["items"],
 							),
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["secret"].isSet(), listFor(vm["secret"], { secret2 -> obj(
-						"name" to secret2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["secret"].isSet(), listFor(vm["secret"], { secret -> obj(
+						"name" to secret["name"],
 						"secret" to obj(
-							"defaultMode" to secret2["defaultMode"],
-							"secretName" to secret2["secretName"],
-							If(secret2["items"].isSet()) to obj(
-								"items" to secret2["items"],
+							"defaultMode" to secret["defaultMode"],
+							"secretName" to secret["secretName"],
+							If(secret["items"].isSet()) to obj(
+								"items" to secret["items"],
 							),
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["emptyDir"].isSet(), listFor(vm["emptyDir"], { emptyDir2 -> obj(
-						"name" to emptyDir2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["emptyDir"].isSet(), listFor(vm["emptyDir"], { emptyDir -> obj(
+						"name" to emptyDir["name"],
 						"emptyDir" to obj(
-							"medium" to emptyDir2["medium"],
+							"medium" to emptyDir["medium"],
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["hostPath"].isSet(), listFor(vm["hostPath"], { hostPath2 -> obj(
-						"name" to hostPath2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["hostPath"].isSet(), listFor(vm["hostPath"], { hostPath -> obj(
+						"name" to hostPath["name"],
 						"hostPath" to obj(
-							"path" to hostPath2["path"],
+							"path" to hostPath["path"],
 						),
 					) }))),
 			),
@@ -308,17 +308,17 @@ fun webservice(): String = defineComponent(
 				),
 			),
 			Let("portList") to arr(
-				onlyIf(p("ports").isSet(), listFor(p("ports"), { port2 -> obj(
-						Let("target") to orElse(port2["containerPort"], port2["port"]),
+				onlyIf(p("ports").isSet(), listFor(p("ports"), { port -> obj(
+						Let("target") to orElse(port["containerPort"], port["port"]),
 						Let("auto") to add("port-", strconv.formatInt(target, 10)),
-						"port" to port2["port"],
-						"expose" to port2["expose"],
+						"port" to port["port"],
+						"expose" to port["expose"],
 						"targetPort" to target,
-						"protocol" to port2["protocol"],
-						"name" to firstOf(onlyIf(port2["name"].isSet(), port2["name"]), onlyIf(ne(port2["protocol"], "TCP"), add(add(auto, "-"), strings.toLower(port2["protocol"]))), auto),
-						If(port2["nodePort"].isSet()) to obj(
+						"protocol" to port["protocol"],
+						"name" to firstOf(onlyIf(port["name"].isSet(), port["name"]), onlyIf(ne(port["protocol"], "TCP"), add(add(auto, "-"), strings.toLower(port["protocol"]))), auto),
+						If(port["nodePort"].isSet()) to obj(
 							If(eq(p("exposeType"), "NodePort")) to obj(
-								"nodePort" to port2["nodePort"],
+								"nodePort" to port["nodePort"],
 							),
 						),
 					) })),

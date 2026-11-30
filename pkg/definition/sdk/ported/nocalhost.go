@@ -184,10 +184,10 @@ func Nocalhost() ([]byte, error) {
 										{"ignoreFilePattern", sdk.P("sync").Get("ignoreFilePattern")},
 									}},
 									{sdk.If(sdk.P("env").IsSet()), sdk.Obj{
-										{"env", sdk.ListFor(sdk.P("env"), func(env2 sdk.Dyn) any {
+										{"env", sdk.ListFor(sdk.P("env"), func(env sdk.Dyn) any {
 											return sdk.Obj{
-												{"name", env2.Get("name")},
-												{"value", env2.Get("value")},
+												{"name", env.Get("name")},
+												{"value", env.Get("value")},
 											}
 										})},
 									}},

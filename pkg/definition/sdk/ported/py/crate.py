@@ -89,9 +89,9 @@ print(define_component(
 	}),
 	# The members the crate's Application renders with install beside it.
 	outputs={
-		**spread(obj_for_kv(render.returns().bootstrap, lambda key_, bootstrap2: {
+		**spread(obj_for_kv(render.returns().bootstrap, lambda key_, bootstrap: {
 				key(fmt("bootstrap-{}", key_)): {
-					"resource": bootstrap2,
+					"resource": bootstrap,
 				},
 			})),
 	},

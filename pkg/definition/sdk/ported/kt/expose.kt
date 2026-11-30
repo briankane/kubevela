@@ -41,34 +41,34 @@ fun expose(): String = defineTrait(
 					),
 					If(p("port").isSet()) to obj(
 						If(p("ports").isUnset()) to obj(
-							"ports" to listFor(p("port"), { port2 -> obj(
-									"name" to add("port-", strconv.formatInt(port2, 10)),
-									"port" to port2,
-									"targetPort" to port2,
+							"ports" to listFor(p("port"), { port -> obj(
+									"name" to add("port-", strconv.formatInt(port, 10)),
+									"port" to port,
+									"targetPort" to port,
 								) }),
 						),
 					),
 					If(p("ports").isSet()) to obj(
-						"ports" to listFor(p("ports"), { port2 -> obj(
-								"port" to port2["port"],
-								"targetPort" to port2["port"],
-								If(port2["name"].isSet()) to obj(
-									"name" to port2["name"],
+						"ports" to listFor(p("ports"), { port -> obj(
+								"port" to port["port"],
+								"targetPort" to port["port"],
+								If(port["name"].isSet()) to obj(
+									"name" to port["name"],
 								),
-								If(port2["name"].isUnset()) to obj(
-									name to add("port-", strconv.formatInt(port2["port"], 10)),
+								If(port["name"].isUnset()) to obj(
+									name to add("port-", strconv.formatInt(port["port"], 10)),
 									"name" to stringType.default(name),
-									If(ne(port2["protocol"], "TCP")) to obj(
-										"name" to add(add(name, "-"), strings.toLower(port2["protocol"])),
+									If(ne(port["protocol"], "TCP")) to obj(
+										"name" to add(add(name, "-"), strings.toLower(port["protocol"])),
 									),
 								),
-								If(port2["nodePort"].isSet()) to obj(
+								If(port["nodePort"].isSet()) to obj(
 									If(eq(p("type"), "NodePort")) to obj(
-										"nodePort" to port2["nodePort"],
+										"nodePort" to port["nodePort"],
 									),
 								),
-								If(port2["protocol"].isSet()) to obj(
-									"protocol" to port2["protocol"],
+								If(port["protocol"].isSet()) to obj(
+									"protocol" to port["protocol"],
 								),
 							) }),
 					),

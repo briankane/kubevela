@@ -77,24 +77,24 @@ fun affinity(): String = defineTrait(
 		podAffinity to obj(
 			rules to podAffinityRules,
 			If(rules["required"].isSet()) to obj(
-				"requiredDuringSchedulingIgnoredDuringExecution" to listFor(rules["required"], { required2 -> obj(
+				"requiredDuringSchedulingIgnoredDuringExecution" to listFor(rules["required"], { required_ -> obj(
 						spread(objFor(arr(
 							"labelSelector",
 							"namespace",
 							"namespaces",
-						), { item -> onlyIf(at(required2, item).isSet(), obj(
-								key(item) to at(required2, item),
+						), { item -> onlyIf(at(required_, item).isSet(), obj(
+								key(item) to at(required_, item),
 							)) })),
-						"topologyKey" to required2["topologyKey"],
-						If(required2["namespaceSelector"].isSet()) to obj(
-							"namespaceSelector" to required2["namespaceSelector"],
+						"topologyKey" to required_["topologyKey"],
+						If(required_["namespaceSelector"].isSet()) to obj(
+							"namespaceSelector" to required_["namespaceSelector"],
 						),
 					) }),
 			),
 			If(rules["preferred"].isSet()) to obj(
-				"preferredDuringSchedulingIgnoredDuringExecution" to listFor(rules["preferred"], { preferred2 -> obj(
-						"weight" to preferred2["weight"],
-						"podAffinityTerm" to preferred2["podAffinityTerm"],
+				"preferredDuringSchedulingIgnoredDuringExecution" to listFor(rules["preferred"], { preferred -> obj(
+						"weight" to preferred["weight"],
+						"podAffinityTerm" to preferred["podAffinityTerm"],
 					) }),
 			),
 		),
@@ -151,9 +151,9 @@ fun affinity(): String = defineTrait(
 								),
 							),
 							If(given["nodeAffinity", "preferred"].isSet()) to obj(
-								"preferredDuringSchedulingIgnoredDuringExecution" to listFor(given["nodeAffinity", "preferred"], { preferred2 -> obj(
-										"weight" to preferred2["weight"],
-										"preference" to preferred2["preference"],
+								"preferredDuringSchedulingIgnoredDuringExecution" to listFor(given["nodeAffinity", "preferred"], { preferred -> obj(
+										"weight" to preferred["weight"],
+										"preference" to preferred["preference"],
 									) }),
 							),
 						),
@@ -236,8 +236,8 @@ fun affinity(): String = defineTrait(
 																	key(key_) to item,
 																)) })),
 															"template" to obj(
-																spread(objForKV(object_["spec", "template"], { key_, template2 -> onlyIf(ne(key_, "spec"), obj(
-																		key(key_) to template2,
+																spread(objForKV(object_["spec", "template"], { key_, template -> onlyIf(ne(key_, "spec"), obj(
+																		key(key_) to template,
 																	)) })),
 																"spec" to scheduled.with(obj(
 																	spec to object_["spec", "template", "spec"],
@@ -256,16 +256,16 @@ fun affinity(): String = defineTrait(
 																	key(key_) to item,
 																)) })),
 															"jobTemplate" to obj(
-																spread(objForKV(object_["spec", "jobTemplate"], { key_, jobTemplate2 -> onlyIf(ne(key_, "spec"), obj(
-																		key(key_) to jobTemplate2,
+																spread(objForKV(object_["spec", "jobTemplate"], { key_, jobTemplate -> onlyIf(ne(key_, "spec"), obj(
+																		key(key_) to jobTemplate,
 																	)) })),
 																"spec" to obj(
 																	spread(objForKV(object_["spec", "jobTemplate", "spec"], { key_, item -> onlyIf(ne(key_, "template"), obj(
 																			key(key_) to item,
 																		)) })),
 																	"template" to obj(
-																		spread(objForKV(object_["spec", "jobTemplate", "spec", "template"], { key_, template2 -> onlyIf(ne(key_, "spec"), obj(
-																				key(key_) to template2,
+																		spread(objForKV(object_["spec", "jobTemplate", "spec", "template"], { key_, template -> onlyIf(ne(key_, "spec"), obj(
+																				key(key_) to template,
 																			)) })),
 																		"spec" to scheduled.with(obj(
 																			spec to object_["spec", "jobTemplate", "spec", "template", "spec"],
@@ -285,7 +285,7 @@ fun affinity(): String = defineTrait(
 							),
 							"traits" to list.concat(arr(
 								arr(
-									onlyIf(component["traits"].isSet(), listFor(component["traits"], { trait2 -> onlyIf(and(ne(trait2["type"], "affinity"), ne(trait2["type"], "scheduling")), trait2) })),
+									onlyIf(component["traits"].isSet(), listFor(component["traits"], { trait -> onlyIf(and(ne(trait["type"], "affinity"), ne(trait["type"], "scheduling")), trait) })),
 								),
 								arr(
 									obj(
@@ -374,8 +374,8 @@ fun affinity(): String = defineTrait(
 	// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 	// Named keys must match context.outputs.
 	patchOutputs = marked(obj(
-		spread(objForKV(ctx["outputs"], { key_, output2 -> obj(
-				If(and(output2["spec"].isSet(), output2["spec", "template"].isSet())) to obj(
+		spread(objForKV(ctx["outputs"], { key_, output -> obj(
+				If(and(output["spec"].isSet(), output["spec", "template"].isSet())) to obj(
 					key(key_) to obj(
 						"spec" to obj(
 							"template" to obj(
@@ -384,7 +384,7 @@ fun affinity(): String = defineTrait(
 						),
 					),
 				),
-				If(and(and(and(output2["spec"].isSet(), output2["spec", "jobTemplate"].isSet()), output2["spec", "jobTemplate", "spec"].isSet()), output2["spec", "jobTemplate", "spec", "template"].isSet())) to obj(
+				If(and(and(and(output["spec"].isSet(), output["spec", "jobTemplate"].isSet()), output["spec", "jobTemplate", "spec"].isSet()), output["spec", "jobTemplate", "spec", "template"].isSet())) to obj(
 					key(key_) to obj(
 						"spec" to obj(
 							"jobTemplate" to obj(
@@ -397,11 +397,11 @@ fun affinity(): String = defineTrait(
 						),
 					),
 				),
-				If(and(and(eq(output2["kind"], "Application"), output2["spec"].isSet()), output2["spec", "components"].isSet())) to obj(
+				If(and(and(eq(output["kind"], "Application"), output["spec"].isSet()), output["spec", "components"].isSet())) to obj(
 					key(key_) to obj(
 						"spec" to obj(
 							"components" to field(scheduleAppComponents.with(obj(
-								"components" to output2["spec", "components"],
+								"components" to output["spec", "components"],
 							)), "out"),
 						),
 					),

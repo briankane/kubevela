@@ -49,13 +49,13 @@ func ServiceBinding() ([]byte, error) {
 						{"containers", sdk.Marked(sdk.Arr{
 							sdk.Obj{
 								{"name", ctx.Get("name")},
-								{"env", sdk.Marked(sdk.ListForKV(sdk.P("envMappings"), func(key2, envMapping sdk.Dyn) any {
+								{"env", sdk.Marked(sdk.ListForKV(sdk.P("envMappings"), func(key, envMapping sdk.Dyn) any {
 									return sdk.Obj{
-										{"name", key2},
+										{"name", key},
 										{"valueFrom", sdk.Obj{
 											{"secretKeyRef", sdk.Obj{
 												{"name", envMapping.Get("secret")},
-												{"key", sdk.OneOf(key2).Default(envMapping.Get("key"))},
+												{"key", sdk.OneOf(key).Default(envMapping.Get("key"))},
 											}},
 										}},
 									}

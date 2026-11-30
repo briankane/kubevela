@@ -44,79 +44,79 @@ console.log(defineComponent({
 	},
 	more: {
 		[Let("mountsArray")]: [
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (pvc2) => ({
-					mountPath: pvc2.mountPath,
-					[If(pvc2.subPath.isSet())]: {
-						subPath: pvc2.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (pvc) => ({
+					mountPath: pvc.mountPath,
+					[If(pvc.subPath.isSet())]: {
+						subPath: pvc.subPath,
 					},
-					name: pvc2.name,
+					name: pvc.name,
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (configMap2) => ({
-					mountPath: configMap2.mountPath,
-					[If(configMap2.subPath.isSet())]: {
-						subPath: configMap2.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (configMap) => ({
+					mountPath: configMap.mountPath,
+					[If(configMap.subPath.isSet())]: {
+						subPath: configMap.subPath,
 					},
-					name: configMap2.name,
+					name: configMap.name,
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (secret2) => ({
-					mountPath: secret2.mountPath,
-					[If(secret2.subPath.isSet())]: {
-						subPath: secret2.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (secret) => ({
+					mountPath: secret.mountPath,
+					[If(secret.subPath.isSet())]: {
+						subPath: secret.subPath,
 					},
-					name: secret2.name,
+					name: secret.name,
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (emptyDir2) => ({
-					mountPath: emptyDir2.mountPath,
-					[If(emptyDir2.subPath.isSet())]: {
-						subPath: emptyDir2.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (emptyDir) => ({
+					mountPath: emptyDir.mountPath,
+					[If(emptyDir.subPath.isSet())]: {
+						subPath: emptyDir.subPath,
 					},
-					name: emptyDir2.name,
+					name: emptyDir.name,
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (hostPath2) => ({
-					mountPath: hostPath2.mountPath,
-					[If(hostPath2.subPath.isSet())]: {
-						subPath: hostPath2.subPath,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (hostPath) => ({
+					mountPath: hostPath.mountPath,
+					[If(hostPath.subPath.isSet())]: {
+						subPath: hostPath.subPath,
 					},
-					name: hostPath2.name,
+					name: hostPath.name,
 				}))),
 		],
 		[Let("volumesList")]: [
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (pvc2) => ({
-					name: pvc2.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.pvc.isSet()), listFor(p.volumeMounts.pvc, (pvc) => ({
+					name: pvc.name,
 					persistentVolumeClaim: {
-						claimName: pvc2.claimName,
+						claimName: pvc.claimName,
 					},
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (configMap2) => ({
-					name: configMap2.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.configMap.isSet()), listFor(p.volumeMounts.configMap, (configMap) => ({
+					name: configMap.name,
 					configMap: {
-						defaultMode: configMap2.defaultMode,
-						name: configMap2.cmName,
-						[If(configMap2.items.isSet())]: {
-							items: configMap2.items,
+						defaultMode: configMap.defaultMode,
+						name: configMap.cmName,
+						[If(configMap.items.isSet())]: {
+							items: configMap.items,
 						},
 					},
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (secret2) => ({
-					name: secret2.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.secret.isSet()), listFor(p.volumeMounts.secret, (secret) => ({
+					name: secret.name,
 					secret: {
-						defaultMode: secret2.defaultMode,
-						secretName: secret2.secretName,
-						[If(secret2.items.isSet())]: {
-							items: secret2.items,
+						defaultMode: secret.defaultMode,
+						secretName: secret.secretName,
+						[If(secret.items.isSet())]: {
+							items: secret.items,
 						},
 					},
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (emptyDir2) => ({
-					name: emptyDir2.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.emptyDir.isSet()), listFor(p.volumeMounts.emptyDir, (emptyDir) => ({
+					name: emptyDir.name,
 					emptyDir: {
-						medium: emptyDir2.medium,
+						medium: emptyDir.medium,
 					},
 				}))),
-			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (hostPath2) => ({
-					name: hostPath2.name,
+			onlyIf(and(p.volumeMounts.isSet(), p.volumeMounts.hostPath.isSet()), listFor(p.volumeMounts.hostPath, (hostPath) => ({
+					name: hostPath.name,
 					hostPath: {
-						path: hostPath2.path,
+						path: hostPath.path,
 					},
 				}))),
 		],

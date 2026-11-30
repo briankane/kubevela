@@ -83,9 +83,9 @@ pub fn crate_() -> String {
 		}).into(),
 		// The members the crate's Application renders with install beside it.
 		outputs: obj! {
-			..obj_for_kv(render.returns().bootstrap(), |key_, bootstrap2| obj! {
+			..obj_for_kv(render.returns().bootstrap(), |key_, bootstrap| obj! {
 					key(fmt!("bootstrap-{}", key_.clone())) => obj! {
-						"resource" => bootstrap2.clone(),
+						"resource" => bootstrap.clone(),
 					},
 				}),
 		}.into(),

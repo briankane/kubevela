@@ -76,40 +76,40 @@ pub fn vela_cli() -> String {
 		category: "Scripts & Commands".into(),
 		run: obj! {
 			Let("secrets") => arr![
-				only_if(p("storage").is_set(), only_if(p("storage").get("secret").is_set(), list_for(p("storage").get("secret"), |secret2| secret2.clone()))),
+				only_if(p("storage").is_set(), only_if(p("storage").get("secret").is_set(), list_for(p("storage").get("secret"), |secret| secret.clone()))),
 			],
 			Let("hostPaths") => arr![
-				only_if(p("storage").is_set(), only_if(p("storage").get("hostPath").is_set(), list_for(p("storage").get("hostPath"), |hostPath2| hostPath2.clone()))),
+				only_if(p("storage").is_set(), only_if(p("storage").get("hostPath").is_set(), list_for(p("storage").get("hostPath"), |hostPath| hostPath.clone()))),
 			],
 			"mountsArray" => arr![
-				list_for(secrets.clone(), |secret2| obj! {
-						"name" => add("secret-", secret2.get("name")),
-						"mountPath" => secret2.get("mountPath"),
-						If(secret2.get("subPath").is_set()) => obj! {
-							"subPath" => secret2.get("subPath"),
+				list_for(secrets.clone(), |secret| obj! {
+						"name" => add("secret-", secret.get("name")),
+						"mountPath" => secret.get("mountPath"),
+						If(secret.get("subPath").is_set()) => obj! {
+							"subPath" => secret.get("subPath"),
 						},
 					}),
-				list_for(hostPaths.clone(), |hostPath2| obj! {
-						"name" => add("hostpath-", hostPath2.get("name")),
-						"mountPath" => hostPath2.get("mountPath"),
+				list_for(hostPaths.clone(), |hostPath| obj! {
+						"name" => add("hostpath-", hostPath.get("name")),
+						"mountPath" => hostPath.get("mountPath"),
 					}),
 			],
 			"volumesList" => arr![
-				list_for(secrets.clone(), |secret2| obj! {
-						"name" => add("secret-", secret2.get("name")),
+				list_for(secrets.clone(), |secret| obj! {
+						"name" => add("secret-", secret.get("name")),
 						"secret" => obj! {
-							"defaultMode" => secret2.get("defaultMode"),
-							"secretName" => secret2.get("secretName"),
-							If(secret2.get("items").is_set()) => obj! {
-								"items" => secret2.get("items"),
+							"defaultMode" => secret.get("defaultMode"),
+							"secretName" => secret.get("secretName"),
+							If(secret.get("items").is_set()) => obj! {
+								"items" => secret.get("items"),
 							},
 						},
 					}),
-				list_for(hostPaths.clone(), |hostPath2| obj! {
-						"name" => add("hostpath-", hostPath2.get("name")),
+				list_for(hostPaths.clone(), |hostPath| obj! {
+						"name" => add("hostpath-", hostPath.get("name")),
 						"hostPath" => obj! {
-							"path" => hostPath2.get("path"),
-							"type" => hostPath2.get("type"),
+							"path" => hostPath.get("path"),
+							"type" => hostPath.get("type"),
 						},
 					}),
 			],

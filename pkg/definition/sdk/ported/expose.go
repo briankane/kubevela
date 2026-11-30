@@ -60,37 +60,37 @@ func Expose() ([]byte, error) {
 						}},
 						{sdk.If(sdk.P("port").IsSet()), sdk.Obj{
 							{sdk.If(sdk.P("ports").IsUnset()), sdk.Obj{
-								{"ports", sdk.ListFor(sdk.P("port"), func(port2 sdk.Dyn) any {
+								{"ports", sdk.ListFor(sdk.P("port"), func(port sdk.Dyn) any {
 									return sdk.Obj{
-										{"name", sdk.Add("port-", sdk.Strconv.FormatInt(port2, 10))},
-										{"port", port2},
-										{"targetPort", port2},
+										{"name", sdk.Add("port-", sdk.Strconv.FormatInt(port, 10))},
+										{"port", port},
+										{"targetPort", port},
 									}
 								})},
 							}},
 						}},
 						{sdk.If(sdk.P("ports").IsSet()), sdk.Obj{
-							{"ports", sdk.ListFor(sdk.P("ports"), func(port2 sdk.Dyn) any {
+							{"ports", sdk.ListFor(sdk.P("ports"), func(port sdk.Dyn) any {
 								return sdk.Obj{
-									{"port", port2.Get("port")},
-									{"targetPort", port2.Get("port")},
-									{sdk.If(port2.Get("name").IsSet()), sdk.Obj{
-										{"name", port2.Get("name")},
+									{"port", port.Get("port")},
+									{"targetPort", port.Get("port")},
+									{sdk.If(port.Get("name").IsSet()), sdk.Obj{
+										{"name", port.Get("name")},
 									}},
-									{sdk.If(port2.Get("name").IsUnset()), sdk.Obj{
-										{name, sdk.Add("port-", sdk.Strconv.FormatInt(port2.Get("port"), 10))},
+									{sdk.If(port.Get("name").IsUnset()), sdk.Obj{
+										{name, sdk.Add("port-", sdk.Strconv.FormatInt(port.Get("port"), 10))},
 										{"name", sdk.StringType.Default(name)},
-										{sdk.If(sdk.Ne(port2.Get("protocol"), "TCP")), sdk.Obj{
-											{"name", sdk.Add(sdk.Add(name, "-"), sdk.Strings.ToLower(port2.Get("protocol")))},
+										{sdk.If(sdk.Ne(port.Get("protocol"), "TCP")), sdk.Obj{
+											{"name", sdk.Add(sdk.Add(name, "-"), sdk.Strings.ToLower(port.Get("protocol")))},
 										}},
 									}},
-									{sdk.If(port2.Get("nodePort").IsSet()), sdk.Obj{
+									{sdk.If(port.Get("nodePort").IsSet()), sdk.Obj{
 										{sdk.If(sdk.Eq(sdk.P("type"), "NodePort")), sdk.Obj{
-											{"nodePort", port2.Get("nodePort")},
+											{"nodePort", port.Get("nodePort")},
 										}},
 									}},
-									{sdk.If(port2.Get("protocol").IsSet()), sdk.Obj{
-										{"protocol", port2.Get("protocol")},
+									{sdk.If(port.Get("protocol").IsSet()), sdk.Obj{
+										{"protocol", port.Get("protocol")},
 									}},
 								}
 							})},

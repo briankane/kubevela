@@ -146,9 +146,9 @@ print(define_component(
 	}),
 	# Every rendered resource is an output, keyed by its position.
 	outputs={
-		**spread(only_if(rendered.returns().resources.is_set(), obj_for_kv(rendered.returns().resources, lambda key_, resource2: {
+		**spread(only_if(rendered.returns().resources.is_set(), obj_for_kv(rendered.returns().resources, lambda key_, resource: {
 				key(fmt("helm-resource-{}", key_)): {
-					"resource": resource2,
+					"resource": resource,
 				},
 			}))),
 	},
@@ -156,7 +156,7 @@ print(define_component(
 	# kind (and name, if given) carries the condition with the expected status.
 	status={
 		Let("criteria"): or_else(p.healthStatus, []),
-		Let("failed"): list_for(criteria, lambda criteria2: let_in(or_else(criteria2.resource.name, ""), lambda value2: let_in(or_else(criteria2.condition.status, "True"), lambda value3: let_in(list_for_kv(ctx.outputs, lambda key_, output: only_if(and_(eq(output.kind, criteria2.resource.kind), or_(eq(value2, ""), eq(output.metadata.name, value2))), output)), lambda value4: let_in(first_of(only_if(gt(len_(value4), 0), only_if(field(at(value4, 0), "status", "conditions").is_set(), gt(len_(list_for(field(at(value4, 0), "status", "conditions"), lambda item: only_if(and_(eq(item.type, criteria2.condition.type), eq(item.status, value3)), item))), 0))), False), lambda value5: only_if(not_(value5), criteria2)))))),
+		Let("failed"): list_for(criteria, lambda criteria2: let_in(or_else(criteria2.resource.name, ""), lambda value: let_in(or_else(criteria2.condition.status, "True"), lambda value2: let_in(list_for_kv(ctx.outputs, lambda key_, output: only_if(and_(eq(output.kind, criteria2.resource.kind), or_(eq(value, ""), eq(output.metadata.name, value))), output)), lambda value3: let_in(first_of(only_if(gt(len_(value3), 0), only_if(field(at(value3, 0), "status", "conditions").is_set(), gt(len_(list_for(field(at(value3, 0), "status", "conditions"), lambda item: only_if(and_(eq(item.type, criteria2.condition.type), eq(item.status, value2)), item))), 0))), False), lambda value4: only_if(not_(value4), criteria2)))))),
 		"healthy": eq(len_(failed), 0),
 		"message": first_of(only_if(ctx.status.healthy, "Deployed"), "Deploying"),
 	},

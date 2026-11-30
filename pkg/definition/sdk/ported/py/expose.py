@@ -46,34 +46,34 @@ print(define_trait(
 					},
 					If(p.port.is_set()): {
 						If(p.ports.is_unset()): {
-							"ports": list_for(p.port, lambda port2: {
-									"name": add("port-", strconv.format_int(port2, 10)),
-									"port": port2,
-									"targetPort": port2,
+							"ports": list_for(p.port, lambda port: {
+									"name": add("port-", strconv.format_int(port, 10)),
+									"port": port,
+									"targetPort": port,
 								}),
 						},
 					},
 					If(p.ports.is_set()): {
-						"ports": list_for(p.ports, lambda port2: {
-								"port": port2.port,
-								"targetPort": port2.port,
-								If(port2.name.is_set()): {
-									"name": port2.name,
+						"ports": list_for(p.ports, lambda port: {
+								"port": port.port,
+								"targetPort": port.port,
+								If(port.name.is_set()): {
+									"name": port.name,
 								},
-								If(port2.name.is_unset()): {
-									name: add("port-", strconv.format_int(port2.port, 10)),
+								If(port.name.is_unset()): {
+									name: add("port-", strconv.format_int(port.port, 10)),
 									"name": string_type.default(name),
-									If(ne(port2.protocol, "TCP")): {
-										"name": add(add(name, "-"), strings.to_lower(port2.protocol)),
+									If(ne(port.protocol, "TCP")): {
+										"name": add(add(name, "-"), strings.to_lower(port.protocol)),
 									},
 								},
-								If(port2.nodePort.is_set()): {
+								If(port.nodePort.is_set()): {
 									If(eq(p.type, "NodePort")): {
-										"nodePort": port2.nodePort,
+										"nodePort": port.nodePort,
 									},
 								},
-								If(port2.protocol.is_set()): {
-									"protocol": port2.protocol,
+								If(port.protocol.is_set()): {
+									"protocol": port.protocol,
 								},
 							}),
 					},

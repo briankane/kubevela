@@ -179,13 +179,13 @@ func Gateway() ([]byte, error) {
 			{sdk.Let("ingresses"), sdk.ListFor(ctx.Get("outputs"), func(output sdk.Dyn) any {
 				return sdk.OnlyIf(sdk.Eq(output.Get("kind"), "Ingress"), sdk.OnlyIf(sdk.Eq(output.Get("metadata", "name"), ingressName), output))
 			})},
-			{sdk.Let("lbs"), sdk.ListFor(ingresses, func(ingress2 sdk.Dyn) any {
-				return sdk.OnlyIf(ingress2.Get("status", "loadBalancer", "ingress").IsSet(), sdk.ThenFor(ingress2.Get("status", "loadBalancer", "ingress"), func(ingress3 sdk.Dyn) any {
-					return ingress3
+			{sdk.Let("lbs"), sdk.ListFor(ingresses, func(ingress sdk.Dyn) any {
+				return sdk.OnlyIf(ingress.Get("status", "loadBalancer", "ingress").IsSet(), sdk.ThenFor(ingress.Get("status", "loadBalancer", "ingress"), func(ingress2 sdk.Dyn) any {
+					return ingress2
 				}))
 			})},
-			{sdk.Let("hosts"), sdk.ListFor(ingresses, func(ingress2 sdk.Dyn) any {
-				return sdk.OnlyIf(ingress2.Get("spec", "rules").IsSet(), sdk.ThenFor(ingress2.Get("spec", "rules"), func(rule sdk.Dyn) any {
+			{sdk.Let("hosts"), sdk.ListFor(ingresses, func(ingress sdk.Dyn) any {
+				return sdk.OnlyIf(ingress.Get("spec", "rules").IsSet(), sdk.ThenFor(ingress.Get("spec", "rules"), func(rule sdk.Dyn) any {
 					return sdk.OnlyIf(rule.Get("host").IsSet(), rule.Get("host"))
 				}))
 			})},

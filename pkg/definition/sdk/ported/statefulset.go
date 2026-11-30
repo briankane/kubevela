@@ -92,51 +92,51 @@ func Statefulset() ([]byte, error) {
 					})))
 				})},
 				{sdk.Let("volumesList"), sdk.Arr{
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("pvc").IsSet(), sdk.ListFor(vm.Get("pvc"), func(pvc2 sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("pvc").IsSet(), sdk.ListFor(vm.Get("pvc"), func(pvc sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", pvc2.Get("name")},
+							{"name", pvc.Get("name")},
 							{"persistentVolumeClaim", sdk.Obj{
-								{"claimName", pvc2.Get("claimName")},
+								{"claimName", pvc.Get("claimName")},
 							}},
 						}
 					}))),
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("configMap").IsSet(), sdk.ListFor(vm.Get("configMap"), func(configMap2 sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("configMap").IsSet(), sdk.ListFor(vm.Get("configMap"), func(configMap sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", configMap2.Get("name")},
+							{"name", configMap.Get("name")},
 							{"configMap", sdk.Obj{
-								{"defaultMode", configMap2.Get("defaultMode")},
-								{"name", configMap2.Get("cmName")},
-								{sdk.If(configMap2.Get("items").IsSet()), sdk.Obj{
-									{"items", configMap2.Get("items")},
+								{"defaultMode", configMap.Get("defaultMode")},
+								{"name", configMap.Get("cmName")},
+								{sdk.If(configMap.Get("items").IsSet()), sdk.Obj{
+									{"items", configMap.Get("items")},
 								}},
 							}},
 						}
 					}))),
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("secret").IsSet(), sdk.ListFor(vm.Get("secret"), func(secret2 sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("secret").IsSet(), sdk.ListFor(vm.Get("secret"), func(secret sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", secret2.Get("name")},
+							{"name", secret.Get("name")},
 							{"secret", sdk.Obj{
-								{"defaultMode", secret2.Get("defaultMode")},
-								{"secretName", secret2.Get("secretName")},
-								{sdk.If(secret2.Get("items").IsSet()), sdk.Obj{
-									{"items", secret2.Get("items")},
+								{"defaultMode", secret.Get("defaultMode")},
+								{"secretName", secret.Get("secretName")},
+								{sdk.If(secret.Get("items").IsSet()), sdk.Obj{
+									{"items", secret.Get("items")},
 								}},
 							}},
 						}
 					}))),
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("emptyDir").IsSet(), sdk.ListFor(vm.Get("emptyDir"), func(emptyDir2 sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("emptyDir").IsSet(), sdk.ListFor(vm.Get("emptyDir"), func(emptyDir sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", emptyDir2.Get("name")},
+							{"name", emptyDir.Get("name")},
 							{"emptyDir", sdk.Obj{
-								{"medium", emptyDir2.Get("medium")},
+								{"medium", emptyDir.Get("medium")},
 							}},
 						}
 					}))),
-					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("hostPath").IsSet(), sdk.ListFor(vm.Get("hostPath"), func(hostPath2 sdk.Dyn) any {
+					sdk.OnlyIf(vm.IsSet(), sdk.OnlyIf(vm.Get("hostPath").IsSet(), sdk.ListFor(vm.Get("hostPath"), func(hostPath sdk.Dyn) any {
 						return sdk.Obj{
-							{"name", hostPath2.Get("name")},
+							{"name", hostPath.Get("name")},
 							{"hostPath", sdk.Obj{
-								{"path", hostPath2.Get("path")},
+								{"path", hostPath.Get("path")},
 							}},
 						}
 					}))),
@@ -353,18 +353,18 @@ func Statefulset() ([]byte, error) {
 					}},
 				}},
 				{sdk.Let("portList"), sdk.Arr{
-					sdk.OnlyIf(sdk.P("ports").IsSet(), sdk.ListFor(sdk.P("ports"), func(port2 sdk.Dyn) any {
+					sdk.OnlyIf(sdk.P("ports").IsSet(), sdk.ListFor(sdk.P("ports"), func(port sdk.Dyn) any {
 						return sdk.Obj{
-							{sdk.Let("target"), sdk.OrElse(port2.Get("containerPort"), port2.Get("port"))},
+							{sdk.Let("target"), sdk.OrElse(port.Get("containerPort"), port.Get("port"))},
 							{sdk.Let("auto"), sdk.Add("port-", sdk.Strconv.FormatInt(target, 10))},
-							{"port", port2.Get("port")},
-							{"expose", port2.Get("expose")},
+							{"port", port.Get("port")},
+							{"expose", port.Get("expose")},
 							{"targetPort", target},
-							{"protocol", port2.Get("protocol")},
-							{"name", sdk.FirstOf(sdk.OnlyIf(port2.Get("name").IsSet(), port2.Get("name")), sdk.OnlyIf(sdk.Ne(port2.Get("protocol"), "TCP"), sdk.Add(sdk.Add(auto, "-"), sdk.Strings.ToLower(port2.Get("protocol")))), auto)},
-							{sdk.If(port2.Get("nodePort").IsSet()), sdk.Obj{
+							{"protocol", port.Get("protocol")},
+							{"name", sdk.FirstOf(sdk.OnlyIf(port.Get("name").IsSet(), port.Get("name")), sdk.OnlyIf(sdk.Ne(port.Get("protocol"), "TCP"), sdk.Add(sdk.Add(auto, "-"), sdk.Strings.ToLower(port.Get("protocol")))), auto)},
+							{sdk.If(port.Get("nodePort").IsSet()), sdk.Obj{
 								{sdk.If(sdk.Eq(sdk.P("exposeType"), "NodePort")), sdk.Obj{
-									{"nodePort", port2.Get("nodePort")},
+									{"nodePort", port.Get("nodePort")},
 								}},
 							}},
 						}

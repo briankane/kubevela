@@ -61,42 +61,42 @@ pub fn daemon() -> String {
 							"name" => item2.get("name"),
 						})))),
 				Let("volumesList") => arr![
-					only_if(vm.clone().is_set(), only_if(vm.get("pvc").is_set(), list_for(vm.get("pvc"), |pvc2| obj! {
-							"name" => pvc2.get("name"),
+					only_if(vm.clone().is_set(), only_if(vm.get("pvc").is_set(), list_for(vm.get("pvc"), |pvc| obj! {
+							"name" => pvc.get("name"),
 							"persistentVolumeClaim" => obj! {
-								"claimName" => pvc2.get("claimName"),
+								"claimName" => pvc.get("claimName"),
 							},
 						}))),
-					only_if(vm.clone().is_set(), only_if(vm.get("configMap").is_set(), list_for(vm.get("configMap"), |configMap2| obj! {
-							"name" => configMap2.get("name"),
+					only_if(vm.clone().is_set(), only_if(vm.get("configMap").is_set(), list_for(vm.get("configMap"), |configMap| obj! {
+							"name" => configMap.get("name"),
 							"configMap" => obj! {
-								"defaultMode" => configMap2.get("defaultMode"),
-								"name" => configMap2.get("cmName"),
-								If(configMap2.get("items").is_set()) => obj! {
-									"items" => configMap2.get("items"),
+								"defaultMode" => configMap.get("defaultMode"),
+								"name" => configMap.get("cmName"),
+								If(configMap.get("items").is_set()) => obj! {
+									"items" => configMap.get("items"),
 								},
 							},
 						}))),
-					only_if(vm.clone().is_set(), only_if(vm.get("secret").is_set(), list_for(vm.get("secret"), |secret2| obj! {
-							"name" => secret2.get("name"),
+					only_if(vm.clone().is_set(), only_if(vm.get("secret").is_set(), list_for(vm.get("secret"), |secret| obj! {
+							"name" => secret.get("name"),
 							"secret" => obj! {
-								"defaultMode" => secret2.get("defaultMode"),
-								"secretName" => secret2.get("secretName"),
-								If(secret2.get("items").is_set()) => obj! {
-									"items" => secret2.get("items"),
+								"defaultMode" => secret.get("defaultMode"),
+								"secretName" => secret.get("secretName"),
+								If(secret.get("items").is_set()) => obj! {
+									"items" => secret.get("items"),
 								},
 							},
 						}))),
-					only_if(vm.clone().is_set(), only_if(vm.get("emptyDir").is_set(), list_for(vm.get("emptyDir"), |emptyDir2| obj! {
-							"name" => emptyDir2.get("name"),
+					only_if(vm.clone().is_set(), only_if(vm.get("emptyDir").is_set(), list_for(vm.get("emptyDir"), |emptyDir| obj! {
+							"name" => emptyDir.get("name"),
 							"emptyDir" => obj! {
-								"medium" => emptyDir2.get("medium"),
+								"medium" => emptyDir.get("medium"),
 							},
 						}))),
-					only_if(vm.clone().is_set(), only_if(vm.get("hostPath").is_set(), list_for(vm.get("hostPath"), |hostPath2| obj! {
-							"name" => hostPath2.get("name"),
+					only_if(vm.clone().is_set(), only_if(vm.get("hostPath").is_set(), list_for(vm.get("hostPath"), |hostPath| obj! {
+							"name" => hostPath.get("name"),
 							"hostPath" => obj! {
-								"path" => hostPath2.get("path"),
+								"path" => hostPath.get("path"),
 							},
 						}))),
 				],
@@ -471,11 +471,11 @@ pub fn daemon() -> String {
 			kind => "DaemonSet",
 			expose => "webserviceExpose",
 			Let("portList") => arr![
-				only_if(p("ports").is_set(), list_for(p("ports"), |port2| obj! {
-						"port" => port2.get("port"),
-						"expose" => port2.get("expose"),
-						"protocol" => port2.get("protocol"),
-						"name" => or_else(port2.get("name"), add("port-", strconv::format_int(port2.get("port"), 10))),
+				only_if(p("ports").is_set(), list_for(p("ports"), |port| obj! {
+						"port" => port.get("port"),
+						"expose" => port.get("expose"),
+						"protocol" => port.get("protocol"),
+						"name" => or_else(port.get("name"), add("port-", strconv::format_int(port.get("port"), 10))),
 					})),
 			],
 			pod_ => obj! {

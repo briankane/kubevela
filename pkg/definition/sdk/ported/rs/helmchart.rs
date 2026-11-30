@@ -138,9 +138,9 @@ pub fn helmchart() -> String {
 		}).into(),
 		// Every rendered resource is an output, keyed by its position.
 		outputs: obj! {
-			..only_if(rendered.returns().resources().is_set(), obj_for_kv(rendered.returns().resources(), |key_, resource2| obj! {
+			..only_if(rendered.returns().resources().is_set(), obj_for_kv(rendered.returns().resources(), |key_, resource| obj! {
 					key(fmt!("helm-resource-{}", key_.clone())) => obj! {
-						"resource" => resource2.clone(),
+						"resource" => resource.clone(),
 					},
 				})),
 		}.into(),
@@ -148,7 +148,7 @@ pub fn helmchart() -> String {
 		// kind (and name, if given) carries the condition with the expected status.
 		status: obj! {
 			Let("criteria") => or_else(p("healthStatus"), arr![]),
-			Let("failed") => list_for(criteria.clone(), |criteria2| let_in(or_else(criteria2.get(["resource", "name"]), ""), |value2| let_in(or_else(criteria2.get(["condition", "status"]), "True"), |value3| let_in(list_for_kv(ctx().get("outputs"), |key_, output| only_if(and(eq(output.get("kind"), criteria2.get(["resource", "kind"])), or(eq(value2.clone(), ""), eq(output.get(["metadata", "name"]), value2.clone()))), output.clone())), |value4| let_in(first_of!(only_if(gt(len(value4.clone()), 0), only_if(field!(at(value4.clone(), 0), "status", "conditions").is_set(), gt(len(list_for(field!(at(value4.clone(), 0), "status", "conditions"), |item| only_if(and(eq(item.get("type"), criteria2.get(["condition", "type"])), eq(item.get("status"), value3.clone())), item.clone()))), 0))), false), |value5| only_if(not(value5.clone()), criteria2.clone())))))),
+			Let("failed") => list_for(criteria.clone(), |criteria2| let_in(or_else(criteria2.get(["resource", "name"]), ""), |value| let_in(or_else(criteria2.get(["condition", "status"]), "True"), |value2| let_in(list_for_kv(ctx().get("outputs"), |key_, output| only_if(and(eq(output.get("kind"), criteria2.get(["resource", "kind"])), or(eq(value.clone(), ""), eq(output.get(["metadata", "name"]), value.clone()))), output.clone())), |value3| let_in(first_of!(only_if(gt(len(value3.clone()), 0), only_if(field!(at(value3.clone(), 0), "status", "conditions").is_set(), gt(len(list_for(field!(at(value3.clone(), 0), "status", "conditions"), |item| only_if(and(eq(item.get("type"), criteria2.get(["condition", "type"])), eq(item.get("status"), value2.clone())), item.clone()))), 0))), false), |value4| only_if(not(value4.clone()), criteria2.clone())))))),
 			"healthy" => eq(len(failed.clone()), 0),
 			"message" => first_of!(only_if(ctx().get(["status", "healthy"]), "Deployed"), "Deploying"),
 		}.into(),

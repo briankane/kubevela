@@ -152,8 +152,8 @@ console.log(defineTrait({
 	},
 	status: {
 		[Let("ingresses")]: listFor(ctx.outputs, (output) => onlyIf(eq(output.kind, "Ingress"), onlyIf(eq(output.metadata.name, ingressName), output))),
-		[Let("lbs")]: listFor(ingresses, (ingress2) => onlyIf(ingress2.status.loadBalancer.ingress.isSet(), thenFor(ingress2.status.loadBalancer.ingress, (ingress3) => ingress3))),
-		[Let("hosts")]: listFor(ingresses, (ingress2) => onlyIf(ingress2.spec.rules.isSet(), thenFor(ingress2.spec.rules, (rule) => onlyIf(rule.host.isSet(), rule.host)))),
+		[Let("lbs")]: listFor(ingresses, (ingress) => onlyIf(ingress.status.loadBalancer.ingress.isSet(), thenFor(ingress.status.loadBalancer.ingress, (ingress2) => ingress2))),
+		[Let("hosts")]: listFor(ingresses, (ingress) => onlyIf(ingress.spec.rules.isSet(), thenFor(ingress.spec.rules, (rule) => onlyIf(rule.host.isSet(), rule.host)))),
 		healthy: gt(len(ingresses), 0),
 		message: firstOf(onlyIf(eq(len(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), onlyIf(field(at(lbs, 0), "ip").isSet(), onlyIf(gt(len(hosts), 0), fmt`Visiting URL: ${at(hosts, 0)}, IP: ${field(at(lbs, 0), "ip")}\n`)), onlyIf(field(at(lbs, 0), "ip").isSet(), fmt`Host not specified, visit the cluster or load balancer in front of the cluster, IP: ${field(at(lbs, 0), "ip")}\n`), onlyIf(gt(len(hosts), 0), fmt`Visiting URL: ${at(hosts, 0)}\n`), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},

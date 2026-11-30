@@ -43,34 +43,34 @@ console.log(defineTrait({
 					},
 					[If(p.port.isSet())]: {
 						[If(p.ports.isUnset())]: {
-							ports: listFor(p.port, (port2) => ({
-									name: add("port-", strconv.formatInt(port2, 10)),
-									port: port2,
-									targetPort: port2,
+							ports: listFor(p.port, (port) => ({
+									name: add("port-", strconv.formatInt(port, 10)),
+									port: port,
+									targetPort: port,
 								})),
 						},
 					},
 					[If(p.ports.isSet())]: {
-						ports: listFor(p.ports, (port2) => ({
-								port: port2.port,
-								targetPort: port2.port,
-								[If(port2.name.isSet())]: {
-									name: port2.name,
+						ports: listFor(p.ports, (port) => ({
+								port: port.port,
+								targetPort: port.port,
+								[If(port.name.isSet())]: {
+									name: port.name,
 								},
-								[If(port2.name.isUnset())]: {
-									[name]: add("port-", strconv.formatInt(port2.port, 10)),
+								[If(port.name.isUnset())]: {
+									[name]: add("port-", strconv.formatInt(port.port, 10)),
 									name: stringType.default(name),
-									[If(ne(port2.protocol, "TCP"))]: {
-										name: add(add(name, "-"), strings.toLower(port2.protocol)),
+									[If(ne(port.protocol, "TCP"))]: {
+										name: add(add(name, "-"), strings.toLower(port.protocol)),
 									},
 								},
-								[If(port2.nodePort.isSet())]: {
+								[If(port.nodePort.isSet())]: {
 									[If(eq(p.type, "NodePort"))]: {
-										nodePort: port2.nodePort,
+										nodePort: port.nodePort,
 									},
 								},
-								[If(port2.protocol.isSet())]: {
-									protocol: port2.protocol,
+								[If(port.protocol.isSet())]: {
+									protocol: port.protocol,
 								},
 							})),
 					},

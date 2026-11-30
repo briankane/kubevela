@@ -82,24 +82,24 @@ print(define_trait(
 		podAffinity: {
 			rules: podAffinityRules,
 			If(rules.required.is_set()): {
-				"requiredDuringSchedulingIgnoredDuringExecution": list_for(rules.required, lambda required2: {
+				"requiredDuringSchedulingIgnoredDuringExecution": list_for(rules.required, lambda required_: {
 						**spread(obj_for([
 							"labelSelector",
 							"namespace",
 							"namespaces",
-						], lambda item: only_if(at(required2, item).is_set(), {
-								key(item): at(required2, item),
+						], lambda item: only_if(at(required_, item).is_set(), {
+								key(item): at(required_, item),
 							}))),
-						"topologyKey": required2.topologyKey,
-						If(required2.namespaceSelector.is_set()): {
-							"namespaceSelector": required2.namespaceSelector,
+						"topologyKey": required_.topologyKey,
+						If(required_.namespaceSelector.is_set()): {
+							"namespaceSelector": required_.namespaceSelector,
 						},
 					}),
 			},
 			If(rules.preferred.is_set()): {
-				"preferredDuringSchedulingIgnoredDuringExecution": list_for(rules.preferred, lambda preferred2: {
-						"weight": preferred2.weight,
-						"podAffinityTerm": preferred2.podAffinityTerm,
+				"preferredDuringSchedulingIgnoredDuringExecution": list_for(rules.preferred, lambda preferred: {
+						"weight": preferred.weight,
+						"podAffinityTerm": preferred.podAffinityTerm,
 					}),
 			},
 		},
@@ -156,9 +156,9 @@ print(define_trait(
 								},
 							},
 							If(given.nodeAffinity.preferred.is_set()): {
-								"preferredDuringSchedulingIgnoredDuringExecution": list_for(given.nodeAffinity.preferred, lambda preferred2: {
-										"weight": preferred2.weight,
-										"preference": preferred2.preference,
+								"preferredDuringSchedulingIgnoredDuringExecution": list_for(given.nodeAffinity.preferred, lambda preferred: {
+										"weight": preferred.weight,
+										"preference": preferred.preference,
 									}),
 							},
 						},
@@ -241,8 +241,8 @@ print(define_trait(
 																	key(key_): item,
 																}))),
 															"template": {
-																**spread(obj_for_kv(object.spec.template, lambda key_, template2: only_if(ne(key_, "spec"), {
-																		key(key_): template2,
+																**spread(obj_for_kv(object.spec.template, lambda key_, template: only_if(ne(key_, "spec"), {
+																		key(key_): template,
 																	}))),
 																"spec": scheduled.with_({
 																	spec: object.spec.template.spec,
@@ -261,16 +261,16 @@ print(define_trait(
 																	key(key_): item,
 																}))),
 															"jobTemplate": {
-																**spread(obj_for_kv(object.spec.jobTemplate, lambda key_, jobTemplate2: only_if(ne(key_, "spec"), {
-																		key(key_): jobTemplate2,
+																**spread(obj_for_kv(object.spec.jobTemplate, lambda key_, jobTemplate: only_if(ne(key_, "spec"), {
+																		key(key_): jobTemplate,
 																	}))),
 																"spec": {
 																	**spread(obj_for_kv(object.spec.jobTemplate.spec, lambda key_, item: only_if(ne(key_, "template"), {
 																			key(key_): item,
 																		}))),
 																	"template": {
-																		**spread(obj_for_kv(object.spec.jobTemplate.spec.template, lambda key_, template2: only_if(ne(key_, "spec"), {
-																				key(key_): template2,
+																		**spread(obj_for_kv(object.spec.jobTemplate.spec.template, lambda key_, template: only_if(ne(key_, "spec"), {
+																				key(key_): template,
 																			}))),
 																		"spec": scheduled.with_({
 																			spec: object.spec.jobTemplate.spec.template.spec,
@@ -290,7 +290,7 @@ print(define_trait(
 							},
 							"traits": list_.concat([
 								[
-									only_if(component.traits.is_set(), list_for(component.traits, lambda trait2: only_if(and_(ne(trait2.type, "affinity"), ne(trait2.type, "scheduling")), trait2))),
+									only_if(component.traits.is_set(), list_for(component.traits, lambda trait: only_if(and_(ne(trait.type, "affinity"), ne(trait.type, "scheduling")), trait))),
 								],
 								[
 									{
@@ -379,8 +379,8 @@ print(define_trait(
 	# (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 	# Named keys must match context.outputs.
 	patchOutputs=marked({
-		**spread(obj_for_kv(ctx.outputs, lambda key_, output2: {
-				If(and_(output2.spec.is_set(), output2.spec.template.is_set())): {
+		**spread(obj_for_kv(ctx.outputs, lambda key_, output: {
+				If(and_(output.spec.is_set(), output.spec.template.is_set())): {
 					key(key_): {
 						"spec": {
 							"template": {
@@ -389,7 +389,7 @@ print(define_trait(
 						},
 					},
 				},
-				If(and_(and_(and_(output2.spec.is_set(), output2.spec.jobTemplate.is_set()), output2.spec.jobTemplate.spec.is_set()), output2.spec.jobTemplate.spec.template.is_set())): {
+				If(and_(and_(and_(output.spec.is_set(), output.spec.jobTemplate.is_set()), output.spec.jobTemplate.spec.is_set()), output.spec.jobTemplate.spec.template.is_set())): {
 					key(key_): {
 						"spec": {
 							"jobTemplate": {
@@ -402,11 +402,11 @@ print(define_trait(
 						},
 					},
 				},
-				If(and_(and_(eq(output2.kind, "Application"), output2.spec.is_set()), output2.spec.components.is_set())): {
+				If(and_(and_(eq(output.kind, "Application"), output.spec.is_set()), output.spec.components.is_set())): {
 					key(key_): {
 						"spec": {
 							"components": field(scheduleAppComponents.with_({
-								"components": output2.spec.components,
+								"components": output.spec.components,
 							}), "out"),
 						},
 					},

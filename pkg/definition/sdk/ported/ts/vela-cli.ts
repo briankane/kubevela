@@ -79,40 +79,40 @@ console.log(defineWorkflowStep({
 	category: "Scripts \u0026 Commands",
 	run: {
 		[Let("secrets")]: [
-			onlyIf(p.storage.isSet(), onlyIf(p.storage.secret.isSet(), listFor(p.storage.secret, (secret2) => secret2))),
+			onlyIf(p.storage.isSet(), onlyIf(p.storage.secret.isSet(), listFor(p.storage.secret, (secret) => secret))),
 		],
 		[Let("hostPaths")]: [
-			onlyIf(p.storage.isSet(), onlyIf(p.storage.hostPath.isSet(), listFor(p.storage.hostPath, (hostPath2) => hostPath2))),
+			onlyIf(p.storage.isSet(), onlyIf(p.storage.hostPath.isSet(), listFor(p.storage.hostPath, (hostPath) => hostPath))),
 		],
 		mountsArray: [
-			listFor(secrets, (secret2) => ({
-					name: add("secret-", secret2.name),
-					mountPath: secret2.mountPath,
-					[If(secret2.subPath.isSet())]: {
-						subPath: secret2.subPath,
+			listFor(secrets, (secret) => ({
+					name: add("secret-", secret.name),
+					mountPath: secret.mountPath,
+					[If(secret.subPath.isSet())]: {
+						subPath: secret.subPath,
 					},
 				})),
-			listFor(hostPaths, (hostPath2) => ({
-					name: add("hostpath-", hostPath2.name),
-					mountPath: hostPath2.mountPath,
+			listFor(hostPaths, (hostPath) => ({
+					name: add("hostpath-", hostPath.name),
+					mountPath: hostPath.mountPath,
 				})),
 		],
 		volumesList: [
-			listFor(secrets, (secret2) => ({
-					name: add("secret-", secret2.name),
+			listFor(secrets, (secret) => ({
+					name: add("secret-", secret.name),
 					secret: {
-						defaultMode: secret2.defaultMode,
-						secretName: secret2.secretName,
-						[If(secret2.items.isSet())]: {
-							items: secret2.items,
+						defaultMode: secret.defaultMode,
+						secretName: secret.secretName,
+						[If(secret.items.isSet())]: {
+							items: secret.items,
 						},
 					},
 				})),
-			listFor(hostPaths, (hostPath2) => ({
-					name: add("hostpath-", hostPath2.name),
+			listFor(hostPaths, (hostPath) => ({
+					name: add("hostpath-", hostPath.name),
 					hostPath: {
-						path: hostPath2.path,
-						type: hostPath2.type,
+						path: hostPath.path,
+						type: hostPath.type,
 					},
 				})),
 		],

@@ -39,34 +39,34 @@ pub fn expose() -> String {
 						},
 						If(p("port").is_set()) => obj! {
 							If(p("ports").is_unset()) => obj! {
-								"ports" => list_for(p("port"), |port2| obj! {
-										"name" => add("port-", strconv::format_int(port2.clone(), 10)),
-										"port" => port2.clone(),
-										"targetPort" => port2.clone(),
+								"ports" => list_for(p("port"), |port| obj! {
+										"name" => add("port-", strconv::format_int(port.clone(), 10)),
+										"port" => port.clone(),
+										"targetPort" => port.clone(),
 									}),
 							},
 						},
 						If(p("ports").is_set()) => obj! {
-							"ports" => list_for(p("ports"), |port2| obj! {
-									"port" => port2.get("port"),
-									"targetPort" => port2.get("port"),
-									If(port2.get("name").is_set()) => obj! {
-										"name" => port2.get("name"),
+							"ports" => list_for(p("ports"), |port| obj! {
+									"port" => port.get("port"),
+									"targetPort" => port.get("port"),
+									If(port.get("name").is_set()) => obj! {
+										"name" => port.get("name"),
 									},
-									If(port2.get("name").is_unset()) => obj! {
-										name => add("port-", strconv::format_int(port2.get("port"), 10)),
+									If(port.get("name").is_unset()) => obj! {
+										name => add("port-", strconv::format_int(port.get("port"), 10)),
 										"name" => string_type().default(name.clone()),
-										If(ne(port2.get("protocol"), "TCP")) => obj! {
-											"name" => add(add(name.clone(), "-"), strings::to_lower(port2.get("protocol"))),
+										If(ne(port.get("protocol"), "TCP")) => obj! {
+											"name" => add(add(name.clone(), "-"), strings::to_lower(port.get("protocol"))),
 										},
 									},
-									If(port2.get("nodePort").is_set()) => obj! {
+									If(port.get("nodePort").is_set()) => obj! {
 										If(eq(p("type"), "NodePort")) => obj! {
-											"nodePort" => port2.get("nodePort"),
+											"nodePort" => port.get("nodePort"),
 										},
 									},
-									If(port2.get("protocol").is_set()) => obj! {
-										"protocol" => port2.get("protocol"),
+									If(port.get("protocol").is_set()) => obj! {
+										"protocol" => port.get("protocol"),
 									},
 								}),
 						},

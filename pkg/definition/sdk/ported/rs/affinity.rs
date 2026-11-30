@@ -75,24 +75,24 @@ pub fn affinity() -> String {
 			podAffinity => obj! {
 				rules => podAffinityRules.clone(),
 				If(rules.get("required").is_set()) => obj! {
-					"requiredDuringSchedulingIgnoredDuringExecution" => list_for(rules.get("required"), |required2| obj! {
+					"requiredDuringSchedulingIgnoredDuringExecution" => list_for(rules.get("required"), |required_| obj! {
 							..obj_for(arr![
 								"labelSelector",
 								"namespace",
 								"namespaces",
-							], |item| only_if(at(required2.clone(), item.clone()).is_set(), obj! {
-									key(item.clone()) => at(required2.clone(), item.clone()),
+							], |item| only_if(at(required_.clone(), item.clone()).is_set(), obj! {
+									key(item.clone()) => at(required_.clone(), item.clone()),
 								})),
-							"topologyKey" => required2.get("topologyKey"),
-							If(required2.get("namespaceSelector").is_set()) => obj! {
-								"namespaceSelector" => required2.get("namespaceSelector"),
+							"topologyKey" => required_.get("topologyKey"),
+							If(required_.get("namespaceSelector").is_set()) => obj! {
+								"namespaceSelector" => required_.get("namespaceSelector"),
 							},
 						}),
 				},
 				If(rules.get("preferred").is_set()) => obj! {
-					"preferredDuringSchedulingIgnoredDuringExecution" => list_for(rules.get("preferred"), |preferred2| obj! {
-							"weight" => preferred2.get("weight"),
-							"podAffinityTerm" => preferred2.get("podAffinityTerm"),
+					"preferredDuringSchedulingIgnoredDuringExecution" => list_for(rules.get("preferred"), |preferred| obj! {
+							"weight" => preferred.get("weight"),
+							"podAffinityTerm" => preferred.get("podAffinityTerm"),
 						}),
 				},
 			},
@@ -149,9 +149,9 @@ pub fn affinity() -> String {
 									},
 								},
 								If(given.get(["nodeAffinity", "preferred"]).is_set()) => obj! {
-									"preferredDuringSchedulingIgnoredDuringExecution" => list_for(given.get(["nodeAffinity", "preferred"]), |preferred2| obj! {
-											"weight" => preferred2.get("weight"),
-											"preference" => preferred2.get("preference"),
+									"preferredDuringSchedulingIgnoredDuringExecution" => list_for(given.get(["nodeAffinity", "preferred"]), |preferred| obj! {
+											"weight" => preferred.get("weight"),
+											"preference" => preferred.get("preference"),
 										}),
 								},
 							},
@@ -234,8 +234,8 @@ pub fn affinity() -> String {
 																		key(key_.clone()) => item.clone(),
 																	})),
 																"template" => obj! {
-																	..obj_for_kv(object.get(["spec", "template"]), |key_, template2| only_if(ne(key_.clone(), "spec"), obj! {
-																			key(key_.clone()) => template2.clone(),
+																	..obj_for_kv(object.get(["spec", "template"]), |key_, template| only_if(ne(key_.clone(), "spec"), obj! {
+																			key(key_.clone()) => template.clone(),
 																		})),
 																	"spec" => scheduled.clone().with(obj! {
 																		spec => object.get(["spec", "template", "spec"]),
@@ -254,16 +254,16 @@ pub fn affinity() -> String {
 																		key(key_.clone()) => item.clone(),
 																	})),
 																"jobTemplate" => obj! {
-																	..obj_for_kv(object.get(["spec", "jobTemplate"]), |key_, jobTemplate2| only_if(ne(key_.clone(), "spec"), obj! {
-																			key(key_.clone()) => jobTemplate2.clone(),
+																	..obj_for_kv(object.get(["spec", "jobTemplate"]), |key_, jobTemplate| only_if(ne(key_.clone(), "spec"), obj! {
+																			key(key_.clone()) => jobTemplate.clone(),
 																		})),
 																	"spec" => obj! {
 																		..obj_for_kv(object.get(["spec", "jobTemplate", "spec"]), |key_, item| only_if(ne(key_.clone(), "template"), obj! {
 																				key(key_.clone()) => item.clone(),
 																			})),
 																		"template" => obj! {
-																			..obj_for_kv(object.get(["spec", "jobTemplate", "spec", "template"]), |key_, template2| only_if(ne(key_.clone(), "spec"), obj! {
-																					key(key_.clone()) => template2.clone(),
+																			..obj_for_kv(object.get(["spec", "jobTemplate", "spec", "template"]), |key_, template| only_if(ne(key_.clone(), "spec"), obj! {
+																					key(key_.clone()) => template.clone(),
 																				})),
 																			"spec" => scheduled.clone().with(obj! {
 																				spec => object.get(["spec", "jobTemplate", "spec", "template", "spec"]),
@@ -283,7 +283,7 @@ pub fn affinity() -> String {
 								},
 								"traits" => list::concat(arr![
 									arr![
-										only_if(component.get("traits").is_set(), list_for(component.get("traits"), |trait2| only_if(and(ne(trait2.get("type"), "affinity"), ne(trait2.get("type"), "scheduling")), trait2.clone()))),
+										only_if(component.get("traits").is_set(), list_for(component.get("traits"), |trait_| only_if(and(ne(trait_.get("type"), "affinity"), ne(trait_.get("type"), "scheduling")), trait_.clone()))),
 									],
 									arr![
 										obj! {
@@ -372,8 +372,8 @@ pub fn affinity() -> String {
 		// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 		// Named keys must match context.outputs.
 		patch_outputs: marked(obj! {
-			..obj_for_kv(ctx().get("outputs"), |key_, output2| obj! {
-					If(and(output2.get("spec").is_set(), output2.get(["spec", "template"]).is_set())) => obj! {
+			..obj_for_kv(ctx().get("outputs"), |key_, output| obj! {
+					If(and(output.get("spec").is_set(), output.get(["spec", "template"]).is_set())) => obj! {
 						key(key_.clone()) => obj! {
 							"spec" => obj! {
 								"template" => obj! {
@@ -382,7 +382,7 @@ pub fn affinity() -> String {
 							},
 						},
 					},
-					If(and(and(and(output2.get("spec").is_set(), output2.get(["spec", "jobTemplate"]).is_set()), output2.get(["spec", "jobTemplate", "spec"]).is_set()), output2.get(["spec", "jobTemplate", "spec", "template"]).is_set())) => obj! {
+					If(and(and(and(output.get("spec").is_set(), output.get(["spec", "jobTemplate"]).is_set()), output.get(["spec", "jobTemplate", "spec"]).is_set()), output.get(["spec", "jobTemplate", "spec", "template"]).is_set())) => obj! {
 						key(key_.clone()) => obj! {
 							"spec" => obj! {
 								"jobTemplate" => obj! {
@@ -395,11 +395,11 @@ pub fn affinity() -> String {
 							},
 						},
 					},
-					If(and(and(eq(output2.get("kind"), "Application"), output2.get("spec").is_set()), output2.get(["spec", "components"]).is_set())) => obj! {
+					If(and(and(eq(output.get("kind"), "Application"), output.get("spec").is_set()), output.get(["spec", "components"]).is_set())) => obj! {
 						key(key_.clone()) => obj! {
 							"spec" => obj! {
 								"components" => field!(scheduleAppComponents.clone().with(obj! {
-									"components" => output2.get(["spec", "components"]),
+									"components" => output.get(["spec", "components"]),
 								}), "out"),
 							},
 						},

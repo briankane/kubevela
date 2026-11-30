@@ -167,9 +167,9 @@ print(define_trait(
 									"ignoreFilePattern": p.sync.ignoreFilePattern,
 								},
 								If(p.env.is_set()): {
-									"env": list_for(p.env, lambda env2: {
-											"name": env2.name,
-											"value": env2.value,
+									"env": list_for(p.env, lambda env: {
+											"name": env.name,
+											"value": env.value,
 										}),
 								},
 								"portForward": one_of([

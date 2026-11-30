@@ -82,40 +82,40 @@ print(define_workflow_step(
 	category="Scripts \u0026 Commands",
 	run={
 		Let("secrets"): [
-			only_if(p.storage.is_set(), only_if(p.storage.secret.is_set(), list_for(p.storage.secret, lambda secret2: secret2))),
+			only_if(p.storage.is_set(), only_if(p.storage.secret.is_set(), list_for(p.storage.secret, lambda secret: secret))),
 		],
 		Let("hostPaths"): [
-			only_if(p.storage.is_set(), only_if(p.storage.hostPath.is_set(), list_for(p.storage.hostPath, lambda hostPath2: hostPath2))),
+			only_if(p.storage.is_set(), only_if(p.storage.hostPath.is_set(), list_for(p.storage.hostPath, lambda hostPath: hostPath))),
 		],
 		"mountsArray": [
-			list_for(secrets, lambda secret2: {
-					"name": add("secret-", secret2.name),
-					"mountPath": secret2.mountPath,
-					If(secret2.subPath.is_set()): {
-						"subPath": secret2.subPath,
+			list_for(secrets, lambda secret: {
+					"name": add("secret-", secret.name),
+					"mountPath": secret.mountPath,
+					If(secret.subPath.is_set()): {
+						"subPath": secret.subPath,
 					},
 				}),
-			list_for(hostPaths, lambda hostPath2: {
-					"name": add("hostpath-", hostPath2.name),
-					"mountPath": hostPath2.mountPath,
+			list_for(hostPaths, lambda hostPath: {
+					"name": add("hostpath-", hostPath.name),
+					"mountPath": hostPath.mountPath,
 				}),
 		],
 		"volumesList": [
-			list_for(secrets, lambda secret2: {
-					"name": add("secret-", secret2.name),
+			list_for(secrets, lambda secret: {
+					"name": add("secret-", secret.name),
 					"secret": {
-						"defaultMode": secret2.defaultMode,
-						"secretName": secret2.secretName,
-						If(secret2.items.is_set()): {
-							"items": secret2.items,
+						"defaultMode": secret.defaultMode,
+						"secretName": secret.secretName,
+						If(secret.items.is_set()): {
+							"items": secret.items,
 						},
 					},
 				}),
-			list_for(hostPaths, lambda hostPath2: {
-					"name": add("hostpath-", hostPath2.name),
+			list_for(hostPaths, lambda hostPath: {
+					"name": add("hostpath-", hostPath.name),
 					"hostPath": {
-						"path": hostPath2.path,
-						"type": hostPath2.type,
+						"path": hostPath.path,
+						"type": hostPath.type,
 					},
 				}),
 		],

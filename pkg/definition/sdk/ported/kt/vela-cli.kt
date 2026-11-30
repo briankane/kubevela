@@ -77,40 +77,40 @@ fun velaCli(): String = defineWorkflowStep(
 	category = "Scripts & Commands",
 	run = obj(
 		Let("secrets") to arr(
-			onlyIf(p("storage").isSet(), onlyIf(p("storage")["secret"].isSet(), listFor(p("storage")["secret"], { secret2 -> secret2 }))),
+			onlyIf(p("storage").isSet(), onlyIf(p("storage")["secret"].isSet(), listFor(p("storage")["secret"], { secret -> secret }))),
 		),
 		Let("hostPaths") to arr(
-			onlyIf(p("storage").isSet(), onlyIf(p("storage")["hostPath"].isSet(), listFor(p("storage")["hostPath"], { hostPath2 -> hostPath2 }))),
+			onlyIf(p("storage").isSet(), onlyIf(p("storage")["hostPath"].isSet(), listFor(p("storage")["hostPath"], { hostPath -> hostPath }))),
 		),
 		"mountsArray" to arr(
-			listFor(secrets, { secret2 -> obj(
-					"name" to add("secret-", secret2["name"]),
-					"mountPath" to secret2["mountPath"],
-					If(secret2["subPath"].isSet()) to obj(
-						"subPath" to secret2["subPath"],
+			listFor(secrets, { secret -> obj(
+					"name" to add("secret-", secret["name"]),
+					"mountPath" to secret["mountPath"],
+					If(secret["subPath"].isSet()) to obj(
+						"subPath" to secret["subPath"],
 					),
 				) }),
-			listFor(hostPaths, { hostPath2 -> obj(
-					"name" to add("hostpath-", hostPath2["name"]),
-					"mountPath" to hostPath2["mountPath"],
+			listFor(hostPaths, { hostPath -> obj(
+					"name" to add("hostpath-", hostPath["name"]),
+					"mountPath" to hostPath["mountPath"],
 				) }),
 		),
 		"volumesList" to arr(
-			listFor(secrets, { secret2 -> obj(
-					"name" to add("secret-", secret2["name"]),
+			listFor(secrets, { secret -> obj(
+					"name" to add("secret-", secret["name"]),
 					"secret" to obj(
-						"defaultMode" to secret2["defaultMode"],
-						"secretName" to secret2["secretName"],
-						If(secret2["items"].isSet()) to obj(
-							"items" to secret2["items"],
+						"defaultMode" to secret["defaultMode"],
+						"secretName" to secret["secretName"],
+						If(secret["items"].isSet()) to obj(
+							"items" to secret["items"],
 						),
 					),
 				) }),
-			listFor(hostPaths, { hostPath2 -> obj(
-					"name" to add("hostpath-", hostPath2["name"]),
+			listFor(hostPaths, { hostPath -> obj(
+					"name" to add("hostpath-", hostPath["name"]),
 					"hostPath" to obj(
-						"path" to hostPath2["path"],
-						"type" to hostPath2["type"],
+						"path" to hostPath["path"],
+						"type" to hostPath["type"],
 					),
 				) }),
 		),

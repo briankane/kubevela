@@ -150,8 +150,8 @@ fun gateway(): String = defineTrait(
 	),
 	status = obj(
 		Let("ingresses") to listFor(ctx["outputs"], { output -> onlyIf(eq(output["kind"], "Ingress"), onlyIf(eq(output["metadata", "name"], ingressName), output)) }),
-		Let("lbs") to listFor(ingresses, { ingress2 -> onlyIf(ingress2["status", "loadBalancer", "ingress"].isSet(), thenFor(ingress2["status", "loadBalancer", "ingress"], { ingress3 -> ingress3 })) }),
-		Let("hosts") to listFor(ingresses, { ingress2 -> onlyIf(ingress2["spec", "rules"].isSet(), thenFor(ingress2["spec", "rules"], { rule -> onlyIf(rule["host"].isSet(), rule["host"]) })) }),
+		Let("lbs") to listFor(ingresses, { ingress -> onlyIf(ingress["status", "loadBalancer", "ingress"].isSet(), thenFor(ingress["status", "loadBalancer", "ingress"], { ingress2 -> ingress2 })) }),
+		Let("hosts") to listFor(ingresses, { ingress -> onlyIf(ingress["spec", "rules"].isSet(), thenFor(ingress["spec", "rules"], { rule -> onlyIf(rule["host"].isSet(), rule["host"]) })) }),
 		"healthy" to gt(len(ingresses), 0),
 		"message" to firstOf(onlyIf(eq(len(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx["appName"]), "'\n")), onlyIf(field(at(lbs, 0), "ip").isSet(), onlyIf(gt(len(hosts), 0), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip")))), onlyIf(field(at(lbs, 0), "ip").isSet(), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), onlyIf(gt(len(hosts), 0), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	),

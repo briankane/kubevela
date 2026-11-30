@@ -108,10 +108,10 @@ func Crate() ([]byte, error) {
 		}),
 		// The members the crate's Application renders with install beside it.
 		Outputs: sdk.Obj{
-			sdk.Spread(sdk.ObjForKV(render.Returns().Bootstrap(), func(key, bootstrap2 sdk.Dyn) any {
+			sdk.Spread(sdk.ObjForKV(render.Returns().Bootstrap(), func(key, bootstrap sdk.Dyn) any {
 				return sdk.Obj{
 					{sdk.Key(sdk.Fmt("bootstrap-%v", key)), sdk.Obj{
-						{"resource", bootstrap2},
+						{"resource", bootstrap},
 					}},
 				}
 			})),

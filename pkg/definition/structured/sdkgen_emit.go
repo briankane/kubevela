@@ -1096,6 +1096,7 @@ func init() {
 // param_refs, which every port declares, those of the common ones code
 // calls, and the types, schemas and operators it uses.
 func pyImports(used map[string]bool, code string) []string {
+	code = uncommented(code, "#")
 	names := map[string]bool{"context": true, "param_refs": true}
 	for _, n := range []string{"NULL", "If", "Let", "all_of", "and_", "call", "cue", "decl", "eq", "ne", "not_", "or_",
 		"raw_param"} {
@@ -1107,6 +1108,19 @@ func pyImports(used map[string]bool, code string) []string {
 		names[n] = true
 	}
 	return sortedSet(names)
+}
+
+// uncommented is code without its comments, each a whole line starting
+// with mark.
+func uncommented(code, mark string) string {
+	lines := strings.Split(code, "\n")
+	out := lines[:0]
+	for _, line := range lines {
+		if !strings.HasPrefix(strings.TrimSpace(line), mark) {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // pyImport is from mod import names, wrapped as isort wraps it.
@@ -1171,7 +1185,7 @@ func emitPy(d *sdkDef) (string, error) {
 	imports := pyImports(names, b.String())
 	var core []string
 	for _, n := range []string{"boolean", "cue_type", "enum", "integer", "list_of", "number", "string"} {
-		if regexp.MustCompile(`\b` + n + `\(`).MatchString(b.String()) {
+		if regexp.MustCompile(`\b` + n + `\(`).MatchString(uncommented(b.String(), "#")) {
 			core = append(core, n)
 		}
 	}

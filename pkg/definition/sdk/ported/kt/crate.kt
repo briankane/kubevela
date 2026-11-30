@@ -85,9 +85,9 @@ fun crate(): String = defineComponent(
 	)),
 	// The members the crate's Application renders with install beside it.
 	outputs = obj(
-		spread(objForKV(render.returns().bootstrap, { key_, bootstrap2 -> obj(
+		spread(objForKV(render.returns().bootstrap, { key_, bootstrap -> obj(
 				key(fmt("bootstrap-{}", key_)) to obj(
-					"resource" to bootstrap2,
+					"resource" to bootstrap,
 				),
 			) })),
 	),

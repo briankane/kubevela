@@ -371,3 +371,54 @@ func TestDecompileRefusesANamelessDefinition(t *testing.T) {
 	_, err := structured.DecompileLegacy("\"\": {\n\ttype: \"trait\"\n}\ntemplate: patch: {}\n", packageBindings(t))
 	require.ErrorContains(t, err, "has no name")
 }
+
+// A loop is named after what it loops over whatever CUE called its variable:
+// a field it selects, of the same name, takes no name from it.
+func TestLoopNameIgnoresSelectedFields(t *testing.T) {
+	src := func(v string) string {
+		return `import "vela/definition"
+
+tags: definition.#Trait & {
+	description: "Labels a workload."
+	appliesTo: ["deployments.apps"]
+	params: configs: [...{config: string}]
+	patch: metadata: annotations: {
+		for ` + v + ` in params.configs {
+			(` + v + `.config): "true"
+		}
+	}
+}
+`
+	}
+	for _, v := range []string{"config", "v1"} {
+		code, err := structured.GenerateSDK(src(v), packageBindings(t))
+		require.NoError(t, err, v)
+		require.NotContains(t, code.Go, "config2", "loop variable %s", v)
+	}
+}
+
+// A name a comment mentions is not imported: the code imports what it uses.
+func TestCommentsImportNothing(t *testing.T) {
+	src := `import "vela/definition"
+
+#Source: {
+	// If omitted, NULL and Let are used: boolean(x) and string(y).
+	path?: string
+}
+
+tags: definition.#Trait & {
+	description: "Labels a workload."
+	appliesTo: ["deployments.apps"]
+	params: source: #Source
+	patch: metadata: annotations: path: params.source.path
+}
+`
+	code, err := structured.GenerateSDK(src, packageBindings(t))
+	require.NoError(t, err)
+	head, _, _ := strings.Cut(code.Python, "\n\n")
+	for _, n := range []string{"If", "NULL", "Let", "boolean", "string"} {
+		require.NotRegexp(t, `\b`+n+`\b`, head, "python imports %s", n)
+	}
+	head, _, _ = strings.Cut(code.TS, "\n\n")
+	require.NotRegexp(t, `\bIf\b`, head, "typescript imports If")
+}

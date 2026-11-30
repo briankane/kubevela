@@ -163,9 +163,9 @@ fun nocalhost(): String = defineTrait(
 									"ignoreFilePattern" to p("sync")["ignoreFilePattern"],
 								),
 								If(p("env").isSet()) to obj(
-									"env" to listFor(p("env"), { env2 -> obj(
-											"name" to env2["name"],
-											"value" to env2["value"],
+									"env" to listFor(p("env"), { env -> obj(
+											"name" to env["name"],
+											"value" to env["value"],
 										) }),
 								),
 								"portForward" to oneOf(arr(

@@ -161,10 +161,10 @@ func Helmchart() ([]byte, error) {
 		}),
 		// Every rendered resource is an output, keyed by its position.
 		Outputs: sdk.Obj{
-			sdk.Spread(sdk.OnlyIf(rendered.Returns().Resources().IsSet(), sdk.ObjForKV(rendered.Returns().Resources(), func(key, resource2 sdk.Dyn) any {
+			sdk.Spread(sdk.OnlyIf(rendered.Returns().Resources().IsSet(), sdk.ObjForKV(rendered.Returns().Resources(), func(key, resource sdk.Dyn) any {
 				return sdk.Obj{
 					{sdk.Key(sdk.Fmt("helm-resource-%v", key)), sdk.Obj{
-						{"resource", resource2},
+						{"resource", resource},
 					}},
 				}
 			}))),
@@ -174,15 +174,15 @@ func Helmchart() ([]byte, error) {
 		Status: sdk.Obj{
 			{sdk.Let("criteria"), sdk.OrElse(sdk.P("healthStatus"), sdk.Arr{})},
 			{sdk.Let("failed"), sdk.ListFor(criteria, func(criteria2 sdk.Dyn) any {
-				return sdk.LetIn(sdk.OrElse(criteria2.Get("resource", "name"), ""), func(value2 sdk.Dyn) any {
-					return sdk.LetIn(sdk.OrElse(criteria2.Get("condition", "status"), "True"), func(value3 sdk.Dyn) any {
+				return sdk.LetIn(sdk.OrElse(criteria2.Get("resource", "name"), ""), func(value sdk.Dyn) any {
+					return sdk.LetIn(sdk.OrElse(criteria2.Get("condition", "status"), "True"), func(value2 sdk.Dyn) any {
 						return sdk.LetIn(sdk.ListForKV(ctx.Get("outputs"), func(key, output sdk.Dyn) any {
-							return sdk.OnlyIf(sdk.And(sdk.Eq(output.Get("kind"), criteria2.Get("resource", "kind")), sdk.Or(sdk.Eq(value2, ""), sdk.Eq(output.Get("metadata", "name"), value2))), output)
-						}), func(value4 sdk.Dyn) any {
-							return sdk.LetIn(sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(value4), 0), sdk.OnlyIf(sdk.Field(sdk.At(value4, 0), "status", "conditions").IsSet(), sdk.Gt(sdk.Len(sdk.ListFor(sdk.Field(sdk.At(value4, 0), "status", "conditions"), func(item sdk.Dyn) any {
-								return sdk.OnlyIf(sdk.And(sdk.Eq(item.Get("type"), criteria2.Get("condition", "type")), sdk.Eq(item.Get("status"), value3)), item)
-							})), 0))), false), func(value5 sdk.Dyn) any {
-								return sdk.OnlyIf(sdk.Not(value5), criteria2)
+							return sdk.OnlyIf(sdk.And(sdk.Eq(output.Get("kind"), criteria2.Get("resource", "kind")), sdk.Or(sdk.Eq(value, ""), sdk.Eq(output.Get("metadata", "name"), value))), output)
+						}), func(value3 sdk.Dyn) any {
+							return sdk.LetIn(sdk.FirstOf(sdk.OnlyIf(sdk.Gt(sdk.Len(value3), 0), sdk.OnlyIf(sdk.Field(sdk.At(value3, 0), "status", "conditions").IsSet(), sdk.Gt(sdk.Len(sdk.ListFor(sdk.Field(sdk.At(value3, 0), "status", "conditions"), func(item sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.And(sdk.Eq(item.Get("type"), criteria2.Get("condition", "type")), sdk.Eq(item.Get("status"), value2)), item)
+							})), 0))), false), func(value4 sdk.Dyn) any {
+								return sdk.OnlyIf(sdk.Not(value4), criteria2)
 							})
 						})
 					})

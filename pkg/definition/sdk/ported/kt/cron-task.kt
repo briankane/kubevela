@@ -51,42 +51,42 @@ fun cronTask(): String = defineComponent(
 						"name" to item2["name"],
 					) }))) }),
 			Let("volumesList") to arr(
-				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { pvc2 -> obj(
-						"name" to pvc2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["pvc"].isSet(), listFor(vm["pvc"], { pvc -> obj(
+						"name" to pvc["name"],
 						"persistentVolumeClaim" to obj(
-							"claimName" to pvc2["claimName"],
+							"claimName" to pvc["claimName"],
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["configMap"].isSet(), listFor(vm["configMap"], { configMap2 -> obj(
-						"name" to configMap2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["configMap"].isSet(), listFor(vm["configMap"], { configMap -> obj(
+						"name" to configMap["name"],
 						"configMap" to obj(
-							"defaultMode" to configMap2["defaultMode"],
-							"name" to configMap2["cmName"],
-							If(configMap2["items"].isSet()) to obj(
-								"items" to configMap2["items"],
+							"defaultMode" to configMap["defaultMode"],
+							"name" to configMap["cmName"],
+							If(configMap["items"].isSet()) to obj(
+								"items" to configMap["items"],
 							),
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["secret"].isSet(), listFor(vm["secret"], { secret2 -> obj(
-						"name" to secret2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["secret"].isSet(), listFor(vm["secret"], { secret -> obj(
+						"name" to secret["name"],
 						"secret" to obj(
-							"defaultMode" to secret2["defaultMode"],
-							"secretName" to secret2["secretName"],
-							If(secret2["items"].isSet()) to obj(
-								"items" to secret2["items"],
+							"defaultMode" to secret["defaultMode"],
+							"secretName" to secret["secretName"],
+							If(secret["items"].isSet()) to obj(
+								"items" to secret["items"],
 							),
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["emptyDir"].isSet(), listFor(vm["emptyDir"], { emptyDir2 -> obj(
-						"name" to emptyDir2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["emptyDir"].isSet(), listFor(vm["emptyDir"], { emptyDir -> obj(
+						"name" to emptyDir["name"],
 						"emptyDir" to obj(
-							"medium" to emptyDir2["medium"],
+							"medium" to emptyDir["medium"],
 						),
 					) }))),
-				onlyIf(vm.isSet(), onlyIf(vm["hostPath"].isSet(), listFor(vm["hostPath"], { hostPath2 -> obj(
-						"name" to hostPath2["name"],
+				onlyIf(vm.isSet(), onlyIf(vm["hostPath"].isSet(), listFor(vm["hostPath"], { hostPath -> obj(
+						"name" to hostPath["name"],
 						"hostPath" to obj(
-							"path" to hostPath2["path"],
+							"path" to hostPath["path"],
 						),
 					) }))),
 			),

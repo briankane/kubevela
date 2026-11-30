@@ -1180,7 +1180,7 @@ var genericNouns = map[string]bool{"list": true, "value": true, "data": true, "r
 
 // localNames are the names the code may give anything f reads other than a
 // comprehension's variables: its lets, hidden fields and definitions, and
-// every name it reads, a field among them.
+// every name it reads, a field among them, but not a field it selects.
 func localNames(f *ast.File) map[string]bool {
 	out := map[string]bool{}
 	add := func(n string) {
@@ -1213,6 +1213,11 @@ func localNames(f *ast.File) map[string]bool {
 			}
 		case *ast.LetClause:
 			lets = append(lets, x.Ident.Name)
+		case *ast.SelectorExpr:
+			// A selected field names no variable.
+			if id, ok := x.Sel.(*ast.Ident); ok {
+				labels[id] = true
+			}
 		}
 		return true
 	}, nil)

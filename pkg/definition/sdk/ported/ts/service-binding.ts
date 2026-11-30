@@ -30,12 +30,12 @@ console.log(defineTrait({
 					containers: marked([
 						{
 							name: ctx.name,
-							env: marked(listForKV(p.envMappings, (key2, envMapping) => ({
-									name: key2,
+							env: marked(listForKV(p.envMappings, (key_, envMapping) => ({
+									name: key_,
 									valueFrom: {
 										secretKeyRef: {
 											name: envMapping.secret,
-											key: oneOf(key2).default(envMapping.key),
+											key: oneOf(key_).default(envMapping.key),
 										},
 									},
 								}))).patchKey("name"),

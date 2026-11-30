@@ -161,9 +161,9 @@ pub fn nocalhost() -> String {
 										"ignoreFilePattern" => p("sync").get("ignoreFilePattern"),
 									},
 									If(p("env").is_set()) => obj! {
-										"env" => list_for(p("env"), |env2| obj! {
-												"name" => env2.get("name"),
-												"value" => env2.get("value"),
+										"env" => list_for(p("env"), |env| obj! {
+												"name" => env.get("name"),
+												"value" => env.get("value"),
 											}),
 									},
 									"portForward" => one_of!(arr![

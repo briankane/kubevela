@@ -28,12 +28,12 @@ pub fn service_binding() -> String {
 						"containers" => marked(arr![
 							obj! {
 								"name" => ctx().get("name"),
-								"env" => marked(list_for_kv(p("envMappings"), |key2, envMapping| obj! {
-										"name" => key2.clone(),
+								"env" => marked(list_for_kv(p("envMappings"), |key_, envMapping| obj! {
+										"name" => key_.clone(),
 										"valueFrom" => obj! {
 											"secretKeyRef" => obj! {
 												"name" => envMapping.get("secret"),
-												"key" => one_of!(key2.clone()).default(envMapping.get("key")),
+												"key" => one_of!(key_.clone()).default(envMapping.get("key")),
 											},
 										},
 									})).patch_key("name"),

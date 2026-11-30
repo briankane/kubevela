@@ -99,6 +99,10 @@ name = "long-names-for-the-kubernetes-limits"
 path = "long-names-for-the-kubernetes-limits/rs/main.rs"
 
 [[bin]]
+name = "null-defaults"
+path = "null-defaults/rs/main.rs"
+
+[[bin]]
 name = "numbers"
 path = "numbers/rs/main.rs"
 

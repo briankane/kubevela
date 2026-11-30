@@ -156,8 +156,8 @@ print(define_trait(
 	},
 	status={
 		Let("ingresses"): list_for(ctx.outputs, lambda output: only_if(eq(output.kind, "Ingress"), only_if(eq(output.metadata.name, ingressName), output))),
-		Let("lbs"): list_for(ingresses, lambda ingress2: only_if(ingress2.status.loadBalancer.ingress.is_set(), then_for(ingress2.status.loadBalancer.ingress, lambda ingress3: ingress3))),
-		Let("hosts"): list_for(ingresses, lambda ingress2: only_if(ingress2.spec.rules.is_set(), then_for(ingress2.spec.rules, lambda rule: only_if(rule.host.is_set(), rule.host)))),
+		Let("lbs"): list_for(ingresses, lambda ingress: only_if(ingress.status.loadBalancer.ingress.is_set(), then_for(ingress.status.loadBalancer.ingress, lambda ingress2: ingress2))),
+		Let("hosts"): list_for(ingresses, lambda ingress: only_if(ingress.spec.rules.is_set(), then_for(ingress.spec.rules, lambda rule: only_if(rule.host.is_set(), rule.host)))),
 		"healthy": gt(len_(ingresses), 0),
 		"message": first_of(only_if(eq(len_(lbs), 0), add(add("No loadBalancer found, visiting by using 'vela port-forward ", ctx.appName), "'\n")), only_if(field(at(lbs, 0), "ip").is_set(), only_if(gt(len_(hosts), 0), fmt("Visiting URL: {}, IP: {}\n", at(hosts, 0), field(at(lbs, 0), "ip")))), only_if(field(at(lbs, 0), "ip").is_set(), fmt("Host not specified, visit the cluster or load balancer in front of the cluster, IP: {}\n", field(at(lbs, 0), "ip"))), only_if(gt(len_(hosts), 0), fmt("Visiting URL: {}\n", at(hosts, 0))), "Host not specified, visit the cluster or load balancer in front of the cluster\n"),
 	},

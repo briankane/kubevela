@@ -165,9 +165,9 @@ console.log(defineTrait({
 									ignoreFilePattern: p.sync.ignoreFilePattern,
 								},
 								[If(p.env.isSet())]: {
-									env: listFor(p.env, (env2) => ({
-											name: env2.name,
-											value: env2.value,
+									env: listFor(p.env, (env) => ({
+											name: env.name,
+											value: env.value,
 										})),
 								},
 								portForward: oneOf([

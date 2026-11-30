@@ -69,42 +69,42 @@ console.log(defineComponent({
 						name: item2.name,
 					}))))),
 			[Let("volumesList")]: [
-				onlyIf(vm.isSet(), onlyIf(vm.pvc.isSet(), listFor(vm.pvc, (pvc2) => ({
-						name: pvc2.name,
+				onlyIf(vm.isSet(), onlyIf(vm.pvc.isSet(), listFor(vm.pvc, (pvc) => ({
+						name: pvc.name,
 						persistentVolumeClaim: {
-							claimName: pvc2.claimName,
+							claimName: pvc.claimName,
 						},
 					})))),
-				onlyIf(vm.isSet(), onlyIf(vm.configMap.isSet(), listFor(vm.configMap, (configMap2) => ({
-						name: configMap2.name,
+				onlyIf(vm.isSet(), onlyIf(vm.configMap.isSet(), listFor(vm.configMap, (configMap) => ({
+						name: configMap.name,
 						configMap: {
-							defaultMode: configMap2.defaultMode,
-							name: configMap2.cmName,
-							[If(configMap2.items.isSet())]: {
-								items: configMap2.items,
+							defaultMode: configMap.defaultMode,
+							name: configMap.cmName,
+							[If(configMap.items.isSet())]: {
+								items: configMap.items,
 							},
 						},
 					})))),
-				onlyIf(vm.isSet(), onlyIf(vm.secret.isSet(), listFor(vm.secret, (secret2) => ({
-						name: secret2.name,
+				onlyIf(vm.isSet(), onlyIf(vm.secret.isSet(), listFor(vm.secret, (secret) => ({
+						name: secret.name,
 						secret: {
-							defaultMode: secret2.defaultMode,
-							secretName: secret2.secretName,
-							[If(secret2.items.isSet())]: {
-								items: secret2.items,
+							defaultMode: secret.defaultMode,
+							secretName: secret.secretName,
+							[If(secret.items.isSet())]: {
+								items: secret.items,
 							},
 						},
 					})))),
-				onlyIf(vm.isSet(), onlyIf(vm.emptyDir.isSet(), listFor(vm.emptyDir, (emptyDir2) => ({
-						name: emptyDir2.name,
+				onlyIf(vm.isSet(), onlyIf(vm.emptyDir.isSet(), listFor(vm.emptyDir, (emptyDir) => ({
+						name: emptyDir.name,
 						emptyDir: {
-							medium: emptyDir2.medium,
+							medium: emptyDir.medium,
 						},
 					})))),
-				onlyIf(vm.isSet(), onlyIf(vm.hostPath.isSet(), listFor(vm.hostPath, (hostPath2) => ({
-						name: hostPath2.name,
+				onlyIf(vm.isSet(), onlyIf(vm.hostPath.isSet(), listFor(vm.hostPath, (hostPath) => ({
+						name: hostPath.name,
 						hostPath: {
-							path: hostPath2.path,
+							path: hostPath.path,
 						},
 					})))),
 			],
@@ -310,17 +310,17 @@ console.log(defineComponent({
 				},
 			},
 			[Let("portList")]: [
-				onlyIf(p.ports.isSet(), listFor(p.ports, (port2) => ({
-						[Let("target")]: orElse(port2.containerPort, port2.port),
+				onlyIf(p.ports.isSet(), listFor(p.ports, (port) => ({
+						[Let("target")]: orElse(port.containerPort, port.port),
 						[Let("auto")]: add("port-", strconv.formatInt(target, 10)),
-						port: port2.port,
-						expose: port2.expose,
+						port: port.port,
+						expose: port.expose,
 						targetPort: target,
-						protocol: port2.protocol,
-						name: firstOf(onlyIf(port2.name.isSet(), port2.name), onlyIf(ne(port2.protocol, "TCP"), add(add(auto, "-"), strings.toLower(port2.protocol))), auto),
-						[If(port2.nodePort.isSet())]: {
+						protocol: port.protocol,
+						name: firstOf(onlyIf(port.name.isSet(), port.name), onlyIf(ne(port.protocol, "TCP"), add(add(auto, "-"), strings.toLower(port.protocol))), auto),
+						[If(port.nodePort.isSet())]: {
 							[If(eq(p.exposeType, "NodePort"))]: {
-								nodePort: port2.nodePort,
+								nodePort: port.nodePort,
 							},
 						},
 					}))),

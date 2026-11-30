@@ -78,24 +78,24 @@ console.log(defineTrait({
 		[podAffinity]: {
 			[rules]: podAffinityRules,
 			[If(rules.required.isSet())]: {
-				requiredDuringSchedulingIgnoredDuringExecution: listFor(rules.required, (required2) => ({
+				requiredDuringSchedulingIgnoredDuringExecution: listFor(rules.required, (required_) => ({
 						...spread(objFor([
 							"labelSelector",
 							"namespace",
 							"namespaces",
-						], (item) => onlyIf(at(required2, item).isSet(), {
-								[key(item)]: at(required2, item),
+						], (item) => onlyIf(at(required_, item).isSet(), {
+								[key(item)]: at(required_, item),
 							}))),
-						topologyKey: required2.topologyKey,
-						[If(required2.namespaceSelector.isSet())]: {
-							namespaceSelector: required2.namespaceSelector,
+						topologyKey: required_.topologyKey,
+						[If(required_.namespaceSelector.isSet())]: {
+							namespaceSelector: required_.namespaceSelector,
 						},
 					})),
 			},
 			[If(rules.preferred.isSet())]: {
-				preferredDuringSchedulingIgnoredDuringExecution: listFor(rules.preferred, (preferred2) => ({
-						weight: preferred2.weight,
-						podAffinityTerm: preferred2.podAffinityTerm,
+				preferredDuringSchedulingIgnoredDuringExecution: listFor(rules.preferred, (preferred) => ({
+						weight: preferred.weight,
+						podAffinityTerm: preferred.podAffinityTerm,
 					})),
 			},
 		},
@@ -152,9 +152,9 @@ console.log(defineTrait({
 								},
 							},
 							[If(given.nodeAffinity.preferred.isSet())]: {
-								preferredDuringSchedulingIgnoredDuringExecution: listFor(given.nodeAffinity.preferred, (preferred2) => ({
-										weight: preferred2.weight,
-										preference: preferred2.preference,
+								preferredDuringSchedulingIgnoredDuringExecution: listFor(given.nodeAffinity.preferred, (preferred) => ({
+										weight: preferred.weight,
+										preference: preferred.preference,
 									})),
 							},
 						},
@@ -237,8 +237,8 @@ console.log(defineTrait({
 																	[key(key_)]: item,
 																}))),
 															template: {
-																...spread(objForKV(object.spec.template, (key_, template2) => onlyIf(ne(key_, "spec"), {
-																		[key(key_)]: template2,
+																...spread(objForKV(object.spec.template, (key_, template) => onlyIf(ne(key_, "spec"), {
+																		[key(key_)]: template,
 																	}))),
 																spec: scheduled.with({
 																	[spec]: object.spec.template.spec,
@@ -257,16 +257,16 @@ console.log(defineTrait({
 																	[key(key_)]: item,
 																}))),
 															jobTemplate: {
-																...spread(objForKV(object.spec.jobTemplate, (key_, jobTemplate2) => onlyIf(ne(key_, "spec"), {
-																		[key(key_)]: jobTemplate2,
+																...spread(objForKV(object.spec.jobTemplate, (key_, jobTemplate) => onlyIf(ne(key_, "spec"), {
+																		[key(key_)]: jobTemplate,
 																	}))),
 																spec: {
 																	...spread(objForKV(object.spec.jobTemplate.spec, (key_, item) => onlyIf(ne(key_, "template"), {
 																			[key(key_)]: item,
 																		}))),
 																	template: {
-																		...spread(objForKV(object.spec.jobTemplate.spec.template, (key_, template2) => onlyIf(ne(key_, "spec"), {
-																				[key(key_)]: template2,
+																		...spread(objForKV(object.spec.jobTemplate.spec.template, (key_, template) => onlyIf(ne(key_, "spec"), {
+																				[key(key_)]: template,
 																			}))),
 																		spec: scheduled.with({
 																			[spec]: object.spec.jobTemplate.spec.template.spec,
@@ -286,7 +286,7 @@ console.log(defineTrait({
 							},
 							traits: list.concat([
 								[
-									onlyIf(component.traits.isSet(), listFor(component.traits, (trait2) => onlyIf(and(ne(trait2.type, "affinity"), ne(trait2.type, "scheduling")), trait2))),
+									onlyIf(component.traits.isSet(), listFor(component.traits, (trait) => onlyIf(and(ne(trait.type, "affinity"), ne(trait.type, "scheduling")), trait))),
 								],
 								[
 									{
@@ -375,8 +375,8 @@ console.log(defineTrait({
 	// (helmchart chart resources, CronJobs) and onto Application auxiliaries (rare).
 	// Named keys must match context.outputs.
 	patchOutputs: marked({
-		...spread(objForKV(ctx.outputs, (key_, output2) => ({
-				[If(and(output2.spec.isSet(), output2.spec.template.isSet()))]: {
+		...spread(objForKV(ctx.outputs, (key_, output) => ({
+				[If(and(output.spec.isSet(), output.spec.template.isSet()))]: {
 					[key(key_)]: {
 						spec: {
 							template: {
@@ -385,7 +385,7 @@ console.log(defineTrait({
 						},
 					},
 				},
-				[If(and(and(and(output2.spec.isSet(), output2.spec.jobTemplate.isSet()), output2.spec.jobTemplate.spec.isSet()), output2.spec.jobTemplate.spec.template.isSet()))]: {
+				[If(and(and(and(output.spec.isSet(), output.spec.jobTemplate.isSet()), output.spec.jobTemplate.spec.isSet()), output.spec.jobTemplate.spec.template.isSet()))]: {
 					[key(key_)]: {
 						spec: {
 							jobTemplate: {
@@ -398,11 +398,11 @@ console.log(defineTrait({
 						},
 					},
 				},
-				[If(and(and(eq(output2.kind, "Application"), output2.spec.isSet()), output2.spec.components.isSet()))]: {
+				[If(and(and(eq(output.kind, "Application"), output.spec.isSet()), output.spec.components.isSet()))]: {
 					[key(key_)]: {
 						spec: {
 							components: field(scheduleAppComponents.with({
-								components: output2.spec.components,
+								components: output.spec.components,
 							}), "out"),
 						},
 					},

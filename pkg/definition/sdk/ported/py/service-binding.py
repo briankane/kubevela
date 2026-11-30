@@ -31,12 +31,12 @@ print(define_trait(
 					"containers": marked([
 						{
 							"name": ctx.name,
-							"env": marked(list_for_kv(p.envMappings, lambda key2, envMapping: {
-									"name": key2,
+							"env": marked(list_for_kv(p.envMappings, lambda key_, envMapping: {
+									"name": key_,
 									"valueFrom": {
 										"secretKeyRef": {
 											"name": envMapping.secret,
-											"key": one_of(key2).default(envMapping.key),
+											"key": one_of(key_).default(envMapping.key),
 										},
 									},
 								})).patch_key("name"),

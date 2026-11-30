@@ -94,51 +94,51 @@ func VelaCli() ([]byte, error) {
 		Category: "Scripts & Commands",
 		Run: sdk.Obj{
 			{sdk.Let("secrets"), sdk.Arr{
-				sdk.OnlyIf(sdk.P("storage").IsSet(), sdk.OnlyIf(sdk.P("storage").Get("secret").IsSet(), sdk.ListFor(sdk.P("storage").Get("secret"), func(secret2 sdk.Dyn) any {
-					return secret2
+				sdk.OnlyIf(sdk.P("storage").IsSet(), sdk.OnlyIf(sdk.P("storage").Get("secret").IsSet(), sdk.ListFor(sdk.P("storage").Get("secret"), func(secret sdk.Dyn) any {
+					return secret
 				}))),
 			}},
 			{sdk.Let("hostPaths"), sdk.Arr{
-				sdk.OnlyIf(sdk.P("storage").IsSet(), sdk.OnlyIf(sdk.P("storage").Get("hostPath").IsSet(), sdk.ListFor(sdk.P("storage").Get("hostPath"), func(hostPath2 sdk.Dyn) any {
-					return hostPath2
+				sdk.OnlyIf(sdk.P("storage").IsSet(), sdk.OnlyIf(sdk.P("storage").Get("hostPath").IsSet(), sdk.ListFor(sdk.P("storage").Get("hostPath"), func(hostPath sdk.Dyn) any {
+					return hostPath
 				}))),
 			}},
 			{"mountsArray", sdk.Arr{
-				sdk.ListFor(secrets, func(secret2 sdk.Dyn) any {
+				sdk.ListFor(secrets, func(secret sdk.Dyn) any {
 					return sdk.Obj{
-						{"name", sdk.Add("secret-", secret2.Get("name"))},
-						{"mountPath", secret2.Get("mountPath")},
-						{sdk.If(secret2.Get("subPath").IsSet()), sdk.Obj{
-							{"subPath", secret2.Get("subPath")},
+						{"name", sdk.Add("secret-", secret.Get("name"))},
+						{"mountPath", secret.Get("mountPath")},
+						{sdk.If(secret.Get("subPath").IsSet()), sdk.Obj{
+							{"subPath", secret.Get("subPath")},
 						}},
 					}
 				}),
-				sdk.ListFor(hostPaths, func(hostPath2 sdk.Dyn) any {
+				sdk.ListFor(hostPaths, func(hostPath sdk.Dyn) any {
 					return sdk.Obj{
-						{"name", sdk.Add("hostpath-", hostPath2.Get("name"))},
-						{"mountPath", hostPath2.Get("mountPath")},
+						{"name", sdk.Add("hostpath-", hostPath.Get("name"))},
+						{"mountPath", hostPath.Get("mountPath")},
 					}
 				}),
 			}},
 			{"volumesList", sdk.Arr{
-				sdk.ListFor(secrets, func(secret2 sdk.Dyn) any {
+				sdk.ListFor(secrets, func(secret sdk.Dyn) any {
 					return sdk.Obj{
-						{"name", sdk.Add("secret-", secret2.Get("name"))},
+						{"name", sdk.Add("secret-", secret.Get("name"))},
 						{"secret", sdk.Obj{
-							{"defaultMode", secret2.Get("defaultMode")},
-							{"secretName", secret2.Get("secretName")},
-							{sdk.If(secret2.Get("items").IsSet()), sdk.Obj{
-								{"items", secret2.Get("items")},
+							{"defaultMode", secret.Get("defaultMode")},
+							{"secretName", secret.Get("secretName")},
+							{sdk.If(secret.Get("items").IsSet()), sdk.Obj{
+								{"items", secret.Get("items")},
 							}},
 						}},
 					}
 				}),
-				sdk.ListFor(hostPaths, func(hostPath2 sdk.Dyn) any {
+				sdk.ListFor(hostPaths, func(hostPath sdk.Dyn) any {
 					return sdk.Obj{
-						{"name", sdk.Add("hostpath-", hostPath2.Get("name"))},
+						{"name", sdk.Add("hostpath-", hostPath.Get("name"))},
 						{"hostPath", sdk.Obj{
-							{"path", hostPath2.Get("path")},
-							{"type", hostPath2.Get("type")},
+							{"path", hostPath.Get("path")},
+							{"type", hostPath.Get("type")},
 						}},
 					}
 				}),

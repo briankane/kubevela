@@ -140,9 +140,9 @@ fun helmchart(): String = defineComponent(
 	)),
 	// Every rendered resource is an output, keyed by its position.
 	outputs = obj(
-		spread(onlyIf(rendered.returns().resources.isSet(), objForKV(rendered.returns().resources, { key_, resource2 -> obj(
+		spread(onlyIf(rendered.returns().resources.isSet(), objForKV(rendered.returns().resources, { key_, resource -> obj(
 				key(fmt("helm-resource-{}", key_)) to obj(
-					"resource" to resource2,
+					"resource" to resource,
 				),
 			) }))),
 	),
@@ -150,7 +150,7 @@ fun helmchart(): String = defineComponent(
 	// kind (and name, if given) carries the condition with the expected status.
 	status = obj(
 		Let("criteria") to orElse(p("healthStatus"), arr()),
-		Let("failed") to listFor(criteria, { criteria2 -> letIn(orElse(criteria2["resource", "name"], ""), { value2 -> letIn(orElse(criteria2["condition", "status"], "True"), { value3 -> letIn(listForKV(ctx["outputs"], { key_, output -> onlyIf(and(eq(output["kind"], criteria2["resource", "kind"]), or(eq(value2, ""), eq(output["metadata", "name"], value2))), output) }), { value4 -> letIn(firstOf(onlyIf(gt(len(value4), 0), onlyIf(field(at(value4, 0), "status", "conditions").isSet(), gt(len(listFor(field(at(value4, 0), "status", "conditions"), { item -> onlyIf(and(eq(item["type"], criteria2["condition", "type"]), eq(item["status"], value3)), item) })), 0))), false), { value5 -> onlyIf(not(value5), criteria2) }) }) }) }) }),
+		Let("failed") to listFor(criteria, { criteria2 -> letIn(orElse(criteria2["resource", "name"], ""), { value -> letIn(orElse(criteria2["condition", "status"], "True"), { value2 -> letIn(listForKV(ctx["outputs"], { key_, output -> onlyIf(and(eq(output["kind"], criteria2["resource", "kind"]), or(eq(value, ""), eq(output["metadata", "name"], value))), output) }), { value3 -> letIn(firstOf(onlyIf(gt(len(value3), 0), onlyIf(field(at(value3, 0), "status", "conditions").isSet(), gt(len(listFor(field(at(value3, 0), "status", "conditions"), { item -> onlyIf(and(eq(item["type"], criteria2["condition", "type"]), eq(item["status"], value2)), item) })), 0))), false), { value4 -> onlyIf(not(value4), criteria2) }) }) }) }) }),
 		"healthy" to eq(len(failed), 0),
 		"message" to firstOf(onlyIf(ctx["status", "healthy"], "Deployed"), "Deploying"),
 	),
