@@ -26,6 +26,7 @@ import (
 
 	"github.com/pkg/errors"
 	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	errors2 "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -437,6 +438,41 @@ func MakeChartCompatible(addonDir string, overwrite bool) error {
 	}
 
 	return nil
+}
+
+// addonChart loads an addon as a Helm chart without writing to it: a packaged
+// chart is loaded as it is, and a directory gets a Chart.yaml generated from its
+// metadata.yaml, unless keepChartMetadata is set and it already has a valid one.
+func addonChart(name string, keepChartMetadata bool) (*chart.Chart, error) {
+	if info, err := os.Stat(name); err != nil || !info.IsDir() {
+		return loader.Load(name)
+	}
+	if isAddonDir, err := IsAddonDir(name); !isAddonDir {
+		return nil, fmt.Errorf("%s is not an addon dir: %w", name, err)
+	}
+	if isChartDir, _ := chartutil.IsChartDir(name); isChartDir && keepChartMetadata {
+		return loader.LoadDir(name)
+	}
+	chartMeta, err := generateChartMetadata(name)
+	if err != nil {
+		return nil, err
+	}
+	// The chart is loaded from a copy, so the generated Chart.yaml never lands in the source.
+	tmp, err := os.MkdirTemp("", "vela-addon-chart-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = os.RemoveAll(tmp)
+	}()
+	dir := filepath.Join(tmp, filepath.Base(filepath.Clean(name)))
+	if err := os.CopyFS(dir, os.DirFS(name)); err != nil {
+		return nil, fmt.Errorf("copy the addon in %s: %w", name, err)
+	}
+	if err := chartutil.SaveChartfile(filepath.Join(dir, chartutil.ChartfileName), chartMeta); err != nil {
+		return nil, err
+	}
+	return loader.LoadDir(dir)
 }
 
 // generateChartMetadata generates a Chart.yaml file (chart.Metadata) from an addon metadata file (metadata.yaml).

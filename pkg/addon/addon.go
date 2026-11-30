@@ -35,7 +35,6 @@ import (
 	"github.com/imdario/mergo"
 	"github.com/pkg/errors"
 	"go.uber.org/multierr"
-	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
@@ -1969,15 +1968,9 @@ func fetchVelaCoreImageTag(ctx context.Context, k8sClient client.Client) (string
 	return tag, nil
 }
 
-// PackageAddon package vela addon directory into a helm chart compatible archive and return its absolute path
+// PackageAddon packages an addon directory into a Helm chart archive in the working directory and returns its path; the directory is left as it is.
 func PackageAddon(addonDictPath string) (string, error) {
-	// save the Chart.yaml file in order to be compatible with helm chart
-	err := MakeChartCompatible(addonDictPath, true)
-	if err != nil {
-		return "", err
-	}
-
-	ch, err := loader.LoadDir(addonDictPath)
+	ch, err := addonChart(addonDictPath, false)
 	if err != nil {
 		return "", err
 	}
