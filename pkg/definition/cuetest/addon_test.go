@@ -107,3 +107,26 @@ func TestAddonCaseRefusesMocks(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorContains(t, suites[0].Err, "addon templates compile without providers, so there is nothing to mock")
 }
+
+func TestConditionalAddonCases(t *testing.T) {
+	suites, err := Load("testdata/addons/kit/kit_test.cue")
+	require.NoError(t, err)
+	require.NoError(t, suites[0].Err)
+	require.Len(t, suites[0].Cases, 9)
+	for _, c := range suites[0].Cases {
+		require.Empty(t, c.Run(), c.Name)
+	}
+}
+
+func TestConditionalAddonLeavesOutWhatThePlanSkips(t *testing.T) {
+	rendered, err := RenderAddon("testdata/addons/kit", nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"kit-base"}, sortedKeys(rendered.Definitions["TraitDefinition"]))
+}
+
+func TestAddonCaseAPIsMustBeDeclared(t *testing.T) {
+	_, err := RenderAddonWith("testdata/addons/kit", AddonInput{APIs: map[string]bool{"mesh": true}})
+	require.ErrorContains(t, err, "apis.mesh is not declared in system.apis")
+	_, err = RenderAddonWith("testdata/addons/shop", AddonInput{APIs: map[string]bool{"mesh": true}})
+	require.ErrorContains(t, err, "apis.mesh is not declared in system.apis")
+}

@@ -152,8 +152,11 @@ type Case struct {
 	PendingReason string
 	// Upgrade is set by @upgrade on the case or its file.
 	Upgrade *UpgradeMarker
-	// Addon is the addon directory an #AddonRender case renders.
-	Addon string
+	// Addon is the addon directory an #AddonRender case renders, and
+	// AddonAPIs and AddonFacts are the cluster it renders against.
+	Addon      string
+	AddonAPIs  map[string]bool
+	AddonFacts *AddonFacts
 	// Resources are the objects a step or source case creates before the
 	// definition runs, and CRDs the CRD paths it installs.
 	Resources []map[string]any
@@ -456,6 +459,17 @@ func (l *loader) addonCase(file, name string, v cue.Value, fileAttrs []cue.Attri
 		}
 		if err := p.Decode(&c.Input.Parameter); err != nil {
 			return nil, fmt.Errorf("parameter: %w", err)
+		}
+	}
+	if a := v.LookupPath(cue.ParsePath("apis")); a.Exists() {
+		if err := a.Decode(&c.AddonAPIs); err != nil {
+			return nil, fmt.Errorf("apis: %w", err)
+		}
+	}
+	if f := v.LookupPath(cue.ParsePath("facts")); f.Exists() {
+		c.AddonFacts = &AddonFacts{}
+		if err := f.Decode(c.AddonFacts); err != nil {
+			return nil, fmt.Errorf("facts: %w", err)
 		}
 	}
 	if v.LookupPath(cue.ParsePath("mocks")).Exists() {
@@ -942,7 +956,7 @@ func (c *Case) result() (map[string]any, error) {
 		}, nil
 	}
 	if c.Test == TestAddonRender {
-		rendered, err := RenderAddon(c.Addon, c.Input.Parameter)
+		rendered, err := RenderAddonWith(c.Addon, AddonInput{Parameter: c.Input.Parameter, APIs: c.AddonAPIs, Facts: c.AddonFacts})
 		if err != nil {
 			return map[string]any{}, err
 		}
