@@ -431,7 +431,7 @@ fun paramOf(t: Any?): Param<Any?> = Param(mapOf("type" to t))
 /** decl declares parameters: each value a Param, or a parameter declared whole, such as a def. */
 fun decl(params: Obj): Obj = Obj(params.fields.map { (k, v) ->
     if (v is Param<*>) {
-        val d = v.decl.let { if (it["default"] == null && it["optional"] != true) it + ("required" to true) else it }
+        val d = v.decl.let { if ("default" !in it && it["optional"] != true) it + ("required" to true) else it }
         k to (if (v.madeAt == null) d else d + ("\$at" to v.madeAt))
     } else {
         k to v
