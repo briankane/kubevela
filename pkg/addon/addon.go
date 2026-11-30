@@ -40,6 +40,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -905,15 +906,18 @@ func (h *Installer) enableAddon(ctx context.Context, addon *InstallPackage) (str
 	if h.schedulingErr != nil {
 		return "", errors.Wrap(h.schedulingErr, "invalid addon scheduling args")
 	}
-	plan, err := h.planAddon(ctx, addon)
+	if h.apis == nil {
+		h.apis = map[string]bool{}
+	}
+	var mapper meta.RESTMapper
+	if h.cli != nil {
+		mapper = h.cli.RESTMapper()
+	}
+	addon, err = PlanFor(ctx, mapper, addon, h.args, h.apis)
 	if err != nil {
 		return "", err
 	}
-	// A planned copy: the package may be shared through the registry cache.
-	planned := *addon
-	planned.Plan = plan
-	planned.Dependencies = plannedDependencies(plan)
-	addon = &planned
+	plan := addon.Plan
 	h.addon = addon
 	if !h.skipVersionValidate {
 		err = checkAddonVersionMeetRequired(h.ctx, addon.SystemRequirements, h.cli, h.dc)
@@ -1508,7 +1512,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		return errors.Wrap(err, "render addon definitions fail")
 	}
 	renderedDefs := defs
-	defs = applyingDefinitions(addon.Plan, defs)
+	defs = ApplyingDefinitions(addon.Plan, defs)
 
 	if !h.overrideDefs {
 		existDefs, err := checkConflictDefs(h.ctx, h.cli, defs, app.Name)
@@ -1531,9 +1535,9 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 	if err != nil {
 		return errors.Wrap(err, "render addon definitions' schema fail")
 	}
-	schemas = applyingSchemas(addon.Plan, renderedDefs, schemas)
+	schemas = ApplyingSchemas(addon.Plan, renderedDefs, schemas)
 	if addon.Plan != nil && addon.Conditions != nil {
-		if err := recordPlan(app, addon.Plan); err != nil {
+		if err := RecordPlan(app, addon.Plan); err != nil {
 			return err
 		}
 	}

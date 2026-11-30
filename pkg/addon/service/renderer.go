@@ -383,15 +383,29 @@ func (r *rendererImpl) resolveAndRender(ctx context.Context, req api.AddonReques
 	}
 	resolved := installPkg.Version
 
+	// Planned before anything else, so bad arguments are refused first; the
+	// planned copy leaves the registry's package as it was.
+	installPkg, err = pkgaddon.PlanFor(ctx, r.client().RESTMapper(), installPkg, req.Properties, nil)
+	if err != nil {
+		return nil, err
+	}
 	if !req.SkipVersionValidate {
 		if err := r.validateSystemRequirements(ctx, req.Name, installPkg); err != nil {
 			return nil, err
 		}
 	}
+	if err := pkgaddon.CheckDependenciesInstalled(ctx, r.client(), installPkg); err != nil {
+		return nil, err
+	}
 
 	app, aux, err := pkgaddon.RenderApp(ctx, installPkg, r.client(), req.Properties)
 	if err != nil {
 		return nil, fmt.Errorf("render addon %q: %w", req.Name, err)
+	}
+	if installPkg.Conditions != nil {
+		if err := pkgaddon.RecordPlan(app, installPkg.Plan); err != nil {
+			return nil, err
+		}
 	}
 
 	resourceComps, err := pkgaddon.RenderResources(installPkg, req.Properties)
@@ -624,8 +638,8 @@ func ensureAddonComponentStateKeepPolicy(m map[string]interface{}) {
 	})
 }
 
-// validateSystemRequirements checks the addon's SystemRequirements against the
-// running environment. When the rest config is nil (e.g. in unit tests) the
+// validateSystemRequirements checks the addon's SystemRequirements, then
+// the requirements its plan applies, against the running environment. When the rest config is nil (e.g. in unit tests) the
 // check is skipped with a logged note, since a discovery client cannot be built.
 func (r *rendererImpl) validateSystemRequirements(ctx context.Context, name string, installPkg *pkgaddon.InstallPackage) error {
 	cfg := r.restConfig()
@@ -639,6 +653,9 @@ func (r *rendererImpl) validateSystemRequirements(ctx context.Context, name stri
 	}
 	if err := pkgaddon.ValidateSystemRequirements(ctx, installPkg.SystemRequirements, r.client(), dc); err != nil {
 		return fmt.Errorf("addon %q does not meet system requirements: %w", name, err)
+	}
+	if installPkg.Plan != nil {
+		return pkgaddon.CheckConditionalRequirements(ctx, r.client(), dc, installPkg, installPkg.Plan)
 	}
 	return nil
 }
@@ -663,10 +680,11 @@ type auxComponent struct {
 // and args-secret objects and returns them grouped by category, in a
 // deterministic order.
 func (r *rendererImpl) auxComponents(ctx context.Context, installPkg *pkgaddon.InstallPackage, properties map[string]interface{}) ([]auxComponent, error) {
-	defs, err := pkgaddon.RenderDefinitions(installPkg, r.restConfig())
+	rendered, err := pkgaddon.RenderDefinitions(installPkg, r.restConfig())
 	if err != nil {
 		return nil, err
 	}
+	defs := pkgaddon.ApplyingDefinitions(installPkg.Plan, rendered)
 	configTemplates, err := pkgaddon.RenderConfigTemplates(ctx, installPkg, r.client())
 	if err != nil {
 		return nil, err
@@ -675,6 +693,7 @@ func (r *rendererImpl) auxComponents(ctx context.Context, installPkg *pkgaddon.I
 	if err != nil {
 		return nil, err
 	}
+	schemas = pkgaddon.ApplyingSchemas(installPkg.Plan, rendered, schemas)
 	views, err := pkgaddon.RenderViews(ctx, installPkg)
 	if err != nil {
 		return nil, err

@@ -121,12 +121,12 @@ func TestApplyingDefinitions(t *testing.T) {
 	schemas := []*unstructured.Unstructured{defObj("ConfigMap", "component-uischema-cert-manager-default-issuer"), defObj("ConfigMap", "trait-uischema-always")}
 
 	plan := &Plan{Definitions: map[string]bool{"cert-manager-default-issuer": false}}
-	assert.Equal(t, []*unstructured.Unstructured{defs[1]}, applyingDefinitions(plan, defs), "an unlisted definition always applies")
-	assert.Equal(t, []*unstructured.Unstructured{schemas[1]}, applyingSchemas(plan, defs, schemas), "a skipped definition's UI schema is skipped with it")
+	assert.Equal(t, []*unstructured.Unstructured{defs[1]}, ApplyingDefinitions(plan, defs), "an unlisted definition always applies")
+	assert.Equal(t, []*unstructured.Unstructured{schemas[1]}, ApplyingSchemas(plan, defs, schemas), "a skipped definition's UI schema is skipped with it")
 
 	plan.Definitions["cert-manager-default-issuer"] = true
-	assert.Len(t, applyingDefinitions(plan, defs), 2)
-	assert.Len(t, applyingSchemas(plan, defs, schemas), 2)
+	assert.Len(t, ApplyingDefinitions(plan, defs), 2)
+	assert.Len(t, ApplyingSchemas(plan, defs, schemas), 2)
 }
 
 func crateBackedDef(crateName, apiVersion, short string) *unstructured.Unstructured {
@@ -161,11 +161,11 @@ definitions: [{name: "`+name+`", scenario: "llm"}]`, "parameter: llm: *false | b
 	p, err := plan("kserve/v1alpha1/llm-inference-service")
 	require.NoError(t, err)
 	assert.Equal(t, map[string]bool{"kserve/v1alpha1/llm-inference-service": false}, p.Definitions)
-	assert.Equal(t, []*unstructured.Unstructured{isvc}, applyingDefinitions(p, []*unstructured.Unstructured{llm, isvc}))
+	assert.Equal(t, []*unstructured.Unstructured{isvc}, ApplyingDefinitions(p, []*unstructured.Unstructured{llm, isvc}))
 	llmSchema := defObj("ConfigMap", "component-uischema-kserve-v1alpha1-llm-inference-service")
 	isvcSchema := defObj("ConfigMap", "component-uischema-kserve-v1beta1-inference-service")
 	assert.Equal(t, []*unstructured.Unstructured{isvcSchema},
-		applyingSchemas(p, []*unstructured.Unstructured{llm, isvc}, []*unstructured.Unstructured{llmSchema, isvcSchema}),
+		ApplyingSchemas(p, []*unstructured.Unstructured{llm, isvc}, []*unstructured.Unstructured{llmSchema, isvcSchema}),
 		"a crate-backed definition's schema carries its object name")
 
 	p, err = plan("kserve/*/llm-inference-service")
@@ -184,7 +184,7 @@ definitions: [{name: "`+name+`", scenario: "llm"}]`, "parameter: llm: *false | b
 func TestRecordPlan(t *testing.T) {
 	app := &v1beta1.Application{}
 	plan := &Plan{Addon: "crossplane", Version: "1.0.0", Scenarios: map[string]bool{"flux": true}}
-	require.NoError(t, recordPlan(app, plan))
+	require.NoError(t, RecordPlan(app, plan))
 	got, err := ReadPlan(app)
 	require.NoError(t, err)
 	assert.Equal(t, plan, got)

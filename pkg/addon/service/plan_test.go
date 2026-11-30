@@ -1,0 +1,116 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
+	"github.com/oam-dev/kubevela/pkg/addon/service/api"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	velacommon "github.com/oam-dev/kubevela/pkg/utils/common"
+)
+
+const planParams = "parameter: {installWith: *\"vela\" | \"flux\", issuers: *false | bool}\n"
+
+const planDoc = `scenarios: {
+	flux: {label: "Installed with Flux", when: parameter.installWith == "flux", example: parameter: installWith: "flux"}
+	issuers: {label: "Namespace issuers", when: parameter.issuers, example: parameter: issuers: true}
+}
+dependencies: [{name: "fluxcd", scenario: "flux"}]
+definitions: [{name: "issuer", scenario: "issuers"}]
+`
+
+func plannedRenderer(t *testing.T, objs ...client.Object) *rendererImpl {
+	t.Helper()
+	c, err := pkgaddon.ParseConditions("example", planDoc, planParams)
+	require.NoError(t, err)
+	pkg := pkgaddon.InstallPackage{
+		Meta:        pkgaddon.Meta{Name: "example", Version: "1.0.0", Conditions: c},
+		Parameters:  planParams,
+		AppTemplate: &v1beta1.Application{},
+		Definitions: []pkgaddon.ElementFile{
+			{Name: "issuer.yaml", Data: "apiVersion: core.oam.dev/v1beta1\nkind: ComponentDefinition\nmetadata:\n  name: issuer\n"},
+			{Name: "always.yaml", Data: "apiVersion: core.oam.dev/v1beta1\nkind: TraitDefinition\nmetadata:\n  name: always\n"},
+		},
+	}
+	return &rendererImpl{
+		cli: fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithObjects(objs...).Build(),
+		findPackagesFn: func(context.Context, client.Client, []string, []string) ([]*pkgaddon.WholeAddonPackage, error) {
+			return []*pkgaddon.WholeAddonPackage{{InstallPackage: pkg, RegistryName: "fixture"}}, nil
+		},
+	}
+}
+
+func definitionNames(t *testing.T, res *api.AddonResult) []string {
+	t.Helper()
+	comps, _ := res.Application["spec"].(map[string]interface{})["components"].([]interface{})
+	var names []string
+	for _, c := range comps {
+		comp := c.(map[string]interface{})
+		if comp["name"] != "addon-definitions" {
+			continue
+		}
+		for _, o := range comp["properties"].(map[string]interface{})["objects"].([]interface{}) {
+			names = append(names, o.(map[string]interface{})["metadata"].(map[string]interface{})["name"].(string))
+		}
+	}
+	return names
+}
+
+// An addon installed by the addon component installs what its plan says,
+// and records the plan, as an enable from the CLI does.
+func TestTheAddonComponentInstallsWhatThePlanSays(t *testing.T) {
+	res, err := plannedRenderer(t).resolveAndRender(context.Background(), api.AddonRequest{Name: "example", SkipVersionValidate: true})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"always"}, definitionNames(t, res), "issuer is left out until its scenario holds")
+	annotations := res.Application["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})
+	var plan pkgaddon.Plan
+	require.NoError(t, json.Unmarshal([]byte(annotations[pkgaddon.AnnotationAddonPlan].(string)), &plan))
+	assert.Equal(t, map[string]bool{"flux": false, "issuers": false}, plan.Scenarios)
+
+	res, err = plannedRenderer(t).resolveAndRender(context.Background(), api.AddonRequest{
+		Name: "example", SkipVersionValidate: true, Properties: map[string]interface{}{"issuers": true}})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"always", "issuer"}, definitionNames(t, res))
+}
+
+// The addon component cannot install a dependency, so one the plan applies
+// must already be enabled.
+func TestTheAddonComponentRefusesAMissingDependency(t *testing.T) {
+	flux := map[string]interface{}{"installWith": "flux"}
+	_, err := plannedRenderer(t).resolveAndRender(context.Background(), api.AddonRequest{Name: "example", SkipVersionValidate: true, Properties: flux})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "addon example needs addon fluxcd for Installed with Flux, which is not enabled; enable it first, or install it with an addon component this one dependsOn")
+
+	enabled := &v1beta1.Application{
+		ObjectMeta: metav1.ObjectMeta{Name: "addon-fluxcd", Namespace: oam.SystemDefinitionNamespace},
+		Status:     common.AppStatus{Phase: common.ApplicationRunning},
+	}
+	_, err = plannedRenderer(t, enabled).resolveAndRender(context.Background(), api.AddonRequest{Name: "example", SkipVersionValidate: true, Properties: flux})
+	require.NoError(t, err)
+}
