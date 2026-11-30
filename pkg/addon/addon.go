@@ -947,7 +947,7 @@ func (h *Installer) enableAddon(ctx context.Context, addon *InstallPackage) (str
 			return "", err
 		}
 		if addon.Hub, err = NewHubContext(h.hub(ctx)); err != nil {
-			return "", err
+			upgradeNote += fmt.Sprintf("Warning: rendering addon %s without the cluster's versions and feature gates: %v\n", addon.Name, err)
 		}
 		if err = ReadPreviousParameters(ctx, h.cli, addon, h.args); err != nil {
 			return "", err

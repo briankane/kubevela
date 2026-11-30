@@ -156,3 +156,32 @@ func TestICCLIHubListsThePublishedGates(t *testing.T) {
 	on, known := facts.Gate("EnableCrateComponent")
 	assert.True(t, on && known)
 }
+
+// A hub that cannot be read leaves the facts only templates use unknown: the
+// enable goes on with a warning, and the context entries are absent.
+func TestICEnableRendersWithoutAHubItCannotRead(t *testing.T) {
+	ctx := context.Background()
+	cli := icClient(interceptor.Funcs{})
+	h := icInstaller(cli, nil, SkipValidateVersion)
+	h.hubReader = func() (crate.Cluster, crate.Facts, error) { return crate.Cluster{}, crate.Facts{}, errICBoom }
+	out, err := h.enableAddon(ctx, hubPackage())
+	require.NoError(t, err)
+	assert.Contains(t, out, "Warning: rendering addon kit without the cluster's versions and feature gates: boom")
+	assert.Nil(t, h.addon.Hub)
+	app := &v1beta1.Application{}
+	require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: "addon-kit"}, app))
+	assert.Empty(t, app.Spec.Components, "the guards render without the hub")
+	assert.NotContains(t, app.Annotations, "vela")
+}
+
+// A requirement that needs the hub still fails the enable when it cannot be
+// read.
+func TestICEnableFailsWhenARequirementNeedsAHubItCannotRead(t *testing.T) {
+	pkg := hubPackage()
+	pkg.InlineCrates = []*crate.Crate{icCrate(t, "crate: \"kit\"\nversion: \"0.1.0\"\nsystem: apis: [{group: \"x.io\", kind: \"Thing\"}]\n")}
+	h := icInstaller(icClient(interceptor.Funcs{}), nil, SkipValidateVersion)
+	h.hubReader = func() (crate.Cluster, crate.Facts, error) { return crate.Cluster{}, crate.Facts{}, errICBoom }
+	_, err := h.enableAddon(context.Background(), pkg)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, errICBoom)
+}
