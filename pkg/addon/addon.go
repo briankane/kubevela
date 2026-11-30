@@ -1504,6 +1504,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 	if err != nil {
 		return errors.Wrap(err, "render addon definitions fail")
 	}
+	renderedDefs := defs
 	if defs, err = applyingDefinitions(addon, addon.Plan, defs); err != nil {
 		return err
 	}
@@ -1529,7 +1530,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 	if err != nil {
 		return errors.Wrap(err, "render addon definitions' schema fail")
 	}
-	schemas = applyingSchemas(addon.Plan, schemas)
+	schemas = applyingSchemas(addon.Plan, renderedDefs, schemas)
 	if addon.Plan != nil && addon.Conditions != nil {
 		if err := recordPlan(app, addon.Plan); err != nil {
 			return err

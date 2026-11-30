@@ -19,6 +19,7 @@ package addon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -27,6 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 )
 
 // AnnotationAddonPlan records, on the addon's Application, the plan it was
@@ -125,43 +127,89 @@ func scenarioLabels(addon *InstallPackage, names []string) string {
 }
 
 // applyingDefinitions drops the definitions the plan leaves out. A
-// definition metadata.cue names must be one the addon ships.
+// definition metadata.cue names must be one the addon ships, named as users
+// write its type: crate/apiVersion/name (Form 3) when crate-backed, its
+// object name otherwise.
 func applyingDefinitions(addon *InstallPackage, plan *Plan, defs []*unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
 	if plan == nil || len(plan.Definitions) == 0 {
 		return defs, nil
 	}
-	shipped := map[string]bool{}
+	byName := map[string]*unstructured.Unstructured{}
+	form3ByObject := map[string]string{}
+	var crateBacked []string
 	for _, d := range defs {
-		shipped[d.GetName()] = true
+		name := definitionTypeName(d)
+		byName[name] = d
+		if name != d.GetName() {
+			form3ByObject[d.GetName()] = name
+			crateBacked = append(crateBacked, name)
+		}
 	}
 	if addon.Conditions != nil {
 		for _, d := range addon.Conditions.Definitions {
-			if !shipped[d.Name] {
-				return nil, fmt.Errorf("addon %s: %s: %s names %s, which the addon does not ship", addon.Name, MetadataCUEFileName, d.Path, d.Name)
+			if _, ok := byName[d.Name]; ok {
+				continue
 			}
+			if f3, ok := form3ByObject[d.Name]; ok {
+				return nil, fmt.Errorf("addon %s: %s: %s names %s, a crate-backed definition; name it %s", addon.Name, MetadataCUEFileName, d.Path, d.Name, f3)
+			}
+			msg := fmt.Sprintf("addon %s: %s: %s names %s, which the addon does not ship", addon.Name, MetadataCUEFileName, d.Path, d.Name)
+			for _, f3 := range crateBacked {
+				if strings.HasSuffix(f3, "/"+d.Name) {
+					msg += "; crate-backed: " + f3
+				}
+			}
+			return nil, errors.New(msg)
 		}
 	}
 	var kept []*unstructured.Unstructured
 	for _, d := range defs {
-		if !plan.skipsDefinition(d.GetName()) {
+		if !plan.skipsDefinition(definitionTypeName(d)) {
 			kept = append(kept, d)
 		}
 	}
 	return kept, nil
 }
 
+// definitionTypeName is the name a definition is referred to by: Form 3
+// for a crate-backed one whose identity checks out, its object name
+// otherwise.
+func definitionTypeName(d *unstructured.Unstructured) string {
+	crateName, _, _ := unstructured.NestedString(d.Object, "spec", "crate")
+	apiVersion, _, _ := unstructured.NestedString(d.Object, "spec", "apiVersion")
+	if crateName == "" || apiVersion == "" {
+		return d.GetName()
+	}
+	short, err := naming.CheckStamp(naming.StampFrom(crateName, apiVersion, d.GetName(), d.GetLabels(), d.GetAnnotations()))
+	if err != nil {
+		return d.GetName()
+	}
+	return crateName + "/" + apiVersion + "/" + short
+}
+
 // applyingSchemas drops the UI schemas of the definitions the plan leaves
-// out, named <type>-uischema-<definition>.
-func applyingSchemas(plan *Plan, schemas []*unstructured.Unstructured) []*unstructured.Unstructured {
+// out. A schema is named <type>-uischema-<object name>; defs are the
+// rendered definitions, which map an object name to the name the plan uses.
+func applyingSchemas(plan *Plan, defs, schemas []*unstructured.Unstructured) []*unstructured.Unstructured {
 	if plan == nil || len(plan.Definitions) == 0 {
 		return schemas
+	}
+	typeNames := map[string]string{}
+	for _, d := range defs {
+		typeNames[d.GetName()] = definitionTypeName(d)
 	}
 	var kept []*unstructured.Unstructured
 	for _, s := range schemas {
 		name := s.GetName()
-		i := strings.Index(name, "-uischema-")
-		if i >= 0 && plan.skipsDefinition(name[i+len("-uischema-"):]) {
-			continue
+		if i := strings.Index(name, "-uischema-"); i >= 0 {
+			object := name[i+len("-uischema-"):]
+			typeName, ok := typeNames[object]
+			if !ok {
+				typeName = object
+			}
+			if plan.skipsDefinition(typeName) {
+				continue
+			}
 		}
 		kept = append(kept, s)
 	}
