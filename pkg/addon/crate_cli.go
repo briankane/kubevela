@@ -36,15 +36,22 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
-// withCrateComponents returns app with the components that install the
-// addon's imported and inline crates, kept on the hub and given workflow
-// steps as the addon component's render does. An addon with no crates comes
-// back as it went in.
+// withCrateComponents adds the addon's crate components, reading the hub
+// for inline crates' conditions and requirements.
 func (h *Installer) withCrateComponents(ctx context.Context, app *v1beta1.Application, addon *InstallPackage) (*v1beta1.Application, error) {
+	return AddCrateComponents(ctx, app, addon, h.args, h.hub(ctx))
+}
+
+// AddCrateComponents returns app with the components that install the
+// addon's imported and inline crates, kept on the hub and given workflow
+// steps as the addon component's render does. hub is read only when an
+// inline crate has conditions or requirements. An addon with no crates
+// comes back as it went in.
+func AddCrateComponents(ctx context.Context, app *v1beta1.Application, addon *InstallPackage, args map[string]interface{}, hub HubReader) (*v1beta1.Application, error) {
 	if len(addon.Imports) == 0 && len(addon.InlineCrates) == 0 {
 		return app, nil
 	}
-	resources, err := RenderResources(addon, h.args)
+	resources, err := RenderResources(addon, args)
 	if err != nil {
 		return nil, fmt.Errorf("render resources for addon %s: %w", addon.Name, err)
 	}
@@ -60,7 +67,7 @@ func (h *Installer) withCrateComponents(ctx context.Context, app *v1beta1.Applic
 	for _, c := range imported {
 		existing = append(existing, common2.ApplicationComponent{Name: c.Name})
 	}
-	inline, err := RenderInlineCrateComponents(addon, existing, dependsOn, "", nil, NewCrateDecider(ctx, "", addon.Plan, h.hub(ctx)))
+	inline, err := RenderInlineCrateComponents(addon, existing, dependsOn, "", nil, NewCrateDecider(ctx, "", addon.Plan, hub))
 	if err != nil {
 		return nil, fmt.Errorf("render inline crate components for addon %s: %w", addon.Name, err)
 	}
