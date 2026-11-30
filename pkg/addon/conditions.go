@@ -700,8 +700,9 @@ func parameterSource(a *UIData, r AsyncReader, items map[string][]Item) (string,
 	return a.Parameters, nil
 }
 
-// checkDefinitionName accepts an object name, crate/line/name, or
-// crate/*/name; * stands only for a whole line.
+// checkDefinitionName accepts an object name, crate/line/name, crate/*/name
+// for that member in every line, or crate/line/* for every member of that
+// line; * stands only for a whole line or a whole member name, never both.
 func checkDefinitionName(name string) error {
 	if !strings.Contains(name, "/") {
 		if strings.Contains(name, "*") {
@@ -713,7 +714,9 @@ func checkDefinitionName(name string) error {
 	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
 		return fmt.Errorf("name %s: a crate member is named crate/line/name", name)
 	}
-	if strings.Contains(parts[0], "*") || strings.Contains(parts[2], "*") || (parts[1] != "*" && strings.Contains(parts[1], "*")) {
+	lineGlob, memberGlob := parts[1] == "*", parts[2] == "*"
+	if strings.Contains(parts[0], "*") || (lineGlob && memberGlob) ||
+		(!lineGlob && strings.Contains(parts[1], "*")) || (!memberGlob && strings.Contains(parts[2], "*")) {
 		return fmt.Errorf("name %s: * stands only for a whole line, as %s/*/%s", name, strings.ReplaceAll(parts[0], "*", "<crate>"), strings.ReplaceAll(parts[2], "*", "<name>"))
 	}
 	return nil
@@ -721,42 +724,62 @@ func checkDefinitionName(name string) error {
 
 // checkDefinitionOverlap refuses two entries that could select the same
 // definition, so no entry takes precedence over another: the same name
-// twice, or crate/*/name beside that member named in any line.
+// twice, crate/*/name beside that member named in any line, or crate/line/*
+// beside any member named in that line.
 func checkDefinitionOverlap(defs []ConditionalDefinition) error {
 	exact := map[string]string{}
-	globs := map[string]string{}
-	members := map[string][]string{}
+	members := map[string][]ConditionalDefinition{}
 	for _, d := range defs {
 		if earlier, ok := exact[d.Name]; ok {
-			return overlap(earlier, d)
+			return overlap(earlier, d, describeOverlap(d.Name))
 		}
 		exact[d.Name] = d.Path
 		parts := strings.Split(d.Name, "/")
 		if len(parts) != 3 {
 			continue
 		}
-		member := parts[0] + "/" + parts[2]
-		if parts[1] == "*" {
-			for _, p := range members[member] {
-				return overlap(p, d)
+		for _, e := range members[parts[0]] {
+			if shared, ok := sharedMember(parts[0], strings.Split(e.Name, "/"), parts); ok {
+				return overlap(e.Path, d, shared)
 			}
-			globs[member] = d.Path
-		} else if earlier, ok := globs[member]; ok {
-			return overlap(earlier, d)
 		}
-		members[member] = append(members[member], d.Path)
+		members[parts[0]] = append(members[parts[0]], d)
 	}
 	return nil
 }
 
-func overlap(earlier string, d ConditionalDefinition) error {
-	return fmt.Errorf("%s and %s can both select %s; give each definition one entry, with every scenario it needs", earlier, d.Path, describeOverlap(d.Name))
+// sharedMember describes the member two crate/line/name entries of one
+// crate can both select, if any.
+func sharedMember(crateName string, a, b []string) (string, bool) {
+	if (a[1] != "*" && b[1] != "*" && a[1] != b[1]) || (a[2] != "*" && b[2] != "*" && a[2] != b[2]) {
+		return "", false
+	}
+	if a[2] != "*" && b[2] != "*" {
+		return describeOverlap(strings.Join(b, "/")), true
+	}
+	line, name := a[1], a[2]
+	if line == "*" {
+		line = b[1]
+	}
+	if name == "*" {
+		name = b[2]
+	}
+	return crateName + "/" + line + "/" + name, true
+}
+
+func overlap(earlier string, d ConditionalDefinition, what string) error {
+	return fmt.Errorf("%s and %s can both select %s; give each definition one entry, with every scenario it needs", earlier, d.Path, what)
 }
 
 func describeOverlap(name string) string {
 	parts := strings.Split(name, "/")
-	if len(parts) != 3 || parts[1] != "*" {
+	switch {
+	case len(parts) != 3:
 		return name
+	case parts[1] == "*":
+		return "member " + parts[2] + " of crate " + parts[0]
+	case parts[2] == "*":
+		return "every member of line " + parts[1] + " of crate " + parts[0]
 	}
-	return "member " + parts[2] + " of crate " + parts[0]
+	return name
 }

@@ -155,7 +155,7 @@ func LintAddon(ctx context.Context, pkg *InstallPackage) ([]LintFinding, error) 
 		}
 		for _, other := range sortedKeys(s.names) {
 			p := strings.Split(other, "/")
-			if len(p) != 3 || p[0] != parts[0] || p[2] != parts[2] || other == d.Name || named[other] {
+			if len(p) != 3 || p[0] != parts[0] || p[2] != parts[2] || other == d.Name || named[other] || named[p[0]+"/"+p[1]+"/*"] {
 				continue
 			}
 			out = append(out, LintFinding{Severity: LintWarning, Path: d.Path, Message: fmt.Sprintf(
