@@ -18,6 +18,7 @@ package application
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -58,4 +59,37 @@ func TestAPendingDefinitionIsOnlyForItsAddon(t *testing.T) {
 		"an addon's Application lives in the system namespace")
 	require.Empty(t, h.ValidatePendingDefinitions(context.Background(), app("shop", "team-a", "missing")),
 		"a missing definition is reported elsewhere")
+}
+
+// A definition an addon upgrade left out while Applications used it keeps
+// working for them; anyone else starts using it only by opting in.
+func TestADeprecatedDefinitionTakesAnOptInForNewUses(t *testing.T) {
+	deprecated := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{
+		Name: "xbucket-v1", Namespace: oam.SystemDefinitionNamespace,
+		Labels:      map[string]string{"custom.definition.oam.dev/deprecated": "true"},
+		Annotations: map[string]string{oam.AnnotationAddonDeprecatedBy: "crossplane@2.0.0"},
+	}}
+	h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(deprecated).Build()}
+	app := func(annotations map[string]string, types ...string) *v1beta1.Application {
+		a := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team-a", Annotations: annotations}}
+		for i, typ := range types {
+			a.Spec.Components = append(a.Spec.Components, common.ApplicationComponent{Name: fmt.Sprint("c", i), Type: typ})
+		}
+		return a
+	}
+
+	errs, warnings := h.ValidateDeprecatedDefinitions(context.Background(), app(nil, "xbucket-v1"), nil)
+	require.Len(t, errs, 1)
+	require.Equal(t, "spec.components[0].type", errs[0].Field)
+	require.Equal(t, "component type xbucket-v1 is deprecated: crossplane@2.0.0 no longer installs it; to use it anyway, list it in the app.oam.dev/allow-deprecated annotation", errs[0].Detail)
+	require.Empty(t, warnings)
+
+	errs, warnings = h.ValidateDeprecatedDefinitions(context.Background(),
+		app(map[string]string{oam.AnnotationAllowDeprecated: "other, xbucket-v1"}, "xbucket-v1"), nil)
+	require.Empty(t, errs)
+	require.Equal(t, []string{"spec.components[0].type: component type xbucket-v1 is deprecated: crossplane@2.0.0 no longer installs it"}, warnings)
+
+	errs, warnings = h.ValidateDeprecatedDefinitions(context.Background(), app(nil, "xbucket-v1"), app(nil, "xbucket-v1"))
+	require.Empty(t, errs, "an Application already using it keeps it")
+	require.Len(t, warnings, 1)
 }
