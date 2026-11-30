@@ -22,7 +22,7 @@
 // Label cases for filtering with @label(slow, env:prod): after a case, inside
 // it (or inside a struct it is built from), or at the top of the file for all
 // its cases. Every case is also labelled with its kind (component, trait,
-// policy, application-policy, addon, workflow-step, source) and what it does
+// policy, application-policy, addon, crate, workflow-step, source) and what it does
 // (render, status, exec), and with upgrade when marked @upgrade.
 // @pending(reason), in the same places, parks a case: it loads but does not
 // run.
@@ -166,6 +166,56 @@ package test
 		configTemplates?: [string]: {...}
 		schemas?: [string]: {...}
 		views?: [string]: {...}
+		error?: _
+	}
+}
+
+// #CrateRender renders a crate as installing it would: its lines decided
+// for the parameters, the installer's selection and the facts, its
+// requirements checked, and its owned Application rendered, with every
+// definition stamped with its crate identity under its installed name,
+// <crate>-<line>-<name>. A requirement the facts do not meet fails it as
+// an install would.
+#CrateRender: {
+	$test: "crate-render"
+	// crate is the crate's directory, holding _crate.cue, relative to the
+	// test file.
+	crate: string
+	// parameter sets the parameters _crate.cue declares.
+	parameter?: {...}
+	// facts stand in for the hub the crate's conditions read and its
+	// requirements are checked against, as for #AddonRender; without facts
+	// every requirement is met and the cluster's version reads as 0.
+	facts?: {
+		vela?:       string
+		kubernetes?: string
+		featureGates?: [string]: bool
+		apis?: [...string]
+	}
+	// lines narrows which lines install: false leaves a line out, true
+	// installs it only if the crate enables it.
+	lines?: [string]: bool
+	// deprecatedLines and deprecatedDefinitions (keyed <line>/<name>) are
+	// kept although the selection leaves them out, marked deprecated by the
+	// <addon>@<version> given.
+	deprecatedLines?: [string]:       string
+	deprecatedDefinitions?: [string]: string
+	expect: {
+		// lines is every line and whether it installs.
+		lines?: [string]: bool
+		// definitions are keyed by kind, then installed name, as in
+		// definitions: TraitDefinition: "kit-v1-gadget": {...}.
+		definitions?: [string]: [string]: {...}
+		// objects are the auxiliary objects, keyed by kind, then name: the
+		// line that ships each (absent for the crate's own), its placement,
+		// hub or runtime, and the object.
+		objects?: [string]: [string]: {
+			line?:      string
+			placement?: "hub" | "runtime"
+			object?: {...}
+		}
+		// application is the crate's owned Application.
+		application?: {...}
 		error?: _
 	}
 }

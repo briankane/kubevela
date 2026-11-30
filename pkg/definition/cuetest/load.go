@@ -69,6 +69,8 @@ const (
 	TestTraitStatus Test = "trait-status"
 	// TestAddonRender is test.#AddonRender.
 	TestAddonRender Test = "addon-render"
+	// TestCrateRender is test.#CrateRender.
+	TestCrateRender Test = "crate-render"
 	// TestWorkflowStepExec is test.#WorkflowStepExec.
 	TestWorkflowStepExec Test = "workflowstep-exec"
 	// TestSourceExec is test.#SourceExec.
@@ -90,6 +92,7 @@ var tests = map[Test]struct {
 	TestComponentStatus:         {"#ComponentStatus", KindComponent, "status"},
 	TestTraitStatus:             {"#TraitStatus", KindTrait, "status"},
 	TestAddonRender:             {"#AddonRender", KindAddon, "render"},
+	TestCrateRender:             {"#CrateRender", KindCrate, "render"},
 	TestWorkflowStepExec:        {"#WorkflowStepExec", KindWorkflowStep, "exec"},
 	TestSourceExec:              {"#SourceExec", KindSource, "exec"},
 	TestPolicyRender:            {"#PolicyRender", KindPolicy, "render"},
@@ -159,6 +162,10 @@ type Case struct {
 	Addon      string
 	AddonAPIs  map[string]bool
 	AddonFacts *AddonFacts
+	// Crate is the crate directory a #CrateRender case renders, and
+	// CrateInput what it renders with.
+	Crate      string
+	CrateInput CrateInput
 	// failure fails the case without running it, for a case generated from
 	// something it cannot run, such as a scenario without an example.
 	failure string
@@ -448,6 +455,9 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 	}
 	if Test(kind) == TestAddonRender {
 		return l.addonCase(file, name, v, fileAttrs)
+	}
+	if Test(kind) == TestCrateRender {
+		return crateCase(file, name, v, fileAttrs)
 	}
 	ref, err := v.LookupPath(cue.ParsePath("definition")).String()
 	if err != nil {
@@ -1100,6 +1110,13 @@ func (c *Case) result() (map[string]any, error) {
 	}
 	if c.failure != "" {
 		return nil, caseFailure(c.failure)
+	}
+	if c.Test == TestCrateRender {
+		rendered, err := RenderCrate(c.Crate, c.CrateInput)
+		if err != nil {
+			return map[string]any{}, err
+		}
+		return rendered.result()
 	}
 	if c.Test == TestAddonRender {
 		rendered, err := RenderAddonWith(c.Addon, AddonInput{Parameter: c.Input.Parameter, APIs: c.AddonAPIs, Facts: c.AddonFacts})

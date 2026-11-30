@@ -73,7 +73,7 @@ func NewDefinitionTestCommand() *cobra.Command {
 			"#ComponentRender and #TraitRender check what a definition renders from given parameters and context; " +
 			"#ComponentStatus and #TraitStatus check its health, message and details given the state the cluster " +
 			"reports for the rendered objects; #PolicyRender and #ApplicationPolicyRender render a policy; " +
-			"#AddonRender renders an addon as enabling it would; #WorkflowStepExec runs a workflow step and " +
+			"#AddonRender renders an addon as enabling it would; #CrateRender renders a crate as installing it would; #WorkflowStepExec runs a workflow step and " +
 			"#SourceExec resolves a source. A case's definition is the path of its .cue file, relative to the " +
 			"test file, with \".cue\" optional.\n\n" +
 			"A case passes when its expectation subsumes the result. Label cases with @label(...) and select them with " +
@@ -84,7 +84,7 @@ func NewDefinitionTestCommand() *cobra.Command {
 			"rewrite of KubeVela's CUE upgrader, to see whether it would rescue one. A case marked @upgrade(reason=...) " +
 			"is a known dependency on the upgrader: if it fails as written it is retried upgraded and counted as " +
 			"upgraded, and if it passes as written it fails until the marker is removed.\n\n" +
-			"Render, status, policy and addon cases contact no cluster. Step and source cases run against a local " +
+			"Render, status, policy, addon and crate cases contact no cluster. Step and source cases run against a local " +
 			"API server with no controllers, started on first use and stopped on exit: its etcd and kube-apiserver " +
 			"binaries come from --envtest-assets or KUBEBUILDER_ASSETS, and its CRDs from --crds or, by default, " +
 			"the vela-core chart found above the test files.",
