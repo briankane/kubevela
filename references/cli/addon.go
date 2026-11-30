@@ -1353,6 +1353,13 @@ func NewAddonPackageCommand(_ common.Args) *cobra.Command {
 				return err
 			}
 
+			ctx := cmd.Context()
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			if err := pkgaddon.LintAddonDir(ctx, addonDict, cmd.ErrOrStderr()); err != nil {
+				return errors.Wrapf(err, "fail to package %s", addonDict)
+			}
 			archive, err := pkgaddon.PackageAddon(addonDict)
 			if err != nil {
 				return errors.Wrapf(err, "fail to package %s into helm chart archive", addonDict)
