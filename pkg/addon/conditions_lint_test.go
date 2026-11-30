@@ -1,0 +1,75 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package addon
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestLintConditionsPassesAWellFormedFile(t *testing.T) {
+	c, err := ParseConditions("crossplane", conditionsDoc, conditionsParams)
+	require.NoError(t, err)
+	assert.Empty(t, LintConditions(context.Background(), c))
+}
+
+func TestLintConditions(t *testing.T) {
+	cases := map[string]struct {
+		doc  string
+		want []LintFinding
+	}{
+		"a scenario with no example": {
+			doc: `scenarios: flux: {when: parameter.installWith == "flux"}
+dependencies: [{name: "fluxcd", scenario: "flux"}]`,
+			want: []LintFinding{{Severity: LintError, Path: "scenarios.flux", Message: "example is required: a parameter set under which the scenario holds"}},
+		},
+		"an example under which the scenario does not hold": {
+			doc: `scenarios: flux: {when: parameter.installWith == "flux", example: parameter: installWith: "argo"}
+dependencies: [{name: "fluxcd", scenario: "flux"}]`,
+			want: []LintFinding{{Severity: LintError, Path: "scenarios.flux.example", Message: "the scenario does not hold under its example"}},
+		},
+		"an example the parameters refuse": {
+			doc: `scenarios: flux: {when: parameter.installWith == "flux", example: parameter: installWith: "helm"}
+dependencies: [{name: "fluxcd", scenario: "flux"}]`,
+			want: []LintFinding{{Severity: LintError, Path: "scenarios.flux.example", Message: `parameter installWith: conflicting values "argo" and "helm"; conflicting values "flux" and "helm"; conflicting values "vela" and "helm"`}},
+		},
+		"an example reading an API metadata.cue does not declare": {
+			doc: `scenarios: flux: {when: parameter.installWith == "flux", example: {parameter: installWith: "flux", apis: gateway: true}}
+dependencies: [{name: "fluxcd", scenario: "flux"}]`,
+			want: []LintFinding{{Severity: LintError, Path: "scenarios.flux.example.apis.gateway", Message: "gateway is not declared in system.apis"}},
+		},
+		"a scenario no entry names": {
+			doc:  `scenarios: flux: {label: "Flux", when: parameter.installWith == "flux", example: parameter: installWith: "flux"}`,
+			want: []LintFinding{{Severity: LintWarning, Path: "scenarios.flux", Message: "no entry names it; if only the template uses it, this is expected"}},
+		},
+		"an API the example leaves out is not served": {
+			doc: `scenarios: "no-gateway": {hidden: true, when: !system.apis.gateway, example: {}}
+system: apis: gateway: {group: "gateway.networking.k8s.io", kind: "Gateway"}
+dependencies: [{name: "envoy-gateway", scenario: "no-gateway"}]`,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			c, err := ParseConditions("crossplane", tc.doc, conditionsParams)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, LintConditions(context.Background(), c))
+		})
+	}
+}
