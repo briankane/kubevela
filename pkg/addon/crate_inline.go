@@ -24,13 +24,11 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime"
-	utilfeature "k8s.io/apiserver/pkg/util/feature"
 
 	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	craterender "github.com/oam-dev/kubevela/pkg/crate/service"
-	"github.com/oam-dev/kubevela/pkg/features"
 )
 
 // readInlineCratesDir groups every crates/<name>/... item (everything
@@ -185,15 +183,6 @@ func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []com
 	if len(addon.InlineCrates) == 0 {
 		return nil, nil
 	}
-	// Mirrors the external path's own gate check (pkg/cue/cuex/providers/crate/crate.go),
-	// which fires when the type: crate component's CueX render actually runs. An inline
-	// crate has no CueX render to gate -- RenderApplication is called directly, below --
-	// so without this check it would install regardless of EnableCrateComponent, silently
-	// bypassing the same off-by-default safety property external imports already respect.
-	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableCrateComponent) {
-		return nil, fmt.Errorf("crate-as-component is disabled; enable the EnableCrateComponent feature gate to use inline crates")
-	}
-
 	declaredBy := crateDeclaredBy(existingComponents, addon.Imports, addon.InlineCrates)
 	if err := checkCrateNameCollisions(declaredBy); err != nil {
 		return nil, err
