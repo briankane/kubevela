@@ -18,6 +18,7 @@ package application
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
@@ -99,5 +101,22 @@ func TestDefinitionTemplateOfAForm3Reference(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, template, got)
 		})
+	}
+}
+
+// Each definition kind resolves a crate reference as its own kind.
+func TestEveryDefinitionKindHasItsCapType(t *testing.T) {
+	for _, tc := range []struct {
+		def  client.Object
+		want types.CapType
+	}{
+		{&v1beta1.ComponentDefinition{}, types.TypeComponentDefinition},
+		{&v1beta1.TraitDefinition{}, types.TypeTrait},
+		{&v1beta1.PolicyDefinition{}, types.TypePolicy},
+		{&v1beta1.WorkflowStepDefinition{}, types.TypeWorkflowStep},
+		{&v1beta1.SourceDefinition{}, types.TypeSource},
+	} {
+		assert.Equal(t, tc.want, capTypeOf(tc.def))
+		assert.Equal(t, tc.want, capTypeFromDefinitionType(reflect.TypeOf(tc.def).Elem()))
 	}
 }

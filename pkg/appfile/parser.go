@@ -535,7 +535,7 @@ func (p *Parser) parseSources(ctx context.Context, af *Appfile) error {
 			continue
 		}
 		def := &v1beta1.SourceDefinition{}
-		if err := util.GetCapabilityDefinition(ctx, p.client, def, source.Type, af.app.Annotations); err != nil {
+		if err := GetTypeDefinition(ctx, p.client, def, source.Type, types.TypeSource, af.app.Annotations); err != nil {
 			return errors.Wrapf(err, "failed to get source definition %s", source.Type)
 		}
 		sd := def.DeepCopy()

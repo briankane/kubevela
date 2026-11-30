@@ -49,7 +49,7 @@ import (
 func SourceDefinitionFor(ctx context.Context, cli client.Reader, namespace, sourceType string,
 	annotations map[string]string) (*v1beta1.SourceDefinition, error) {
 	def := &v1beta1.SourceDefinition{}
-	if err := oamutil.GetCapabilityDefinition(oamutil.SetNamespaceInCtx(ctx, namespace), cli, def, sourceType, annotations); err != nil {
+	if err := appfile.GetTypeDefinition(oamutil.SetNamespaceInCtx(ctx, namespace), cli, def, sourceType, types.TypeSource, annotations); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, apierrors.NewNotFound(k8sschema.GroupResource{Group: v1beta1.Group, Resource: "sourcedefinitions"}, sourceType)
 		}

@@ -229,6 +229,8 @@ func templated(obj client.Object) client.Object {
 		d.Spec.Schematic = schematic
 	case *v1beta1.WorkflowStepDefinition:
 		d.Spec.Schematic = schematic
+	case *v1beta1.SourceDefinition:
+		d.Spec.Schematic = schematic
 	}
 	return obj
 }
@@ -243,12 +245,12 @@ func crateKit(apiVersion string) []client.Object {
 		templated(crateDefinitionOf(types.TypePolicy, ns, "kit", apiVersion, "quota")),
 		templated(crateDefinitionOf(types.TypeWorkflowStep, ns, "kit", apiVersion, "note")),
 		templated(crateDefinitionOf(types.TypeWorkflowStep, ns, "kit", apiVersion, "check")),
+		templated(crateDefinitionOf(types.TypeSource, ns, "kit", apiVersion, "lookup")),
 	}
 }
 
 // Every definition type an Application names resolves a Form 3 reference, and
-// a missing line is reported in Form 3 terms. Sources are absent: a
-// SourceDefinition has no spec.crate, so no crate can ship one.
+// a missing line is reported in Form 3 terms.
 func TestEveryApplicationTypeResolvesAForm3Reference(t *testing.T) {
 	props := &runtime.RawExtension{Raw: []byte(`{}`)}
 	for _, tc := range []struct {
@@ -292,6 +294,15 @@ func TestEveryApplicationTypeResolvesAForm3Reference(t *testing.T) {
 		resolved: func(t *testing.T, af *Appfile) string {
 			require.Contains(t, af.RelatedWorkflowStepDefinitions, "kit/v1/check")
 			return af.RelatedWorkflowStepDefinitions["kit/v1/check"].Name
+		},
+	}, {
+		kind: "source", ref: "kit/v1/lookup",
+		app: func(app *v1beta1.Application) {
+			app.Spec.Sources = []v1beta1.ApplicationSource{{Name: "lookup", Type: "kit/v1/lookup", Properties: props}}
+		},
+		resolved: func(t *testing.T, af *Appfile) string {
+			require.Contains(t, af.RelatedSourceDefinitions, "kit/v1/lookup")
+			return af.RelatedSourceDefinitions["kit/v1/lookup"].Name
 		},
 	}} {
 		app := func() *v1beta1.Application {

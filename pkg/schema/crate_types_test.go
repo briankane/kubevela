@@ -63,3 +63,14 @@ func TestProducedForAForm3Reference(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, cue.StringKind, k)
 }
+
+// A source named in Form 3 is read from its crate-backed definition.
+func TestSourceSchemaTextForAForm3Reference(t *testing.T) {
+	cli := definitionsClient(t, &v1beta1.SourceDefinition{ObjectMeta: kitMeta("lookup"), Spec: v1beta1.SourceDefinitionSpec{
+		Crate: "kit", APIVersion: "v1",
+		Schematic: cueSchematic("schema: {region: string}\nparameter: {}\n"),
+	}})
+	text, err := SourceSchemaText(context.Background(), cli, "default", "kit/v1/lookup", nil)
+	require.NoError(t, err)
+	require.Contains(t, text, "region")
+}
