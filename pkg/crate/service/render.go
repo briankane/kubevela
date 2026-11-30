@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"github.com/kubevela/pkg/util/singleton"
 	"k8s.io/apimachinery/pkg/util/validation"
 
@@ -438,11 +439,16 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 		refs = append(refs, placement.Component{Name: defName, Class: oam.PlacementHub})
 	}
 
+	var nsPolicies []interface{}
+	if placesElsewhere(place) {
+		comps, refs, nsPolicies = withNamespaces(parsed.Name, comps, refs)
+	}
 	extraPolicies, steps := placement.Assemble(refs, place, cratePlacementNames)
 	policies := []interface{}{crateStateKeepPolicy()}
 	for _, p := range extraPolicies {
 		policies = append(policies, p)
 	}
+	policies = append(policies, nsPolicies...)
 	stepList := make([]interface{}, len(steps))
 	for i, step := range steps {
 		stepList[i] = step
@@ -469,6 +475,92 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 		},
 		"spec": spec,
 	}, nil
+}
+
+// placesElsewhere reports whether place can put runtime objects on a cluster
+// other than the hub.
+func placesElsewhere(place *v1alpha1.Placement) bool {
+	if place == nil {
+		return false
+	}
+	if len(place.ClusterLabelSelector) > 0 {
+		return true
+	}
+	for _, c := range place.Clusters {
+		if c != pkgmulticluster.Local {
+			return true
+		}
+	}
+	return false
+}
+
+// withNamespaces adds a runtime tier creating the namespaces the runtime
+// objects go to, which a topology does not create on its clusters, and makes
+// each runtime tier that waits on nothing else wait on it. A namespace already
+// there is taken over or shared rather than refused, and none is deleted with
+// the crate: other things may live in it.
+func withNamespaces(crateName string, comps []interface{}, refs []placement.Component) ([]interface{}, []placement.Component, []interface{}) {
+	runtime := map[string]bool{}
+	for _, r := range refs {
+		if r.Class != oam.PlacementHub {
+			runtime[r.Name] = true
+		}
+	}
+	names := map[string]bool{}
+	shipped := map[string]bool{}
+	for _, c := range comps {
+		comp := c.(map[string]interface{})
+		if !runtime[comp["name"].(string)] {
+			continue
+		}
+		for _, o := range comp["properties"].(map[string]interface{})["objects"].([]interface{}) {
+			obj := o.(map[string]interface{})
+			meta, _ := obj["metadata"].(map[string]interface{})
+			if obj["kind"] == "Namespace" {
+				name, _ := meta["name"].(string)
+				shipped[name] = true
+				continue
+			}
+			if ns, _ := meta["namespace"].(string); ns != "" {
+				names[ns] = true
+			}
+		}
+	}
+	var list []string
+	for ns := range names {
+		if !shipped[ns] {
+			list = append(list, ns)
+		}
+	}
+	if len(list) == 0 {
+		return comps, refs, nil
+	}
+	sort.Strings(list)
+	objects := make([]interface{}, len(list))
+	for i, ns := range list {
+		objects[i] = map[string]interface{}{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]interface{}{"name": ns}}
+	}
+	tier := crateName + "-namespaces"
+	for _, c := range comps {
+		comp := c.(map[string]interface{})
+		if _, waits := comp["dependsOn"]; runtime[comp["name"].(string)] && !waits {
+			comp["dependsOn"] = []interface{}{tier}
+		}
+	}
+	comps = append([]interface{}{objectsTier(tier, objects, "")}, comps...)
+	refs = append([]placement.Component{{Name: tier, Class: oam.PlacementRuntime}}, refs...)
+	selector := func() map[string]interface{} {
+		return map[string]interface{}{"componentNames": []interface{}{tier}}
+	}
+	policies := []interface{}{
+		map[string]interface{}{"name": "crate-namespaces-take-over", "type": "take-over",
+			"properties": map[string]interface{}{"rules": []interface{}{map[string]interface{}{"selector": selector()}}}},
+		map[string]interface{}{"name": "crate-namespaces-shared", "type": v1alpha1.SharedResourcePolicyType,
+			"properties": map[string]interface{}{"rules": []interface{}{map[string]interface{}{"selector": selector()}}}},
+		map[string]interface{}{"name": "crate-namespaces-kept", "type": v1alpha1.GarbageCollectPolicyType,
+			"properties": map[string]interface{}{"rules": []interface{}{map[string]interface{}{"selector": selector(), "strategy": "never"}}}},
+	}
+	return comps, refs, policies
 }
 
 // crateStateKeepPolicyName names the apply-once policy every owned

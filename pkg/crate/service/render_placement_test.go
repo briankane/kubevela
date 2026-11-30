@@ -318,12 +318,13 @@ func TestRenderApplication_LineDefaultRuntimeYieldsToHubLabel(t *testing.T) {
 	app, err := RenderApplication(parsed, "", &v1alpha1.Placement{Clusters: []string{"spoke"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{
+		"store-namespaces",
 		"store-aux",
 		"store-v1-aux",
 		"store-v1-aux-hub",
 		"store-v1-defs",
 	}, componentNames(t, app))
-	require.Equal(t, []interface{}{"store-aux", "store-v1-aux"}, policyProp(t, app, "crate-runtime-override", "selector"))
+	require.Equal(t, []interface{}{"store-namespaces", "store-aux", "store-v1-aux"}, policyProp(t, app, "crate-runtime-override", "selector"))
 	require.Equal(t, []interface{}{"store-v1-aux-hub", "store-v1-defs"}, policyProp(t, app, "crate-hub-override", "selector"))
 	require.Equal(t, []interface{}{"spoke"}, policyProp(t, app, "crate-runtime", "clusters"))
 }
@@ -349,7 +350,7 @@ func TestRenderApplication_LineDefaultBeatsCrateDefault(t *testing.T) {
 	}
 	app, err := RenderApplication(parsed, "", &v1alpha1.Placement{Clusters: []string{"spoke"}})
 	require.NoError(t, err)
-	require.Equal(t, []interface{}{"store-aux", "store-v1-aux"}, policyProp(t, app, "crate-runtime-override", "selector"))
+	require.Equal(t, []interface{}{"store-namespaces", "store-aux", "store-v1-aux"}, policyProp(t, app, "crate-runtime-override", "selector"))
 	require.Equal(t, []interface{}{"store-v1-aux-hub", "store-v1-defs"}, policyProp(t, app, "crate-hub-override", "selector"))
 }
 
@@ -380,4 +381,49 @@ func policyProp(t *testing.T, app map[string]interface{}, policyName, key string
 	}
 	t.Fatalf("no policy %s", policyName)
 	return nil
+}
+
+// Placement on another cluster creates the namespaces the runtime objects go
+// to, since a topology does not create its target namespace. A namespace that
+// is already there is taken over or shared, and none is ever deleted.
+func TestRenderApplication_PlacementElsewhereCreatesTheNamespaces(t *testing.T) {
+	c := storeCrate(true)
+	other := placed("store-other", oam.PlacementRuntime)
+	other["metadata"].(map[string]interface{})["namespace"] = "other"
+	c.Auxiliary = append(c.Auxiliary, other)
+	app, err := RenderApplication(c, "shop", &v1alpha1.Placement{Clusters: []string{"spoke-a"}})
+	require.NoError(t, err)
+
+	var ns map[string]interface{}
+	for _, comp := range components(t, app) {
+		if comp["name"] == "store-namespaces" {
+			ns = comp
+		}
+	}
+	require.NotNil(t, ns, "components: %v", componentNames(t, app))
+	var names []string
+	for _, o := range ns["properties"].(map[string]interface{})["objects"].([]interface{}) {
+		obj := o.(map[string]interface{})
+		require.Equal(t, "Namespace", obj["kind"])
+		require.NotContains(t, obj["metadata"], "namespace")
+		names = append(names, obj["metadata"].(map[string]interface{})["name"].(string))
+	}
+	require.Equal(t, []string{"other", "shop"}, names)
+	require.Contains(t, policyProp(t, app, "crate-runtime-override", "selector"), "store-namespaces")
+	require.Equal(t, "store-namespaces", dependsOn(t, app, "store-aux"))
+	require.Equal(t, "store-aux", dependsOn(t, app, "store-v1-aux"), "a line's runtime tier still waits for the crate's")
+	selected := []interface{}{map[string]interface{}{"selector": map[string]interface{}{"componentNames": []interface{}{"store-namespaces"}}}}
+	require.Equal(t, selected, policyProp(t, app, "crate-namespaces-take-over", "rules"))
+	require.Equal(t, selected, policyProp(t, app, "crate-namespaces-shared", "rules"))
+	require.Equal(t, []interface{}{map[string]interface{}{"selector": map[string]interface{}{"componentNames": []interface{}{"store-namespaces"}}, "strategy": "never"}},
+		policyProp(t, app, "crate-namespaces-kept", "rules"))
+
+	for _, place := range []*v1alpha1.Placement{nil, {Clusters: []string{"local"}}} {
+		app, err := RenderApplication(storeCrate(true), "shop", place)
+		require.NoError(t, err)
+		require.NotContains(t, componentNames(t, app), "store-namespaces", "the hub has the namespace the crate installs into")
+	}
+	app, err = RenderApplication(storeCrate(true), "shop", &v1alpha1.Placement{ClusterLabelSelector: map[string]string{"tier": "edge"}})
+	require.NoError(t, err)
+	require.Contains(t, componentNames(t, app), "store-namespaces", "a selector can match clusters other than the hub")
 }
