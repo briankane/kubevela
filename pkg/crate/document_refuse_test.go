@@ -189,6 +189,8 @@ func TestDocumentDefinitionsCarryTheirDescription(t *testing.T) {
 	require.Equal(t, map[string]interface{}{"definition.oam.dev/description": "A note."},
 		annotations(func(spec map[string]any) { spec["description"] = "A note." }))
 	require.Empty(t, annotations(func(map[string]any) {}), "no description, no annotation")
+	require.Equal(t, map[string]interface{}{"definition.oam.dev/alias": "nt"},
+		annotations(func(spec map[string]any) { spec["alias"] = "nt" }), "an alias too")
 	require.Equal(t, map[string]interface{}{"definition.oam.dev/description": "By hand."},
 		annotations(func(spec map[string]any) {
 			spec["description"] = "A note."

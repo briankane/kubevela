@@ -32,7 +32,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/oam-dev/kubevela/pkg/crate/crategen"
-	"github.com/oam-dev/kubevela/pkg/definition"
 )
 
 // crateTrees are the crate trees in this repo, by path from here.
@@ -104,48 +103,11 @@ func memberType(obj map[string]interface{}) string {
 		"PolicyDefinition": "policy", "WorkflowStepDefinition": "workflow-step"}[kind]
 }
 
-// memberMeta is a definition's description, alias and user labels and
-// annotations, from a legacy object's metadata or a v2 one's header.
+// memberMeta is the labels and annotations a definition installs with,
+// legacy or v2.
 func memberMeta(obj map[string]interface{}) map[string]any {
-	out := map[string]any{}
-	if obj["kind"] == "Definition" {
-		spec, _ := obj["spec"].(map[string]interface{})
-		bs, _ := json.Marshal(spec["header"])
-		var h struct {
-			Description, Alias  string
-			Labels, Annotations map[string]string
-		}
-		_ = json.Unmarshal(bs, &h)
-		bare := func(m map[string]string) map[string]string {
-			got := map[string]string{}
-			for k, v := range m {
-				got[strings.TrimPrefix(k, definition.UserPrefix)] = v
-			}
-			return nonEmpty(got)
-		}
-		out["description"], out["alias"] = h.Description, h.Alias
-		out["labels"], out["annotations"] = bare(h.Labels), bare(h.Annotations)
-		return out
-	}
 	u := unstructured.Unstructured{Object: obj}
-	// A legacy header carries a user key without its prefix, and any other
-	// key naming oam.dev as it is.
-	user := func(m map[string]string) map[string]string {
-		got := map[string]string{}
-		for k, v := range m {
-			switch {
-			case k == definition.DescriptionKey || k == definition.AliasKey:
-			case strings.HasPrefix(k, definition.UserPrefix):
-				got[strings.TrimPrefix(k, definition.UserPrefix)] = v
-			case strings.Contains(k, "oam.dev"):
-				got[k] = v
-			}
-		}
-		return nonEmpty(got)
-	}
-	out["description"], out["alias"] = u.GetAnnotations()[definition.DescriptionKey], u.GetAnnotations()[definition.AliasKey]
-	out["labels"], out["annotations"] = user(u.GetLabels()), user(u.GetAnnotations())
-	return out
+	return map[string]any{"labels": nonEmpty(u.GetLabels()), "annotations": nonEmpty(u.GetAnnotations())}
 }
 
 func nonEmpty(m map[string]string) map[string]string {
@@ -228,10 +190,9 @@ func firstLine(s string) string {
 	return regexp.MustCompile(`gen\d+|v\d\w*|\d+`).ReplaceAllString(s, "#")
 }
 
-// A YAML definition carries the metadata a CUE one can: its description,
-// alias, user keys, and any key naming oam.dev. Only the rest is dropped,
-// with a warning.
-func TestYAMLDefinitionCarriesOAMMetadata(t *testing.T) {
+// A YAML definition carries its metadata whole: the labels and annotations
+// are the object's, whatever their keys.
+func TestYAMLDefinitionCarriesItsMetadata(t *testing.T) {
 	dir := t.TempDir()
 	for p, s := range map[string]string{
 		"_crate.cue":      "crate: \"kit\"\nversion: \"1.0.0\"\n",
@@ -262,14 +223,16 @@ spec:
 	}
 	doc, warnings, err := TreeDocument(os.DirFS(dir))
 	require.NoError(t, err)
-	require.Len(t, warnings, 2)
-	require.Contains(t, warnings[0], "annotation cloud-resource/identifier is not carried")
-	require.Contains(t, warnings[1], "label type is not carried")
+	require.Empty(t, warnings)
 	c, err := ReadDocument(doc)
 	require.NoError(t, err)
 	meta := memberMeta(c.Lines["v1"].Definitions[0])
-	require.Equal(t, map[string]string{"definition.oam.dev/redispatch-on-workflow-run": "true"}, meta["annotations"])
-	require.Equal(t, map[string]string{"ui-hidden": "true"}, meta["labels"])
+	require.Equal(t, map[string]string{
+		"definition.oam.dev/description":                "A w.",
+		"definition.oam.dev/redispatch-on-workflow-run": "true",
+		"cloud-resource/identifier":                     "id",
+	}, meta["annotations"])
+	require.Equal(t, map[string]string{"custom.definition.oam.dev/ui-hidden": "true", "type": "terraform"}, meta["labels"])
 }
 
 // An object's numbers are kept as written: an integer past what a float
@@ -297,4 +260,50 @@ func TestTreeObjectsKeepTheirNumbers(t *testing.T) {
 		require.Equal(t, int64(9223372036854775807), spec["max"])
 		require.Equal(t, 0.5, spec["half"])
 	}
+}
+
+// A tree's definitions install with the same labels and annotations from its
+// document as from the tree: a CUE header's own keys under the user prefix, as
+// the legacy reader puts them, and a YAML definition's verbatim, since they
+// are the object's.
+func TestTreeDocumentDefinitionsKeepTheTreesMetadata(t *testing.T) {
+	dir := t.TempDir()
+	for p, s := range map[string]string{
+		"_crate.cue":      "crate: \"m\"\nversion: \"1.0.0\"\n",
+		"v1/_version.cue": "apiVersion: \"v1\"\n",
+		"v1/definitions/thing.cue": `"thing": {
+	type: "component"
+	description: "A thing."
+	labels: {"ui-hidden": "true", "custom.definition.oam.dev/team": "a"}
+	annotations: {"addon.oam.dev/ignore-without-component": "x", "plain": "y"}
+	attributes: workload: type: "autodetects.core.oam.dev"
+}
+template: {
+	output: {apiVersion: "v1", kind: "ConfigMap", data: x: parameter.x}
+	parameter: x: *"d" | string
+}
+`,
+		"v1/definitions/tf.yaml": "apiVersion: core.oam.dev/v1beta1\nkind: ComponentDefinition\nmetadata:\n  name: tf\n  annotations:\n    definition.oam.dev/description: Terraform.\n    cloud-resource/identifier: database_id\n    definition.oam.dev/verified: \"true\"\n  labels:\n    type: terraform\nspec:\n  workload:\n    type: autodetects.core.oam.dev\n  schematic:\n    cue:\n      template: |\n        output: {apiVersion: \"v1\", kind: \"ConfigMap\", data: x: parameter.x}\n        parameter: x: *\"d\" | string\n",
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, p), []byte(s), 0o600))
+	}
+	meta := func(defs []map[string]interface{}) map[string]interface{} {
+		out := map[string]interface{}{}
+		for _, d := range defs {
+			m := d["metadata"].(map[string]interface{})
+			out[m["name"].(string)] = map[string]interface{}{"labels": m["labels"], "annotations": m["annotations"]}
+		}
+		return out
+	}
+	tree, err := ParseCrateDir(dir)
+	require.NoError(t, err)
+	doc, warnings, err := TreeDocument(os.DirFS(dir))
+	require.NoError(t, err)
+	require.Empty(t, warnings)
+	fromDoc, err := ReadDocument(doc)
+	require.NoError(t, err)
+	want := meta(tree.Lines["v1"].Definitions)
+	require.Equal(t, map[string]interface{}{"type": "terraform"}, want["tf"].(map[string]interface{})["labels"], "the tree keeps a YAML definition's labels")
+	require.Equal(t, want, meta(fromDoc.Lines["v1"].Definitions))
 }

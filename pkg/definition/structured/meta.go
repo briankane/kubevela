@@ -24,11 +24,12 @@ import (
 )
 
 // Metadata is the labels and annotations a Definition of spec carries: the
-// header's own, and its description as the annotation the CLI and VelaUX
-// read, unless the header sets that annotation itself.
+// header's own, and its description and alias as the annotations the CLI and
+// VelaUX read, unless the header sets those annotations itself.
 func Metadata(spec *v2alpha1.DefinitionSpec) (labels, annotations map[string]string, err error) {
 	var head struct {
 		Description string            `json:"description"`
+		Alias       string            `json:"alias"`
 		Labels      map[string]string `json:"labels"`
 		Annotations map[string]string `json:"annotations"`
 	}
@@ -37,11 +38,14 @@ func Metadata(spec *v2alpha1.DefinitionSpec) (labels, annotations map[string]str
 			return nil, nil, fmt.Errorf("definition %s header: %w", spec.Name, err)
 		}
 	}
-	if _, set := head.Annotations[descriptionAnnotation]; head.Description != "" && !set {
+	for key, value := range map[string]string{descriptionAnnotation: head.Description, aliasAnnotation: head.Alias} {
+		if _, set := head.Annotations[key]; value == "" || set {
+			continue
+		}
 		if head.Annotations == nil {
 			head.Annotations = map[string]string{}
 		}
-		head.Annotations[descriptionAnnotation] = head.Description
+		head.Annotations[key] = value
 	}
 	return head.Labels, head.Annotations, nil
 }

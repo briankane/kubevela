@@ -96,11 +96,16 @@ func treeDefinitions(fsys fs.FS, dir string, warnings *[]string) ([]json.RawMess
 		if err != nil {
 			return nil, err
 		}
-		src, err := legacySource(path.Join(dir, n), data, warnings)
+		src, meta, err := legacySource(path.Join(dir, n), data)
 		if err != nil {
 			return nil, fmt.Errorf("definition %s: %w", n, err)
 		}
-		v2, err := structured.FromLegacy(src)
+		var v2 string
+		if meta != nil {
+			v2, err = structured.FromLegacyObject(src, *meta)
+		} else {
+			v2, err = structured.FromLegacy(src)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("definition %s: %w", n, err)
 		}
@@ -114,42 +119,19 @@ func treeDefinitions(fsys fs.FS, dir string, warnings *[]string) ([]json.RawMess
 }
 
 // legacySource is a definition file as legacy CUE: a .cue file as it is, a
-// YAML object as CUE writes it.
-func legacySource(file string, data []byte, warnings *[]string) (string, error) {
+// YAML object as CUE writes it, with the object's own metadata beside it.
+func legacySource(file string, data []byte) (string, *structured.ObjectMeta, error) {
 	if strings.HasSuffix(file, ".cue") {
-		return string(data), nil
+		return string(data), nil, nil
 	}
 	obj, err := unmarshalYAML(data)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	def := &definition.Definition{Unstructured: unstructured.Unstructured{Object: obj}}
-	carried := func(what string, kv map[string]string) map[string]string {
-		out := map[string]string{}
-		for _, k := range sortedKeys(kv) {
-			switch {
-			case k == definition.DescriptionKey || k == definition.AliasKey || strings.HasPrefix(k, definition.UserPrefix):
-				out[k] = kv[k]
-			case strings.Contains(k, "oam.dev"):
-				// The legacy header holds a key naming oam.dev as it is, and
-				// ToCUEString writes a user key into it without its prefix.
-				out[definition.UserPrefix+k] = kv[k]
-			default:
-				*warnings = append(*warnings, fmt.Sprintf("%s: %s %s is not carried: a definition carries its description, alias, %s keys and keys naming oam.dev", file, what, k, definition.UserPrefix))
-			}
-		}
-		return out
-	}
-	def.SetAnnotations(carried("annotation", def.GetAnnotations()))
-	def.SetLabels(carried("label", def.GetLabels()))
-	return def.ToCUEString()
-}
-
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	meta := &structured.ObjectMeta{Labels: def.GetLabels(), Annotations: def.GetAnnotations()}
+	def.SetLabels(nil)
+	def.SetAnnotations(nil)
+	src, err := def.ToCUEString()
+	return src, meta, err
 }

@@ -36,7 +36,41 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 )
 
-const descriptionAnnotation = "definition.oam.dev/description"
+const (
+	descriptionAnnotation = "definition.oam.dev/description"
+	aliasAnnotation       = "definition.oam.dev/alias"
+	// userPrefix is what the legacy reader puts before a header key that
+	// does not name oam.dev.
+	userPrefix = "custom.definition.oam.dev/"
+)
+
+// userPrefixed is a header's labels or annotations as the legacy reader
+// installs them.
+func userPrefixed(v any) map[string]any {
+	in, _ := v.(map[string]any)
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(in))
+	for k, val := range in {
+		if !strings.Contains(k, "oam.dev") {
+			k = userPrefix + k
+		}
+		out[k] = val
+	}
+	return out
+}
+
+func anyMap(in map[string]string) map[string]any {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
 
 // FromLegacy writes a legacy X-Definition, its header and template as CUE,
 // as a vela/definition file meaning the same: the same header, parameters
@@ -45,10 +79,23 @@ const descriptionAnnotation = "definition.oam.dev/description"
 // what.
 func FromLegacy(src string) (out string, err error) {
 	defer cuePanic(&err)
-	return fromLegacy(src)
+	return fromLegacy(src, nil)
 }
 
-func fromLegacy(src string) (string, error) {
+// ObjectMeta is a legacy definition object's own labels and annotations.
+type ObjectMeta struct {
+	Labels, Annotations map[string]string
+}
+
+// FromLegacyObject is FromLegacy for a definition read as an object, such as
+// a YAML file: meta is the object's, and the converted header carries it
+// verbatim, since a legacy CUE header cannot hold a key without oam.dev in it.
+func FromLegacyObject(src string, meta ObjectMeta) (out string, err error) {
+	defer cuePanic(&err)
+	return fromLegacy(src, &meta)
+}
+
+func fromLegacy(src string, meta *ObjectMeta) (string, error) {
 	// A legacy definition runs upgraded to the CUE this KubeVela evaluates
 	// with; it converts as it runs.
 	upgraded, err := upgrade.Upgrade(src)
@@ -59,7 +106,7 @@ func fromLegacy(src string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	c := &legacyConverter{imports: map[string]*ast.ImportSpec{}}
+	c := &legacyConverter{imports: map[string]*ast.ImportSpec{}, meta: meta}
 	var name string
 	var header *ast.Field
 	var tmpl *ast.StructLit
@@ -103,6 +150,8 @@ func fromLegacy(src string) (string, error) {
 }
 
 type legacyConverter struct {
+	// meta is the object's metadata, verbatim, when it was read as one.
+	meta  *ObjectMeta
 	name  string
 	role  string
 	m     *roleMapping // where the role's fields sit in the legacy form
@@ -234,6 +283,14 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 	body := &ast.StructLit{}
 	add := func(label string, v ast.Expr) {
 		body.Elts = append(body.Elts, &ast.Field{Label: ast.NewIdent(label), Value: v})
+	}
+	// A header's labels and annotations are the installed object's as the
+	// legacy reader writes them: a key naming oam.dev as it is, any other
+	// under the user prefix. An object's own are its own.
+	if c.meta != nil {
+		header["labels"], header["annotations"] = anyMap(c.meta.Labels), anyMap(c.meta.Annotations)
+	} else {
+		header["labels"], header["annotations"] = userPrefixed(header["labels"]), userPrefixed(header["annotations"])
 	}
 	// The description is written as its annotation, which a header may set
 	// directly instead.
