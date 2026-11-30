@@ -286,7 +286,7 @@ func (h *Installer) applyNewDefinitionsAhead(app *v1beta1.Application, defs []*u
 // Application that was never created, and returns how many it deleted.
 func removeUnownedPending(ctx context.Context, cli client.Client, appName string) (int, error) {
 	var removed int
-	for _, kind := range []string{"ComponentDefinition", "TraitDefinition", "PolicyDefinition", "WorkflowStepDefinition"} {
+	for _, kind := range []string{"ComponentDefinition", "TraitDefinition", "PolicyDefinition", "WorkflowStepDefinition", "SourceDefinition"} {
 		list := &unstructured.UnstructuredList{}
 		list.SetAPIVersion(v1beta1.SchemeGroupVersion.String())
 		list.SetKind(kind + "List")

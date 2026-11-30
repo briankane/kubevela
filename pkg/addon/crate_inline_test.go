@@ -29,8 +29,10 @@ import (
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
 
 	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	craterender "github.com/oam-dev/kubevela/pkg/crate/service"
+	"github.com/oam-dev/kubevela/pkg/definition/cachekey"
 	"github.com/oam-dev/kubevela/pkg/features"
 )
 
@@ -335,4 +337,56 @@ func TestMixedAddonRendersBothInlineAndImportedCrates(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, inlineComps, 1)
 	assert.Equal(t, "aws-s3", inlineComps[0].Name)
+}
+
+// An inline crate may ship a source: it installs under its crate identity with
+// a cache key generated for that name, even when its YAML carries none.
+func TestRenderInlineCrateComponentsInstallsASource(t *testing.T) {
+	files := map[string]string{
+		"crates/kit/_crate.cue":      "crate: \"kit\"\nversion: \"0.1.0\"",
+		"crates/kit/v1/_version.cue": `apiVersion: "v1"`,
+		"crates/kit/v1/definitions/lookup.yaml": `apiVersion: core.oam.dev/v1beta1
+kind: SourceDefinition
+metadata:
+  name: lookup
+spec:
+  schematic:
+    cue:
+      template: |
+        schema: value: string
+        storage: storageTTL: "5m"
+        parameter: name: string
+        output: value: parameter.name
+`,
+	}
+	pkg := &InstallPackage{Meta: Meta{Name: "example"}}
+	require.NoError(t, readInlineCratesDir(pkg, mapFileReader{files: files}, itemsFor(files), ""))
+	comps, err := RenderInlineCrateComponents(pkg, nil, nil, "", nil, nil)
+	require.NoError(t, err)
+	require.Len(t, comps, 1)
+
+	var props struct {
+		Objects []v1beta1.Application `json:"objects"`
+	}
+	require.NoError(t, json.Unmarshal(comps[0].Properties.Raw, &props))
+	require.Len(t, props.Objects, 1)
+	var source *v1beta1.SourceDefinition
+	for _, c := range props.Objects[0].Spec.Components {
+		var objs struct {
+			Objects []json.RawMessage `json:"objects"`
+		}
+		require.NoError(t, json.Unmarshal(c.Properties.Raw, &objs))
+		for _, raw := range objs.Objects {
+			sd := &v1beta1.SourceDefinition{}
+			require.NoError(t, json.Unmarshal(raw, sd))
+			if sd.Kind == v1beta1.SourceDefinitionKind {
+				source = sd
+			}
+		}
+	}
+	require.NotNil(t, source, "the defs tier carries the source")
+	assert.Equal(t, "kit-v1-lookup", source.Name)
+	assert.Equal(t, "kit", source.Spec.Crate)
+	assert.Equal(t, "v1", source.Spec.APIVersion)
+	require.NoError(t, cachekey.Verify(source.Name, source.Spec.Schematic.CUE.Template, source.Annotations[cachekey.RulesAnnotation]))
 }

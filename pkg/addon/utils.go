@@ -46,16 +46,18 @@ const (
 	traitDefAnnotation        = "addon.oam.dev/traitDefinitions"
 	workflowStepDefAnnotation = "addon.oam.dev/workflowStepDefinitions"
 	policyDefAnnotation       = "addon.oam.dev/policyDefinitions"
+	sourceDefAnnotation       = "addon.oam.dev/sourceDefinitions"
 	defKeytemplate            = "addon-%s-%s"
 	compMapKey                = "comp"
 	traitMapKey               = "trait"
 	wfStepMapKey              = "wfStep"
 	policyMapKey              = "policy"
+	sourceMapKey              = "source"
 )
 
 // parse addon's created x-defs in addon-app's annotation, this will be used to check whether app still using it while disabling.
 func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Application) error {
-	var comps, traits, workflowSteps, policies []string
+	var comps, traits, workflowSteps, policies, sources []string
 	for _, def := range defs {
 		if !checkBondComponentExist(*def, *app) {
 			// if the definition binding a component, and the component not exist, skip recording.
@@ -70,6 +72,8 @@ func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Appl
 			workflowSteps = append(workflowSteps, def.GetName())
 		case v1beta1.PolicyDefinitionKind:
 			policies = append(policies, def.GetName())
+		case v1beta1.SourceDefinitionKind:
+			sources = append(sources, def.GetName())
 		default:
 			return fmt.Errorf("cannot handle definition types %s, name %s", def.GetObjectKind().GroupVersionKind().Kind, def.GetName())
 		}
@@ -85,6 +89,9 @@ func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Appl
 	}
 	if len(policies) != 0 {
 		app.SetAnnotations(util.MergeMapOverrideWithDst(app.GetAnnotations(), map[string]string{policyDefAnnotation: strings.Join(policies, ",")}))
+	}
+	if len(sources) != 0 {
+		app.SetAnnotations(util.MergeMapOverrideWithDst(app.GetAnnotations(), map[string]string{sourceDefAnnotation: strings.Join(sources, ",")}))
 	}
 	return nil
 }
@@ -103,7 +110,7 @@ func checkAddonHasBeenUsed(ctx context.Context, k8sClient client.Client, name st
 	createdDefs := make(map[string]bool)
 	for key, defNames := range addonApp.GetAnnotations() {
 		switch key {
-		case compDefAnnotation, traitDefAnnotation, workflowStepDefAnnotation, policyDefAnnotation:
+		case compDefAnnotation, traitDefAnnotation, workflowStepDefAnnotation, policyDefAnnotation, sourceDefAnnotation:
 			merge2DefMap(key, defNames, createdDefs)
 		}
 	}
@@ -148,6 +155,13 @@ CHECKNEXT:
 				}
 			}
 		}
+
+		for _, src := range app.Spec.Sources {
+			if createdDefs[fmt.Sprintf(defKeytemplate, sourceMapKey, src.Type)] {
+				res = append(res, app)
+				continue CHECKNEXT
+			}
+		}
 	}
 	return res, nil
 }
@@ -166,6 +180,8 @@ func merge2DefMap(defType string, defNames string, defMap map[string]bool) {
 			defMap[fmt.Sprintf(template, wfStepMapKey, defName)] = true
 		case policyDefAnnotation:
 			defMap[fmt.Sprintf(template, policyMapKey, defName)] = true
+		case sourceDefAnnotation:
+			defMap[fmt.Sprintf(template, sourceMapKey, defName)] = true
 		}
 	}
 }
