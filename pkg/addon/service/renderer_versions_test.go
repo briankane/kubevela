@@ -220,6 +220,7 @@ func TestRenderAddonSeesTheHub(t *testing.T) {
 	annotations := (&unstructured.Unstructured{Object: res.Application}).GetAnnotations()
 	assert.Equal(t, "1.12.0", annotations["vela"])
 	assert.Equal(t, fmt.Sprint(utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableAddonComponent)), annotations["gate"], "vela-core's own feature gates")
+	assert.Contains(t, annotations[oam.AnnotationAddonRenderedWith], `"kubernetesVersion":"v1.31.0","velaVersion":"v1.12.0"`, "the facts are recorded")
 
 	minor = 30
 	now = now.Add(hubFactsTTL)

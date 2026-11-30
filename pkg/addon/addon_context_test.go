@@ -142,6 +142,10 @@ func TestICEnableRendersWithTheHub(t *testing.T) {
 	require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: "addon-kit"}, app))
 	require.Len(t, app.Spec.Components, 1)
 	assert.Equal(t, "1.12.0", app.Annotations["vela"])
+	facts, err := ReadRenderedFacts(app)
+	require.NoError(t, err)
+	assert.Equal(t, &RenderedFacts{Namespace: velatypes.DefaultKubeVelaNS, KubernetesVersion: "v1.31.2", VelaVersion: "v1.12.0",
+		FeatureGates: map[string]bool{"EnableCrateComponent": true, "EnableGlobalPolicies": false}}, facts, "recorded on the Application")
 }
 
 func TestICCLIHubListsThePublishedGates(t *testing.T) {
