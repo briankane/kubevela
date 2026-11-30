@@ -28,6 +28,7 @@ package condition
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -37,6 +38,7 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/cuecontext"
+	cueerrors "cuelang.org/go/cue/errors"
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
@@ -571,6 +573,39 @@ func declared(schema cue.Value, path []string) bool {
 	return true
 }
 
+// DescribeParameterError reads an error from validating parameters against
+// their schema as one clause per parameter, such as `parameter installWith:
+// conflicting values "vela" and "helm"`, leaving out CUE's disjunction
+// summaries.
+func DescribeParameterError(err error) string {
+	var order []string
+	msgs := map[string][]string{}
+	for _, e := range cueerrors.Errors(err) {
+		path := e.Path()
+		if len(path) > 0 && path[0] == RootParameter {
+			path = path[1:]
+		}
+		key := strings.Join(path, ".")
+		format, args := e.Msg()
+		msg := fmt.Sprintf(format, args...)
+		if strings.HasSuffix(msg, "errors in empty disjunction:") {
+			continue
+		}
+		if _, seen := msgs[key]; !seen {
+			order = append(order, key)
+		}
+		msgs[key] = append(msgs[key], msg)
+	}
+	if len(order) == 0 {
+		return "parameter: " + err.Error()
+	}
+	clauses := make([]string, 0, len(order))
+	for _, k := range order {
+		clauses = append(clauses, "parameter "+k+": "+strings.Join(msgs[k], "; "))
+	}
+	return strings.Join(clauses, ". ")
+}
+
 // withDefaults returns values over the schema's defaults: every field the
 // values or a default make concrete. A value the schema refuses is an error.
 func withDefaults(schema *cue.Value, values map[string]any) (map[string]any, error) {
@@ -582,7 +617,7 @@ func withDefaults(schema *cue.Value, values map[string]any) (map[string]any, err
 	}
 	u := schema.Unify(schema.Context().Encode(values))
 	if err := u.Validate(); err != nil {
-		return nil, fmt.Errorf("parameter: %w", err)
+		return nil, errors.New(DescribeParameterError(err))
 	}
 	out, _ := concrete(u).(map[string]any)
 	if out == nil {
