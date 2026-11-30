@@ -375,7 +375,7 @@ func (p *Parser) parsePoliciesFromRevision(ctx context.Context, af *Appfile) (er
 	}
 	for _, policy := range af.Policies {
 		if af.AppRevision != nil && af.AppRevision.Spec.PolicyDefinitions != nil {
-			if policyDef, ok := af.AppRevision.Spec.PolicyDefinitions[policy.Type]; ok {
+			if policyDef, ok := revisionPolicyDefinition(af.AppRevision, policy.Type); ok {
 				// Skip non-default policies - processed elsewhere
 				if policyDef.Spec.Scope != v1beta1.DefaultScope {
 					continue
@@ -469,7 +469,7 @@ func (p *Parser) parsePolicies(ctx context.Context, af *Appfile) (err error) {
 func (p *Parser) isApplicationScopedPolicy(ctx context.Context, policyType string, annotations map[string]string) bool {
 	policyDef := &v1beta1.PolicyDefinition{}
 
-	err := util.GetCapabilityDefinition(ctx, p.client, policyDef, policyType, annotations)
+	err := GetTypeDefinition(ctx, p.client, policyDef, policyType, types.TypePolicy, annotations)
 	if err != nil {
 		// If not found or error, assume DefaultScope (safe default - include the policy)
 		return false
@@ -596,17 +596,8 @@ func (p *Parser) fetchAndSetWorkflowStepDefinition(ctx context.Context, af *Appf
 // getWorkflowStepDefinition reads the step definition a step type names,
 // resolving a crate reference as LoadTemplate does for other definitions.
 func (p *Parser) getWorkflowStepDefinition(ctx context.Context, stepType string, annotations map[string]string) (*v1beta1.WorkflowStepDefinition, error) {
-	resolved, err := ResolveCrateType(ctx, p.client, stepType, types.TypeWorkflowStep)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get workflow step definition %s", stepType)
-	}
 	def := &v1beta1.WorkflowStepDefinition{}
-	if err := util.GetCapabilityDefinition(ctx, p.client, def, resolved, annotations); err != nil {
-		if kerrors.IsNotFound(err) {
-			if missing := missingCrateDefinition(ctx, p.client, stepType, types.TypeWorkflowStep); missing != nil {
-				err = missing
-			}
-		}
+	if err := GetTypeDefinition(ctx, p.client, def, stepType, types.TypeWorkflowStep, annotations); err != nil {
 		return nil, errors.Wrapf(err, "failed to get workflow step definition %s", stepType)
 	}
 	return def, nil
