@@ -30,6 +30,7 @@ import (
 	"sync"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
 	"github.com/kubevela/pkg/cue/cuex"
 	ginkgotypes "github.com/onsi/ginkgo/v2/types"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -157,6 +158,9 @@ type Case struct {
 	Addon      string
 	AddonAPIs  map[string]bool
 	AddonFacts *AddonFacts
+	// failure fails the case without running it, for a case generated from
+	// something it cannot run, such as a scenario without an example.
+	failure string
 	// Resources are the objects a step or source case creates before the
 	// definition runs, and CRDs the CRD paths it installs.
 	Resources []map[string]any
@@ -182,7 +186,11 @@ func Load(path string) ([]*Suite, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(files) == 0 {
+	addons, err := conditionalAddonDirs(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 && len(addons) == 0 {
 		return nil, fmt.Errorf("no *%s files under %s", utils.CUETestFileSuffix, path)
 	}
 	l := &loader{subjects: map[string]Subject{}}
@@ -197,7 +205,106 @@ func Load(path string) ([]*Suite, error) {
 		}
 		suites = append(suites, s)
 	}
+	for _, s := range suites {
+		for _, c := range s.Cases {
+			if c.Test == TestAddonRender {
+				addons = append(addons, c.Addon)
+			}
+		}
+	}
+	for _, s := range scenarioSuites(addons) {
+		for _, c := range s.Cases {
+			c.Path = path
+		}
+		suites = append(suites, s)
+	}
 	return suites, nil
+}
+
+// conditionalAddonDirs are the addons under path with a metadata.cue.
+func conditionalAddonDirs(path string) ([]string, error) {
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return nil, err
+	}
+	var dirs []string
+	err := filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != addon.MetadataCUEFileName {
+			return err
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(p), addon.MetadataFileName)); err == nil {
+			abs, err := filepath.Abs(filepath.Dir(p))
+			if err != nil {
+				return err
+			}
+			dirs = append(dirs, abs)
+		}
+		return nil
+	})
+	return dirs, err
+}
+
+// scenarioSuites are a suite for each conditional addon in dirs: a case for
+// each scenario, rendering the addon with the scenario's example and
+// expecting the scenario to hold.
+func scenarioSuites(dirs []string) []*Suite {
+	seen := map[string]bool{}
+	var out []*Suite
+	for _, dir := range dirs {
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		if _, err := os.Stat(filepath.Join(dir, addon.MetadataCUEFileName)); err != nil {
+			continue
+		}
+		s := &Suite{File: filepath.Join(dir, addon.MetadataCUEFileName)}
+		pkg, err := addon.LoadLocalInstallPackage(filepath.Base(dir), dir)
+		if err != nil {
+			s.Err = err
+			out = append(out, s)
+			continue
+		}
+		if pkg.Conditions == nil {
+			continue
+		}
+		for _, name := range sortedKeys(pkg.Conditions.Scenarios) {
+			c, err := scenarioCase(s.File, dir, pkg, name)
+			if err != nil {
+				s.Err = err
+				break
+			}
+			c.suite = s
+			s.Cases = append(s.Cases, c)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func scenarioCase(file, dir string, pkg *addon.InstallPackage, name string) (*Case, error) {
+	expect := cuecontext.New().CompileString(fmt.Sprintf("plan: scenarios: %q: true", name))
+	if err := expect.Err(); err != nil {
+		return nil, err
+	}
+	c := &Case{
+		Name:    "scenario " + name + " holds under its example",
+		Test:    TestAddonRender,
+		File:    file,
+		Subject: Subject{Kind: KindAddon, Name: or(pkg.Name, filepath.Base(dir))},
+		Expect:  expect,
+		Addon:   dir,
+	}
+	if ex := pkg.Conditions.Scenarios[name].Example; ex != nil {
+		c.Input.Parameter, c.AddonAPIs = ex.Parameter, ex.APIs
+	} else {
+		c.failure = "scenarios." + name + ": example is required: a parameter set under which the scenario holds"
+	}
+	labels, err := caseLabels(c, nil, []string{"scenario"})
+	if err != nil {
+		return nil, err
+	}
+	c.Labels = labels
+	return c, nil
 }
 
 type loader struct {
@@ -954,6 +1061,9 @@ func (c *Case) result() (map[string]any, error) {
 			"context": rendered.Context,
 			"calls":   callsResult(rendered.Calls),
 		}, nil
+	}
+	if c.failure != "" {
+		return nil, caseFailure(c.failure)
 	}
 	if c.Test == TestAddonRender {
 		rendered, err := RenderAddonWith(c.Addon, AddonInput{Parameter: c.Input.Parameter, APIs: c.AddonAPIs, Facts: c.AddonFacts})

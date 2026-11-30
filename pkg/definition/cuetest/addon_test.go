@@ -130,3 +130,64 @@ func TestAddonCaseAPIsMustBeDeclared(t *testing.T) {
 	_, err = RenderAddonWith("testdata/addons/shop", AddonInput{APIs: map[string]bool{"mesh": true}})
 	require.ErrorContains(t, err, "apis.mesh is not declared in system.apis")
 }
+
+func TestEveryScenarioIsCheckedUnderItsExample(t *testing.T) {
+	suites, err := Load("testdata/addons/kit")
+	require.NoError(t, err)
+	var scenario *Suite
+	for _, s := range suites {
+		require.NoError(t, s.Err, s.File)
+		if filepath.Base(s.File) == "metadata.cue" {
+			scenario = s
+		}
+	}
+	require.NotNil(t, scenario, "the addon's scenarios are a suite of their own")
+	var names []string
+	for _, c := range scenario.Cases {
+		names = append(names, c.Name)
+		require.Contains(t, c.Labels, "scenario")
+		require.Empty(t, c.Run(), c.Name)
+	}
+	require.Equal(t, []string{
+		"scenario extras holds under its example",
+		"scenario gadgets holds under its example",
+		"scenario no-gateway holds under its example",
+	}, names)
+}
+
+func TestAScenarioThatFailsItsExample(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "metadata.yaml", "name: odd\nversion: 1.0.0\n")
+	write(t, dir, "parameter.cue", "parameter: {extras: *false | bool, mode: *\"a\" | \"b\"}\n")
+	write(t, dir, "metadata.cue", `scenarios: {
+	wrong: {when: parameter.extras, example: parameter: extras: false}
+	bare: {when: parameter.mode == "b"}
+	fine: {when: parameter.mode == "b", example: parameter: mode: "b"}
+}
+`)
+	suites, err := Load(dir)
+	require.NoError(t, err, "an addon with no test files is still checked")
+	require.Len(t, suites, 1)
+	require.NoError(t, suites[0].Err)
+	got := map[string][]string{}
+	for _, c := range suites[0].Cases {
+		got[c.Name] = c.Run()
+	}
+	require.Empty(t, got["scenario fine holds under its example"])
+	require.Len(t, got["scenario wrong holds under its example"], 1)
+	require.Contains(t, got["scenario wrong holds under its example"][0], "plan.scenarios.wrong")
+	require.Equal(t, []string{"scenarios.bare: example is required: a parameter set under which the scenario holds"}, got["scenario bare holds under its example"])
+}
+
+func TestAddonNamedByACaseOutsideThePathIsChecked(t *testing.T) {
+	dir := t.TempDir()
+	abs, err := filepath.Abs("testdata/addons/kit")
+	require.NoError(t, err)
+	rel, err := filepath.Rel(dir, abs)
+	require.NoError(t, err)
+	write(t, dir, "a_test.cue", "import \"vela/test\"\nx: test.#AddonRender & {addon: \""+filepath.ToSlash(rel)+"\", expect: {}}")
+	suites, err := Load(dir)
+	require.NoError(t, err)
+	require.Len(t, suites, 2)
+	require.Len(t, suites[1].Cases, 3)
+}
