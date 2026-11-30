@@ -51,9 +51,9 @@ func TestRenderCrateInstallsWhatTheControllerWould(t *testing.T) {
 	require.Equal(t, map[string]bool{"v1": true, "v2": true}, rendered.Lines)
 	require.Equal(t, []string{"SourceDefinition", "TraitDefinition", "WorkflowStepDefinition"}, sortedKeys(rendered.Definitions))
 	require.Equal(t, []string{"toolkit-v1-gadget", "toolkit-v2-gadget"}, sortedKeys(rendered.Definitions["TraitDefinition"]))
-	settings := rendered.Objects["ConfigMap"]["toolkit-settings"]
-	require.Equal(t, "runtime", settings.Placement)
+	settings := rendered.Objects["runtime"]["ConfigMap"]["toolkit-settings"]
 	require.Equal(t, "v2", settings.Line)
+	require.NotContains(t, rendered.Objects, "hub")
 }
 
 func TestRenderCrateRefusesUnmetRequirementsAsAnInstallDoes(t *testing.T) {
@@ -335,4 +335,49 @@ template: {
 	write(t, filepath.Dir(dir), "traits/app.cue", string(src))
 	s := loadOne(t, filepath.Join(dir, "tests", "badge_test.cue"))
 	require.Empty(t, s.Cases[0].Run())
+}
+
+// sharedCrate writes a crate shipping a ConfigMap named shared from the
+// crate's auxiliary/ and from line v1's, each with the placement given.
+func sharedCrate(t *testing.T, crateLevel, line string) string {
+	t.Helper()
+	dir := t.TempDir()
+	object := func(placement, from string) string {
+		return "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: shared\n  annotations:\n    resource.oam.dev/placement: " +
+			placement + "\ndata:\n  from: " + from + "\n"
+	}
+	write(t, dir, "_crate.cue", "crate: \"mini\"\nversion: \"1.0.0\"\n")
+	write(t, dir, "auxiliary/shared.yaml", object(crateLevel, "crate"))
+	write(t, dir, "v1/_version.cue", "apiVersion: \"v1\"\n")
+	write(t, dir, "v1/auxiliary/shared.yaml", object(line, "line"))
+	write(t, dir, "v1/definitions/tag.cue", "tag: {type: \"trait\", attributes: appliesToWorkloads: [\"*\"]}\ntemplate: {patch: {}, parameter: {}}\n")
+	return dir
+}
+
+func TestCrateObjectsAreKeyedByPlacement(t *testing.T) {
+	dir := sharedCrate(t, "hub", "runtime")
+	write(t, dir, "mini_test.cue", `import "vela/test"
+"the same ConfigMap goes to the hub and the runtime clusters": test.#CrateRender & {
+	crate: "."
+	expect: objects: {
+		hub: ConfigMap: shared: {line?: _|_, object: data: from: "crate"}
+		runtime: ConfigMap: shared: {line: "v1", object: data: from: "line"}
+	}
+}
+`)
+	s := loadOne(t, filepath.Join(dir, "mini_test.cue"))
+	require.Empty(t, s.Cases[0].Run())
+}
+
+func TestCrateObjectsRefuseADuplicateWithinAPlacement(t *testing.T) {
+	_, err := RenderCrate(sharedCrate(t, "runtime", "runtime"), CrateInput{})
+	require.EqualError(t, err, "crate mini ships two runtime ConfigMaps named \"shared\"")
+}
+
+func TestCrateObjectsNeedAPlacement(t *testing.T) {
+	dir := sharedCrate(t, "hub", "runtime")
+	write(t, dir, "mini_test.cue", "import \"vela/test\"\nx: test.#CrateRender & {crate: \".\", expect: objects: ConfigMap: shared: {}}\n")
+	suites, err := Load(filepath.Join(dir, "mini_test.cue"))
+	require.NoError(t, err)
+	require.ErrorContains(t, suites[0].Err, "expect.objects.ConfigMap: field not allowed")
 }

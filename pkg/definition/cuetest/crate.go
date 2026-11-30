@@ -59,16 +59,15 @@ type RenderedCrate struct {
 	Lines map[string]bool
 	// Definitions are keyed by kind, then installed name.
 	Definitions map[string]map[string]map[string]any
-	// Objects are the auxiliary objects, keyed by kind, then name.
-	Objects map[string]map[string]CrateObject
+	// Objects are the auxiliary objects, keyed by placement, then kind, then
+	// name. The placement is hub or runtime: a runtime object installs on the
+	// clusters the installer places the crate on, or on the hub when it names
+	// none.
+	Objects map[string]map[string]map[string]CrateObject
 }
 
-// CrateObject is an auxiliary object and where it installs.
+// CrateObject is an auxiliary object and the line that ships it.
 type CrateObject struct {
-	// Placement is the object's class, hub or runtime: a runtime object
-	// installs on the clusters the installer places the crate on, or on the
-	// hub when it names none.
-	Placement string `json:"placement"`
 	// Line is the line that ships the object, empty for a crate-level one.
 	Line   string         `json:"line,omitempty"`
 	Object map[string]any `json:"object"`
@@ -124,7 +123,7 @@ func renderedCrate(parsed *crate.Crate, rendered map[string]any) (*RenderedCrate
 	if err != nil {
 		return nil, err
 	}
-	out := &RenderedCrate{Application: app, Definitions: map[string]map[string]map[string]any{}, Objects: map[string]map[string]CrateObject{}}
+	out := &RenderedCrate{Application: app, Definitions: map[string]map[string]map[string]any{}, Objects: map[string]map[string]map[string]CrateObject{}}
 	record, _, _ := unstructured.NestedString(app, "metadata", "annotations", types.AnnoDefinitionCrateLines)
 	if err := json.Unmarshal([]byte(record), &out.Lines); err != nil {
 		return nil, fmt.Errorf("crate %s: reading %s: %w", parsed.Name, types.AnnoDefinitionCrateLines, err)
@@ -162,17 +161,22 @@ func renderedCrate(parsed *crate.Crate, rendered map[string]any) (*RenderedCrate
 				out.Definitions[kind][objName] = obj
 				continue
 			}
-			if out.Objects[kind] == nil {
-				out.Objects[kind] = map[string]CrateObject{}
-			}
-			if _, clash := out.Objects[kind][objName]; clash {
-				return nil, fmt.Errorf("crate %s ships two %ss named %q", parsed.Name, kind, objName)
-			}
 			placement := oam.PlacementHub
 			if runtime[name] {
 				placement = oam.PlacementRuntime
 			}
-			out.Objects[kind][objName] = CrateObject{Placement: placement, Line: t.line, Object: obj}
+			if out.Objects[placement] == nil {
+				out.Objects[placement] = map[string]map[string]CrateObject{}
+			}
+			byName := out.Objects[placement][kind]
+			if byName == nil {
+				byName = map[string]CrateObject{}
+				out.Objects[placement][kind] = byName
+			}
+			if _, clash := byName[objName]; clash {
+				return nil, fmt.Errorf("crate %s ships two %s %ss named %q", parsed.Name, placement, kind, objName)
+			}
+			byName[objName] = CrateObject{Line: t.line, Object: obj}
 		}
 	}
 	return out, nil
@@ -198,16 +202,20 @@ func runtimeComponents(app map[string]any) map[string]bool {
 
 func (r *RenderedCrate) result() (map[string]any, error) {
 	objects := make(map[string]any, len(r.Objects))
-	for kind, named := range r.Objects {
-		byName := make(map[string]any, len(named))
-		for name, o := range named {
-			m, err := toMap(o)
-			if err != nil {
-				return nil, err
+	for placement, kinds := range r.Objects {
+		byKind := make(map[string]any, len(kinds))
+		for kind, named := range kinds {
+			byName := make(map[string]any, len(named))
+			for name, o := range named {
+				m, err := toMap(o)
+				if err != nil {
+					return nil, err
+				}
+				byName[name] = m
 			}
-			byName[name] = m
+			byKind[kind] = byName
 		}
-		objects[kind] = byName
+		objects[placement] = byKind
 	}
 	lines := make(map[string]any, len(r.Lines))
 	for v, on := range r.Lines {
