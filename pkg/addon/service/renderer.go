@@ -51,6 +51,7 @@ import (
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
+	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
 )
 
 type rendererImpl struct {
@@ -416,12 +417,13 @@ func (r *rendererImpl) renderEntry(ctx context.Context, req api.AddonRequest, pk
 }
 
 // clusterFacts digests what a render of pkg reads from the cluster: the plan,
-// which reads system.apis, and each inline crate's enabled decision. Empty
-// when the render reads neither.
+// which reads system.apis, each inline crate's enabled decision, and the
+// definitions kept deprecated while in use. Empty when the render reads none.
 func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, pkg *pkgaddon.InstallPackage) (string, error) {
 	var facts struct {
 		Plan   *pkgaddon.Plan `json:"plan,omitempty"`
 		Crates []*crate.Crate `json:"crates,omitempty"`
+		Kept   []string       `json:"kept,omitempty"`
 	}
 	decide := r.crateDecider(ctx, req.Namespace)
 	for _, c := range pkg.InlineCrates {
@@ -440,6 +442,17 @@ func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, p
 			return "", err
 		}
 		facts.Plan = planned.Plan
+		rendered, err := pkgaddon.RenderDefinitions(planned, r.restConfig())
+		if err != nil {
+			return "", err
+		}
+		kept, err := r.deprecatedInUse(ctx, planned, rendered)
+		if err != nil {
+			return "", err
+		}
+		for _, d := range kept {
+			facts.Kept = append(facts.Kept, d.GetKind()+"/"+d.GetName())
+		}
 	}
 	if facts.Plan == nil && len(facts.Crates) == 0 {
 		return "", nil
@@ -806,6 +819,11 @@ func (r *rendererImpl) auxComponents(ctx context.Context, installPkg *pkgaddon.I
 		return nil, err
 	}
 	defs := pkgaddon.ApplyingDefinitions(installPkg.Plan, rendered)
+	kept, err := r.deprecatedInUse(ctx, installPkg, rendered)
+	if err != nil {
+		return nil, err
+	}
+	defs = append(defs, kept...)
 	configTemplates, err := pkgaddon.RenderConfigTemplates(ctx, installPkg, r.client())
 	if err != nil {
 		return nil, err
@@ -815,6 +833,12 @@ func (r *rendererImpl) auxComponents(ctx context.Context, installPkg *pkgaddon.I
 		return nil, err
 	}
 	schemas = pkgaddon.ApplyingSchemas(installPkg.Plan, rendered, schemas)
+	if len(kept) > 0 {
+		schemas, err = keptSchemas(installPkg, kept, schemas)
+		if err != nil {
+			return nil, err
+		}
+	}
 	views, err := pkgaddon.RenderViews(ctx, installPkg)
 	if err != nil {
 		return nil, err
@@ -982,4 +1006,26 @@ func dropEmptyWorkflow(app map[string]interface{}) {
 	if len(steps) == 0 && ref == "" {
 		delete(spec, "workflow")
 	}
+}
+
+// deprecatedInUse is each definition the plan leaves out that Applications
+// still use, kept in addon-definitions, marked deprecated.
+func (r *rendererImpl) deprecatedInUse(ctx context.Context, pkg *pkgaddon.InstallPackage, rendered []*unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
+	return pkgaddon.DeprecatedInUse(ctx, r.client(), addonutil.Addon2AppName(pkg.Name), pkg.Name+"@"+pkg.Version, pkg.Plan, rendered)
+}
+
+// keptSchemas adds back the UI schemas of the definitions kept deprecated.
+func keptSchemas(pkg *pkgaddon.InstallPackage, kept, schemas []*unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
+	all, err := pkgaddon.RenderDefinitionSchema(pkg)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range all {
+		for _, d := range kept {
+			if strings.HasSuffix(s.GetName(), "-uischema-"+d.GetName()) {
+				schemas = append(schemas, s)
+			}
+		}
+	}
+	return schemas, nil
 }

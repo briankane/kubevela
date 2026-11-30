@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -152,4 +153,67 @@ definitions: [{name: "route", scenario: "no-gateway"}]`, "")
 	require.NoError(t, err)
 	assert.Empty(t, definitionNames(t, res), "Gateway API is served now")
 	assert.Equal(t, 1, fetches, "the registry is read once")
+}
+
+// The addon component's own workflow is the only writer of its
+// definitions: one the plan leaves out stays in addon-definitions, marked
+// deprecated, while Applications use it, and is collected once none does.
+func TestTheAddonComponentKeepsADeselectedDefinitionInUse(t *testing.T) {
+	installed := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "issuer", Namespace: oam.SystemDefinitionNamespace,
+		Labels: map[string]string{oam.LabelAppName: "addon-example", oam.LabelAppNamespace: oam.SystemDefinitionNamespace}}}
+	shop := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team-a"}, Spec: v1beta1.ApplicationSpec{
+		Components: []common.ApplicationComponent{{Name: "c", Type: "issuer"}}}}
+
+	res, err := plannedRenderer(t, installed, shop).resolveAndRender(context.Background(), api.AddonRequest{Name: "example", SkipVersionValidate: true})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"always", "issuer"}, definitionNames(t, res))
+	issuer := definitionObject(t, res, "issuer")
+	assert.Equal(t, "true", issuer.GetLabels()["custom.definition.oam.dev/deprecated"])
+	assert.Equal(t, "example@1.0.0", issuer.GetAnnotations()[oam.AnnotationAddonDeprecatedBy])
+
+	res, err = plannedRenderer(t, installed).resolveAndRender(context.Background(), api.AddonRequest{Name: "example", SkipVersionValidate: true})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"always"}, definitionNames(t, res), "unused: collected")
+}
+
+func definitionObject(t *testing.T, res *api.AddonResult, name string) *unstructured.Unstructured {
+	t.Helper()
+	for _, c := range res.Application["spec"].(map[string]interface{})["components"].([]interface{}) {
+		comp := c.(map[string]interface{})
+		if comp["name"] != "addon-definitions" {
+			continue
+		}
+		for _, o := range comp["properties"].(map[string]interface{})["objects"].([]interface{}) {
+			u := &unstructured.Unstructured{Object: o.(map[string]interface{})}
+			if u.GetName() == name {
+				return u
+			}
+		}
+	}
+	t.Fatalf("no definition %s", name)
+	return nil
+}
+
+// Whether a left-out definition is still used is read from the cluster, so
+// a cached render follows it.
+func TestACachedRenderFollowsDefinitionUse(t *testing.T) {
+	installed := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "issuer", Namespace: oam.SystemDefinitionNamespace,
+		Labels: map[string]string{oam.LabelAppName: "addon-example", oam.LabelAppNamespace: oam.SystemDefinitionNamespace}}}
+	shop := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team-a"}, Spec: v1beta1.ApplicationSpec{
+		Components: []common.ApplicationComponent{{Name: "c", Type: "issuer"}}}}
+	r := plannedRenderer(t, installed, shop)
+	pkgs, err := r.findPackagesFn(context.Background(), nil, nil, nil)
+	require.NoError(t, err)
+	r.fetchFn = func(context.Context, api.AddonRequest) (*pkgaddon.InstallPackage, string, error) {
+		return &pkgs[0].InstallPackage, "fixture", nil
+	}
+	req := api.AddonRequest{Name: "example", Version: "1.0.0", SkipVersionValidate: true}
+	res, err := r.RenderAddon(context.Background(), req)
+	require.NoError(t, err)
+	assert.Contains(t, definitionNames(t, res), "issuer")
+
+	require.NoError(t, r.cli.Delete(context.Background(), shop))
+	res, err = r.RenderAddon(context.Background(), req)
+	require.NoError(t, err)
+	assert.NotContains(t, definitionNames(t, res), "issuer")
 }

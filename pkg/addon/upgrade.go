@@ -179,8 +179,14 @@ func definitionNamespace(d *unstructured.Unstructured) string {
 	return velatypes.DefaultKubeVelaNS
 }
 
+// installedBy reports a definition the addon Application installed: owned
+// by it, pending for it, or applied by its workflow.
 func installedBy(def *unstructured.Unstructured, appName string) bool {
-	if def.GetLabels()[oam.LabelAddonPending] == appName {
+	labels := def.GetLabels()
+	if labels[oam.LabelAddonPending] == appName {
+		return true
+	}
+	if labels[oam.LabelAppName] == appName && labels[oam.LabelAppNamespace] == velatypes.DefaultKubeVelaNS {
 		return true
 	}
 	for _, o := range def.GetOwnerReferences() {
@@ -287,6 +293,50 @@ func DeprecatedDefinitionsOf(ctx context.Context, cli client.Client, appName str
 			out = append(out, DeprecatedDefinition{
 				DefinitionRef: DefinitionRef{Kind: kind, Name: d.GetName()}, By: by, UsedBy: users[kind+"/"+d.GetName()],
 			})
+		}
+	}
+	return out, nil
+}
+
+// DeprecatedInUse returns, marked deprecated, each rendered definition the
+// plan leaves out that the addon Application installed and an Application
+// still uses. It is for an install whose own workflow applies the addon's
+// definitions, as the addon component's does: rendering it keeps it, and
+// one left out is collected. by is <addon>@<version>, used where no earlier
+// version deprecated it.
+func DeprecatedInUse(ctx context.Context, cli client.Client, appName, by string, plan *Plan, rendered []*unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
+	if plan == nil || len(plan.Definitions) == 0 {
+		return nil, nil
+	}
+	up, err := PlanUpgrade(ctx, cli, appName, plan, rendered)
+	if err != nil {
+		return nil, err
+	}
+	var out []*unstructured.Unstructured
+	for _, d := range up.Deprecate {
+		if len(d.UsedBy) == 0 {
+			continue
+		}
+		for _, r := range rendered {
+			if r.GetKind() != d.Kind || r.GetName() != d.Name {
+				continue
+			}
+			kept := r.DeepCopy()
+			labels, annotations := kept.GetLabels(), kept.GetAnnotations()
+			if labels == nil {
+				labels = map[string]string{}
+			}
+			if annotations == nil {
+				annotations = map[string]string{}
+			}
+			labels[velatypes.LabelDefinitionDeprecated] = "true"
+			annotations[oam.AnnotationAddonDeprecatedBy] = by
+			if d.By != "" {
+				annotations[oam.AnnotationAddonDeprecatedBy] = d.By
+			}
+			kept.SetLabels(labels)
+			kept.SetAnnotations(annotations)
+			out = append(out, kept)
 		}
 	}
 	return out, nil
