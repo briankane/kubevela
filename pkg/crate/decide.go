@@ -25,6 +25,7 @@ import (
 	"cuelang.org/go/cue"
 
 	"github.com/oam-dev/kubevela/pkg/cue/condition"
+	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // ConditionImports are the packages a crate's enabled may import. vela/kube
@@ -57,6 +58,11 @@ type Install struct {
 	// for that member in every line: a member set false here does not
 	// install; one set true, or not named, does.
 	Definitions map[string]bool
+	// Deprecated are lines kept for the Applications that use them although
+	// the selection leaves them out, each with the <addon>@<version> that
+	// first left it out: they install as the crate decides, their
+	// definitions marked deprecated.
+	Deprecated map[string]string
 	// Namespace is where the definitions install.
 	Namespace string
 	Cluster   Cluster
@@ -92,7 +98,7 @@ func Decide(ctx context.Context, parsed *Crate, in Install, compiler condition.C
 }
 
 func decide(ctx context.Context, c *Crate, in Install, compiler condition.Compiler) error {
-	for v := range in.Lines {
+	for _, v := range append(sortedKeys(in.Lines), sortedKeys(in.Deprecated)...) {
 		if _, ok := c.Lines[v]; !ok {
 			return fmt.Errorf("crate %s has no line %s; it has %v", c.Name, v, sortedLineNames(c))
 		}
@@ -130,7 +136,7 @@ func decide(ctx context.Context, c *Crate, in Install, compiler condition.Compil
 			}
 			on = on || !present
 		}
-		if sel, named := in.Lines[v]; named && !sel {
+		if sel, named := in.Lines[v]; named && !sel && in.Deprecated[v] == "" {
 			on = false
 		}
 		line.Enabled = on
@@ -139,6 +145,7 @@ func decide(ctx context.Context, c *Crate, in Install, compiler condition.Compil
 	if err := narrowMembers(c, in.Definitions); err != nil {
 		return err
 	}
+	markDeprecated(c, in.Deprecated)
 	c.decided = true
 	return nil
 }
@@ -172,6 +179,15 @@ func sortedLineNames(c *Crate) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // narrowMembers drops each member the installer sets false, keyed
@@ -237,6 +253,62 @@ func narrowMembers(c *Crate, sel map[string]bool) error {
 		c.Lines[v] = line
 	}
 	return nil
+}
+
+// markDeprecated marks each definition of a deprecated line as an addon
+// upgrade marks a definition it keeps; the definitions are copied.
+func markDeprecated(c *Crate, deprecated map[string]string) {
+	for v, by := range deprecated {
+		line := c.Lines[v]
+		defs := make([]map[string]interface{}, 0, len(line.Definitions))
+		for _, d := range line.Definitions {
+			d = deepCopyJSON(d)
+			meta, _ := d["metadata"].(map[string]interface{})
+			if meta == nil {
+				meta = map[string]interface{}{}
+				d["metadata"] = meta
+			}
+			labels, _ := meta["labels"].(map[string]interface{})
+			if labels == nil {
+				labels = map[string]interface{}{}
+				meta["labels"] = labels
+			}
+			annotations, _ := meta["annotations"].(map[string]interface{})
+			if annotations == nil {
+				annotations = map[string]interface{}{}
+				meta["annotations"] = annotations
+			}
+			labels[oam.LabelDefinitionDeprecated] = "true"
+			annotations[oam.AnnotationAddonDeprecatedBy] = by
+			defs = append(defs, d)
+		}
+		line.Definitions = defs
+		c.Lines[v] = line
+	}
+}
+
+// deepCopyJSON copies a decoded object's nested maps and slices.
+func deepCopyJSON(in map[string]interface{}) map[string]interface{} {
+	out := make(map[string]interface{}, len(in))
+	for k, v := range in {
+		out[k] = deepCopyJSONValue(v)
+	}
+	return out
+}
+
+func deepCopyJSONValue(v interface{}) interface{} {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		return deepCopyJSON(t)
+	case []interface{}:
+		out := make([]interface{}, len(t))
+		for i, e := range t {
+			out[i] = deepCopyJSONValue(e)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 func memberName(d map[string]interface{}) string {

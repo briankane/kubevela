@@ -84,6 +84,7 @@ func (r *rendererImpl) RenderCrate(ctx context.Context, req api.CrateRequest) (*
 	decided, err := crate.Decide(ctx, parsed, crate.Install{
 		Parameters: req.Parameters,
 		Lines:      req.Lines,
+		Deprecated: req.Deprecated,
 		Namespace:  req.Namespace,
 		Cluster:    cluster,
 	}, velacuex.ConditionCompiler.Get())

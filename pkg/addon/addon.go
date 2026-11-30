@@ -1518,6 +1518,9 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		return err
 	}
 	app.Name = appName
+	if err := KeepCrateLinesInUse(h.ctx, h.cli, addon); err != nil {
+		return err
+	}
 	if app, err = h.withCrateComponents(ctx, app, addon); err != nil {
 		return err
 	}

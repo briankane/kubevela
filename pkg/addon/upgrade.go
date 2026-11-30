@@ -272,8 +272,7 @@ func definitionUsers(ctx context.Context, cli client.Client) (map[string][]types
 func DeprecatedDefinitionsOf(ctx context.Context, cli client.Client, appName string) ([]DeprecatedDefinition, error) {
 	var out []DeprecatedDefinition
 	var users map[string][]types.NamespacedName
-	for _, kind := range []string{v1beta1.ComponentDefinitionKind, v1beta1.TraitDefinitionKind, v1beta1.PolicyDefinitionKind,
-		v1beta1.WorkflowStepDefinitionKind, "SourceDefinition"} {
+	for _, kind := range definitionKinds {
 		list := &unstructured.UnstructuredList{}
 		list.SetGroupVersionKind(v1beta1.SchemeGroupVersion.WithKind(kind + "List"))
 		if err := cli.List(ctx, list, client.InNamespace(velatypes.DefaultKubeVelaNS)); err != nil {

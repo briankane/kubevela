@@ -97,6 +97,10 @@ func (d PlannedDependency) String() string {
 // members are narrowed through Plan.Definitions, by crate/line/name.
 type CratePlan struct {
 	Lines map[string]bool `json:"lines,omitempty"`
+	// Deprecated are the lines the plan leaves out that stay installed while
+	// Applications use them, each with the <addon>@<version> that first left
+	// it out.
+	Deprecated map[string]string `json:"deprecated,omitempty"`
 }
 
 // PlanAddon plans an enable or upgrade without touching the cluster. The
@@ -357,7 +361,7 @@ func (s *shipped) shipsCrate(crateName string) bool {
 // CrateSelection is what the plan selects of one crate, as crate.Install
 // takes it: lines by apiVersion, members by <line>/<name>, or */<name>. An
 // unexpanded <line>/* selects its line, which is off when either it or the
-// crate's lines turn it off.
+// crate's lines turn it off. A deprecated line is selected.
 func (p *Plan) CrateSelection(crateName string) (lines, members map[string]bool) {
 	if p == nil {
 		return nil, nil
@@ -384,5 +388,20 @@ func (p *Plan) CrateSelection(crateName string) (lines, members map[string]bool)
 		}
 		members[rest] = on
 	}
+	for line := range p.CrateDeprecated(crateName) {
+		if lines == nil {
+			lines = map[string]bool{}
+		}
+		lines[line] = true
+	}
 	return lines, members
+}
+
+// CrateDeprecated is the lines of one crate the plan keeps deprecated, as
+// crate.Install takes them.
+func (p *Plan) CrateDeprecated(crateName string) map[string]string {
+	if p == nil || len(p.Crates[crateName].Deprecated) == 0 {
+		return nil
+	}
+	return maps.Clone(p.Crates[crateName].Deprecated)
 }

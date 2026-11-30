@@ -246,6 +246,9 @@ func RenderCrateComponents(addon *InstallPackage, existingComponents []common2.A
 		if lines != nil {
 			properties["lines"] = lines
 		}
+		if deprecated := addon.Plan.CrateDeprecated(imp.Crate); deprecated != nil {
+			properties["deprecatedLines"] = deprecated
+		}
 		if imp.Placement != nil {
 			place, err := resolvePlacement(imp.Crate, imp.Placement, policies)
 			if err != nil {

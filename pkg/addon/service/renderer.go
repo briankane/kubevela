@@ -434,8 +434,9 @@ func (r *rendererImpl) renderEntry(ctx context.Context, req api.AddonRequest, pk
 }
 
 // clusterFacts digests what a render of pkg reads from the cluster: the plan,
-// which reads system.apis, each inline crate's enabled decision, and the
-// definitions kept deprecated while in use. Empty when the render reads none.
+// which reads system.apis and records the crate lines kept while in use, each
+// inline crate's enabled decision, and the definitions kept deprecated while
+// in use. Empty when the render reads none.
 func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, pkg *pkgaddon.InstallPackage) (string, error) {
 	var facts struct {
 		Plan   *pkgaddon.Plan `json:"plan,omitempty"`
@@ -445,6 +446,9 @@ func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, p
 	if pkg.Conditions != nil {
 		planned, err := pkgaddon.PlanFor(ctx, r.client().RESTMapper(), pkg, req.Properties, nil)
 		if err != nil {
+			return "", err
+		}
+		if err := pkgaddon.KeepCrateLinesInUse(ctx, r.client(), planned); err != nil {
 			return "", err
 		}
 		facts.Plan = planned.Plan
@@ -538,6 +542,9 @@ func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, 
 	// planned copy leaves the registry's package as it was.
 	installPkg, err = pkgaddon.PlanFor(ctx, r.client().RESTMapper(), installPkg, req.Properties, nil)
 	if err != nil {
+		return nil, err
+	}
+	if err := pkgaddon.KeepCrateLinesInUse(ctx, r.client(), installPkg); err != nil {
 		return nil, err
 	}
 	if !req.SkipVersionValidate {
