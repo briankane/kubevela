@@ -835,12 +835,14 @@ type Installer struct {
 	apply  apply.Applicator
 	// upgrade is what the last dispatch did to definitions the plan leaves
 	// out, for the caller to report.
-	upgrade             *UpgradePlan
-	r                   *Registry
-	registryMeta        map[string]SourceMeta
-	args                map[string]interface{}
-	cache               *Cache
-	dc                  *discovery.DiscoveryClient
+	upgrade      *UpgradePlan
+	r            *Registry
+	registryMeta map[string]SourceMeta
+	args         map[string]interface{}
+	cache        *Cache
+	dc           *discovery.DiscoveryClient
+	// hubReader is a seam for tests; nil reads the hub from the CLI.
+	hubReader           HubReader
 	skipVersionValidate bool
 	overrideDefs        bool
 
@@ -1516,6 +1518,9 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		return err
 	}
 	app.Name = appName
+	if app, err = h.withCrateComponents(ctx, app, addon); err != nil {
+		return err
+	}
 
 	app.SetLabels(util.MergeMapOverrideWithDst(app.GetLabels(), map[string]string{oam.LabelAddonRegistry: h.r.Name}))
 

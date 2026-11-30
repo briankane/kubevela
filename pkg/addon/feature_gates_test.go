@@ -33,7 +33,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
-func publishedGates(data map[string]string) client.Client {
+func gatesClient(data map[string]string) client.Client {
 	return fake.NewClientBuilder().WithObjects(&corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: features.FeatureGatesConfigMapName, Namespace: oam.SystemDefinitionNamespace},
 		Data:       data,
@@ -42,7 +42,7 @@ func publishedGates(data map[string]string) client.Client {
 
 func TestCheckFeatureGates(t *testing.T) {
 	ctx := context.Background()
-	on := publishedGates(map[string]string{"EnableCrateComponent": "true", "EnableAddonComponent": "false"})
+	on := gatesClient(map[string]string{"EnableCrateComponent": "true", "EnableAddonComponent": "false"})
 
 	t.Run("no gates needs no read", func(t *testing.T) {
 		require.NoError(t, checkFeatureGates(ctx, fake.NewClientBuilder().Build(), nil))
@@ -73,7 +73,7 @@ func TestCheckFeatureGates(t *testing.T) {
 }
 
 func TestCheckAddonVersionMeetRequiredChecksFeatureGates(t *testing.T) {
-	cli := publishedGates(map[string]string{"EnableCrateComponent": "false"})
+	cli := gatesClient(map[string]string{"EnableCrateComponent": "false"})
 	err := checkAddonVersionMeetRequired(context.Background(), &SystemRequirements{FeatureGates: []string{"EnableCrateComponent"}}, cli, nil)
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrVersionMismatch))

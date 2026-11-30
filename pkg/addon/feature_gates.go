@@ -21,9 +21,6 @@ import (
 	"fmt"
 	"strings"
 
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -39,14 +36,13 @@ func checkFeatureGates(ctx context.Context, cli client.Client, gates []string) e
 	if len(gates) == 0 {
 		return nil
 	}
-	cm := &corev1.ConfigMap{}
-	key := types.NamespacedName{Namespace: oam.SystemDefinitionNamespace, Name: features.FeatureGatesConfigMapName}
-	if err := cli.Get(ctx, key, cm); err != nil {
-		if apierrors.IsNotFound(err) {
-			return fmt.Errorf("%w: feature gates %s cannot be confirmed: vela-core publishes no ConfigMap %s",
-				ErrVersionMismatch, strings.Join(gates, ", "), key)
-		}
-		return fmt.Errorf("read the feature gates vela-core publishes: %w", err)
+	cm, err := publishedGates(ctx, cli)
+	if err != nil {
+		return err
+	}
+	if cm == nil {
+		return fmt.Errorf("%w: feature gates %s cannot be confirmed: vela-core publishes no ConfigMap %s/%s",
+			ErrVersionMismatch, strings.Join(gates, ", "), oam.SystemDefinitionNamespace, features.FeatureGatesConfigMapName)
 	}
 	var problems []string
 	for _, gate := range gates {

@@ -17,6 +17,7 @@ limitations under the License.
 package addon
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -29,6 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	craterender "github.com/oam-dev/kubevela/pkg/crate/service"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 )
 
 // readInlineCratesDir groups every crates/<name>/... item (everything
@@ -221,4 +223,46 @@ func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []com
 		usedNames[componentName] = true
 	}
 	return comps, nil
+}
+
+// HubReader reads what deciding a crate and checking its requirements need of
+// the hub: the cluster a condition reads as context.cluster, and the facts
+// requirements are checked against.
+type HubReader func() (crate.Cluster, crate.Facts, error)
+
+// NewCrateDecider settles an inline crate's enabled conditions, narrowed by
+// the lines and members plan selects, then checks the requirements of the
+// crate and of each line it installs. hub is read only for a crate with
+// conditions or requirements. The crate reads its own parameters, the cluster
+// and the read-only packages, never the addon's parameters.
+func NewCrateDecider(ctx context.Context, namespace string, plan *Plan, hub HubReader) CrateDecider {
+	return func(c *crate.Crate) (*crate.Crate, error) {
+		lines, members := plan.CrateSelection(c.Name)
+		narrowed := lines != nil || members != nil
+		if !c.NeedsDecide() && !narrowed && !c.HasRequirements() {
+			return c, nil
+		}
+		var cluster crate.Cluster
+		var facts crate.Facts
+		if c.NeedsDecide() || c.HasRequirements() {
+			var err error
+			if cluster, facts, err = hub(); err != nil {
+				return nil, err
+			}
+		}
+		decided := c
+		if c.NeedsDecide() || narrowed {
+			var err error
+			in := crate.Install{Namespace: namespace, Lines: lines, Definitions: members, Cluster: cluster}
+			if decided, err = crate.Decide(ctx, c, in, velacuex.ConditionCompiler.Get()); err != nil {
+				return nil, err
+			}
+		}
+		if decided.HasRequirements() {
+			if err := crate.CheckRequirements(decided, facts); err != nil {
+				return nil, err
+			}
+		}
+		return decided, nil
+	}
 }

@@ -48,7 +48,6 @@ import (
 	"github.com/oam-dev/kubevela/pkg/addon/service/api"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
-	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
 	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
@@ -253,40 +252,15 @@ func NewRenderer() api.Renderer {
 // gate. cmd/core calls this from run(), once the gates are known.
 func Register() { api.SetDefaultRenderer(NewRenderer()) }
 
-// crateDecider settles an inline crate's enabled conditions against the hub,
-// narrowed by the lines and members the addon's plan selects, then checks the
-// requirements of the crate and of each line it installs. The crate reads only
-// its own parameters, the cluster and the read-only packages, never the
-// addon's parameters.
+// crateDecider decides an inline crate against the hub vela-core runs on.
 func (r *rendererImpl) crateDecider(ctx context.Context, namespace string, plan *pkgaddon.Plan) pkgaddon.CrateDecider {
-	return func(c *crate.Crate) (*crate.Crate, error) {
-		lines, members := plan.CrateSelection(c.Name)
-		narrowed := lines != nil || members != nil
-		if !c.NeedsDecide() && !narrowed && !c.HasRequirements() {
-			return c, nil
+	return pkgaddon.NewCrateDecider(ctx, namespace, plan, func() (crate.Cluster, crate.Facts, error) {
+		cluster, err := r.hubCluster()
+		if err != nil {
+			return crate.Cluster{}, crate.Facts{}, err
 		}
-		var cluster crate.Cluster
-		if c.NeedsDecide() || c.HasRequirements() {
-			var err error
-			if cluster, err = r.hubCluster(); err != nil {
-				return nil, err
-			}
-		}
-		decided := c
-		if c.NeedsDecide() || narrowed {
-			var err error
-			in := crate.Install{Namespace: namespace, Lines: lines, Definitions: members, Cluster: cluster}
-			if decided, err = crate.Decide(ctx, c, in, velacuex.ConditionCompiler.Get()); err != nil {
-				return nil, err
-			}
-		}
-		if decided.HasRequirements() {
-			if err := crate.CheckRequirements(decided, crateservice.HubFacts(cluster, r.client().RESTMapper())); err != nil {
-				return nil, err
-			}
-		}
-		return decided, nil
-	}
+		return cluster, crateservice.HubFacts(cluster, r.client().RESTMapper()), nil
+	})
 }
 
 // hubCluster returns the injected cluster (tests) or reads the hub's.
