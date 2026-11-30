@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -92,4 +93,49 @@ func TestADeprecatedDefinitionTakesAnOptInForNewUses(t *testing.T) {
 	errs, warnings = h.ValidateDeprecatedDefinitions(context.Background(), app(nil, "xbucket-v1"), app(nil, "xbucket-v1"))
 	require.Empty(t, errs, "an Application already using it keeps it")
 	require.Len(t, warnings, 1)
+}
+
+// A definition marked deprecated by hand takes the same opt-in; one that
+// also permits deprecated usage only warns; a retired one refuses every new
+// use and keeps an existing one admitted.
+func TestDefinitionLifecycleMarks(t *testing.T) {
+	def := func(name string, labels map[string]string) *v1beta1.TraitDefinition {
+		return &v1beta1.TraitDefinition{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: oam.SystemDefinitionNamespace, Labels: labels}}
+	}
+	h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(
+		def("pvc", map[string]string{oam.LabelDefinitionDeprecated: "true"}),
+		def("configmap", map[string]string{oam.LabelDefinitionDeprecatedCustom: "true"}),
+		def("ingress", map[string]string{oam.LabelDefinitionDeprecated: "true", oam.LabelDefinitionPermitDeprecatedUsage: "true"}),
+		def("old-route", map[string]string{oam.LabelDefinitionRetired: "true"}),
+	).Build()}
+	app := func(annotations map[string]string, traits ...string) *v1beta1.Application {
+		c := common.ApplicationComponent{Name: "web", Type: "webservice"}
+		for _, tr := range traits {
+			c.Traits = append(c.Traits, common.ApplicationTrait{Type: tr})
+		}
+		return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team-a", Annotations: annotations},
+			Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{c}}}
+	}
+	details := func(errs field.ErrorList) []string {
+		var out []string
+		for _, e := range errs {
+			out = append(out, e.Field+": "+e.Detail)
+		}
+		return out
+	}
+
+	errs, warnings := h.ValidateDeprecatedDefinitions(context.Background(), app(nil, "pvc", "configmap", "ingress", "old-route"), nil)
+	require.ElementsMatch(t, []string{
+		"spec.components[0].traits[0].type: trait pvc is deprecated; to use it anyway, list it in the app.oam.dev/allow-deprecated annotation",
+		"spec.components[0].traits[1].type: trait configmap is deprecated; to use it anyway, list it in the app.oam.dev/allow-deprecated annotation",
+		"spec.components[0].traits[3].type: trait old-route is retired and cannot be used",
+	}, details(errs))
+	require.Equal(t, []string{"spec.components[0].traits[2].type: trait ingress is deprecated"}, warnings)
+
+	errs, _ = h.ValidateDeprecatedDefinitions(context.Background(), app(map[string]string{oam.AnnotationAllowDeprecated: "old-route"}, "old-route"), nil)
+	require.Len(t, errs, 1, "no opt-in for a retired definition")
+
+	errs, warnings = h.ValidateDeprecatedDefinitions(context.Background(), app(nil, "old-route"), app(nil, "old-route"))
+	require.Empty(t, errs, "an existing use is admitted, so the Application can still be edited")
+	require.Equal(t, []string{"spec.components[0].traits[0].type: trait old-route is retired: the Application does not reconcile while it uses it"}, warnings)
 }

@@ -107,12 +107,25 @@ func (h *ValidatingHandler) ValidateDeprecatedDefinitions(ctx context.Context, a
 		if err != nil || oamutil.GetDefinition(defCtx, h.Client, def, baseDefinitionName(resolved)) != nil {
 			return
 		}
-		by := def.GetAnnotations()[oam.AnnotationAddonDeprecatedBy]
-		if by == "" {
+		life := oam.LifecycleOf(def.GetLabels(), def.GetAnnotations())
+		switch {
+		case life.Retired:
+			for _, p := range paths {
+				if hadIt {
+					warnings = append(warnings, fmt.Sprintf("%s: %s %s is retired: the Application does not reconcile while it uses it", p, noun, typ))
+				} else {
+					errs = append(errs, field.Forbidden(p, fmt.Sprintf("%s %s is retired and cannot be used", noun, typ)))
+				}
+			}
+			return
+		case !life.Deprecated:
 			return
 		}
-		msg := fmt.Sprintf("%s %s is deprecated: %s no longer installs it", noun, typ, by)
-		if hadIt || allowed[typ] || allowed[def.GetName()] {
+		msg := fmt.Sprintf("%s %s is deprecated", noun, typ)
+		if life.By != "" {
+			msg += fmt.Sprintf(": %s no longer installs it", life.By)
+		}
+		if hadIt || life.Permitted || allowed[typ] || allowed[def.GetName()] {
 			for _, p := range paths {
 				warnings = append(warnings, p.String()+": "+msg)
 			}
