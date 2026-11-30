@@ -922,6 +922,7 @@ func (h *Installer) enableAddon(ctx context.Context, addon *InstallPackage) (str
 	if err != nil {
 		return "", err
 	}
+	var upgradeNote string
 	if h.cli != nil {
 		compared, note, err := CheckUpgrade(ctx, h.cli, addon, h.args, UpgradeInputs{Acknowledged: h.acknowledged, AddonVersions: func() []string { return h.addonVersions(addon.Name) }})
 		if err != nil {
@@ -929,7 +930,7 @@ func (h *Installer) enableAddon(ctx context.Context, addon *InstallPackage) (str
 		}
 		addon.Plan.UpgradeVersion = compared
 		if note != "" {
-			klog.Warningf("addon %s: %s", addon.Name, note)
+			upgradeNote = "Note: " + note + "\n"
 		}
 	}
 	plan := addon.Plan
@@ -960,9 +961,9 @@ func (h *Installer) enableAddon(ctx context.Context, addon *InstallPackage) (str
 	if err != nil {
 		klog.Warningf("fail to render notes for addon %s: %v\n", addon.Name, err)
 		// notes don't affect the installation, so just print warn logs instead of abort with errors
-		return "", nil
+		return upgradeNote, nil
 	}
-	return additionalInfo, nil
+	return upgradeNote + additionalInfo, nil
 }
 
 func (h *Installer) loadInstallPackage(name, version string) (*InstallPackage, error) {

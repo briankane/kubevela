@@ -194,8 +194,9 @@ func TestICEnableGoesAheadWhenTheInstalledVersionIsNotRecorded(t *testing.T) {
 	cli := icClient(interceptor.Funcs{}, installed)
 	h := icInstaller(cli, nil, SkipValidateVersion)
 
-	_, err := h.enableAddon(context.Background(), pkg)
+	info, err := h.enableAddon(context.Background(), pkg)
 	require.NoError(t, err)
+	assert.Contains(t, info, "Note: the installed parameter.version is not recorded, so the upgrade rules are not applied to this upgrade", "the CLI prints why")
 	assert.Equal(t, "1.20.0", h.addon.Plan.UpgradeVersion)
 	app := &v1beta1.Application{}
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(installed), app))
