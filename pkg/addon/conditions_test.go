@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"helm.sh/helm/v3/pkg/chart/loader"
 
+	"github.com/oam-dev/kubevela/pkg/cue/condition"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
 )
 
@@ -45,6 +46,7 @@ const conditionsDoc = `scenarios: {
 	argo: {label: "Installed with Argo CD", when: parameter.installWith == "argo", example: parameter: installWith: "argo"}
 	llm: {label: "LLM serving", when: parameter.llm, example: parameter: llm: true}
 	"llm-without-gateway": {
+		label:  "if the cluster has no Gateway API"
 		hidden: true
 		when:   parameter.llm && !system.apis.gateway
 		example: {parameter: llm: true, apis: gateway: false}
@@ -94,8 +96,10 @@ func TestParseConditionsReadsEveryBlock(t *testing.T) {
 	assert.Equal(t, "Charts go through Flux HelmReleases.", flux.Description)
 	assert.Equal(t, `parameter.installWith == "flux"`, flux.When)
 	assert.Equal(t, &ScenarioExample{Parameter: map[string]any{"installWith": "flux"}}, flux.Example)
+	assert.Equal(t, condition.Reads{Parameters: [][]string{{"installWith"}}}, flux.Reads)
 	hidden := c.Scenarios["llm-without-gateway"]
 	assert.True(t, hidden.Hidden)
+	assert.Equal(t, condition.Reads{Parameters: [][]string{{"llm"}}, APIs: []string{"gateway"}}, hidden.Reads)
 	assert.Equal(t, map[string]bool{"gateway": false}, hidden.Example.APIs)
 
 	require.Len(t, c.Dependencies, 2)

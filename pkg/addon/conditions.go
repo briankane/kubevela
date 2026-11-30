@@ -62,6 +62,9 @@ type Scenario struct {
 	// list their entries under the scenarios they read, not on their own.
 	Hidden  bool             `json:"hidden,omitempty"`
 	Example *ScenarioExample `json:"example,omitempty"`
+	// Reads is what When reads, so a form can place the scenario under the
+	// parameters it depends on.
+	Reads condition.Reads `json:"reads"`
 
 	cond *condition.Expression
 }
@@ -352,6 +355,7 @@ func readScenarios(addonName string, data map[string]any, whens map[string]ast.E
 			return nil, fmt.Errorf("addon %s: %w", addonName, err)
 		}
 		s.When = s.cond.Source
+		s.Reads = s.cond.Reads
 		out[name] = s
 	}
 	return out, nil

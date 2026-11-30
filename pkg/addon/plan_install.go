@@ -255,3 +255,17 @@ func (h *Installer) applyNewDefinitionsAhead(app *v1beta1.Application, defs []*u
 	}
 	return nil
 }
+
+// ReadPlan reads the plan recorded on an addon Application; nil when it has
+// none, as an addon without metadata.cue does.
+func ReadPlan(app *v1beta1.Application) (*Plan, error) {
+	raw := app.GetAnnotations()[AnnotationAddonPlan]
+	if raw == "" {
+		return nil, nil
+	}
+	plan := &Plan{}
+	if err := json.Unmarshal([]byte(raw), plan); err != nil {
+		return nil, fmt.Errorf("application %s: annotation %s: %w", app.Name, AnnotationAddonPlan, err)
+	}
+	return plan, nil
+}

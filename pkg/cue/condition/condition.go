@@ -113,8 +113,40 @@ type Expression struct {
 	Where string
 	// Source is the expression as written.
 	Source string
+	// Reads is what the expression reads, so a form can place it.
+	Reads Reads
 	// params is the parameter schema, nil when the scope has none.
 	params *cue.Value
+}
+
+// Reads are the parameter paths and system.apis names an expression reads,
+// each once, sorted.
+type Reads struct {
+	Parameters [][]string `json:"parameters,omitempty"`
+	APIs       []string   `json:"apis,omitempty"`
+}
+
+func readsOf(n ast.Node) Reads {
+	var r Reads
+	seen := map[string]bool{}
+	walkRefs(n, func(*ast.Ident) {}, func(root string, path []string) {
+		key := root + "." + strings.Join(path, ".")
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		switch {
+		case root == RootParameter:
+			r.Parameters = append(r.Parameters, path)
+		case root == RootSystem && len(path) >= 2 && path[0] == "apis":
+			r.APIs = append(r.APIs, path[1])
+		}
+	})
+	sort.Slice(r.Parameters, func(i, j int) bool {
+		return strings.Join(r.Parameters[i], ".") < strings.Join(r.Parameters[j], ".")
+	})
+	sort.Strings(r.APIs)
+	return r
 }
 
 // ParseExpression parses src and checks what it reads against scope.
@@ -135,7 +167,7 @@ func newExpression(where string, expr ast.Expr, scope Scope) (*Expression, error
 	if _, err := checkReads(expr, scope, nil); err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
-	return &Expression{Where: where, Source: string(src), params: scope.Parameters}, nil
+	return &Expression{Where: where, Source: string(src), Reads: readsOf(expr), params: scope.Parameters}, nil
 }
 
 // Eval evaluates the expression over the parameters and their schema

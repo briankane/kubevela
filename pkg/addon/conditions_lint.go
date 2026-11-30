@@ -64,6 +64,10 @@ func LintConditions(ctx context.Context, c *Conditions) []LintFinding {
 		if f, ok := lintExample(ctx, c, s, path); ok {
 			out = append(out, f)
 		}
+		if s.Hidden && s.Label == "" {
+			out = append(out, LintFinding{Severity: LintWarning, Path: path + ".label",
+				Message: "a hidden scenario's label qualifies the entries it adds, e.g. \"if the cluster has no Gateway API\""})
+		}
 		if !named[name] {
 			out = append(out, LintFinding{Severity: LintWarning, Path: path, Message: "no entry names it; if only the template uses it, this is expected"})
 		}

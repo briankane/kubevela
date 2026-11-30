@@ -57,12 +57,17 @@ dependencies: [{name: "fluxcd", scenario: "flux"}]`,
 dependencies: [{name: "fluxcd", scenario: "flux"}]`,
 			want: []LintFinding{{Severity: LintError, Path: "scenarios.flux.example.apis.gateway", Message: "gateway is not declared in system.apis"}},
 		},
+		"a hidden scenario with no label": {
+			doc: `scenarios: "no-gateway": {hidden: true, when: parameter.llm, example: parameter: llm: true}
+dependencies: [{name: "envoy-gateway", scenario: "no-gateway"}]`,
+			want: []LintFinding{{Severity: LintWarning, Path: "scenarios.no-gateway.label", Message: `a hidden scenario's label qualifies the entries it adds, e.g. "if the cluster has no Gateway API"`}},
+		},
 		"a scenario no entry names": {
 			doc:  `scenarios: flux: {label: "Flux", when: parameter.installWith == "flux", example: parameter: installWith: "flux"}`,
 			want: []LintFinding{{Severity: LintWarning, Path: "scenarios.flux", Message: "no entry names it; if only the template uses it, this is expected"}},
 		},
 		"an API the example leaves out is not served": {
-			doc: `scenarios: "no-gateway": {hidden: true, when: !system.apis.gateway, example: {}}
+			doc: `scenarios: "no-gateway": {label: "if the cluster has no Gateway API", hidden: true, when: !system.apis.gateway, example: {}}
 system: apis: gateway: {group: "gateway.networking.k8s.io", kind: "Gateway"}
 dependencies: [{name: "envoy-gateway", scenario: "no-gateway"}]`,
 		},

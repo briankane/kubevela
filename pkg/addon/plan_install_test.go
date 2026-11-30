@@ -185,9 +185,12 @@ func TestRecordPlan(t *testing.T) {
 	app := &v1beta1.Application{}
 	plan := &Plan{Addon: "crossplane", Version: "1.0.0", Scenarios: map[string]bool{"flux": true}}
 	require.NoError(t, recordPlan(app, plan))
-	var got Plan
-	require.NoError(t, json.Unmarshal([]byte(app.Annotations[AnnotationAddonPlan]), &got))
-	assert.Equal(t, *plan, got)
+	got, err := ReadPlan(app)
+	require.NoError(t, err)
+	assert.Equal(t, plan, got)
+	none, err := ReadPlan(&v1beta1.Application{})
+	require.NoError(t, err)
+	assert.Nil(t, none)
 }
 
 func TestTemplateContextCarriesSystemAPIs(t *testing.T) {
