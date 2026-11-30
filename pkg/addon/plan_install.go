@@ -255,16 +255,23 @@ func markPendingDefinitions(ctx context.Context, cli client.Client, appName stri
 	return nil
 }
 
+// appliedAhead reports whether applyNewDefinitionsAhead applies d: a
+// workflow step definition the addon adds or still holds as pending, which
+// the addon Application's own workflow may use. Any other definition may
+// name a kind the addon's resources serve, so it waits for the Application.
+func appliedAhead(d *unstructured.Unstructured) bool {
+	return d.GetLabels()[oam.LabelAddonPending] != "" && d.GetKind() == "WorkflowStepDefinition"
+}
+
 // applyNewDefinitionsAhead applies, before the addon Application, each
-// definition it adds or that is still pending from an earlier attempt, so
-// the Application's workflow can use them. They are pending, and are owned
-// by the Application when the rest of its outputs are applied after it.
+// definition appliedAhead selects. They are pending, and are owned by the
+// Application when the rest of its outputs are applied after it.
 func (h *Installer) applyNewDefinitionsAhead(app *v1beta1.Application, defs []*unstructured.Unstructured) error {
 	if err := markPendingDefinitions(h.ctx, h.cli, app.Name, defs); err != nil {
 		return err
 	}
 	for _, d := range defs {
-		if d.GetLabels()[oam.LabelAddonPending] == "" || !checkBondComponentExist(*d, *app) {
+		if !appliedAhead(d) || !checkBondComponentExist(*d, *app) {
 			continue
 		}
 		if err := h.apply.Apply(h.ctx, d.DeepCopy(), apply.DisableUpdateAnnotation()); err != nil {

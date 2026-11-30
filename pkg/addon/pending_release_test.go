@@ -168,3 +168,36 @@ func TestDisableRemovesPendingLeftoversWithoutAnApplication(t *testing.T) {
 	err := DisableAddon(ctx, cli, "x", nil, false)
 	assert.True(t, apierrors.IsNotFound(err), "with nothing to remove, an addon that is not enabled is still an error")
 }
+
+// Only step definitions go ahead of the Application, which may use them; any
+// other definition may name a kind the addon's own resources serve, so it is
+// applied with the Application's other outputs, still pending.
+func TestOnlyStepDefinitionsAreAppliedAhead(t *testing.T) {
+	var events []string
+	cli := icClient(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			events = append(events, "create "+obj.GetName())
+			return c.Create(ctx, obj, opts...)
+		},
+	})
+	pkg := stepPackage()
+	pkg.Definitions = append(pkg.Definitions, ElementFile{Name: "thing.yaml", Data: `apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata:
+  name: thing
+  namespace: vela-system
+spec:
+  schematic:
+    cue:
+      template: "output: {}\nparameter: {}"
+`})
+	h := NewAddonInstaller(context.Background(), cli, nil, apply.NewAPIApplicator(cli), nil, &Registry{Name: "r"}, nil, nil, nil)
+	h.addon = pkg
+	require.NoError(t, h.dispatchAddonResource(context.Background(), pkg))
+	assert.Equal(t, []string{"create wait-ready", "create addon-x", "create thing"}, events)
+
+	thing := &v1beta1.ComponentDefinition{}
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: "thing"}, thing))
+	assert.Equal(t, "addon-x", thing.Labels[oam.LabelAddonPending])
+	require.Len(t, thing.OwnerReferences, 1)
+}

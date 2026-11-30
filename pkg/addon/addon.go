@@ -1625,7 +1625,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 			h.dryRunBuff.WriteString("\n")
 			continue
 		}
-		if o.GetLabels()[oam.LabelAddonPending] != "" {
+		if appliedAhead(o) {
 			if err := ownDefinitionAppliedAhead(h.ctx, h.cli, o, app); err != nil {
 				return err
 			}

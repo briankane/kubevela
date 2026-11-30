@@ -182,14 +182,17 @@ func (a cbApplicator) Apply(_ context.Context, o client.Object, _ ...apply.Apply
 }
 
 func TestApplyNewDefinitionsAhead(t *testing.T) {
-	installed := defObj("TraitDefinition", "scaler")
+	installed := defObj("WorkflowStepDefinition", "scaler")
 	installed.SetAPIVersion("core.oam.dev/v1beta1")
 	installed.SetNamespace(types.DefaultKubeVelaNS)
-	newDef := func(name string, annotations map[string]string) *unstructured.Unstructured {
-		d := defObj("TraitDefinition", name)
+	newDefOf := func(kind, name string, annotations map[string]string) *unstructured.Unstructured {
+		d := defObj(kind, name)
 		d.SetAPIVersion("core.oam.dev/v1beta1")
 		d.SetAnnotations(annotations)
 		return d
+	}
+	newDef := func(name string, annotations map[string]string) *unstructured.Unstructured {
+		return newDefOf("WorkflowStepDefinition", name, annotations)
 	}
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "addon-x"}}
 	app.Spec.Components = []common.ApplicationComponent{{Name: "present"}}
@@ -202,9 +205,10 @@ func TestApplyNewDefinitionsAhead(t *testing.T) {
 		newDef("bonded-missing", map[string]string{oam.AnnotationAddonDefinitionBondCompKey: "absent"}),
 		newDef("bonded-present", map[string]string{oam.AnnotationAddonDefinitionBondCompKey: "present"}),
 		newDef("free", nil),
+		newDefOf("TraitDefinition", "trait", nil),
 	}
 	require.NoError(t, h.applyNewDefinitionsAhead(app, defs))
-	assert.Equal(t, []string{"bonded-present", "free"}, applied, "an installed definition, or one bound to a missing component, is not applied ahead")
+	assert.Equal(t, []string{"bonded-present", "free"}, applied, "an installed definition, one bound to a missing component, or one that is not a step definition is not applied ahead")
 
 	applied = nil
 	h.apply = cbApplicator{applied: &applied, err: errors.New("conflict")}
