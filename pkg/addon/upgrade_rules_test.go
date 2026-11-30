@@ -25,8 +25,10 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -253,4 +255,34 @@ func TestCheckUpgradeReadsAnOlderInstall(t *testing.T) {
 	_, _, err = CheckUpgrade(context.Background(), cli, pkg, nil, none)
 	require.True(t, errors.As(err, &refused), "%v", err)
 	assert.Equal(t, "addon crossplane cannot upgrade from 1.2.0 to 1.0.0: a downgrade is not allowed", err.Error())
+}
+
+// A breaking move names the Applications using a definition it leaves out.
+func TestUnacknowledgedUpgradeNamesTheApplicationsItAffects(t *testing.T) {
+	c, err := ParseConditions("x", `scenarios: legacy: {label: "Legacy API", when: parameter.legacy, example: parameter: legacy: true}
+definitions: [{name: "old-bucket", scenario: "legacy"}]
+upgrades: breaking: [{name: "v2", from: "<2.0.0", to: ">=2.0.0", message: "2.0 drops the legacy API"}]`, "parameter: {legacy: *false | bool}\n")
+	require.NoError(t, err)
+	pkg := &InstallPackage{Meta: Meta{Name: "x", Version: "2.0.0", Conditions: c}, Parameters: "parameter: {legacy: *false | bool}\n",
+		Definitions: []ElementFile{{Name: "old-bucket.yaml", Data: "apiVersion: core.oam.dev/v1beta1\nkind: ComponentDefinition\nmetadata:\n  name: old-bucket\n"}}}
+	planned, err := PlanFor(context.Background(), nil, pkg, nil, nil)
+	require.NoError(t, err)
+
+	installedDef := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "old-bucket", Namespace: velatypes.DefaultKubeVelaNS,
+		OwnerReferences: []metav1.OwnerReference{{APIVersion: "core.oam.dev/v1beta1", Kind: "Application", Name: "addon-x", UID: "u"}}}}
+	shop := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team-a"},
+		Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{Name: "b", Type: "old-bucket"}}}}
+	installed := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "addon-x", Namespace: velatypes.DefaultKubeVelaNS,
+		Labels: map[string]string{oam.LabelAddonVersion: "1.4.0"}}}
+	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithObjects(installed, installedDef, shop).Build()
+
+	listed := false
+	_, _, err = CheckUpgrade(context.Background(), cli, planned, nil, UpgradeInputs{AddonVersions: func() []string { listed = true; return nil }})
+	assert.False(t, listed, "versions are read only for a route")
+	var unacked *UpgradeNeedsAcknowledgementError
+	require.True(t, errors.As(err, &unacked), "%v", err)
+	assert.Equal(t, []k8stypes.NamespacedName{{Namespace: "team-a", Name: "shop"}}, unacked.Affected)
+	assert.Equal(t, `addon x upgrade from 1.4.0 to 2.0.0 crosses v2: 2.0 drops the legacy API
+It leaves out definitions these Applications use: team-a/shop
+Acknowledge it to go ahead: --acknowledge v2`, err.Error())
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/Masterminds/semver/v3"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -387,6 +388,9 @@ func (e *UpgradeRefusedError) RouteVersions() []string {
 type UpgradeNeedsAcknowledgementError struct {
 	Addon, From, To string
 	Boundaries      []BreakingBoundary
+	// Affected are the Applications using a definition the upgrade leaves
+	// out.
+	Affected []k8stypes.NamespacedName
 }
 
 func (e *UpgradeNeedsAcknowledgementError) Error() string {
@@ -399,6 +403,13 @@ func (e *UpgradeNeedsAcknowledgementError) Error() string {
 			fmt.Fprintf(&b, "\nIt also crosses %s: %s", bd.Name, bd.Message)
 		}
 		flags = append(flags, "--acknowledge "+bd.Name)
+	}
+	if len(e.Affected) > 0 {
+		names := make([]string, 0, len(e.Affected))
+		for _, a := range e.Affected {
+			names = append(names, a.String())
+		}
+		fmt.Fprintf(&b, "\nIt leaves out definitions these Applications use: %s", strings.Join(names, ", "))
 	}
 	pronoun := "it"
 	if len(e.Boundaries) > 1 {
@@ -593,15 +604,49 @@ func CheckUpgrade(ctx context.Context, cli client.Client, pkg *InstallPackage, a
 	if err != nil {
 		return "", "", err
 	}
-	if len(rules.Version) == 0 && in.AddonVersions != nil {
-		err = rules.Check(pkg.Name, from, compared, in.Acknowledged, nil)
-		var refused *UpgradeRefusedError
-		if errors.As(err, &refused) {
+	err = rules.Check(pkg.Name, from, compared, in.Acknowledged, published)
+	var refused *UpgradeRefusedError
+	var unacked *UpgradeNeedsAcknowledgementError
+	switch {
+	case errors.As(err, &refused):
+		if refused.Route == nil && len(rules.Version) == 0 && in.AddonVersions != nil {
 			refused.Route = rules.route(from, compared, in.AddonVersions())
 		}
-		return compared, note, err
+	case errors.As(err, &unacked):
+		if unacked.Affected, err = affectedApplications(ctx, cli, pkg); err != nil {
+			return "", "", err
+		}
+		return compared, note, unacked
 	}
-	return compared, note, rules.Check(pkg.Name, from, compared, in.Acknowledged, published)
+	return compared, note, err
+}
+
+// affectedApplications are the Applications using a definition the
+// installed addon has and pkg's plan leaves out, sorted.
+func affectedApplications(ctx context.Context, cli client.Client, pkg *InstallPackage) ([]k8stypes.NamespacedName, error) {
+	if pkg.Plan == nil || len(pkg.Plan.Definitions) == 0 {
+		return nil, nil
+	}
+	rendered, err := RenderDefinitions(pkg, nil)
+	if err != nil {
+		return nil, err
+	}
+	up, err := PlanUpgrade(ctx, cli, addonutil.Addon2AppName(pkg.Name), pkg.Plan, rendered)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[k8stypes.NamespacedName]bool{}
+	var out []k8stypes.NamespacedName
+	for _, d := range up.Deprecate {
+		for _, a := range d.UsedBy {
+			if !seen[a] {
+				seen[a] = true
+				out = append(out, a)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
+	return out, nil
 }
 
 func comparedName(rules *UpgradeRules) string {
