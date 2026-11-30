@@ -227,6 +227,83 @@ func installedBy(def *unstructured.Unstructured, appName string) bool {
 	return false
 }
 
+// definitionReference is one definition type an Application writes, with
+// the kind of definition it names.
+type definitionReference struct {
+	kind    string
+	capType velatypes.CapType
+	typ     string
+}
+
+// definitionReferences are the definition types app writes: its components
+// and traits, those its override policies name, its policies, workflow steps
+// and sub-steps, and its sources. Built-in policy and step types are left out.
+func definitionReferences(app *v1beta1.Application) []definitionReference {
+	var out []definitionReference
+	use := func(kind string, capType velatypes.CapType, typ string) {
+		out = append(out, definitionReference{kind: kind, capType: capType, typ: typ})
+	}
+	for _, c := range app.Spec.Components {
+		use(v1beta1.ComponentDefinitionKind, velatypes.TypeComponentDefinition, c.Type)
+		for _, t := range c.Traits {
+			use(v1beta1.TraitDefinitionKind, velatypes.TypeTrait, t.Type)
+		}
+	}
+	for _, t := range velacache.OverrideComponentTypes(app) {
+		use(v1beta1.ComponentDefinitionKind, velatypes.TypeComponentDefinition, t)
+	}
+	for _, t := range velacache.OverrideTraitTypes(app) {
+		use(v1beta1.TraitDefinitionKind, velatypes.TypeTrait, t)
+	}
+	for _, p := range app.Spec.Policies {
+		if !appfile.IsBuiltinPolicyType(p.Type) {
+			use(v1beta1.PolicyDefinitionKind, velatypes.TypePolicy, p.Type)
+		}
+	}
+	if app.Spec.Workflow != nil {
+		for _, s := range app.Spec.Workflow.Steps {
+			if !step.IsBuiltinWorkflowStepType(s.Type) {
+				use(v1beta1.WorkflowStepDefinitionKind, velatypes.TypeWorkflowStep, s.Type)
+			}
+			for _, sub := range s.SubSteps {
+				if !step.IsBuiltinWorkflowStepType(sub.Type) {
+					use(v1beta1.WorkflowStepDefinitionKind, velatypes.TypeWorkflowStep, sub.Type)
+				}
+			}
+		}
+	}
+	for _, s := range app.Spec.Sources {
+		use(v1beta1.SourceDefinitionKind, velatypes.TypeSource, s.Type)
+	}
+	return out
+}
+
+// definitionResolver resolves the types Applications write to the names of
+// the definitions they name, as admission does, caching each by namespace.
+type definitionResolver struct {
+	cli      client.Client
+	resolved map[string]string
+}
+
+func newDefinitionResolver(cli client.Client) *definitionResolver {
+	return &definitionResolver{cli: cli, resolved: map[string]string{}}
+}
+
+// name is the installed name of the definition ref names in namespace, with
+// any pinned revision dropped; empty when the type does not resolve.
+func (r *definitionResolver) name(ctx context.Context, namespace string, ref definitionReference) string {
+	key := namespace + "|" + ref.kind + "|" + ref.typ
+	name, ok := r.resolved[key]
+	if !ok {
+		resolved, err := appfile.ResolveCrateType(oamutil.SetNamespaceInCtx(ctx, namespace), r.cli, velacache.BaseTypeName(ref.typ), ref.capType)
+		if err == nil {
+			name = resolved
+		}
+		r.resolved[key] = name
+	}
+	return name
+}
+
 // definitionUsers maps each definition, as <Kind>/<name>, to the
 // Applications whose spec uses it, resolving each type as admission does.
 func definitionUsers(ctx context.Context, cli client.Client) (map[string][]types.NamespacedName, error) {
@@ -235,59 +312,18 @@ func definitionUsers(ctx context.Context, cli client.Client) (map[string][]types
 		return nil, fmt.Errorf("list applications: %w", err)
 	}
 	users := map[string][]types.NamespacedName{}
-	resolved := map[string]string{}
+	resolver := newDefinitionResolver(cli)
 	for i := range apps.Items {
 		app := &apps.Items[i]
-		nsCtx := oamutil.SetNamespaceInCtx(ctx, app.Namespace)
 		seen := map[string]bool{}
-		use := func(kind string, capType velatypes.CapType, typ string) {
-			cacheKey := app.Namespace + "|" + kind + "|" + typ
-			name, ok := resolved[cacheKey]
-			if !ok {
-				r, err := appfile.ResolveCrateType(nsCtx, cli, typ, capType)
-				if err == nil {
-					name = velacache.BaseTypeName(r)
-				}
-				resolved[cacheKey] = name
-			}
-			key := kind + "/" + name
+		for _, ref := range definitionReferences(app) {
+			name := resolver.name(ctx, app.Namespace, ref)
+			key := ref.kind + "/" + name
 			if name == "" || seen[key] {
-				return
+				continue
 			}
 			seen[key] = true
 			users[key] = append(users[key], types.NamespacedName{Namespace: app.Namespace, Name: app.Name})
-		}
-		for _, c := range app.Spec.Components {
-			use(v1beta1.ComponentDefinitionKind, velatypes.TypeComponentDefinition, c.Type)
-			for _, t := range c.Traits {
-				use(v1beta1.TraitDefinitionKind, velatypes.TypeTrait, t.Type)
-			}
-		}
-		for _, t := range velacache.OverrideComponentTypes(app) {
-			use(v1beta1.ComponentDefinitionKind, velatypes.TypeComponentDefinition, t)
-		}
-		for _, t := range velacache.OverrideTraitTypes(app) {
-			use(v1beta1.TraitDefinitionKind, velatypes.TypeTrait, t)
-		}
-		for _, p := range app.Spec.Policies {
-			if !appfile.IsBuiltinPolicyType(p.Type) {
-				use(v1beta1.PolicyDefinitionKind, velatypes.TypePolicy, p.Type)
-			}
-		}
-		if app.Spec.Workflow != nil {
-			for _, s := range app.Spec.Workflow.Steps {
-				if !step.IsBuiltinWorkflowStepType(s.Type) {
-					use(v1beta1.WorkflowStepDefinitionKind, velatypes.TypeWorkflowStep, s.Type)
-				}
-				for _, sub := range s.SubSteps {
-					if !step.IsBuiltinWorkflowStepType(sub.Type) {
-						use(v1beta1.WorkflowStepDefinitionKind, velatypes.TypeWorkflowStep, sub.Type)
-					}
-				}
-			}
-		}
-		for _, s := range app.Spec.Sources {
-			use("SourceDefinition", velatypes.TypeSource, s.Type)
 		}
 	}
 	for k := range users {

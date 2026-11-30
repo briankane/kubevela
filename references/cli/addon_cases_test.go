@@ -163,8 +163,10 @@ func TestICStatusListsKeptCrateDefinitions(t *testing.T) {
 		Properties: &runtime.RawExtension{Raw: []byte(`{"crate":"aws-s3"}`)}}}
 	objs = append(objs,
 		&v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "aws-s3-v1-bucket", Namespace: types.DefaultKubeVelaNS,
-			Labels:      map[string]string{oam.LabelDefinitionDeprecated: "true", types.LabelDefinitionCrate: "aws-s3", types.LabelDefinitionCrateAPIVersion: "v1"},
-			Annotations: map[string]string{oam.AnnotationAddonDeprecatedBy: "storage@2.0.0", types.AnnoDefinitionCrateFullName: "aws-s3-v1-bucket"}}},
+			Labels: map[string]string{oam.LabelDefinitionDeprecated: "true", types.LabelDefinitionCrate: "aws-s3",
+				types.LabelDefinitionCrateAPIVersion: "v1", types.LabelDefinitionName: "bucket"},
+			Annotations: map[string]string{oam.AnnotationAddonDeprecatedBy: "storage@2.0.0", types.AnnoDefinitionCrateFullName: "aws-s3-v1-bucket"}},
+			Spec: v1beta1.ComponentDefinitionSpec{Crate: "aws-s3", APIVersion: "v1"}},
 		&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "cart", Namespace: "team-b"}, Spec: v1beta1.ApplicationSpec{
 			Components: []common2.ApplicationComponent{{Name: "c", Type: "aws-s3/v1/bucket@v1"}}}})
 	var err error

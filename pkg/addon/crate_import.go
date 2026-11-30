@@ -224,6 +224,12 @@ func InstalledCrateComponents(ctx context.Context, cli client.Reader, appName st
 		}
 		return nil, fmt.Errorf("read the installed addon Application %s: %w", appName, err)
 	}
+	return crateComponentsOf(app), nil
+}
+
+// crateComponentsOf maps each crate the addon Application app installs to
+// the name of the component installing it.
+func crateComponentsOf(app *v1beta1.Application) map[string]string {
 	out := map[string]string{}
 	for _, c := range app.Spec.Components {
 		var props struct {
@@ -255,7 +261,7 @@ func InstalledCrateComponents(ctx context.Context, cli client.Reader, appName st
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // RenderCrateComponents builds one type: crate ApplicationComponent per

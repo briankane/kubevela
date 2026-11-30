@@ -36,6 +36,8 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velatypes "github.com/oam-dev/kubevela/apis/types"
+	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
@@ -97,7 +99,10 @@ func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Appl
 	return nil
 }
 
-// check whether this addon has been used by some applications
+// checkAddonHasBeenUsed lists the Applications using a definition the addon
+// installed: one its Application lists, or one its crate Applications
+// install. Each type an Application writes is resolved to the installed name
+// it names, as admission does.
 func checkAddonHasBeenUsed(ctx context.Context, k8sClient client.Client, name string, addonApp v1beta1.Application, config *rest.Config) ([]v1beta1.Application, error) {
 	apps := v1beta1.ApplicationList{}
 	if err := k8sClient.List(ctx, &apps, client.InNamespace("")); err != nil {
@@ -115,6 +120,18 @@ func checkAddonHasBeenUsed(ctx context.Context, k8sClient client.Client, name st
 			merge2DefMap(key, defNames, createdDefs)
 		}
 	}
+	crates := crateComponentsOf(&addonApp)
+	for _, crateName := range sortedKeys(crates) {
+		defs, err := crateDefinitions(ctx, k8sClient, client.MatchingLabels{velatypes.LabelDefinitionCrate: crateName})
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range defs {
+			if key := addonDefKey(d.GetKind(), d.GetName()); key != "" {
+				createdDefs[key] = true
+			}
+		}
+	}
 
 	if len(createdDefs) == 0 {
 		if err := findLegacyAddonDefs(ctx, k8sClient, name, addonApp.GetLabels()[oam.LabelAddonRegistry], config, createdDefs); err != nil {
@@ -122,49 +139,43 @@ func checkAddonHasBeenUsed(ctx context.Context, k8sClient client.Client, name st
 		}
 	}
 
+	resolver := newDefinitionResolver(k8sClient)
 	var res []v1beta1.Application
-CHECKNEXT:
-	for _, app := range apps.Items {
-		for _, component := range app.Spec.Components {
-			if createdDefs[fmt.Sprintf(defKeytemplate, compMapKey, component.Type)] {
-				res = append(res, app)
-				// this app has used this addon, there is no need check other components
-				continue CHECKNEXT
+	for i := range apps.Items {
+		app := &apps.Items[i]
+		for _, ref := range definitionReferences(app) {
+			installed := resolver.name(ctx, app.Namespace, ref)
+			if installed == "" {
+				installed = velacache.BaseTypeName(ref.typ)
 			}
-			for _, trait := range component.Traits {
-				if createdDefs[fmt.Sprintf(defKeytemplate, traitMapKey, trait.Type)] {
-					res = append(res, app)
-					continue CHECKNEXT
-				}
-			}
-		}
-
-		if app.Spec.Workflow != nil && len(app.Spec.Workflow.Steps) != 0 {
-			for _, s := range app.Spec.Workflow.Steps {
-				if createdDefs[fmt.Sprintf(defKeytemplate, wfStepMapKey, s.Type)] {
-					res = append(res, app)
-					continue CHECKNEXT
-				}
-			}
-		}
-
-		if len(app.Spec.Policies) != 0 {
-			for _, p := range app.Spec.Policies {
-				if createdDefs[fmt.Sprintf(defKeytemplate, policyMapKey, p.Type)] {
-					res = append(res, app)
-					continue CHECKNEXT
-				}
-			}
-		}
-
-		for _, src := range app.Spec.Sources {
-			if createdDefs[fmt.Sprintf(defKeytemplate, sourceMapKey, src.Type)] {
-				res = append(res, app)
-				continue CHECKNEXT
+			if createdDefs[addonDefKey(ref.kind, installed)] {
+				res = append(res, *app)
+				break
 			}
 		}
 	}
 	return res, nil
+}
+
+// addonDefKey is how the definitions an addon installed are keyed for
+// checkAddonHasBeenUsed; empty for a kind an addon does not install.
+func addonDefKey(kind, name string) string {
+	var key string
+	switch kind {
+	case v1beta1.ComponentDefinitionKind:
+		key = compMapKey
+	case v1beta1.TraitDefinitionKind:
+		key = traitMapKey
+	case v1beta1.WorkflowStepDefinitionKind:
+		key = wfStepMapKey
+	case v1beta1.PolicyDefinitionKind:
+		key = policyMapKey
+	case v1beta1.SourceDefinitionKind:
+		key = sourceMapKey
+	default:
+		return ""
+	}
+	return fmt.Sprintf(defKeytemplate, key, name)
 }
 
 // merge2DefMap will parse annotation in addon's app to 'created x-definition'. Then stroe them in defMap
