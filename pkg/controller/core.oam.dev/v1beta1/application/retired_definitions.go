@@ -46,7 +46,7 @@ func retiredDefinitionsIn(ctx context.Context, cli client.Client, app *v1beta1.A
 		seen[key] = true
 		resolved, err := appfile.ResolveCrateType(ctx, cli, typ, capType)
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // a type that does not resolve is reported by the parse, not as retired
 		}
 		if err := oamutil.GetDefinition(ctx, cli, def, velacache.BaseTypeName(resolved)); err != nil {
 			if kerrors.IsNotFound(err) {

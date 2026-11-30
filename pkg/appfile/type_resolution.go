@@ -343,7 +343,7 @@ var crateKinds = []types.CapType{
 func missingCrateDefinition(ctx context.Context, cli client.Reader, typeName string, capType types.CapType) error {
 	form, crateName, apiVersion, name, err := parseTypeRef(typeName)
 	if err != nil || form != 3 {
-		return nil
+		return nil //nolint:nilerr // a reference that does not parse is refused by ResolveCrateType
 	}
 	name, _, _ = strings.Cut(name, "@")
 	if capType == types.TypeWorkload {
@@ -360,7 +360,7 @@ func missingCrateDefinition(ctx context.Context, cli client.Reader, typeName str
 			objs, err := listDefinitions(ctx, cli, kind, client.InNamespace(ns),
 				client.MatchingLabels{types.LabelDefinitionCrate: crateName})
 			if err != nil {
-				return nil
+				return nil //nolint:nilerr // without the listing the caller's own not-found stands
 			}
 			for _, o := range objs {
 				lines[o.GetLabels()[types.LabelDefinitionCrateAPIVersion]] = true
