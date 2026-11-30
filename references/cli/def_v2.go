@@ -87,9 +87,13 @@ func defApplyV2(ctx context.Context, c common.Args, io util.IOStreams, namespace
 		if err != nil {
 			return err
 		}
+		labels, annotations, err := structured.Metadata(spec)
+		if err != nil {
+			return err
+		}
 		d := &v2alpha1.Definition{
 			TypeMeta:   metav1.TypeMeta{APIVersion: v2alpha1.SchemeGroupVersion.String(), Kind: v2alpha1.DefinitionKind},
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: labels, Annotations: annotations},
 			Spec:       *spec,
 		}
 		if dryRun {
@@ -116,6 +120,12 @@ func defApplyV2(ctx context.Context, c common.Args, io util.IOStreams, namespace
 			return err
 		default:
 			existing.Spec = d.Spec
+			for k, v := range d.Labels {
+				metav1.SetMetaDataLabel(&existing.ObjectMeta, k, v)
+			}
+			for k, v := range d.Annotations {
+				metav1.SetMetaDataAnnotation(&existing.ObjectMeta, k, v)
+			}
 			if err := cli.Update(ctx, existing); err != nil {
 				return errors.Wrapf(err, "update definition %s", name)
 			}

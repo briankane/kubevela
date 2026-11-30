@@ -165,3 +165,33 @@ func TestDocumentDefinitionsKeepTheirMetadata(t *testing.T) {
 	require.Equal(t, map[string]interface{}{"resource.oam.dev/placement": "runtime", "definition.oam.dev/redispatch-on-workflow-run": "true"}, meta["annotations"])
 	require.Equal(t, map[string]interface{}{"custom.definition.oam.dev/team": "store"}, meta["labels"])
 }
+
+// A Definition from a document carries its description as the annotation the
+// CLI and VelaUX read, as a legacy definition does; one set by hand stays.
+func TestDocumentDefinitionsCarryTheirDescription(t *testing.T) {
+	annotations := func(set func(spec map[string]any)) map[string]interface{} {
+		d := refuseBase(t)
+		spec := d["lines"].([]any)[0].(map[string]any)["definitions"].([]any)[1].(map[string]any)["spec"].(map[string]any)
+		set(spec)
+		bs, err := json.Marshal(d)
+		require.NoError(t, err)
+		c, err := ReadDocument(bs)
+		require.NoError(t, err)
+		for _, obj := range c.Lines["v1"].Definitions {
+			if nameOf(obj) == "other" {
+				a, _ := obj["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})
+				return a
+			}
+		}
+		t.Fatal("other not installed")
+		return nil
+	}
+	require.Equal(t, map[string]interface{}{"definition.oam.dev/description": "A note."},
+		annotations(func(spec map[string]any) { spec["description"] = "A note." }))
+	require.Empty(t, annotations(func(map[string]any) {}), "no description, no annotation")
+	require.Equal(t, map[string]interface{}{"definition.oam.dev/description": "By hand."},
+		annotations(func(spec map[string]any) {
+			spec["description"] = "A note."
+			spec["annotations"] = map[string]any{"definition.oam.dev/description": "By hand."}
+		}))
+}
