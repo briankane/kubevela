@@ -191,3 +191,22 @@ func TestAddonNamedByACaseOutsideThePathIsChecked(t *testing.T) {
 	require.Len(t, suites, 2)
 	require.Len(t, suites[1].Cases, 3)
 }
+
+func TestScenarioCasesPointAtTheirScenario(t *testing.T) {
+	suites, err := Load("testdata/addons/kit")
+	require.NoError(t, err)
+	lines := map[string]int{}
+	for _, s := range suites {
+		for _, c := range s.Cases {
+			if strings.HasPrefix(c.Name, "scenario ") {
+				require.Equal(t, filepath.Join("testdata", "addons", "kit", "metadata.cue"), c.File)
+				lines[c.Name] = c.Line
+			}
+		}
+	}
+	require.Equal(t, map[string]int{
+		"scenario extras holds under its example":     2,
+		"scenario gadgets holds under its example":    3,
+		"scenario no-gateway holds under its example": 4,
+	}, lines)
+}

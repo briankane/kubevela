@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -257,7 +258,7 @@ func scenarioSuites(dirs []string) []*Suite {
 		if _, err := os.Stat(filepath.Join(dir, addon.MetadataCUEFileName)); err != nil {
 			continue
 		}
-		s := &Suite{File: filepath.Join(dir, addon.MetadataCUEFileName)}
+		s := &Suite{File: displayPath(filepath.Join(dir, addon.MetadataCUEFileName))}
 		pkg, err := addon.LoadLocalInstallPackage(filepath.Base(dir), dir)
 		if err != nil {
 			s.Err = err
@@ -267,8 +268,13 @@ func scenarioSuites(dirs []string) []*Suite {
 		if pkg.Conditions == nil {
 			continue
 		}
+		//nolint:gosec // the addon's own metadata.cue, which loading just read
+		src, _ := os.ReadFile(filepath.Join(dir, addon.MetadataCUEFileName))
 		for _, name := range sortedKeys(pkg.Conditions.Scenarios) {
 			c, err := scenarioCase(s.File, dir, pkg, name)
+			if err == nil {
+				c.Line = scenarioLine(string(src), name)
+			}
 			if err != nil {
 				s.Err = err
 				break
@@ -279,6 +285,32 @@ func scenarioSuites(dirs []string) []*Suite {
 		out = append(out, s)
 	}
 	return out
+}
+
+// displayPath is p relative to the working directory, as the paths of test
+// files found under a relative path are, unless it lies outside it.
+func displayPath(p string) string {
+	wd, err := os.Getwd()
+	if err != nil {
+		return p
+	}
+	rel, err := filepath.Rel(wd, p)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return p
+	}
+	return rel
+}
+
+// scenarioLine is the line metadata.cue declares a scenario on: the first
+// field labelled with its name, quoted or not.
+func scenarioLine(src, name string) int {
+	label := regexp.MustCompile(`^\s*(` + regexp.QuoteMeta(name) + `|"` + regexp.QuoteMeta(name) + `")\s*:`)
+	for i, line := range strings.Split(src, "\n") {
+		if label.MatchString(line) {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func scenarioCase(file, dir string, pkg *addon.InstallPackage, name string) (*Case, error) {
