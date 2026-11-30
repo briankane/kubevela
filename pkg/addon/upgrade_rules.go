@@ -25,7 +25,6 @@ import (
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -600,9 +599,13 @@ func CheckUpgrade(ctx context.Context, cli client.Client, pkg *InstallPackage, a
 		}
 		return "", "", fmt.Errorf("read the installed addon %s: %w", pkg.Name, err)
 	}
-	from, err := installedVersion(ctx, cli, app, pkg, published)
-	if err != nil {
-		return "", "", err
+	from := installedVersion(app, rules)
+	if from == "" {
+		skipped := fmt.Sprintf("the installed %s is not recorded, so the upgrade rules are not applied to this upgrade", comparedName(rules))
+		if note != "" {
+			skipped = note + "; " + skipped
+		}
+		return compared, skipped, nil
 	}
 	err = rules.Check(pkg.Name, from, compared, in.Acknowledged, published)
 	var refused *UpgradeRefusedError
@@ -690,41 +693,18 @@ func chartVersions(ctx context.Context, repo, chart string) ([]string, error) {
 	return out, nil
 }
 
-// installedVersion is the version the installed addon was compared at: as
-// its plan recorded it, else from its stored parameters or version label.
-// Empty when none of those says.
-func installedVersion(ctx context.Context, cli client.Client, app *v1beta1.Application, pkg *InstallPackage, published []string) (string, error) {
-	plan, err := ReadPlan(app)
-	if err != nil {
-		return "", err
+// installedVersion is the version the installed addon was compared at when
+// its workflow last succeeded. Before any success is recorded, rules that
+// compare the addon's version read its version label; rules that compare a
+// parameter have nothing to read, and return empty.
+func installedVersion(app *v1beta1.Application, rules *UpgradeRules) string {
+	if v := app.GetAnnotations()[oam.AnnotationAddonInstalledVersion]; v != "" {
+		return v
 	}
-	if plan != nil && plan.UpgradeVersion != "" {
-		return plan.UpgradeVersion, nil
-	}
-	rules := pkg.Conditions.Upgrades
 	if len(rules.Version) == 0 {
-		return app.GetLabels()[oam.LabelAddonVersion], nil
+		return app.GetLabels()[oam.LabelAddonVersion]
 	}
-	sec := &corev1.Secret{}
-	if err := cli.Get(ctx, client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: addonutil.Addon2SecName(pkg.Name)}, sec); err != nil {
-		if apierrors.IsNotFound(err) {
-			return "", nil
-		}
-		return "", fmt.Errorf("read the installed addon %s's parameters: %w", pkg.Name, err)
-	}
-	args, err := FetchArgsFromSecret(sec)
-	if err != nil {
-		return "", err
-	}
-	value, err := parameterString(pkg, args, rules.Version)
-	if err != nil {
-		return "", err
-	}
-	v, _, err := ResolveVersion(value, published)
-	if err != nil {
-		return "", fmt.Errorf("addon %s: installed %s: %w", pkg.Name, comparedName(rules), err)
-	}
-	return v, nil
+	return ""
 }
 
 // parameterString is the parameter at path, with args over the defaults.

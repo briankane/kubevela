@@ -206,7 +206,11 @@ func TestCheckUpgrade(t *testing.T) {
 		return []string{"1.19.3", "1.20.0", "1.20.3", "2.0.0", "2.0.2"}, nil
 	}
 	pkg := crossplanePackage(t, "3.0.0")
-	installed := installedAddon(map[string]string{AnnotationAddonPlan: `{"addon":"crossplane","version":"2.4.0","upgradeVersion":"1.19.3"}`}, nil)
+	// The plan asked for 1.20.0, but only 1.19.3 ever succeeded.
+	installed := installedAddon(map[string]string{
+		AnnotationAddonPlan:                 `{"addon":"crossplane","version":"2.4.0","upgradeVersion":"1.20.0"}`,
+		oam.AnnotationAddonInstalledVersion: "1.19.3",
+	}, nil)
 	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithObjects(installed).Build()
 
 	_, _, err := CheckUpgrade(context.Background(), cli, pkg, map[string]any{"version": "^2"}, UpgradeInputs{ChartVersions: charts})
@@ -236,28 +240,29 @@ func TestCheckUpgradeFreshInstall(t *testing.T) {
 	assert.Equal(t, "1.0.0", compared, "recorded for the next upgrade")
 }
 
-// An addon installed before the plan recorded a compared version is read
-// from its stored parameters, or its version label.
+// An addon with no recorded installed version skips rules that compare a
+// parameter, with a note, and reads its version label for rules that
+// compare the addon's own version.
 func TestCheckUpgradeReadsAnOlderInstall(t *testing.T) {
 	none := UpgradeInputs{ChartVersions: func(context.Context, string, string) ([]string, error) { return nil, nil }}
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: addonutil.Addon2SecName("crossplane"), Namespace: velatypes.DefaultKubeVelaNS},
 		Data: map[string][]byte{AddonParameterDataKey: []byte(`{"version":"1.18.0"}`)}}
 	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithObjects(installedAddon(nil, nil), secret).Build()
-	_, _, err := CheckUpgrade(context.Background(), cli, crossplanePackage(t, "3.0.0"), map[string]any{"version": "1.20.0"}, none)
-	var refused *UpgradeRefusedError
-	require.True(t, errors.As(err, &refused), "%v", err)
-	assert.Equal(t, "1.18.0", refused.From)
+	compared, note, err := CheckUpgrade(context.Background(), cli, crossplanePackage(t, "3.0.0"), map[string]any{"version": "1.20.0"}, none)
+	require.NoError(t, err)
+	assert.Equal(t, "1.20.0", compared)
+	assert.Equal(t, "the installed parameter.version is not recorded, so the upgrade rules are not applied to this upgrade", note)
 
 	byAddon, err := ParseConditions("x", `upgrades: defaults: downgrade: "deny"`, "")
 	require.NoError(t, err)
 	pkg := &InstallPackage{Meta: Meta{Name: "crossplane", Version: "1.0.0", Conditions: byAddon}}
 	cli = fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithObjects(installedAddon(nil, map[string]string{oam.LabelAddonVersion: "1.2.0"})).Build()
 	_, _, err = CheckUpgrade(context.Background(), cli, pkg, nil, none)
+	var refused *UpgradeRefusedError
 	require.True(t, errors.As(err, &refused), "%v", err)
 	assert.Equal(t, "addon crossplane cannot upgrade from 1.2.0 to 1.0.0: a downgrade is not allowed", err.Error())
 }
 
-// A breaking move names the Applications using a definition it leaves out.
 func TestUnacknowledgedUpgradeNamesTheApplicationsItAffects(t *testing.T) {
 	c, err := ParseConditions("x", `scenarios: legacy: {label: "Legacy API", when: parameter.legacy, example: parameter: legacy: true}
 definitions: [{name: "old-bucket", scenario: "legacy"}]

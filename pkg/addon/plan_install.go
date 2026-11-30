@@ -38,7 +38,7 @@ import (
 
 // AnnotationAddonPlan records, on the addon's Application, the plan it was
 // last enabled or upgraded with.
-const AnnotationAddonPlan = "addons.oam.dev/plan"
+const AnnotationAddonPlan = oam.AnnotationAddonPlan
 
 // PlanFor plans pkg against the cluster mapper reads, and returns a planned
 // copy: Plan set and Dependencies replaced by the plan's. pkg itself is left

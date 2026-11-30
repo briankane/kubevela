@@ -390,6 +390,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		if err := releasePendingDefinitions(logCtx, r.Client, app); err != nil {
 			logCtx.Error(err, "cannot release the addon's pending definitions")
 		}
+		if err := recordInstalledVersion(logCtx, r.Client, app); err != nil {
+			logCtx.Error(err, "cannot record the addon's installed version")
+		}
 	case workflowv1alpha1.WorkflowStateSkipped:
 		if err := applyPostDispatchTraits(); err != nil {
 			return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRunningWorkflow)

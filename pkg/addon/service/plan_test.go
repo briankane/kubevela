@@ -242,7 +242,7 @@ func TestTheAddonComponentChecksUpgradeRules(t *testing.T) {
 
 	require.NoError(t, cli.Create(context.Background(), &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{
 		Name: "addon-rules", Namespace: oam.SystemDefinitionNamespace,
-		Annotations: map[string]string{pkgaddon.AnnotationAddonPlan: `{"addon":"rules","version":"1.4.0","upgradeVersion":"1.4.0"}`}}}))
+		Annotations: map[string]string{oam.AnnotationAddonInstalledVersion: "1.4.0"}}}))
 	_, err = r.RenderAddon(context.Background(), req)
 	var unacked *pkgaddon.UpgradeNeedsAcknowledgementError
 	require.True(t, errors.As(err, &unacked), "%v", err)

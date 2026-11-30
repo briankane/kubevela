@@ -94,6 +94,12 @@ const (
 	// that stopped selecting a definition Applications still used. It is
 	// kept, labelled deprecated, until removed by hand.
 	AnnotationAddonDeprecatedBy = "addons.oam.dev/deprecated-by"
+	// AnnotationAddonPlan records, on an addon's Application, the plan it was
+	// last enabled or upgraded with.
+	AnnotationAddonPlan = "addons.oam.dev/plan"
+	// AnnotationAddonInstalledVersion records, on an addon's Application, the
+	// version its upgrade rules compared when its workflow last succeeded.
+	AnnotationAddonInstalledVersion = "addons.oam.dev/installed-version"
 
 	// AnnotationAllowDeprecated lists, comma separated, the deprecated
 	// definitions an Application may start using.
