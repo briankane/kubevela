@@ -19,8 +19,9 @@ package addon
 import (
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
+
+	"cuelang.org/go/cue/literal"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
@@ -366,7 +367,10 @@ func readAPIs(data map[string]any, fail failFunc) (map[string]APIRef, error) {
 }
 
 func readScenarios(addonName string, data map[string]any, whens map[string]ast.Expr, scope condition.Scope, fail failFunc) (map[string]Scenario, error) {
-	raw, _ := data["scenarios"].(map[string]any)
+	raw, ok := data["scenarios"].(map[string]any)
+	if data["scenarios"] != nil && !ok {
+		return nil, fail("scenarios must be a struct of scenario names")
+	}
 	out := map[string]Scenario{}
 	for _, name := range sortedKeys(raw) {
 		path := "scenarios." + name
@@ -604,7 +608,7 @@ func labelOf(l ast.Label) string {
 	case *ast.Ident:
 		return x.Name
 	case *ast.BasicLit:
-		if s, err := strconv.Unquote(x.Value); err == nil {
+		if s, err := literal.Unquote(x.Value); err == nil {
 			return s
 		}
 		return x.Value
