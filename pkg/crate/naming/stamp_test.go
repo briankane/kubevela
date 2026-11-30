@@ -94,3 +94,16 @@ func TestCheckStamp(t *testing.T) {
 		})
 	}
 }
+
+func TestDefinitionName(t *testing.T) {
+	if got := DefinitionName("s3", "v1", "bucket"); got != "s3-v1-bucket" {
+		t.Fatalf("got %q", got)
+	}
+	long := DefinitionName(strings.Repeat("m", 100), strings.Repeat("a", 100), strings.Repeat("n", 100))
+	if len(long) > MaxObjectNameLen || long[len(long)-9] != '-' {
+		t.Fatalf("a long name must be cut to %d with a hash suffix, got %q", MaxObjectNameLen, long)
+	}
+	if DefinitionName(strings.Repeat("x", 250), "v1", "alpha") == DefinitionName(strings.Repeat("x", 250), "v1", "beta") {
+		t.Fatal("two long names sharing a prefix must stay distinct")
+	}
+}
