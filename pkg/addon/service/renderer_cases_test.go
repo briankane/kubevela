@@ -132,7 +132,7 @@ func TestICRenderAddonReportsAFailedRender(t *testing.T) {
 func TestICClusterFacts(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("an addon that reads nothing from the cluster has none", func(t *testing.T) {
+	t.Run("an addon that reads nothing else from the cluster has only the installed version", func(t *testing.T) {
 		pkg := &pkgaddon.InstallPackage{Meta: pkgaddon.Meta{Name: "kit", Version: "1.0.0"},
 			InlineCrates: []*crate.Crate{icInlineCrate(t, "crate: \"kit\"\nversion: \"0.1.0\"\n")}}
 		r := &rendererImpl{cli: icClient(interceptor.Funcs{}), clusterFn: func() (crate.Cluster, error) {
@@ -141,7 +141,7 @@ func TestICClusterFacts(t *testing.T) {
 		}}
 		facts, err := r.clusterFacts(ctx, api.AddonRequest{Name: "kit"}, pkg)
 		require.NoError(t, err)
-		assert.Empty(t, facts)
+		assert.NotEmpty(t, facts)
 	})
 	t.Run("arguments the addon refuses", func(t *testing.T) {
 		r := &rendererImpl{cli: icClient(interceptor.Funcs{})}
@@ -158,7 +158,10 @@ func TestICClusterFacts(t *testing.T) {
 		assert.Contains(t, err.Error(), "render definition file broken.yaml")
 	})
 	t.Run("definition use that cannot be read", func(t *testing.T) {
-		r := &rendererImpl{cli: icClient(interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+		r := &rendererImpl{cli: icClient(interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, app := obj.(*v1beta1.Application); app {
+				return c.Get(ctx, key, obj, opts...)
+			}
 			return errICBoom
 		}}), config: &rest.Config{Host: "https://example.invalid"}}
 		_, err := r.clusterFacts(ctx, api.AddonRequest{Name: "example"}, icPlanned(t))

@@ -433,16 +433,23 @@ func (r *rendererImpl) renderEntry(ctx context.Context, req api.AddonRequest, pk
 	return &cachedRender{res: res, pkg: pkg, registry: registry, facts: facts}, nil
 }
 
-// clusterFacts digests what a render of pkg reads from the cluster: the plan,
-// which reads system.apis and records the crate lines and members kept while
-// in use, each inline crate's enabled decision, and the definitions kept
-// deprecated while in use. Empty when the render reads none.
+// clusterFacts digests what a render of pkg reads from the cluster: the
+// version the addon's most recent version change came from, the plan, which
+// reads system.apis and records the crate lines and members kept while in
+// use, each inline crate's enabled decision, and the definitions kept
+// deprecated while in use.
 func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, pkg *pkgaddon.InstallPackage) (string, error) {
 	var facts struct {
-		Plan   *pkgaddon.Plan `json:"plan,omitempty"`
-		Crates []*crate.Crate `json:"crates,omitempty"`
-		Kept   []string       `json:"kept,omitempty"`
+		Previous string         `json:"previous,omitempty"`
+		Plan     *pkgaddon.Plan `json:"plan,omitempty"`
+		Crates   []*crate.Crate `json:"crates,omitempty"`
+		Kept     []string       `json:"kept,omitempty"`
 	}
+	previous, err := pkgaddon.PreviousAddonVersion(ctx, r.client(), pkg.Name, pkg.Version)
+	if err != nil {
+		return "", err
+	}
+	facts.Previous = previous
 	if pkg.Conditions != nil {
 		planned, err := pkgaddon.PlanFor(ctx, r.client().RESTMapper(), pkg, req.Properties, nil)
 		if err != nil {
@@ -474,9 +481,6 @@ func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, p
 			return "", err
 		}
 		facts.Crates = append(facts.Crates, decided)
-	}
-	if facts.Plan == nil && len(facts.Crates) == 0 {
-		return "", nil
 	}
 	b, err := json.Marshal(facts) //nolint:musttag // hashed into the cache key, never decoded
 	if err != nil {
@@ -560,6 +564,9 @@ func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, 
 		return nil, err
 	}
 	installPkg.Plan.UpgradeVersion = compared
+	if installPkg.PreviousVersion, err = pkgaddon.PreviousAddonVersion(ctx, r.client(), installPkg.Name, installPkg.Version); err != nil {
+		return nil, err
+	}
 
 	app, aux, err := pkgaddon.RenderApp(ctx, installPkg, r.client(), req.Properties)
 	if err != nil {
