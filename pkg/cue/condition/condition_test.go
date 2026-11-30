@@ -68,7 +68,46 @@ func TestAnUnsetParameterMakesTheConditionFalse(t *testing.T) {
 	require.NoError(t, err)
 	got, err = c.Eval(context.Background(), Inputs{Parameter: map[string]any{}})
 	require.NoError(t, err)
-	assert.False(t, got, "unset is false whatever the expression does with it")
+	assert.False(t, got, "a term reading an unset parameter is false, negated or not")
+}
+
+func TestAnUnsetParameterFalsifiesOnlyItsTerm(t *testing.T) {
+	ctx := context.Background()
+	cases := map[string]struct {
+		src  string
+		want bool
+	}{
+		"the other side of an or still counts":    {src: `parameter.installWith == "vela" || parameter.llm`, want: true},
+		"an and with an unset term is false":      {src: `parameter.installWith == "vela" && parameter.llm`, want: false},
+		"a negated unset term is false, not true": {src: `parameter.installWith == "flux" || !parameter.llm`, want: false},
+		"parentheses group terms":                 {src: `(parameter.llm || parameter.installWith == "vela") && true`, want: true},
+		"a term reading set and unset is false":   {src: `parameter.installWith == "vela" || (parameter.llm == (parameter.installWith == "vela"))`, want: true},
+		"an or of two unset terms is false":       {src: `parameter.llm || !parameter.llm`, want: false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			c, err := ParseExpression("x", tc.src, addonScope(t))
+			require.NoError(t, err)
+			got, err := c.Eval(ctx, Inputs{Parameter: map[string]any{}})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestAnUnsetParameterInAFileFalsifiesOnlyItsTerm(t *testing.T) {
+	schema := cuecontext.New().CompileString(`major: *2 | 1 | 2
+strict?: bool`)
+	scope := Scope{Roots: []string{RootParameter, RootContext}, Parameters: &schema}
+	f, err := ParseFile("v2/_version.cue", `apiVersion: "v2"
+_strict: parameter.strict
+enabled: parameter.major == 2 || _strict
+`, "enabled", scope)
+	require.NoError(t, err)
+	got, present, err := f.Eval(context.Background(), Inputs{}, nil)
+	require.NoError(t, err)
+	assert.True(t, present)
+	assert.True(t, got)
 }
 
 func TestSystemAPIs(t *testing.T) {

@@ -111,8 +111,6 @@ type Expression struct {
 	Where string
 	// Source is the expression as written.
 	Source string
-	// paramPaths are the parameter paths it reads.
-	paramPaths [][]string
 	// params is the parameter schema, nil when the scope has none.
 	params *cue.Value
 }
@@ -132,41 +130,45 @@ func newExpression(where string, expr ast.Expr, scope Scope) (*Expression, error
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	astutil.ResolveExpr(expr, func(token.Pos, string, ...interface{}) {})
-	paths, err := checkReads(expr, scope, nil)
-	if err != nil {
+	if _, err := checkReads(expr, scope, nil); err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
-	return &Expression{Where: where, Source: string(src), paramPaths: paths, params: scope.Parameters}, nil
+	return &Expression{Where: where, Source: string(src), params: scope.Parameters}, nil
 }
 
 // Eval evaluates the expression over the parameters and their schema
-// defaults. It is false when it reads a parameter that is still unset.
+// defaults. A term that reads a parameter still unset is false; the rest of
+// the expression still counts.
 func (e *Expression) Eval(_ context.Context, in Inputs) (bool, error) {
 	params, err := withDefaults(e.params, in.Parameter)
 	if err != nil {
 		return false, &Error{Where: e.Where, Source: e.Source, Err: err}
 	}
 	in.Parameter = params
-	if unset(e.paramPaths, in.Parameter) {
-		return false, nil
-	}
 	inputs, err := inputsCUE(in)
 	if err != nil {
 		return false, &Error{Where: e.Where, Source: e.Source, Err: err}
 	}
-	v := cuecontext.New().CompileString(inputs + conditionField + ": (" + e.Source + ")\n")
+	expr, err := parser.ParseExpr(e.Where, e.Source)
+	if err != nil {
+		return false, &Error{Where: e.Where, Source: e.Source, Err: err}
+	}
+	src, err := format.Node(falsifyUnset(expr, in.Parameter))
+	if err != nil {
+		return false, &Error{Where: e.Where, Source: e.Source, Err: err}
+	}
+	v := cuecontext.New().CompileString(inputs + conditionField + ": (" + string(src) + ")\n")
 	return boolAt(v, conditionField, e.Where, e.Source)
 }
 
 // File is a CUE file whose field decides, such as a crate's _version.cue and
 // its enabled. Other fields in the file may help compute it.
 type File struct {
-	Name       string
-	Field      string
-	src        string
-	imports    []string
-	paramPaths [][]string
-	params     *cue.Value
+	Name    string
+	Field   string
+	src     string
+	imports []string
+	params  *cue.Value
 }
 
 // ParseFile parses a CUE file deciding by field, and checks its imports and
@@ -196,16 +198,15 @@ func ParseFile(name, src, field string, scope Scope) (*File, error) {
 	for _, spec := range f.Imports {
 		importNames[importName(spec)] = true
 	}
-	paths, err := checkReads(f, scope, importNames)
-	if err != nil {
+	if _, err := checkReads(f, scope, importNames); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	return &File{Name: name, Field: field, src: src, imports: imports, paramPaths: paths, params: scope.Parameters}, nil
+	return &File{Name: name, Field: field, src: src, imports: imports, params: scope.Parameters}, nil
 }
 
 // Eval evaluates the file and reports its field's value, and whether the file
-// sets the field at all. A file that imports needs compiler. The field is
-// false when the file reads an unset parameter.
+// sets the field at all. A file that imports needs compiler. In every field,
+// a term that reads a parameter still unset is false.
 func (f *File) Eval(ctx context.Context, in Inputs, compiler Compiler) (value bool, present bool, err error) {
 	if in.Parameter, err = withDefaults(f.params, in.Parameter); err != nil {
 		return false, false, fmt.Errorf("%s: %w", f.Name, err)
@@ -214,7 +215,16 @@ func (f *File) Eval(ctx context.Context, in Inputs, compiler Compiler) (value bo
 	if err != nil {
 		return false, false, err
 	}
-	src := f.src + "\n" + inputs
+	parsed, err := parser.ParseFile(f.Name, f.src)
+	if err != nil {
+		return false, false, err
+	}
+	falsifyUnsetFields(parsed.Decls, in.Parameter)
+	body, err := format.Node(parsed)
+	if err != nil {
+		return false, false, fmt.Errorf("%s: %w", f.Name, err)
+	}
+	src := string(body) + "\n" + inputs
 	var v cue.Value
 	if len(f.imports) > 0 {
 		if compiler == nil {
@@ -228,9 +238,6 @@ func (f *File) Eval(ctx context.Context, in Inputs, compiler Compiler) (value bo
 	}
 	if !v.LookupPath(cue.ParsePath(f.Field)).Exists() {
 		return false, false, nil
-	}
-	if unset(f.paramPaths, in.Parameter) {
-		return false, true, nil
 	}
 	b, err := boolAt(v, f.Field, f.Name, f.Field)
 	return b, true, err
@@ -608,6 +615,48 @@ func concrete(v cue.Value) any {
 		return nil
 	}
 	return x
+}
+
+// falsifyUnset returns expr with every term that reads an unset parameter
+// replaced by false. A term is an operand of && or ||, through parentheses;
+// the input nodes are not changed.
+func falsifyUnset(expr ast.Expr, params map[string]any) ast.Expr {
+	switch x := expr.(type) {
+	case *ast.ParenExpr:
+		return &ast.ParenExpr{X: falsifyUnset(x.X, params)}
+	case *ast.BinaryExpr:
+		if x.Op == token.LAND || x.Op == token.LOR {
+			return &ast.BinaryExpr{X: falsifyUnset(x.X, params), Op: x.Op, Y: falsifyUnset(x.Y, params)}
+		}
+	}
+	var paths [][]string
+	walkRefs(expr, func(*ast.Ident) {}, func(root string, path []string) {
+		if root == RootParameter {
+			paths = append(paths, path)
+		}
+	})
+	if unset(paths, params) {
+		return ast.NewBool(false)
+	}
+	return expr
+}
+
+// falsifyUnsetFields applies falsifyUnset to every field value in decls,
+// descending into structs.
+func falsifyUnsetFields(decls []ast.Decl, params map[string]any) {
+	for _, d := range decls {
+		fd, ok := d.(*ast.Field)
+		if !ok || fd.Value == nil {
+			continue
+		}
+		switch v := fd.Value.(type) {
+		case *ast.StructLit:
+			falsifyUnsetFields(v.Elts, params)
+		case *ast.ListLit:
+		default:
+			fd.Value = falsifyUnset(v, params)
+		}
+	}
 }
 
 func unset(paths [][]string, params map[string]any) bool {
