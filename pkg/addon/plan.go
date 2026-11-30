@@ -43,6 +43,9 @@ type Plan struct {
 	// expanded when that crate is fetched.
 	Definitions map[string]bool      `json:"definitions,omitempty"`
 	Crates      map[string]CratePlan `json:"crates,omitempty"`
+	// UpgradeVersion is the version the upgrade rules compared, which the
+	// next upgrade is checked from.
+	UpgradeVersion string `json:"upgradeVersion,omitempty"`
 }
 
 // PlannedRequirement is a requirement that applies. From is

@@ -82,6 +82,10 @@ type rendererImpl struct {
 	// uses the default.
 	resolveFn func(ctx context.Context, req api.AddonRequest) (*api.AddonResult, error)
 
+	// chartVersionsFn lets unit tests list a chart's versions without a
+	// chart repository. Nil reads the repository's index.
+	chartVersionsFn func(ctx context.Context, repo, chart string) ([]string, error)
+
 	// fetchFn lets unit tests supply a pinned package without registry I/O.
 	// Production uses r.fetchPackage.
 	fetchFn func(ctx context.Context, req api.AddonRequest) (*pkgaddon.InstallPackage, string, error)
@@ -366,8 +370,14 @@ func (r *rendererImpl) RenderAddon(ctx context.Context, req api.AddonRequest) (*
 }
 
 // current returns a cached render, redone from its package when what it read
-// from the cluster has changed since.
+// from the cluster has changed since. The upgrade rules are checked on every
+// request, since the installed version moves on.
 func (r *rendererImpl) current(ctx context.Context, req api.AddonRequest, key string, e *cachedRender) (*api.AddonResult, error) {
+	if e.pkg != nil {
+		if _, err := r.checkUpgrade(ctx, req, e.pkg, e.registry); err != nil {
+			return nil, err
+		}
+	}
 	if e.facts == "" {
 		return e.res, nil
 	}
@@ -537,6 +547,11 @@ func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, 
 	if err := pkgaddon.CheckDependenciesInstalled(ctx, r.client(), installPkg); err != nil {
 		return nil, err
 	}
+	compared, err := r.checkUpgrade(ctx, req, installPkg, registryName)
+	if err != nil {
+		return nil, err
+	}
+	installPkg.Plan.UpgradeVersion = compared
 
 	app, aux, err := pkgaddon.RenderApp(ctx, installPkg, r.client(), req.Properties)
 	if err != nil {
@@ -1034,4 +1049,18 @@ func keptSchemas(pkg *pkgaddon.InstallPackage, kept, schemas []*unstructured.Uns
 		}
 	}
 	return schemas, nil
+}
+
+// checkUpgrade applies the addon's upgrade rules to the move from the
+// installed addon, and returns the version compared.
+func (r *rendererImpl) checkUpgrade(ctx context.Context, req api.AddonRequest, pkg *pkgaddon.InstallPackage, registry string) (string, error) {
+	compared, note, err := pkgaddon.CheckUpgrade(ctx, r.client(), pkg, req.Properties, pkgaddon.UpgradeInputs{
+		Acknowledged:  req.Acknowledge,
+		ChartVersions: r.chartVersionsFn,
+		AddonVersions: func() []string { return pkgaddon.AddonVersionsIn(ctx, r.client(), registry, pkg.Name) },
+	})
+	if note != "" {
+		klog.Warningf("addon %s: %s", pkg.Name, note)
+	}
+	return compared, err
 }

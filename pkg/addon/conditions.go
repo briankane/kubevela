@@ -192,7 +192,7 @@ func ParseConditions(addonName, src, parameterSrc string) (*Conditions, error) {
 	if err := c.readEntries(data, fail); err != nil {
 		return nil, err
 	}
-	if versionPath != nil && !schema.LookupPath(cue.MakePath(selectors(versionPath)...)).Exists() {
+	if versionPath != nil && !schema.LookupPath(cueParameterPath(versionPath)).Exists() {
 		return nil, fail("upgrades.version: parameter.%s is not declared in parameter.cue", strings.Join(versionPath, "."))
 	}
 	if c.Upgrades, err = readUpgrades(data, versionPath, fail); err != nil {
@@ -201,12 +201,12 @@ func ParseConditions(addonName, src, parameterSrc string) (*Conditions, error) {
 	return c, nil
 }
 
-func selectors(path []string) []cue.Selector {
-	out := make([]cue.Selector, len(path))
+func cueParameterPath(path []string) cue.Path {
+	sel := make([]cue.Selector, len(path))
 	for i, p := range path {
-		out[i] = cue.Str(p)
+		sel[i] = cue.Str(p)
 	}
-	return out
+	return cue.MakePath(sel...)
 }
 
 // takeUpgradeVersion removes upgrades.version from f and returns the

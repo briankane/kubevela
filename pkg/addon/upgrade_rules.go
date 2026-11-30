@@ -17,13 +17,25 @@ limitations under the License.
 package addon
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/klog/v2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velatypes "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
+	"github.com/oam-dev/kubevela/pkg/utils/helm"
 )
 
 // MoveKind is the kind of version change an upgrade makes.
@@ -71,6 +83,15 @@ type UpgradeRules struct {
 	Allow    []UpgradeRule       `json:"allow,omitempty"`
 	Deny     []UpgradeRule       `json:"deny,omitempty"`
 	Breaking []BreakingBoundary  `json:"breaking,omitempty"`
+	// Chart is where the compared parameter's published versions are
+	// listed: a Helm chart repository and chart name.
+	Chart *UpgradeChart `json:"chart,omitempty"`
+}
+
+// UpgradeChart names a chart in a Helm chart repository.
+type UpgradeChart struct {
+	Repo string `json:"repo"`
+	Name string `json:"name"`
 }
 
 // UpgradeRule permits or refuses a move from a version in From to one in
@@ -172,6 +193,15 @@ func readUpgrades(data map[string]any, version []string, fail failFunc) (*Upgrad
 				}
 				u.Breaking = append(u.Breaking, BreakingBoundary{Name: f["name"], From: f["from"], To: f["to"], Message: f["message"]})
 			}
+		case "chart":
+			if version == nil {
+				return nil, fail("upgrades.chart lists the versions of a parameter; set upgrades.version to it")
+			}
+			f, err := stringFields("upgrades.chart", m[k], []string{"repo", "name"}, fail)
+			if err != nil {
+				return nil, err
+			}
+			u.Chart = &UpgradeChart{Repo: f["repo"], Name: f["name"]}
 		default:
 			return nil, fail("upgrades.%s is not an upgrades field", k)
 		}
@@ -519,4 +549,177 @@ func lowerBound(r string) (string, error) {
 		return "", fmt.Errorf("range %q has no single lower bound: %w", r, err)
 	}
 	return v.String(), nil
+}
+
+// UpgradeInputs are what an upgrade brings to the addon's rules.
+type UpgradeInputs struct {
+	// Acknowledged are the breaking boundaries the user accepts crossing.
+	Acknowledged []string
+	// AddonVersions lists the addon's versions in its registry, for rules
+	// that compare the addon's own version; only read for a route.
+	AddonVersions func() []string
+	// ChartVersions lists a chart's published versions; nil reads the
+	// repository's index.
+	ChartVersions func(ctx context.Context, repo, chart string) ([]string, error)
+}
+
+// CheckUpgrade applies pkg's upgrade rules to the move from the installed
+// addon to pkg with args. It returns the version compared, for the plan to
+// record, and a note when a range was compared by its lower bound. A fresh
+// install, or an addon with no rules, is not checked.
+func CheckUpgrade(ctx context.Context, cli client.Client, pkg *InstallPackage, args map[string]any, in UpgradeInputs) (compared, note string, err error) {
+	if pkg.Conditions == nil || pkg.Conditions.Upgrades == nil {
+		return "", "", nil
+	}
+	rules := pkg.Conditions.Upgrades
+	published := publishedVersions(ctx, pkg, in)
+	value := pkg.Version
+	if len(rules.Version) > 0 {
+		if value, err = parameterString(pkg, args, rules.Version); err != nil {
+			return "", "", err
+		}
+	}
+	if compared, note, err = ResolveVersion(value, published); err != nil {
+		return "", "", fmt.Errorf("addon %s: %s: %w", pkg.Name, comparedName(rules), err)
+	}
+	app := &v1beta1.Application{}
+	if err := cli.Get(ctx, client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: addonutil.Addon2AppName(pkg.Name)}, app); err != nil {
+		if apierrors.IsNotFound(err) {
+			return compared, note, nil
+		}
+		return "", "", fmt.Errorf("read the installed addon %s: %w", pkg.Name, err)
+	}
+	from, err := installedVersion(ctx, cli, app, pkg, published)
+	if err != nil {
+		return "", "", err
+	}
+	if len(rules.Version) == 0 && in.AddonVersions != nil {
+		err = rules.Check(pkg.Name, from, compared, in.Acknowledged, nil)
+		var refused *UpgradeRefusedError
+		if errors.As(err, &refused) {
+			refused.Route = rules.route(from, compared, in.AddonVersions())
+		}
+		return compared, note, err
+	}
+	return compared, note, rules.Check(pkg.Name, from, compared, in.Acknowledged, published)
+}
+
+func comparedName(rules *UpgradeRules) string {
+	if len(rules.Version) == 0 {
+		return "version"
+	}
+	return "parameter." + strings.Join(rules.Version, ".")
+}
+
+// publishedVersions are the published versions of the compared parameter,
+// or nil when they cannot be read or the rules compare the addon's version.
+func publishedVersions(ctx context.Context, pkg *InstallPackage, in UpgradeInputs) []string {
+	rules := pkg.Conditions.Upgrades
+	if len(rules.Version) == 0 {
+		return nil
+	}
+	if rules.Chart == nil {
+		return nil
+	}
+	list := in.ChartVersions
+	if list == nil {
+		list = chartVersions
+	}
+	versions, err := list(ctx, rules.Chart.Repo, rules.Chart.Name)
+	if err != nil {
+		klog.Warningf("addon %s: list the versions of chart %s in %s: %v", pkg.Name, rules.Chart.Name, rules.Chart.Repo, err)
+		return nil
+	}
+	return versions
+}
+
+func chartVersions(ctx context.Context, repo, chart string) ([]string, error) {
+	index, err := helm.LoadRepoIndex(ctx, repo, nil)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, v := range index.Entries[chart] {
+		out = append(out, v.Version)
+	}
+	return out, nil
+}
+
+// installedVersion is the version the installed addon was compared at: as
+// its plan recorded it, else from its stored parameters or version label.
+// Empty when none of those says.
+func installedVersion(ctx context.Context, cli client.Client, app *v1beta1.Application, pkg *InstallPackage, published []string) (string, error) {
+	plan, err := ReadPlan(app)
+	if err != nil {
+		return "", err
+	}
+	if plan != nil && plan.UpgradeVersion != "" {
+		return plan.UpgradeVersion, nil
+	}
+	rules := pkg.Conditions.Upgrades
+	if len(rules.Version) == 0 {
+		return app.GetLabels()[oam.LabelAddonVersion], nil
+	}
+	sec := &corev1.Secret{}
+	if err := cli.Get(ctx, client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: addonutil.Addon2SecName(pkg.Name)}, sec); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("read the installed addon %s's parameters: %w", pkg.Name, err)
+	}
+	args, err := FetchArgsFromSecret(sec)
+	if err != nil {
+		return "", err
+	}
+	value, err := parameterString(pkg, args, rules.Version)
+	if err != nil {
+		return "", err
+	}
+	v, _, err := ResolveVersion(value, published)
+	if err != nil {
+		return "", fmt.Errorf("addon %s: installed %s: %w", pkg.Name, comparedName(rules), err)
+	}
+	return v, nil
+}
+
+// parameterString is the parameter at path, with args over the defaults.
+func parameterString(pkg *InstallPackage, args map[string]any, path []string) (string, error) {
+	schema, err := parameterSchema(pkg.Parameters)
+	if err != nil {
+		return "", fmt.Errorf("addon %s: parameter.cue: %w", pkg.Name, err)
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	v := schema.Unify(schema.Context().Encode(args)).LookupPath(cueParameterPath(path))
+	if d, ok := v.Default(); ok {
+		v = d
+	}
+	s, err := v.String()
+	if err != nil {
+		return "", fmt.Errorf("addon %s: parameter.%s has no version: %w", pkg.Name, strings.Join(path, "."), err)
+	}
+	return s, nil
+}
+
+// AddonVersionsIn lists an addon's versions in a registry, or nil when the
+// registry cannot list them.
+func AddonVersionsIn(ctx context.Context, cli client.Client, registryName, addonName string) []string {
+	reg, err := NewRegistryDataStore(cli).GetRegistry(ctx, registryName)
+	if err != nil || !IsVersionRegistry(reg) {
+		return nil
+	}
+	versioned, err := ToVersionedRegistry(reg)
+	if err != nil {
+		return nil
+	}
+	versions, err := versioned.GetAddonAvailableVersion(addonName)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(versions))
+	for _, v := range versions {
+		out = append(out, v.Version)
+	}
+	return out
 }

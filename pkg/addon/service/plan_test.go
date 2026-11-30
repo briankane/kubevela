@@ -19,6 +19,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -216,4 +217,37 @@ func TestACachedRenderFollowsDefinitionUse(t *testing.T) {
 	res, err = r.RenderAddon(context.Background(), req)
 	require.NoError(t, err)
 	assert.NotContains(t, definitionNames(t, res), "issuer")
+}
+
+// The addon component applies the addon's upgrade rules to the installed
+// addon on every request, a cached render too, and records the compared
+// version in the plan.
+func TestTheAddonComponentChecksUpgradeRules(t *testing.T) {
+	c, err := pkgaddon.ParseConditions("rules", `upgrades: {
+	defaults: downgrade: "deny"
+	breaking: [{name: "v2-api", from: "<2.0.0", to: ">=2.0.0", message: "2.0 renames the API group"}]
+}`, "")
+	require.NoError(t, err)
+	pkg := &pkgaddon.InstallPackage{Meta: pkgaddon.Meta{Name: "rules", Version: "2.0.0", Conditions: c}, AppTemplate: &v1beta1.Application{}}
+	cli := fake.NewClientBuilder().WithScheme(velacommon.Scheme).Build()
+	r := &rendererImpl{cli: cli, fetchFn: func(context.Context, api.AddonRequest) (*pkgaddon.InstallPackage, string, error) {
+		return pkg, "fixture", nil
+	}}
+	req := api.AddonRequest{Name: "rules", Version: "2.0.0", SkipVersionValidate: true}
+
+	res, err := r.RenderAddon(context.Background(), req)
+	require.NoError(t, err, "a fresh install")
+	annotations := res.Application["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})
+	assert.Contains(t, annotations[pkgaddon.AnnotationAddonPlan], `"upgradeVersion":"2.0.0"`)
+
+	require.NoError(t, cli.Create(context.Background(), &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{
+		Name: "addon-rules", Namespace: oam.SystemDefinitionNamespace,
+		Annotations: map[string]string{pkgaddon.AnnotationAddonPlan: `{"addon":"rules","version":"1.4.0","upgradeVersion":"1.4.0"}`}}}))
+	_, err = r.RenderAddon(context.Background(), req)
+	var unacked *pkgaddon.UpgradeNeedsAcknowledgementError
+	require.True(t, errors.As(err, &unacked), "%v", err)
+
+	req.Acknowledge = []string{"v2-api"}
+	_, err = r.RenderAddon(context.Background(), req)
+	assert.NoError(t, err)
 }

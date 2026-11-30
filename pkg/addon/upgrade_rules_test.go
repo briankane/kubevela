@@ -17,11 +17,21 @@ limitations under the License.
 package addon
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velatypes "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
+	httpoption "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
 const crossplaneParams = "parameter: {version: *\"2.0.2\" | string}\n"
@@ -171,4 +181,76 @@ func TestResolveVersion(t *testing.T) {
 
 	_, _, err = ResolveVersion("latest", nil)
 	assert.Error(t, err)
+}
+
+func crossplanePackage(t *testing.T, version string) *InstallPackage {
+	t.Helper()
+	c, err := ParseConditions("crossplane", crossplaneUpgrades+`upgrades: chart: {repo: "https://charts.example.io/stable", name: "crossplane"}
+`, crossplaneParams)
+	require.NoError(t, err)
+	return &InstallPackage{Meta: Meta{Name: "crossplane", Version: version, Conditions: c}, Parameters: crossplaneParams}
+}
+
+func installedAddon(annotations map[string]string, labels map[string]string) *v1beta1.Application {
+	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "addon-crossplane", Namespace: velatypes.DefaultKubeVelaNS, Annotations: annotations, Labels: labels}}
+}
+
+// An upgrade's compared version is checked against the one the installed
+// plan recorded, with published versions read from the chart repository.
+func TestCheckUpgrade(t *testing.T) {
+	charts := func(_ context.Context, repo, chart string) ([]string, error) {
+		assert.Equal(t, "https://charts.example.io/stable", repo)
+		assert.Equal(t, "crossplane", chart)
+		return []string{"1.19.3", "1.20.0", "1.20.3", "2.0.0", "2.0.2"}, nil
+	}
+	pkg := crossplanePackage(t, "3.0.0")
+	installed := installedAddon(map[string]string{AnnotationAddonPlan: `{"addon":"crossplane","version":"2.4.0","upgradeVersion":"1.19.3"}`}, nil)
+	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithObjects(installed).Build()
+
+	_, _, err := CheckUpgrade(context.Background(), cli, pkg, map[string]any{"version": "^2"}, UpgradeInputs{ChartVersions: charts})
+	var refused *UpgradeRefusedError
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Equal(t, "1.19.3", refused.From)
+	assert.Equal(t, "2.0.2", refused.To, "^2 resolved against the chart's versions")
+	assert.Equal(t, []string{"1.20.3", "2.0.2"}, refused.RouteVersions())
+
+	compared, note, err := CheckUpgrade(context.Background(), cli, pkg, map[string]any{"version": "1.20.3"}, UpgradeInputs{ChartVersions: charts})
+	require.NoError(t, err)
+	assert.Equal(t, "1.20.3", compared)
+	assert.Empty(t, note)
+
+	offline := func(context.Context, string, string) ([]string, error) { return nil, errors.New("no route to host") }
+	_, _, err = CheckUpgrade(context.Background(), cli, pkg, map[string]any{"version": "^2"}, UpgradeInputs{ChartVersions: offline})
+	require.True(t, errors.As(err, &refused))
+	assert.Equal(t, "2.0.0", refused.To, "lower bound")
+	assert.Empty(t, refused.Route)
+}
+
+func TestCheckUpgradeFreshInstall(t *testing.T) {
+	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).Build()
+	compared, _, err := CheckUpgrade(context.Background(), cli, crossplanePackage(t, "3.0.0"), map[string]any{"version": "1.0.0"},
+		UpgradeInputs{ChartVersions: func(context.Context, string, string) ([]string, error) { return nil, nil }})
+	require.NoError(t, err)
+	assert.Equal(t, "1.0.0", compared, "recorded for the next upgrade")
+}
+
+// An addon installed before the plan recorded a compared version is read
+// from its stored parameters, or its version label.
+func TestCheckUpgradeReadsAnOlderInstall(t *testing.T) {
+	none := UpgradeInputs{ChartVersions: func(context.Context, string, string) ([]string, error) { return nil, nil }}
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: addonutil.Addon2SecName("crossplane"), Namespace: velatypes.DefaultKubeVelaNS},
+		Data: map[string][]byte{AddonParameterDataKey: []byte(`{"version":"1.18.0"}`)}}
+	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithObjects(installedAddon(nil, nil), secret).Build()
+	_, _, err := CheckUpgrade(context.Background(), cli, crossplanePackage(t, "3.0.0"), map[string]any{"version": "1.20.0"}, none)
+	var refused *UpgradeRefusedError
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Equal(t, "1.18.0", refused.From)
+
+	byAddon, err := ParseConditions("x", `upgrades: defaults: downgrade: "deny"`, "")
+	require.NoError(t, err)
+	pkg := &InstallPackage{Meta: Meta{Name: "crossplane", Version: "1.0.0", Conditions: byAddon}}
+	cli = fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithObjects(installedAddon(nil, map[string]string{oam.LabelAddonVersion: "1.2.0"})).Build()
+	_, _, err = CheckUpgrade(context.Background(), cli, pkg, nil, none)
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Equal(t, "addon crossplane cannot upgrade from 1.2.0 to 1.0.0: a downgrade is not allowed", err.Error())
 }

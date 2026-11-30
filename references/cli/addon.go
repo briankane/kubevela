@@ -66,6 +66,7 @@ var (
 	verboseStatus       bool
 	skipValidate        bool
 	overrideDefs        bool
+	acknowledged        []string
 	dryRun              bool
 	yes2all             bool
 	addonNodeSelector   map[string]string
@@ -236,6 +237,7 @@ func NewAddonEnableCommand(c common.Args, ioStream cmdutil.IOStreams) *cobra.Com
 	cmd.Flags().StringVarP(&addonClusters, types.ClustersArg, "c", "", "specify the runtime-clusters to enable")
 	cmd.Flags().BoolVarP(&skipValidate, "skip-version-validating", "s", false, "skip validating system version requirement")
 	cmd.Flags().BoolVarP(&overrideDefs, "override-definitions", "", false, "override existing definitions if conflict with those contained in this addon")
+	cmd.Flags().StringArrayVar(&acknowledged, "acknowledge", nil, "accept crossing a breaking upgrade boundary the addon names; repeat for more than one")
 	cmd.Flags().BoolVarP(&dryRun, FlagDryRun, "", false, "render all yaml files out without real execute it")
 	cmd.Flags().BoolVarP(&yes2all, "yes", "y", false, "all checks will be skipped and the default answer is yes for all validation check.")
 	cmd.Flags().StringToStringVar(&addonNodeSelector, "nodeSelector", nil, "pod nodeSelector key=value pairs (affinity trait (overlays chart values))")
@@ -278,6 +280,8 @@ non-empty new arg
   Upgrade addon scheduling:
 	vela addon upgrade <addon-name> --nodeSelector disktype=ssd
 	vela addon upgrade <addon-name> --scheduling-file scheduling.yaml
+  Upgrade addon across a breaking boundary it names:
+	vela addon upgrade <addon-name> --version <addon-version> --acknowledge <boundary>
 `,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 1 {
@@ -368,6 +372,7 @@ non-empty new arg
 	cmd.Flags().StringVarP(&addonClusters, types.ClustersArg, "c", "", "specify the runtime-clusters to upgrade")
 	cmd.Flags().BoolVarP(&skipValidate, "skip-version-validating", "s", false, "skip validating system version requirement")
 	cmd.Flags().BoolVarP(&overrideDefs, "override-definitions", "", false, "override existing definitions if conflict with those contained in this addon")
+	cmd.Flags().StringArrayVar(&acknowledged, "acknowledge", nil, "accept crossing a breaking upgrade boundary the addon names; repeat for more than one")
 	cmd.Flags().StringToStringVar(&addonNodeSelector, "nodeSelector", nil, "pod nodeSelector key=value pairs (affinity trait (overlays chart values))")
 	cmd.Flags().StringVar(&addonSchedulingFile, "scheduling-file", "", "YAML file with Kubernetes pod scheduling fields (nodeSelector, affinity, tolerations, ...)")
 	return cmd
@@ -751,6 +756,9 @@ func addonOptions() []pkgaddon.InstallOption {
 	}
 	if dryRun {
 		opts = append(opts, pkgaddon.DryRunAddon)
+	}
+	if len(acknowledged) > 0 {
+		opts = append(opts, pkgaddon.AcknowledgeBreaking(acknowledged...))
 	}
 	return opts
 }

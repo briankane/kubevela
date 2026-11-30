@@ -856,6 +856,9 @@ type Installer struct {
 	// apis are the system.apis results found in this install, shared with
 	// the dependencies it installs.
 	apis map[string]bool
+
+	// acknowledged are the breaking upgrade boundaries the user accepts.
+	acknowledged []string
 }
 
 // NewAddonInstaller will create an installer for addon
@@ -916,6 +919,16 @@ func (h *Installer) enableAddon(ctx context.Context, addon *InstallPackage) (str
 	addon, err = PlanFor(ctx, mapper, addon, h.args, h.apis)
 	if err != nil {
 		return "", err
+	}
+	if h.cli != nil {
+		compared, note, err := CheckUpgrade(ctx, h.cli, addon, h.args, UpgradeInputs{Acknowledged: h.acknowledged, AddonVersions: func() []string { return h.addonVersions(addon.Name) }})
+		if err != nil {
+			return "", err
+		}
+		addon.Plan.UpgradeVersion = compared
+		if note != "" {
+			klog.Warningf("addon %s: %s", addon.Name, note)
+		}
 	}
 	plan := addon.Plan
 	h.addon = addon
@@ -1721,6 +1734,27 @@ type versionRequirementAware interface {
 }
 
 // getAddonVersionMeetSystemRequirement return the addon's latest version which meet the system requirements
+// addonVersions are the addon's versions in the installer's registry, or
+// nil when it has none to list.
+func (h *Installer) addonVersions(addonName string) []string {
+	if h.r == nil || !IsVersionRegistry(*h.r) {
+		return nil
+	}
+	versionedRegistry, err := ToVersionedRegistry(*h.r)
+	if err != nil {
+		return nil
+	}
+	versions, err := versionedRegistry.GetAddonAvailableVersion(addonName)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(versions))
+	for _, v := range versions {
+		out = append(out, v.Version)
+	}
+	return out
+}
+
 func (h *Installer) getAddonVersionMeetSystemRequirement(addonName string) string {
 	if h.r == nil || !IsVersionRegistry(*h.r) {
 		return ""
