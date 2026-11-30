@@ -79,3 +79,35 @@ func TestReleasePendingDefinitions(t *testing.T) {
 	require.Equal(t, "addon-envoy-gateway", get(&v1beta1.TraitDefinition{}, "route").GetLabels()[oam.LabelAddonPending],
 		"only an addon Application in the system namespace releases")
 }
+
+// A definition an addon's own workflow applies is never pending, but one
+// naming a kind still not served after that workflow succeeds says why.
+func TestAnAddonWorkflowsDefinitionNamingAnUnservedKindSaysWhy(t *testing.T) {
+	applied := func(name, kind string) *v1beta1.ComponentDefinition {
+		return &v1beta1.ComponentDefinition{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: oam.SystemDefinitionNamespace, Labels: map[string]string{
+				oam.LabelAppName: "addon-crossplane", oam.LabelAppNamespace: oam.SystemDefinitionNamespace,
+			}},
+			Spec: v1beta1.ComponentDefinitionSpec{Workload: common.WorkloadTypeDescriptor{
+				Definition: common.WorkloadGVK{APIVersion: "example.io/v1", Kind: kind}}},
+		}
+	}
+	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{{Group: "example.io", Version: "v1"}})
+	mapper.Add(schema.GroupVersionKind{Group: "example.io", Version: "v1", Kind: "XBucket"}, meta.RESTScopeRoot)
+	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithRESTMapper(mapper).
+		WithObjects(applied("xbucket", "XBucket"), applied("xqueue", "XQueue")).Build()
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "addon-crossplane", Namespace: oam.SystemDefinitionNamespace}}
+	require.NoError(t, releasePendingDefinitions(context.Background(), cli, app))
+
+	get := func(name string) *v1beta1.ComponentDefinition {
+		cd := &v1beta1.ComponentDefinition{}
+		require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: name}, cd))
+		return cd
+	}
+	require.Empty(t, get("xbucket").Annotations[oam.AnnotationAddonPendingReason])
+	require.Equal(t, "workload kind XQueue.example.io/v1 is not served", get("xqueue").Annotations[oam.AnnotationAddonPendingReason])
+
+	mapper.Add(schema.GroupVersionKind{Group: "example.io", Version: "v1", Kind: "XQueue"}, meta.RESTScopeRoot)
+	require.NoError(t, releasePendingDefinitions(context.Background(), cli, app))
+	require.Empty(t, get("xqueue").Annotations[oam.AnnotationAddonPendingReason])
+}

@@ -734,6 +734,10 @@ func TestDefinitionListShowsPending(t *testing.T) {
 		}}))
 	}
 	require.NoError(t, cli.Create(context.Background(), &v1beta1.TraitDefinition{ObjectMeta: v1.ObjectMeta{Name: "scaler", Namespace: VelaTestNamespace}}))
+	require.NoError(t, cli.Create(context.Background(), &v1beta1.ComponentDefinition{ObjectMeta: v1.ObjectMeta{
+		Name: "xbucket", Namespace: VelaTestNamespace,
+		Annotations: map[string]string{oam.AnnotationAddonPendingReason: "workload kind XBucket.example.io/v1 is not served"},
+	}}))
 
 	cmd := NewDefinitionListCommand(c)
 	initCommand(cmd)
@@ -744,5 +748,7 @@ func TestDefinitionListShowsPending(t *testing.T) {
 	require.Contains(t, out.String(), "PENDING")
 	require.Regexp(t, `gateway-route\s+TraitDefinition\s+\S+\s+envoy-gateway\s+waiting on addon envoy-gateway`, out.String())
 	require.Regexp(t, `xqueue\s+.*workload kind XQueue.example.io/v1 is not served`, out.String())
+	require.Regexp(t, `xbucket\s+ComponentDefinition.*workload kind XBucket.example.io/v1 is not served`, out.String(),
+		"one an addon's workflow applied is never pending, but says why it cannot render yet")
 	require.Regexp(t, `scaler\s+TraitDefinition\s+\S+\s*\n`, out.String())
 }

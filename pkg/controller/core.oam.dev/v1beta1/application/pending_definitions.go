@@ -19,6 +19,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -61,6 +62,9 @@ func releasePendingDefinitions(ctx context.Context, cli client.Client, app *v1be
 	for i := range sources.Items {
 		defs = append(defs, &sources.Items[i])
 	}
+	if err := noteUnservedWorkloads(ctx, cli, app); err != nil {
+		return err
+	}
 	for _, def := range defs {
 		before := def.DeepCopyObject().(client.Object)
 		reason := ""
@@ -82,6 +86,39 @@ func releasePendingDefinitions(ctx context.Context, cli client.Client, app *v1be
 		def.SetAnnotations(annotations)
 		if err := cli.Patch(ctx, def, client.MergeFrom(before)); err != nil {
 			return fmt.Errorf("release definition %s: %w", def.GetName(), err)
+		}
+	}
+	return nil
+}
+
+// noteUnservedWorkloads records, on each ComponentDefinition an addon's
+// Application applies itself, whether its workload kind is served yet.
+func noteUnservedWorkloads(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+	if !strings.HasPrefix(app.Name, "addon-") {
+		return nil
+	}
+	comps := &v1beta1.ComponentDefinitionList{}
+	if err := cli.List(ctx, comps, client.InNamespace(app.Namespace),
+		client.MatchingLabels{oam.LabelAppName: app.Name, oam.LabelAppNamespace: app.Namespace}); err != nil {
+		return fmt.Errorf("list the addon's definitions: %w", err)
+	}
+	for i := range comps.Items {
+		cd := &comps.Items[i]
+		reason := unservedWorkload(cli, cd)
+		if reason == cd.Annotations[oam.AnnotationAddonPendingReason] {
+			continue
+		}
+		before := cd.DeepCopy()
+		if reason == "" {
+			delete(cd.Annotations, oam.AnnotationAddonPendingReason)
+		} else {
+			if cd.Annotations == nil {
+				cd.Annotations = map[string]string{}
+			}
+			cd.Annotations[oam.AnnotationAddonPendingReason] = reason
+		}
+		if err := cli.Patch(ctx, cd, client.MergeFrom(before)); err != nil {
+			return fmt.Errorf("note definition %s: %w", cd.Name, err)
 		}
 	}
 	return nil

@@ -1071,10 +1071,10 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 				}
 			}
 
-			// PENDING only when an addon has yet to finish enabling one
+			// PENDING only when an addon has yet to finish enabling one, or one cannot render yet
 			showPending := false
 			for _, def := range definitions {
-				if def.GetLabels()[oam.LabelAddonPending] != "" {
+				if def.GetLabels()[oam.LabelAddonPending] != "" || def.GetAnnotations()[oam.AnnotationAddonPendingReason] != "" {
 					showPending = true
 					break
 				}
@@ -1116,12 +1116,9 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 					row = append(row, abstract)
 				}
 				if showPending {
-					pending := ""
-					if pendingOn != "" {
+					pending := definition.GetAnnotations()[oam.AnnotationAddonPendingReason]
+					if pending == "" && pendingOn != "" {
 						pending = "waiting on addon " + pendingOn
-						if reason := definition.GetAnnotations()[oam.AnnotationAddonPendingReason]; reason != "" {
-							pending = reason
-						}
 					}
 					row = append(row, pending)
 				}

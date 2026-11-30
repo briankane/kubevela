@@ -49,3 +49,26 @@ func TestAPendingAddonDefinitionMayNameAKindNotYetServed(t *testing.T) {
 	cd.Spec.Workload.Type = "other.example.io"
 	require.NoError(t, ValidateWorkload(mapper, cd), "pending skips only the lookup; the kind is checked when it becomes available")
 }
+
+// An addon installed by the addon component carries its definitions in its
+// own Application, whose workflow applies them alongside the chart that
+// serves their kinds.
+func TestADefinitionAnAddonWorkflowAppliesMayNameAKindNotYetServed(t *testing.T) {
+	cd := &v1beta1.ComponentDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "xbucket", Namespace: "vela-system", Labels: map[string]string{
+			oam.LabelAppName: "addon-crossplane", oam.LabelAppNamespace: "vela-system",
+		}},
+		Spec: v1beta1.ComponentDefinitionSpec{Workload: common.WorkloadTypeDescriptor{
+			Type:       "xbuckets.example.io",
+			Definition: common.WorkloadGVK{APIVersion: "example.io/v1", Kind: "XBucket"},
+		}},
+	}
+	mapper := meta.NewDefaultRESTMapper(nil)
+	require.NoError(t, ValidateWorkload(mapper, cd))
+
+	cd.Labels[oam.LabelAppNamespace] = "team-a"
+	require.Error(t, ValidateWorkload(mapper, cd), "an addon's Application lives in the system namespace")
+	cd.Labels[oam.LabelAppNamespace] = "vela-system"
+	cd.Labels[oam.LabelAppName] = "shop"
+	require.Error(t, ValidateWorkload(mapper, cd), "only an addon's Application")
+}

@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/oam-dev/kubevela/pkg/cue/nesting"
@@ -272,9 +273,10 @@ func ValidateWorkload(mapper meta.RESTMapper, cd *v1beta1.ComponentDefinition) e
 		return fmt.Errorf("neither the type nor the definition of the workload field in the ComponentDefinition %s can be empty", cd.Name)
 	}
 
-	// A pending addon definition may name a kind its addon's own chart has
-	// yet to install; the controller checks it before clearing the label.
-	if cd.Labels[oam.LabelAddonPending] != "" {
+	// An addon's definition may name a kind its own chart has yet to
+	// install: one pending, or one its Application's workflow applies. The
+	// controller checks the kind once that workflow succeeds.
+	if cd.Labels[oam.LabelAddonPending] != "" || appliedByAddonWorkflow(cd.Labels) {
 		return nil
 	}
 
@@ -289,4 +291,10 @@ func ValidateWorkload(mapper meta.RESTMapper, cd *v1beta1.ComponentDefinition) e
 		}
 	}
 	return nil
+}
+
+// appliedByAddonWorkflow reports a definition an addon's own Application, in
+// the system namespace, applies.
+func appliedByAddonWorkflow(labels map[string]string) bool {
+	return labels[oam.LabelAppNamespace] == oam.SystemDefinitionNamespace && strings.HasPrefix(labels[oam.LabelAppName], "addon-")
 }
