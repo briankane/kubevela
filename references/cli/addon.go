@@ -792,12 +792,19 @@ func statusAddon(name string, ioStreams cmdutil.IOStreams, cmd *cobra.Command, c
 		return err
 	}
 
-	statusString, status, err := generateAddonInfo(k8sClient, name)
+	config, err := c.GetConfig()
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	statusString, status, err := generateAddonInfo(k8sClient, name, pkgaddon.WithRenderDrift(pkgaddon.DriftInputs{
+		Hub: pkgaddon.NewCLIHubReader(ctx, k8sClient, config), Package: pkgaddon.RegistryPackages(k8sClient)}))
 	if err != nil {
 		return err
 	}
 
 	fmt.Print(statusString)
+	fmt.Print(formatRenderDrift(name, status))
 	if status.AddonPhase == statusEnabled || status.AddonPhase == statusSuspend {
 		deprecated, err := pkgaddon.DeprecatedDefinitionsOf(context.Background(), k8sClient, addonutil.Addon2AppName(name))
 		if err != nil {
@@ -830,14 +837,14 @@ func addonNotExist(err error) bool {
 // and parameters (and their current values).
 // The first return value is the formatted string for printing.
 // The second return value is just for diagnostic purposes, as it is needed in statusAddon to print diagnostic info.
-func generateAddonInfo(c client.Client, name string) (string, pkgaddon.Status, error) {
+func generateAddonInfo(c client.Client, name string, opts ...pkgaddon.StatusOption) (string, pkgaddon.Status, error) {
 	var res string
 	var phase string
 	var installed bool
 	var addonPackage *pkgaddon.WholeAddonPackage
 
 	// Check current addon status
-	status, err := pkgaddon.GetAddonStatus(context.Background(), c, name)
+	status, err := pkgaddon.GetAddonStatus(context.Background(), c, name, opts...)
 	if err != nil {
 		return res, status, err
 	}
@@ -1449,6 +1456,44 @@ func generateClustersInfo(clusters []string) string {
 // formatDeprecatedDefinitions lists the definitions an upgrade of the addon
 // deprecated, then the crate definitions its crate Applications keep, with
 // who still uses them; empty when there are none.
+// formatRenderDrift describes how the cluster has changed since addon name
+// last rendered, and nothing when it has not.
+func formatRenderDrift(name string, status pkgaddon.Status) string {
+	if status.RenderDriftError != "" {
+		return fmt.Sprintf("Could not compare the cluster with the one addon %s rendered against: %s\n", name, status.RenderDriftError)
+	}
+	d := status.RenderDrift
+	if d == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(color.New(color.FgHiBlue).Sprint("==> ") + color.New(color.Bold).Sprintln("Rendered against an older cluster"))
+	for _, c := range d.Changes {
+		b.WriteString("  " + c.String() + "\n")
+	}
+	switch {
+	case d.PlanUnknown != "":
+		b.WriteString("The plan difference is unknown: " + d.PlanUnknown + "\n")
+	case d.PlanUnaffected:
+		b.WriteString("The plan is unaffected: applying the cluster as it is now only re-renders the templates.\n")
+	case d.Plan != nil:
+		b.WriteString("Applying the cluster as it is now changes the plan:\n")
+		for _, l := range d.Plan.Lines() {
+			b.WriteString("  " + l + "\n")
+		}
+	}
+	if d.Unmet != "" {
+		b.WriteString("The next render fails: " + d.Unmet + "\n")
+	}
+	if len(d.AppliesAt) > 0 {
+		b.WriteString("It applies at:\n")
+		for _, a := range d.AppliesAt {
+			b.WriteString("  - " + a + "\n")
+		}
+	}
+	return b.String()
+}
+
 func formatDeprecatedDefinitions(defs []pkgaddon.DeprecatedDefinition) string {
 	var own, crates string
 	for _, d := range defs {
