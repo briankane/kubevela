@@ -246,19 +246,25 @@ func NewRenderer() api.Renderer {
 // gate. cmd/core calls this from run(), once the gates are known.
 func Register() { api.SetDefaultRenderer(NewRenderer()) }
 
-// crateDecider settles an inline crate's enabled conditions against the hub.
-// The crate reads only its own parameters, the cluster and the read-only
-// packages, never the addon's parameters.
-func (r *rendererImpl) crateDecider(ctx context.Context, namespace string) pkgaddon.CrateDecider {
+// crateDecider settles an inline crate's enabled conditions against the hub,
+// narrowed by the lines and members the addon's plan selects. The crate
+// reads only its own parameters, the cluster and the read-only packages,
+// never the addon's parameters.
+func (r *rendererImpl) crateDecider(ctx context.Context, namespace string, plan *pkgaddon.Plan) pkgaddon.CrateDecider {
 	return func(c *crate.Crate) (*crate.Crate, error) {
-		if !c.NeedsDecide() {
+		lines, members := plan.CrateSelection(c.Name)
+		if !c.NeedsDecide() && lines == nil && members == nil {
 			return c, nil
 		}
-		cluster, err := crateservice.ClusterInfo(r.restConfig())
-		if err != nil {
-			return nil, err
+		in := crate.Install{Namespace: namespace, Lines: lines, Definitions: members}
+		if c.NeedsDecide() {
+			cluster, err := crateservice.ClusterInfo(r.restConfig())
+			if err != nil {
+				return nil, err
+			}
+			in.Cluster = cluster
 		}
-		return crate.Decide(ctx, c, crate.Install{Namespace: namespace, Cluster: cluster}, velacuex.ConditionCompiler.Get())
+		return crate.Decide(ctx, c, in, velacuex.ConditionCompiler.Get())
 	}
 }
 
@@ -425,17 +431,6 @@ func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, p
 		Crates []*crate.Crate `json:"crates,omitempty"`
 		Kept   []string       `json:"kept,omitempty"`
 	}
-	decide := r.crateDecider(ctx, req.Namespace)
-	for _, c := range pkg.InlineCrates {
-		if !c.NeedsDecide() {
-			continue
-		}
-		decided, err := decide(c)
-		if err != nil {
-			return "", err
-		}
-		facts.Crates = append(facts.Crates, decided)
-	}
 	if pkg.Conditions != nil {
 		planned, err := pkgaddon.PlanFor(ctx, r.client().RESTMapper(), pkg, req.Properties, nil)
 		if err != nil {
@@ -453,6 +448,17 @@ func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, p
 		for _, d := range kept {
 			facts.Kept = append(facts.Kept, d.GetKind()+"/"+d.GetName())
 		}
+	}
+	decide := r.crateDecider(ctx, req.Namespace, facts.Plan)
+	for _, c := range pkg.InlineCrates {
+		if lines, members := facts.Plan.CrateSelection(c.Name); !c.NeedsDecide() && lines == nil && members == nil {
+			continue
+		}
+		decided, err := decide(c)
+		if err != nil {
+			return "", err
+		}
+		facts.Crates = append(facts.Crates, decided)
 	}
 	if facts.Plan == nil && len(facts.Crates) == 0 {
 		return "", nil
@@ -573,7 +579,7 @@ func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, 
 	// CueX render runs later), an inline crate renders eagerly, right here,
 	// so req.Namespace -- the addon's own installing namespace -- is already
 	// in hand and can be passed straight through with no annotation needed.
-	inlineCrateComps, err := pkgaddon.RenderInlineCrateComponents(installPkg, existingForInline, dependsOn, req.Namespace, req.Placement, r.crateDecider(ctx, req.Namespace))
+	inlineCrateComps, err := pkgaddon.RenderInlineCrateComponents(installPkg, existingForInline, dependsOn, req.Namespace, req.Placement, r.crateDecider(ctx, req.Namespace, installPkg.Plan))
 	if err != nil {
 		return nil, fmt.Errorf("render inline crate components for addon %q: %w", req.Name, err)
 	}
