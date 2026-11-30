@@ -1041,7 +1041,7 @@ var _ = Describe("Addons that bundle crates inline", func() {
 	})
 
 	// --- Scenario 16i ---
-	Context("vela addon enable installs the same addon without its inline crate (scenario 16i)", Ordered, Label("addon-crate-scenario-16i"), func() {
+	Context("vela addon enable installs the same addon with its inline crate (scenario 16i)", Ordered, Label("addon-crate-scenario-16i"), func() {
 		scope := scenarioScopes["16i"]
 		BeforeAll(func() {
 			scope.prepare(ctx)
@@ -1055,18 +1055,23 @@ var _ = Describe("Addons that bundle crates inline", func() {
 			waitAppGone(ctx, systemNS, scope.Text("addon-widget-platform-inline"), reconcileWait)
 		})
 
-		It("the legacy installer ignores inline crates the same way", func() {
-			// readInlineCratesDir (pkg/addon/addon.go) still parses crates/<name>/
-			// into InstallPackage.InlineCrates regardless of entry point, but
-			// RenderInlineCrateComponents is only called from resolveAndRender
-			// (pkg/addon/service/renderer.go), never from this legacy CLI path, so
-			// the parsed crate is never rendered into a component here.
+		It("the CLI installs the inline crate as a k8s-objects component", func() {
 			runVelaSucceed("addon", "enable", addonRegistryName+scope.Text("/widget-platform-inline"), "--version", "1.0.0", "-y")
 			app := mustGetApp(ctx, systemNS, scope.Text("addon-widget-platform-inline"))
-			Expect(componentNames(app)).ShouldNot(ContainElement(scope.Text("widget-kit-inline")))
-			Expect(isNotFound(ctx, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: scope.Text("crate-widget-kit-inline"), Namespace: systemNS}})).Should(BeTrue())
-			Expect(crateDefinitionNames(ctx, systemNS, scope.Text("widget-kit-inline"))).Should(BeEmpty())
+			Expect(componentNames(app)).Should(ContainElement(scope.Text("widget-kit-inline")))
+			for _, c := range app.Spec.Components {
+				if c.Name == scope.Text("widget-kit-inline") {
+					Expect(c.Type).Should(Equal("k8s-objects"))
+				}
+			}
+			waitAppRunning(ctx, systemNS, scope.Text("addon-widget-platform-inline"), reconcileWait)
+			waitAppRunning(ctx, systemNS, scope.Text("crate-widget-kit-inline"), reconcileWait)
+			Expect(crateDefinitionNames(ctx, systemNS, scope.Text("widget-kit-inline"))).ShouldNot(BeEmpty())
+
+			By("vela addon disable removes the crate with the addon")
 			runVelaSucceed("addon", "disable", scope.Text("widget-platform-inline"))
+			waitAppGone(ctx, systemNS, scope.Text("addon-widget-platform-inline"), reconcileWait)
+			waitAppGone(ctx, systemNS, scope.Text("crate-widget-kit-inline"), reconcileWait)
 		})
 	})
 

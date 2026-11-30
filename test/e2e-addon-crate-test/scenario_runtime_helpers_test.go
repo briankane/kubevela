@@ -20,6 +20,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -100,7 +101,12 @@ func (s *scenarioScope) pushAddonFixture(dir string) string {
 	DeferCleanup(func() { _ = os.RemoveAll(tmp) })
 	target := filepath.Join(tmp, dir)
 	Expect(copyDir(s.Path("addons", dir), target)).To(Succeed())
-	return runVelaSucceed("addon", "push", target, addonRegistry.host, "-f")
+	args := []string{"addon", "push", target, addonRegistry.host, "-f"}
+	if strings.HasPrefix(dir, "broken-imports") {
+		// Refusing an unparsable _imports.cue is the controller's part under test.
+		args = append(args, "--skip-lint")
+	}
+	return runVelaSucceed(args...)
 }
 
 func (s *scenarioScope) uninstall(ctx context.Context, appName, addonAppName string, crateApps ...string) {

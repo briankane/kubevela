@@ -1605,7 +1605,7 @@ var _ = Describe("Addons that import crates", func() {
 	})
 
 	// --- Scenario 16 ---
-	Context("vela addon enable installs the same addon without its crates (scenario 16)", Ordered, Label("addon-crate-scenario-16"), func() {
+	Context("vela addon enable installs the same addon with its crates (scenario 16)", Ordered, Label("addon-crate-scenario-16"), func() {
 		scope := scenarioScopes["16"]
 		var widgetPlatformApp string
 		var addonWidgetPlatform string
@@ -1635,14 +1635,21 @@ var _ = Describe("Addons that import crates", func() {
 			uninstall(widgetPlatformApp, addonWidgetPlatform, crateWidgetKit)
 		})
 
-		It("the legacy installer ignores _imports.cue", func() {
+		It("the CLI installs the imported crate as a type: crate component", func() {
 			runVelaSucceed("addon", "enable", addonRegistryName+scope.Text("/widget-platform"), "--version", "1.0.0", "-y")
 			app := mustGetApp(ctx, systemNS, addonWidgetPlatform)
-			Expect(componentNames(app)).Should(ConsistOf("platform-info", scope.Text("widget-platform-resources"), "team-config"))
+			Expect(componentNames(app)).Should(ContainElements("platform-info", scope.Text("widget-platform-resources"), "team-config", scope.Text("widget-kit")))
 			Expect(app.Labels).Should(HaveKeyWithValue(oam.LabelAddonName, scope.Text("widget-platform")))
 			Expect(app.Labels).ShouldNot(HaveKey(oam.LabelAppName), "a CLI install has no owning Application")
-			Expect(isNotFound(ctx, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: crateWidgetKit, Namespace: systemNS}})).Should(BeTrue())
-			Expect(crateDefinitionNames(ctx, systemNS, scope.Text("widget-kit"))).Should(BeEmpty())
+			for _, c := range app.Spec.Components {
+				if c.Name == scope.Text("widget-kit") {
+					Expect(c.Type).Should(Equal("crate"))
+					Expect(c.DependsOn).Should(ContainElement(scope.Text("widget-platform-resources")))
+				}
+			}
+			waitAppRunning(ctx, systemNS, addonWidgetPlatform, reconcileWait)
+			waitAppRunning(ctx, systemNS, crateWidgetKit, reconcileWait)
+			Expect(crateDefinitionNames(ctx, systemNS, scope.Text("widget-kit"))).ShouldNot(BeEmpty())
 			_, err := getTraitDefinition(ctx, systemNS, scope.Text("platform-owner"))
 			Expect(err).ShouldNot(HaveOccurred(), "the CLI applies the addon's own definitions")
 			Expect(strings.ToLower(runVelaSucceed("addon", "status", scope.Text("widget-platform")))).Should(ContainSubstring("enabled"))
