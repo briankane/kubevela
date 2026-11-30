@@ -752,3 +752,21 @@ func TestDefinitionListShowsPending(t *testing.T) {
 		"one an addon's workflow applied is never pending, but says why it cannot render yet")
 	require.Regexp(t, `scaler\s+TraitDefinition\s+\S+\s*\n`, out.String())
 }
+
+func TestDefinitionListShowsDeprecated(t *testing.T) {
+	c := initArgs()
+	cli, err := c.GetClient()
+	require.NoError(t, err)
+	require.NoError(t, cli.Create(context.Background(), &v1beta1.ComponentDefinition{ObjectMeta: v1.ObjectMeta{
+		Name: "xbucket-v1", Namespace: VelaTestNamespace,
+		Annotations: map[string]string{oam.AnnotationAddonDeprecatedBy: "crossplane@2.0.0"},
+	}}))
+	cmd := NewDefinitionListCommand(c)
+	initCommand(cmd)
+	out := &bytes.Buffer{}
+	cmd.SetOut(out)
+	cmd.SetArgs([]string{"-n", VelaTestNamespace})
+	require.NoError(t, cmd.Execute())
+	require.Contains(t, out.String(), "DEPRECATED")
+	require.Regexp(t, `xbucket-v1\s+ComponentDefinition\s+\S+\s+left out by crossplane@2.0.0`, out.String())
+}

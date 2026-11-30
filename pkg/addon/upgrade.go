@@ -45,7 +45,9 @@ type DefinitionRef struct {
 // installed, deprecated, with the Applications that use it.
 type DeprecatedDefinition struct {
 	DefinitionRef `json:",inline"`
-	UsedBy        []types.NamespacedName `json:"usedBy,omitempty"`
+	// By is the addon version that first left it out, once it has.
+	By     string                 `json:"by,omitempty"`
+	UsedBy []types.NamespacedName `json:"usedBy,omitempty"`
 }
 
 // UpgradePlan is what an enable or upgrade does to the definitions the
@@ -106,7 +108,7 @@ func PlanUpgrade(ctx context.Context, cli client.Client, appName string, plan *P
 			up.Prune = append(up.Prune, ref)
 			continue
 		}
-		up.Deprecate = append(up.Deprecate, DeprecatedDefinition{DefinitionRef: ref, UsedBy: usedBy})
+		up.Deprecate = append(up.Deprecate, DeprecatedDefinition{DefinitionRef: ref, By: current.GetAnnotations()[oam.AnnotationAddonDeprecatedBy], UsedBy: usedBy})
 	}
 	return up, nil
 }
@@ -256,4 +258,36 @@ func definitionUsers(ctx context.Context, cli client.Client) (map[string][]types
 		sort.Slice(users[k], func(i, j int) bool { return users[k][i].String() < users[k][j].String() })
 	}
 	return users, nil
+}
+
+// DeprecatedDefinitionsOf lists the definitions an addon Application
+// installed that an upgrade deprecated, with the Applications using each.
+func DeprecatedDefinitionsOf(ctx context.Context, cli client.Client, appName string) ([]DeprecatedDefinition, error) {
+	var out []DeprecatedDefinition
+	var users map[string][]types.NamespacedName
+	for _, kind := range []string{v1beta1.ComponentDefinitionKind, v1beta1.TraitDefinitionKind, v1beta1.PolicyDefinitionKind,
+		v1beta1.WorkflowStepDefinitionKind, "SourceDefinition"} {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(v1beta1.SchemeGroupVersion.WithKind(kind + "List"))
+		if err := cli.List(ctx, list, client.InNamespace(velatypes.DefaultKubeVelaNS)); err != nil {
+			return nil, fmt.Errorf("list %ss: %w", kind, err)
+		}
+		for i := range list.Items {
+			d := &list.Items[i]
+			by := d.GetAnnotations()[oam.AnnotationAddonDeprecatedBy]
+			if by == "" || !installedBy(d, appName) {
+				continue
+			}
+			if users == nil {
+				var err error
+				if users, err = definitionUsers(ctx, cli); err != nil {
+					return nil, err
+				}
+			}
+			out = append(out, DeprecatedDefinition{
+				DefinitionRef: DefinitionRef{Kind: kind, Name: d.GetName()}, By: by, UsedBy: users[kind+"/"+d.GetName()],
+			})
+		}
+	}
+	return out, nil
 }

@@ -785,6 +785,13 @@ func statusAddon(name string, ioStreams cmdutil.IOStreams, cmd *cobra.Command, c
 	}
 
 	fmt.Print(statusString)
+	if status.AddonPhase == statusEnabled || status.AddonPhase == statusSuspend {
+		deprecated, err := pkgaddon.DeprecatedDefinitionsOf(context.Background(), k8sClient, addonutil.Addon2AppName(name))
+		if err != nil {
+			return err
+		}
+		fmt.Print(formatDeprecatedDefinitions(deprecated))
+	}
 
 	if status.AddonPhase != statusEnabled && status.AddonPhase != statusDisabled {
 		fmt.Printf("diagnose addon info from application %s", addonutil.Addon2AppName(name))
@@ -1411,4 +1418,25 @@ func generateClustersInfo(clusters []string) string {
 	}
 	ret += "]"
 	return ret
+}
+
+// formatDeprecatedDefinitions lists the definitions an upgrade of the addon
+// deprecated, with who still uses them; empty when there are none.
+func formatDeprecatedDefinitions(defs []pkgaddon.DeprecatedDefinition) string {
+	if len(defs) == 0 {
+		return ""
+	}
+	out := color.New(color.Bold).Sprint("Deprecated definitions") + " (kept while in use; delete by hand once unused):\n"
+	for _, d := range defs {
+		users := "unused"
+		if len(d.UsedBy) > 0 {
+			names := make([]string, len(d.UsedBy))
+			for i, u := range d.UsedBy {
+				names[i] = u.String()
+			}
+			users = "used by " + strings.Join(names, ", ")
+		}
+		out += fmt.Sprintf("  %s %s: left out by %s, %s\n", d.Kind, d.Name, d.By, users)
+	}
+	return out
 }

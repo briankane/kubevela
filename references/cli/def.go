@@ -1080,6 +1080,15 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 				}
 			}
 
+			// DEPRECATED only when an addon upgrade left one out while in use
+			showDeprecated := false
+			for _, def := range definitions {
+				if def.GetAnnotations()[oam.AnnotationAddonDeprecatedBy] != "" {
+					showDeprecated = true
+					break
+				}
+			}
+
 			// We only include SOURCE-ADDON if there is at least one definition from an addon
 			header := []interface{}{"NAME", "TYPE", "NAMESPACE"}
 			if showSourceAddon || showPending {
@@ -1090,6 +1099,9 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 			}
 			if showPending {
 				header = append(header, "PENDING")
+			}
+			if showDeprecated {
+				header = append(header, "DEPRECATED")
 			}
 			table.AddRow(append(header, "DESCRIPTION")...)
 
@@ -1121,6 +1133,13 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 						pending = "waiting on addon " + pendingOn
 					}
 					row = append(row, pending)
+				}
+				if showDeprecated {
+					deprecated := ""
+					if by := definition.GetAnnotations()[oam.AnnotationAddonDeprecatedBy]; by != "" {
+						deprecated = "left out by " + by
+					}
+					row = append(row, deprecated)
 				}
 				table.AddRow(append(row, desc)...)
 			}
