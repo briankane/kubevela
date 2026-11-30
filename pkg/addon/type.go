@@ -120,6 +120,8 @@ type Meta struct {
 	SystemRequirements *SystemRequirements `json:"system,omitempty"`
 	// Annotations used for addon maintainers to add their own description or extensions to metadata.
 	Annotations map[string]string `json:"annotations,omitempty"`
+	// Conditions are read from metadata.cue, never from metadata.yaml.
+	Conditions *Conditions `json:"conditions,omitempty"`
 }
 
 // DeployTo defines where the addon to deploy to

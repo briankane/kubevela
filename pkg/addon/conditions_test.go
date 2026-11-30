@@ -1,0 +1,274 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package addon
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"helm.sh/helm/v3/pkg/chart/loader"
+
+	"github.com/oam-dev/kubevela/pkg/registry/component"
+)
+
+const conditionsParams = `parameter: {
+	installWith: *"vela" | "flux" | "argo"
+	version:     *"2.5.0" | string
+	llm?:        bool
+	namespaceIssuers: *false | bool
+}
+`
+
+const conditionsDoc = `scenarios: {
+	flux: {
+		label:       "Installed with Flux"
+		description: "Charts go through Flux HelmReleases."
+		when:        parameter.installWith == "flux"
+		example: parameter: installWith: "flux"
+	}
+	argo: {label: "Installed with Argo CD", when: parameter.installWith == "argo", example: parameter: installWith: "argo"}
+	llm: {label: "LLM serving", when: parameter.llm, example: parameter: llm: true}
+	"llm-without-gateway": {
+		hidden: true
+		when:   parameter.llm && !system.apis.gateway
+		example: {parameter: llm: true, apis: gateway: false}
+	}
+	"crossplane-1": {label: "Crossplane 1.x", when: parameter.version =~ "^[^0-9]*1([^0-9]|$)", example: parameter: version: "1.20.0"}
+	"crossplane-2": {label: "Crossplane 2.x", when: parameter.version =~ "^[^0-9]*2([^0-9]|$)", example: parameter: version: "2.5.0"}
+	issuers: {label: "Namespace issuers", when: parameter.namespaceIssuers, example: parameter: namespaceIssuers: true}
+}
+dependencies: [
+	{name: "fluxcd", version: ">=2.3.0", scenario: "flux"},
+	{name: "envoy-gateway", scenario: "llm-without-gateway"},
+]
+system: {
+	apis: {
+		gateway: {group: "gateway.networking.k8s.io", kind: "Gateway"}
+		argocd: {group: "argoproj.io", kind: "Application"}
+	}
+	conditional: [
+		{kubernetes: ">=1.31.0", scenario: "crossplane-2"},
+		{api: "argocd", scenario: "argo"},
+	]
+}
+definitions: [
+	{name: "cert-manager-default-issuer", scenario: "issuers"},
+]
+crates: {
+	crossplane: lines: [
+		{apiVersion: "v1", scenario: "crossplane-1"},
+		{apiVersion: "v2", scenario: ["crossplane-2"]},
+	]
+	kserve: definitions: [
+		{name: "llm-inference-service", scenario: ["llm", "flux"]},
+	]
+}
+`
+
+func TestParseConditionsReadsEveryBlock(t *testing.T) {
+	c, err := ParseConditions("crossplane", conditionsDoc, conditionsParams)
+	require.NoError(t, err)
+
+	assert.Equal(t, map[string]APIRef{
+		"gateway": {Group: "gateway.networking.k8s.io", Kind: "Gateway"},
+		"argocd":  {Group: "argoproj.io", Kind: "Application"},
+	}, c.APIs)
+
+	require.Len(t, c.Scenarios, 7)
+	flux := c.Scenarios["flux"]
+	assert.Equal(t, "Installed with Flux", flux.Label)
+	assert.Equal(t, "Charts go through Flux HelmReleases.", flux.Description)
+	assert.Equal(t, `parameter.installWith == "flux"`, flux.When)
+	assert.Equal(t, &ScenarioExample{Parameter: map[string]any{"installWith": "flux"}}, flux.Example)
+	hidden := c.Scenarios["llm-without-gateway"]
+	assert.True(t, hidden.Hidden)
+	assert.Equal(t, map[string]bool{"gateway": false}, hidden.Example.APIs)
+
+	require.Len(t, c.Dependencies, 2)
+	assert.Equal(t, "fluxcd", c.Dependencies[0].Name)
+	assert.Equal(t, ">=2.3.0", c.Dependencies[0].Version)
+	assert.Equal(t, []string{"flux"}, c.Dependencies[0].Scenarios)
+	assert.Equal(t, "dependencies[0]", c.Dependencies[0].Path)
+
+	require.Len(t, c.Requirements, 2)
+	assert.Equal(t, ">=1.31.0", c.Requirements[0].Kubernetes)
+	assert.Equal(t, "argocd", c.Requirements[1].API)
+
+	require.Len(t, c.Definitions, 1)
+	assert.Equal(t, "cert-manager-default-issuer", c.Definitions[0].Name)
+
+	require.Len(t, c.Crates["crossplane"].Lines, 2)
+	assert.Equal(t, "v2", c.Crates["crossplane"].Lines[1].APIVersion)
+	assert.Equal(t, []string{"crossplane-2"}, c.Crates["crossplane"].Lines[1].Scenarios)
+	assert.Equal(t, []string{"llm", "flux"}, c.Crates["kserve"].Definitions[0].Scenarios)
+}
+
+func TestParseConditionsRefuses(t *testing.T) {
+	cases := map[string]struct {
+		doc     string
+		wantErr string
+	}{
+		"a misspelt parameter": {
+			doc:     `scenarios: "crossplane-2": {when: parameter.verison == "2"}`,
+			wantErr: "addon crossplane: metadata.cue: scenarios.crossplane-2.when: reads parameter.verison, which the parameters do not declare",
+		},
+		"context, which addon conditions cannot read": {
+			doc:     `scenarios: x: {when: context.namespace == "x"}`,
+			wantErr: "addon crossplane: metadata.cue: scenarios.x.when: may read only parameter, system; found context",
+		},
+		"an undeclared system.apis name": {
+			doc:     `scenarios: x: {when: !system.apis.gatway}`,
+			wantErr: "reads system.apis.gatway, which is not declared; declared: none",
+		},
+		"a scenario without when": {
+			doc:     `scenarios: x: {label: "X"}`,
+			wantErr: "addon crossplane: metadata.cue: scenarios.x: when is required",
+		},
+		"a scenario name that is not a DNS label": {
+			doc:     `scenarios: "Flux_Install": {when: true}`,
+			wantErr: `addon crossplane: metadata.cue: scenarios.Flux_Install: a scenario name must be a DNS label`,
+		},
+		"an unknown field in a scenario": {
+			doc:     `scenarios: x: {when: true, desc: "y"}`,
+			wantErr: `addon crossplane: metadata.cue: scenarios.x: unknown field "desc"`,
+		},
+		"an entry naming no scenario that exists": {
+			doc:     `dependencies: [{name: "fluxcd", scenario: "flx"}]`,
+			wantErr: `addon crossplane: metadata.cue: dependencies[0]: scenario "flx" is not declared; declared: none`,
+		},
+		"an if, which scenarios replace": {
+			doc:     `dependencies: [{name: "fluxcd", if: parameter.installWith == "flux"}]`,
+			wantErr: "addon crossplane: metadata.cue: dependencies[0].if: conditions are written as scenarios; name one with scenario",
+		},
+		"an expression outside a scenario's when": {
+			doc:     `dependencies: [{name: parameter.installWith}]`,
+			wantErr: "addon crossplane: metadata.cue: only scenarios.<name>.when may be an expression",
+		},
+		"the name, which only metadata.yaml may set": {
+			doc:     `name: "crossplane"`,
+			wantErr: "addon crossplane: metadata.cue: name belongs in metadata.yaml",
+		},
+		"the vela floor, which only metadata.yaml may set": {
+			doc:     `system: vela: ">=1.12.0"`,
+			wantErr: "addon crossplane: metadata.cue: system.vela belongs in metadata.yaml",
+		},
+		"a block metadata.cue does not have": {
+			doc:     `views: [{name: "x"}]`,
+			wantErr: "addon crossplane: metadata.cue: views is not a metadata.cue field",
+		},
+		"an unknown field in an entry": {
+			doc:     `dependencies: [{name: "fluxcd", versions: ">=2"}]`,
+			wantErr: `addon crossplane: metadata.cue: dependencies[0]: unknown field "versions"`,
+		},
+		"a label on an entry, which belongs to its scenario": {
+			doc:     `dependencies: [{name: "fluxcd", label: "Flux"}]`,
+			wantErr: `addon crossplane: metadata.cue: dependencies[0]: unknown field "label"`,
+		},
+		"a dependency with no name": {
+			doc:     `dependencies: [{version: ">=2"}]`,
+			wantErr: "addon crossplane: metadata.cue: dependencies[0]: name is required",
+		},
+		"a requirement asking for nothing": {
+			doc:     `system: conditional: [{}]`,
+			wantErr: "addon crossplane: metadata.cue: system.conditional[0]: set one of vela, kubernetes or api",
+		},
+		"a requirement naming an undeclared api": {
+			doc:     `system: conditional: [{api: "argocd"}]`,
+			wantErr: `addon crossplane: metadata.cue: system.conditional[0]: api "argocd" is not declared in system.apis`,
+		},
+		"an imported package": {
+			doc:     "import \"strings\"\ndependencies: []\n",
+			wantErr: "addon crossplane: metadata.cue: imports are not allowed",
+		},
+		"a file too large to be metadata": {
+			doc:     "// " + strings.Repeat("x", maxMetadataCUESize) + "\n",
+			wantErr: "addon crossplane: metadata.cue is larger than 65536 bytes",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseConditions("crossplane", tc.doc, conditionsParams)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
+}
+
+func TestParseConditionsWithoutParameters(t *testing.T) {
+	_, err := ParseConditions("plain", `scenarios: flux: {when: parameter.installWith == "flux"}`, "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "reads parameter.installWith, which the parameters do not declare")
+
+	c, err := ParseConditions("plain", `dependencies: [{name: "fluxcd"}]`, "")
+	require.NoError(t, err, "an entry naming no scenario needs no parameters")
+	assert.Empty(t, c.Dependencies[0].Scenarios)
+}
+
+func conditionsReader(files map[string]string) *component.MemoryReader {
+	r := &component.MemoryReader{Name: "crossplane"}
+	for name, data := range files {
+		r.Files = append(r.Files, &loader.BufferedFile{Name: name, Data: []byte(data)})
+	}
+	return r
+}
+
+func TestMetadataCUEIsReadThroughTheReader(t *testing.T) {
+	r := conditionsReader(map[string]string{
+		MetadataFileName:    "name: crossplane\nversion: 1.0.0\nsystem:\n  vela: \">=1.12.0\"\n",
+		MetadataCUEFileName: conditionsDoc,
+		ParameterFileName:   conditionsParams,
+	})
+	metas, err := r.ListAddonMeta()
+	require.NoError(t, err)
+	meta := metas["crossplane"]
+
+	// The listing skips parameter.cue, but the conditions are still checked against it.
+	ui, err := GetUIDataFromReader(r, &meta, ListOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, ui.Conditions)
+	assert.Len(t, ui.Conditions.Dependencies, 2)
+	assert.Empty(t, ui.Parameters, "the listing still does not carry the parameters")
+
+	pkg, err := GetInstallPackageFromReader(r, &meta, ui)
+	require.NoError(t, err)
+	require.NotNil(t, pkg.Conditions)
+	assert.Len(t, pkg.Conditions.Crates["crossplane"].Lines, 2)
+}
+
+func TestMetadataYAMLCannotCarryConditions(t *testing.T) {
+	r := conditionsReader(map[string]string{
+		MetadataFileName: "name: crossplane\nversion: 1.0.0\nconditions:\n  dependencies: [{name: fluxcd}]\n",
+	})
+	metas, err := r.ListAddonMeta()
+	require.NoError(t, err)
+	meta := metas["crossplane"]
+	_, err = GetUIDataFromReader(r, &meta, ListOptions{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "conditions belong in metadata.cue")
+}
+
+func TestAnAddonWithoutMetadataCUEHasNoConditions(t *testing.T) {
+	r := conditionsReader(map[string]string{MetadataFileName: "name: crossplane\nversion: 1.0.0\n"})
+	metas, err := r.ListAddonMeta()
+	require.NoError(t, err)
+	meta := metas["crossplane"]
+	ui, err := GetUIDataFromReader(r, &meta, ListOptions{})
+	require.NoError(t, err)
+	assert.Nil(t, ui.Conditions)
+}

@@ -176,7 +176,7 @@ var Patterns = []Pattern{
 	// config-templates pattern
 	{IsDir: true, Value: ConfigTemplateDirName},
 	// single file reader pattern
-	{Value: ReadmeFileName}, {Value: MetadataFileName}, {Value: TemplateFileName},
+	{Value: ReadmeFileName}, {Value: MetadataFileName}, {Value: MetadataCUEFileName}, {Value: TemplateFileName},
 	// parameter in resource directory
 	{Value: ParameterFileName},
 	// external crate imports -- exact-path, so it must be checked before the
@@ -293,6 +293,10 @@ func GetUIDataFromReader(r AsyncReader, meta *SourceMeta, opt ListOptions) (*UID
 				return nil, fmt.Errorf("fail to read addon %s file %s: %w", meta.Name, r.RelativePath(it), err)
 			}
 		}
+	}
+
+	if err := readConditions(addon, r, ptItems); err != nil {
+		return nil, err
 	}
 
 	if opt.GetParameter && (len(addon.Parameters) != 0 || len(addon.GlobalParameters) != 0) {
@@ -501,6 +505,9 @@ func readMetadata(a *UIData, reader AsyncReader, readPath string) error {
 	err = yaml.Unmarshal([]byte(b), &a.Meta)
 	if err != nil {
 		return err
+	}
+	if a.Meta.Conditions != nil {
+		return fmt.Errorf("conditions belong in %s, not %s", MetadataCUEFileName, MetadataFileName)
 	}
 	return nil
 }
