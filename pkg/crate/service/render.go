@@ -30,6 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/crate/service/api"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/policy/placement"
 )
@@ -40,6 +41,8 @@ type rendererImpl struct {
 	// FetchCrate is built per call, so no Kubernetes client is required at
 	// construction time (init runs before the singletons are populated).
 	fetchFn func(ctx context.Context, registry, crateName, version string) (*crate.Crate, error)
+	// clusterFn is a seam for tests; production reads the hub's version.
+	clusterFn func() (crate.Cluster, error)
 }
 
 // NewRenderer builds the crate render service. It reads the Kubernetes client
@@ -67,11 +70,32 @@ func (r *rendererImpl) RenderCrate(ctx context.Context, req api.CrateRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	app, err := RenderApplication(parsed, req.Namespace, req.Placement)
+	cluster, err := r.cluster()
+	if err != nil {
+		return nil, err
+	}
+	decided, err := crate.Decide(ctx, parsed, crate.Install{
+		Parameters: req.Parameters,
+		Lines:      req.Lines,
+		Namespace:  req.Namespace,
+		Cluster:    cluster,
+	}, velacuex.ConditionCompiler.Get())
+	if err != nil {
+		return nil, err
+	}
+	app, err := RenderApplication(decided, req.Namespace, req.Placement)
 	if err != nil {
 		return nil, err
 	}
 	return &api.CrateResult{Application: app}, nil
+}
+
+// cluster returns the injected cluster (tests) or reads the hub's.
+func (r *rendererImpl) cluster() (crate.Cluster, error) {
+	if r.clusterFn != nil {
+		return r.clusterFn()
+	}
+	return ClusterInfo(singleton.KubeConfig.Get())
 }
 
 // RenderApplication builds the crate's owned Application. It is pure: given a
@@ -102,6 +126,9 @@ func (r *rendererImpl) RenderCrate(ctx context.Context, req api.CrateRequest) (*
 func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v1alpha1.Placement) (map[string]interface{}, error) {
 	if parsed == nil || parsed.Name == "" {
 		return nil, fmt.Errorf("render crate: crate has no name")
+	}
+	if parsed.NeedsDecide() {
+		return nil, fmt.Errorf("render crate %s: it has enabled conditions; run crate.Decide before rendering it", parsed.Name)
 	}
 	if errs := validation.IsDNS1123Label(parsed.Name); len(errs) > 0 {
 		return nil, fmt.Errorf("render crate: invalid crate name %q: %s", parsed.Name, strings.Join(errs, "; "))
