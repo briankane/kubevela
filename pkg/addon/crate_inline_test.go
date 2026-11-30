@@ -361,7 +361,7 @@ spec:
 	}
 	pkg := &InstallPackage{Meta: Meta{Name: "example"}}
 	require.NoError(t, readInlineCratesDir(pkg, mapFileReader{files: files}, itemsFor(files), ""))
-	comps, err := RenderInlineCrateComponents(pkg, nil, nil, "", nil, nil)
+	comps, err := RenderInlineCrateComponents(pkg, nil, nil, "", nil, nil, nil)
 	require.NoError(t, err)
 	require.Len(t, comps, 1)
 

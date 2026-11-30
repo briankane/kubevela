@@ -46,8 +46,8 @@ import (
 	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
-	pkgappfile "github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/addon/service/api"
+	pkgappfile "github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -478,7 +478,7 @@ func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, p
 	if facts.Plan == nil && len(facts.Crates) == 0 {
 		return "", nil
 	}
-	b, err := json.Marshal(facts)
+	b, err := json.Marshal(facts) //nolint:musttag // hashed into the cache key, never decoded
 	if err != nil {
 		return "", err
 	}

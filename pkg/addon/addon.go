@@ -1590,7 +1590,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		updated, err := h.createOrUpdate(app)
 		if err != nil {
 			if _, cleanErr := removeUnownedPending(h.ctx, h.cli, app.Name); cleanErr != nil {
-				return fmt.Errorf("%w; and removing the definitions applied ahead of it: %v", err, cleanErr)
+				return fmt.Errorf("%w; and removing the definitions applied ahead of it: %w", err, cleanErr)
 			}
 			return err
 		}
