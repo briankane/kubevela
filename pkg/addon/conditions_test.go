@@ -50,7 +50,7 @@ const conditionsDoc = `scenarios: {
 		example: {parameter: llm: true, apis: gateway: false}
 	}
 	"crossplane-1": {label: "Crossplane 1.x", when: parameter.version =~ "^[^0-9]*1([^0-9]|$)", example: parameter: version: "1.20.0"}
-	"crossplane-2": {label: "Crossplane 2.x", when: parameter.version =~ "^[^0-9]*2([^0-9]|$)", example: parameter: version: "2.5.0"}
+	"crossplane-2": {label: "Crossplane 2.x or later", when: parameter.version =~ "^[^0-9]*[2-9]([^0-9]|$)", example: parameter: version: "2.5.0"}
 	issuers: {label: "Namespace issuers", when: parameter.namespaceIssuers, example: parameter: namespaceIssuers: true}
 }
 dependencies: [
@@ -69,14 +69,12 @@ system: {
 }
 definitions: [
 	{name: "cert-manager-default-issuer", scenario: "issuers"},
+	{name: "kserve/v1/llm-inference-service", scenario: ["llm", "flux"]},
 ]
 crates: {
 	crossplane: lines: [
 		{apiVersion: "v1", scenario: "crossplane-1"},
 		{apiVersion: "v2", scenario: ["crossplane-2"]},
-	]
-	kserve: definitions: [
-		{name: "llm-inference-service", scenario: ["llm", "flux"]},
 	]
 }
 `
@@ -110,13 +108,14 @@ func TestParseConditionsReadsEveryBlock(t *testing.T) {
 	assert.Equal(t, ">=1.31.0", c.Requirements[0].Kubernetes)
 	assert.Equal(t, "argocd", c.Requirements[1].API)
 
-	require.Len(t, c.Definitions, 1)
+	require.Len(t, c.Definitions, 2)
 	assert.Equal(t, "cert-manager-default-issuer", c.Definitions[0].Name)
+	assert.Equal(t, "kserve/v1/llm-inference-service", c.Definitions[1].Name)
+	assert.Equal(t, []string{"llm", "flux"}, c.Definitions[1].Scenarios)
 
 	require.Len(t, c.Crates["crossplane"].Lines, 2)
 	assert.Equal(t, "v2", c.Crates["crossplane"].Lines[1].APIVersion)
 	assert.Equal(t, []string{"crossplane-2"}, c.Crates["crossplane"].Lines[1].Scenarios)
-	assert.Equal(t, []string{"llm", "flux"}, c.Crates["kserve"].Definitions[0].Scenarios)
 }
 
 func TestParseConditionsRefuses(t *testing.T) {
@@ -192,6 +191,46 @@ func TestParseConditionsRefuses(t *testing.T) {
 			doc:     `system: conditional: [{api: "argocd"}]`,
 			wantErr: `addon crossplane: metadata.cue: system.conditional[0]: api "argocd" is not declared in system.apis`,
 		},
+		"crate members nested under the crate": {
+			doc:     `crates: kserve: definitions: [{name: "llm-inference-service"}]`,
+			wantErr: "addon crossplane: metadata.cue: crates.kserve.definitions is not a metadata.cue field; name a crate's members in definitions, as kserve/<line>/<name>, or kserve/*/<name> for every line",
+		},
+		"a crate member named by two segments": {
+			doc:     `definitions: [{name: "kserve/llm-inference-service"}]`,
+			wantErr: "addon crossplane: metadata.cue: definitions[0]: name kserve/llm-inference-service: a crate member is named crate/line/name",
+		},
+		"every member of a line": {
+			doc:     `definitions: [{name: "crossplane/v2/*"}]`,
+			wantErr: "definitions[0]: name crossplane/v2/*: * stands only for a whole line, as crossplane/*/<name>",
+		},
+		"every crate": {
+			doc:     `definitions: [{name: "*/v1/metrics"}]`,
+			wantErr: "definitions[0]: name */v1/metrics: * stands only for a whole line, as <crate>/*/metrics",
+		},
+		"part of a line": {
+			doc:     `definitions: [{name: "crossplane/v*/metrics"}]`,
+			wantErr: "definitions[0]: name crossplane/v*/metrics: * stands only for a whole line, as crossplane/*/metrics",
+		},
+		"a glob in a plain name": {
+			doc:     `definitions: [{name: "cert-*"}]`,
+			wantErr: "definitions[0]: name cert-*: * stands only for a crate member's line, as crate/*/name",
+		},
+		"the same definition twice": {
+			doc:     `definitions: [{name: "issuer"}, {name: "issuer"}]`,
+			wantErr: "addon crossplane: metadata.cue: definitions[0] and definitions[1] can both select issuer; give each definition one entry, with every scenario it needs",
+		},
+		"a glob beside a line of the same member": {
+			doc:     `definitions: [{name: "crossplane/v1/metrics"}, {name: "crossplane/*/metrics"}]`,
+			wantErr: "definitions[0] and definitions[1] can both select member metrics of crate crossplane",
+		},
+		"a line beside a glob of the same member": {
+			doc:     `definitions: [{name: "crossplane/*/metrics"}, {name: "crossplane/v2/metrics"}]`,
+			wantErr: "definitions[0] and definitions[1] can both select crossplane/v2/metrics",
+		},
+		"two globs of the same member": {
+			doc:     `definitions: [{name: "crossplane/*/metrics"}, {name: "crossplane/*/metrics"}]`,
+			wantErr: "definitions[0] and definitions[1] can both select member metrics of crate crossplane",
+		},
 		"an imported package": {
 			doc:     "import \"strings\"\ndependencies: []\n",
 			wantErr: "addon crossplane: metadata.cue: imports are not allowed",
@@ -208,6 +247,12 @@ func TestParseConditionsRefuses(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+func TestParseConditionsTakesOneEntryPerLine(t *testing.T) {
+	c, err := ParseConditions("crossplane", `definitions: [{name: "crossplane/v1/metrics"}, {name: "crossplane/v2/metrics"}, {name: "crossplane/*/usage"}]`, conditionsParams)
+	require.NoError(t, err)
+	require.Len(t, c.Definitions, 3)
 }
 
 func TestParseConditionsWithoutParameters(t *testing.T) {

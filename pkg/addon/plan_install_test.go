@@ -117,25 +117,16 @@ func defObj(kind, name string) *unstructured.Unstructured {
 }
 
 func TestApplyingDefinitions(t *testing.T) {
-	pkg := planPackage(t)
 	defs := []*unstructured.Unstructured{defObj("ComponentDefinition", "cert-manager-default-issuer"), defObj("TraitDefinition", "always")}
 	schemas := []*unstructured.Unstructured{defObj("ConfigMap", "component-uischema-cert-manager-default-issuer"), defObj("ConfigMap", "trait-uischema-always")}
 
 	plan := &Plan{Definitions: map[string]bool{"cert-manager-default-issuer": false}}
-	gotDefs, err := applyingDefinitions(pkg, plan, defs)
-	require.NoError(t, err)
-	assert.Equal(t, []*unstructured.Unstructured{defs[1]}, gotDefs, "an unlisted definition always applies")
+	assert.Equal(t, []*unstructured.Unstructured{defs[1]}, applyingDefinitions(plan, defs), "an unlisted definition always applies")
 	assert.Equal(t, []*unstructured.Unstructured{schemas[1]}, applyingSchemas(plan, defs, schemas), "a skipped definition's UI schema is skipped with it")
 
 	plan.Definitions["cert-manager-default-issuer"] = true
-	gotDefs, err = applyingDefinitions(pkg, plan, defs)
-	require.NoError(t, err)
-	assert.Len(t, gotDefs, 2)
+	assert.Len(t, applyingDefinitions(plan, defs), 2)
 	assert.Len(t, applyingSchemas(plan, defs, schemas), 2)
-
-	_, err = applyingDefinitions(pkg, plan, defs[1:])
-	require.Error(t, err)
-	assert.Equal(t, "addon crossplane: metadata.cue: definitions[0] names cert-manager-default-issuer, which the addon does not ship", err.Error())
 }
 
 func crateBackedDef(crateName, apiVersion, short string) *unstructured.Unstructured {
@@ -147,32 +138,47 @@ func crateBackedDef(crateName, apiVersion, short string) *unstructured.Unstructu
 	return u
 }
 
-func TestApplyingDefinitionsNamesACrateBackedOneByForm3(t *testing.T) {
-	pkg := &InstallPackage{Meta: Meta{Name: "kserve", Conditions: &Conditions{Definitions: []ConditionalDefinition{
-		{Name: "kserve/v1alpha1/llm-inference-service", Conditional: Conditional{Path: "definitions[0]", Scenarios: []string{"llm"}}},
-	}}}}
+// A crate-backed definition the addon ships in definitions/ is named by its
+// Form 3 type, as users write it, and skipped with its UI schema.
+func TestACrateBackedDefinitionIsNamedByForm3(t *testing.T) {
 	llm := crateBackedDef("kserve", "v1alpha1", "llm-inference-service")
 	isvc := crateBackedDef("kserve", "v1beta1", "inference-service")
+	var files []ElementFile
+	for _, d := range []*unstructured.Unstructured{llm, isvc} {
+		d.SetAPIVersion("core.oam.dev/v1beta1")
+		data, err := json.Marshal(d.Object)
+		require.NoError(t, err)
+		files = append(files, ElementFile{Name: d.GetName() + ".yaml", Data: string(data)})
+	}
+	plan := func(name string) (*Plan, error) {
+		c, err := ParseConditions("kserve", `scenarios: llm: {when: parameter.llm, example: parameter: llm: true}
+definitions: [{name: "`+name+`", scenario: "llm"}]`, "parameter: llm: *false | bool\n")
+		require.NoError(t, err)
+		pkg := &InstallPackage{Meta: Meta{Name: "kserve", Conditions: c}, Parameters: "parameter: llm: *false | bool\n", Definitions: files}
+		return PlanAddon(context.Background(), pkg, nil, nil)
+	}
 
-	plan := &Plan{Definitions: map[string]bool{"kserve/v1alpha1/llm-inference-service": false}}
-	got, err := applyingDefinitions(pkg, plan, []*unstructured.Unstructured{llm, isvc})
+	p, err := plan("kserve/v1alpha1/llm-inference-service")
 	require.NoError(t, err)
-	assert.Equal(t, []*unstructured.Unstructured{isvc}, got)
+	assert.Equal(t, map[string]bool{"kserve/v1alpha1/llm-inference-service": false}, p.Definitions)
+	assert.Equal(t, []*unstructured.Unstructured{isvc}, applyingDefinitions(p, []*unstructured.Unstructured{llm, isvc}))
 	llmSchema := defObj("ConfigMap", "component-uischema-kserve-v1alpha1-llm-inference-service")
 	isvcSchema := defObj("ConfigMap", "component-uischema-kserve-v1beta1-inference-service")
 	assert.Equal(t, []*unstructured.Unstructured{isvcSchema},
-		applyingSchemas(plan, []*unstructured.Unstructured{llm, isvc}, []*unstructured.Unstructured{llmSchema, isvcSchema}),
+		applyingSchemas(p, []*unstructured.Unstructured{llm, isvc}, []*unstructured.Unstructured{llmSchema, isvcSchema}),
 		"a crate-backed definition's schema carries its object name")
 
-	pkg.Conditions.Definitions[0].Name = "kserve-v1alpha1-llm-inference-service"
-	_, err = applyingDefinitions(pkg, plan, []*unstructured.Unstructured{llm, isvc})
+	p, err = plan("kserve/*/llm-inference-service")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"kserve/v1alpha1/llm-inference-service": false}, p.Definitions, "a glob reaches definitions/ too")
+
+	_, err = plan("kserve-v1alpha1-llm-inference-service")
 	require.Error(t, err)
 	assert.Equal(t, "addon kserve: metadata.cue: definitions[0] names kserve-v1alpha1-llm-inference-service, a crate-backed definition; name it kserve/v1alpha1/llm-inference-service", err.Error())
 
-	pkg.Conditions.Definitions[0].Name = "llm-inference-service"
-	_, err = applyingDefinitions(pkg, plan, []*unstructured.Unstructured{llm, isvc})
+	_, err = plan("llm-inference-service")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "definitions[0] names llm-inference-service, which the addon does not ship; crate-backed: kserve/v1alpha1/llm-inference-service")
+	assert.Contains(t, err.Error(), "definitions[0] names llm-inference-service, which the addon does not ship; crate members: kserve/v1alpha1/llm-inference-service")
 }
 
 func TestRecordPlan(t *testing.T) {

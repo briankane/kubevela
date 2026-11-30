@@ -1505,9 +1505,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		return errors.Wrap(err, "render addon definitions fail")
 	}
 	renderedDefs := defs
-	if defs, err = applyingDefinitions(addon, addon.Plan, defs); err != nil {
-		return err
-	}
+	defs = applyingDefinitions(addon.Plan, defs)
 
 	if !h.overrideDefs {
 		existDefs, err := checkConflictDefs(h.ctx, h.cli, defs, app.Name)

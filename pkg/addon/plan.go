@@ -37,8 +37,12 @@ type Plan struct {
 	APIs         map[string]bool      `json:"apis,omitempty"`
 	Requirements []PlannedRequirement `json:"requirements,omitempty"`
 	Dependencies []PlannedDependency  `json:"dependencies,omitempty"`
-	Definitions  map[string]bool      `json:"definitions,omitempty"`
-	Crates       map[string]CratePlan `json:"crates,omitempty"`
+	// Definitions are each definition metadata.cue names, by object name or
+	// crate/line/name, and whether it is installed. A glob is expanded to
+	// the members it matches, except in a crate the addon imports, which is
+	// expanded when that crate is fetched.
+	Definitions map[string]bool      `json:"definitions,omitempty"`
+	Crates      map[string]CratePlan `json:"crates,omitempty"`
 }
 
 // PlannedRequirement is a requirement that applies. From is
@@ -80,11 +84,11 @@ func (d PlannedDependency) String() string {
 	return d.Name + " " + d.Version
 }
 
-// CratePlan narrows one crate: each line or member metadata.cue selects, and
-// whether any of its scenarios holds. What it leaves out the crate decides.
+// CratePlan narrows one crate: each line metadata.cue selects, and whether
+// any of its scenarios holds. What it leaves out the crate decides. Its
+// members are narrowed through Plan.Definitions, by crate/line/name.
 type CratePlan struct {
-	Lines       map[string]bool `json:"lines,omitempty"`
-	Definitions map[string]bool `json:"definitions,omitempty"`
+	Lines map[string]bool `json:"lines,omitempty"`
 }
 
 // PlanAddon plans an enable or upgrade without touching the cluster. The
@@ -152,11 +156,21 @@ func PlanAddon(ctx context.Context, pkg *InstallPackage, args map[string]any, ap
 			p.Dependencies = append(p.Dependencies, PlannedDependency{Name: d.Name, Version: d.Version, From: d.Path, Scenarios: d.Scenarios})
 		}
 	}
-	for _, d := range c.Definitions {
-		if p.Definitions == nil {
-			p.Definitions = map[string]bool{}
+	if len(c.Definitions) > 0 {
+		shipped, err := shippedDefinitions(pkg)
+		if err != nil {
+			return nil, err
 		}
-		p.Definitions[d.Name] = p.Definitions[d.Name] || applies(d.Conditional)
+		p.Definitions = map[string]bool{}
+		for _, d := range c.Definitions {
+			names, err := shipped.expand(pkg, d)
+			if err != nil {
+				return nil, err
+			}
+			for _, n := range names {
+				p.Definitions[n] = applies(d.Conditional)
+			}
+		}
 	}
 	for _, name := range sortedKeys(c.Crates) {
 		cp, err := planCrate(pkg, name, c.Crates[name], applies)
@@ -190,9 +204,8 @@ func checkArgs(pkg *InstallPackage, args map[string]any) error {
 	return nil
 }
 
-// planCrate resolves one crate's selections. An inline crate's lines and
-// members are checked here; an imported crate is checked when it is fetched
-// and decided.
+// planCrate resolves one crate's line selections. An inline crate's lines
+// are checked here; an imported crate's when it is fetched and decided.
 func planCrate(pkg *InstallPackage, name string, cc CrateConditions, applies func(Conditional) bool) (CratePlan, error) {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("addon %s: %s: %s", pkg.Name, MetadataCUEFileName, fmt.Sprintf(format, args...))
@@ -226,26 +239,93 @@ func planCrate(pkg *InstallPackage, name string, cc CrateConditions, applies fun
 		}
 		cp.Lines[l.APIVersion] = cp.Lines[l.APIVersion] || applies(l.Conditional)
 	}
-	members := map[string]bool{}
-	if inline != nil {
-		for _, line := range inline.Lines {
+	return cp, nil
+}
+
+// shipped is every definition an addon ships, by the name metadata.cue
+// uses: Form 3 for a crate member or crate-backed definition, the object
+// name otherwise.
+type shipped struct {
+	names map[string]bool
+	// form3 maps a crate-backed definition's object name to its Form 3 name.
+	form3 map[string]string
+}
+
+func shippedDefinitions(pkg *InstallPackage) (*shipped, error) {
+	s := &shipped{names: map[string]bool{}, form3: map[string]string{}}
+	defs, err := RenderDefinitions(pkg, nil)
+	if err != nil {
+		return nil, fmt.Errorf("addon %s: %w", pkg.Name, err)
+	}
+	for _, d := range defs {
+		name := definitionTypeName(d)
+		s.names[name] = true
+		if name != d.GetName() {
+			s.form3[d.GetName()] = name
+		}
+	}
+	for _, c := range pkg.InlineCrates {
+		for _, line := range c.Lines {
 			for _, d := range line.Definitions {
 				if meta, ok := d["metadata"].(map[string]interface{}); ok {
 					if n, ok := meta["name"].(string); ok {
-						members[n] = true
+						s.names[c.Name+"/"+line.APIVersion+"/"+n] = true
 					}
 				}
 			}
 		}
 	}
-	for _, d := range cc.Definitions {
-		if inline != nil && !members[d.Name] {
-			return CratePlan{}, fail("%s selects %s, which no line of crate %s defines", d.Path, d.Name, name)
-		}
-		if cp.Definitions == nil {
-			cp.Definitions = map[string]bool{}
-		}
-		cp.Definitions[d.Name] = cp.Definitions[d.Name] || applies(d.Conditional)
+	return s, nil
+}
+
+// expand resolves an entry to the definitions it selects.
+func (s *shipped) expand(pkg *InstallPackage, d ConditionalDefinition) ([]string, error) {
+	fail := func(format string, args ...any) error {
+		return fmt.Errorf("addon %s: %s: %s names %s, %s", pkg.Name, MetadataCUEFileName, d.Path, d.Name, fmt.Sprintf(format, args...))
 	}
-	return cp, nil
+	parts := strings.Split(d.Name, "/")
+	if len(parts) == 3 && !s.shipsCrate(parts[0]) {
+		for _, imp := range pkg.Imports {
+			if imp.Crate == parts[0] {
+				return []string{d.Name}, nil
+			}
+		}
+	}
+	if len(parts) == 3 && parts[1] == "*" {
+		var names []string
+		for _, n := range sortedKeys(s.names) {
+			if p := strings.Split(n, "/"); len(p) == 3 && p[0] == parts[0] && p[2] == parts[2] {
+				names = append(names, n)
+			}
+		}
+		if len(names) == 0 {
+			return nil, fail("which no line of crate %s defines", parts[0])
+		}
+		return names, nil
+	}
+	if s.names[d.Name] {
+		return []string{d.Name}, nil
+	}
+	if f3, ok := s.form3[d.Name]; ok {
+		return nil, fail("a crate-backed definition; name it %s", f3)
+	}
+	var hints []string
+	for _, n := range sortedKeys(s.names) {
+		if strings.HasSuffix(n, "/"+d.Name) {
+			hints = append(hints, n)
+		}
+	}
+	if len(hints) > 0 {
+		return nil, fail("which the addon does not ship; crate members: %s", strings.Join(hints, ", "))
+	}
+	return nil, fail("which the addon does not ship")
+}
+
+func (s *shipped) shipsCrate(crateName string) bool {
+	for n := range s.names {
+		if strings.HasPrefix(n, crateName+"/") {
+			return true
+		}
+	}
+	return false
 }

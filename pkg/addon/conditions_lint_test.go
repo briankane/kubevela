@@ -22,6 +22,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/oam-dev/kubevela/pkg/crate"
 )
 
 func TestLintConditionsPassesAWellFormedFile(t *testing.T) {
@@ -72,4 +74,24 @@ dependencies: [{name: "envoy-gateway", scenario: "no-gateway"}]`,
 			assert.Equal(t, tc.want, LintConditions(context.Background(), c))
 		})
 	}
+}
+
+// An optional member's counterpart in another line, with no entry, is
+// always installed: a new line would make it so silently.
+func TestLintAddonWarnsOfAMemberOptionalInOnlySomeLines(t *testing.T) {
+	pkg := planPackage(t)
+	pkg.InlineCrates[0] = &crate.Crate{Name: "crossplane", Lines: map[string]crate.Line{
+		"v1": {APIVersion: "v1", Definitions: []map[string]interface{}{def("metrics")}},
+		"v2": {APIVersion: "v2", Definitions: []map[string]interface{}{def("metrics")}},
+	}}
+	pkg.Conditions.Definitions[1].Name = "crossplane/v1/metrics"
+	findings, err := LintAddon(context.Background(), pkg)
+	require.NoError(t, err)
+	assert.Equal(t, []LintFinding{{Severity: LintWarning, Path: "definitions[1]",
+		Message: "crossplane/v2/metrics has no entry, so it is always installed, while crossplane/v1/metrics is not; give it an entry, or name crossplane/*/metrics"}}, findings)
+
+	pkg.Conditions.Definitions[1].Name = "crossplane/*/metrics"
+	findings, err = LintAddon(context.Background(), pkg)
+	require.NoError(t, err)
+	assert.Empty(t, findings, "a glob covers every line, those cut later too")
 }

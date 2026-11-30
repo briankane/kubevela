@@ -19,6 +19,8 @@ package addon
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/oam-dev/kubevela/pkg/cue/condition"
 )
@@ -117,9 +119,43 @@ func (c *Conditions) conditionals() []Conditional {
 		for _, l := range c.Crates[name].Lines {
 			out = append(out, l.Conditional)
 		}
-		for _, d := range c.Crates[name].Definitions {
-			out = append(out, d.Conditional)
-		}
 	}
 	return out
+}
+
+// LintAddon lints an addon's metadata.cue against the addon it describes:
+// its scenarios, as LintConditions does, and its definitions entries.
+func LintAddon(ctx context.Context, pkg *InstallPackage) ([]LintFinding, error) {
+	c := pkg.Conditions
+	if c == nil {
+		return nil, nil
+	}
+	out := LintConditions(ctx, c)
+	if len(c.Definitions) == 0 {
+		return out, nil
+	}
+	s, err := shippedDefinitions(pkg)
+	if err != nil {
+		return nil, err
+	}
+	named := map[string]bool{}
+	for _, d := range c.Definitions {
+		named[d.Name] = true
+	}
+	for _, d := range c.Definitions {
+		parts := strings.Split(d.Name, "/")
+		if len(parts) != 3 || parts[1] == "*" {
+			continue
+		}
+		for _, other := range sortedKeys(s.names) {
+			p := strings.Split(other, "/")
+			if len(p) != 3 || p[0] != parts[0] || p[2] != parts[2] || other == d.Name || named[other] {
+				continue
+			}
+			out = append(out, LintFinding{Severity: LintWarning, Path: d.Path, Message: fmt.Sprintf(
+				"%s has no entry, so it is always installed, while %s is not; give it an entry, or name %s/*/%s",
+				other, d.Name, parts[0], parts[2])})
+		}
+	}
+	return out, nil
 }

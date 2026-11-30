@@ -19,7 +19,6 @@ package addon
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -131,41 +130,10 @@ func scenarioLabels(addon *InstallPackage, names []string) string {
 	return strings.Join(out, " or ")
 }
 
-// applyingDefinitions drops the definitions the plan leaves out. A
-// definition metadata.cue names must be one the addon ships, named as users
-// write its type: crate/apiVersion/name (Form 3) when crate-backed, its
-// object name otherwise.
-func applyingDefinitions(addon *InstallPackage, plan *Plan, defs []*unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
+// applyingDefinitions drops the definitions the plan leaves out.
+func applyingDefinitions(plan *Plan, defs []*unstructured.Unstructured) []*unstructured.Unstructured {
 	if plan == nil || len(plan.Definitions) == 0 {
-		return defs, nil
-	}
-	byName := map[string]*unstructured.Unstructured{}
-	form3ByObject := map[string]string{}
-	var crateBacked []string
-	for _, d := range defs {
-		name := definitionTypeName(d)
-		byName[name] = d
-		if name != d.GetName() {
-			form3ByObject[d.GetName()] = name
-			crateBacked = append(crateBacked, name)
-		}
-	}
-	if addon.Conditions != nil {
-		for _, d := range addon.Conditions.Definitions {
-			if _, ok := byName[d.Name]; ok {
-				continue
-			}
-			if f3, ok := form3ByObject[d.Name]; ok {
-				return nil, fmt.Errorf("addon %s: %s: %s names %s, a crate-backed definition; name it %s", addon.Name, MetadataCUEFileName, d.Path, d.Name, f3)
-			}
-			msg := fmt.Sprintf("addon %s: %s: %s names %s, which the addon does not ship", addon.Name, MetadataCUEFileName, d.Path, d.Name)
-			for _, f3 := range crateBacked {
-				if strings.HasSuffix(f3, "/"+d.Name) {
-					msg += "; crate-backed: " + f3
-				}
-			}
-			return nil, errors.New(msg)
-		}
+		return defs
 	}
 	var kept []*unstructured.Unstructured
 	for _, d := range defs {
@@ -173,7 +141,7 @@ func applyingDefinitions(addon *InstallPackage, plan *Plan, defs []*unstructured
 			kept = append(kept, d)
 		}
 	}
-	return kept, nil
+	return kept
 }
 
 // definitionTypeName is the name a definition is referred to by: Form 3

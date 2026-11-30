@@ -101,7 +101,9 @@ type ConditionalRequirement struct {
 	Conditional `json:",inline"`
 }
 
-// ConditionalDefinition is a definitions entry, or a crate member, by name.
+// ConditionalDefinition is a definitions entry. Its name is a definition's
+// object name, or a crate member's crate/line/name, where the line may be
+// * for that member in every line of the crate that has it.
 type ConditionalDefinition struct {
 	Name        string `json:"name"`
 	Conditional `json:",inline"`
@@ -113,10 +115,9 @@ type ConditionalLine struct {
 	Conditional `json:",inline"`
 }
 
-// CrateConditions narrow one crate's lines and members.
+// CrateConditions narrow one crate's lines.
 type CrateConditions struct {
-	Lines       []ConditionalLine       `json:"lines,omitempty"`
-	Definitions []ConditionalDefinition `json:"definitions,omitempty"`
+	Lines []ConditionalLine `json:"lines,omitempty"`
 }
 
 // metadataYAMLFields are what only metadata.yaml may set, because it is all
@@ -442,10 +443,16 @@ func (c *Conditions) readEntries(data map[string]any, fail failFunc) error {
 		if f["name"] == "" {
 			return fail("%s: name is required", path)
 		}
+		if err := checkDefinitionName(f["name"]); err != nil {
+			return fail("%s: %v", path, err)
+		}
 		c.Definitions = append(c.Definitions, ConditionalDefinition{Name: f["name"], Conditional: cond})
 		return nil
 	}, "name"); err != nil {
 		return err
+	}
+	if err := checkDefinitionOverlap(c.Definitions); err != nil {
+		return fail("%v", err)
 	}
 
 	crates, ok := data["crates"].(map[string]any)
@@ -471,15 +478,9 @@ func (c *Conditions) readEntries(data map[string]any, fail failFunc) error {
 					return nil
 				}, "apiVersion")
 			case "definitions":
-				err = each(block, body[k], func(path string, f map[string]string, cond Conditional) error {
-					if f["name"] == "" {
-						return fail("%s: name is required", path)
-					}
-					cc.Definitions = append(cc.Definitions, ConditionalDefinition{Name: f["name"], Conditional: cond})
-					return nil
-				}, "name")
+				err = fail("%s is not a metadata.cue field; name a crate's members in definitions, as %s/<line>/<name>, or %s/*/<name> for every line", block, name, name)
 			default:
-				err = fail("%s is not a metadata.cue field; a crate takes lines and definitions", block)
+				err = fail("%s is not a metadata.cue field; a crate takes lines", block)
 			}
 			if err != nil {
 				return err
@@ -632,4 +633,65 @@ func parameterSource(a *UIData, r AsyncReader, items map[string][]Item) (string,
 		return src, nil
 	}
 	return a.Parameters, nil
+}
+
+// checkDefinitionName accepts an object name, crate/line/name, or
+// crate/*/name; * stands only for a whole line.
+func checkDefinitionName(name string) error {
+	if !strings.Contains(name, "/") {
+		if strings.Contains(name, "*") {
+			return fmt.Errorf("name %s: * stands only for a crate member's line, as crate/*/name", name)
+		}
+		return nil
+	}
+	parts := strings.Split(name, "/")
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return fmt.Errorf("name %s: a crate member is named crate/line/name", name)
+	}
+	if strings.Contains(parts[0], "*") || strings.Contains(parts[2], "*") || (parts[1] != "*" && strings.Contains(parts[1], "*")) {
+		return fmt.Errorf("name %s: * stands only for a whole line, as %s/*/%s", name, strings.ReplaceAll(parts[0], "*", "<crate>"), strings.ReplaceAll(parts[2], "*", "<name>"))
+	}
+	return nil
+}
+
+// checkDefinitionOverlap refuses two entries that could select the same
+// definition, so no entry takes precedence over another: the same name
+// twice, or crate/*/name beside that member named in any line.
+func checkDefinitionOverlap(defs []ConditionalDefinition) error {
+	exact := map[string]string{}
+	globs := map[string]string{}
+	members := map[string][]string{}
+	for _, d := range defs {
+		if earlier, ok := exact[d.Name]; ok {
+			return overlap(earlier, d)
+		}
+		exact[d.Name] = d.Path
+		parts := strings.Split(d.Name, "/")
+		if len(parts) != 3 {
+			continue
+		}
+		member := parts[0] + "/" + parts[2]
+		if parts[1] == "*" {
+			for _, p := range members[member] {
+				return overlap(p, d)
+			}
+			globs[member] = d.Path
+		} else if earlier, ok := globs[member]; ok {
+			return overlap(earlier, d)
+		}
+		members[member] = append(members[member], d.Path)
+	}
+	return nil
+}
+
+func overlap(earlier string, d ConditionalDefinition) error {
+	return fmt.Errorf("%s and %s can both select %s; give each definition one entry, with every scenario it needs", earlier, d.Path, describeOverlap(d.Name))
+}
+
+func describeOverlap(name string) string {
+	parts := strings.Split(name, "/")
+	if len(parts) != 3 || parts[1] != "*" {
+		return name
+	}
+	return "member " + parts[2] + " of crate " + parts[0]
 }

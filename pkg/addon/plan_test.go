@@ -43,7 +43,8 @@ func planPackage(t *testing.T) *InstallPackage {
 			SystemRequirements: &SystemRequirements{VelaVersion: ">=1.12.0"},
 			Conditions:         c,
 		},
-		Parameters: conditionsParams,
+		Parameters:  conditionsParams,
+		Definitions: []ElementFile{{Name: "issuer.yaml", Data: "apiVersion: core.oam.dev/v1beta1\nkind: ComponentDefinition\nmetadata:\n  name: cert-manager-default-issuer\n"}},
 		InlineCrates: []*crate.Crate{
 			{Name: "crossplane", Lines: map[string]crate.Line{"v1": {APIVersion: "v1"}, "v2": {APIVersion: "v2"}}},
 			{Name: "kserve", Lines: map[string]crate.Line{"v1": {APIVersion: "v1", Definitions: []map[string]interface{}{def("llm-inference-service"), def("inference-service")}}}},
@@ -62,16 +63,14 @@ func TestPlanAddon(t *testing.T) {
 		reqs      []string
 		defs      map[string]bool
 		lines     map[string]bool
-		members   map[string]bool
 	}{
 		"defaults: vela installer, Crossplane 2": {
 			apis:      noGateway,
 			scenarios: []string{"crossplane-2"},
 			deps:      []string{"cert-manager"},
 			reqs:      []string{"vela >=1.12.0 (metadata.yaml)", "kubernetes >=1.31.0 (system.conditional[0])"},
-			defs:      map[string]bool{"cert-manager-default-issuer": false},
+			defs:      map[string]bool{"cert-manager-default-issuer": false, "kserve/v1/llm-inference-service": false},
 			lines:     map[string]bool{"v1": false, "v2": true},
-			members:   map[string]bool{"llm-inference-service": false},
 		},
 		"flux": {
 			args:      map[string]any{"installWith": "flux"},
@@ -79,9 +78,8 @@ func TestPlanAddon(t *testing.T) {
 			scenarios: []string{"crossplane-2", "flux"},
 			deps:      []string{"cert-manager", "fluxcd >=2.3.0"},
 			reqs:      []string{"vela >=1.12.0 (metadata.yaml)", "kubernetes >=1.31.0 (system.conditional[0])"},
-			defs:      map[string]bool{"cert-manager-default-issuer": false},
+			defs:      map[string]bool{"cert-manager-default-issuer": false, "kserve/v1/llm-inference-service": true},
 			lines:     map[string]bool{"v1": false, "v2": true},
-			members:   map[string]bool{"llm-inference-service": true},
 		},
 		"llm on a cluster with no Gateway API": {
 			args:      map[string]any{"llm": true},
@@ -89,9 +87,8 @@ func TestPlanAddon(t *testing.T) {
 			scenarios: []string{"crossplane-2", "llm", "llm-without-gateway"},
 			deps:      []string{"cert-manager", "envoy-gateway"},
 			reqs:      []string{"vela >=1.12.0 (metadata.yaml)", "kubernetes >=1.31.0 (system.conditional[0])"},
-			defs:      map[string]bool{"cert-manager-default-issuer": false},
+			defs:      map[string]bool{"cert-manager-default-issuer": false, "kserve/v1/llm-inference-service": true},
 			lines:     map[string]bool{"v1": false, "v2": true},
-			members:   map[string]bool{"llm-inference-service": true},
 		},
 		"llm where Gateway API is served": {
 			args:      map[string]any{"llm": true},
@@ -99,9 +96,8 @@ func TestPlanAddon(t *testing.T) {
 			scenarios: []string{"crossplane-2", "llm"},
 			deps:      []string{"cert-manager"},
 			reqs:      []string{"vela >=1.12.0 (metadata.yaml)", "kubernetes >=1.31.0 (system.conditional[0])"},
-			defs:      map[string]bool{"cert-manager-default-issuer": false},
+			defs:      map[string]bool{"cert-manager-default-issuer": false, "kserve/v1/llm-inference-service": true},
 			lines:     map[string]bool{"v1": false, "v2": true},
-			members:   map[string]bool{"llm-inference-service": true},
 		},
 		"argo, Crossplane 1, namespace issuers": {
 			args:      map[string]any{"installWith": "argo", "version": "1.20.0", "namespaceIssuers": true},
@@ -109,9 +105,8 @@ func TestPlanAddon(t *testing.T) {
 			scenarios: []string{"argo", "crossplane-1", "issuers"},
 			deps:      []string{"cert-manager"},
 			reqs:      []string{"vela >=1.12.0 (metadata.yaml)", "api argocd (system.conditional[1])"},
-			defs:      map[string]bool{"cert-manager-default-issuer": true},
+			defs:      map[string]bool{"cert-manager-default-issuer": true, "kserve/v1/llm-inference-service": false},
 			lines:     map[string]bool{"v1": true, "v2": false},
-			members:   map[string]bool{"llm-inference-service": false},
 		},
 	}
 	for name, tc := range cases {
@@ -142,7 +137,6 @@ func TestPlanAddon(t *testing.T) {
 
 			assert.Equal(t, tc.defs, plan.Definitions)
 			assert.Equal(t, tc.lines, plan.Crates["crossplane"].Lines)
-			assert.Equal(t, tc.members, plan.Crates["kserve"].Definitions)
 			assert.Equal(t, tc.apis, plan.APIs)
 		})
 	}
@@ -191,12 +185,27 @@ func TestPlanAddonRefuses(t *testing.T) {
 				p.InlineCrates[1] = &crate.Crate{Name: "kserve", Lines: map[string]crate.Line{"v1": {APIVersion: "v1", Definitions: []map[string]interface{}{def("inference-service")}}}}
 			},
 			apis:    noGateway,
-			wantErr: "addon crossplane: metadata.cue: crates.kserve.definitions[0] selects llm-inference-service, which no line of crate kserve defines",
+			wantErr: "addon crossplane: metadata.cue: definitions[1] names kserve/v1/llm-inference-service, which the addon does not ship",
 		},
-		"a selection naming a crate the addon does not ship": {
+		"a member of a crate the addon neither ships nor imports": {
 			mutate:  func(p *InstallPackage) { p.InlineCrates = p.InlineCrates[:1] },
 			apis:    noGateway,
-			wantErr: "addon crossplane: metadata.cue: crates.kserve names a crate the addon neither ships nor imports",
+			wantErr: "addon crossplane: metadata.cue: definitions[1] names kserve/v1/llm-inference-service, which the addon does not ship",
+		},
+		"a definition the addon does not ship": {
+			mutate:  func(p *InstallPackage) { p.Definitions = nil },
+			apis:    noGateway,
+			wantErr: "addon crossplane: metadata.cue: definitions[0] names cert-manager-default-issuer, which the addon does not ship",
+		},
+		"a crate member by its short name": {
+			mutate:  func(p *InstallPackage) { p.Conditions.Definitions[1].Name = "llm-inference-service" },
+			apis:    noGateway,
+			wantErr: "definitions[1] names llm-inference-service, which the addon does not ship; crate members: kserve/v1/llm-inference-service",
+		},
+		"a glob that matches no line": {
+			mutate:  func(p *InstallPackage) { p.Conditions.Definitions[1].Name = "kserve/*/metrics" },
+			apis:    noGateway,
+			wantErr: "definitions[1] names kserve/*/metrics, which no line of crate kserve defines",
 		},
 	}
 	for name, tc := range cases {
@@ -218,5 +227,29 @@ func TestPlanAddonChecksImportedCratesOnlyByName(t *testing.T) {
 	pkg.Imports = []CrateImport{{Crate: "kserve", Enabled: true}}
 	plan, err := PlanAddon(context.Background(), pkg, nil, map[string]bool{"gateway": false, "argocd": false})
 	require.NoError(t, err, "an imported crate's lines are checked when it is fetched and decided")
-	assert.Equal(t, map[string]bool{"llm-inference-service": false}, plan.Crates["kserve"].Definitions)
+	assert.Equal(t, false, plan.Definitions["kserve/v1/llm-inference-service"], "kept as written until the crate is fetched")
+}
+
+// crate/*/name selects that member in every line of the crate that has it.
+func TestPlanAddonExpandsALineGlob(t *testing.T) {
+	pkg := planPackage(t)
+	pkg.InlineCrates[0] = &crate.Crate{Name: "crossplane", Lines: map[string]crate.Line{
+		"v1": {APIVersion: "v1", Definitions: []map[string]interface{}{def("metrics"), def("bucket")}},
+		"v2": {APIVersion: "v2", Definitions: []map[string]interface{}{def("metrics")}},
+	}}
+	pkg.Conditions.Definitions[1].Name = "crossplane/*/metrics"
+	plan, err := PlanAddon(context.Background(), pkg, map[string]any{"installWith": "flux"}, map[string]bool{"gateway": false, "argocd": false})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{
+		"cert-manager-default-issuer": false,
+		"crossplane/v1/metrics":       true,
+		"crossplane/v2/metrics":       true,
+	}, plan.Definitions)
+
+	pkg.Imports = []CrateImport{{Crate: "kserve", Enabled: true}}
+	pkg.InlineCrates = pkg.InlineCrates[:1]
+	pkg.Conditions.Definitions[1].Name = "kserve/*/llm-inference-service"
+	plan, err = PlanAddon(context.Background(), pkg, nil, map[string]bool{"gateway": false, "argocd": false})
+	require.NoError(t, err)
+	assert.Contains(t, plan.Definitions, "kserve/*/llm-inference-service", "an imported crate's glob is expanded when it is fetched")
 }
