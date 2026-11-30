@@ -500,14 +500,14 @@ var _ = Describe("test enable addon in local dir with dependencies", func() {
 		}
 		s = setupMockServer()
 		Expect(NewRegistryDataStore(k8sClient).AddRegistry(ctx, Registry{Name: "local_deps_test", Helm: &HelmSource{URL: s.URL}})).To(Succeed())
-		for _, name := range []string{"addon-local-with-deps", "addon-bar"} {
+		for _, name := range []string{"addon-local-with-deps", "addon-bar", "addon-foo"} {
 			app := v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: types.DefaultKubeVelaNS, Name: name}}
 			Expect(k8sClient.Delete(ctx, &app)).Should(SatisfyAny(BeNil(), util.NotFoundMatcher{}))
 		}
 	})
 
 	AfterEach(func() {
-		for _, name := range []string{"addon-local-with-deps", "addon-bar"} {
+		for _, name := range []string{"addon-local-with-deps", "addon-bar", "addon-foo"} {
 			app := v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: types.DefaultKubeVelaNS, Name: name}}
 			Expect(k8sClient.Delete(ctx, &app)).Should(SatisfyAny(BeNil(), util.NotFoundMatcher{}))
 		}
@@ -532,6 +532,18 @@ var _ = Describe("test enable addon in local dir with dependencies", func() {
 		Expect(dep.Labels[oam.LabelAddonRegistry]).Should(Equal("local_deps_test"))
 		app := v1beta1.Application{}
 		Expect(k8sClient.Get(ctx, types2.NamespacedName{Namespace: types.DefaultKubeVelaNS, Name: "addon-local-with-deps"}, &app)).Should(BeNil())
+	})
+
+	It("installs every missing dependency, not only the first", func() {
+		meta := "name: local-with-deps\nversion: 1.0.0\ndependencies:\n  - name: bar\n    version: \"<2.0.0\"\n  - name: foo\n"
+		Expect(os.WriteFile(filepath.Join(dir, "metadata.yaml"), []byte(meta), 0600)).Should(Succeed())
+		_, err := EnableAddonByLocalDir(ctx, "local-with-deps", dir, k8sClient, dc, apply.NewAPIApplicator(k8sClient), cfg, map[string]interface{}{}, false)
+		Expect(err).Should(BeNil())
+
+		for _, name := range []string{"addon-bar", "addon-foo", "addon-local-with-deps"} {
+			app := v1beta1.Application{}
+			Expect(k8sClient.Get(ctx, types2.NamespacedName{Namespace: types.DefaultKubeVelaNS, Name: name}, &app)).Should(BeNil(), name)
+		}
 	})
 
 	It("names a dependency missing from every registry", func() {
