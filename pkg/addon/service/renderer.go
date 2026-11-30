@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -640,6 +641,17 @@ func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, 
 	// The addon template's own outputs (RenderApp's aux) have no fixed category,
 	// so they go into a catch-all component.
 	groups = append(groups, auxComponent{name: addonAuxiliariesComponentName, objects: aux})
+	if app.Spec.Workflow == nil {
+		// A definition may name a kind the addon's own resources or outputs
+		// serve, and the definition webhook refuses a kind the cluster does
+		// not serve yet. An addon's own workflow keeps them ahead of its
+		// steps instead, since those may use the step definitions it carries.
+		for i := range groups {
+			if groups[i].name == "addon-definitions" {
+				groups[i].after = append(slices.Clone(dependsOn), addonAuxiliariesComponentName)
+			}
+		}
+	}
 
 	setAddonRegistryLabel(app, registryName)
 	setCrateInstallNamespace(app, req.Namespace)
@@ -821,6 +833,9 @@ func (r *rendererImpl) fetchExactVersion(ctx context.Context, registryName, addo
 type auxComponent struct {
 	name    string
 	objects []*unstructured.Unstructured
+	// after names the components this one waits for, by component name or
+	// by the name of another group; a group that renders nothing is skipped.
+	after []string
 }
 
 // auxComponents renders the addon's definition, config-template, schema, view
@@ -903,6 +918,13 @@ func appendAuxComponents(appMap map[string]interface{}, groups []auxComponent) [
 		}
 	}
 
+	type rendered struct {
+		name  string
+		objs  []interface{}
+		after []string
+	}
+	groupName := map[string]string{}
+	var out []rendered
 	for _, g := range groups {
 		objs := make([]interface{}, 0, len(g.objects))
 		for _, o := range g.objects {
@@ -917,12 +939,33 @@ func appendAuxComponents(appMap map[string]interface{}, groups []auxComponent) [
 		}
 		name := uniqueComponentName(g.name, used)
 		used[name] = true
-		names = append(names, name)
-		comps = append(comps, map[string]interface{}{
-			"name":       name,
+		groupName[g.name] = name
+		out = append(out, rendered{name: name, objs: objs, after: g.after})
+	}
+	isGroup := map[string]bool{}
+	for _, g := range groups {
+		isGroup[g.name] = true
+	}
+	for _, r := range out {
+		names = append(names, r.name)
+		comp := map[string]interface{}{
+			"name":       r.name,
 			"type":       "k8s-objects",
-			"properties": map[string]interface{}{"objects": objs},
-		})
+			"properties": map[string]interface{}{"objects": r.objs},
+		}
+		var dependsOn []interface{}
+		for _, a := range r.after {
+			switch {
+			case groupName[a] != "":
+				dependsOn = append(dependsOn, groupName[a])
+			case !isGroup[a]:
+				dependsOn = append(dependsOn, a)
+			}
+		}
+		if len(dependsOn) > 0 {
+			comp["dependsOn"] = dependsOn
+		}
+		comps = append(comps, comp)
 	}
 	spec["components"] = comps
 	return names
