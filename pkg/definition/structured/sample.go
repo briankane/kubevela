@@ -251,3 +251,27 @@ func sampleJSON(t cue.Value, full bool) (string, bool) {
 	bs, err := json.Marshal(x)
 	return string(bs), err == nil
 }
+
+// SampleInputs are values a user might set for t: the minimal sample, the
+// full one, and each variant, as JSON.
+func SampleInputs(t cue.Value) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(x any) {
+		bs, err := json.Marshal(x)
+		if err == nil && !seen[string(bs)] {
+			seen[string(bs)] = true
+			out = append(out, string(bs))
+		}
+	}
+	if x, ok := sample(t, 0, false); ok {
+		add(x)
+	}
+	if x, ok := sample(t, 0, true); ok {
+		add(x)
+		for _, v := range variants(t, x, 0) {
+			add(v)
+		}
+	}
+	return out
+}

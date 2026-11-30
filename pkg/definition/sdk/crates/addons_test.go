@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"cuelang.org/go/cue"
@@ -85,6 +86,50 @@ func addonRender(t *testing.T, name, dir string) (string, error) {
 	return string(bs), err
 }
 
+// maxAddonSamples bounds the parameter samples rendered per addon.
+const maxAddonSamples = 24
+
+// appRender is the Application and auxiliary objects an addon directory
+// renders with args, or the error it renders with.
+func appRender(name, dir string, args map[string]interface{}) (string, error) {
+	pkg, err := addon.LoadLocalInstallPackage(name, dir)
+	if err != nil {
+		return "", err
+	}
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).Build()
+	app, aux, err := addon.RenderApp(context.Background(), pkg, cli, args)
+	if err != nil {
+		return "", err
+	}
+	bs, err := json.Marshal(map[string]any{"app": app.Spec, "aux": aux})
+	return string(bs), err
+}
+
+// addonSamples are args a user might enable an addon in dir with, sampled
+// from its parameter.cue: the smallest, the fullest, and each variant.
+func addonSamples(dir string) []map[string]interface{} {
+	src, err := os.ReadFile(filepath.Join(dir, addon.GlobalParameterFileName))
+	if err != nil {
+		return nil
+	}
+	v := cuecontext.New().CompileBytes(src)
+	param := v.LookupPath(cue.ParsePath("parameter"))
+	if !param.Exists() {
+		return nil
+	}
+	var out []map[string]interface{}
+	for _, in := range structured.SampleInputs(param) {
+		var args map[string]interface{}
+		if json.Unmarshal([]byte(in), &args) != nil || len(args) == 0 {
+			continue
+		}
+		if out = append(out, args); len(out) == maxAddonSamples {
+			break
+		}
+	}
+	return out
+}
+
 // addonDirs are the catalog addons VELA_CATALOG holds, or those of them
 // VELA_ADDONS names, comma separated.
 func addonDirs(t *testing.T) []string {
@@ -135,7 +180,8 @@ func decompiledAddon(t *testing.T, root, key string, doc []byte, bindings struct
 // Catalog addons are code in every SDK: each addon that renders offline
 // reads as a document, decompiles to a program in all five languages, and
 // each program publishes a document that writes back an addon rendering as
-// the original does, and decompiles back to the same code. VELA_DUMP names a
+// the original does, with no args and with each parameter sample, and
+// decompiles back to the same code. VELA_DUMP names a
 // directory to write each mismatch's two sides to.
 func TestCatalogAddonsInEveryLanguage(t *testing.T) {
 	pkgcuex.EnableExternalPackageForDefaultCompiler = false
@@ -185,6 +231,8 @@ func TestCatalogAddonsInEveryLanguage(t *testing.T) {
 			t.Fatalf("%s did not run", lang)
 		}
 	}
+	var samples, refused atomic.Int64
+	t.Cleanup(func() { t.Logf("%d parameter samples, %d refused by the original", samples.Load(), refused.Load()) })
 	for _, c := range cases {
 		t.Run(c.key, func(t *testing.T) {
 			goDoc := docs["go"][c.key]
@@ -198,6 +246,18 @@ func TestCatalogAddonsInEveryLanguage(t *testing.T) {
 				_ = os.WriteFile(filepath.Join(dump, c.key+".got.json"), []byte(got), 0o600)
 			}
 			require.JSONEq(t, want[c.key], got, "the written addon renders as the original")
+			for _, args := range addonSamples(c.dir) {
+				want, wantErr := appRender(filepath.Base(c.dir), c.dir, args)
+				got, gotErr := appRender(filepath.Base(c.dir), out, args)
+				samples.Add(1)
+				if wantErr != nil {
+					refused.Add(1)
+					require.Error(t, gotErr, "with %v the original refuses (%v), the written addon renders", args, firstLine(wantErr.Error()))
+					continue
+				}
+				require.NoError(t, gotErr, "with %v", args)
+				require.JSONEq(t, want, got, "with %v the written addon renders as the original", args)
+			}
 			for _, lang := range []string{"typescript", "python", "kotlin", "rust"} {
 				doc, ok := docs[lang][c.key]
 				if !ok {
