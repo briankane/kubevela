@@ -126,7 +126,7 @@ var _ = Describe("An Application whose definition bookkeeping fails", func() {
 
 		failing := cdReconcilerWith(&cdFaultyClient{Client: k8sClient, failListLabel: oam.LabelAddonPending})
 		_, err := testutil.ReconcileOnceAfterFinalizer(failing, reconcile.Request{NamespacedName: key})
-		Expect(err).ShouldNot(HaveOccurred())
+		Expect(err).Should(MatchError(ContainSubstring(errCDAPIServer.Error())), "the failed release is retried")
 
 		Expect(k8sClient.Get(ctx, key, app)).Should(Succeed())
 		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning))
