@@ -19,6 +19,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -81,7 +82,8 @@ func renderInNamespace(t *testing.T, pkg pkgaddon.InstallPackage, namespace stri
 	t.Helper()
 	pkg.Meta = pkgaddon.Meta{Name: "inline-addon", Version: "1.0.0"}
 	r := &rendererImpl{
-		cli: fakeClientWithRegistry(t),
+		cli:       fakeClientWithRegistry(t),
+		clusterFn: func() (crate.Cluster, error) { return crate.Cluster{VelaVersion: "v1.12.0"}, nil },
 		findPackagesFn: func(_ context.Context, _ client.Client, _, _ []string) ([]*pkgaddon.WholeAddonPackage, error) {
 			return []*pkgaddon.WholeAddonPackage{{InstallPackage: pkg, RegistryName: "fixture"}}, nil
 		},
@@ -143,6 +145,20 @@ func TestResolveAndRenderInlineCrateIgnoresCrateComponentGate(t *testing.T) {
 	c, ok := componentsByName(t, app)["aws-s3"]
 	require.True(t, ok, "inline crate component must be present")
 	assert.Equal(t, "k8s-objects", c["type"])
+}
+
+// An inline crate's requirements are checked against the hub before it
+// renders.
+func TestResolveAndRenderInlineCrateChecksRequirements(t *testing.T) {
+	c := parsedInlineCrate(t, "aws-s3")
+	c.Requirements = crate.Requirements{APIs: []crate.APIRef{{Group: "y.io", Kind: "Other"}}}
+	_, err := renderWith(t, pkgaddon.InstallPackage{
+		AppTemplate:  &v1beta1.Application{},
+		InlineCrates: []*crate.Crate{c},
+	})
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, crate.ErrRequirementNotMet))
+	assert.Contains(t, err.Error(), "crate aws-s3 needs the API Other.y.io")
 }
 
 func TestResolveAndRenderInlineCrateDependsOnAddonAuxiliaries(t *testing.T) {

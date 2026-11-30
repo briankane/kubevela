@@ -86,6 +86,9 @@ type rendererImpl struct {
 	// chart repository. Nil reads the repository's index.
 	chartVersionsFn func(ctx context.Context, repo, chart string) ([]string, error)
 
+	// clusterFn is a seam for tests; production reads the hub's version.
+	clusterFn func() (crate.Cluster, error)
+
 	// fetchFn lets unit tests supply a pinned package without registry I/O.
 	// Production uses r.fetchPackage.
 	fetchFn func(ctx context.Context, req api.AddonRequest) (*pkgaddon.InstallPackage, string, error)
@@ -251,25 +254,47 @@ func NewRenderer() api.Renderer {
 func Register() { api.SetDefaultRenderer(NewRenderer()) }
 
 // crateDecider settles an inline crate's enabled conditions against the hub,
-// narrowed by the lines and members the addon's plan selects. The crate
-// reads only its own parameters, the cluster and the read-only packages,
-// never the addon's parameters.
+// narrowed by the lines and members the addon's plan selects, then checks the
+// requirements of the crate and of each line it installs. The crate reads only
+// its own parameters, the cluster and the read-only packages, never the
+// addon's parameters.
 func (r *rendererImpl) crateDecider(ctx context.Context, namespace string, plan *pkgaddon.Plan) pkgaddon.CrateDecider {
 	return func(c *crate.Crate) (*crate.Crate, error) {
 		lines, members := plan.CrateSelection(c.Name)
-		if !c.NeedsDecide() && lines == nil && members == nil {
+		narrowed := lines != nil || members != nil
+		if !c.NeedsDecide() && !narrowed && !c.HasRequirements() {
 			return c, nil
 		}
-		in := crate.Install{Namespace: namespace, Lines: lines, Definitions: members}
-		if c.NeedsDecide() {
-			cluster, err := crateservice.ClusterInfo(r.restConfig())
-			if err != nil {
+		var cluster crate.Cluster
+		if c.NeedsDecide() || c.HasRequirements() {
+			var err error
+			if cluster, err = r.hubCluster(); err != nil {
 				return nil, err
 			}
-			in.Cluster = cluster
 		}
-		return crate.Decide(ctx, c, in, velacuex.ConditionCompiler.Get())
+		decided := c
+		if c.NeedsDecide() || narrowed {
+			var err error
+			in := crate.Install{Namespace: namespace, Lines: lines, Definitions: members, Cluster: cluster}
+			if decided, err = crate.Decide(ctx, c, in, velacuex.ConditionCompiler.Get()); err != nil {
+				return nil, err
+			}
+		}
+		if decided.HasRequirements() {
+			if err := crate.CheckRequirements(decided, crateservice.HubFacts(cluster, r.client().RESTMapper())); err != nil {
+				return nil, err
+			}
+		}
+		return decided, nil
 	}
+}
+
+// hubCluster returns the injected cluster (tests) or reads the hub's.
+func (r *rendererImpl) hubCluster() (crate.Cluster, error) {
+	if r.clusterFn != nil {
+		return r.clusterFn()
+	}
+	return crateservice.ClusterInfo(r.restConfig())
 }
 
 // client returns the injected client (tests) or the shared singleton (production).
@@ -461,7 +486,7 @@ func (r *rendererImpl) clusterFacts(ctx context.Context, req api.AddonRequest, p
 	}
 	decide := r.crateDecider(ctx, req.Namespace, facts.Plan)
 	for _, c := range pkg.InlineCrates {
-		if lines, members := facts.Plan.CrateSelection(c.Name); !c.NeedsDecide() && lines == nil && members == nil {
+		if lines, members := facts.Plan.CrateSelection(c.Name); !c.NeedsDecide() && !c.HasRequirements() && lines == nil && members == nil {
 			continue
 		}
 		decided, err := decide(c)

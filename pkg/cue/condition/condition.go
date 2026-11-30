@@ -254,6 +254,7 @@ func (f *File) Eval(ctx context.Context, in Inputs, compiler Compiler) (value bo
 		return false, false, err
 	}
 	falsifyUnsetFields(parsed.Decls, in.Parameter)
+	parsed.Decls = withoutField(parsed.Decls, RootSystem)
 	body, err := format.Node(parsed)
 	if err != nil {
 		return false, false, fmt.Errorf("%s: %w", f.Name, err)
@@ -811,4 +812,19 @@ func listOrNone(s []string) string {
 	c := append([]string(nil), s...)
 	sort.Strings(c)
 	return strings.Join(c, ", ")
+}
+
+// withoutField drops the top-level field name. A control file's own system
+// block holds its requirements; what a condition reads as system is the input.
+func withoutField(decls []ast.Decl, name string) []ast.Decl {
+	out := decls[:0:0]
+	for _, d := range decls {
+		if fd, ok := d.(*ast.Field); ok {
+			if label, _, _ := ast.LabelName(fd.Label); label == name {
+				continue
+			}
+		}
+		out = append(out, d)
+	}
+	return out
 }
