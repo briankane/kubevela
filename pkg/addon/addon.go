@@ -827,11 +827,14 @@ func FetchArgsFromSecret(sec *v1.Secret) (map[string]interface{}, error) {
 
 // Installer helps addon enable, dependency-check, dispatch resources
 type Installer struct {
-	ctx                 context.Context
-	config              *rest.Config
-	addon               *InstallPackage
-	cli                 client.Client
-	apply               apply.Applicator
+	ctx    context.Context
+	config *rest.Config
+	addon  *InstallPackage
+	cli    client.Client
+	apply  apply.Applicator
+	// upgrade is what the last dispatch did to definitions the plan leaves
+	// out, for the caller to report.
+	upgrade             *UpgradePlan
 	r                   *Registry
 	registryMeta        map[string]SourceMeta
 	args                map[string]interface{}
@@ -1568,6 +1571,13 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		}
 	}
 
+	var upgrade *UpgradePlan
+	if !h.dryRun && addon.Plan != nil && len(addon.Plan.Definitions) > 0 {
+		if upgrade, err = PlanUpgrade(h.ctx, h.cli, app.Name, addon.Plan, renderedDefs); err != nil {
+			return err
+		}
+	}
+
 	auxiliaryOutputs = append(auxiliaryOutputs, defs...)
 	auxiliaryOutputs = append(auxiliaryOutputs, templates...)
 	auxiliaryOutputs = append(auxiliaryOutputs, schemas...)
@@ -1599,6 +1609,13 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 	if h.dryRun {
 		fmt.Print(h.dryRunBuff.String())
 		return nil
+	}
+
+	if upgrade != nil {
+		if err := applyUpgrade(h.ctx, h.cli, addon.Name+"@"+addon.Version, upgrade); err != nil {
+			return err
+		}
+		h.upgrade = upgrade
 	}
 
 	InjectSchedulingIntoArgs(h.args, h.scheduling)
