@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sort"
 )
 
 // Crate is a crate as it is published: its install parameters and its API
@@ -224,15 +225,125 @@ func (c *Crate) Publish() ([]byte, error) {
 	return json.Marshal(doc)
 }
 
-// Addon is an addon that installs crates: its args are the values of their
-// install parameters. vela crate addon writes it as an addon directory.
+// Addon is an addon: its metadata, its CUE package, and the definitions,
+// objects and files it installs, and any crates, whose install parameters
+// are its args where it has no package of its own. vela crate addon writes
+// it as an addon directory.
 type Addon struct {
 	Name, Version, Description string
 	Crates                     []*Crate
+
+	metadata    any
+	application map[string]any
+	components  map[string]any
+	definitions []json.RawMessage
+	resources   map[string]json.RawMessage
+	schemas     map[string]string
+	files       map[string]string
+	binaries    map[string]string
+	errs        []error
+}
+
+// Metadata sets metadata.yaml's keys other than name, version and
+// description, as data.
+func (a *Addon) Metadata(obj any) *Addon {
+	if m, err := resource(obj); err != nil {
+		a.errs = append(a.errs, fmt.Errorf("metadata: %w", err))
+	} else {
+		a.metadata = m
+	}
+	return a
+}
+
+// Application sets the addon's CUE package, imports and fields: parameter,
+// output, and what they read.
+func (a *Addon) Application(imports []string, fields any) *Addon {
+	a.application = addonPackage(imports, fields)
+	return a
+}
+
+// YAMLApplication is Application for an addon whose output, concrete, is
+// written as template.yaml.
+func (a *Addon) YAMLApplication(imports []string, fields any) *Addon {
+	a.application = addonPackage(imports, fields)
+	a.application["yaml"] = true
+	return a
+}
+
+// Component adds a component template the addon renders on its own,
+// resources/<name>.cue.
+func (a *Addon) Component(name string, imports []string, fields any) *Addon {
+	if a.components == nil {
+		a.components = map[string]any{}
+	}
+	a.components[name] = addonPackage(imports, fields)
+	return a
+}
+
+// Definition adds a definition the addon installs, as its define result.
+func (a *Addon) Definition(doc []byte, err error) *Addon {
+	if err != nil {
+		a.errs = append(a.errs, fmt.Errorf("definition: %w", err))
+		return a
+	}
+	a.definitions = append(a.definitions, doc)
+	return a
+}
+
+// Resource adds an object, resources/<name>.yaml. A resource is data.
+func (a *Addon) Resource(name string, obj any) *Addon {
+	r, err := resource(obj)
+	if err != nil {
+		a.errs = append(a.errs, fmt.Errorf("resource %s: %w", name, err))
+		return a
+	}
+	if a.resources == nil {
+		a.resources = map[string]json.RawMessage{}
+	}
+	a.resources[name] = r.(json.RawMessage)
+	return a
+}
+
+// Schema adds a UI schema by its file name, schemas/<file>.
+func (a *Addon) Schema(file, text string) *Addon {
+	if a.schemas == nil {
+		a.schemas = map[string]string{}
+	}
+	a.schemas[file] = text
+	return a
+}
+
+// File adds any other file by its path in the addon, as written.
+func (a *Addon) File(path, text string) *Addon {
+	if a.files == nil {
+		a.files = map[string]string{}
+	}
+	a.files[path] = text
+	return a
+}
+
+// BinaryFile adds a file that is not text, by its path, as base64.
+func (a *Addon) BinaryFile(path, base64 string) *Addon {
+	if a.binaries == nil {
+		a.binaries = map[string]string{}
+	}
+	a.binaries[path] = base64
+	return a
+}
+
+func addonPackage(imports []string, fields any) map[string]any {
+	p := map[string]any{"fields": publish(reflect.ValueOf(fields))}
+	if len(imports) > 0 {
+		p["imports"] = imports
+	}
+	return p
 }
 
 // Publish is the addon document as JSON.
 func (a Addon) Publish() ([]byte, error) {
+	if err := errors.Join(a.errs...); err != nil {
+		return nil, err
+	}
 	crates := make([]any, 0, len(a.Crates))
 	for _, c := range a.Crates {
 		doc, err := c.Document()
@@ -241,5 +352,51 @@ func (a Addon) Publish() ([]byte, error) {
 		}
 		crates = append(crates, doc)
 	}
-	return json.Marshal(map[string]any{"addon": a.Name, "version": a.Version, "description": a.Description, "crates": crates})
+	doc := Obj{{"addon", a.Name}, {"version", a.Version}, {"description", a.Description}}
+	for _, kv := range []KV{
+		{"metadata", a.metadata}, {"application", addonObj(a.application)}, {"components", sortedObj(a.components)},
+		{"definitions", a.definitions}, {"resources", sortedObj(a.resources)}, {"schemas", sortedObj(a.schemas)},
+		{"files", sortedObj(a.files)}, {"binaryFiles", sortedObj(a.binaries)},
+	} {
+		if v := reflect.ValueOf(kv[1]); kv[1] != nil && !(v.Kind() == reflect.Slice && v.Len() == 0) {
+			doc = append(doc, kv)
+		}
+	}
+	doc = append(doc, KV{"crates", crates})
+	return json.Marshal(doc)
+}
+
+// addonObj is a package as the document writes it: imports, fields, yaml.
+func addonObj(p map[string]any) any {
+	if p == nil {
+		return nil
+	}
+	o := Obj{}
+	for _, k := range []string{"imports", "fields", "yaml"} {
+		if v, ok := p[k]; ok {
+			o = append(o, KV{k, v})
+		}
+	}
+	return o
+}
+
+// sortedObj is m with its keys in order, or nil where it is empty.
+func sortedObj[V any](m map[string]V) any {
+	if len(m) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	o := make(Obj, 0, len(keys))
+	for _, k := range keys {
+		var v any = m[k]
+		if p, ok := v.(map[string]any); ok {
+			v = addonObj(p)
+		}
+		o = append(o, KV{k, v})
+	}
+	return o
 }

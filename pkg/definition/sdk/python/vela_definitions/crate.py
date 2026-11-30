@@ -134,11 +134,85 @@ class Crate:
 
 
 class Addon:
-    """An addon that installs crates: its args are the values of their install parameters."""
+    """An addon: its metadata, its CUE package, and the definitions, objects
+    and files it installs, and any crates, whose install parameters are its
+    args where it has no package of its own. vela crate addon writes it as an
+    addon directory."""
 
-    def __init__(self, name: str, version: str, description: str, crates: List[Crate]) -> None:
-        self.name, self.version, self.description, self.crates = name, version, description, crates
+    def __init__(self, name: str, version: str, description: str, crates: Optional[List[Crate]] = None) -> None:
+        self.name, self.version, self.description, self.crates = name, version, description, crates or []
+        self._metadata: Optional[Any] = None
+        self._application: Optional[Dict[str, Any]] = None
+        self._components: Dict[str, Any] = {}
+        self._definitions: List[Any] = []
+        self._resources: Dict[str, Any] = {}
+        self._schemas: Dict[str, str] = {}
+        self._files: Dict[str, str] = {}
+        self._binaries: Dict[str, str] = {}
+
+    def metadata(self, obj: Any) -> "Addon":
+        """metadata.yaml's keys other than name, version and description, as data."""
+        self._metadata = _data(obj)
+        return self
+
+    def application(self, imports: List[str], fields: Any) -> "Addon":
+        """The addon's CUE package, imports and fields: parameter, output, and what they read."""
+        self._application = _package(imports, fields)
+        return self
+
+    def yaml_application(self, imports: List[str], fields: Any) -> "Addon":
+        """application for an addon whose output, concrete, is written as template.yaml."""
+        self._application = dict(_package(imports, fields), yaml=True)
+        return self
+
+    def component(self, name: str, imports: List[str], fields: Any) -> "Addon":
+        """Adds a component template the addon renders on its own, resources/<name>.cue."""
+        self._components[name] = _package(imports, fields)
+        return self
+
+    def definition(self, doc: str) -> "Addon":
+        """Adds a definition the addon installs, as its define result."""
+        self._definitions.append(json.loads(doc))
+        return self
+
+    def resource(self, name: str, obj: Any) -> "Addon":
+        """Adds an object, resources/<name>.yaml. A resource is data."""
+        self._resources[name] = _data(obj)
+        return self
+
+    def schema(self, file: str, text: str) -> "Addon":
+        """Adds a UI schema by its file name, schemas/<file>."""
+        self._schemas[file] = text
+        return self
+
+    def file(self, path: str, text: str) -> "Addon":
+        """Adds any other file by its path in the addon, as written."""
+        self._files[path] = text
+        return self
+
+    def binary_file(self, path: str, base64: str) -> "Addon":
+        """Adds a file that is not text, by its path, as base64."""
+        self._binaries[path] = base64
+        return self
 
     def publish(self) -> str:
-        return json.dumps({"addon": self.name, "version": self.version, "description": self.description,
-                           "crates": [c.document() for c in self.crates]})
+        doc: Dict[str, Any] = {"addon": self.name, "version": self.version, "description": self.description}
+        if self._metadata is not None:
+            doc["metadata"] = self._metadata
+        if self._application is not None:
+            doc["application"] = self._application
+        for key, m in (("components", self._components), ("definitions", self._definitions),
+                       ("resources", self._resources), ("schemas", self._schemas), ("files", self._files),
+                       ("binaryFiles", self._binaries)):
+            if m:
+                doc[key] = m if isinstance(m, list) else {k: m[k] for k in sorted(m)}
+        doc["crates"] = [c.document() for c in self.crates]
+        return json.dumps(doc)
+
+
+def _package(imports: List[str], fields: Any) -> Dict[str, Any]:
+    p: Dict[str, Any] = {}
+    if imports:
+        p["imports"] = imports
+    p["fields"] = json.loads(json.dumps(fields))
+    return p

@@ -77,16 +77,73 @@ class Line(val apiVersion: String) {
     )
 }
 
-/** Addon is an addon that installs crates: its args are the values of their install parameters. */
-class Addon(val name: String, val version: String, val description: String, val crates: List<Crate>) {
+/** Addon is an addon: its metadata, its CUE package, and the definitions, objects and files it installs, and any
+ * crates, whose install parameters are its args where it has no package of its own. vela crate addon writes it as an
+ * addon directory. */
+class Addon(val name: String, val version: String, val description: String, val crates: List<Crate> = listOf()) {
+    private var metadata: String? = null
+    private var application: String? = null
+    private val components = sortedMapOf<String, String>()
+    private val definitions = mutableListOf<String>()
+    private val resources = sortedMapOf<String, String>()
+    private val schemas = sortedMapOf<String, String>()
+    private val files = sortedMapOf<String, String>()
+    private val binaries = sortedMapOf<String, String>()
+
+    /** metadata sets metadata.yaml's keys other than name, version and description, as data. */
+    fun metadata(obj: Map<String, Any?>): Addon = apply { metadata = data(obj) }
+
+    /** application sets the addon's CUE package, imports and fields: parameter, output, and what they read. */
+    fun application(imports: List<String>, fields: Map<String, Any?>): Addon = apply { application = addonPackage(imports, fields, false) }
+
+    /** yamlApplication is application for an addon whose output, concrete, is written as template.yaml. */
+    fun yamlApplication(imports: List<String>, fields: Map<String, Any?>): Addon = apply { application = addonPackage(imports, fields, true) }
+
+    /** component adds a component template the addon renders on its own, resources/<name>.cue. */
+    fun component(name: String, imports: List<String>, fields: Map<String, Any?>): Addon = apply {
+        components[name] = addonPackage(imports, fields, false)
+    }
+
+    /** definition adds a definition the addon installs, as its define result. */
+    fun definition(doc: String): Addon = apply { definitions += doc }
+
+    /** resource adds an object, resources/<name>.yaml. A resource is data. */
+    fun resource(name: String, obj: Map<String, Any?>): Addon = apply { resources[name] = data(obj) }
+
+    /** schema adds a UI schema by its file name, schemas/<file>. */
+    fun schema(file: String, text: String): Addon = apply { schemas[file] = quote(text) }
+
+    /** file adds any other file by its path in the addon, as written. */
+    fun file(path: String, text: String): Addon = apply { files[path] = quote(text) }
+
+    /** binaryFile adds a file that is not text, by its path, as base64. */
+    fun binaryFile(path: String, base64: String): Addon = apply { binaries[path] = quote(base64) }
+
     /** publish is the addon document as JSON. */
     fun publish(): String = jsonObj(
         "addon" to quote(name),
         "version" to quote(version),
         "description" to quote(description),
+        "metadata" to metadata,
+        "application" to application,
+        "components" to jsonMap(components),
+        "definitions" to definitions.takeIf { it.isNotEmpty() }?.let(::jsonList),
+        "resources" to jsonMap(resources),
+        "schemas" to jsonMap(schemas),
+        "files" to jsonMap(files),
+        "binaryFiles" to jsonMap(binaries),
         "crates" to jsonList(crates.map { it.publish() }),
     )
 }
+
+private fun addonPackage(imports: List<String>, fields: Map<String, Any?>, yaml: Boolean): String = jsonObj(
+    "imports" to imports.takeIf { it.isNotEmpty() }?.let { toJson(it) },
+    "fields" to toJson(fields),
+    "yaml" to (if (yaml) "true" else null),
+)
+
+private fun jsonMap(m: Map<String, String>): String? =
+    m.takeIf { it.isNotEmpty() }?.entries?.joinToString(",", "{", "}") { (k, v) -> quote(k) + ":" + v }
 
 private fun data(obj: Map<String, Any?>): String {
     require(plain(obj)) { "a resource is data; one built from install parameters belongs in install" }

@@ -115,14 +115,99 @@ export class Line {
   }
 }
 
-/** Addon is an addon that installs crates: its args are the values of their install parameters. */
+/** Addon is an addon: its metadata, its CUE package, and the definitions, objects and files it installs, and any crates,
+ * whose install parameters are its args where it has no package of its own. vela crate addon writes it as an addon directory. */
 export class Addon {
-  constructor(readonly name: string, readonly version: string, readonly description: string, readonly crates: Crate[]) {}
+  private metadataOf?: unknown;
+  private app?: Record<string, unknown>;
+  private readonly components: Record<string, Record<string, unknown>> = {};
+  private readonly definitions: unknown[] = [];
+  private readonly resources: Record<string, unknown> = {};
+  private readonly schemas: Record<string, string> = {};
+  private readonly files: Record<string, string> = {};
+  private readonly binaries: Record<string, string> = {};
+
+  constructor(readonly name: string, readonly version: string, readonly description: string, readonly crates: Crate[] = []) {}
+
+  /** metadata sets metadata.yaml's keys other than name, version and description, as data. */
+  metadata(obj: object): this {
+    this.metadataOf = data(obj);
+    return this;
+  }
+
+  /** application sets the addon's CUE package, imports and fields: parameter, output, and what they read. */
+  application(imports: string[], fields: object): this {
+    this.app = addonPackage(imports, fields);
+    return this;
+  }
+
+  /** yamlApplication is application for an addon whose output, concrete, is written as template.yaml. */
+  yamlApplication(imports: string[], fields: object): this {
+    this.app = { ...addonPackage(imports, fields), yaml: true };
+    return this;
+  }
+
+  /** component adds a component template the addon renders on its own, resources/<name>.cue. */
+  component(name: string, imports: string[], fields: object): this {
+    this.components[name] = addonPackage(imports, fields);
+    return this;
+  }
+
+  /** definition adds a definition the addon installs, as its define result. */
+  definition(doc: string): this {
+    this.definitions.push(parseExact(doc));
+    return this;
+  }
+
+  /** resource adds an object, resources/<name>.yaml. A resource is data. */
+  resource(name: string, obj: object): this {
+    this.resources[name] = data(obj);
+    return this;
+  }
+
+  /** schema adds a UI schema by its file name, schemas/<file>. */
+  schema(file: string, text: string): this {
+    this.schemas[file] = text;
+    return this;
+  }
+
+  /** file adds any other file by its path in the addon, as written. */
+  file(path: string, text: string): this {
+    this.files[path] = text;
+    return this;
+  }
+
+  /** binaryFile adds a file that is not text, by its path, as base64. */
+  binaryFile(path: string, base64: string): this {
+    this.binaries[path] = base64;
+    return this;
+  }
 
   /** publish is the addon document as JSON. */
   publish(): string {
-    return stringify({ addon: this.name, version: this.version, description: this.description, crates: this.crates.map((c) => c.document()) });
+    const doc: Record<string, unknown> = { addon: this.name, version: this.version, description: this.description };
+    if (this.metadataOf !== undefined) doc.metadata = this.metadataOf;
+    if (this.app) doc.application = this.app;
+    for (const [key, m] of [["components", this.components], ["definitions", this.definitions], ["resources", this.resources],
+      ["schemas", this.schemas], ["files", this.files], ["binaryFiles", this.binaries]] as const) {
+      if (Array.isArray(m) ? m.length : Object.keys(m).length) doc[key] = Array.isArray(m) ? m : sorted(m);
+    }
+    doc.crates = this.crates.map((c) => c.document());
+    return stringify(doc);
   }
+}
+
+function addonPackage(imports: string[], fields: object): Record<string, unknown> {
+  const p: Record<string, unknown> = {};
+  if (imports.length) p.imports = imports;
+  p.fields = parseExact(jsonMarked(fields));
+  return p;
+}
+
+function sorted(m: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(m).sort()) out[k] = m[k];
+  return out;
 }
 
 /** plain is whether v is data alone: no key starting with "$", which a document reads as an SDK term. A string is data whatever it holds. */

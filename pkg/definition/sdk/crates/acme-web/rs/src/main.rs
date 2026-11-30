@@ -133,7 +133,7 @@ fn main() {
 		});
 	c.line("v2").enabled_when(v2_enabled()).definition(web_service("v2"));
 	if std::env::args().any(|a| a == "--addon") {
-		println!("{}", Addon { name: "acme-web", version: "0.1.0", description: "Installs the acme-web crate.", crates: vec![&c] }.publish());
+		println!("{}", Addon::new("acme-web", "0.1.0", "Installs the acme-web crate.", vec![&c]).publish());
 	} else {
 		println!("{}", c.publish());
 	}

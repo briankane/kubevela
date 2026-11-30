@@ -3,6 +3,8 @@
 //! document of its own; publish is the crate document vela crate publish
 //! reads. The module is `crates` since `crate` is a keyword.
 
+use std::collections::BTreeMap;
+
 use crate::{to_json, Value};
 
 /// Crate is a crate and its members.
@@ -132,24 +134,116 @@ impl Line {
     }
 }
 
-/// Addon is an addon that installs crates: its args are the values of their install parameters.
+/// Addon is an addon: its metadata, its CUE package, and the definitions, objects and files it installs, and any
+/// crates, whose install parameters are its args where it has no package of its own. vela crate addon writes it as an
+/// addon directory.
 pub struct Addon<'a> {
     pub name: &'a str,
     pub version: &'a str,
     pub description: &'a str,
     pub crates: Vec<&'a Crate>,
+    metadata: Option<String>,
+    application: Option<String>,
+    components: BTreeMap<String, String>,
+    definitions: Vec<String>,
+    resources: BTreeMap<String, String>,
+    schemas: BTreeMap<String, String>,
+    files: BTreeMap<String, String>,
+    binaries: BTreeMap<String, String>,
 }
 
-impl Addon<'_> {
+impl<'a> Addon<'a> {
+    pub fn new(name: &'a str, version: &'a str, description: &'a str, crates: Vec<&'a Crate>) -> Self {
+        Addon {
+            name, version, description, crates, metadata: None, application: None, components: BTreeMap::new(), definitions: vec![],
+            resources: BTreeMap::new(), schemas: BTreeMap::new(), files: BTreeMap::new(), binaries: BTreeMap::new(),
+        }
+    }
+
+    /// metadata sets metadata.yaml's keys other than name, version and description, as data.
+    pub fn metadata(&mut self, obj: Value) -> &mut Self {
+        self.metadata = Some(data(obj));
+        self
+    }
+
+    /// application sets the addon's CUE package, imports and fields: parameter, output, and what they read.
+    pub fn application(&mut self, imports: &[&str], fields: Value) -> &mut Self {
+        self.application = Some(addon_package(imports, fields, false));
+        self
+    }
+
+    /// yaml_application is application for an addon whose output, concrete, is written as template.yaml.
+    pub fn yaml_application(&mut self, imports: &[&str], fields: Value) -> &mut Self {
+        self.application = Some(addon_package(imports, fields, true));
+        self
+    }
+
+    /// component adds a component template the addon renders on its own, resources/<name>.cue.
+    pub fn component(&mut self, name: &str, imports: &[&str], fields: Value) -> &mut Self {
+        self.components.insert(name.into(), addon_package(imports, fields, false));
+        self
+    }
+
+    /// definition adds a definition the addon installs, as its publish result.
+    pub fn definition(&mut self, doc: String) -> &mut Self {
+        self.definitions.push(doc);
+        self
+    }
+
+    /// resource adds an object, resources/<name>.yaml. A resource is data.
+    pub fn resource(&mut self, name: &str, obj: Value) -> &mut Self {
+        self.resources.insert(name.into(), data(obj));
+        self
+    }
+
+    /// schema adds a UI schema by its file name, schemas/<file>.
+    pub fn schema(&mut self, file: &str, text: &str) -> &mut Self {
+        self.schemas.insert(file.into(), quote(text));
+        self
+    }
+
+    /// file adds any other file by its path in the addon, as written.
+    pub fn file(&mut self, path: &str, text: &str) -> &mut Self {
+        self.files.insert(path.into(), quote(text));
+        self
+    }
+
+    /// binary_file adds a file that is not text, by its path, as base64.
+    pub fn binary_file(&mut self, path: &str, base64: &str) -> &mut Self {
+        self.binaries.insert(path.into(), quote(base64));
+        self
+    }
+
     /// publish is the addon document as JSON.
     pub fn publish(&self) -> String {
         json_obj(vec![
             ("addon", Some(quote(self.name))),
             ("version", Some(quote(self.version))),
             ("description", Some(quote(self.description))),
+            ("metadata", self.metadata.clone()),
+            ("application", self.application.clone()),
+            ("components", json_map(&self.components)),
+            ("definitions", (!self.definitions.is_empty()).then(|| json_list(&self.definitions))),
+            ("resources", json_map(&self.resources)),
+            ("schemas", json_map(&self.schemas)),
+            ("files", json_map(&self.files)),
+            ("binaryFiles", json_map(&self.binaries)),
             ("crates", Some(json_list(&self.crates.iter().map(|c| c.publish()).collect::<Vec<_>>()))),
         ])
     }
+}
+
+fn addon_package(imports: &[&str], fields: Value, yaml: bool) -> String {
+    let imports = Value::List(imports.iter().map(|i| Value::Str(i.to_string())).collect());
+    json_obj(vec![
+        ("imports", (!matches!(&imports, Value::List(xs) if xs.is_empty())).then(|| to_json(&imports))),
+        ("fields", Some(to_json(&fields))),
+        ("yaml", yaml.then(|| "true".to_string())),
+    ])
+}
+
+fn json_map(m: &BTreeMap<String, String>) -> Option<String> {
+    (!m.is_empty()).then(|| format!("{{{}}}", m.iter().map(|(k, v)| quote(k) + ":" + v).collect::<Vec<_>>().join(",")))
 }
 
 fn data(obj: Value) -> String {

@@ -47,6 +47,16 @@ const portedCrates = "ported"
 type treeCase struct {
 	key, dir string
 	doc      []byte
+	// program is the stem of the program's file in each language: crate, or
+	// addon for an addon's.
+	program string
+}
+
+func (c treeCase) stem() string {
+	if c.program == "" {
+		return "crate"
+	}
+	return c.program
 }
 
 // treeCases are the crate trees in this repo that parse, each once however
@@ -322,13 +332,13 @@ func tsCratesIn(t *testing.T, root string, cases []treeCase) map[string][]byte {
 	}
 	var srcs []string
 	for _, c := range cases {
-		srcs = append(srcs, filepath.Join(root, c.key, "ts", "crate.ts"))
+		srcs = append(srcs, filepath.Join(root, c.key, "ts", c.stem()+".ts"))
 	}
 	dir := t.TempDir()
 	output(t, exec.Command(node, append([]string{tsc, "--strict", "--target", "es2020", "--module", "commonjs", "--rootDir", "..", "--outDir", dir}, srcs...)...))
 	out := map[string][]byte{}
 	for _, c := range cases {
-		out[c.key] = output(t, exec.Command(node, filepath.Join(dir, "crates", root, c.key, "ts", "crate.js")))
+		out[c.key] = output(t, exec.Command(node, filepath.Join(dir, "crates", root, c.key, "ts", c.stem()+".js")))
 	}
 	return out
 }
@@ -347,7 +357,7 @@ func pyCratesIn(t *testing.T, root string, cases []treeCase) map[string][]byte {
 	require.NoError(t, err)
 	out := map[string][]byte{}
 	for _, c := range cases {
-		cmd := exec.Command(python, filepath.Join(root, c.key, "py", "crate.py"))
+		cmd := exec.Command(python, filepath.Join(root, c.key, "py", c.stem()+".py"))
 		cmd.Env = append(os.Environ(), "PYTHONPATH="+sdk, "PYTHONDONTWRITEBYTECODE=1")
 		out[c.key] = output(t, cmd)
 	}
@@ -391,7 +401,7 @@ func ktCratesIn(t *testing.T, root string, cases []treeCase) map[string][]byte {
 		jar := filepath.Join(t.TempDir(), "crates.jar")
 		output(t, exec.Command(kotlinc, append(srcs, "-nowarn", "-include-runtime", "-d", jar)...))
 		for _, c := range batch {
-			out[c.key] = output(t, exec.Command(java, "-cp", jar, ktPackage(c.key)+".CrateKt"))
+			out[c.key] = output(t, exec.Command(java, "-cp", jar, ktPackage(c.key)+"."+strings.ToUpper(c.stem()[:1])+c.stem()[1:]+"Kt"))
 		}
 	}
 	return out

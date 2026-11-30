@@ -189,6 +189,11 @@ func canonical(t require.TestingT, v any) any {
 					switch x := n.(type) {
 					case *ast.StructLit:
 						sortFields(x.Elts)
+						// A field's struct is one value written a: b: c or
+						// a: {b: c}.
+						if !x.Lbrace.IsValid() && len(x.Elts) == 1 {
+							x.Lbrace = token.Blank.Pos()
+						}
 						// A struct written on one line or many is one value.
 						if x.Lbrace.IsValid() && len(x.Elts) > 0 {
 							for _, e := range x.Elts {
@@ -236,6 +241,12 @@ func canonical(t require.TestingT, v any) any {
 				require.NoError(t, err)
 				out[k] = string(src)
 				continue
+			}
+			if l, ok := e.([]any); ok && k == "imports" {
+				// Imports are a set.
+				sorted := append([]any{}, l...)
+				sort.Slice(sorted, func(i, j int) bool { return fmt.Sprint(sorted[i]) < fmt.Sprint(sorted[j]) })
+				e = sorted
 			}
 			out[k] = canonical(t, e)
 		}
