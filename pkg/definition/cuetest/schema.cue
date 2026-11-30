@@ -175,7 +175,9 @@ package test
 // requirements checked, and its owned Application rendered, with every
 // definition stamped with its crate identity under its installed name,
 // <crate>-<line>-<name>. A requirement the facts do not meet fails it as
-// an install would.
+// an install would. vela def test also checks each line of every crate it
+// finds, without a case: that it installs under the crate's default
+// parameters, its definitions stamped.
 #CrateRender: {
 	$test: "crate-render"
 	// crate is the crate's directory, holding _crate.cue, relative to the

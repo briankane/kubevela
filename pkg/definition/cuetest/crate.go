@@ -22,10 +22,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -420,4 +422,143 @@ func capabilityWord(kind Kind) string {
 	default:
 		return string(kind)
 	}
+}
+
+// crateDirs are the crates under path: every directory holding a _crate.cue,
+// including an addon's inline crates.
+func crateDirs(path string) ([]string, error) {
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return nil, err
+	}
+	var dirs []string
+	err := filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != CrateFileName {
+			return err
+		}
+		abs, err := filepath.Abs(filepath.Dir(p))
+		if err != nil {
+			return err
+		}
+		dirs = append(dirs, abs)
+		return nil
+	})
+	return dirs, err
+}
+
+// lineSuites are a suite for each crate in dirs: a case for each line,
+// rendering the crate with its default parameters and expecting the line to
+// install with every definition it ships stamped with its crate identity.
+func lineSuites(dirs []string) []*Suite {
+	seen := map[string]bool{}
+	var out []*Suite
+	for _, dir := range dirs {
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		s := &Suite{File: displayPath(filepath.Join(dir, CrateFileName))}
+		out = append(out, s)
+		parsed, err := crate.ParseCrateDir(dir)
+		if err != nil {
+			s.Err = err
+			continue
+		}
+		files := lineFiles(dir)
+		for _, v := range sortedKeys(parsed.Lines) {
+			c, err := lineCase(dir, parsed, v)
+			if err != nil {
+				s.Err = err
+				break
+			}
+			if f, ok := files[v]; ok {
+				c.File, c.Line = displayPath(f.path), f.line
+			}
+			c.suite = s
+			s.Cases = append(s.Cases, c)
+		}
+	}
+	return out
+}
+
+// lineCase expects line v of the crate in dir to install under its default
+// parameters, with each definition it ships stamped as the crate renderer
+// stamps it.
+func lineCase(dir string, parsed *crate.Crate, v string) (*Case, error) {
+	definitions := map[string]any{}
+	for _, d := range parsed.Lines[v].Definitions {
+		u := unstructured.Unstructured{Object: d}
+		labels := map[string]any{}
+		for k, val := range naming.IdentityLabels(parsed.Name, v, u.GetName()) {
+			labels[k] = val
+		}
+		byName, _ := definitions[u.GetKind()].(map[string]any)
+		if byName == nil {
+			byName = map[string]any{}
+			definitions[u.GetKind()] = byName
+		}
+		byName[naming.DefinitionName(parsed.Name, v, u.GetName())] = map[string]any{
+			"metadata": map[string]any{
+				"labels":      labels,
+				"annotations": map[string]any{types.AnnoDefinitionCrateFullName: naming.FullName(parsed.Name, v, u.GetName())},
+			},
+			"spec": map[string]any{"crate": parsed.Name, "apiVersion": v},
+		}
+	}
+	expect := cuecontext.New().Encode(map[string]any{
+		"lines":       map[string]any{v: true},
+		"definitions": definitions,
+	})
+	if err := expect.Err(); err != nil {
+		return nil, err
+	}
+	c := &Case{
+		Name:      "line " + v + " installs under default parameters",
+		Test:      TestCrateRender,
+		File:      displayPath(filepath.Join(dir, CrateFileName)),
+		Subject:   Subject{Kind: KindCrate, Name: parsed.Name},
+		Expect:    expect,
+		Crate:     dir,
+		Generated: true,
+		line:      v,
+	}
+	labels, err := caseLabels(c, nil, []string{"line"})
+	if err != nil {
+		return nil, err
+	}
+	c.Labels = labels
+	return c, nil
+}
+
+// lineFile is the control file of a line and the line it declares the
+// line's apiVersion on.
+type lineFile struct {
+	path string
+	line int
+}
+
+var apiVersionField = regexp.MustCompile(`^\s*apiVersion\s*:\s*"([^"]+)"`)
+
+// lineFiles finds each line's _version.cue in the crate in dir, by the
+// apiVersion it declares.
+func lineFiles(dir string) map[string]lineFile {
+	out := map[string]lineFile{}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "v") {
+			continue
+		}
+		p := filepath.Join(dir, e.Name(), "_version.cue")
+		//nolint:gosec // the crate's own line file, which parsing just read
+		src, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		for i, l := range strings.Split(string(src), "\n") {
+			if m := apiVersionField.FindStringSubmatch(l); m != nil {
+				out[m[1]] = lineFile{path: p, line: i + 1}
+				break
+			}
+		}
+	}
+	return out
 }

@@ -167,6 +167,11 @@ type Case struct {
 	// CrateInput what it renders with.
 	Crate      string
 	CrateInput CrateInput
+	// Generated marks a case vela def test adds of its own, such as one for
+	// each scenario of an addon or each line of a crate.
+	Generated bool
+	// line is the crate line a generated line case expects to install.
+	line string
 	// failure fails the case without running it, for a case generated from
 	// something it cannot run, such as a scenario without an example.
 	failure string
@@ -199,7 +204,11 @@ func Load(path string) ([]*Suite, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(files) == 0 && len(addons) == 0 {
+	crates, err := crateDirs(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 && len(addons) == 0 && len(crates) == 0 {
 		return nil, fmt.Errorf("no *%s files under %s", utils.CUETestFileSuffix, path)
 	}
 	l := &loader{subjects: map[string]Subject{}, crates: map[string]*crate.Crate{}}
@@ -219,9 +228,12 @@ func Load(path string) ([]*Suite, error) {
 			if c.Test == TestAddonRender {
 				addons = append(addons, c.Addon)
 			}
+			if c.Test == TestCrateRender {
+				crates = append(crates, c.Crate)
+			}
 		}
 	}
-	for _, s := range scenarioSuites(addons) {
+	for _, s := range append(scenarioSuites(addons), lineSuites(crates)...) {
 		for _, c := range s.Cases {
 			c.Path = path
 		}
@@ -334,6 +346,7 @@ func scenarioCase(file, dir string, pkg *addon.InstallPackage, name string) (*Ca
 		Expect:  expect,
 		Addon:   dir,
 	}
+	c.Generated = true
 	if ex := pkg.Conditions.Scenarios[name].Example; ex != nil {
 		c.Input.Parameter, c.AddonAPIs = ex.Parameter, ex.APIs
 	} else {
@@ -1132,6 +1145,9 @@ func (c *Case) result() (map[string]any, error) {
 		rendered, err := RenderCrate(c.Crate, c.CrateInput)
 		if err != nil {
 			return map[string]any{}, err
+		}
+		if c.line != "" && !rendered.Lines[c.line] {
+			return nil, caseFailure("lines." + c.line + ": does not install under the crate's default parameters")
 		}
 		return rendered.result()
 	}

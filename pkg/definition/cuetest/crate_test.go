@@ -136,3 +136,81 @@ func TestForm3InAnAddonNamesItsInlineCrates(t *testing.T) {
 	s := loadOne(t, filepath.Join(dir, "tests", "gadget_test.cue"))
 	require.Empty(t, s.Cases[0].Run())
 }
+
+func TestEveryCrateLineIsCheckedUnderDefaults(t *testing.T) {
+	suites, err := Load("testdata/crates/toolkit")
+	require.NoError(t, err)
+	var lines *Suite
+	for _, s := range suites {
+		require.NoError(t, s.Err, s.File)
+		if filepath.Base(s.File) == CrateFileName {
+			lines = s
+		}
+	}
+	require.NotNil(t, lines, "the crate's lines are a suite of their own")
+	got := map[string]int{}
+	for _, c := range lines.Cases {
+		got[c.Name] = c.Line
+		require.Equal(t, filepath.Join("testdata", "crates", "toolkit", filepath.Base(filepath.Dir(c.File)), "_version.cue"), c.File)
+		require.Equal(t, []string{"crate", "line", "render"}, c.Labels)
+		require.True(t, c.Generated)
+		require.Empty(t, c.Run(), c.Name)
+	}
+	require.Equal(t, map[string]int{
+		"line v1 installs under default parameters": 2,
+		"line v2 installs under default parameters": 3,
+	}, got)
+}
+
+func TestACrateWithNoTestFilesIsChecked(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "_crate.cue", "crate: \"mini\"\nversion: \"1.0.0\"\nparameter: beta: *false | bool\n")
+	write(t, dir, "v1/_version.cue", "apiVersion: \"v1\"\n")
+	write(t, dir, "v1/definitions/tag.cue", "tag: {type: \"trait\", attributes: appliesToWorkloads: [\"*\"]}\ntemplate: {patch: {}, parameter: {}}\n")
+	write(t, dir, "v2beta1/_version.cue", "apiVersion: \"v2beta1\"\nenabled: parameter.beta\n")
+	write(t, dir, "v2beta1/definitions/tag.cue", "tag: {type: \"trait\", attributes: appliesToWorkloads: [\"*\"]}\ntemplate: {patch: {}, parameter: {}}\n")
+	suites, err := Load(dir)
+	require.NoError(t, err, "a crate with no test files is still checked")
+	require.Len(t, suites, 1)
+	require.NoError(t, suites[0].Err)
+	got := map[string][]string{}
+	for _, c := range suites[0].Cases {
+		got[c.Name] = c.Run()
+	}
+	require.Empty(t, got["line v1 installs under default parameters"])
+	require.Len(t, got["line v2beta1 installs under default parameters"], 1)
+	require.Contains(t, got["line v2beta1 installs under default parameters"][0], "lines.v2beta1")
+}
+
+func TestCrateNamedByACaseOutsideThePathIsChecked(t *testing.T) {
+	dir := t.TempDir()
+	abs, err := filepath.Abs("testdata/crates/toolkit")
+	require.NoError(t, err)
+	rel, err := filepath.Rel(dir, abs)
+	require.NoError(t, err)
+	write(t, dir, "a_test.cue", "import \"vela/test\"\nx: test.#CrateRender & {crate: \""+filepath.ToSlash(rel)+"\", expect: {}}")
+	suites, err := Load(dir)
+	require.NoError(t, err)
+	require.Len(t, suites, 2)
+	require.Len(t, suites[1].Cases, 2)
+}
+
+func TestAnAddonsInlineCratesAreChecked(t *testing.T) {
+	suites, err := Load("testdata/addons/kit")
+	require.NoError(t, err)
+	var names []string
+	for _, s := range suites {
+		require.NoError(t, s.Err, s.File)
+		if filepath.Base(s.File) == "metadata.cue" {
+			require.True(t, s.Cases[0].Generated, "scenario cases are generated too")
+		}
+		if s.File != filepath.Join("testdata", "addons", "kit", "crates", "kit-inline", CrateFileName) {
+			continue
+		}
+		for _, c := range s.Cases {
+			names = append(names, c.Name)
+			require.Empty(t, c.Run(), c.Name)
+		}
+	}
+	require.Equal(t, []string{"line v1 installs under default parameters", "line v2 installs under default parameters"}, names)
+}
