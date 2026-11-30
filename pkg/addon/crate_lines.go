@@ -171,20 +171,71 @@ func crateMemberOf(d *unstructured.Unstructured, crateName, line string) string 
 // lineDefinitions are the installed definitions of one crate line, in any
 // namespace.
 func lineDefinitions(ctx context.Context, cli client.Client, crateName, line string) ([]unstructured.Unstructured, error) {
+	return crateDefinitions(ctx, cli, client.MatchingLabels{velatypes.LabelDefinitionCrate: crateName, velatypes.LabelDefinitionCrateAPIVersion: line})
+}
+
+// crateDefinitions are the installed definitions matching a crate's labels,
+// in any namespace, each with its kind set.
+func crateDefinitions(ctx context.Context, cli client.Client, labels client.MatchingLabels) ([]unstructured.Unstructured, error) {
 	var out []unstructured.Unstructured
 	for _, kind := range definitionKinds {
 		list := &unstructured.UnstructuredList{}
 		list.SetGroupVersionKind(v1beta1.SchemeGroupVersion.WithKind(kind + "List"))
-		err := cli.List(ctx, list, client.MatchingLabels{velatypes.LabelDefinitionCrate: crateName, velatypes.LabelDefinitionCrateAPIVersion: line})
+		err := cli.List(ctx, list, labels)
 		if meta.IsNoMatchError(err) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("list the %ss of crate %s line %s: %w", kind, crateName, line, err)
+			return nil, fmt.Errorf("list the %ss of crate %s: %w", kind, labels[velatypes.LabelDefinitionCrate], err)
 		}
 		for _, d := range list.Items {
 			d.SetKind(kind)
 			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+// crateTypeOf is how Applications write an installed crate definition,
+// <crate>/<line>/<name>.
+func crateTypeOf(d *unstructured.Unstructured) string {
+	crateName, line := d.GetLabels()[velatypes.LabelDefinitionCrate], d.GetLabels()[velatypes.LabelDefinitionCrateAPIVersion]
+	return crateName + "/" + line + "/" + crateMemberOf(d, crateName, line)
+}
+
+// keptCrateDefinitions are the installed crate definitions plan keeps
+// deprecated, by crate, line and member, with the Applications using each.
+func keptCrateDefinitions(ctx context.Context, cli client.Client, plan *Plan, users func() (map[string][]types.NamespacedName, error)) ([]DeprecatedDefinition, error) {
+	if plan == nil {
+		return nil, nil
+	}
+	var out []DeprecatedDefinition
+	for _, name := range sortedKeys(plan.Crates) {
+		kept := map[string]string{}
+		for line, by := range plan.Crates[name].Deprecated {
+			kept[line+"/"] = by
+		}
+		for key, by := range plan.Crates[name].DeprecatedDefinitions {
+			kept[key] = by
+		}
+		for _, key := range sortedKeys(kept) {
+			line, member, _ := strings.Cut(key, "/")
+			defs, err := lineDefinitions(ctx, cli, name, line)
+			if err != nil {
+				return nil, err
+			}
+			for i := range defs {
+				d := &defs[i]
+				if member != "" && crateMemberOf(d, name, line) != member {
+					continue
+				}
+				used, err := users()
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, DeprecatedDefinition{DefinitionRef: DefinitionRef{Kind: d.GetKind(), Name: d.GetName()},
+					Type: crateTypeOf(d), By: kept[key], UsedBy: used[d.GetKind()+"/"+d.GetName()]})
+			}
 		}
 	}
 	return out, nil

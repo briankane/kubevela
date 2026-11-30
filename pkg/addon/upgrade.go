@@ -45,9 +45,21 @@ type DefinitionRef struct {
 // installed, deprecated, with the Applications that use it.
 type DeprecatedDefinition struct {
 	DefinitionRef `json:",inline"`
+	// Type is how Applications write a crate definition,
+	// <crate>/<line>/<name>; empty for a definition the addon installs itself.
+	Type string `json:"type,omitempty"`
 	// By is the addon version that first left it out, once it has.
 	By     string                 `json:"by,omitempty"`
 	UsedBy []types.NamespacedName `json:"usedBy,omitempty"`
+}
+
+// DisplayName is the definition as Applications write it: its Type for a
+// crate definition, else its name.
+func (d DeprecatedDefinition) DisplayName() string {
+	if d.Type != "" {
+		return d.Type
+	}
+	return d.Name
 }
 
 // UpgradePlan is what an enable or upgrade does to the definitions the
@@ -66,14 +78,28 @@ type UpgradePlan struct {
 	// out, which Applications use or an earlier upgrade deprecated: they
 	// stay, deprecated, until removed by hand.
 	Deprecate []DeprecatedDefinition `json:"deprecate,omitempty"`
+	// CrateDeprecate are crate definitions the plan leaves out that the
+	// crate Application keeps rendering, deprecated, while Applications use
+	// them; it collects them once unused.
+	CrateDeprecate []DeprecatedDefinition `json:"crateDeprecate,omitempty"`
 }
 
 // PlanUpgrade sorts the definitions an addon renders by what the plan does
 // with each. Only a definition the addon Application installed, owned by
-// it or pending for it, is pruned or deprecated.
+// it or pending for it, is pruned or deprecated. The crate definitions the
+// plan keeps, as KeepCrateLinesInUse records them, are listed too.
 func PlanUpgrade(ctx context.Context, cli client.Client, appName string, plan *Plan, rendered []*unstructured.Unstructured) (*UpgradePlan, error) {
 	up := &UpgradePlan{}
 	var users map[string][]types.NamespacedName
+	readUsers := func() (map[string][]types.NamespacedName, error) {
+		if users == nil {
+			var err error
+			if users, err = definitionUsers(ctx, cli); err != nil {
+				return nil, err
+			}
+		}
+		return users, nil
+	}
 	for _, d := range rendered {
 		ref := DefinitionRef{Kind: d.GetKind(), Name: d.GetName()}
 		current := &unstructured.Unstructured{}
@@ -98,10 +124,8 @@ func PlanUpgrade(ctx context.Context, cli client.Client, appName string, plan *P
 		if !exists || !installedBy(current, appName) {
 			continue
 		}
-		if users == nil {
-			if users, err = definitionUsers(ctx, cli); err != nil {
-				return nil, err
-			}
+		if _, err = readUsers(); err != nil {
+			return nil, err
 		}
 		usedBy := users[ref.Kind+"/"+ref.Name]
 		if len(usedBy) == 0 && !deprecated {
@@ -110,6 +134,11 @@ func PlanUpgrade(ctx context.Context, cli client.Client, appName string, plan *P
 		}
 		up.Deprecate = append(up.Deprecate, DeprecatedDefinition{DefinitionRef: ref, By: current.GetAnnotations()[oam.AnnotationAddonDeprecatedBy], UsedBy: usedBy})
 	}
+	kept, err := keptCrateDefinitions(ctx, cli, plan, readUsers)
+	if err != nil {
+		return nil, err
+	}
+	up.CrateDeprecate = kept
 	return up, nil
 }
 
@@ -268,10 +297,20 @@ func definitionUsers(ctx context.Context, cli client.Client) (map[string][]types
 }
 
 // DeprecatedDefinitionsOf lists the definitions an addon Application
-// installed that an upgrade deprecated, with the Applications using each.
+// installed that an upgrade deprecated, then those its crate Applications
+// keep deprecated, with the Applications using each.
 func DeprecatedDefinitionsOf(ctx context.Context, cli client.Client, appName string) ([]DeprecatedDefinition, error) {
 	var out []DeprecatedDefinition
 	var users map[string][]types.NamespacedName
+	readUsers := func() (map[string][]types.NamespacedName, error) {
+		if users == nil {
+			var err error
+			if users, err = definitionUsers(ctx, cli); err != nil {
+				return nil, err
+			}
+		}
+		return users, nil
+	}
 	for _, kind := range definitionKinds {
 		list := &unstructured.UnstructuredList{}
 		list.SetGroupVersionKind(v1beta1.SchemeGroupVersion.WithKind(kind + "List"))
@@ -284,15 +323,36 @@ func DeprecatedDefinitionsOf(ctx context.Context, cli client.Client, appName str
 			if by == "" || !installedBy(d, appName) {
 				continue
 			}
-			if users == nil {
-				var err error
-				if users, err = definitionUsers(ctx, cli); err != nil {
-					return nil, err
-				}
+			used, err := readUsers()
+			if err != nil {
+				return nil, err
 			}
 			out = append(out, DeprecatedDefinition{
-				DefinitionRef: DefinitionRef{Kind: kind, Name: d.GetName()}, By: by, UsedBy: users[kind+"/"+d.GetName()],
+				DefinitionRef: DefinitionRef{Kind: kind, Name: d.GetName()}, By: by, UsedBy: used[kind+"/"+d.GetName()],
 			})
+		}
+	}
+	crates, err := InstalledCrateComponents(ctx, cli, appName)
+	if err != nil {
+		return nil, err
+	}
+	for _, crateName := range sortedKeys(crates) {
+		defs, err := crateDefinitions(ctx, cli, client.MatchingLabels{velatypes.LabelDefinitionCrate: crateName})
+		if err != nil {
+			return nil, err
+		}
+		for i := range defs {
+			d := &defs[i]
+			by := d.GetAnnotations()[oam.AnnotationAddonDeprecatedBy]
+			if by == "" {
+				continue
+			}
+			used, err := readUsers()
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, DeprecatedDefinition{DefinitionRef: DefinitionRef{Kind: d.GetKind(), Name: d.GetName()},
+				Type: crateTypeOf(d), By: by, UsedBy: used[d.GetKind()+"/"+d.GetName()]})
 		}
 	}
 	return out, nil

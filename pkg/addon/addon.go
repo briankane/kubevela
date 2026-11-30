@@ -1600,7 +1600,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 	}
 
 	var upgrade *UpgradePlan
-	if !h.dryRun && addon.Plan != nil && len(addon.Plan.Definitions) > 0 {
+	if !h.dryRun && addon.Plan != nil && (len(addon.Plan.Definitions) > 0 || addon.Plan.keepsCrateDefinitions()) {
 		if upgrade, err = PlanUpgrade(h.ctx, h.cli, app.Name, addon.Plan, renderedDefs); err != nil {
 			return err
 		}

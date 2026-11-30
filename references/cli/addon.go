@@ -1447,12 +1447,10 @@ func generateClustersInfo(clusters []string) string {
 }
 
 // formatDeprecatedDefinitions lists the definitions an upgrade of the addon
-// deprecated, with who still uses them; empty when there are none.
+// deprecated, then the crate definitions its crate Applications keep, with
+// who still uses them; empty when there are none.
 func formatDeprecatedDefinitions(defs []pkgaddon.DeprecatedDefinition) string {
-	if len(defs) == 0 {
-		return ""
-	}
-	out := color.New(color.Bold).Sprint("Deprecated definitions") + " (kept while in use; delete by hand once unused):\n"
+	var own, crates string
 	for _, d := range defs {
 		users := "unused"
 		if len(d.UsedBy) > 0 {
@@ -1462,7 +1460,19 @@ func formatDeprecatedDefinitions(defs []pkgaddon.DeprecatedDefinition) string {
 			}
 			users = "used by " + strings.Join(names, ", ")
 		}
-		out += fmt.Sprintf("  %s %s: left out by %s, %s\n", d.Kind, d.Name, d.By, users)
+		line := fmt.Sprintf("  %s %s: left out by %s, %s\n", d.Kind, d.DisplayName(), d.By, users)
+		if d.Type != "" {
+			crates += line
+		} else {
+			own += line
+		}
+	}
+	var out string
+	if own != "" {
+		out += color.New(color.Bold).Sprint("Deprecated definitions") + " (kept while in use; delete by hand once unused):\n" + own
+	}
+	if crates != "" {
+		out += color.New(color.Bold).Sprint("Deprecated crate definitions") + " (kept while in use; the next upgrade removes them once unused):\n" + crates
 	}
 	return out
 }
