@@ -212,8 +212,18 @@ package test
 // definition stamped with its crate identity under its installed name,
 // <crate>-<line>-<name>. A requirement the facts do not meet fails it as
 // an install would. vela def test also checks each line of every crate it
-// finds, without a case: that it installs under the crate's default
-// parameters, its definitions stamped.
+// finds, without a case: that it installs, its definitions stamped, under
+// the crate's default parameters or under the line's example. A line off by
+// default, such as one enabled by a parameter defaulting to false, gives one
+// in its _version.cue, which an install never reads:
+//
+//	example: {
+//		parameter: beta: true
+//		facts: kubernetes: "v1.31.0"
+//	}
+//
+// parameter and facts are as for #CrateRender, and both are optional. A line
+// off by default with no example fails.
 #CrateRender: {
 	$test: "crate-render"
 	// crate is the crate's directory, holding _crate.cue, relative to the

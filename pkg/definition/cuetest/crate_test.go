@@ -214,3 +214,75 @@ func TestAnAddonsInlineCratesAreChecked(t *testing.T) {
 	}
 	require.Equal(t, []string{"line v1 installs under default parameters", "line v2 installs under default parameters"}, names)
 }
+
+// betaCrate writes a crate whose line v2beta1 is off under its default
+// parameters, with v2beta1's _version.cue as given.
+func betaCrate(t *testing.T, version string) string {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, dir, "_crate.cue", "crate: \"mini\"\nversion: \"1.0.0\"\nparameter: beta: *false | bool\n")
+	write(t, dir, "v1/_version.cue", "apiVersion: \"v1\"\n")
+	write(t, dir, "v1/definitions/tag.cue", "tag: {type: \"trait\", attributes: appliesToWorkloads: [\"*\"]}\ntemplate: {patch: {}, parameter: {}}\n")
+	write(t, dir, "v2beta1/_version.cue", version)
+	write(t, dir, "v2beta1/definitions/tag.cue", "tag: {type: \"trait\", attributes: appliesToWorkloads: [\"*\"]}\ntemplate: {patch: {}, parameter: {}}\n")
+	return dir
+}
+
+// lineResults runs the generated line cases of the crate in dir, by name.
+func lineResults(t *testing.T, dir string) map[string][]string {
+	t.Helper()
+	suites, err := Load(dir)
+	require.NoError(t, err)
+	require.Len(t, suites, 1)
+	require.NoError(t, suites[0].Err)
+	got := map[string][]string{}
+	for _, c := range suites[0].Cases {
+		require.True(t, c.Generated)
+		got[c.Name] = c.Run()
+	}
+	return got
+}
+
+func TestALineOffByDefaultInstallsUnderItsExample(t *testing.T) {
+	dir := betaCrate(t, "apiVersion: \"v2beta1\"\nenabled: parameter.beta\nexample: parameter: beta: true\n")
+	require.Equal(t, map[string][]string{
+		"line v1 installs under default parameters": nil,
+		"line v2beta1 installs under its example":   nil,
+	}, lineResults(t, dir))
+}
+
+func TestALineExampleSetsTheFacts(t *testing.T) {
+	dir := betaCrate(t, `apiVersion: "v2beta1"
+enabled: context.cluster.kubernetesVersion.minor >= 31
+system: featureGates: ["EnableCrateComponent"]
+example: facts: {vela: "v1.12.0", kubernetes: "v1.31.2", featureGates: EnableCrateComponent: true}
+`)
+	require.Empty(t, lineResults(t, dir)["line v2beta1 installs under its example"])
+}
+
+func TestALineOffByDefaultNeedsAnExample(t *testing.T) {
+	dir := betaCrate(t, "apiVersion: \"v2beta1\"\nenabled: parameter.beta\n")
+	require.Equal(t, []string{"lines.v2beta1: does not install under the crate's default parameters; " +
+		"give the line an example in its _version.cue: a parameter set, and facts, under which it installs"},
+		lineResults(t, dir)["line v2beta1 installs under default parameters"])
+}
+
+func TestALineThatStaysOffUnderItsExampleFails(t *testing.T) {
+	dir := betaCrate(t, "apiVersion: \"v2beta1\"\nenabled: parameter.beta\nexample: parameter: beta: false\n")
+	require.Equal(t, []string{"lines.v2beta1: does not install under its example"},
+		lineResults(t, dir)["line v2beta1 installs under its example"])
+}
+
+func TestALineExampleIsChecked(t *testing.T) {
+	for name, tc := range map[string]struct{ example, want string }{
+		"an unknown field":    {"example: values: beta: true", `v2beta1/_version.cue: example: unknown field "values"`},
+		"a parameter not set": {"example: parameter: beta: bool", "v2beta1/_version.cue: example must be concrete"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := betaCrate(t, "apiVersion: \"v2beta1\"\nenabled: parameter.beta\n"+tc.example+"\n")
+			suites, err := Load(dir)
+			require.NoError(t, err)
+			require.ErrorContains(t, suites[0].Err, tc.want)
+		})
+	}
+}
