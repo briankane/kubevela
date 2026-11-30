@@ -18,6 +18,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -137,12 +138,16 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 		definitionNamespace = types.DefaultKubeVelaNS
 	}
 
+	lines, err := linesRecord(parsed)
+	if err != nil {
+		return nil, err
+	}
 	triggered, err := partitionTriggered(parsed, place)
 	if err != nil {
 		return nil, err
 	}
 	if triggered {
-		return renderPartitioned(parsed, definitionNamespace, place)
+		return renderPartitioned(parsed, definitionNamespace, place, lines)
 	}
 
 	comps := []interface{}{}
@@ -193,6 +198,7 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 				// so it is always the concrete tag that was actually fetched --
 				// including when the fetch request asked for "latest".
 				types.AnnoDefinitionCrateVersion: parsed.Version,
+				types.AnnoDefinitionCrateLines:   lines,
 			},
 		},
 		"spec": map[string]interface{}{
@@ -200,6 +206,20 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 			"policies":   []interface{}{crateStateKeepPolicy()},
 		},
 	}, nil
+}
+
+// linesRecord is the AnnoDefinitionCrateLines value: every line and whether
+// it installs. json.Marshal sorts the keys, so the value is stable.
+func linesRecord(parsed *crate.Crate) (string, error) {
+	lines := make(map[string]bool, len(parsed.Lines))
+	for v, l := range parsed.Lines {
+		lines[v] = l.Enabled
+	}
+	b, err := json.Marshal(lines)
+	if err != nil {
+		return "", fmt.Errorf("render crate %s: record its lines: %w", parsed.Name, err)
+	}
+	return string(b), nil
 }
 
 // cratePlacementNames are the policy and workflow step names the crate
@@ -280,7 +300,7 @@ func anyMarked(objs []map[string]interface{}) (bool, error) {
 // always hub, under the same tier name a flat render would have used.
 // dependsOn stays inside one class: a hub tier depends on the hub tier above
 // it, a runtime tier on the runtime tier above it.
-func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Placement) (map[string]interface{}, error) {
+func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Placement, lines string) (map[string]interface{}, error) {
 	comps := []interface{}{}
 	var refs []placement.Component
 
@@ -362,6 +382,7 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 			},
 			"annotations": map[string]interface{}{
 				types.AnnoDefinitionCrateVersion: parsed.Version,
+				types.AnnoDefinitionCrateLines:   lines,
 			},
 		},
 		"spec": spec,
