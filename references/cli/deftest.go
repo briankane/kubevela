@@ -87,8 +87,8 @@ func NewDefinitionTestCommand() *cobra.Command {
 			"its crate identity, under the crate's default parameters or, for a line off by default, under the " +
 			"example its _version.cue gives (example: {parameter: ..., facts: ...}); a line off by default with no " +
 			"example fails, as a scenario without one does. Installing a crate never reads a line's example. " +
-			"They cover the addons and crates " +
-			"under PATH and those a case names, so a crate with no test files is still checked.\n\n" +
+			"They cover the addons and crates under PATH, those a case names and the inline crates of an addon " +
+			"a case names, so a crate with no test files is still checked.\n\n" +
 			"A case passes when its expectation subsumes the result. Label cases with @label(...) and select them with " +
 			"the Ginkgo-compatible --label-filter, --focus, --skip and --focus-file. A case marked @pending(reason) " +
 			"is not run, and is counted as pending; --check-pending runs it too, and fails it if it passes, since " +

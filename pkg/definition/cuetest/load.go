@@ -230,6 +230,7 @@ func Load(path string) ([]*Suite, error) {
 		for _, c := range s.Cases {
 			if c.Test == TestAddonRender {
 				addons = append(addons, c.Addon)
+				crates = append(crates, inlineCrateDirs(c.Addon)...)
 			}
 			if c.Test == TestCrateRender {
 				crates = append(crates, c.Crate)

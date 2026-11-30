@@ -381,3 +381,44 @@ func TestCrateObjectsNeedAPlacement(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorContains(t, suites[0].Err, "expect.objects.ConfigMap: field not allowed")
 }
+
+func TestTheInlineCratesOfAnAddonACaseNamesAreChecked(t *testing.T) {
+	dir := t.TempDir()
+	abs, err := filepath.Abs("testdata/addons/kit")
+	require.NoError(t, err)
+	rel, err := filepath.Rel(dir, abs)
+	require.NoError(t, err)
+	src := "import \"vela/test\"\n" +
+		"x: test.#AddonRender & {addon: \"" + filepath.ToSlash(rel) + "\", expect: {}}\n" +
+		"y: test.#AddonRender & {addon: \"" + filepath.ToSlash(rel) + "\", parameter: extras: true, expect: {}}\n"
+	write(t, dir, "a_test.cue", src)
+	suites, err := Load(dir)
+	require.NoError(t, err)
+	inline := filepath.Join("testdata", "addons", "kit", "crates", "kit-inline", CrateFileName)
+	found := 0
+	for _, s := range suites {
+		require.NoError(t, s.Err, s.File)
+		if s.File != inline {
+			continue
+		}
+		found++
+		var names []string
+		for _, c := range s.Cases {
+			names = append(names, c.Name)
+		}
+		require.Equal(t, []string{"line v1 installs under default parameters", "line v2 installs under default parameters"}, names)
+	}
+	require.Equal(t, 1, found, "the addon's inline crate is checked, once")
+}
+
+func TestAnAddonsInlineCratesAreCheckedOnceWhenItsCasesNameIt(t *testing.T) {
+	suites, err := Load("testdata/addons/kit")
+	require.NoError(t, err)
+	found := 0
+	for _, s := range suites {
+		if filepath.Base(s.File) == CrateFileName {
+			found++
+		}
+	}
+	require.Equal(t, 1, found)
+}
