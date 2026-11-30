@@ -274,6 +274,32 @@ func (h *Installer) applyNewDefinitionsAhead(app *v1beta1.Application, defs []*u
 	return nil
 }
 
+// ownDefinitionAppliedAhead makes app the owner of a definition
+// applyNewDefinitionsAhead applied. It patches only the owner references,
+// so the Application controller may already have released it.
+func ownDefinitionAppliedAhead(ctx context.Context, cli client.Client, d *unstructured.Unstructured, app *v1beta1.Application) error {
+	current := &unstructured.Unstructured{}
+	current.SetGroupVersionKind(d.GroupVersionKind())
+	namespace := d.GetNamespace()
+	if namespace == "" {
+		namespace = types.DefaultKubeVelaNS
+	}
+	if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: d.GetName()}, current); err != nil {
+		return fmt.Errorf("read definition %s to own it: %w", d.GetName(), err)
+	}
+	for _, ref := range current.GetOwnerReferences() {
+		if ref.Kind == v1beta1.ApplicationKind && ref.Name == app.Name && ref.UID == app.UID {
+			return nil
+		}
+	}
+	owned := current.DeepCopy()
+	addOwner(owned, app)
+	if err := cli.Patch(ctx, owned, client.MergeFrom(current)); err != nil {
+		return fmt.Errorf("own definition %s: %w", d.GetName(), err)
+	}
+	return nil
+}
+
 // ReadPlan reads the plan recorded on an addon Application; nil when it has
 // none, as an addon without metadata.cue does.
 func ReadPlan(app *v1beta1.Application) (*Plan, error) {
