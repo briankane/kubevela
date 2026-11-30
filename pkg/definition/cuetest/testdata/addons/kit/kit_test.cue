@@ -33,8 +33,8 @@ import "vela/test"
 	addon: "."
 	parameter: gadgets: true
 	expect: components: {
-		"widget-kit": {type: "crate", properties: version: "1.0.0", dependsOn: ["kit-resources"]}
-		"kit-inline": {type: "k8s-objects", dependsOn: ["kit-resources"]}
+		"crate-widget-kit": {type: "crate", properties: version: "1.0.0", dependsOn: ["kit-resources"]}
+		"crate-kit-inline": {type: "k8s-objects", dependsOn: ["kit-resources"]}
 	}
 }
 

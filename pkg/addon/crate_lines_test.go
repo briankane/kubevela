@@ -114,7 +114,7 @@ func TestCLIUpgradeKeepsADeselectedInlineCrateLineInUse(t *testing.T) {
 
 	app, err := cliInstall(t, pkg, append(installed, appUsing("shop", "aws-s3/v1/bucket"))...)
 	require.NoError(t, err)
-	owned := ownedComponents(t, cliComponent(t, app, "aws-s3"))
+	owned := ownedComponents(t, cliComponent(t, app, "crate-aws-s3"))
 	require.Contains(t, owned, "aws-s3-v1-defs", "the line in use stays installed")
 	require.Contains(t, owned, "aws-s3-v2-defs")
 	v1 := firstObjectMeta(owned["aws-s3-v1-defs"])
@@ -127,7 +127,7 @@ func TestCLIUpgradeKeepsADeselectedInlineCrateLineInUse(t *testing.T) {
 	pkg = inlineTwoLinePackage(t)
 	app, err = cliInstall(t, pkg, installed...)
 	require.NoError(t, err)
-	owned = ownedComponents(t, cliComponent(t, app, "aws-s3"))
+	owned = ownedComponents(t, cliComponent(t, app, "crate-aws-s3"))
 	assert.NotContains(t, owned, "aws-s3-v1-defs", "unused: the line goes")
 	assert.Contains(t, owned, "aws-s3-v2-defs")
 	assert.Empty(t, pkg.Plan.Crates["aws-s3"].Deprecated)
@@ -140,7 +140,7 @@ func TestCLIUpgradeKeepsTheVersionThatFirstDeprecatedALine(t *testing.T) {
 
 	app, err := cliInstall(t, pkg, append(installed, appUsing("shop", "aws-s3/v1/bucket"))...)
 	require.NoError(t, err)
-	v1 := firstObjectMeta(ownedComponents(t, cliComponent(t, app, "aws-s3"))["aws-s3-v1-defs"])
+	v1 := firstObjectMeta(ownedComponents(t, cliComponent(t, app, "crate-aws-s3"))["aws-s3-v1-defs"])
 	assert.Equal(t, "storage@1.5.0", v1["annotations"].(map[string]interface{})[oam.AnnotationAddonDeprecatedBy])
 }
 
@@ -160,13 +160,13 @@ func TestCLIUpgradeKeepsADeselectedImportedCrateLineInUse(t *testing.T) {
 
 	app, err := cliInstall(t, imported(), append(installed, appUsing("shop", "aws-s3/v1/bucket"))...)
 	require.NoError(t, err)
-	c := cliComponent(t, app, "aws-s3")
+	c := cliComponent(t, app, "crate-aws-s3")
 	assert.Equal(t, map[string]interface{}{"v1": true, "v2": true}, c.props["lines"])
 	assert.Equal(t, map[string]interface{}{"v1": "storage@1.0.0"}, c.props["deprecatedLines"])
 
 	app, err = cliInstall(t, imported(), installed...)
 	require.NoError(t, err)
-	c = cliComponent(t, app, "aws-s3")
+	c = cliComponent(t, app, "crate-aws-s3")
 	assert.Equal(t, map[string]interface{}{"v1": false, "v2": true}, c.props["lines"])
 	assert.NotContains(t, c.props, "deprecatedLines")
 }

@@ -181,7 +181,10 @@ type CrateDecider func(*crate.Crate) (*crate.Crate, error)
 // decide settles each inline crate's enabled conditions and the addon's line
 // selection before it renders. Nil renders a crate only if it has no
 // conditions.
-func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []common2.ApplicationComponent, resourceComponentNames []string, namespace string, place *v1alpha1.Placement, decide CrateDecider) ([]common2.ApplicationComponent, error) {
+//
+// installed maps each crate to the name of the component the installed addon
+// Application installs it with.
+func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []common2.ApplicationComponent, resourceComponentNames []string, namespace string, place *v1alpha1.Placement, decide CrateDecider, installed map[string]string) ([]common2.ApplicationComponent, error) {
 	if len(addon.InlineCrates) == 0 {
 		return nil, nil
 	}
@@ -213,7 +216,10 @@ func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []com
 		if err != nil {
 			return nil, fmt.Errorf("render inline crate %q for addon %q: %w", inlineCrate.Name, addon.Name, err)
 		}
-		componentName := uniqueImportedComponentName(inlineCrate.Name, usedNames)
+		componentName, err := crateComponentName(addon.Name, inlineCrate.Name, installed, usedNames)
+		if err != nil {
+			return nil, err
+		}
 		comps = append(comps, common2.ApplicationComponent{
 			Name:       componentName,
 			Type:       "k8s-objects",

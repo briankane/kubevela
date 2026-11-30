@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -438,4 +439,20 @@ func TestACachedRenderFollowsCrateLineUse(t *testing.T) {
 	second, err := r.RenderAddon(context.Background(), req)
 	require.NoError(t, err)
 	assert.NotSame(t, first, second, "the line is no longer used: rendered again")
+}
+
+// An addon component installed when its crate component took the crate's
+// own name keeps that component, and so the crate Application it holds; a
+// fresh install names it after the crate Application.
+func TestTheAddonComponentKeepsTheInstalledCrateComponent(t *testing.T) {
+	installed := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "addon-kit", Namespace: oam.SystemDefinitionNamespace}, Spec: v1beta1.ApplicationSpec{
+		Components: []common.ApplicationComponent{{Name: "kit", Type: "k8s-objects", Properties: &runtime.RawExtension{Raw: []byte(
+			`{"objects":[{"apiVersion":"core.oam.dev/v1beta1","kind":"Application","metadata":{"name":"crate-kit","labels":{"definition.oam.dev/crate":"kit"}}}]}`)}}}}}
+	res, err := lineRenderer(t, false, installed).resolveAndRender(context.Background(), api.AddonRequest{Name: "kit", SkipVersionValidate: true})
+	require.NoError(t, err)
+	assert.Equal(t, "kit", crateComponentOf(t, res)["name"])
+
+	res, err = lineRenderer(t, false).resolveAndRender(context.Background(), api.AddonRequest{Name: "kit", SkipVersionValidate: true})
+	require.NoError(t, err)
+	assert.Equal(t, "crate-kit", crateComponentOf(t, res)["name"])
 }
