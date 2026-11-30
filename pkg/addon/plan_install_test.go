@@ -26,10 +26,14 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/utils/apply"
 	httpoption "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
@@ -187,4 +191,70 @@ func TestTemplateContextCarriesSystemAPIs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, src, `"system":{"apis":{"gateway":true}}`)
 	assert.NotContains(t, src, `"scenarios"`, "the template context does not carry metadata.cue")
+}
+
+// Only a definition the addon adds waits for its workflow; one already
+// installed stays available through an upgrade, and one still pending from
+// an earlier attempt stays pending.
+func TestMarkPendingDefinitions(t *testing.T) {
+	existing := defObj("TraitDefinition", "scaler")
+	existing.SetAPIVersion("core.oam.dev/v1beta1")
+	existing.SetNamespace("vela-system")
+	stillPending := defObj("TraitDefinition", "route")
+	stillPending.SetAPIVersion("core.oam.dev/v1beta1")
+	stillPending.SetNamespace("vela-system")
+	stillPending.SetLabels(map[string]string{oam.LabelAddonPending: "addon-x"})
+	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithObjects(existing.DeepCopy(), stillPending.DeepCopy()).Build()
+
+	fresh := defObj("WorkflowStepDefinition", "wait-ready")
+	fresh.SetAPIVersion("core.oam.dev/v1beta1")
+	defs := []*unstructured.Unstructured{fresh, existing, defObj("TraitDefinition", "route")}
+	defs[2].SetAPIVersion("core.oam.dev/v1beta1")
+	require.NoError(t, markPendingDefinitions(context.Background(), cli, "addon-x", defs))
+	assert.Equal(t, "addon-x", defs[0].GetLabels()[oam.LabelAddonPending])
+	assert.Empty(t, defs[1].GetLabels()[oam.LabelAddonPending])
+	assert.Equal(t, "addon-x", defs[2].GetLabels()[oam.LabelAddonPending])
+}
+
+type recordingApplicator struct {
+	events *[]string
+}
+
+func (r recordingApplicator) Apply(_ context.Context, o client.Object, _ ...apply.ApplyOption) error {
+	owner := ""
+	if len(o.GetOwnerReferences()) > 0 {
+		owner = " owned"
+	}
+	*r.events = append(*r.events, "apply "+o.GetName()+owner+" pending="+o.GetLabels()[oam.LabelAddonPending])
+	return nil
+}
+
+// An addon's own workflow may use what it ships, so a definition it adds
+// exists, pending, before its Application; it is owned once that exists.
+func TestEnableAppliesNewDefinitionsBeforeTheApplication(t *testing.T) {
+	var events []string
+	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
+			events = append(events, "create "+o.GetName())
+			return c.Create(ctx, o, opts...)
+		},
+	}).Build()
+	pkg := &InstallPackage{Meta: Meta{Name: "x", Version: "1.0.0"}, Definitions: []ElementFile{{Name: "wait-ready.yaml", Data: `apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata:
+  name: wait-ready
+  namespace: vela-system
+spec:
+  schematic:
+    cue:
+      template: "parameter: {}"
+`}}}
+	h := NewAddonInstaller(context.Background(), cli, nil, recordingApplicator{&events}, nil, &Registry{Name: "r"}, nil, nil, nil)
+	h.addon = pkg
+	require.NoError(t, h.dispatchAddonResource(context.Background(), pkg))
+	assert.Equal(t, []string{
+		"apply wait-ready pending=addon-x",
+		"create addon-x",
+		"apply wait-ready owned pending=addon-x",
+	}, events)
 }

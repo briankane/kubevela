@@ -1547,6 +1547,12 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		return errors.Wrapf(err, "cannot pass definition to addon app's annotation")
 	}
 
+	if !h.dryRun {
+		if err := h.applyNewDefinitionsAhead(app, defs); err != nil {
+			return err
+		}
+	}
+
 	if h.dryRun {
 		result, err := yaml.Marshal(app)
 		if err != nil {

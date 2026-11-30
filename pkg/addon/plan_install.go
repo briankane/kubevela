@@ -23,12 +23,17 @@ import (
 	"fmt"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/utils/apply"
 )
 
 // AnnotationAddonPlan records, on the addon's Application, the plan it was
@@ -231,5 +236,54 @@ func recordPlan(app *v1beta1.Application, plan *Plan) error {
 		app.Annotations = map[string]string{}
 	}
 	app.Annotations[AnnotationAddonPlan] = string(b)
+	return nil
+}
+
+// markPendingDefinitions labels each definition the cluster does not have,
+// or still holds as pending, with the addon Application it waits on. The
+// Application controller removes the label once that Application's
+// workflow succeeds; until then only that Application may use it.
+func markPendingDefinitions(ctx context.Context, cli client.Client, appName string, defs []*unstructured.Unstructured) error {
+	for _, d := range defs {
+		namespace := d.GetNamespace()
+		if namespace == "" {
+			namespace = types.DefaultKubeVelaNS
+		}
+		current := &unstructured.Unstructured{}
+		current.SetGroupVersionKind(d.GroupVersionKind())
+		err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: d.GetName()}, current)
+		switch {
+		case apierrors.IsNotFound(err):
+		case err != nil:
+			return fmt.Errorf("read definition %s: %w", d.GetName(), err)
+		case current.GetLabels()[oam.LabelAddonPending] == "":
+			continue
+		}
+		labels := d.GetLabels()
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		labels[oam.LabelAddonPending] = appName
+		d.SetLabels(labels)
+	}
+	return nil
+}
+
+// applyNewDefinitionsAhead applies, before the addon Application, each
+// definition it adds or that is still pending from an earlier attempt, so
+// the Application's workflow can use them. They are pending, and are owned
+// by the Application when the rest of its outputs are applied after it.
+func (h *Installer) applyNewDefinitionsAhead(app *v1beta1.Application, defs []*unstructured.Unstructured) error {
+	if err := markPendingDefinitions(h.ctx, h.cli, app.Name, defs); err != nil {
+		return err
+	}
+	for _, d := range defs {
+		if d.GetLabels()[oam.LabelAddonPending] == "" || !checkBondComponentExist(*d, *app) {
+			continue
+		}
+		if err := h.apply.Apply(h.ctx, d.DeepCopy(), apply.DisableUpdateAnnotation()); err != nil {
+			return fmt.Errorf("apply definition %s ahead of addon application %s: %w", d.GetName(), app.Name, err)
+		}
+	}
 	return nil
 }
