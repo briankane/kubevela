@@ -409,6 +409,14 @@ again in the background, and kept warm for 10 minutes after anyone last asked. F
 remembered for 30s, so a hub that is down isn't asked on every page load. The cache is
 bounded by `--all-hubs-cache-size` (512 MiB by default), least recently used first.
 
+### Data residency
+
+A hub bound to a region can be marked residency-bound in the hub registry. The portal still
+forwards that hub's pages to it live, so its own users see it as any other hub, but it never
+caches what the hub answers. All Hubs pages leave a residency-bound hub out of the merged
+lists and show it as a row of its own that fetches on demand, when someone opens it, and is
+not kept afterwards.
+
 ## Releases
 
 A release takes a definition, or an addon or module at a pinned version, to hubs in order,
@@ -506,4 +514,5 @@ All built, on local branches (velaux `feat/velaux-portal`, catalog `feat/velaux-
 | Should a key be bound to the portal's address? | By network: the key a hub makes on joining carries `--hub-key-allowed-from` CIDRs. No mTLS. |
 | How long may a fan-out wait? | 15s per hub, with the cache above so most pages never wait. |
 | Does the portal need its own roles? | It uses VelaUX's own RBAC: hubs, releases, release watches, portal trust, keys, integrations and permission sets are resources like any other, held by admins by default. Everyone may list hubs, and All Hubs pages need only a signed-in user, since each hub decides what it returns. |
+| What of hubs bound to a region's data? | A hub can be marked residency-bound: forwarded live, never cached, and fetched only on demand on All Hubs pages. See Data residency. |
 | Does Cloud Shell go through the portal? | It links out: on a hub page it offers to open the same page on the hub's own VelaUX, where the terminal runs. |
