@@ -272,6 +272,12 @@ func ValidateWorkload(mapper meta.RESTMapper, cd *v1beta1.ComponentDefinition) e
 		return fmt.Errorf("neither the type nor the definition of the workload field in the ComponentDefinition %s can be empty", cd.Name)
 	}
 
+	// A pending addon definition may name a kind its addon's own chart has
+	// yet to install; the controller checks it before clearing the label.
+	if cd.Labels[oam.LabelAddonPending] != "" {
+		return nil
+	}
+
 	// if Type and Definitiondon‘t point to the same workloaddefinition, it will be rejected.
 	if cd.Spec.Workload.Type != "" && cd.Spec.Workload.Definition != (common.WorkloadGVK{}) {
 		defRef, err := util.ConvertWorkloadGVK2Definition(mapper, cd.Spec.Workload.Definition)
