@@ -85,3 +85,71 @@ import "vela/test"
 	facts: {vela: "v1.12.0", kubernetes: "v1.31.0", featureGates: EnableCrateComponent: true, apis: ["Gadget.example.com"]}
 	expect: plan: crates: "kit-inline": lines: v2: true
 }
+
+"previousVersion: a fresh install has none, and the nested guard renders": test.#AddonRender & {
+	addon: "."
+	expect: application: {
+		metadata: annotations: "addons.oam.dev/previous-version"?: _|_
+		spec: workflow: steps: [...{name: !="migrate-from-0"}]
+	}
+}
+
+"previousVersion: an upgrade from 0.x runs the migration": test.#AddonRender & {
+	addon: "."
+	previousVersion: "0.9.0"
+	acknowledge: ["kit-1"]
+	expect: application: {
+		metadata: annotations: "addons.oam.dev/previous-version": "0.9.0"
+		spec: workflow: steps: [{name: "migrate-from-0", properties: value: data: from: "0.9.0"}, ...]
+	}
+}
+
+"previousVersion: a downgrade from 1.x does not": test.#AddonRender & {
+	addon: "."
+	previousVersion: "1.1.0"
+	expect: application: {
+		metadata: annotations: "addons.oam.dev/previous-version": "1.1.0"
+		spec: workflow: steps: [...{name: !="migrate-from-0"}]
+	}
+}
+
+"upgrade rules: a move the addon denies is refused": test.#AddonRender & {
+	addon: "."
+	previousVersion: "0.4.0"
+	expect: error: =~"addon kit cannot upgrade from 0.4.0 to 1.0.0: upgrade to 0.9 first"
+}
+
+"upgrade rules: a breaking boundary needs acknowledging": test.#AddonRender & {
+	addon: "."
+	previousVersion: "0.9.0"
+	expect: error: =~"crosses kit-1: 1.0 renames the gadget parameters"
+}
+
+"inUse: a line the plan leaves out stays, deprecated, while in use": test.#AddonRender & {
+	addon: "."
+	previousVersion: "1.1.0"
+	inUse: ["kit-inline/v2/gadget", "widget-kit/v2/widget@v3"]
+	expect: {
+		plan: crates: {
+			"kit-inline": deprecated: v2: "kit@1.0.0"
+			"widget-kit": deprecated: v2: "kit@1.0.0"
+		}
+		components: "crate-widget-kit": properties: {
+			lines: v2:           true
+			deprecatedLines: v2: "kit@1.0.0"
+		}
+	}
+}
+
+"inUse: a line nothing uses is left out": test.#AddonRender & {
+	addon: "."
+	previousVersion: "1.1.0"
+	inUse: ["kit-inline/v1/gadget"]
+	expect: {
+		plan: crates: "kit-inline": {lines: v2: false, deprecated?: _|_}
+		components: "crate-widget-kit": properties: {
+			lines: v2:        false
+			deprecatedLines?: _|_
+		}
+	}
+}

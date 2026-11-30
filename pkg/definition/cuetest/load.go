@@ -172,6 +172,8 @@ type Case struct {
 	Generated bool
 	// line is the crate line a generated line case expects to install.
 	line string
+	// AddonUpgrade is the installed addon an #AddonRender case upgrades.
+	AddonUpgrade AddonUpgrade
 	// failure fails the case without running it, for a case generated from
 	// something it cannot run, such as a scenario without an example.
 	failure string
@@ -634,6 +636,17 @@ func (l *loader) addonCase(file, name string, v cue.Value, fileAttrs []cue.Attri
 	if a := v.LookupPath(cue.ParsePath("apis")); a.Exists() {
 		if err := a.Decode(&c.AddonAPIs); err != nil {
 			return nil, fmt.Errorf("apis: %w", err)
+		}
+	}
+	for field, into := range map[string]any{
+		"previousVersion": &c.AddonUpgrade.PreviousVersion,
+		"acknowledge":     &c.AddonUpgrade.Acknowledge,
+		"inUse":           &c.AddonUpgrade.InUse,
+	} {
+		if f := v.LookupPath(cue.ParsePath(field)); f.Exists() {
+			if err := f.Decode(into); err != nil {
+				return nil, fmt.Errorf("%s: %w", field, err)
+			}
 		}
 	}
 	if f := v.LookupPath(cue.ParsePath("facts")); f.Exists() {
@@ -1152,7 +1165,7 @@ func (c *Case) result() (map[string]any, error) {
 		return rendered.result()
 	}
 	if c.Test == TestAddonRender {
-		rendered, err := RenderAddonWith(c.Addon, AddonInput{Parameter: c.Input.Parameter, APIs: c.AddonAPIs, Facts: c.AddonFacts})
+		rendered, err := RenderAddonWith(c.Addon, AddonInput{Parameter: c.Input.Parameter, APIs: c.AddonAPIs, Facts: c.AddonFacts, AddonUpgrade: c.AddonUpgrade})
 		if err != nil {
 			return map[string]any{}, err
 		}

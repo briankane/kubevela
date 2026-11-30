@@ -139,6 +139,26 @@ package test
 	// apis says which of the APIs metadata.cue's system.apis declares the
 	// cluster serves; one left out is not served.
 	apis?: [string]: bool
+	// previousVersion is the version the addon is upgraded from: templates
+	// see it as context.addon.previousVersion, {semver, major, minor, patch},
+	// read behind a guard of its own, since it is absent on a fresh install:
+	//   if context.addon.previousVersion != _|_ {
+	//     if context.addon.previousVersion.major < 2 {...}
+	//   }
+	// metadata.cue's upgrades rules apply to the move, as on an upgrade,
+	// except those comparing a parameter; without it, the render is a
+	// fresh install and no rules apply.
+	previousVersion?: string
+	// acknowledge names the upgrades.breaking boundaries the upgrade accepts
+	// crossing, as the CLI's --acknowledge and the addon component's
+	// acknowledge do.
+	acknowledge?: [...string]
+	// inUse are the crate definitions Applications on the hub use, written
+	// as Applications write them, <crate>/<line>/<name>, pinned @<revision>
+	// or not. A line or inline crate member the plan leaves out stays,
+	// deprecated, while one is in use. It needs previousVersion: only an
+	// upgrade leaves out what is installed.
+	inUse?: [...string]
 	// facts stand in for the hub the addon's and its inline crates'
 	// requirements are checked against; without facts they are not checked.
 	// featureGates are vela-core's gates by name, for metadata.yaml's and
