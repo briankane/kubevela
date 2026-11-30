@@ -321,7 +321,7 @@ func builtinSteps() []client.Object {
 	for _, name := range []string{"deploy", "step-group"} {
 		objs = append(objs, &v1beta1.WorkflowStepDefinition{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: oam.SystemDefinitionNamespace},
-			Spec: v1beta1.WorkflowStepDefinitionSpec{Schematic: &common.Schematic{CUE: &common.CUE{Template: "parameter: {...}\n"}}},
+			Spec:       v1beta1.WorkflowStepDefinitionSpec{Schematic: &common.Schematic{CUE: &common.CUE{Template: "parameter: {...}\n"}}},
 		})
 	}
 	return objs
