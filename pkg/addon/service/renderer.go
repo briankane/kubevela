@@ -676,19 +676,12 @@ func (r *rendererImpl) renderPackage(ctx context.Context, req api.AddonRequest, 
 	}
 	appMap["apiVersion"] = "core.oam.dev/v1beta1"
 	appMap["kind"] = "Application"
-	dropEmptyWorkflow(appMap)
+	pkgaddon.DropEmptyWorkflow(appMap)
 
 	auxNames := appendAuxComponents(appMap, groups)
 	ensureAddonComponentStateKeepPolicy(appMap)
 	crateNames := append(componentNames(crateComps), componentNames(inlineCrateComps)...)
-	// Only a workflow the addon wrote needs steps for the components the
-	// render adds; the one pinCrateComponentsToHub writes deploys them all.
-	addedBefore, addedAfter := auxNames, crateNames
-	if !hasWorkflow(appMap) {
-		addedBefore, addedAfter = nil, nil
-	}
-	pinCrateComponentsToHub(appMap, crateNames)
-	if err := writeExplicitWorkflow(appMap, addedBefore, addedAfter); err != nil {
+	if err := pkgaddon.PlaceAddedComponents(appMap, auxNames, crateNames); err != nil {
 		return nil, fmt.Errorf("render addon %q: %w", req.Name, err)
 	}
 	sanitizeManifest(appMap)
@@ -1027,31 +1020,6 @@ func (r *rendererImpl) resolvePinnedVersion(ctx context.Context, addonName, vers
 	}
 	return nil, "", fmt.Errorf("addon %q version %q not found in registries %v%s: %w",
 		addonName, version, candidates, skippedGitNote(excludedGit), errors.Join(errs...))
-}
-
-// hasWorkflow reports whether the addon Application has a workflow.
-func hasWorkflow(app map[string]interface{}) bool {
-	spec, _ := app["spec"].(map[string]interface{})
-	_, ok := spec["workflow"]
-	return ok
-}
-
-// dropEmptyWorkflow removes a workflow with no steps and no ref, so the render
-// treats it as no workflow: crates are kept on the hub and the steps it writes
-// apply the components it adds in order. The controller generates every step
-// for such a workflow anyway. A mode goes with it, since the only steps left to
-// order are the ones the render writes.
-func dropEmptyWorkflow(app map[string]interface{}) {
-	spec, _ := app["spec"].(map[string]interface{})
-	wf, ok := spec["workflow"].(map[string]interface{})
-	if !ok {
-		return
-	}
-	steps, _ := wf["steps"].([]interface{})
-	ref, _ := wf["ref"].(string)
-	if len(steps) == 0 && ref == "" {
-		delete(spec, "workflow")
-	}
 }
 
 // deprecatedInUse is each definition the plan leaves out that Applications
