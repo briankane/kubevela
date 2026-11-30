@@ -153,3 +153,24 @@ import "vela/test"
 		}
 	}
 }
+
+"namespace: templates see the namespace the addon installs into": test.#AddonRender & {
+	addon: "."
+	namespace: "kubevela"
+	previousVersion: "0.9.0"
+	acknowledge: ["kit-1"]
+	expect: application: {
+		metadata: namespace: "kubevela"
+		spec: workflow: steps: [{name: "migrate-from-0", properties: value: metadata: namespace: "kubevela"}, ...]
+	}
+}
+
+"namespace: vela-system by default": test.#AddonRender & {
+	addon: "."
+	previousVersion: "0.9.0"
+	acknowledge: ["kit-1"]
+	expect: application: {
+		metadata: namespace: "vela-system"
+		spec: workflow: steps: [{name: "migrate-from-0", properties: value: metadata: namespace: "vela-system"}, ...]
+	}
+}

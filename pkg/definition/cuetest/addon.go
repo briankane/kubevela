@@ -72,11 +72,14 @@ type AddonInput struct {
 	AddonUpgrade
 }
 
-// AddonUpgrade is the installed addon a render upgrades. PreviousVersion is
-// its version, empty for a fresh install; Acknowledge names the breaking
-// boundaries the upgrade accepts crossing; InUse are the crate definitions
-// Applications use, as <crate>/<line>/<name>, pinned @<revision> or not.
+// AddonUpgrade is where a render installs the addon and the installed addon
+// it upgrades. Namespace is the namespace the addon installs into, empty for
+// vela-system; PreviousVersion is the installed version, empty for a fresh
+// install; Acknowledge names the breaking boundaries the upgrade accepts
+// crossing; InUse are the crate definitions Applications use, as
+// <crate>/<line>/<name>, pinned @<revision> or not.
 type AddonUpgrade struct {
+	Namespace       string
 	PreviousVersion string
 	Acknowledge     []string
 	InUse           []string
@@ -120,6 +123,7 @@ func RenderAddonWith(dir string, in AddonInput) (*RenderedAddon, error) {
 	if len(in.InUse) > 0 && in.PreviousVersion == "" {
 		return nil, fmt.Errorf("inUse needs previousVersion: only an upgrade leaves out what is installed")
 	}
+	pkg.Namespace = in.Namespace
 	parameter := in.Parameter
 	if parameter == nil {
 		parameter = map[string]any{}

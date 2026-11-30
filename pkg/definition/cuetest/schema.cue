@@ -139,6 +139,9 @@ package test
 	// apis says which of the APIs metadata.cue's system.apis declares the
 	// cluster serves; one left out is not served.
 	apis?: [string]: bool
+	// namespace is the namespace the addon installs into, which templates
+	// see as context.addon.namespace; it defaults to vela-system.
+	namespace?: string
 	// previousVersion is the version the addon is upgraded from: templates
 	// see it as context.addon.previousVersion, {semver, major, minor, patch},
 	// read behind a guard of its own, since it is absent on a fresh install:

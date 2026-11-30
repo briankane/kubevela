@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -55,11 +56,20 @@ func previousVersionOf(installed *v1beta1.Application, target string) string {
 	return installed.GetAnnotations()[oam.AnnotationAddonPreviousVersion]
 }
 
-// addonContext is the template's context.addon: targetVersion, the version
-// rendered, and previousVersion, the one its most recent version change came
-// from, absent on a fresh install.
+// installNamespace is the namespace the addon installs into.
+func (pkg *InstallPackage) installNamespace() string {
+	if pkg.Namespace != "" {
+		return pkg.Namespace
+	}
+	return types.DefaultKubeVelaNS
+}
+
+// addonContext is the template's context.addon: namespace, the namespace
+// the addon installs into, targetVersion, the version rendered, and
+// previousVersion, the one its most recent version change came from, absent
+// on a fresh install.
 func addonContext(pkg *InstallPackage) map[string]any {
-	out := map[string]any{"targetVersion": versionContext(pkg.Version)}
+	out := map[string]any{"targetVersion": versionContext(pkg.Version), "namespace": pkg.installNamespace()}
 	if pkg.PreviousVersion != "" {
 		out["previousVersion"] = versionContext(pkg.PreviousVersion)
 	}

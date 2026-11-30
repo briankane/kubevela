@@ -94,6 +94,10 @@ type InstallPackage struct {
 	// came from, read from the installed addon Application; empty on a fresh
 	// install.
 	PreviousVersion string `json:"-"`
+
+	// Namespace is the namespace the addon installs into; empty is
+	// types.DefaultKubeVelaNS.
+	Namespace string `json:"-"`
 }
 
 // WholeAddonPackage contains all infos of an addon

@@ -146,7 +146,7 @@ func TestTemplateContextCarriesAddonVersions(t *testing.T) {
 	pkg := versionedPackage("v2.0.8")
 	src, err := addonCueTemplateRender{addon: pkg}.formatContext()
 	require.NoError(t, err)
-	assert.Contains(t, src, `"addon":{"targetVersion":{"major":2,"minor":0,"patch":8,"semver":"2.0.8"}}`)
+	assert.Contains(t, src, `"targetVersion":{"major":2,"minor":0,"patch":8,"semver":"2.0.8"}}`)
 	assert.Contains(t, src, `"version":"v2.0.8"`, "context.metadata is as metadata.yaml writes it")
 
 	pkg.PreviousVersion = "1.20.15"

@@ -15,7 +15,7 @@ output: {
 					properties: value: {
 						apiVersion: "v1"
 						kind:       "ConfigMap"
-						metadata: {name: "kit-migrated", namespace: "vela-system"}
+						metadata: {name: "kit-migrated", namespace: context.addon.namespace}
 						data: from: context.addon.previousVersion.semver
 					}
 				}]

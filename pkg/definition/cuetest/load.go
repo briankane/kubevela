@@ -639,6 +639,7 @@ func (l *loader) addonCase(file, name string, v cue.Value, fileAttrs []cue.Attri
 		}
 	}
 	for field, into := range map[string]any{
+		"namespace":       &c.AddonUpgrade.Namespace,
 		"previousVersion": &c.AddonUpgrade.PreviousVersion,
 		"acknowledge":     &c.AddonUpgrade.Acknowledge,
 		"inUse":           &c.AddonUpgrade.InUse,
