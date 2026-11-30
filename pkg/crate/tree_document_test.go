@@ -203,6 +203,7 @@ metadata:
   name: w
   annotations:
     definition.oam.dev/description: A w.
+    definition.oam.dev/alias: W
     definition.oam.dev/redispatch-on-workflow-run: "true"
     cloud-resource/identifier: id
   labels:
@@ -229,10 +230,14 @@ spec:
 	meta := memberMeta(c.Lines["v1"].Definitions[0])
 	require.Equal(t, map[string]string{
 		"definition.oam.dev/description":                "A w.",
+		"definition.oam.dev/alias":                      "W",
 		"definition.oam.dev/redispatch-on-workflow-run": "true",
 		"cloud-resource/identifier":                     "id",
 	}, meta["annotations"])
 	require.Equal(t, map[string]string{"custom.definition.oam.dev/ui-hidden": "true", "type": "terraform"}, meta["labels"])
+	header, _, _ := unstructured.NestedMap(c.Lines["v1"].Definitions[0], "spec", "header")
+	require.Equal(t, "W", header["alias"], "the alias annotation is the header's alias, as a CUE definition's alias is")
+	require.NotContains(t, header["annotations"], "definition.oam.dev/alias")
 }
 
 // An object's numbers are kept as written: an integer past what a float

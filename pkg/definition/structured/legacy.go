@@ -292,8 +292,8 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 	} else {
 		header["labels"], header["annotations"] = userPrefixed(header["labels"]), userPrefixed(header["annotations"])
 	}
-	// The description is written as its annotation, which a header may set
-	// directly instead.
+	// The description and alias are written as their annotations, which a
+	// header may set directly instead.
 	annotations, _ := header["annotations"].(map[string]any)
 	desc, _ := header["description"].(string)
 	if a, ok := annotations[descriptionAnnotation].(string); ok && desc == "" {
@@ -301,6 +301,12 @@ func (c *legacyConverter) convert(headerExpr ast.Expr, tmpl *ast.StructLit) (*as
 		delete(annotations, descriptionAnnotation)
 	}
 	header["description"] = desc
+	if a, ok := annotations[aliasAnnotation].(string); ok {
+		if alias, _ := header["alias"].(string); alias == "" {
+			header["alias"] = a
+			delete(annotations, aliasAnnotation)
+		}
+	}
 	// A role that is not a program has its status as programs in the
 	// attributes, which convert on their own.
 	var status map[string]any
