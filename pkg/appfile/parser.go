@@ -295,10 +295,9 @@ func (p *Parser) parseWorkflowStepsForLegacyRevision(ctx context.Context, af *Ap
 		if _, found := af.RelatedWorkflowStepDefinitions[workflowStep.Type]; found {
 			continue
 		}
-		def := &v1beta1.WorkflowStepDefinition{}
-
-		if err := util.GetCapabilityDefinition(ctx, p.client, def, workflowStep.Type, af.app.Annotations); err != nil {
-			return errors.Wrapf(err, "failed to get workflow step definition %s", workflowStep.Type)
+		def, err := p.getWorkflowStepDefinition(ctx, workflowStep.Type, af.app.Annotations)
+		if err != nil {
+			return err
 		}
 		af.RelatedWorkflowStepDefinitions[workflowStep.Type] = def
 	}
@@ -586,12 +585,31 @@ func (p *Parser) fetchAndSetWorkflowStepDefinition(ctx context.Context, af *Appf
 	if _, found := af.RelatedWorkflowStepDefinitions[workflowStepType]; found {
 		return nil
 	}
-	def := &v1beta1.WorkflowStepDefinition{}
-	if err := util.GetCapabilityDefinition(ctx, p.client, def, workflowStepType, af.AppAnnotations); err != nil {
-		return errors.Wrapf(err, "failed to get workflow step definition %s", workflowStepType)
+	def, err := p.getWorkflowStepDefinition(ctx, workflowStepType, af.AppAnnotations)
+	if err != nil {
+		return err
 	}
 	af.RelatedWorkflowStepDefinitions[workflowStepType] = def
 	return nil
+}
+
+// getWorkflowStepDefinition reads the step definition a step type names,
+// resolving a crate reference as LoadTemplate does for other definitions.
+func (p *Parser) getWorkflowStepDefinition(ctx context.Context, stepType string, annotations map[string]string) (*v1beta1.WorkflowStepDefinition, error) {
+	resolved, err := ResolveCrateType(ctx, p.client, stepType, types.TypeWorkflowStep)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to get workflow step definition %s", stepType)
+	}
+	def := &v1beta1.WorkflowStepDefinition{}
+	if err := util.GetCapabilityDefinition(ctx, p.client, def, resolved, annotations); err != nil {
+		if kerrors.IsNotFound(err) {
+			if missing := missingCrateDefinition(ctx, p.client, stepType, types.TypeWorkflowStep); missing != nil {
+				err = missing
+			}
+		}
+		return nil, errors.Wrapf(err, "failed to get workflow step definition %s", stepType)
+	}
+	return def, nil
 }
 
 func (p *Parser) makeComponent(ctx context.Context, name, typ string, capType types.CapType, props *runtime.RawExtension, annotations map[string]string) (*Component, error) {
