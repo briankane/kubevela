@@ -96,26 +96,32 @@ func treeDefinitions(fsys fs.FS, dir string, warnings *[]string) ([]json.RawMess
 		if err != nil {
 			return nil, err
 		}
-		src, meta, err := legacySource(path.Join(dir, n), data)
+		raw, err := LegacyMember(path.Join(dir, n), data)
 		if err != nil {
 			return nil, fmt.Errorf("definition %s: %w", n, err)
-		}
-		var v2 string
-		if meta != nil {
-			v2, err = structured.FromLegacyObject(src, *meta)
-		} else {
-			v2, err = structured.FromLegacy(src)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("definition %s: %w", n, err)
-		}
-		raw, err := json.Marshal(v2)
-		if err != nil {
-			return nil, err
 		}
 		out = append(out, raw)
 	}
 	return out, nil
+}
+
+// LegacyMember is a legacy definition file, .cue or .yaml, converted to the
+// definition member it is in a document.
+func LegacyMember(file string, data []byte) (json.RawMessage, error) {
+	src, meta, err := legacySource(file, data)
+	if err != nil {
+		return nil, err
+	}
+	var v2 string
+	if meta != nil {
+		v2, err = structured.FromLegacyObject(src, *meta)
+	} else {
+		v2, err = structured.FromLegacy(src)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(v2)
 }
 
 // legacySource is a definition file as legacy CUE: a .cue file as it is, a

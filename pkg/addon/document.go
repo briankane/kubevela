@@ -48,12 +48,17 @@ import (
 //   - metadata: metadata.yaml's other keys, written as they are
 //   - application: the addon's CUE package, its parameter and its output
 //     Application, as fields written as a definition document writes a spec;
-//     parameter goes to parameter.cue and the rest to template.cue
+//     parameter, and what it reads, goes to parameter.cue, since the loader
+//     reads the addon's parameter schema from that file alone, and the rest
+//     to template.cue, or to template.yaml where yaml is set
+//   - components: CUE packages by name, each a component template the
+//     loader renders on its own, resources/<name>.cue
 //   - definitions: definition documents, each written as the object it
 //     installs as, definitions/<name>.yaml
 //   - resources: objects by name, resources/<name>.yaml
 //   - schemas: UI schemas by file name, schemas/<file>
-//   - files: any other file by its path in the addon, as written
+//   - files: any other file by its path in the addon, as written, and
+//     binaryFiles those that are not text
 //   - crates: crate documents, installed beside the application, their
 //     install parameters the addon's when the application has none
 type Document struct {
@@ -62,10 +67,12 @@ type Document struct {
 	Description string                     `json:"description,omitempty"`
 	Metadata    map[string]interface{}     `json:"metadata,omitempty"`
 	Application *Application               `json:"application,omitempty"`
+	Components  map[string]*Application    `json:"components,omitempty"`
 	Definitions []json.RawMessage          `json:"definitions,omitempty"`
 	Resources   map[string]json.RawMessage `json:"resources,omitempty"`
 	Schemas     map[string]string          `json:"schemas,omitempty"`
 	Files       map[string]string          `json:"files,omitempty"`
+	BinaryFiles map[string][]byte          `json:"binaryFiles,omitempty"`
 	Crates      []json.RawMessage          `json:"crates,omitempty"`
 }
 
@@ -74,6 +81,10 @@ type Document struct {
 type Application struct {
 	Imports []string        `json:"imports,omitempty"`
 	Fields  json.RawMessage `json:"fields"`
+	// YAML writes the output, which must be concrete, as template.yaml: the
+	// loader gives such an Application a topology for metadata's deployTo,
+	// and one from template.cue none.
+	YAML bool `json:"yaml,omitempty"`
 }
 
 // AddonCUEFileName is an addon document written in CUE: the same fields as
@@ -184,20 +195,36 @@ func documentFiles(doc *Document) (map[string][]byte, error) {
 		}
 	}
 
-	template, parameter := documentTemplate, ""
+	templateFile, template, parameter := AppTemplateCueFileName, documentTemplate, ""
 	if doc.Application != nil {
 		if template, parameter, err = applicationCUE(doc.Application); err != nil {
 			return nil, fmt.Errorf("application: %w", err)
+		}
+		if doc.Application.YAML {
+			templateFile = TemplateFileName
 		}
 	}
 	switch {
 	case parameter != "" && len(params) > 0:
 		return nil, fmt.Errorf("its parameters come from its application or its crates' install parameters, not both")
-	case parameter == "" && (len(params) > 0 || doc.Application == nil):
+	case parameter == "" && len(params) > 0:
 		parameter = parameterCUE(params)
 	}
-	if err := add(AppTemplateCueFileName, []byte(template)); err != nil {
-		return nil, err
+	// An addon with no template is the loader's own Application, which
+	// takes a topology for metadata's deployTo.
+	if doc.Application != nil || len(doc.Crates) > 0 {
+		if err := add(templateFile, []byte(template)); err != nil {
+			return nil, err
+		}
+	}
+	for _, name := range sortedKeys(doc.Components) {
+		src, err := packageCUE(doc.Components[name], "")
+		if err != nil {
+			return nil, fmt.Errorf("component %s: %w", name, err)
+		}
+		if err := add(filepath.Join(ResourcesDirName, name+".cue"), []byte(src)); err != nil {
+			return nil, err
+		}
 	}
 	if parameter != "" {
 		if err := add(GlobalParameterFileName, []byte(parameter)); err != nil {
@@ -238,6 +265,11 @@ func documentFiles(doc *Document) (map[string][]byte, error) {
 			return nil, err
 		}
 	}
+	for _, name := range sortedKeys(doc.BinaryFiles) {
+		if err := add(name, doc.BinaryFiles[name]); err != nil {
+			return nil, err
+		}
+	}
 	return files, nil
 }
 
@@ -259,54 +291,130 @@ func documentMetadata(doc *Document) ([]byte, error) {
 	return yaml.Marshal(meta)
 }
 
-// applicationCUE is an addon's package as template.cue and parameter.cue,
-// each importing only what it reads, since the addon loader refuses an
-// unused import.
+// applicationCUE is an addon's package as template.cue, or template.yaml,
+// and parameter.cue.
 func applicationCUE(app *Application) (template, parameter string, err error) {
-	src, err := structured.FieldsCUE(app.Fields)
+	f, err := fieldsFile(app.Fields)
 	if err != nil {
 		return "", "", err
 	}
-	f, err := parser.ParseFile(AppTemplateCueFileName, src, parser.ParseComments)
-	if err != nil {
-		return "", "", err
-	}
-	var params, rest []ast.Decl
+	params := parameterDecls(f.Decls)
+	var paramDecls, rest []ast.Decl
 	for _, d := range f.Decls {
-		if fld, ok := d.(*ast.Field); ok {
-			if l, _, _ := ast.LabelName(fld.Label); l == "parameter" {
-				params = append(params, d)
-				continue
-			}
+		if params[d] {
+			paramDecls = append(paramDecls, d)
+		} else {
+			rest = append(rest, d)
 		}
-		rest = append(rest, d)
 	}
-	file := func(decls []ast.Decl) (string, error) {
-		body, err := format.Node(&ast.File{Decls: decls})
-		if err != nil {
-			return "", err
-		}
-		var imports []string
-		for _, path := range app.Imports {
-			if regexp.MustCompile(`\b` + regexp.QuoteMeta(pathBase(path)) + `\.`).Match(body) {
-				imports = append(imports, strconv.Quote(path))
-			}
-		}
-		head := "package main\n\n"
-		if len(imports) > 0 {
-			head += "import (\n\t" + strings.Join(imports, "\n\t") + "\n)\n\n"
-		}
-		return head + string(body), nil
-	}
-	if template, err = file(rest); err != nil {
-		return "", "", err
-	}
-	if len(params) > 0 {
-		if parameter, err = file(params); err != nil {
+	if len(paramDecls) > 0 {
+		if parameter, err = declsCUE(app.Imports, paramDecls, "main"); err != nil {
 			return "", "", err
 		}
 	}
-	return template, parameter, nil
+	if app.YAML {
+		template, err = outputYAML(app.Imports, rest)
+	} else {
+		template, err = declsCUE(app.Imports, rest, "main")
+	}
+	return template, parameter, err
+}
+
+// packageCUE is a package as one file, with pkg its package clause, if any.
+func packageCUE(app *Application, pkg string) (string, error) {
+	f, err := fieldsFile(app.Fields)
+	if err != nil {
+		return "", err
+	}
+	return declsCUE(app.Imports, f.Decls, pkg)
+}
+
+func fieldsFile(fields json.RawMessage) (*ast.File, error) {
+	src, err := structured.FieldsCUE(fields)
+	if err != nil {
+		return nil, err
+	}
+	return parser.ParseFile(AppTemplateCueFileName, src, parser.ParseComments)
+}
+
+// parameterDecls are the parameter field and every top-level declaration it
+// reads, directly or through another.
+func parameterDecls(decls []ast.Decl) map[ast.Decl]bool {
+	byName := map[string]ast.Decl{}
+	for _, d := range decls {
+		if f, ok := d.(*ast.Field); ok {
+			if name, _, err := ast.LabelName(f.Label); err == nil {
+				byName[name] = d
+			}
+		}
+	}
+	out := map[ast.Decl]bool{}
+	var visit func(d ast.Decl)
+	visit = func(d ast.Decl) {
+		if d == nil || out[d] {
+			return
+		}
+		out[d] = true
+		ast.Walk(d, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && id.Name != "output" && id.Name != "outputs" {
+				visit(byName[id.Name])
+			}
+			return true
+		}, nil)
+	}
+	visit(byName["parameter"])
+	return out
+}
+
+// declsCUE is decls as a file, importing only what they read, since the
+// addon loader refuses an unused import.
+func declsCUE(imports []string, decls []ast.Decl, pkg string) (string, error) {
+	body, err := format.Node(&ast.File{Decls: decls})
+	if err != nil {
+		return "", err
+	}
+	var used []string
+	for _, path := range imports {
+		if regexp.MustCompile(`\b` + regexp.QuoteMeta(pathBase(path)) + `\.`).Match(body) {
+			used = append(used, strconv.Quote(path))
+		}
+	}
+	head := ""
+	if pkg != "" {
+		head = "package " + pkg + "\n\n"
+	}
+	if len(used) > 0 {
+		head += "import (\n\t" + strings.Join(used, "\n\t") + "\n)\n\n"
+	}
+	return head + string(body), nil
+}
+
+// outputYAML is the output field of decls, which must be its only field,
+// as YAML.
+func outputYAML(imports []string, decls []ast.Decl) (string, error) {
+	src, err := declsCUE(imports, decls, "")
+	if err != nil {
+		return "", err
+	}
+	v := cuecontext.New().CompileString(src)
+	if err := v.Validate(cue.Concrete(true)); err != nil {
+		return "", fmt.Errorf("a yaml application is concrete: %w", err)
+	}
+	it, err := v.Fields(cue.All())
+	if err != nil {
+		return "", err
+	}
+	for it.Next() {
+		if it.Selector().String() != "output" {
+			return "", fmt.Errorf("a yaml application has only its output and parameter, not %s", it.Selector())
+		}
+	}
+	bs, err := v.LookupPath(cue.ParsePath("output")).MarshalJSON()
+	if err != nil {
+		return "", err
+	}
+	out, err := yaml.JSONToYAML(bs)
+	return string(out), err
 }
 
 func pathBase(importPath string) string {
