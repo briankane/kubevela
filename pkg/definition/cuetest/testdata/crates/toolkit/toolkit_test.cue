@@ -119,3 +119,46 @@ import "vela/test"
 	lines: v3: true
 	expect: error: =~"crate toolkit has no line v3"
 }
+
+_workload: {apiVersion: "apps/v1", kind: "Deployment", metadata: name: "web"}
+
+"Form 3: a trait of line v2": test.#TraitRender & {
+	definition: "toolkit/v2/gadget"
+	workload:   _workload
+	parameter: tier: "gold"
+	expect: output: metadata: labels: {gadget: "v2", tier: "gold"}
+}
+
+"Form 3: the trait of the same name in line v1": test.#TraitRender & {
+	definition: "toolkit/v1/gadget"
+	workload:   _workload
+	expect: output: metadata: labels: gadget: "v1"
+}
+
+"Form 3: a trait attached to a component": test.#ComponentRender & {
+	definition: "../../traits/app"
+	parameter: image: "nginx"
+	traits: [{definition: "toolkit/v2/gadget"}]
+	expect: output: metadata: labels: {gadget: "v2", tier: "standard"}
+}
+
+"a file path still names a definition": test.#TraitRender & {
+	definition: "v1/definitions/gadget"
+	workload:   _workload
+	expect: output: metadata: labels: gadget: "v1"
+}
+
+"Form 3: a workflow step": test.#WorkflowStepExec & {
+	definition: "toolkit/v2/announce"
+	parameter: message: "hello"
+	expect: {
+		phase: "succeeded"
+		resources: [{apiVersion: "v1", kind: "ConfigMap", metadata: name: "announcement", data: message: "hello"}]
+	}
+}
+
+"Form 3: a source": test.#SourceExec & {
+	definition: "toolkit/v2/catalog"
+	context: appName: "shop"
+	expect: output: app: "shop"
+}

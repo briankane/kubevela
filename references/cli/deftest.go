@@ -75,7 +75,8 @@ func NewDefinitionTestCommand() *cobra.Command {
 			"reports for the rendered objects; #PolicyRender and #ApplicationPolicyRender render a policy; " +
 			"#AddonRender renders an addon as enabling it would; #CrateRender renders a crate as installing it would; #WorkflowStepExec runs a workflow step and " +
 			"#SourceExec resolves a source. A case's definition is the path of its .cue file, relative to the " +
-			"test file, with \".cue\" optional.\n\n" +
+			"test file, with \".cue\" optional; a test file in a crate, or in an addon with inline crates, can " +
+			"name one of their definitions as an Application does, <crate>/<line>/<name>.\n\n" +
 			"A case passes when its expectation subsumes the result. Label cases with @label(...) and select them with " +
 			"the Ginkgo-compatible --label-filter, --focus, --skip and --focus-file. A case marked @pending(reason) " +
 			"is not run, and is counted as pending; --check-pending runs it too, and fails it if it passes, since " +

@@ -18,6 +18,8 @@ package cuetest
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -65,4 +67,72 @@ func TestCrateCaseNeedsACrate(t *testing.T) {
 	suites, err := Load(dir)
 	require.NoError(t, err)
 	require.ErrorContains(t, suites[0].Err, `crate "missing": no _crate.cue in`)
+}
+
+func TestCrateForm3Cases(t *testing.T) {
+	testCluster(t)
+	s := loadOne(t, "testdata/crates/toolkit/toolkit_test.cue")
+	var run []*Case
+	for _, c := range s.Cases {
+		if c.Test != TestCrateRender {
+			run = append(run, c)
+		}
+	}
+	require.Len(t, run, 6)
+	for i, o := range s.Evaluate(run, RunOptions{}) {
+		require.Empty(t, o.Failures, run[i].Name)
+	}
+}
+
+func TestForm3ReferencesOutsideTheCrate(t *testing.T) {
+	for name, tc := range map[string]struct{ ref, test, want string }{
+		"another crate": {
+			ref: "other/v1/gadget", test: "#TraitRender & {workload: {}}",
+			want: "no definition other/v1/gadget: crate other is not installed",
+		},
+		"a line the crate does not have": {
+			ref: "toolkit/v3/gadget", test: "#TraitRender & {workload: {}}",
+			want: "no definition toolkit/v3/gadget: crate toolkit has no line v3 installed (installed: v1, v2)",
+		},
+		"a definition the line does not have": {
+			ref: "toolkit/v1/announce", test: "#WorkflowStepExec",
+			want: "no definition toolkit/v1/announce: line v1 of crate toolkit has no workflow step announce",
+		},
+		"a definition of another kind": {
+			ref: "toolkit/v2/catalog", test: "#TraitRender & {workload: {}}",
+			want: "no definition toolkit/v2/catalog: line v2 of crate toolkit has no trait catalog",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "toolkit")
+			require.NoError(t, os.CopyFS(dir, os.DirFS("testdata/crates/toolkit")))
+			require.NoError(t, os.Remove(filepath.Join(dir, "toolkit_test.cue")))
+			write(t, dir, "tests/ref_test.cue", "import \"vela/test\"\nx: test."+tc.test+" & {definition: \""+tc.ref+"\", expect: {}}")
+			suites, err := Load(filepath.Join(dir, "tests", "ref_test.cue"))
+			require.NoError(t, err)
+			require.ErrorContains(t, suites[0].Err, tc.want)
+		})
+	}
+}
+
+func TestForm3NeedsACrate(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "ref_test.cue", "import \"vela/test\"\nx: test.#TraitRender & {definition: \"toolkit/v1/gadget\", workload: {}, expect: {}}")
+	suites, err := Load(dir)
+	require.NoError(t, err)
+	require.ErrorContains(t, suites[0].Err, `definition "toolkit/v1/gadget": toolkit/v1/gadget.cue does not exist`)
+}
+
+func TestForm3InAnAddonNamesItsInlineCrates(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "kit")
+	require.NoError(t, os.CopyFS(dir, os.DirFS("testdata/addons/kit")))
+	write(t, dir, "tests/gadget_test.cue", `import "vela/test"
+"the inline crate's trait": test.#TraitRender & {
+	definition: "kit-inline/v2/gadget"
+	workload: {apiVersion: "v1", kind: "ConfigMap"}
+	expect: output: metadata: labels: gadget: "true"
+}
+`)
+	s := loadOne(t, filepath.Join(dir, "tests", "gadget_test.cue"))
+	require.Empty(t, s.Cases[0].Run())
 }

@@ -358,7 +358,8 @@ package test
 // _#trait attaches a trait to the component under test. Traits are
 // evaluated in order, each patching the workload the one before it left.
 _#trait: {
-	// definition is the path of the trait's .cue file, as for the component.
+	// definition is the path of the trait's .cue file, or its Form 3
+	// reference, as for the component.
 	definition: string
 	parameter?: {...}
 }
@@ -366,6 +367,9 @@ _#trait: {
 _#case: {
 	// definition is the path of the definition's .cue file, relative to the
 	// test file; ".cue" may be omitted, so "webservice" is webservice.cue beside it.
+	// Where no such file exists, a test file in a crate, or in an addon with
+	// inline crates, can name one of their definitions as an Application
+	// does, <crate>/<line>/<name>, such as "kit/v1/gadget".
 	definition: string
 	// context sets fields of the `context` the definition sees. The fields
 	// allowed, and their types, are those the context registry

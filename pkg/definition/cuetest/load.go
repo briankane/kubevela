@@ -41,6 +41,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/addon"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/crate"
 	cuedefinition "github.com/oam-dev/kubevela/pkg/cue/definition"
 	"github.com/oam-dev/kubevela/pkg/cue/definition/health"
 	"github.com/oam-dev/kubevela/pkg/definition"
@@ -201,7 +202,7 @@ func Load(path string) ([]*Suite, error) {
 	if len(files) == 0 && len(addons) == 0 {
 		return nil, fmt.Errorf("no *%s files under %s", utils.CUETestFileSuffix, path)
 	}
-	l := &loader{subjects: map[string]Subject{}}
+	l := &loader{subjects: map[string]Subject{}, crates: map[string]*crate.Crate{}}
 	var suites []*Suite
 	for _, f := range files {
 		s, err := l.suite(f)
@@ -347,8 +348,11 @@ func scenarioCase(file, dir string, pkg *addon.InstallPackage, name string) (*Ca
 }
 
 type loader struct {
-	// subjects caches loaded definitions by file.
+	// subjects caches loaded definitions by file, or by crate directory and
+	// Form 3 reference.
 	subjects map[string]Subject
+	// crates caches parsed crates by directory.
+	crates map[string]*crate.Crate
 }
 
 func testFiles(path string) ([]string, error) {
@@ -463,7 +467,7 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 	if err != nil {
 		return nil, fmt.Errorf("definition: %w", err)
 	}
-	subject, err := l.subject(file, ref)
+	subject, err := l.subject(file, ref, test.kind)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +673,7 @@ func (l *loader) attachedTraits(file string, v cue.Value) ([]TraitInput, error) 
 		if err != nil {
 			return nil, fmt.Errorf("traits[%d].definition: %w", i, err)
 		}
-		subject, err := l.subject(file, ref)
+		subject, err := l.subject(file, ref, KindTrait)
 		if err != nil {
 			return nil, fmt.Errorf("traits[%d].%w", i, err)
 		}
@@ -779,8 +783,10 @@ func isUpgradePass(name string) bool {
 }
 
 // subject loads the definition a case refers to: a path relative to its test
-// file, with ".cue" appended when omitted.
-func (l *loader) subject(testFile, ref string) (Subject, error) {
+// file, with ".cue" appended when omitted, or, where no such file exists, a
+// Form 3 reference, <crate>/<line>/<name>, to a definition of kind in the
+// crate the test file is in.
+func (l *loader) subject(testFile, ref string, kind Kind) (Subject, error) {
 	rel := ref
 	if !strings.HasSuffix(rel, ".cue") {
 		rel += ".cue"
@@ -790,6 +796,12 @@ func (l *loader) subject(testFile, ref string) (Subject, error) {
 		return s, nil
 	}
 	if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
+		if s, ok, err := l.crateSubject(testFile, ref, kind); ok || err != nil {
+			if err != nil {
+				return Subject{}, fmt.Errorf("definition %q: %w", ref, err)
+			}
+			return s, nil
+		}
 		return Subject{}, fmt.Errorf("definition %q: %s does not exist", ref, rel)
 	}
 	s, err := loadSubject(file)
@@ -800,8 +812,7 @@ func (l *loader) subject(testFile, ref string) (Subject, error) {
 	return s, nil
 }
 
-// loadSubject loads a definition through the controller's dry-run template
-// loader, so the template and status snippets are the ones it would use.
+// loadSubject loads a definition file.
 func loadSubject(file string) (Subject, error) {
 	//nolint:gosec // reading the test files the user named is the point
 	src, err := os.ReadFile(file)
@@ -812,6 +823,12 @@ func loadSubject(file string) (Subject, error) {
 	if err := def.FromCUEString(string(src), nil); err != nil {
 		return Subject{}, err
 	}
+	return subjectOf(&def)
+}
+
+// subjectOf loads a definition through the controller's dry-run template
+// loader, so the template and status snippets are the ones it would use.
+func subjectOf(def *definition.Definition) (Subject, error) {
 	name, kind := def.GetName(), Kind(def.GetType())
 	if kind == KindPolicy {
 		if scope, _, _ := unstructured.NestedString(def.Object, "spec", "scope"); scope == string(v1beta1.ApplicationScope) {

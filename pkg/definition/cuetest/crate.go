@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"cuelang.org/go/cue"
 
@@ -30,7 +32,9 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/addon"
 	"github.com/oam-dev/kubevela/pkg/crate"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	craterender "github.com/oam-dev/kubevela/pkg/crate/service"
+	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -286,4 +290,134 @@ func markCase(c *Case, v cue.Value, fileAttrs []cue.Attribute) error {
 		return err
 	}
 	return checkReferencedAttributes(c.Expect)
+}
+
+// crateSubject resolves a Form 3 reference, <crate>/<line>/<name>, to the
+// definition of kind that line ships, in the crate the test file is in or
+// among the inline crates of the addon it is in. It is not ok for any other
+// reference, or for a test file in neither. A reference naming no such
+// definition fails as an Application's would.
+func (l *loader) crateSubject(testFile, ref string, kind Kind) (Subject, bool, error) {
+	parts := strings.Split(ref, "/")
+	if len(parts) != 3 || parts[0] == "" || parts[0] == "." || parts[0] == ".." || parts[2] == "" || !naming.IsValidAPIVersion(parts[1]) {
+		return Subject{}, false, nil
+	}
+	crateName, line, name := parts[0], parts[1], parts[2]
+	dirs, err := enclosingCrates(filepath.Dir(testFile))
+	if err != nil || dirs == nil {
+		return Subject{}, false, err
+	}
+	var parsed *crate.Crate
+	var dir string
+	for _, d := range dirs {
+		c, err := l.crate(d)
+		if err != nil {
+			return Subject{}, true, err
+		}
+		if c.Name == crateName {
+			parsed, dir = c, d
+			break
+		}
+	}
+	if parsed == nil {
+		return Subject{}, true, fmt.Errorf("no definition %s: crate %s is not installed", ref, crateName)
+	}
+	key := dir + "#" + ref + "#" + string(kind)
+	if s, ok := l.subjects[key]; ok {
+		return s, true, nil
+	}
+	lineOf, ok := parsed.Lines[line]
+	if !ok {
+		return Subject{}, true, fmt.Errorf("no definition %s: crate %s has no line %s installed (installed: %s)",
+			ref, crateName, line, strings.Join(sortedKeys(parsed.Lines), ", "))
+	}
+	defKind := definitionKind(kind)
+	for _, d := range lineOf.Definitions {
+		u := unstructured.Unstructured{Object: d}
+		if u.GetName() != name || u.GetKind() != defKind {
+			continue
+		}
+		obj, err := toMap(d)
+		if err != nil {
+			return Subject{}, true, err
+		}
+		s, err := subjectOf(&definition.Definition{Unstructured: unstructured.Unstructured{Object: obj}})
+		if err != nil {
+			return Subject{}, true, fmt.Errorf("%s: %w", ref, err)
+		}
+		l.subjects[key] = s
+		return s, true, nil
+	}
+	return Subject{}, true, fmt.Errorf("no definition %s: line %s of crate %s has no %s %s", ref, line, crateName, capabilityWord(kind), name)
+}
+
+// crate parses the crate in dir, once.
+func (l *loader) crate(dir string) (*crate.Crate, error) {
+	if c, ok := l.crates[dir]; ok {
+		return c, nil
+	}
+	c, err := crate.ParseCrateDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("crate %s: %w", dir, err)
+	}
+	l.crates[dir] = c
+	return c, nil
+}
+
+// enclosingCrates are the crates a test file in dir can name: the crate dir
+// is in, else the inline crates of the addon it is in. Nil means it is in
+// neither.
+func enclosingCrates(dir string) ([]string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, CrateFileName)); err == nil {
+			return []string{dir}, nil
+		}
+		if _, err := os.Stat(filepath.Join(dir, addon.MetadataFileName)); err == nil {
+			return inlineCrateDirs(dir), nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return nil, nil
+		}
+		dir = parent
+	}
+}
+
+// inlineCrateDirs are the crates under an addon's crates/ folder.
+func inlineCrateDirs(addonDir string) []string {
+	entries, _ := os.ReadDir(filepath.Join(addonDir, addon.CratesDirName))
+	dirs := []string{}
+	for _, e := range entries {
+		d := filepath.Join(addonDir, addon.CratesDirName, e.Name())
+		if _, err := os.Stat(filepath.Join(d, CrateFileName)); e.IsDir() && err == nil {
+			dirs = append(dirs, d)
+		}
+	}
+	sort.Strings(dirs)
+	return dirs
+}
+
+// definitionKind is the object kind of a definition a case of kind tests.
+func definitionKind(kind Kind) string {
+	if kind == KindApplicationPolicy {
+		kind = KindPolicy
+	}
+	return definition.DefinitionTypeToKind[string(kind)]
+}
+
+// capabilityWord is how an Application's type errors name a definition of
+// kind.
+func capabilityWord(kind Kind) string {
+	switch kind {
+	case KindApplicationPolicy:
+		return string(KindPolicy)
+	case KindWorkflowStep:
+		return "workflow step"
+	default:
+		return string(kind)
+	}
 }
