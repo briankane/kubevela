@@ -199,6 +199,16 @@ func stdlibRead(imports []string, src string) ([]string, string, error) {
 }
 
 // helpersCUE is a document's helpers as file-level CUE.
+// FieldsCUE is a CUE file's fields, written as a document writes a spec, as
+// CUE: an object of fields, or CUE as a string.
+func FieldsCUE(raw json.RawMessage) (string, error) {
+	fields, _, err := stripOrigins(raw)
+	if err != nil {
+		return "", err
+	}
+	return helpersCUE(fields)
+}
+
 func helpersCUE(raw json.RawMessage) (string, error) {
 	var text string
 	if len(raw) == 0 || string(raw) == "null" {

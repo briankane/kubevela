@@ -367,6 +367,14 @@ func packageMember(crateName, apiVersion string, p PackageDocument) (map[string]
 	return obj, rt, nil
 }
 
+// DefinitionObject is the object a definition document installs as: a
+// v2alpha1 Definition for a role the engine renders, the legacy definition
+// otherwise. raw is a document as the SDKs publish one, or its CUE.
+func DefinitionObject(raw json.RawMessage) (map[string]interface{}, error) {
+	obj, _, err := definitionMember(raw, "", memberCompiler(nil))
+	return obj, err
+}
+
 // definitionMember reads one definition document and returns the object it
 // installs as, and its kind. A role the engine renders installs as a
 // v2alpha1 Definition; any other role (policy, source) as the legacy
