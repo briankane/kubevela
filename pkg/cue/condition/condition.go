@@ -70,8 +70,12 @@ type Scope struct {
 	// never import.
 	Imports []string
 	// Parameters, when set, is the parameter schema: every parameter path a
-	// condition reads must exist in it.
+	// condition reads must exist in it, and its defaults fill what the inputs
+	// leave out.
 	Parameters *cue.Value
+	// APIs, when set, are the declared system.apis names: a condition may read
+	// only system.apis.<name> for one of them.
+	APIs []string
 }
 
 // Inputs are the values a condition is evaluated with.
@@ -109,6 +113,8 @@ type Expression struct {
 	Source string
 	// paramPaths are the parameter paths it reads.
 	paramPaths [][]string
+	// params is the parameter schema, nil when the scope has none.
+	params *cue.Value
 }
 
 // ParseExpression parses src and checks what it reads against scope.
@@ -130,11 +136,17 @@ func newExpression(where string, expr ast.Expr, scope Scope) (*Expression, error
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
-	return &Expression{Where: where, Source: string(src), paramPaths: paths}, nil
+	return &Expression{Where: where, Source: string(src), paramPaths: paths, params: scope.Parameters}, nil
 }
 
-// Eval evaluates the expression. It is false when it reads an unset parameter.
+// Eval evaluates the expression over the parameters and their schema
+// defaults. It is false when it reads a parameter that is still unset.
 func (e *Expression) Eval(_ context.Context, in Inputs) (bool, error) {
+	params, err := withDefaults(e.params, in.Parameter)
+	if err != nil {
+		return false, &Error{Where: e.Where, Source: e.Source, Err: err}
+	}
+	in.Parameter = params
 	if unset(e.paramPaths, in.Parameter) {
 		return false, nil
 	}
@@ -154,6 +166,7 @@ type File struct {
 	src        string
 	imports    []string
 	paramPaths [][]string
+	params     *cue.Value
 }
 
 // ParseFile parses a CUE file deciding by field, and checks its imports and
@@ -187,13 +200,16 @@ func ParseFile(name, src, field string, scope Scope) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	return &File{Name: name, Field: field, src: src, imports: imports, paramPaths: paths}, nil
+	return &File{Name: name, Field: field, src: src, imports: imports, paramPaths: paths, params: scope.Parameters}, nil
 }
 
 // Eval evaluates the file and reports its field's value, and whether the file
 // sets the field at all. A file that imports needs compiler. The field is
 // false when the file reads an unset parameter.
 func (f *File) Eval(ctx context.Context, in Inputs, compiler Compiler) (value bool, present bool, err error) {
+	if in.Parameter, err = withDefaults(f.params, in.Parameter); err != nil {
+		return false, false, fmt.Errorf("%s: %w", f.Name, err)
+	}
 	inputs, err := inputsCUE(in)
 	if err != nil {
 		return false, false, err
@@ -235,6 +251,9 @@ type Entry struct {
 type Document struct {
 	Name    string
 	Entries []Entry
+	// Static is everything in the document outside its entries, such as
+	// system.apis declarations.
+	Static map[string]any
 }
 
 // ParseDocument reads every entry of a document, its fields and its
@@ -263,7 +282,55 @@ func ParseDocument(name, src string, scope Scope) (*Document, error) {
 	if walkErr != nil {
 		return nil, walkErr
 	}
+	src2, err := format.Node(&ast.File{Decls: staticDecls(f.Decls)})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	doc.Static = map[string]any{}
+	if err := cuecontext.New().CompileBytes(src2).Decode(&doc.Static); err != nil {
+		return nil, fmt.Errorf("%s: fields outside entries must be static: %w", name, err)
+	}
 	return doc, nil
+}
+
+// staticDecls is decls without its entries: a struct carrying `if` and a list
+// of structs are left out, and a struct left empty goes with them.
+func staticDecls(decls []ast.Decl) []ast.Decl {
+	var out []ast.Decl
+	for _, d := range decls {
+		fd, ok := d.(*ast.Field)
+		if !ok {
+			continue
+		}
+		switch v := fd.Value.(type) {
+		case *ast.StructLit:
+			if hasIf(v) {
+				continue
+			}
+			inner := staticDecls(v.Elts)
+			if len(inner) == 0 {
+				continue
+			}
+			out = append(out, &ast.Field{Label: fd.Label, Value: &ast.StructLit{Elts: inner}})
+		case *ast.ListLit:
+			if listOfStructs(v) {
+				continue
+			}
+			out = append(out, fd)
+		default:
+			out = append(out, fd)
+		}
+	}
+	return out
+}
+
+func listOfStructs(l *ast.ListLit) bool {
+	for _, el := range l.Elts {
+		if _, ok := el.(*ast.StructLit); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // Select returns the entries whose condition holds, in document order.
@@ -372,7 +439,7 @@ func checkReads(n ast.Node, scope Scope, importNames map[string]bool) ([][]strin
 	for _, r := range scope.Roots {
 		roots[r] = true
 	}
-	var paths [][]string
+	var paths, systemPaths [][]string
 	var err error
 	walkRefs(n, func(id *ast.Ident) {
 		if err != nil || id.Node != nil || predeclared[id.Name] || importNames[id.Name] {
@@ -381,11 +448,30 @@ func checkReads(n ast.Node, scope Scope, importNames map[string]bool) ([][]strin
 		if !roots[id.Name] {
 			err = fmt.Errorf("may read only %s; found %s", listOrNone(scope.Roots), id.Name)
 		}
-	}, func(path []string) {
-		paths = append(paths, path)
+	}, func(root string, path []string) {
+		switch root {
+		case RootParameter:
+			paths = append(paths, path)
+		case RootSystem:
+			systemPaths = append(systemPaths, path)
+		}
 	})
 	if err != nil {
 		return nil, err
+	}
+	if scope.APIs != nil {
+		apis := map[string]bool{}
+		for _, a := range scope.APIs {
+			apis[a] = true
+		}
+		for _, p := range systemPaths {
+			if len(p) < 2 || p[0] != "apis" {
+				return nil, fmt.Errorf("reads system.%s; only system.apis.<name> may be read", strings.Join(p, "."))
+			}
+			if !apis[p[1]] {
+				return nil, fmt.Errorf("reads system.apis.%s, which is not declared; declared: %s", p[1], listOrNone(scope.APIs))
+			}
+		}
 	}
 	if scope.Parameters != nil {
 		for _, p := range paths {
@@ -398,8 +484,8 @@ func checkReads(n ast.Node, scope Scope, importNames map[string]bool) ([][]strin
 }
 
 // walkRefs calls ref for every identifier used as a reference (not a label or
-// a selector) and param for every static parameter.<path> read.
-func walkRefs(n ast.Node, ref func(*ast.Ident), param func([]string)) {
+// a selector) and param for every static <root>.<path> read.
+func walkRefs(n ast.Node, ref func(*ast.Ident), param func(string, []string)) {
 	ast.Walk(n, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.Field:
@@ -412,8 +498,8 @@ func walkRefs(n ast.Node, ref func(*ast.Ident), param func([]string)) {
 		case *ast.SelectorExpr, *ast.IndexExpr:
 			if root, path := selectorPath(x.(ast.Expr)); root != nil {
 				ref(root)
-				if root.Name == RootParameter && len(path) > 0 {
-					param(path)
+				if len(path) > 0 {
+					param(root.Name, path)
 				}
 				return false
 			}
@@ -468,11 +554,60 @@ func declared(schema cue.Value, path []string) bool {
 			next = v.LookupPath(cue.MakePath(cue.Str(p).Optional()))
 		}
 		if !next.Exists() {
+			next = v.LookupPath(cue.MakePath(cue.AnyString))
+		}
+		if !next.Exists() {
 			return false
 		}
 		v = next
 	}
 	return true
+}
+
+// withDefaults returns values over the schema's defaults: every field the
+// values or a default make concrete. A value the schema refuses is an error.
+func withDefaults(schema *cue.Value, values map[string]any) (map[string]any, error) {
+	if schema == nil {
+		return values, nil
+	}
+	if values == nil {
+		values = map[string]any{}
+	}
+	u := schema.Unify(schema.Context().Encode(values))
+	if err := u.Validate(); err != nil {
+		return nil, fmt.Errorf("parameter: %w", err)
+	}
+	out, _ := concrete(u).(map[string]any)
+	if out == nil {
+		out = map[string]any{}
+	}
+	return out, nil
+}
+
+// concrete is v with its defaults taken, keeping only what is concrete.
+func concrete(v cue.Value) any {
+	d, _ := v.Default()
+	if d.IncompleteKind() == cue.StructKind {
+		out := map[string]any{}
+		it, err := d.Fields()
+		if err != nil {
+			return nil
+		}
+		for it.Next() {
+			if c := concrete(it.Value()); c != nil {
+				out[it.Selector().Unquoted()] = c
+			}
+		}
+		return out
+	}
+	if !d.IsConcrete() {
+		return nil
+	}
+	var x any
+	if err := d.Decode(&x); err != nil {
+		return nil
+	}
+	return x
 }
 
 func unset(paths [][]string, params map[string]any) bool {

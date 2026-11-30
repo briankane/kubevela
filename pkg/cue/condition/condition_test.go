@@ -248,3 +248,54 @@ type compilerFunc func(ctx context.Context, src string) (cue.Value, error)
 func (f compilerFunc) CompileString(ctx context.Context, src string) (cue.Value, error) {
 	return f(ctx, src)
 }
+
+func TestDefaultsFromTheSchemaApply(t *testing.T) {
+	c, err := ParseExpression("dependencies[0]", `parameter.installWith == "vela"`, addonScope(t))
+	require.NoError(t, err)
+	got, err := c.Eval(context.Background(), Inputs{Parameter: map[string]any{}})
+	require.NoError(t, err)
+	assert.True(t, got, "installWith defaults to vela in the schema")
+
+	_, err = c.Eval(context.Background(), Inputs{Parameter: map[string]any{"installWith": "helm"}})
+	require.Error(t, err, "a value the schema refuses is an error, not a quiet false")
+	assert.Contains(t, err.Error(), "dependencies[0]: if parameter.installWith == \"vela\": parameter")
+}
+
+func TestSystemAPINamesAreChecked(t *testing.T) {
+	scope := addonScope(t)
+	scope.APIs = []string{"gateway", "argocd"}
+	_, err := ParseExpression("dependencies[1]", `!system.apis.gatway`, scope)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "reads system.apis.gatway, which is not declared; declared: argocd, gateway")
+
+	_, err = ParseExpression("dependencies[1]", `system.cluster.version != ""`, scope)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "reads system.cluster.version; only system.apis.<name> may be read")
+
+	_, err = ParseExpression("dependencies[1]", `!system.apis.gateway`, scope)
+	require.NoError(t, err)
+}
+
+func TestMapParametersAreDeclaredByTheirPattern(t *testing.T) {
+	schema := cuecontext.New().CompileString(`labels: [string]: string`)
+	scope := Scope{Roots: []string{RootParameter}, Parameters: &schema}
+	c, err := ParseExpression("x", `parameter.labels.team == "a"`, scope)
+	require.NoError(t, err)
+	got, err := c.Eval(context.Background(), Inputs{Parameter: map[string]any{"labels": map[string]any{"team": "a"}}})
+	require.NoError(t, err)
+	assert.True(t, got)
+}
+
+func TestDocumentStatic(t *testing.T) {
+	doc, err := ParseDocument("metadata.cue", `
+system: {
+	apis: gateway: {group: "gateway.networking.k8s.io", kind: "Gateway"}
+	conditional: [{api: "gateway", if: parameter.llm == true}]
+}
+dependencies: [{name: "cert-manager"}]
+`, addonScope(t))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{
+		"system": map[string]any{"apis": map[string]any{"gateway": map[string]any{"group": "gateway.networking.k8s.io", "kind": "Gateway"}}},
+	}, doc.Static)
+}
