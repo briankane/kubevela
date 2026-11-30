@@ -1829,6 +1829,9 @@ func checkAddonVersionMeetRequired(ctx context.Context, require *SystemRequireme
 	if require == nil {
 		return nil
 	}
+	if err := checkFeatureGates(ctx, k8sClient, require.FeatureGates); err != nil {
+		return err
+	}
 
 	// if not semver version, bypass check cli/ux. eg: {branch name/git commit id/UNKNOWN}
 	if version2.IsOfficialKubeVelaVersion(version2.VelaVersion) {

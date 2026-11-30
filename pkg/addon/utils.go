@@ -469,6 +469,9 @@ func generateAnnotation(meta *Meta) map[string]string {
 		if len(meta.SystemRequirements.KubernetesVersion) != 0 {
 			res[kubernetesSystemRequirement] = meta.SystemRequirements.KubernetesVersion
 		}
+		if len(meta.SystemRequirements.FeatureGates) != 0 {
+			res[featureGatesSystemRequirement] = strings.Join(meta.SystemRequirements.FeatureGates, ",")
+		}
 	}
 	res[addonSystemRequirement] = meta.Name
 	return res
