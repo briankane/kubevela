@@ -38,7 +38,7 @@ import (
 	httpoption "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
-var urBoom = errors.New("boom")
+var errURBoom = errors.New("boom")
 
 // urClient builds a fake client over objs whose calls go through funcs.
 func urClient(funcs interceptor.Funcs, objs ...client.Object) client.Client {
@@ -48,7 +48,7 @@ func urClient(funcs interceptor.Funcs, objs ...client.Object) client.Client {
 // urFailApplicationList fails listing Applications and passes every other list through.
 func urFailApplicationList(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 	if _, ok := list.(*v1beta1.ApplicationList); ok {
-		return urBoom
+		return errURBoom
 	}
 	return c.List(ctx, list, opts...)
 }
@@ -60,10 +60,10 @@ func urOwnedDef(name string, labels, annotations map[string]string) *v1beta1.Com
 
 func TestPlanUpgradeReadError(t *testing.T) {
 	cli := urClient(interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
-		return urBoom
+		return errURBoom
 	}})
 	_, err := PlanUpgrade(context.Background(), cli, "addon-x", &Plan{}, []*unstructured.Unstructured{renderedDef("ComponentDefinition", "a")})
-	require.ErrorIs(t, err, urBoom)
+	require.ErrorIs(t, err, errURBoom)
 	assert.Contains(t, err.Error(), "read definition a")
 }
 
@@ -71,7 +71,7 @@ func TestPlanUpgradeListError(t *testing.T) {
 	cli := urClient(interceptor.Funcs{List: urFailApplicationList}, urOwnedDef("a", nil, nil))
 	plan := &Plan{Definitions: map[string]bool{"a": false}}
 	_, err := PlanUpgrade(context.Background(), cli, "addon-x", plan, []*unstructured.Unstructured{renderedDef("ComponentDefinition", "a")})
-	require.ErrorIs(t, err, urBoom)
+	require.ErrorIs(t, err, errURBoom)
 	assert.Contains(t, err.Error(), "list applications")
 }
 
@@ -94,10 +94,10 @@ func TestApplyUpgradeErrors(t *testing.T) {
 	ctx := context.Background()
 	t.Run("prune fails", func(t *testing.T) {
 		cli := urClient(interceptor.Funcs{Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error {
-			return urBoom
+			return errURBoom
 		}})
 		err := applyUpgrade(ctx, cli, "x@2", &UpgradePlan{Prune: []DefinitionRef{{Kind: "TraitDefinition", Name: "t"}}})
-		require.ErrorIs(t, err, urBoom)
+		require.ErrorIs(t, err, errURBoom)
 		assert.Contains(t, err.Error(), "prune TraitDefinition t")
 	})
 	t.Run("prune of a definition already gone", func(t *testing.T) {
@@ -115,10 +115,10 @@ func TestApplyUpgradeErrors(t *testing.T) {
 	})
 	t.Run("patch fails", func(t *testing.T) {
 		cli := urClient(interceptor.Funcs{Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
-			return urBoom
+			return errURBoom
 		}}, urOwnedDef("a", nil, nil))
 		err := applyUpgrade(ctx, cli, "x@2", &UpgradePlan{Deprecate: []DeprecatedDefinition{{DefinitionRef: DefinitionRef{Kind: "ComponentDefinition", Name: "a"}}}})
-		require.ErrorIs(t, err, urBoom)
+		require.ErrorIs(t, err, errURBoom)
 		assert.Contains(t, err.Error(), "mark ComponentDefinition a")
 	})
 }
@@ -171,17 +171,17 @@ func TestDefinitionUsersReadsEverySpecPlace(t *testing.T) {
 func TestDeprecatedDefinitionsOfErrors(t *testing.T) {
 	t.Run("listing definitions fails", func(t *testing.T) {
 		cli := urClient(interceptor.Funcs{List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
-			return urBoom
+			return errURBoom
 		}})
 		_, err := DeprecatedDefinitionsOf(context.Background(), cli, "addon-x")
-		require.ErrorIs(t, err, urBoom)
+		require.ErrorIs(t, err, errURBoom)
 		assert.Contains(t, err.Error(), "list ComponentDefinitions")
 	})
 	t.Run("listing applications fails", func(t *testing.T) {
 		cli := urClient(interceptor.Funcs{List: urFailApplicationList},
 			urOwnedDef("a", nil, map[string]string{oam.AnnotationAddonDeprecatedBy: "x@1"}))
 		_, err := DeprecatedDefinitionsOf(context.Background(), cli, "addon-x")
-		require.ErrorIs(t, err, urBoom)
+		require.ErrorIs(t, err, errURBoom)
 	})
 }
 
@@ -198,10 +198,10 @@ func TestDeprecatedInUse(t *testing.T) {
 	})
 	t.Run("reading fails", func(t *testing.T) {
 		cli := urClient(interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
-			return urBoom
+			return errURBoom
 		}})
 		_, err := DeprecatedInUse(ctx, cli, "addon-x", "x@2", plan, rendered)
-		require.ErrorIs(t, err, urBoom)
+		require.ErrorIs(t, err, errURBoom)
 	})
 	t.Run("only used definitions are kept, with the version that first deprecated them", func(t *testing.T) {
 		cli := urClient(interceptor.Funcs{},

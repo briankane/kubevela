@@ -184,11 +184,11 @@ func TestCheckUpgradeComparesTheDefault(t *testing.T) {
 func TestCheckUpgradeReadError(t *testing.T) {
 	cli := fake.NewClientBuilder().WithScheme(httpoption.Scheme).WithInterceptorFuncs(interceptor.Funcs{
 		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
-			return urBoom
+			return errURBoom
 		},
 	}).Build()
 	_, _, err := CheckUpgrade(context.Background(), cli, crossplanePackage(t, "3.0.0"), map[string]any{"version": "1.0.0"}, UpgradeInputs{ChartVersions: urNoCharts})
-	require.ErrorIs(t, err, urBoom)
+	require.ErrorIs(t, err, errURBoom)
 	assert.Contains(t, err.Error(), "read the installed addon crossplane")
 }
 
@@ -260,12 +260,12 @@ func TestCheckUpgradeAffectedApplicationsErrors(t *testing.T) {
 				if _, ok := obj.(*v1beta1.Application); ok {
 					return c.Get(ctx, key, obj, opts...)
 				}
-				return urBoom
+				return errURBoom
 			},
 		}).Build()
 		pkg := urBreakingPackage(t, []ElementFile{{Name: "old.yaml", Data: "apiVersion: core.oam.dev/v1beta1\nkind: ComponentDefinition\nmetadata:\n  name: old\n"}})
 		_, _, err := CheckUpgrade(context.Background(), cli, pkg, nil, UpgradeInputs{})
-		require.ErrorIs(t, err, urBoom)
+		require.ErrorIs(t, err, errURBoom)
 	})
 }
 
