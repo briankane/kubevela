@@ -160,5 +160,9 @@ _workload: {apiVersion: "apps/v1", kind: "Deployment", metadata: name: "web"}
 "Form 3: a source": test.#SourceExec & {
 	definition: "toolkit/v2/catalog"
 	context: appName: "shop"
-	expect: output: app: "shop"
+	expect: {
+		output: app: "shop"
+		// The cache key is the installed name's, as the controller keys it.
+		storage: key: =~"^toolkit-v2-catalog-"
+	}
 }

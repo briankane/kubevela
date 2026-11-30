@@ -286,3 +286,53 @@ func TestALineExampleIsChecked(t *testing.T) {
 		})
 	}
 }
+
+func TestForm3ResolvesToTheInstalledDefinition(t *testing.T) {
+	s := loadOne(t, "testdata/crates/toolkit/toolkit_test.cue")
+	subjects := map[string]Subject{}
+	for _, c := range s.Cases {
+		subjects[c.Name] = c.Subject
+	}
+	gadget := subjects["Form 3: a trait of line v2"]
+	require.Equal(t, "toolkit-v2-gadget", gadget.Name)
+	require.NotNil(t, gadget.Object)
+	require.Equal(t, "toolkit-v2-gadget", gadget.Object.GetName())
+	require.Equal(t, map[string]string{
+		"definition.oam.dev/crate":             "toolkit",
+		"definition.oam.dev/crate-api-version": "v2",
+		"definition.oam.dev/name":              "gadget",
+		"addons.oam.dev/name":                  "toolkit",
+	}, gadget.Object.GetLabels())
+	require.Equal(t, "toolkit-v2-gadget", gadget.Object.GetAnnotations()["definition.oam.dev/crate-full-name"])
+	catalog := subjects["Form 3: a source"]
+	require.Equal(t, "toolkit-v2-catalog", catalog.Name)
+	require.Contains(t, catalog.Template, `key: "toolkit-v2-catalog-`, "the source's cache key is re-keyed for its installed name")
+}
+
+func TestForm3TraitOutputsAreKeyedByTheInstalledName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "toolkit")
+	require.NoError(t, os.CopyFS(dir, os.DirFS("testdata/crates/toolkit")))
+	require.NoError(t, os.Remove(filepath.Join(dir, "toolkit_test.cue")))
+	write(t, dir, "v2/definitions/badge.cue", `badge: {
+	type: "trait"
+	attributes: appliesToWorkloads: ["*"]
+}
+template: {
+	outputs: badge: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name + "-badge"}
+	parameter: {}
+}
+`)
+	write(t, dir, "tests/badge_test.cue", `import "vela/test"
+"a trait's outputs are keyed by its installed name": test.#ComponentRender & {
+	definition: "../../traits/app"
+	parameter: image: "nginx"
+	traits: [{definition: "toolkit/v2/badge"}]
+	expect: traits: "toolkit-v2-badge": outputs: badge: metadata: name: "test-component-badge"
+}
+`)
+	src, err := os.ReadFile("testdata/traits/app.cue")
+	require.NoError(t, err)
+	write(t, filepath.Dir(dir), "traits/app.cue", string(src))
+	s := loadOne(t, filepath.Join(dir, "tests", "badge_test.cue"))
+	require.Empty(t, s.Cases[0].Run())
+}

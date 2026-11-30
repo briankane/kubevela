@@ -417,7 +417,9 @@ _#case: {
 	// test file; ".cue" may be omitted, so "webservice" is webservice.cue beside it.
 	// Where no such file exists, a test file in a crate, or in an addon with
 	// inline crates, can name one of their definitions as an Application
-	// does, <crate>/<line>/<name>, such as "kit/v1/gadget".
+	// does, <crate>/<line>/<name>, such as "kit/v1/gadget". It is tested as
+	// the crate install stamps it, under its installed name, kit-v1-gadget,
+	// which a trait's outputs are keyed by and a source's cache key carries.
 	definition: string
 	// context sets fields of the `context` the definition sees. The fields
 	// allowed, and their types, are those the context registry

@@ -79,7 +79,8 @@ func NewDefinitionTestCommand() *cobra.Command {
 			"#AddonRender renders an addon as enabling it would, and #CrateRender a crate as installing it would; " +
 			"#WorkflowStepExec runs a workflow step and #SourceExec resolves a source. A case's definition is the path of its .cue file, relative to the " +
 			"test file, with \".cue\" optional; a test file in a crate, or in an addon with inline crates, can " +
-			"name one of their definitions as an Application does, <crate>/<line>/<name>.\n\n" +
+			"name one of their definitions as an Application does, <crate>/<line>/<name>, tested as the crate " +
+			"install stamps it, under its installed name <crate>-<line>-<name>.\n\n" +
 			"Cases are also generated, with no test written for them, and counted in the summary: for each scenario " +
 			"of a conditional addon, that it holds under its example; for each line of a crate (a directory with a " +
 			"_crate.cue, an addon's inline crates among them), that it installs with every definition stamped with " +

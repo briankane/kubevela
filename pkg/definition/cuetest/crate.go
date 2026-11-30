@@ -299,8 +299,9 @@ func markCase(c *Case, v cue.Value, fileAttrs []cue.Attribute) error {
 }
 
 // crateSubject resolves a Form 3 reference, <crate>/<line>/<name>, to the
-// definition of kind that line ships, in the crate the test file is in or
-// among the inline crates of the addon it is in. It is not ok for any other
+// definition of kind that line ships as the crate install stamps it, under
+// its installed name, in the crate the test file is in or among the inline
+// crates of the addon it is in. It is not ok for any other
 // reference, or for a test file in neither. A reference naming no such
 // definition fails as an Application's would.
 func (l *loader) crateSubject(testFile, ref string, kind Kind) (Subject, bool, error) {
@@ -343,9 +344,13 @@ func (l *loader) crateSubject(testFile, ref string, kind Kind) (Subject, bool, e
 		if u.GetName() != name || u.GetKind() != defKind {
 			continue
 		}
-		obj, err := toMap(d)
+		installed, err := installedDefinitions(parsed)
 		if err != nil {
 			return Subject{}, true, err
+		}
+		obj, ok := installed[defKind][naming.DefinitionName(crateName, line, name)]
+		if !ok {
+			return Subject{}, true, fmt.Errorf("no definition %s: the crate install does not stamp it", ref)
 		}
 		s, err := subjectOf(&definition.Definition{Unstructured: unstructured.Unstructured{Object: obj}})
 		if err != nil {
@@ -355,6 +360,27 @@ func (l *loader) crateSubject(testFile, ref string, kind Kind) (Subject, bool, e
 		return s, true, nil
 	}
 	return Subject{}, true, fmt.Errorf("no definition %s: line %s of crate %s has no %s %s", ref, line, crateName, capabilityWord(kind), name)
+}
+
+// installedDefinitions are the definitions of every line of parsed as the
+// crate install stamps them, keyed by kind, then installed name.
+func installedDefinitions(parsed *crate.Crate) (map[string]map[string]map[string]any, error) {
+	all := *parsed
+	all.Condition, all.Disabled = nil, false
+	all.Lines = make(map[string]crate.Line, len(parsed.Lines))
+	for v, line := range parsed.Lines {
+		line.Enabled, line.Condition = true, nil
+		all.Lines[v] = line
+	}
+	app, err := craterender.RenderApplication(&all, "", nil)
+	if err != nil {
+		return nil, err
+	}
+	rendered, err := renderedCrate(parsed, app)
+	if err != nil {
+		return nil, err
+	}
+	return rendered.Definitions, nil
 }
 
 // crate parses the crate in dir, once.
