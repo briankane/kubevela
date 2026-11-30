@@ -1080,11 +1080,11 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 				}
 			}
 
-			// DEPRECATED only when an addon upgrade left one out while in use
-			showDeprecated := false
+			// LIFECYCLE only when one is deprecated or retired
+			showLifecycle := false
 			for _, def := range definitions {
-				if def.GetAnnotations()[oam.AnnotationAddonDeprecatedBy] != "" {
-					showDeprecated = true
+				if lifecycleOf(def) != "" {
+					showLifecycle = true
 					break
 				}
 			}
@@ -1100,8 +1100,8 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 			if showPending {
 				header = append(header, "PENDING")
 			}
-			if showDeprecated {
-				header = append(header, "DEPRECATED")
+			if showLifecycle {
+				header = append(header, "LIFECYCLE")
 			}
 			table.AddRow(append(header, "DESCRIPTION")...)
 
@@ -1134,12 +1134,8 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 					}
 					row = append(row, pending)
 				}
-				if showDeprecated {
-					deprecated := ""
-					if by := definition.GetAnnotations()[oam.AnnotationAddonDeprecatedBy]; by != "" {
-						deprecated = "left out by " + by
-					}
-					row = append(row, deprecated)
+				if showLifecycle {
+					row = append(row, lifecycleOf(definition))
 				}
 				table.AddRow(append(row, desc)...)
 			}
@@ -2378,4 +2374,22 @@ func replaceRestrictionsPlaceholder(s, name, kind string) string {
 	marker := fmt.Sprintf("  %s: '%s'\n", restrictionsField, HelmChartRestrictionsPlaceholder)
 	include := fmt.Sprintf("  #{{ include \"definitionRestrictions\" (dict \"name\" %q \"kind\" %q \"root\" $) }}\n", name, kind)
 	return strings.Replace(s, marker, include, 1)
+}
+
+// lifecycleOf describes a definition's deprecated or retired mark, or is
+// empty when it has neither.
+func lifecycleOf(def unstructured.Unstructured) string {
+	l := oam.LifecycleOf(def.GetLabels(), def.GetAnnotations())
+	switch {
+	case l.Retired:
+		return "retired"
+	case !l.Deprecated:
+		return ""
+	case l.By != "":
+		return "deprecated: left out by " + l.By
+	case l.Permitted:
+		return "deprecated, permitted"
+	default:
+		return "deprecated"
+	}
 }
