@@ -204,6 +204,53 @@ func TestDefinitionsV2Trait(t *testing.T) {
 	require.NotNil(t, af.ParsedComponents[0].Traits[0].FullTemplate.Definition, "the trait rendered by the 2.0 engine")
 }
 
+// A pod-disruptive Definitions 2.0 trait with an output stamps the pod
+// template with the restart hash, and is handed the workload's reference
+// where it asks, as its legacy twin is.
+func TestDefinitionsV2PodDisruptiveTrait(t *testing.T) {
+	src := `"settings": {
+	type: "trait"
+	attributes: {
+		podDisruptive:   true
+		workloadRefPath: "spec.workloadRef"
+	}
+}
+template: {
+	outputs: settings: {
+		apiVersion: "v1"
+		kind:       "ConfigMap"
+		metadata: name: context.name + "-settings"
+		data: mode:     parameter.mode
+	}
+	parameter: mode: string
+}
+`
+	legacyTrait := &definition.Definition{Unstructured: unstructured.Unstructured{}}
+	require.NoError(t, legacyTrait.FromCUEString(src, nil))
+	td := &v1beta1.TraitDefinition{}
+	require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(legacyTrait.Object, td))
+	td.SetNamespace(oam.SystemDefinitionNamespace)
+	v2src, err := structured.FromLegacy(src)
+	require.NoError(t, err)
+	app := `{
+		"apiVersion": "core.oam.dev/v1beta1", "kind": "Application",
+		"metadata": {"name": "shop", "namespace": "default"},
+		"spec": {"components": [{
+			"name": "web", "type": "webservice",
+			"properties": {"image": "nginx:1.27"},
+			"traits": [{"type": "settings", "properties": {"mode": "prod"}}]
+		}]}}`
+	web := legacyDefinition(t, "component/webservice.cue", &v1beta1.ComponentDefinition{})
+	_, legacy := renderApp(t, app, web, td)
+	af, v2 := renderApp(t, app, web, readDefinition(t, v2src, "settings"))
+	require.NotNil(t, af.ParsedComponents[0].Traits[0].FullTemplate.Definition, "the trait rendered by the 2.0 engine")
+	hash, _, _ := unstructured.NestedString(legacy[0], "spec", "template", "metadata", "annotations", "app.oam.dev/trait-restart-hash-settings")
+	require.NotEmpty(t, hash, "the legacy trait stamps the pod template")
+	ref, _, _ := unstructured.NestedString(legacy[1], "spec", "workloadRef", "name")
+	require.Equal(t, "web", ref, "the legacy trait is handed the workload")
+	require.Equal(t, legacy, v2)
+}
+
 // webParams are web-service's parameters, typed.
 type webParams struct {
 	Image    sdk.Param[string]

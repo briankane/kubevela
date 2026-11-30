@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/component"
@@ -710,6 +711,12 @@ func setComponentDefinitions(af *Appfile, comps []*Component) {
 				if strings.Contains(t.Reference, "@") {
 					af.RelatedTraitDefinitions[t.Reference] = td.DeepCopy()
 				}
+			}
+			if d := t.FullTemplate.Definition; d != nil && t.FullTemplate.TraitDefinition == nil {
+				if af.RelatedV2Traits == nil {
+					af.RelatedV2Traits = map[string]*v2alpha1.Definition{}
+				}
+				af.RelatedV2Traits[d.Name] = d
 			}
 			for name, ancestor := range t.FullTemplate.AncestorTraitDefinitions {
 				af.RelatedTraitDefinitions[name] = ancestor.DeepCopy()

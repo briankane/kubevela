@@ -54,6 +54,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/component"
@@ -233,6 +234,9 @@ type Appfile struct {
 	RelatedComponentDefinitions    map[string]*v1beta1.ComponentDefinition
 	RelatedWorkflowStepDefinitions map[string]*v1beta1.WorkflowStepDefinition
 	RelatedSourceDefinitions       map[string]*v1beta1.SourceDefinition
+	// RelatedV2Traits are the Definitions 2.0 traits the components use, by
+	// name. A revision records each as a TraitDefinition instead.
+	RelatedV2Traits map[string]*v2alpha1.Definition
 
 	Policies   []v1beta1.AppPolicy
 	Sources    []v1beta1.ApplicationSource
@@ -511,15 +515,15 @@ func (af *Appfile) propagatePodDisruptiveHash(workload *unstructured.Unstructure
 	lookupType := traitType
 	if strings.Contains(lookupType, "-") {
 		splitName := lookupType[0:strings.LastIndex(lookupType, "-")]
-		if _, ok := af.RelatedTraitDefinitions[splitName]; ok {
+		if af.hasTrait(splitName) {
 			lookupType = splitName
 		}
 	}
-	traitDef, ok := af.RelatedTraitDefinitions[lookupType]
-	if !ok {
-		return errors.Errorf("TraitDefinition %s not found in appfile", lookupType)
+	traitSpec, err := af.traitSpec(lookupType)
+	if err != nil {
+		return err
 	}
-	if !traitDef.Spec.PodDisruptive {
+	if !traitSpec.PodDisruptive {
 		return nil
 	}
 
@@ -754,16 +758,15 @@ func (af *Appfile) setWorkloadRefToTrait(wlRef corev1.ObjectReference, trait *un
 	}
 	if strings.Contains(traitType, "-") {
 		splitName := traitType[0:strings.LastIndex(traitType, "-")]
-		_, ok := af.RelatedTraitDefinitions[splitName]
-		if ok {
+		if af.hasTrait(splitName) {
 			traitType = splitName
 		}
 	}
-	traitDef, ok := af.RelatedTraitDefinitions[traitType]
-	if !ok {
-		return errors.Errorf("TraitDefinition %s not found in appfile", traitType)
+	traitSpec, err := af.traitSpec(traitType)
+	if err != nil {
+		return err
 	}
-	workloadRefPath := traitDef.Spec.WorkloadRefPath
+	workloadRefPath := traitSpec.WorkloadRefPath
 	// only add workload reference to the trait if it asks for it
 	if len(workloadRefPath) != 0 {
 		tmpWLRef := corev1.ObjectReference{
@@ -776,6 +779,36 @@ func (af *Appfile) setWorkloadRefToTrait(wlRef corev1.ObjectReference, trait *un
 		}
 	}
 	return nil
+}
+
+// hasTrait is whether the appfile holds a trait definition of that name.
+func (af *Appfile) hasTrait(name string) bool {
+	if _, ok := af.RelatedTraitDefinitions[name]; ok {
+		return true
+	}
+	_, ok := af.RelatedV2Traits[name]
+	return ok
+}
+
+// traitSpec is the spec of the named trait definition: a legacy one's, or
+// a Definitions 2.0 trait's header attributes read as one.
+func (af *Appfile) traitSpec(name string) (v1beta1.TraitDefinitionSpec, error) {
+	if td, ok := af.RelatedTraitDefinitions[name]; ok {
+		return td.Spec, nil
+	}
+	d, ok := af.RelatedV2Traits[name]
+	if !ok {
+		return v1beta1.TraitDefinitionSpec{}, errors.Errorf("TraitDefinition %s not found in appfile", name)
+	}
+	var header struct {
+		Attributes v1beta1.TraitDefinitionSpec `json:"attributes"`
+	}
+	if d.Spec.Header != nil {
+		if err := json.Unmarshal(d.Spec.Header.Raw, &header); err != nil {
+			return v1beta1.TraitDefinitionSpec{}, errors.Wrapf(err, "definition %s header", name)
+		}
+	}
+	return header.Attributes, nil
 }
 
 // IsNotFoundInAppFile check if the target error is `not found in appfile`
