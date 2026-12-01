@@ -501,8 +501,8 @@ spec:
 
   # retention governs the Operation record itself, not the resources it creates.
   retention:
-    ttlAfterFinished: 1h
-    onFailure: Retain
+    ttlSecondsAfterFinished: 3600
+    onFailure: Retain     # the default; or Delete
 
 ```
 
@@ -557,7 +557,7 @@ flowchart TB
     TERM -->|no| RUN
     TERM -->|failed| RETRY["restart (no parameter re-resolution)"]
     RETRY --> CTX
-    TERM -->|yes| GC["retention.ttlAfterFinished, then collected"]
+    TERM -->|yes| GC["retention.ttlSecondsAfterFinished, then collected"]
     GC --> FIN([finalizer clears once children are gone])
 ```
 
@@ -1254,7 +1254,7 @@ The loop, with no polling anywhere:
 
 **Child creation must be idempotent.** The step re-executes on every reconcile while waiting, so child names are derived deterministically from the parent, the component and the cluster, and a create on the second pass is a no-op rather than a duplicate.
 
-**Terminal children are snapshotted, not just referenced.** Children have their own `retention.ttlAfterFinished`, so a parent that only re-derived from a live list would watch its own record hollow out as children are collected. Once a child is terminal its name, template, component, cluster, phase and message are written into the parent's status and kept; only non-terminal children are re-read live.
+**Terminal children are snapshotted, not just referenced.** Children have their own `retention.ttlSecondsAfterFinished`, so a parent that only re-derived from a live list would watch its own record hollow out as children are collected. Once a child is terminal its name, template, component, cluster, phase and message are written into the parent's status and kept; only non-terminal children are re-read live.
 
 **Recursion must be bounded.** A template that dispatches itself, directly or through a cycle, spawns without limit. Admission catches static self-reference, but `template:` may come from a parameter, so enforcement is a depth counter carried on the child's labels alongside its parent reference, with a configurable cap. The child fails; the parent does not.
 
@@ -1452,7 +1452,7 @@ spec:
   parameters:
     retentionDays: 90
   retention:
-    ttlAfterFinished: 24h
+    ttlSecondsAfterFinished: 86400
     onFailure: Retain
 ```
 
@@ -1613,7 +1613,7 @@ $ vela op resume dr-failover-payments-20260806-c41d
 
 ### What a long pause actually means
 
-**The record stays open, and retention does not touch it.** `retention.ttlAfterFinished` applies to finished operations. A suspended one has not finished, so nothing collects it, and `vela op list` shows an operation mid-flight rather than an absence.
+**The record stays open, and retention does not touch it.** `retention.ttlSecondsAfterFinished` applies to finished operations. A suspended one has not finished, so nothing collects it, however long it waits, and `vela op list` shows an operation mid-flight rather than an absence.
 
 **Editing the template changes nothing.** `status.template` was [snapshotted at creation](#the-template-is-snapshotted-not-referenced), so a week of ordinary work on `dr-failover` does not alter the run that is waiting. The failback that executes is the failback that was reviewed when the failover started.
 
@@ -1854,7 +1854,7 @@ Every `Operation` has `workflows[]` with one or more entries, so a single-cluste
 
 The list is named for what it holds. Each entry has a phase, steps and children, which is a workflow execution; the cluster is one of its attributes. Naming it `clusters[]` would name the discriminator instead of the object, and would then have to explain why a cluster has steps.
 
-`spec.retention` governs this record: `ttlAfterFinished` deletes it after a delay, and `onFailure: Retain` overrides the TTL for failed runs so a failure is always available for diagnosis.
+`spec.retention` governs this record, not the resources the operation created. `ttlSecondsAfterFinished` deletes it that many seconds after it finishes, an integer in the same unit as a Job's; an `Operation` that sets none gets the cluster default, which a controller flag sets. `onFailure` says what the TTL does to a failed run: `Retain`, the default, keeps it past the TTL so a failure is always available for diagnosis, and `Delete` lets the TTL collect it like any other. A suspended operation has not finished, so neither applies and it is never collected.
 
 ## CLI
 
