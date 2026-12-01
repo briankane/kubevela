@@ -83,47 +83,14 @@ func DecompileCrate(doc []byte, bindings Bindings, layout CrateLayout) (*CrateCo
 		return nil, err
 	}
 	out := &CrateCode{Name: d.Crate, Files: map[string]string{}}
-	member := func(raw json.RawMessage, base string) (crateMember, error) {
-		code, err := decompileMember(raw, bindings, base)
-		if err != nil {
-			return crateMember{}, fmt.Errorf("%s: %w", base, err)
-		}
-		out.Raw = append(out.Raw, code.Raw...)
-		return crateMember{base, code}, nil
+	c, raw, err := newCrateProgram(d, bindings, "")
+	if err != nil {
+		return nil, err
 	}
-	c := crateProgram{doc: d, lines: make([]crateLine, len(d.Lines))}
-	if len(d.Install) > 0 {
-		m, err := member(d.Install, "install")
-		if err != nil {
-			return nil, err
-		}
-		c.install = &m
-	}
-	for i, l := range d.Lines {
-		cl := &c.lines[i]
-		if len(l.When) > 0 {
-			m, err := member(l.When, l.APIVersion+"-enabled")
-			if err != nil {
-				return nil, err
-			}
-			cl.when = &m
-		}
-		for _, raw := range l.Definitions {
-			name, err := memberName(raw)
-			if err != nil {
-				return nil, err
-			}
-			m, err := member(raw, l.APIVersion+"-"+name)
-			if err != nil {
-				return nil, err
-			}
-			cl.defs = append(cl.defs, m)
-		}
-	}
+	out.Raw = raw
 	for _, m := range c.members() {
 		writeMember(out.Files, m, layout)
 	}
-	var err error
 	if out.Files["go/crate.go"], err = c.goCode(); err != nil {
 		return nil, err
 	}
@@ -141,6 +108,56 @@ func DecompileCrate(doc []byte, bindings Bindings, layout CrateLayout) (*CrateCo
 		return nil, err
 	}
 	return out, nil
+}
+
+// newCrateProgram is a crate document with its members' code, each member
+// named for prefix, its line and its name: an addon prefixes its crates'
+// members with the crate's name so two crates' members never share one. raw
+// are the parts written through the SDKs' raw escape.
+func newCrateProgram(d crateDoc, bindings Bindings, prefix string) (crateProgram, []string, error) {
+	var raw []string
+	if prefix != "" {
+		prefix += "-"
+	}
+	member := func(doc json.RawMessage, base string) (crateMember, error) {
+		base = prefix + base
+		code, err := decompileMember(doc, bindings, base)
+		if err != nil {
+			return crateMember{}, fmt.Errorf("%s: %w", base, err)
+		}
+		raw = append(raw, code.Raw...)
+		return crateMember{base, code}, nil
+	}
+	c := crateProgram{doc: d, lines: make([]crateLine, len(d.Lines))}
+	if len(d.Install) > 0 {
+		m, err := member(d.Install, "install")
+		if err != nil {
+			return c, nil, err
+		}
+		c.install = &m
+	}
+	for i, l := range d.Lines {
+		cl := &c.lines[i]
+		if len(l.When) > 0 {
+			m, err := member(l.When, l.APIVersion+"-enabled")
+			if err != nil {
+				return c, nil, err
+			}
+			cl.when = &m
+		}
+		for _, doc := range l.Definitions {
+			name, err := memberName(doc)
+			if err != nil {
+				return c, nil, err
+			}
+			m, err := member(doc, l.APIVersion+"-"+name)
+			if err != nil {
+				return c, nil, err
+			}
+			cl.defs = append(cl.defs, m)
+		}
+	}
+	return c, raw, nil
 }
 
 // decompileMember is a member's code in every SDK, its functions named for
@@ -312,62 +329,206 @@ func sortedFiles(files map[string]string) []string {
 	return names
 }
 
+// crateLangOf is how the language named writes a crate's own calls and data:
+// go, ts, py, kt or rs.
+func crateLangOf(name string) crateLang {
+	switch name {
+	case "go":
+		return crateLang{
+			call: func(fn string, args ...string) string {
+				return strings.ToUpper(fn[:1]) + fn[1:] + "(" + strings.Join(args, ", ") + ")"
+			},
+			str:   strconv.Quote,
+			tbool: strconv.FormatBool,
+			fn:    func(m crateMember) string { return m.code.GoFunc + "()" },
+			data:  goData,
+			pkg: func(files map[string]string, ind string) string {
+				var b strings.Builder
+				b.WriteString("map[string]string{\n")
+				for _, n := range sortedFiles(files) {
+					b.WriteString(ind + "\t" + strconv.Quote(n) + ": " + strconv.Quote(files[n]) + ",\n")
+				}
+				return b.String() + ind + "}"
+			},
+		}
+	case "ts":
+		return crateLang{
+			call:  func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
+			str:   jsString,
+			tbool: strconv.FormatBool,
+			fn:    func(m crateMember) string { return tsName(m.base) },
+			data:  tsData,
+			pkg: func(files map[string]string, ind string) string {
+				var b strings.Builder
+				b.WriteString("{\n")
+				for _, n := range sortedFiles(files) {
+					b.WriteString(ind + "\t" + jsString(n) + ": " + jsString(files[n]) + ",\n")
+				}
+				return b.String() + ind + "}"
+			},
+		}
+	case "py":
+		return crateLang{
+			call: func(fn string, args ...string) string {
+				return pySnake(fn) + "(" + strings.Join(args, ", ") + ")"
+			},
+			str: jsString,
+			tbool: func(on bool) string {
+				if on {
+					return "True"
+				}
+				return "False"
+			},
+			fn:   func(m crateMember) string { return rsSnake(m.base) },
+			data: pyData,
+			pkg: func(files map[string]string, ind string) string {
+				var b strings.Builder
+				b.WriteString("{\n")
+				for _, n := range sortedFiles(files) {
+					b.WriteString(ind + "    " + jsString(n) + ": " + jsString(files[n]) + ",\n")
+				}
+				return b.String() + ind + "}"
+			},
+		}
+	case "kt":
+		return crateLang{
+			call: func(fn string, args ...string) string {
+				if fn == "package" {
+					fn = "pkg"
+				}
+				return fn + "(" + strings.Join(args, ", ") + ")"
+			},
+			str:   ktString,
+			tbool: strconv.FormatBool,
+			fn:    func(m crateMember) string { return m.code.KtFunc + "()" },
+			data:  ktData,
+			pkg: func(files map[string]string, ind string) string {
+				var b strings.Builder
+				b.WriteString("mapOf(\n")
+				for _, n := range sortedFiles(files) {
+					b.WriteString(ind + "\t" + ktString(n) + " to " + ktString(files[n]) + ",\n")
+				}
+				return b.String() + ind + ")"
+			},
+		}
+	default:
+		return crateLang{
+			call:  func(fn string, args ...string) string { return rsSnake(fn) + "(" + strings.Join(args, ", ") + ")" },
+			str:   rsString,
+			tbool: strconv.FormatBool,
+			fn:    func(m crateMember) string { return rsSnake(m.base) + "::" + m.code.RsFunc + "()" },
+			data:  rsData,
+			pkg: func(files map[string]string, ind string) string {
+				var b strings.Builder
+				b.WriteString("&[\n")
+				for _, n := range sortedFiles(files) {
+					b.WriteString(ind + "\t(" + rsString(n) + ", " + rsString(files[n]) + "),\n")
+				}
+				return b.String() + ind + "]"
+			},
+		}
+	}
+}
+
+// block is the statements that build the crate in c, in the language named,
+// each indented by ind.
+func (c crateProgram) block(lang, ind string) (string, error) {
+	l := crateLangOf(lang)
+	end, step := "", "\t"
+	switch lang {
+	case "ts", "rs":
+		end = ";"
+	case "py":
+		step = "    "
+	}
+	var b strings.Builder
+	args := []string{l.str(c.doc.Crate), l.str(c.doc.Version)}
+	if c.doc.Description != "" || lang == "rs" {
+		args = append(args, l.str(c.doc.Description))
+	}
+	switch lang {
+	case "go":
+		fields := []string{"Name: " + strconv.Quote(c.doc.Crate), "Version: " + strconv.Quote(c.doc.Version)}
+		if c.doc.Description != "" {
+			fields = append(fields, "Description: "+strconv.Quote(c.doc.Description))
+		}
+		if c.doc.Placement != "" {
+			fields = append(fields, "Placement: "+strconv.Quote(c.doc.Placement))
+		}
+		b.WriteString(ind + "c := &sdk.Crate{" + strings.Join(fields, ", ") + "}\n")
+	case "ts":
+		b.WriteString(ind + "const c = new Crate(" + strings.Join(args, ", ") + ");\n")
+	case "py":
+		b.WriteString(ind + "c = Crate(" + strings.Join(args, ", ") + ")\n")
+	case "kt":
+		b.WriteString(ind + "val c = Crate(" + strings.Join(args, ", ") + ")\n")
+	default:
+		b.WriteString(ind + "let mut c = Crate::new(" + strings.Join(args, ", ") + ");\n")
+	}
+	if c.doc.Placement != "" && lang != "go" {
+		b.WriteString(ind + "c.placement(" + l.str(c.doc.Placement) + ")" + end + "\n")
+	}
+	if c.install != nil {
+		b.WriteString(ind + "c." + l.call("install", l.fn(*c.install)) + end + "\n")
+	}
+	aux, err := c.auxiliary(l, ind)
+	if err != nil {
+		return "", err
+	}
+	for _, a := range aux {
+		b.WriteString(ind + "c." + l.call("resource", a) + end + "\n")
+	}
+	for i, dl := range c.doc.Lines {
+		calls, err := c.chain(l, i, ind+step)
+		if err != nil {
+			return "", err
+		}
+		open, sep, close := "c."+l.call("line", l.str(dl.APIVersion)), "\n"+ind+step+".", end+"\n"
+		switch lang {
+		case "go":
+			sep = ".\n" + ind + step
+		case "py":
+			open, close = "("+open, ")\n"
+		}
+		b.WriteString(ind + open)
+		for _, call := range calls {
+			b.WriteString(sep + call)
+		}
+		b.WriteString(close)
+	}
+	return b.String(), nil
+}
+
+// imports are the lines that bring the crate's members into a program in
+// the language named; Go and Kotlin members share the program's package.
+func (c crateProgram) imports(lang string) string {
+	var b strings.Builder
+	for _, m := range c.members() {
+		switch lang {
+		case "ts":
+			b.WriteString("import { " + tsName(m.base) + " } from " + jsString("./"+m.base) + ";\n")
+		case "py":
+			b.WriteString("from " + rsSnake(m.base) + " import " + rsSnake(m.base) + "\n")
+		case "rs":
+			b.WriteString("#[path = " + strconv.Quote(rsSnake(m.base)+".rs") + "]\nmod " + rsSnake(m.base) + ";\n")
+		}
+	}
+	return b.String()
+}
+
 // ---- Go
 
 func (c crateProgram) goCode() (string, error) {
-	l := crateLang{
-		call: func(fn string, args ...string) string {
-			return strings.ToUpper(fn[:1]) + fn[1:] + "(" + strings.Join(args, ", ") + ")"
-		},
-		str:   strconv.Quote,
-		tbool: strconv.FormatBool,
-		fn:    func(m crateMember) string { return m.code.GoFunc + "()" },
-		data:  goData,
-		pkg: func(files map[string]string, ind string) string {
-			var b strings.Builder
-			b.WriteString("map[string]string{\n")
-			for _, n := range sortedFiles(files) {
-				b.WriteString(ind + "\t" + strconv.Quote(n) + ": " + strconv.Quote(files[n]) + ",\n")
-			}
-			return b.String() + ind + "}"
-		},
+	block, err := c.block("go", "\t")
+	if err != nil {
+		return "", err
 	}
 	var b strings.Builder
 	b.WriteString("// Code generated by structured.DecompileCrate. DO NOT EDIT.\n\n")
 	b.WriteString("// Command " + c.doc.Crate + " is the " + c.doc.Crate + " crate written with the Go SDK. It prints\n// the crate document.\npackage main\n\n")
 	b.WriteString("import (\n\t\"fmt\"\n\t\"os\"\n\n\t\"" + sdkImport + "\"\n)\n\n")
 	b.WriteString("func main() {\n\tdoc, err := crate().Publish()\n\tif err != nil {\n\t\tfmt.Fprintln(os.Stderr, err)\n\t\tos.Exit(1)\n\t}\n\tfmt.Print(string(doc))\n}\n\n")
-	b.WriteString("// crate is the " + c.doc.Crate + " crate.\nfunc crate() *sdk.Crate {\n")
-	fields := []string{"Name: " + strconv.Quote(c.doc.Crate), "Version: " + strconv.Quote(c.doc.Version)}
-	if c.doc.Description != "" {
-		fields = append(fields, "Description: "+strconv.Quote(c.doc.Description))
-	}
-	if c.doc.Placement != "" {
-		fields = append(fields, "Placement: "+strconv.Quote(c.doc.Placement))
-	}
-	b.WriteString("\tc := &sdk.Crate{" + strings.Join(fields, ", ") + "}\n")
-	if c.install != nil {
-		b.WriteString("\tc.Install(" + l.fn(*c.install) + ")\n")
-	}
-	aux, err := c.auxiliary(l, "\t")
-	if err != nil {
-		return "", err
-	}
-	for _, a := range aux {
-		b.WriteString("\tc.Resource(" + a + ")\n")
-	}
-	for i, dl := range c.doc.Lines {
-		calls, err := c.chain(l, i, "\t\t")
-		if err != nil {
-			return "", err
-		}
-		b.WriteString("\tc.Line(" + strconv.Quote(dl.APIVersion) + ")")
-		for _, call := range calls {
-			b.WriteString(".\n\t\t" + call)
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString("\treturn c\n}\n")
+	b.WriteString("// crate is the " + c.doc.Crate + " crate.\nfunc crate() *sdk.Crate {\n" + block + "\treturn c\n}\n")
 	return b.String(), nil
 }
 
@@ -406,57 +567,15 @@ func goData(v *jsonVal, ind string) string {
 var tsIdentRE = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
 
 func (c crateProgram) tsCode(root string) (string, error) {
-	l := crateLang{
-		call:  func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
-		str:   jsString,
-		tbool: strconv.FormatBool,
-		fn:    func(m crateMember) string { return tsName(m.base) },
-		data:  tsData,
-		pkg: func(files map[string]string, ind string) string {
-			var b strings.Builder
-			b.WriteString("{\n")
-			for _, n := range sortedFiles(files) {
-				b.WriteString(ind + "\t" + jsString(n) + ": " + jsString(files[n]) + ",\n")
-			}
-			return b.String() + ind + "}"
-		},
+	block, err := c.block("ts", "")
+	if err != nil {
+		return "", err
 	}
 	var b strings.Builder
 	b.WriteString("// The " + c.doc.Crate + " crate, decompiled by structured.DecompileCrate. It prints the crate document.\n")
 	b.WriteString("import { Crate } from " + jsString(root+"/crate") + ";\n")
-	for _, m := range c.members() {
-		b.WriteString("import { " + tsName(m.base) + " } from " + jsString("./"+m.base) + ";\n")
-	}
-	args := []string{jsString(c.doc.Crate), jsString(c.doc.Version)}
-	if c.doc.Description != "" {
-		args = append(args, jsString(c.doc.Description))
-	}
-	b.WriteString("\nconst c = new Crate(" + strings.Join(args, ", ") + ");\n")
-	if c.doc.Placement != "" {
-		b.WriteString("c.placement(" + jsString(c.doc.Placement) + ");\n")
-	}
-	if c.install != nil {
-		b.WriteString("c.install(" + l.fn(*c.install) + ");\n")
-	}
-	aux, err := c.auxiliary(l, "")
-	if err != nil {
-		return "", err
-	}
-	for _, a := range aux {
-		b.WriteString("c.resource(" + a + ");\n")
-	}
-	for i, dl := range c.doc.Lines {
-		calls, err := c.chain(l, i, "\t")
-		if err != nil {
-			return "", err
-		}
-		b.WriteString("c.line(" + jsString(dl.APIVersion) + ")")
-		for _, call := range calls {
-			b.WriteString("\n\t." + call)
-		}
-		b.WriteString(";\n")
-	}
-	b.WriteString("\nconsole.log(c.publish());\n")
+	b.WriteString(c.imports("ts"))
+	b.WriteString("\n" + block + "\nconsole.log(c.publish());\n")
 	return b.String(), nil
 }
 
@@ -504,65 +623,15 @@ func listData(v *jsonVal, ind, open, close string, elem func(*jsonVal, string) s
 // ---- Python
 
 func (c crateProgram) pyCode() (string, error) {
-	pyBool := func(on bool) string {
-		if on {
-			return "True"
-		}
-		return "False"
-	}
-	l := crateLang{
-		call: func(fn string, args ...string) string {
-			return pySnake(fn) + "(" + strings.Join(args, ", ") + ")"
-		},
-		str:   jsString,
-		tbool: pyBool,
-		fn:    func(m crateMember) string { return rsSnake(m.base) },
-		data:  pyData,
-		pkg: func(files map[string]string, ind string) string {
-			var b strings.Builder
-			b.WriteString("{\n")
-			for _, n := range sortedFiles(files) {
-				b.WriteString(ind + "    " + jsString(n) + ": " + jsString(files[n]) + ",\n")
-			}
-			return b.String() + ind + "}"
-		},
+	block, err := c.block("py", "")
+	if err != nil {
+		return "", err
 	}
 	var b strings.Builder
 	b.WriteString(`"""The ` + c.doc.Crate + ` crate, decompiled by structured.DecompileCrate. It prints the crate document."""` + "\n")
 	b.WriteString("from vela_definitions.crate import Crate\n\n")
-	for _, m := range c.members() {
-		b.WriteString("from " + rsSnake(m.base) + " import " + rsSnake(m.base) + "\n")
-	}
-	args := []string{jsString(c.doc.Crate), jsString(c.doc.Version)}
-	if c.doc.Description != "" {
-		args = append(args, jsString(c.doc.Description))
-	}
-	b.WriteString("\nc = Crate(" + strings.Join(args, ", ") + ")\n")
-	if c.doc.Placement != "" {
-		b.WriteString("c.placement(" + jsString(c.doc.Placement) + ")\n")
-	}
-	if c.install != nil {
-		b.WriteString("c.install(" + l.fn(*c.install) + ")\n")
-	}
-	aux, err := c.auxiliary(l, "")
-	if err != nil {
-		return "", err
-	}
-	for _, a := range aux {
-		b.WriteString("c.resource(" + a + ")\n")
-	}
-	for i, dl := range c.doc.Lines {
-		calls, err := c.chain(l, i, "    ")
-		if err != nil {
-			return "", err
-		}
-		b.WriteString("(c.line(" + jsString(dl.APIVersion) + ")")
-		for _, call := range calls {
-			b.WriteString("\n    ." + call)
-		}
-		b.WriteString(")\n")
-	}
-	b.WriteString("\nprint(c.publish())\n")
+	b.WriteString(c.imports("py"))
+	b.WriteString("\n" + block + "\nprint(c.publish())\n")
 	return b.String(), nil
 }
 
@@ -604,60 +673,14 @@ func pyData(v *jsonVal, ind string) string {
 // ---- Kotlin
 
 func (c crateProgram) ktCode(pkg string) (string, error) {
-	l := crateLang{
-		call: func(fn string, args ...string) string {
-			if fn == "package" {
-				fn = "pkg"
-			}
-			return fn + "(" + strings.Join(args, ", ") + ")"
-		},
-		str:   ktString,
-		tbool: strconv.FormatBool,
-		fn:    func(m crateMember) string { return m.code.KtFunc + "()" },
-		data:  ktData,
-		pkg: func(files map[string]string, ind string) string {
-			var b strings.Builder
-			b.WriteString("mapOf(\n")
-			for _, n := range sortedFiles(files) {
-				b.WriteString(ind + "\t" + ktString(n) + " to " + ktString(files[n]) + ",\n")
-			}
-			return b.String() + ind + ")"
-		},
+	block, err := c.block("kt", "\t")
+	if err != nil {
+		return "", err
 	}
 	var b strings.Builder
 	b.WriteString("// The " + c.doc.Crate + " crate, decompiled by structured.DecompileCrate. It prints the crate document.\n")
 	b.WriteString("package " + pkg + "\n\nimport " + KotlinPackage + ".Crate\n\n")
-	b.WriteString("fun main() {\n")
-	args := []string{ktString(c.doc.Crate), ktString(c.doc.Version)}
-	if c.doc.Description != "" {
-		args = append(args, ktString(c.doc.Description))
-	}
-	b.WriteString("\tval c = Crate(" + strings.Join(args, ", ") + ")\n")
-	if c.doc.Placement != "" {
-		b.WriteString("\tc.placement(" + ktString(c.doc.Placement) + ")\n")
-	}
-	if c.install != nil {
-		b.WriteString("\tc.install(" + l.fn(*c.install) + ")\n")
-	}
-	aux, err := c.auxiliary(l, "\t")
-	if err != nil {
-		return "", err
-	}
-	for _, a := range aux {
-		b.WriteString("\tc.resource(" + a + ")\n")
-	}
-	for i, dl := range c.doc.Lines {
-		calls, err := c.chain(l, i, "\t\t")
-		if err != nil {
-			return "", err
-		}
-		b.WriteString("\tc.line(" + ktString(dl.APIVersion) + ")")
-		for _, call := range calls {
-			b.WriteString("\n\t\t." + call)
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString("\tprintln(c.publish())\n}\n")
+	b.WriteString("fun main() {\n" + block + "\tprintln(c.publish())\n}\n")
 	return b.String(), nil
 }
 
@@ -691,54 +714,15 @@ func ktData(v *jsonVal, ind string) string {
 // ---- Rust
 
 func (c crateProgram) rsCode() (string, error) {
-	l := crateLang{
-		call:  func(fn string, args ...string) string { return rsSnake(fn) + "(" + strings.Join(args, ", ") + ")" },
-		str:   rsString,
-		tbool: strconv.FormatBool,
-		fn:    func(m crateMember) string { return rsSnake(m.base) + "::" + m.code.RsFunc + "()" },
-		data:  rsData,
-		pkg: func(files map[string]string, ind string) string {
-			var b strings.Builder
-			b.WriteString("&[\n")
-			for _, n := range sortedFiles(files) {
-				b.WriteString(ind + "\t(" + rsString(n) + ", " + rsString(files[n]) + "),\n")
-			}
-			return b.String() + ind + "]"
-		},
+	block, err := c.block("rs", "\t")
+	if err != nil {
+		return "", err
 	}
 	var b strings.Builder
 	b.WriteString("// The " + c.doc.Crate + " crate, decompiled by structured.DecompileCrate. It prints the crate document.\n")
 	b.WriteString("#![allow(clippy::all)]\n\n")
-	for _, m := range c.members() {
-		b.WriteString("#[path = " + strconv.Quote(rsSnake(m.base)+".rs") + "]\nmod " + rsSnake(m.base) + ";\n")
-	}
-	b.WriteString("\nuse " + RustCrate + "::*;\n\nfn main() {\n")
-	b.WriteString("\tlet mut c = Crate::new(" + rsString(c.doc.Crate) + ", " + rsString(c.doc.Version) + ", " + rsString(c.doc.Description) + ");\n")
-	if c.doc.Placement != "" {
-		b.WriteString("\tc.placement(" + rsString(c.doc.Placement) + ");\n")
-	}
-	if c.install != nil {
-		b.WriteString("\tc.install(" + l.fn(*c.install) + ");\n")
-	}
-	aux, err := c.auxiliary(l, "\t")
-	if err != nil {
-		return "", err
-	}
-	for _, a := range aux {
-		b.WriteString("\tc.resource(" + a + ");\n")
-	}
-	for i, dl := range c.doc.Lines {
-		calls, err := c.chain(l, i, "\t\t")
-		if err != nil {
-			return "", err
-		}
-		b.WriteString("\tc.line(" + rsString(dl.APIVersion) + ")")
-		for _, call := range calls {
-			b.WriteString("\n\t\t." + call)
-		}
-		b.WriteString(";\n")
-	}
-	b.WriteString("\tprintln!(\"{}\", c.publish());\n}\n")
+	b.WriteString(c.imports("rs"))
+	b.WriteString("\nuse " + RustCrate + "::*;\n\nfn main() {\n" + block + "\tprintln!(\"{}\", c.publish());\n}\n")
 	return b.String(), nil
 }
 

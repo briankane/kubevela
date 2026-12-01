@@ -70,10 +70,23 @@ func DecompileAddon(doc []byte, bindings Bindings, layout CrateLayout) (*CrateCo
 	if err := json.Unmarshal(doc, &d); err != nil {
 		return nil, err
 	}
-	if len(d.Crates) > 0 {
-		return nil, fmt.Errorf("addon %s installs crates: decompile each with DecompileCrate", d.Addon)
-	}
 	out := &CrateCode{Name: d.Addon, Files: map[string]string{}}
+	var crates []crateProgram
+	for i, raw := range d.Crates {
+		var cd crateDoc
+		if err := json.Unmarshal(raw, &cd); err != nil {
+			return nil, fmt.Errorf("crate %d: %w", i, err)
+		}
+		c, r, err := newCrateProgram(cd, bindings, cd.Crate)
+		if err != nil {
+			return nil, fmt.Errorf("crate %s: %w", cd.Crate, err)
+		}
+		out.Raw = append(out.Raw, r...)
+		for _, m := range c.members() {
+			writeMember(out.Files, m, layout)
+		}
+		crates = append(crates, c)
+	}
 	var calls []addonCall
 	str := func(s string) addonArg { return addonArg{str: &s} }
 	data := func(raw []byte) (addonArg, error) {
@@ -152,12 +165,22 @@ func DecompileAddon(doc []byte, bindings Bindings, layout CrateLayout) (*CrateCo
 	for _, m := range members {
 		writeMember(out.Files, m, layout)
 	}
-	p := addonProgram{doc: d, calls: calls, members: members}
-	out.Files["go/addon.go"] = p.goCode()
-	out.Files["ts/addon.ts"] = p.tsCode(layout.TSRoot)
-	out.Files["py/addon.py"] = p.pyCode()
-	out.Files["kt/Addon.kt"] = p.ktCode(layout.Package)
-	out.Files["rs/main.rs"] = p.rsCode()
+	p := addonProgram{doc: d, calls: calls, members: members, crates: crates}
+	var err error
+	for _, f := range []struct {
+		path string
+		code func() (string, error)
+	}{
+		{"go/addon.go", p.goCode},
+		{"ts/addon.ts", func() (string, error) { return p.tsCode(layout.TSRoot) }},
+		{"py/addon.py", p.pyCode},
+		{"kt/Addon.kt", func() (string, error) { return p.ktCode(layout.Package) }},
+		{"rs/main.rs", p.rsCode},
+	} {
+		if out.Files[f.path], err = f.code(); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
@@ -174,6 +197,33 @@ type addonProgram struct {
 	doc     addonDoc
 	calls   []addonCall
 	members []crateMember
+	crates  []crateProgram
+}
+
+// crateFuncs are a function per crate building it, in the language named,
+// with their names; fn writes one function from its name and the block.
+func (p addonProgram) crateFuncs(lang, ind string, name func(string) string, fn func(name, block string) string) (string, []string, error) {
+	var b strings.Builder
+	var names []string
+	for _, c := range p.crates {
+		block, err := c.block(lang, ind)
+		if err != nil {
+			return "", nil, err
+		}
+		n := name(c.doc.Crate)
+		names = append(names, n)
+		b.WriteString(fn(n, block))
+	}
+	return b.String(), names, nil
+}
+
+// crateImports are the crates' members' imports in the language named.
+func (p addonProgram) crateImports(lang string) string {
+	var b strings.Builder
+	for _, c := range p.crates {
+		b.WriteString(c.imports(lang))
+	}
+	return b.String()
 }
 
 // addonLang is how one language writes an addon builder call's arguments.
@@ -204,7 +254,7 @@ func (p addonProgram) callText(l addonLang, c addonCall, ind string) string {
 
 // ---- Go
 
-func (p addonProgram) goCode() string {
+func (p addonProgram) goCode() (string, error) {
 	l := addonLang{
 		method: func(n string) string { return n },
 		str:    goString,
@@ -227,12 +277,22 @@ func (p addonProgram) goCode() string {
 	b.WriteString("import (\n\t\"fmt\"\n\t\"os\"\n\n\t\"" + sdkImport + "\"\n)\n\n")
 	b.WriteString("func main() {\n\tdoc, err := addon().Publish()\n\tif err != nil {\n\t\tfmt.Fprintln(os.Stderr, err)\n\t\tos.Exit(1)\n\t}\n\tfmt.Print(string(doc))\n}\n\n")
 	b.WriteString("// addon is the " + p.doc.Addon + " addon.\nfunc addon() *sdk.Addon {\n")
-	b.WriteString("\ta := &sdk.Addon{Name: " + strconv.Quote(p.doc.Addon) + ", Version: " + strconv.Quote(p.doc.Version) + ", Description: " + strconv.Quote(p.doc.Description) + "}\n")
+	funcs, names, err := p.crateFuncs("go", "\t", func(n string) string { return "crate" + goName(n) }, func(n, block string) string {
+		return "\n// " + n + " is the addon's crate it names.\nfunc " + n + "() *sdk.Crate {\n" + block + "\treturn c\n}\n"
+	})
+	if err != nil {
+		return "", err
+	}
+	crates := ""
+	if len(names) > 0 {
+		crates = ", Crates: []*sdk.Crate{" + strings.Join(names, "(), ") + "()}"
+	}
+	b.WriteString("\ta := &sdk.Addon{Name: " + strconv.Quote(p.doc.Addon) + ", Version: " + strconv.Quote(p.doc.Version) + ", Description: " + strconv.Quote(p.doc.Description) + crates + "}\n")
 	for _, c := range p.calls {
 		b.WriteString("\ta." + p.callText(l, c, "\t") + "\n")
 	}
-	b.WriteString("\treturn a\n}\n")
-	return b.String()
+	b.WriteString("\treturn a\n}\n" + funcs)
+	return b.String(), nil
 }
 
 // goString is s as a Go literal: raw where that reads better and can say it.
@@ -245,7 +305,7 @@ func goString(s string) string {
 
 // ---- TypeScript
 
-func (p addonProgram) tsCode(root string) string {
+func (p addonProgram) tsCode(root string) (string, error) {
 	l := addonLang{
 		method: builderMethod,
 		str:    jsString,
@@ -255,16 +315,30 @@ func (p addonProgram) tsCode(root string) string {
 	}
 	var b strings.Builder
 	b.WriteString("// The " + p.doc.Addon + " addon, decompiled by structured.DecompileAddon. It prints the addon document.\n")
-	b.WriteString("import { Addon } from " + jsString(root+"/crate") + ";\n")
+	funcs, names, err := p.crateFuncs("ts", "\t", func(n string) string { return "crate" + goName(n) }, func(n, block string) string {
+		return "\n/** " + n + " is the addon's crate it names. */\nfunction " + n + "(): Crate {\n" + block + "\treturn c;\n}\n"
+	})
+	if err != nil {
+		return "", err
+	}
+	imported := "Addon"
+	crates := ""
+	if len(names) > 0 {
+		imported = "Addon, Crate"
+		crates = ", [" + strings.Join(names, "(), ") + "()]"
+	}
+	b.WriteString("import { " + imported + " } from " + jsString(root+"/crate") + ";\n")
 	for _, m := range p.members {
 		b.WriteString("import { " + tsName(m.base) + " } from " + jsString("./"+m.base) + ";\n")
 	}
-	b.WriteString("\nconst a = new Addon(" + jsString(p.doc.Addon) + ", " + jsString(p.doc.Version) + ", " + jsString(p.doc.Description) + ");\n")
+	b.WriteString(p.crateImports("ts"))
+	b.WriteString(funcs)
+	b.WriteString("\nconst a = new Addon(" + jsString(p.doc.Addon) + ", " + jsString(p.doc.Version) + ", " + jsString(p.doc.Description) + crates + ");\n")
 	for _, c := range p.calls {
 		b.WriteString("a." + p.callText(l, c, "") + ";\n")
 	}
 	b.WriteString("\nconsole.log(a.publish());\n")
-	return b.String()
+	return b.String(), nil
 }
 
 func jsStrings(xs []string) string {
@@ -284,7 +358,7 @@ func builderMethod(s string) string {
 
 // ---- Python
 
-func (p addonProgram) pyCode() string {
+func (p addonProgram) pyCode() (string, error) {
 	l := addonLang{
 		method: func(n string) string { return pySnake(builderMethod(n)) },
 		str:    jsString,
@@ -294,21 +368,37 @@ func (p addonProgram) pyCode() string {
 	}
 	var b strings.Builder
 	b.WriteString(`"""The ` + p.doc.Addon + ` addon, decompiled by structured.DecompileAddon. It prints the addon document."""` + "\n")
-	b.WriteString("from vela_definitions.crate import Addon\n")
+	funcs, names, err := p.crateFuncs("py", "    ", func(n string) string { return "crate_" + rsSnake(n) }, func(n, block string) string {
+		return "\n\ndef " + n + "():\n    \"\"\"The addon's crate it names.\"\"\"\n" + block + "    return c\n"
+	})
+	if err != nil {
+		return "", err
+	}
+	imported := "Addon"
+	crates := ""
+	if len(names) > 0 {
+		imported = "Addon, Crate"
+		crates = ", [" + strings.Join(names, "(), ") + "()]"
+	}
+	b.WriteString("from vela_definitions.crate import " + imported + "\n")
 	for _, m := range p.members {
 		b.WriteString("from " + rsSnake(m.base) + " import " + rsSnake(m.base) + "\n")
 	}
-	b.WriteString("\na = Addon(" + jsString(p.doc.Addon) + ", " + jsString(p.doc.Version) + ", " + jsString(p.doc.Description) + ")\n")
+	b.WriteString(p.crateImports("py"))
+	if funcs != "" {
+		b.WriteString(funcs + "\n")
+	}
+	b.WriteString("\na = Addon(" + jsString(p.doc.Addon) + ", " + jsString(p.doc.Version) + ", " + jsString(p.doc.Description) + crates + ")\n")
 	for _, c := range p.calls {
 		b.WriteString("a." + p.callText(l, c, "") + "\n")
 	}
 	b.WriteString("\nprint(a.publish())\n")
-	return b.String()
+	return b.String(), nil
 }
 
 // ---- Kotlin
 
-func (p addonProgram) ktCode(pkg string) string {
+func (p addonProgram) ktCode(pkg string) (string, error) {
 	l := addonLang{
 		method: builderMethod,
 		str:    ktString,
@@ -327,9 +417,20 @@ func (p addonProgram) ktCode(pkg string) string {
 	}
 	var b strings.Builder
 	b.WriteString("// The " + p.doc.Addon + " addon, decompiled by structured.DecompileAddon. It prints the addon document.\n")
-	b.WriteString("package " + pkg + "\n\nimport " + KotlinPackage + ".Addon\n\n")
-	b.WriteString("fun main() {\n")
-	b.WriteString("\tval a = Addon(" + ktString(p.doc.Addon) + ", " + ktString(p.doc.Version) + ", " + ktString(p.doc.Description) + ")\n")
+	funcs, names, err := p.crateFuncs("kt", "\t", func(n string) string { return "crate" + goName(n) }, func(n, block string) string {
+		return "\n/** " + n + " is the addon's crate it names. */\nprivate fun " + n + "(): Crate {\n" + block + "\treturn c\n}\n"
+	})
+	if err != nil {
+		return "", err
+	}
+	crates := ""
+	b.WriteString("package " + pkg + "\n\nimport " + KotlinPackage + ".Addon\n")
+	if len(names) > 0 {
+		b.WriteString("import " + KotlinPackage + ".Crate\n")
+		crates = ", listOf(" + strings.Join(names, "(), ") + "())"
+	}
+	b.WriteString("\nfun main() {\n")
+	b.WriteString("\tval a = Addon(" + ktString(p.doc.Addon) + ", " + ktString(p.doc.Version) + ", " + ktString(p.doc.Description) + crates + ")\n")
 	for i := range p.calls {
 		b.WriteString("\tpart" + strconv.Itoa(i) + "(a)\n")
 	}
@@ -339,12 +440,13 @@ func (p addonProgram) ktCode(pkg string) string {
 	for i, c := range p.calls {
 		b.WriteString("\nprivate fun part" + strconv.Itoa(i) + "(a: Addon) {\n\ta." + p.callText(l, c, "\t") + "\n}\n")
 	}
-	return b.String()
+	b.WriteString(funcs)
+	return b.String(), nil
 }
 
 // ---- Rust
 
-func (p addonProgram) rsCode() string {
+func (p addonProgram) rsCode() (string, error) {
 	l := addonLang{
 		method: func(n string) string { return rsSnake(builderMethod(n)) },
 		str:    rsString,
@@ -364,11 +466,23 @@ func (p addonProgram) rsCode() string {
 	for _, m := range p.members {
 		b.WriteString("#[path = " + strconv.Quote(rsSnake(m.base)+".rs") + "]\nmod " + rsSnake(m.base) + ";\n")
 	}
+	b.WriteString(p.crateImports("rs"))
+	funcs, names, err := p.crateFuncs("rs", "\t", func(n string) string { return "crate_" + rsSnake(n) }, func(n, block string) string {
+		return "\n/// " + n + " is the addon's crate it names.\nfn " + n + "() -> Crate {\n" + block + "\tc\n}\n"
+	})
+	if err != nil {
+		return "", err
+	}
 	b.WriteString("\nuse " + RustCrate + "::*;\n\nfn main() {\n")
-	b.WriteString("\tlet mut a = Addon::new(" + rsString(p.doc.Addon) + ", " + rsString(p.doc.Version) + ", " + rsString(p.doc.Description) + ", vec![]);\n")
+	refs := make([]string, len(names))
+	for i, n := range names {
+		b.WriteString("\tlet " + n + " = " + n + "();\n")
+		refs[i] = "&" + n
+	}
+	b.WriteString("\tlet mut a = Addon::new(" + rsString(p.doc.Addon) + ", " + rsString(p.doc.Version) + ", " + rsString(p.doc.Description) + ", vec![" + strings.Join(refs, ", ") + "]);\n")
 	for _, c := range p.calls {
 		b.WriteString("\ta." + p.callText(l, c, "\t") + ";\n")
 	}
-	b.WriteString("\tprintln!(\"{}\", a.publish());\n}\n")
-	return b.String()
+	b.WriteString("\tprintln!(\"{}\", a.publish());\n}\n" + funcs)
+	return b.String(), nil
 }

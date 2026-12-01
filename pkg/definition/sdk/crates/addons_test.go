@@ -36,11 +36,16 @@ import (
 	pkgcuex "github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v2"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	oamcommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/addon"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
@@ -53,6 +58,14 @@ func addonRender(t *testing.T, name, dir string) (string, error) {
 	}
 	cli := fake.NewClientBuilder().WithScheme(common.Scheme).Build()
 	app, aux, err := addon.RenderApp(context.Background(), pkg, cli, map[string]interface{}{})
+	if err != nil {
+		return "", err
+	}
+	comps, err := crateComponents(pkg, app)
+	if err != nil {
+		return "", err
+	}
+	crates, err := definitionsByShape(t, comps)
 	if err != nil {
 		return "", err
 	}
@@ -80,10 +93,81 @@ func addonRender(t *testing.T, name, dir string) (string, error) {
 	// nothing.
 	sort.Slice(shapes, func(i, j int) bool { return fmt.Sprint(shapes[i]) < fmt.Sprint(shapes[j]) })
 	bs, err := json.Marshal(map[string]any{
-		"meta": pkg.Meta, "app": app.Spec, "aux": aux, "definitions": shapes,
+		"meta": pkg.Meta, "app": app.Spec, "aux": aux, "crates": crates, "definitions": shapes,
 		"schemas": schemas, "views": views, "configs": configs,
 	})
 	return string(bs), err
+}
+
+// crateComponents are the components an addon's crates add to its
+// Application, imported and inline, as an enable adds them.
+func crateComponents(pkg *addon.InstallPackage, app *v1beta1.Application) ([]oamcommon.ApplicationComponent, error) {
+	imported, err := addon.RenderCrateComponents(pkg, app.Spec.Components, nil, app.Spec.Policies)
+	if err != nil {
+		return nil, err
+	}
+	inline, err := addon.RenderInlineCrateComponents(pkg, append(append([]oamcommon.ApplicationComponent{}, app.Spec.Components...), imported...), nil, "vela-system", nil)
+	if err != nil {
+		return nil, err
+	}
+	return append(imported, inline...), nil
+}
+
+// definitionKinds are the kinds a definition installs as, legacy and v2.
+var definitionKinds = map[string]bool{
+	"ComponentDefinition": true, "TraitDefinition": true, "PolicyDefinition": true,
+	"WorkflowStepDefinition": true, "Definition": true,
+}
+
+// definitionsByShape is v as JSON data with every definition object in it,
+// such as those a crate's components carry, by what it installs as: its
+// role, name, namespace, labels and annotations. A legacy definition and the
+// Definition written for it are one definition; their logic is the
+// definition corpus's to compare.
+func definitionsByShape(t *testing.T, v any) (any, error) {
+	bs, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var data any
+	if err := json.Unmarshal(bs, &data); err != nil {
+		return nil, err
+	}
+	var walk func(any) any
+	walk = func(x any) any {
+		switch o := x.(type) {
+		case map[string]any:
+			if kind, _ := o["kind"].(string); definitionKinds[kind] && o["spec"] != nil {
+				return installedMember(o)
+			}
+			for k, e := range o {
+				o[k] = walk(e)
+			}
+		case []any:
+			for i, e := range o {
+				o[i] = walk(e)
+			}
+		}
+		return x
+	}
+	return walk(data), nil
+}
+
+// roleKinds are the legacy kinds by a v2 Definition's role.
+var roleKinds = map[string]string{
+	"#Component": "ComponentDefinition", "#Trait": "TraitDefinition",
+	"#Policy": "PolicyDefinition", "#WorkflowStep": "WorkflowStepDefinition",
+}
+
+// installedMember is a definition object by what identifies it installed.
+func installedMember(o map[string]any) map[string]any {
+	kind, _ := o["kind"].(string)
+	if spec, ok := o["spec"].(map[string]any); ok && kind == "Definition" {
+		role, _ := spec["role"].(string)
+		kind = roleKinds[role]
+	}
+	meta, _ := o["metadata"].(map[string]any)
+	return map[string]any{"kind": kind, "name": meta["name"], "namespace": meta["namespace"], "labels": meta["labels"], "annotations": meta["annotations"]}
 }
 
 // maxAddonSamples bounds the parameter samples rendered per addon.
@@ -184,10 +268,31 @@ func decompiledAddon(t *testing.T, root, key string, doc []byte, bindings struct
 // decompiles back to the same code. VELA_DUMP names a
 // directory to write each mismatch's two sides to.
 func TestCatalogAddonsInEveryLanguage(t *testing.T) {
+	addonsInEveryLanguage(t, addonDirs(t), "zz-addons")
+}
+
+// Addons carrying crates are code in every SDK as catalog addons are: the
+// crate-backed addons of the addon crate e2e suite, inline crates in each
+// form and crates imported from a registry.
+func TestCrateAddonsInEveryLanguage(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableCrateComponent, true)
+	root := "../../../../test/e2e-addon-crate-test/testdata/addons"
+	ents, err := os.ReadDir(root)
+	require.NoError(t, err)
+	var dirs []string
+	for _, e := range ents {
+		dirs = append(dirs, filepath.Join(root, e.Name()))
+	}
+	addonsInEveryLanguage(t, dirs, "zz-crate-addons")
+}
+
+// addonsInEveryLanguage checks each addon in dirs that renders offline round
+// trips through code in every SDK, writing the code under a directory
+// named for prefix.
+func addonsInEveryLanguage(t *testing.T, dirs []string, prefix string) {
 	pkgcuex.EnableExternalPackageForDefaultCompiler = false
-	dirs := addonDirs(t)
 	bindings := treeBindings(t)
-	root := fmt.Sprintf("zz-addons-%d", os.Getpid())
+	root := fmt.Sprintf("%s-%d", prefix, os.Getpid())
 	require.NoError(t, os.MkdirAll(root, 0o750))
 	t.Cleanup(func() {
 		if os.Getenv("VELA_KEEP_ADDONS") == "" {
@@ -282,7 +387,7 @@ func TestCatalogAddonsInEveryLanguage(t *testing.T) {
 }
 
 // addonDoc is an addon document as WriteDocumentDir reads it, each
-// definition by its shape.
+// definition by its shape and each crate as it installs.
 func addonDoc(t *testing.T, doc []byte) string {
 	var d addon.Document
 	require.NoError(t, json.Unmarshal(doc, &d), string(doc))
@@ -290,6 +395,11 @@ func addonDoc(t *testing.T, doc []byte) string {
 		obj, err := crate.DefinitionObject(raw)
 		require.NoError(t, err)
 		d.Definitions[i], err = json.Marshal(definitionShape(t, obj))
+		require.NoError(t, err)
+	}
+	for i, raw := range d.Crates {
+		var err error
+		d.Crates[i], err = json.Marshal(installShape(t, raw))
 		require.NoError(t, err)
 	}
 	bs, err := json.Marshal(d)

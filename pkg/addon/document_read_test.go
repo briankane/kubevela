@@ -197,3 +197,57 @@ func TestReadDocumentDirReadsWrittenDefinitionsBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, string(a), string(b))
 }
+
+// An addon's inline crates read as crates, whichever form they are written
+// in, and an addon written with one reads back as the document it was
+// written from: its crate a crate, and its parameter the crate's install
+// parameters, not an application's.
+func TestReadDocumentDirReadsInlineCrates(t *testing.T) {
+	src, err := ReadCUEAddonFS(os.DirFS("../definition/sdk/crates/acme-web"))
+	require.NoError(t, err)
+	written := filepath.Join(t.TempDir(), "acme-web")
+	require.NoError(t, WriteDocumentDir(src, written))
+	got, warnings, err := ReadDocumentDir(os.DirFS(written))
+	require.NoError(t, err)
+	require.Empty(t, warnings)
+	var doc Document
+	require.NoError(t, json.Unmarshal(got, &doc))
+	require.Len(t, doc.Crates, 1)
+	require.Nil(t, doc.Application, "the parameter is the crate's install parameters")
+	require.Empty(t, doc.Files)
+	rewritten := filepath.Join(t.TempDir(), "acme-web")
+	require.NoError(t, WriteDocumentDir(got, rewritten))
+	for _, f := range []string{"parameter.cue", "template.cue", "crates/acme-web/crate.json"} {
+		a, err := os.ReadFile(filepath.Join(written, f))
+		require.NoError(t, err)
+		b, err := os.ReadFile(filepath.Join(rewritten, f))
+		require.NoError(t, err)
+		require.Equal(t, string(a), string(b), f)
+	}
+
+	tree, warnings, err := ReadDocumentDir(os.DirFS("../../test/e2e-addon-crate-test/testdata/addons/kit-suite-inline-1.0.0"))
+	require.NoError(t, err)
+	require.Empty(t, warnings)
+	doc = Document{}
+	require.NoError(t, json.Unmarshal(tree, &doc))
+	require.Len(t, doc.Crates, 2, "two crate trees")
+	for p := range doc.Files {
+		require.NotContains(t, p, "crates/", "a crate's files are its crate")
+	}
+}
+
+// An addon with a parameter.cue and no template.cue is written back without
+// one: the loader renders its own Application for it, and a template.cue
+// with no output would fail to render.
+func TestWriteDocumentDirParameterOnly(t *testing.T) {
+	src := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(src, MetadataFileName), []byte("name: only-params\nversion: 1.0.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(src, GlobalParameterFileName), []byte("parameter: {\n\treplicas: *1 | int\n}\n"), 0o600))
+	doc, warnings, err := ReadDocumentDir(os.DirFS(src))
+	require.NoError(t, err)
+	require.Empty(t, warnings)
+	written := filepath.Join(t.TempDir(), "only-params")
+	require.NoError(t, WriteDocumentDir(doc, written))
+	require.NoFileExists(t, filepath.Join(written, AppTemplateCueFileName))
+	require.FileExists(t, filepath.Join(written, GlobalParameterFileName))
+}

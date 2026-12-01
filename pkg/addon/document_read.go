@@ -35,6 +35,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/crate"
+	craterender "github.com/oam-dev/kubevela/pkg/crate/service"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
 
@@ -81,6 +82,12 @@ func ReadDocumentDir(fsys fs.FS) ([]byte, []string, error) {
 
 	if doc.Application, err = readApplication(files, taken); err != nil {
 		return nil, nil, err
+	}
+	var crateWarnings []string
+	doc.Crates, crateWarnings = readInlineCrates(files, taken)
+	warnings = append(warnings, crateWarnings...)
+	if isCratesParameter(doc.Application, doc.Crates) {
+		doc.Application = nil
 	}
 	if doc.Components, err = readComponents(files, taken); err != nil {
 		return nil, nil, err
@@ -157,6 +164,69 @@ func ReadDocumentDir(fsys fs.FS) ([]byte, []string, error) {
 	}
 	bs, err := json.Marshal(doc)
 	return bs, warnings, err
+}
+
+// readInlineCrates are the crates under crates/, each as its document, in
+// name order, marking their files. A crate that does not read stays as
+// written, with a warning naming why. crates/_imports.cue, which names
+// crates from a registry, is a file of its own.
+func readInlineCrates(files map[string][]byte, taken map[string]bool) ([]json.RawMessage, []string) {
+	groups := map[string]craterender.MapFS{}
+	for p, bs := range files {
+		rel, ok := strings.CutPrefix(p, CratesDirName+"/")
+		if !ok {
+			continue
+		}
+		name, inner, ok := strings.Cut(rel, "/")
+		if !ok {
+			continue
+		}
+		if groups[name] == nil {
+			groups[name] = craterender.MapFS{}
+		}
+		groups[name][inner] = bs
+	}
+	var crates []json.RawMessage
+	var warnings []string
+	for _, name := range sortedKeys(groups) {
+		doc, _, err := crate.TreeDocument(groups[name])
+		if err == nil {
+			_, err = crate.ReadDocument(doc)
+		}
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s/%s stays as written: %s", CratesDirName, name, firstLineOf(err.Error())))
+			continue
+		}
+		crates = append(crates, doc)
+		for inner := range groups[name] {
+			taken[CratesDirName+"/"+name+"/"+inner] = true
+		}
+	}
+	return crates, warnings
+}
+
+// isCratesParameter is whether app is what an addon with these crates and
+// no application of its own is written with: the empty Application and its
+// crates' install parameters.
+func isCratesParameter(app *Application, crates []json.RawMessage) bool {
+	if app == nil || app.YAML || len(crates) == 0 {
+		return false
+	}
+	template, parameter, err := applicationCUE(app)
+	if err != nil || template != documentTemplate {
+		return false
+	}
+	params := map[string]v2alpha1.DefinitionParam{}
+	for _, raw := range crates {
+		c, err := crate.ReadDocument(raw)
+		if err != nil {
+			return false
+		}
+		for _, p := range installParams(c) {
+			params[p.Name] = p
+		}
+	}
+	return len(params) > 0 && strings.TrimPrefix(parameter, "package main\n\n") == parameterCUE(params)
 }
 
 // definitionFileMember is a definitions/ file as the member it is in a

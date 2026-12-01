@@ -212,7 +212,7 @@ func documentFiles(doc *Document) (map[string][]byte, error) {
 	}
 	// An addon with no template is the loader's own Application, which
 	// takes a topology for metadata's deployTo.
-	if doc.Application != nil || len(doc.Crates) > 0 {
+	if template != "" && (doc.Application != nil || len(doc.Crates) > 0) {
 		if err := add(templateFile, []byte(template)); err != nil {
 			return nil, err
 		}
@@ -292,7 +292,7 @@ func documentMetadata(doc *Document) ([]byte, error) {
 }
 
 // applicationCUE is an addon's package as template.cue, or template.yaml,
-// and parameter.cue.
+// and parameter.cue. A package that is only its parameter has no template.
 func applicationCUE(app *Application) (template, parameter string, err error) {
 	f, err := fieldsFile(app.Fields)
 	if err != nil {
@@ -312,9 +312,10 @@ func applicationCUE(app *Application) (template, parameter string, err error) {
 			return "", "", err
 		}
 	}
-	if app.YAML {
+	switch {
+	case app.YAML:
 		template, err = outputYAML(app.Imports, rest)
-	} else {
+	case len(rest) > 0:
 		template, err = declsCUE(app.Imports, rest, "main")
 	}
 	return template, parameter, err
