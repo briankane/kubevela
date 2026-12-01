@@ -104,9 +104,10 @@ spec:
     allowedComponentTypes: [aws-s3-bucket]
 
   parameters:
-    type: object
-    properties:
-      retentionDays: {type: integer, default: 30}
+    cue: |
+      parameter: {
+        retentionDays: *30 | int
+      }
 
   sources:
     - name: backup-archive

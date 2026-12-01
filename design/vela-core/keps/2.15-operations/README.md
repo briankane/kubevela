@@ -283,16 +283,12 @@ spec:
   # ── operation flags. Anything describing the target is read from the
   #    context by the steps themselves, not asked of the operator. ──
   parameters:
-    openAPIV3:
-      type: object
-      properties:
-        verify:
-          type: boolean
-          default: true
-          description: Verify the backup after writing it
-        retentionDays:
-          type: integer
-          default: 30
+    cue: |
+      parameter: {
+        // Verify the backup after writing it
+        verify: *true | bool
+        retentionDays: *30 | int
+      }
 
   # ── what it does ──
   workflow:
@@ -370,50 +366,26 @@ Everything here works against the feature set that exists today. The `OperationT
 
 ### Parameters
 
-`spec.parameters` declares what an operator may supply, as either an OpenAPI v3 schema or a CUE `parameter{}` block.
-
-**Offering OpenAPI at all differs from KubeVela convention.** Every other artifact in the ecosystem declares its inputs as CUE, and an author moving between a `ComponentDefinition` and an `OperationTemplate` would reasonably expect the same.
-
-The argument for offering it is that OpenAPI is already generated and persisted for every definition, just not in the definition itself. On reconcile, the definition controllers call `StoreOpenAPISchema` (`pkg/controller/utils/capability.go`), which compiles the CUE `parameter{}` block and writes an OpenAPI v3 schema into a companion ConfigMap, for both the definition and its revision. That ConfigMap is what UIs render forms from, and [KEP-2.16](../2.16-source-definition/README.md) describes the same form backing `ConfigTemplate.data.schema`. SDK generation (`vela def gen-api`, `pkg/definition/gen_sdk`) has its own OpenAPI path and is a separate consumer.
-
-So the shape is already there; the question is where it lives. Declaring it in the CR puts the schema in the object rather than in a generated sidecar, and lets the API server validate it structurally, which it cannot do for a CUE string.
-
-**Both forms are supported, and the field says which.** This follows the shape `Schematic` already uses for the same kind of choice (`apis/core.oam.dev/common/types.go`), where `cue` and `terraform` are mutually exclusive keys rather than a guessed type:
+`spec.parameters` declares what an operator may supply. It is optional, and when present it holds `cue`, a CUE `parameter: {}` block: the same spelling every X-Definition uses, so an author's CUE moves between a `ComponentDefinition` and an `OperationTemplate` unchanged.
 
 ```yaml
-# OpenAPI, the form a Kubernetes user reads everywhere else
-parameters:
-  openAPIV3:
-    type: object
-    required: [destination]
-    properties:
-      destination: {type: string}
-      verify: {type: boolean, default: true}
-```
-
-```yaml
-# CUE, the form every other KubeVela artifact uses
 parameters:
   cue: |
-    destination: string
-    verify: *true | bool
+    parameter: {
+      destination: string
+      verify: *true | bool
+    }
 ```
 
-The controller resolves whichever is present when the `Operation` is admitted: an OpenAPI schema validates the supplied parameters directly, a CUE block unifies them and reports CUE's own errors. Both are checked before the operation runs, so this is not a trade of safety for convenience.
+The controller resolves it when the `Operation` is admitted. The supplied values are unified with the block, defaults are filled in, and anything that does not fit is refused with CUE's own error text, before the operation runs. The result is written once to `status.resolved.parameters` and never re-read from the spec. Steps read it as `context.operationParams`, and template properties as `$(context.operationParams.x)`, where `x` is a field of the `parameter` block.
 
-Supporting both is cheap because neither is new. OpenAPI validation is ordinary, and the CUE path is the same compilation the definition controllers already perform in `StoreOpenAPISchema`.
+**OpenAPI is derived, as it is for every definition.** On reconcile, the definition controllers call `StoreOpenAPISchema` (`pkg/controller/utils/capability.go`), which compiles the CUE `parameter{}` block and writes an OpenAPI v3 schema into a companion ConfigMap. Templates take the same path, so `vela op list` shows parameters, and VelaUX draws the parameter form, from a derived schema, exactly as they do for a `ComponentDefinition`. The derived schema is a lossy view of the CUE, as it already is for every definition: constraints CUE can state and OpenAPI cannot are checked at admission and simply absent from the form.
 
-**Exactly one of them, and it needs enforcing.** `parameters` itself is optional, but if it is present then exactly one of `openAPIV3` and `cue` must be set. This is the one place not to follow the precedent: `Schematic` permits both, and `pkg/appfile/template.go` resolves the ambiguity by assigning the CUE template and then letting Terraform overwrite it. An object with both set is accepted and quietly behaves as one of them. Nothing rejects it, and nothing tells the author which one won.
+**A declared `openAPIV3` form is deferred, not rejected.** v1 refuses it at admission. The case for it is real: the template is a YAML manifest, OpenAPI is what a Kubernetes user already reads, and a schema in the object could be validated structurally by the API server, which it cannot do for a CUE string. Against that, no other KubeVela artifact declares its inputs that way, and two declared forms are two paths to keep behaving alike, for a gain the derived schema already delivers to discovery and forms.
 
-Rejection belongs at admission, alongside the checks the definition validating handlers already run. A CRD-level rule would be tighter still, since `x-kubernetes-validations` with `has(self.openAPIV3) != has(self.cue)` catches it in the API server with no webhook round trip, but no CRD in this repo uses CEL validation yet, so that would be a first rather than a reuse. Either is fine; silently preferring one is not.
+`parameters` stays a struct rather than a bare string so that `openAPIV3` can join later without a breaking change, following the shape `Schematic` uses for `cue` and `terraform` (`apis/core.oam.dev/common/types.go`). If it does, exactly one of the two must be set and admission must say so. `Schematic` itself is the precedent not to follow there: it permits both, and `pkg/appfile/template.go` lets Terraform quietly win.
 
-**CUE is more expressive than OpenAPI, so the two are not interchangeable.** Constraints CUE can state and OpenAPI cannot will validate under one form and not the other. That is already true of every definition today, where the derived OpenAPI is a lossy view of the CUE, so it is a known asymmetry rather than a new one. Worth documenting, not worth designing around.
-
-**Two forms means two paths to keep behaving alike.** The guard is that they share a compiler and neither is bespoke to Operations. It is also why a *third* compact shorthand is still deliberately not offered: two established forms with existing tooling is reuse, a third invented spelling is drift.
-
-Which form suits depends on the artifact rather than on the author. A YAML manifest reads better with OpenAPI, and it is what a Kubernetes user already knows how to read. An author who prefers CUE for the schema has `cue` without the artifact becoming a definition.
-
-The broader question, whether KubeVela should declare OpenAPI generally rather than deriving it, is wider than one KEP and is recorded in the [open questions](#open-questions).
+The broader question, whether KubeVela should declare OpenAPI generally rather than deriving it, is wider than one KEP.
 
 ### Attachment
 
@@ -606,7 +578,7 @@ Neither CRD introduces a type that already exists. The novel surface is small an
 | `spec.workflow` | `WorkflowSpec` | `github.com/kubevela/pkg`, `apis/oam/v1alpha1/workflow_types.go` |
 | `spec.workflow.steps[]` | `WorkflowStep` | same |
 | `spec.sources[]` | source binding | the type [KEP-2.16](../2.16-source-definition/README.md) introduces for `Application.spec.sources[]` |
-| `spec.parameters` | OpenAPI v3 schema | the same shape `StoreOpenAPISchema` already derives for every Definition |
+| `spec.parameters.cue` | CUE `parameter: {}` block | the block every X-Definition declares; `StoreOpenAPISchema` derives its OpenAPI as for every Definition |
 | `status.workflows[].` (phase, steps, contextBackend) | `WorkflowRunStatus` | `github.com/kubevela/workflow`, the same status an Application stores |
 | **`spec.attach`** | new | the only genuinely new concept |
 | **`spec.retention`, `attempts[]`, `children[]`** | new | run-to-completion lifecycle and composition |
@@ -1211,11 +1183,10 @@ spec:
       requiredComponentTypes: [postgres]
 
   parameters:
-    openAPIV3:
-      type: object
-      required: [secondaryRegion]
-      properties:
-        secondaryRegion: {type: string}
+    cue: |
+      parameter: {
+        secondaryRegion: string
+      }
 
   workflow:
     steps:
@@ -1332,10 +1303,10 @@ spec:
       requiredComponentTypes: [postgres, aws-s3-bucket]
 
   parameters:
-    openAPIV3:
-      type: object
-      properties:
-        retentionDays: {type: integer, default: 30}
+    cue: |
+      parameter: {
+        retentionDays: *30 | int
+      }
 
   sources:
     - name: platform
@@ -1386,10 +1357,10 @@ spec:
     allowedComponentTypes: [postgres]
 
   parameters:
-    openAPIV3:
-      type: object
-      properties:
-        retentionDays: {type: integer, default: 30}
+    cue: |
+      parameter: {
+        retentionDays: *30 | int
+      }
 
   sources:
     - name: archive
@@ -1430,10 +1401,10 @@ spec:
     allowedComponentTypes: [aws-s3-bucket]
 
   parameters:
-    openAPIV3:
-      type: object
-      properties:
-        retentionDays: {type: integer, default: 30}
+    cue: |
+      parameter: {
+        retentionDays: *30 | int
+      }
 
   sources:
     - name: archive
@@ -1541,12 +1512,13 @@ spec:
       requiredComponentTypes: [postgres]
 
   parameters:
-    openAPIV3:
-      type: object
-      required: [from, to]
-      properties:
-        from: {type: string, description: Region being failed away from}
-        to:   {type: string, description: Region taking over}
+    cue: |
+      parameter: {
+        // Region being failed away from
+        from: string
+        // Region taking over
+        to: string
+      }
 
   workflow:
     steps:
@@ -2715,7 +2687,7 @@ The existing `skipUsers` list on the handler covers controller and system identi
    With it:
 
    - **Options 1 and 3 coexist, with one rule for choosing:** steps shipped in a component's crate read context; generic steps are fed by expressions. The author docs state it, and `vela def vet` warns when a `WorkflowStepDefinition` reads `context.output` or `context.outputs` and is not shipped in the same crate as a `ComponentDefinition`. Admission does not enforce it.
-   - **Parameters keep both declared forms** (`openAPIV3` or `cue`). The template stays a YAML manifest, so OpenAPI is the natural default. See [Parameters](#parameters).
+   - **Parameters are declared in CUE only**, as a `parameter: {}` block under `parameters.cue`, the spelling every X-Definition uses. OpenAPI for discovery and forms is derived from it, and a declared `openAPIV3` form is deferred. See [Parameters](#parameters).
    - **Parameters reach expressions as `context.operationParams`**, through the operation surfaces in KEP-2.16's context registry, so no new expression root is needed. That surface work is tracked as work, not as an open question.
 
 2. **Whether reconciliation pausing needs finer granularity than an Application.** See [Drift Correction During an Operation](#drift-correction-during-an-operation). Pausing is an Application-level concern today, so `suspendTargetReconciliation` on an operation against one component also stops drift correction for every other component in that Application. A pause scoped to the target component would be the right granularity and does not exist. The question is whether that granularity is worth building, and whether it belongs here or in the Application controller, since nothing about the need is specific to Operations.
