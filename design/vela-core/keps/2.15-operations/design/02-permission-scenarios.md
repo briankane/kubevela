@@ -63,7 +63,7 @@ All three also hold `operate` on `virtualclusters` with no `resourceNames`, the 
 ## 1. Alice runs a backup
 
 ```
-vela op run s3-backup --app payments --component payments-assets
+vela op run s3-backup -a payments -C payments-assets
 ```
 
 | Gate | Result |
@@ -81,7 +81,7 @@ Alice cannot create a Job herself and never needed to. She was granted a procedu
 ## 2. Alice tries a failover
 
 ```
-vela op run dr-failover --app payments
+vela op run dr-failover -a payments
 ```
 
 Refused at `kubectl apply`:
@@ -96,7 +96,7 @@ She passes the first gate: she holds `operate` on the Application. **Being able 
 ## 3. Bob runs the failover and hits the child
 
 ```
-vela op run dr-failover --app payments from=eu-west-1 to=eu-central-1
+vela op run dr-failover -a payments --param from=eu-west-1 --param to=eu-central-1
 ```
 
 | Gate | Result |

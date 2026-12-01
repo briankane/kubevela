@@ -1431,7 +1431,7 @@ Each knows exactly one component type's status shape, and neither knows anything
 ### Invoking it
 
 ```
-$ vela op run payments-backup --app payments --clusters eu-west-1,eu-central-1 retentionDays=90
+$ vela op run payments-backup -a payments --clusters eu-west-1,eu-central-1 --param retentionDays=90
 created operation payments-backup-20260806-a3f9
   eu-west-1     pending
   eu-central-1  pending
@@ -1589,8 +1589,8 @@ Note `cluster` differing between steps. `pause-writes-in-primary` dispatches int
 ### Running it
 
 ```
-$ vela op run dr-failover --app payments --clusters eu-central-1 \
-    from=eu-west-1 to=eu-central-1
+$ vela op run dr-failover -a payments --clusters eu-central-1 \
+    --param from=eu-west-1 --param to=eu-central-1
 created operation dr-failover-payments-20260806-c41d
 
 $ vela op status dr-failover-payments-20260806-c41d --tree
@@ -1863,24 +1863,26 @@ The list is named for what it holds. Each entry has a phase, steps and children,
 It is aliased to **`vela op`**, following the convention the CLI already uses for its longer nouns (`vela components` is aliased `comp`, `vela config-template` is `ct`). Operations are typed most often during an incident, by someone who wants the shortest thing that works.
 
 ```
-vela op run <template> --app <app> [--component <comp>] [--clusters <names|selector>]
-            [key=value ...] [-f params.yaml]
-vela op list           [--app <app>] [--component <comp>]
+vela op run <template> -a|--app <app> [-C|--component <comp>] [--clusters <names|selector>]
+            [--param <key=value> ...] [-f params.yaml]
+vela op list           [-a|--app <app>] [-C|--component <comp>]
 vela op status  <name> [--step <step>] [--cluster <c>] [-t, --tree]
 vela op logs    <name> [--step <step>]
 vela op suspend <name>
 vela op resume  <name> [--step <step>]
 vela op restart <name> [--cluster <c>] [--step <step>] [--only] [--failed-only] [--refresh-inputs]
 vela op terminate <name>
-vela op render  <template> --app <app> [--component <comp>]   # dry run
+vela op render  <template> -a|--app <app> [-C|--component <comp>]   # dry run
 ```
+
+The target is named by flags, `-a|--app` and `-C|--component`, with the component's name alone, since `--app` already says which Application it belongs to. `--app` takes `-a` rather than `-A`, because `-A` means `--all-namespaces` across the vela CLI, as it does in kubectl.
 
 **Step scoping is a flag, not a sub-noun.** `vela operation status --step backup` rather than `vela operation step status`. This is not a preference: operators already know the `vela workflow --step` form, and a second convention for the same concept in an adjacent command is a papercut that never gets fixed.
 
 `vela operation list` is [requirement 2](#what-this-requires) made concrete: it filters by what `attach` admits, so it answers *what can I do to this component* for someone who does not already know the answer. It is the command a consumer runs first, and the one VelaUX renders as a list of offered actions. Its output should therefore carry each template's description and the parameters it needs, enough to choose between operations without opening any of them:
 
 ```
-$ vela op list --app payments --component payments-db
+$ vela op list -a payments -C payments-db
 NAME              DESCRIPTION                                  PARAMETERS
 s3-backup         Back up bucket contents to the archive         verify, retentionDays
 promote-replica   Promote a read replica to primary            (none)
@@ -1889,17 +1891,16 @@ rotate-creds      Rotate the instance's generated credentials  notifyChannel
 
 ### Supplying parameters
 
-Parameters are positional `key=value` arguments, using the same form and the same parser as `vela addon enable`: `strvals.ParseInto` (`references/cli/addon.go`). That brings nested keys, list indices and type coercion without inventing anything.
+Parameters come only through flags: a repeatable `--param key=value` (alias `--params`), or `-f` for a file. Values go through the same parser `vela addon enable` uses, `strvals.ParseInto` (`references/cli/addon.go`), which brings nested keys, list indices and type coercion without inventing anything. There are no positional parameters, so nothing on the line is a parameter unless a flag says so.
 
 ```
-vela op run s3-backup --app payments --component payments-db \
-  destination=acme-archive verify=false retentionDays=90
+vela op run s3-backup -a payments -C payments-db --param retentionDays=90 --param verify=false
 ```
 
 `-f` takes the same values as YAML, for anything long enough that a shell line stops being readable, or for values a team wants to keep in version control rather than retype:
 
 ```
-vela op run s3-backup --app payments --component payments-db -f dr-params.yaml
+vela op run s3-backup -a payments -C payments-db -f dr-params.yaml
 ```
 
 Values are checked against the template's schema at admission, not in the CLI. A wrong type or a missing required parameter is refused by the same check whether the `Operation` came from `vela op run`, `kubectl apply`, a CronJob or VelaUX, so there is one answer rather than one per entry point. The CLI's job is to render that error legibly and to have said what was needed beforehand, which is what the `PARAMETERS` column of `vela op list` is for.
@@ -1916,12 +1917,12 @@ An `Operation` runs [one workflow per target cluster](#cluster-targeting), so op
 | `--clusters region=eu` | a label selector, resolved to names before the `Operation` is created |
 | *(omitted)* | every cluster the target is dispatched to |
 
-The two are told apart by the `=`, which a cluster name cannot contain.
+The two are told apart by the `=`, which a cluster name cannot contain. Parameters always sit behind `--param`, so a selector is never mistaken for one.
 
 Resolving a selector client-side is deliberate: the `Operation` always records the concrete list it targeted. Reading the record in six months tells you which clusters were operated on, rather than a selector that would resolve differently now.
 
 ```
-$ vela op run s3-backup --app payments --component payments-db --clusters region=eu retentionDays=90
+$ vela op run s3-backup -a payments -C payments-db --clusters region=eu --param retentionDays=90
 created operation s3-backup-payments-db-8f2a
   eu-west-1     pending
   eu-central-1  pending
