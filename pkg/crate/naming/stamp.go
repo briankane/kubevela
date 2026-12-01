@@ -54,7 +54,10 @@ func CheckStamp(s Stamp) (string, error) {
 	}
 	prefix := s.Crate + "-" + s.APIVersion + "-"
 	short := strings.TrimPrefix(s.FullName, prefix)
-	if short == s.FullName || short == "" {
+	if short == "" {
+		return "", fmt.Errorf("annotation %s %q has no name after %q", AnnoFullNameKey, s.FullName, prefix)
+	}
+	if short == s.FullName {
 		return "", fmt.Errorf("annotation %s %q does not start with %q, as spec.crate %q and spec.apiVersion %q require",
 			AnnoFullNameKey, s.FullName, prefix, s.Crate, s.APIVersion)
 	}

@@ -76,6 +76,12 @@ func parseTypeRef(typeName string) (form int, crate, apiVersion, name string, er
 					"expected v<N>, v<N>alpha<N>, or v<N>beta<N> (e.g. v1, v1alpha1, v2beta2)",
 				typeName, parts[1])
 		}
+		if parts[0] == "" || parts[2] == "" {
+			return 0, "", "", "", refusef(
+				"invalid type reference %q: the crate and name segments must not be empty; "+
+					"expected crate/v<N>/name (Form 3)",
+				typeName)
+		}
 		return 3, parts[0], parts[1], parts[2], nil
 	default:
 		return 0, "", "", "", refusef(

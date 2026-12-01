@@ -69,7 +69,7 @@ func DefinitionName(crate, apiVersion, name string) string {
 // itself otherwise.
 func DefinitionNameOf(typeRef string) string {
 	parts := strings.Split(typeRef, "/")
-	if len(parts) != 3 || !IsValidAPIVersion(parts[1]) {
+	if len(parts) != 3 || parts[0] == "" || parts[2] == "" || !IsValidAPIVersion(parts[1]) {
 		return typeRef
 	}
 	return DefinitionName(parts[0], parts[1], parts[2])
