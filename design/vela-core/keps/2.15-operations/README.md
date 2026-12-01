@@ -163,13 +163,13 @@ template: {
 }
 ```
 
-**Coupling moves into the step definition.** `s3-backup-job` knows where an S3 bucket keeps its name, so it is effectively part of the S3 component's module, shipped by the same author, versioned together. That is coherent when the two genuinely belong together.
+**Coupling moves into the step definition.** `s3-backup-job` knows where an S3 bucket keeps its name, so it is effectively part of the S3 component's crate ([KEP-2.20](../2.20-module-versioning/README.md)'s module), shipped by the same author, versioned together. That is coherent when the two genuinely belong together.
 
-**The cost is that the step library multiplies with the components.** A step can only read `context` for a shape it was written against, so *every* operation needing target data needs a step written for that component type. A given component might need to offer backup, restore, failover, promote-replica and rotate-credentials, so its module ships five or more bespoke `WorkflowStepDefinition`s, each a CUE file to write, test, scope-label, version and maintain. The next component along ships its own five, differing only in where a hostname or an identifier happens to live.
+**The cost is that the step library multiplies with the components.** A step can only read `context` for a shape it was written against, so *every* operation needing target data needs a step written for that component type. A given component might need to offer backup, restore, failover, promote-replica and rotate-credentials, so its crate ships five or more bespoke `WorkflowStepDefinition`s, each a CUE file to write, test, scope-label, version and maintain. The next component along ships its own five, differing only in where a hostname or an identifier happens to live.
 
 Worse, it puts the platform's existing step library largely out of reach. `notification`, `request`, `webhook`, `apply-object` and `read-object` all work fine, until the message needs to contain the bucket name, or the URL needs the instance endpoint. At that point there is no way to pass the value in, so the author writes `s3-notification` and `postgres-request`, and the generic steps get reimplemented once per component type.
 
-The counter-argument is real: a well-factored module ships a handful of good steps and reuses them across its own operations, and a step that encapsulates "how we back up S3" is genuinely valuable. But the reuse stops at the module boundary: nothing in `s3-backup-job` is available to any component that is not an S3 bucket, however similar the procedure.
+The counter-argument is real: a well-factored crate ships a handful of good steps and reuses them across its own operations, and a step that encapsulates "how we back up S3" is genuinely valuable. But the reuse stops at the crate boundary: nothing in `s3-backup-job` is available to any component that is not an S3 bucket, however similar the procedure.
 
 Works today. No dependency on any other KEP. Detailed in [Two ways a step gets its data](#two-ways-a-step-gets-its-data).
 
@@ -206,7 +206,7 @@ template: {
 
 **The most powerful, and the most to maintain.** Steps can be generated and conditional: the `if` above, or "one snapshot step per PVC this component happens to have", which no other option could express before the workflow engine gained `forEach`. Note the step itself is the same generic `job` as Option 3 uses; what differs is that the workflow around it is computed. The costs are real: authors write and test non-trivial CUE, errors move from `kubectl apply` to the middle of a running operation, and the stored template is opaque to the API server, so no structural validation and no `kubectl explain`.
 
-It also stops being a new kind of object. In this form the artifact is an X-Definition, and should be named `OperationDefinition`, inheriting `vela def`, `DefinitionRevision`, and distribution through the addon and module machinery that already ships `ComponentDefinition`s.
+It also stops being a new kind of object. In this form the artifact is an X-Definition, and should be named `OperationDefinition`, inheriting `vela def`, `DefinitionRevision`, and distribution through the addon and crate machinery that already ships `ComponentDefinition`s.
 
 **Dropped.** The workflow engine's `forEach` and its `each` root now cover per-item steps: "one snapshot step per PVC" is a `forEach` over an expression, which was the one thing only this option could do. `spec.workflow` stays static, and there is no `OperationDefinition`.
 
@@ -256,9 +256,9 @@ Detailed in [Option 3 in detail](#option-3-in-detail-expression-based-inputs).
 | Depends on other KEPs | none | none | KEP-2.16 extensions |
 | Available today | **yes** | needs a renderer | needs KEP-2.16 |
 
-The step-count row is the one that compounds. Options 2 and 3 let an operation author reach for whatever already exists: the platform's steps, another module's steps, a step they wrote for something else, and supply the differences declaratively. Option 1 requires that any step touching target data be written for that component type, so the library grows with the product of components and operations rather than staying a shared set. At one component it is invisible; at twenty it is the dominant maintenance cost of the feature.
+The step-count row is the one that compounds. Options 2 and 3 let an operation author reach for whatever already exists: the platform's steps, another crate's steps, a step they wrote for something else, and supply the differences declaratively. Option 1 requires that any step touching target data be written for that component type, so the library grows with the product of components and operations rather than staying a shared set. At one component it is invisible; at twenty it is the dominant maintenance cost of the feature.
 
-They are not mutually exclusive. Option 1 and Option 3 compose: a template can pass some values explicitly and let a bespoke step read others, which is a feature when a module ships its own steps, and a hazard if it becomes the path of least resistance in both directions. Option 2 would have subsumed both and replaced the template format.
+They are not mutually exclusive. Option 1 and Option 3 compose: a template can pass some values explicitly and let a bespoke step read others, which is a feature when a crate ships its own steps, and a hazard if it becomes the path of least resistance in both directions. Option 2 would have subsumed both and replaced the template format.
 
 ### What does not depend on this choice
 
@@ -943,7 +943,7 @@ template: {
 
 **The coupling exists either way. The question is where it is declared, and whether it is visible.** Explicit puts it in the template, where a reviewer reading the runbook can see what it touches and admission can check it. Implicit moves it into the step definition, where it is checked by nothing and invisible to anyone reading the operation.
 
-Implicit is nonetheless the right choice in one clear case: a step shipped *alongside* the `ComponentDefinition` whose status it reads, by the same author, as part of the same module. There the coupling is internal rather than across a boundary, and forcing the shape out into every template that uses the step would spread a private detail across artifacts that should not know it. A `postgres` module shipping `postgres-promote` is the shape to expect.
+Implicit is nonetheless the right choice in one clear case: a step shipped *alongside* the `ComponentDefinition` whose status it reads, by the same author, as part of the same crate. There the coupling is internal rather than across a boundary, and forcing the shape out into every template that uses the step would spread a private detail across artifacts that should not know it. A `postgres` crate shipping `postgres-promote` is the shape to expect.
 
 The KEP already uses both, and the split is a reasonable model to follow: [`write-status`](#status-writeback) reads its target implicitly: it always writes to the operation's target, which is not a parameter, while taking its `patch` explicitly, because that is the caller's decision rather than the platform's.
 
@@ -1455,7 +1455,7 @@ spec:
             RETENTION_DAYS: '$(context.operationParams.retentionDays)'
 ```
 
-Each knows exactly one component type's status shape, and neither knows anything about the other or about the application above it. That is the encapsulation the KEP is for: the `postgres` module ships `pg-dump`, the `aws-s3-bucket` module ships `s3-snapshot`, and neither had to agree with the other about anything beyond the parameter name they both accept.
+Each knows exactly one component type's status shape, and neither knows anything about the other or about the application above it. That is the encapsulation the KEP is for: the `postgres` crate ships `pg-dump`, the `aws-s3-bucket` crate ships `s3-snapshot`, and neither had to agree with the other about anything beyond the parameter name they both accept.
 
 ### Invoking it
 
@@ -1657,7 +1657,7 @@ The resumer is often not the person who started it, which is the point of an app
 
 ## Stretch Goal: Crate Line Migrations
 
-A crate ([KEP-2.20](../2.20-module-versioning/README.md)'s module) moves a consumer between major lines with one explicit edit: `type: object-store/v1/bucket` becomes `type: object-store/v2/bucket`. The crate and the definition name are locked; only the API line may change. Today that edit is a re-render. v1's resources are collected and v2's are created, which is fine when v2 is v1 with a new field, and data loss when v1 was an S3 bucket and v2 is a GCS bucket.
+A crate moves a consumer between major lines with one explicit edit: `type: object-store/v1/bucket` becomes `type: object-store/v2/bucket`. The crate and the definition name are locked; only the API line may change. Today that edit is a re-render. v1's resources are collected and v2's are created, which is fine when v2 is v1 with a new field, and data loss when v1 was an S3 bucket and v2 is a GCS bucket.
 
 **The crate author who wrote v2 is the only person who knows how to get from v1 to it.** That is the same encapsulation argument this KEP makes for day 2 procedures, and a migration is one: a declarative procedure, attached to the thing it acts on, versioned with it, and recorded when it runs. So the crate ships it as an `OperationTemplate` attached to the transition, and the platform runs it when a component crosses it.
 
@@ -1787,7 +1787,7 @@ The component may be dispatched to several clusters, and the Operation [fans out
 The design that closes it has component authors declare what *role* an operation fulfils, so the application-level step dispatches by intent rather than by name:
 
 ```yaml
-# on the OperationTemplate the aws-s3-bucket module ships
+# on the OperationTemplate the aws-s3-bucket crate ships
 spec:
   role: backup
 
@@ -1802,7 +1802,7 @@ spec:
 
 "Back up this application" then means "run each component's own backup, whatever that is". A new component type is covered the day it is added, because it brought its backup with it.
 
-It is deferred rather than rejected because it needs a role vocabulary agreed across the ecosystem, and every module publishing templates has to adopt it before it is worth more than explicit dispatch. Explicit dispatch works today with no ecosystem ask, and the two compose: a step can name a template or a role, and role-based dispatch can arrive without changing anything already written.
+It is deferred rather than rejected because it needs a role vocabulary agreed across the ecosystem, and every crate publishing templates has to adopt it before it is worth more than explicit dispatch. Explicit dispatch works today with no ecosystem ask, and the two compose: a step can name a template or a role, and role-based dispatch can arrive without changing anything already written.
 
 ### Invoker-Chosen Identity
 
@@ -2197,9 +2197,9 @@ spec:
 
 Which renders a `Role` and `RoleBinding` in `payments-prod` for the target and the `Operation` itself, plus a pair in `vela-system` for the `invoke` grants, since a template's grant has to live where the template does. [Design 03](./design/03-permission-components.md) has both definitions in full, an Application applying the pair together, and the rendered objects laid out side by side.
 
-Two components, split by who owns them. `operation-permissions` is the platform administrator's, changes when a runbook needs a new API, and lives with the module. `operation-access` is the team's, changes when someone joins the rota, and lives with the team. Rolling them into one would tie an on-call change to a re-review of what the service account may touch.
+Two components, split by who owns them. `operation-permissions` is the platform administrator's, changes when a runbook needs a new API, and lives with the crate. `operation-access` is the team's, changes when someone joins the rota, and lives with the team. Rolling them into one would tie an on-call change to a re-review of what the service account may touch.
 
-The pairing is the point: the template *declares* what it needs, the component *provisions* it, and the two are the same list. A module can then ship its `ComponentDefinition`, the `OperationTemplate`s that go with it, and the permissions those templates require, as one reviewable unit. That completes the thesis rather than extending it, since today a template travels with its component and the RBAC that makes it work does not.
+The pairing is the point: the template *declares* what it needs, the component *provisions* it, and the two are the same list. A crate can then ship its `ComponentDefinition`, the `OperationTemplate`s that go with it, and the permissions those templates require, as one reviewable unit. That completes the thesis rather than extending it, since today a template travels with its component and the RBAC that makes it work does not.
 
 Two things to be clear about. This is a `ComponentDefinition` somebody writes, not an API this KEP adds. And it is only meaningfully safe under the authenticated posture: Kubernetes prevents a subject creating a `Role` granting more than it holds, which binds the *applier* only when the platform impersonates them. With `authentication.enabled` off, an Application applies with the controller's identity and that check does not bite. That is already true of any Application carrying RBAC objects, so it is a property to know rather than one introduced here.
 
@@ -2710,11 +2710,11 @@ The existing `skipUsers` list on the handler covers controller and system identi
 
 ## Open Questions
 
-1. **Which of the three rendering approaches to adopt.** Resolved: Options 1 and 3 are adopted together. A step shipped in the same module as the ComponentDefinition it reads (`postgres-promote` beside `postgres`) may read `context` directly; a generic step (`apply-object`, `notification`, `request`) gets target, parameter and platform data through `$( )` expressions in its properties. Both may appear in one template. [Option 2](#option-2-cue-template-rendered-at-invocation) is dropped: `forEach` covers its one unique case.
+1. **Which of the three rendering approaches to adopt.** Resolved: Options 1 and 3 are adopted together. A step shipped in the same crate as the ComponentDefinition it reads (`postgres-promote` beside `postgres`) may read `context` directly; a generic step (`apply-object`, `notification`, `request`) gets target, parameter and platform data through `$( )` expressions in its properties. Both may appear in one template. [Option 2](#option-2-cue-template-rendered-at-invocation) is dropped: `forEach` covers its one unique case.
 
    With it:
 
-   - **Options 1 and 3 coexist, with one rule for choosing:** module-internal steps read context; generic steps are fed by expressions. The author docs state it, and `vela def vet` warns when a step definition outside a component's module reads `context.output` or `context.outputs`. Admission does not enforce it.
+   - **Options 1 and 3 coexist, with one rule for choosing:** steps shipped in a component's crate read context; generic steps are fed by expressions. The author docs state it, and `vela def vet` warns when a `WorkflowStepDefinition` reads `context.output` or `context.outputs` and is not shipped in the same crate as a `ComponentDefinition`. Admission does not enforce it.
    - **Parameters keep both declared forms** (`openAPIV3` or `cue`). The template stays a YAML manifest, so OpenAPI is the natural default. See [Parameters](#parameters).
    - **Parameters reach expressions as `context.operationParams`**, through the operation surfaces in KEP-2.16's context registry, so no new expression root is needed. That surface work is tracked as work, not as an open question.
 
