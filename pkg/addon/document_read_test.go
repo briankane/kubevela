@@ -165,3 +165,35 @@ func TestReadDocumentDirKeepsClashingDefinitionsAsWritten(t *testing.T) {
 	require.Contains(t, doc.Files, "definitions/dash.cue")
 	require.Contains(t, doc.Files, "definitions/dash-tr.cue")
 }
+
+// An addon written from a document reads back as the same document: its
+// definitions, written as Definitions, are definitions again, not files.
+func TestReadDocumentDirReadsWrittenDefinitionsBack(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"metadata.yaml":         demoMeta,
+		"definitions/thing.cue": "\"thing\": {\n\ttype: \"component\"\n\tattributes: workload: type: \"autodetects.core.oam.dev\"\n}\ntemplate: {\n\toutput: {apiVersion: \"v1\", kind: \"ConfigMap\", data: size: parameter.size}\n\tparameter: size: *\"small\" | string\n}\n",
+	})
+	first, _, err := ReadDocumentDir(os.DirFS(dir))
+	require.NoError(t, err)
+	written := filepath.Join(t.TempDir(), "demo")
+	require.NoError(t, WriteDocumentDir(first, written))
+	again, warnings, err := ReadDocumentDir(os.DirFS(written))
+	require.NoError(t, err)
+	require.Empty(t, warnings)
+	var doc Document
+	require.NoError(t, json.Unmarshal(again, &doc))
+	require.Empty(t, doc.Files)
+	require.Len(t, doc.Definitions, 1)
+	rewritten := filepath.Join(t.TempDir(), "demo")
+	require.NoError(t, WriteDocumentDir(again, rewritten))
+	for _, d := range []string{written, rewritten} {
+		entries, err := os.ReadDir(filepath.Join(d, DefinitionsDirName))
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+	}
+	a, err := os.ReadFile(filepath.Join(written, DefinitionsDirName, "thing.yaml"))
+	require.NoError(t, err)
+	b, err := os.ReadFile(filepath.Join(rewritten, DefinitionsDirName, "thing.yaml"))
+	require.NoError(t, err)
+	require.Equal(t, string(a), string(b))
+}

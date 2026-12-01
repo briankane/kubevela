@@ -29,9 +29,11 @@ import (
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/parser"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 )
@@ -110,7 +112,7 @@ func ReadDocumentDir(fsys fs.FS) ([]byte, []string, error) {
 			doc.Schemas[name] = string(files[p])
 			taken[p] = true
 		case strings.HasPrefix(p, DefinitionsDirName+"/") && (strings.HasSuffix(p, ".cue") || strings.HasSuffix(p, ".yaml")):
-			member, err := crate.LegacyMember(p, files[p])
+			member, err := definitionFileMember(p, files[p])
 			var obj map[string]interface{}
 			if err == nil {
 				obj, err = crate.DefinitionObject(member)
@@ -155,6 +157,27 @@ func ReadDocumentDir(fsys fs.FS) ([]byte, []string, error) {
 	}
 	bs, err := json.Marshal(doc)
 	return bs, warnings, err
+}
+
+// definitionFileMember is a definitions/ file as the member it is in a
+// document: a Definition, as an addon written from a document holds it, is
+// its CUE as written; any other file is a legacy definition, converted.
+func definitionFileMember(file string, data []byte) (json.RawMessage, error) {
+	if strings.HasSuffix(file, ".yaml") {
+		var meta metav1.TypeMeta
+		if err := yaml.Unmarshal(data, &meta); err == nil && meta.Kind == v2alpha1.DefinitionKind && meta.APIVersion == v2alpha1.SchemeGroupVersion.String() {
+			d := &v2alpha1.Definition{}
+			if err := yaml.Unmarshal(data, d); err != nil {
+				return nil, err
+			}
+			src, err := structured.Join(&d.Spec)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(src)
+		}
+	}
+	return crate.LegacyMember(file, data)
 }
 
 // readApplication is the addon's CUE package as one set of fields, marking
