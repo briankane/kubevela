@@ -122,7 +122,7 @@ func changeLines(d *RenderDrift) []string {
 	return out
 }
 
-var cliAppliesAt = []string{"the next `vela addon upgrade crossplane`", "the next `vela addon enable crossplane` with changed parameters"}
+var cliAppliesAt = []RenderTrigger{{Kind: TriggerAddonUpgrade}, {Kind: TriggerAddonEnableChangedParameters}}
 
 func TestCheckRenderDrift(t *testing.T) {
 	ctx := context.Background()
@@ -228,9 +228,10 @@ func TestRenderDriftAppliesAt(t *testing.T) {
 		return app
 	}
 	owner := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "platform", Namespace: "default"}}
-	componentAppliesAt := []string{
-		"the next change to the addon component of Application default/platform, such as a version upgrade or a parameter change",
-		"a restart of Application default/platform (`vela workflow restart platform -n default`)",
+	platform := &ApplicationRef{Namespace: "default", Name: "platform"}
+	componentAppliesAt := []RenderTrigger{
+		{Kind: TriggerComponentChange, Application: platform},
+		{Kind: TriggerApplicationRestart, Application: platform},
 	}
 
 	d, err := CheckRenderDrift(ctx, icClient(interceptor.Funcs{}, owner), owned(t), nil, DriftInputs{Hub: driftHub("v1.32.0", "v1.12.0", gates)})
@@ -241,9 +242,7 @@ func TestRenderDriftAppliesAt(t *testing.T) {
 	auto.Annotations = map[string]string{oam.AnnotationAutoUpdate: "true"}
 	d, err = CheckRenderDrift(ctx, icClient(interceptor.Funcs{}, auto), owned(t), nil, DriftInputs{Hub: driftHub("v1.32.0", "v1.12.0", gates)})
 	require.NoError(t, err)
-	assert.Equal(t, append(componentAppliesAt,
-		"the next change to a definition Application default/platform uses, since it has app.oam.dev/autoUpdate, such as a vela-core upgrade that ships a new addon ComponentDefinition"),
-		d.AppliesAt)
+	assert.Equal(t, append(componentAppliesAt, RenderTrigger{Kind: TriggerDefinitionChange, Application: platform}), d.AppliesAt)
 
 	d, err = CheckRenderDrift(ctx, icClient(interceptor.Funcs{}), owned(t), nil, DriftInputs{Hub: driftHub("v1.32.0", "v1.12.0", gates)})
 	require.NoError(t, err)

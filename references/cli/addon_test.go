@@ -783,6 +783,19 @@ func TestFormatDeprecatedDefinitionsNamesCrateDefinitionsAsApplicationsWriteThem
 	assert.NotContains(t, got, "Deprecated definitions")
 }
 
+func TestDescribeRenderTrigger(t *testing.T) {
+	platform := &pkgaddon.ApplicationRef{Namespace: "default", Name: "platform"}
+	for trigger, want := range map[pkgaddon.RenderTrigger]string{
+		{Kind: pkgaddon.TriggerAddonUpgrade}:                              "the next `vela addon upgrade kit`",
+		{Kind: pkgaddon.TriggerAddonEnableChangedParameters}:              "the next `vela addon enable kit` with changed parameters",
+		{Kind: pkgaddon.TriggerComponentChange, Application: platform}:    "the next change to the addon component of Application default/platform, such as a version upgrade or a parameter change",
+		{Kind: pkgaddon.TriggerApplicationRestart, Application: platform}: "a restart of Application default/platform (`vela workflow restart platform -n default`)",
+		{Kind: pkgaddon.TriggerDefinitionChange, Application: platform}:   "the next change to a definition Application default/platform uses, since it has app.oam.dev/autoUpdate, such as a vela-core upgrade that ships a new addon ComponentDefinition",
+	} {
+		assert.Equal(t, want, describeRenderTrigger("kit", trigger))
+	}
+}
+
 func TestFormatRenderDrift(t *testing.T) {
 	assert.Empty(t, formatRenderDrift("kit", pkgaddon.Status{}), "nothing without drift")
 
@@ -792,7 +805,7 @@ func TestFormatRenderDrift(t *testing.T) {
 			{Fact: "featureGates.EnableGlobalPolicies", From: "false", To: "true"},
 		},
 		PlanUnaffected: true,
-		AppliesAt:      []string{"the next `vela addon upgrade kit`", "the next `vela addon enable kit` with changed parameters"},
+		AppliesAt:      []pkgaddon.RenderTrigger{{Kind: pkgaddon.TriggerAddonUpgrade}, {Kind: pkgaddon.TriggerAddonEnableChangedParameters}},
 	}})
 	assert.Equal(t, "==> Rendered against an older cluster\n"+
 		"  kubernetes v1.31.2 -> v1.32.0\n"+
@@ -803,10 +816,10 @@ func TestFormatRenderDrift(t *testing.T) {
 		"  - the next `vela addon enable kit` with changed parameters\n", got)
 
 	got = formatRenderDrift("kit", pkgaddon.Status{RenderDrift: &pkgaddon.RenderDrift{
-		Changes: []pkgaddon.FactChange{{Fact: "apis.gateway", From: "false", To: "true"}},
-		Plan:    &pkgaddon.PlanDiff{ScenariosOff: []string{"llm-without-gateway"}, DependenciesLeftOut: []string{"envoy-gateway"}},
-		Unmet:   "addon system requirement not met: addon crossplane needs Kubernetes >=1.31.0; the cluster is v1.30.4 (system.conditional[0])",
-		AppliesAt: []string{"a restart of Application default/platform (`vela workflow restart platform -n default`)"},
+		Changes:   []pkgaddon.FactChange{{Fact: "apis.gateway", From: "false", To: "true"}},
+		Plan:      &pkgaddon.PlanDiff{ScenariosOff: []string{"llm-without-gateway"}, DependenciesLeftOut: []string{"envoy-gateway"}},
+		Unmet:     "addon system requirement not met: addon crossplane needs Kubernetes >=1.31.0; the cluster is v1.30.4 (system.conditional[0])",
+		AppliesAt: []pkgaddon.RenderTrigger{{Kind: pkgaddon.TriggerApplicationRestart, Application: &pkgaddon.ApplicationRef{Namespace: "default", Name: "platform"}}},
 	}})
 	assert.Equal(t, "==> Rendered against an older cluster\n"+
 		"  apis.gateway false -> true\n"+

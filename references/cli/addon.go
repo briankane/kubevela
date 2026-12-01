@@ -1488,10 +1488,34 @@ func formatRenderDrift(name string, status pkgaddon.Status) string {
 	if len(d.AppliesAt) > 0 {
 		b.WriteString("It applies at:\n")
 		for _, a := range d.AppliesAt {
-			b.WriteString("  - " + a + "\n")
+			b.WriteString("  - " + describeRenderTrigger(name, a) + "\n")
 		}
 	}
 	return b.String()
+}
+
+// describeRenderTrigger words a change that renders addon name again in the
+// CLI's terms.
+func describeRenderTrigger(name string, t pkgaddon.RenderTrigger) string {
+	var owner, ns, app string
+	if t.Application != nil {
+		ns, app = t.Application.Namespace, t.Application.Name
+		owner = ns + "/" + app
+	}
+	switch t.Kind {
+	case pkgaddon.TriggerAddonUpgrade:
+		return fmt.Sprintf("the next `vela addon upgrade %s`", name)
+	case pkgaddon.TriggerAddonEnableChangedParameters:
+		return fmt.Sprintf("the next `vela addon enable %s` with changed parameters", name)
+	case pkgaddon.TriggerComponentChange:
+		return fmt.Sprintf("the next change to the addon component of Application %s, such as a version upgrade or a parameter change", owner)
+	case pkgaddon.TriggerApplicationRestart:
+		return fmt.Sprintf("a restart of Application %s (`vela workflow restart %s -n %s`)", owner, app, ns)
+	case pkgaddon.TriggerDefinitionChange:
+		return fmt.Sprintf("the next change to a definition Application %s uses, since it has %s, such as a vela-core upgrade that ships a new addon ComponentDefinition", owner, oam.AnnotationAutoUpdate)
+	default:
+		return string(t.Kind)
+	}
 }
 
 func formatDeprecatedDefinitions(defs []pkgaddon.DeprecatedDefinition) string {

@@ -116,7 +116,41 @@ type RenderDrift struct {
 	// next render.
 	Unmet string `json:"unmet,omitempty"`
 	// AppliesAt is when the addon next renders against the hub.
-	AppliesAt []string `json:"appliesAt"`
+	AppliesAt []RenderTrigger `json:"appliesAt"`
+}
+
+// RenderTriggerKind is a change that renders an addon again.
+type RenderTriggerKind string
+
+const (
+	// TriggerAddonUpgrade is the next upgrade of the addon itself.
+	TriggerAddonUpgrade RenderTriggerKind = "AddonUpgrade"
+	// TriggerAddonEnableChangedParameters is the next enable of the addon
+	// with parameters other than its current ones.
+	TriggerAddonEnableChangedParameters RenderTriggerKind = "AddonEnableChangedParameters"
+	// TriggerComponentChange is the next change to the addon component of
+	// the Application that installs the addon.
+	TriggerComponentChange RenderTriggerKind = "ComponentChange"
+	// TriggerApplicationRestart is a restart of that Application's workflow.
+	TriggerApplicationRestart RenderTriggerKind = "ApplicationRestart"
+	// TriggerDefinitionChange is the next change to a definition that
+	// Application uses, which reruns it since it has app.oam.dev/autoUpdate.
+	TriggerDefinitionChange RenderTriggerKind = "DefinitionChange"
+)
+
+// RenderTrigger is one change that renders the addon again, against the
+// hub as it is then.
+type RenderTrigger struct {
+	Kind RenderTriggerKind `json:"kind"`
+	// Application is the Application whose addon component installs the
+	// addon; nil for an addon the CLI installed.
+	Application *ApplicationRef `json:"application,omitempty"`
+}
+
+// ApplicationRef names an Application.
+type ApplicationRef struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
 }
 
 // FactChange is one fact as it was rendered with and as it is now.
@@ -312,18 +346,15 @@ func replan(ctx context.Context, app *v1beta1.Application, parameters map[string
 // appliesAt is when the addon next renders against the hub: at a change
 // the CLI makes, or, for an addon an Application's addon component
 // installs, at that Application's next workflow run.
-func appliesAt(ctx context.Context, cli client.Client, app *v1beta1.Application, name string) ([]string, error) {
+func appliesAt(ctx context.Context, cli client.Client, app *v1beta1.Application, name string) ([]RenderTrigger, error) {
 	ownerName, ownerNamespace := app.GetLabels()[oam.LabelAppName], app.GetLabels()[oam.LabelAppNamespace]
 	if ownerName == "" || (ownerName == app.Name && ownerNamespace == app.Namespace) {
-		return []string{
-			fmt.Sprintf("the next `vela addon upgrade %s`", name),
-			fmt.Sprintf("the next `vela addon enable %s` with changed parameters", name),
-		}, nil
+		return []RenderTrigger{{Kind: TriggerAddonUpgrade}, {Kind: TriggerAddonEnableChangedParameters}}, nil
 	}
-	owner := ownerNamespace + "/" + ownerName
-	out := []string{
-		fmt.Sprintf("the next change to the addon component of Application %s, such as a version upgrade or a parameter change", owner),
-		fmt.Sprintf("a restart of Application %s (`vela workflow restart %s -n %s`)", owner, ownerName, ownerNamespace),
+	ref := &ApplicationRef{Namespace: ownerNamespace, Name: ownerName}
+	out := []RenderTrigger{
+		{Kind: TriggerComponentChange, Application: ref},
+		{Kind: TriggerApplicationRestart, Application: ref},
 	}
 	o := &v1beta1.Application{}
 	err := cli.Get(ctx, client.ObjectKey{Namespace: ownerNamespace, Name: ownerName}, o)
@@ -331,10 +362,10 @@ func appliesAt(ctx context.Context, cli client.Client, app *v1beta1.Application,
 	case apierrors.IsNotFound(err):
 		return out, nil
 	case err != nil:
-		return nil, fmt.Errorf("read Application %s, which installs addon %s: %w", owner, name, err)
+		return nil, fmt.Errorf("read Application %s/%s, which installs addon %s: %w", ownerNamespace, ownerName, name, err)
 	}
 	if o.GetAnnotations()[oam.AnnotationAutoUpdate] == "true" {
-		out = append(out, fmt.Sprintf("the next change to a definition Application %s uses, since it has %s, such as a vela-core upgrade that ships a new addon ComponentDefinition", owner, oam.AnnotationAutoUpdate))
+		out = append(out, RenderTrigger{Kind: TriggerDefinitionChange, Application: ref})
 	}
 	return out, nil
 }
