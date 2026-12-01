@@ -99,7 +99,7 @@ func DecompileAddon(doc []byte, bindings Bindings, layout CrateLayout) (*CrateCo
 			return err
 		}
 		if p.YAML {
-			method = "YAMLApplication"
+			method = yamlMethod
 		}
 		var args []addonArg
 		if name != nil {
@@ -115,16 +115,16 @@ func DecompileAddon(doc []byte, bindings Bindings, layout CrateLayout) (*CrateCo
 		if err != nil {
 			return nil, err
 		}
-		calls = append(calls, addonCall{"Metadata", []addonArg{m}})
+		calls = append(calls, addonCall{tableMethod("Addon", "metadata"), []addonArg{m}})
 	}
 	if d.Application != nil {
-		if err := pkg("Application", nil, d.Application); err != nil {
+		if err := pkg(tableMethod("Addon", "application"), nil, d.Application); err != nil {
 			return nil, fmt.Errorf("application: %w", err)
 		}
 	}
 	for _, n := range sortedKeysOf(d.Components) {
 		name := n
-		if err := pkg("Component", &name, d.Components[n]); err != nil {
+		if err := pkg(tableMethod("Addon", "components"), &name, d.Components[n]); err != nil {
 			return nil, fmt.Errorf("component %s: %w", n, err)
 		}
 	}
@@ -142,25 +142,25 @@ func DecompileAddon(doc []byte, bindings Bindings, layout CrateLayout) (*CrateCo
 		out.Raw = append(out.Raw, code.Raw...)
 		m := crateMember{base, code}
 		members = append(members, m)
-		calls = append(calls, addonCall{"Definition", []addonArg{{member: &m}}})
+		calls = append(calls, addonCall{tableMethod("Addon", "definitions"), []addonArg{{member: &m}}})
 	}
 	for _, n := range sortedKeysOf(d.Resources) {
 		v, err := data(d.Resources[n])
 		if err != nil {
 			return nil, err
 		}
-		calls = append(calls, addonCall{"Resource", []addonArg{str(n), v}})
+		calls = append(calls, addonCall{tableMethod("Addon", "resources"), []addonArg{str(n), v}})
 	}
 	for _, n := range sortedKeysOf(d.Schemas) {
-		calls = append(calls, addonCall{"Schema", []addonArg{str(n), str(d.Schemas[n])}})
+		calls = append(calls, addonCall{tableMethod("Addon", "schemas"), []addonArg{str(n), str(d.Schemas[n])}})
 	}
 	for _, n := range sortedKeysOf(d.Files) {
-		calls = append(calls, addonCall{"File", []addonArg{str(n), str(d.Files[n])}})
+		calls = append(calls, addonCall{tableMethod("Addon", "files"), []addonArg{str(n), str(d.Files[n])}})
 	}
 	for _, n := range sortedKeysOf(d.BinaryFiles) {
 		b64, _ := json.Marshal(d.BinaryFiles[n])
 		text, _ := strconv.Unquote(string(b64))
-		calls = append(calls, addonCall{"BinaryFile", []addonArg{str(n), str(text)}})
+		calls = append(calls, addonCall{tableMethod("Addon", "binaryFiles"), []addonArg{str(n), str(text)}})
 	}
 	for _, m := range members {
 		writeMember(out.Files, m, layout)
@@ -228,7 +228,7 @@ func (p addonProgram) crateImports(lang string) string {
 
 // addonLang is how one language writes an addon builder call's arguments.
 type addonLang struct {
-	method func(goName string) string
+	lang   string // go, ts, py, kt or rs: builderName names its methods
 	str    func(string) string
 	strs   func([]string) string
 	data   func(v *jsonVal, ind string) string
@@ -249,15 +249,15 @@ func (p addonProgram) callText(l addonLang, c addonCall, ind string) string {
 			args = append(args, l.str(*a.str))
 		}
 	}
-	return l.method(c.method) + "(" + strings.Join(args, ", ") + ")"
+	return builderName(l.lang, c.method) + "(" + strings.Join(args, ", ") + ")"
 }
 
 // ---- Go
 
 func (p addonProgram) goCode() (string, error) {
 	l := addonLang{
-		method: func(n string) string { return n },
-		str:    goString,
+		lang: "go",
+		str:  goString,
 		strs: func(xs []string) string {
 			if len(xs) == 0 {
 				return "nil"
@@ -307,7 +307,7 @@ func goString(s string) string {
 
 func (p addonProgram) tsCode(root string) (string, error) {
 	l := addonLang{
-		method: builderMethod,
+		lang:   "ts",
 		str:    jsString,
 		strs:   jsStrings,
 		data:   tsData,
@@ -349,18 +349,11 @@ func jsStrings(xs []string) string {
 	return "[" + strings.Join(q, ", ") + "]"
 }
 
-func builderMethod(s string) string {
-	if strings.HasPrefix(s, "YAML") {
-		return "yaml" + s[4:]
-	}
-	return strings.ToLower(s[:1]) + s[1:]
-}
-
 // ---- Python
 
 func (p addonProgram) pyCode() (string, error) {
 	l := addonLang{
-		method: func(n string) string { return pySnake(builderMethod(n)) },
+		lang:   "py",
 		str:    jsString,
 		strs:   jsStrings,
 		data:   pyData,
@@ -400,8 +393,8 @@ func (p addonProgram) pyCode() (string, error) {
 
 func (p addonProgram) ktCode(pkg string) (string, error) {
 	l := addonLang{
-		method: builderMethod,
-		str:    ktString,
+		lang: "kt",
+		str:  ktString,
 		strs: func(xs []string) string {
 			if len(xs) == 0 {
 				return "listOf()"
@@ -448,8 +441,8 @@ func (p addonProgram) ktCode(pkg string) (string, error) {
 
 func (p addonProgram) rsCode() (string, error) {
 	l := addonLang{
-		method: func(n string) string { return rsSnake(builderMethod(n)) },
-		str:    rsString,
+		lang: "rs",
+		str:  rsString,
 		strs: func(xs []string) string {
 			q := make([]string, len(xs))
 			for i, x := range xs {

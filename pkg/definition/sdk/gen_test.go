@@ -19,12 +19,16 @@ package sdk_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oam-dev/kubevela/pkg/addon"
+	"github.com/oam-dev/kubevela/pkg/crate"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
@@ -122,6 +126,10 @@ func TestGeneratedSDKs(t *testing.T) {
 	files["attributes_gen.go"], files["ts/attributes.ts"] = structured.GenerateGoAttributes("sdk"), structured.GenerateTSAttributes()
 	files["python/vela_definitions/attributes.py"] = structured.GeneratePyAttributes()
 	files[ktDir+"Attributes.kt"], files["rust/src/attributes.rs"] = structured.GenerateKtAttributes(structured.KotlinPackage), structured.GenerateRsAttributes()
+	// The crate and addon builders, by language.
+	files["builders_gen.go"], files["ts/crate.ts"] = structured.GenerateGoBuilders("sdk"), structured.GenerateTSBuilders()
+	files["python/vela_definitions/crate.py"] = structured.GeneratePyBuilders()
+	files[ktDir+"Crate.kt"], files["rust/src/crates.rs"] = structured.GenerateKtBuilders(structured.KotlinPackage), structured.GenerateRsBuilders()
 	for file, want := range map[string]string{
 		"python/vela_definitions/schema.py": pySchema, "python/vela_definitions/k8s.py": pyKube,
 		"python/vela_definitions/providers.py": pyProviders,
@@ -139,5 +147,32 @@ func TestGeneratedSDKs(t *testing.T) {
 		got, err := os.ReadFile(file)
 		require.NoError(t, err, "run with UPDATE=1")
 		require.Equal(t, want, string(got), "%s is stale: run with UPDATE=1", file)
+	}
+}
+
+// jsonKeys are the keys of a Go document type, as its json tags name them.
+func jsonKeys(t reflect.Type) []string {
+	var keys []string
+	for i := 0; i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if name != "" && name != "-" {
+			keys = append(keys, name)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// Every key of the crate and addon documents has a builder member in every
+// SDK: a key added to a document type fails here until the builders have it.
+func TestBuildersCoverDocuments(t *testing.T) {
+	got := structured.BuilderKeys()
+	for name, doc := range map[string]any{
+		"Crate": crate.Document{}, "Line": crate.LineDocument{}, "package": crate.PackageDocument{},
+		"Addon": addon.Document{}, "application": addon.Application{},
+	} {
+		keys := append([]string(nil), got[name]...)
+		sort.Strings(keys)
+		require.Equal(t, jsonKeys(reflect.TypeOf(doc)), keys, "%s: the builders' keys are the document's", name)
 	}
 }

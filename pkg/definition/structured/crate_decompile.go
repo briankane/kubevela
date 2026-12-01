@@ -270,7 +270,7 @@ func (c crateProgram) members() []crateMember {
 
 // crateLang is how one language writes the crate's own calls and data.
 type crateLang struct {
-	call  func(fn string, args ...string) string // a member call, or a builder method on the chain
+	lang  string // go, ts, py, kt or rs: builderMethodOf names its methods
 	str   func(string) string
 	data  func(v *jsonVal, ind string) string
 	pkg   func(files map[string]string, ind string) string
@@ -278,31 +278,36 @@ type crateLang struct {
 	tbool func(bool) string
 }
 
+// set is the call of the method that sets key on the builder named.
+func (l crateLang) set(builder, key string, args ...string) string {
+	return builderMethodOf(l.lang, builder, key) + "(" + strings.Join(args, ", ") + ")"
+}
+
 // chain is a line's builder calls, one to a line.
 func (c crateProgram) chain(l crateLang, i int, ind string) ([]string, error) {
 	dl := c.doc.Lines[i]
 	var calls []string
 	if dl.Placement != "" {
-		calls = append(calls, l.call("placement", l.str(dl.Placement)))
+		calls = append(calls, l.set("Line", "placement", l.str(dl.Placement)))
 	}
 	if dl.Enabled != nil {
-		calls = append(calls, l.call("enabled", l.tbool(*dl.Enabled)))
+		calls = append(calls, l.set("Line", "enabled", l.tbool(*dl.Enabled)))
 	}
 	if w := c.lines[i].when; w != nil {
-		calls = append(calls, l.call("enabledWhen", l.fn(*w)))
+		calls = append(calls, l.set("Line", "when", l.fn(*w)))
 	}
 	for _, p := range dl.Packages {
-		calls = append(calls, l.call("package", l.str(p.Name), l.pkg(p.Templates, ind)))
+		calls = append(calls, l.set("Line", "packages", l.str(p.Name), l.pkg(p.Templates, ind)))
 	}
 	for _, m := range c.lines[i].defs {
-		calls = append(calls, l.call("definition", l.fn(m)))
+		calls = append(calls, l.set("Line", "definitions", l.fn(m)))
 	}
 	for _, r := range dl.Resources {
 		v, err := decodeOrdered(r)
 		if err != nil {
 			return nil, err
 		}
-		calls = append(calls, l.call("resource", l.data(v, ind)))
+		calls = append(calls, l.set("Line", "resources", l.data(v, ind)))
 	}
 	return calls, nil
 }
@@ -335,9 +340,7 @@ func crateLangOf(name string) crateLang {
 	switch name {
 	case "go":
 		return crateLang{
-			call: func(fn string, args ...string) string {
-				return strings.ToUpper(fn[:1]) + fn[1:] + "(" + strings.Join(args, ", ") + ")"
-			},
+			lang:  "go",
 			str:   strconv.Quote,
 			tbool: strconv.FormatBool,
 			fn:    func(m crateMember) string { return m.code.GoFunc + "()" },
@@ -353,7 +356,7 @@ func crateLangOf(name string) crateLang {
 		}
 	case "ts":
 		return crateLang{
-			call:  func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
+			lang:  "ts",
 			str:   jsString,
 			tbool: strconv.FormatBool,
 			fn:    func(m crateMember) string { return tsName(m.base) },
@@ -369,10 +372,8 @@ func crateLangOf(name string) crateLang {
 		}
 	case "py":
 		return crateLang{
-			call: func(fn string, args ...string) string {
-				return pySnake(fn) + "(" + strings.Join(args, ", ") + ")"
-			},
-			str: jsString,
+			lang: "py",
+			str:  jsString,
 			tbool: func(on bool) string {
 				if on {
 					return "True"
@@ -392,12 +393,7 @@ func crateLangOf(name string) crateLang {
 		}
 	case "kt":
 		return crateLang{
-			call: func(fn string, args ...string) string {
-				if fn == "package" {
-					fn = "pkg"
-				}
-				return fn + "(" + strings.Join(args, ", ") + ")"
-			},
+			lang:  "kt",
 			str:   ktString,
 			tbool: strconv.FormatBool,
 			fn:    func(m crateMember) string { return m.code.KtFunc + "()" },
@@ -413,7 +409,7 @@ func crateLangOf(name string) crateLang {
 		}
 	default:
 		return crateLang{
-			call:  func(fn string, args ...string) string { return rsSnake(fn) + "(" + strings.Join(args, ", ") + ")" },
+			lang:  "rs",
 			str:   rsString,
 			tbool: strconv.FormatBool,
 			fn:    func(m crateMember) string { return rsSnake(m.base) + "::" + m.code.RsFunc + "()" },
@@ -466,24 +462,24 @@ func (c crateProgram) block(lang, ind string) (string, error) {
 		b.WriteString(ind + "let mut c = Crate::new(" + strings.Join(args, ", ") + ");\n")
 	}
 	if c.doc.Placement != "" && lang != "go" {
-		b.WriteString(ind + "c.placement(" + l.str(c.doc.Placement) + ")" + end + "\n")
+		b.WriteString(ind + "c." + l.set("Crate", "placement", l.str(c.doc.Placement)) + end + "\n")
 	}
 	if c.install != nil {
-		b.WriteString(ind + "c." + l.call("install", l.fn(*c.install)) + end + "\n")
+		b.WriteString(ind + "c." + l.set("Crate", "install", l.fn(*c.install)) + end + "\n")
 	}
 	aux, err := c.auxiliary(l, ind)
 	if err != nil {
 		return "", err
 	}
 	for _, a := range aux {
-		b.WriteString(ind + "c." + l.call("resource", a) + end + "\n")
+		b.WriteString(ind + "c." + l.set("Crate", "auxiliary", a) + end + "\n")
 	}
 	for i, dl := range c.doc.Lines {
 		calls, err := c.chain(l, i, ind+step)
 		if err != nil {
 			return "", err
 		}
-		open, sep, close := "c."+l.call("line", l.str(dl.APIVersion)), "\n"+ind+step+".", end+"\n"
+		open, sep, close := "c."+l.set("Crate", "lines", l.str(dl.APIVersion)), "\n"+ind+step+".", end+"\n"
 		switch lang {
 		case "go":
 			sep = ".\n" + ind + step
