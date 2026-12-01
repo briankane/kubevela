@@ -10,7 +10,7 @@
 
 What an addon installs often depends on how it is enabled, but only its `template.cue` and `resources/` can see the
 parameters. This KEP adds an optional `metadata.cue` beside `metadata.yaml`. It names the addon's **scenarios**, each
-a way the addon can be enabled with a `when`, a CUE expression over `parameter` and `system.apis`; the entries in it
+a way the addon can be enabled with a `when`, a CUE expression over `parameter`; the entries in it
 (a dependency, a system requirement, a definition, a crate's API line) each name the scenarios they apply in. Every
 scenario is evaluated once the parameters are validated and before anything is installed.
 
@@ -33,8 +33,9 @@ crates: crossplane: lines: [
 ]
 ```
 
-`when` is the only expression in the file. Everything else is static data, so the CLI, VelaUX and the doc generator
-can list every scenario and every entry under it without any parameters. `metadata.yaml` keeps the name, the
+`when` and the values an addon passes a crate's parameters are the only expressions in the file. Everything else is
+static data, so the CLI, VelaUX and the doc generator can list every scenario and every entry under it without any
+parameters. `metadata.yaml` keeps the name, the
 version and the `system.vela` floor, which is what older KubeVela reads, and older KubeVela ignores `metadata.cue`.
 
 It ships in 1.12, as its own PR: `pkg/addon` and the `crate` component on the KubeVela side, the addon page and forms
@@ -102,7 +103,8 @@ doc generator only reads `definitions/`, VelaUX's addon page doesn't list them, 
 ## Non-Goals
 
 - Conditions that watch the cluster live. "Does this cluster support it" is KEP-2.32's line conditions. Here the
-  person enabling the addon decides, through its parameters, plus one discovery read per plan (`system.apis`).
+  person enabling the addon decides, through its parameters. What the cluster serves (a Gateway API
+  implementation, Argo CD put in outside KubeVela) is a parameter too: see [No discovery](#no-discovery).
 - Changing the template. A chart per mode (KServe) is already the template's job and stays there.
 - Passing parameters to a dependency (issue question 6). A dependency is required, not configured: two addons
   wanting different settings on one shared fluxcd has no good answer, and the dependency's own enable is where its
@@ -117,7 +119,7 @@ doc generator only reads `definitions/`, VelaUX's addon page doesn't list them, 
 | File | Holds | Read by |
 | --- | --- | --- |
 | `metadata.yaml` | Name, version, description, tags, unconditional `dependencies`, `system.vela` and `system.kubernetes` floors, `system.featureGates`, everything it holds today | Every KubeVela version |
-| `metadata.cue` (optional) | `scenarios`, and the entries that name them: `dependencies`, `system.apis`, `system.conditional`, `definitions`, `crates`; plus `upgrades` | KubeVela with this KEP; older versions skip it |
+| `metadata.cue` (optional) | `scenarios`, and the entries that name them: `dependencies`, `system.conditional`, `definitions`, `crates`; plus `upgrades` and the parameters each crate takes | KubeVela with this KEP; older versions skip it |
 
 The two merge: `metadata.cue`'s dependencies are added to `metadata.yaml`'s, its conditional requirements are added to
 the floors. An entry in `metadata.cue` that names no scenario always applies, though anything unconditional is better in
@@ -129,15 +131,15 @@ in `metadata.cue`: they are what an older KubeVela needs to see.
 | Rule | Why |
 | --- | --- |
 | A condition is a named scenario: `scenarios.<name>: {when, label?, description?, hidden?, example?}` | One condition, written once, shared by every entry it applies to; "Installed with Flux" reads the same on a dependency and a requirement |
-| `when` is the only expression in the file; every other field must be static | The listing reads every scenario's `when` source and every entry's fields without evaluating anything |
+| `when`, and the values in `crates.<crate>.parameters`, are the only expressions in the file; every other field must be static | The listing reads every scenario's `when` source and every entry's fields without evaluating anything |
 | An entry names its scenarios with `scenario: "flux"` or `scenario: ["flux", "argo"]`, and applies when any of them holds | So `dependencies[1]`, `system.conditional[0]` and `crates.crossplane.lines[1]` are each one entry, and an `or` across scenarios needs no new scenario |
 | An `if` field anywhere is refused, naming the path and pointing at `scenario` | The earlier draft's shape; refusing it is clearer than ignoring it |
 | A scenario name is a DNS label; naming an undeclared scenario is refused at load | A misspelt reference would otherwise make an entry quietly unconditional or never apply |
 | No comprehensions (`if x {...}`, `for`), no imports | A comprehension hides the entry until it is evaluated, which is exactly what the listing can't do |
 | `label` is display text, `description` a sentence more | VelaUX and the docs show "Crossplane 2.x or later" rather than a regex; the expression otherwise |
-| `hidden: true` marks a scenario that combines others or reads the cluster | Docs and forms list its entries under the scenarios it reads rather than as a choice of its own; its `label` qualifies them ("if the cluster has no Gateway API") |
-| `example` is a parameter set (and `apis` results) under which the scenario holds | Lint and `vela def test` check every scenario holds under its example; nothing installs from it |
-| `system.apis` declares what to look for; inside a `when` it reads the result, a `bool` | The evaluator binds its own `system.apis`, never the file's fields, so the two never meet |
+| `hidden: true` marks a scenario that combines others | Docs and forms list its entries under the scenarios it reads rather than as a choice of its own; its `label` qualifies them ("with the Envoy Gateway the addon installs") |
+| `example` is a parameter set under which the scenario holds | Lint and `vela def test` check every scenario holds under its example; nothing installs from it |
+| `system.apis`, an example's `apis` and a `system.conditional` entry's `api` are refused at load, pointing at a parameter | See [No discovery](#no-discovery) |
 
 The file is parsed, not evaluated, by `addon.ParseConditions`; each `when` is parsed by `condition.ParseExpression`
 against the addon's scope and evaluated later, against the plan's inputs, by the same package.
@@ -153,23 +155,23 @@ what a condition reads is checked when it is parsed.
                      ────────────────────                                ───────────────────────────
 metadata.cue ──► addon.ParseConditions ──► Conditions{Scenarios, entries} ─┐
                    each when: condition.ParseExpression(scope)              │   Inputs{
-                   scope: roots parameter, system                           ├──►   Parameter: args over parameter.cue defaults
-                          no imports                                        │      APIs:      system.apis from discovery
-                          Parameters: parameter.cue                         │   }
+                   scope: root parameter                                    ├──►   Parameter: args over parameter.cue defaults
+                          no imports                                        │   }
+                          Parameters: parameter.cue                         │
                    refuses: other identifiers,                              │        │
                             undeclared parameter.<path>,                    │        ▼
                             non-static fields, if                           └──► addon.PlanAddon ──► Plan: each scenario's
                                                                                         │              result, and what applies
-                                                                            *condition.Error{Where, Source, Err}
+                                                                            *condition.Error{Where, Field, Source, Err}
 ```
 
 | Rule | Why |
 | --- | --- |
-| Addon conditions read `parameter` and `system.apis`, nothing else | `parameter` is what the person asked for; `system.apis` is what one discovery read found. KubeVela and Kubernetes versions and feature gates stay in `system` requirements, not conditions |
+| Addon conditions read `parameter`, nothing else | `parameter` is what the person asked for, and the same arguments give the same plan on any cluster. KubeVela and Kubernetes versions and feature gates stay in `system` requirements, not conditions |
 | `parameter` is the args over `parameter.cue`'s defaults, exactly what `resources/` see | One meaning of `parameter.x` in the whole addon; a defaulted parameter is set |
 | Every `parameter.<path>` read must be declared in `parameter.cue`, refused at load otherwise | A misspelt parameter would otherwise make a condition quietly false |
 | A term that reads a parameter left unset (and with no default) is false; the rest of the expression still counts | `parameter.a == "x" \|\| parameter.b` is true when `a` is `"x"` and `b` is unset; `parameter.llm == true` and `!parameter.llm` are both false when `llm` is unset. In CUE `==` on a missing field is an incomplete error and `&&` does not short-circuit, so authors couldn't guard it in the expression; the evaluator does it per term |
-| Any other error, or a non-`bool`, refuses the enable with a `*condition.Error` naming the scenario and the expression | |
+| Any other error, or a non-`bool`, refuses the enable with a `*condition.Error` naming the scenario and the expression: `metadata.cue: scenarios.hami: when parameter.hamiQuotas: not a bool (found "yes")`. A crate's `enabled` names its file and field instead: `v2/_version.cue: enabled: ...` | |
 | Crates use the same package with their own scope (below) | One meaning of "condition" across addons and crates |
 
 ### Where conditions go
@@ -177,10 +179,10 @@ metadata.cue ──► addon.ParseConditions ──► Conditions{Scenarios, ent
 | Block | Entry | No `scenario` means |
 | --- | --- | --- |
 | `dependencies` | `{name, version?, scenario?}` | Always applies |
-| `system.conditional` | `{vela?, kubernetes?, api?, featureGates?, scenario?}`, at least one of the four | Always checked |
-| `system.apis` | `<name>: {group, kind}`, no `scenario` | Declared, so scenarios may read it |
+| `system.conditional` | `{vela?, kubernetes?, featureGates?, scenario?}`, at least one of the three | Always checked |
 | `definitions` | `{name, scenario?}`, naming a definition the addon ships: its object name (`definitions/` or `godef/`), or a member of an inline crate as `crate/line/name`, `crate/*/name` (that member in every line) or `crate/line/*` (every member of a line) | Unnamed definitions always apply |
 | `crates.<crate>.lines` | `{apiVersion, scenario?}` | An unlisted line stays as the crate decides |
+| `crates.<crate>.parameters` | A struct of values for the crate's parameters, each a literal or an expression over `parameter` | The crate's defaults |
 
 A crate's members are narrowed through the top-level `definitions`, not under `crates`: `crates.<crate>.definitions` is
 refused, pointing at the `crate/line/name` spelling. Two `definitions` entries that could select the same definition
@@ -197,21 +199,28 @@ feature that needs it); every entry that applies must be met.
 #### Dependencies
 
 ```cue
+// addons/kserve/parameter.cue (in part)
+parameter: {
+	installWith: *"vela" | "flux"
+	llm:         *false | bool
+	// +usage=The Gateway API implementation LLM serving routes through: one the addon installs, or one already on the cluster.
+	gatewayAPI: *"envoy-gateway" | "existing"
+}
+
 // addons/kserve/metadata.cue
 scenarios: {
 	flux: {label: "Installed with Flux", when: parameter.installWith == "flux", example: parameter: installWith: "flux"}
 	llm: {label: "LLM serving", when: parameter.llm, example: parameter: llm: true}
-	"llm-no-gateway": {
-		label:   "if the cluster has no Gateway API"
+	"llm-envoy-gateway": {
+		label:   "with the Envoy Gateway the addon installs"
 		hidden:  true
-		when:    parameter.llm && !system.apis.gateway
-		example: {parameter: llm: true, apis: gateway: false}
+		when:    parameter.llm && parameter.gatewayAPI == "envoy-gateway"
+		example: parameter: {llm: true, gatewayAPI: "envoy-gateway"}
 	}
 }
-system: apis: gateway: {group: "gateway.networking.k8s.io", kind: "Gateway"}
 dependencies: [
 	{name: "fluxcd", version: ">=2.3.0", scenario: "flux"},
-	{name: "envoy-gateway", scenario: "llm-no-gateway"},
+	{name: "envoy-gateway", scenario: "llm-envoy-gateway"},
 ]
 ```
 
@@ -219,30 +228,17 @@ dependencies: [
 | --- | --- |
 | `installWith=vela` | `metadata.yaml`'s only |
 | `installWith=flux` | plus `fluxcd >=2.3.0` |
-| `installWith=flux llm=true`, cluster serves no `Gateway` | plus `fluxcd`, `envoy-gateway` |
-| `installWith=flux llm=true`, cluster serves `Gateway` (Istio, say) | plus `fluxcd` only |
+| `installWith=flux llm=true` | plus `fluxcd`, `envoy-gateway` |
+| `installWith=flux llm=true gatewayAPI=existing` (Istio, say) | plus `fluxcd` only |
 
 Every applying dependency is installed, not just the first: that is #7783, fixed on its own ahead of this KEP.
 
-#### System requirements and `system.apis`
-
-Some requirements are an API being served, whoever installed it: Argo CD put in outside KubeVela, or any Gateway API
-implementation. `system.apis` names them, and the plan reads them from discovery once, as it reads the Kubernetes
-version.
+#### System requirements
 
 ```cue
 // addons/crossplane/metadata.cue
-scenarios: {
-	argo: {label: "Installed with Argo CD", when: parameter.installWith == "argo", example: parameter: installWith: "argo"}
-	"crossplane-2": {label: "Crossplane 2.x or later", when: parameter.version =~ "^[^0-9]*[2-9]([^0-9]|$)", example: parameter: version: "^2"}
-}
-system: {
-	apis: argocd: {group: "argoproj.io", kind: "Application"}
-	conditional: [
-		{kubernetes: ">=1.31.0", scenario: "crossplane-2"},
-		{api: "argocd", scenario: "argo"},
-	]
-}
+scenarios: "crossplane-2": {label: "Crossplane 2.x or later", when: parameter.version =~ "^[^0-9]*[2-9]([^0-9]|$)", example: parameter: version: "^2"}
+system: conditional: [{kubernetes: ">=1.31.0", scenario: "crossplane-2"}]
 
 // addons/cert-manager/metadata.cue: a vela-core feature gate, for one scenario only
 system: conditional: [{featureGates: ["EnableApplicationScopedPolicies", "EnableGlobalPolicies"], scenario: "namespace-issuers"}]
@@ -250,15 +246,54 @@ system: conditional: [{featureGates: ["EnableApplicationScopedPolicies", "Enable
 
 | Rule | Why |
 | --- | --- |
-| Each API is named by a CUE identifier, its result a `bool` at `system.apis.<name>` | Scenarios read `system.apis.gateway`, not a quoted group path |
-| A scenario reading an undeclared name is refused at load | As for an undeclared parameter |
-| The template sees the same results as `context.system.apis` | A template can render for what is there (an `HTTPRoute` only when Gateway API is served) without its own cluster read |
-| A dependency's own plan sees the results of the addon that brought it in | One discovery per enable, so an addon and its dependencies agree on what the cluster serves |
-| Results are recorded with the plan on the addon Application | Upgrade compares old and new results as it compares parameters; VelaUX shows what was found |
-| Offline (`vela addon plan`, the doc generator) takes `--apis gateway=true` or reports each branch | The same inputs still give the same plan |
-| An `api` entry refuses when not served, naming its scenario | As for the Kubernetes floor |
 | A `featureGates` entry refuses when a named vela-core gate is off; lint refuses a name that isn't a KubeVela gate | A scenario can need a gate the rest of the addon doesn't, as cert-manager's namespace issuers need global policies |
 | `vela` and `kubernetes` in `metadata.yaml` stay the floor every choice needs; a `system.conditional` entry adds to it | Older KubeVela reads the floor; see [What older KubeVela does](#what-older-kubevela-does) |
+
+#### No discovery
+
+An earlier draft let a scenario read what the cluster serves (`system.apis.gateway`, from one discovery read per plan).
+It is refused instead: `system.apis`, an example's `apis`, a `system.conditional` entry's `api`, and `system.apis` in a
+crate's `_crate.cue` or `_version.cue`, each with a message pointing at a parameter.
+
+| Reason | |
+| --- | --- |
+| What a hub can discover narrows as permissions do | VelaUX on a narrowed role, or a hub reading a spoke through the cluster gateway, would see a different cluster from the CLI, and plan differently for the same arguments |
+| A plan nobody can reproduce | `vela addon plan` offline, the doc generator and `vela def test` would each have to guess, or report every branch |
+| The person enabling knows | Whether to install Envoy Gateway or use the Istio already there is a choice, and a parameter shows it in the form with its default |
+
+```
+metadata.cue: system.apis: a scenario cannot read the cluster's APIs; read a parameter instead
+_crate.cue: system.apis: a crate cannot require the cluster's APIs; read a parameter instead
+```
+
+KServe's `gatewayAPI: *"envoy-gateway" | "existing"` ([Dependencies](#dependencies)) is the shape: the default
+installs what the addon needs, and `existing` says the cluster already has it.
+
+#### Crate parameters
+
+An addon passes a crate values for the crate's parameters, inline and imported alike, in `metadata.cue`. A value may
+read the addon's parameters; `_imports.cue` stays literal data.
+
+```cue
+// addons/crossplane/metadata.cue
+crates: crossplane: {
+	lines: [{apiVersion: "v2alpha1", scenario: "crossplane-2"}]
+	parameters: {
+		provider: parameter.provider
+		region:   parameter.region
+		strict:   true
+	}
+}
+```
+
+| Rule | Why |
+| --- | --- |
+| `parameters` is a struct of fields; each value is a literal or an expression over `parameter`, checked against `parameter.cue` at load. A comprehension or embedded value is refused | The listing can name every field without evaluating anything, as for `when` |
+| A field reading a parameter left unset (and with no default) is left out | The crate's own default applies, as a scenario's term reading it is false |
+| The plan computes the values once (`CratePlan.parameters`); an inline crate's are checked against its schema then, an imported crate's where it is fetched | `addon kit: crate kit-inline parameters: region: conflicting values ...`. A crate refuses a parameter it does not declare |
+| An inline crate decides its lines over them; an imported crate's `type: crate` component carries them as `parameters` | The crate's `enabled` reads its own `parameter`, never the addon's |
+| `vela addon plan` and `--dry-run` print them on the crate's row; `#AddonRender` shows them under `expect.plan` | `Crates  crossplane: line v2alpha1; parameters provider=aws, region=eu-west-1, strict=true` |
+| The `addons.oam.dev/plan` annotation leaves them out | They are computed from the arguments, which only the arguments Secret holds |
 
 #### Definitions
 
@@ -330,26 +365,27 @@ unless someone turned it off, which is what "the crate decides" means. The compo
 
 ```
 1  load          metadata.yaml, metadata.cue (ParseConditions), parameter.cue, definitions/, godef/, crates/
-                 refused: identifiers other than parameter and system, undeclared parameter paths, undeclared
-                 system.apis names, undeclared scenarios, non-static fields, if, overlapping definitions entries
+                 refused: identifiers other than parameter, undeclared parameter paths, system.apis, undeclared
+                 scenarios, non-static fields, if, overlapping definitions entries
 2  args          enable: the user's args.  upgrade: the stored args Secret merged with the new ones (as today)
 3  validate      parameter.cue unified with the args, alone; defaults filled.  A conflict refuses here
-4  discover      system.apis: one discovery read (a dependency inherits its parent's results)
-5  plan          PlanAddon: each scenario evaluated once; the dependencies, requirements, definitions and crate
-                 selections that apply; crate selections checked against the inline crates' lines.
+4  plan          PlanAddon: each scenario evaluated once; the dependencies, requirements, definitions and crate
+                 selections that apply, and each crate's parameters; crate selections and parameters checked
+                 against the inline crates.
                  Then, on an upgrade, the move checked against metadata.cue's upgrades rules (below)
-6  system        the floor, then each applying system.conditional entry
-7  dependencies  each applying one: version checked, enabled if missing (all of them, #7783)
-8  render        template.cue + resources/ (with context.system.apis), only the applying definitions and their
-                 schemas, the type: crate components carrying lines and deprecatedLines
-9  crates        per crate, per line: its own enabled (condition.ParseFile, the crate's scope) AND the selection
-10 apply         the Application and the applying objects; what stopped applying is pruned, or kept deprecated while
+5  system        the floor, then each applying system.conditional entry
+6  dependencies  each applying one: version checked, enabled if missing (all of them, #7783)
+7  render        template.cue + resources/, only the applying definitions and their schemas, the type: crate
+                 components carrying lines, deprecatedLines and parameters
+8  crates        per crate, per line: its own enabled (condition.ParseFile, the crate's scope, over the parameters
+                 the addon passes it) AND the selection
+9  apply         the Application and the applying objects; what stopped applying is pruned, or kept deprecated while
                  in use (below)
-11 record        args Secret as today; the plan as the addons.oam.dev/plan annotation on the addon Application, read by
-                 status and VelaUX
+10 record        args Secret as today; the plan, without crate parameters, as the addons.oam.dev/plan annotation on
+                 the addon Application, read by status and VelaUX
 ```
 
-Steps 3 to 6 touch nothing. `vela addon enable --dry-run` stops after 6 and prints the plan. Step 9 runs where the
+Steps 3 to 5 touch nothing. `vela addon enable --dry-run` stops after 5 and prints the plan. Step 8 runs where the
 crate renders: eagerly in `pkg/addon` for inline crates, in the `crate` component's provider for imported ones.
 
 ### Failure messages
@@ -358,22 +394,23 @@ Each names the scenario or entry and, for an expression, its source, so the fix 
 
 | Step | Message |
 | --- | --- |
-| 1 | `addon crossplane: metadata.cue: scenarios.crossplane-2.when: reads parameter.verison, which the parameters do not declare` |
-| 1 | `addon kserve: metadata.cue: scenarios.llm.when: may read only parameter, system; found context` |
-| 1 | `addon kserve: metadata.cue: only scenarios.<name>.when may be an expression: ...` |
+| 1 | `addon crossplane: metadata.cue: scenarios.crossplane-2: when: reads parameter.verison, which the parameters do not declare` |
+| 1 | `addon kserve: metadata.cue: scenarios.llm: when: may read only parameter; found context` |
+| 1 | `addon kserve: metadata.cue: scenarios.llm: when: reads system.apis.gateway: a condition cannot read the cluster's APIs; read a parameter instead` |
+| 1 | `addon kserve: metadata.cue: only scenarios.<name>.when and crates.<name>.parameters may be expressions: ...` |
 | 1 | `addon kserve: metadata.cue: dependencies[1].if: conditions are written as scenarios; name one with scenario` |
-| 1 | `addon kserve: metadata.cue: dependencies[0]: scenario "fluxx" is not declared; declared: flux, llm, llm-no-gateway` |
+| 1 | `addon kserve: metadata.cue: dependencies[0]: scenario "fluxx" is not declared; declared: flux, llm, llm-envoy-gateway` |
 | 3 | `addon crossplane: parameter version: conflicting values 2 and string (from version=2)` |
-| 5 | `addon kueue: metadata.cue: scenarios.hami.when: if parameter.hamiQuotas: not a bool (found "yes")` |
-| 5 | `addon crossplane: metadata.cue: crates.crossplane.lines[0] selects line v1alpha1, which crate crossplane does not have; it has v2alpha1` |
-| 5 | `addon crossplane cannot upgrade from 1.19.2 to 2.0.1: a major version upgrade is not allowed`, followed by a route through the allowed moves when the chart's versions are known |
-| 6 | `addon crossplane requires kubernetes >=1.31.0 for Crossplane 2.x or later: ...` (the version check's own message follows) |
-| 6 | `addon crossplane requires API argocd (Application.argoproj.io) for Installed with Argo CD; the cluster does not serve it` |
-| 7 | `addon crossplane requires fluxcd >=2.3.0 for Flux installer; fluxcd 2.1.0 is installed` |
+| 4 | `addon kueue: metadata.cue: scenarios.hami: when parameter.hamiQuotas: not a bool (found "yes")` |
+| 4 | `addon crossplane: crate crossplane parameters: regoin: the crate declares no such parameter; it declares provider, region, strict` |
+| 4 | `addon crossplane: metadata.cue: crates.crossplane.lines[0] selects line v1alpha1, which crate crossplane does not have; it has v2alpha1` |
+| 4 | `addon crossplane cannot upgrade from 1.19.2 to 2.0.1: a major version upgrade is not allowed`, followed by a route through the allowed moves when the chart's versions are known |
+| 5 | `addon crossplane requires kubernetes >=1.31.0 for Crossplane 2.x or later: ...` (the version check's own message follows) |
+| 6 | `addon crossplane requires fluxcd >=2.3.0 for Flux installer; fluxcd 2.1.0 is installed` |
 
 An unmet requirement that applies is a refusal, not a warning (issue question 7): it is checked before anything is
 installed, so refusing costs nothing and a warning would leave a half-working addon. `--skip-version-validating` still
-skips step 6, as today.
+skips step 5, as today.
 
 ### Upgrades and what stops applying
 
@@ -566,9 +603,10 @@ only visible difference is step 3: a bad argument is refused before dependencies
 
 ## Security
 
-- Addon conditions are pure CUE over `parameter` and `system.apis`: no imports, no `context`, no providers, no other
-  identifiers, refused at parse. Discovery reads only which API kinds are served, with the identity already enabling
-  the addon.
+- Addon conditions, and the values an addon passes its crates, are pure CUE over `parameter`: no imports, no
+  `context`, no providers, no other identifiers, refused at parse. Nothing reads the cluster to plan.
+- A crate's parameters are computed from the arguments, so the plan annotation leaves them out; an imported crate's
+  `type: crate` component carries them, as a hand-written one would.
 - A crate's `enabled` may import CueX's read-only packages, through the compiler the crate provider already uses; the
   scope refuses any other import at parse.
 - Evaluated in the CLI, VelaUX or controller process, bounded by the nesting check the addon render already applies
@@ -588,11 +626,11 @@ kubevela files the change touches, with lines on `master` at `2bfc63ef2`:
 | --- | --- | --- |
 | Patterns | `pkg/addon/addon.go:175` (`Patterns`), `:198` (`GetPatternFromItem`) | Add `metadata.cue` |
 | Metadata loading | `pkg/addon/addon.go:496` (`readMetadata`), `:270` (`GetUIDataFromReader`), `:315` (`GetInstallPackageFromReader`); `pkg/addon/type.go:107` (`Meta`), `:134` (`Dependency`), `:146` (`SystemRequirements`), `:51` (`InstallPackage`) | Read `metadata.cue` through `addon.ParseConditions` (each `when` through `condition.ParseExpression`), compiled `parameter.cue` as the scope's schema; carry the scenarios and entries on `UIData` and `InstallPackage` |
-| Enable path | `pkg/addon/helper.go:61` (`EnableAddon`), `:119` (`PrepareLocalInstallPackage`), `:147` (`EnableAddonByLocalDir`); `pkg/addon/addon.go:888` (`enableAddon`) | Validate, discover, plan (`PlanAddon`) and check the `upgrades` rules before the system check at `:895`; the plan passed down |
-| System check | `pkg/addon/addon.go:1748` (`checkAddonVersionMeetRequired`); `pkg/addon/service/renderer.go:611` (`validateSystemRequirements`) | Floor plus applying `system.conditional`, `api` entries through discovery |
-| Dependency install | `pkg/addon/addon.go:970` (`installDependency`), early returns at `:1035` and `:1060` (#7783); `:1078` (`validateAddonDependencies`), `:1432` (`checkDependency`) | Only applying dependencies; every one installed; `system.apis` results inherited |
+| Enable path | `pkg/addon/helper.go:61` (`EnableAddon`), `:119` (`PrepareLocalInstallPackage`), `:147` (`EnableAddonByLocalDir`); `pkg/addon/addon.go:888` (`enableAddon`) | Validate, plan (`PlanAddon`) and check the `upgrades` rules before the system check at `:895`; the plan passed down |
+| System check | `pkg/addon/addon.go:1748` (`checkAddonVersionMeetRequired`); `pkg/addon/service/renderer.go:611` (`validateSystemRequirements`) | Floor plus applying `system.conditional` |
+| Dependency install | `pkg/addon/addon.go:970` (`installDependency`), early returns at `:1035` and `:1060` (#7783); `:1078` (`validateAddonDependencies`), `:1432` (`checkDependency`) | Only applying dependencies; every one installed |
 | Definition rendering | `pkg/addon/addon.go:613` (`RenderDefinitions`), `:445` (`readDefFile`); `pkg/addon/addon.go:1475` (`dispatchAddonResource`: `RenderApp` at `:1476`, `RenderDefinitions` at `:1492`, `passDefInAppAnnotation` at `:1525`) | Skip definitions and their schemas that don't apply; record the plan |
-| Template context | `pkg/addon/render.go:313` (`RenderApp`) | `context.system.apis`; parameter validation split out as step 3 |
+| Template context | `pkg/addon/render.go:313` (`RenderApp`) | Parameter validation split out as step 3 |
 | Prune and in-use | `pkg/addon/utils.go:57` (`passDefInAppAnnotation`), `:93` (`checkAddonHasBeenUsed`) | Per-definition use check; prune if unused, keep deprecated if used |
 | Crates in the addon | `pkg/addon/crate_import.go:103` (`parseCrateImports`), `:217` (`RenderCrateComponents`); `pkg/addon/crate_inline.go:50` (`readInlineCratesDir`), `:176` (`RenderInlineCrateComponents`); `pkg/addon/service/renderer.go:330` (`resolveAndRender`, crates at `:383` and `:409`) | Set `lines` and `deprecatedLines` on each `type: crate` component from the plan; inline crate members narrowed from `definitions` entries |
 | Crate side | `pkg/crate/parse.go:117` (`enabled` read as a literal bool), `pkg/crate/crate.go:31` (`Line.Enabled`), `pkg/crate/service/render.go:368` (`enabledLines`); `vela-templates/definitions/internal/component/crate.cue:127` (`parameter`) | `enabled` through `condition.ParseFile`; the `lines` property ANDed in; `deprecatedLines` kept and marked |
@@ -608,7 +646,7 @@ Test tiers as the workspace names them: E2E runs against simulated clusters, Acc
 | Unit, `pkg/addon` | `metadata.cue` read through every reader (git, local dir, versioned registry); merge with `metadata.yaml`; floors refused in `metadata.cue`; the plan, table-driven per scenario above; crate selection AND (the four rows of the table); a selection naming a missing line refused; same-name collisions; order (a fake installer shows step 3 refuses before step 7 calls anything); every applying dependency installed (fails today, #7783); prune and deprecate decisions per row of the upgrade table; `upgrades` rules per kind of move, `allow`/`deny` and `breaking` |
 | Unit, compatibility | An addon tree with `metadata.cue` and `crates/` classified by v1.10.10's, v1.11.2's and v1.12.0-alpha.3's pattern rules: `metadata.cue` dropped, the floor read |
 | Unit, `pkg/crate` | `_version.cue` and `_crate.cue` `enabled` as an expression through `condition.ParseFile`; a literal still works; `context.addon` refused; the `lines` property narrowing `enabledLines` |
-| Envtest, `pkg/addon` | Enable and upgrade against an API server: the plan annotation written; a deselected, unused line removed; a deselected line in use kept and marked deprecated, then removed by the next upgrade once unused; `system.apis` from real discovery with a CRD installed and not |
+| Envtest, `pkg/addon` | Enable and upgrade against an API server: the plan annotation written; a deselected, unused line removed; a deselected line in use kept and marked deprecated, then removed by the next upgrade once unused |
 | Unit, VelaUX | The plan endpoint; the list endpoints carry entries and conditions |
 | E2E (simulated clusters) | An addon with conditional `fluxcd` enabled with `installWith=flux` and `argo`; cert-manager `namespaceIssuers` on, off, on; Crossplane's worked example through the `addon` component and the CLI; a standalone `type: crate` with `lines: {v1: false}` |
 | Acceptance (k3d) | Crossplane 1 and 2 from the migrated catalog addon, through the CLI and VelaUX, upgrade and back; KServe with and without `llm`; screenshots of the enable form re-planning |
@@ -623,7 +661,7 @@ phase 3). This KEP works on today's addon format and is written so that it carri
 | | KEP-2.33 condition | KEP-2.32 line condition |
 | --- | --- | --- |
 | Question it answers | Did the person enabling this ask for it? | Does this cluster support it? |
-| Reads | `parameter`, and `system.apis` from one discovery per plan | The cluster, through a Source (KEP-2.16) |
+| Reads | `parameter` | The cluster, through a Source (KEP-2.16) |
 | Evaluated | Once per enable or upgrade, before installing | Live, re-checked as the Source refreshes |
 | When it turns false | Pruned if unused, kept deprecated while used (KEP-2.20's marks) | The line is deprecated (KEP-2.20) |
 
@@ -641,7 +679,9 @@ before and after) covers it:
 | `pkg/cue/condition` | Reused for every install-parameter condition |
 
 KEP-2.20 says `crates/_imports.cue`'s `enabled` may read `parameter.*`. This KEP puts addon parameters in
-`metadata.cue` instead, so `_imports.cue` stays literal data, as `parseCrateImports` reads it today.
+`metadata.cue` instead, line selections and the values passed to each crate's parameters alike, so `_imports.cue`
+stays literal data, as `parseCrateImports` reads it today. An import that names no `registry` resolves as every crate
+source does: the only configured registry, or the one named `catalog` when there are several.
 
 ## Alternatives Considered
 
@@ -666,8 +706,8 @@ An earlier draft of this KEP put an `if` expression on every entry. Built that w
 line, its Kubernetes floor and anything else that came with it, each a copy to keep in step, and VelaUX had no name to
 group them under. A scenario is the condition written once, with the label, description and example that go with it;
 entries name it, and an entry needing either of two conditions lists both rather than writing an `||`. A hidden
-scenario covers the combinations (`parameter.llm && !system.apis.gateway`) without offering them as a choice of their
-own. The parse and the listing are no harder: `when` is still the only expression.
+scenario covers the combinations (`parameter.llm && parameter.gatewayAPI == "envoy-gateway"`) without offering them as
+a choice of their own. The parse and the listing are no harder: `when` is still the only condition.
 
 ### Why per-definition conditions sit in `metadata.cue`, not `// +if`
 
@@ -688,11 +728,11 @@ written as `metadata.cue` entries by name rather than as `// +if` comments, beca
 | --- | --- |
 | Where conditions go | An optional `metadata.cue` beside `metadata.yaml`; named `scenarios`, each with a `when`, the only expression; entries name their scenarios, every other field static; `if` refused |
 | Release | 1.12, alongside crates, as its own PR (`pkg/addon` and the `crate` component, plus VelaUX) |
-| The evaluator | `pkg/cue/condition`, shared with crates; addon scope is `parameter` and `system`, no imports |
+| The evaluator | `pkg/cue/condition`, shared with crates; addon scope is `parameter`, no imports |
 | An unset parameter | Makes the term that reads it false; the rest of the expression still counts. Defaults from `parameter.cue` apply first; typos are caught by the declared-path check |
-| Crates | Independent of addons: no `context.addon`; the addon narrows lines and members by crate name; effective set is the crate's `enabled` AND the selection |
+| Crates | Independent of addons: no `context.addon`; the addon narrows lines and members by crate name, and passes its parameters computed from the addon's; effective set is the crate's `enabled` AND the selection |
 | Per-definition conditions | Kept, as `metadata.cue` `definitions` entries by name: an object name, or `crate/line/name` (`*` for every line, or every member of one) for an inline crate's members; `crates.<crate>.definitions` refused; `// +if` retired |
-| Requirements that aren't addons | `system.apis`, visible to conditions, to dependencies' plans and to the template |
+| What the cluster serves | Not read: `system.apis` is refused, and an addon takes it as a parameter (KServe's `gatewayAPI`) |
 | Something in use that stops applying | Kept, marked deprecated (KEP-2.20's marks), new uses refused; a crate line or member is removed by the next upgrade once unused, an addon definition by hand |
 | Which version moves an upgrade may make | `metadata.cue` `upgrades`: per kind of move defaults, `allow`/`deny` ranges, `breaking` boundaries acknowledged with `--acknowledge` |
 | Requirements on vela-core feature gates | `featureGates` in `metadata.yaml`'s `system`, and on a `system.conditional` entry |
@@ -707,7 +747,7 @@ Which lines a crate installed is visible after the fact: the crate's Application
 | --- | --- | --- |
 | 1 | ~~Crates have no `parameter`.~~ Settled: `_crate.cue` declares `parameter`, and a crate's `enabled` reads are checked against it at parse (kubevela `fix/crate-type-resolution`). | Closed. |
 | 2 | Which cluster is `context.cluster` for a crate's `enabled`, when its runtime objects go to placement clusters? | The hub (`local`), where its definitions install. Per-placement-cluster evaluation is 2.32's live line conditions. |
-| 3 | Should `metadata.cue` gate a whole crate (`crates.<name>.scenario`)? | Not in 1.12. Deselecting every line does it, and `crates.<name>` takes only `lines` today. |
+| 3 | Should `metadata.cue` gate a whole crate (`crates.<name>.scenario`)? | Not in 1.12. Deselecting every line does it, and `crates.<name>` takes only `lines` and `parameters` today. |
 | 4 | `_imports.cue`'s `sources[].versions` is an allow-list of lines (unlisted off), not enforced today (`crate_import.go:131` warns). | Enforce it through the same `lines` property in 1.12, unchanged in meaning, as the static narrowing; `metadata.cue` narrows further. |
 | 5 | The `addon` component path (`pkg/addon/service`) never installs dependencies. | Refuse there when an applying dependency isn't installed, naming it and its condition; installing from inside a render is out of scope. |
 | 6 | The CLI enable (`dispatchAddonResource`) doesn't render crate components on master; only `pkg/addon/service` does. | Crate selection lands where crates render; whether the CLI path renders crates is the crates work's call, not this KEP's. |
