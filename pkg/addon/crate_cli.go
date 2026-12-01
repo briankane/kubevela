@@ -147,6 +147,9 @@ func NewCLIHubReader(ctx context.Context, cli client.Client, config *rest.Config
 			}
 		}
 		mapper := cli.RESTMapper()
+		if config != nil {
+			mapper = crateservice.HubMapper(config)
+		}
 		return cluster, crate.Facts{
 			VelaVersion:       cluster.VelaVersion,
 			KubernetesVersion: cluster.KubernetesVersion.GitVersion,
