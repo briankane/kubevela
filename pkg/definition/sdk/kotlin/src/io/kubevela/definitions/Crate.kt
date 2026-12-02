@@ -55,6 +55,9 @@ class Line(val apiVersion: String) {
     /** pkg adds a CueX package by its CUE files; members import it as <crate>/<apiVersion>/<name>. */
     fun pkg(name: String, templates: Map<String, String>): Line = apply { packagesOf += crateJsonObj("name" to quote(name), "templates" to toJson(templates)) }
 
+    /** functions adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>. */
+    fun functions(name: String, vararg fns: String): Line = apply { packagesOf += crateJsonObj("name" to quote(name), "functions" to crateJsonList(fns.toList())) }
+
     /** definition adds a component, trait, policy or workflow step, as its define result. */
     fun definition(doc: String): Line = apply { definitionsOf += doc }
 

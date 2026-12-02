@@ -41,6 +41,11 @@ class Line:
         self._packages.append({"name": name, "templates": templates})
         return self
 
+    def functions(self, name: str, *fns: str) -> "Line":
+        """functions adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>."""
+        self._packages.append({"name": name, "functions": [json.loads(fn) for fn in fns]})
+        return self
+
     def definition(self, doc: str) -> "Line":
         """definition adds a component, trait, policy or workflow step, as its define result."""
         self._definitions.append(json.loads(doc))

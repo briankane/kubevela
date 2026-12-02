@@ -136,7 +136,13 @@ func (l *Line) EnabledWhen(doc []byte, err error) *Line {
 
 // Package adds a CueX package by its CUE files; members import it as <crate>/<apiVersion>/<name>.
 func (l *Line) Package(name string, templates map[string]string) *Line {
-	l.packages = append(l.packages, cratePackage{name, templates})
+	l.packages = append(l.packages, cratePackage{Name: name, Templates: templates})
+	return l
+}
+
+// Functions adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>.
+func (l *Line) Functions(name string, fns ...Function) *Line {
+	l.packages = append(l.packages, cratePackage{Name: name, Functions: fns})
 	return l
 }
 

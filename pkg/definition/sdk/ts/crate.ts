@@ -63,7 +63,7 @@ export class Line {
   private placementOf?: string;
   private enabledOf?: boolean;
   private whenOf?: unknown;
-  private readonly packagesOf: { name: string; templates: Record<string, string> }[] = [];
+  private readonly packagesOf: { name: string; templates?: Record<string, string>; functions?: unknown[] }[] = [];
   private readonly definitionsOf: unknown[] = [];
   private readonly resourcesOf: unknown[] = [];
 
@@ -90,6 +90,12 @@ export class Line {
   /** package adds a CueX package by its CUE files; members import it as <crate>/<apiVersion>/<name>. */
   package(name: string, templates: Record<string, string>): this {
     this.packagesOf.push({ name, templates });
+    return this;
+  }
+
+  /** functions adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>. */
+  functions(name: string, ...fns: string[]): this {
+    this.packagesOf.push({ name, functions: fns.map((fn) => parseExact(fn)) });
     return this;
   }
 

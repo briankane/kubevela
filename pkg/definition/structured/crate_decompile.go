@@ -61,6 +61,7 @@ type crateDoc struct {
 		Packages   []struct {
 			Name      string            `json:"name"`
 			Templates map[string]string `json:"templates"`
+			Functions []json.RawMessage `json:"functions"`
 		} `json:"packages"`
 		Definitions []json.RawMessage `json:"definitions"`
 		Resources   []json.RawMessage `json:"resources"`
@@ -278,6 +279,44 @@ type crateLang struct {
 	tbool func(bool) string
 }
 
+// function is a function document as the argument a package of functions
+// takes: an sdk.Function in Go, the document as JSON in the other SDKs.
+func (l crateLang) function(raw json.RawMessage, ind string) (string, error) {
+	if l.lang != "go" {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, raw); err != nil {
+			return "", err
+		}
+		s := l.str(compact.String())
+		if l.lang == "rs" {
+			s += ".to_string()"
+		}
+		return s, nil
+	}
+	var fn Function
+	if err := json.Unmarshal(raw, &fn); err != nil {
+		return "", err
+	}
+	fields := []string{"Name: " + strconv.Quote(fn.Name)}
+	if fn.Description != "" {
+		fields = append(fields, "Description: "+strconv.Quote(fn.Description))
+	}
+	for _, f := range []struct {
+		name string
+		raw  json.RawMessage
+	}{{"Params", fn.Params}, {"Returns", fn.Returns}} {
+		if len(f.raw) == 0 {
+			continue
+		}
+		v, err := decodeOrdered(f.raw)
+		if err != nil {
+			return "", err
+		}
+		fields = append(fields, f.name+": "+goData(v, ind+"\t"))
+	}
+	return "sdk.Function{" + strings.Join(fields, ", ") + "}", nil
+}
+
 // set is the call of the method that sets key on the builder named.
 func (l crateLang) set(builder, key string, args ...string) string {
 	return builderMethodOf(l.lang, builder, key) + "(" + strings.Join(args, ", ") + ")"
@@ -297,7 +336,22 @@ func (c crateProgram) chain(l crateLang, i int, ind string) ([]string, error) {
 		calls = append(calls, l.set("Line", "when", l.fn(*w)))
 	}
 	for _, p := range dl.Packages {
-		calls = append(calls, l.set("Line", "packages", l.str(p.Name), l.pkg(p.Templates, ind)))
+		if len(p.Functions) == 0 {
+			calls = append(calls, l.set("Line", "packages", l.str(p.Name), l.pkg(p.Templates, ind)))
+			continue
+		}
+		args := []string{l.str(p.Name)}
+		for _, fn := range p.Functions {
+			a, err := l.function(fn, ind)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, a)
+		}
+		if l.lang == "rs" {
+			args = []string{args[0], "&[" + strings.Join(args[1:], ", ") + "]"}
+		}
+		calls = append(calls, tableMethodOf(l.lang, "Line", "packages", bFunctions)+"("+strings.Join(args, ", ")+")")
 	}
 	for _, m := range c.lines[i].defs {
 		calls = append(calls, l.set("Line", "definitions", l.fn(m)))

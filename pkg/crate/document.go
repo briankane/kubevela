@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io/fs"
 	pathpkg "path"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -83,11 +84,43 @@ type LineDocument struct {
 	Resources   []map[string]interface{} `json:"resources,omitempty"`
 }
 
-// PackageDocument is a CueX package member: its CUE files by name.
+// PackageDocument is a CueX package member: its CUE files by name, and the
+// functions its server answers, whose CUE is functions.cue.
 type PackageDocument struct {
-	Name      string            `json:"name"`
-	Templates map[string]string `json:"templates"`
+	Name      string                `json:"name"`
+	Templates map[string]string     `json:"templates,omitempty"`
+	Functions []structured.Function `json:"functions,omitempty"`
 }
+
+// FunctionsFileName is the file of a package member's templates that holds
+// the CUE of its functions.
+const FunctionsFileName = "functions.cue"
+
+// packageTemplates are a package member's CUE files: those written, and
+// functions.cue for its functions, which call the Package it installs as.
+func packageTemplates(crateName, apiVersion string, p PackageDocument) (map[string]string, error) {
+	if len(p.Functions) == 0 {
+		return p.Templates, nil
+	}
+	if _, ok := p.Templates[FunctionsFileName]; ok {
+		return nil, fmt.Errorf("%s is its functions' CUE, written for it", FunctionsFileName)
+	}
+	if !packageClause.MatchString(p.Name) {
+		return nil, fmt.Errorf("a package with functions is named as a CUE package is: a letter, then letters, digits and _")
+	}
+	src, err := structured.FunctionsCUE(p.Name, PackageName(crateName, apiVersion, p.Name), p.Functions)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{FunctionsFileName: src}
+	for f, t := range p.Templates {
+		out[f] = t
+	}
+	return out, nil
+}
+
+// packageClause is a package name CUE takes as a package clause.
+var packageClause = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
 // CUEFileName is the crate document written in CUE: the same fields as
 // crate.json, with each definition and package file named by its path in the
@@ -187,6 +220,12 @@ func CUEDocument(fsys fs.FS) ([]byte, error) {
 // PackagePath is the import path of a crate's package member.
 func PackagePath(crateName, apiVersion, name string) string {
 	return crateName + "/" + apiVersion + "/" + name
+}
+
+// PackageName is the stored name of a crate's package member, which its
+// functions name as their provider.
+func PackageName(crateName, apiVersion, name string) string {
+	return crateName + "-" + apiVersion + "-" + name
 }
 
 // InstallDefinitionName is the stored name of a crate's install component.
@@ -345,13 +384,17 @@ func memberCompiler(pkgs []cuexruntime.Package) structured.Compile {
 // package the crate's other members import.
 func packageMember(crateName, apiVersion string, p PackageDocument) (map[string]interface{}, cuexruntime.Package, error) {
 	where := fmt.Sprintf("%s: line %s: package %q", DocumentFileName, apiVersion, p.Name)
-	if p.Name == "" || len(p.Templates) == 0 {
-		return nil, nil, fmt.Errorf("%s: needs a name and its CUE", where)
+	if p.Name == "" || len(p.Templates)+len(p.Functions) == 0 {
+		return nil, nil, fmt.Errorf("%s: needs a name and its CUE or functions", where)
+	}
+	templates, err := packageTemplates(crateName, apiVersion, p)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", where, err)
 	}
 	pkg := &cuev1alpha1.Package{
 		TypeMeta:   metav1.TypeMeta{APIVersion: cuev1alpha1.GroupVersion.String(), Kind: "Package"},
-		ObjectMeta: metav1.ObjectMeta{Name: crateName + "-" + apiVersion + "-" + p.Name},
-		Spec:       cuev1alpha1.PackageSpec{Path: PackagePath(crateName, apiVersion, p.Name), Templates: p.Templates},
+		ObjectMeta: metav1.ObjectMeta{Name: PackageName(crateName, apiVersion, p.Name)},
+		Spec:       cuev1alpha1.PackageSpec{Path: PackagePath(crateName, apiVersion, p.Name), Templates: templates},
 	}
 	rt, err := cuexruntime.NewExternalPackage(pkg)
 	if err != nil {

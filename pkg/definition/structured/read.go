@@ -182,6 +182,9 @@ func read(src string, compile Compile) (*Definition, bool, error) {
 	if err := def.Validate(); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
+	if err := checkLets(compile, importsText(d.Imports)+schemaText()+d.Helpers+"\n_def: "+schemaLet+"."+pf.role+" & ", written, "\n"+ctxText); err != nil {
+		return nil, true, fmt.Errorf("%s: %w", name, err)
+	}
 
 	// A required slot the definition leaves as the schema has it renders
 	// nothing.
@@ -708,3 +711,54 @@ func requiredIn(v cue.Value, path []string) bool {
 func sameValue(a, b cue.Value) bool {
 	return b.Exists() && a.Subsume(b) == nil && b.Subsume(a) == nil && sourceText(a) == sourceText(b)
 }
+
+// checkLets validates the value of every let in body as a field's is: a
+// let holds a call, such as a package function's, whose result alone may be
+// read, and a value unified into one field does not report the conflicts of
+// its others. Each let gets a hidden field beside it holding its value, and
+// the definition compiled with them, between before and after, is
+// validated.
+func checkLets(compile Compile, before, body, after string) error {
+	x, err := parser.ParseExpr("body", body, parser.ParseComments)
+	if err != nil {
+		return err
+	}
+	n := 0
+	ast.Walk(x, func(node ast.Node) bool {
+		st, ok := node.(*ast.StructLit)
+		if !ok {
+			return true
+		}
+		var elts []ast.Decl
+		for _, e := range st.Elts {
+			elts = append(elts, e)
+			if l, ok := e.(*ast.LetClause); ok {
+				n++
+				elts = append(elts, &ast.Field{Label: ast.NewIdent(letField + l.Ident.Name), Value: ast.NewIdent(l.Ident.Name)})
+			}
+		}
+		st.Elts = elts
+		return true
+	}, nil)
+	if n == 0 {
+		return nil
+	}
+	text, err := nodeText(x)
+	if err != nil {
+		return err
+	}
+	v, err := compile(before + text + after)
+	if err == nil {
+		err = v.Err()
+	}
+	if err == nil {
+		err = Hidden(v, "_def").Validate(cue.Hidden(true))
+	}
+	if err != nil {
+		return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), "_def."+letField, "let "))
+	}
+	return nil
+}
+
+// letField prefixes the hidden field checkLets gives a let.
+const letField = "_vela_let_"

@@ -49,6 +49,9 @@ const (
 	bTextNamed
 	// bPackages are CueX packages: a name and CUE files by name.
 	bPackages
+	// bFunctions are CueX packages of functions a server answers: a name and
+	// the functions, each a document; they join the bPackages of their key.
+	bFunctions
 	// bApp is one CUE package, imports and fields, with a second method
 	// marking it yaml.
 	bApp
@@ -108,6 +111,7 @@ var builders = []bType{
 		{key: "enabled", kind: bFlag, method: "enabled", params: []string{"on"}, doc: "is the author's switch for the line: a line not enabled is left out of every install."},
 		{key: "when", kind: bDoc, method: "enabledWhen", params: []string{"doc"}, label: "when", doc: "installs the line while a source's output holds enabled: true, read live; once it stops holding, an installed line stays, deprecated."},
 		{key: "packages", kind: bPackages, method: "package", params: []string{"name", "templates"}, doc: "adds a CueX package by its CUE files; members import it as <crate>/<apiVersion>/<name>."},
+		{key: "packages", kind: bFunctions, method: "functions", params: []string{"name", "fns"}, doc: "adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>."},
 		{key: "definitions", kind: bDocs, method: "definition", params: []string{"doc"}, always: true, label: "definition", doc: "adds a component, trait, policy or workflow step, as its define result."},
 		{key: "resources", kind: bData, method: "resource", params: []string{"obj"}, label: "resource", doc: "adds an object the line installs before its definitions."},
 	}},
@@ -138,12 +142,16 @@ const (
 // package and "application" for a CUE package.
 func BuilderKeys() map[string][]string {
 	out := map[string][]string{
-		"package":     {"name", "templates"},
+		"package":     {"name", "templates", "functions"},
 		"application": {"imports", "fields", "yaml"},
 	}
 	for _, t := range builders {
+		seen := map[string]bool{}
 		for _, m := range t.members {
-			out[t.name] = append(out[t.name], m.key)
+			if !seen[m.key] {
+				seen[m.key] = true
+				out[t.name] = append(out[t.name], m.key)
+			}
 		}
 	}
 	return out
@@ -168,7 +176,7 @@ func builderName(lang, method string) string {
 }
 
 // tableMethod is the method that sets key on the builder named, as the
-// table names it.
+// table names it: of a key two members share, the first's.
 func tableMethod(builder, key string) string {
 	for _, t := range builders {
 		if t.name != builder {
@@ -181,6 +189,19 @@ func tableMethod(builder, key string) string {
 		}
 	}
 	panic(fmt.Sprintf("builder %s has no key %s", builder, key))
+}
+
+// tableMethodOf is the method of the member of kind that sets key on the
+// builder named, in the language named.
+func tableMethodOf(lang, builder, key string, kind bKind) string {
+	for _, t := range builders {
+		for _, m := range t.members {
+			if t.name == builder && m.key == key && m.kind == kind {
+				return builderName(lang, m.method)
+			}
+		}
+	}
+	panic(fmt.Sprintf("builder %s has no %d member for key %s", builder, kind, key))
 }
 
 // builderMethodOf is the method that sets key on the builder named, in the
@@ -328,7 +349,10 @@ func goMethod(b *strings.Builder, t bType, m bMember, r string) {
 		fmt.Fprintf(b, "\tif %s.%s == nil {\n\t\t%s.%s = map[string]string{}\n\t}\n\t%s.%s[%s] = %s\n", r, f, r, f, r, f, m.params[0], m.params[1])
 	case bPackages:
 		head(name, m.doc, "name string, templates map[string]string")
-		fmt.Fprintf(b, "\t%s.%s = append(%s.%s, cratePackage{name, templates})\n", r, f, r, f)
+		fmt.Fprintf(b, "\t%s.%s = append(%s.%s, cratePackage{Name: name, Templates: templates})\n", r, f, r, f)
+	case bFunctions:
+		head(name, m.doc, "name string, fns ...Function")
+		fmt.Fprintf(b, "\t%s.%s = append(%s.%s, cratePackage{Name: name, Functions: fns})\n", r, f, r, f)
 	case bApp:
 		head(name, m.doc, "imports []string, fields any")
 		fmt.Fprintf(b, "\t%s.%s = addonPackage(imports, fields)\n\treturn %s\n}\n", r, f, r)
@@ -438,7 +462,7 @@ func GenerateTSBuilders() string {
 			case bTextNamed:
 				fmt.Fprintf(&b, "  private readonly %s: Record<string, string> = {};\n", f)
 			case bPackages:
-				fmt.Fprintf(&b, "  private readonly %s: { name: string; templates: Record<string, string> }[] = [];\n", f)
+				fmt.Fprintf(&b, "  private readonly %s: { name: string; templates?: Record<string, string>; functions?: unknown[] }[] = [];\n", f)
 			case bApp:
 				fmt.Fprintf(&b, "  private %s?: Record<string, unknown>;\n", f)
 			case bAppNamed:
@@ -522,6 +546,9 @@ func tsMethod(b *strings.Builder, t bType, m bMember) {
 	case bPackages:
 		head(name, m.doc, "name: string, templates: Record<string, string>")
 		fmt.Fprintf(b, "    %s.push({ name, templates });\n", f)
+	case bFunctions:
+		head(name, m.doc, "name: string, ...fns: string[]")
+		fmt.Fprintf(b, "    %s.push({ name, functions: fns.map((fn) => parseExact(fn)) });\n", f)
 	case bApp:
 		head(name, m.doc, "imports: string[], fields: object")
 		fmt.Fprintf(b, "    %s = addonPackage(imports, fields);\n    return this;\n  }\n", f)
@@ -662,6 +689,9 @@ func pyMethod(b *strings.Builder, t bType, m bMember) {
 	case bPackages:
 		head(name, m.doc, "name: str, templates: Dict[str, str]")
 		fmt.Fprintf(b, "        %s.append({\"name\": name, \"templates\": templates})\n", f)
+	case bFunctions:
+		head(name, m.doc, "name: str, *fns: str")
+		fmt.Fprintf(b, "        %s.append({\"name\": name, \"functions\": [json.loads(fn) for fn in fns]})\n", f)
 	case bApp:
 		head(name, m.doc, "imports: List[str], fields: Any")
 		fmt.Fprintf(b, "        %s = package(imports, fields)\n        return self\n", f)
@@ -727,6 +757,9 @@ func GenerateKtBuilders(pkg string) string {
 		}
 		fmt.Fprintf(&b, "    %sfun publish(): String = crateJsonObj(\n", vis)
 		for _, m := range t.members {
+			if m.kind == bFunctions {
+				continue
+			}
 			f := m.key + "Of"
 			var v string
 			switch m.kind {
@@ -787,6 +820,8 @@ func ktMethod(b *strings.Builder, t bType, m bMember) {
 		line(name, m.doc, m.params[0]+": String, "+m.params[1]+": String", f+"["+m.params[0]+"] = quote("+m.params[1]+")")
 	case bPackages:
 		line(name, m.doc, "name: String, templates: Map<String, String>", f+" += crateJsonObj(\"name\" to quote(name), \"templates\" to toJson(templates))")
+	case bFunctions:
+		line(name, m.doc, "name: String, vararg fns: String", f+" += crateJsonObj(\"name\" to quote(name), \"functions\" to crateJsonList(fns.toList()))")
 	case bApp:
 		line(name, m.doc, "imports: List<String>, fields: Map<String, Any?>", f+" = addonPackage(imports, fields, false)")
 		line(yamlMethod, yamlDoc, "imports: List<String>, fields: Map<String, Any?>", f+" = addonPackage(imports, fields, true)")
@@ -856,6 +891,9 @@ func GenerateRsBuilders() string {
 		}
 		b.WriteString("        json_obj(vec![\n")
 		for _, m := range t.members {
+			if m.kind == bFunctions {
+				continue
+			}
 			f := "self." + rsSnake(m.key)
 			var v string
 			switch m.kind {
@@ -927,6 +965,9 @@ func rsMethod(b *strings.Builder, t bType, m bMember) {
 		head(name, m.doc, "name: &str, templates: &[(&str, &str)]")
 		b.WriteString("        let files = Value::Obj(templates.iter().map(|(f, s)| (f.to_string(), Value::Str(s.to_string()))).collect());\n")
 		fmt.Fprintf(b, "        %s.push(json_obj(vec![(\"name\", Some(quote(name))), (\"templates\", Some(to_json(&files)))]));\n", f)
+	case bFunctions:
+		head(name, m.doc, "name: &str, fns: &[String]")
+		fmt.Fprintf(b, "        %s.push(json_obj(vec![(\"name\", Some(quote(name))), (\"functions\", Some(json_list(fns)))]));\n", f)
 	case bApp:
 		head(name, m.doc, "imports: &[&str], fields: Value")
 		fmt.Fprintf(b, "        %s = Some(addon_package(imports, fields, false));\n        self\n    }\n", f)

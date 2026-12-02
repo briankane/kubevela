@@ -26,10 +26,22 @@ import (
 // The builders a crate and an addon are written with are generated, in
 // builders_gen.go; what follows is what they share.
 
-// cratePackage is a CueX package member: its CUE files by name.
+// cratePackage is a CueX package member: its CUE files by name, or the
+// functions its server answers.
 type cratePackage struct {
 	Name      string            `json:"name"`
-	Templates map[string]string `json:"templates"`
+	Templates map[string]string `json:"templates,omitempty"`
+	Functions []Function        `json:"functions,omitempty"`
+}
+
+// Function is a function a package's server answers: Params what a call
+// passes and Returns what the server replies with, each declared with Decl
+// as a definition's params are.
+type Function struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Params      Obj    `json:"params,omitempty"`
+	Returns     Obj    `json:"returns,omitempty"`
 }
 
 // resource is an object as data, its fields in the order written: a value

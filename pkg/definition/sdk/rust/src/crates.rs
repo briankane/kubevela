@@ -109,6 +109,12 @@ impl Line {
         self
     }
 
+    /// functions adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>.
+    pub fn functions(&mut self, name: &str, fns: &[String]) -> &mut Self {
+        self.packages.push(json_obj(vec![("name", Some(quote(name))), ("functions", Some(json_list(fns)))]));
+        self
+    }
+
     /// definition adds a component, trait, policy or workflow step, as its define result.
     pub fn definition(&mut self, doc: String) -> &mut Self {
         self.definitions.push(doc);
