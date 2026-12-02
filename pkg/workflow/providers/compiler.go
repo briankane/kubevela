@@ -34,6 +34,7 @@ import (
 	"github.com/kubevela/workflow/pkg/providers/time"
 	"github.com/kubevela/workflow/pkg/providers/util"
 
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	addonprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/addon"
 	crateprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/crate"
 	velaregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
@@ -105,6 +106,12 @@ func WorkflowPackages() []cuexruntime.Package {
 var compiler = singleton.NewSingletonE[*cuex.Compiler](func() (*cuex.Compiler, error) {
 	return cuex.NewCompilerWithInternalPackages(WorkflowPackages()...), nil
 })
+
+func init() {
+	velacuex.RegisterPackageReloader(func(ctx context.Context) error {
+		return DefaultCompiler.Get().LoadExternalPackages(ctx)
+	})
+}
 
 // DefaultCompiler compiler for cuex to compile
 var DefaultCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {

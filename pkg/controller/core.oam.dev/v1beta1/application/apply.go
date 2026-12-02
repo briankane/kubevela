@@ -19,6 +19,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"maps"
 	"slices"
 	"sort"
@@ -164,6 +165,8 @@ func (h *AppHandler) Dispatch(ctx context.Context, _ client.Client, cluster stri
 	if err := h.resourceKeeper.Dispatch(ctx, manifests, nil); err != nil {
 		return err
 	}
+	// A Package just applied is one a definition may use at once.
+	velacuex.PackagesApplied(ctx, manifests)
 	for _, mf := range manifests {
 		if mf == nil {
 			continue
