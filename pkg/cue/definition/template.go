@@ -159,6 +159,7 @@ func NewPolicyAbstractEngine(name string) AbstractEngine {
 // Complete do workload definition's rendering
 // Complete do workload definition's rendering
 func (wd *workloadDef) Complete(ctx process.Context, abstractTemplate string, params interface{}) (retErr error) {
+	abstractTemplate = callableLets(abstractTemplate)
 	start := time.Now()
 	defer func() {
 		status := "ok"
@@ -375,6 +376,7 @@ func (td *traitDef) outputTypeLabel() string {
 // Complete do trait definition's rendering
 // nolint:gocyclo
 func (td *traitDef) Complete(ctx process.Context, abstractTemplate string, params interface{}) (retErr error) {
+	abstractTemplate = callableLets(abstractTemplate)
 	start := time.Now()
 	defer func() {
 		status := "ok"
