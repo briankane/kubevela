@@ -17,6 +17,7 @@ limitations under the License.
 package crates_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,12 +30,36 @@ import (
 // builds the crate itself, and each program publishes an addon installing
 // as the original does, whose code is the code it was published from.
 func TestAddonWithCratesInEveryLanguage(t *testing.T) {
+	addonInEveryLanguage(t, "a-acme-web", goDocument(t, true))
+}
+
+// An addon whose crate has a package of functions is code in every SDK too,
+// and installs the package's server with the crate.
+func TestAddonWithCrateFunctionsInEveryLanguage(t *testing.T) {
+	var d map[string]any
+	require.NoError(t, json.Unmarshal(goDocument(t, true), &d))
+	l := d["crates"].([]any)[0].(map[string]any)["lines"].([]any)[0].(map[string]any)
+	l["packages"] = append(asList(l["packages"]), map[string]any{
+		"name": "hello", "server": map[string]any{"image": "example.com/hello:1.0.0"},
+		"functions": []any{map[string]any{"name": "ping"}},
+	})
+	doc, err := json.Marshal(d)
+	require.NoError(t, err)
+	want := renderedAddon(t, doc)
+	for _, s := range []string{`"kind": "Deployment"`, `"VELA_PACKAGE"`, `"crate.oam.dev/server"`} {
+		require.Contains(t, want, s)
+	}
+	addonInEveryLanguage(t, "a-acme-web-functions", doc)
+}
+
+// addonInEveryLanguage decompiles the addon doc to a program in every SDK
+// that publishes an addon installing as doc does, whose code is the code it
+// was published from.
+func addonInEveryLanguage(t *testing.T, key string, doc []byte) {
 	bindings := treeBindings(t)
 	root := fmt.Sprintf("zz-addon-crates-%d", os.Getpid())
 	require.NoError(t, os.MkdirAll(root, 0o750))
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	const key = "a-acme-web"
-	doc := goDocument(t, true)
 	files, _ := decompiledAddon(t, root, key, doc, bindings)
 	for p, src := range files {
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))

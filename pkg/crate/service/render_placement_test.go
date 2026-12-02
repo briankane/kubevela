@@ -207,13 +207,13 @@ func TestRenderApplication_LineWithoutDefinitionsHasNoDefsTier(t *testing.T) {
 			"v1": {
 				APIVersion: "v1",
 				Enabled:    true,
-				Auxiliary:  []map[string]interface{}{placed("store-v1-controller", oam.PlacementHub)},
+				Auxiliary:  []map[string]interface{}{placed("store-v1-controller", oam.PlacementRuntime)},
 			},
 		},
 	}
 	app, err := RenderApplication(parsed, "", nil)
 	require.NoError(t, err)
-	require.Equal(t, []string{"store-v1-aux-hub"}, componentNames(t, app))
+	require.Equal(t, []string{"store-v1-aux"}, componentNames(t, app))
 }
 
 func TestRenderApplication_ExplicitHubDefaultStaysFlat(t *testing.T) {
@@ -426,4 +426,19 @@ func TestRenderApplication_PlacementElsewhereCreatesTheNamespaces(t *testing.T) 
 	app, err = RenderApplication(storeCrate(true), "shop", &v1alpha1.Placement{ClusterLabelSelector: map[string]string{"tier": "edge"}})
 	require.NoError(t, err)
 	require.Contains(t, componentNames(t, app), "store-namespaces", "a selector can match clusters other than the hub")
+}
+
+// An object marked for the hub is where a flat render installs it already, so
+// it leaves a crate with install parameters rendering flat.
+func TestRenderApplication_HubMarkKeepsTheRenderFlat(t *testing.T) {
+	parsed := fixtureCrate()
+	parsed.Auxiliary = append(parsed.Auxiliary, placed("on-hub", oam.PlacementHub))
+	triggered, err := partitionTriggered(parsed, nil)
+	require.NoError(t, err)
+	require.False(t, triggered, "a hub mark does not partition the render")
+
+	parsed.Auxiliary = append(parsed.Auxiliary, placed("on-runtime", oam.PlacementRuntime))
+	triggered, err = partitionTriggered(parsed, nil)
+	require.NoError(t, err)
+	require.True(t, triggered, "a runtime mark does")
 }

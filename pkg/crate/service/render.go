@@ -365,14 +365,16 @@ func partitionTriggered(parsed *crate.Crate, place *v1alpha1.Placement) (bool, e
 	return place != nil || found, nil
 }
 
+// anyMarked reports whether any of objs is marked for the runtime: one marked
+// for the hub installs where a flat render puts it.
 func anyMarked(objs []map[string]interface{}) (bool, error) {
 	found := false
 	for _, obj := range objs {
-		marked, err := placement.Marked(obj)
+		class, err := placement.Class(obj)
 		if err != nil {
 			return false, fmt.Errorf("render crate: %w", err)
 		}
-		if marked {
+		if class == oam.PlacementRuntime {
 			found = true
 		}
 	}
