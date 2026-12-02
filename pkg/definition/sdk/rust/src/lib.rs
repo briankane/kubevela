@@ -24,6 +24,7 @@ use std::marker::PhantomData;
 mod attributes;
 mod crate_data;
 mod crates;
+pub mod functions;
 pub mod k8s;
 pub mod providers;
 mod kinds;
