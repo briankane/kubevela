@@ -29,8 +29,8 @@ import (
 )
 
 // withFunctions is the store example crate with a package of functions,
-// hello, on its first line.
-func withFunctions(t *testing.T) []byte {
+// hello, on its first line, and with caller a component calling its greet.
+func withFunctions(t *testing.T, caller bool) []byte {
 	doc, _, err := crate.TreeDocument(os.DirFS("../../../../docs/examples/crate/store"))
 	require.NoError(t, err)
 	var d map[string]any
@@ -47,6 +47,21 @@ func withFunctions(t *testing.T) []byte {
 		},
 		map[string]any{"name": "ping"},
 	}})
+	if caller {
+		l["definitions"] = append(l["definitions"].([]any), map[string]any{
+			"kind": "component", "name": "greeter", "imports": []any{d["crate"].(string) + "/" + l["apiVersion"].(string) + "/hello"},
+			"spec": map[string]any{
+				"description": "A ConfigMap holding a greeting.",
+				"$let call":   map[string]any{"$cue": "hello.#Greet & {$params: {name: context.name}}"},
+				"workload": map[string]any{
+					"type": "autodetects.core.oam.dev",
+					"resource": map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "data": map[string]any{
+						"greeting": map[string]any{"$cue": "call.$returns.message"},
+					}},
+				},
+			},
+		})
+	}
 	bs, err := json.Marshal(d)
 	require.NoError(t, err)
 	_, err = crate.ReadDocument(bs)
@@ -63,12 +78,20 @@ func asList(v any) []any {
 // program publishes the crate, which installs as the original does, its
 // Package and functions.cue whole, and decompiles back to the same code.
 func TestCrateFunctionsInEveryLanguage(t *testing.T) {
+	crateFunctionsInEveryLanguage(t, "store-functions", withFunctions(t, false))
+}
+
+// A member calling its crate's own package of functions is code in every
+// SDK too: the call is typed, through the package's SDK the program holds.
+func TestCrateCallsItsOwnPackageInEveryLanguage(t *testing.T) {
+	crateFunctionsInEveryLanguage(t, "store-calls", withFunctions(t, true))
+}
+
+func crateFunctionsInEveryLanguage(t *testing.T, key string, doc []byte) {
 	bindings := treeBindings(t)
 	root := fmt.Sprintf("zz-functions-%d", os.Getpid())
 	require.NoError(t, os.MkdirAll(root, 0o750))
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	const key = "store-functions"
-	doc := withFunctions(t)
 	files := decompiledUnder(t, root, key, doc, bindings)
 	for p, src := range files {
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))

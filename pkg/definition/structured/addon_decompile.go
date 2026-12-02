@@ -85,6 +85,9 @@ func DecompileAddon(doc []byte, bindings Bindings, layout CrateLayout) (*CrateCo
 		for _, m := range c.members() {
 			writeMember(out.Files, m, layout)
 		}
+		if err := writeLocal(out.Files, c.local, layout); err != nil {
+			return nil, fmt.Errorf("crate %s: %w", cd.Crate, err)
+		}
 		crates = append(crates, c)
 	}
 	var calls []addonCall

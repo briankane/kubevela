@@ -260,10 +260,10 @@ var goTypeName = regexp.MustCompile(`\b[A-Z]\w*`)
 // goBound is c in Go: q is the package its bindings are in.
 func goBound(l lang, c gCall, q, ind string) string {
 	name := bindName(c.path, c.fn)
-	action := q + "." + name
+	action := qualified(q) + name
 	of := l.boundOf(c)
 	if of != "" {
-		action = q + "." + name + "Of(sdk." + of + "At)"
+		action = qualified(q) + name + "Of(sdk." + of + "At)"
 	}
 	if c.bare {
 		return action
@@ -275,6 +275,15 @@ func goBound(l lang, c gCall, q, ind string) string {
 	return out
 }
 
+// qualified is how Go code names a member of package q: unqualified where q
+// is empty, the program's own package.
+func qualified(q string) string {
+	if q == "" {
+		return ""
+	}
+	return q + "."
+}
+
 // goLiteral is o as the mirror name of t; of is the kind its value is, where
 // it is an action's params going through the action's Of.
 func goLiteral(l lang, q, name string, t *genType, o gObj, ind, of string) string {
@@ -282,9 +291,9 @@ func goLiteral(l lang, q, name string, t *genType, o gObj, ind, of string) strin
 	fields := mirrorFields(name, t)
 	var b strings.Builder
 	if of != "" {
-		b.WriteString(q + "." + name + "Of[sdk." + of + "]{\n")
+		b.WriteString(qualified(q) + name + "Of[sdk." + of + "]{\n")
 	} else {
-		b.WriteString(q + "." + name + "{\n")
+		b.WriteString(qualified(q) + name + "{\n")
 	}
 	for _, f := range o.fields {
 		for _, line := range f.note {
@@ -299,7 +308,7 @@ func goLiteral(l lang, q, name string, t *genType, o gObj, ind, of string) strin
 		} else if lit, ok := f.val.(gLit); ok && literalFits(lit, mf.plain) {
 			v = "sdk.V[" + mf.plain + "](" + l.node(lit, in) + ")"
 		} else {
-			v = "sdk.As[" + goTypeName.ReplaceAllString(mf.plain, q+".$0") + "](" + l.node(f.val, in) + ")"
+			v = "sdk.As[" + goTypeName.ReplaceAllString(mf.plain, qualified(q)+"$0") + "](" + l.node(f.val, in) + ")"
 		}
 		b.WriteString(in + exported(goIdent(f.key)) + ": " + v + ",\n")
 	}

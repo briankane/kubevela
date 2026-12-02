@@ -143,7 +143,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 	l.stds = map[string]bool{}
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
-		usesSet = true
+		usesSet = usesSet || !d.local[c.path]
 		return ktBound(l, c, ind)
 	}
 	var b strings.Builder
@@ -157,7 +157,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 		func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }, func(xs []string) string { return "listOf(" + strings.Join(xs, ", ") + ")" }))
 	b.WriteString(")\n")
 	// A port's variables are private to its file, as each is its own.
-	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, l.kinds, l.attrs, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "v": true, strings.Trim(fn, "`"): true}),
+	code, decls := declareLocals(b.String(), l.locs, l.taken(ktKeywords, l.kinds, l.attrs, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "v": true, "all": true, "call": true, strings.Trim(fn, "`"): true}),
 		func(id, kind, n string) string {
 			if action, method, ok := l.resultOf(kind, n); ok {
 				return "private val " + id + " = " + l.method(action, method+"("+ktString(n)+")") + "\n"

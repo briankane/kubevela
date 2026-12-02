@@ -171,8 +171,13 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 		return RustCrate + "::" + fn
 	}
 	usesSet := false
+	local := map[string]bool{}
 	l.bound = func(c gCall, ind string) string {
-		usesSet = true
+		if d.local[c.path] {
+			local[c.path] = true
+		} else {
+			usesSet = true
+		}
 		return rsBound(l, c, ind)
 	}
 	var b strings.Builder
@@ -199,7 +204,7 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 		return "vec![" + strings.Join(xs, ", ") + "]"
 	}, func(xs []string) string { return "vec![" + strings.Join(xs, ", ") + "]" }))
 	b.WriteString("\t\t..Default::default()\n\t}\n\t.publish()\n}\n")
-	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, l.kinds, l.attrs, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "all": true, fn: true}),
+	code, decls := declareLocals(b.String(), l.locs, l.taken(rsKeywords, l.kinds, l.attrs, setOf(stdNames(l.stds, lowerFirst)), map[string]bool{"obj": true, "arr": true, "all": true, "call": true, fn: true}),
 		func(id, kind, n string) string {
 			if action, method, ok := l.resultOf(kind, n); ok {
 				return "\tlet " + id + " = " + l.method(action, method+"("+rsString(n)+")") + ";\n"
@@ -210,6 +215,9 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\nuse " + RustCrate + "::*;\n"
 	if usesSet {
 		head += "use " + RustCrate + "::" + sdkModule[roleSet(d.kind)] + "::*;\n"
+	}
+	for _, path := range sortedSet(local) {
+		head += "use crate::" + localModule(path) + "::*;\n"
 	}
 	if len(l.typed) > 0 {
 		var names []string

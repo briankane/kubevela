@@ -19,6 +19,7 @@ package structured
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"regexp"
 	"slices"
@@ -38,6 +39,9 @@ type SDKCode struct {
 	// Raw are the parts of a decompiled definition no SDK says in its own
 	// terms, which the code writes as CUE through the SDK's raw escape.
 	Raw []string
+	// Local are the crate's own packages it calls, by import path, whose SDK
+	// the program holds beside it.
+	Local []string
 }
 
 // GenerateSDK writes a definition, as Split or LoadDir writes it, as code
@@ -83,6 +87,11 @@ func generateSDK(src string, bindings Bindings, exact, raw bool) (*SDKCode, erro
 // emitSDK is d as code in every SDK, its functions named for fn.
 func emitSDK(d *sdkDef, fn string) (*SDKCode, error) {
 	out := &SDKCode{Name: d.name, GoFunc: goName(fn), KtFunc: ktFunc(fn), RsFunc: rsIdent(rsSnake(fn))}
+	for _, path := range d.imports {
+		if d.local[path] {
+			out.Local = append(out.Local, path)
+		}
+	}
 	for _, e := range []struct {
 		out  *string
 		emit func() (string, error)
@@ -868,8 +877,13 @@ func emitTS(d *sdkDef) (string, error) {
 	used := map[string]bool{}
 	names := map[string]bool{}
 	l.use = func(n string) string { names[n] = true; return n }
+	local := map[string]bool{}
 	l.bound = func(c gCall, ind string) string {
-		used[tsNamespace(c.path)] = true
+		if d.local[c.path] {
+			local[c.path] = true
+		} else {
+			used[tsNamespace(c.path)] = true
+		}
 		return tsBound(l, c, ind)
 	}
 	s, err := splitRole(d)
@@ -897,7 +911,7 @@ func emitTS(d *sdkDef) (string, error) {
 	for _, n := range imports {
 		importSet[n] = true
 	}
-	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, l.kinds, l.attrs, setOf(std), map[string]bool{fn: true}),
+	body, decls := declareLocals(b.String(), l.locs, l.taken(words(tsKeywords), importSet, used, localNamespaces(local), l.kinds, l.attrs, setOf(std), map[string]bool{fn: true}),
 		func(id, kind, n string) string {
 			if action, method, ok := l.resultOf(kind, n); ok {
 				return "const " + id + " = " + l.method(action, method+"("+jsString(n)+")") + ";\n"
@@ -922,6 +936,9 @@ func emitTS(d *sdkDef) (string, error) {
 	}
 	if len(used) > 0 {
 		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[roleSet(d.kind)] + "\";\n"
+	}
+	for _, path := range sortedSet(local) {
+		head += "import { " + tsNamespace(path) + " } from \"./" + localModule(path) + "\";\n"
 	}
 	return head + "\nconst p = paramRefs();\nconst ctx = context();\n" + decls + "\n" + body, nil
 }
@@ -1160,8 +1177,18 @@ func emitPy(d *sdkDef) (string, error) {
 	used := map[string]bool{}
 	names := map[string]bool{}
 	l.use = func(n string) string { names[n] = true; return n }
+	local := map[string]map[string]bool{}
 	l.bound = func(c gCall, ind string) string {
-		return pyBound(l, c, ind, func(name string) { used[name] = true })
+		return pyBound(l, c, ind, func(name string) {
+			if !d.local[c.path] {
+				used[name] = true
+				return
+			}
+			if local[c.path] == nil {
+				local[c.path] = map[string]bool{}
+			}
+			local[c.path][name] = true
+		})
 	}
 	s, err := splitRole(d)
 	if err != nil {
@@ -1194,7 +1221,7 @@ func emitPy(d *sdkDef) (string, error) {
 		sort.Strings(core)
 	}
 	std := stdNames(l.stds, stdlibPyName)
-	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, l.kinds, l.attrs, setOf(std), map[string]bool{fn: true})
+	taken := l.taken(pyReserved, words(strings.Join(core, " ")), used, localPyNames(local), l.kinds, l.attrs, setOf(std), map[string]bool{fn: true})
 	for _, n := range imports {
 		taken[n] = true
 	}
@@ -1231,6 +1258,9 @@ func emitPy(d *sdkDef) (string, error) {
 	}
 	if len(used) > 0 {
 		head += "from vela_definitions." + sdkModule[roleSet(d.kind)] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
+	}
+	for _, path := range slices.Sorted(maps.Keys(local)) {
+		head += "from " + localModule(path) + " import " + strings.Join(sortedSet(local[path]), ", ") + "\n"
 	}
 	return head + "\np = param_refs()\nctx = context()\n" + decls + "\n" + body, nil
 }
@@ -1347,6 +1377,9 @@ func emitGo(d *sdkDef, fn string) (string, error) {
 	}
 	usesSet := false
 	l.bound = func(c gCall, ind string) string {
+		if d.local[c.path] {
+			return goBound(l, c, "", ind)
+		}
 		usesSet = true
 		return goBound(l, c, q, ind)
 	}

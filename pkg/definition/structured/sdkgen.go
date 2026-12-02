@@ -139,8 +139,11 @@ type sdkDef struct {
 	cue        []string
 	kind, name string
 	imports    []string
-	helpers    gNode // nil when there is none
-	spec       gNode
+	// local are the imports of the crate's own packages, which code reads
+	// from the program's own SDK of them.
+	local   map[string]bool
+	helpers gNode // nil when there is none
+	spec    gNode
 }
 
 // readSDKDef reads one definition's source, as Split or LoadDir writes it.
@@ -156,7 +159,10 @@ func readSDKDef(src string, bindings Bindings, exact bool) (*sdkDef, error) {
 	}
 	var shared, rest []ast.Decl
 	var def *ast.Field
-	d := &sdkDef{}
+	d := &sdkDef{local: map[string]bool{}}
+	for path := range bindings[localSet] {
+		d.local[path] = true
+	}
 	aliases := map[string]string{}
 	for _, decl := range f.Decls {
 		switch x := decl.(type) {

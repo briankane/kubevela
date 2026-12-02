@@ -21,8 +21,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -93,6 +95,9 @@ func DecompileCrate(doc []byte, bindings Bindings, layout CrateLayout) (*CrateCo
 	for _, m := range c.members() {
 		writeMember(out.Files, m, layout)
 	}
+	if err := writeLocal(out.Files, c.local, layout); err != nil {
+		return nil, err
+	}
 	if out.Files["go/crate.go"], err = c.goCode(); err != nil {
 		return nil, err
 	}
@@ -121,6 +126,14 @@ func newCrateProgram(d crateDoc, bindings Bindings, prefix string) (crateProgram
 	if prefix != "" {
 		prefix += "-"
 	}
+	own, err := crateLocalPackages(d)
+	if err != nil {
+		return crateProgram{}, nil, err
+	}
+	if bindings, err = bindings.WithLocal(own); err != nil {
+		return crateProgram{}, nil, err
+	}
+	local := map[string]string{}
 	member := func(doc json.RawMessage, base string) (crateMember, error) {
 		base = prefix + base
 		code, err := decompileMember(doc, bindings, base)
@@ -128,9 +141,12 @@ func newCrateProgram(d crateDoc, bindings Bindings, prefix string) (crateProgram
 			return crateMember{}, fmt.Errorf("%s: %w", base, err)
 		}
 		raw = append(raw, code.Raw...)
+		for _, path := range code.Local {
+			local[path] = own[path]
+		}
 		return crateMember{base, code}, nil
 	}
-	c := crateProgram{doc: d, lines: make([]crateLine, len(d.Lines))}
+	c := crateProgram{doc: d, lines: make([]crateLine, len(d.Lines)), local: local}
 	if len(d.Install) > 0 {
 		m, err := member(d.Install, "install")
 		if err != nil {
@@ -249,6 +265,9 @@ type crateProgram struct {
 	doc     crateDoc
 	install *crateMember
 	lines   []crateLine
+	// local are the crate's own packages its members call, their CUE by
+	// import path.
+	local map[string]string
 }
 
 type crateLine struct {
@@ -594,6 +613,11 @@ func (c crateProgram) imports(lang string) string {
 			b.WriteString("from " + rsSnake(m.base) + " import " + rsSnake(m.base) + "\n")
 		case "rs":
 			b.WriteString("#[path = " + strconv.Quote(rsSnake(m.base)+".rs") + "]\nmod " + rsSnake(m.base) + ";\n")
+		}
+	}
+	if lang == "rs" {
+		for _, path := range slices.Sorted(maps.Keys(c.local)) {
+			b.WriteString("#[path = " + strconv.Quote(localModule(path)+".rs") + "]\nmod " + localModule(path) + ";\n")
 		}
 	}
 	return b.String()
