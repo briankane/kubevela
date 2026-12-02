@@ -90,7 +90,28 @@ type PackageDocument struct {
 	Name      string                `json:"name"`
 	Templates map[string]string     `json:"templates,omitempty"`
 	Functions []structured.Function `json:"functions,omitempty"`
+	// Server is what answers the functions' calls: the crate installs it
+	// on the hub, where the controller calls it.
+	Server *PackageServer `json:"server,omitempty"`
 }
+
+// PackageServer is the server a package of functions is answered by: an
+// image the author builds, listening on Port, which it reads from PORT, and
+// answering the package VELA_PACKAGE names, <apiVersion>/<name>.
+type PackageServer struct {
+	Image    string `json:"image"`
+	Port     int32  `json:"port,omitempty"`
+	Replicas *int32 `json:"replicas,omitempty"`
+}
+
+// DefaultServerPort is the port a package's server listens on unless it
+// names another.
+const DefaultServerPort = 8080
+
+// AnnotationPackageServer names the Service, and its port, that answers a
+// Package's functions. The render writes the Package's endpoint from it,
+// once the Service's namespace is known.
+const AnnotationPackageServer = "crate.oam.dev/server"
 
 // FunctionsFileName is the file of a package member's templates that holds
 // the CUE of its functions.
@@ -289,12 +310,12 @@ func ReadDocument(data []byte) (*Crate, error) {
 	pkgObjs := map[string][]map[string]interface{}{}
 	for _, l := range doc.Lines {
 		for _, p := range l.Packages {
-			obj, pkg, err := packageMember(doc.Crate, l.APIVersion, p)
+			objs, pkg, err := packageMember(doc.Crate, l.APIVersion, p)
 			if err != nil {
 				return nil, err
 			}
 			allPkgs = append(allPkgs, pkg)
-			pkgObjs[l.APIVersion] = append(pkgObjs[l.APIVersion], obj)
+			pkgObjs[l.APIVersion] = append(pkgObjs[l.APIVersion], objs...)
 		}
 	}
 	compile := memberCompiler(allPkgs)
@@ -382,7 +403,7 @@ func memberCompiler(pkgs []cuexruntime.Package) structured.Compile {
 
 // packageMember is a package member as the Package it installs as, and as a
 // package the crate's other members import.
-func packageMember(crateName, apiVersion string, p PackageDocument) (map[string]interface{}, cuexruntime.Package, error) {
+func packageMember(crateName, apiVersion string, p PackageDocument) ([]map[string]interface{}, cuexruntime.Package, error) {
 	where := fmt.Sprintf("%s: line %s: package %q", DocumentFileName, apiVersion, p.Name)
 	if p.Name == "" || len(p.Templates)+len(p.Functions) == 0 {
 		return nil, nil, fmt.Errorf("%s: needs a name and its CUE or functions", where)
@@ -396,6 +417,22 @@ func packageMember(crateName, apiVersion string, p PackageDocument) (map[string]
 		ObjectMeta: metav1.ObjectMeta{Name: PackageName(crateName, apiVersion, p.Name)},
 		Spec:       cuev1alpha1.PackageSpec{Path: PackagePath(crateName, apiVersion, p.Name), Templates: templates},
 	}
+	var server []map[string]interface{}
+	switch {
+	case len(p.Functions) > 0 && (p.Server == nil || p.Server.Image == ""):
+		return nil, nil, fmt.Errorf("%s: a package of functions names the image that serves them", where)
+	case p.Server != nil && len(p.Functions) == 0:
+		return nil, nil, fmt.Errorf("%s: a server answers a package's functions, and it has none", where)
+	case p.Server != nil:
+		port := p.Server.Port
+		if port == 0 {
+			port = DefaultServerPort
+		}
+		pkg.Annotations = map[string]string{oam.AnnotationPlacement: "hub", AnnotationPackageServer: fmt.Sprintf("%s:%d", pkg.Name, port)}
+		// The endpoint is the render's to write; this keeps the Package valid.
+		pkg.Spec.Provider = &cuev1alpha1.Provider{Protocol: cuev1alpha1.ProtocolHTTP, Endpoint: fmt.Sprintf("http://%s:%d", pkg.Name, port)}
+		server = serverObjects(pkg.Name, apiVersion+"/"+p.Name, *p.Server, port)
+	}
 	rt, err := cuexruntime.NewExternalPackage(pkg)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", where, err)
@@ -407,7 +444,52 @@ func packageMember(crateName, apiVersion string, p PackageDocument) (map[string]
 	delete(obj, "status")
 	meta, _ := obj["metadata"].(map[string]interface{})
 	delete(meta, "creationTimestamp")
-	return obj, rt, nil
+	return append([]map[string]interface{}{obj}, server...), rt, nil
+}
+
+// serverObjects are the Deployment and Service of a package's server, named
+// as its Package and installed on the hub.
+func serverObjects(name, member string, s PackageServer, port int32) []map[string]interface{} {
+	replicas := int32(1)
+	if s.Replicas != nil {
+		replicas = *s.Replicas
+	}
+	labels := map[string]interface{}{"cuex.oam.dev/package": name}
+	meta := func() map[string]interface{} {
+		return map[string]interface{}{
+			"name":        name,
+			"labels":      map[string]interface{}{"cuex.oam.dev/package": name},
+			"annotations": map[string]interface{}{oam.AnnotationPlacement: "hub"},
+		}
+	}
+	return []map[string]interface{}{
+		{
+			"apiVersion": "apps/v1", "kind": "Deployment", "metadata": meta(),
+			"spec": map[string]interface{}{
+				"replicas": int64(replicas),
+				"selector": map[string]interface{}{"matchLabels": labels},
+				"template": map[string]interface{}{
+					"metadata": map[string]interface{}{"labels": map[string]interface{}{"cuex.oam.dev/package": name}},
+					"spec": map[string]interface{}{"containers": []interface{}{map[string]interface{}{
+						"name":  "server",
+						"image": s.Image,
+						"env": []interface{}{
+							map[string]interface{}{"name": "PORT", "value": fmt.Sprint(port)},
+							map[string]interface{}{"name": "VELA_PACKAGE", "value": member},
+						},
+						"ports": []interface{}{map[string]interface{}{"name": "http", "containerPort": int64(port)}},
+					}}},
+				},
+			},
+		},
+		{
+			"apiVersion": "v1", "kind": "Service", "metadata": meta(),
+			"spec": map[string]interface{}{
+				"selector": map[string]interface{}{"cuex.oam.dev/package": name},
+				"ports":    []interface{}{map[string]interface{}{"name": "http", "port": int64(port), "targetPort": "http"}},
+			},
+		},
+	}
 }
 
 // DefinitionObject is the object a definition document installs as: a

@@ -36,7 +36,7 @@ func withFunctions(t *testing.T) []byte {
 	var d map[string]any
 	require.NoError(t, json.Unmarshal(doc, &d))
 	l := d["lines"].([]any)[0].(map[string]any)
-	l["packages"] = append(asList(l["packages"]), map[string]any{"name": "hello", "functions": []any{
+	l["packages"] = append(asList(l["packages"]), map[string]any{"name": "hello", "server": map[string]any{"image": "example.com/hello:1.0.0", "port": 9000}, "functions": []any{
 		map[string]any{
 			"name": "greet", "description": "Greet says hello.",
 			"params": map[string]any{

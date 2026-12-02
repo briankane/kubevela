@@ -111,7 +111,7 @@ var builders = []bType{
 		{key: "enabled", kind: bFlag, method: "enabled", params: []string{"on"}, doc: "is the author's switch for the line: a line not enabled is left out of every install."},
 		{key: "when", kind: bDoc, method: "enabledWhen", params: []string{"doc"}, label: "when", doc: "installs the line while a source's output holds enabled: true, read live; once it stops holding, an installed line stays, deprecated."},
 		{key: "packages", kind: bPackages, method: "package", params: []string{"name", "templates"}, doc: "adds a CueX package by its CUE files; members import it as <crate>/<apiVersion>/<name>."},
-		{key: "packages", kind: bFunctions, method: "functions", params: []string{"name", "fns"}, doc: "adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>."},
+		{key: "packages", kind: bFunctions, method: "functions", params: []string{"name", "server", "fns"}, doc: "adds a CueX package of the functions server answers, an image the crate installs on the hub; members import it as <crate>/<apiVersion>/<name>."},
 		{key: "definitions", kind: bDocs, method: "definition", params: []string{"doc"}, always: true, label: "definition", doc: "adds a component, trait, policy or workflow step, as its define result."},
 		{key: "resources", kind: bData, method: "resource", params: []string{"obj"}, label: "resource", doc: "adds an object the line installs before its definitions."},
 	}},
@@ -142,7 +142,7 @@ const (
 // package and "application" for a CUE package.
 func BuilderKeys() map[string][]string {
 	out := map[string][]string{
-		"package":     {"name", "templates", "functions"},
+		"package":     {"name", "templates", "functions", "server"},
 		"application": {"imports", "fields", "yaml"},
 	}
 	for _, t := range builders {
@@ -351,8 +351,8 @@ func goMethod(b *strings.Builder, t bType, m bMember, r string) {
 		head(name, m.doc, "name string, templates map[string]string")
 		fmt.Fprintf(b, "\t%s.%s = append(%s.%s, cratePackage{Name: name, Templates: templates})\n", r, f, r, f)
 	case bFunctions:
-		head(name, m.doc, "name string, fns ...Function")
-		fmt.Fprintf(b, "\t%s.%s = append(%s.%s, cratePackage{Name: name, Functions: fns})\n", r, f, r, f)
+		head(name, m.doc, "name string, server Server, fns ...Function")
+		fmt.Fprintf(b, "\t%s.%s = append(%s.%s, cratePackage{Name: name, Functions: fns, Server: &server})\n", r, f, r, f)
 	case bApp:
 		head(name, m.doc, "imports []string, fields any")
 		fmt.Fprintf(b, "\t%s.%s = addonPackage(imports, fields)\n\treturn %s\n}\n", r, f, r)
@@ -462,7 +462,7 @@ func GenerateTSBuilders() string {
 			case bTextNamed:
 				fmt.Fprintf(&b, "  private readonly %s: Record<string, string> = {};\n", f)
 			case bPackages:
-				fmt.Fprintf(&b, "  private readonly %s: { name: string; templates?: Record<string, string>; functions?: unknown[] }[] = [];\n", f)
+				fmt.Fprintf(&b, "  private readonly %s: { name: string; templates?: Record<string, string>; functions?: unknown[]; server?: unknown }[] = [];\n", f)
 			case bApp:
 				fmt.Fprintf(&b, "  private %s?: Record<string, unknown>;\n", f)
 			case bAppNamed:
@@ -547,8 +547,8 @@ func tsMethod(b *strings.Builder, t bType, m bMember) {
 		head(name, m.doc, "name: string, templates: Record<string, string>")
 		fmt.Fprintf(b, "    %s.push({ name, templates });\n", f)
 	case bFunctions:
-		head(name, m.doc, "name: string, ...fns: string[]")
-		fmt.Fprintf(b, "    %s.push({ name, functions: fns.map((fn) => parseExact(fn)) });\n", f)
+		head(name, m.doc, "name: string, server: string, ...fns: string[]")
+		fmt.Fprintf(b, "    %s.push({ name, functions: fns.map((fn) => parseExact(fn)), server: parseExact(server) });\n", f)
 	case bApp:
 		head(name, m.doc, "imports: string[], fields: object")
 		fmt.Fprintf(b, "    %s = addonPackage(imports, fields);\n    return this;\n  }\n", f)
@@ -690,8 +690,8 @@ func pyMethod(b *strings.Builder, t bType, m bMember) {
 		head(name, m.doc, "name: str, templates: Dict[str, str]")
 		fmt.Fprintf(b, "        %s.append({\"name\": name, \"templates\": templates})\n", f)
 	case bFunctions:
-		head(name, m.doc, "name: str, *fns: str")
-		fmt.Fprintf(b, "        %s.append({\"name\": name, \"functions\": [json.loads(fn) for fn in fns]})\n", f)
+		head(name, m.doc, "name: str, server: str, *fns: str")
+		fmt.Fprintf(b, "        %s.append({\"name\": name, \"functions\": [json.loads(fn) for fn in fns], \"server\": json.loads(server)})\n", f)
 	case bApp:
 		head(name, m.doc, "imports: List[str], fields: Any")
 		fmt.Fprintf(b, "        %s = package(imports, fields)\n        return self\n", f)
@@ -821,7 +821,7 @@ func ktMethod(b *strings.Builder, t bType, m bMember) {
 	case bPackages:
 		line(name, m.doc, "name: String, templates: Map<String, String>", f+" += crateJsonObj(\"name\" to quote(name), \"templates\" to toJson(templates))")
 	case bFunctions:
-		line(name, m.doc, "name: String, vararg fns: String", f+" += crateJsonObj(\"name\" to quote(name), \"functions\" to crateJsonList(fns.toList()))")
+		line(name, m.doc, "name: String, server: String, vararg fns: String", f+" += crateJsonObj(\"name\" to quote(name), \"functions\" to crateJsonList(fns.toList()), \"server\" to server)")
 	case bApp:
 		line(name, m.doc, "imports: List<String>, fields: Map<String, Any?>", f+" = addonPackage(imports, fields, false)")
 		line(yamlMethod, yamlDoc, "imports: List<String>, fields: Map<String, Any?>", f+" = addonPackage(imports, fields, true)")
@@ -966,8 +966,8 @@ func rsMethod(b *strings.Builder, t bType, m bMember) {
 		b.WriteString("        let files = Value::Obj(templates.iter().map(|(f, s)| (f.to_string(), Value::Str(s.to_string()))).collect());\n")
 		fmt.Fprintf(b, "        %s.push(json_obj(vec![(\"name\", Some(quote(name))), (\"templates\", Some(to_json(&files)))]));\n", f)
 	case bFunctions:
-		head(name, m.doc, "name: &str, fns: &[String]")
-		fmt.Fprintf(b, "        %s.push(json_obj(vec![(\"name\", Some(quote(name))), (\"functions\", Some(json_list(fns)))]));\n", f)
+		head(name, m.doc, "name: &str, server: &str, fns: &[String]")
+		fmt.Fprintf(b, "        %s.push(json_obj(vec![(\"name\", Some(quote(name))), (\"functions\", Some(json_list(fns))), (\"server\", Some(server.to_string()))]));\n", f)
 	case bApp:
 		head(name, m.doc, "imports: &[&str], fields: Value")
 		fmt.Fprintf(b, "        %s = Some(addon_package(imports, fields, false));\n        self\n    }\n", f)

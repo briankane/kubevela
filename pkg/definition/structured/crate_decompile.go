@@ -62,6 +62,7 @@ type crateDoc struct {
 			Name      string            `json:"name"`
 			Templates map[string]string `json:"templates"`
 			Functions []json.RawMessage `json:"functions"`
+			Server    json.RawMessage   `json:"server"`
 		} `json:"packages"`
 		Definitions []json.RawMessage `json:"definitions"`
 		Resources   []json.RawMessage `json:"resources"`
@@ -317,6 +318,34 @@ func (l crateLang) function(raw json.RawMessage, ind string) (string, error) {
 	return "sdk.Function{" + strings.Join(fields, ", ") + "}", nil
 }
 
+// server is a package's server as the argument a package of functions
+// takes: an sdk.Server in Go, the server as JSON in the other SDKs.
+func (l crateLang) server(raw json.RawMessage) (string, error) {
+	if l.lang != "go" {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, raw); err != nil {
+			return "", err
+		}
+		return l.str(compact.String()), nil
+	}
+	var s struct {
+		Image    string `json:"image"`
+		Port     int32  `json:"port"`
+		Replicas int32  `json:"replicas"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", err
+	}
+	fields := []string{"Image: " + strconv.Quote(s.Image)}
+	if s.Port != 0 {
+		fields = append(fields, fmt.Sprintf("Port: %d", s.Port))
+	}
+	if s.Replicas != 0 {
+		fields = append(fields, fmt.Sprintf("Replicas: %d", s.Replicas))
+	}
+	return "sdk.Server{" + strings.Join(fields, ", ") + "}", nil
+}
+
 // set is the call of the method that sets key on the builder named.
 func (l crateLang) set(builder, key string, args ...string) string {
 	return builderMethodOf(l.lang, builder, key) + "(" + strings.Join(args, ", ") + ")"
@@ -340,7 +369,11 @@ func (c crateProgram) chain(l crateLang, i int, ind string) ([]string, error) {
 			calls = append(calls, l.set("Line", "packages", l.str(p.Name), l.pkg(p.Templates, ind)))
 			continue
 		}
-		args := []string{l.str(p.Name)}
+		server, err := l.server(p.Server)
+		if err != nil {
+			return nil, err
+		}
+		args := []string{l.str(p.Name), server}
 		for _, fn := range p.Functions {
 			a, err := l.function(fn, ind)
 			if err != nil {
@@ -349,7 +382,7 @@ func (c crateProgram) chain(l crateLang, i int, ind string) ([]string, error) {
 			args = append(args, a)
 		}
 		if l.lang == "rs" {
-			args = []string{args[0], "&[" + strings.Join(args[1:], ", ") + "]"}
+			args = []string{args[0], args[1], "&[" + strings.Join(args[2:], ", ") + "]"}
 		}
 		calls = append(calls, tableMethodOf(l.lang, "Line", "packages", bFunctions)+"("+strings.Join(args, ", ")+")")
 	}

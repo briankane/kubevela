@@ -623,9 +623,33 @@ func toObjects(aux []map[string]interface{}, namespace string) []interface{} {
 		if ns, _ := meta["namespace"].(string); ns == "" {
 			meta["namespace"] = namespace
 		}
+		serverEndpoint(o)
 		out = append(out, o)
 	}
 	return out
+}
+
+// serverEndpoint writes the endpoint of a Package whose functions a crate's
+// server answers: the server's Service installs beside the Package, and the
+// controller calls it from another namespace, so the endpoint names the
+// Package's own.
+func serverEndpoint(o map[string]interface{}) {
+	if o["kind"] != "Package" {
+		return
+	}
+	meta, _ := o["metadata"].(map[string]interface{})
+	annotations, _ := meta["annotations"].(map[string]interface{})
+	server, _ := annotations[crate.AnnotationPackageServer].(string)
+	name, port, ok := strings.Cut(server, ":")
+	if !ok {
+		return
+	}
+	spec, _ := o["spec"].(map[string]interface{})
+	provider, _ := spec["provider"].(map[string]interface{})
+	if provider == nil {
+		return
+	}
+	provider["endpoint"] = fmt.Sprintf("http://%s.%s.svc:%s", name, meta["namespace"], port)
 }
 
 // objectsTier wraps objects in a k8s-objects component, healthy once applied.

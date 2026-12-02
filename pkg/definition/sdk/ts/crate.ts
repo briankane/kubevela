@@ -63,7 +63,7 @@ export class Line {
   private placementOf?: string;
   private enabledOf?: boolean;
   private whenOf?: unknown;
-  private readonly packagesOf: { name: string; templates?: Record<string, string>; functions?: unknown[] }[] = [];
+  private readonly packagesOf: { name: string; templates?: Record<string, string>; functions?: unknown[]; server?: unknown }[] = [];
   private readonly definitionsOf: unknown[] = [];
   private readonly resourcesOf: unknown[] = [];
 
@@ -93,9 +93,9 @@ export class Line {
     return this;
   }
 
-  /** functions adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>. */
-  functions(name: string, ...fns: string[]): this {
-    this.packagesOf.push({ name, functions: fns.map((fn) => parseExact(fn)) });
+  /** functions adds a CueX package of the functions server answers, an image the crate installs on the hub; members import it as <crate>/<apiVersion>/<name>. */
+  functions(name: string, server: string, ...fns: string[]): this {
+    this.packagesOf.push({ name, functions: fns.map((fn) => parseExact(fn)), server: parseExact(server) });
     return this;
   }
 

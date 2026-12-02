@@ -140,9 +140,9 @@ func (l *Line) Package(name string, templates map[string]string) *Line {
 	return l
 }
 
-// Functions adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>.
-func (l *Line) Functions(name string, fns ...Function) *Line {
-	l.packages = append(l.packages, cratePackage{Name: name, Functions: fns})
+// Functions adds a CueX package of the functions server answers, an image the crate installs on the hub; members import it as <crate>/<apiVersion>/<name>.
+func (l *Line) Functions(name string, server Server, fns ...Function) *Line {
+	l.packages = append(l.packages, cratePackage{Name: name, Functions: fns, Server: &server})
 	return l
 }
 

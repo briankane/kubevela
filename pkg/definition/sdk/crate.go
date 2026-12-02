@@ -19,6 +19,7 @@ package sdk
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/kubevela/pkg/cue/cuex/externalserver"
 	"reflect"
 	"sort"
 )
@@ -32,6 +33,16 @@ type cratePackage struct {
 	Name      string            `json:"name"`
 	Templates map[string]string `json:"templates,omitempty"`
 	Functions []Function        `json:"functions,omitempty"`
+	Server    *Server           `json:"server,omitempty"`
+}
+
+// Server is the server that answers a package's functions: an image the
+// author builds, listening on Port (8080 unless set), which it reads from
+// PORT. The crate installs it on the hub, Replicas of it (1 unless set).
+type Server struct {
+	Image    string `json:"image"`
+	Port     int32  `json:"port,omitempty"`
+	Replicas int32  `json:"replicas,omitempty"`
 }
 
 // Function is a function a package's server answers: Params what a call
@@ -42,6 +53,8 @@ type Function struct {
 	Description string `json:"description,omitempty"`
 	Params      Obj    `json:"params,omitempty"`
 	Returns     Obj    `json:"returns,omitempty"`
+	// call answers the function's calls, for a function declared with Func.
+	call externalserver.ServerProviderFn
 }
 
 // resource is an object as data, its fields in the order written: a value

@@ -109,9 +109,9 @@ impl Line {
         self
     }
 
-    /// functions adds a CueX package of the functions its server answers; members import it as <crate>/<apiVersion>/<name>.
-    pub fn functions(&mut self, name: &str, fns: &[String]) -> &mut Self {
-        self.packages.push(json_obj(vec![("name", Some(quote(name))), ("functions", Some(json_list(fns)))]));
+    /// functions adds a CueX package of the functions server answers, an image the crate installs on the hub; members import it as <crate>/<apiVersion>/<name>.
+    pub fn functions(&mut self, name: &str, server: &str, fns: &[String]) -> &mut Self {
+        self.packages.push(json_obj(vec![("name", Some(quote(name))), ("functions", Some(json_list(fns))), ("server", Some(server.to_string()))]));
         self
     }
 
