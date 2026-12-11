@@ -188,15 +188,16 @@ selector. See open question 6.
 ### Grants flow down
 
 ```
-Tenant "payments"     grants: standard, databases, clusters:team=payments    (ceiling)
-  └── Project "payments-api"   grants: standard, databases, target prod-eu.payments-api
-        └── members: group payments-api-devs (developer)
+Tenant "acme"              grants: standard, databases, aws, clusters:org=acme      (ceiling)
+  └── Tenant "payments"    grants: standard, databases, clusters:team=payments    (ceiling, inside acme's)
+        └── Project "payments-api"   grants: standard, databases, target prod-eu.payments-api
+              └── members: group payments-api-devs (developer)
 ```
 
 | Level | Grants | Written as |
 |---|---|---|
 | **Hub** | what everyone may use | ClusterRoleBinding of a bundle to `system:authenticated` (the default install binds `everything`) |
-| **Tenant** | the ceiling for its projects | `Tenant.spec.grants`: bundles and roles; nothing is bound from here |
+| **Tenant** | the ceiling for its projects and child tenants | `Tenant.spec.grants`: bundles and roles, inside its parent's; nothing is bound from here. Tenants nest (KEP-2.36): an organisation is a top-level tenant |
 | **Project** | what its members may use in it | `Project.spec.grants`, each checked to sit inside the tenant's; the project controller writes a RoleBinding per grant in the project namespace, to every member subject |
 | **Person** | anything extra | a plain RoleBinding in the project namespace, by a project admin, also held inside the tenant ceiling by the webhook |
 
@@ -206,7 +207,7 @@ a plain SubjectAccessReview.
 
 ### The KubeVela tenant and `vela-system`
 
-`vela-system` is a project like any other, in a tenant named `kubevela` that the install creates.
+`vela-system` is a project like any other, in a top-level tenant named `kubevela` that the install creates.
 
 - KubeVela's admins are the members of the `vela-system` project. Being a KubeVela admin is being a
   member there; there is no separate admin list.
@@ -226,14 +227,16 @@ second verb, `read`, beside `use`.
 | **Project to project** | an Application in `payments-api` reads a Config, a source or a component output from `payments-batch` | `read` on `projects/payments-batch`, in `payments-api` |
 | **Project to project, writing** | an Application in `payments-api` places resources in `payments-batch`'s hub namespace | `use` on `projects/payments-batch`, in `payments-api` |
 | **Env to env** | a component deployed to `dev` reads an object or output that lives in `prod` (a `ref-objects` component, a source, a `$(component.x)` read across targets) | `read` on `envs/<prod env>` (or `targets/<cluster>.<env>`), in the project |
-| **Tenant to tenant** | either of the above where the two projects sit in different tenants | the grant above, and both tenants' ceilings include it |
+| **Tenant to tenant** | either of the above where the two projects sit in different tenants | the grant above, and the ceilings of every tenant between each project and their nearest common ancestor include it |
 
 Who may grant a crossing:
 
 - Within a tenant, a tenant admin, by writing the grant into the reaching project's `spec.grants`.
   The tenant decides its own internal boundaries; its projects cannot widen them.
-- Across tenants, only a hub admin (a member of `vela-system`), because neither tenant can speak for the
-  other.
+- Across tenants, an admin of their nearest common ancestor tenant: payments to data, both under acme, is
+  acme's call. Neither tenant can speak for the other, but their parent can.
+- Across organisations (top-level tenants with no common ancestor), only a hub admin (a member of
+  `vela-system`).
 
 The checker applies the crossing rules wherever KubeVela reads or writes outside the Application's own
 project and targets today: config reads (`vela/config`), sources, `ref-objects`, component reads, and
