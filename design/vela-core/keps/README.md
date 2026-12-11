@@ -32,6 +32,7 @@
 > - `KEP-2.23`: Plugin Extension Points — named points where controller behaviour is replaced or extended by operator-supplied CUE; Go interface paired with an embedded schema, three cardinality modes, a Go base implementation per point, confined execution via `#Invoke`
 > - `KEP-2.24`: Component Configuration & Policies as Transforms — per-resource config moves onto the component, policy reduces to a CUE transform over component structure, and downstream consumers read a stable annotation contract
 > - `KEP-2.30`: Opt-in kstatus Health: a `kstatus` block in a definition's health policy judges its outputs with kstatus, strict mode and exclusions; `k8s-objects` exposes it; crate auxiliary tiers gate on it by default; an Application's `Ready` condition follows its health
+> - `KEP-2.36`: Projects, Tenants and Targets: Project (one hub namespace) and Tenant (a group of projects) as KubeVela APIs; cluster, env (a namespace on a cluster) and target (the pair); Applications held to their project's targets, inside their tenant's ceiling, at admission and at dispatch
 
 ---
 
@@ -359,3 +360,4 @@ This subsumes the current workaround of maintaining manual RBAC groups per defin
 | KEP-2.23 | Plugin Extension Points | High | [2.23-plugins/README.md](2.23-plugins/README.md) |
 | KEP-2.24 | Component Configuration & Policies as Transforms | High | [2.24-component-config-policies/README.md](2.24-component-config-policies/README.md) |
 | KEP-2.30 | Opt-in kstatus Health for Definitions and Crates | High | [2.30-kstatus-health/README.md](2.30-kstatus-health/README.md) |
+| KEP-2.36 | Projects, Tenants and Targets | High | [2.36-projects-and-tenants/README.md](2.36-projects-and-tenants/README.md) |
