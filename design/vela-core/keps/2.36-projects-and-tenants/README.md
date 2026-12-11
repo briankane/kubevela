@@ -61,18 +61,22 @@ lets a tenant or project be held to the targets it was granted.
 ### The model
 
 ```
-Tenant  "payments"                      grants: clusters prod-eu, prod-us, dev; envs payments-*
+Tenant "acme"                           (top level: the organisation)   ceiling: clusters org=acme
   │
-  ├── Project "payments-api"  ── hub namespace payments-api
-  │       targets: dev/payments-api-dev, prod-eu/payments-api, prod-us/payments-api
+  ├── Tenant "payments"   parent: acme   ceiling: clusters prod-eu, prod-us, dev; envs payments-*
+  │     │
+  │     ├── Project "payments-api"  ── hub namespace payments-api
+  │     │       targets: dev/payments-api-dev, prod-eu/payments-api, prod-us/payments-api
+  │     │
+  │     └── Project "payments-batch" ── hub namespace payments-batch
+  │             targets: dev/payments-batch-dev
   │
-  └── Project "payments-batch" ── hub namespace payments-batch
-          targets: dev/payments-batch-dev
+  └── Tenant "data"       parent: acme   ceiling: clusters team=data; envs data-*
 ```
 
 | Term | Is | API |
 |---|---|---|
-| **Tenant** | An organisational group. Owns projects, sets the ceiling on what they may target, names its admins. | `Tenant`, cluster-scoped, new |
+| **Tenant** | An organisational group. Owns projects and child tenants, sets the ceiling on what they may target, names its admins. Tenants nest: an organisation is a top-level tenant, a division or team a tenant under it. | `Tenant`, cluster-scoped, new |
 | **Project** | One namespace on the hub, where its Applications live. Belongs to at most one tenant. | `Project`, cluster-scoped, new; its name is the namespace |
 | **Cluster** | A joined cluster, `local` for the hub. | unchanged |
 | **Env** | A namespace on a cluster. | a name, not an object |
@@ -112,6 +116,7 @@ kind: Tenant
 metadata:
   name: payments
 spec:
+  parent: acme                  # optional; omitted for a top-level tenant
   admins:
     - {kind: Group, name: payments-leads}
   targets:
@@ -123,9 +128,27 @@ spec:
 
 - A tenant's `targets` is a ceiling. A project in the tenant may only list targets inside it; a
   project that asks for more is refused at admission, naming the target outside the ceiling.
-- Tenant admins may create and edit projects that name their tenant, and nothing else. Hub
-  admins create tenants.
 - A project without a tenant has no ceiling, only its own list.
+
+### Tenants nest
+
+There is no separate Organisation kind and no organisation field. A tenant may name a `parent`
+tenant, and an organisation is simply a tenant with no parent. Organisation, division and team are
+then as many levels as a company actually has, rather than a fixed two.
+
+| Rule | Means |
+|---|---|
+| **Ceilings narrow down the chain** | A tenant's `targets` must sit inside its parent's; a project's inside its tenant's. Checked when a Tenant or Project is written, walking up the chain. |
+| **Admin delegates down** | A tenant's admins may create and edit the projects and child tenants under it, at any depth, and nothing outside it. Hub admins create top-level tenants. |
+| **No cycles, bounded depth** | A tenant cannot be its own ancestor; the chain is at most 5 deep. |
+| **Moving is checked** | Changing a tenant's `parent` is refused if anything under it no longer fits the new parent's ceiling, naming what does not fit. |
+| **Small hubs need none of it** | A single-organisation hub can skip the top level entirely: its tenants have no parent and the hub is the root, as before. |
+
+The use check at apply time does not walk the chain: ceilings are enforced when grants are written,
+so the check stays one lookup however deep the tree.
+
+An organisation that spans several hubs is outside this model: the KEP-2.31 portal, which knows which
+hubs belong to whom, carries that. Within one hub, nesting covers it.
 
 ### Enforcement
 
