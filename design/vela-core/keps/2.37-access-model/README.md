@@ -11,7 +11,7 @@ quotas, a `get` check on definitions behind a gate, restricted packages, cluster
 written by hand into each spoke. Each answers one question in its own way, and none of them
 compose. This KEP replaces them with one model built on Kubernetes RBAC: every thing you can
 use gets a role, roles are bundled by label, and bundles are granted to tenants, projects and
-people. KubeVela checks one verb, `use`, everywhere it needs to know.
+people. KubeVela asks one question everywhere it needs to know, with two verbs: `use` and `read`.
 
 ## Background
 
@@ -44,7 +44,8 @@ All of these are the same question, *may this subject use this thing, here?*:
 
 **Goals**
 
-- One question, one verb, one check: *may subject S `use` thing T in project P?*
+- One question, one check: *may subject S `use` (or `read`) thing T in project P?* `use` is for things a
+  project asks for or deploys to; `read` is for reaching into another project or env.
 - Every kind KubeVela controls is a thing T: definitions of each kind, packages (and their
   restricted functions), crates, clusters, envs, targets, projects.
 - Grants are Kubernetes RBAC. `kubectl auth can-i use componentdefinitions/aws-rds -n payments-api`
@@ -70,7 +71,7 @@ Every check is a SubjectAccessReview:
 | Field | Value |
 |---|---|
 | user, groups | the Application's writer, stamped by the admission webhook (spoof-proof: the webhook overwrites it) |
-| verb | `use` |
+| verb | `use`, or `read` when crossing into another project or env (below) |
 | group, resource | the thing's kind, e.g. `core.oam.dev`, `componentdefinitions` |
 | name | the thing's name |
 | namespace | the project (the Application's namespace) |
@@ -88,6 +89,7 @@ like any other verb; no Kubernetes change is needed.
 | Cluster | `cluster.core.oam.dev` / `clusters` | cluster name |
 | Env | `core.oam.dev` / `envs` | env (namespace) name |
 | Target | `core.oam.dev` / `targets` | `<cluster>.<env>` |
+| Project | `core.oam.dev` / `projects` | project name |
 
 ### Roles per thing
 
@@ -144,6 +146,45 @@ KubeVela ships a small set of bundles:
 An optional `AccessBundle` resource is sugar for writing an aggregated ClusterRole from a selector
 across kinds, for people who would rather not write `aggregationRule` by hand.
 
+### Levels: from a whole module to one function
+
+A grant must work at whatever level makes sense: a whole module, one kind of definition in it, or
+a single definition; a whole package, its read functions, one category, or a single function. Each
+level is a role `vela-access` writes automatically, aggregating the per-thing roles beneath it by
+label, so granting a level inherits everything in it, including what is installed later.
+
+**Definitions**
+
+| Level | Role | Aggregates per-thing roles labelled |
+|---|---|---|
+| Every definition | `vela:use:definitions` | `access.oam.dev/class: definition` |
+| A module | `vela:use:module:<module>` | `access.oam.dev/module: <module>` |
+| One kind in a module | `vela:use:module:<module>:<kind>` | module and `access.oam.dev/kind: <kind>` |
+| One kind everywhere | `vela:use:<kind>s` (`vela:use:traitdefinitions`) | `access.oam.dev/kind: <kind>` |
+| A category | `vela:use:category:<category>` | `definition.oam.dev/category: <category>` |
+| One definition | `vela:use:<kind>:<name>` | (the per-thing role itself) |
+
+**Packages**
+
+| Level | Role | Aggregates function roles labelled |
+|---|---|---|
+| Every package | `vela:use:packages` | `access.oam.dev/class: package` |
+| A package | `vela:use:package:<package>` | `access.oam.dev/package: <package>` |
+| Its read or write functions | `vela:use:package:<package>:read` / `:write` | package and `access.oam.dev/effect: read` / `write` |
+| A category of its functions | `vela:use:package:<package>:category:<category>` | package and `access.oam.dev/category: <category>` |
+| One function | `vela:use:function:<package>.<function>` | (the per-thing role itself) |
+
+A function's effect and category come from the package's own declaration (KEP-2.25's function
+metadata). A function that declares no effect is treated as `write`, so an unlabelled function is
+never handed out by a read grant.
+
+The same pattern gives crates (a crate, its definitions, its packages) and clusters (all, by label,
+one) their levels.
+
+RBAC only adds. "This module except `k8s-objects`" cannot be written as a deny; it is written by
+labelling the exception `access.oam.dev/privileged`, which every shipped level role excludes from its
+selector. See open question 6.
+
 ### Grants flow down
 
 ```
@@ -162,6 +203,42 @@ Tenant "payments"     grants: standard, databases, clusters:team=payments    (ce
 The ceiling is checked when a grant is written, not on every use: a Project or RoleBinding that
 grants a role outside its tenant's bundles is refused by admission. The use check itself is then
 a plain SubjectAccessReview.
+
+### The KubeVela tenant and `vela-system`
+
+`vela-system` is a project like any other, in a tenant named `kubevela` that the install creates.
+
+- KubeVela's admins are the members of the `vela-system` project. Being a KubeVela admin is being a
+  member there; there is no separate admin list.
+- The `kubevela` tenant's ceiling is `everything`, and `vela-system` is granted it. Addons, which
+  render into `vela-system`, keep working with no exemption in the checker.
+- Definitions, packages and crates installed into `vela-system` are the hub-wide ones. Other tenants
+  reach them only through grants, which is what the hub default binding provides.
+
+### Crossing boundaries
+
+By default a project reaches only itself: its own namespace on the hub, and its own granted targets.
+Crossing out of that is a grant like any other, on the project or env being crossed into, with a
+second verb, `read`, beside `use`.
+
+| Boundary | Example | Needs |
+|---|---|---|
+| **Project to project** | an Application in `payments-api` reads a Config, a source or a component output from `payments-batch` | `read` on `projects/payments-batch`, in `payments-api` |
+| **Project to project, writing** | an Application in `payments-api` places resources in `payments-batch`'s hub namespace | `use` on `projects/payments-batch`, in `payments-api` |
+| **Env to env** | a component deployed to `dev` reads an object or output that lives in `prod` (a `ref-objects` component, a source, a `$(component.x)` read across targets) | `read` on `envs/<prod env>` (or `targets/<cluster>.<env>`), in the project |
+| **Tenant to tenant** | either of the above where the two projects sit in different tenants | the grant above, and both tenants' ceilings include it |
+
+Who may grant a crossing:
+
+- Within a tenant, a tenant admin, by writing the grant into the reaching project's `spec.grants`.
+  The tenant decides its own internal boundaries; its projects cannot widen them.
+- Across tenants, only a hub admin (a member of `vela-system`), because neither tenant can speak for the
+  other.
+
+The checker applies the crossing rules wherever KubeVela reads or writes outside the Application's own
+project and targets today: config reads (`vela/config`), sources, `ref-objects`, component reads, and
+topology into another namespace. Each of these is a place the tenancy fixes from the 1.12 release testing
+already had to close by hand; under this model they all ask the same question.
 
 ### Where it is checked
 
@@ -254,7 +331,13 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 3. **Re-checking existing Applications.** When a grant is removed, does the next reconcile of an Application
    that uses the thing fail, or only its next update? Failing protects; holding avoids an outage from a
    RoleBinding edit.
-4. **System addons.** Addons render into `vela-system`. Is `vela-system` a
-   project with `everything`, or exempt?
-5. **Envs as roles before they exist.** A target role is written when a grant names it. Should `vela-access`
+4. **Envs as roles before they exist.** A target role is written when a grant names it. Should `vela-access`
    instead discover envs from the spokes?
+5. **Which reads cross an env.** A component output read across targets is plainly a crossing. Is a Config
+   distributed to every target one? Is a workflow step on the hub reading a spoke's status one?
+6. **Exceptions.** RBAC cannot deny, so "a module except one definition" relies on the exception being
+   labelled privileged. Is that enough, or do we need a deny list on the tenant, checked after the
+   SubjectAccessReview?
+
+Settled: `vela-system` is a project in the `kubevela` tenant, with `everything`; its members are the
+KubeVela admins.
