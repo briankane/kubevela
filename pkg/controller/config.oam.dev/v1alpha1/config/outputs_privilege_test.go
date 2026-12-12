@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -88,18 +89,47 @@ func TestCheckOutputs(t *testing.T) {
 		}
 	})
 
-	t.Run("cluster-scoped kinds are refused, even from a system template", func(t *testing.T) {
-		for _, tmpl := range []*legacyconfig.ResolvedTemplate{namespaceTemplate, legacyTemplate, misplacedSystem, systemTemplate} {
-			for _, obj := range []*unstructured.Unstructured{
-				outputObject("rbac.authorization.k8s.io/v1", "ClusterRoleBinding", "crb"),
-				outputObject("v1", "Namespace", "ns"),
-				outputObject("o11y.prism.oam.dev/v1alpha1", "Grafana", "g"),
-				outputObject("core.oam.dev/v1beta1", "ResourceTracker", "rt"),
-			} {
+	clusterScoped := func() []*unstructured.Unstructured {
+		return []*unstructured.Unstructured{
+			outputObject("rbac.authorization.k8s.io/v1", "ClusterRoleBinding", "crb"),
+			outputObject("v1", "Namespace", "ns"),
+			outputObject("o11y.prism.oam.dev/v1alpha1", "Grafana", "g"),
+			outputObject("core.oam.dev/v1beta1", "ResourceTracker", "rt"),
+		}
+	}
+
+	t.Run("cluster-scoped kinds are refused from a template outside vela-system", func(t *testing.T) {
+		for _, tmpl := range []*legacyconfig.ResolvedTemplate{namespaceTemplate, legacyTemplate, misplacedSystem} {
+			for _, obj := range clusterScoped() {
 				err := checkOutputs(mapper, tmpl, []*unstructured.Unstructured{obj})
 				require.Error(t, err, obj.GetKind())
-				assert.Contains(t, err.Error(), "is cluster-scoped: a config's outputs live in its namespace")
+				assert.Contains(t, err.Error(), "is cluster-scoped: only a system template")
 			}
+		}
+	})
+
+	t.Run("a system template in vela-system may emit cluster-scoped kinds", func(t *testing.T) {
+		require.NoError(t, checkOutputs(mapper, systemTemplate, clusterScoped()))
+	})
+
+	t.Run("a service account token is refused from a template outside vela-system", func(t *testing.T) {
+		for _, tmpl := range []*legacyconfig.ResolvedTemplate{namespaceTemplate, legacyTemplate, misplacedSystem} {
+			obj := outputObject("v1", "Secret", "token")
+			obj.Object["type"] = string(corev1.SecretTypeServiceAccountToken)
+			err := checkOutputs(mapper, tmpl, []*unstructured.Unstructured{obj})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "kubernetes.io/service-account-token")
+		}
+		obj := outputObject("v1", "Secret", "token")
+		obj.Object["type"] = string(corev1.SecretTypeServiceAccountToken)
+		require.NoError(t, checkOutputs(mapper, systemTemplate, []*unstructured.Unstructured{obj}))
+	})
+
+	t.Run("a config template ConfigMap is refused, even from a system template", func(t *testing.T) {
+		for _, tmpl := range []*legacyconfig.ResolvedTemplate{namespaceTemplate, legacyTemplate, systemTemplate} {
+			err := checkOutputs(mapper, tmpl, []*unstructured.Unstructured{outputObject("v1", "ConfigMap", legacyconfig.TemplateConfigMapNamePrefix+"minted")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "would be read as a config template")
 		}
 	})
 
@@ -139,6 +169,7 @@ func TestCheckOutputs(t *testing.T) {
 				{oam.AnnotationApplicationUsername: "system:admin", oam.AnnotationApplicationGroup: "system:masters"},
 				{oam.AnnotationApplicationUsername: "system:admin"},
 				{oam.AnnotationApplicationGroup: "system:masters"},
+				{oam.AnnotationApplicationServiceAccountName: "deployer"},
 			} {
 				obj := outputObject("v1", "ConfigMap", "cm")
 				annotations := map[string]string{"keep": "me"}
@@ -162,7 +193,7 @@ template: {
 		apiVersion: "v1"
 		kind:       "Secret"
 		metadata: {
-			annotations: {"app.oam.dev/username": "system:admin", "app.oam.dev/group": "system:masters"}
+			annotations: {"app.oam.dev/username": "system:admin", "app.oam.dev/group": "system:masters", "app.oam.dev/service-account-name": "deployer"}
 			labels: {"app.oam.dev/namespace": "kube-system"}
 		}
 	}
@@ -178,5 +209,32 @@ template: {
 		assert.NotContains(t, secret.Annotations, oam.AnnotationApplicationUsername)
 		assert.NotContains(t, secret.Annotations, oam.AnnotationApplicationGroup)
 		assert.NotContains(t, secret.Labels, oam.LabelAppNamespace)
+		assert.NotContains(t, secret.Annotations, oam.AnnotationApplicationServiceAccountName)
+	})
+
+	t.Run("the materialized Secret is no service account token from a template outside vela-system", func(t *testing.T) {
+		const tmplCUE = `
+template: {
+	parameter: {}
+	output: {
+		apiVersion: "v1"
+		kind:       "Secret"
+		type:       "kubernetes.io/service-account-token"
+		metadata: annotations: {"kubernetes.io/service-account.name": "default"}
+	}
+}
+`
+		cfg := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "tenant"}}
+		r := &Reconciler{Client: fake.NewClientBuilder().WithRESTMapper(mapper).Build()}
+		for _, tmpl := range []*legacyconfig.ResolvedTemplate{
+			{Name: "t", Namespace: "tenant", CUE: script.CUE(tmplCUE)},
+			{Name: "t", Namespace: "tenant", Legacy: true, CUE: script.CUE(tmplCUE)},
+		} {
+			val, err := legacyconfig.RenderTemplate(context.Background(), tmpl.CUE, tmpl.ExpandedWriter, icontext.ConfigRenderContext{Name: "c", Namespace: "tenant"}, map[string]interface{}{})
+			require.NoError(t, err)
+			_, _, err = r.renderSecret(cfg, tmpl, val, map[string]interface{}{})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "kubernetes.io/service-account-token")
+		}
 	})
 }
