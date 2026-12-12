@@ -59,7 +59,8 @@ import (
 
 var (
 	// LegacyRevisionWrites is --legacy-revision-writes: whether others than the controller may
-	// still write what a revision renders from.
+	// still write what a revision renders from. It never covers a revision an Application
+	// controls, which a pinned Application renders from.
 	LegacyRevisionWrites = legacy.Audit
 	// RevisionWriters is --revision-writers: users, or groups as group:<name>, besides the
 	// controller that may write ApplicationRevisions, such as a backup tool's account.
@@ -117,6 +118,12 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 	}
 	detail := fmt.Sprintf("ApplicationRevision %s/%s: %s %s, but only the KubeVela controller may write what a revision renders from",
 		rev.Namespace, rev.Name, req.UserInfo.Username, changed)
+	if owner := metav1.GetControllerOf(rev); owner != nil && owner.Kind == v1beta1.ApplicationKind {
+		// A pinned Application renders from a revision its UID controls, so no mode of
+		// --legacy-revision-writes covers one.
+		return admission.Denied(detail + fmt.Sprintf("; a revision Application %s controls is written only by the controller "+
+			"and the writers --revision-writers lists, whatever --legacy-revision-writes says", owner.Name))
+	}
 	if err := LegacyRevisionWrites.Check(ctx, h.Recorder, rev, flagRevisionWrites, detail); err != nil {
 		return admission.Denied(err.Error())
 	}
