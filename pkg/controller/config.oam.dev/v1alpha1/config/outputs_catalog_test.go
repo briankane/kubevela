@@ -25,6 +25,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -81,8 +82,8 @@ var _ = Describe("The catalog's grafana config template", Ordered, func() {
 		Expect(template.Name).To(Equal("grafana"))
 	})
 
-	// rendered creates a Config from the template and returns the Grafana it rendered.
-	rendered := func(name string) *unstructured.Unstructured {
+	// createConfig creates a Config from the template, deleted when the spec ends.
+	createConfig := func(name string) *configv1alpha1.Config {
 		GinkgoHelper()
 		cfg := &configv1alpha1.Config{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
@@ -96,7 +97,13 @@ var _ = Describe("The catalog's grafana config template", Ordered, func() {
 		}
 		Expect(k8sClient.Create(ctx, cfg)).To(Succeed())
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, cfg) })
+		return cfg
+	}
 
+	// rendered creates a Config from the template and returns the Grafana it rendered.
+	rendered := func(name string) *unstructured.Unstructured {
+		GinkgoHelper()
+		cfg := createConfig(name)
 		var got configv1alpha1.Config
 		eventuallyConfigPhase(ctx, client.ObjectKeyFromObject(cfg), configv1alpha1.ConfigPhaseAvailable, &got)
 
@@ -128,7 +135,8 @@ var _ = Describe("The catalog's grafana config template", Ordered, func() {
 		expectConnection(rendered("grafana-from-legacy"))
 	})
 
-	It("renders its Grafana when stored as a ConfigTemplate in vela-system", func() {
+	storeTemplate := func() {
+		GinkgoHelper()
 		Expect(factory.CreateOrUpdateConfigTemplateCR(ctx, apitypes.DefaultKubeVelaNS, template)).To(Succeed())
 		ct := &configv1alpha1.ConfigTemplate{ObjectMeta: metav1.ObjectMeta{Name: "grafana", Namespace: apitypes.DefaultKubeVelaNS}}
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, ct) })
@@ -137,7 +145,44 @@ var _ = Describe("The catalog's grafana config template", Ordered, func() {
 			g.Expect(ct.Status.Phase).To(Equal(configv1alpha1.ConfigTemplatePhaseAvailable))
 			g.Expect(ct.Spec.Scope).To(Equal(configv1alpha1.ConfigTemplateScopeSystem))
 		}, 15*time.Second, time.Second).Should(Succeed())
+	}
 
+	It("renders its Grafana when stored as a ConfigTemplate in vela-system", func() {
+		storeTemplate()
 		expectConnection(rendered("grafana-from-template"))
+	})
+
+	It("leaves its Grafana unowned when the Config goes, and a Config of the same name takes it back", func() {
+		storeTemplate()
+		grafana := rendered("grafana-again")
+		// a namespaced Config cannot own a cluster-scoped object
+		Expect(grafana.GetOwnerReferences()).To(BeEmpty())
+
+		cfg := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Name: "grafana-again", Namespace: "default"}}
+		Expect(k8sClient.Delete(ctx, cfg)).To(Succeed())
+		Eventually(func() bool {
+			return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(cfg), cfg))
+		}, 15*time.Second, 500*time.Millisecond).Should(BeTrue())
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(grafana), grafana)).To(Succeed(), "a cluster-scoped output outlives its Config")
+		// envtest runs no garbage collector: remove the Secret it would have collected
+		Expect(k8sClient.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: cfg.Name, Namespace: cfg.Namespace}})).To(Succeed())
+
+		expectConnection(rendered("grafana-again"))
+	})
+
+	It("does not take over a Grafana it did not render", func() {
+		storeTemplate()
+		foreign := &unstructured.Unstructured{}
+		foreign.SetGroupVersionKind(grafanaGVK)
+		foreign.SetName("grafana-foreign")
+		Expect(k8sClient.Create(ctx, foreign)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, foreign) })
+
+		cfg := createConfig("grafana-foreign")
+		var got configv1alpha1.Config
+		eventuallyConfigPhase(ctx, client.ObjectKeyFromObject(cfg), configv1alpha1.ConfigPhaseError, &got)
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(foreign), foreign)).To(Succeed())
+		_, found, _ := unstructured.NestedString(foreign.Object, "spec", "endpoint")
+		Expect(found).To(BeFalse(), "the foreign Grafana is left as it was")
 	})
 })
