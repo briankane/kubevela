@@ -52,11 +52,22 @@ func TestInferRefusesContextItCannotAttribute(t *testing.T) {
 		"embedded let":         "schema: {v: string}\nlet D = {C=\"context\": _}\nD\noutput: {v: \"x\"}\n",
 		"embedded unification": "schema: {v: string}\n{a: 1} & {C=\"context\": _}\noutput: {v: \"x\"}\n",
 		"embedded disjunction": "schema: {v: string}\n{a: 1} | {C=\"context\": _}\noutput: {v: \"x\"}\n",
-		"embedded call":        "schema: {v: string}\nclose({C=\"context\": _})\noutput: {v: \"x\"}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Infer(template, rules)
 			require.ErrorContains(t, err, "context must be read as context.<field>")
+		})
+	}
+
+	// An embedding whose fields cannot be read from the template is refused as such.
+	for name, template := range map[string]string{
+		"call":     "schema: {v: string}\nclose({C=\"context\": _})\noutput: {v: \"x\"}\n",
+		"literal":  "schema: {v: string}\n\"x\"\noutput: {v: \"x\"}\n",
+		"imported": "import \"strings\"\nschema: {v: string}\nstrings\noutput: {v: \"x\"}\n",
+	} {
+		t.Run("embedded "+name, func(t *testing.T) {
+			_, err := Infer(template, rules)
+			require.ErrorContains(t, err, "a top-level embedding must be a struct literal, a comprehension, or a name the template declares")
 		})
 	}
 

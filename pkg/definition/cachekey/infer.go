@@ -376,8 +376,8 @@ func topLevelFields(file *ast.File) ([]*ast.Field, error) {
 			}
 			return nil
 		}
-		return fmt.Errorf("context must be read as context.<field> (at %s), so the cache key "+
-			"can include what is read; embed a struct literal, a comprehension, or a name the template declares", e.Pos())
+		return fmt.Errorf("a top-level embedding must be a struct literal, a comprehension, or a name the template declares (at %s), "+
+			"so the cache key can see every field it adds", e.Pos())
 	}
 	fromDecls = func(decls []ast.Decl) error {
 		for _, decl := range decls {
