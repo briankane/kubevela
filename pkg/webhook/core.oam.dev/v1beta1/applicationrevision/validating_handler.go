@@ -59,8 +59,8 @@ import (
 
 var (
 	// LegacyRevisionWrites is --legacy-revision-writes: whether others than the controller may
-	// still write what a revision renders from. It never covers a revision an Application
-	// controls, which a pinned Application renders from.
+	// still write what a revision renders from. While vela-core's own identity is resolved it
+	// never covers a revision an Application controls, which a pinned Application renders from.
 	LegacyRevisionWrites = legacy.Audit
 	// RevisionWriters is --revision-writers: users, or groups as group:<name>, besides the
 	// controller that may write ApplicationRevisions, such as a backup tool's account.
@@ -118,9 +118,10 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 	}
 	detail := fmt.Sprintf("ApplicationRevision %s/%s: %s %s, but only the KubeVela controller may write what a revision renders from",
 		rev.Namespace, rev.Name, req.UserInfo.Username, changed)
-	if owner := metav1.GetControllerOf(rev); owner != nil && owner.Kind == v1beta1.ApplicationKind {
+	if owner := metav1.GetControllerOf(rev); owner != nil && owner.Kind == v1beta1.ApplicationKind && h.controllerUser != "" {
 		// A pinned Application renders from a revision its UID controls, so no mode of
-		// --legacy-revision-writes covers one.
+		// --legacy-revision-writes covers one. Without vela-core's own identity its writes
+		// cannot be told from others', so they follow the flag like any other revision's.
 		return admission.Denied(detail + fmt.Sprintf("; a revision Application %s controls is written only by the controller "+
 			"and the writers --revision-writers lists, whatever --legacy-revision-writes says", owner.Name))
 	}
@@ -337,7 +338,8 @@ func newValidatingHandler(mgr manager.Manager) *ValidatingHandler {
 		h.controllerUser = userInfo.Username
 	} else {
 		klog.Warning("[ApplicationRevisionValidatingHandler] could not resolve vela-core's own identity; " +
-			"only --revision-writers may write ApplicationRevisions")
+			"every ApplicationRevision write, vela-core's and those of revisions an Application controls included, " +
+			"follows --legacy-revision-writes, and --revision-writers names who may write them under off")
 	}
 	return h
 }

@@ -280,8 +280,8 @@ webhooks:
   failurePolicy: Fail
 # The ApplicationRevision webhook tells vela-core's writes from others' by the user in its own
 # kubeconfig, and --revision-writers names more. A local vela-core whose kubeconfig names no
-# user (a static token or an exec plugin) is not recognised, and the revisions it writes are
-# controlled by their Application, which no --legacy-revision-writes mode covers: run it with
+# user (a static token or an exec plugin) is not recognised, so its revision writes follow
+# --legacy-revision-writes (audit by default: admitted with a warning); with =off, run it with
 # --revision-writers=<the user your kubeconfig authenticates as>.
 - name: applicationrevisions.core.oam.dev
   clientConfig:
