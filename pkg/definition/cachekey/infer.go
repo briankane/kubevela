@@ -255,10 +255,14 @@ func labelText(l ast.Label) string {
 //
 // A top-level field unifies with the context when it is named context, so one that
 // is aliased with that name, or whose name is computed, is refused too. That holds
-// for a field declared through a struct the top level embeds or a comprehension
-// there, which land at the top level as well.
+// for a field declared through anything the top level embeds, which lands at the
+// top level as well.
 func contextReadsAreAttributable(file *ast.File) error {
-	for _, f := range topLevelFields(file.Decls) {
+	fields, ferr := topLevelFields(file)
+	if ferr != nil {
+		return ferr
+	}
+	for _, f := range fields {
 		label, aliased := f.Label, false
 		if a, ok := label.(*ast.Alias); ok {
 			if label, ok = a.Expr.(ast.Label); !ok {
@@ -308,32 +312,94 @@ func contextReadsAreAttributable(file *ast.File) error {
 }
 
 // topLevelFields returns the fields decls declares at its own level: those
-// written there, and those of a struct literal it embeds or a comprehension
-// there yields, at any depth.
-func topLevelFields(decls []ast.Decl) []*ast.Field {
+// written there, and those a top-level embedding adds, at any depth. An embedding
+// may be a struct literal, a comprehension, a unification or disjunction of those,
+// or a name the file declares, which is followed to every value declared under that
+// name. Any other embedding is refused, since its fields cannot be read from the
+// template.
+func topLevelFields(file *ast.File) ([]*ast.Field, error) {
+	declared := map[string][]ast.Expr{}
+	ast.Walk(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Field:
+			label := n.Label
+			if a, ok := label.(*ast.Alias); ok {
+				label, _ = a.Expr.(ast.Label)
+			}
+			if label != nil {
+				if name, _, err := ast.LabelName(label); err == nil {
+					declared[name] = append(declared[name], n.Value)
+				}
+			}
+		case *ast.LetClause:
+			declared[n.Ident.Name] = append(declared[n.Ident.Name], n.Expr)
+		}
+		return true
+	}, nil)
+
 	var out []*ast.Field
-	var fromExpr func(e ast.Expr)
-	fromExpr = func(e ast.Expr) {
+	followed := map[string]bool{}
+	var fromDecls func(decls []ast.Decl) error
+	var fromExpr func(e ast.Expr) error
+	fromExpr = func(e ast.Expr) error {
 		switch e := e.(type) {
 		case *ast.StructLit:
-			out = append(out, topLevelFields(e.Elts)...)
+			return fromDecls(e.Elts)
 		case *ast.ParenExpr:
-			fromExpr(e.X)
+			return fromExpr(e.X)
 		case *ast.Comprehension:
-			fromExpr(e.Value)
+			return fromExpr(e.Value)
+		case *ast.BinaryExpr:
+			if e.Op == cuetoken.AND || e.Op == cuetoken.OR {
+				if err := fromExpr(e.X); err != nil {
+					return err
+				}
+				return fromExpr(e.Y)
+			}
+		case *ast.UnaryExpr:
+			if e.Op == cuetoken.MUL {
+				return fromExpr(e.X)
+			}
+		case *ast.Ident:
+			values, ok := declared[e.Name]
+			if !ok {
+				break
+			}
+			if followed[e.Name] {
+				return nil
+			}
+			followed[e.Name] = true
+			for _, v := range values {
+				if err := fromExpr(v); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
+		return fmt.Errorf("context must be read as context.<field> (at %s), so the cache key "+
+			"can include what is read; embed a struct literal, a comprehension, or a name the template declares", e.Pos())
 	}
-	for _, decl := range decls {
-		switch d := decl.(type) {
-		case *ast.Field:
-			out = append(out, d)
-		case *ast.EmbedDecl:
-			fromExpr(d.Expr)
-		case *ast.Comprehension:
-			fromExpr(d.Value)
+	fromDecls = func(decls []ast.Decl) error {
+		for _, decl := range decls {
+			switch d := decl.(type) {
+			case *ast.Field:
+				out = append(out, d)
+			case *ast.EmbedDecl:
+				if err := fromExpr(d.Expr); err != nil {
+					return err
+				}
+			case *ast.Comprehension:
+				if err := fromExpr(d.Value); err != nil {
+					return err
+				}
+			}
 		}
+		return nil
 	}
-	return out
+	if err := fromDecls(file.Decls); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // unsupportedContext is the single rejection for context a source may not read.

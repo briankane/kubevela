@@ -30,23 +30,29 @@ func TestInferRefusesContextItCannotAttribute(t *testing.T) {
 	rules, err := LoadRules()
 	require.NoError(t, err)
 	for name, template := range map[string]string{
-		"aliased":            "schema: {v: string}\n_c: context\noutput: {v: _c.namespace}\n",
-		"let":                "schema: {v: string}\nlet c = context\noutput: {v: c.namespace}\n",
-		"embedded":           "schema: {v: string}\n_s: {context}\noutput: {v: _s.namespace}\n",
-		"indexed":            "schema: {v: string}\noutput: {v: context[\"namespace\"]}\n",
-		"parenthesised":      "schema: {v: string}\noutput: {v: (context).namespace}\n",
-		"iterated":           "schema: {v: string}\noutput: {v: \"x\", for k, x in context {(k): x}}\n",
-		"interpolated":       "schema: {v: string}\noutput: {v: \"\\(context)\"}\n",
-		"in a list":          "schema: {v: string}\n_l: [context]\noutput: {v: _l[0].namespace}\n",
-		"label alias":        "schema: {v: string}\nC=\"context\": _\noutput: {v: C.namespace}\n",
-		"ident alias":        "schema: {v: string}\nC=context: _\noutput: {v: C.namespace}\n",
-		"dynamic alias":      "schema: {v: string}\nC=(\"context\"): _\noutput: {v: C.namespace}\n",
-		"interpolated label": "schema: {v: string}\n_n: \"con\"\n\"\\(_n)text\": _\noutput: {v: \"x\"}\n",
-		"embedded alias":     "schema: {v: string}\n{C=\"context\": _, output: {v: C.namespace}}\n",
-		"alias under if":     "schema: {v: string}\nif true {C=\"context\": _}\noutput: {v: \"x\"}\n",
-		"alias under for":    "schema: {v: string}\nfor _ in [1] {C=(\"context\"): _}\noutput: {v: \"x\"}\n",
-		"nested embedding":   "schema: {v: string}\nif true {{C=\"context\": _}}\noutput: {v: \"x\"}\n",
-		"embedded computed":  "schema: {v: string}\n_n: \"con\"\n{\"\\(_n)text\": _}\noutput: {v: \"x\"}\n",
+		"aliased":              "schema: {v: string}\n_c: context\noutput: {v: _c.namespace}\n",
+		"let":                  "schema: {v: string}\nlet c = context\noutput: {v: c.namespace}\n",
+		"embedded":             "schema: {v: string}\n_s: {context}\noutput: {v: _s.namespace}\n",
+		"indexed":              "schema: {v: string}\noutput: {v: context[\"namespace\"]}\n",
+		"parenthesised":        "schema: {v: string}\noutput: {v: (context).namespace}\n",
+		"iterated":             "schema: {v: string}\noutput: {v: \"x\", for k, x in context {(k): x}}\n",
+		"interpolated":         "schema: {v: string}\noutput: {v: \"\\(context)\"}\n",
+		"in a list":            "schema: {v: string}\n_l: [context]\noutput: {v: _l[0].namespace}\n",
+		"label alias":          "schema: {v: string}\nC=\"context\": _\noutput: {v: C.namespace}\n",
+		"ident alias":          "schema: {v: string}\nC=context: _\noutput: {v: C.namespace}\n",
+		"dynamic alias":        "schema: {v: string}\nC=(\"context\"): _\noutput: {v: C.namespace}\n",
+		"interpolated label":   "schema: {v: string}\n_n: \"con\"\n\"\\(_n)text\": _\noutput: {v: \"x\"}\n",
+		"embedded alias":       "schema: {v: string}\n{C=\"context\": _, output: {v: C.namespace}}\n",
+		"alias under if":       "schema: {v: string}\nif true {C=\"context\": _}\noutput: {v: \"x\"}\n",
+		"alias under for":      "schema: {v: string}\nfor _ in [1] {C=(\"context\"): _}\noutput: {v: \"x\"}\n",
+		"nested embedding":     "schema: {v: string}\nif true {{C=\"context\": _}}\noutput: {v: \"x\"}\n",
+		"embedded computed":    "schema: {v: string}\n_n: \"con\"\n{\"\\(_n)text\": _}\noutput: {v: \"x\"}\n",
+		"embedded definition":  "schema: {v: string}\n#D: {C=\"context\": _, output: {v: C.namespace}}\n#D\n",
+		"embedded hidden":      "schema: {v: string}\n_h: {C=\"context\": _}\n_h\noutput: {v: \"x\"}\n",
+		"embedded let":         "schema: {v: string}\nlet D = {C=\"context\": _}\nD\noutput: {v: \"x\"}\n",
+		"embedded unification": "schema: {v: string}\n{a: 1} & {C=\"context\": _}\noutput: {v: \"x\"}\n",
+		"embedded disjunction": "schema: {v: string}\n{a: 1} | {C=\"context\": _}\noutput: {v: \"x\"}\n",
+		"embedded call":        "schema: {v: string}\nclose({C=\"context\": _})\noutput: {v: \"x\"}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Infer(template, rules)
@@ -62,6 +68,9 @@ func TestInferRefusesContextItCannotAttribute(t *testing.T) {
 	require.NoError(t, err, "an alias of another top-level field")
 	_, err = Infer("schema: {v: string}\nif true {O=out: {a: \"x\"}}\noutput: {v: context.namespace}\n", rules)
 	require.NoError(t, err, "an alias of another field under a comprehension")
+
+	_, err = Infer("schema: {v: string}\n#D: {out: {a: \"x\"}}\n#D & {output: {v: context.namespace}}\n", rules)
+	require.NoError(t, err, "an embedded definition that declares no context alias")
 
 	// A field of a struct literal called context is the template's own, not the context.
 	dims, err := Infer("schema: {v: string}\nout: {context: \"x\"}\noutput: {v: context.namespace}\n", rules)
