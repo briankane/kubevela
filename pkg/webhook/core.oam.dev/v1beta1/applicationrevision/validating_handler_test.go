@@ -230,6 +230,11 @@ func TestLegacyRevisionWritesKeepControlledRevisionsTheControllers(t *testing.T)
 			"%s: a spec change of a controlled revision", mode)
 		require.False(t, h.Handle(ctx, request(t, admissionv1.Update, "alice", nil, revision(controlled), revision(nil))).Allowed,
 			"%s: making an Application a revision's controller", mode)
+		dropped := revision(nil)
+		dropped.OwnerReferences = nil
+		dropped.Spec.Application.Name = "other"
+		require.False(t, h.Handle(ctx, request(t, admissionv1.Update, "alice", nil, dropped, revision(controlled))).Allowed,
+			"%s: dropping the controller and changing the spec in one update", mode)
 
 		require.True(t, h.Handle(ctx, request(t, admissionv1.Create, "alice", nil, revision(nil), nil)).Allowed,
 			"%s: an uncontrolled revision is written as the flag says", mode)

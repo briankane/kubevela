@@ -92,6 +92,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		return admission.Errored(http.StatusBadRequest, err)
 	}
 	var changed string
+	owner := metav1.GetControllerOf(rev)
 	if req.Operation == admissionv1.Create {
 		if h.copiesAControllerRevision(ctx, rev) {
 			return admission.Allowed("")
@@ -106,12 +107,15 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		if changed == "" {
 			return admission.Allowed("")
 		}
+		if owner == nil {
+			owner = metav1.GetControllerOf(old)
+		}
 	}
 	detail := fmt.Sprintf("ApplicationRevision %s/%s: %s %s, but only the KubeVela controller may write what a revision renders from",
 		rev.Namespace, rev.Name, req.UserInfo.Username, changed)
-	if owner := metav1.GetControllerOf(rev); owner != nil && owner.Kind == v1beta1.ApplicationKind {
+	if owner != nil && owner.Kind == v1beta1.ApplicationKind {
 		// A pinned Application renders from a revision its UID controls, so no mode of
-		// --legacy-revision-writes covers one.
+		// --legacy-revision-writes covers one, before or after the write.
 		return admission.Denied(detail + fmt.Sprintf("; a revision Application %s controls is written only by the controller "+
 			"and the writers --revision-writers lists, whatever --legacy-revision-writes says", owner.Name))
 	}
