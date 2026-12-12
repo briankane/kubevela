@@ -104,6 +104,8 @@ spec:
 
 - The controller creates the namespace and a RoleBinding per member, from fixed ClusterRoles
   shipped with the chart (`vela-project-admin`, `vela-project-developer`, `vela-project-viewer`).
+  Under a tenant with `standingGrants: false` (KEP-2.37, assumed roles), a member gets the right to
+  assume the project's role for a session instead of a standing RoleBinding to it.
 - `targets` lists what Applications in the namespace may place resources on. Clusters by name or
   by label selector; envs by name or by prefix (`payments-*`).
 - `status` lists the targets as they resolve now (selectors evaluated against the current clusters).
