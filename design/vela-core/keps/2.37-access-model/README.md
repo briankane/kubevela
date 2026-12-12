@@ -279,7 +279,89 @@ never to definitions.
 | KEP-2.25 restricted packages | `use` on `packages/functions` |
 | KEP-2.36 project and tenant target lists | grants of target and cluster roles |
 | `vela auth grant-privileges` for clusters | grants of cluster roles, checked on the hub; spoke RBAC stays as an optional second check |
+| `vela auth` | `vela access` (below) |
 | VelaUX permissions | VelaUX roles map onto project membership and bundles; VelaUX asks the API server, not its datastore |
+
+### The CLI: `vela access` replaces `vela auth`
+
+`vela auth` is small and maps across one for one:
+
+| `vela auth` today | Does | Becomes |
+|---|---|---|
+| `gen-kubeconfig` | issues a kubeconfig for a user or service account | `vela access kubeconfig`, same behaviour |
+| `list-privileges` | lists the Kubernetes RBAC a subject holds, per cluster | `vela access list`: tenant, project, `use` and `read` grants by level, with spoke RBAC as its own section |
+| `grant-privileges` | writes ClusterRoleBindings and RoleBindings into spokes | `vela access grant`: writes project, tenant or person grants on the hub, inside the ceilings; the old behaviour stays as `--spoke-rbac` |
+
+```
+vela access
+  can-i <verb> <thing> [--as alice] [--project payments-api]   yes or no, exit code 0 or 1
+  why   <verb> <thing> --as alice --project payments-api       the binding and role that decided it
+  list  [--user|--group|--serviceaccount] [--project]          everything a subject holds
+  grant <role|level|target> --to project/payments-api          checked against the ceilings; a refusal names why
+  revoke ...
+  roles [--module aws | --package kube]                        the level roles there are to grant
+  bundle create <name> --selector ...                          an aggregated role across kinds
+  kubeconfig ...                                               moved from vela auth
+  migrate [--dry-run]                                          see Migration
+vela project ...   vela tenant ...                             structure, from KEP-2.36
+```
+
+Everything takes `--json` and exits non-zero on a refusal, so CI and GitOps checks can call `can-i`
+directly. `vela env` goes the same way, as an alias for `vela project use` (KEP-2.36).
+
+**Deprecation over three releases.**
+
+1. `vela access` ships. Each `vela auth` command still works with its current flags (`--user`, `--group`,
+   `--serviceaccount`, `--for-cluster`, `--for-namespace`, `--readonly`) and prints one line to stderr
+   naming its replacement.
+2. `vela auth` is hidden from help, still works.
+3. Removed.
+
+`grant-privileges` writes Kubernetes RBAC into spokes; `vela access grant` writes `use` grants on the hub.
+Pointing one at the other quietly would change what an existing script does, so the alias maps onto
+`vela access grant --spoke-rbac`, the same behaviour, and the deprecation line points at the hub grant.
+
+### Migration
+
+Almost everything that decides access today is bound to a namespace, and a project is a namespace, so most
+of it carries over one for one.
+
+| Today | Becomes | Notes |
+|---|---|---|
+| `restrictions.namespaces` on a definition | a grant to each named project | Direct. |
+| `restrictions.namespaceSelector` | a selector grant: `vela-access` keeps the RoleBinding in every project whose namespace matches | A RoleBinding is fixed and a selector is not, so the controller keeps them in step. Useful beyond migration. |
+| `ValidateDefinitionPermissions` gate | the default `everything` grant to `system:authenticated` | The gate is off by default, so this is exact parity. Turning each `get` holder into a `use` grant would over-grant: nearly everyone has `get` through view roles. |
+| Requester annotations (`app.oam.dev/username`, `app.oam.dev/group`) | the writer stamp | Same idea; kept, and owned by the webhook. |
+| Cross-namespace rules written into the code (config reads, Applications reading `vela-system`) | default `read` grants, such as every project reading `vela-system` | Rules nobody could see become grants anyone can. |
+| VelaUX project members and roles | Project members (KEP-2.36) | VelaUX projects already carry a namespace. |
+| VelaUX targets | Project targets | The same pair of cluster and namespace. |
+| VelaUX platform-wide roles | membership of `vela-system` | |
+| Authentication off ("deploy anywhere") | `everything` includes every target | Parity until someone tightens it. |
+
+**What does not carry over cleanly.**
+
+- **VelaUX envs.** VelaUX puts each env's Application in that env's own hub namespace, not the project's,
+  so a VelaUX project spans several namespaces today. Migration cannot run until KEP-2.36 decides between
+  projects over several namespaces and moving those Applications into the project namespace (2.36, open
+  question 1, blocking).
+- **Spoke privileges from `vela auth grant-privileges`.** They can be read back, but they are cluster-wide on
+  the spoke and belong to no project, so migration cannot know which project to grant them in. They stay
+  where they are as the optional second check on the spoke; migration reports them and writes no hub grant.
+- **VelaUX custom permission patterns.** Most govern VelaUX's own API, which is plain RBAC on Applications,
+  not `use`. Those map onto Kubernetes roles; anything else is reported, never guessed.
+
+Not migrated: quotas stay as they are, and KEP-2.25's restricted packages and KEP-2.29's fields never shipped.
+
+**Running it.**
+
+1. `vela access migrate --dry-run` reads the definitions, the VelaUX datastore and the spoke privileges, and
+   writes Tenants, Projects and grants as manifests, with a report of what it could not map.
+2. Apply them and run `--access-mode=audit`: the old checks and the new both run, and every disagreement is
+   logged.
+3. Move to `enforce` once audit has been quiet for a while.
+
+The default install starts at parity, so nobody is pushed through this. It matters only to platform teams
+that want to tighten.
 
 ## Examples
 
@@ -318,9 +400,10 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 | 4 | Admission and render checks, `--access-mode` | M |
 | 5 | Dispatch check on targets (with KEP-2.36) | M |
 | 6 | Tenant ceiling and project grants (with KEP-2.36) | M |
-| 7 | `vela access` CLI: `can-i`, `why`, bundle helpers | S |
-| 8 | VelaUX on SelfSubjectRulesReview; its roles onto bundles | L |
-| 9 | Docs: securing KubeVela for many teams | M |
+| 7 | `vela access` CLI: `can-i`, `why`, `list`, `grant`, bundle helpers; `vela auth` deprecated onto it | M |
+| 8 | `vela access migrate`, with the dry-run report | M |
+| 9 | VelaUX on SelfSubjectRulesReview; its roles onto bundles | L |
+| 10 | Docs: securing KubeVela for many teams | M |
 
 ## Open questions
 
