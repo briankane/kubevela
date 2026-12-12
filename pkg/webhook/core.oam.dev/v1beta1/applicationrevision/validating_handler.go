@@ -101,6 +101,9 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		return admission.Errored(http.StatusBadRequest, err)
 	}
 	var changed string
+	// controller is the Application controlling the revision before or after the write, so an
+	// update cannot drop control and change what it renders from in one request.
+	controller := applicationController(rev)
 	if req.Operation == admissionv1.Create {
 		if h.copiesAControllerRevision(ctx, rev) {
 			return admission.Allowed("")
@@ -111,6 +114,9 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		if err := h.Decoder.DecodeRaw(req.OldObject, old); err != nil {
 			return admission.Errored(http.StatusBadRequest, err)
 		}
+		if controller == nil {
+			controller = applicationController(old)
+		}
 		changed = renderedChange(old, rev)
 		if changed == "" {
 			return admission.Allowed("")
@@ -118,7 +124,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 	}
 	detail := fmt.Sprintf("ApplicationRevision %s/%s: %s %s, but only the KubeVela controller may write what a revision renders from",
 		rev.Namespace, rev.Name, req.UserInfo.Username, changed)
-	if owner := metav1.GetControllerOf(rev); owner != nil && owner.Kind == v1beta1.ApplicationKind && h.controllerUser != "" {
+	if owner := controller; owner != nil && h.controllerUser != "" {
 		// A pinned Application renders from a revision its UID controls, so no mode of
 		// --legacy-revision-writes covers one. Without vela-core's own identity its writes
 		// cannot be told from others', so they follow the flag like any other revision's.
@@ -132,6 +138,14 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		return admission.Allowed("").WithWarnings(detail + "; allowed by --legacy-revision-writes=audit, which is temporary")
 	}
 	return admission.Allowed("")
+}
+
+// applicationController is rev's controller when that is an Application, or nil.
+func applicationController(rev *v1beta1.ApplicationRevision) *metav1.OwnerReference {
+	if owner := metav1.GetControllerOf(rev); owner != nil && owner.Kind == v1beta1.ApplicationKind {
+		return owner
+	}
+	return nil
 }
 
 func (h *ValidatingHandler) trusted(user string, groups []string) bool {
