@@ -243,6 +243,13 @@ func TestLegacyRevisionWritesKeepControlledRevisionsTheControllers(t *testing.T)
 			"%s: a label change of a controlled revision", mode)
 		require.False(t, h.Handle(ctx, request(t, admissionv1.Update, "alice", nil, revision(controlled), revision(nil))).Allowed,
 			"%s: making an Application a revision's controller", mode)
+		orphaned := revision(func(r *v1beta1.ApplicationRevision) { r.OwnerReferences = nil })
+		released := orphaned.DeepCopy()
+		released.Spec.Application.Name = "other"
+		require.False(t, h.Handle(ctx, request(t, admissionv1.Update, "alice", nil, released, revision(controlled))).Allowed,
+			"%s: dropping the controller while changing the spec", mode)
+		require.True(t, h.Handle(ctx, request(t, admissionv1.Update, "alice", nil, orphaned, revision(controlled))).Allowed,
+			"%s: dropping the owner alone, as the garbage collector does", mode)
 
 		require.True(t, h.Handle(ctx, request(t, admissionv1.Create, "alice", nil, revision(nil), nil)).Allowed,
 			"%s: an uncontrolled revision is written as the flag says", mode)
