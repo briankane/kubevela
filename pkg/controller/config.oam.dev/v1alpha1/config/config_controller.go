@@ -699,9 +699,13 @@ func checkOutputs(mapper meta.RESTMapper, tmpl *legacyconfig.ResolvedTemplate, o
 		if err != nil {
 			return fmt.Errorf("output object %s %s: the kind is not served by the cluster: %w", gvk.Kind, obj.GetName(), err)
 		}
-		if mapping.Scope.Name() != meta.RESTScopeNameNamespace && !system {
-			return fmt.Errorf("output object %s %s is cluster-scoped: only a system template in %s may emit cluster-scoped objects; template %s/%s is namespace-scoped",
-				gvk.Kind, obj.GetName(), apitypes.DefaultKubeVelaNS, tmpl.Namespace, tmpl.Name)
+		if mapping.Scope.Name() != meta.RESTScopeNameNamespace {
+			if !system {
+				return fmt.Errorf("output object %s %s is cluster-scoped: only a system template in %s may emit cluster-scoped objects; template %s/%s is namespace-scoped",
+					gvk.Kind, obj.GetName(), apitypes.DefaultKubeVelaNS, tmpl.Namespace, tmpl.Name)
+			}
+			// renderOutputs gave it the Config's namespace; the Secret's objects-reference records it as applied
+			obj.SetNamespace("")
 		}
 		if gvk.Group == "" && gvk.Kind == "ConfigMap" && strings.HasPrefix(obj.GetName(), legacyconfig.TemplateConfigMapNamePrefix) {
 			return fmt.Errorf("output object ConfigMap %s would be read as a config template: its name starts with %s", obj.GetName(), legacyconfig.TemplateConfigMapNamePrefix)
@@ -902,7 +906,6 @@ func (r *Reconciler) applyOutputs(ctx context.Context, cfg *configv1alpha1.Confi
 		}
 		clusterScoped := mapping.Scope.Name() != meta.RESTScopeNameNamespace
 		if clusterScoped {
-			obj.SetNamespace("")
 			obj.SetAnnotations(mergeMeta(obj.GetAnnotations(), map[string]string{annotationOutputOf: outputOf}))
 		} else if err := controllerutil.SetControllerReference(cfg, obj, r.Scheme); err != nil {
 			return fmt.Errorf("failed to set owner reference on output object %s %s: %w", obj.GetKind(), obj.GetName(), err)

@@ -108,8 +108,37 @@ func TestCheckOutputs(t *testing.T) {
 		}
 	})
 
-	t.Run("a system template in vela-system may emit cluster-scoped kinds", func(t *testing.T) {
-		require.NoError(t, checkOutputs(mapper, systemTemplate, clusterScoped()))
+	t.Run("a system template in vela-system may emit cluster-scoped kinds, recorded without a namespace", func(t *testing.T) {
+		outputs := clusterScoped()
+		require.NoError(t, checkOutputs(mapper, systemTemplate, outputs))
+		for _, obj := range outputs {
+			assert.Empty(t, obj.GetNamespace(), obj.GetKind())
+		}
+	})
+
+	t.Run("the Secret records a cluster-scoped output without the Config's namespace", func(t *testing.T) {
+		const tmplCUE = `
+template: {
+	parameter: {}
+	outputs: grafana: {
+		apiVersion: "o11y.prism.oam.dev/v1alpha1"
+		kind:       "Grafana"
+		metadata: name: "g"
+	}
+}
+`
+		tmpl := &legacyconfig.ResolvedTemplate{Name: "t", Namespace: apitypes.DefaultKubeVelaNS, Scope: string(configv1alpha1.ConfigTemplateScopeSystem), CUE: script.CUE(tmplCUE)}
+		cfg := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "tenant"}}
+		val, err := legacyconfig.RenderTemplate(context.Background(), tmpl.CUE, tmpl.ExpandedWriter, icontext.ConfigRenderContext{Name: "c", Namespace: "tenant"}, map[string]interface{}{})
+		require.NoError(t, err)
+		r := &Reconciler{Client: fake.NewClientBuilder().WithRESTMapper(mapper).Build()}
+		secret, _, err := r.renderSecret(cfg, tmpl, val, map[string]interface{}{})
+		require.NoError(t, err)
+		refs, err := legacyconfig.ObjectReferences(secret)
+		require.NoError(t, err)
+		require.Len(t, refs, 1)
+		assert.Equal(t, "Grafana", refs[0].Kind)
+		assert.Empty(t, refs[0].Namespace)
 	})
 
 	t.Run("a service account token is refused from a template outside vela-system", func(t *testing.T) {
