@@ -95,6 +95,11 @@ func NewContext(data ContextData) process.Context {
 		AuxiliaryHooks: data.AuxiliaryHooks,
 		CustomData:     customData,
 	})
+	appNs := data.Namespace
+	if s, ok := renderscope.From(data.Ctx); ok && s.AppNamespace != "" {
+		appNs = s.AppNamespace
+	}
+	ctx.PushData(ContextAppNamespace, appNs)
 	ctx.PushData(ContextAppName, data.AppName)
 	ctx.PushData(ContextAppRevision, data.AppRevisionName)
 	ctx.PushData(ContextCompRevisionName, data.CompRevision)

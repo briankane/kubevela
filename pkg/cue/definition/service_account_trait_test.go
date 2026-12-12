@@ -29,6 +29,7 @@ import (
 
 	"github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/legacy"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/legacy/legacytest"
 )
 
@@ -201,4 +202,21 @@ func TestAMalformedLegacyErrsIsAnError(t *testing.T) {
 	err = NewWorkloadAbstractEngine("w").Complete(ctx, `output: {apiVersion: "v1", kind: "ConfigMap"}
 legacyErrs: "no-such-flag": ["refused as written"]`, map[string]interface{}{})
 	require.ErrorContains(t, err, "refused as written", "a component template's legacyErrs is read too")
+}
+
+// The rule follows the Application's namespace, not where its component is placed.
+func TestServiceAccountTraitJudgesTheApplicationsNamespace(t *testing.T) {
+	prev := LegacyServiceAccountRoleVerbs
+	t.Cleanup(func() { LegacyServiceAccountRoleVerbs = prev })
+	LegacyServiceAccountRoleVerbs = legacy.Off
+	bind := []interface{}{
+		map[string]interface{}{"verbs": []interface{}{"bind"}, "apiGroups": []interface{}{"*"}, "resources": []interface{}{"roles"}},
+	}
+	placed := func(appNamespace string) context.Context {
+		return renderscope.WithAppNamespace(context.Background(), appNamespace)
+	}
+	require.ErrorContains(t, renderServiceAccountIn(t, placed("shop"), "vela-system", bind),
+		"the bind verb may not be granted", "a tenant Application placed into vela-system")
+	require.NoError(t, renderServiceAccountIn(t, placed("vela-system"), "shop", bind),
+		"a vela-system Application placed elsewhere")
 }
