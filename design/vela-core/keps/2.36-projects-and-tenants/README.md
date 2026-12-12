@@ -246,10 +246,15 @@ and the Application reports `TargetNotAllowed`.
 
 ## Open questions
 
-1. **VelaUX's per-env hub namespace.** VelaUX keeps one Application per env, each in its own hub
-   namespace. With a project as one hub namespace, does that become one Application per env in the
-   project namespace (names suffixed by env), or one Application with a target per env? The second is
-   simpler for the model, the first is what users have now.
+1. **VelaUX's per-env hub namespace (blocking).** VelaUX keeps one Application per env, each in its own hub
+   namespace, so a VelaUX project spans several namespaces today. Migration (KEP-2.37) cannot run until
+   this is decided, and it is tied to question 4. The options:
+   - **A project over several namespaces:** VelaUX's layout carries over unmoved; RBAC and grants are
+     written into each of the project's namespaces.
+   - **Move into the project namespace, one Application per env** (names suffixed by env): what users have
+     now, but every Application is moved, with the downtime risk that carries for anyone using envs.
+   - **Move into the project namespace, one Application with a target per env:** simplest for the model,
+     the biggest change for users.
 2. **Named targets.** Is a target only ever a pair in a grant, or a named object (`Target`) a project
    lists by name, so that `prod-eu` can be redefined in one place? Named targets help the UI; pairs keep
    the API small.
@@ -257,6 +262,6 @@ and the Application reports `TargetNotAllowed`.
    first deploys there (today's behaviour, via `topology.namespace`), or only deploy to namespaces that
    already exist? Creating is convenient; requiring it to exist lets a cluster admin keep the list.
 4. **Project to namespace, one to one.** Is one hub namespace per project enough, or do larger teams need
-   a project over several? One-to-one keeps RBAC trivial.
+   a project over several? One-to-one keeps RBAC trivial. Answered with question 1.
 5. **Identity at dispatch.** With authentication on, should dispatch also impersonate the requester on the
    spoke (so spoke RBAC is a second check), or is the project check the only one?
