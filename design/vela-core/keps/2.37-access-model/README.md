@@ -12,6 +12,8 @@ written by hand into each spoke. Each answers one question in its own way, and n
 compose. This KEP replaces them with one model built on Kubernetes RBAC: every thing you can
 use gets a role, roles are bundled by label, and bundles are granted to tenants, projects and
 people. KubeVela asks one question everywhere it needs to know, with two verbs: `use` and `read`.
+A tenant may go further and hold nobody to standing access: people assume a role for a short session
+instead, as with IAM role assumption.
 
 ## Background
 
@@ -53,6 +55,8 @@ All of these are the same question, *may this subject use this thing, here?*:
 - Bundling by label, so "the database components" or "the prod clusters" is one grant that picks up
   new members as they are installed.
 - Grants flow down: tenant sets the ceiling, project narrows it, people get it through membership.
+- No standing privilege where a tenant asks for it: people assume a role for a session that expires on its own,
+  with conditions (length, reason, approval) on the privileged ones.
 - Existing installs keep working: the default grants everything to everyone, as today.
 
 **Non-Goals**
@@ -70,7 +74,7 @@ Every check is a SubjectAccessReview:
 
 | Field | Value |
 |---|---|
-| user, groups | the Application's writer, stamped by the admission webhook (spoof-proof: the webhook overwrites it) |
+| user, groups | on a write, the Application's writer, stamped by the admission webhook (spoof-proof: the webhook overwrites it); on a reconcile, the project ([Assumed roles](#assumed-roles)) |
 | verb | `use`, or `read` when crossing into another project or env (below) |
 | group, resource | the thing's kind, e.g. `core.oam.dev`, `componentdefinitions` |
 | name | the thing's name |
@@ -200,10 +204,86 @@ Tenant "acme"              grants: standard, databases, aws, clusters:org=acme  
 | **Tenant** | the ceiling for its projects and child tenants | `Tenant.spec.grants`: bundles and roles, inside its parent's; nothing is bound from here. Tenants nest (KEP-2.36): an organisation is a top-level tenant |
 | **Project** | what its members may use in it | `Project.spec.grants`, each checked to sit inside the tenant's; the project controller writes a RoleBinding per grant in the project namespace, to every member subject |
 | **Person** | anything extra | a plain RoleBinding in the project namespace, by a project admin, also held inside the tenant ceiling by the webhook |
+| **Role** | a set of grants people assume for a session | an `AccessRole` in the project namespace ([Assumed roles](#assumed-roles)), held inside the tenant ceiling |
 
 The ceiling is checked when a grant is written, not on every use: a Project or RoleBinding that
 grants a role outside its tenant's bundles is refused by admission. The use check itself is then
 a plain SubjectAccessReview.
+
+### Assumed roles
+
+Everything above can be granted to people directly, and by default it is. A tenant can go further:
+nobody holds anything standing, and people hold only the right to *assume* a role for a short session,
+as with IAM role assumption.
+
+| Piece | What it is |
+|---|---|
+| **Role** | A ServiceAccount in the project namespace, `payments-api/developer`, with a set of grants bound to it rather than to people. |
+| **Assume** | The only right a person or group holds: verb `assume` on `roles.access.oam.dev/<role>`, in the project, checked by the same SubjectAccessReview as `use`. Project membership (KEP-2.36) grants it. |
+| **Session** | An `AccessSession` recording who, which role, why and until when. Creating one checks `assume` and the role's conditions, then mints a token for the role's ServiceAccount through the TokenRequest API. |
+| **Expiry and revocation** | The API server enforces the token's expiry itself, so there is nothing to clean up. The token is bound to a Secret per session; deleting the session deletes the Secret, and the token stops working at once. |
+
+```yaml
+apiVersion: access.oam.dev/v1alpha1
+kind: AccessRole
+metadata: {name: developer, namespace: payments-api}
+spec:
+  grants: [vela:bundle:standard, vela:bundle:databases, vela:use:target:prod-eu.payments-api]
+  maxDuration: 1h
+  assumableBy:
+    - {kind: Group, name: payments-api-devs}
+---
+apiVersion: access.oam.dev/v1alpha1
+kind: AccessRole
+metadata: {name: break-glass, namespace: vela-system}
+spec:
+  grants: [vela:bundle:everything]
+  maxDuration: 30m
+  requireReason: true
+  requireApproval: {from: {kind: Group, name: platform-leads}, count: 1}
+  assumableBy:
+    - {kind: Group, name: platform-oncall}
+```
+
+`AccessRole` is sugar: `vela-access` writes the ServiceAccount, a RoleBinding per grant to it, and the
+`assume` RoleBinding to `assumableBy`. The ceilings apply to the role's grants exactly as to a project's.
+
+**Why tokens, and not a RoleBinding on the person with the controller impersonating.** A RoleBinding
+added to a person for an hour has to be deleted on time, and one that is missed is standing access.
+Impersonating on the person's behalf needs a controller allowed to impersonate anyone, the most valuable
+thing on the hub to take over, and `kubectl` pointed at the API server goes round it. A token for the
+role's ServiceAccount has none of these: Kubernetes expires it, and every client sends it the same way.
+
+**Using a session.**
+
+- **CLI.** `vela access kubeconfig --role payments-api/developer` writes a kubeconfig whose user is an exec
+  credential plugin, `vela access token`, which opens and refreshes the session. `kubectl` and `vela` then
+  work unchanged. `vela access assume <role> --for 30m --reason "..."` does it by hand.
+- **VelaUX.** Opens a session on sign-in, or when the user picks a role, and sends the token. Where it still
+  impersonates, its `impersonate` right is limited to role ServiceAccounts by resource name, with the person
+  passed in `Impersonate-Extra`.
+- **Machines.** Flux, CI and workflow steps have no person to start a session. A ServiceAccount may keep
+  standing grants, or assume a role through a federated identity (an OIDC token from GitHub Actions or a
+  cloud workload identity) named in `assumableBy`. Both are allowed.
+
+**Writing is checked against the session; reconciling against the project.** An Application reconciles
+for as long as it exists, long after any session ends, so it cannot depend on one. The split is:
+
+| When | Subject of the check |
+|---|---|
+| An Application is created or updated | the writer: the session's role, or the person or ServiceAccount with standing grants |
+| Render and dispatch on every reconcile | the project: the union of its roles' grants, inside the tenant ceilings |
+
+A session expiring changes nothing that is running. Taking a thing out of a project's grants does, on the next
+reconcile, which is the behaviour a platform team removing access expects. The writer stamp records both the
+role and the person who assumed it (`access.oam.dev/role`, `access.oam.dev/assumed-by`).
+
+**Audit.** Kubernetes audit shows the role's ServiceAccount and, on current releases, the token's credential ID.
+The `AccessSession` maps that ID to the person and their reason, so every write traces to someone and why.
+
+**Opting in.** `Tenant.spec.standingGrants: false` refuses any grant to a person or group below that tenant,
+leaving `assume` as the only way in. Machine ServiceAccounts can be allowed by name. The default is `true`, so
+nothing changes for an existing install.
 
 ### The KubeVela tenant and `vela-system`
 
@@ -248,8 +328,9 @@ already had to close by hand; under this model they all ask the same question.
 | Check | Today | With this KEP |
 |---|---|---|
 | Application admission | restrictions, the `get` gate | `use` on every definition, package, crate and target the Application names, for its writer |
-| Render | restrictions, restricted package functions | `use` on each package function as it is called |
-| Dispatch | nothing (or spoke RBAC with authentication on) | `use` on each resource's target, at apply time |
+| Render | restrictions, restricted package functions | `use` on each package function as it is called, for the project |
+| Dispatch | nothing (or spoke RBAC with authentication on) | `use` on each resource's target, at apply time, for the project |
+| Session start | nothing | `assume` on the role, and its conditions |
 | Addon / crate enable | nothing | `use` on the crate |
 | VelaUX and CLI listing | VelaUX's own permissions | SelfSubjectRulesReview: show what you may use; keep `get` for viewing a schema |
 
@@ -303,6 +384,9 @@ vela access
   bundle create <name> --selector ...                          an aggregated role across kinds
   kubeconfig ...                                               moved from vela auth
   migrate [--dry-run]                                          see Migration
+  assume <role> [--for 30m] [--reason ...]                     open a session (Assumed roles)
+  token  <role>                                                the exec credential plugin behind kubeconfig --role
+  sessions [--role] [--user]                                   open sessions; sessions end <name> revokes one
 vela project ...   vela tenant ...                             structure, from KEP-2.36
 ```
 
@@ -403,7 +487,8 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 | 7 | `vela access` CLI: `can-i`, `why`, `list`, `grant`, bundle helpers; `vela auth` deprecated onto it | M |
 | 8 | `vela access migrate`, with the dry-run report | M |
 | 9 | VelaUX on SelfSubjectRulesReview; its roles onto bundles | L |
-| 10 | Docs: securing KubeVela for many teams | M |
+| 10 | Assumed roles: `AccessRole`, `AccessSession`, bound tokens, the exec plugin, `standingGrants`, approvals | L |
+| 11 | Docs: securing KubeVela for many teams | M |
 
 ## Open questions
 
@@ -414,9 +499,9 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 2. **Who is the subject for a controller's write.** When VelaUX, a workflow step or the addon installer
    writes an Application, is the subject the human behind it (impersonated) or the service account? VelaUX
    impersonates today; the addon installer does not.
-3. **Re-checking existing Applications.** When a grant is removed, does the next reconcile of an Application
-   that uses the thing fail, or only its next update? Failing protects; holding avoids an outage from a
-   RoleBinding edit.
+3. **Re-checking existing Applications.** Proposed in [Assumed roles](#assumed-roles): reconciles check the
+   project, so a grant removed from the project fails the next reconcile, and a session ending fails nothing.
+   Open: should a removal hold for a grace period, with a warning condition, before it fails?
 4. **Envs as roles before they exist.** A target role is written when a grant names it. Should `vela-access`
    instead discover envs from the spokes?
 5. **Which reads cross an env.** A component output read across targets is plainly a crossing. Is a Config
@@ -424,6 +509,13 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 6. **Exceptions.** RBAC cannot deny, so "a module except one definition" relies on the exception being
    labelled privileged. Is that enough, or do we need a deny list on the tenant, checked after the
    SubjectAccessReview?
+7. **Session length floor.** TokenRequest will not mint a token shorter than 10 minutes. Is that short enough
+   for break-glass, or does revocation by deleting the session cover the gap?
+8. **Approvals in scope.** `requireApproval` needs somewhere to ask and answer (CLI, VelaUX, a chat hook).
+   Ship it in the first phase, or ship `requireReason` alone and add approvals later?
+9. **One role per project member role, or free-form.** Should each project get `admin`, `developer` and
+   `viewer` roles written from KEP-2.36's member roles, with `AccessRole` only for extras, or are all roles
+   written by hand?
 
 Settled: `vela-system` is a project in the `kubevela` tenant, with `everything`; its members are the
 KubeVela admins.
