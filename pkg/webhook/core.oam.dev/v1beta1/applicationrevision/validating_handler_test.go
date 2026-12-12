@@ -32,6 +32,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/legacy"
+	"github.com/oam-dev/kubevela/pkg/legacy/legacytest"
 )
 
 const controllerSA = "system:serviceaccount:vela-system:kubevela-vela-core"
@@ -250,4 +251,31 @@ func TestLegacyRevisionWritesKeepControlledRevisionsTheControllers(t *testing.T)
 		require.True(t, h.Handle(ctx, request(t, admissionv1.Update, "alice", nil, revision(controlled), revision(controlled))).Allowed,
 			"%s: an update that changes nothing it renders from", mode)
 	}
+}
+
+// When vela-core's own identity is not resolved, the webhook cannot tell its writes from others',
+// so a revision an Application controls follows --legacy-revision-writes like any other; with the
+// identity resolved, it is refused in every mode.
+func TestControlledRevisionsFollowTheFlagWithoutTheControllersIdentity(t *testing.T) {
+	defer func(m legacy.Mode, w []string) { LegacyRevisionWrites, RevisionWriters = m, w }(LegacyRevisionWrites, RevisionWriters)
+	RevisionWriters = nil
+	ctx := context.Background()
+
+	unresolved := handler()
+	unresolved.controllerUser = ""
+	rec := &legacytest.Recorder{}
+	unresolved.Recorder = rec
+	LegacyRevisionWrites = legacy.Audit
+	resp := unresolved.Handle(ctx, request(t, admissionv1.Create, "kubernetes-admin", nil, revision(controlled), nil))
+	require.True(t, resp.Allowed, "audit admits it")
+	require.NotEmpty(t, resp.Warnings)
+	require.Len(t, rec.Events(), 1, "and reports it")
+	LegacyRevisionWrites = legacy.Off
+	require.False(t, unresolved.Handle(ctx, request(t, admissionv1.Create, "kubernetes-admin", nil, revision(controlled), nil)).Allowed, "off refuses it")
+
+	resolved := handler()
+	LegacyRevisionWrites = legacy.On
+	resp = resolved.Handle(ctx, request(t, admissionv1.Create, "alice", nil, revision(controlled), nil))
+	require.False(t, resp.Allowed, "on does not cover it while the controller is known")
+	require.Contains(t, resp.Result.Message, "whatever --legacy-revision-writes says")
 }
