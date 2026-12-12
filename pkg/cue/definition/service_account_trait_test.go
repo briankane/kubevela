@@ -29,8 +29,8 @@ import (
 
 	"github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/legacy"
-	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/legacy/legacytest"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 )
 
 // shippedTraitTemplate is the template block of a trait shipped in
