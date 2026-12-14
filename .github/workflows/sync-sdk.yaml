@@ -1,6 +1,11 @@
 name: Sync SDK
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to sync, such as v1.12.0 (for a tag whose push started no workflows)
+        required: true
   push:
     paths:
       - vela-templates/definitions/internal/**
@@ -19,8 +24,17 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
 
+      - name: Check the tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a release tag: $TAG"; exit 1; }
+
       - name: Check out code into the Go module directory
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: Env setup
         uses: ./.github/actions/env-setup
@@ -39,11 +53,15 @@ jobs:
 
       - name: Get the version
         id: get_version
-        run: echo "VERSION=${GITHUB_REF}" >> $GITHUB_OUTPUT
+        env:
+          REF: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+        run: |
+          echo "VERSION=${REF}" >> $GITHUB_OUTPUT
+          echo "COMMIT_ID=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
       - name: Sync SDK to kubevela/kubevela-go-sdk
         run: bash ./hack/sdk/sync.sh
         env:
           SSH_DEPLOY_KEY: ${{ secrets.GO_SDK_DEPLOY_KEY }}
           VERSION: ${{ steps.get_version.outputs.VERSION }}
-          COMMIT_ID: ${{ github.sha }}
+          COMMIT_ID: ${{ steps.get_version.outputs.COMMIT_ID }}
