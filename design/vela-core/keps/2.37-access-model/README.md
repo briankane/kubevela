@@ -1055,3 +1055,5 @@ Settled:
 - Sets may be declared by the hub and by tenants, inside their ceiling. Assumed roles ship `requireReason` first.
 - The CLI's dry run renders on the hub as the project when it can.
 - Operations are KEP-2.15's, with its verbs (`invoke`, `operate`, `operate-irreversible`); this KEP generates and grants the roles.
+- `operate` on Applications is blanket per project. Narrowing is by template and impact, by cluster and by project role;
+  app groups, if a case ever needs them, would be named lists the Tenant owns, never labels.
