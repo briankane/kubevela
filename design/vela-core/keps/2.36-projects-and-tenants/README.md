@@ -131,8 +131,9 @@ status:
   every project of the tenant. Under `standingGrants: false` (KEP-2.37, assumed roles), a member gets the right to
   assume the project's role for a session instead.
 - **Targets.** A project's `targets` list what Applications in its namespace may place resources on. Clusters by
-  name or by label selector; envs by name or by prefix (`payments-*`). A tenant's `targets` is a ceiling: a project
-  or child tenant asking for more is refused at admission, naming the target outside it.
+  name or by label selector; envs by exact name, since each becomes RBAC and RBAC has no prefixes. A tenant's
+  `targets` is a ceiling and may use prefixes (`payments-*`), since it is data and never bound: a project or child
+  tenant asking for more is refused at admission, naming the target outside it.
 - **Project admins add, not edit.** RBAC is per object, so editing the Tenant is the tenant admin's right. A
   project admin adds members of their own as RoleBindings in the project namespace, to the shipped roles; those
   bindings are held inside the tenant's ceiling at admission (KEP-2.37), and `status` lists them beside the
@@ -140,8 +141,9 @@ status:
 
 ### Project namespaces
 
-The Tenant controller creates each project's namespace and keeps it. The namespace carries one label and nothing
-else of KubeVela's:
+The Tenant controller creates each project's namespace and keeps it. The namespace carries one label, and the
+controller writes one ServiceAccount in it, `vela-project`, which is the project as an identity: KubeVela acts as it
+for the project (KEP-2.37). Nothing else of KubeVela's is there:
 
 ```yaml
 apiVersion: v1
@@ -188,13 +190,16 @@ Placement is decided in two places, so it is checked in two.
 | When | Checks | On failure |
 |---|---|---|
 | **Admission** of an Application | Every `(cluster, namespace)` its topology policies and component placement can resolve to now, against the project's targets | Refused, naming the component, cluster and namespace |
-| **Dispatch** (resourcekeeper, each apply) | Each resource's actual cluster and namespace, against the project's targets as they resolve at that moment | That resource is not applied; the Application gets a `TargetNotAllowed` condition |
+| **Dispatch** (resourcekeeper, each apply) | Each resource's actual cluster and namespace, as the project's identity | That resource is not applied; the Application gets a `TargetNotAllowed` condition |
 
 Dispatch is the authority. Cluster labels change after admission, and a selector that matched
 `dev` yesterday can match `prod` today; only the check at apply time sees that. The admission
 check exists so the common mistake fails at `kubectl apply` instead of one reconcile later.
 
-Both checks use the same function, in `pkg/project`, so they cannot disagree.
+Each target the controller grants is written as RBAC (KEP-2.37, Acting as the project): a binding on the hub's
+cluster-gateway proxy for the cluster, and a RoleBinding in the env namespace on the spoke. Dispatch runs as the
+project through cluster-gateway, so the hub API server refuses a cluster the project was not granted and the
+spoke refuses a namespace. Admission asks the same grants through `pkg/access`, so the two cannot disagree.
 
 Garbage collection is never blocked: a resource already on a target that a project later loses
 can still be deleted (and is, when the Application stops rendering it).
@@ -295,9 +300,9 @@ and the Application reports `TargetNotAllowed`.
 | 1 | `Tenant` CRD, gate, api.md | M |
 | 2 | Tenant controller: project namespaces and their label, member RoleBindings, shipped ClusterRoles, `deletionPolicy`, status | M |
 | 3 | Admission: the Tenant ceiling and nesting checks, the namespace label guard, `projectNames`, adoption by hub admins | M |
-| 4 | `pkg/project` target resolution, shared by admission and dispatch | M |
-| 5 | Admission check on Application | M |
-| 6 | Dispatch check in resourcekeeper, `TargetNotAllowed` condition | M |
+| 4 | Target resolution: selectors to clusters, written as target grants (KEP-2.37) | M |
+| 5 | Admission check on Application, through `pkg/access` | M |
+| 6 | Dispatch as the project through cluster-gateway, `TargetNotAllowed` condition | M |
 | 7 | `target` policy type; `vela tenant` and `vela project` CLI | S |
 | 8 | VelaUX: tenants, projects, targets and members over the CRD; migration | L |
 | 9 | Docs: running KubeVela for many teams | M |
@@ -310,11 +315,10 @@ and the Application reports `TargetNotAllowed`.
 2. **Env as created or existing.** Should KubeVela create the env namespace on the spoke when a project
    first deploys there (today's behaviour, via `topology.namespace`), or only deploy to namespaces that
    already exist? Creating is convenient; requiring it to exist lets a cluster admin keep the list.
-3. **Identity at dispatch.** With authentication on, should dispatch also impersonate the requester on the
-   spoke (so spoke RBAC is a second check), or is the project check the only one?
-4. **Tenant size.** A tenant holds every project's entry, so a tenant with hundreds of projects is a large
+3. **Tenant size.** A tenant holds every project's entry, so a tenant with hundreds of projects is a large
    object that many people edit. Is splitting into child tenants guidance enough, or should a limit be
    enforced?
 
 Settled: a project is a hub namespace the Tenant creates, with no CRD of its own; VelaUX's envs become
-projects of one tenant, so nothing moves (was blocking).
+projects of one tenant, so nothing moves (was blocking). Dispatch runs as the project, not the requester, and
+the spoke's RBAC enforces the namespace (KEP-2.37).
