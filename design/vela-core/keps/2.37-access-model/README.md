@@ -496,6 +496,13 @@ exclusions are never granted. Sharing is on by default; an admin's `namespace-ac
 tenants may share with, which is the tenant ceiling of this KEP. In this KEP's terms it is the side being crossed into
 offering `read` or `use` within its ceiling, beside the reaching side's grants in Crossing boundaries.
 
+**Configs are shared on their own.** Sharing a namespace's objects never shares its Configs. A fifth template,
+`config-sharing` (`scope: system`), lets a namespace name who may read its Configs, by template or Config name; the
+admin's `namespace-access` rules have a `configs` section for the same and to cap it. It is checked where Config reads
+are already decided (`config.AllowConfigAccess`), above the storage, so it covers the legacy Secret-backed Configs and
+the `Config` CRs alike. Reads only; sensitive templates are never shared. In this KEP's terms it is `read` on the
+project's `configs`, a resource of its own.
+
 **An admin can isolate a namespace.** `app.oam.dev/isolated: "true"` on a Namespace stops every grant into it: its
 own `namespace-sharing` Configs (refused at admission), admin rules matching it, its grant annotations and per-Secret
 grants, and the cluster-wide flags. It is inbound only: the namespace's own Applications keep what others grant them.
