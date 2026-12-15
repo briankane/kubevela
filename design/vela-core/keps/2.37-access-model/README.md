@@ -106,7 +106,8 @@ like any other verb; no Kubernetes change is needed.
   written. A grant taken from a role, a person or a project is gone on the next reconcile.
 - **Sessions.** A write made in a session has the role's ServiceAccount as its writer
   ([Assumed roles](#assumed-roles)). A SubjectAccessReview needs no token, so the session ending changes
-  nothing: the role's bindings still answer.
+  nothing: the role's bindings still answer. Hub roles are the exception: their grants stop counting when
+  the session ends ([Hub roles](#assumed-roles)).
 
 | Thing | group / resource | name |
 |---|---|---|
@@ -285,6 +286,25 @@ spec:
 `AccessRole` is sugar: `vela-access` writes the ServiceAccount, a RoleBinding per grant to it, and the
 `assume` RoleBinding to `assumableBy`. The ceilings apply to the role's grants exactly as to a project's.
 
+**Hub roles.** A RoleBinding in `vela-system` grants nothing in `payments-api`, and the check's namespace is
+the project, so a role bound like any other could only reach `vela-system`. An `AccessRole` in `vela-system`
+is a hub role instead: `vela-access` binds its grants with ClusterRoleBindings, so it reaches every project,
+across every tenant. Only members of `vela-system` may write one, which is the hub admin's reach already
+([Crossing boundaries](#crossing-boundaries)).
+
+A hub role is for getting through an incident, not for owning what it wrote, so its grants count on an
+Application only while the session that wrote it lasts:
+
+| When | Subject of the reconcile check |
+|---|---|
+| The session is open | the role's ServiceAccount, plus the project's group |
+| The session has ended | the project's group alone |
+
+The stamp records the session, so the controller knows when it ends. After that, anything the project does
+not hold is refused on the next reconcile, and the Application's `AccessGranted` condition names it. A refused
+render applies and deletes nothing, so what break-glass applied keeps running; it is no longer kept in step.
+The fix is a grant to the project or a rewrite by someone who holds it, and the condition says which is missing.
+
 **Why tokens, and not a RoleBinding on the person with the controller impersonating.** A RoleBinding
 added to a person for an hour has to be deleted on time, and one that is missed is standing access.
 Impersonating on the person's behalf needs a controller allowed to impersonate anyone, the most valuable
@@ -311,7 +331,7 @@ for as long as it exists, long after any session ends, so it cannot depend on on
 | An Application is created or updated | the writer: the session's role, or the person or ServiceAccount with standing grants |
 | Render and dispatch on every reconcile | the writer from the stamp (the role's ServiceAccount, the person or the ServiceAccount) plus the project's group ([Who is asking](#who-is-asking)) |
 
-A session expiring changes nothing that is running. Taking a thing out of the role's grants and the project's
+A session expiring changes nothing that is running, except under a hub role (above). Taking a thing out of the role's grants and the project's
 does, on the next reconcile, which is the behaviour a platform team removing access expects. The writer stamp
 records both the role and the person who assumed it (`access.oam.dev/role`, `access.oam.dev/assumed-by`).
 
@@ -559,6 +579,10 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
     (`access.oam.dev`, resource `componentdefinitions`) would leave existing wildcard roles out, `cluster-admin`
     aside, at the cost of longer names: `kubectl auth can-i use componentdefinitions.access.oam.dev/aws-rds`.
     Reporting wildcard holders is proposed; the separate group is the stricter option.
+11. **Hub-role writes after the session.** Proposed: the project's group alone answers once the session ends,
+    and the Application stops being kept in step until someone grants or rewrites. The alternative is to keep
+    the role's grants on that Application for good, which leaves standing privilege behind every incident.
+    Should a project role be able to opt into the same rule (`spec.afterSession: project`)?
 
 Settled: `vela-system` is a project in the `kubevela` tenant, with `everything`; its members are the
 KubeVela admins.
