@@ -120,6 +120,20 @@ like any other verb; no Kubernetes change is needed.
 | Target | `core.oam.dev` / `targets` | `<cluster>.<env>` |
 | Project | `core.oam.dev` / `projects` | project name |
 
+**Names RBAC will not take.** A check carries the thing's real name, `vela/kube` or `vela/kube.#Apply`.
+A rule's `resourceNames` and a review take any string, and `kubectl auth can-i use packages/vela/kube`
+splits on the first `/` only, so the check itself needs nothing. Two places are stricter:
+
+| Where | Rule | Written as |
+|---|---|---|
+| Role names | no `/` or `%` | a name that breaks either rule becomes its last path element and the first 8 hex of its SHA-256: `vela:use:package:kube-1f3a9c2e` |
+| Label values | at most 63 characters of `[A-Za-z0-9._-]` | the same short form |
+
+Package paths may hold any character a Go import path does, so no one-character swap for `/` is safe; the hash
+is. The role carries the real name in an `access.oam.dev/name` annotation, and `vela-access` refuses to write
+a role whose short form another name already has. Nobody writes these by hand: level roles select on them, and
+`vela access roles --package vela/kube` prints what to grant.
+
 ### Roles per thing
 
 A controller, `vela-access`, watches each kind above and writes one ClusterRole per thing:
@@ -311,6 +325,19 @@ Impersonating on the person's behalf needs a controller allowed to impersonate a
 thing on the hub to take over, and `kubectl` pointed at the API server goes round it. A token for the
 role's ServiceAccount has none of these: Kubernetes expires it, and every client sends it the same way.
 
+**Who mints the tokens.** Minting a token for a ServiceAccount is acting as it, so the right to mint is worth
+as much as the right to impersonate, unless it is held to role ServiceAccounts. Impersonation cannot be held
+that way: RBAC limits it by exact name only, and impersonation passes through no admission. Minting can:
+
+- A component of its own, `vela-access-sessions`, mints the tokens. Its ServiceAccount may `create`
+  `serviceaccounts/token`, read `AccessRole`s and `AccessSession`s, and nothing else. `vela-access`, which
+  writes the roles and their bindings, never holds the right to mint.
+- Role ServiceAccounts are named `vela-role-<role>`. A ValidatingAdmissionPolicy on `serviceaccounts/token`
+  refuses a TokenRequest from `vela-access-sessions` for any other name, or for longer than the hub's session
+  limit.
+- A `vela-role-*` ServiceAccount that `vela-access` did not write gains its writer nothing: its bindings are
+  only what that writer could bind already, and a session for it still needs `assume` on an `AccessRole`.
+
 **Using a session.**
 
 - **CLI.** `vela access kubeconfig --role payments-api/developer` writes a kubeconfig whose user is an exec
@@ -391,9 +418,25 @@ already had to close by hand; under this model they all ask the same question.
 | Addon / crate enable | nothing | `use` on the crate |
 | VelaUX and CLI listing | VelaUX's own permissions | SelfSubjectRulesReview: show what you may use; keep `get` for viewing a schema |
 
-All of them call one function in `pkg/access`, with a short-lived cache keyed on subject and
-resource. The decision is logged with the role that allowed it, so "why could they use this"
-has an answer.
+All of them call one function in `pkg/access`, which asks one of two deciders, chosen by
+`--access-authorizer`:
+
+| Decider | How | For |
+|---|---|---|
+| `local` (default) | RBAC evaluated in process, from informers on ClusterRoles, ClusterRoleBindings and the RoleBindings in project namespaces; rules matched with `k8s.io/component-helpers/auth/rbac/validation.Covers`, the API server's own rule comparison | every hub whose `use` grants are RBAC |
+| `api-server` | a SubjectAccessReview per check, cached briefly on subject and request | hubs that grant or deny through an authorization webhook |
+
+An Application names a dozen or so things, its render calls functions and its dispatch names targets, all
+again on every reconcile. A review per check is an API call per item per reconcile, across every Application
+on the hub. The local decider resolves a subject's rules in a project once (the bindings naming the user, one
+of its groups or the project's group, and their roles' rules), and every check after that is a lookup, so the
+cost follows the bindings, not the Applications. Aggregated ClusterRoles need nothing extra: the API server
+writes the aggregated rules into the role, and the informer sees them.
+
+The local decider sees RBAC only. `kubectl auth can-i` and `vela access can-i` always ask the API server, and
+`vela access why` asks both and says when they disagree.
+
+The decision is logged with the role that allowed it, so "why could they use this" has an answer.
 
 ### Modes
 
@@ -537,7 +580,7 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 
 | # | Step | Size |
 |---|---|---|
-| 1 | `pkg/access`: the SubjectAccessReview check, cache, decision log; writer stamp on Application | M |
+| 1 | `pkg/access`: the local RBAC decider and the SubjectAccessReview one, decision log; writer stamp on Application | M |
 | 2 | `vela-access` controller: roles per definition, package, crate, cluster | M |
 | 3 | Shipped bundles, `privileged` labels on the shipped definitions and packages | S |
 | 4 | Admission and render checks, `--access-mode` | M |
@@ -546,7 +589,7 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 | 7 | `vela access` CLI: `can-i`, `why`, `list`, `grant`, bundle helpers; `vela auth` deprecated onto it | M |
 | 8 | `vela access migrate`, with the dry-run report | M |
 | 9 | VelaUX on SelfSubjectRulesReview; its roles onto bundles | L |
-| 10 | Assumed roles: `AccessRole`, `AccessSession`, bound tokens, the exec plugin, `standingGrants`, approvals | L |
+| 10 | Assumed roles: `AccessRole`, `AccessSession`, `vela-access-sessions` and its admission policy, bound tokens, the exec plugin, `standingGrants`, approvals | L |
 | 11 | Docs: securing KubeVela for many teams | M |
 
 ## Open questions
