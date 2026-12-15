@@ -456,8 +456,9 @@ never to definitions.
 Namespace or a cluster-wide `--legacy-*` flag. The first phase of this KEP fills the gap before projects, tenants and
 `pkg/access` exist: an admin writes rules once, in vela-system, and they apply to every namespace they match.
 
-Three system ConfigTemplates (`scope: system`, `sensitive: false`), shipped in the chart. Only Configs in vela-system
-count.
+Three ConfigTemplates in vela-system, shipped in the chart. They are `scope: namespace`, not `system`: a system template
+is usable from every namespace, and these must only be written where only admins write. The controller reads only
+Configs in vela-system, and admission refuses a Config of these templates anywhere else.
 
 | Template | Grants, to the matched namespaces | Covers today |
 |---|---|---|
