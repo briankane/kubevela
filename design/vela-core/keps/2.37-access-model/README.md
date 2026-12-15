@@ -4,7 +4,7 @@
 
 **Status:** Drafting
 **Parent:** [vNext Roadmap](../README.md)
-**Related:** KEP-2.25 (restricted CueX packages), KEP-2.29 (who may use a definition), KEP-2.36 (tenants, projects and targets)
+**Related:** KEP-2.15 (operations), KEP-2.25 (restricted CueX packages), KEP-2.29 (who may use a definition), KEP-2.36 (tenants, projects and targets)
 
 KubeVela has grown a permission check per feature: namespace restrictions on definitions,
 quotas, a `get` check on definitions behind a gate, restricted packages, cluster privileges
@@ -491,64 +491,63 @@ cluster, so pass-through is the default.
 
 ### Operations
 
-Restarting, rolling back, suspending, retrying a step or draining a cluster is a person acting on a thing, so it is
-checked as the person, with verbs the same way `use` is, and granted through project roles the same way.
+Day 2 operations are KEP-2.15's `OperationTemplate` and `Operation`, and so is their permission model: an operation
+is a person acting on a thing, checked as that person at admission. This KEP adds nothing to the checks; it generates
+the roles they ask about and grants them from the Tenant, as for definitions.
 
-**The verbs.**
-
-| Thing | Verbs | Name in the check |
+| KEP-2.15 check | Verb | This KEP |
 |---|---|---|
-| Application | `restart`, `suspend`, `resume`, `rollback`, `resync`, `pause` (reconcile), `terminate` | the Application |
-| Component | `restart`, `resync`, `pause` | `<app>.<component>`, in a virtual `components` resource |
-| Workflow step | `retry`, `skip`, `approve` | `<app>.<step>`, in a virtual `workflowsteps` resource |
-| Cluster | `label`, `detach`, `drain` | the cluster |
-| Target | `logs`, `exec`, `port-forward` | the target's bindings on the spoke ([The CLI](#the-cli)) |
+| may the invoker use the template | `invoke` on `operationtemplates/<name>` | a generated role per template, with levels, granted to people through project roles |
+| may they act on the target | `operate` on the `Application`, `operate-irreversible` when the template has an `Irreversible` step | carried by the `operator`, `developer` and `admin` project roles, bound in the project |
+| may they act on it there | `operate` on each `virtualclusters/<name>` | a generated role per cluster set, granted by the Tenant |
+| may the author use the steps and `runAs` | `use` on step definitions, `use` on `serviceaccounts/<name>` | the template is checked as its home, as a definition is ([Authors](#authors-and-what-their-definitions-do)) |
 
-**An operation is an object.** Today most operations are patches to an Application's status or annotations, and
-RBAC cannot tell "restart" from "edit the spec": both are `patch applications`. Recognising an operation from the
-shape of a diff would make it inferred. Instead a person asks for one by name:
+**Roles per template.** `vela-access` writes a role for each `OperationTemplate`, as for a definition, and levels over
+them by crate, module and category:
+
+| Role | Holds |
+|---|---|
+| `vela:operations:all` | `invoke` on every template (one wildcard rule) |
+| `vela:operations:module:<module>`, `vela:operations:category:<category>` | aggregated, by `vela-access`'s own labels |
+| `vela:operations:impact:safe` / `:disruptive` / `:irreversible` | aggregated by the highest `impact` among a template's steps, which its author declares |
+| `vela:operations:s3-backup` | `invoke` on one template |
+
+So a postgres crate that ships `backup`, `restore` and `failover` gives its consumers `vela:operations:module:postgres`
+to grant whole, or each template alone.
+
+**Who holds them.** Project roles carry the target half; the Tenant says which templates each role may invoke:
+
+| Project role | Target | Templates, by default |
+|---|---|---|
+| `viewer` | none | none |
+| `operator` | `operate` on the project's Applications; **no edits** | `vela:operations:impact:safe` and `:disruptive` |
+| `developer` | `operate`, and edits | as `operator` |
+| `admin` | `operate` and `operate-irreversible`, and edits | every template granted to the project |
 
 ```yaml
-apiVersion: core.oam.dev/v1alpha1
-kind: Operation
-metadata: {generateName: checkout-restart-, namespace: payments-api}
-spec:
-  target: {kind: Application, name: checkout, component: api}
-  action: restart
-  reason: "pods wedged after the node upgrade"
-status:
-  phase: Succeeded
-  startedAt: ...
-  finishedAt: ...
+spec:                      # Tenant payments
+  projects:
+    - name: payments-api
+      operations: [vela:operations:module:postgres]   # templates its people may invoke
 ```
 
-- **Admission checks the verb for its creator:** `restart` on `components/checkout.api` in `payments-api`. A refusal
-  names the role that would allow it.
-- **The controller carries it out** as itself and records the outcome on the `Operation`, so the object is its own
-  audit: who, what, why, when and what happened. The writer stamp says who, as for any other write.
-- **It is the only way in.** People may no longer write the fields operations touch (the restart and workflow
-  annotations, workflow status); admission refuses them from anyone but the controller. The CLI, VelaUX, GitOps and
-  `kubectl create` all make the same request, and `vela workflow restart` becomes a client of it.
-- **Cluster operations** are `Operation`s in `vela-system`, whose creator needs the verb on the cluster.
-- **Old ones are cleaned up** after a retention period, as Jobs are.
+The Tenant controller binds the granted template roles in the project namespace, to the project-role subjects, so the
+check's namespace is the project, as for `use`. KEP-2.15 checks `invoke` in the template's namespace, which puts a
+team's grant in `vela-system` beside every other team's; the Tenant gives that grant one owner instead, and 2.15 would
+move its check to the Operation's namespace to match.
 
-**Who holds them.** Project roles aggregate operation roles, in a chain as Kubernetes' `view`, `edit` and `admin`
-do:
+`operator` is the role on-call needs: run the runbooks against the project's Applications at three in the morning
+without being able to change what runs. Under `standingGrants: false`, assuming `operator` for half an hour with a
+reason is break-glass for operations, with nothing added.
 
-| Project role | Operations | Edits Applications |
-|---|---|---|
-| `viewer` | `logs` | no |
-| `operator` | `restart`, `suspend`, `resume`, `rollback`, `resync`, `retry`, `approve`, `logs`, `exec`, `port-forward` | **no** |
-| `developer` | as `operator` | yes |
-| `admin` | as `developer`, plus `pause`, `terminate`, `skip` | yes |
+**Clusters through sets.** A Tenant grants its admins `operate` on a named cluster set, so payments operate on their
+own clusters and nobody else's; hub admins hold it on `vela:clusters:all`. `vela-access` writes an `operate` role on
+`virtualclusters` beside each cluster set's `use` role.
 
-`operator` is the role on-call needs: restart or roll back at three in the morning without being able to change what
-runs. Under `standingGrants: false`, assuming `operator` for half an hour with a reason is break-glass for
-operations, with nothing added.
-
-**Clusters through sets.** Cluster operations belong to no project. A Tenant grants its admins `operate` on a named
-set, `vela:clusters:set:payments-clusters`, so payments label and drain their own clusters and nobody else's; hub
-admins hold it on `vela:clusters:all`. `vela-access` writes an `operate` role beside each cluster set's `use` role.
+**Built-in workflow controls.** `vela workflow suspend`, `resume`, `restart`, `rollback` and `terminate` patch the
+Application today, so RBAC sees them as edits. Shipped as `OperationTemplate`s in `vela-system`, they would be invoked
+and checked like any other operation, and `operator` could restart a workflow without edit rights. That is a change
+to KEP-2.15's scope, proposed there rather than here.
 
 ### Assumed roles
 
@@ -683,7 +682,7 @@ Who may grant a crossing:
 | Hub writes | the 1.12 call-site checks | the API server, as the project | the project |
 | Dispatch | nothing (or spoke RBAC with authentication on) | the hub API server on the cluster proxy, the spoke's on the namespace | the project |
 | Session start | nothing | `assume` on the role, and its conditions | the person |
-| An `Operation` | nothing (any patch is allowed) | the action's verb on its target | the person |
+| An `Operation` (KEP-2.15) | `invoke`, `operate` | the same checks, against roles generated per template and granted from the Tenant | the person |
 | Addon / crate enable | nothing | `use` on the crate | the project it installs into |
 | VelaUX and CLI listing | VelaUX's own permissions | SelfSubjectRulesReview for the person's projects; keep `get` for viewing a schema | the person, then the project |
 
@@ -985,7 +984,7 @@ spec:              # Tenant platform
 | 7 | `vela access`: `can-i`, `why`, `list`, `roles`; `vela auth` deprecated onto it | M |
 | 8 | `vela access migrate`, with the dry-run report | M |
 | 9 | VelaUX on SelfSubjectRulesReview; its roles onto project roles; the wildcard report | L |
-| 10 | Operations: the `Operation` kind, the verbs, the `operator` role, refusing direct edits of operation fields, `vela workflow` and VelaUX onto it | M |
+| 10 | Operations (with KEP-2.15): roles per `OperationTemplate` and their levels, the `operator` role, `operations` on the Tenant, cluster `operate` through sets | M |
 | 11 | Assumed roles: `AccessRole`, `AccessSession`, `vela-access-sessions` and its admission policy, bound tokens, the exec plugin, `standingGrants`, hub roles, approvals | L |
 | 12 | Docs: securing KubeVela for many teams | M |
 
@@ -1020,4 +1019,4 @@ Settled:
   upgrades keep `vela:all`.
 - Sets may be declared by the hub and by tenants, inside their ceiling. Assumed roles ship `requireReason` first.
 - The CLI's dry run renders on the hub as the project when it can.
-- Operations are `Operation` objects checked as their creator, never edits recognised from a diff.
+- Operations are KEP-2.15's, with its verbs (`invoke`, `operate`, `operate-irreversible`); this KEP generates and grants the roles.
