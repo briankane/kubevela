@@ -985,9 +985,9 @@ spec:              # Tenant platform
 | 7 | `vela access`: `can-i`, `why`, `list`, `roles`; `vela auth` deprecated onto it | M |
 | 8 | `vela access migrate`, with the dry-run report | M |
 | 9 | VelaUX on SelfSubjectRulesReview; its roles onto project roles; the wildcard report | L |
-| 9a | Operations: the `Operation` kind, the verbs, the `operator` role, refusing direct edits of operation fields, `vela workflow` and VelaUX onto it | M |
-| 10 | Assumed roles: `AccessRole`, `AccessSession`, `vela-access-sessions` and its admission policy, bound tokens, the exec plugin, `standingGrants`, hub roles, approvals | L |
-| 11 | Docs: securing KubeVela for many teams | M |
+| 10 | Operations: the `Operation` kind, the verbs, the `operator` role, refusing direct edits of operation fields, `vela workflow` and VelaUX onto it | M |
+| 11 | Assumed roles: `AccessRole`, `AccessSession`, `vela-access-sessions` and its admission policy, bound tokens, the exec plugin, `standingGrants`, hub roles, approvals | L |
+| 12 | Docs: securing KubeVela for many teams | M |
 
 ## Open questions
 
