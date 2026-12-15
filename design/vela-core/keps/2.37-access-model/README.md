@@ -488,6 +488,14 @@ rules:                    # Config of cluster-scoped-access, in vela-system
   `platform-policy-helm`, `flux-tree-labels`, `pinned-revision-owner`, `workflow-context-reference`,
   `terraform-shared-cache`: cluster-wide by nature, or compatibility only.
 
+**Tenants share their own namespace.** A fourth template, `namespace-sharing`, is `scope: system`, so any namespace
+can hold a Config of it. A Config in namespace N opens N, and only N, to the namespaces it names (`readableBy`,
+`writableBy`, by name glob or label, each with `except` kinds). The namespace doing the reading or writing cannot write
+a Config in N, so it still cannot grant itself access. Secrets keep their per-Secret grant, and the built-in write
+exclusions are never granted. Sharing is on by default; an admin's `namespace-access` Config can turn it off or cap who
+tenants may share with, which is the tenant ceiling of this KEP. In this KEP's terms it is the side being crossed into
+offering `read` or `use` within its ceiling, beside the reaching side's grants in Crossing boundaries.
+
 A namespace is a project here, so each rule is already a grant in this KEP's terms, written before the API to hold it
 exists:
 
@@ -496,6 +504,7 @@ exists:
 | `namespaces` (labels, globs) | a selector grant over projects (see Migration) |
 | `namespace-access` `readableFrom` / `writableFrom` | `read` / `use` on `projects/<target>`, in the reaching project |
 | `cluster-scoped-access` `write` / `read` | `use` / `read` on the cluster-scoped kind, on the hub target |
+| `namespace-sharing` `readableBy` / `writableBy` | an offer of `read` / `use` on the sharing project, within its tenant's ceiling |
 | `template-capabilities` | `use` on the package functions (`vela/kube` `#Get`, `#List`; `vela/velaconfig` `#Read`) and on the trait's privileged verbs |
 
 `vela access migrate` turns each rule into those grants. Until then the checker reads the Configs as one more source of
