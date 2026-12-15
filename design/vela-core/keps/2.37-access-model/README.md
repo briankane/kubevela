@@ -532,9 +532,8 @@ spec:                      # Tenant payments
 ```
 
 The Tenant controller binds the granted template roles in the project namespace, to the project-role subjects, so the
-check's namespace is the project, as for `use`. KEP-2.15 checks `invoke` in the template's namespace, which puts a
-team's grant in `vela-system` beside every other team's; the Tenant gives that grant one owner instead, and 2.15 would
-move its check to the Operation's namespace to match.
+check's namespace is the project, as for `use`. KEP-2.15 checks `invoke` in the template's namespace; moving it to the
+Operation's namespace is [KEP-2.15 Design 05](../2.15-operations/design/05-access-model-alignment.md), in progress.
 
 `operator` is the role on-call needs: run the runbooks against the project's Applications at three in the morning
 without being able to change what runs. Under `standingGrants: false`, assuming `operator` for half an hour with a
@@ -547,7 +546,7 @@ own clusters and nobody else's; hub admins hold it on `vela:clusters:all`. `vela
 **Built-in workflow controls.** `vela workflow suspend`, `resume`, `restart`, `rollback` and `terminate` patch the
 Application today, so RBAC sees them as edits. Shipped as `OperationTemplate`s in `vela-system`, they would be invoked
 and checked like any other operation, and `operator` could restart a workflow without edit rights. That is a change
-to KEP-2.15's scope, proposed there rather than here.
+to KEP-2.15's scope, proposed in the same design.
 
 ### Assumed roles
 

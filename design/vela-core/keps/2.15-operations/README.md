@@ -2242,6 +2242,8 @@ with the legacy bare `scope: X` read as `scope.oam.dev/<x>: "true"`, so the eigh
 
 Three separate questions, answered with existing mechanisms rather than new ones. The first two are both checked at admission and both must pass.
 
+> **Design consideration (in progress, not yet agreed):** [Design 05](./design/05-access-model-alignment.md) aligns these checks with KEP-2.37's access model: `invoke` checked in the `Operation`'s namespace rather than the template's, and the workflow controls shipped as `OperationTemplate`s. Nothing below depends on it.
+
 This mirrors what creating an `Application` requires when a platform has opted in: RBAC on the `Application` resource itself, *and* a `SubjectAccessReview` against every X-Definition it references. An `Operation` is the same shape, with the target in place of the Application and the template in place of the definitions. Note the Application check is gated on `authorization.definitionValidationEnabled`, which defaults to `false`, so wherever this document says Applications already do something, it means they can be configured to.
 
 Two paths, checked at two different moments against two different people. [Design 02](./design/02-permission-scenarios.md) works the whole model through five scenarios with real roles and grants, including the ones that get refused.
