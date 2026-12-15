@@ -499,8 +499,21 @@ the roles they ask about and grants them from the Tenant, as for definitions.
 |---|---|---|
 | may the invoker use the template | `invoke` on `operationtemplates/<name>` | a generated role per template, with levels, granted to people through project roles |
 | may they act on the target | `operate` on the `Application`, `operate-irreversible` when the template has an `Irreversible` step | carried by the `operator`, `developer` and `admin` project roles, bound in the project |
-| may they act on it there | `operate` on each `virtualclusters/<name>` | a generated role per cluster set, granted by the Tenant |
+| may they act on it there | `operate` on each `virtualclusters/<name>` | a generated `operate` role per cluster and cluster set, granted from the project's targets |
 | may the author use the steps and `runAs` | `use` on step definitions, `use` on `serviceaccounts/<name>` | the template is checked as its home, as a definition is ([Authors](#authors-and-what-their-definitions-do)) |
+
+For one invocation (alice runs `s3-backup` against `payments` in `payments-prod`), the three checks and what grants
+each, all asked in the `Operation`'s namespace:
+
+| Check | SubjectAccessReview | Granted by | Generated role |
+|---|---|---|---|
+| template | `invoke` `operationtemplates/vela-system.s3-backup` in `payments-prod` | the Tenant's `operations` for the project | one per template, and levels |
+| target | `operate` `applications/payments` in `payments-prod` | her project role | none |
+| clusters | `operate` `virtualclusters/prod-eu` in `payments-prod`, for each cluster the operation runs in | the project's targets | one per cluster and cluster set |
+
+Three facts on the Tenant (her role, the project's operations, the project's targets) and no hand-written RBAC.
+Templates are named `<namespace>.<name>`, since two namespaces may hold templates of the same name and a namespace
+cannot contain a dot.
 
 **Roles per template.** `vela-access` writes a role for each `OperationTemplate`, as for a definition, and levels over
 them by crate, module and category:
@@ -532,16 +545,39 @@ spec:                      # Tenant payments
 ```
 
 The Tenant controller binds the granted template roles in the project namespace, to the project-role subjects, so the
-check's namespace is the project, as for `use`. KEP-2.15 checks `invoke` in the template's namespace; moving it to the
-Operation's namespace is [KEP-2.15 Design 05](../2.15-operations/design/05-access-model-alignment.md), in progress.
+check's namespace is the project, as for `use`. Kubernetes' escalation check still stops a project admin granting a
+template they do not hold. KEP-2.15 checks `invoke` in the template's namespace and cluster `operate` cluster-wide;
+moving both to the Operation's namespace is [KEP-2.15 Design 05](../2.15-operations/design/05-access-model-alignment.md),
+in progress.
 
 `operator` is the role on-call needs: run the runbooks against the project's Applications at three in the morning
 without being able to change what runs. Under `standingGrants: false`, assuming `operator` for half an hour with a
 reason is break-glass for operations, with nothing added.
 
-**Clusters through sets.** A Tenant grants its admins `operate` on a named cluster set, so payments operate on their
-own clusters and nobody else's; hub admins hold it on `vela:clusters:all`. `vela-access` writes an `operate` role on
-`virtualclusters` beside each cluster set's `use` role.
+**Applications need no role of their own.** `operate` on an Application is already scoped by its namespace, which is
+the project, so the project roles carry it with no `resourceNames`: every Application in the project, the ones created
+later included, in one rule. A role per Application would follow every creation and deletion, and would draw
+distinctions inside a project: if on-call should operate on only some of a project's Applications, those belong in a
+project of their own. A hand-written `Role` with `resourceNames` still works for a hub that wants one.
+
+**Clusters from the project's targets.** `vela-access` writes an `operate` role on `virtualclusters` beside each
+cluster's and cluster set's `use` role. The cluster check is asked in the `Operation`'s namespace, so the Tenant
+controller binds it per project with a `RoleBinding`: RBAC matches a request's namespace without asking whether the
+resource is namespaced, so "payments' on-call may operate on `prod-eu`, for payments' Applications" can be said, and
+no grant costs a `ClusterRoleBinding`. By default a project's operator-level people may operate on each of its target
+clusters, since that is where its Applications run; the Tenant narrows it:
+
+```yaml
+spec:                      # Tenant payments
+  projects:
+    - name: payments-prod
+      targets: [{cluster: prod-eu, envs: [payments]}, {cluster: dev, envs: [payments-dev]}]
+      operateClusters:
+        admin: [prod-eu]    # only admins operate on prod-eu; operators keep dev
+```
+
+Cluster-scoped operations and `scope: None` take their clusters from the invoker, not a project, so their cluster roles
+are granted by cluster set on the Tenant, as any other cluster role is; hub admins hold `vela:clusters:all`.
 
 **Built-in workflow controls.** `vela workflow suspend`, `resume`, `restart`, `rollback` and `terminate` patch the
 Application today, so RBAC sees them as edits. Shipped as `OperationTemplate`s in `vela-system`, they would be invoked
@@ -983,7 +1019,7 @@ spec:              # Tenant platform
 | 7 | `vela access`: `can-i`, `why`, `list`, `roles`; `vela auth` deprecated onto it | M |
 | 8 | `vela access migrate`, with the dry-run report | M |
 | 9 | VelaUX on SelfSubjectRulesReview; its roles onto project roles; the wildcard report | L |
-| 10 | Operations (with KEP-2.15): roles per `OperationTemplate` and their levels, the `operator` role, `operations` on the Tenant, cluster `operate` through sets | M |
+| 10 | Operations (with KEP-2.15): roles per `OperationTemplate` and their levels, the `operator` role, `operations` and `operateClusters` on the Tenant, cluster `operate` from targets | M |
 | 11 | Assumed roles: `AccessRole`, `AccessSession`, `vela-access-sessions` and its admission policy, bound tokens, the exec plugin, `standingGrants`, hub roles, approvals | L |
 | 12 | Docs: securing KubeVela for many teams | M |
 
