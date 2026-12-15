@@ -795,7 +795,7 @@ definitions.
 Namespace or a cluster-wide `--legacy-*` flag. The first phase of this KEP fills the gap before projects, tenants and
 `pkg/access` exist: an admin writes rules once, in vela-system, and they apply to every namespace they match.
 
-Three ConfigTemplates in vela-system, shipped in the chart. They are `scope: namespace`, not `system`: a system template
+Two ConfigTemplates in vela-system, shipped in the chart. They are `scope: namespace`, not `system`: a system template
 is usable from every namespace, and these must only be written where only admins write. The controller reads only
 Configs in vela-system, and admission refuses a Config of these templates anywhere else.
 
@@ -803,7 +803,6 @@ Configs in vela-system, and admission refuses a Config of these templates anywhe
 |---|---|---|
 | `namespace-access` | reads and writes into other namespaces: `readableFrom`, `writableFrom`, each with `except` kinds; Secrets still need their own grant | `--legacy-cross-namespace-reads`, `--legacy-cross-namespace-writes`; the `definition.oam.dev/readable-*` and `writable-*` annotations |
 | `cluster-scoped-access` | cluster-scoped kinds to `write` and `read`; `refObjects` for ref-objects components naming cluster-scoped kinds | `--legacy-cluster-scoped-writes`, `--legacy-cluster-scoped-reads`, `--legacy-ref-objects-cluster-scoped`; the `app.oam.dev/allowed-cluster-scoped-types` annotation |
-| `template-capabilities` | what templates rendering for them may call: `kube #Get/#List` and `velaconfig #Read` in component, trait and policy templates; privileged verbs in the service-account trait's Role | `--legacy-workload-read-providers`, `--legacy-service-account-role-verbs` |
 
 ```yaml
 rules:                    # Config of cluster-scoped-access, in vela-system
@@ -826,8 +825,11 @@ rules:                    # Config of cluster-scoped-access, in vela-system
 - **Stays a flag:** `namespaced-packages`, `package-provider-insecure-tls`, `revision-writes`,
   `platform-policy-helm`, `flux-tree-labels`, `pinned-revision-owner`, `workflow-context-reference`,
   `terraform-shared-cache`: cluster-wide by nature, or compatibility only.
+- **No rule for:** `workload-read-providers` (cluster reads from component, trait and policy templates) and
+  `service-account-role-verbs` (privileged verbs in the service-account trait's Role). Neither is something a
+  template should be doing, so neither is ever granted per namespace; the flags stay until they are removed.
 
-**Tenants share their own namespace.** A fourth template, `namespace-sharing`, is `scope: system`, so any namespace
+**Tenants share their own namespace.** A third template, `namespace-sharing`, is `scope: system`, so any namespace
 can hold a Config of it. A Config in namespace N opens N, and only N, to the namespaces it names (`readableBy`,
 `writableBy`, by name glob or label, each with `except` kinds). The namespace doing the reading or writing cannot write
 a Config in N, so it still cannot grant itself access. Writing one needs `update` on N itself, a namespace
@@ -836,12 +838,12 @@ exclusions are never granted. Sharing is on by default; an admin's `namespace-ac
 tenants may share with, which is the tenant ceiling of this KEP. In this KEP's terms it is the side being crossed into
 offering `read` or `use` within its ceiling, beside the reaching side's grants in Crossing boundaries.
 
-**Configs are shared on their own.** Sharing a namespace's objects never shares its Configs. A fifth template,
-`config-sharing` (`scope: system`), lets a namespace name who may read its Configs, by template or Config name; the
-admin's `namespace-access` rules have a `configs` section for the same and to cap it. It is checked where Config reads
-are already decided (`config.AllowConfigAccess`), above the storage, so it covers the legacy Secret-backed Configs and
-the `Config` CRs alike. Writing one needs `update` on the Namespace, as for `namespace-sharing`. Reads only;
-sensitive templates are never shared. In this KEP's terms it is `read` on the
+**Configs are shared on their own.** Sharing a namespace's objects never shares its Configs: `readableBy` and
+`writableBy` never cover them, their Secrets or the legacy config Secrets. The same `namespace-sharing` Config has a
+`configs` section that names who may read the namespace's Configs, by template or Config name; the admin's
+`namespace-access` rules have a `configs` section for the same and to cap it. It is checked where Config reads are
+already decided (`config.AllowConfigAccess`), above the storage, so it covers the legacy Secret-backed Configs and the
+`Config` CRs alike. Reads only; sensitive templates are never shared. In this KEP's terms it is `read` on the
 project's `configs`, a resource of its own.
 
 **An admin can isolate a namespace.** `app.oam.dev/isolated: "true"` on a Namespace stops every grant into it: its
@@ -859,7 +861,7 @@ exists:
 | `namespace-access` `readableFrom` / `writableFrom` | `read` / `use` on `projects/<target>`, in the reaching project |
 | `cluster-scoped-access` `write` / `read` | `use` / `read` on the cluster-scoped kind, on the hub target |
 | `namespace-sharing` `readableBy` / `writableBy` | `reads` / `uses` on each reaching project in their Tenant, or `crossings` on their common ancestor; decided by the tenant admin, not the sharing project |
-| `template-capabilities` | `use` on the package functions (`vela/kube` `#Get`, `#List`; `vela/velaconfig` `#Read`) and on the trait's privileged verbs |
+| `namespace-sharing` `configs` | `read` on the project's `configs`, in each reaching project |
 
 `vela access migrate` turns each rule into those grants. Until then the checker reads the Configs as one more source of
 grants, so nothing a rule allows is lost when `pkg/access` arrives.
@@ -976,7 +978,7 @@ of it carries over one for one.
 | `ValidateDefinitionPermissions` gate | `defaultGrant: vela:all` | The gate is off by default, so this is exact parity. Turning each `get` holder into a `use` grant would over-grant: nearly everyone has `get` through view roles. |
 | Requester annotations (`app.oam.dev/username`, `app.oam.dev/group`) | the writer stamp | Kept, owned by the webhook, and used for audit only. |
 | Cross-namespace rules written into the code (config reads, Applications reading `vela-system`) | default `read` grants, such as every project reading `vela-system` | Rules nobody could see become grants anyone can. |
-| Access rules (`namespace-access`, `cluster-scoped-access`, `template-capabilities` Configs) | grants on the Tenants, as in First phase | One for one; the Configs are read as grants until migrated. |
+| Access rules (`namespace-access`, `cluster-scoped-access`, `namespace-sharing` Configs) | grants on the Tenants, as in First phase | One for one; the Configs are read as grants until migrated. |
 | VelaUX project members and roles | Tenant members (KEP-2.36) | A VelaUX project becomes a Tenant. |
 | VelaUX envs | projects of that Tenant, on the env's existing namespace | Nothing moves (KEP-2.36, VelaUX). |
 | VelaUX targets | project targets | The same pair of cluster and namespace. |
