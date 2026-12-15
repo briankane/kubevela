@@ -26,7 +26,7 @@ instead, as with IAM role assumption.
 | `ValidateDefinitionPermissions` (alpha, off by default) | definitions | the writer may `get` each definition | `get` is also what VelaUX and the CLI need to show a schema, so seeing means using |
 | Restricted packages (KEP-2.25) | CueX package functions | a list on the package | its own grant shape |
 | `requireRoles` / `requireGrant` (KEP-2.29, proposed) | definitions | fields on each definition | definitions only |
-| Project targets (KEP-2.36, proposed) | clusters and envs | lists on Project and Tenant | its own grant shape again |
+| Project targets (KEP-2.36, proposed) | clusters and envs | lists on the Tenant and its projects | its own grant shape again |
 | `vela auth grant-privileges` | clusters | RBAC written into each spoke, per user | by hand; only with authentication on |
 | VelaUX roles and permissions | everything in the UI | VelaUX's own datastore | invisible outside VelaUX |
 
@@ -94,8 +94,9 @@ like any other verb; no Kubernetes change is needed.
 - **The stamp.** The admission webhook writes the writer's user and groups onto the Application and
   overwrites whatever the request carried, so it cannot be spoofed; it is signed, so the controller can
   tell it from one written by hand.
-- **The project's group.** `vela:project:<project>` is the project as a subject. The project controller
-  binds each of `Project.spec.grants` to it in the project namespace, as well as to the members. No identity
+- **The project's group.** `vela:project:<project>` is the project as a subject. The Tenant controller
+  binds each of the project's `grants` (its entry in `Tenant.spec.projects`) to it in the project namespace,
+  as well as to the members. No identity
   provider issues it: the stamp refuses any group with the `vela:` prefix, so nobody signs in holding a
   project's grants.
 - **Why the writer as well.** A person may hold grants of their own beyond the project's (a RoleBinding
@@ -233,7 +234,7 @@ selector. See open question 6.
 ```
 Tenant "acme"              grants: standard, databases, aws, clusters:org=acme      (ceiling)
   └── Tenant "payments"    grants: standard, databases, clusters:team=payments    (ceiling, inside acme's)
-        └── Project "payments-api"   grants: standard, databases, target prod-eu.payments-api
+        └── project payments-api     grants: standard, databases, target prod-eu.payments-api
               └── members: group payments-api-devs (developer)
 ```
 
@@ -241,13 +242,41 @@ Tenant "acme"              grants: standard, databases, aws, clusters:org=acme  
 |---|---|---|
 | **Hub** | what everyone may use | ClusterRoleBinding of a bundle to `system:authenticated` (the default install binds `everything`) |
 | **Tenant** | the ceiling for its projects and child tenants | `Tenant.spec.grants`: bundles and roles, inside its parent's; nothing is bound from here. Tenants nest (KEP-2.36): an organisation is a top-level tenant |
-| **Project** | what its members may use in it | `Project.spec.grants`, each checked to sit inside the tenant's; the project controller writes a RoleBinding per grant in the project namespace, to every member subject and to the project's group |
+| **Project** | what its members may use in it | `grants` on the project's entry in `Tenant.spec.projects`, each checked to sit inside the tenant's; the Tenant controller writes a RoleBinding per grant in the project namespace, to every member subject and to the project's group |
 | **Person** | anything extra | a plain RoleBinding in the project namespace, by a project admin, also held inside the tenant ceiling by the webhook; it counts on reconcile too, for what that person wrote |
 | **Role** | a set of grants people assume for a session | an `AccessRole` in the project namespace ([Assumed roles](#assumed-roles)), held inside the tenant ceiling |
 
-The ceiling is checked when a grant is written, not on every use: a Project or RoleBinding that
+The ceiling is checked when a grant is written, not on every use: a Tenant or RoleBinding that
 grants a role outside its tenant's bundles is refused by admission. The use check itself is then
 a plain SubjectAccessReview.
+
+Everything a tenant admin decides is on the one Tenant (KEP-2.36), beside its projects and targets:
+
+```yaml
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: payments}
+spec:
+  parent: acme
+  grants: [vela:bundle:standard, vela:bundle:databases, vela:bundle:clusters:team=payments]   # ceiling
+  standingGrants: true
+  home: payments-shared            # a project whose Configs and definitions every project below may read
+  projects:
+    - name: payments-api
+      members: [{subject: {kind: Group, name: payments-api-devs}, role: developer}]
+      grants: [vela:bundle:standard, vela:bundle:databases, vela:use:target:prod-eu.payments-api]
+      reads: [payments-batch]      # crossings inside this tenant
+    - name: payments-batch
+    - name: payments-shared
+  crossings:                       # between child tenants, decided here as their common ancestor
+    - {from: risk/scoring, to: data/warehouse, verb: read}
+status:
+  projects: [...]                  # resolved grants, crossings in and out, RoleBindings added by project admins
+```
+
+The controller writes all of it as RBAC: grants and crossings as RoleBindings to the project's group, labelled as
+managed. Admission refuses a hand edit to a managed binding, so the Tenant and the bindings a project admin adds
+never overlap, and `vela access why` names which of the two allowed a use.
 
 **Wildcards already hold `use`.** RBAC matches `verbs: ["*"]` against any verb, `use`, `read` and `assume`
 included, and `resources: ["*"]` against every resource in the group. So `cluster-admin`, and any role
@@ -395,10 +424,11 @@ second verb, `read`, beside `use`.
 
 Who may grant a crossing:
 
-- Within a tenant, a tenant admin, by writing the grant into the reaching project's `spec.grants`.
+- Within a tenant, a tenant admin, as `reads` or `uses` on the reaching project's entry in the Tenant.
   The tenant decides its own internal boundaries; its projects cannot widen them.
-- Across tenants, an admin of their nearest common ancestor tenant: payments to data, both under acme, is
-  acme's call. Neither tenant can speak for the other, but their parent can.
+- Across tenants, an admin of their nearest common ancestor tenant, as a `crossings` entry on that ancestor's
+  Tenant: payments to data, both under acme, is acme's call. Neither tenant can speak for the other, but their
+  parent can.
 - Across organisations (top-level tenants with no common ancestor), only a hub admin (a member of
   `vela-system`).
 
@@ -517,7 +547,7 @@ exists:
 | `namespaces` (labels, globs) | a selector grant over projects (see Migration) |
 | `namespace-access` `readableFrom` / `writableFrom` | `read` / `use` on `projects/<target>`, in the reaching project |
 | `cluster-scoped-access` `write` / `read` | `use` / `read` on the cluster-scoped kind, on the hub target |
-| `namespace-sharing` `readableBy` / `writableBy` | an offer of `read` / `use` on the sharing project, within its tenant's ceiling |
+| `namespace-sharing` `readableBy` / `writableBy` | `reads` / `uses` on each reaching project in their Tenant, or `crossings` on their common ancestor; the sharing project's admin no longer decides it alone (open question 12) |
 | `template-capabilities` | `use` on the package functions (`vela/kube` `#Get`, `#List`; `vela/velaconfig` `#Read`) and on the trait's privileged verbs |
 
 `vela access migrate` turns each rule into those grants. Until then the checker reads the Configs as one more source of
@@ -592,17 +622,14 @@ of it carries over one for one.
 | Requester annotations (`app.oam.dev/username`, `app.oam.dev/group`) | the writer stamp | Same idea; kept, and owned by the webhook. |
 | Cross-namespace rules written into the code (config reads, Applications reading `vela-system`) | default `read` grants, such as every project reading `vela-system` | Rules nobody could see become grants anyone can. |
 | Access rules (`namespace-access`, `cluster-scoped-access`, `template-capabilities` Configs) | selector grants of `read` and `use`, as in First phase | One for one; the Configs are read as grants until migrated. |
-| VelaUX project members and roles | Project members (KEP-2.36) | VelaUX projects already carry a namespace. |
-| VelaUX targets | Project targets | The same pair of cluster and namespace. |
+| VelaUX project members and roles | Tenant members (KEP-2.36) | A VelaUX project becomes a Tenant. |
+| VelaUX envs | projects of that Tenant, on the env's existing namespace | Nothing moves (KEP-2.36, VelaUX). |
+| VelaUX targets | project targets | The same pair of cluster and namespace. |
 | VelaUX platform-wide roles | membership of `vela-system` | |
 | Authentication off ("deploy anywhere") | `everything` includes every target | Parity until someone tightens it. |
 
 **What does not carry over cleanly.**
 
-- **VelaUX envs.** VelaUX puts each env's Application in that env's own hub namespace, not the project's,
-  so a VelaUX project spans several namespaces today. Migration cannot run until KEP-2.36 decides between
-  projects over several namespaces and moving those Applications into the project namespace (2.36, open
-  question 1, blocking).
 - **Spoke privileges from `vela auth grant-privileges`.** They can be read back, but they are cluster-wide on
   the spoke and belong to no project, so migration cannot know which project to grant them in. They stay
   where they are as the optional second check on the spoke; migration reports them and writes no hub grant.
@@ -701,6 +728,9 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
     and the Application stops being kept in step until someone grants or rewrites. The alternative is to keep
     the role's grants on that Application for good, which leaves standing privilege behind every incident.
     Should a project role be able to opt into the same rule (`spec.afterSession: project`)?
+12. **A project opening itself.** The first phase lets a namespace share itself (`namespace-sharing`). On the
+    Tenant, crossings are the tenant admin's call. Should a project admin keep a way to offer `read` into their own
+    project, inside the tenant's ceiling, or is the tenant admin the only one who opens a project?
 
 Settled: `vela-system` is a project in the `kubevela` tenant, with `everything`; its members are the
 KubeVela admins.
