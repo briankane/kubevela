@@ -32,7 +32,7 @@
 > - `KEP-2.23`: Plugin Extension Points — named points where controller behaviour is replaced or extended by operator-supplied CUE; Go interface paired with an embedded schema, three cardinality modes, a Go base implementation per point, confined execution via `#Invoke`
 > - `KEP-2.24`: Component Configuration & Policies as Transforms — per-resource config moves onto the component, policy reduces to a CUE transform over component structure, and downstream consumers read a stable annotation contract
 > - `KEP-2.30`: Opt-in kstatus Health: a `kstatus` block in a definition's health policy judges its outputs with kstatus, strict mode and exclusions; `k8s-objects` exposes it; crate auxiliary tiers gate on it by default; an Application's `Ready` condition follows its health
-> - `KEP-2.37`: One Access Model: every definition, package, crate, cluster, env and target gets a generated ClusterRole with the verb `use`; bundles are aggregated ClusterRoles selected by label; grants flow from hub to tenant ceiling to project to person; one SubjectAccessReview check at admission, render and dispatch replaces the per-feature restrictions
+> - `KEP-2.37`: One Access Model: KubeVela generates roles for everything there is to use (wildcard, labelled and per-thing tiers, shaped by an `access-roles` Config); the Tenant says who gets what and a controller writes the bindings; people hold roles in projects, projects hold grants, and KubeVela acts as the project on the hub and through cluster-gateway on spokes; definitions call packages as their home (definer's rights); assumed roles for sessions
 
 ---
 

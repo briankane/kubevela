@@ -4,16 +4,17 @@
 
 **Status:** Drafting
 **Parent:** [vNext Roadmap](../README.md)
-**Related:** KEP-2.25 (restricted CueX packages), KEP-2.29 (who may use a definition), KEP-2.36 (projects, tenants and targets)
+**Related:** KEP-2.25 (restricted CueX packages), KEP-2.29 (who may use a definition), KEP-2.36 (tenants, projects and targets)
 
 KubeVela has grown a permission check per feature: namespace restrictions on definitions,
 quotas, a `get` check on definitions behind a gate, restricted packages, cluster privileges
 written by hand into each spoke. Each answers one question in its own way, and none of them
-compose. This KEP replaces them with one model built on Kubernetes RBAC: every thing you can
-use gets a role, roles are bundled by label, and bundles are granted to tenants, projects and
-people. KubeVela asks one question everywhere it needs to know, with two verbs: `use` and `read`.
-A tenant may go further and hold nobody to standing access: people assume a role for a short session
-instead, as with IAM role assumption.
+compose. This KEP replaces them with one model built on Kubernetes RBAC. KubeVela generates a role
+for everything there is to use; a Tenant says who gets what; a controller writes the bindings. People
+hold roles in projects. Projects hold what KubeVela may do for them, and KubeVela acts as the project
+when it does it. Authors decide what their definitions do, bounded by where they write them. A tenant
+may go further and hold nobody to standing access: people assume a role for a short session instead,
+as with IAM role assumption.
 
 ## Background
 
@@ -35,7 +36,7 @@ crates, packages, clusters, envs) has so far brought its own. The next ones will
 
 ### What platform teams ask
 
-All of these are the same question, *may this subject use this thing, here?*:
+All of these are the same question, *may this project use this thing, here?*:
 
 - Only the data team may use `aws-rds`.
 - Payments may deploy to `prod-eu` and `prod-us`; everyone may deploy to `dev`.
@@ -46,75 +47,78 @@ All of these are the same question, *may this subject use this thing, here?*:
 
 **Goals**
 
-- One question, one check: *may subject S `use` (or `read`) thing T in project P?* `use` is for things a
-  project asks for or deploys to; `read` is for reaching into another project or env.
-- Every kind KubeVela controls is a thing T: definitions of each kind, packages (and their
-  restricted functions), crates, clusters, envs, targets, projects.
-- Grants are Kubernetes RBAC. `kubectl auth can-i use componentdefinitions/aws-rds -n payments-api`
-  answers the question, and any RBAC tooling (GitOps, audit, policy engines) works on it.
-- Bundling by label, so "the database components" or "the prod clusters" is one grant that picks up
-  new members as they are installed.
-- Grants flow down: tenant sets the ceiling, project narrows it, people get it through membership.
-- No standing privilege where a tenant asks for it: people assume a role for a session that expires on its own,
-  with conditions (length, reason, approval) on the privileged ones.
+- Two subjects, each asked one question. A **person** is asked *may they act in this project?*, and holds a
+  role there. A **project** is asked *may KubeVela do this for it?*, and holds grants. Nothing grants a
+  person a capability directly.
+- **Authors bound what their definitions do.** A definition calls packages and functions with its home's
+  grants, not its caller's, so a project consumes an abstraction without holding what it is built from.
+- Every kind KubeVela controls is a thing to grant: definitions of each kind, packages (and their
+  functions), crates, clusters, envs, targets, projects.
+- Grants are Kubernetes RBAC, and KubeVela acts as the project, so the API server enforces what it can
+  natively and `kubectl auth can-i` answers the rest.
+- Grants at any level, from everything to one function, by label where RBAC cannot select, picking up new
+  things as they are installed.
+- Grants flow down: a tenant sets the ceiling, its projects take from it.
+- No standing privilege where a tenant asks for it: people assume a project role for a session that
+  expires on its own, with conditions (length, reason, approval) on the privileged ones.
 - Existing installs keep working: the default grants everything to everyone, as today.
 
 **Non-Goals**
 
-- What a thing does once used. A definition still renders with the controller's credentials; this KEP
-  decides who may ask for it, not what it may then touch.
-- Replacing RBAC on Kubernetes resources. Who may create an Application in a namespace stays plain RBAC.
+- Replacing RBAC on Kubernetes resources. Who may create an Application in a namespace stays plain RBAC,
+  through the person's project role.
+- Telling people apart inside a project. The project is the unit of trust; a capability one member
+  should not have belongs in another project.
 - Quotas. `restrictions.quota` stays as it is.
 
 ## Proposal
 
-### The question
+### Personas and subjects
 
-Every check is a SubjectAccessReview:
+| Persona | Holds | Decides |
+|---|---|---|
+| **Admin** (hub or tenant) | admin of a tenant, or membership of `vela-system` | what each project and home may use: grants, targets, crossings |
+| **Author** | the `author` role in a home: `vela-system` for the hub catalog, or a project for its own definitions | what a definition does, bounded by what its home may use |
+| **User** | a role in a project: `admin`, `developer` or `viewer` | what to deploy, from what the project may consume |
+
+Every check asks one of two subjects:
+
+| Subject | Is | Asked |
+|---|---|---|
+| **A person** | the request's user and groups | may they write here: Applications in a project (their project role), definitions in a home (the `author` role), a Tenant (tenant admin). Plain RBAC on Kubernetes resources. |
+| **A project** | `system:serviceaccount:<project>:vela-project`, a ServiceAccount the Tenant controller writes in each project namespace | may KubeVela, for this project, use a definition, call a function, deploy to a target, cross into another project |
+
+- **The writer is recorded, not consulted.** The admission webhook stamps the writer's user and groups onto
+  each Application and definition, overwriting whatever the request carried, and signs it. It answers "who
+  did this" in audit. It decides nothing: the project's grants do, on the write and on every reconcile alike,
+  so the two cannot disagree, and a person leaving breaks nothing they wrote.
+- **The project is a real identity.** Being a ServiceAccount, it needs no synthetic group, and every RBAC tool
+  can ask about it: `kubectl auth can-i use componentdefinitions/aws-rds -n payments-api --as
+  system:serviceaccount:payments-api:vela-project`. `vela access can-i --project payments-api` says the same
+  thing shorter.
+- **Tenant groups.** The checker adds `vela:tenant:<tenant>` for the project's tenant and each of its
+  ancestors, so a grant to a whole tenant is one binding. No identity provider issues a `vela:` group: the
+  stamp refuses any request that carries one.
+
+### The question
 
 | Field | Value |
 |---|---|
-| user, groups | on a write, the Application's writer; on a reconcile, the writer from the stamp plus the project's group ([Who is asking](#who-is-asking)) |
-| verb | `use`, or `read` when crossing into another project or env (below) |
+| user, groups | the project's ServiceAccount, plus its tenant groups; or the person, for a person check |
+| verb | `use`; `read` when crossing into another project or env; `assume` for a session |
 | group, resource | the thing's kind, e.g. `core.oam.dev`, `componentdefinitions` |
 | name | the thing's name |
-| namespace | the project (the Application's namespace) |
+| namespace | the project |
 
 Because the namespace is the project, a RoleBinding in a project namespace grants use *in that
 project*, and a ClusterRoleBinding grants it everywhere. RBAC evaluates `use` on a resource name
 like any other verb; no Kubernetes change is needed.
 
-### Who is asking
-
-| When | user | groups |
-|---|---|---|
-| An Application is created or updated | the writer, from the request | the writer's groups, from the request |
-| Render and dispatch on every reconcile | the writer, from the stamp | the writer's stamped groups, plus `vela:project:<project>` |
-
-- **The stamp.** The admission webhook writes the writer's user and groups onto the Application and
-  overwrites whatever the request carried, so it cannot be spoofed; it is signed, so the controller can
-  tell it from one written by hand.
-- **The project's group.** `vela:project:<project>` is the project as a subject. The Tenant controller
-  binds each of the project's `grants` (its entry in `Tenant.spec.projects`) to it in the project namespace,
-  as well as to the members. No identity
-  provider issues it: the stamp refuses any group with the `vela:` prefix, so nobody signs in holding a
-  project's grants.
-- **Why the writer as well.** A person may hold grants of their own beyond the project's (a RoleBinding
-  given to them alone). They let the person write the Application, so they keep it running; with the
-  project's group alone it would pass admission and fail its first reconcile.
-- **The groups are as of the write.** They come from the identity provider and cannot be read back later,
-  so a person who leaves a group keeps that group's grants on what they already wrote, until it is next
-  written. A grant taken from a role, a person or a project is gone on the next reconcile.
-- **Sessions.** A write made in a session has the role's ServiceAccount as its writer
-  ([Assumed roles](#assumed-roles)). A SubjectAccessReview needs no token, so the session ending changes
-  nothing: the role's bindings still answer. Hub roles are the exception: their grants stop counting when
-  the session ends ([Hub roles](#assumed-roles)).
-
 | Thing | group / resource | name |
 |---|---|---|
 | Component, trait, policy, workflow step, source definition | `core.oam.dev` / `componentdefinitions`, `traitdefinitions`, ... | definition name |
 | CueX package | `cue.oam.dev` / `packages` | package path |
-| Restricted package function | `cue.oam.dev` / `packages/functions` (subresource) | `<package>.<function>` |
+| Package function | `cue.oam.dev` / `packages/functions` (subresource) | `<package>.<function>` |
 | Crate | `core.oam.dev` / `crates` | crate name |
 | Cluster | `cluster.core.oam.dev` / `clusters` | cluster name |
 | Env | `core.oam.dev` / `envs` | env (namespace) name |
@@ -127,130 +131,117 @@ splits on the first `/` only, so the check itself needs nothing. Two places are 
 
 | Where | Rule | Written as |
 |---|---|---|
-| Role names | no `/` or `%` | a name that breaks either rule becomes its last path element and the first 8 hex of its SHA-256: `vela:use:package:kube-1f3a9c2e` |
+| Role names | no `/` or `%` | a name that breaks either rule becomes its last path element and the first 8 hex of its SHA-256: `vela:packages:kube-1f3a9c2e:all` |
 | Label values | at most 63 characters of `[A-Za-z0-9._-]` | the same short form |
 
-Package paths may hold any character a Go import path does, so no one-character swap for `/` is safe; the hash
-is. The role carries the real name in an `access.oam.dev/name` annotation, and `vela-access` refuses to write
-a role whose short form another name already has. Nobody writes these by hand: level roles select on them, and
-`vela access roles --package vela/kube` prints what to grant.
+Package paths and label keys may hold any character a Go import path does, so no one-character swap for `/` is
+safe; the hash is. The role carries the real name in an `access.oam.dev/name` annotation, and `vela-access`
+refuses to write a role whose short form another name already has. Nobody writes these by hand: `vela access
+roles --package vela/kube` prints what to grant.
 
-### Roles per thing
+### Generated roles
 
-A controller, `vela-access`, watches each kind above and writes one ClusterRole per thing:
+A controller, `vela-access`, writes the roles there are to grant, in three tiers. RBAC has wildcards in a
+rule's verbs, groups and resources, and a rule with no `resourceNames` covers every name, now and later. It
+has none in `resourceNames`, a binding's role or its subjects, and it cannot select by label. So:
+
+| Tier | Roles | How |
+|---|---|---|
+| **1. Everything of a kind** | `vela:all`, `vela:definitions:all`, `vela:definitions:components:all` (`traits`, `policies`, `workflowsteps`, `sources`), `vela:packages:all`, `vela:crates:all`, `vela:clusters:all` | one rule with no `resourceNames`; never aggregated, never grows |
+| **2. A labelled subset** | `vela:definitions:standard`, `vela:definitions:module:<module>`, `vela:definitions:components:module:<module>`, `vela:definitions:category:<category>`, `vela:packages:<package>:all` / `:read` / `:write` / `:category:<c>`, `vela:clusters:label:<key>=<value>` | an aggregated ClusterRole selecting tier-3 roles by label; written when its first member appears, deleted with its last |
+| **3. One thing** | `vela:definitions:components:aws-rds`, `vela:packages:<package>:functions:<function>`, `vela:clusters:prod-eu`, `vela:targets:prod-eu.payments-api`, `vela:projects:payments-batch:read` | one rule, one `resourceName`, labelled with what tier 2 selects on |
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: vela:use:componentdefinition:aws-rds
+  name: vela:definitions:components:aws-rds
   labels:
     access.oam.dev/kind: componentdefinition
-    access.oam.dev/managed: "true"
-    # copied from the definition, so bundles can select on them
+    access.oam.dev/module: aws
     definition.oam.dev/category: database
-    custom.definition.oam.dev/vendor: aws
+  annotations:
+    access.oam.dev/name: aws-rds
   ownerReferences: [{kind: ComponentDefinition, name: aws-rds, ...}]
 rules:
-  - apiGroups: [core.oam.dev]
-    resources: [componentdefinitions]
-    resourceNames: [aws-rds]
-    verbs: [use]
-```
-
-The role goes when the thing goes (owner reference). Envs and targets, which are not objects,
-get roles as projects and tenants grant them (KEP-2.36).
-
-### Bundles
-
-A bundle is an aggregated ClusterRole, the Kubernetes mechanism for exactly this:
-
-```yaml
+  - {apiGroups: [core.oam.dev], resources: [componentdefinitions], resourceNames: [aws-rds], verbs: [use]}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: vela:bundle:databases
+  name: vela:definitions:category:database
 aggregationRule:
   clusterRoleSelectors:
-    - matchLabels: {access.oam.dev/kind: componentdefinition, definition.oam.dev/category: database}
+    - matchLabels: {definition.oam.dev/category: database}
 ```
 
-A new database component is installed, its role is written with `category: database`, and the
-API server aggregates it into `vela:bundle:databases`. Nobody edits a grant.
+A new database component is installed, its role is written with `category: database`, and the API server
+aggregates it into `vela:definitions:category:database`. Nobody edits a grant. A tier-3 role goes when its
+thing goes (owner reference). Aggregated roles chain, as Kubernetes' own `view`, `edit` and `admin` do.
 
-KubeVela ships a small set of bundles:
+- **Labels are the controller's.** `vela-access` copies the labels tier 2 selects on from the thing, and
+  the thing's labels are only as trustworthy as its writer: an author who relabels `k8s-objects` out of
+  `privileged` would move it into `standard`. So `access.oam.dev/privileged` is set from the `access-roles`
+  Config and the shipped list, never from the definition, and admission refuses it on a definition.
+- **`all` includes the privileged ones.** A wildcard cannot exclude, so `vela:definitions:all` covers
+  `k8s-objects`. "Everything but privileged" is the aggregated `vela:definitions:standard`, which selects on
+  `access.oam.dev/privileged` with `DoesNotExist`.
+- **Functions** take their effect and category from the package's own declaration (KEP-2.25's function
+  metadata). A function that declares no effect is treated as `write`, so a read grant never hands out an
+  unlabelled function.
+- **RBAC only adds.** "This module except `k8s-objects`" is written by labelling the exception privileged.
+  See open question 4.
 
-| Bundle | Holds |
-|---|---|
-| `vela:bundle:everything` | every role `vela-access` writes |
-| `vela:bundle:standard` | definitions and packages not labelled `access.oam.dev/privileged` |
-| `vela:bundle:privileged` | those labelled privileged: `k8s-objects`, `read-object`, `configmap` sources, `kube` write functions, ... |
-| `vela:bundle:clusters:<label>` | written on request by `vela access bundle clusters --selector ...` |
+**What it costs.** ClusterRoles are fetched by name from a binding, so their number costs nothing per request.
+ClusterRoleBindings are walked on every request in the cluster, so the design keeps them few: one per tenant,
+one per granted cluster (below) and the default. An aggregated role holds a copy of every rule it selects, so
+targets, the one tier-3 kind that multiplies (clusters times envs), are never aggregated, and every role stops
+growing at the Config's `maxRulesPerRole`, reported when reached.
 
-An optional `AccessBundle` resource is sugar for writing an aggregated ClusterRole from a selector
-across kinds, for people who would rather not write `aggregationRule` by hand.
+### Controlling generation: the `access-roles` Config
 
-### Levels: from a whole module to one function
+What `vela-access` generates is set by one Config of the `access-roles` template, in `vela-system`. The template
+is `scope: namespace`, as the first phase's rules are: a `system` template's Configs can be written in any
+namespace, and this one reshapes the hub. With no Config, everything is generated and the default is parity.
 
-A grant must work at whatever level makes sense: a whole module, one kind of definition in it, or
-a single definition; a whole package, its read functions, one category, or a single function. Each
-level is a role `vela-access` writes automatically, aggregating the per-thing roles beneath it by
-label, so granting a level inherits everything in it, including what is installed later.
-
-**Definitions**
-
-| Level | Role | Aggregates per-thing roles labelled |
-|---|---|---|
-| Every definition | `vela:use:definitions` | `access.oam.dev/class: definition` |
-| A module | `vela:use:module:<module>` | `access.oam.dev/module: <module>` |
-| One kind in a module | `vela:use:module:<module>:<kind>` | module and `access.oam.dev/kind: <kind>` |
-| One kind everywhere | `vela:use:<kind>s` (`vela:use:traitdefinitions`) | `access.oam.dev/kind: <kind>` |
-| A category | `vela:use:category:<category>` | `definition.oam.dev/category: <category>` |
-| One definition | `vela:use:<kind>:<name>` | (the per-thing role itself) |
-
-**Packages**
-
-| Level | Role | Aggregates function roles labelled |
-|---|---|---|
-| Every package | `vela:use:packages` | `access.oam.dev/class: package` |
-| A package | `vela:use:package:<package>` | `access.oam.dev/package: <package>` |
-| Its read or write functions | `vela:use:package:<package>:read` / `:write` | package and `access.oam.dev/effect: read` / `write` |
-| A category of its functions | `vela:use:package:<package>:category:<category>` | package and `access.oam.dev/category: <category>` |
-| One function | `vela:use:function:<package>.<function>` | (the per-thing role itself) |
-
-A function's effect and category come from the package's own declaration (KEP-2.25's function
-metadata). A function that declares no effect is treated as `write`, so an unlabelled function is
-never handed out by a read grant.
-
-The same pattern gives crates (a crate, its definitions, its packages) and clusters (all, by label,
-one) their levels.
-
-RBAC only adds. "This module except `k8s-objects`" cannot be written as a deny; it is written by
-labelling the exception `access.oam.dev/privileged`, which every shipped level role excludes from its
-selector. See open question 6.
-
-### Grants flow down
-
-```
-Tenant "acme"              grants: standard, databases, aws, clusters:org=acme      (ceiling)
-  └── Tenant "payments"    grants: standard, databases, clusters:team=payments    (ceiling, inside acme's)
-        └── project payments-api     grants: standard, databases, target prod-eu.payments-api
-              └── members: group payments-api-devs (developer)
+```yaml
+defaultGrant: vela:definitions:standard   # bound to system:authenticated; vela:all (default) | <any role> | none
+wildcards:                                # tier 1
+  all: false                              # no vela:all: nobody is granted everything in one go
+  definitions: true
+  packages: false
+  clusters: true
+levels:                                   # tier 2
+  modules: true
+  categories: true
+  packageEffects: true
+  packageCategories: false
+  clusterLabels: [team, tier, region]     # only these keys; every value of every label would be a role
+perThing:                                 # tier 3
+  functions: false                        # packages are granted whole or by effect, never by function
+  targets: true
+privileged:                               # added to the shipped list; kept out of :standard
+  - componentdefinitions/raw-helm
+limits:
+  maxRulesPerRole: 2000
 ```
 
-| Level | Grants | Written as |
-|---|---|---|
-| **Hub** | what everyone may use | ClusterRoleBinding of a bundle to `system:authenticated` (the default install binds `everything`) |
-| **Tenant** | the ceiling for its projects and child tenants | `Tenant.spec.grants`: bundles and roles, inside its parent's; nothing is bound from here. Tenants nest (KEP-2.36): an organisation is a top-level tenant |
-| **Project** | what its members may use in it | `grants` on the project's entry in `Tenant.spec.projects`, each checked to sit inside the tenant's; the Tenant controller writes a RoleBinding per grant in the project namespace, to every member subject and to the project's group |
-| **Person** | anything extra | a plain RoleBinding in the project namespace, by a project admin, also held inside the tenant ceiling by the webhook; it counts on reconcile too, for what that person wrote |
-| **Role** | a set of grants people assume for a session | an `AccessRole` in the project namespace ([Assumed roles](#assumed-roles)), held inside the tenant ceiling |
+- **`vela-access` owns all three tiers**, the wildcard roles included, since a Config can turn them off.
+- **Turning off a role in use is reported, not silent.** RBAC reads a binding to a missing role as granting
+  nothing. A disabled role still named by a Tenant is flagged on the Config and on that Tenant's status, and
+  admission refuses new grants of it.
+- **The Config cannot lock the hub out.** It is refused if it disables the role its own `defaultGrant` names.
+  `vela-system` holds `vela:system`, an internal role no Config turns off, so addons and hub admins keep
+  working.
+- **A bad Config keeps the last good one**, with a Warning Event. Falling back to the defaults would switch
+  `vela:all` back on.
+- **It does not reach hand-written wildcards.** Turning `vela:all` off removes KubeVela's own way to grant
+  everything; a hand-written role with `verbs: ["*"]` on `core.oam.dev` still holds `use`. See Wildcards below.
 
-The ceiling is checked when a grant is written, not on every use: a Tenant or RoleBinding that
-grants a role outside its tenant's bundles is refused by admission. The use check itself is then
-a plain SubjectAccessReview.
+### Tenants and the bindings they generate
 
-Everything a tenant admin decides is on the one Tenant (KEP-2.36), beside its projects and targets:
+Roles say what can be granted. The Tenant (KEP-2.36) says who gets what. The Tenant controller writes the
+bindings, labelled as managed, and admission refuses a hand edit to a managed binding.
 
 ```yaml
 apiVersion: core.oam.dev/v1alpha1
@@ -258,49 +249,149 @@ kind: Tenant
 metadata: {name: payments}
 spec:
   parent: acme
-  grants: [vela:bundle:standard, vela:bundle:databases, vela:bundle:clusters:team=payments]   # ceiling
+  admins:  [{kind: Group, name: payments-leads}]
+  ceiling: [vela:definitions:standard, vela:definitions:category:database, vela:clusters:label:team=payments]
+  grants:  [vela:definitions:standard]          # to every project in the tenant
+  members: [{subject: {kind: Group, name: payments-oncall}, role: viewer}]
   standingGrants: true
-  home: payments-shared            # a project whose Configs and definitions every project below may read
+  home: payments-shared                         # its Configs and definitions are readable by every project below
   projects:
     - name: payments-api
       members: [{subject: {kind: Group, name: payments-api-devs}, role: developer}]
-      grants: [vela:bundle:standard, vela:bundle:databases, vela:use:target:prod-eu.payments-api]
-      reads: [payments-batch]      # crossings inside this tenant
+      grants:  [vela:definitions:category:database]
+      targets: [{cluster: prod-eu, envs: [payments-api]}]
+      reads:   [payments-batch]                 # a crossing inside this tenant
     - name: payments-batch
     - name: payments-shared
-  crossings:                       # between child tenants, decided here as their common ancestor
+      members: [{subject: {kind: Group, name: payments-platform}, role: author}]
+  crossings:                                    # between child tenants, decided here as their common ancestor
     - {from: risk/scoring, to: data/warehouse, verb: read}
-status:
-  projects: [...]                  # resolved grants, crossings in and out, RoleBindings added by project admins
 ```
 
-The controller writes all of it as RBAC: grants and crossings as RoleBindings to the project's group, labelled as
-managed. Admission refuses a hand edit to a managed binding, so the Tenant and the bindings a project admin adds
-never overlap, and `vela access why` names which of the two allowed a use.
+| Field | Bound? | Means |
+|---|---|---|
+| `ceiling` | **no** | the most the tenant and anything under it may be granted; inside its parent's; checked when a grant is written |
+| `grants` | yes | given to every project in the tenant, as one ClusterRoleBinding to `vela:tenant:payments` |
+| `projects[].grants`, `targets`, `reads` | yes | given to that project, as RoleBindings to its ServiceAccount |
+| `admins`, `members`, `projects[].members` | yes | people's roles, as RoleBindings in each project namespace |
+
+What the controller writes for `payments-api`:
+
+| Where | Binding | Subjects |
+|---|---|---|
+| cluster | `vela:tenant:payments:admin` (edit this Tenant and those below it) | `payments-leads` |
+| cluster | `vela:definitions:standard` | group `vela:tenant:payments` |
+| `payments-api` | `vela-project-admin` | `payments-leads` |
+| | `vela-project-developer` | `payments-api-devs` |
+| | `vela-project-viewer` | `payments-oncall` |
+| | `vela:definitions:category:database` | `payments-api/vela-project` |
+| | `vela:targets:prod-eu.payments-api` | `payments-api/vela-project` |
+| | `vela:projects:payments-batch:read` | `payments-api/vela-project` |
+| | `vela:projects:payments-shared:read` (the home) | `payments-api/vela-project` |
+
+Plus the target's bindings on the hub's cluster proxy and on the spoke ([Acting as the project](#acting-as-the-project)).
+
+**Why a controller at all.** Kubernetes RBAC has almost no nesting: ClusterRoles aggregate, but roles do not
+contain roles, groups are strings an identity provider asserts with no group objects behind them, and namespaces
+inherit nothing. The tenant tree is one RBAC cannot express. The controller flattens it: people's roles become a
+binding in every project namespace they reach, rewritten when the tree changes; tenant-wide grants become one
+binding to a tenant group, which the checker asserts only for projects under that tenant.
+
+**The ceiling is checked when a grant is written**, not on every use: a Tenant that grants a role outside its
+ceiling is refused at admission, naming it. A parent that narrows its ceiling is not refused for what sits below;
+the children that no longer fit are reported on its status. Kubernetes' own escalation check adds a floor
+underneath: nobody can bind `use` they do not hold themselves.
+
+**Project admins add people, not capability.** A project admin may bind more people to the shipped project roles
+in their namespace. Grants to the project come only from the Tenant.
 
 **Wildcards already hold `use`.** RBAC matches `verbs: ["*"]` against any verb, `use`, `read` and `assume`
 included, and `resources: ["*"]` against every resource in the group. So `cluster-admin`, and any role
 with a wildcard on `core.oam.dev`, `cue.oam.dev`, `cluster.core.oam.dev` or `access.oam.dev`, holds `use` on
-everything and may assume any role, whatever the bundles say. KubeVela's own controller role is one (`*` on
-every `core.oam.dev` resource); it is never the subject of a check, so it does no harm there. The ceiling
-cannot catch these: it checks grants as they are written, and these were written before this KEP or name no
-KubeVela role. Holding such a wildcard is being a KubeVela admin, and the tooling says so:
+everything and may assume any role, whatever the Tenants say. KubeVela's own controller role is one (`*` on
+every `core.oam.dev` resource); it is never the subject of a check, so it does no harm there. Neither the
+ceiling nor the `access-roles` Config can catch these. Holding such a wildcard is being a KubeVela admin, and
+the tooling says so:
 
 - `vela access migrate` and `vela access list --wildcards` report every binding to a role with a wildcard
   verb or resource on those groups, with its subjects.
-- The decision log names the wildcard rule when it is what allowed a use, so a platform team tightening
-  access sees which grants are not theirs.
+- The decision log names the wildcard rule when it is what allowed a use.
+
+### Authors and what their definitions do
+
+A definition is checked as its **home**, the project or `vela-system` it is written in, not as the project that
+uses it. This is a stored procedure's definer's rights: the caller is checked on whether it may call the
+definition, and the author on what the definition does.
+
+| Check | Subject |
+|---|---|
+| May this person write a definition, package or crate in home H | the person: the `author` role in H |
+| May the definition import a package, call a function, `extend` a parent or bring in types (at write time, and on every call at render) | **H's** ServiceAccount |
+| May an Application use the definition | the Application's project |
+
+So `payments-api` can be granted `k8s-objects` without holding a single `vela/kube` write function: the definition
+makes those calls as `vela-system`, and the project needs only `use` on the definition.
+
+- **The author role** ships as `vela-project-author`, aggregating `vela-project-developer` with create and update on
+  definitions, packages and crates in its namespace. Developers do not author by default.
+- **An `extends` chain checks each level as its own home.** A project definition extending a hub one makes the
+  parent's calls as `vela-system` and its own added calls as the project, and the child's home needs `use` on the
+  parent. KEP-2.25's owner per compile carries this; this KEP moves its subject from the writer to the home.
+- **A definition is an API its author answers for.** One that takes raw input (`k8s-objects`, an `http` step
+  taking any URL) passes its home's power to every caller. That is what `privileged` is for: such a definition
+  stays out of `standard` and is granted on purpose.
+- **A home losing a grant breaks its consumers.** Every Application using the definition fails on its next
+  reconcile, so the definition carries an `AccessGranted` condition naming what its home lacks, for its author to
+  see first.
+- **`vela-system` authors can call anything,** since `vela-system` holds `vela:system`. A hub that wants its catalog
+  authors held tighter needs a catalog home other than `vela-system` (open question 6).
+
+### Acting as the project
+
+KubeVela impersonates the project's ServiceAccount for what it writes and dispatches, so the API servers, on the hub
+and on each spoke, enforce what RBAC can, and the checker answers only what they cannot (`use` of definitions,
+packages and functions, which are not API calls).
+
+| Action | Done as | Enforced by |
+|---|---|---|
+| Render reads from the cache | the controller, checked as the project | the checker |
+| Writes on the hub (topology into a namespace, Configs, outputs) | the project's ServiceAccount | the hub API server: a write outside the project fails unless a crossing grants it |
+| Dispatch to a spoke | the project's ServiceAccount, through cluster-gateway | the hub API server for the cluster, the spoke's for the namespace |
+| Garbage collection | the controller | nothing: GC is never blocked |
+
+Impersonated reads would bypass the controller's shared cache, so reads stay cached and go through the checker;
+writes are uncached anyway. A crossing is then enforced the same way at every call site, rather than closed by hand
+at each one as the 1.12 tenancy fixes had to.
+
+**Through cluster-gateway.** cluster-gateway passes the hub caller's identity to the spoke (`Impersonate-User`,
+`-Group`, `-Extra`) when the request asks for it (`impersonate=true`) or its `ClientIdentityPenetration` gate is on.
+A target is then two bindings, each enforced by an API server:
+
+| Half | Enforced by | Binding |
+|---|---|---|
+| **Cluster** (`prod-eu`) | the hub API server, before the request leaves the hub | `create` and `get` on `clustergateways/proxy` (`cluster.core.oam.dev`), `resourceNames: [prod-eu]`. Cluster-scoped, so one ClusterRoleBinding per cluster, its subjects every project granted it. |
+| **Env** (`payments-api` on `prod-eu`) | the spoke API server | a RoleBinding in that namespace to a shipped `vela-deployer` ClusterRole, subject the project's ServiceAccount, written by the controller through the gateway when the target is granted and deleted when it is removed |
+| Cluster-scoped kinds, if granted | the spoke | a ClusterRoleBinding per kind, only for projects granted any |
+
+The ServiceAccount need not exist on the spoke: RBAC matches it by name. In pull mode the agent writes the same
+bindings on its own spoke. The cluster credential the hub holds must be allowed to impersonate on the spoke; one
+that is not still works, with the hub check alone (`--spoke-enforcement=false`). cluster-gateway's identity exchange
+rules can map the project to an identity the spoke's owner prefers, but they are static, one rule per project per
+cluster, so pass-through is the default.
+
+**Targets name envs exactly.** RBAC has no prefixes, so a project's targets list env names; prefixes
+(`payments-*`) stay in a tenant's ceiling, which is data and never bound.
 
 ### Assumed roles
 
-Everything above can be granted to people directly, and by default it is. A tenant can go further:
-nobody holds anything standing, and people hold only the right to *assume* a role for a short session,
-as with IAM role assumption.
+By default people hold their project roles standing. A tenant can go further: nobody holds anything standing, and
+people hold only the right to *assume* a project role for a short session, as with IAM role assumption. A session
+gives a person a role in a project; it never gives a project anything.
 
 | Piece | What it is |
 |---|---|
-| **Role** | A ServiceAccount in the project namespace, `payments-api/developer`, with a set of grants bound to it rather than to people. |
-| **Assume** | The only right a person or group holds: verb `assume` on `roles.access.oam.dev/<role>`, in the project, checked by the same SubjectAccessReview as `use`. Project membership (KEP-2.36) grants it. |
+| **Role** | A ServiceAccount, `vela-role-<role>`, in the project namespace, bound to one of the shipped project roles. |
+| **Assume** | The only right a person or group holds: verb `assume` on `roles.access.oam.dev/<role>`, in the project, checked by the same SubjectAccessReview as `use`. Under `standingGrants: false` the Tenant's members get this instead of their role. |
 | **Session** | An `AccessSession` recording who, which role, why and until when. Creating one checks `assume` and the role's conditions, then mints a token for the role's ServiceAccount through the TokenRequest API. |
 | **Expiry and revocation** | The API server enforces the token's expiry itself, so there is nothing to clean up. The token is bound to a Secret per session; deleting the session deletes the Secret, and the token stops working at once. |
 
@@ -309,7 +400,7 @@ apiVersion: access.oam.dev/v1alpha1
 kind: AccessRole
 metadata: {name: developer, namespace: payments-api}
 spec:
-  grants: [vela:bundle:standard, vela:bundle:databases, vela:use:target:prod-eu.payments-api]
+  role: developer
   maxDuration: 1h
   assumableBy:
     - {kind: Group, name: payments-api-devs}
@@ -318,7 +409,7 @@ apiVersion: access.oam.dev/v1alpha1
 kind: AccessRole
 metadata: {name: break-glass, namespace: vela-system}
 spec:
-  grants: [vela:bundle:everything]
+  grants: [vela:all]
   maxDuration: 30m
   requireReason: true
   requireApproval: {from: {kind: Group, name: platform-leads}, count: 1}
@@ -326,76 +417,55 @@ spec:
     - {kind: Group, name: platform-oncall}
 ```
 
-`AccessRole` is sugar: `vela-access` writes the ServiceAccount, a RoleBinding per grant to it, and the
-`assume` RoleBinding to `assumableBy`. The ceilings apply to the role's grants exactly as to a project's.
+`vela-access` writes each role's ServiceAccount, its binding and the `assume` binding to `assumableBy`. The Tenant
+controller writes an `AccessRole` per member role for each project under `standingGrants: false`, so only extras are
+written by hand.
 
-**Hub roles.** A RoleBinding in `vela-system` grants nothing in `payments-api`, and the check's namespace is
-the project, so a role bound like any other could only reach `vela-system`. An `AccessRole` in `vela-system`
-is a hub role instead: `vela-access` binds its grants with ClusterRoleBindings, so it reaches every project,
-across every tenant. Only members of `vela-system` may write one, which is the hub admin's reach already
-([Crossing boundaries](#crossing-boundaries)).
+**Hub roles.** An `AccessRole` in `vela-system` is a hub role: it carries `grants`, not a project role, bound with
+ClusterRoleBindings, so it reaches every project. Only members of `vela-system` may write one. It is the one place a
+person's session widens what KubeVela does for a project, so it is held to the session: while it is open, the
+controller acts for an Application the session wrote as the hub role's ServiceAccount; when it ends, as the project
+again. Anything the project does not hold is then refused on the next reconcile, and the Application's
+`AccessGranted` condition names it. A refused render applies and deletes nothing, so what break-glass applied keeps
+running; it is no longer kept in step. The fix is a grant to the project, and the condition says which.
 
-A hub role is for getting through an incident, not for owning what it wrote, so its grants count on an
-Application only while the session that wrote it lasts:
+**Why tokens, and not a RoleBinding on the person.** A RoleBinding added to a person for an hour has to be deleted on
+time, and one that is missed is standing access. A token for the role's ServiceAccount has none of that: Kubernetes
+expires it, and every client sends it the same way.
 
-| When | Subject of the reconcile check |
-|---|---|
-| The session is open | the role's ServiceAccount, plus the project's group |
-| The session has ended | the project's group alone |
-
-The stamp records the session, so the controller knows when it ends. After that, anything the project does
-not hold is refused on the next reconcile, and the Application's `AccessGranted` condition names it. A refused
-render applies and deletes nothing, so what break-glass applied keeps running; it is no longer kept in step.
-The fix is a grant to the project or a rewrite by someone who holds it, and the condition says which is missing.
-
-**Why tokens, and not a RoleBinding on the person with the controller impersonating.** A RoleBinding
-added to a person for an hour has to be deleted on time, and one that is missed is standing access.
-Impersonating on the person's behalf needs a controller allowed to impersonate anyone, the most valuable
-thing on the hub to take over, and `kubectl` pointed at the API server goes round it. A token for the
-role's ServiceAccount has none of these: Kubernetes expires it, and every client sends it the same way.
-
-**Who mints the tokens.** Minting a token for a ServiceAccount is acting as it, so the right to mint is worth
-as much as the right to impersonate, unless it is held to role ServiceAccounts. Impersonation cannot be held
-that way: RBAC limits it by exact name only, and impersonation passes through no admission. Minting can:
+**Who mints the tokens.** Minting a token for a ServiceAccount is acting as it, so the right to mint is worth as much
+as the right to impersonate, unless it is held to role ServiceAccounts. Impersonation cannot be held that way: RBAC
+limits it by exact name only, and impersonation passes through no admission. Minting can:
 
 - A component of its own, `vela-access-sessions`, mints the tokens. Its ServiceAccount may `create`
   `serviceaccounts/token`, read `AccessRole`s and `AccessSession`s, and nothing else. `vela-access`, which
   writes the roles and their bindings, never holds the right to mint.
-- Role ServiceAccounts are named `vela-role-<role>`. A ValidatingAdmissionPolicy on `serviceaccounts/token`
-  refuses a TokenRequest from `vela-access-sessions` for any other name, or for longer than the hub's session
-  limit.
-- A `vela-role-*` ServiceAccount that `vela-access` did not write gains its writer nothing: its bindings are
-  only what that writer could bind already, and a session for it still needs `assume` on an `AccessRole`.
+- A ValidatingAdmissionPolicy on `serviceaccounts/token` refuses a TokenRequest from `vela-access-sessions` for any
+  name but `vela-role-*`, or for longer than the hub's session limit.
+- A `vela-role-*` ServiceAccount that `vela-access` did not write gains its writer nothing: its bindings are only what
+  that writer could bind already, and a session for it still needs `assume` on an `AccessRole`.
+
+The controller's own right to impersonate project ServiceAccounts is a different matter: it already holds the most
+power on the hub, and nothing user-facing shares it.
 
 **Using a session.**
 
 - **CLI.** `vela access kubeconfig --role payments-api/developer` writes a kubeconfig whose user is an exec
   credential plugin, `vela access token`, which opens and refreshes the session. `kubectl` and `vela` then
   work unchanged. `vela access assume <role> --for 30m --reason "..."` does it by hand.
-- **VelaUX.** Opens a session on sign-in, or when the user picks a role, and sends the token. Where it still
-  impersonates, its `impersonate` right is limited to role ServiceAccounts by resource name, with the person
-  passed in `Impersonate-Extra`.
-- **Machines.** Flux, CI and workflow steps have no person to start a session. A ServiceAccount may keep
-  standing grants, or assume a role through a federated identity (an OIDC token from GitHub Actions or a
-  cloud workload identity) named in `assumableBy`. Both are allowed.
+- **VelaUX.** Opens a session on sign-in, or when the user picks a role, and sends the token.
+- **Machines.** Flux, CI and workflow steps have no person to start a session. A ServiceAccount may keep a standing
+  project role, or assume one through a federated identity (an OIDC token from GitHub Actions or a cloud workload
+  identity) named in `assumableBy`. Both are allowed.
 
-**Writing is checked against the session; reconciling against the project.** An Application reconciles
-for as long as it exists, long after any session ends, so it cannot depend on one. The split is:
-
-| When | Subject of the check |
-|---|---|
-| An Application is created or updated | the writer: the session's role, or the person or ServiceAccount with standing grants |
-| Render and dispatch on every reconcile | the writer from the stamp (the role's ServiceAccount, the person or the ServiceAccount) plus the project's group ([Who is asking](#who-is-asking)) |
-
-A session expiring changes nothing that is running, except under a hub role (above). Taking a thing out of the role's grants and the project's
-does, on the next reconcile, which is the behaviour a platform team removing access expects. The writer stamp
-records both the role and the person who assumed it (`access.oam.dev/role`, `access.oam.dev/assumed-by`).
+A session ending changes nothing that is running: what an Application may do was always the project's. The stamp
+records the role and the person who assumed it (`access.oam.dev/role`, `access.oam.dev/assumed-by`).
 
 **Audit.** Kubernetes audit shows the role's ServiceAccount and, on current releases, the token's credential ID.
 The `AccessSession` maps that ID to the person and their reason, so every write traces to someone and why.
 
-**Opting in.** `Tenant.spec.standingGrants: false` refuses any grant to a person or group below that tenant,
-leaving `assume` as the only way in. Machine ServiceAccounts can be allowed by name. The default is `true`, so
+**Opting in.** `Tenant.spec.standingGrants: false` refuses any standing project role to a person or group below that
+tenant, leaving `assume` as the only way in. Machine ServiceAccounts can be allowed by name. The default is `true`, so
 nothing changes for an existing install.
 
 ### The KubeVela tenant and `vela-system`
@@ -404,10 +474,10 @@ nothing changes for an existing install.
 
 - KubeVela's admins are the members of the `vela-system` project. Being a KubeVela admin is being a
   member there; there is no separate admin list.
-- The `kubevela` tenant's ceiling is `everything`, and `vela-system` is granted it. Addons, which
-  render into `vela-system`, keep working with no exemption in the checker.
-- Definitions, packages and crates installed into `vela-system` are the hub-wide ones. Other tenants
-  reach them only through grants, which is what the hub default binding provides.
+- `vela-system` holds `vela:system`, which no Config can turn off. Addons, which render into `vela-system`,
+  keep working with no exemption in the checker.
+- Definitions, packages and crates installed into `vela-system` are the hub-wide ones, and their home is
+  `vela-system`. Other projects use them through grants, which is what the hub default binding provides.
 
 ### Crossing boundaries
 
@@ -417,10 +487,14 @@ second verb, `read`, beside `use`.
 
 | Boundary | Example | Needs |
 |---|---|---|
-| **Project to project** | an Application in `payments-api` reads a Config, a source or a component output from `payments-batch` | `read` on `projects/payments-batch`, in `payments-api` |
-| **Project to project, writing** | an Application in `payments-api` places resources in `payments-batch`'s hub namespace | `use` on `projects/payments-batch`, in `payments-api` |
-| **Env to env** | a component deployed to `dev` reads an object or output that lives in `prod` (a `ref-objects` component, a source, a `$(component.x)` read across targets) | `read` on `envs/<prod env>` (or `targets/<cluster>.<env>`), in the project |
+| **Project to project** | an Application in `payments-api` reads a Config, a source or a component output from `payments-batch` | `read` on `projects/payments-batch`, for `payments-api` |
+| **Project to project, writing** | an Application in `payments-api` places resources in `payments-batch`'s hub namespace | `use` on `projects/payments-batch`, for `payments-api` |
+| **Env to env** | a component deployed to `dev` reads an object or output that lives in `prod` (a `ref-objects` component, a source, a `$(component.x)` read across targets) | `read` on `envs/<prod env>` (or `targets/<cluster>.<env>`), for the project |
 | **Tenant to tenant** | either of the above where the two projects sit in different tenants | the grant above, and the ceilings of every tenant between each project and their nearest common ancestor include it |
+
+The controller writes each crossing twice: the `read` or `use` role for the checker, and the Kubernetes access it
+implies (a RoleBinding in `payments-batch` to `vela-project-reader` for `payments-api`'s ServiceAccount), so the API
+server enforces the same crossing on what KubeVela writes.
 
 Who may grant a crossing:
 
@@ -429,56 +503,52 @@ Who may grant a crossing:
 - Across tenants, an admin of their nearest common ancestor tenant, as a `crossings` entry on that ancestor's
   Tenant: payments to data, both under acme, is acme's call. Neither tenant can speak for the other, but their
   parent can.
-- Across organisations (top-level tenants with no common ancestor), only a hub admin (a member of
-  `vela-system`).
-
-The checker applies the crossing rules wherever KubeVela reads or writes outside the Application's own
-project and targets today: config reads (`vela/config`), sources, `ref-objects`, component reads, and
-topology into another namespace. Each of these is a place the tenancy fixes from the 1.12 release testing
-already had to close by hand; under this model they all ask the same question.
+- Across organisations (top-level tenants with no common ancestor), only a hub admin, on the `kubevela` tenant.
 
 ### Where it is checked
 
-| Check | Today | With this KEP |
-|---|---|---|
-| Application admission | restrictions, the `get` gate | `use` on every definition, package, crate and target the Application names, for its writer |
-| Render | restrictions, restricted package functions | `use` on each package function as it is called, for the project |
-| Dispatch | nothing (or spoke RBAC with authentication on) | `use` on each resource's target, at apply time, for the project |
-| Session start | nothing | `assume` on the role, and its conditions |
-| Addon / crate enable | nothing | `use` on the crate |
-| VelaUX and CLI listing | VelaUX's own permissions | SelfSubjectRulesReview: show what you may use; keep `get` for viewing a schema |
+| Check | Today | With this KEP | Subject |
+|---|---|---|---|
+| Application admission | restrictions, the `get` gate | `use` on every definition, crate and target the Application names | the project |
+| Definition admission | nothing | `use` on every package, function and parent definition it names | its home |
+| Render | restrictions, restricted package functions | `use` on each function as it is called | the definition's home |
+| Hub writes | the 1.12 call-site checks | the API server, as the project | the project |
+| Dispatch | nothing (or spoke RBAC with authentication on) | the hub API server on the cluster proxy, the spoke's on the namespace | the project |
+| Session start | nothing | `assume` on the role, and its conditions | the person |
+| Addon / crate enable | nothing | `use` on the crate | the project it installs into |
+| VelaUX and CLI listing | VelaUX's own permissions | SelfSubjectRulesReview for the person's projects; keep `get` for viewing a schema | the person, then the project |
 
-All of them call one function in `pkg/access`, which asks one of two deciders, chosen by
-`--access-authorizer`:
+The checks the API servers do not make go through one function in `pkg/access`, which asks one of two deciders,
+chosen by `--access-authorizer`:
 
 | Decider | How | For |
 |---|---|---|
 | `local` (default) | RBAC evaluated in process, from informers on ClusterRoles, ClusterRoleBindings and the RoleBindings in project namespaces; rules matched with `k8s.io/component-helpers/auth/rbac/validation.Covers`, the API server's own rule comparison | every hub whose `use` grants are RBAC |
 | `api-server` | a SubjectAccessReview per check, cached briefly on subject and request | hubs that grant or deny through an authorization webhook |
 
-An Application names a dozen or so things, its render calls functions and its dispatch names targets, all
-again on every reconcile. A review per check is an API call per item per reconcile, across every Application
-on the hub. The local decider resolves a subject's rules in a project once (the bindings naming the user, one
-of its groups or the project's group, and their roles' rules), and every check after that is a lookup, so the
-cost follows the bindings, not the Applications. Aggregated ClusterRoles need nothing extra: the API server
-writes the aggregated rules into the role, and the informer sees them.
+An Application names a dozen or so things, and its render calls functions, all again on every reconcile. A review
+per check is an API call per item per reconcile, across every Application on the hub. The local decider resolves a
+project's rules once (the bindings naming its ServiceAccount or one of its tenant groups, and their roles' rules),
+and every check after that is a lookup, so the cost follows the bindings, not the Applications. Aggregated
+ClusterRoles need nothing extra: the API server writes the aggregated rules into the role, and the informer sees
+them.
 
 The local decider sees RBAC only. `kubectl auth can-i` and `vela access can-i` always ask the API server, and
-`vela access why` asks both and says when they disagree.
-
-The decision is logged with the role that allowed it, so "why could they use this" has an answer.
+`vela access why` asks both and says when they disagree. Every decision is logged with the role that allowed it,
+so "why could they use this" has an answer.
 
 ### Modes
 
 | `--access-mode` | Behaviour |
 |---|---|
-| `off` (default) | Nothing checked. Today. |
-| `audit` | Checked and logged; Applications get a warning naming what would be refused. |
-| `enforce` | Refused. |
+| `off` (default) | Nothing checked, and nothing impersonated. Today. |
+| `audit` | Checked and logged; Applications get a warning naming what would be refused. Writes and dispatch still run as the controller. |
+| `enforce` | Refused, and writes and dispatch run as the project. |
 
-With the default install binding `vela:bundle:everything` to `system:authenticated`, even `enforce`
-changes nothing until a platform team removes that binding. Tightening is a change to bindings,
-never to definitions.
+With the default `defaultGrant`, `vela:all`, bound to `system:authenticated`, even `enforce` changes nothing until a
+platform team changes it. `vela:all` is one wildcard rule, so the binding every authenticated request passes through
+costs one rule, not one per thing. Tightening is a change to the `access-roles` Config and to Tenants, never to
+definitions.
 
 ### First phase: access rules (1.12.1)
 
@@ -547,7 +617,7 @@ exists:
 | `namespaces` (labels, globs) | a selector grant over projects (see Migration) |
 | `namespace-access` `readableFrom` / `writableFrom` | `read` / `use` on `projects/<target>`, in the reaching project |
 | `cluster-scoped-access` `write` / `read` | `use` / `read` on the cluster-scoped kind, on the hub target |
-| `namespace-sharing` `readableBy` / `writableBy` | `reads` / `uses` on each reaching project in their Tenant, or `crossings` on their common ancestor; the sharing project's admin no longer decides it alone (open question 12) |
+| `namespace-sharing` `readableBy` / `writableBy` | `reads` / `uses` on each reaching project in their Tenant, or `crossings` on their common ancestor; the sharing project's admin no longer decides it alone (open question 11) |
 | `template-capabilities` | `use` on the package functions (`vela/kube` `#Get`, `#List`; `vela/velaconfig` `#Read`) and on the trait's privileged verbs |
 
 `vela access migrate` turns each rule into those grants. Until then the checker reads the Configs as one more source of
@@ -559,43 +629,84 @@ grants, so nothing a rule allows is lost when `pkg/access` arrives.
 |---|---|
 | `restrictions.namespaces` / `namespaceSelector` | a grant to the projects concerned; the field stays and is checked as well, deprecated later |
 | `ValidateDefinitionPermissions` gate | removed; `use` replaces the `get` check, so seeing and using come apart |
-| KEP-2.29 `requireRoles`, `requireGrant` | not built: `requireGrant` is this KEP for every definition; `requireRoles` is a bundle |
-| KEP-2.25 restricted packages | `use` on `packages/functions` |
-| KEP-2.36 project and tenant target lists | grants of target and cluster roles |
-| `vela auth grant-privileges` for clusters | grants of cluster roles, checked on the hub; spoke RBAC stays as an optional second check |
+| KEP-2.29 `requireRoles`, `requireGrant` | not built: `requireGrant` is this KEP for every definition; `requireRoles` is a labelled level |
+| KEP-2.25 restricted packages | `use` on `packages/functions`, for the definition's home |
+| KEP-2.36 target checks in `pkg/project` | target grants, enforced by the cluster proxy and spoke bindings |
+| `vela auth grant-privileges` for clusters | members' bindings on their projects' targets, written and kept by the controller |
+| Requester impersonation with authentication on | acting as the project; the requester is stamped for audit |
 | `vela auth` | `vela access` (below) |
-| VelaUX permissions | VelaUX roles map onto project membership and bundles; VelaUX asks the API server, not its datastore |
+| VelaUX permissions | VelaUX roles map onto project roles; VelaUX asks the API server, not its datastore |
 
-### The CLI: `vela access` replaces `vela auth`
+### The CLI
+
+The CLI today reads with whatever the person's kubeconfig allows. `vela ls -A`, `vela def list`, `vela status`,
+`vela logs`, `vela exec` and `vela port-forward` either see everything the person's raw RBAC reaches, or fail
+on a spoke until `vela auth grant-privileges` writes that person in by hand. Neither follows the abstraction:
+the person is a member of projects, and what they should see is their projects, what those projects may use,
+and where those projects deploy.
+
+**People reach their projects' targets as themselves.** A person's role is to a project, and a project includes
+its targets, so the Tenant controller carries members' roles down to the targets as it does the project's own
+grants:
+
+| Member role | On the hub | On each of the project's targets |
+|---|---|---|
+| `viewer` | `get` on `clustergateways/proxy` for the target's clusters | a RoleBinding in the env namespace to `vela-target-viewer`: read workloads, events and logs |
+| `developer`, `admin` | the same | `vela-target-developer`: the above, plus `exec` and `port-forward` |
+
+`vela logs`, `vela exec`, `vela port-forward` and `vela status --tree` then work for members, on their projects'
+targets and nowhere else, with no hand-written spoke RBAC, and so does `kubectl` pointed through the gateway. These
+are reads and debugging rights, never writes: a person changes what runs only by writing the Application, which
+KubeVela applies as the project. Under `standingGrants: false` the same bindings go to the role's ServiceAccount.
+
+**Commands show the abstraction.** The CLI has a current project (`vela project use`, replacing `vela env`), and
+the commands that list or render follow it:
+
+| Command | Shows |
+|---|---|
+| `vela ls`, `vela status` | Applications in the projects the person is a member of; `-A` means all of those, not all namespaces |
+| `vela def list`, `vela components`, `vela traits` | what the current project may use; `--all` adds the rest, marked as not granted, with the grant that would allow it |
+| `vela show <definition>` | the schema, as today (`get`), with whether the current project may use it |
+| `vela dry-run`, `vela def render` | a render checked as the current project, and as each definition's home for its calls |
+
+**Rendering is the one gap.** A local render calls provider functions with the person's own credentials, which is
+neither the project nor the definition's home, and the person cannot impersonate either. So a local render runs with
+provider functions that reach the cluster switched off, as admission already does, and says so; `--server` asks the
+controller for a dry run as the project, the same render a reconcile would make. Whether the server dry run is the
+default is open question 7.
+
+Plain RBAC still applies underneath. A person who holds raw `get` on every namespace still has it, through
+`kubectl` or anything else; the CLI stops being the thing that hands it out, and `vela access list` shows it.
+
+### `vela access` replaces `vela auth`
 
 `vela auth` is small and maps across one for one:
 
 | `vela auth` today | Does | Becomes |
 |---|---|---|
 | `gen-kubeconfig` | issues a kubeconfig for a user or service account | `vela access kubeconfig`, same behaviour |
-| `list-privileges` | lists the Kubernetes RBAC a subject holds, per cluster | `vela access list`: tenant, project, `use` and `read` grants by level, with spoke RBAC as its own section |
-| `grant-privileges` | writes ClusterRoleBindings and RoleBindings into spokes | `vela access grant`: writes project, tenant or person grants on the hub, inside the ceilings; the old behaviour stays as `--spoke-rbac` |
+| `list-privileges` | lists the Kubernetes RBAC a subject holds, per cluster | `vela access list`: a person's project roles and what they reach, or a project's grants, by tier, with spoke bindings as their own section |
+| `grant-privileges` | writes ClusterRoleBindings and RoleBindings into spokes | membership of a project, written on the Tenant; the old behaviour stays as `vela access grant --spoke-rbac` |
 
 ```
 vela access
-  can-i <verb> <thing> [--as alice] [--project payments-api]   yes or no, exit code 0 or 1
-  why   <verb> <thing> --as alice --project payments-api       the binding and role that decided it
-  list  [--user|--group|--serviceaccount] [--project]          everything a subject holds
-  list  --wildcards                                            every subject holding use through a wildcard rule
-  grant <role|level|target> --to project/payments-api          checked against the ceilings; a refusal names why
-  revoke ...
-  roles [--module aws | --package kube]                        the level roles there are to grant
-  bundle create <name> --selector ...                          an aggregated role across kinds
-  kubeconfig ...                                               moved from vela auth
-  migrate [--dry-run]                                          see Migration
-  assume <role> [--for 30m] [--reason ...]                     open a session (Assumed roles)
-  token  <role>                                                the exec credential plugin behind kubeconfig --role
-  sessions [--role] [--user]                                   open sessions; sessions end <name> revokes one
-vela project ...   vela tenant ...                             structure, from KEP-2.36
+  can-i <verb> <thing> [--project p | --as alice]               yes or no, exit code 0 or 1
+  why   <verb> <thing>  --project p                             the binding and role that decided it
+  list  [--project p | --user | --group | --serviceaccount]     what a project or a person holds
+  list  --wildcards                                             every subject holding use through a wildcard rule
+  roles [--module aws | --package vela/kube | --cluster-label team=payments]
+                                                                the generated roles there are to grant
+  kubeconfig ...                                                moved from vela auth
+  migrate [--dry-run]                                           see Migration
+  assume <role> [--for 30m] [--reason ...]                      open a session (Assumed roles)
+  token  <role>                                                 the exec credential plugin behind kubeconfig --role
+  sessions [--role] [--user]                                    open sessions; sessions end <name> revokes one
+vela tenant ...   vela project ...                              structure, from KEP-2.36; grants are written there
 ```
 
-Everything takes `--json` and exits non-zero on a refusal, so CI and GitOps checks can call `can-i`
-directly. `vela env` goes the same way, as an alias for `vela project use` (KEP-2.36).
+Grants are written on the Tenant, by `vela tenant` or GitOps, so `vela access` has no `grant` of its own beyond the
+`--spoke-rbac` compatibility path. Everything takes `--json` and exits non-zero on a refusal, so CI and GitOps
+checks can call `can-i` directly.
 
 **Deprecation over three releases.**
 
@@ -605,9 +716,9 @@ directly. `vela env` goes the same way, as an alias for `vela project use` (KEP-
 2. `vela auth` is hidden from help, still works.
 3. Removed.
 
-`grant-privileges` writes Kubernetes RBAC into spokes; `vela access grant` writes `use` grants on the hub.
-Pointing one at the other quietly would change what an existing script does, so the alias maps onto
-`vela access grant --spoke-rbac`, the same behaviour, and the deprecation line points at the hub grant.
+`grant-privileges` writes Kubernetes RBAC into spokes for one person. Pointing it quietly at project membership
+would change what an existing script does, so its alias is `vela access grant --spoke-rbac`, the same behaviour,
+and the deprecation line points at project membership.
 
 ### Migration
 
@@ -617,22 +728,24 @@ of it carries over one for one.
 | Today | Becomes | Notes |
 |---|---|---|
 | `restrictions.namespaces` on a definition | a grant to each named project | Direct. |
-| `restrictions.namespaceSelector` | a selector grant: `vela-access` keeps the RoleBinding in every project whose namespace matches | A RoleBinding is fixed and a selector is not, so the controller keeps them in step. Useful beyond migration. |
-| `ValidateDefinitionPermissions` gate | the default `everything` grant to `system:authenticated` | The gate is off by default, so this is exact parity. Turning each `get` holder into a `use` grant would over-grant: nearly everyone has `get` through view roles. |
-| Requester annotations (`app.oam.dev/username`, `app.oam.dev/group`) | the writer stamp | Same idea; kept, and owned by the webhook. |
+| `restrictions.namespaceSelector` | a selector grant: the Tenant controller keeps the RoleBinding in every project whose namespace matches | A RoleBinding is fixed and a selector is not, so the controller keeps them in step. |
+| `ValidateDefinitionPermissions` gate | `defaultGrant: vela:all` | The gate is off by default, so this is exact parity. Turning each `get` holder into a `use` grant would over-grant: nearly everyone has `get` through view roles. |
+| Requester annotations (`app.oam.dev/username`, `app.oam.dev/group`) | the writer stamp | Kept, owned by the webhook, and used for audit only. |
 | Cross-namespace rules written into the code (config reads, Applications reading `vela-system`) | default `read` grants, such as every project reading `vela-system` | Rules nobody could see become grants anyone can. |
-| Access rules (`namespace-access`, `cluster-scoped-access`, `template-capabilities` Configs) | selector grants of `read` and `use`, as in First phase | One for one; the Configs are read as grants until migrated. |
+| Access rules (`namespace-access`, `cluster-scoped-access`, `template-capabilities` Configs) | grants on the Tenants, as in First phase | One for one; the Configs are read as grants until migrated. |
 | VelaUX project members and roles | Tenant members (KEP-2.36) | A VelaUX project becomes a Tenant. |
 | VelaUX envs | projects of that Tenant, on the env's existing namespace | Nothing moves (KEP-2.36, VelaUX). |
 | VelaUX targets | project targets | The same pair of cluster and namespace. |
 | VelaUX platform-wide roles | membership of `vela-system` | |
-| Authentication off ("deploy anywhere") | `everything` includes every target | Parity until someone tightens it. |
+| Authentication off ("deploy anywhere") | `vela:all` includes every target | Parity until someone tightens it. |
 
 **What does not carry over cleanly.**
 
 - **Spoke privileges from `vela auth grant-privileges`.** They can be read back, but they are cluster-wide on
-  the spoke and belong to no project, so migration cannot know which project to grant them in. They stay
-  where they are as the optional second check on the spoke; migration reports them and writes no hub grant.
+  the spoke and belong to no project, so migration cannot know which project they stand for. They stay
+  where they are; migration reports them, and the person's project memberships replace them over time.
+- **Grants to a person.** There is nowhere for them to go: capability belongs to projects. Migration reports each,
+  with the project it would have to be granted to.
 - **VelaUX custom permission patterns.** Most govern VelaUX's own API, which is plain RBAC on Applications,
   not `use`. Those map onto Kubernetes roles; anything else is reported, never guessed.
 
@@ -641,7 +754,7 @@ Not migrated: quotas stay as they are, and KEP-2.25's restricted packages and KE
 **Running it.**
 
 1. `vela access migrate --dry-run` reads the definitions, the VelaUX datastore and the spoke privileges, and
-   writes Tenants, Projects and grants as manifests, with a report of what it could not map and of every
+   writes Tenants and the `access-roles` Config as manifests, with a report of what it could not map and of every
    subject that holds `use` through a wildcard.
 2. Apply them and run `--access-mode=audit`: the old checks and the new both run, and every disagreement is
    logged.
@@ -652,29 +765,39 @@ that want to tighten.
 
 ## Examples
 
-**Only the data team may use `aws-rds`.** Label the definition `access.oam.dev/privileged: "true"` so it
-leaves `standard`, then grant it to the team's project:
+**Only the data team may use `aws-rds`.** Add it to the privileged list in the `access-roles` Config, so it leaves
+`standard`, then grant it to the data team's project on its Tenant:
 
 ```yaml
-spec:            # Project data-platform
-  grants:
-    - clusterRole: vela:use:componentdefinition:aws-rds
+spec:              # Tenant data
+  projects:
+    - name: data-platform
+      grants: [vela:definitions:components:aws-rds]
 ```
 
 ```
-$ kubectl auth can-i use componentdefinitions/aws-rds -n payments-api --as alice
-no
-$ kubectl auth can-i use componentdefinitions/aws-rds -n data-platform --as dana
+$ vela access can-i use componentdefinitions/aws-rds --project payments-api
+no: not in vela:definitions:standard (privileged); granted to data/data-platform
+$ kubectl auth can-i use componentdefinitions/aws-rds -n data-platform --as system:serviceaccount:data-platform:vela-project
 yes
 ```
 
-**A GitOps service account that installs one crate.**
+**A project that may run `k8s-objects` without the `kube` package.** The definition lives in `vela-system`, so its
+`vela/kube` calls are checked as `vela-system`. The project is granted the definition alone:
 
 ```yaml
-kind: RoleBinding
-metadata: {name: flux-observability, namespace: vela-system}
-roleRef: {kind: ClusterRole, name: vela:use:crate:observability}
-subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
+grants: [vela:definitions:components:k8s-objects]
+```
+
+**A GitOps service account that installs one crate.** Flux is a member of the project the crate installs into, and
+that project is granted the crate:
+
+```yaml
+spec:              # Tenant platform
+  projects:
+    - name: observability
+      members: [{subject: {kind: ServiceAccount, namespace: flux-system, name: flux}, role: developer}]
+      grants: [vela:crates:observability]
 ```
 
 ## Progress / Milestones
@@ -682,55 +805,53 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 | # | Step | Size |
 |---|---|---|
 | 0 | First phase: the three access-rule ConfigTemplates, the shared namespace cache, rules consulted where a `--legacy-*` flag is checked; 1.12.1 | M |
-| 1 | `pkg/access`: the local RBAC decider and the SubjectAccessReview one, decision log; writer stamp on Application | M |
-| 2 | `vela-access` controller: roles per definition, package, crate, cluster | M |
-| 3 | Shipped bundles, `privileged` labels on the shipped definitions and packages | S |
-| 4 | Admission and render checks, `--access-mode` | M |
-| 5 | Dispatch check on targets (with KEP-2.36) | M |
-| 6 | Tenant ceiling and project grants (with KEP-2.36) | M |
-| 7 | `vela access` CLI: `can-i`, `why`, `list`, `grant`, bundle helpers; `vela auth` deprecated onto it | M |
+| 1 | `pkg/access`: the local RBAC decider and the SubjectAccessReview one, decision log; the writer stamp for audit | M |
+| 2 | `vela-access`: the three tiers of roles, the `access-roles` Config, `privileged` from the Config and the shipped list | M |
+| 3 | Tenant controller (with KEP-2.36): project ServiceAccounts, people's roles, grants, tenant groups, crossings, the ceiling check | M |
+| 4 | Admission and render checks: the project for Applications, the home for definitions and their calls; `--access-mode` | M |
+| 5 | Acting as the project: impersonated hub writes, dispatch through cluster-gateway, the cluster proxy and spoke bindings | L |
+| 6 | The CLI: members' target bindings, the current project, listings and renders that follow it, `--server` dry run | M |
+| 7 | `vela access`: `can-i`, `why`, `list`, `roles`; `vela auth` deprecated onto it | M |
 | 8 | `vela access migrate`, with the dry-run report | M |
-| 9 | VelaUX on SelfSubjectRulesReview; its roles onto bundles | L |
-| 10 | Assumed roles: `AccessRole`, `AccessSession`, `vela-access-sessions` and its admission policy, bound tokens, the exec plugin, `standingGrants`, approvals | L |
+| 9 | VelaUX on SelfSubjectRulesReview; its roles onto project roles | L |
+| 10 | Assumed roles: `AccessRole`, `AccessSession`, `vela-access-sessions` and its admission policy, bound tokens, the exec plugin, `standingGrants`, hub roles, approvals | L |
 | 11 | Docs: securing KubeVela for many teams | M |
 
 ## Open questions
 
-1. **Roles per thing, or bundles with resource names.** One ClusterRole per thing scales to a few
-   thousand objects comfortably, and lets aggregation do the bundling. The alternative is no per-thing roles:
-   `AccessBundle` resolves its selector and writes the resource names straight into one role. Fewer
-   objects, but every bundle must be rewritten when a thing is installed. Per-thing roles are proposed.
-2. **Who is the subject for a controller's write.** When VelaUX, a workflow step or the addon installer
-   writes an Application, is the subject the human behind it (impersonated) or the service account? VelaUX
-   impersonates today; the addon installer does not.
-3. **Re-checking existing Applications.** Proposed in [Who is asking](#who-is-asking): reconciles check the
-   writer and the project, so a grant removed from both fails the next reconcile, and a session ending fails nothing.
-   Open: should a removal hold for a grace period, with a warning condition, before it fails?
-4. **Envs as roles before they exist.** A target role is written when a grant names it. Should `vela-access`
+1. **Tenant groups beside an impersonated ServiceAccount.** Acting as the project with `vela:tenant:*` groups added
+   needs the API server to accept extra groups on an impersonated ServiceAccount, through cluster-gateway as well.
+   Untested. If it refuses, tenant-wide grants go back to a RoleBinding per project.
+2. **Re-checking existing Applications.** Reconciles check the project, so a grant removed from a project fails its
+   next reconcile. Should a removal hold for a grace period, with a warning condition, before it fails?
+3. **Envs as roles before they exist.** A target role is written when a Tenant names it. Should `vela-access`
    instead discover envs from the spokes?
+4. **Exceptions.** RBAC cannot deny, so "a module except one definition" relies on the exception being
+   labelled privileged. Is that enough, or do we need a deny list on the tenant, checked after the
+   decider?
 5. **Which reads cross an env.** A component output read across targets is plainly a crossing. Is a Config
    distributed to every target one? Is a workflow step on the hub reading a spoke's status one?
-6. **Exceptions.** RBAC cannot deny, so "a module except one definition" relies on the exception being
-   labelled privileged. Is that enough, or do we need a deny list on the tenant, checked after the
-   SubjectAccessReview?
-7. **Session length floor.** TokenRequest will not mint a token shorter than 10 minutes. Is that short enough
+6. **Catalog homes other than `vela-system`.** Definitions resolve from the Application's namespace, then
+   `vela-system`. A catalog project with narrower grants than `vela-system` needs definitions to resolve from a
+   project granted to the consumer. Worth it, or is `vela-system` the only hub catalog?
+7. **The server dry run as the CLI's default.** `vela dry-run --server` renders as the project, as a reconcile would.
+   Should it be the default when the CLI can reach a hub, with the local render for offline work?
+8. **A group of its own for the checks.** Asking for `use` in a group nobody holds wildcards on today
+   (`access.oam.dev`, resource `componentdefinitions`) would leave existing wildcard roles out, `cluster-admin`
+   aside, at the cost of longer names: `kubectl auth can-i use componentdefinitions.access.oam.dev/aws-rds`.
+   Reporting wildcard holders is proposed; the separate group is the stricter option.
+9. **Session length floor.** TokenRequest will not mint a token shorter than 10 minutes. Is that short enough
    for break-glass, or does revocation by deleting the session cover the gap?
-8. **Approvals in scope.** `requireApproval` needs somewhere to ask and answer (CLI, VelaUX, a chat hook).
-   Ship it in the first phase, or ship `requireReason` alone and add approvals later?
-9. **One role per project member role, or free-form.** Should each project get `admin`, `developer` and
-   `viewer` roles written from KEP-2.36's member roles, with `AccessRole` only for extras, or are all roles
-   written by hand?
-10. **A group of its own for the checks.** Asking for `use` in a group nobody holds wildcards on today
-    (`access.oam.dev`, resource `componentdefinitions`) would leave existing wildcard roles out, `cluster-admin`
-    aside, at the cost of longer names: `kubectl auth can-i use componentdefinitions.access.oam.dev/aws-rds`.
-    Reporting wildcard holders is proposed; the separate group is the stricter option.
-11. **Hub-role writes after the session.** Proposed: the project's group alone answers once the session ends,
-    and the Application stops being kept in step until someone grants or rewrites. The alternative is to keep
-    the role's grants on that Application for good, which leaves standing privilege behind every incident.
-    Should a project role be able to opt into the same rule (`spec.afterSession: project`)?
-12. **A project opening itself.** The first phase lets a namespace share itself (`namespace-sharing`). On the
+10. **Approvals in scope.** `requireApproval` needs somewhere to ask and answer (CLI, VelaUX, a chat hook).
+    Ship it in the first phase, or ship `requireReason` alone and add approvals later?
+11. **A project opening itself.** The first phase lets a namespace share itself (`namespace-sharing`). On the
     Tenant, crossings are the tenant admin's call. Should a project admin keep a way to offer `read` into their own
     project, inside the tenant's ceiling, or is the tenant admin the only one who opens a project?
 
-Settled: `vela-system` is a project in the `kubevela` tenant, with `everything`; its members are the
-KubeVela admins.
+Settled:
+
+- `vela-system` is a project in the `kubevela` tenant, holding `vela:system`; its members are the KubeVela admins.
+- People hold roles in projects; projects hold grants; KubeVela acts as the project. Nobody holds a capability of
+  their own, and the writer stamp is for audit.
+- A definition's calls are checked as its home, each level of an `extends` chain as its own.
+- Hub-role grants count only while the session that wrote the Application is open.
