@@ -450,6 +450,56 @@ With the default install binding `vela:bundle:everything` to `system:authenticat
 changes nothing until a platform team removes that binding. Tightening is a change to bindings,
 never to definitions.
 
+### First phase: access rules (1.12.1)
+
+1.12 confined renders and dispatch to the Application's namespace. Loosening that takes either an annotation on each
+Namespace or a cluster-wide `--legacy-*` flag. The first phase of this KEP fills the gap before projects, tenants and
+`pkg/access` exist: an admin writes rules once, in vela-system, and they apply to every namespace they match.
+
+Three system ConfigTemplates (`scope: system`, `sensitive: false`), shipped in the chart. Only Configs in vela-system
+count.
+
+| Template | Grants, to the matched namespaces | Covers today |
+|---|---|---|
+| `namespace-access` | reads and writes into other namespaces: `readableFrom`, `writableFrom`, each with `except` kinds; Secrets still need their own grant | `--legacy-cross-namespace-reads`, `--legacy-cross-namespace-writes`; the `definition.oam.dev/readable-*` and `writable-*` annotations |
+| `cluster-scoped-access` | cluster-scoped kinds to `write` and `read`; `refObjects` for ref-objects components naming cluster-scoped kinds | `--legacy-cluster-scoped-writes`, `--legacy-cluster-scoped-reads`, `--legacy-ref-objects-cluster-scoped`; the `app.oam.dev/allowed-cluster-scoped-types` annotation |
+| `template-capabilities` | what templates rendering for them may call: `kube #Get/#List` and `velaconfig #Read` in component, trait and policy templates; privileged verbs in the service-account trait's Role | `--legacy-workload-read-providers`, `--legacy-service-account-role-verbs` |
+
+```yaml
+rules:                    # Config of cluster-scoped-access, in vela-system
+  - name: crossplane-tenants
+    namespaces:
+      matchLabels: {platform.example.com/crossplane: "true"}
+      names: ["team-*"]   # globs; a bare * is refused
+    write: [ClusterRole.v1.rbac.authorization.k8s.io, "*.aws.upbound.io"]
+    read: [Namespace.v1]
+    report: true          # optional: log, Event and metric on each use
+    expires: "2027-03-01" # optional
+```
+
+- **Rules only grant.** A rule, a Namespace annotation or the flag can each allow; nothing takes a grant away.
+- **A Config that does not parse grants nothing**, with a Warning Event on it. An expired rule is ignored the same way.
+- **A name glob grants whoever can create a matching namespace.** Where tenants create their own namespaces,
+  match on labels set by whatever provisions them.
+- **Cost.** Rules are matched when a namespace's cache entry is built (labels and annotations, 10s, shared by the
+  render and dispatch checks), never per check; a Config change is re-evaluated from the cache without a refetch.
+- **Stays a flag:** `namespaced-packages`, `package-provider-insecure-tls`, `revision-writes`,
+  `platform-policy-helm`, `flux-tree-labels`, `pinned-revision-owner`, `workflow-context-reference`,
+  `terraform-shared-cache`: cluster-wide by nature, or compatibility only.
+
+A namespace is a project here, so each rule is already a grant in this KEP's terms, written before the API to hold it
+exists:
+
+| Rule | Becomes |
+|---|---|
+| `namespaces` (labels, globs) | a selector grant over projects (see Migration) |
+| `namespace-access` `readableFrom` / `writableFrom` | `read` / `use` on `projects/<target>`, in the reaching project |
+| `cluster-scoped-access` `write` / `read` | `use` / `read` on the cluster-scoped kind, on the hub target |
+| `template-capabilities` | `use` on the package functions (`vela/kube` `#Get`, `#List`; `vela/velaconfig` `#Read`) and on the trait's privileged verbs |
+
+`vela access migrate` turns each rule into those grants. Until then the checker reads the Configs as one more source of
+grants, so nothing a rule allows is lost when `pkg/access` arrives.
+
 ### What it replaces
 
 | Existing | Becomes |
@@ -518,6 +568,7 @@ of it carries over one for one.
 | `ValidateDefinitionPermissions` gate | the default `everything` grant to `system:authenticated` | The gate is off by default, so this is exact parity. Turning each `get` holder into a `use` grant would over-grant: nearly everyone has `get` through view roles. |
 | Requester annotations (`app.oam.dev/username`, `app.oam.dev/group`) | the writer stamp | Same idea; kept, and owned by the webhook. |
 | Cross-namespace rules written into the code (config reads, Applications reading `vela-system`) | default `read` grants, such as every project reading `vela-system` | Rules nobody could see become grants anyone can. |
+| Access rules (`namespace-access`, `cluster-scoped-access`, `template-capabilities` Configs) | selector grants of `read` and `use`, as in First phase | One for one; the Configs are read as grants until migrated. |
 | VelaUX project members and roles | Project members (KEP-2.36) | VelaUX projects already carry a namespace. |
 | VelaUX targets | Project targets | The same pair of cluster and namespace. |
 | VelaUX platform-wide roles | membership of `vela-system` | |
@@ -580,6 +631,7 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 
 | # | Step | Size |
 |---|---|---|
+| 0 | First phase: the three access-rule ConfigTemplates, the shared namespace cache, rules consulted where a `--legacy-*` flag is checked; 1.12.1 | M |
 | 1 | `pkg/access`: the local RBAC decider and the SubjectAccessReview one, decision log; writer stamp on Application | M |
 | 2 | `vela-access` controller: roles per definition, package, crate, cluster | M |
 | 3 | Shipped bundles, `privileged` labels on the shipped definitions and packages | S |
