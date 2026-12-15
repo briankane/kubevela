@@ -1,15 +1,15 @@
 > ⚠️ **Early concept draft.** This KEP is an early-stage exploration. It is **incomplete and may be inaccurate**, its direction is unsettled, and it should not be relied upon for implementation or as a description of committed behaviour. Expect substantial change.
 
-# KEP-2.36: Projects, Tenants and Targets in KubeVela
+# KEP-2.36: Tenants, Projects and Targets in KubeVela
 
 **Status:** Drafting
 **Parent:** [vNext Roadmap](../README.md)
 
 Projects exist today, but only in VelaUX's database. KubeVela itself has no idea who owns an
 Application or where it is allowed to deploy, so any Application can place itself on any
-cluster the controller can reach. This KEP moves the project into KubeVela as an API, adds
-the tenant above it, renames what we deploy to as **cluster**, **env** and **target**, and
-lets a tenant or project be held to the targets it was granted.
+cluster the controller can reach. This KEP adds the tenant as a KubeVela API, with its projects
+as namespaces it creates, renames what we deploy to as **cluster**, **env** and **target**, and
+lets a tenant and its projects be held to the targets they were granted.
 
 ## Background
 
@@ -44,15 +44,18 @@ lets a tenant or project be held to the targets it was granted.
 
 **Goals**
 
-- Project and Tenant as KubeVela APIs, usable from `kubectl`, GitOps, the CLI and VelaUX alike.
+- Tenant as a KubeVela API, usable from `kubectl`, GitOps, the CLI and VelaUX alike, and the one
+  place a tenant's structure is written: its projects, their members and their targets.
+- A project is a hub namespace the tenant creates, carrying as little of its own as possible.
 - One vocabulary: **cluster** is a cluster, **env** is a namespace on a cluster, **target** is the pair.
-- A tenant is granted targets; a project takes a subset of its tenant's; an Application may only
-  place resources on its project's targets. Checked at admission and enforced at dispatch.
+- A tenant is granted targets; its projects take a subset; an Application may only place resources
+  on its project's targets. Checked at admission and enforced at dispatch.
 - No change for installs that do not opt in.
 
 **Non-Goals**
 
-- Who may use which definitions. That is KEP-2.29; a project is where its grants would attach.
+- Who may use which definitions, packages and crates, and crossings between projects. That is KEP-2.37,
+  which adds its grants to the same Tenant.
 - Quotas and resource limits on a project. Possible later on the same object.
 - Replacing Kubernetes RBAC. Members map to RoleBindings; RBAC stays the authority on the hub.
 
@@ -64,51 +67,22 @@ lets a tenant or project be held to the targets it was granted.
 Tenant "acme"                           (top level: the organisation)   ceiling: clusters org=acme
   │
   ├── Tenant "payments"   parent: acme   ceiling: clusters prod-eu, prod-us, dev; envs payments-*
-  │     │
-  │     ├── Project "payments-api"  ── hub namespace payments-api
+  │     ├── project payments-api    ── hub namespace payments-api
   │     │       targets: dev/payments-api-dev, prod-eu/payments-api, prod-us/payments-api
-  │     │
-  │     └── Project "payments-batch" ── hub namespace payments-batch
+  │     └── project payments-batch  ── hub namespace payments-batch
   │             targets: dev/payments-batch-dev
   │
   └── Tenant "data"       parent: acme   ceiling: clusters team=data; envs data-*
+        └── project data            ── hub namespace data (one project, named after the tenant)
 ```
 
 | Term | Is | API |
 |---|---|---|
-| **Tenant** | An organisational group. Owns projects and child tenants, sets the ceiling on what they may target, names its admins. Tenants nest: an organisation is a top-level tenant, a division or team a tenant under it. | `Tenant`, cluster-scoped, new |
-| **Project** | One namespace on the hub, where its Applications live. Belongs to at most one tenant. | `Project`, cluster-scoped, new; its name is the namespace |
+| **Tenant** | An organisational group. Lists its projects, their members and targets, sets the ceiling on what they and its child tenants may target, names its admins. Tenants nest: an organisation is a top-level tenant, a division or team a tenant under it. | `Tenant`, cluster-scoped, new; the only new kind |
+| **Project** | One hub namespace, where its Applications live, created by its tenant. Belongs to exactly one tenant. | an entry in `Tenant.spec.projects`; the namespace carries one label |
 | **Cluster** | A joined cluster, `local` for the hub. | unchanged |
 | **Env** | A namespace on a cluster. | a name, not an object |
 | **Target** | A cluster and an env together: `prod-eu/payments-api`. | a pair in a grant, optionally a named `Target` (open question 2) |
-
-### Project
-
-```yaml
-apiVersion: core.oam.dev/v1alpha1
-kind: Project
-metadata:
-  name: payments-api            # the hub namespace; created if absent
-spec:
-  tenant: payments
-  description: Payments public API
-  members:
-    - subject: {kind: Group, name: payments-api-devs}
-      role: developer           # project-admin | developer | viewer
-  targets:
-    - cluster: dev
-      envs: [payments-api-dev]
-    - clusterSelector: {matchLabels: {region: eu, tier: prod}}
-      envs: [payments-api]
-```
-
-- The controller creates the namespace and a RoleBinding per member, from fixed ClusterRoles
-  shipped with the chart (`vela-project-admin`, `vela-project-developer`, `vela-project-viewer`).
-  Under a tenant with `standingGrants: false` (KEP-2.37, assumed roles), a member gets the right to
-  assume the project's role for a session instead of a standing RoleBinding to it.
-- `targets` lists what Applications in the namespace may place resources on. Clusters by name or
-  by label selector; envs by name or by prefix (`payments-*`).
-- `status` lists the targets as they resolve now (selectors evaluated against the current clusters).
 
 ### Tenant
 
@@ -121,16 +95,70 @@ spec:
   parent: acme                  # optional; omitted for a top-level tenant
   admins:
     - {kind: Group, name: payments-leads}
-  targets:
+  members:                      # members of every project below; each project may add its own
+    - {subject: {kind: Group, name: payments-oncall}, role: viewer}
+  targets:                      # the ceiling for its projects and child tenants
     - clusterSelector: {matchLabels: {team: payments}}
       envs: ["payments-*"]
     - cluster: dev
       envs: ["payments-*"]
+  projectNames: ["payments-*"]  # optional; names its projects may take
+  projects:
+    - name: payments-api        # the hub namespace
+      description: Payments public API
+      members:
+        - {subject: {kind: Group, name: payments-api-devs}, role: developer}
+      targets:
+        - cluster: dev
+          envs: [payments-api-dev]
+        - clusterSelector: {matchLabels: {region: eu, tier: prod}}
+          envs: [payments-api]
+    - name: payments-batch
+      targets:
+        - {cluster: dev, envs: [payments-batch-dev]}
+  deletionPolicy: Retain        # Retain (default) | Delete
+status:
+  projects:
+    - name: payments-api
+      namespace: Ready
+      targets: [dev/payments-api-dev, prod-eu/payments-api]   # selectors as they resolve now
 ```
 
-- A tenant's `targets` is a ceiling. A project in the tenant may only list targets inside it; a
-  project that asks for more is refused at admission, naming the target outside the ceiling.
-- A project without a tenant has no ceiling, only its own list.
+- **A tenant of one project needs no list.** With `projects` left out, the tenant has one project named after
+  itself, with the tenant's members and targets. That is the common case, and it is one short object.
+- **Members.** Each member gets a RoleBinding in the project namespace to one of the ClusterRoles shipped with the
+  chart (`vela-project-admin`, `vela-project-developer`, `vela-project-viewer`). Tenant-level members get it in
+  every project of the tenant. Under `standingGrants: false` (KEP-2.37, assumed roles), a member gets the right to
+  assume the project's role for a session instead.
+- **Targets.** A project's `targets` list what Applications in its namespace may place resources on. Clusters by
+  name or by label selector; envs by name or by prefix (`payments-*`). A tenant's `targets` is a ceiling: a project
+  or child tenant asking for more is refused at admission, naming the target outside it.
+- **Project admins add, not edit.** RBAC is per object, so editing the Tenant is the tenant admin's right. A
+  project admin adds members of their own as RoleBindings in the project namespace, to the shipped roles; those
+  bindings are held inside the tenant's ceiling at admission (KEP-2.37), and `status` lists them beside the
+  Tenant's own.
+
+### Project namespaces
+
+The Tenant controller creates each project's namespace and keeps it. The namespace carries one label and nothing
+else of KubeVela's:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: payments-api
+  labels:
+    tenant.oam.dev/name: payments
+```
+
+| Rule | Means |
+|---|---|
+| **Created, not claimed** | A tenant admin can create projects under names nobody holds yet, inside `projectNames`. Bringing an existing namespace into a tenant needs a hub admin, since it hands the tenant's admins whatever runs there already; `vela tenant adopt` and the VelaUX migration do it. |
+| **The label is the controller's** | Admission refuses adding, changing or removing `tenant.oam.dev/name` by anyone but the Tenant controller, and the controller puts it back if it drifts. Without the label a namespace is not a project, so removing it would leave the tenant's ceiling. |
+| **Projects need no namespace rights** | Tenant admins edit their Tenant; they never hold `create namespaces`. The controller does, and the admission check stays on Tenants, off the core Namespace path except for the one label. |
+| **Removing a project keeps its namespace** | Under `deletionPolicy: Retain` (the default), taking a project out of `projects`, or deleting the Tenant, removes the label and the bindings the controller wrote and leaves the namespace and its Applications running, reported on the parent tenant's status. `Delete` deletes the namespace. No owner reference is set, so garbage collection never deletes a namespace on its own. |
+| **One namespace, one project** | A project is exactly one hub namespace. A team that wants several namespaces has several projects in one tenant. |
 
 ### Tenants nest
 
@@ -140,10 +168,11 @@ then as many levels as a company actually has, rather than a fixed two.
 
 | Rule | Means |
 |---|---|
-| **Ceilings narrow down the chain** | A tenant's `targets` must sit inside its parent's; a project's inside its tenant's. Checked when a Tenant or Project is written, walking up the chain. |
-| **Admin delegates down** | A tenant's admins may create and edit the projects and child tenants under it, at any depth, and nothing outside it. Hub admins create top-level tenants. |
+| **Ceilings narrow down the chain** | A tenant's `targets` and `projectNames` must sit inside its parent's; each project's targets inside its tenant's. Checked when a Tenant is written, walking up the chain. |
+| **Admin delegates down** | A tenant's admins may edit its projects and create and edit the child tenants under it, at any depth, and nothing outside it. Hub admins create top-level tenants. |
 | **No cycles, bounded depth** | A tenant cannot be its own ancestor; the chain is at most 5 deep. |
 | **Moving is checked** | Changing a tenant's `parent` is refused if anything under it no longer fits the new parent's ceiling, naming what does not fit. |
+| **Narrowing is reported** | A parent that narrows its ceiling is not refused for what sits below it; the children that no longer fit are reported in its status, and dispatch already holds them to the new ceiling. |
 | **Small hubs need none of it** | A single-organisation hub can skip the top level entirely: its tenants have no parent and the hub is the root, as before. |
 
 The use check at apply time does not walk the chain: ceilings are enforced when grants are written,
@@ -174,11 +203,11 @@ can still be deleted (and is, when the Application stops rendering it).
 
 | Hub setting (`--project-mode`) | Behaviour |
 |---|---|
-| `off` (default) | Projects and tenants can be created; nothing is enforced. Today's behaviour. |
-| `enforce-where-defined` | Namespaces that are a Project are enforced; other namespaces behave as today. |
-| `required` | Applications are only admitted in namespaces that are a Project. |
+| `off` (default) | Tenants can be created; nothing is enforced. Today's behaviour. |
+| `enforce-where-defined` | Namespaces that belong to a tenant are enforced; other namespaces behave as today. |
+| `required` | Applications are only admitted in namespaces that belong to a tenant. |
 
-The CRDs ship behind an alpha gate, `EnableProjects`.
+The CRD ships behind an alpha gate, `EnableTenants`.
 
 ### Env and target, renamed
 
@@ -186,8 +215,8 @@ The CRDs ship behind an alpha gate, `EnableProjects`.
 |---|---|
 | `topology.namespace` | the env |
 | `topology.clusters` / `clusterLabelSelector` | the cluster(s) |
-| A VelaUX target (cluster + namespace) | a target, unchanged in meaning, now readable from the Project |
-| A VelaUX env (hub namespace + targets) | a named group of the project's targets; open question 1 |
+| A VelaUX target (cluster + namespace) | a target, unchanged in meaning, now readable from the Tenant |
+| A VelaUX env (hub namespace + targets) | a project of the tenant (see VelaUX) |
 | `vela env` (labelled hub namespace) | `vela project use <name>`; `vela env` kept as an alias for one release |
 
 A `target` policy type is added as shorthand for the pair:
@@ -201,20 +230,30 @@ policies:
 
 ### VelaUX
 
-VelaUX stops storing projects, targets and members itself and reads and writes the CRDs. Its
-project pages, its target pages and its member management become views over `Project` and
-`Tenant`. The one-time migration writes a Project per VelaUX project, folds its targets and
-members in, and leaves VelaUX's own tables read-only for a release. With KEP-2.31, every hub
-then carries its own projects and the global portal reads them per hub.
+VelaUX stops storing projects, envs, targets and members itself and reads and writes Tenants. Its
+layout carries over without moving anything:
+
+| VelaUX today | Becomes |
+|---|---|
+| A project | a Tenant, with the project's members as tenant members |
+| An env, with its own hub namespace | a project of that Tenant, on the same namespace, with the env's targets |
+| A project with no envs | a Tenant of one project |
+| Platform-wide roles | membership of `vela-system` (KEP-2.37) |
+
+No Application changes namespace, so nobody using envs takes downtime from the migration. VelaUX keeps
+showing a tenant as "a project with envs" where that is what its users know. The one-time migration writes
+the Tenants, adopts the existing namespaces (a hub admin's right, which the migration runs as) and leaves
+VelaUX's own tables read-only for a release. With KEP-2.31, every hub then carries its own tenants and the
+global portal reads them per hub.
 
 ### Relationship to other KEPs
 
 | KEP | How it fits |
 |---|---|
-| 2.29 Who May Use a Definition | Its grants attach to a Project or Tenant subject, instead of a bare namespace. |
-| 2.31 VelaUX across many hubs | Projects live on each hub; the portal aggregates them rather than storing them. |
+| 2.37 One access model | Adds `grants`, crossings and `standingGrants` to the same Tenant, and writes them as RBAC. Targets here are shorthand for its target grants. |
+| 2.31 VelaUX across many hubs | Tenants live on each hub; the portal aggregates them rather than storing them. |
 | 2.24 Policies as transforms | The `target` policy is a transform onto placement; the project check runs after transforms. |
-| Agent dispatch (pull mode) | The spoke agent re-checks the target against the Project the hub sends with the work, so a hub that is wrong cannot widen it. |
+| Agent dispatch (pull mode) | The spoke agent re-checks the target against the tenant's project the hub sends with the work, so a hub that is wrong cannot widen it. |
 
 ## Examples
 
@@ -224,8 +263,24 @@ then carries its own projects and the global portal reads them per hub.
 $ kubectl apply -f app.yaml -n payments-batch
 Error from server: admission webhook "applications.core.oam.dev" denied the request:
 component "worker": target prod-eu/payments-batch is not allowed in project "payments-batch"
-(allowed: dev/payments-batch-dev)
+of tenant "payments" (allowed: dev/payments-batch-dev)
 ```
+
+**A team with one namespace.**
+
+```yaml
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: search}
+spec:
+  parent: acme
+  admins: [{kind: Group, name: search-leads}]
+  members: [{subject: {kind: Group, name: search-devs}, role: developer}]
+  targets: [{cluster: dev, envs: [search]}, {clusterSelector: {matchLabels: {tier: prod}}, envs: [search]}]
+```
+
+The controller creates namespace `search`, labelled `tenant.oam.dev/name: search`, binds `search-devs` as
+developers, and holds its Applications to the two targets.
 
 **A cluster is relabelled into prod.** A project targets `clusterSelector: {tier: staging}`. Someone
 labels `eu-2` as `tier: staging` by mistake. Admission did not see `eu-2`, so the Application was
@@ -237,33 +292,29 @@ and the Application reports `TargetNotAllowed`.
 
 | # | Step | Size |
 |---|---|---|
-| 1 | `Project` and `Tenant` CRDs, gate, api.md | M |
-| 2 | Project controller: namespace, member RoleBindings, shipped ClusterRoles, status | M |
-| 3 | `pkg/project` target resolution, shared by admission and dispatch | M |
-| 4 | Admission check on Application; Project/Tenant ceiling check | M |
-| 5 | Dispatch check in resourcekeeper, `TargetNotAllowed` condition | M |
-| 6 | `target` policy type; `vela project` CLI | S |
-| 7 | VelaUX: projects, targets and members over the CRDs; migration | L |
-| 8 | Docs: running KubeVela for many teams | M |
+| 1 | `Tenant` CRD, gate, api.md | M |
+| 2 | Tenant controller: project namespaces and their label, member RoleBindings, shipped ClusterRoles, `deletionPolicy`, status | M |
+| 3 | Admission: the Tenant ceiling and nesting checks, the namespace label guard, `projectNames`, adoption by hub admins | M |
+| 4 | `pkg/project` target resolution, shared by admission and dispatch | M |
+| 5 | Admission check on Application | M |
+| 6 | Dispatch check in resourcekeeper, `TargetNotAllowed` condition | M |
+| 7 | `target` policy type; `vela tenant` and `vela project` CLI | S |
+| 8 | VelaUX: tenants, projects, targets and members over the CRD; migration | L |
+| 9 | Docs: running KubeVela for many teams | M |
 
 ## Open questions
 
-1. **VelaUX's per-env hub namespace (blocking).** VelaUX keeps one Application per env, each in its own hub
-   namespace, so a VelaUX project spans several namespaces today. Migration (KEP-2.37) cannot run until
-   this is decided, and it is tied to question 4. The options:
-   - **A project over several namespaces:** VelaUX's layout carries over unmoved; RBAC and grants are
-     written into each of the project's namespaces.
-   - **Move into the project namespace, one Application per env** (names suffixed by env): what users have
-     now, but every Application is moved, with the downtime risk that carries for anyone using envs.
-   - **Move into the project namespace, one Application with a target per env:** simplest for the model,
-     the biggest change for users.
-2. **Named targets.** Is a target only ever a pair in a grant, or a named object (`Target`) a project
+1. **Named targets.** Is a target only ever a pair in a grant, or a named object (`Target`) a project
    lists by name, so that `prod-eu` can be redefined in one place? Named targets help the UI; pairs keep
    the API small.
-3. **Env as created or existing.** Should KubeVela create the env namespace on the spoke when a project
+2. **Env as created or existing.** Should KubeVela create the env namespace on the spoke when a project
    first deploys there (today's behaviour, via `topology.namespace`), or only deploy to namespaces that
    already exist? Creating is convenient; requiring it to exist lets a cluster admin keep the list.
-4. **Project to namespace, one to one.** Is one hub namespace per project enough, or do larger teams need
-   a project over several? One-to-one keeps RBAC trivial. Answered with question 1.
-5. **Identity at dispatch.** With authentication on, should dispatch also impersonate the requester on the
+3. **Identity at dispatch.** With authentication on, should dispatch also impersonate the requester on the
    spoke (so spoke RBAC is a second check), or is the project check the only one?
+4. **Tenant size.** A tenant holds every project's entry, so a tenant with hundreds of projects is a large
+   object that many people edit. Is splitting into child tenants guidance enough, or should a limit be
+   enforced?
+
+Settled: a project is a hub namespace the Tenant creates, with no CRD of its own; VelaUX's envs become
+projects of one tenant, so nothing moves (was blocking).
