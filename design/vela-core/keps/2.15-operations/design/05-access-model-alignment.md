@@ -1,7 +1,7 @@
 # Design 05: Alignment with the Access Model
 
 **Status:** In progress. A design consideration raised while drafting [KEP-2.37](../../2.37-access-model/README.md),
-not yet agreed for KEP-2.15. Nothing in the KEP depends on it, and either change can be taken or left on its own.
+not yet agreed for KEP-2.15. Nothing in the KEP depends on it, and each change can be taken or left on its own.
 
 **Companion to:** [KEP-2.15](../README.md), in particular [Permissions](../README.md#permissions), and
 [Design 03](./03-permission-components.md#the-administrative-shape-this-implies).
@@ -18,6 +18,7 @@ not yet agreed for KEP-2.15. Nothing in the KEP depends on it, and either change
 > - **Change 3:** ship the workflow controls (`suspend`, `resume`, `restart`, `rollback`, `terminate`) as
 >   `OperationTemplate`s. Today they are client-side writes to the Application, its status and its tracker, so anyone
 >   who can run them can also rewrite what they touch.
+> - **Change 4:** a template that names no account runs as its home's identity, not a platform default.
 
 ## What KEP-2.37 needs from operations
 
@@ -200,7 +201,7 @@ spec and its tracker. RBAC cannot tell a rollback from an edit, and an `operator
 ### Proposed
 
 Ship each as an `OperationTemplate` in `vela-system`, scope `Application` (a `step` parameter where the control takes
-one), run by the platform identity:
+one), running as `vela-system`'s identity (Change 4):
 
 | Template | Impact |
 |---|---|
@@ -222,6 +223,16 @@ and KEP-2.37's project roles drop it: only the controller writes them.
   takes the status write away from people. That is a hub's choice, made when it tightens access, not a default.
 - **The feature has to be on.** A hub without operations enabled keeps the client-side controls exactly as today.
 
+## Change 4: a template runs as its home by default
+
+`runAs: {mode: Platform}` with no `serviceAccountName` runs as a platform-configured default account today. Under
+KEP-2.37 every namespace that can hold a template (`vela-system`, or a project) already has an identity, its
+`vela-project` ServiceAccount, holding exactly what that home has been granted. So a template that names no account
+runs as its home's identity: a hub template as `vela-system`, a team's own template as its project. That is the
+definer's rights KEP-2.37 applies to definitions, and it means a team's template can never reach further than the team.
+
+Naming an account stays as KEP-2.15 has it, checked with `use` on the account; `mode: Invoker` is unchanged.
+
 ## Open
 
 1. **The impact of `terminate`.** It stops the workflow and undoes nothing, so `Disruptive`; but a terminated
@@ -229,5 +240,3 @@ and KEP-2.37's project roles drop it: only the controller writes them.
 2. **Rollback's tracker write.** As a template it runs as the platform identity, which then needs `update` on
    `resourcetrackers`. Is that a step definition of its own, or does rollback stay a controller-native action the
    template only triggers?
-3. **Definitions have the same naming question.** Definitions resolve from the Application's namespace, then
-   `vela-system`, and a check by name alone does not say which was meant. KEP-2.37 should settle it for both at once.

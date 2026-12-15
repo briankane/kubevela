@@ -93,7 +93,7 @@ Every check asks one of two subjects:
   did this" in audit. It decides nothing: the project's grants do, on the write and on every reconcile alike,
   so the two cannot disagree, and a person leaving breaks nothing they wrote.
 - **The project is a real identity.** Being a ServiceAccount, it needs no synthetic group, and every RBAC tool
-  can ask about it: `kubectl auth can-i use componentdefinitions/aws-rds -n payments-api --as
+  can ask about it: `kubectl auth can-i use componentdefinitions/vela-system.aws-rds -n payments-api --as
   system:serviceaccount:payments-api:vela-project`. `vela access can-i --project payments-api` says the same
   thing shorter.
 - **Tenant groups.** The checker adds `vela:tenant:<tenant>` for the project's tenant and each of its
@@ -116,7 +116,8 @@ like any other verb; no Kubernetes change is needed.
 
 | Thing | group / resource | name |
 |---|---|---|
-| Component, trait, policy, workflow step, source definition | `core.oam.dev` / `componentdefinitions`, `traitdefinitions`, ... | definition name |
+| Component, trait, policy, workflow step, source definition | `core.oam.dev` / `componentdefinitions`, `traitdefinitions`, ... | `<namespace>.<name>` of the definition |
+| Operation template (KEP-2.15) | `core.oam.dev` / `operationtemplates` | `<namespace>.<name>` of the template |
 | CueX package | `cue.oam.dev` / `packages` | package path |
 | Package function | `cue.oam.dev` / `packages/functions` (subresource) | `<package>.<function>` |
 | Crate | `core.oam.dev` / `crates` | crate name |
@@ -124,6 +125,12 @@ like any other verb; no Kubernetes change is needed.
 | Env | `core.oam.dev` / `envs` | env (namespace) name |
 | Target | `core.oam.dev` / `targets` | `<cluster>.<env>` |
 | Project | `core.oam.dev` / `projects` | project name |
+
+**Names carry their home.** A definition or template is named with its namespace, `vela-system.aws-rds` or
+`payments-api.checkout`, because two namespaces may hold the same name and a check by bare name would not say which
+was meant. Resolution is unchanged (the Application's namespace, then `vela-system`); the check names what resolution
+found, so a project's own `aws-rds` never shares a hub `aws-rds`'s grant. A namespace cannot contain a dot, so the
+split is unambiguous.
 
 **Names RBAC will not take.** A check carries the thing's real name, `vela/kube` or `vela/kube.#Apply`.
 A rule's `resourceNames` and a review take any string, and `kubectl auth can-i use packages/vela/kube`
@@ -150,22 +157,22 @@ and resources, and a rule with no `resourceNames` covers every name, now and lat
 | **Everything of a kind** | `vela:all`, `vela:definitions:all`, `vela:definitions:components:all` (`traits`, `policies`, `workflowsteps`, `sources`), `vela:packages:all`, `vela:crates:all`, `vela:clusters:all` | one rule with no `resourceNames`; never grows |
 | **KubeVela's own structure** | `vela:definitions:standard`, `vela:definitions:module:<module>`, `vela:definitions:components:module:<module>`, `vela:definitions:category:<category>` | an aggregated ClusterRole over per-definition roles, by labels `vela-access` sets from KubeVela's own fields |
 | **What `vela-access` already knows** | a package's effects and groups, named sets | one role listing the names directly, rewritten when its members change |
-| **One thing** | `vela:definitions:components:aws-rds`, `vela:clusters:prod-eu`, `vela:targets:prod-eu.payments-api`, `vela:projects:payments-batch:read` | one rule, one `resourceName` |
+| **One thing** | `vela:definitions:components:vela-system.aws-rds`, `vela:clusters:prod-eu`, `vela:targets:prod-eu.payments-api`, `vela:projects:payments-batch:read` | one rule, one `resourceName` |
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: vela:definitions:components:aws-rds
+  name: vela:definitions:components:vela-system.aws-rds
   labels:
     access.oam.dev/kind: componentdefinition
     access.oam.dev/module: aws
     access.oam.dev/category: database
   annotations:
-    access.oam.dev/name: aws-rds
+    access.oam.dev/name: vela-system/aws-rds
   ownerReferences: [{kind: ComponentDefinition, name: aws-rds, ...}]
 rules:
-  - {apiGroups: [core.oam.dev], resources: [componentdefinitions], resourceNames: [aws-rds], verbs: [use]}
+  - {apiGroups: [core.oam.dev], resources: [componentdefinitions], resourceNames: [vela-system.aws-rds], verbs: [use]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -500,7 +507,7 @@ the roles they ask about and grants them from the Tenant, as for definitions.
 | may the invoker use the template | `invoke` on `operationtemplates/<name>` | a generated role per template, with levels, granted to people through project roles |
 | may they act on the target | `operate` on the `Application`, `operate-irreversible` when the template has an `Irreversible` step | carried by the `operator`, `developer` and `admin` project roles, bound in the project |
 | may they act on it there | `operate` on each `virtualclusters/<name>` | a generated `operate` role per cluster and cluster set, granted from the project's targets |
-| may the author use the steps and `runAs` | `use` on step definitions, `use` on `serviceaccounts/<name>` | the template is checked as its home, as a definition is ([Authors](#authors-and-what-their-definitions-do)) |
+| may the author use the steps and `runAs` | `use` on step definitions, `use` on `serviceaccounts/<name>` | the template is checked as its home, as a definition is ([Authors](#authors-and-what-their-definitions-do)), and with no account named it runs as its home's `vela-project` |
 
 For one invocation (alice runs `s3-backup` against `payments` in `payments-prod`), the three checks and what grants
 each, all asked in the `Operation`'s namespace:
@@ -530,12 +537,14 @@ to grant whole, or each template alone.
 
 **Who holds them.** Project roles carry the target half; the Tenant says which templates each role may invoke:
 
-| Project role | Target | Templates, by default |
-|---|---|---|
-| `viewer` | none | none |
-| `operator` | `operate` on the project's Applications; **no edits** | `vela:operations:impact:safe` and `:disruptive` |
-| `developer` | `operate`, and edits | as `operator` |
-| `admin` | `operate` and `operate-irreversible`, and edits | every template granted to the project |
+| Project role | Target | Templates, by default | Edits |
+|---|---|---|---|
+| `viewer` | none | none | no |
+| `operator` | `operate` on the project's Applications | `Safe` and `Disruptive` | **no** |
+| `developer` | `operate` | `Safe` and `Disruptive` | yes |
+| `admin` | `operate` and `operate-irreversible` | every template granted to the project | yes |
+
+The impacts each role may invoke are configurable, as below.
 
 ```yaml
 spec:                      # Tenant payments
@@ -583,6 +592,33 @@ are granted by cluster set on the Tenant, as any other cluster role is; hub admi
 Application today, so RBAC sees them as edits. Shipped as `OperationTemplate`s in `vela-system`, they would be invoked
 and checked like any other operation, and `operator` could restart a workflow without edit rights. That is a change
 to KEP-2.15's scope, proposed in the same design.
+
+### Project roles are configurable
+
+What each project role carries beyond its fixed core (reading, editing, `operate`) is set in the `access-roles`
+Config for the hub, and may be overridden on a Tenant for its projects:
+
+```yaml
+projectRoles:                  # access-roles Config: the hub's defaults
+  operator:
+    operationImpact: [safe, disruptive]
+    targetAccess: [logs]
+  developer:
+    operationImpact: [safe, disruptive]
+    targetAccess: [logs, port-forward, exec]
+  admin:
+    operationImpact: [safe, disruptive, irreversible]
+    targetAccess: [logs, port-forward, exec]
+---
+spec:                          # Tenant payments: on-call here needs a shell
+  projectRoles:
+    operator: {targetAccess: [logs, exec]}
+```
+
+The project roles themselves stay fixed and shipped. The configurable parts are building blocks (`vela-target-logs`,
+`vela-target-port-forward`, `vela-target-exec`, `vela:operations:impact:*`), and the Tenant controller binds the ones
+each role is set to carry to that role's people in each project. A Tenant's choice therefore costs bindings in its
+own projects and no role of its own, and a Tenant may give its roles only what its ceiling allows.
 
 ### Assumed roles
 
@@ -854,12 +890,15 @@ and where those projects deploy.
 its targets, so the Tenant controller carries members' roles down to the targets as it does the project's own
 grants:
 
-| Member role | On the hub | On each of the project's targets |
-|---|---|---|
-| `viewer` | `get` on `clustergateways/proxy` for the target's clusters | a RoleBinding in the env namespace to `vela-target-viewer`: read workloads, events and logs |
-| `developer`, `admin` | the same | `vela-target-developer`: the above, plus `exec` and `port-forward` |
+| Access | On the hub | On each of the project's targets | By default |
+|---|---|---|---|
+| `logs` | `get` on `clustergateways/proxy` for the target's clusters | a RoleBinding in the env namespace to `vela-target-logs`: read workloads, events and logs | every project role |
+| `port-forward` | the same | `vela-target-port-forward` | `developer`, `admin` |
+| `exec` | the same | `vela-target-exec` | `developer`, `admin` |
 
-`vela logs`, `vela exec`, `vela port-forward` and `vela status --tree` then work for members, on their projects'
+Which project role gets which is configurable ([Project roles are configurable](#project-roles-are-configurable)).
+
+`vela logs`, `vela exec`, `vela port-forward` and `vela status --tree` then work for members holding them, on their projects'
 targets and nowhere else, with no hand-written spoke RBAC, and so does `kubectl` pointed through the gateway. These
 are reads and debugging rights, never writes: a person changes what runs only by writing the Application, which
 KubeVela applies as the project. Under `standingGrants: false` the same bindings go to the role's ServiceAccount.
@@ -977,13 +1016,13 @@ that want to tighten.
 spec:              # Tenant data
   projects:
     - name: data-platform
-      grants: [vela:definitions:components:aws-rds]
+      grants: [vela:definitions:components:vela-system.aws-rds]
 ```
 
 ```
-$ vela access can-i use componentdefinitions/aws-rds --project payments-api
+$ vela access can-i use componentdefinitions/vela-system.aws-rds --project payments-api
 no: not in vela:definitions:standard (privileged); granted to data/data-platform
-$ kubectl auth can-i use componentdefinitions/aws-rds -n data-platform --as system:serviceaccount:data-platform:vela-project
+$ kubectl auth can-i use componentdefinitions/vela-system.aws-rds -n data-platform --as system:serviceaccount:data-platform:vela-project
 yes
 ```
 
@@ -1055,5 +1094,9 @@ Settled:
 - Sets may be declared by the hub and by tenants, inside their ceiling. Assumed roles ship `requireReason` first.
 - The CLI's dry run renders on the hub as the project when it can.
 - Operations are KEP-2.15's, with its verbs (`invoke`, `operate`, `operate-irreversible`); this KEP generates and grants the roles.
+- Definitions and operation templates are named `<namespace>.<name>` in checks and roles.
+- A template that names no account runs as its home's identity: definer's rights, as for definitions.
+- What each project role carries (operation impacts, logs, port-forward, exec) is configurable: hub defaults in
+  `access-roles`, overridden per Tenant.
 - `operate` on Applications is blanket per project. Narrowing is by template and impact, by cluster and by project role;
   app groups, if a case ever needs them, would be named lists the Tenant owns, never labels.
