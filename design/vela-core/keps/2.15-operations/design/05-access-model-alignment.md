@@ -11,7 +11,11 @@ not yet agreed for KEP-2.15. Nothing in the KEP depends on it, and either change
 >   are: a role per template, `invoke` unchanged, `operate` and `operate-irreversible` unchanged.
 > - **Change 1:** check `invoke` in the `Operation`'s namespace, not the template's. A team's grant then lives with the
 >   team, and Kubernetes' own escalation check still stops a team granting itself a template it was not given.
-> - **Change 2:** ship the workflow controls (`suspend`, `resume`, `restart`, `rollback`, `terminate`) as
+> - **Change 2:** check cluster `operate` in the `Operation`'s namespace too, and derive it from the project's targets,
+>   so "may operate on `prod-eu`" is granted per project, not cluster-wide.
+> - **Applications need no role of their own.** `operate` on every Application in a namespace is one rule in a project
+>   role; the project is the unit of trust.
+> - **Change 3:** ship the workflow controls (`suspend`, `resume`, `restart`, `rollback`, `terminate`) as
 >   `OperationTemplate`s. Today they are client-side writes to the Application, its status and its tracker, so anyone
 >   who can run them can also rewrite what they touch.
 
@@ -26,6 +30,16 @@ about and grants them:
 | may the invoker use the template | `invoke` on `operationtemplates` | `vela:operations:<template>`, plus levels by module, category and impact |
 | may they act on the target | `operate`, `operate-irreversible` on `applications` | carried by the project roles |
 | may they act on it there | `operate` on `virtualclusters` | one per named cluster set |
+
+For one invocation (alice runs `s3-backup` against `payments` in `payments-prod`), the three checks and what grants each:
+
+| Check | SubjectAccessReview | Granted by | Generated role |
+|---|---|---|---|
+| template | `invoke` `operationtemplates/vela-system.s3-backup` in `payments-prod` | the Tenant's `operations` list for the project | one per template, and levels |
+| target | `operate` `applications/payments` in `payments-prod` | her project role | none |
+| clusters | `operate` `virtualclusters/prod-eu` in `payments-prod`, for each cluster the operation runs in | the project's targets | one per cluster and cluster set |
+
+Three facts on the Tenant (her role, the project's operations, the project's targets) and no hand-written RBAC.
 
 The `operator` project role is the one operations most need: `operate` on the project's Applications and the safe and
 disruptive templates, without the right to edit an Application. Both changes below exist to make that role real.
@@ -94,7 +108,80 @@ A hub that has run KEP-2.15 as written has `invoke` Roles in template namespaces
 `operate` somewhere, which says where they work. `vela access migrate` writes the equivalent binding in each of those
 namespaces and reports any subject with `invoke` and no `operate`, rather than guessing.
 
-## Change 2: the workflow controls as templates
+## Applications need no role of their own
+
+`operate` on an Application is already scoped by its namespace, and under KEP-2.37 the namespace is the project. The
+`operator`, `developer` and `admin` project roles carry `operate` on `applications` with no `resourceNames`: every
+Application in the project, including the ones created later, in one rule. Generating a role per Application would
+follow every Application's creation and deletion, and would draw distinctions inside a project, which KEP-2.37 keeps to
+one unit of trust: if on-call should operate on only some of a project's Applications, those belong in a project of
+their own.
+
+KEP-2.15's `resourceNames: [payments]` keeps working for a hub that wants it, as a hand-written `Role`. The Tenant
+does not generate one.
+
+## Change 2: check cluster `operate` where the Operation is
+
+### Today
+
+[May the invoker act on the target *there*](../README.md#may-the-invoker-act-on-the-target-there) grants `operate` on
+`virtualclusters` in a `ClusterRole`, bound cluster-wide. Whoever may operate on `prod-eu` may do so for every
+namespace's Applications, and each grant is a `ClusterRoleBinding`, which Kubernetes walks on every request in the
+cluster.
+
+### Proposed
+
+The `SubjectAccessReview` for the cluster names the `Operation`'s namespace, as for `invoke` in Change 1. The rule
+still names the `VirtualCluster`, for all the reasons KEP-2.15 gives for choosing it; only where it is bound moves:
+
+```yaml
+kind: ClusterRole
+metadata: {name: "vela:clusters:prod-eu:operate"}
+rules:
+  - apiGroups: [cluster.core.oam.dev]
+    resources: [virtualclusters]
+    resourceNames: [prod-eu]
+    verbs: [operate]
+---
+kind: RoleBinding
+metadata: {name: operate-prod-eu, namespace: payments-prod}
+roleRef: {kind: ClusterRole, name: "vela:clusters:prod-eu:operate"}
+subjects: [{kind: Group, name: payments-oncall}]
+```
+
+RBAC matches a request's namespace attribute without asking whether the resource is namespaced, so a `RoleBinding` in
+`payments-prod` answers a review for `virtualclusters/prod-eu` in `payments-prod` and nothing else. "Payments'
+on-call may operate on `prod-eu`, for payments' Applications" becomes something the model can say.
+
+### Derived from the project's targets
+
+Under KEP-2.37 a project is granted targets, and its Applications deploy only there. So the Tenant controller binds
+`operate` on each target's cluster to the project's operator-level people by default: whoever may operate in the
+project may operate where the project runs. The Tenant can narrow it:
+
+```yaml
+spec:                      # Tenant payments
+  projects:
+    - name: payments-prod
+      targets: [{cluster: prod-eu, envs: [payments]}, {cluster: dev, envs: [payments-dev]}]
+      operateClusters:
+        admin: [prod-eu]    # only admins operate on prod-eu; operators keep dev
+```
+
+Cluster scope ([Design 04](./04-cluster-scope.md)) and `scope: None` keep the check as it is, since their clusters come
+from the invoker rather than from a project's targets: there the cluster roles are granted by cluster set on the
+Tenant, as KEP-2.37 grants any other cluster role.
+
+### What moves
+
+| | Today | Proposed |
+|---|---|---|
+| Cluster `operate` checked in | no namespace (cluster-wide) | the `Operation`'s namespace |
+| Granted as | a `ClusterRoleBinding` per grant | a `RoleBinding` in the project |
+| For Component and Application scope, comes from | a hand-written grant | the project's targets, narrowed on the Tenant |
+| A grant on `prod-eu` covers | every namespace's Applications | the project's |
+
+## Change 3: the workflow controls as templates
 
 ### Today
 
