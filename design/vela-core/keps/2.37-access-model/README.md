@@ -496,6 +496,12 @@ exclusions are never granted. Sharing is on by default; an admin's `namespace-ac
 tenants may share with, which is the tenant ceiling of this KEP. In this KEP's terms it is the side being crossed into
 offering `read` or `use` within its ceiling, beside the reaching side's grants in Crossing boundaries.
 
+**An admin can isolate a namespace.** `app.oam.dev/isolated: "true"` on a Namespace stops every grant into it: its
+own `namespace-sharing` Configs (refused at admission), admin rules matching it, its grant annotations and per-Secret
+grants, and the cluster-wide flags. It is inbound only: the namespace's own Applications keep what others grant them.
+Applications in vela-system still reach it. It is the one place a lock beats a grant, and in this KEP's terms it is a
+project whose ceiling allows no crossings into it.
+
 A namespace is a project here, so each rule is already a grant in this KEP's terms, written before the API to hold it
 exists:
 
