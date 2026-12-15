@@ -74,7 +74,7 @@ Every check is a SubjectAccessReview:
 
 | Field | Value |
 |---|---|
-| user, groups | on a write, the Application's writer, stamped by the admission webhook (spoof-proof: the webhook overwrites it); on a reconcile, the project ([Assumed roles](#assumed-roles)) |
+| user, groups | on a write, the Application's writer; on a reconcile, the writer from the stamp plus the project's group ([Who is asking](#who-is-asking)) |
 | verb | `use`, or `read` when crossing into another project or env (below) |
 | group, resource | the thing's kind, e.g. `core.oam.dev`, `componentdefinitions` |
 | name | the thing's name |
@@ -83,6 +83,30 @@ Every check is a SubjectAccessReview:
 Because the namespace is the project, a RoleBinding in a project namespace grants use *in that
 project*, and a ClusterRoleBinding grants it everywhere. RBAC evaluates `use` on a resource name
 like any other verb; no Kubernetes change is needed.
+
+### Who is asking
+
+| When | user | groups |
+|---|---|---|
+| An Application is created or updated | the writer, from the request | the writer's groups, from the request |
+| Render and dispatch on every reconcile | the writer, from the stamp | the writer's stamped groups, plus `vela:project:<project>` |
+
+- **The stamp.** The admission webhook writes the writer's user and groups onto the Application and
+  overwrites whatever the request carried, so it cannot be spoofed; it is signed, so the controller can
+  tell it from one written by hand.
+- **The project's group.** `vela:project:<project>` is the project as a subject. The project controller
+  binds each of `Project.spec.grants` to it in the project namespace, as well as to the members. No identity
+  provider issues it: the stamp refuses any group with the `vela:` prefix, so nobody signs in holding a
+  project's grants.
+- **Why the writer as well.** A person may hold grants of their own beyond the project's (a RoleBinding
+  given to them alone). They let the person write the Application, so they keep it running; with the
+  project's group alone it would pass admission and fail its first reconcile.
+- **The groups are as of the write.** They come from the identity provider and cannot be read back later,
+  so a person who leaves a group keeps that group's grants on what they already wrote, until it is next
+  written. A grant taken from a role, a person or a project is gone on the next reconcile.
+- **Sessions.** A write made in a session has the role's ServiceAccount as its writer
+  ([Assumed roles](#assumed-roles)). A SubjectAccessReview needs no token, so the session ending changes
+  nothing: the role's bindings still answer.
 
 | Thing | group / resource | name |
 |---|---|---|
@@ -202,13 +226,26 @@ Tenant "acme"              grants: standard, databases, aws, clusters:org=acme  
 |---|---|---|
 | **Hub** | what everyone may use | ClusterRoleBinding of a bundle to `system:authenticated` (the default install binds `everything`) |
 | **Tenant** | the ceiling for its projects and child tenants | `Tenant.spec.grants`: bundles and roles, inside its parent's; nothing is bound from here. Tenants nest (KEP-2.36): an organisation is a top-level tenant |
-| **Project** | what its members may use in it | `Project.spec.grants`, each checked to sit inside the tenant's; the project controller writes a RoleBinding per grant in the project namespace, to every member subject |
-| **Person** | anything extra | a plain RoleBinding in the project namespace, by a project admin, also held inside the tenant ceiling by the webhook |
+| **Project** | what its members may use in it | `Project.spec.grants`, each checked to sit inside the tenant's; the project controller writes a RoleBinding per grant in the project namespace, to every member subject and to the project's group |
+| **Person** | anything extra | a plain RoleBinding in the project namespace, by a project admin, also held inside the tenant ceiling by the webhook; it counts on reconcile too, for what that person wrote |
 | **Role** | a set of grants people assume for a session | an `AccessRole` in the project namespace ([Assumed roles](#assumed-roles)), held inside the tenant ceiling |
 
 The ceiling is checked when a grant is written, not on every use: a Project or RoleBinding that
 grants a role outside its tenant's bundles is refused by admission. The use check itself is then
 a plain SubjectAccessReview.
+
+**Wildcards already hold `use`.** RBAC matches `verbs: ["*"]` against any verb, `use`, `read` and `assume`
+included, and `resources: ["*"]` against every resource in the group. So `cluster-admin`, and any role
+with a wildcard on `core.oam.dev`, `cue.oam.dev`, `cluster.core.oam.dev` or `access.oam.dev`, holds `use` on
+everything and may assume any role, whatever the bundles say. KubeVela's own controller role is one (`*` on
+every `core.oam.dev` resource); it is never the subject of a check, so it does no harm there. The ceiling
+cannot catch these: it checks grants as they are written, and these were written before this KEP or name no
+KubeVela role. Holding such a wildcard is being a KubeVela admin, and the tooling says so:
+
+- `vela access migrate` and `vela access list --wildcards` report every binding to a role with a wildcard
+  verb or resource on those groups, with its subjects.
+- The decision log names the wildcard rule when it is what allowed a use, so a platform team tightening
+  access sees which grants are not theirs.
 
 ### Assumed roles
 
@@ -272,11 +309,11 @@ for as long as it exists, long after any session ends, so it cannot depend on on
 | When | Subject of the check |
 |---|---|
 | An Application is created or updated | the writer: the session's role, or the person or ServiceAccount with standing grants |
-| Render and dispatch on every reconcile | the project: the union of its roles' grants, inside the tenant ceilings |
+| Render and dispatch on every reconcile | the writer from the stamp (the role's ServiceAccount, the person or the ServiceAccount) plus the project's group ([Who is asking](#who-is-asking)) |
 
-A session expiring changes nothing that is running. Taking a thing out of a project's grants does, on the next
-reconcile, which is the behaviour a platform team removing access expects. The writer stamp records both the
-role and the person who assumed it (`access.oam.dev/role`, `access.oam.dev/assumed-by`).
+A session expiring changes nothing that is running. Taking a thing out of the role's grants and the project's
+does, on the next reconcile, which is the behaviour a platform team removing access expects. The writer stamp
+records both the role and the person who assumed it (`access.oam.dev/role`, `access.oam.dev/assumed-by`).
 
 **Audit.** Kubernetes audit shows the role's ServiceAccount and, on current releases, the token's credential ID.
 The `AccessSession` maps that ID to the person and their reason, so every write traces to someone and why.
@@ -378,6 +415,7 @@ vela access
   can-i <verb> <thing> [--as alice] [--project payments-api]   yes or no, exit code 0 or 1
   why   <verb> <thing> --as alice --project payments-api       the binding and role that decided it
   list  [--user|--group|--serviceaccount] [--project]          everything a subject holds
+  list  --wildcards                                            every subject holding use through a wildcard rule
   grant <role|level|target> --to project/payments-api          checked against the ceilings; a refusal names why
   revoke ...
   roles [--module aws | --package kube]                        the level roles there are to grant
@@ -439,7 +477,8 @@ Not migrated: quotas stay as they are, and KEP-2.25's restricted packages and KE
 **Running it.**
 
 1. `vela access migrate --dry-run` reads the definitions, the VelaUX datastore and the spoke privileges, and
-   writes Tenants, Projects and grants as manifests, with a report of what it could not map.
+   writes Tenants, Projects and grants as manifests, with a report of what it could not map and of every
+   subject that holds `use` through a wildcard.
 2. Apply them and run `--access-mode=audit`: the old checks and the new both run, and every disagreement is
    logged.
 3. Move to `enforce` once audit has been quiet for a while.
@@ -499,8 +538,8 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 2. **Who is the subject for a controller's write.** When VelaUX, a workflow step or the addon installer
    writes an Application, is the subject the human behind it (impersonated) or the service account? VelaUX
    impersonates today; the addon installer does not.
-3. **Re-checking existing Applications.** Proposed in [Assumed roles](#assumed-roles): reconciles check the
-   project, so a grant removed from the project fails the next reconcile, and a session ending fails nothing.
+3. **Re-checking existing Applications.** Proposed in [Who is asking](#who-is-asking): reconciles check the
+   writer and the project, so a grant removed from both fails the next reconcile, and a session ending fails nothing.
    Open: should a removal hold for a grace period, with a warning condition, before it fails?
 4. **Envs as roles before they exist.** A target role is written when a grant names it. Should `vela-access`
    instead discover envs from the spokes?
@@ -516,6 +555,10 @@ subjects: [{kind: ServiceAccount, name: flux, namespace: flux-system}]
 9. **One role per project member role, or free-form.** Should each project get `admin`, `developer` and
    `viewer` roles written from KEP-2.36's member roles, with `AccessRole` only for extras, or are all roles
    written by hand?
+10. **A group of its own for the checks.** Asking for `use` in a group nobody holds wildcards on today
+    (`access.oam.dev`, resource `componentdefinitions`) would leave existing wildcard roles out, `cluster-admin`
+    aside, at the cost of longer names: `kubectl auth can-i use componentdefinitions.access.oam.dev/aws-rds`.
+    Reporting wildcard holders is proposed; the separate group is the stricter option.
 
 Settled: `vela-system` is a project in the `kubevela` tenant, with `everything`; its members are the
 KubeVela admins.
