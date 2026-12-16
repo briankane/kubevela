@@ -22,7 +22,7 @@ wants triggers without KubeVela.
 | `TriggerService` | a list of `{source, filter, action}`, plus worker settings |
 | Sources | `resource-watcher` (`apiVersion`, `kind`, `namespace`, `events`, `matchingLabels`, `clusters`), `cronjob` (`schedule`, `timeZone`), `webhook-trigger` |
 | Filter | a CUE expression over the event |
-| Actions | CUE templates run through cuex, loaded as `trigger-action` definitions from kube-trigger's own generic `Definition` CRD: `bump-application-revision`, `patch-resource`, `record-event`, `create-event-listener`, `task` |
+| Actions | CUE templates run through cuex, loaded as `trigger-action` definitions from a generic `Definition` CRD (`definitions.core.oam.dev`, typed in kubevela/pkg, used by kube-trigger alone): `bump-application-revision`, `patch-resource`, `record-event`, `create-event-listener`, `task` |
 | Install | the `kube-trigger` addon |
 
 It is already half inside the ecosystem. `workflow` imports its `api/v1alpha1` and re-runs a `WorkflowRun`
@@ -174,21 +174,56 @@ The shape workflow has: an engine imported by KubeVela, and a standalone variant
 |---|---|---|
 | `kubevela/kube-trigger` | a controller with its own CRDs, definitions and actions | **the engine** (`pkg/engine`: sources, CUE filters, matching index, debounce, work queue) as a library, plus `cmd/kube-trigger`, the standalone controller |
 | standalone `TriggerService` | the product | kept, on the engine, with its generic actions; for users without KubeVela |
-| kube-trigger's generic `Definition` CRD | its own | the standalone controller's only; core never installs it |
+| the generic `Definition` CRD | `definitions.core.oam.dev`, short name `def` | renamed `TriggerDefinition` ([below](#definitions)) |
 | `kubevela` | none | `spec.triggers`, sources, Operation creation, on the engine |
 | `workflow` | imports `api/v1alpha1` for `EventListener` | imports the engine; a `WorkflowRun` trigger fires on the same sources |
 
 ### Definitions
 
+**The generic `Definition` becomes `TriggerDefinition`.** Today it is a kind called `Definition`, short name `def`,
+in `core.oam.dev`, beside `ComponentDefinition` and the rest. In a KubeVela hub that name says nothing and clashes
+with everything:
+
+| Clash | With |
+|---|---|
+| `kubectl get definitions` | KEP-2.38's `definitions.vela.oam.dev`, the view of what a project may use; kubectl picks one by group order |
+| `kubectl get def` | the short name every KubeVela user reads as "a definition", any kind |
+| `vela def` | KubeVela's own definition commands, which never see it |
+| the API itself | `core.oam.dev/v1alpha1 Definition` reads as the base of the X-Definitions, and is not |
+
+```yaml
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata: {name: patch-resource, namespace: vela-system}
+spec:
+  type: action            # action, worker, or source
+  templates:
+    main.cue: |
+      ...
+```
+
+`spec` is unchanged. `type` loses its `trigger-` prefix, since the kind now says it, and the name drops the
+`trigger-action-` prefix the loader looks for first today. No short name is registered.
+
+| Type | Used by |
+|---|---|
+| `action` | the standalone controller only; in an Application the action is an `OperationTemplate` |
+| `worker` | the standalone controller only |
+| `source` | both, once a source beyond the built-in ones is needed; so sources need no kind of their own |
+
 Source types are built in for the first release: `cron`, `resource-watcher`, `application`, `source-changed`.
-A `TriggerSourceDefinition` kind is deferred until someone needs a source that is not one of those; actions
-need no definition kind at all, since they are `OperationTemplate`s.
+Core installs the `TriggerDefinition` CRD with the first `type: source` it honours, not before.
+
+**Migration.** The standalone controller reads both kinds for one minor release, `TriggerDefinition` winning on a
+name clash, and `kube-trigger migrate` rewrites `Definition`s in place. The type moves from
+`kubevela/pkg/apis/oam/v1alpha1` to kube-trigger's `api/`, with the loader in `pkg/util/template/definition`, since
+kube-trigger is its only user.
 
 ## Milestones
 
 | # | Milestone | Size |
 |---|---|---|
-| 0 | kube-trigger split: `pkg/engine` with the shared informer, index and debounce; standalone controller onto it | M |
+| 0 | kube-trigger split: `pkg/engine` with the shared informer, index and debounce; standalone controller onto it; `Definition` renamed `TriggerDefinition`, both read for a release | M |
 | 1 | `spec.triggers` with `cron` and `application`, creating Operations; admission and status | M, after KEP-2.15 |
 | 2 | `resource-watcher` on the hub, with the allowlist | M |
 | 3 | `resource-watcher` on spokes through cluster-gateway, as the project | M, with KEP-2.37 |
@@ -215,3 +250,6 @@ need no definition kind at all, since they are `OperationTemplate`s.
    unreachable. The agent-dispatch design's spoke agent could run them; out of scope here.
 4. **kube-trigger's `TriggerService` users.** Keep the API unchanged on the engine, or offer a converter to
    Applications with triggers?
+5. **`TriggerDefinition`'s group.** `core.oam.dev`, beside the X-Definitions and where `Definition` is today, or
+   `standard.oam.dev` with `TriggerService`, since only the standalone controller uses it until a custom source
+   lands in core.
