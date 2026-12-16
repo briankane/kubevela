@@ -2,6 +2,9 @@
 
 **Status:** In progress. A design consideration raised while drafting [KEP-2.37](../../2.37-access-model/README.md),
 not yet agreed for KEP-2.15. Nothing in the KEP depends on it, and each change can be taken or left on its own.
+The RBAC behaviour Changes 1 and 2 rely on (a review in the Operation's namespace answered by a `RoleBinding` there,
+for a cluster-scoped resource too, and the escalation check on custom verbs) has been run on a cluster; see KEP-2.37's
+[Checked on a cluster](../../2.37-access-model/README.md#checked-on-a-cluster).
 
 **Companion to:** [KEP-2.15](../README.md), in particular [Permissions](../README.md#permissions), and
 [Design 03](./03-permission-components.md#the-administrative-shape-this-implies).

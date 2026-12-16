@@ -98,7 +98,9 @@ Every check asks one of two subjects:
   thing shorter.
 - **Tenant groups.** The checker adds `vela:tenant:<tenant>` for the project's tenant and each of its
   ancestors, so a grant to a whole tenant is one binding. No identity provider issues a `vela:` group: the
-  stamp refuses any request that carries one.
+  stamp refuses any request that carries one. Given groups, the API server drops the ServiceAccount's own
+  `system:serviceaccounts` groups, so the project acts as its name, its tenant groups and `system:authenticated`,
+  and a binding to `system:serviceaccounts` never reaches it.
 
 ### The question
 
@@ -471,7 +473,22 @@ at each one as the 1.12 tenancy fixes had to.
 
 **Through cluster-gateway.** cluster-gateway passes the hub caller's identity to the spoke (`Impersonate-User`,
 `-Group`, `-Extra`) when the request asks for it (`impersonate=true`) or its `ClientIdentityPenetration` gate is on.
-A target is then two bindings, each enforced by an API server:
+A request that does neither acts on the spoke as the hub's cluster credential, so a person granted a cluster's proxy
+would hold everything that credential holds. With access on, the chart therefore turns the gate on and exempts only
+the controller's own ServiceAccount, for garbage collection and its cached reads:
+
+```yaml
+kind: ClusterGatewayProxyConfiguration     # --cluster-gateway-proxy-config
+spec:
+  clientIdentityExchanger:
+    rules:
+      - name: vela-core
+        source: {user: "system:serviceaccount:vela-system:kubevela-vela-core"}   # the chart's ServiceAccount
+        type: PrivilegedIdentityExchanger  # no impersonation: the cluster credential
+```
+
+No client has to remember a query parameter, and a person reaching a spoke through the gateway reaches it as
+themselves. A target is then two bindings, each enforced by an API server:
 
 | Half | Enforced by | Binding |
 |---|---|---|
@@ -673,7 +690,8 @@ expires it, and every client sends it the same way.
 
 **Who mints the tokens.** Minting a token for a ServiceAccount is acting as it, so the right to mint is worth as much
 as the right to impersonate, unless it is held to role ServiceAccounts. Impersonation cannot be held that way: RBAC
-limits it by exact name only, and impersonation passes through no admission. Minting can:
+holds it by exact name (and a ServiceAccount's namespace), never by prefix, and impersonation passes through no
+admission. Minting can:
 
 - A component of its own, `vela-access-sessions`, mints the tokens. Its ServiceAccount may `create`
   `serviceaccounts/token`, read `AccessRole`s and `AccessSession`s, and nothing else. `vela-access`, which
@@ -684,7 +702,10 @@ limits it by exact name only, and impersonation passes through no admission. Min
   that writer could bind already, and a session for it still needs `assume` on an `AccessRole`.
 
 The controller's own right to impersonate project ServiceAccounts is a different matter: it already holds the most
-power on the hub, and nothing user-facing shares it.
+power on the hub, and nothing user-facing shares it. It is still held as narrowly as RBAC allows: `impersonate` on
+`serviceaccounts/vela-project` by a RoleBinding the Tenant controller writes in each project namespace, so the
+controller cannot act as a `vela-project` in a namespace that is not a project, and on `groups` by a ClusterRole
+naming each tenant group, kept current by the Tenant controller.
 
 **Using a session.**
 
@@ -928,6 +949,11 @@ already does, and says so.
 Plain RBAC still applies underneath. A person who holds raw `get` on every namespace still has it, through
 `kubectl` or anything else; the CLI stops being the thing that hands it out, and `vela access list` shows it.
 
+**The CLI never impersonates.** It calls the hub with the person's own credentials. Through a cluster, the gateway
+forwards the person ([Acting as the project](#acting-as-the-project)), so the CLI sets nothing. `vela access can-i
+--as alice` and `--project` create a `SubjectAccessReview`, which needs `create` on `subjectaccessreviews`, not the
+right to impersonate alice or the project; `vela access why` reads bindings, which `view` on RBAC covers.
+
 ### `vela access` replaces `vela auth`
 
 `vela auth` is small and maps across one for one:
@@ -1059,7 +1085,7 @@ spec:              # Tenant platform
 | 2 | `vela-access`: the generated roles, `#effect` and `#groups` with the Go-side declarations and upgrade widening, named sets (hub and tenant), the `access-roles` Config | M |
 | 3 | Tenant controller (with KEP-2.36): project ServiceAccounts, people's roles, grants, tenant groups, crossings, the ceiling check | M |
 | 4 | Admission and render checks: the project for Applications, the home for definitions and their calls; `--access-mode` | M |
-| 5 | Acting as the project: impersonated hub writes, dispatch through cluster-gateway, the cluster proxy and spoke bindings | L |
+| 5 | Acting as the project: impersonated hub writes, dispatch through cluster-gateway with `ClientIdentityPenetration` and the controller exempted, the cluster proxy and spoke bindings | L |
 | 6 | The CLI: members' target bindings, the current project, listings and renders that follow it, `--server` dry run | M |
 | 7 | `vela access`: `can-i`, `why`, `list`, `roles`; `vela auth` deprecated onto it | M |
 | 8 | `vela access migrate`, with the dry-run report | M |
@@ -1068,18 +1094,31 @@ spec:              # Tenant platform
 | 11 | Assumed roles: `AccessRole`, `AccessSession`, `vela-access-sessions` and its admission policy, bound tokens, the exec plugin, `standingGrants`, hub roles, approvals | L |
 | 12 | Docs: securing KubeVela for many teams | M |
 
+## Checked on a cluster
+
+The RBAC this KEP and [KEP-2.15 Design 05](../2.15-operations/design/05-access-model-alignment.md) rest on, run
+against Kubernetes 1.35 (k3s) with cluster-gateway 1.9.1, a hub and a spoke:
+
+| Claim | Result |
+|---|---|
+| A `RoleBinding` in a namespace answers a review in that namespace for a cluster-scoped resource (`virtualclusters/prod-eu`), and nothing cluster-wide or elsewhere | holds |
+| `<namespace>.<name>` in `resourceNames` matches only that string; no CRD need exist | holds |
+| The escalation check covers custom verbs: a namespace admin binds `invoke` or cluster `operate` only where they hold it, and cannot write a `Role` granting more | holds |
+| Impersonating the project's ServiceAccount with `vela:tenant:*` groups: both its own and the group's bindings apply | holds; its `system:serviceaccounts` groups are dropped |
+| The impersonator held to named groups, to `vela-project`, and by a RoleBinding to project namespaces | holds |
+| Through cluster-gateway: a spoke binding to a ServiceAccount that exists only on the hub, and to a tenant group | holds |
+| The hub refuses the proxy to a tenant without the cluster's grant | holds |
+| A proxy request without `impersonate=true` | runs as the hub's credential; with `ClientIdentityPenetration` on and the controller exempted, as the caller |
+
 ## Open questions
 
-1. **Tenant groups beside an impersonated ServiceAccount.** Acting as the project with `vela:tenant:*` groups added
-   needs the API server to accept extra groups on an impersonated ServiceAccount, through cluster-gateway as well.
-   Untested. If it refuses, tenant-wide grants go back to a RoleBinding per project.
-2. **Which reads cross an env.** A component output read across targets is plainly a crossing. Is a Config
+1. **Which reads cross an env.** A component output read across targets is plainly a crossing. Is a Config
    distributed to every target one? Is a workflow step on the hub reading a spoke's status one?
-3. **Session length floor.** TokenRequest will not mint a token shorter than 10 minutes. Is that short enough
+2. **Session length floor.** TokenRequest will not mint a token shorter than 10 minutes. Is that short enough
    for break-glass, or does revocation by deleting the session cover the gap?
-4. **Approvals.** `requireApproval` waits for somewhere to ask and answer (VelaUX, the CLI, a chat hook). Which
+3. **Approvals.** `requireApproval` waits for somewhere to ask and answer (VelaUX, the CLI, a chat hook). Which
    comes first?
-5. **Catalog homes other than `vela-system`.** Definitions resolve from the Application's namespace, then
+4. **Catalog homes other than `vela-system`.** Definitions resolve from the Application's namespace, then
    `vela-system`, so hub-wide definitions are written as `vela-system`, which holds everything. A catalog project
    with narrower grants needs definitions to resolve from a project granted to the consumer. Left for a later KEP.
 
