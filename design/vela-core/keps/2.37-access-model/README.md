@@ -4,7 +4,7 @@
 
 **Status:** Drafting
 **Parent:** [vNext Roadmap](../README.md)
-**Related:** KEP-2.15 (operations), KEP-2.25 (restricted CueX packages), KEP-2.29 (who may use a definition), KEP-2.36 (tenants, projects and targets)
+**Related:** KEP-2.15 (operations), KEP-2.38 (a core API server), KEP-2.25 (restricted CueX packages), KEP-2.29 (who may use a definition), KEP-2.36 (tenants, projects and targets)
 
 KubeVela has grown a permission check per feature: namespace restrictions on definitions,
 quotas, a `get` check on definitions behind a gate, restricted packages, cluster privileges
@@ -915,9 +915,13 @@ the commands that list or render follow it:
 | `vela show <definition>` | the schema, as today (`get`), with whether the current project may use it |
 | `vela dry-run`, `vela def render` | a render checked as the current project, and as each definition's home for its calls |
 
-**Rendering is the one gap.** A local render calls provider functions with the person's own credentials, which is
-neither the project nor the definition's home, and the person cannot impersonate either. So the CLI asks the controller
-for a dry run as the project, the same render a reconcile would make, whenever it can reach a hub. Offline, or with
+**What the project may use, and renders, come from vela-core's API server.** A person need hold no raw access to
+definitions, packages or clusters: a `RoleBinding` in the project cannot match a read in `vela-system`, and `list`
+ignores `resourceNames`. So the CLI and VelaUX read them through [KEP-2.38](../2.38-core-api-server/README.md)'s
+namespaced views (`definitions`, `packages`, `targets`), which answer for the project, and `viewer` carries `get` and
+`list` on them. A local render calls provider functions with the person's own credentials, which are neither the
+project's nor the definition's home's, and the person cannot impersonate either; so the CLI creates a `render` there,
+the same render a reconcile would make, whenever it can reach a hub. Offline, or with
 `--local`, it renders on the machine with provider functions that reach the cluster switched off, as admission
 already does, and says so.
 
