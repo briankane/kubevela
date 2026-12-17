@@ -1,0 +1,132 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package composition is vela/composition, the functions a composition's
+// lifecycle uses beside its calls: comparing desired with live, and recording
+// what it manages outside the cluster.
+package composition
+
+import (
+	"context"
+	_ "embed"
+	"reflect"
+	"sort"
+
+	"github.com/kubevela/pkg/cue/cuex/providers"
+	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
+	"github.com/kubevela/pkg/util/runtime"
+)
+
+// ProviderName is the package's provider, and vela/<name> its import path.
+const ProviderName = "composition"
+
+//go:embed composition.cue
+var template string
+
+// DiffVars are #Diff's parameters.
+type DiffVars struct {
+	Desired map[string]any `json:"desired"`
+	Live    any            `json:"live"`
+}
+
+// DiffParams is #Diff's input.
+type DiffParams providers.Params[DiffVars]
+
+// DiffResult is #Diff's result.
+type DiffResult struct {
+	Fields []string `json:"fields"`
+}
+
+// DiffReturns is #Diff's output.
+type DiffReturns providers.Returns[DiffResult]
+
+// Diff names the fields of desired that live does not hold, by dotted path.
+func Diff(_ context.Context, in *DiffParams) (*DiffReturns, error) {
+	fields := []string{}
+	diff("", in.Params.Desired, in.Params.Live, &fields)
+	sort.Strings(fields)
+	return &DiffReturns{Returns: DiffResult{Fields: fields}}, nil
+}
+
+func diff(prefix string, desired map[string]any, live any, out *[]string) {
+	liveMap, _ := live.(map[string]any)
+	for k, want := range desired {
+		path := k
+		if prefix != "" {
+			path = prefix + "." + k
+		}
+		got, ok := liveMap[k]
+		if !ok {
+			*out = append(*out, path)
+			continue
+		}
+		if w, isMap := want.(map[string]any); isMap {
+			diff(path, w, got, out)
+			continue
+		}
+		if !equal(want, got) {
+			*out = append(*out, path)
+		}
+	}
+}
+
+// equal compares decoded JSON values, treating every number as a float64 so
+// 1 and 1.0 are the same.
+func equal(a, b any) bool {
+	if fa, ok := number(a); ok {
+		fb, ok := number(b)
+		return ok && fa == fb
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+func number(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	}
+	return 0, false
+}
+
+// RecordVars are #Record's parameters.
+type RecordVars struct {
+	Kind   string         `json:"kind"`
+	ID     map[string]any `json:"id"`
+	Fields map[string]any `json:"fields"`
+}
+
+// RecordParams is #Record's input.
+type RecordParams providers.Params[RecordVars]
+
+// RecordReturns is #Record's output, empty: the engine reads the parameters.
+type RecordReturns providers.Returns[struct{}]
+
+// Record does nothing itself; the engine keeps what the resolved call holds.
+func Record(_ context.Context, _ *RecordParams) (*RecordReturns, error) {
+	return &RecordReturns{}, nil
+}
+
+// Package is vela/composition.
+var Package = runtime.Must(cuexruntime.NewInternalPackage(ProviderName, template, map[string]cuexruntime.ProviderFn{
+	"diff":   cuexruntime.GenericProviderFn[DiffParams, DiffReturns](Diff),
+	"record": cuexruntime.GenericProviderFn[RecordParams, RecordReturns](Record),
+}))
