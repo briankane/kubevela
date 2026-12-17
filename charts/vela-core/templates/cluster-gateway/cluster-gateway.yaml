@@ -29,6 +29,10 @@ this chart does not run with clientIdentityPenetration. A tag that is not a vers
 {{- end -}}
 {{- end -}}
 {{ if .Values.multicluster.enabled }}
+{{- $clusterProxy := .Values.multicluster.clusterGateway.clusterProxy | default dict }}
+{{- if and $clusterProxy.enabled (not $clusterProxy.host) }}
+{{- fail "multicluster.clusterGateway.clusterProxy.host is required with multicluster.clusterGateway.clusterProxy.enabled: the address of the cluster-proxy proxy-server's frontend Service" }}
+{{- end }}
 {{- if and (ne (toString .Values.multicluster.clusterGateway.clientGroupIdentityPenetration) "false") (include "kubevela-cluster-gateway.ignoresPenetration" .) }}
 {{- fail (printf "multicluster.clusterGateway.image.tag %s: multicluster.clusterGateway.clientGroupIdentityPenetration needs cluster-gateway v1.10.0 or later. Set the tag to v1.10.0 or later (an upgrade with --reuse-values keeps the previous chart's tag), or set multicluster.clusterGateway.clientGroupIdentityPenetration=false" (toString .Values.multicluster.clusterGateway.image.tag)) }}
 {{- end }}
@@ -79,6 +83,13 @@ spec:
             - "--tls-private-key-file={{ .Values.multicluster.clusterGateway.secureTLS.certPath }}/tls.key"
             {{- end }}
             - "--authorization-always-allow-paths=/healthz,/readyz,/livez,/metrics"
+            {{- if $clusterProxy.enabled }}
+            - "--proxy-host={{ $clusterProxy.host }}"
+            - "--proxy-port={{ $clusterProxy.port | default 8090 }}"
+            - "--proxy-ca-cert=/etc/cluster-proxy/ca.crt"
+            - "--proxy-cert=/etc/cluster-proxy/tls.crt"
+            - "--proxy-key=/etc/cluster-proxy/tls.key"
+            {{- end }}
           image: {{ .Values.imageRegistry }}{{ .Values.multicluster.clusterGateway.image.repository }}:{{ .Values.multicluster.clusterGateway.image.tag }}
           imagePullPolicy: {{ .Values.multicluster.clusterGateway.image.pullPolicy }}
           resources:
@@ -88,6 +99,11 @@ spec:
           volumeMounts:
             - mountPath: /etc/proxy-config
               name: proxy-config
+          {{- if $clusterProxy.enabled }}
+            - mountPath: /etc/cluster-proxy
+              name: cluster-proxy
+              readOnly: true
+          {{- end }}
           {{ if .Values.multicluster.clusterGateway.secureTLS.enabled }}
             - mountPath: {{ .Values.multicluster.clusterGateway.secureTLS.certPath }}
               name: tls-cert-vol
@@ -98,6 +114,22 @@ spec:
             defaultMode: 420
             name: {{ .Release.Name }}-cluster-gateway-proxy-config
           name: proxy-config
+      {{- if $clusterProxy.enabled }}
+        # The client certificate cluster-gateway presents to the proxy-server, and the CA it trusts the
+        # proxy-server with. Optional: the gateway starts before whatever fills the Secret.
+        - name: cluster-proxy
+          secret:
+            defaultMode: 420
+            secretName: {{ $clusterProxy.secretName | default "kubevela-cluster-proxy-client" }}
+            optional: true
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+      {{- end }}
       {{ if .Values.multicluster.clusterGateway.secureTLS.enabled }}
         - name: tls-cert-vol
           secret:

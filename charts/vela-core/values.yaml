@@ -415,6 +415,10 @@ builtinDefinitions:
 ## @param multicluster.clusterGateway.secureTLS.certPath Path to the certificate file
 ## @param multicluster.clusterGateway.secureTLS.certManager.enabled Whether to enable cert-manager
 ## @param multicluster.clusterGateway.clientGroupIdentityPenetration Have cluster-gateway send requests from users in group kubevela:client (the kubeconfigs vela auth gen-kubeconfig generates for a user) to managed clusters as those users, so each managed cluster's RBAC applies to them. Managed clusters must be joined with a credential that can impersonate users, groups and userextras. Needs cluster-gateway v1.10.0 or later: while this is on, the chart refuses a multicluster.clusterGateway.image.tag older than v1.10.0 or a v1.10.0 prerelease, such as the previous chart's default tag that helm upgrade --reuse-values keeps (set the tag, or upgrade without --reuse-values); a tag that is not a version is not checked. Set false only to keep the earlier behaviour, where, with authentication.enabled false, those requests use the cluster's stored credential
+## @param multicluster.clusterGateway.clusterProxy.enabled Have cluster-gateway reach clusters whose Secret is labelled with the ClusterProxy endpoint type through an Open Cluster Management cluster-proxy tunnel, for clusters the hub cannot dial, such as ones behind NAT. The request still authenticates at the cluster's API server with the cluster's own credential
+## @param multicluster.clusterGateway.clusterProxy.host The address of the cluster-proxy proxy-server's frontend Service, which its serving certificate names, such as proxy-entrypoint.open-cluster-management-addon.svc
+## @param multicluster.clusterGateway.clusterProxy.port The port of the proxy-server's frontend
+## @param multicluster.clusterGateway.clusterProxy.secretName A Secret in the release namespace with the client certificate cluster-gateway presents to the proxy-server (tls.crt, tls.key) and the CA it trusts the proxy-server with (ca.crt). Only those three keys are mounted
 ## @param multicluster.clusterGateway.serviceMonitor.enabled Whether to enable service monitor
 ## @param multicluster.clusterGateway.serviceMonitor.additionalLabels Additional labels for service monitor
 multicluster:
@@ -445,6 +449,11 @@ multicluster:
         enabled: false
       certPath: /etc/k8s-cluster-gateway-certs
     clientGroupIdentityPenetration: true
+    clusterProxy:
+      enabled: false
+      host: ""
+      port: 8090
+      secretName: kubevela-cluster-proxy-client
 
 
 ## @section Test parameters
