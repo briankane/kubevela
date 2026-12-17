@@ -89,7 +89,7 @@ One group, `vela.oam.dev/v1alpha1` (name open, [below](#open-questions)):
 
 | Resource | Scope | Verbs | Returns |
 |---|---|---|---|
-| `definitions` | namespaced | `get`, `list`, `watch` | the definitions the namespace's project may use, from `vela-system` and the namespace itself, with their parameter schemas; `kind` as a label for selection |
+| `definitions` | namespaced | `get`, `list`, `watch` | the definitions the namespace's project may use, from `vela-system` and the namespace itself (only of kinds its Tenant lets it author, KEP-2.36), with their parameter schemas; `kind` as a label for selection |
 | `packages` | namespaced | `get`, `list` | the packages and functions the project may call, with each function's `#effect` and `#groups` |
 | `targets` | namespaced | `get`, `list` | the `<cluster>.<env>` pairs the project may deploy to, with the cluster's alias and whether it is reachable |
 | `renders` | namespaced | `create` | the body is an Application; the result is what the controller would apply, rendered as the project, nothing written |
@@ -107,6 +107,15 @@ vela-system.gateway       trait       vela-system   core
 
 Names carry their home (`<namespace>.<name>`), as KEP-2.37 names definitions in checks, since a project's
 own definition and a hub one may share a name.
+
+**A view, not a replacement.** The definition CRDs stay the stored truth and the only write path: authors, GitOps
+and the controller use `componentdefinitions.core.oam.dev` and the rest as today, and anyone holding raw RBAC on
+them keeps it. The view is derived, with no storage of its own, as `ApplicationResourceTracker` is over
+`ResourceTracker`. What changes is what roles hand out: project roles carry `get` and `list` on the view in the
+project, not raw reads in `vela-system`.
+
+**Tables for every client.** Lists return server-side tables (`HOME`, `KIND`, `MODULE`, `GRANTED`), so `kubectl
+get`, k9s and anything else that asks for a table shows the columns rather than a bare name.
 
 ### Who may call what
 
@@ -131,6 +140,8 @@ use it from the first release it ships in.
 `renders` runs the controller's rendering code, not a copy: components, traits and policies, as
 `vela dry-run` does today. It does not run workflow steps.
 
+- **With the project's context.** `context.tenant` and `context.project`, with their attributes, are set from the
+  Tenant as the controller sets them (KEP-2.36).
 - **As the project.** Provider calls are made as each definition's home and checked as they would be on a
   reconcile, so a render that succeeds here is not refused by the controller for permissions.
 - **Bounded.** A deadline per request, a cap on concurrent renders per replica, and a request size limit,
@@ -142,15 +153,19 @@ use it from the first release it ships in.
 
 | Client | Uses |
 |---|---|
-| `vela def get`, `vela components`, `vela traits`, `vela show` | `definitions` |
+| `vela def get`, `vela components`, `vela traits`, `vela show` | `definitions`; `vela def get --raw` reads the CRD, with its CUE template, and needs the author role in its home |
 | `vela dry-run`, `vela def render` | `renders`; `--local` still renders offline |
 | `vela project targets` (new) | `targets` |
 | `vela status --tree` | `applicationresourcetrackers` |
 | VelaUX | `clusters`, `definitions` for its pickers, `renders` for its dry run |
 | The VS Code extension | `definitions` and `packages` for completion |
+| `kubectl vela` (the `kubectl-vela` plugin on krew) | the same as `vela`: it is the same command tree |
+| `kubectl`, k9s, client-go | every resource here, with no plugin: the hub API server serves them like any other |
 
-**A hub without it.** The CLI checks discovery once per command. Where the API is missing (an older hub),
-it falls back to today's raw reads and local render, and says so.
+**A hub without it.** The CLI checks discovery once per command. Where the API is not registered (an older hub),
+it falls back to today's raw reads and local render, and says so. Where it is registered but unavailable, the CLI
+fails and says why, pointing at `--local`: falling back there would show the person their raw RBAC, the wrong
+answer, as if it were the project's.
 
 ## Prism
 
