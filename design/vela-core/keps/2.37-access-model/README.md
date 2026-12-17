@@ -441,7 +441,13 @@ So `payments-api` can be granted `k8s-objects` without holding a single `vela/ku
 makes those calls as `vela-system`, and the project needs only `use` on the definition.
 
 - **The author role** ships as `vela-project-author`, aggregating `vela-project-developer` with create and update on
-  definitions, packages and crates in its namespace. Developers do not author by default.
+  packages and crates in its namespace. Developers do not author by default.
+- **Which kinds a project authors is the Tenant's** (KEP-2.36, local definitions). The chart ships one ClusterRole
+  per kind, `vela-project-author:component`, `:trait`, `:policy`, `:workflowstep`, `:source`, `:operation`, and
+  the Tenant controller binds a project's authors to the kinds its `localDefinitions` allows, so a disallowed kind
+  is a plain 403. The definition webhooks refuse it from anyone else, and the renderer skips one already there.
+  Local definitions stay bounded by the project's grants whatever the setting: it governs the catalogue, not
+  what a project can reach.
 - **An `extends` chain checks each level as its own home.** A project definition extending a hub one makes the
   parent's calls as `vela-system` and its own added calls as the project, and the child's home needs `use` on the
   parent. KEP-2.25's owner per compile carries this; this KEP moves its subject from the writer to the home.
@@ -451,6 +457,9 @@ makes those calls as `vela-system`, and the project needs only `use` on the defi
 - **A home losing a grant breaks its consumers.** Every Application using the definition fails on its next
   reconcile, so the definition carries an `AccessGranted` condition naming what its home lacks, for its author to
   see first.
+- **`context.tenant` and `context.project` name, they do not grant.** A definition may read the tenant, the
+  project and their attributes (KEP-2.36) for labels and defaults. A definition that gates what a tenant may do on
+  them has made a permission outside this model, which `can-i` cannot see; that is a grant, here.
 - **`vela-system` authors can call anything,** since `vela-system` holds `vela:system`. A hub that wants its catalog
   authors held tighter needs a catalog home other than `vela-system` (open question 5).
 
