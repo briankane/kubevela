@@ -557,6 +557,7 @@ them by crate, module and category:
 | `vela:operations:all` | `invoke` on every template (one wildcard rule) |
 | `vela:operations:module:<module>`, `vela:operations:category:<category>` | aggregated, by `vela-access`'s own labels |
 | `vela:operations:impact:safe` / `:disruptive` / `:irreversible` | aggregated by the highest `impact` among a template's steps, which its author declares |
+| `vela:operations:module:<module>:impact:<impact>`, `vela:operations:category:<category>:impact:<impact>` | aggregated on both labels: a granted level at one impact. These are what project roles are bound to |
 | `vela:operations:s3-backup` | `invoke` on one template |
 
 So a postgres crate that ships `backup`, `restore` and `failover` gives its consumers `vela:operations:module:postgres`
@@ -581,7 +582,15 @@ spec:                      # Tenant payments
 ```
 
 The Tenant controller binds the granted template roles in the project namespace, to the project-role subjects, so the
-check's namespace is the project, as for `use`. Kubernetes' escalation check still stops a project admin granting a
+check's namespace is the project, as for `use`.
+
+**The grant and the impact meet in one role.** RBAC only adds bindings together, so binding `operator` to
+`vela:operations:impact:disruptive` beside the Tenant's `module:postgres` would give on-call every disruptive template
+on the hub. Instead, for each level granted to a project and each impact a role may invoke, the Tenant controller binds
+that role's people to the combined role: `operator` in `payments-api` gets `vela:operations:module:postgres:impact:safe`
+and `:impact:disruptive`, never `:impact:irreversible`. An aggregation selector ANDs its labels, so the combined roles
+need no rules of their own. A one-template grant is bound only to the roles whose impacts include the template's, and
+`vela:operations:all` falls back to the plain impact roles. The impact roles alone are never bound to a project role. Kubernetes' escalation check still stops a project admin granting a
 template they do not hold. KEP-2.15 checks `invoke` in the template's namespace and cluster `operate` cluster-wide;
 moving both to the Operation's namespace is [KEP-2.15 Design 05](../2.15-operations/design/05-access-model-alignment.md),
 in progress.
@@ -620,6 +629,15 @@ Application today, so RBAC sees them as edits. Shipped as `OperationTemplate`s i
 and checked like any other operation, and `operator` could restart a workflow without edit rights. That is a change
 to KEP-2.15's scope, proposed in the same design.
 
+They are granted to every project by the hub, as `defaultGrant` grants definitions, and a hub that wants them
+listed per Tenant sets it to `none`:
+
+```yaml
+defaultOperations: vela:operations:module:workflow   # access-roles Config; bound in every project | none
+```
+
+Each declares its impact as any template does, so a role still invokes only the ones its impacts allow.
+
 ### Project roles are configurable
 
 What each project role carries beyond its fixed core (reading, editing, `operate`) is set in the `access-roles`
@@ -643,8 +661,9 @@ spec:                          # Tenant payments: on-call here needs a shell
 ```
 
 The project roles themselves stay fixed and shipped. The configurable parts are building blocks (`vela-target-logs`,
-`vela-target-port-forward`, `vela-target-exec`, `vela:operations:impact:*`), and the Tenant controller binds the ones
-each role is set to carry to that role's people in each project. A Tenant's choice therefore costs bindings in its
+`vela-target-port-forward`, `vela-target-exec`, and the impacts, which pick among the combined
+`vela:operations:<level>:impact:*` roles above), and the Tenant controller binds the ones each role is set to carry
+to that role's people in each project. A Tenant's choice therefore costs bindings in its
 own projects and no role of its own, and a Tenant may give its roles only what its ceiling allows.
 
 ### Assumed roles
