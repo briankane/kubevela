@@ -25,6 +25,8 @@ import (
 
 	"cuelang.org/go/cue/format"
 	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/oam-dev/kubevela/pkg/definition/cachekey"
 )
 
 // LoadSpec reads and resolves an OpenAPI 3 document.
@@ -38,8 +40,8 @@ func LoadSpec(path string) (*openapi3.T, error) {
 	return doc, nil
 }
 
-// Generate writes one composition ComponentDefinition per resource in cfg,
-// keyed by definition name. Each calls the functions of the Package
+// Generate writes one composition ComponentDefinition per resource in cfg and
+// one SourceDefinition per source, keyed by definition name. Each calls the functions of the Package
 // GeneratePackage writes.
 func Generate(doc *openapi3.T, cfg *Config) (map[string][]byte, error) {
 	if err := cfg.validate(); err != nil {
@@ -67,6 +69,22 @@ func Generate(doc *openapi3.T, cfg *Config) (map[string][]byte, error) {
 		}
 		out[name] = src
 	}
+	if len(cfg.Sources) > 0 {
+		rules, err := cachekey.LoadRules()
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range sortedKeys(cfg.Sources) {
+			if _, taken := out[name]; taken {
+				return nil, fmt.Errorf("source %s: a resource has that name", name)
+			}
+			src, err := generateSource(doc, cfg, name, cfg.Sources[name], rules)
+			if err != nil {
+				return nil, fmt.Errorf("source %s: %w", name, err)
+			}
+			out[name] = src
+		}
+	}
 	return out, nil
 }
 
@@ -79,11 +97,17 @@ type definitionData struct {
 
 	Get, Create, Update, Remove string
 
-	Lookup []kv
-	ID     []kv
-	Out    []kv
+	Lookup  []kv
+	ID      []kv
+	Out     []kv
+	ReadOut []kv
 
 	CreateBody, UpdateBody []string
+
+	// HealthField is the CUE path into live of the field health reads.
+	HealthField     string
+	Healthy, Failed string
+	ReadInterval    string
 }
 
 type kv struct{ Key, Value string }
@@ -202,8 +226,18 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 			return nil, fmt.Errorf("output %s: %w", k, err)
 		}
 		d.Out = append(d.Out, kv{label(k), expr})
+		d.ReadOut = append(d.ReadOut, kv{label(k), "live" + strings.TrimPrefix(expr, "state")})
 	}
 
+	if h := res.Health; h != nil {
+		expr, err := responsePath(readResponse, h.Field)
+		if err != nil {
+			return nil, fmt.Errorf("health: %w", err)
+		}
+		d.HealthField = "live" + strings.TrimPrefix(expr, "state")
+		d.Healthy, d.Failed = cueList(h.Healthy), cueList(h.Failed)
+	}
+	d.ReadInterval = res.ReadInterval
 	d.Description = res.Description
 	if d.Description == "" {
 		d.Description = usage(readOp.Summary)
@@ -303,6 +337,14 @@ func responsePath(s *openapi3.Schema, path string) (string, error) {
 	return ref, nil
 }
 
+func cueList(vals []string) string {
+	q := make([]string, 0, len(vals))
+	for _, v := range vals {
+		q = append(q, quote(v))
+	}
+	return "[" + strings.Join(q, ", ") + "]"
+}
+
 var cueInterpolationSafe = regexp.MustCompile(`[\\"]`)
 
 var credentialKey = regexp.MustCompile(`\{([A-Za-z0-9_-]+)\}`)
@@ -341,7 +383,32 @@ var definitionTemplate = template.Must(template.New("definition").Funcs(template
 		"composition.oam.dev/api":            {{quote .API}}
 		"composition.oam.dev/generated-from": {{quote .Source}}
 	}
-	attributes: workload: type: "autodetects.core.oam.dev"
+	attributes: {
+		workload: type: "autodetects.core.oam.dev"
+		// Judged from what #read last kept, never by calling out.
+		status: {
+			healthPolicy: #"""
+{{- if .HealthField}}
+				_health: *context.observed.keep.health | ""
+				isHealth: context.observed.exists && len([for s in {{.Healthy}} if s == _health {s}]) > 0
+				failed: len([for s in {{.Failed}} if s == _health {s}]) > 0
+{{- else}}
+				isHealth: context.observed.exists
+				failed: false
+{{- end}}
+				"""#
+			customStatus: #"""
+				message: [
+					if !context.observed.exists {"Not found"},
+					if len(context.observed.drift) > 0 {"\(len(context.observed.drift)) fields drifted"},
+{{- if .HealthField}}
+					if context.observed.keep.health != _|_ {"\(context.observed.keep.health)"},
+{{- end}}
+					"Ready",
+				][0]
+				"""#
+		}
+	}
 }
 
 template: {
@@ -350,7 +417,7 @@ template: {
 		credentials: string
 {{range .Parameters}}{{write .}}{{end}}	}
 
-	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.namespace}}
+	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
 	_client: {{.Pkg}}.#Client & {
 		header: {{.Auth.Key}}: {{.Auth.Value}}
 		// A baseURL in the Config points at another server, such as a
@@ -400,6 +467,16 @@ template: {
 		known:   _known
 		desired: _desired
 		#get:    {{.Get}}
+{{- if .ReadInterval}}
+		interval: {{quote .ReadInterval}}
+{{- end}}
+		live: _
+{{- if .HealthField}}
+		keep: {if {{.HealthField}} != _|_ {health: {{.HealthField}}}}
+{{- end}}
+		outputs: {
+{{range .ReadOut}}			if {{.Value}} != _|_ { {{.Key}}: {{.Value}} }
+{{end}}		}
 	}
 
 	#delete: composition.#Remove & {

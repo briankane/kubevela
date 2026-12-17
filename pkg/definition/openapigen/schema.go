@@ -69,6 +69,14 @@ func cueType(ref *openapi3.SchemaRef, depth int) string {
 	if ref == nil || ref.Value == nil || depth > maxDepth {
 		return "_"
 	}
+	t := nonNullType(ref, depth)
+	if ref.Value.Nullable && t != "_" {
+		return "null | " + t
+	}
+	return t
+}
+
+func nonNullType(ref *openapi3.SchemaRef, depth int) string {
 	s := ref.Value
 	switch {
 	case len(s.OneOf) > 0:

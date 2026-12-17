@@ -1,0 +1,42 @@
+api: dbaas
+package:
+  path: dbaas/v1
+auth:
+  value: "Bearer {token}"
+resources:
+  dbaas-database:
+    create: POST /databases
+    read: GET /databases/{id}
+    update: PATCH /databases/{id}
+    delete: DELETE /databases/{id}
+    id:
+      id: id
+    outputs:
+      id: id
+      host: host
+    health:
+      field: status
+      healthy: [available]
+      failed: [failed]
+    readInterval: 10m
+  dbaas-user:
+    create: POST /databases/{id}/users
+    read: GET /databases/{id}/users/{name}
+    delete: DELETE /databases/{id}/users/{name}
+    lookup:
+      id: id
+      name: name
+    id:
+      id: parameter.id
+      name: name
+    outputs:
+      name: name
+sources:
+  dbaas-database-info:
+    description: A database's connection details.
+    read: GET /databases/{id}
+    ttl: 1m
+    output:
+      host: host
+      status: status
+    cacheBy: [cluster, "appLabels[team]"]

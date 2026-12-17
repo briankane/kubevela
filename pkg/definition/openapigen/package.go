@@ -103,7 +103,7 @@ type packageData struct {
 }
 
 // packageOperations are the operations the package holds: those the
-// resources use, and every one tagged with a tag the config names.
+// resources and sources use, and every one tagged with a tag the config names.
 func packageOperations(doc *openapi3.T, cfg *Config) ([]operation, error) {
 	seen := map[operation]bool{}
 	var out []operation
@@ -128,6 +128,16 @@ func packageOperations(doc *openapi3.T, cfg *Config) ([]operation, error) {
 			}
 			add(o)
 		}
+	}
+	for _, name := range sortedKeys(cfg.Sources) {
+		o, err := parseOperation(cfg.Sources[name].Read)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := lookupOperation(doc, o); err != nil {
+			return nil, fmt.Errorf("source %s: %w", name, err)
+		}
+		add(o)
 	}
 	tags := map[string]bool{}
 	for _, t := range cfg.Package.Tags {

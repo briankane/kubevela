@@ -1,0 +1,127 @@
+openapi: 3.0.3
+info:
+  title: DBaaS
+  version: 1.0.0
+servers:
+  - url: https://db.example.com/v1
+tags:
+  - name: databases
+paths:
+  /databases:
+    post:
+      operationId: createDatabase
+      summary: Create a database
+      tags: [databases]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, description: The database name.}
+                size: {type: string, enum: [small, medium, large], default: small, description: The instance size.}
+      responses:
+        "201":
+          description: Accepted; the database is creating.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Database"}
+  /databases/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getDatabase
+      summary: Get a database
+      tags: [databases]
+      responses:
+        "200":
+          description: The database.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Database"}
+    patch:
+      operationId: updateDatabase
+      summary: Resize a database
+      tags: [databases]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                size: {type: string, enum: [small, medium, large]}
+      responses:
+        "200":
+          description: The database.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Database"}
+    delete:
+      operationId: deleteDatabase
+      summary: Delete a database
+      tags: [databases]
+      responses:
+        "204": {description: Deleted.}
+  /databases/{id}/users:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: createUser
+      summary: Create a database user
+      tags: [databases]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string}
+      responses:
+        "201":
+          description: The user.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "409": {description: The database is not available.}
+  /databases/{id}/users/{name}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getUser
+      summary: Get a database user
+      tags: [databases]
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+    delete:
+      operationId: deleteUser
+      summary: Delete a database user
+      tags: [databases]
+      responses:
+        "204": {description: Deleted.}
+components:
+  schemas:
+    Database:
+      type: object
+      required: [id, name, status]
+      properties:
+        id: {type: string, readOnly: true}
+        name: {type: string}
+        size: {type: string, enum: [small, medium, large]}
+        status: {type: string, enum: [creating, available, failed], readOnly: true}
+        host: {type: string, nullable: true, readOnly: true, description: Set once available.}
+    User:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        database: {type: string, readOnly: true}

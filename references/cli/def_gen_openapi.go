@@ -46,7 +46,7 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 		Args:  cobra.NoArgs,
 		Short: "Generate composition definitions from an OpenAPI document.",
 		Long: "Generate a CueX Package with one typed function per operation of an OpenAPI 3 document, and one\n" +
-			"composition ComponentDefinition per resource, calling it.\n" +
+			"composition ComponentDefinition per resource and one SourceDefinition per source, calling it.\n" +
 			"The config names the create, read, update and delete operations of each resource, how it is\n" +
 			"found by name, and what identifies it once created. --suggest proposes a config from the\n" +
 			"document's RESTful paths, to edit before generating.",
@@ -105,7 +105,7 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 			if err := os.WriteFile(pkgFile, pkgObj, 0o600); err != nil {
 				return err
 			}
-			streams.Infof("wrote %d definitions and the %s Package to %s\n", len(defs), cfg.Package.Path, outDir)
+			streams.Infof("wrote %d definitions (components and sources) and the %s Package to %s\n", len(defs), cfg.Package.Path, outDir)
 			return nil
 		},
 	}

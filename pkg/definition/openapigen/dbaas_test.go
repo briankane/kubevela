@@ -1,0 +1,297 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package openapigen
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"cuelang.org/go/cue"
+	"github.com/kubevela/pkg/cue/cuex"
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/oam-dev/kubevela/pkg/definition"
+)
+
+// fakeDBaaS answers the dbaas test document. A database is "creating" until
+// it has been read twice, then "available" with a host; a user can only be
+// added to an available database.
+type fakeDBaaS struct {
+	mu        sync.Mutex
+	calls     []string
+	databases map[string]map[string]any
+	reads     map[string]int
+	users     map[string]map[string]any
+	failNext  bool
+	next      int
+}
+
+func newFakeDBaaS() *fakeDBaaS {
+	return &fakeDBaaS{databases: map[string]map[string]any{}, reads: map[string]int{}, users: map[string]map[string]any{}}
+}
+
+func (f *fakeDBaaS) takeCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.calls
+	f.calls = nil
+	return c
+}
+
+func (f *fakeDBaaS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
+	reply := func(code int, body any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		if body != nil {
+			_ = json.NewEncoder(w).Encode(body)
+		}
+	}
+	if r.Header.Get("Authorization") != "Bearer t0k" {
+		reply(http.StatusUnauthorized, nil)
+		return
+	}
+	body := map[string]any{}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	switch {
+	case len(parts) == 1 && r.Method == http.MethodPost:
+		f.next++
+		id := fmt.Sprintf("db-%d", f.next)
+		db := map[string]any{"id": id, "name": body["name"], "size": "small", "status": "creating", "host": nil}
+		if s, ok := body["size"]; ok {
+			db["size"] = s
+		}
+		if f.failNext {
+			db["status"], f.failNext = "failed", false
+		}
+		f.databases[id] = db
+		reply(http.StatusCreated, db)
+	case len(parts) == 2:
+		db, ok := f.databases[parts[1]]
+		if !ok {
+			reply(http.StatusNotFound, map[string]any{"message": "not found"})
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			f.reads[parts[1]]++
+			if db["status"] == "creating" && f.reads[parts[1]] >= 2 {
+				db["status"], db["host"] = "available", parts[1]+".db.example.com"
+			}
+			reply(http.StatusOK, db)
+		case http.MethodPatch:
+			for k, v := range body {
+				db[k] = v
+			}
+			reply(http.StatusOK, db)
+		case http.MethodDelete:
+			delete(f.databases, parts[1])
+			reply(http.StatusNoContent, nil)
+		}
+	case len(parts) == 3 && r.Method == http.MethodPost:
+		db, ok := f.databases[parts[1]]
+		if !ok || db["status"] != "available" {
+			reply(http.StatusConflict, map[string]any{"message": "database not available"})
+			return
+		}
+		u := map[string]any{"name": body["name"], "database": parts[1]}
+		f.users[parts[1]+"/"+fmt.Sprint(body["name"])] = u
+		reply(http.StatusCreated, u)
+	case len(parts) == 4:
+		key := parts[1] + "/" + parts[3]
+		u, ok := f.users[key]
+		if !ok {
+			reply(http.StatusNotFound, map[string]any{"message": "not found"})
+			return
+		}
+		if r.Method == http.MethodDelete {
+			delete(f.users, key)
+			reply(http.StatusNoContent, nil)
+			return
+		}
+		reply(http.StatusOK, u)
+	default:
+		reply(http.StatusNotFound, nil)
+	}
+}
+
+func generateDBaaS(t *testing.T) (map[string][]byte, []byte) {
+	t.Helper()
+	doc, err := LoadSpec("testdata/dbaas/spec.yaml")
+	require.NoError(t, err)
+	cfg, err := LoadConfig("testdata/dbaas/config.yaml")
+	require.NoError(t, err)
+	out, err := Generate(doc, cfg)
+	require.NoError(t, err)
+	pkg, err := GeneratePackage(doc, cfg)
+	require.NoError(t, err)
+	for name, src := range out {
+		golden(t, "dbaas/"+name+".cue", src)
+	}
+	return out, pkg
+}
+
+// appDatabase adds its user only once the database is healthy: an output is
+// not enough, since the database exists, with an id, long before it is
+// ready.
+const appDatabase = `import "vela/composition"
+
+"app-database": {
+	type: "component"
+	attributes: workload: type: "autodetects.core.oam.dev"
+}
+
+template: {
+	parameter: {name: string}
+
+	#apply: {
+		db: composition.#Component & {$params: {
+			name: "db"
+			type: "dbaas-database"
+			properties: {credentials: "db", "name": parameter.name}
+		}}
+		ready: composition.#Wait & {$params: {continue: db.healthy, message: "waiting for the database"}}
+		user: {if db.healthy {composition.#Component & {$params: {
+			name: "user"
+			type: "dbaas-user"
+			properties: {credentials: "db", id: db.outputs.id, "name": "app"}
+		}}}}
+		outputs: {if db.healthy {host: db.outputs.host}}
+		errs: []
+	}
+}
+`
+
+func TestHealthGatesDependents(t *testing.T) {
+	api := newFakeDBaaS()
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	out, pkg := generateDBaaS(t)
+	e := newEngine(t, srv.URL, "dbaas/v1", map[string]string{
+		"app-database":   appDatabase,
+		"dbaas-database": string(out["dbaas-database"]),
+		"dbaas-user":     string(out["dbaas-user"]),
+	}, pkg)
+	params := map[string]any{"name": "orders"}
+
+	// Created, and read for its health: still creating, so the composition
+	// waits and the user is not attempted.
+	r := e.reconcile("app", "app-database", params)
+	require.False(t, r.settled)
+	require.False(t, r.healthy)
+	require.Equal(t, []string{"POST /databases", "GET /databases/db-1"}, api.takeCalls())
+	require.Equal(t, "creating", e.nodes["app/db"].message)
+
+	// Unhealthy, so read again on the next reconcile, not on interval. Now
+	// available: the user is created and the host, which the create response
+	// did not have, reaches the composition's outputs through the read.
+	r = e.reconcile("app", "app-database", params)
+	require.True(t, r.settled)
+	require.True(t, r.healthy)
+	require.Equal(t, []string{
+		"GET /databases/db-1",
+		"GET /databases/db-1/users/app", "POST /databases/db-1/users", "GET /databases/db-1/users/app",
+	}, api.takeCalls())
+	require.Equal(t, map[string]any{"host": "db-1.db.example.com"}, r.outputs)
+
+	// Healthy: no calls until a read is due. The user reads on the default
+	// five minutes, the database on its configured ten.
+	e.reconcile("app", "app-database", params)
+	require.Empty(t, api.takeCalls())
+	e.now = e.now.Add(6 * time.Minute)
+	e.reconcile("app", "app-database", params)
+	require.Equal(t, []string{"GET /databases/db-1/users/app"}, api.takeCalls())
+	e.now = e.now.Add(5 * time.Minute)
+	e.reconcile("app", "app-database", params)
+	require.Equal(t, []string{"GET /databases/db-1", "GET /databases/db-1/users/app"}, api.takeCalls())
+
+	e.delete("app", "app-database", params)
+	require.Equal(t, []string{"DELETE /databases/db-1/users/app", "DELETE /databases/db-1"}, api.takeCalls())
+}
+
+func TestFailedHealthStopsTheWait(t *testing.T) {
+	api := newFakeDBaaS()
+	api.failNext = true
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	out, pkg := generateDBaaS(t)
+	e := newEngine(t, srv.URL, "dbaas/v1", map[string]string{
+		"app-database":   appDatabase,
+		"dbaas-database": string(out["dbaas-database"]),
+		"dbaas-user":     string(out["dbaas-user"]),
+	}, pkg)
+
+	r := e.reconcile("app", "app-database", map[string]any{"name": "orders"})
+	require.False(t, r.healthy)
+	require.True(t, r.failed, "a failed part fails the composition, so nothing waits on it to the timeout")
+	require.Equal(t, "failed", e.nodes["app/db"].message)
+}
+
+func TestGeneratedSource(t *testing.T) {
+	api := newFakeDBaaS()
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	out, pkg := generateDBaaS(t)
+	src := string(out["dbaas-database-info"])
+
+	cuex.EnableExternalPackageForDefaultCompiler = false
+	// Applying it stamps the cache key from what the template reads: the
+	// credentials' namespace, and the cacheBy fields.
+	def := definition.Definition{}
+	require.NoError(t, def.FromCUEString(src, nil))
+	stamped, _, err := unstructured.NestedString(def.Object, "spec", "schematic", "cue", "template")
+	require.NoError(t, err)
+	require.Contains(t, stamped, `keyInputs: ["cluster", "appLabels[team]", "appNamespace"]`)
+
+	// Resolved, it reads the database and gives back only the projection,
+	// which its schema accepts.
+	api.databases["db-7"] = map[string]any{"id": "db-7", "name": "orders", "status": "available", "host": "db-7.db.example.com", "size": "small"}
+	compiler := newCompiler(t, srv.URL, "dbaas/v1", pkg)
+	v := runDefinition(context.Background(), t, compiler, src, "output & template.schema", "orders",
+		map[string]any{"credentials": "db", "id": "db-7"},
+		map[string]any{"cluster": "local", "appLabels": map[string]any{"team": "payments"}})
+	var got map[string]any
+	require.NoError(t, v.Decode(&got))
+	require.Equal(t, map[string]any{"host": "db-7.db.example.com", "status": "available"}, got)
+	require.Equal(t, []string{"GET /databases/db-7"}, api.takeCalls())
+	require.NoError(t, v.Validate(cue.Concrete(true)))
+}
+
+func TestSourceRefusesContextTheRulesDoNot(t *testing.T) {
+	doc, err := LoadSpec("testdata/dbaas/spec.yaml")
+	require.NoError(t, err)
+	cfg, err := LoadConfig("testdata/dbaas/config.yaml")
+	require.NoError(t, err)
+	src := cfg.Sources["dbaas-database-info"]
+	src.CacheBy = []string{"records"}
+	cfg.Sources["dbaas-database-info"] = src
+	_, err = Generate(doc, cfg)
+	require.ErrorContains(t, err, "records")
+}

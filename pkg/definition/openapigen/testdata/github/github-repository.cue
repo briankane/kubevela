@@ -11,7 +11,23 @@ import (
 		"composition.oam.dev/api":            "github"
 		"composition.oam.dev/generated-from": "GitHub v3 REST API 1.1.4 (repos/create-in-org, repos/get, repos/update, repos/delete)"
 	}
-	attributes: workload: type: "autodetects.core.oam.dev"
+	attributes: {
+		workload: type: "autodetects.core.oam.dev"
+		// Judged from what #read last kept, never by calling out.
+		status: {
+			healthPolicy: #"""
+				isHealth: context.observed.exists
+				failed: false
+				"""#
+			customStatus: #"""
+				message: [
+					if !context.observed.exists {"Not found"},
+					if len(context.observed.drift) > 0 {"\(len(context.observed.drift)) fields drifted"},
+					"Ready",
+				][0]
+				"""#
+		}
+	}
 }
 
 template: {
@@ -85,7 +101,7 @@ template: {
 		// +usage=The policy that controls who can create pull requests for this repository: `all` or `collaborators_only`. Set by an update after the resource is created.
 		pull_request_creation_policy?: "all" | "collaborators_only"
 		// +usage=Specify which security and analysis features to enable or disable for the repository. Set by an update after the resource is created.
-		security_and_analysis?: {
+		security_and_analysis?: null | {
 			// +usage=Use the `status` property to enable or disable GitHub Advanced Security for this repository. For more information, see "[About GitHub Advanced...
 			advanced_security?: {
 				// +usage=Can be `enabled` or `disabled`.
@@ -143,7 +159,7 @@ template: {
 		web_commit_signoff_required?: bool
 	}
 
-	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.namespace}}
+	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
 	_client: repos.#Client & {
 		header: Authorization: "Bearer \(_cred.$returns.config["token"])"
 		// A baseURL in the Config points at another server, such as a
@@ -248,6 +264,16 @@ template: {
 		known:   _known
 		desired: _desired
 		#get: repos.#ReposGet & {client: _client, path: {owner: _id.owner, repo: _id.repo}}
+		live: _
+		outputs: {
+			if live.clone_url != _|_ {cloneURL: live.clone_url}
+			if live.default_branch != _|_ {defaultBranch: live.default_branch}
+			if live.full_name != _|_ {fullName: live.full_name}
+			if live.id != _|_ {id: live.id}
+			if live.name != _|_ {name: live.name}
+			if live.owner.login != _|_ {owner: live.owner.login}
+			if live.html_url != _|_ {url: live.html_url}
+		}
 	}
 
 	#delete: composition.#Remove & {

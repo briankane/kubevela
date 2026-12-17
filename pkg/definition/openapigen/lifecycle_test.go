@@ -190,7 +190,7 @@ func configStub(baseURL string) cuexruntime.Package {
 		Config map[string]any `json:"config"`
 	}
 	read := func(_ context.Context, in *providers.Params[readVars]) (*providers.Returns[readResult], error) {
-		if in.Params.Name != "gh" || in.Params.Namespace != "team-a" {
+		if (in.Params.Name != "gh" && in.Params.Name != "db") || in.Params.Namespace != "team-a" {
 			return nil, fmt.Errorf("config %s/%s not found", in.Params.Namespace, in.Params.Name)
 		}
 		return &providers.Returns[readResult]{Returns: readResult{Config: map[string]any{"token": "t0k", "baseURL": baseURL}}}, nil
@@ -218,20 +218,24 @@ type lifecycle struct {
 
 func (l *lifecycle) run(fn string, params map[string]any, records []map[string]any) cue.Value {
 	l.t.Helper()
-	return runDefinition(context.Background(), l.t, l.compiler, l.def, fn, "repo", params, records)
+	if records == nil {
+		records = []map[string]any{}
+	}
+	return runDefinition(context.Background(), l.t, l.compiler, l.def, fn, "repo", params, map[string]any{"records": records})
 }
 
 // runDefinition runs one lifecycle function of a definition the way the
 // engine would: parameter and context joined into the template, the function
 // selected, every call resolved.
-func runDefinition(ctx context.Context, t *testing.T, compiler *cuex.Compiler, def, fn, name string, params map[string]any, records []map[string]any) cue.Value {
+func runDefinition(ctx context.Context, t *testing.T, compiler *cuex.Compiler, def, fn, name string, params map[string]any, extra map[string]any) cue.Value {
 	t.Helper()
-	if records == nil {
-		records = []map[string]any{}
-	}
 	p, err := json.Marshal(params)
 	require.NoError(t, err)
-	c, err := json.Marshal(map[string]any{"name": name, "namespace": "team-a", "records": records})
+	cv := map[string]any{"name": name, "namespace": "team-a", "appNamespace": "team-a", "records": []any{}}
+	for k, v := range extra {
+		cv[k] = v
+	}
+	c, err := json.Marshal(cv)
 	require.NoError(t, err)
 	src := strings.Replace(def, "\ntemplate: {\n", fmt.Sprintf("\ntemplate: {\ncontext: %s\nparameter: %s\n", c, p), 1)
 	src += "\nrun: template." + fn + "\n"
@@ -394,7 +398,7 @@ func TestGeneratedLifecycleCreateFailureIsReported(t *testing.T) {
 // unresolved, as admission would compile it.
 func compiles(t *testing.T, def []byte, path string, pkg []byte) error {
 	compiler := newCompiler(t, "http://unused", path, pkg)
-	src := strings.Replace(string(def), "\ntemplate: {\n", "\ntemplate: {\ncontext: {name: string, namespace: string, records: [...{kind: string, id: {...}, fields: {...}}]}\n", 1)
+	src := strings.Replace(string(def), "\ntemplate: {\n", "\ntemplate: {\ncontext: {name: string, namespace: string, appNamespace: string, records: [...{kind: string, id: {...}, fields: {...}}]}\n", 1)
 	v, err := compiler.CompileStringWithOptions(context.Background(), src, cuex.DisableResolveProviderFunctions{})
 	if err != nil {
 		return err

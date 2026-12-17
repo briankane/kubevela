@@ -43,7 +43,7 @@ func generateGitHub(t *testing.T) (map[string][]byte, []byte) {
 
 func golden(t *testing.T, name string, got []byte) {
 	t.Helper()
-	path := filepath.Join("testdata", "github", name)
+	path := filepath.Join("testdata", name)
 	if os.Getenv("UPDATE_GOLDEN") == "1" {
 		require.NoError(t, os.WriteFile(path, got, 0o600))
 	}
@@ -55,8 +55,8 @@ func golden(t *testing.T, name string, got []byte) {
 // TestGenerateGolden pins the generated definition; UPDATE_GOLDEN=1 rewrites it.
 func TestGenerateGolden(t *testing.T) {
 	out, pkg := generateGitHub(t)
-	golden(t, "github-repository.cue", out["github-repository"])
-	golden(t, "package.cue", pkg)
+	golden(t, "github/github-repository.cue", out["github-repository"])
+	golden(t, "github/package.cue", pkg)
 	require.NoError(t, compiles(t, out["github-repository"], "github/repos", pkg))
 }
 

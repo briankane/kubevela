@@ -202,7 +202,7 @@ import (
 		// +usage=The policy that controls who can create pull requests for this repository: `all` or `collaborators_only`.
 		pull_request_creation_policy?: "all" | "collaborators_only"
 		// +usage=Specify which security and analysis features to enable or disable for the repository.
-		security_and_analysis?: {
+		security_and_analysis?: null | {
 			// +usage=Use the `status` property to enable or disable GitHub Advanced Security for this repository. For more information, see "[About GitHub Advanced...
 			advanced_security?: {
 				// +usage=Can be `enabled` or `disabled`.
@@ -286,7 +286,7 @@ import (
 		// +usage=The name of the repository without the `.git` extension. The name is not case sensitive.
 		repo: string
 	}
-	body?: {
+	body?: null | {
 		// +usage=Determines if notifications are sent when the webhook is triggered. Set to `true` to send notifications. Defaults to true.
 		active?: bool
 		// +usage=Key/value pairs to provide settings for this webhook.

@@ -44,7 +44,41 @@ type Config struct {
 	// resources call.
 	Package Package `json:"package"`
 	// Resources are keyed by the definition name to generate.
-	Resources map[string]Resource `json:"resources"`
+	Resources map[string]Resource `json:"resources,omitempty"`
+	// Sources are reads, keyed by the SourceDefinition name to generate.
+	Sources map[string]Source `json:"sources,omitempty"`
+}
+
+// Health says how a resource reports its own state, for APIs whose objects
+// exist before they are ready (a database "creating", then "available").
+// Without it, a resource is healthy once it exists.
+type Health struct {
+	// Field is a dotted path into the read response.
+	Field string `json:"field"`
+	// Healthy are the values that mean ready.
+	Healthy []string `json:"healthy"`
+	// Failed are the values that mean it will not become ready by waiting.
+	Failed []string `json:"failed,omitempty"`
+}
+
+// Source is one GET, generated as a SourceDefinition: a cached read an
+// Application, a workflow step or a composition binds by name.
+type Source struct {
+	Description string `json:"description,omitempty"`
+	Read        string `json:"read"`
+	// TTL is how long a read stays fresh, 5m by default.
+	TTL string `json:"ttl,omitempty"`
+	// OnStaleFailure is what a failed refresh does with a stale value:
+	// use-stale (the default) or fail.
+	OnStaleFailure string `json:"onStaleFailure,omitempty"`
+	// Output projects the response to these dotted paths, keyed by output
+	// name; the whole response by default. Every value is stored, so smaller
+	// is better.
+	Output map[string]string `json:"output,omitempty"`
+	// CacheBy names context fields that separate cache entries beyond the
+	// credentials' namespace, as the cache-key rules spell them: cluster,
+	// appLabels[team].
+	CacheBy []string `json:"cacheBy,omitempty"`
 }
 
 // Auth places a credential from a Config on each request.
@@ -73,6 +107,10 @@ type Resource struct {
 	ID map[string]string `json:"id"`
 	// Outputs are dotted paths into the response body, keyed by output name.
 	Outputs map[string]string `json:"outputs,omitempty"`
+	// Health reads readiness from the object; it exists is enough without.
+	Health *Health `json:"health,omitempty"`
+	// ReadInterval is how often #read runs once healthy, 5m by default.
+	ReadInterval string `json:"readInterval,omitempty"`
 }
 
 // LoadConfig reads a Config from a YAML or JSON file.
@@ -119,8 +157,21 @@ func (c *Config) validate() error {
 	if c.Auth.Value == "" {
 		return fmt.Errorf("auth.value is required")
 	}
-	if len(c.Resources) == 0 && len(c.Package.Tags) == 0 {
-		return fmt.Errorf("no resources and no package tags")
+	if len(c.Resources) == 0 && len(c.Sources) == 0 && len(c.Package.Tags) == 0 {
+		return fmt.Errorf("no resources, no sources and no package tags")
+	}
+	for _, name := range sortedKeys(c.Sources) {
+		src := c.Sources[name]
+		o, err := parseOperation(src.Read)
+		if err != nil {
+			return fmt.Errorf("source %s: %w", name, err)
+		}
+		if o.Method != "GET" {
+			return fmt.Errorf("source %s: %s is not a GET; a source only reads", name, src.Read)
+		}
+		if src.OnStaleFailure != "" && src.OnStaleFailure != "use-stale" && src.OnStaleFailure != "fail" {
+			return fmt.Errorf("source %s: onStaleFailure is use-stale or fail, not %q", name, src.OnStaleFailure)
+		}
 	}
 	for _, name := range sortedKeys(c.Resources) {
 		r := c.Resources[name]
@@ -133,6 +184,9 @@ func (c *Config) validate() error {
 			if _, err := parseOperation(r.Update); err != nil {
 				return fmt.Errorf("resource %s: %w", name, err)
 			}
+		}
+		if r.Health != nil && (r.Health.Field == "" || len(r.Health.Healthy) == 0) {
+			return fmt.Errorf("resource %s: health needs a field and at least one healthy value", name)
 		}
 		read, _ := parseOperation(r.Read)
 		for _, p := range read.params() {
