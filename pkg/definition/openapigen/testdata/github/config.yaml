@@ -1,4 +1,6 @@
 api: github
+package:
+  path: github/repos
 auth:
   value: "Bearer {token}"
 headers:
@@ -23,3 +25,18 @@ resources:
       url: html_url
       cloneURL: clone_url
       defaultBranch: default_branch
+      owner: owner.login
+      name: name
+  github-repository-webhook:
+    description: A webhook on a GitHub repository.
+    create: POST /repos/{owner}/{repo}/hooks
+    read: GET /repos/{owner}/{repo}/hooks/{hook_id}
+    update: PATCH /repos/{owner}/{repo}/hooks/{hook_id}
+    delete: DELETE /repos/{owner}/{repo}/hooks/{hook_id}
+    id:
+      owner: parameter.owner
+      repo: parameter.repo
+      hook_id: id
+    outputs:
+      id: id
+      url: url

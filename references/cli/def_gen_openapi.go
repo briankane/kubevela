@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/yaml"
@@ -38,12 +39,14 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 		outDir     string
 		suggest    bool
 		api        string
+		namespace  string
 	)
 	cmd := &cobra.Command{
 		Use:   "gen-openapi --spec SPEC (--config CONFIG | --suggest)",
 		Args:  cobra.NoArgs,
 		Short: "Generate composition definitions from an OpenAPI document.",
-		Long: "Generate one composition ComponentDefinition per resource of an OpenAPI 3 document.\n" +
+		Long: "Generate a CueX Package with one typed function per operation of an OpenAPI 3 document, and one\n" +
+			"composition ComponentDefinition per resource, calling it.\n" +
 			"The config names the create, read, update and delete operations of each resource, how it is\n" +
 			"found by name, and what identifies it once created. --suggest proposes a config from the\n" +
 			"document's RESTful paths, to edit before generating.",
@@ -82,6 +85,14 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 			if err != nil {
 				return err
 			}
+			pkgSrc, err := openapigen.GeneratePackage(doc, cfg)
+			if err != nil {
+				return err
+			}
+			pkgObj, err := openapigen.PackageObject(cfg, pkgSrc, namespace)
+			if err != nil {
+				return err
+			}
 			if err := os.MkdirAll(outDir, 0o750); err != nil {
 				return err
 			}
@@ -90,7 +101,11 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 					return err
 				}
 			}
-			streams.Infof("wrote %d definitions to %s\n", len(defs), outDir)
+			pkgFile := filepath.Join(outDir, "package-"+strings.ReplaceAll(cfg.Package.Path, "/", "-")+".yaml")
+			if err := os.WriteFile(pkgFile, pkgObj, 0o600); err != nil {
+				return err
+			}
+			streams.Infof("wrote %d definitions and the %s Package to %s\n", len(defs), cfg.Package.Path, outDir)
 			return nil
 		},
 	}
@@ -99,6 +114,7 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 	cmd.Flags().StringVarP(&outDir, "output", "o", ".", "Directory to write the definitions to")
 	cmd.Flags().BoolVar(&suggest, "suggest", false, "Print a proposed config instead of generating")
 	cmd.Flags().StringVar(&api, "api", "", "API name for --suggest; the document's title by default")
+	cmd.Flags().StringVarP(&namespace, "namespace", "n", "vela-system", "Namespace of the generated Package object")
 	_ = cmd.MarkFlagRequired("spec")
 	return cmd
 }

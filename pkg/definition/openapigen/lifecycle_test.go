@@ -28,12 +28,14 @@ import (
 	"testing"
 
 	"cuelang.org/go/cue"
+	"github.com/kubevela/pkg/apis/cue/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/cue/cuex/providers"
 	cuexhttp "github.com/kubevela/pkg/cue/cuex/providers/http"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/runtime"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
 )
@@ -43,6 +45,7 @@ import (
 type fakeGitHub struct {
 	mu     sync.Mutex
 	repos  map[string]map[string]any // "owner/name"
+	hooks  map[string]map[string]any // "owner/name/id"
 	nextID int
 	calls  []string
 	// failCreate answers every create with this status when set.
@@ -50,7 +53,7 @@ type fakeGitHub struct {
 }
 
 func newFakeGitHub() *fakeGitHub {
-	return &fakeGitHub{repos: map[string]map[string]any{}, nextID: 100}
+	return &fakeGitHub{repos: map[string]map[string]any{}, hooks: map[string]map[string]any{}, nextID: 100}
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -116,6 +119,45 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			delete(f.repos, key)
 			reply(http.StatusNoContent, nil)
 		}
+	case len(parts) == 4 && parts[0] == "repos" && parts[3] == "hooks" && r.Method == http.MethodPost:
+		if _, ok := f.repos[parts[1]+"/"+parts[2]]; !ok {
+			reply(http.StatusNotFound, map[string]any{"message": "Not Found"})
+			return
+		}
+		body := map[string]any{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.nextID++
+		hook := map[string]any{"id": f.nextID, "type": "Repository", "name": "web", "active": true, "events": []any{"push"}}
+		for k, v := range body {
+			hook[k] = v
+		}
+		if cfg, ok := hook["config"].(map[string]any); ok {
+			cfg["insecure_ssl"] = "0"
+		}
+		hook["url"] = fmt.Sprintf("https://api.github.com/repos/%s/%s/hooks/%d", parts[1], parts[2], f.nextID)
+		f.hooks[fmt.Sprintf("%s/%s/%d", parts[1], parts[2], f.nextID)] = hook
+		reply(http.StatusCreated, hook)
+	case len(parts) == 5 && parts[0] == "repos" && parts[3] == "hooks":
+		key := strings.Join([]string{parts[1], parts[2], parts[4]}, "/")
+		hook, ok := f.hooks[key]
+		if !ok {
+			reply(http.StatusNotFound, map[string]any{"message": "Not Found"})
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			reply(http.StatusOK, hook)
+		case http.MethodPatch:
+			body := map[string]any{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for k, v := range body {
+				hook[k] = v
+			}
+			reply(http.StatusOK, hook)
+		case http.MethodDelete:
+			delete(f.hooks, key)
+			reply(http.StatusNoContent, nil)
+		}
 	default:
 		reply(http.StatusNotFound, nil)
 	}
@@ -176,32 +218,57 @@ type lifecycle struct {
 
 func (l *lifecycle) run(fn string, params map[string]any, records []map[string]any) cue.Value {
 	l.t.Helper()
+	return runDefinition(context.Background(), l.t, l.compiler, l.def, fn, "repo", params, records)
+}
+
+// runDefinition runs one lifecycle function of a definition the way the
+// engine would: parameter and context joined into the template, the function
+// selected, every call resolved.
+func runDefinition(ctx context.Context, t *testing.T, compiler *cuex.Compiler, def, fn, name string, params map[string]any, records []map[string]any) cue.Value {
+	t.Helper()
 	if records == nil {
 		records = []map[string]any{}
 	}
 	p, err := json.Marshal(params)
-	require.NoError(l.t, err)
-	c, err := json.Marshal(map[string]any{"name": "repo", "namespace": "team-a", "records": records})
-	require.NoError(l.t, err)
-	src := strings.Replace(l.def, "\ntemplate: {\n", fmt.Sprintf("\ntemplate: {\ncontext: %s\nparameter: %s\n", c, p), 1)
+	require.NoError(t, err)
+	c, err := json.Marshal(map[string]any{"name": name, "namespace": "team-a", "records": records})
+	require.NoError(t, err)
+	src := strings.Replace(def, "\ntemplate: {\n", fmt.Sprintf("\ntemplate: {\ncontext: %s\nparameter: %s\n", c, p), 1)
 	src += "\nrun: template." + fn + "\n"
-	v, err := l.compiler.CompileString(context.Background(), src)
-	require.NoError(l.t, err)
+	v, err := compiler.CompileString(ctx, src)
+	require.NoError(t, err)
 	run := v.LookupPath(cue.ParsePath("run"))
 	if os.Getenv("DEBUG_RUN") != "" {
-		l.t.Logf("%v\n%s", v.Err(), fmt.Sprint(v))
+		t.Logf("%v\n%s", v.Err(), fmt.Sprint(v))
 	}
-	require.NoError(l.t, run.Err())
+	require.NoError(t, run.Err())
 	return run
 }
 
 func newLifecycle(t *testing.T, srv *httptest.Server) *lifecycle {
-	out := generateGitHub(t)
+	out, pkg := generateGitHub(t)
 	return &lifecycle{
 		t:        t,
 		def:      string(out["github-repository"]),
-		compiler: cuex.NewCompilerWithInternalPackages(cuexhttp.Package, composition.Package, configStub(srv.URL)),
+		compiler: newCompiler(t, srv.URL, "github/repos", pkg),
 	}
+}
+
+// newCompiler is a compiler with what a composition's lifecycle may import:
+// vela/http, vela/composition, a stub vela/config, and the generated Package.
+func newCompiler(t *testing.T, baseURL, path string, pkg []byte) *cuex.Compiler {
+	t.Helper()
+	return newCompilerWith(t, baseURL, path, pkg, composition.Package)
+}
+
+func newCompilerWith(t *testing.T, baseURL, path string, pkg []byte, comp cuexruntime.Package) *cuex.Compiler {
+	t.Helper()
+	ext, err := cuexruntime.NewExternalPackage(&v1alpha1.Package{
+		ObjectMeta: metav1.ObjectMeta{Name: strings.ReplaceAll(path, "/", "-")},
+		Spec:       v1alpha1.PackageSpec{Path: path, Templates: map[string]string{"pkg.cue": string(pkg)}},
+	})
+	require.NoError(t, err)
+	return cuex.NewCompilerWithInternalPackages(cuexhttp.Package, comp, configStub(baseURL), ext)
 }
 
 func decode[T any](t *testing.T, v cue.Value, path string) T {
@@ -325,8 +392,8 @@ func TestGeneratedLifecycleCreateFailureIsReported(t *testing.T) {
 
 // compiles checks a generated definition compiles with every call left
 // unresolved, as admission would compile it.
-func compiles(def []byte) error {
-	compiler := cuex.NewCompilerWithInternalPackages(cuexhttp.Package, composition.Package, configStub("http://unused"))
+func compiles(t *testing.T, def []byte, path string, pkg []byte) error {
+	compiler := newCompiler(t, "http://unused", path, pkg)
 	src := strings.Replace(string(def), "\ntemplate: {\n", "\ntemplate: {\ncontext: {name: string, namespace: string, records: [...{kind: string, id: {...}, fields: {...}}]}\n", 1)
 	v, err := compiler.CompileStringWithOptions(context.Background(), src, cuex.DisableResolveProviderFunctions{})
 	if err != nil {

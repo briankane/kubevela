@@ -40,6 +40,9 @@ type Config struct {
 	Auth Auth `json:"auth"`
 	// Headers are sent with every request.
 	Headers map[string]string `json:"headers,omitempty"`
+	// Package is the cuex Package generated from the document, which the
+	// resources call.
+	Package Package `json:"package"`
 	// Resources are keyed by the definition name to generate.
 	Resources map[string]Resource `json:"resources"`
 }
@@ -110,11 +113,14 @@ func (o operation) params() []string {
 }
 
 func (c *Config) validate() error {
+	if c.Package.Path == "" {
+		return fmt.Errorf("package.path is required")
+	}
 	if c.Auth.Value == "" {
 		return fmt.Errorf("auth.value is required")
 	}
-	if len(c.Resources) == 0 {
-		return fmt.Errorf("no resources")
+	if len(c.Resources) == 0 && len(c.Package.Tags) == 0 {
+		return fmt.Errorf("no resources and no package tags")
 	}
 	for _, name := range sortedKeys(c.Resources) {
 		r := c.Resources[name]

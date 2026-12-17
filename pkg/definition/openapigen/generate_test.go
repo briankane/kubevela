@@ -17,14 +17,18 @@ limitations under the License.
 package openapigen
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 )
 
-func generateGitHub(t *testing.T) map[string][]byte {
+func generateGitHub(t *testing.T) (map[string][]byte, []byte) {
 	t.Helper()
 	doc, err := LoadSpec("testdata/github/spec.json")
 	require.NoError(t, err)
@@ -32,20 +36,28 @@ func generateGitHub(t *testing.T) map[string][]byte {
 	require.NoError(t, err)
 	out, err := Generate(doc, cfg)
 	require.NoError(t, err)
-	return out
+	pkg, err := GeneratePackage(doc, cfg)
+	require.NoError(t, err)
+	return out, pkg
+}
+
+func golden(t *testing.T, name string, got []byte) {
+	t.Helper()
+	path := filepath.Join("testdata", "github", name)
+	if os.Getenv("UPDATE_GOLDEN") == "1" {
+		require.NoError(t, os.WriteFile(path, got, 0o600))
+	}
+	want, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, string(want), string(got))
 }
 
 // TestGenerateGolden pins the generated definition; UPDATE_GOLDEN=1 rewrites it.
 func TestGenerateGolden(t *testing.T) {
-	out := generateGitHub(t)
-	golden := filepath.Join("testdata", "github", "github-repository.cue")
-	if os.Getenv("UPDATE_GOLDEN") == "1" {
-		require.NoError(t, os.WriteFile(golden, out["github-repository"], 0o600))
-	}
-	want, err := os.ReadFile(golden)
-	require.NoError(t, err)
-	require.Equal(t, string(want), string(out["github-repository"]))
-	require.NoError(t, compiles(out["github-repository"]))
+	out, pkg := generateGitHub(t)
+	golden(t, "github-repository.cue", out["github-repository"])
+	golden(t, "package.cue", pkg)
+	require.NoError(t, compiles(t, out["github-repository"], "github/repos", pkg))
 }
 
 func TestSuggestFindsRESTfulResources(t *testing.T) {
@@ -65,14 +77,22 @@ func TestSuggestFindsRESTfulResources(t *testing.T) {
 	// What it proposes generates.
 	out, err := Generate(doc, cfg)
 	require.NoError(t, err)
-	require.NoError(t, compiles(out["petstore-pet"]))
-	require.Contains(t, string(out["petstore-pet"]), `url: "\(_api.base)/stores/\(net.PathEscape(_id.storeId))/pets/\(net.PathEscape(_id.petId))"`)
+	pkg, err := GeneratePackage(doc, cfg)
+	require.NoError(t, err)
+	require.NoError(t, compiles(t, out["petstore-pet"], "petstore", pkg))
+	require.Contains(t, string(out["petstore-pet"]), `petstore.#GetPet & {client: _client, path: {storeId: _id.storeId, petId: _id.petId}}`)
 }
 
-func TestSuggestLeavesGitHubRepositoriesToTheConfig(t *testing.T) {
+func TestSuggestFindsGitHubWebhooksButNotRepositories(t *testing.T) {
 	doc, err := LoadSpec("testdata/github/spec.json")
 	require.NoError(t, err)
-	require.Empty(t, Suggest(doc, "github").Resources)
+	// Webhooks follow the shape and are found, as the config spells them;
+	// repositories do not, and are not.
+	cfg, err := LoadConfig("testdata/github/config.yaml")
+	require.NoError(t, err)
+	written := cfg.Resources["github-repository-webhook"]
+	written.Description, written.Outputs = "", nil
+	require.Equal(t, map[string]Resource{"github-hook": written}, Suggest(doc, "github").Resources)
 }
 
 // TestGenerateFromSpec generates and compiles everything --suggest proposes
@@ -85,6 +105,8 @@ func TestGenerateFromSpec(t *testing.T) {
 	doc, err := LoadSpec(path)
 	require.NoError(t, err)
 	cfg := Suggest(doc, "api")
+	pkg, err := GeneratePackage(doc, cfg)
+	require.NoError(t, err)
 	failed := 0
 	for _, name := range sortedKeys(cfg.Resources) {
 		one := *cfg
@@ -95,11 +117,33 @@ func TestGenerateFromSpec(t *testing.T) {
 			failed++
 			continue
 		}
-		if err := compiles(out[name]); err != nil {
+		if err := compiles(t, out[name], "api", pkg); err != nil {
 			t.Logf("%s: compile: %v", name, err)
 			failed++
 		}
 	}
-	t.Logf("%d resources, %d failed", len(cfg.Resources), failed)
+	t.Logf("%d resources, %d failed, package %d bytes", len(cfg.Resources), failed, len(pkg))
 	require.Zero(t, failed)
+}
+
+// TestPackageFromTags generates the Package for every operation under
+// OPENAPIGEN_TAGS (comma-separated) of the document at OPENAPIGEN_SPEC, and
+// times a compile that imports it.
+func TestPackageFromTags(t *testing.T) {
+	path, tags := os.Getenv("OPENAPIGEN_SPEC"), os.Getenv("OPENAPIGEN_TAGS")
+	if path == "" || tags == "" {
+		t.Skip("OPENAPIGEN_SPEC and OPENAPIGEN_TAGS are not set")
+	}
+	doc, err := LoadSpec(path)
+	require.NoError(t, err)
+	cfg := &Config{API: "api", Package: Package{Path: "api/tags", Tags: strings.Split(tags, ",")}, Auth: Auth{Value: "x"},
+		Resources: map[string]Resource{}}
+	pkg, err := GeneratePackage(doc, cfg)
+	require.NoError(t, err)
+	compiler := newCompiler(t, "http://unused", "api/tags", pkg)
+	start := time.Now()
+	v, err := compiler.CompileStringWithOptions(context.Background(), "import \"api/tags\"\nx: tags.#Client\n", cuex.DisableResolveProviderFunctions{})
+	require.NoError(t, err)
+	require.NoError(t, v.Err())
+	t.Logf("%d functions, %d bytes, import compiled in %s", strings.Count(string(pkg), ": #Call & {"), len(pkg), time.Since(start))
 }

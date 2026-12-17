@@ -1,9 +1,7 @@
 import (
-	"encoding/json"
-	"net"
 	"vela/composition"
 	"vela/config"
-	"vela/http"
+	repos "github/repos"
 )
 
 "github-repository": {
@@ -145,24 +143,18 @@ template: {
 		web_commit_signoff_required?: bool
 	}
 
-	_api: {
-		_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.namespace}}
-		// A baseURL in the Config points the definition at another server, such
-		// as a self-hosted install of the same API.
-		base: *"https://api.github.com" | string
+	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.namespace}}
+	_client: repos.#Client & {
+		header: Authorization: "Bearer \(_cred.$returns.config["token"])"
+		// A baseURL in the Config points at another server, such as a
+		// self-hosted install of the same API.
 		if _cred.$returns.config.baseURL != _|_ {
 			base: _cred.$returns.config.baseURL
 		}
-		header: {
-			Accept:                 "application/vnd.github+json"
-			Authorization:          "Bearer \(_cred.$returns.config["token"])"
-			"Content-Type":         "application/json"
-			"X-GitHub-Api-Version": "2022-11-28"
-		}
 	}
 
-	_kind: "github-repository"
-	_recorded: [for r in context.records if r.kind == _kind {r.id}]
+	_recorded: [for r in context.records if r.kind == "github-repository" {r.id}]
+	// Found through its record once it has one, by name before.
 	_lookup: {
 		owner: parameter.org
 		repo:  parameter.name
@@ -198,7 +190,6 @@ template: {
 		if parameter.use_squash_pr_title_as_default != _|_ {use_squash_pr_title_as_default: parameter.use_squash_pr_title_as_default}
 		if parameter.visibility != _|_ {visibility: parameter.visibility}
 	}
-
 	_desired: {
 		if parameter.allow_auto_merge != _|_ {allow_auto_merge: parameter.allow_auto_merge}
 		if parameter.allow_forking != _|_ {allow_forking: parameter.allow_forking}
@@ -229,79 +220,38 @@ template: {
 		if parameter.web_commit_signoff_required != _|_ {web_commit_signoff_required: parameter.web_commit_signoff_required}
 	}
 
-	_get: {
-		url: "\(_api.base)/repos/\(net.PathEscape(_id.owner))/\(net.PathEscape(_id.repo))"
-		request: header: _api.header
+	#apply: composition.#Resource & {
+		kind:    "github-repository"
+		known:   _known
+		desired: _desired
+		#get: repos.#ReposGet & {client: _client, path: {owner: _id.owner, repo: _id.repo}}
+		#create: repos.#ReposCreateInOrg & {client: _client, path: org: parameter.org, body: _createBody}
+		#update: repos.#ReposUpdate & {client: _client, path: {owner: _id.owner, repo: _id.repo}, body: _desired}
+
+		state: _
+		id: {
+			owner: state.owner.login
+			repo:  state.name
+		}
+		outputs: {
+			if state.clone_url != _|_ {cloneURL: state.clone_url}
+			if state.default_branch != _|_ {defaultBranch: state.default_branch}
+			if state.full_name != _|_ {fullName: state.full_name}
+			if state.id != _|_ {id: state.id}
+			if state.name != _|_ {name: state.name}
+			if state.owner.login != _|_ {owner: state.owner.login}
+			if state.html_url != _|_ {url: state.html_url}
+		}
 	}
 
-	// Each call is a field that is always there, holding the call only when it
-	// should run, so the fields after it can refer to it either way.
-
-	// #apply converges the resource: find it, create it when missing, then
-	// update what differs from the parameters.
-	#apply: {
-		current: {if _known {http.#Get & {$params: _get}}}
-		_status: [if _known {current.$returns.statusCode}, 404][0]
-		created: {if _status == 404 {http.#Do & {$params: {
-			method: "POST"
-			url:    "\(_api.base)/orgs/\(net.PathEscape(parameter.org))/repos"
-			request: {header: _api.header, body: json.Marshal(_createBody)}
-		}}}}
-		_ok: [if _status == 404 {created.$returns.statusCode == 201}, _status == 200][0]
-		_live: [
-			if _ok if _status == 404 {json.Unmarshal(created.$returns.body)},
-			if _ok if _status == 200 {json.Unmarshal(current.$returns.body)},
-			{},
-		][0]
-		diff: {if _ok {composition.#Diff & {$params: {desired: _desired, live: _live}}}}
-		_changed: [if _ok {len(diff.$returns.fields) > 0}, false][0]
-		updated: {if _changed {http.#Do & {$params: {
-			method: "PATCH"
-			url:    "\(_api.base)/repos/\(net.PathEscape(_id.owner))/\(net.PathEscape(_id.repo))"
-			request: {header: _api.header, body: json.Marshal(_desired)}
-		}}}}
-		_updatedOK: [if _changed {updated.$returns.statusCode < 300}, true][0]
-		_state: [if _changed if _updatedOK {json.Unmarshal(updated.$returns.body)}, _live][0]
-
-		outputs: {if _ok {
-			if _state.clone_url != _|_ {cloneURL: _state.clone_url}
-			if _state.default_branch != _|_ {defaultBranch: _state.default_branch}
-			if _state.full_name != _|_ {fullName: _state.full_name}
-			if _state.id != _|_ {id: _state.id}
-			if _state.html_url != _|_ {url: _state.html_url}
-		}}
-		record: {if _ok if _updatedOK {composition.#Record & {$params: {
-			kind: _kind
-			id: {
-				owner: _state.owner.login
-				repo:  _state.name
-			}
-			fields: outputs
-		}}}}
-		errs: [
-			if _status != 200 && _status != 404 {"GET \(_get.url) returned \(_status)"},
-			if _status == 404 if !_ok {"POST \(created.$params.url) returned \(created.$returns.statusCode): \(created.$returns.body)"},
-			if !_updatedOK {"PATCH \(updated.$params.url) returned \(updated.$returns.statusCode): \(updated.$returns.body)"},
-		]
+	#read: composition.#Observe & {
+		known:   _known
+		desired: _desired
+		#get: repos.#ReposGet & {client: _client, path: {owner: _id.owner, repo: _id.repo}}
 	}
 
-	// #read observes only: whether the resource exists and which parameters
-	// it no longer matches.
-	#read: {
-		current: {if _known {http.#Get & {$params: _get}}}
-		exists: [if _known {current.$returns.statusCode == 200}, false][0]
-		diff: {if exists {composition.#Diff & {$params: {desired: _desired, live: json.Unmarshal(current.$returns.body)}}}}
-		drift: [if exists {diff.$returns.fields}, []][0]
-	}
-
-	// #delete removes what was recorded; something never recorded is not ours.
-	#delete: {
-		removed: {if len(_recorded) > 0 {http.#Delete & {$params: {
-			url: "\(_api.base)/repos/\(net.PathEscape(_id.owner))/\(net.PathEscape(_id.repo))"
-			request: header: _api.header
-		}}}}
-		errs: [
-			if len(_recorded) > 0 if removed.$returns.statusCode >= 300 && removed.$returns.statusCode != 404 {"DELETE \(removed.$params.url) returned \(removed.$returns.statusCode)"},
-		]
+	#delete: composition.#Remove & {
+		recorded: len(_recorded) > 0
+		#remove: repos.#ReposDelete & {client: _client, path: {owner: _id.owner, repo: _id.repo}}
 	}
 }

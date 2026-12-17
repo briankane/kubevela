@@ -20,7 +20,6 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
-	"sort"
 	"strings"
 	"text/template"
 
@@ -40,29 +39,24 @@ func LoadSpec(path string) (*openapi3.T, error) {
 }
 
 // Generate writes one composition ComponentDefinition per resource in cfg,
-// keyed by definition name.
+// keyed by definition name. Each calls the functions of the Package
+// GeneratePackage writes.
 func Generate(doc *openapi3.T, cfg *Config) (map[string][]byte, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	base := cfg.BaseURL
-	if base == "" && len(doc.Servers) > 0 {
-		base = doc.Servers[0].URL
-	}
-	if base == "" {
+	if baseURL(doc, cfg) == "" {
 		return nil, fmt.Errorf("no baseURL in the config and no server in the document")
 	}
-	header := headerFields(cfg)
+	auth := authHeader(cfg)
 	out := map[string][]byte{}
 	for _, name := range sortedKeys(cfg.Resources) {
-		res := cfg.Resources[name]
-		data, err := resourceData(doc, name, res)
+		data, err := resourceData(doc, cfg, name, cfg.Resources[name])
 		if err != nil {
 			return nil, fmt.Errorf("resource %s: %w", name, err)
 		}
 		data.API = cfg.API
-		data.BaseURL = base
-		data.Header = header
+		data.Auth = auth
 		var buf bytes.Buffer
 		if err := definitionTemplate.Execute(&buf, data); err != nil {
 			return nil, err
@@ -77,14 +71,13 @@ func Generate(doc *openapi3.T, cfg *Config) (map[string][]byte, error) {
 }
 
 type definitionData struct {
-	Name, Description, API, Source, BaseURL string
+	Name, Description, API, Source string
+	ImportPath, Pkg                string
+	Auth                           kv
 
-	Header     []string
 	Parameters []field
 
-	CreateURL, ReadURL, UpdateURL, DeleteURL string
-	CreateMethod, UpdateMethod               string
-	CreateOK                                 int
+	Get, Create, Update, Remove string
 
 	Lookup []kv
 	ID     []kv
@@ -95,7 +88,7 @@ type definitionData struct {
 
 type kv struct{ Key, Value string }
 
-func resourceData(doc *openapi3.T, name string, res Resource) (*definitionData, error) {
+func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*definitionData, error) {
 	create, _ := parseOperation(res.Create)
 	read, _ := parseOperation(res.Read)
 	del, _ := parseOperation(res.Delete)
@@ -107,14 +100,16 @@ func resourceData(doc *openapi3.T, name string, res Resource) (*definitionData, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := lookupOperation(doc, del); err != nil {
+	delOp, err := lookupOperation(doc, del)
+	if err != nil {
 		return nil, err
 	}
-	d := &definitionData{
-		Name:         name,
-		CreateMethod: create.Method,
-		CreateOK:     successStatus(createOp),
-	}
+	pkg := cfg.Package.cuePackage()
+	d := &definitionData{Name: name, ImportPath: cfg.Package.Path, Pkg: pkg}
+	byID := func(p string) string { return "_id." + label(p) }
+	d.Get = call(pkg, read, readOp, byID, "")
+	d.Remove = call(pkg, del, delOp, byID, "")
+	d.Create = call(pkg, create, createOp, func(p string) string { return "parameter." + label(p) }, "_createBody")
 	opIDs := []string{createOp.OperationID, readOp.OperationID}
 
 	createBody := requestSchema(createOp)
@@ -126,18 +121,16 @@ func resourceData(doc *openapi3.T, name string, res Resource) (*definitionData, 
 			return nil, err
 		}
 		updateBody = requestSchema(updateOp)
-		d.UpdateMethod = update.Method
-		d.UpdateURL = urlOf(update, func(p string) string { return "_id." + label(p) })
+		d.Update = call(pkg, update, updateOp, byID, "_desired")
 		opIDs = append(opIDs, updateOp.OperationID)
 	}
-	delOp, _ := lookupOperation(doc, del)
 	opIDs = append(opIDs, delOp.OperationID)
 
 	// Parameters: the create path's own parameters, the create body, then
 	// what only the update body has (set by an update straight after create).
 	pathParams := pathParameters(createOp)
 	for _, p := range create.params() {
-		f := field{name: p, typ: "string"}
+		f := field{name: p, typ: pathParamType(pathParams[p])}
 		if pp := pathParams[p]; pp != nil {
 			f.doc = usage(pp.Description)
 		}
@@ -211,16 +204,31 @@ func resourceData(doc *openapi3.T, name string, res Resource) (*definitionData, 
 		d.Out = append(d.Out, kv{label(k), expr})
 	}
 
-	d.CreateURL = urlOf(create, func(p string) string { return "parameter." + label(p) })
-	d.ReadURL = urlOf(read, func(p string) string { return "_id." + label(p) })
-	d.DeleteURL = urlOf(del, func(p string) string { return "_id." + label(p) })
-
 	d.Description = res.Description
 	if d.Description == "" {
 		d.Description = usage(readOp.Summary)
 	}
 	d.Source = fmt.Sprintf("%s %s (%s)", doc.Info.Title, doc.Info.Version, strings.Join(opIDs, ", "))
 	return d, nil
+}
+
+// call writes a call of the package's function for an operation, its path
+// parameters filled by value and its body, if any, from body.
+func call(pkg string, o operation, op *openapi3.Operation, value func(string) string, body string) string {
+	var b strings.Builder
+	b.WriteString(pkg + "." + functionName(o, op) + " & {client: _client")
+	if params := o.params(); len(params) > 0 {
+		parts := make([]string, 0, len(params))
+		for _, p := range params {
+			parts = append(parts, label(p)+": "+value(p))
+		}
+		b.WriteString(", path: {" + strings.Join(parts, ", ") + "}")
+	}
+	if body != "" {
+		b.WriteString(", body: " + body)
+	}
+	b.WriteString("}")
+	return b.String()
 }
 
 func lookupOperation(doc *openapi3.T, o operation) (*openapi3.Operation, error) {
@@ -263,17 +271,6 @@ func responseSchema(op *openapi3.Operation) *openapi3.Schema {
 	return nil
 }
 
-func successStatus(op *openapi3.Operation) int {
-	if op.Responses != nil {
-		for code := 200; code < 300; code++ {
-			if op.Responses.Status(code) != nil {
-				return code
-			}
-		}
-	}
-	return 200
-}
-
 func pathParameters(op *openapi3.Operation) map[string]*openapi3.Parameter {
 	out := map[string]*openapi3.Parameter{}
 	for _, p := range op.Parameters {
@@ -285,10 +282,10 @@ func pathParameters(op *openapi3.Operation) map[string]*openapi3.Parameter {
 }
 
 // responsePath checks a dotted path against the response schema and writes
-// it as a CUE reference into _state.
+// it as a CUE reference into state.
 func responsePath(s *openapi3.Schema, path string) (string, error) {
 	parts := strings.Split(path, ".")
-	ref := "_state"
+	ref := "state"
 	for i, p := range parts {
 		if s != nil {
 			prop, ok := s.Properties[p]
@@ -308,55 +305,19 @@ func responsePath(s *openapi3.Schema, path string) (string, error) {
 
 var cueInterpolationSafe = regexp.MustCompile(`[\\"]`)
 
-// urlOf writes an operation's path as a CUE string with its parameters
-// interpolated, each path-escaped.
-func urlOf(o operation, value func(string) string) string {
-	var b strings.Builder
-	b.WriteString(`"\(_api.base)`)
-	rest := o.Path
-	for {
-		loc := pathParam.FindStringSubmatchIndex(rest)
-		if loc == nil {
-			b.WriteString(cueInterpolationSafe.ReplaceAllString(rest, `\$0`))
-			break
-		}
-		b.WriteString(cueInterpolationSafe.ReplaceAllString(rest[:loc[0]], `\$0`))
-		b.WriteString(`\(net.PathEscape(` + value(rest[loc[2]:loc[3]]) + `))`)
-		rest = rest[loc[1]:]
-	}
-	b.WriteString(`"`)
-	return b.String()
-}
-
 var credentialKey = regexp.MustCompile(`\{([A-Za-z0-9_-]+)\}`)
 
-// headerFields are the request headers as CUE fields, the credential read
-// from the Config through _api._cred.
-func headerFields(cfg *Config) []string {
+// authHeader is the credential header as a CUE field, its value read from
+// the Config through _cred.
+func authHeader(cfg *Config) kv {
 	h := cfg.Auth.Header
 	if h == "" {
 		h = "Authorization"
 	}
-	value := quote(cfg.Auth.Value)
-	value = credentialKey.ReplaceAllStringFunc(value, func(m string) string {
-		key := m[1 : len(m)-1]
-		return `\(_cred.$returns.config[` + quote(key) + `])`
+	value := credentialKey.ReplaceAllStringFunc(quote(cfg.Auth.Value), func(m string) string {
+		return `\(_cred.$returns.config[` + quote(m[1:len(m)-1]) + `])`
 	})
-	headers := map[string]string{"Content-Type": quote("application/json")}
-	for k, v := range cfg.Headers {
-		headers[k] = quote(v)
-	}
-	headers[h] = value
-	keys := make([]string, 0, len(headers))
-	for k := range headers {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	out := make([]string, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, label(k)+": "+headers[k])
-	}
-	return out
+	return kv{label(h), value}
 }
 
 var definitionTemplate = template.Must(template.New("definition").Funcs(template.FuncMap{
@@ -368,11 +329,9 @@ var definitionTemplate = template.Must(template.New("definition").Funcs(template
 		return b.String()
 	},
 }).Parse(`import (
-	"encoding/json"
-	"net"
 	"vela/composition"
 	"vela/config"
-	"vela/http"
+	{{.Pkg}} {{quote .ImportPath}}
 )
 
 {{quote .Name}}: {
@@ -391,110 +350,61 @@ template: {
 		credentials: string
 {{range .Parameters}}{{write .}}{{end}}	}
 
-	_api: {
-		_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.namespace}}
-		// A baseURL in the Config points the definition at another server, such
-		// as a self-hosted install of the same API.
-		base: *{{quote .BaseURL}} | string
+	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.namespace}}
+	_client: {{.Pkg}}.#Client & {
+		header: {{.Auth.Key}}: {{.Auth.Value}}
+		// A baseURL in the Config points at another server, such as a
+		// self-hosted install of the same API.
 		if _cred.$returns.config.baseURL != _|_ {
 			base: _cred.$returns.config.baseURL
 		}
-		header: {
-{{range .Header}}			{{.}}
-{{end}}		}
 	}
 
-	_kind: {{quote .Name}}
-	_recorded: [for r in context.records if r.kind == _kind {r.id}]
-{{if .Lookup}}	_lookup: {
+	_recorded: [for r in context.records if r.kind == {{quote .Name}} {r.id}]
+{{if .Lookup}}	// Found through its record once it has one, by name before.
+	_lookup: {
 {{range .Lookup}}		{{.Key}}: {{.Value}}
 {{end}}	}
 	_id: [for i in _recorded {i}, _lookup][0]
 	_known: true
-{{else}}	// The server assigns the identity, so only a record finds the resource.
+{{else}}	// The server assigns the identity, so only a record finds it.
 	_id: [for i in _recorded {i}, {...}][0]
 	_known: len(_recorded) > 0
 {{end}}
 	_createBody: {
 {{range .CreateBody}}		if parameter.{{label .}} != _|_ { {{label .}}: parameter.{{label .}} }
 {{end}}	}
-{{if .UpdateMethod}}
 	_desired: {
 {{range .UpdateBody}}		if parameter.{{label .}} != _|_ { {{label .}}: parameter.{{label .}} }
 {{end}}	}
-{{end}}
-	_get: {
-		url: {{.ReadURL}}
-		request: header: _api.header
-	}
 
-	// Each call is a field that is always there, holding the call only when it
-	// should run, so the fields after it can refer to it either way.
-
-	// #apply converges the resource: find it, create it when missing, then
-	// update what differs from the parameters.
-	#apply: {
-		current: {if _known {http.#Get & {$params: _get}}}
-		_status: [if _known {current.$returns.statusCode}, 404][0]
-		created: {if _status == 404 {http.#Do & {$params: {
-			method: {{quote .CreateMethod}}
-			url:    {{.CreateURL}}
-			request: {header: _api.header, body: json.Marshal(_createBody)}
-		}}}}
-		_ok: [if _status == 404 {created.$returns.statusCode == {{.CreateOK}}}, _status == 200][0]
-		_live: [
-			if _ok if _status == 404 {json.Unmarshal(created.$returns.body)},
-			if _ok if _status == 200 {json.Unmarshal(current.$returns.body)},
-			{},
-		][0]
-{{if .UpdateMethod}}		diff: {if _ok {composition.#Diff & {$params: {desired: _desired, live: _live}}}}
-		_changed: [if _ok {len(diff.$returns.fields) > 0}, false][0]
-		updated: {if _changed {http.#Do & {$params: {
-			method: {{quote .UpdateMethod}}
-			url:    {{.UpdateURL}}
-			request: {header: _api.header, body: json.Marshal(_desired)}
-		}}}}
-		_updatedOK: [if _changed {updated.$returns.statusCode < 300}, true][0]
-		_state: [if _changed if _updatedOK {json.Unmarshal(updated.$returns.body)}, _live][0]
-{{else}}		_changed:   false
-		_updatedOK: true
-		_state:     _live
+	#apply: composition.#Resource & {
+		kind:    {{quote .Name}}
+		known:   _known
+		desired: _desired
+		#get:    {{.Get}}
+		#create: {{.Create}}
+{{if .Update}}		#update: {{.Update}}
+{{else}}		hasUpdate: false
 {{end}}
-		outputs: {if _ok {
+		state: _
+		id: {
+{{range .ID}}			{{.Key}}: {{.Value}}
+{{end}}		}
+		outputs: {
 {{range .Out}}			if {{.Value}} != _|_ { {{.Key}}: {{.Value}} }
-{{end}}		}}
-		record: {if _ok if _updatedOK {composition.#Record & {$params: {
-			kind: _kind
-			id: {
-{{range .ID}}				{{.Key}}: {{.Value}}
-{{end}}			}
-			fields: outputs
-		}}}}
-		errs: [
-			if _status != 200 && _status != 404 {"GET \(_get.url) returned \(_status)"},
-			if _status == 404 if !_ok {"{{.CreateMethod}} \(created.$params.url) returned \(created.$returns.statusCode): \(created.$returns.body)"},
-{{if .UpdateMethod}}			if !_updatedOK {"{{.UpdateMethod}} \(updated.$params.url) returned \(updated.$returns.statusCode): \(updated.$returns.body)"},
-{{end}}		]
+{{end}}		}
 	}
 
-	// #read observes only: whether the resource exists and which parameters
-	// it no longer matches.
-	#read: {
-		current: {if _known {http.#Get & {$params: _get}}}
-		exists: [if _known {current.$returns.statusCode == 200}, false][0]
-{{if .UpdateMethod}}		diff: {if exists {composition.#Diff & {$params: {desired: _desired, live: json.Unmarshal(current.$returns.body)}}}}
-		drift: [if exists {diff.$returns.fields}, []][0]
-{{end}}	}
+	#read: composition.#Observe & {
+		known:   _known
+		desired: _desired
+		#get:    {{.Get}}
+	}
 
-	// #delete removes what was recorded; something never recorded is not ours.
-	#delete: {
-		removed: {if len(_recorded) > 0 {http.#Delete & {$params: {
-			url: {{.DeleteURL}}
-			request: header: _api.header
-		}}}}
-		errs: [
-			if len(_recorded) > 0 if removed.$returns.statusCode >= 300 && removed.$returns.statusCode != 404 {"DELETE \(removed.$params.url) returned \(removed.$returns.statusCode)"},
-		]
+	#delete: composition.#Remove & {
+		recorded: len(_recorded) > 0
+		#remove:  {{.Remove}}
 	}
 }
 `))

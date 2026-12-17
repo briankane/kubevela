@@ -34,6 +34,7 @@ var nonName = regexp.MustCompile(`[^a-z0-9]+`)
 func Suggest(doc *openapi3.T, api string) *Config {
 	cfg := &Config{
 		API:       api,
+		Package:   Package{Path: api},
 		Auth:      Auth{Value: "Bearer {token}"},
 		Resources: map[string]Resource{},
 	}
