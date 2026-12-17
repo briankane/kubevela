@@ -318,6 +318,23 @@ and the Application reports `TargetNotAllowed`.
 3. **Tenant size.** A tenant holds every project's entry, so a tenant with hundreds of projects is a large
    object that many people edit. Is splitting into child tenants guidance enough, or should a limit be
    enforced?
+4. **Living beside Capsule.** The catalog now has a Capsule addon, and Capsule overlaps this KEP in three
+   places. How do we keep a cluster running both sane?
+   - **The same kind name.** `tenants.core.oam.dev` and `tenants.capsule.clastix.io` are both `Tenant`, so
+     `kubectl get tenants` reaches whichever the API server's discovery puts first, as `kubectl get app`
+     does with Argo CD installed. Do we rename ours, give it a short name and say to use the full resource
+     name, or accept the clash?
+   - **Both create and label namespaces.** Our Tenant controller creates project namespaces and guards
+     `tenant.oam.dev/name`; Capsule's webhook guards `capsule.clastix.io/tenant` and lets only a tenant's
+     owners or a Capsule administrator put a namespace in a tenant. A namespace in both needs vela-core to
+     be a Capsule administrator, and then any Application can put a namespace into any Capsule tenant.
+     Is the guidance enough (project namespaces on the hub, Capsule tenants on the clusters workloads run
+     in, no namespace in both), or should the controller refuse a namespace that already carries Capsule's
+     label?
+   - **Opposite deletion rules.** We set no owner reference, and `deletionPolicy: Retain` keeps a project
+     namespace when its project or Tenant goes. Capsule sets an owner reference from each namespace to its
+     Tenant and deletes every namespace when the Tenant is deleted. A namespace in both is deleted by
+     whichever rule is harsher, so `Retain` promises something it can't keep there.
 
 Settled: a project is a hub namespace the Tenant creates, with no CRD of its own; VelaUX's envs become
 projects of one tenant, so nothing moves (was blocking). Dispatch runs as the project, not the requester, and
