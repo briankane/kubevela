@@ -16,8 +16,8 @@ with a different schematic: instead of `output` and `outputs` it has `#apply`, a
 `#delete`, written in CUE with calls into cuex packages. It renders other components, dispatches them, waits on
 them, calls APIs, and records what it made outside the cluster. The controller runs it the way it runs a
 workflow step. Because any API with create, read, update and delete can be wrapped this way, the KEP also
-proposes generating compositions from an OpenAPI document, so an API becomes a component type without anyone
-writing a provider.
+proposes generating from an OpenAPI document: a Package of typed functions, one per operation, and components over
+it, so an API becomes component types without anyone writing a provider.
 
 ## Background
 
@@ -58,7 +58,9 @@ own that only the deploy path uses, and admission and dry-run must compile it wi
   Application like any other.
 - Objects it dispatches are tracked, garbage-collected and state-kept exactly as today.
 - Objects it makes outside the cluster are recorded beside them, so `#delete` and drift detection find them.
-- Any API with an OpenAPI document becomes component types by generation, without writing a provider.
+- Any API with an OpenAPI document becomes a typed Package and component types by generation, without writing a
+  provider.
+- Compositions nest: a composition uses components and other compositions, and removes them in order.
 - No CRD per type. Definitions stay data and the Application stays the API.
 
 ## Non-goals
@@ -139,6 +141,9 @@ see [Saved results](#saved-results).
 
 | Function | Does | Built on |
 |---|---|---|
+| `#Component` | runs another component inside this one, whatever its kind; see [Layers](#layers) | the engine |
+| `#Resource` | converges one object behind an API from four calls: find, create when missing, update what differs, record | `#Diff`, `#Record` |
+| `#Observe`, `#Remove` | `#Resource`'s counterparts for `#read` and `#delete` | |
 | `#RenderComponent` | renders another component (type, properties, traits) without dispatching it | `ComponentRender` |
 | `#Dispatch` | applies objects and records them in the Application's ResourceTracker | `ComponentApply`, `ResourceKeeper.Dispatch` |
 | `#Delete` | deletes recorded objects now and drops their records; can wait for them to go | `ResourceKeeper.Delete` |
@@ -179,11 +184,74 @@ applying it. A `#ConditionalWait` that is false maps to "not healthy yet", which
 back to the workflow as a wait. No nested step group and no WorkflowRun per instance is needed, so suspend,
 terminate and restart behave as they already do.
 
+### Layers
+
+Three layers, each usable on its own:
+
+| Layer | What it is | Written by | Crossplane's name for it |
+|---|---|---|---|
+| **Package** | typed functions over an API, one per operation (`github/repos`: `#ReposGet`, `#ReposCreateInOrg`, `#ReposAddTeam`, ...) | generated from OpenAPI, or by hand | none; providers are Go |
+| **Component** | one thing managed through its lifecycle (`github-repository`), a few lines over `#Resource` | generated for chosen resources, or by hand | managed resource |
+| **Composition** | several components, and any calls of its own, behind one type (`team-service`) | platform team | Composition / XR |
+
+An Application can use any component or composition directly; wrapping is for hiding detail, not a requirement.
+Compositions, workflow steps and sources can all call a Package's functions directly for what is an action rather
+than a thing to manage (add a team to a repository, open an issue, read the latest release). A mutating function
+called directly is not recorded, so whoever calls it owns undoing it in `#delete`; anything that needs managing
+goes through a component.
+
+```cue
+"team-service": {type: "component", ...}
+template: {
+	parameter: {org: string, name: string, hookURL?: string}
+
+	#apply: {
+		repo: composition.#Component & {$params: {
+			name: "repo"
+			type: "github-repository"
+			properties: {credentials: "gh", org: parameter.org, "name": parameter.name}
+		}}
+		hook: {if parameter.hookURL != _|_ {composition.#Component & {$params: {
+			name: "hook"
+			type: "github-repository-webhook"
+			properties: {credentials: "gh", owner: repo.outputs.owner, "repo": repo.outputs.name, config: url: parameter.hookURL}
+		}}}}
+		outputs: {repository: repo.outputs.url}
+	}
+	// No #delete: each part removes itself.
+}
+```
+
+`#Component` does the right thing for the inner type:
+
+- **A component that renders objects** is rendered and dispatched, as `#RenderComponent` plus `#Dispatch` would.
+- **A composition** has its `#apply` run under this one, its records kept under `<component>/<inner>`; its
+  `context.records` holds only its own.
+- **Order comes from outputs.** `hook` reads `repo.outputs`, so it waits until `repo` has settled. Nothing else
+  orders them.
+- **No longer asked for** (the `if` above turning false): the inner component's `#delete` runs and its records go.
+- **On delete,** inner components are removed in the reverse of the order they were made, then the composition's
+  own `#delete` runs if it has one. Nobody writes cleanup for parts that know how to remove themselves.
+
+**A declarative form** covers the common case of components wired by outputs, with no calls of their own, which is
+all KRO offers. The engine expands it into the `#apply` above:
+
+```cue
+template: {
+	components: {
+		repo: {type: "github-repository", properties: {...}}
+		hook: {type: "github-repository-webhook", properties: {owner: components.repo.outputs.owner, ...}}
+	}
+}
+```
+
+It follows the explicit form once the engine is proven.
+
 ### Placement and nesting
 
 - The outer component's topology sets `context.cluster`; `#Dispatch` may name another cluster.
 - Override policies do not reach a composition's inner components; the composition owns them.
-- `#RenderComponent` may render another composition, with a depth limit and a cycle check at admission.
+- Nesting has a depth limit and a cycle check at admission.
 - Inner components are named from keys, never list indexes, so reordering a list replaces nothing. Their names
   in the ResourceTracker, `status.services` and VelaUX's tree are `<component>/<inner>`.
 
@@ -197,20 +265,22 @@ Today a package must be registered with two compilers or it fails everywhere but
 `vela/registry` and `vela/velaconfig` have all hit this). A third makes that worse, so the first change is one
 registry every compiler and every tool is built from.
 
-### Writing calls that may not run
+### CUE's scoping, and what it means for authors
 
-CUE resolves references lexically, so a field declared inside an `if` cannot be referred to from outside it.
-A call that only sometimes runs is written as a field that is always there, holding the call only when it
-should run:
+CUE resolves a reference to the nearest field of that name declared in the source text around it. Every one of
+these bit the prototype at least once, so the authoring docs must teach them, and `vela def` should warn where it
+can:
 
-```cue
-created: {if _status == 404 {http.#Post & {$params: {...}}}}
-_ok: [if _status == 404 {created.$returns.statusCode == 201}, _status == 200][0]
-```
+| Trap | Fails with | Write instead |
+|---|---|---|
+| a call declared inside an `if` (`if c {created: http.#Post & ...}`) and read outside it | `reference "created" not found` | a field that is always there, holding the call only when it should run: `created: {if c {http.#Post & ...}}` |
+| a field set from a same-named field outside (`$params: {desired: desired}`) | nothing: it refers to itself and stays open, so the call sees an empty value | quote the label, which declares no name: `"desired": desired` |
+| a function body reading a field of the definition it unifies with (`#ReposGet: #Call & {url: "\(client.base)/..."}`) | `reference "client" not found` | declare it in the literal too: `client: _` |
+| reading the result of a helper from the caller's literal (`composition.#Resource & {id: {name: state.name}}`) | `reference "state" not found` | the same: `state: _, id: {name: state.name}` |
+| an `if`/else picked from a list with a `{}` fallback | `undefined field` instead of incomplete | an open fallback, `{...}` |
 
-The prototype's generator emits this shape, and the authoring docs must teach it; the obvious spelling,
-`if _status == 404 {created: http.#Post & ...}`, fails with `reference "created" not found` the moment anything
-reads `created`.
+The `[a, b][0]` idiom stands in for if/else, which CUE does not have. Generated code uses all of these, which is
+also why it is verbose; hand-written compositions lean on `#Resource` and `#Component` instead.
 
 ## Resources outside the cluster
 
@@ -250,17 +320,21 @@ A call before a wait runs again each time `#apply` is re-entered. For calls that
 engine keeps each call's result per generation, keyed by its path, and answers a repeat from it. Until that
 exists, such calls must be safe to repeat.
 
-## Generating compositions from OpenAPI
+## Generating from OpenAPI
 
-`vela def gen-openapi` writes one composition per resource of an OpenAPI 3 document. Azure Service Operator v2
-(generated from Azure's OpenAPI specifications), ACK (from AWS's SDK models with a `generator.yaml` per service)
-and HashiCorp's `tfplugingen-openapi` show the shape works at scale. All of them learnt the same thing: a document
-does not say which operations make up a resource, so a small config does.
+`vela def gen-openapi` turns an OpenAPI 3 document into the first two layers: a **Package** of typed functions, one
+per operation, and **components** over it for the resources the config names. Azure Service Operator v2 (generated
+from Azure's OpenAPI specifications), ACK (from AWS's SDK models with a `generator.yaml` per service) and
+HashiCorp's `tfplugingen-openapi` show the shape works at scale. All of them learnt the same thing: a document does
+not say which operations make up a resource, so a small config does.
 
 ```yaml
 api: github
+package:
+  path: github/repos                 # the import path
+  tags: [repos]                      # every operation tagged repos, beyond those the resources use
 auth:
-  value: "Bearer {token}"          # {token} is read from the Config named by the credentials parameter
+  value: "Bearer {token}"            # {token} is read from the Config named by the credentials parameter
 headers:
   Accept: application/vnd.github+json
 resources:
@@ -271,7 +345,7 @@ resources:
     delete: DELETE /repos/{owner}/{repo}
     lookup: {owner: org, repo: name}            # parameters that find it before it is recorded
     id: {owner: owner.login, repo: name}        # from the response; parameter.<name> where it has none
-    outputs: {url: html_url, cloneURL: clone_url}
+    outputs: {url: html_url, owner: owner.login, name: name}
 ```
 
 ```
@@ -279,58 +353,122 @@ vela def gen-openapi --spec github.json --suggest --api github > github.yaml   #
 vela def gen-openapi --spec github.json --config github.yaml -o definitions/
 ```
 
-`--suggest` proposes resources from RESTful paths (a POST on a collection, GET and DELETE on the collection plus
-one parameter) and leaves the rest, such as GitHub's repositories, for the author to add.
+The second writes the components as CUE and the Package as an object to apply. `--suggest` proposes resources from
+RESTful paths (a POST on a collection, GET and DELETE on the collection plus one parameter) and leaves the rest,
+such as GitHub's repositories, for the author to add.
 
-### What the document gives
+### The Package
 
-| Document | Generated definition |
+```cue
+package repos
+
+// #Client is where and as whom a function calls.
+#Client: {
+	base: *"https://api.github.com" | string
+	header: {Accept: *"application/vnd.github+json" | string, [string]: string}
+}
+
+// #Call is what every function shares: the call to the http provider and its decoded answer.
+#Call: {
+	#do:       "do"
+	#provider: "http"
+	client:    #Client
+	$params: {method: string, url: string, request: {header: client.header, body?: string}}
+	status:   $returns.statusCode
+	response: [if $returns.body != _|_ if $returns.body != "" {json.Unmarshal($returns.body)}, null][0]
+	...
+}
+
+// #ReposCreateInOrg: Create an organization repository
+// POST /orgs/{org}/repos
+#ReposCreateInOrg: #Call & {
+	client: _
+	path: org: string
+	body: {
+		name:     string
+		private?: bool
+		visibility?: "public" | "private"
+		// ... every property of the request body, typed
+	}
+	$params: {
+		method: "POST"
+		url:    "\(client.base)/orgs/\(net.PathEscape("\(path.org)"))/repos"
+		request: body: _encoded
+	}
+	_encoded: [if body != _|_ {json.Marshal(body)}, ""][0]
+}
+```
+
+A Package cannot import another package (each is built on its own, so `import "vela/http"` fails with
+`builtin package "vela/http" undefined`), but a call is matched by its `#provider` name, so each function names
+the http provider itself. Request bodies are checked against the document's schema when the CUE compiles, before
+anything is sent. Credentials stay out: the caller builds the `#Client` from a Config.
+
+Split by tag. The whole of GitHub's description generates into one Package of 1,307 functions and 1.4 MB, close to
+etcd's 1.5 MiB object limit, so a Package per tag is required, not a nicety.
+
+### The components
+
+```cue
+_client: repos.#Client & {header: Authorization: "Bearer \(_cred.$returns.config["token"])"}
+_id: [for i in _recorded {i}, _lookup][0]          // the record once it exists, the name before
+
+#apply: composition.#Resource & {
+	kind:    "github-repository"
+	known:   _known
+	desired: _desired
+	#get:    repos.#ReposGet & {client: _client, path: {owner: _id.owner, repo: _id.repo}}
+	#create: repos.#ReposCreateInOrg & {client: _client, path: org: parameter.org, body: _createBody}
+	#update: repos.#ReposUpdate & {client: _client, path: {owner: _id.owner, repo: _id.repo}, body: _desired}
+	state: _
+	id: {owner: state.owner.login, repo: state.name}
+	outputs: {if state.html_url != _|_ {url: state.html_url}}
+}
+#read:   composition.#Observe & {known: _known, desired: _desired, #get: repos.#ReposGet & {...}}
+#delete: composition.#Remove & {recorded: len(_recorded) > 0, #remove: repos.#ReposDelete & {...}}
+```
+
+The calls are definitions (`#get`, `#create`) so none runs until `#Resource` places it.
+
+| Document | Generated |
 |---|---|
-| create path parameters, create body | `parameter` |
+| create path parameters, create body | component `parameter`; function `path` and `body` |
+| query parameters | function `query`, escaped and joined |
 | in the create body but not the update body | create-only: sent on create, never compared for drift |
 | in the update body but not the create body | sent by an update straight after the create |
-| `readOnly` properties | left out of `parameter` |
-| `enum`, `required`, `pattern`, `minimum`/`maximum`, `oneOf`/`anyOf`/`allOf` | CUE constraints and disjunctions |
+| `readOnly` properties | left out |
+| `enum`, `required`, `pattern`, `minimum`/`maximum`, `oneOf`/`anyOf`/`allOf`, integer path parameters | CUE constraints, the same in the function and the component |
 | descriptions, defaults | `+usage`, so VelaUX's form and the definition reference carry them |
-| the first server | the base URL; a `baseURL` in the credentials Config overrides it (self-hosted installs) |
+| the first server | `#Client.base`; a `baseURL` in the credentials Config overrides it (self-hosted installs) |
 | response properties | `outputs` and `id`, checked against the read response at generation |
 
 Defaults are documented, not set. A parameter the user leaves out is not sent, so the server applies its own
 default and the field is never compared for drift. Setting defaults in CUE would send and compare every one.
 
-**Create-only is not immutable.** The first cut marked fields present only in the create body as immutable,
-meaning replace on change. GitHub's `auto_init`, `gitignore_template` and `license_template` are create-only, and
-replacing a repository because someone edited `auto_init` would be absurd. Replace-on-change is opt-in per field
-in the config (`replaceOn`), for fields the API documents as fixed (GitHub's `hash_algorithm` says so only in
-prose).
-
-### What a generated definition does
-
-| Function | Calls |
-|---|---|
-| `#apply` | GET by record or by name; on 404, create; then `#Diff` against the parameters and update what differs; record the identity and outputs; `errs` for any other status |
-| `#read` | GET; `exists` and `drift` |
-| `#delete` | DELETE what was recorded; never something found only by name |
-
-The credential comes from a Config through `config.#ReadConfig` and is placed on each request as the config says.
-A later step generates the ConfigTemplate for it too, in KEP-2.34's shape.
+**Create-only is not immutable.** The first cut marked fields present only in the create body as replace on
+change. GitHub's `auto_init`, `gitignore_template` and `license_template` are create-only, and replacing a
+repository because someone edited `auto_init` would be absurd. Replace-on-change is opt-in per field in the config
+(`replaceOn`), for fields the API documents as fixed (GitHub's `hash_algorithm` says so only in prose).
 
 ### Prototype
 
 Branch `feat/openapi-compositions` in kubevela (local, not pushed):
 
-- `pkg/definition/openapigen`: config, schema to CUE, generation, `--suggest`.
-- `pkg/cue/cuex/providers/composition`: `#Diff` (real) and `#Record` (the engine reads it).
+- `pkg/definition/openapigen`: config, schema to CUE, the Package, components, `--suggest`.
+- `pkg/cue/cuex/providers/composition`: `#Diff`, `#Record`, `#Resource`, `#Observe`, `#Remove`, `#Component`
+  (answered by whichever engine builds the package).
 - `vela def gen-openapi`.
-
-Results:
 
 | Check | Result |
 |---|---|
-| GitHub repository against a fake GitHub API, run through cuex with the real `vela/http` | create, steady state (one GET), drift reported by `#read` and corrected by `#apply`, rename in place through the record, adopt by name, update-only fields following create, delete by record only, failed create reported with no record |
-| GitHub's full description (14 MB, 858 paths) | the repository definition generates identically from it as from a trimmed copy, in under a second |
-| `--suggest` on GitHub's full description | 32 resources proposed; all generate and compile |
-| `--suggest` on Grafana's description | 11 resources proposed; all generate and compile |
+| a generated GitHub repository against a fake GitHub API, through cuex with the real `vela/http` and the generated Package | create, steady state (one GET), drift reported by `#read` and corrected by `#apply`, rename in place through the record, adopt by name, update-only fields following create, delete by record only, a failed create reported with no record |
+| a hand-written `team-service` over the generated repository and repository webhook, run by a test engine | the webhook waits on the repository's outputs; records sit under `team/repo` and `team/hook`; dropping the webhook from the spec deletes it and keeps the repository; deleting the composition removes the webhook, then the repository |
+| GitHub's full description (14 MB, 858 paths) | 32 resources suggested, each generating and compiling against its Package |
+| Grafana's description | 11 resources suggested, all compile |
+| all 1,307 GitHub operations as one Package | generates; 1.4 MB, hence split by tag |
+
+Typing paid off at once: GitHub's `pull_number` is an integer path parameter, and the first cut typed the
+component's parameter as a string; compiling the component against its Package refused it.
 
 ### What the generator still needs
 
@@ -338,13 +476,16 @@ Results:
   (adopt), 429 and 5xx retry with backoff. GitHub also answers 301/307 for renamed repositories.
 - **Asynchronous operations.** 202 with `Location`, Azure's `x-ms-long-running-operation`, Google's operation
   resources: generated polling with `#ConditionalWait`.
-- **Sub-resources** (branch protection under a repository) as their own definitions taking the parent's identity.
+- **Sub-resources** (branch protection under a repository) as their own components taking the parent's identity.
 - **Pagination** for lookups and bulk adopt.
+- **Typed responses.** Functions decode the response but do not type it yet.
 - **Other bodies.** Stripe takes `application/x-www-form-urlencoded`; Swagger 2.0 documents need converting first
   (kin-openapi has `openapi2conv`).
 - **Clashing names in `--suggest`.** GitHub has hooks under organisations and under repositories; the first wins.
-- **Regeneration.** A newer document emits new DefinitionRevisions, and KEP-2.27's compatibility check flags
-  breaking changes before they ship.
+- **The ConfigTemplate** for the credentials, in KEP-2.34's shape.
+- **Regeneration.** A newer document emits a new Package version and new DefinitionRevisions; KEP-2.27's
+  compatibility check flags breaking changes before they ship, and a crate (KEP-2.32) ships the Package and its
+  components together.
 - **Tests from `examples`.** The document's examples become `vela def test` cases with mocked HTTP.
 
 ## Change control
@@ -358,9 +499,21 @@ Results:
 
 ## Security
 
-- **Who it runs as.** A composition's calls run as the Application's operator identity (KEP-2.15), and only
-  packages the project may `use` are available (KEP-2.25, KEP-2.37). `vela/http` creating things outside the
-  cluster is the case that makes this matter.
+Who may use which Package, component and composition, and as whom calls run, belongs to the tenant and permissions
+work this release (KEP-2.36, KEP-2.37) and to KEP-2.25's restricted functions. This KEP needs the following from
+them rather than designing its own:
+
+- **The gate at the call, not the import.** A call reaches a provider by its `#provider` name without importing
+  its package; a generated Package relies on exactly that. KEP-2.25's gate slice already checks at dispatch, by
+  the provider called, and knows which Package wrote a call, so "`vela/http` restricted, `github/repos` granted"
+  is expressible. One gap: restrictions live on Package objects, and built-in packages such as `vela/http` have
+  none until phase 1's built-in Packages.
+- **A Package as the thing granted.** A function fixes the API and the path; raw `vela/http` reaches any URL.
+  Projects get `use` on `github/repos`, not on HTTP.
+- **Who it runs as.** A composition's calls run as the Application's operator identity (KEP-2.15).
+
+And of its own:
+
 - **Bounds.** Timeouts and size limits on every call (the guarded HTTP client), and a shared rate limiter per
   endpoint or Config.
 - **Sensitive values.** CUE does not carry sensitivity through expressions: a string built from a password is a
@@ -381,7 +534,7 @@ Results:
 | declarative only | waits and calls beside the dispatch |
 | one control plane, one cluster | `#Dispatch` to any joined cluster |
 | Terraform runs once per apply | continuous reconcile, drift through `#read` |
-| providers written in Go | generated from OpenAPI |
+| providers written in Go | a Package and components generated from OpenAPI |
 
 The gap is managed cloud resources: Crossplane's providers are its moat. Compositions compose the clouds' own
 operators (ACK, ASO, KCC) and Crossplane managed resources rather than replacing them, and those operators keep
@@ -393,8 +546,9 @@ owning the long creates.
    tracker, the shared package registry, `vela def test` for compositions.
 2. **Outside the cluster.** `#Record` as an external tracker entry, `context.records`, `#read`, `#delete`, the
    verbs, `#WriteSecret`, saved results per generation.
-3. **Generation.** `vela def gen-openapi` from the prototype, status rules, async polling, ConfigTemplate
-   generation, tests from examples.
+3. **Layers and generation.** `#Component` with nested records and reverse-order removal; `vela def gen-openapi`
+   from the prototype (Package per tag, components over `#Resource`), status rules, async polling, ConfigTemplate
+   generation, tests from examples. Then the declarative `components:` form.
 4. **Change control.** `vela plan`, plan pinning, drift policy, `moved` mappings for renamed inner components,
    bulk adopt.
 5. **VelaUX.** Inner components and records in the resource tree with links out, the plan diff, approval.
