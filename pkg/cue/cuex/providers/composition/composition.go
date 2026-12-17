@@ -22,6 +22,7 @@ package composition
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"reflect"
 	"sort"
 
@@ -125,8 +126,42 @@ func Record(_ context.Context, _ *RecordParams) (*RecordReturns, error) {
 	return &RecordReturns{}, nil
 }
 
-// Package is vela/composition.
-var Package = runtime.Must(cuexruntime.NewInternalPackage(ProviderName, template, map[string]cuexruntime.ProviderFn{
-	"diff":   cuexruntime.GenericProviderFn[DiffParams, DiffReturns](Diff),
-	"record": cuexruntime.GenericProviderFn[RecordParams, RecordReturns](Record),
-}))
+// ComponentVars are #Component's parameters.
+type ComponentVars struct {
+	Name       string         `json:"name"`
+	Type       string         `json:"type"`
+	Properties map[string]any `json:"properties"`
+}
+
+// ComponentParams is #Component's input.
+type ComponentParams providers.Params[ComponentVars]
+
+// ComponentResult is #Component's result.
+type ComponentResult struct {
+	Settled bool           `json:"settled"`
+	Outputs map[string]any `json:"outputs"`
+	Errs    []string       `json:"errs"`
+}
+
+// ComponentReturns is #Component's output.
+type ComponentReturns providers.Returns[ComponentResult]
+
+// ComponentFn runs a component inside a composition. Only the engine running
+// the composition can, since it holds the records.
+type ComponentFn func(context.Context, *ComponentParams) (*ComponentReturns, error)
+
+func noEngine(context.Context, *ComponentParams) (*ComponentReturns, error) {
+	return nil, errors.New("#Component runs only inside the composition engine")
+}
+
+// NewPackage is vela/composition with #Component run by the given engine.
+func NewPackage(component ComponentFn) cuexruntime.Package {
+	return runtime.Must(cuexruntime.NewInternalPackage(ProviderName, template, map[string]cuexruntime.ProviderFn{
+		"diff":      cuexruntime.GenericProviderFn[DiffParams, DiffReturns](Diff),
+		"record":    cuexruntime.GenericProviderFn[RecordParams, RecordReturns](Record),
+		"component": cuexruntime.GenericProviderFn[ComponentParams, ComponentReturns](component),
+	}))
+}
+
+// Package is vela/composition outside the engine, where #Component refuses.
+var Package = NewPackage(noEngine)

@@ -30,3 +30,96 @@ package composition
 	}
 	$returns?: {...}
 }
+
+// #Resource converges one object behind an API. It is found through #get
+// once known (by its record, or by name before it has one), created with
+// #create when missing, updated with #update where desired differs from what
+// is live, and recorded with the id and outputs the caller writes in terms of
+// state. The calls are definitions, so nothing runs until #Resource places it.
+//
+// A caller refers to state by declaring it in its own literal:
+//
+//	composition.#Resource & {state: _, id: {name: state.name}}
+#Resource: {
+	kind:  string
+	known: bool
+	desired: {...}
+	#get:    _
+	#create: _
+	#update: _
+	// hasUpdate is false where the API has no update; drift is then never
+	// corrected, only reported by #Observe.
+	hasUpdate: *true | bool
+	id: {...}
+	outputs: {...}
+
+	current: {if known {#get}}
+	_status: [if known {current.status}, 404][0]
+	created: {if _status == 404 {#create}}
+	ok: [if _status == 404 {created.status < 300}, _status == 200][0]
+	live: [
+		if ok if _status == 404 {created.response},
+		if ok if _status == 200 {current.response},
+		{...},
+	][0]
+	// Labels quoted where they share a name with what they read: an unquoted
+	// desired: desired would refer to itself.
+	diff: {if ok if hasUpdate {#Diff & {$params: {"desired": desired, "live": live}}}}
+	_changed: [if ok if hasUpdate {len(diff.$returns.fields) > 0}, false][0]
+	updated: {if _changed {#update}}
+	_updatedOK: [if _changed {updated.status < 300}, true][0]
+	state: [if _changed if _updatedOK {updated.response}, live][0]
+	record: {if ok if _updatedOK {#Record & {$params: {"kind": kind, "id": id, fields: outputs}}}}
+	errs: [
+		if _status != 200 && _status != 404 {"\(current.$params.method) \(current.$params.url) returned \(_status)"},
+		if _status == 404 if !ok {"\(created.$params.method) \(created.$params.url) returned \(created.status): \(created.$returns.body)"},
+		if !_updatedOK {"\(updated.$params.method) \(updated.$params.url) returned \(updated.status): \(updated.$returns.body)"},
+	]
+}
+
+// #Observe reads one object and reports which desired fields it no longer
+// holds. It changes nothing.
+#Observe: {
+	known: bool
+	desired: {...}
+	#get: _
+
+	current: {if known {#get}}
+	exists: [if known {current.status == 200}, false][0]
+	diff: {if exists {#Diff & {$params: {"desired": desired, live: current.response}}}}
+	drift: [if exists {diff.$returns.fields}, []][0]
+}
+
+// #Remove deletes one object, only when it was recorded: something found by
+// name and never recorded is not this composition's to delete.
+#Remove: {
+	recorded: bool
+	#remove: _
+
+	removed: {if recorded {#remove}}
+	errs: [
+		if recorded if removed.status >= 300 && removed.status != 404 {"\(removed.$params.method) \(removed.$params.url) returned \(removed.status)"},
+	]
+}
+
+// #Component runs another component as part of this one: a component that
+// renders objects is rendered and dispatched; a composition has its #apply
+// run, its records kept under this component's. A component this one stops
+// asking for is removed, its #delete run, in the reverse of the order they
+// were made. outputs is there once the component has settled.
+#Component: {
+	#do:       "component"
+	#provider: "composition"
+
+	$params: {
+		name: string
+		type: string
+		properties: {...}
+	}
+	$returns: {
+		settled?: bool
+		outputs?: {...}
+		errs?: [...string]
+	}
+	outputs: $returns.outputs
+}
