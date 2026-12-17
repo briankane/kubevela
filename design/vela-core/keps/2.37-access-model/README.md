@@ -156,10 +156,10 @@ and resources, and a rule with no `resourceNames` covers every name, now and lat
 
 | Shape | Roles | How |
 |---|---|---|
-| **Everything of a kind** | `vela:all`, `vela:definitions:all`, `vela:definitions:components:all` (`traits`, `policies`, `workflowsteps`, `sources`), `vela:packages:all`, `vela:crates:all`, `vela:clusters:all` | one rule with no `resourceNames`; never grows |
+| **Everything of a kind** | `vela:all`, `vela:definitions:all`, `vela:definitions:components:all` (`traits`, `policies`, `workflowsteps`, `sources`), `vela:packages:all`, `vela:crates:all`, `vela:blueprints:all`, `vela:clusters:all` | one rule with no `resourceNames`; never grows |
 | **KubeVela's own structure** | `vela:definitions:standard`, `vela:definitions:module:<module>`, `vela:definitions:components:module:<module>`, `vela:definitions:category:<category>` | an aggregated ClusterRole over per-definition roles, by labels `vela-access` sets from KubeVela's own fields |
 | **What `vela-access` already knows** | a package's effects and groups, named sets | one role listing the names directly, rewritten when its members change |
-| **One thing** | `vela:definitions:components:vela-system.aws-rds`, `vela:clusters:prod-eu`, `vela:targets:prod-eu.payments-api`, `vela:projects:payments-batch:read` | one rule, one `resourceName` |
+| **One thing** | `vela:definitions:components:vela-system.aws-rds`, `vela:blueprints:vela-system.standard-team`, `vela:clusters:prod-eu`, `vela:targets:prod-eu.payments-api`, `vela:projects:payments-batch:read` | one rule, one `resourceName` |
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -380,6 +380,7 @@ spec:
 | `grants` | yes | given to every project in the tenant, as one ClusterRoleBinding to `vela:tenant:payments` |
 | `projects[].grants`, `targets`, `reads` | yes | given to that project, as RoleBindings to its ServiceAccount |
 | `admins`, `members`, `projects[].members` | yes | people's roles, as RoleBindings in each project namespace |
+| `blueprints` | no | checked, not bound: the tenant's group must hold `use` on each `tenantblueprints/<home>.<name>` (from its own or an ancestor's `grants`), and the stamped Applications run as the blueprint's home (KEP-2.36) |
 
 What the controller writes for `payments-api`:
 
