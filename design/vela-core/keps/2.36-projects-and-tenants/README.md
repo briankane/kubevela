@@ -103,9 +103,15 @@ spec:
     - cluster: dev
       envs: ["payments-*"]
   projectNames: ["payments-*"]  # optional; names its projects may take
+  attributes:                   # given to every render below, as context.tenant.attributes
+    costCentre: "4410"
+    tier: regulated
+  localDefinitions: [trait, policy, operation]   # kinds its projects may author; the ceiling below
   projects:
     - name: payments-api        # the hub namespace
       description: Payments public API
+      attributes: {logIndex: payments-api}        # context.project.attributes
+      localDefinitions: [trait]                   # narrower only
       members:
         - {subject: {kind: Group, name: payments-api-devs}, role: developer}
       targets:
@@ -183,6 +189,56 @@ so the check stays one lookup however deep the tree.
 An organisation that spans several hubs is outside this model: the KEP-2.31 portal, which knows which
 hubs belong to whom, carries that. Within one hub, nesting covers it.
 
+### Attributes and the render context
+
+Definitions often want to know whose they are rendering for: a cost-centre tag, a log index, a quota class. A
+render gets the tenant and the project in `context`, from the Tenant and from nothing else:
+
+```cue
+context: {
+	tenant: {
+		name:       "payments"
+		path:       ["acme", "payments"]        // root first
+		attributes: {costCentre: "4410", tier: "regulated"}
+	}
+	project: {
+		name:       "payments-api"
+		attributes: {logIndex: "payments-api"}
+	}
+}
+```
+
+| Rule | Means |
+|---|---|
+| **Attributes live on the Tenant, and are approved** | A tenant's `attributes` and each project's are fields of the Tenant, so whoever may edit the Tenant has set them. Project people cannot write the Tenant, so they cannot set their own project's attributes. |
+| **Inherited down the chain, never overridden** | `context.tenant.attributes` is the tenant's merged with its ancestors'. A child tenant adds keys; one that sets a key an ancestor set is refused at admission, so `tier: regulated` holds all the way down. |
+| **Never from namespaces** | Labels and annotations on a project namespace, or any namespace, are never passed to a render. `context.namespace` stays the name alone. A namespace label is whatever its last writer put there, Helm, Argo CD or a person; the Tenant is the one object with an owner. |
+| **Always set** | Outside a project (`--project-mode=off`, or a namespace no tenant holds) both are present and empty: `name: ""`, `path: []`, `attributes: {}`. A definition never has to test whether `context.tenant` exists, which in CUE is an error rather than `false`. |
+| **The consumer's, not the definition's** | `context.project` is the project whose Application is rendering, whatever the definition's home. |
+| **The same on every render path** | The controller, KEP-2.38's server-side render, `vela dry-run` and `vela def render` set them from the Tenant. `--local` takes `--tenant` and `--project` and reads nothing, or leaves them empty and says so. |
+| **Strings only, small, never secrets** | Values land in rendered objects and the ResourceTracker. Keys and values are strings, bounded in number and length at admission. |
+| **A change re-renders** | Changing an attribute, or moving a tenant to another parent, changes every render under it, and may roll workloads whose definitions write it into a pod template. The Tenant controller reports the number of Applications a change touches on the Tenant's status. |
+
+**For naming and defaults, not for access.** Nothing stops a definition writing `if context.tenant.attributes.tier
+== "regulated" { ... }`, and a definition that decides what a tenant may do that way has made a permission nobody
+can see: `vela access can-i` does not know about it and `why` cannot explain it. What a tenant may do is a grant
+(KEP-2.37). `vela def vet` warns on a field whose presence depends on `context.tenant` or `context.project`.
+
+### Local definitions
+
+A project may hold definitions of its own, authored in its namespace and rendering as the project (KEP-2.37's
+definer's rights). Under KEP-2.37 a local definition can do no more than the project's own Applications could,
+so this is not a security setting. It is a catalogue one: a team writing its own `webservice` goes around the
+platform's, with none of its defaults, labels or guardrails. So a Tenant says which kinds its projects may author.
+
+| Rule | Means |
+|---|---|
+| **By kind** | `component`, `trait`, `policy`, `workflowstep`, `source`, `operation` (KEP-2.15's `OperationTemplate`). The kinds bypass different things: a trait adds to a platform component, a component replaces the abstraction, a step or operation runs code as the project. |
+| **A ceiling, narrowing down** | A project's list sits inside its tenant's, a child tenant's inside its parent's. Omitted, a project or tenant has its parent's; a top-level tenant omitting it has the hub's default. |
+| **The hub default is today** | `--local-definitions` defaults to every kind, so turning on tenants changes nothing here until a hub narrows it. |
+| **Enforced three times** | KEP-2.37's author role grants `create` only on the kinds allowed; the definition webhooks refuse a disallowed kind in a project namespace from anyone, including a GitOps tool applying as itself; and the renderer skips a local definition its project may no longer author. |
+| **Narrowing keeps what exists** | Definitions already there are not deleted. The Tenant's status lists the ones now outside the ceiling, and an Application using one fails its next render, naming the definition and the setting. |
+
 ### Enforcement
 
 Placement is decided in two places, so it is checked in two.
@@ -256,6 +312,7 @@ global portal reads them per hub.
 | KEP | How it fits |
 |---|---|
 | 2.37 One access model | Adds `grants`, crossings and `standingGrants` to the same Tenant, and writes them as RBAC. Targets here are shorthand for its target grants. |
+| 2.38 A core API server | Its server-side render sets `context.tenant` and `context.project`; its `definitions` view lists a project's local definitions only of kinds it may author. |
 | 2.31 VelaUX across many hubs | Tenants live on each hub; the portal aggregates them rather than storing them. |
 | 2.24 Policies as transforms | The `target` policy is a transform onto placement; the project check runs after transforms. |
 | Agent dispatch (pull mode) | The spoke agent re-checks the target against the tenant's project the hub sends with the work, so a hub that is wrong cannot widen it. |
@@ -304,6 +361,7 @@ and the Application reports `TargetNotAllowed`.
 | 5 | Admission check on Application, through `pkg/access` | M |
 | 6 | Dispatch as the project through cluster-gateway, `TargetNotAllowed` condition | M |
 | 7 | `target` policy type; `vela tenant` and `vela project` CLI | S |
+| 7a | `context.tenant` and `context.project` with attributes on every render path; local definition kinds | M |
 | 8 | VelaUX: tenants, projects, targets and members over the CRD; migration | L |
 | 9 | Docs: running KubeVela for many teams | M |
 
@@ -336,6 +394,11 @@ and the Application reports `TargetNotAllowed`.
      Tenant and deletes every namespace when the Tenant is deleted. A namespace in both is deleted by
      whichever rule is harsher, so `Retain` promises something it can't keep there.
 
-Settled: a project is a hub namespace the Tenant creates, with no CRD of its own; VelaUX's envs become
+5. **Required attributes.** Should a hub be able to declare attribute keys every tenant must set, with their
+   types, so that definitions can read `context.tenant.attributes.costCentre` without a default? Or are
+   defaults in the definition enough?
+
+Settled: attributes are fields of the Tenant, approved by whoever may edit it, inherited without override, and
+namespace labels and annotations are never passed to a render. A project is a hub namespace the Tenant creates, with no CRD of its own; VelaUX's envs become
 projects of one tenant, so nothing moves (was blocking). Dispatch runs as the project, not the requester, and
 the spoke's RBAC enforces the namespace (KEP-2.37).
