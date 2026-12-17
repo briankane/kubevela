@@ -78,15 +78,25 @@ package composition
 }
 
 // #Observe reads one object and reports which desired fields it no longer
-// holds. It changes nothing.
+// holds. It changes nothing. The engine runs it on interval once the
+// component is healthy, and on every reconcile until then; between runs the
+// status rules read what it kept, as context.observed: {observedAt, exists,
+// drift, keep}. keep names the few fields of live worth storing, so the
+// response itself never is. outputs, when set, replace #apply's from then
+// on, so a value the server fills in later (a host once available) reaches
+// whoever reads the component.
 #Observe: {
 	known: bool
 	desired: {...}
 	#get: _
+	interval: *"5m" | string
+	keep: {...}
+	outputs: {...}
 
 	current: {if known {#get}}
 	exists: [if known {current.status == 200}, false][0]
-	diff: {if exists {#Diff & {$params: {"desired": desired, live: current.response}}}}
+	live: [if exists {current.response}, {...}][0]
+	diff: {if exists {#Diff & {$params: {"desired": desired, "live": live}}}}
 	drift: [if exists {diff.$returns.fields}, []][0]
 }
 
@@ -106,7 +116,8 @@ package composition
 // renders objects is rendered and dispatched; a composition has its #apply
 // run, its records kept under this component's. A component this one stops
 // asking for is removed, its #delete run, in the reverse of the order they
-// were made. outputs is there once the component has settled.
+// were made. outputs is there once the component has settled; healthy once
+// its status rules say so; failed when they say it will not recover.
 #Component: {
 	#do:       "component"
 	#provider: "composition"
@@ -118,8 +129,26 @@ package composition
 	}
 	$returns: {
 		settled?: bool
+		healthy?: bool
+		failed?:  bool
 		outputs?: {...}
 		errs?: [...string]
 	}
 	outputs: $returns.outputs
+	healthy: $returns.healthy
+	failed:  $returns.failed
+}
+
+// #Wait holds the composition unsettled until continue is true, as the
+// workflow's #ConditionalWait holds a step: #apply is run again next
+// reconcile, and what it has already done is not done twice.
+#Wait: {
+	#do:       "wait"
+	#provider: "composition"
+
+	$params: {
+		continue: bool
+		message?: string
+	}
+	$returns: {...}
 }

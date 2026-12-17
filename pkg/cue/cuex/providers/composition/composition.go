@@ -23,6 +23,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"reflect"
 	"sort"
 
@@ -139,6 +140,8 @@ type ComponentParams providers.Params[ComponentVars]
 // ComponentResult is #Component's result.
 type ComponentResult struct {
 	Settled bool           `json:"settled"`
+	Healthy bool           `json:"healthy"`
+	Failed  bool           `json:"failed"`
 	Outputs map[string]any `json:"outputs"`
 	Errs    []string       `json:"errs"`
 }
@@ -146,22 +149,47 @@ type ComponentResult struct {
 // ComponentReturns is #Component's output.
 type ComponentReturns providers.Returns[ComponentResult]
 
-// ComponentFn runs a component inside a composition. Only the engine running
-// the composition can, since it holds the records.
-type ComponentFn func(context.Context, *ComponentParams) (*ComponentReturns, error)
-
-func noEngine(context.Context, *ComponentParams) (*ComponentReturns, error) {
-	return nil, errors.New("#Component runs only inside the composition engine")
+// WaitVars are #Wait's parameters.
+type WaitVars struct {
+	Continue bool   `json:"continue"`
+	Message  string `json:"message,omitempty"`
 }
 
-// NewPackage is vela/composition with #Component run by the given engine.
-func NewPackage(component ComponentFn) cuexruntime.Package {
+// WaitParams is #Wait's input.
+type WaitParams providers.Params[WaitVars]
+
+// WaitReturns is #Wait's output, which carries nothing.
+type WaitReturns providers.Returns[struct{}]
+
+// Engine answers the calls only whoever runs the composition can: it holds
+// the records, the inner components and whether #apply has settled.
+type Engine interface {
+	Component(context.Context, *ComponentParams) (*ComponentReturns, error)
+	Wait(context.Context, *WaitParams) (*WaitReturns, error)
+}
+
+var errNoEngine = errors.New("runs only inside the composition engine")
+
+type noEngine struct{}
+
+func (noEngine) Component(context.Context, *ComponentParams) (*ComponentReturns, error) {
+	return nil, fmt.Errorf("#Component %w", errNoEngine)
+}
+
+func (noEngine) Wait(context.Context, *WaitParams) (*WaitReturns, error) {
+	return nil, fmt.Errorf("#Wait %w", errNoEngine)
+}
+
+// NewPackage is vela/composition with #Component and #Wait answered by e.
+func NewPackage(e Engine) cuexruntime.Package {
 	return runtime.Must(cuexruntime.NewInternalPackage(ProviderName, template, map[string]cuexruntime.ProviderFn{
 		"diff":      cuexruntime.GenericProviderFn[DiffParams, DiffReturns](Diff),
 		"record":    cuexruntime.GenericProviderFn[RecordParams, RecordReturns](Record),
-		"component": cuexruntime.GenericProviderFn[ComponentParams, ComponentReturns](component),
+		"component": cuexruntime.GenericProviderFn[ComponentParams, ComponentReturns](e.Component),
+		"wait":      cuexruntime.GenericProviderFn[WaitParams, WaitReturns](e.Wait),
 	}))
 }
 
-// Package is vela/composition outside the engine, where #Component refuses.
-var Package = NewPackage(noEngine)
+// Package is vela/composition outside the engine, where #Component and #Wait
+// refuse.
+var Package = NewPackage(noEngine{})
