@@ -50,13 +50,15 @@ lets a tenant and its projects be held to the targets they were granted.
 - One vocabulary: **cluster** is a cluster, **env** is a namespace on a cluster, **target** is the pair.
 - A tenant is granted targets; its projects take a subset; an Application may only place resources
   on its project's targets. Checked at admission and enforced at dispatch.
+- What a tenant gets when it is created (quotas, network policies, env namespaces, shared services) declared
+  once, versioned, and kept in step across every tenant that uses it.
 - No change for installs that do not opt in.
 
 **Non-Goals**
 
 - Who may use which definitions, packages and crates, and crossings between projects. That is KEP-2.37,
   which adds its grants to the same Tenant.
-- Quotas and resource limits on a project. Possible later on the same object.
+- A quota model of KubeVela's own. Quotas are Kubernetes `ResourceQuota`s, which a blueprint writes.
 - Replacing Kubernetes RBAC. Members map to RoleBindings; RBAC stays the authority on the hub.
 
 ## Proposal
@@ -78,11 +80,12 @@ Tenant "acme"                           (top level: the organisation)   ceiling:
 
 | Term | Is | API |
 |---|---|---|
-| **Tenant** | An organisational group. Lists its projects, their members and targets, sets the ceiling on what they and its child tenants may target, names its admins. Tenants nest: an organisation is a top-level tenant, a division or team a tenant under it. | `Tenant`, cluster-scoped, new; the only new kind |
+| **Tenant** | An organisational group. Lists its projects, their members and targets, sets the ceiling on what they and its child tenants may target, names its admins. Tenants nest: an organisation is a top-level tenant, a division or team a tenant under it. | `Tenant`, cluster-scoped, new |
 | **Project** | One hub namespace, where its Applications live, created by its tenant. Belongs to exactly one tenant. | an entry in `Tenant.spec.projects`; the namespace carries one label |
 | **Cluster** | A joined cluster, `local` for the hub. | unchanged |
 | **Env** | A namespace on a cluster. | a name, not an object |
-| **Target** | A cluster and an env together: `prod-eu/payments-api`. | a pair in a grant, optionally a named `Target` (open question 2) |
+| **Target** | A cluster and an env together: `prod-eu/payments-api`. | a pair in a grant, optionally a named `Target` (open question 1) |
+| **Blueprint** | What a tenant gets set up for it: quotas, policies, env namespaces, shared services, stamped per tenant, project and target. | `TenantBlueprint`, namespaced, new, referenced from the Tenant |
 
 ### Tenant
 
@@ -107,6 +110,8 @@ spec:
     costCentre: "4410"
     tier: regulated
   localDefinitions: [trait, policy, operation]   # kinds its projects may author; the ceiling below
+  blueprints:                   # what is set up for it, per tenant, project and target
+    - {name: vela-system.standard-team, version: "1.2.0", properties: {quotaCpu: "40"}}
   projects:
     - name: payments-api        # the hub namespace
       description: Payments public API
@@ -239,6 +244,55 @@ platform's, with none of its defaults, labels or guardrails. So a Tenant says wh
 | **Enforced three times** | KEP-2.37's author role grants `create` only on the kinds allowed; the definition webhooks refuse a disallowed kind in a project namespace from anyone, including a GitOps tool applying as itself; and the renderer skips a local definition its project may no longer author. |
 | **Narrowing keeps what exists** | Definitions already there are not deleted. The Tenant's status lists the ones now outside the ceiling, and an Application using one fails its next render, naming the definition and the setting. |
 
+### Blueprints
+
+A Tenant says who and where. A blueprint says what they get: the env namespaces with their quotas and network
+policies, a `LimitRange` in each project, default Configs, a log index, a Grafana folder. Today that is a script
+run after a tenant is made, and nothing keeps it in step afterwards.
+
+```yaml
+apiVersion: core.oam.dev/v1alpha1
+kind: TenantBlueprint
+metadata: {name: standard-team, namespace: vela-system}
+spec:
+  version: "1.2.0"
+  parameter: {quotaCpu: *"20" | string}       # CUE, as a definition's
+  scopes:
+    tenant:                                    # once per tenant
+      components:
+        - {name: dashboards, type: grafana-folder, properties: {name: "$(context.tenant.name)"}}
+    project:                                   # once per project, in its hub namespace
+      components:
+        - {name: limits, type: limit-range, properties: {defaultCpu: 500m}}
+    target:                                    # once per env, on its cluster
+      components:
+        - {name: env, type: k8s-namespace}
+        - {name: quota, type: resource-quota, properties: {cpu: "$(parameter.quotaCpu)"}}
+        - {name: isolation, type: network-policy, properties: {allowFrom: sameTenant}}
+```
+
+**It is an Application, stamped.** For each scope the Tenant controller writes an ordinary Application from the
+scope's components, one for the tenant, one per project, one per target, so rendering, health, workflow,
+revisions and VelaUX are an Application's. Each reads `context.tenant`, `context.project` and, for a target,
+`context.target` (`{cluster, env}`), with the approved attributes, so a blueprint is written once and the tenant's
+own values come from the Tenant.
+
+| Rule | Means |
+|---|---|
+| **Runs as its home** | A blueprint renders and dispatches as its home's identity (`vela-system` here), as a definition does (KEP-2.37). Not as the project: a project that writes its own quota can lift it. |
+| **Choosing one is a grant** | A tenant admin may name a blueprint only with `use` on `tenantblueprints/<home>.<name>`, granted down the chain like any other. Otherwise naming one would borrow its home's power. |
+| **Stamped Applications live in the blueprint's home** | Not in the project namespace, where project people write Applications. They carry `tenant.oam.dev/name`, `/project`, `/target` and `/blueprint` labels, and their health is on the Tenant's status, per scope. |
+| **What it stamps is not the project's to change** | Admission refuses project people editing or deleting an object carrying `tenant.oam.dev/blueprint`. The shipped project roles leave out `resourcequotas` and `limitranges`; `networkpolicies` stay in `developer` for the project's own, and the label guards the blueprint's. |
+| **Inherited down the chain** | A parent tenant's blueprints apply to every tenant under it. A child adds its own and cannot drop or re-pin a parent's, as with attributes. |
+| **Versioned and pinned** | A published version is immutable; a new `spec.version` is a new revision, as `ClusterBlueprint`'s are. A Tenant pins the version, so a platform rolls `standard-team` 1.3.0 out a tenant at a time; leaving `version` out follows the latest. |
+| **Follows the Tenant** | A new project is stamped, a new target set up; one removed is torn down under the Tenant's `deletionPolicy`, like its namespace. |
+| **Before workloads** | Dispatch to a target waits until that target's stamp is healthy, so an Application never lands in an env before its quota and policies. The Application shows `WaitingForBlueprint` meanwhile. |
+| **Optional** | A Tenant with no blueprints behaves as without this section: env namespaces are made by `topology.namespace` as today. |
+
+`ClusterBlueprint` (the cluster infrastructure design) is the other axis: per cluster, reconciled on the spoke.
+A tenant blueprint is a slice across every cluster a tenant targets, rendered on the hub. They share the revision
+and rollout mechanism, not the kind.
+
 ### Enforcement
 
 Placement is decided in two places, so it is checked in two.
@@ -362,6 +416,7 @@ and the Application reports `TargetNotAllowed`.
 | 6 | Dispatch as the project through cluster-gateway, `TargetNotAllowed` condition | M |
 | 7 | `target` policy type; `vela tenant` and `vela project` CLI | S |
 | 7a | `context.tenant` and `context.project` with attributes on every render path; local definition kinds | M |
+| 7b | `TenantBlueprint`: revisions, stamping per scope, the label guard, dispatch waiting on a target's stamp | L |
 | 8 | VelaUX: tenants, projects, targets and members over the CRD; migration | L |
 | 9 | Docs: running KubeVela for many teams | M |
 
@@ -372,7 +427,9 @@ and the Application reports `TargetNotAllowed`.
    the API small.
 2. **Env as created or existing.** Should KubeVela create the env namespace on the spoke when a project
    first deploys there (today's behaviour, via `topology.namespace`), or only deploy to namespaces that
-   already exist? Creating is convenient; requiring it to exist lets a cluster admin keep the list.
+   already exist? Creating is convenient; requiring it to exist lets a cluster admin keep the list. A blueprint's
+   `target` scope is a third answer: the platform creates it, with its quota and policies, before anything
+   deploys. Should that become the only way once a tenant has a blueprint?
 3. **Tenant size.** A tenant holds every project's entry, so a tenant with hundreds of projects is a large
    object that many people edit. Is splitting into child tenants guidance enough, or should a limit be
    enforced?
@@ -393,6 +450,9 @@ and the Application reports `TargetNotAllowed`.
      namespace when its project or Tenant goes. Capsule sets an owner reference from each namespace to its
      Tenant and deletes every namespace when the Tenant is deleted. A namespace in both is deleted by
      whichever rule is harsher, so `Retain` promises something it can't keep there.
+   - **Both copy resources into tenants.** Capsule's `TenantResource` and `GlobalTenantResource` replicate objects
+     into a tenant's namespaces, as a blueprint's `project` scope does. Two writers of one `ResourceQuota`
+     fight; the guidance has to say which owns what.
 
 5. **Required attributes.** Should a hub be able to declare attribute keys every tenant must set, with their
    types, so that definitions can read `context.tenant.attributes.costCentre` without a default? Or are
