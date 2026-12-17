@@ -1,0 +1,25 @@
+api: github
+auth:
+  value: "Bearer {token}"
+headers:
+  Accept: application/vnd.github+json
+  X-GitHub-Api-Version: "2022-11-28"
+resources:
+  github-repository:
+    description: A GitHub repository in an organization.
+    create: POST /orgs/{org}/repos
+    read: GET /repos/{owner}/{repo}
+    update: PATCH /repos/{owner}/{repo}
+    delete: DELETE /repos/{owner}/{repo}
+    lookup:
+      owner: org
+      repo: name
+    id:
+      owner: owner.login
+      repo: name
+    outputs:
+      id: id
+      fullName: full_name
+      url: html_url
+      cloneURL: clone_url
+      defaultBranch: default_branch
