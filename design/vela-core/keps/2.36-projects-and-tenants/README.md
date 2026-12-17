@@ -258,13 +258,13 @@ spec:
   version: "1.2.0"
   parameter: {quotaCpu: *"20" | string}       # CUE, as a definition's
   scopes:
-    tenant:                                    # once per tenant
+    tenant:                                    # once, for the tenant that names it: shared infrastructure
       components:
         - {name: dashboards, type: grafana-folder, properties: {name: "$(context.tenant.name)"}}
-    project:                                   # once per project, in its hub namespace
+    project:                                   # once per project under it, in its hub namespace
       components:
         - {name: limits, type: limit-range, properties: {defaultCpu: 500m}}
-    target:                                    # once per env, on its cluster
+    target:                                    # once per env under it, on its cluster
       components:
         - {name: env, type: k8s-namespace}
         - {name: quota, type: resource-quota, properties: {cpu: "$(parameter.quotaCpu)"}}
@@ -283,10 +283,11 @@ own values come from the Tenant.
 | **Choosing one is a grant** | A tenant admin may name a blueprint only with `use` on `tenantblueprints/<home>.<name>`, granted down the chain like any other. Otherwise naming one would borrow its home's power. |
 | **Stamped Applications live in the blueprint's home** | Not in the project namespace, where project people write Applications. They carry `tenant.oam.dev/name`, `/project`, `/target` and `/blueprint` labels, and their health is on the Tenant's status, per scope. |
 | **What it stamps is not the project's to change** | Admission refuses project people editing or deleting an object carrying `tenant.oam.dev/blueprint`. The shipped project roles leave out `resourcequotas` and `limitranges`; `networkpolicies` stay in `developer` for the project's own, and the label guards the blueprint's. |
-| **Inherited down the chain** | A parent tenant's blueprints apply to every tenant under it. A child adds its own and cannot drop or re-pin a parent's, as with attributes. |
+| **Shared at the parent, a floor below it** | The scope decides how far a blueprint reaches. Its `tenant` scope is stamped once, for the tenant that names it: `acme`'s log index or Grafana folder is shared by every tenant under `acme`, not copied into each. Its `project` and `target` scopes reach every project and env under that tenant, children's included, so "every env gets isolation" holds across the tree. A child names its own blueprints for its own infrastructure; it cannot drop a parent's, re-pin it or set its properties, which are the parent's. |
 | **Versioned and pinned** | A published version is immutable; a new `spec.version` is a new revision, as `ClusterBlueprint`'s are. A Tenant pins the version, so a platform rolls `standard-team` 1.3.0 out a tenant at a time; leaving `version` out follows the latest. |
 | **Follows the Tenant** | A new project is stamped, a new target set up; one removed is torn down under the Tenant's `deletionPolicy`, like its namespace. |
-| **Before workloads** | Dispatch to a target waits until that target's stamp is healthy, so an Application never lands in an env before its quota and policies. The Application shows `WaitingForBlueprint` meanwhile. |
+| **Before workloads** | Dispatch to a target waits until that target's stamp is first healthy, so an Application never lands in an env before its quota and policies. The Application shows `WaitingForBlueprint` meanwhile. |
+| **Degraded is not a gate** | Once a stamp has been healthy, dispatch carries on if it degrades (a drifted quota, a policy deleted by hand): the stamp's own Application reconciles it back, and each Application dispatching to that target shows `BlueprintDegraded`. Pausing instead would let one broken stamp stop every rollout in the tenant. |
 | **Optional** | A Tenant with no blueprints behaves as without this section: env namespaces are made by `topology.namespace` as today. |
 
 `ClusterBlueprint` (the cluster infrastructure design) is the other axis: per cluster, reconciled on the spoke.
