@@ -1,0 +1,424 @@
+> ⚠️ **Early concept draft.** This KEP is an early-stage exploration. It is **incomplete and may be inaccurate**, its direction is unsettled, and it should not be relied upon for implementation or as a description of committed behaviour. Expect substantial change.
+
+# KEP-2.40: Compositions
+
+**Status:** Drafting
+**Parent:** [vNext Roadmap](../README.md)
+**Related:** KEP-2.15 (operations), KEP-2.16 (`SourceDefinition`), KEP-2.25 (CueX packages), KEP-2.27 (schema compatibility), KEP-2.34 (addon capabilities), KEP-2.35 (schema-attached traits), KEP-2.37 (one access model)
+
+A ComponentDefinition renders objects and KubeVela dispatches them. That covers most of what people build, and
+it stops at the cluster's edge: a component cannot create a GitHub repository, wait for a database to come up
+before writing its connection details, or clean up a DNS record when it goes. People reach for Crossplane
+Compositions, Terraform or KRO for that, and run a second control plane beside KubeVela to get it.
+
+This KEP lets a ComponentDefinition take control of its own lifecycle. A **composition** is a ComponentDefinition
+with a different schematic: instead of `output` and `outputs` it has `#apply`, and optionally `#read` and
+`#delete`, written in CUE with calls into cuex packages. It renders other components, dispatches them, waits on
+them, calls APIs, and records what it made outside the cluster. The controller runs it the way it runs a
+workflow step. Because any API with create, read, update and delete can be wrapped this way, the KEP also
+proposes generating compositions from an OpenAPI document, so an API becomes a component type without anyone
+writing a provider.
+
+## Background
+
+### What already exists
+
+Most of the machinery is there; this KEP mostly wires it together.
+
+| Piece | Where | What it gives a composition |
+|---|---|---|
+| Schematics | `common.Schematic` holds `cue` and `terraform`; Terraform already hands a component's lifecycle to another engine | the precedent for a third schematic |
+| Purpose-built compilers | `pkg/cue/cuex/compiler.go`: `WorkloadCompiler`, `ConfigCompiler`, `SourceCompiler`, each its own package set | the pattern for a `CompositionCompiler` |
+| The deploy step | `pkg/workflow/providers/multicluster/deploy.go`, re-entered every reconcile until `applyComponents` reports healthy | waiting for free: not ready yet means call again later |
+| Runtime parameters | every workflow provider receives `ComponentRender`, `ComponentApply`, `ComponentHealthCheck` and the Appfile (`pkg/workflow/providers/types/types.go`) | `#RenderComponent` and `#Dispatch` are thin wrappers |
+| ResourceKeeper | `Dispatch`, `Delete`, `GarbageCollect`, `StateKeep` (`pkg/resourcekeeper`) | tracking, GC, state-keep and multicluster for dispatched objects |
+| Conditional waits | `builtin.#ConditionalWait` | readiness |
+| Provider mocks | `vela def test` already mocks provider calls and asserts them (`mocks`, `calls`) | testing compositions without a live API |
+| Outbound HTTP guard | `guardedhttp` | bounds on what a composition may call |
+
+### Why `WorkloadCompiler` cannot do this
+
+`WorkloadCompiler` deliberately leaves out `vela/http`, `vela/config` and every writing function: a component
+template renders many times per reconcile, in admission, in dry-run and in `vela mcp`, so it may only compute.
+Writes belong in workflow steps. A composition is exactly a template that writes, so it needs a compiler of its
+own that only the deploy path uses, and admission and dry-run must compile it with calls disabled.
+
+### What people do instead
+
+| Want | Today |
+|---|---|
+| a database plus its credentials Secret plus a CMDB entry, as one component type | three components and a workflow step per Application, repeated everywhere |
+| a GitHub repository, Datadog monitor or PagerDuty service per app | Terraform beside KubeVela, or a hand-written controller |
+| cloud resources | Crossplane, ACK, ASO or KCC, composed by hand per Application |
+| a platform API that hides all of that | Crossplane XRDs or KRO, which each add a CRD per type and a second control plane |
+
+## Goals
+
+- A ComponentDefinition that renders, dispatches, waits and calls APIs as one component type, used in an
+  Application like any other.
+- Objects it dispatches are tracked, garbage-collected and state-kept exactly as today.
+- Objects it makes outside the cluster are recorded beside them, so `#delete` and drift detection find them.
+- Any API with an OpenAPI document becomes component types by generation, without writing a provider.
+- No CRD per type. Definitions stay data and the Application stays the API.
+
+## Non-goals
+
+- A Terraform provider bridge. Running Terraform providers through their plugin protocol was considered and is
+  parked: it imports their hardest problems (long creates that lose IDs, plan-then-apply exactly) for coverage the
+  clouds' own operators already give. See [Alternatives](#alternatives).
+- A native API kind per composition. A virtual kind served by prism in front of a composition is possible later,
+  on top of this.
+- Running HCL modules. The existing Terraform schematic keeps doing that.
+
+## Proposal
+
+### A composition
+
+```cue
+"postgres": {
+	type: "component"
+	attributes: workload: type: "autodetects.core.oam.dev"
+}
+template: {
+	parameter: {size: *"small" | "large", cmdb: string}
+
+	#apply: {
+		db:   composition.#RenderComponent & {$params: {type: "cnpg-cluster", properties: {instances: 3}}}
+		out:  composition.#Dispatch & {$params: objects: db.$returns.objects}
+		wait: builtin.#ConditionalWait & {$params: continue: out.$returns.healthy}
+		reg:  {if out.$returns.healthy {http.#Post & {$params: {url: "\(parameter.cmdb)/services", ...}}}}
+		record: {if out.$returns.healthy {composition.#Record & {$params: {kind: "cmdb-entry", id: {...}, fields: {...}}}}}
+		outputs: {endpoint: out.$returns.outputs.service.host}
+	}
+
+	// Only for what is not in the cluster: dispatched objects go by GC.
+	#delete: {
+		dereg: http.#Delete & {$params: url: "\(parameter.cmdb)/services/\(context.records[0].id.service)"}
+	}
+}
+```
+
+A composition is a CUE ComponentDefinition whose template holds `#apply` instead of `output`. The schematic is
+recognised by that field; no new `Schematic` member is needed, though `schematic.composition` may be added to make
+it explicit (see [Open questions](#open-questions)).
+
+### Lifecycle functions
+
+| Function | Required | Runs | May call |
+|---|---|---|---|
+| `#apply` | yes | on first deploy and on every generation change, re-entered until it settles | everything |
+| `#read` | no | on the state-keep interval | reads only |
+| `#delete` | no | when the component leaves the Application, or the Application is deleted, before GC | everything |
+
+There is no separate `create` and `update`. `#apply` converges to the declared state, and "create" is `#apply`
+with no record yet. Terraform needs three verbs because it has no tracker; KubeVela has one, and separate create
+and update functions drift apart. Without `#delete`, everything dispatched is collected by GC, which is what most
+compositions want.
+
+**The functions are definitions (`#apply`, not `apply`) on purpose.** cuex resolves every call it finds in a
+template, hidden fields included, and skips only `#`-prefixed paths. A plain `delete:` field would fire its calls
+on every apply. The engine selects one function per run and resolves only that.
+
+### When `#apply` runs
+
+- **On generation change only.** A settled composition is not re-run every reconcile; state-keep covers what it
+  dispatched, and `#read` covers what it recorded. A side effect therefore runs once per revision.
+- **Re-entered until it settles.** A `#ConditionalWait` that is not yet true, or a call that has not answered,
+  leaves the component not ready, and the deploy step calls `#apply` again next reconcile, as it already does for
+  health.
+- **Superseded by a newer generation.** An `#apply` still settling when the spec changes is abandoned and the new
+  one starts.
+- **A delete during `#apply`** abandons it and runs `#delete`. A `#delete` that keeps failing blocks the
+  Application's finalizer, so it has a timeout, after which the component is orphaned and a condition says so.
+
+Re-entry means a call before a wait runs again each time `#apply` is re-entered. Calls that change something
+remote must be safe to repeat (look up before create, idempotency keys), or keep their results per generation;
+see [Saved results](#saved-results).
+
+### `vela/composition`
+
+| Function | Does | Built on |
+|---|---|---|
+| `#RenderComponent` | renders another component (type, properties, traits) without dispatching it | `ComponentRender` |
+| `#Dispatch` | applies objects and records them in the Application's ResourceTracker | `ComponentApply`, `ResourceKeeper.Dispatch` |
+| `#Delete` | deletes recorded objects now and drops their records; can wait for them to go | `ResourceKeeper.Delete` |
+| `#Orphan` | drops the record and leaves the object, stripping ownership labels | the GC orphan path |
+| `#Keep` | dispatches, but GC never deletes it | `garbage-collect` strategy `never` |
+| `#Adopt` | takes over an object that already exists | the `take-over` policy |
+| `#Record` | records something outside the cluster, by kind and identity, with a few saved fields | new: an external entry in the ResourceTracker |
+| `#Diff` | names the fields of desired that live does not hold, comparing only what desired sets | pure, no I/O |
+| `#WriteSecret` | writes a Secret that is not recorded in full | new; the tracker otherwise stores dispatched objects whole |
+
+Every verb acts only on this composition's own records. `#Adopt` needs the most care there, since it brings in
+objects with no record yet.
+
+Inside `#apply`, the verbs are for order, not cleanup: anything dispatched last generation and not this one is
+collected by onAppUpdate GC already. `#Delete` in `#apply` is for "remove X before creating Y".
+
+### Context
+
+| Field | Holds |
+|---|---|
+| `context.records` | this component's records: `{kind, id, fields}`, external ones from `#Record` and dispatched ones |
+| `context.previous.outputs` | the outputs of the last settled `#apply` |
+| `context.name`, `namespace`, `cluster`, ... | as for any component |
+
+`#delete` is written against `context.records` and `context.previous.outputs`, never the old parameters, so a
+component removed from a live Application needs nothing from its previous ApplicationRevision.
+
+### Outputs and health
+
+`#apply.outputs` feeds `$(component.<name>)` and `status.details`, kept from the last settled run.
+A composition is healthy once `#apply` has settled with no `errs`; `status.healthPolicy` may add to that from
+`#read`'s result. Reading status never calls a function that changes anything.
+
+### Where it runs
+
+The deploy step's executor (`applyComponents`) evaluates a composition per component in place of rendering and
+applying it. A `#ConditionalWait` that is false maps to "not healthy yet", which the executor already reports
+back to the workflow as a wait. No nested step group and no WorkflowRun per instance is needed, so suspend,
+terminate and restart behave as they already do.
+
+### Placement and nesting
+
+- The outer component's topology sets `context.cluster`; `#Dispatch` may name another cluster.
+- Override policies do not reach a composition's inner components; the composition owns them.
+- `#RenderComponent` may render another composition, with a depth limit and a cycle check at admission.
+- Inner components are named from keys, never list indexes, so reordering a list replaces nothing. Their names
+  in the ResourceTracker, `status.services` and VelaUX's tree are `<component>/<inner>`.
+
+### `CompositionCompiler`
+
+A fourth compiler beside the three in `pkg/cue/cuex/compiler.go`, with `vela/composition`, `vela/http` (guarded),
+`vela/config`, `vela/kube`, `builtin` and the pure packages. Only the deploy path resolves calls with it.
+Admission, dry-run, `vela def render` and `vela mcp` compile compositions with calls disabled.
+
+Today a package must be registered with two compilers or it fails everywhere but the controller (`vela/helm`,
+`vela/registry` and `vela/velaconfig` have all hit this). A third makes that worse, so the first change is one
+registry every compiler and every tool is built from.
+
+### Writing calls that may not run
+
+CUE resolves references lexically, so a field declared inside an `if` cannot be referred to from outside it.
+A call that only sometimes runs is written as a field that is always there, holding the call only when it
+should run:
+
+```cue
+created: {if _status == 404 {http.#Post & {$params: {...}}}}
+_ok: [if _status == 404 {created.$returns.statusCode == 201}, _status == 200][0]
+```
+
+The prototype's generator emits this shape, and the authoring docs must teach it; the obvious spelling,
+`if _status == 404 {created: http.#Post & ...}`, fails with `reference "created" not found` the moment anything
+reads `created`.
+
+## Resources outside the cluster
+
+With `vela/http` in `#apply`, any API with create, read, update and delete becomes a component type. That is
+the part neither Crossplane nor KRO offers without someone writing a provider, and it needs four things pure
+dispatch does not.
+
+### Records
+
+The identity the API returns is the only handle on the object. `#Record` stores it in the ResourceTracker as an
+external entry beside the Kubernetes objects, with a few saved fields, so `#delete` and `#read` find it through
+`context.records`. Rules:
+
+- **Found through the record once it exists, by name only before.** A rename then updates in place instead of
+  creating a second object under the new name.
+- **Record as each object is made,** never in one batch at the end, so a failure part way leaves what was made
+  findable.
+- **Never record credentials.** Saved fields go through the sources machinery's sensitive-path redaction.
+- **Size.** A ResourceTracker is one etcd object (1.5 MiB). Large state spills to a Secret or a sharded tracker.
+
+### Drift
+
+`#read` observes and reports which parameters the live object no longer matches; `#apply` corrects them on its
+next run. `#Diff` compares only what the parameters set, recursing into objects, so fields the server fills in
+(defaults, timestamps, URLs) never read as drift. Lists compare whole. A per-component policy chooses between
+reporting drift and correcting it, and can make a component observe-only or never-delete.
+
+### Creates that may repeat
+
+A crash between the create call and `#Record` repeats the create. Every generated composition looks the object up
+by name before creating it, where the API allows it; where the server assigns the identity and has no lookup, an
+idempotency key goes with the create where the API supports one. Types with neither are flagged at generation.
+
+### Saved results
+
+A call before a wait runs again each time `#apply` is re-entered. For calls that change something remote, the
+engine keeps each call's result per generation, keyed by its path, and answers a repeat from it. Until that
+exists, such calls must be safe to repeat.
+
+## Generating compositions from OpenAPI
+
+`vela def gen-openapi` writes one composition per resource of an OpenAPI 3 document. Azure Service Operator v2
+(generated from Azure's OpenAPI specifications), ACK (from AWS's SDK models with a `generator.yaml` per service)
+and HashiCorp's `tfplugingen-openapi` show the shape works at scale. All of them learnt the same thing: a document
+does not say which operations make up a resource, so a small config does.
+
+```yaml
+api: github
+auth:
+  value: "Bearer {token}"          # {token} is read from the Config named by the credentials parameter
+headers:
+  Accept: application/vnd.github+json
+resources:
+  github-repository:
+    create: POST /orgs/{org}/repos
+    read: GET /repos/{owner}/{repo}
+    update: PATCH /repos/{owner}/{repo}
+    delete: DELETE /repos/{owner}/{repo}
+    lookup: {owner: org, repo: name}            # parameters that find it before it is recorded
+    id: {owner: owner.login, repo: name}        # from the response; parameter.<name> where it has none
+    outputs: {url: html_url, cloneURL: clone_url}
+```
+
+```
+vela def gen-openapi --spec github.json --suggest --api github > github.yaml   # propose, then edit
+vela def gen-openapi --spec github.json --config github.yaml -o definitions/
+```
+
+`--suggest` proposes resources from RESTful paths (a POST on a collection, GET and DELETE on the collection plus
+one parameter) and leaves the rest, such as GitHub's repositories, for the author to add.
+
+### What the document gives
+
+| Document | Generated definition |
+|---|---|
+| create path parameters, create body | `parameter` |
+| in the create body but not the update body | create-only: sent on create, never compared for drift |
+| in the update body but not the create body | sent by an update straight after the create |
+| `readOnly` properties | left out of `parameter` |
+| `enum`, `required`, `pattern`, `minimum`/`maximum`, `oneOf`/`anyOf`/`allOf` | CUE constraints and disjunctions |
+| descriptions, defaults | `+usage`, so VelaUX's form and the definition reference carry them |
+| the first server | the base URL; a `baseURL` in the credentials Config overrides it (self-hosted installs) |
+| response properties | `outputs` and `id`, checked against the read response at generation |
+
+Defaults are documented, not set. A parameter the user leaves out is not sent, so the server applies its own
+default and the field is never compared for drift. Setting defaults in CUE would send and compare every one.
+
+**Create-only is not immutable.** The first cut marked fields present only in the create body as immutable,
+meaning replace on change. GitHub's `auto_init`, `gitignore_template` and `license_template` are create-only, and
+replacing a repository because someone edited `auto_init` would be absurd. Replace-on-change is opt-in per field
+in the config (`replaceOn`), for fields the API documents as fixed (GitHub's `hash_algorithm` says so only in
+prose).
+
+### What a generated definition does
+
+| Function | Calls |
+|---|---|
+| `#apply` | GET by record or by name; on 404, create; then `#Diff` against the parameters and update what differs; record the identity and outputs; `errs` for any other status |
+| `#read` | GET; `exists` and `drift` |
+| `#delete` | DELETE what was recorded; never something found only by name |
+
+The credential comes from a Config through `config.#ReadConfig` and is placed on each request as the config says.
+A later step generates the ConfigTemplate for it too, in KEP-2.34's shape.
+
+### Prototype
+
+Branch `feat/openapi-compositions` in kubevela (local, not pushed):
+
+- `pkg/definition/openapigen`: config, schema to CUE, generation, `--suggest`.
+- `pkg/cue/cuex/providers/composition`: `#Diff` (real) and `#Record` (the engine reads it).
+- `vela def gen-openapi`.
+
+Results:
+
+| Check | Result |
+|---|---|
+| GitHub repository against a fake GitHub API, run through cuex with the real `vela/http` | create, steady state (one GET), drift reported by `#read` and corrected by `#apply`, rename in place through the record, adopt by name, update-only fields following create, delete by record only, failed create reported with no record |
+| GitHub's full description (14 MB, 858 paths) | the repository definition generates identically from it as from a trimmed copy, in under a second |
+| `--suggest` on GitHub's full description | 32 resources proposed; all generate and compile |
+| `--suggest` on Grafana's description | 11 resources proposed; all generate and compile |
+
+### What the generator still needs
+
+- **Status codes per API.** 404 on read means gone (recreate or report, per policy), 409 on create means it exists
+  (adopt), 429 and 5xx retry with backoff. GitHub also answers 301/307 for renamed repositories.
+- **Asynchronous operations.** 202 with `Location`, Azure's `x-ms-long-running-operation`, Google's operation
+  resources: generated polling with `#ConditionalWait`.
+- **Sub-resources** (branch protection under a repository) as their own definitions taking the parent's identity.
+- **Pagination** for lookups and bulk adopt.
+- **Other bodies.** Stripe takes `application/x-www-form-urlencoded`; Swagger 2.0 documents need converting first
+  (kin-openapi has `openapi2conv`).
+- **Clashing names in `--suggest`.** GitHub has hooks under organisations and under repositories; the first wins.
+- **Regeneration.** A newer document emits new DefinitionRevisions, and KEP-2.27's compatibility check flags
+  breaking changes before they ship.
+- **Tests from `examples`.** The document's examples become `vela def test` cases with mocked HTTP.
+
+## Change control
+
+| Need | Proposal |
+|---|---|
+| Preview | `vela plan`: `#apply` with every changing call reporting what it would do instead; reads run |
+| Approval | a `suspend` step after the plan, as today |
+| Apply exactly what was approved | the plan's hash is kept; apply goes ahead only while it matches, otherwise re-plan and re-approve |
+| Policy over the plan | emit plans in `terraform show -json` shape so conftest, checkov and Infracost run on them unchanged |
+
+## Security
+
+- **Who it runs as.** A composition's calls run as the Application's operator identity (KEP-2.15), and only
+  packages the project may `use` are available (KEP-2.25, KEP-2.37). `vela/http` creating things outside the
+  cluster is the case that makes this matter.
+- **Bounds.** Timeouts and size limits on every call (the guarded HTTP client), and a shared rate limiter per
+  endpoint or Config.
+- **Sensitive values.** CUE does not carry sensitivity through expressions: a string built from a password is a
+  plain string. Values read from a Config's sensitive keys are marked at the boundary, and admission refuses a
+  composition that lets a marked value reach `#Record`, `outputs` or a dispatched object other than through
+  `#WriteSecret`.
+- **Credentials never rendered.** The ResourceTracker records every dispatched object in full.
+
+## Against Crossplane and Terraform
+
+| Crossplane / Terraform | Here |
+|---|---|
+| a CRD per XRD | definitions are data; the Application is the API |
+| function pipelines over gRPC | one CUE document; KEP-2.25 external packages for code |
+| composition revisions | DefinitionRevisions and version pins |
+| `Usage` for deletion order | `#delete` with `#Delete` and `#Orphan` in dependency order |
+| connection details | `outputs`, `#WriteSecret`, Configs through KEP-2.34 |
+| declarative only | waits and calls beside the dispatch |
+| one control plane, one cluster | `#Dispatch` to any joined cluster |
+| Terraform runs once per apply | continuous reconcile, drift through `#read` |
+| providers written in Go | generated from OpenAPI |
+
+The gap is managed cloud resources: Crossplane's providers are its moat. Compositions compose the clouds' own
+operators (ACK, ASO, KCC) and Crossplane managed resources rather than replacing them, and those operators keep
+owning the long creates.
+
+## Phases
+
+1. **Engine.** `#apply` evaluated in the deploy step, `#RenderComponent`, `#Dispatch`, outputs, GC by the
+   tracker, the shared package registry, `vela def test` for compositions.
+2. **Outside the cluster.** `#Record` as an external tracker entry, `context.records`, `#read`, `#delete`, the
+   verbs, `#WriteSecret`, saved results per generation.
+3. **Generation.** `vela def gen-openapi` from the prototype, status rules, async polling, ConfigTemplate
+   generation, tests from examples.
+4. **Change control.** `vela plan`, plan pinning, drift policy, `moved` mappings for renamed inner components,
+   bulk adopt.
+5. **VelaUX.** Inner components and records in the resource tree with links out, the plan diff, approval.
+
+## Open questions
+
+- An explicit `schematic.composition`, or recognise `#apply` in a CUE template?
+- Saved results: keyed by call path per generation, or by an explicit `#id` on the call?
+- `#read`'s interval: the state-keep interval, or per definition with a floor, since it costs API calls?
+- What `#RenderComponent` returns for traits on inner components, and whether traits on the outer component reach
+  them (KEP-2.35 attaches traits by schema, which may answer it).
+- Which identity runs `#delete` once the Application is being deleted and its operator identity may be going too.
+
+## Alternatives
+
+- **A CRD per composition** (Crossplane XRDs, KRO). Breaks "definitions are data, one Application CRD", brings
+  the CRD-count problem Crossplane split its providers to escape, and needs a second control plane.
+- **Lifecycle hooks on ordinary components** (`OnCreate`/`OnDelete` attached to a CUE definition). Subsumed:
+  `#apply` and `#delete` are the hooks, with the component's whole lifecycle in one place.
+- **A Terraform provider bridge.** Speak the provider plugin protocol from a runner, generate definitions from
+  each provider's schema, and get every Terraform provider on day one. Parked: a long create holds one call for
+  minutes and returns the identity only at the end, so a restart strands a cloud resource no one recorded;
+  applying exactly an approved plan needs plan pinning; provider configuration from another resource's output
+  needs a provider pool keyed by values that do not exist yet; HCL modules do not convert. The clouds' operators
+  already own those problems.
+- **Separate create, update and delete functions,** as Terraform providers have. Create is apply with no record;
+  separate functions drift apart.

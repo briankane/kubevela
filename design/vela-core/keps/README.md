@@ -359,3 +359,4 @@ This subsumes the current workaround of maintaining manual RBAC groups per defin
 | KEP-2.23 | Plugin Extension Points | High | [2.23-plugins/README.md](2.23-plugins/README.md) |
 | KEP-2.24 | Component Configuration & Policies as Transforms | High | [2.24-component-config-policies/README.md](2.24-component-config-policies/README.md) |
 | KEP-2.30 | Opt-in kstatus Health for Definitions and Crates | High | [2.30-kstatus-health/README.md](2.30-kstatus-health/README.md) |
+| KEP-2.40 | Compositions | High | [2.40-compositions/README.md](2.40-compositions/README.md) |
