@@ -125,7 +125,7 @@ on every apply. The engine selects one function per run and resolves only that.
 
 - **On generation change only.** A settled composition is not re-run every reconcile; state-keep covers what it
   dispatched, and `#read` covers what it recorded. A side effect therefore runs once per revision.
-- **Re-entered until it settles.** A `#ConditionalWait` that is not yet true, or a call that has not answered,
+- **Re-entered until it settles.** A `#Wait` that is not yet true, or a call that has not answered,
   leaves the component not ready, and the deploy step calls `#apply` again next reconcile, as it already does for
   health.
 - **Superseded by a newer generation.** An `#apply` still settling when the spec changes is abandoned and the new
@@ -143,7 +143,9 @@ see [Saved results](#saved-results).
 |---|---|---|
 | `#Component` | runs another component inside this one, whatever its kind; see [Layers](#layers) | the engine |
 | `#Resource` | converges one object behind an API from four calls: find, create when missing, update what differs, record | `#Diff`, `#Record` |
-| `#Observe`, `#Remove` | `#Resource`'s counterparts for `#read` and `#delete` | |
+| `#Observe` | `#Resource`'s counterpart for `#read`: exists, drift, and the few fields of live to `keep` | `#Diff` |
+| `#Remove` | `#Resource`'s counterpart for `#delete`: removes only what was recorded | |
+| `#Wait` | holds `#apply` unsettled until a condition holds, as the workflow's `#ConditionalWait` holds a step | the engine |
 | `#RenderComponent` | renders another component (type, properties, traits) without dispatching it | `ComponentRender` |
 | `#Dispatch` | applies objects and records them in the Application's ResourceTracker | `ComponentApply`, `ResourceKeeper.Dispatch` |
 | `#Delete` | deletes recorded objects now and drops their records; can wait for them to go | `ResourceKeeper.Delete` |
@@ -166,16 +168,95 @@ collected by onAppUpdate GC already. `#Delete` in `#apply` is for "remove X befo
 |---|---|
 | `context.records` | this component's records: `{kind, id, fields}`, external ones from `#Record` and dispatched ones |
 | `context.previous.outputs` | the outputs of the last settled `#apply` |
+| `context.observed` | what `#read` last kept: `{observedAt, exists, drift, keep}`; status rules only |
 | `context.name`, `namespace`, `cluster`, ... | as for any component |
 
 `#delete` is written against `context.records` and `context.previous.outputs`, never the old parameters, so a
 component removed from a live Application needs nothing from its previous ApplicationRevision.
 
-### Outputs and health
+### Health, outputs and observation
 
-`#apply.outputs` feeds `$(component.<name>)` and `status.details`, kept from the last settled run.
-A composition is healthy once `#apply` has settled with no `errs`; `status.healthPolicy` may add to that from
-`#read`'s result. Reading status never calls a function that changes anything.
+A Kubernetes object carries its own status, and a definition's status rules read it as `context.output`. Something
+behind an API has none in the cluster, so `#read` observes it and the rules read the observation instead:
+
+```cue
+"dbaas-database": {
+	attributes: status: {
+		healthPolicy: #"""
+			_health: *context.observed.keep.health | ""
+			isHealth: context.observed.exists && len([for s in ["available"] if s == _health {s}]) > 0
+			failed: len([for s in ["failed"] if s == _health {s}]) > 0
+			"""#
+		customStatus: #"""
+			message: [if !context.observed.exists {"Not found"}, if context.observed.keep.health != _|_ {context.observed.keep.health}, "Ready"][0]
+			"""#
+	}
+}
+template: #read: composition.#Observe & {
+	known: _known, desired: _desired
+	#get:     v1.#GetDatabase & {client: _client, path: id: _id.id}
+	interval: "10m"
+	live:     _
+	keep:     {if live.status != _|_ {health: live.status}}
+	outputs:  {if live.host != _|_ {host: live.host}}
+}
+```
+
+- **One read, two uses.** The same GET answers drift and health. A separate health function would double the calls
+  against the APIs whose rate limits hurt first.
+- **The rules call nothing.** They are plain CUE over `context.observed`, so admission, dry-run and VelaUX can
+  evaluate them.
+- **Only `keep` is stored**, beside the component's record in the ResourceTracker, never the response. A 50 KB
+  body is not persisted, and nothing sensitive is kept by accident.
+- **Cadence.** `#read` runs on every reconcile while the component is unhealthy, then once per `interval` (the
+  state-keep interval by default, with a floor). Between reads, health is judged from the stored observation, and
+  `status` shows `observedAt`, so a stale reading is visible.
+- **Settled is not healthy.** A database exists, with an id, long before it is available. `#apply` settles once
+  it has created it; health comes from the observation.
+- **Failed is not pending.** `failed` marks a state waiting will not fix, so the component is reported failed with
+  its message and whatever waits on it stops, rather than hanging until a timeout.
+- **Outputs follow the observation.** `#apply.outputs` feeds `$(component.<name>)` and `status.details` until
+  `#read` has run; from then on `#read.outputs`, when set, replaces them. A host the server fills in once the
+  database is available reaches its readers without another `#apply`.
+- **A composition's health** is its own `#apply` settled with no `errs`, every inner component healthy, and its
+  own rules if it has any. Any inner component failed fails it.
+
+`#Component` returns `settled`, `healthy`, `failed` and `outputs`, so a composition can wait on readiness as well
+as values:
+
+```cue
+#apply: {
+	db:    composition.#Component & {$params: {name: "db", type: "dbaas-database", properties: {...}}}
+	ready: composition.#Wait & {$params: {continue: db.healthy, message: "waiting for the database"}}
+	user:  {if db.healthy {composition.#Component & {$params: {name: "user", type: "dbaas-user", properties: {id: db.outputs.id, ...}}}}}
+	outputs: {if db.healthy {host: db.outputs.host}}
+}
+```
+
+### Cached reads
+
+Expensive or rate-limited reads that are not one component's own observation (a team's ID by name, the latest
+release, an organisation's settings) go through a SourceDefinition rather than a cache of their own. Sources
+already have the store: a shared in-memory LRU over persisted entries, `storageTTL`, `onStaleFailure`, a refresh
+backoff per key, sensitive-path redaction and a per-namespace quota. A composition binds a source as any other
+surface does, which is one new surface, `composition`, in `cachekey/surfaces.go`, offering the same fields, with
+`componentName` as the inner path.
+
+**The key is what the template reads.** `cachekey.Infer` scans the template for `context.<field>` selectors, and
+the hash covers exactly those, the template's fingerprint and the binding's properties. A source is compiled
+against only the fields it reads, so it cannot depend on a value the key ignores. A value that should separate
+entries without being used is read in a field that does nothing else:
+
+```cue
+// Entries are kept apart by every context field the template reads;
+// these are read for that alone.
+_cacheBy: {
+	cluster:           context.cluster
+	"appLabels[team]": *context.appLabels["team"] | ""
+}
+```
+
+Consumers cannot widen or narrow the key; a consumer who needs its own scope passes a property.
 
 ### Where it runs
 
@@ -346,6 +427,14 @@ resources:
     lookup: {owner: org, repo: name}            # parameters that find it before it is recorded
     id: {owner: owner.login, repo: name}        # from the response; parameter.<name> where it has none
     outputs: {url: html_url, owner: owner.login, name: name}
+    health: {field: status, healthy: [available], failed: [failed]}   # without it, healthy once it exists
+    readInterval: 10m
+sources:
+  github-repository-info:
+    read: GET /repos/{owner}/{repo}
+    ttl: 5m
+    output: {name: full_name, branch: default_branch}   # the whole response by default
+    cacheBy: [cluster, "appLabels[team]"]               # appNamespace is always in, through the credentials
 ```
 
 ```
@@ -450,19 +539,55 @@ change. GitHub's `auto_init`, `gitignore_template` and `license_template` are cr
 repository because someone edited `auto_init` would be absurd. Replace-on-change is opt-in per field in the config
 (`replaceOn`), for fields the API documents as fixed (GitHub's `hash_algorithm` says so only in prose).
 
+### The sources
+
+Every GET can also become a SourceDefinition, so Applications, workflow steps and compositions read the API through
+the source cache:
+
+```cue
+"dbaas-database-info": {type: "source", description: "A database's connection details."}
+template: {
+	schema: {
+		host?:   null | string
+		status?: "creating" | "available" | "failed"
+	}
+	storage: {storageTTL: "1m", onStaleFailure: "use-stale"}
+	parameter: {credentials: string, id: string}
+	_cacheBy: {cluster: context.cluster, "appLabels[team]": *context.appLabels["team"] | ""}
+	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
+	_get:  v1.#GetDatabase & {client: _client, path: id: parameter.id}
+	errs: [if _get.status != 200 {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"}]
+	output: {if _get.response.host != _|_ {host: _get.response.host}, ...}
+}
+```
+
+- **Typed.** `schema` comes from the response, or from the projection's types, so `$(source.db.hots)` fails at
+  admission.
+- **Keyed by who asked.** Credentials are read from `context.appNamespace`, so that is always in the key: two teams'
+  `db` Configs never share an entry. `cacheBy` adds more, and the generator refuses a field the cache-key rules do
+  not allow, with the error admission would give.
+- **Stamped on apply.** The generator does not write `$internal`; applying it stamps the key like any source.
+- **Projected.** Every source value is stored, so `output:` is worth writing: a GitHub repository is about 6 KB.
+- **VelaUX.** A list endpoint as a source can feed a parameter's choices: "pick a team" becomes the real teams.
+
+A generated component is three layers deep, and so is a source: the API document, the Package function, the
+definition. Authors only write the config.
+
 ### Prototype
 
 Branch `feat/openapi-compositions` in kubevela (local, not pushed):
 
 - `pkg/definition/openapigen`: config, schema to CUE, the Package, components, `--suggest`.
-- `pkg/cue/cuex/providers/composition`: `#Diff`, `#Record`, `#Resource`, `#Observe`, `#Remove`, `#Component`
-  (answered by whichever engine builds the package).
+- `pkg/cue/cuex/providers/composition`: `#Diff`, `#Record`, `#Resource`, `#Observe`, `#Remove`, `#Component`,
+  `#Wait` (the last two answered by whichever engine builds the package).
 - `vela def gen-openapi`.
 
 | Check | Result |
 |---|---|
 | a generated GitHub repository against a fake GitHub API, through cuex with the real `vela/http` and the generated Package | create, steady state (one GET), drift reported by `#read` and corrected by `#apply`, rename in place through the record, adopt by name, update-only fields following create, delete by record only, a failed create reported with no record |
 | a hand-written `team-service` over the generated repository and repository webhook, run by a test engine | the webhook waits on the repository's outputs; records sit under `team/repo` and `team/hook`; dropping the webhook from the spec deletes it and keeps the repository; deleting the composition removes the webhook, then the repository |
+| a DBaaS composition (a database that is "creating" for two reads, then "available" with a host; a user only on an available database) | the user waits on the database's health, not its outputs; the host the create did not return reaches the composition's outputs through the read; no calls between reads once healthy; each part reads on its own interval (5 and 10 minutes); a failed database fails the composition instead of waiting |
+| a generated source, applied and resolved | stamped `keyInputs: ["cluster", "appLabels[team]", "appNamespace"]`; resolves to the projection, accepted by its schema; a `cacheBy` field outside the rules refused at generation |
 | GitHub's full description (14 MB, 858 paths) | 32 resources suggested, each generating and compiling against its Package |
 | Grafana's description | 11 resources suggested, all compile |
 | all 1,307 GitHub operations as one Package | generates; 1.4 MB, hence split by tag |
@@ -487,6 +612,13 @@ component's parameter as a string; compiling the component against its Package r
   compatibility check flags breaking changes before they ship, and a crate (KEP-2.32) ships the Package and its
   components together.
 - **Tests from `examples`.** The document's examples become `vela def test` cases with mocked HTTP.
+- **Conditional reads.** Keep each response's `ETag` and send `If-None-Match`; a 304 extends a source's TTL or
+  confirms an observation with no body, and on GitHub does not count against the rate limit.
+- **Sources in `--suggest`.** Every GET outside a resource is a candidate, around 600 on GitHub, so suggestions are
+  for picking from.
+- **Paged sources.** A list source follows `Link` headers to a configured cap, and refuses rather than truncating.
+- **Seeding the first observation from `#apply`.** The engine reads straight after a create today, one GET that
+  the create's own response could answer.
 
 ## Change control
 
@@ -546,9 +678,10 @@ owning the long creates.
    tracker, the shared package registry, `vela def test` for compositions.
 2. **Outside the cluster.** `#Record` as an external tracker entry, `context.records`, `#read`, `#delete`, the
    verbs, `#WriteSecret`, saved results per generation.
-3. **Layers and generation.** `#Component` with nested records and reverse-order removal; `vela def gen-openapi`
-   from the prototype (Package per tag, components over `#Resource`), status rules, async polling, ConfigTemplate
-   generation, tests from examples. Then the declarative `components:` form.
+3. **Layers and generation.** `#Component` with nested records and reverse-order removal, health and `#Wait`;
+   observations with their cadence; the `composition` source surface; `vela def gen-openapi` from the prototype
+   (Package per tag, components over `#Resource`, status rules, sources), async polling, conditional reads,
+   ConfigTemplate generation, tests from examples. Then the declarative `components:` form.
 4. **Change control.** `vela plan`, plan pinning, drift policy, `moved` mappings for renamed inner components,
    bulk adopt.
 5. **VelaUX.** Inner components and records in the resource tree with links out, the plan diff, approval.
@@ -557,7 +690,8 @@ owning the long creates.
 
 - An explicit `schematic.composition`, or recognise `#apply` in a CUE template?
 - Saved results: keyed by call path per generation, or by an explicit `#id` on the call?
-- `#read`'s interval: the state-keep interval, or per definition with a floor, since it costs API calls?
+- How failure shows in a definition's status rules: the prototype adds `failed` beside `isHealth` in
+  `healthPolicy`, which nothing reads today.
 - What `#RenderComponent` returns for traits on inner components, and whether traits on the outer component reach
   them (KEP-2.35 attaches traits by schema, which may answer it).
 - Which identity runs `#delete` once the Application is being deleted and its operator identity may be going too.
