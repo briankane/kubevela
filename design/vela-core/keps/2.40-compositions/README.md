@@ -370,6 +370,14 @@ It follows the explicit form once the engine is proven.
   Application's `CompositionConflict` condition naming both placements and the object, until their inputs agree.
   The comparison is `desired`, what the placement asks the object to be, not the component's input hash, which
   differs per cluster by design. Placements that want the same thing share the object as before.
+- A held placement backs off before it looks again: neither `#apply` nor `#read` runs until its wait ends, while it
+  keeps reporting the conflict, and the controller requeues it for when the wait ends. The first wait is the recheck
+  (15s); each look that still conflicts doubles it, never past the part's read interval (its `#Observe` interval,
+  else `--composition-read-interval`). New inputs end the hold at once, and a look that no longer conflicts clears
+  it, so a later conflict starts from the recheck again.
+- `CompositionConflict` outlives a revision: the restart a new revision's workflow makes keeps it, as it keeps
+  `Redirected`, since it is about objects outside the revision. When the new revision's placements agree it goes
+  `False` (reason `PlacementsAgree`); while they still disagree it stays `True`.
 - A `#read` that finds a recorded object gone (`exists: false`) leaves the run unsettled, so its next reconcile runs
   `#apply`, which makes the object again.
 - Override policies do not reach a composition's inner components; the composition owns them.
