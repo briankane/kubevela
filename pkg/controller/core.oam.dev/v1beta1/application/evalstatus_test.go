@@ -261,6 +261,19 @@ func TestFilterRemovedComponentsFromStatus(t *testing.T) {
 			expectedServices: []string{"frontend", "backend"},
 			servicesRemoved:  false,
 		},
+		{
+			name: "a composition's parts go with their component",
+			components: []common.ApplicationComponent{
+				{Name: "db", Type: "app-database"},
+			},
+			statusServices: []common.ApplicationComponentStatus{
+				{Name: "db", Namespace: "default"},
+				{Name: "db/user", Namespace: "default"},
+				{Name: "gone/user", Namespace: "default"},
+			},
+			expectedServices: []string{"db", "db/user"},
+			servicesRemoved:  true,
+		},
 	}
 
 	for _, tt := range tests {

@@ -332,6 +332,17 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
 		ctx = contextWithReplicaKey(ctx, comp.ReplicaKey)
 
+		if isComp, err := h.isComposition(ctx, comp); err != nil {
+			return false, nil, nil, nil, err
+		} else if isComp {
+			r, err := h.reconcileComposition(ctx, appParser, af, comp, clusterName, overrideNamespace)
+			if err != nil {
+				return false, nil, nil, nil, err
+			}
+			healthy, status, output := compositionHealth(comp, clusterName, overrideNamespace, r)
+			return healthy, status, output, nil, nil
+		}
+
 		wl, manifest, err := h.prepareWorkloadAndManifests(ctx, appParser, comp, patcher, af)
 		if sources.IsComponentReadNotReady(err) {
 			return false, &common.ApplicationComponentStatus{Name: comp.Name, Healthy: false, Message: err.Error()}, nil, nil, nil
@@ -374,6 +385,18 @@ func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.A
 		ctx := multicluster.ContextWithClusterName(h.withRenderScope(baseCtx, af), clusterName)
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
 		ctx = contextWithReplicaKey(ctx, comp.ReplicaKey)
+
+		// A composition runs through the composition engine, not the render.
+		if isComp, err := h.isComposition(ctx, comp); err != nil {
+			return nil, nil, false, "", err
+		} else if isComp {
+			r, err := h.reconcileComposition(ctx, appParser, af, comp, clusterName, overrideNamespace)
+			if err != nil {
+				return nil, nil, false, "", err
+			}
+			healthy, waiting, err := compositionApplyResult(r)
+			return nil, nil, healthy, waiting, err
+		}
 
 		wl, manifest, err := h.prepareWorkloadAndManifests(ctx, appParser, comp, patcher, af)
 		if sources.IsComponentReadNotReady(err) {

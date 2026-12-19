@@ -70,6 +70,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
@@ -503,6 +504,18 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 
 	r.stateKeep(logCtx, handler, app)
 
+	// A composition the Application no longer asks for runs its #delete
+	// before anything else is collected.
+	pruned, err := handler.pruneCompositions(logCtx, false)
+	if err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
+	}
+	if len(pruned.Held) > 0 {
+		phase = common.ApplicationUnhealthy
+	}
+	recordOrphaned(app, pruned)
+	app.Status.Services = handler.services
+
 	opts := []resourcekeeper.GCOption{
 		resourcekeeper.RevisionLimitGCOption(r.appRevisionLimit),
 	}
@@ -525,7 +538,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	if gcErr == nil && releaseErr != nil {
 		return ctrl.Result{}, releaseErr
 	}
+	if gcErr == nil {
+		result = compositionRequeueAfter(result, handler)
+	}
 	return result, gcErr
+}
+
+// compositionRequeueAfter brings result forward to when a composition next
+// wants to run: the next read due, or soon while one is settling.
+func compositionRequeueAfter(result ctrl.Result, handler *AppHandler) ctrl.Result {
+	if handler.compRuns == nil || handler.compRuns.next <= 0 {
+		return result
+	}
+	if result.RequeueAfter == 0 || handler.compRuns.next < result.RequeueAfter {
+		result.RequeueAfter = handler.compRuns.next
+	}
+	return result
 }
 
 // refreshSourceDrivenComponents re-resolves source values and re-dispatches
@@ -1002,6 +1030,20 @@ func (r *Reconciler) handleFinalizers(ctx monitorContext.Context, app *v1beta1.A
 			rootRT, currentRT, historyRTs, crRT, err := appkeeper.ListApplicationResourceTrackers(ctx, r.Client, app)
 			if err != nil {
 				return r.result(err).end(true)
+			}
+			// Compositions run their #delete first; one that keeps failing
+			// holds the finalizer and its service names the failing call.
+			pruned, err := handler.pruneCompositions(ctx, true)
+			if err != nil {
+				return r.result(err).end(true)
+			}
+			recordOrphaned(app, pruned)
+			if len(pruned.Held) > 0 {
+				cond := condition.Deleting()
+				cond.Message = pruned.Held[0].Message()
+				app.Status.SetConditions(cond)
+				app.Status.Services = handler.services
+				return r.result(r.patchStatus(ctx, app, common.ApplicationDeleting)).requeue(composition.DefaultRecheck).end(true)
 			}
 			result, err := r.gcResourceTrackers(ctx, handler, common.ApplicationDeleting, true, true)
 			if err != nil {
@@ -1846,7 +1888,9 @@ func filterRemovedComponentsFromStatus(
 
 	filteredServices = make([]common.ApplicationComponentStatus, 0, len(services))
 	for _, svc := range services {
-		if _, found := componentMap[svc.Name]; found {
+		// A composition's parts are <component>/<inner>, kept with their component.
+		root, _, _ := strings.Cut(svc.Name, "/")
+		if _, found := componentMap[root]; found {
 			filteredServices = append(filteredServices, svc)
 		} else {
 			removed = true

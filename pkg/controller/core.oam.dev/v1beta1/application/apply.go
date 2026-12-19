@@ -98,6 +98,9 @@ type AppHandler struct {
 	// it applies reads theirs (appfile.StepReadDependencies).
 	stepReads map[string][]string
 
+	// compRuns is this reconcile's composition engine; see compositions.
+	compRuns *compositionRuns
+
 	// Application-scoped PolicyDefinitions that were resolved and applied
 	// These need to be stored in the ApplicationRevision for version pinning
 	applicationScopedPolicyDefs map[string]*v1beta1.PolicyDefinition

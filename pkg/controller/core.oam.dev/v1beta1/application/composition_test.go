@@ -1,0 +1,285 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/testutil"
+	"github.com/oam-dev/kubevela/pkg/oam/util"
+)
+
+// thingAPI is an API of named things on the test's host: PUT makes one, GET
+// reads it, DELETE removes it, failing while failDelete is set.
+type thingAPI struct {
+	mu         sync.Mutex
+	items      map[string]bool
+	calls      []string
+	failDelete bool
+}
+
+func (a *thingAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	name := strings.TrimPrefix(r.URL.Path, "/things/")
+	a.calls = append(a.calls, r.Method+" "+name)
+	switch r.Method {
+	case http.MethodPut:
+		_, _ = io.ReadAll(r.Body)
+		a.items[name] = true
+	case http.MethodGet:
+		if !a.items[name] {
+			w.WriteHeader(http.StatusNotFound)
+		}
+	case http.MethodDelete:
+		if a.failDelete {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		delete(a.items, name)
+	}
+}
+
+func (a *thingAPI) take() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c := a.calls
+	a.calls = nil
+	return c
+}
+
+const compThingTemplate = `import (
+	"vela/composition"
+	"vela/http"
+)
+
+parameter: {base: string}
+#apply: {
+	put: http.#Put & {$params: {url: "\(parameter.base)/things/\(context.name)", request: body: "x"}}
+	rec: {if put.$returns.statusCode < 300 {composition.#Record & {$params: {kind: "thing", id: {name: context.name}, fields: {}}}}}
+	outputs: {name: context.name}
+	errs: [if put.$returns.statusCode >= 300 {"PUT returned \(put.$returns.statusCode)"}]
+}
+#read: {
+	get: http.#Get & {$params: url: "\(parameter.base)/things/\(context.name)"}
+	exists: get.$returns.statusCode == 200
+	drift: []
+	keep: {}
+	outputs: {}
+}
+#delete: {
+	_recorded: len([for r in context.records if r.kind == "thing" {r}]) > 0
+	del: {if _recorded {http.#Delete & {$params: url: "\(parameter.base)/things/\(context.name)"}}}
+	errs: [if _recorded if del.$returns.statusCode >= 300 {"DELETE returned \(del.$returns.statusCode)"}]
+}
+`
+
+// compPairTemplate makes a thing and a plain ConfigMap that carries the
+// thing's output.
+const compPairTemplate = `import "vela/composition"
+
+parameter: {base: string}
+#apply: {
+	a: composition.#Component & {$params: {name: "a", type: "comp-thing", properties: {base: parameter.base}}}
+	cm: composition.#Component & {$params: {name: "cm", type: "comp-cm", properties: {v: a.outputs.name}}}
+	outputs: {thing: a.outputs.name}
+	errs: []
+}
+`
+
+const compCMTemplate = `output: {
+	apiVersion: "v1"
+	kind:       "ConfigMap"
+	metadata: name: context.name
+	data: v: parameter.v
+}
+parameter: {v: string}
+`
+
+func compositionDef(name, tmpl string, composite bool) *v1beta1.ComponentDefinition {
+	cd := &v1beta1.ComponentDefinition{
+		TypeMeta:   metav1.TypeMeta{Kind: "ComponentDefinition", APIVersion: "core.oam.dev/v1beta1"},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "vela-system"},
+		Spec: v1beta1.ComponentDefinitionSpec{
+			Workload:  common.WorkloadTypeDescriptor{Type: "autodetects.core.oam.dev"},
+			Schematic: &common.Schematic{CUE: &common.CUE{Template: tmpl}},
+		},
+	}
+	if composite {
+		cd.Spec.Type = v1beta1.ComponentTypeComposition
+		cd.Spec.Status = &common.Status{HealthPolicy: "isHealth: context.observed.exists"}
+	}
+	return cd
+}
+
+func compositionApp(name, namespace string, comps ...common.ApplicationComponent) *v1beta1.Application {
+	return &v1beta1.Application{
+		TypeMeta:   metav1.TypeMeta{Kind: "Application", APIVersion: "core.oam.dev/v1beta1"},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Spec:       v1beta1.ApplicationSpec{Components: comps},
+	}
+}
+
+func compositionComponent(name, typ, base string) common.ApplicationComponent {
+	return common.ApplicationComponent{Name: name, Type: typ,
+		Properties: &runtime.RawExtension{Raw: []byte(fmt.Sprintf(`{"base":%q}`, base))}}
+}
+
+var _ = Describe("Compositions", Ordered, func() {
+	ctx := context.Background()
+	namespace := "compositions"
+	var api *thingAPI
+	var srv *httptest.Server
+
+	BeforeAll(func() {
+		Expect(utilfeature.DefaultMutableFeatureGate.Set("EnableCompositions=true")).To(Succeed())
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})).
+			Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		for _, cd := range []*v1beta1.ComponentDefinition{
+			compositionDef("comp-thing", compThingTemplate, true),
+			compositionDef("comp-pair", compPairTemplate, true),
+			compositionDef("comp-cm", compCMTemplate, false),
+		} {
+			Expect(k8sClient.Create(ctx, cd)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+		api = &thingAPI{items: map[string]bool{}}
+		srv = httptest.NewServer(api)
+	})
+
+	AfterAll(func() {
+		srv.Close()
+		Expect(utilfeature.DefaultMutableFeatureGate.Set("EnableCompositions=false")).To(Succeed())
+	})
+
+	reconcileUntil := func(key types.NamespacedName, done func(*v1beta1.Application) bool) *v1beta1.Application {
+		app := &v1beta1.Application{}
+		for i := 0; i < 8; i++ {
+			testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+			if err := k8sClient.Get(ctx, key, app); err != nil {
+				return nil
+			}
+			if done(app) {
+				return app
+			}
+		}
+		return app
+	}
+	service := func(app *v1beta1.Application, name string) *common.ApplicationComponentStatus {
+		for i := range app.Status.Services {
+			if app.Status.Services[i].Name == name {
+				return &app.Status.Services[i]
+			}
+		}
+		return nil
+	}
+	rootCompositions := func(app *v1beta1.Application) []string {
+		rt := &v1beta1.ResourceTracker{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fmt.Sprintf("%s-%s", app.Name, app.Namespace)}, rt)).To(Succeed())
+		var paths []string
+		for _, e := range rt.Spec.Compositions {
+			paths = append(paths, e.Path)
+		}
+		return paths
+	}
+
+	It("converges, keeps its state on the root tracker, and reports its parts", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "pair"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace,
+			compositionComponent("p", "comp-pair", srv.URL),
+			common.ApplicationComponent{Name: "keep", Type: "comp-cm", Properties: &runtime.RawExtension{Raw: []byte(`{"v":"k"}`)}},
+		))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		Expect(api.take()).To(Equal([]string{"PUT a", "GET a"}))
+
+		p := service(app, "p")
+		Expect(p).NotTo(BeNil(), "%+v", app.Status.Services)
+		Expect(p.Healthy).To(BeTrue())
+		Expect(p.Details).To(HaveKeyWithValue("thing", "a"))
+		Expect(service(app, "p/a")).NotTo(BeNil(), "%+v", app.Status.Services)
+		Expect(service(app, "p/a").Details).To(HaveKeyWithValue("name", "a"))
+		Expect(service(app, "p/cm")).NotTo(BeNil())
+		Expect(service(app, "p/cm").Healthy).To(BeTrue())
+		cm := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "p-cm"}, cm)).To(Succeed())
+		Expect(cm.Data).To(HaveKeyWithValue("v", "a"))
+		Expect(rootCompositions(app)).To(ConsistOf("p", "p/a", "p/cm"))
+
+		By("a later reconcile, with only the tracker to go on, calls nothing")
+		testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+		Expect(api.take()).To(BeEmpty())
+
+		By("removing the component runs its #delete and deletes its plain part")
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		app.Spec.Components = app.Spec.Components[1:]
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool {
+			return a.Status.Phase == common.ApplicationRunning && service(a, "p") == nil
+		})
+		Expect(api.take()).To(Equal([]string{"DELETE a"}))
+		Expect(service(app, "p/a")).To(BeNil())
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "p-cm"}, cm)).To(Satisfy(func(err error) bool {
+			return err != nil || !cm.DeletionTimestamp.IsZero()
+		}))
+		Expect(rootCompositions(app)).To(BeEmpty())
+	})
+
+	It("holds the Application's deletion while #delete fails, then lets it go", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "held"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, compositionComponent("x", "comp-thing", srv.URL)))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		api.take()
+
+		api.failDelete = true
+		Expect(k8sClient.Delete(ctx, app)).To(Succeed())
+		for i := 0; i < 3; i++ {
+			testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+		}
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed(), "held by its finalizer")
+		Expect(api.take()).To(ContainElement("DELETE x"))
+		Expect(service(app, "x")).NotTo(BeNil())
+		Expect(service(app, "x").Message).To(Equal("deleting x: DELETE returned 500"))
+
+		api.failDelete = false
+		Eventually(func() bool {
+			testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+			return k8sClient.Get(ctx, key, &v1beta1.Application{}) != nil
+		}, 10, 0.2).Should(BeTrue())
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		Expect(api.items).NotTo(HaveKey("x"))
+	})
+})
