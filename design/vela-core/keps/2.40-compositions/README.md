@@ -453,10 +453,51 @@ drops a record that still needs `#delete`. `#delete` and `#read` find the record
 - **Never record credentials.** Saved fields go through the sources machinery's sensitive-path redaction.
 - **Size.** A ResourceTracker is one etcd object (1.5 MiB). Large state spills to a Secret or a sharded tracker.
 
+An entry, as the root tracker holds it:
+
+```yaml
+spec:
+  compositions:
+  - path: orders/db                # <component>/<inner>, keys never indexes
+    cluster: east                  # with path, the key: one entry per placement ("" is the hub)
+    namespace: team-a
+    type: dbaas-database
+    definition: vela-system/dbaas-database   # #delete runs the definition that made the entry
+    appRevision: shop-v3           # the revision whose deploy last ran a root entry; earlier ones are pruned
+    inputHash: 9f2c41d0a1b2c3d4    # what #apply last settled on
+    settled: true
+    healthy: true
+    failed: false
+    message: available
+    properties: {name: orders}     # the inputs #apply last ran with, for #delete
+    outputs: {id: db-2, host: db-2.dbaas.local}
+    records:
+    - kind: dbaas-database
+      id: {id: db-2}
+      at: https://dbaas.example.com/v1/databases/db-2   # where #get reads it; with kind, the shared identity
+      desired: 4be1c0ffee12ab34    # hash of what this placement asks the object to be
+      recordedAt: "2026-12-19T20:26:08Z"                # first recorded wins a conflict
+    observed: {observedAt: "2026-12-19T20:31:08Z", exists: true, drift: [], keep: {health: available}}
+    children: [{name: user, type: dbaas-user}]          # creation order, for reverse removal
+    objects: []                    # what a plain inner part dispatched
+    deleteFailingSince: null       # set while #delete keeps failing
+    hold:                          # set while a conflict holds the run
+      inputHash: 9f2c41d0a1b2c3d4
+      backoff: 4m0s
+      until: "2026-12-19T20:34:51Z"
+      conflicts: [{path: repo, cluster: east, holder: local, kind: github-repository, at: https://api.github.com/repos/acme/shop}]
+```
+
+Two Application conditions come from compositions: `CompositionConflict` (`True` while a placement is held, naming
+both placements and the object; `False`, reason `PlacementsAgree`, once they agree) and `CompositionOrphaned`
+(`True`, reason `DeleteTimedOut`, naming what a timed-out `#delete` left behind).
+
 ### Drift
 
-`#read` observes and reports which parameters the live object no longer matches; `#apply` corrects them on its
-next run. `#Diff` compares only what the parameters set, recursing into objects, so fields the server fills in
+`#read` observes and reports which parameters the live object no longer matches, in `context.observed.drift` and
+the component's status; `#apply` corrects them on its next run. A settled composition's `#apply` runs again only
+when its inputs change, so drift alone is reported, not corrected, until the drift policy below lets a component
+ask for correction. `#Diff` compares only what the parameters set, recursing into objects, so fields the server fills in
 (defaults, timestamps, URLs) never read as drift. Lists compare whole. A per-component policy chooses between
 reporting drift and correcting it, and can make a component observe-only or never-delete.
 
