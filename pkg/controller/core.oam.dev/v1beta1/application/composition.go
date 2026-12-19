@@ -263,7 +263,7 @@ func (h *AppHandler) recordCompositionStatus(name, cluster, namespace string, r 
 		})
 	}
 	h.mu.Lock()
-	kept := h.services[:0]
+	kept := make([]common.ApplicationComponentStatus, 0, len(h.services))
 	for _, svc := range h.services {
 		if svc.Cluster == cluster && strings.HasPrefix(svc.Name, name+"/") {
 			continue
@@ -406,7 +406,7 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 	}
 	if !all {
 		h.mu.Lock()
-		kept := h.services[:0]
+		kept := make([]common.ApplicationComponentStatus, 0, len(h.services))
 		for _, svc := range h.services {
 			root := svc.Name
 			if i := strings.Index(root, "/"); i >= 0 {
@@ -574,7 +574,7 @@ func (p *plainParts) render(ctx context.Context, c composition.PlainComponent) (
 func (p *plainParts) health(ctx context.Context, wl *appfile.Component, c composition.PlainComponent) (*composition.PlainResult, error) {
 	status, output, outputs, healthy, err := p.h.collectHealthStatus(ctx, wl, c.Placement.Namespace, false)
 	p.h.mu.Lock()
-	kept := p.h.services[:0]
+	kept := make([]common.ApplicationComponentStatus, 0, len(p.h.services))
 	for _, svc := range p.h.services {
 		if svc.Name == wl.Name && svc.Cluster == c.Placement.Cluster {
 			continue

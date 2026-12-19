@@ -1918,18 +1918,29 @@ func evalStatus(ctx monitorContext.Context, handler *AppHandler, appFile *appfil
 
 // applyComponentHealthToServices updates each service's health status by matching it to its corresponding component.
 // Components are matched to services by name using the provided map for O(1) lookup performance.
+// A health check may rewrite the services (a composition replaces its parts' entries), so each
+// status is written to the entry it names, found again after the check.
 func applyComponentHealthToServices(ctx monitorContext.Context, handler *AppHandler, componentMap map[string]common.ApplicationComponent, healthCheck oamprovidertypes.ComponentHealthCheck) {
-	// Iterate services and lookup matching component from the map
-	for idx, svc := range handler.services {
-		if component, exists := componentMap[svc.Name]; exists {
-			_, status, _, _, err := healthCheck(ctx, component, nil, svc.Cluster, svc.Namespace)
-			if err != nil {
-				ctx.Error(err, "Failed to collect health status")
-			} else if status != nil {
+	for _, svc := range append([]common.ApplicationComponentStatus(nil), handler.services...) {
+		component, exists := componentMap[svc.Name]
+		if !exists {
+			continue
+		}
+		_, status, _, _, err := healthCheck(ctx, component, nil, svc.Cluster, svc.Namespace)
+		if err != nil {
+			ctx.Error(err, "Failed to collect health status")
+			continue
+		}
+		if status == nil {
+			continue
+		}
+		for idx := range handler.services {
+			if handler.services[idx].Equal(svc) {
 				handler.services[idx].Healthy = status.Healthy
 				handler.services[idx].Message = status.Message
 				handler.services[idx].Details = status.Details
 				handler.services[idx].Traits = status.Traits
+				break
 			}
 		}
 	}
