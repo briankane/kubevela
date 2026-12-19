@@ -27,6 +27,7 @@ import (
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -105,19 +106,23 @@ type WorkflowAction struct {
 
 var _ engine.Action = WorkflowAction{}
 
-// Run reads the Application and operates on it.
+// Run reads the Application and operates on it. A trigger often fires while
+// the controller writes the Application, so a conflict is retried on a fresh
+// read.
 func (a WorkflowAction) Run(ctx context.Context, ev engine.Event) error {
 	if a.Operator == nil {
 		return fmt.Errorf("%s is not available in this controller", a.Action.Type)
 	}
-	app := &v1beta1.Application{}
-	if err := a.Reader.Get(ctx, types.NamespacedName{Namespace: ev.Owner.Namespace, Name: ev.Owner.Name}, app); err != nil {
-		return err
-	}
-	if ev.Owner.UID != "" && app.UID != ev.Owner.UID {
-		return fmt.Errorf("the Application was deleted and made again since the trigger was synced")
-	}
-	return a.Operator.Operate(ctx, app, a.Action)
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		app := &v1beta1.Application{}
+		if err := a.Reader.Get(ctx, types.NamespacedName{Namespace: ev.Owner.Namespace, Name: ev.Owner.Name}, app); err != nil {
+			return err
+		}
+		if ev.Owner.UID != "" && app.UID != ev.Owner.UID {
+			return fmt.Errorf("the Application was deleted and made again since the trigger was synced")
+		}
+		return a.Operator.Operate(ctx, app, a.Action)
+	})
 }
 
 // workflowHasStep reports whether the Application's own workflow names step,

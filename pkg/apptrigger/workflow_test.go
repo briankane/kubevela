@@ -18,14 +18,17 @@ package apptrigger
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/stretchr/testify/require"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -159,4 +162,28 @@ func TestPhaseChange(t *testing.T) {
 	require.False(t, ok, "no change, no event")
 	_, _, ok = PhaseChange(nil, after)
 	require.False(t, ok, "with nothing to compare to, no event")
+}
+
+type conflictOnce struct {
+	fakeOperator
+	conflicted bool
+}
+
+func (c *conflictOnce) Operate(ctx context.Context, a *v1beta1.Application, action v1beta1.ApplicationTriggerAction) error {
+	if !c.conflicted {
+		c.conflicted = true
+		return kerrors.NewConflict(schema.GroupResource{Group: "core.oam.dev", Resource: "applications"}, a.Name, errors.New("the object has been modified"))
+	}
+	return c.fakeOperator.Operate(ctx, a, action)
+}
+
+func TestWorkflowActionRetriesAConflictOnAFreshRead(t *testing.T) {
+	stored := app()
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(stored).Build()
+	op := &conflictOnce{}
+	a := WorkflowAction{Reader: cli, Operator: op, Action: v1beta1.ApplicationTriggerAction{Type: ActionTerminate}}
+	require.NoError(t, a.Run(context.Background(), engine.Event{Owner: Owner(stored)}))
+	require.Len(t, op.calls, 1, "the second attempt ran")
 }
