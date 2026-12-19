@@ -118,7 +118,7 @@ nothing becomes a composition by accident. No new `Schematic` member is needed.
 | Function | Required | Runs | May call |
 |---|---|---|---|
 | `#apply` | yes | on first deploy and on every generation change, re-entered until it settles | everything |
-| `#read` | no | on the state-keep interval | reads only |
+| `#read` | no | every reconcile while unhealthy, then once per read interval (see [Health](#health-outputs-and-observation)) | reads only |
 | `#delete` | no | when the component leaves the Application, or the Application is deleted, before GC | everything |
 
 There is no separate `create` and `update`. `#apply` converges to the declared state, and "create" is `#apply`
@@ -159,6 +159,7 @@ see [Saved results](#saved-results).
 | `#Resource` | converges one object behind an API from four calls: find, create when missing, update what differs, record | `#Diff`, `#Record` |
 | `#Observe` | `#Resource`'s counterpart for `#read`: exists, drift, and the few fields of live to `keep` | `#Diff` |
 | `#Remove` | `#Resource`'s counterpart for `#delete`: removes only what was recorded | |
+| `#Claim` | asked by `#Resource` before it changes an object already there: whether another placement recorded it first wanting something else; see [Placement and nesting](#placement-and-nesting) | the engine |
 | `#Wait` | holds `#apply` unsettled until a condition holds, as the workflow's `#ConditionalWait` holds a step | the engine |
 | `#RenderComponent` | renders another component (type, properties, traits) without dispatching it | `ComponentRender` |
 | `#Dispatch` | applies objects and records them in the Application's ResourceTracker | `ComponentApply`, `ResourceKeeper.Dispatch` |
@@ -180,10 +181,11 @@ collected by onAppUpdate GC already. `#Delete` in `#apply` is for "remove X befo
 
 | Field | Holds |
 |---|---|
-| `context.records` | this component's records: `{kind, id, fields}`, external ones from `#Record` and dispatched ones |
+| `context.records` | this component's records: `{kind, id, fields}`, external ones from `#Record` and dispatched ones; in `#delete` of a placement that leaves, only those no other placement still holds |
 | `context.previous.outputs` | the outputs of the last settled `#apply` |
 | `context.observed` | what `#read` last kept: `{observedAt, exists, drift, keep}`; status rules only |
-| `context.name`, `namespace`, `cluster`, ... | as for any component |
+| `context.path` | `<component>/<inner>`, the run's place in the composition |
+| `context.name`, `namespace`, `cluster`, `appName`, `appNamespace`, ... | as for any component |
 
 `#delete` is written against `context.records` and `context.previous.outputs`, never the old parameters, so a
 component removed from a live Application needs nothing from its previous ApplicationRevision.
@@ -277,10 +279,14 @@ Consumers cannot widen or narrow the key; a consumer who needs its own scope pas
 
 ### Where it runs
 
-The deploy step's executor (`applyComponents`) evaluates a composition per component in place of rendering and
-applying it. A `#ConditionalWait` that is false maps to "not healthy yet", which the executor already reports
-back to the workflow as a wait. No nested step group and no WorkflowRun per instance is needed, so suspend,
-terminate and restart behave as they already do.
+The deploy step's executor (`applyComponents`) is unchanged. The Application controller's component apply and
+health check (`applyComponentFunc`, `checkComponentHealth`) hand a component whose definition is a composition to
+the composition engine, once per placement, in place of rendering and applying it; the status check after the
+workflow runs `#read` when it is due, and the finalizer runs `#delete` before the root ResourceTracker goes. A
+`#Wait` that is false maps to "not healthy yet", which the executor already reports back to the workflow as a
+wait, and `failed` to an error, which fails the step. No nested step group and no WorkflowRun per instance is
+needed, so suspend, terminate and restart behave as they already do. The controller asks to be requeued when the
+next read or hold is due.
 
 ### Layers
 
@@ -399,7 +405,9 @@ It follows the explicit form once the engine is proven.
 ### `CompositionCompiler`
 
 A fourth compiler beside the three in `pkg/cue/cuex/compiler.go`, with `vela/composition`, `vela/http` (guarded),
-`vela/config`, `vela/kube`, `builtin` and the pure packages. Only the deploy path resolves calls with it.
+`vela/config`'s `#ReadConfig` (over the Config reader, which refuses sensitive Configs and holds the read to the
+Application's namespace), `vela/kube`'s reads and the pure packages, plus external Packages such as the generated
+ones. `builtin` is not in it: `#Wait` is the composition's wait. Only the deploy path resolves calls with it.
 Admission, dry-run, `vela def render` and `vela mcp` compile compositions with calls disabled.
 
 Today a package must be registered with two compilers or it fails everywhere but the controller (`vela/helm`,
