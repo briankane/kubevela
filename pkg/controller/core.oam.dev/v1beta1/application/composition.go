@@ -27,6 +27,7 @@ import (
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	workflowerrors "github.com/kubevela/workflow/pkg/errors"
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
@@ -48,6 +49,7 @@ import (
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -115,8 +117,8 @@ func (h *AppHandler) isComposition(ctx context.Context, comp common.ApplicationC
 // returns the result.
 func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfile.Parser, af *appfile.Appfile,
 	comp common.ApplicationComponent, cluster, namespace string) (*composition.Result, error) {
-	if len(comp.Traits) > 0 {
-		return nil, fmt.Errorf("component %s is a composition, which takes no traits", comp.Name)
+	if _, err := compositionTraits(ctx, appParser, h.currentAppRev, comp); err != nil {
+		return nil, err
 	}
 	if namespace == "" {
 		namespace = h.app.Namespace
@@ -147,6 +149,99 @@ func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfil
 	}
 	h.recordCompositionStatus(comp.Name, cluster, namespace, r)
 	return r, nil
+}
+
+// compositionTraits parses comp with its traits, refusing a trait that
+// patches: a composition renders no workload for it to patch. Nil when comp
+// has no traits.
+func compositionTraits(ctx context.Context, appParser *appfile.Parser, appRev *v1beta1.ApplicationRevision, comp common.ApplicationComponent) (*appfile.Component, error) {
+	if len(comp.Traits) == 0 {
+		return nil, nil
+	}
+	if appParser == nil {
+		return nil, fmt.Errorf("component %s: a composition's traits render only during a deploy", comp.Name)
+	}
+	wl, err := appParser.ParseComponentFromRevisionAndClient(ctx, comp, appRev)
+	if err != nil {
+		return nil, errors.WithMessage(err, "ParseWorkload")
+	}
+	for _, t := range wl.Traits {
+		if why := patchesWorkload(t); why != "" {
+			return nil, fmt.Errorf("component %s is a composition, and trait %s %s; only traits that add objects may be attached to a composition",
+				comp.Name, t.Name, why)
+		}
+	}
+	return wl, nil
+}
+
+// patchesWorkload says how a trait changes the workload, empty when it only
+// adds objects.
+func patchesWorkload(t *appfile.Trait) string {
+	if t.FullTemplate != nil && t.FullTemplate.TraitDefinition != nil && t.FullTemplate.TraitDefinition.Spec.ManageWorkload {
+		return "manages the workload"
+	}
+	fields := composition.TemplateFields(t.Template)
+	switch {
+	case fields["patch"]:
+		return "patches the workload"
+	case fields["patchOutputs"]:
+		return "patches the component's outputs"
+	}
+	return ""
+}
+
+// applyCompositionTraits renders comp's traits once its composition has
+// settled, with the composition's outputs as context.output, and dispatches
+// what they add as a component's trait objects are dispatched.
+func (h *AppHandler) applyCompositionTraits(ctx context.Context, appParser *appfile.Parser, af *appfile.Appfile,
+	comp common.ApplicationComponent, cluster, namespace string, r *composition.Result) error {
+	if len(comp.Traits) == 0 || !r.Settled {
+		return nil
+	}
+	wl, err := compositionTraits(ctx, appParser, h.currentAppRev, comp)
+	if err != nil {
+		return err
+	}
+	output := map[string]any{}
+	for k, v := range r.Outputs {
+		output[k] = v
+	}
+	output["apiVersion"], output["kind"] = "core.oam.dev/v1beta1", "CompositionOutputs"
+	ns := namespace
+	if ns == "" {
+		ns = h.app.Namespace
+	}
+	output["metadata"] = map[string]any{"name": comp.Name, "namespace": ns}
+	raw, err := json.Marshal(output)
+	if err != nil {
+		return err
+	}
+	tmpl := *wl.FullTemplate
+	tmpl.TemplateStr = fmt.Sprintf("output: %s\nparameter: {...}\n", raw)
+	wl.FullTemplate = &tmpl
+	wl.SkipApplyWorkload = true
+	manifest, err := af.GenerateComponentManifest(wl, func(ctxData *velaprocess.ContextData) {
+		ctxData.AppNamespace, ctxData.Namespace = h.app.Namespace, ns
+		ctxData.Ctx = h.withRenderScope(ctx, af)
+		ctxData.Cluster = pkgmulticluster.Local
+		if cluster != "" {
+			ctxData.Cluster = cluster
+		}
+	})
+	if err != nil {
+		return errors.WithMessage(err, "render the composition's traits")
+	}
+	if err := af.SetOAMContract(manifest); err != nil {
+		return errors.WithMessage(err, "SetOAMContract")
+	}
+	_, traits, err := renderComponentsAndTraits(manifest, h.currentAppRev, cluster, namespace)
+	if err != nil {
+		return err
+	}
+	if len(traits) == 0 {
+		return nil
+	}
+	return errors.WithMessage(h.Dispatch(ctx, h.Client, cluster, common.WorkflowResourceCreator, traits...), "Dispatch")
 }
 
 // recordCompositionStatus puts the composition and each part in

@@ -141,6 +141,30 @@ parameter: {v: string}
 }
 `
 
+// compNoteTrait only adds an object: a ConfigMap naming the composition's
+// output.
+const compNoteTrait = `outputs: note: {
+	apiVersion: "v1"
+	kind:       "ConfigMap"
+	metadata: name: "\(context.name)-note"
+	data: thing: context.output.name
+}
+parameter: {}
+`
+
+// compLabelTrait patches the workload, which a composition does not have.
+const compLabelTrait = `patch: metadata: labels: team: parameter.team
+parameter: {team: string}
+`
+
+func traitDef(name, tmpl string) *v1beta1.TraitDefinition {
+	return &v1beta1.TraitDefinition{
+		TypeMeta:   metav1.TypeMeta{Kind: "TraitDefinition", APIVersion: "core.oam.dev/v1beta1"},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "vela-system"},
+		Spec:       v1beta1.TraitDefinitionSpec{Schematic: &common.Schematic{CUE: &common.CUE{Template: tmpl}}},
+	}
+}
+
 func compositionDef(name, tmpl string, composite bool) *v1beta1.ComponentDefinition {
 	cd := &v1beta1.ComponentDefinition{
 		TypeMeta:   metav1.TypeMeta{Kind: "ComponentDefinition", APIVersion: "core.oam.dev/v1beta1"},
@@ -187,6 +211,9 @@ var _ = Describe("Compositions", Ordered, func() {
 			compositionDef("comp-expose", compExposeTemplate, true),
 		} {
 			Expect(k8sClient.Create(ctx, cd)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+		for _, td := range []*v1beta1.TraitDefinition{traitDef("comp-note", compNoteTrait), traitDef("comp-label", compLabelTrait)} {
+			Expect(k8sClient.Create(ctx, td)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
 		}
 		api = &thingAPI{items: map[string]bool{}}
 		srv = httptest.NewServer(api)
@@ -307,6 +334,32 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(service(app, "e")).NotTo(BeNil(), "%+v", app.Status)
 		Expect(service(app, "e").Details).To(HaveKeyWithValue("v", "hello"))
 		Expect(service(app, "e/cm").Details).To(HaveKeyWithValue("v", "hello"))
+	})
+
+	It("renders a trait that only adds objects, and refuses one that patches", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "traits"}
+		comp := compositionComponent("t", "comp-thing", srv.URL)
+		comp.Traits = []common.ApplicationTrait{{Type: "comp-note"}}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, comp))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		cm := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "t-note"}, cm)).To(Succeed())
+		Expect(cm.Data).To(HaveKeyWithValue("thing", "t"))
+
+		key = types.NamespacedName{Namespace: namespace, Name: "patched"}
+		comp = compositionComponent("q", "comp-thing", srv.URL)
+		comp.Traits = []common.ApplicationTrait{{Type: "comp-label", Properties: &runtime.RawExtension{Raw: []byte(`{"team":"a"}`)}}}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, comp))).To(Succeed())
+		var msg string
+		reconcileUntil(key, func(a *v1beta1.Application) bool {
+			if a.Status.Workflow != nil {
+				msg = fmt.Sprintf("%+v", a.Status.Workflow.Steps)
+			}
+			return strings.Contains(msg, `trait comp-label patches`)
+		})
+		Expect(msg).To(ContainSubstring("trait comp-label patches"))
+		Expect(api.take()).NotTo(ContainElement("PUT q"), "a refused trait stops the composition before it calls out")
 	})
 
 	It("deletes a placement the topology no longer names", func() {
