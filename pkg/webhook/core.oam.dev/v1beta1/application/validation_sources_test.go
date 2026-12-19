@@ -262,6 +262,22 @@ parameter: {}
 `}},
 			},
 		},
+		// upstream source whose schema output "host" is a nullable string, as a
+		// generated source writes a nullable response field
+		&v1beta1.SourceDefinition{
+			ObjectMeta: metav1.ObjectMeta{Name: "nullable-source", Namespace: "default"},
+			Spec: v1beta1.SourceDefinitionSpec{
+				Schematic: &common.Schematic{CUE: &common.CUE{Template: `
+schema: {
+  host?: null | string
+}
+output: {
+  host: "db.internal"
+}
+parameter: {}
+`}},
+			},
+		},
 		// upstream source whose schema output "ratio" is a float and "count" an int
 		&v1beta1.SourceDefinition{
 			ObjectMeta: metav1.ObjectMeta{Name: "ratio-source", Namespace: "default"},
@@ -350,6 +366,32 @@ output: {
 				},
 			},
 			expectedErrs: 0,
+		},
+		{
+			name: "valid expression-fed property type: nullable string schema into string param",
+			app: &v1beta1.Application{
+				ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "default"},
+				Spec: v1beta1.ApplicationSpec{
+					Sources: []v1beta1.ApplicationSource{
+						{Name: "db", Type: "nullable-source", Properties: rawJSON(`{}`)},
+						{Name: "s", Type: "typed-source", Properties: rawJSON(`{"image":"$(has(source.db.host) ? source.db.host : \"none\")","replicas":1}`)},
+					},
+				},
+			},
+			expectedErrs: 0,
+		},
+		{
+			name: "reject expression-fed type mismatch: nullable string schema into int param",
+			app: &v1beta1.Application{
+				ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "default"},
+				Spec: v1beta1.ApplicationSpec{
+					Sources: []v1beta1.ApplicationSource{
+						{Name: "db", Type: "nullable-source", Properties: rawJSON(`{}`)},
+						{Name: "s", Type: "typed-source", Properties: rawJSON(`{"image":"nginx","replicas":"$(has(source.db.host) ? source.db.host : \"none\")"}`)},
+					},
+				},
+			},
+			expectedErrs: 1,
 		},
 		{
 			name: "reject expression-fed type mismatch: string schema into int param",
