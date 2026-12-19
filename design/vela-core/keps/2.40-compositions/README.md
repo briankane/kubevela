@@ -141,8 +141,11 @@ on every apply. The engine selects one function per run and resolves only that.
   health.
 - **Superseded by a newer generation.** An `#apply` still settling when the spec changes is abandoned and the new
   one starts.
-- **A delete during `#apply`** abandons it and runs `#delete`. A `#delete` that keeps failing blocks the
-  Application's finalizer, so it has a timeout, after which the component is orphaned and a condition says so.
+- **A delete during `#apply`** abandons it and runs `#delete`. A `#delete` that keeps failing is retried with
+  backoff and holds: the component's removal, or the Application's finalizer, waits, and `status.services` names
+  the failing call. Nothing is orphaned by default, since some objects are dangerous to leave behind. A resource
+  opts in with `#delete: {timeout: "10m", onTimeout: "orphan"}` (the generator config can set it per resource);
+  after its timeout the entry is dropped and the condition `CompositionOrphaned` names what was left.
 
 Re-entry means a call before a wait runs again each time `#apply` is re-entered. Calls that change something
 remote must be safe to repeat (look up before create, idempotency keys), or keep their results per generation;
