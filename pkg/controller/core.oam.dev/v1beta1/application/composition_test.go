@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 
@@ -34,6 +35,7 @@ import (
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -212,6 +214,11 @@ var _ = Describe("Compositions", Ordered, func() {
 		} {
 			Expect(k8sClient.Create(ctx, cd)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
 		}
+		deploy, err := os.ReadFile("../../../../../charts/vela-core/definitions/deploy.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		step := &v1beta1.WorkflowStepDefinition{}
+		Expect(yaml.Unmarshal([]byte(strings.ReplaceAll(string(deploy), `{{ include "systemDefinitionNamespace" . }}`, "vela-system")), step)).To(Succeed())
+		Expect(k8sClient.Create(ctx, step)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
 		for _, td := range []*v1beta1.TraitDefinition{traitDef("comp-note", compNoteTrait), traitDef("comp-label", compLabelTrait)} {
 			Expect(k8sClient.Create(ctx, td)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
 		}
@@ -392,5 +399,41 @@ var _ = Describe("Compositions", Ordered, func() {
 			clusters = append(clusters, e.Cluster)
 		}
 		Expect(clusters).To(ConsistOf(entry.Cluster))
+
+	})
+
+	It("keeps the placement and trait objects a new revision's deploy finds healthy", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "redeployed"}
+		comp := compositionComponent("r", "comp-thing", srv.URL)
+		comp.Traits = []common.ApplicationTrait{{Type: "comp-note"}}
+		app := compositionApp(key.Name, namespace, comp)
+		app.Spec.Policies = []v1beta1.AppPolicy{{Name: "here", Type: "topology",
+			Properties: &runtime.RawExtension{Raw: []byte(`{"clusters":["local"]}`)}}}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "r-note"}, &corev1.ConfigMap{})).To(Succeed())
+		api.take()
+
+		By("a second revision, whose deploy finds r healthy and so does not apply it")
+		app.Spec.Components = append(app.Spec.Components, compositionComponent("r2", "comp-thing", srv.URL))
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool {
+			return a.Status.Phase == common.ApplicationRunning && a.Status.LatestRevision != nil && a.Status.LatestRevision.Name == key.Name+"-v2"
+		})
+		Expect(app.Status.LatestRevision.Name).To(Equal(key.Name+"-v2"), "%+v", app.Status)
+		for i := 0; i < 3; i++ {
+			testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+		}
+		Expect(api.take()).NotTo(ContainElement("DELETE r"))
+		rt := &v1beta1.ResourceTracker{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fmt.Sprintf("%s-%s", key.Name, namespace)}, rt)).To(Succeed())
+		for _, e := range rt.Spec.Compositions {
+			if e.Path == "r" {
+				Expect(e.AppRevision).To(Equal(key.Name + "-v2"))
+			}
+		}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: "r-note"}, &corev1.ConfigMap{})).To(Succeed(),
+			"the trait's object is in the new revision's tracker, so its GC keeps it")
 	})
 })

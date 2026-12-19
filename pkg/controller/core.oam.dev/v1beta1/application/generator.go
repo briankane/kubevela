@@ -97,7 +97,7 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 	ctxWithRuntimeParams := oamprovidertypes.WithRuntimeParams(ctx.GetContext(), oamprovidertypes.RuntimeParams{
 		ComponentApply:       h.applyComponentFunc(appParser, af),
 		ComponentRender:      h.renderComponentFunc(appParser, af),
-		ComponentHealthCheck: h.checkComponentHealth(appParser, af),
+		ComponentHealthCheck: h.deployHealthCheck(appParser, af),
 		WorkloadRender: func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error) {
 			return appParser.ParseComponentFromRevisionAndClient(ctx, comp, appRev)
 		},
@@ -327,6 +327,18 @@ func (h *AppHandler) renderComponentFunc(appParser *appfile.Parser, af *appfile.
 }
 
 func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
+	return h.componentHealthCheck(appParser, af, false)
+}
+
+// deployHealthCheck is the health check a deploy step makes before it
+// applies. A healthy component is not applied, so for a composition this check
+// does what its apply would: it stamps the placement with the current revision
+// and dispatches its traits' objects into that revision's tracker.
+func (h *AppHandler) deployHealthCheck(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
+	return h.componentHealthCheck(appParser, af, true)
+}
+
+func (h *AppHandler) componentHealthCheck(appParser *appfile.Parser, af *appfile.Appfile, deploying bool) oamprovidertypes.ComponentHealthCheck {
 	return func(baseCtx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 		ctx := multicluster.ContextWithClusterName(h.withRenderScope(baseCtx, af), clusterName)
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
@@ -338,6 +350,14 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 			r, err := h.reconcileComposition(ctx, appParser, af, comp, clusterName, overrideNamespace)
 			if err != nil {
 				return false, nil, nil, nil, err
+			}
+			if deploying {
+				if err := h.stampCompositionRevision(ctx, comp.Name, clusterName); err != nil {
+					return false, nil, nil, nil, err
+				}
+				if err := h.applyCompositionTraits(ctx, appParser, af, comp, clusterName, overrideNamespace, r); err != nil {
+					return false, nil, nil, nil, err
+				}
 			}
 			healthy, status, output := compositionHealth(comp, clusterName, overrideNamespace, r)
 			return healthy, status, output, nil, nil
