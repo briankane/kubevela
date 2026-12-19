@@ -437,6 +437,10 @@ type AppStatus struct {
 	// +optional
 	AppliedApplicationPolicies []AppliedApplicationPolicy `json:"appliedApplicationPolicies,omitempty"`
 
+	// Triggers is what the controller knows about each of spec.triggers.
+	// +optional
+	Triggers []ApplicationTriggerStatus `json:"triggers,omitempty"`
+
 	// ApplicationPoliciesConfigMap references the ConfigMap containing rendered policy outputs
 	// Format: "application-policies-{namespace}-{name}"
 	// +optional
@@ -800,4 +804,22 @@ type NamespaceQuota struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	Limit *int32 `json:"limit,omitempty"`
+}
+
+// ApplicationTriggerStatus is one trigger's state.
+type ApplicationTriggerStatus struct {
+	Name string `json:"name"`
+	// +optional
+	LastFired *metav1.Time `json:"lastFired,omitempty"`
+	// LastResult is Succeeded, Failed, or Dropped for an event refused while
+	// the last action ran.
+	// +optional
+	LastResult string `json:"lastResult,omitempty"`
+	// +optional
+	Message string `json:"message,omitempty"`
+	// +optional
+	NextFire *metav1.Time `json:"nextFire,omitempty"`
+	// Suspended is true while spec.triggers[].suspend is.
+	// +optional
+	Suspended bool `json:"suspended,omitempty"`
 }
