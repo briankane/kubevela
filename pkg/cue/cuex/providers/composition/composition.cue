@@ -18,7 +18,7 @@ package composition
 
 // #Record keeps an object the composition manages outside the cluster, so a
 // later apply, read or delete finds it through context.records. The engine
-// stores what a resolved #Record holds; the call itself changes nothing.
+// writes it the moment the call is made.
 #Record: {
 	#do:       "record"
 	#provider: "composition"

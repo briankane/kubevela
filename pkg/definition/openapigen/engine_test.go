@@ -139,6 +139,12 @@ func (e *engine) Wait(ctx context.Context, in *composition.WaitParams) (*composi
 	return &composition.WaitReturns{}, nil
 }
 
+// Record keeps nothing at the call: this engine reads record.$params once
+// #apply has resolved.
+func (e *engine) Record(context.Context, *composition.RecordParams) (*composition.RecordReturns, error) {
+	return &composition.RecordReturns{}, nil
+}
+
 func (e *engine) run(path, typ, fn string, params map[string]any) cue.Value {
 	e.t.Helper()
 	ctx := context.WithValue(context.Background(), pathKey{}, path)

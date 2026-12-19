@@ -19,6 +19,8 @@ package providers
 import (
 	"context"
 
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
+
 	"github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/runtime"
@@ -94,6 +96,9 @@ func WorkflowPackages() []cuexruntime.Package {
 		// may import belong here as well as in WorkloadCompiler.
 		velaregistry.Package,
 		velaconfig.Package,
+		// vela def render and dry-run compile compositions here, with calls
+		// disabled.
+		composition.Package,
 	}
 }
 

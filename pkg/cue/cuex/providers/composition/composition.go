@@ -119,13 +119,8 @@ type RecordVars struct {
 // RecordParams is #Record's input.
 type RecordParams providers.Params[RecordVars]
 
-// RecordReturns is #Record's output, empty: the engine reads the parameters.
+// RecordReturns is #Record's output, which carries nothing.
 type RecordReturns providers.Returns[struct{}]
-
-// Record does nothing itself; the engine keeps what the resolved call holds.
-func Record(_ context.Context, _ *RecordParams) (*RecordReturns, error) {
-	return &RecordReturns{}, nil
-}
 
 // ComponentVars are #Component's parameters.
 type ComponentVars struct {
@@ -161,15 +156,21 @@ type WaitParams providers.Params[WaitVars]
 // WaitReturns is #Wait's output, which carries nothing.
 type WaitReturns providers.Returns[struct{}]
 
-// Engine answers the calls only whoever runs the composition can: it holds
-// the records, the inner components and whether #apply has settled.
+// Engine answers the calls only whoever runs the composition can: it keeps
+// the records, runs the inner components and knows whether #apply has
+// settled.
 type Engine interface {
 	Component(context.Context, *ComponentParams) (*ComponentReturns, error)
 	Wait(context.Context, *WaitParams) (*WaitReturns, error)
+	// Record keeps what #Record was given, at once: a failure later in the
+	// same #apply still leaves it findable.
+	Record(context.Context, *RecordParams) (*RecordReturns, error)
 }
 
 var errNoEngine = errors.New("runs only inside the composition engine")
 
+// noEngine answers where nothing runs the composition (vela def render,
+// dry-run, admission): #Record keeps nothing, #Component and #Wait refuse.
 type noEngine struct{}
 
 func (noEngine) Component(context.Context, *ComponentParams) (*ComponentReturns, error) {
@@ -180,16 +181,47 @@ func (noEngine) Wait(context.Context, *WaitParams) (*WaitReturns, error) {
 	return nil, fmt.Errorf("#Wait %w", errNoEngine)
 }
 
-// NewPackage is vela/composition with #Component and #Wait answered by e.
-func NewPackage(e Engine) cuexruntime.Package {
+func (noEngine) Record(context.Context, *RecordParams) (*RecordReturns, error) {
+	return &RecordReturns{}, nil
+}
+
+type engineKey struct{}
+
+// WithEngine returns ctx carrying e, which Package's calls are answered by.
+func WithEngine(ctx context.Context, e Engine) context.Context {
+	return context.WithValue(ctx, engineKey{}, e)
+}
+
+// EngineFrom returns the engine ctx carries, or one that refuses what only an
+// engine can answer.
+func EngineFrom(ctx context.Context) Engine {
+	if e, ok := ctx.Value(engineKey{}).(Engine); ok && e != nil {
+		return e
+	}
+	return noEngine{}
+}
+
+func newPackage(engine func(context.Context) Engine) cuexruntime.Package {
 	return runtime.Must(cuexruntime.NewInternalPackage(ProviderName, template, map[string]cuexruntime.ProviderFn{
-		"diff":      cuexruntime.GenericProviderFn[DiffParams, DiffReturns](Diff),
-		"record":    cuexruntime.GenericProviderFn[RecordParams, RecordReturns](Record),
-		"component": cuexruntime.GenericProviderFn[ComponentParams, ComponentReturns](e.Component),
-		"wait":      cuexruntime.GenericProviderFn[WaitParams, WaitReturns](e.Wait),
+		"diff": cuexruntime.GenericProviderFn[DiffParams, DiffReturns](Diff),
+		"record": cuexruntime.GenericProviderFn[RecordParams, RecordReturns](func(ctx context.Context, in *RecordParams) (*RecordReturns, error) {
+			return engine(ctx).Record(ctx, in)
+		}),
+		"component": cuexruntime.GenericProviderFn[ComponentParams, ComponentReturns](func(ctx context.Context, in *ComponentParams) (*ComponentReturns, error) {
+			return engine(ctx).Component(ctx, in)
+		}),
+		"wait": cuexruntime.GenericProviderFn[WaitParams, WaitReturns](func(ctx context.Context, in *WaitParams) (*WaitReturns, error) {
+			return engine(ctx).Wait(ctx, in)
+		}),
 	}))
 }
 
-// Package is vela/composition outside the engine, where #Component and #Wait
-// refuse.
-var Package = NewPackage(noEngine{})
+// NewPackage is vela/composition with its calls answered by e, whatever the
+// context carries.
+func NewPackage(e Engine) cuexruntime.Package {
+	return newPackage(func(context.Context) Engine { return e })
+}
+
+// Package is vela/composition answered by the engine the context carries
+// (WithEngine); without one, #Component and #Wait refuse.
+var Package = newPackage(EngineFrom)
