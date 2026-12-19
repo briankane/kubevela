@@ -113,11 +113,13 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 			return nil
 		}
 	}
-	if e.sharedElsewhere(entry) {
-		// Another placement records the same object; the last to go deletes it.
+	// What another placement still records is held back from #delete: the
+	// last placement to go deletes it.
+	own := e.unshared(entry)
+	if len(entry.Records) > 0 && len(own.Records) == 0 {
 		return e.Store.Remove(ctx, path, cluster)
 	}
-	errs, policy, err := e.runDelete(ctx, entry)
+	errs, policy, err := e.runDelete(ctx, own)
 	if err != nil {
 		return err
 	}
@@ -129,7 +131,7 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 		entry.DeleteFailingSince = &metav1.Time{Time: now}
 	}
 	if policy.onTimeout == OnTimeoutOrphan && now.Sub(entry.DeleteFailingSince.Time) >= policy.timeout {
-		res.Orphaned = append(res.Orphaned, Orphaned{Path: path, Cluster: cluster, Records: entry.Records, Errs: errs})
+		res.Orphaned = append(res.Orphaned, Orphaned{Path: path, Cluster: cluster, Records: own.Records, Errs: errs})
 		return e.Store.Remove(ctx, path, cluster)
 	}
 	entry.Message = Held{Path: path, Errs: errs}.Message()
@@ -185,22 +187,33 @@ func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry)
 	return decodeErrs(v), policy, nil
 }
 
-// sharedElsewhere reports whether another placement of the same part records
-// any object this entry records: placements that make the same object outside
-// the cluster share it.
-func (e *Engine) sharedElsewhere(entry *v1beta1.CompositionEntry) bool {
+// unshared is entry with only the records no other placement of the same
+// part also holds, which are the objects this placement alone made.
+func (e *Engine) unshared(entry *v1beta1.CompositionEntry) *v1beta1.CompositionEntry {
 	if len(entry.Records) == 0 {
-		return false
+		return entry
 	}
-	for _, other := range e.Store.List() {
+	others := e.Store.List()
+	own := *entry
+	own.Records = nil
+	for _, mine := range entry.Records {
+		if !heldElsewhere(others, entry, mine) {
+			own.Records = append(own.Records, mine)
+		}
+	}
+	return &own
+}
+
+// heldElsewhere reports whether another placement of entry's part records
+// the same object as rec.
+func heldElsewhere(others []v1beta1.CompositionEntry, entry *v1beta1.CompositionEntry, rec v1beta1.CompositionRecord) bool {
+	for _, other := range others {
 		if other.Path != entry.Path || other.Cluster == entry.Cluster {
 			continue
 		}
-		for _, mine := range entry.Records {
-			for _, theirs := range other.Records {
-				if mine.Kind == theirs.Kind && sameJSON(mine.ID, theirs.ID) {
-					return true
-				}
+		for _, theirs := range other.Records {
+			if rec.Kind == theirs.Kind && sameJSON(rec.ID, theirs.ID) {
+				return true
 			}
 		}
 	}
