@@ -817,6 +817,10 @@ owning the long creates.
 
 ## Phases
 
+The controller slice (see [Prototype](#prototype)) covers part of phases 1 to 3: the engine in the deploy path,
+`#Record`, `#read`, `#delete`, `#Component` with nested records, health, `#Wait`, observation cadence, placements
+and the generator. The rest of each phase is listed there as not built.
+
 1. **Engine.** `#apply` evaluated in the deploy step, `#RenderComponent`, `#Dispatch`, outputs, GC by the
    tracker, the shared package registry, `vela def test` for compositions.
 2. **Outside the cluster.** `#Record` as an external tracker entry, `context.records`, `#read`, `#delete`, the
@@ -832,8 +836,18 @@ owning the long creates.
 ## Open questions
 
 - Saved results: keyed by call path per generation, or by an explicit `#id` on the call?
-- What `#RenderComponent` returns for traits on inner components, and whether traits on the outer component reach
-  them (KEP-2.35 attaches traits by schema, which may answer it).
+- Patch traits on a composition, and which of its objects they reach. One answer is `#Output`/`#Outputs`, naming
+  the inner parts' objects that stand as the composition's `output` and `outputs`, so patch traits and object-based
+  health work as they do for any component; KEP-2.35 attaches traits by schema, which may answer it too. That
+  clashes with this KEP's `outputs`, the values a composition passes on (`#Component.outputs`, `#read.outputs`), so
+  the names are settled first (for example, `exports` for the values).
+- Patch traits are refused at render, not at admission: the Application webhook does not know which components are
+  compositions. Should it?
+- Health for a composition's traits is not computed. From the trait's own status rules, as for any component?
+- A parent unsettled only because an inner part is held re-runs its own `#apply` at the recheck; only the part
+  waits. Should the parent wait with it?
+- A hold can end later than its wait, never sooner: the deploy step re-runs at the workflow's own step backoff.
+  Should the controller's requeue for a hold reach the workflow, or is the later end acceptable?
 - Which identity runs `#delete` once the Application is being deleted and its operator identity may be going too.
 
 ## Alternatives
