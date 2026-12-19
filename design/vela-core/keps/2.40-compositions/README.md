@@ -456,9 +456,9 @@ drops a record that still needs `#delete`. `#delete` and `#read` find the record
   that covers observations and outputs as well as records, since they sit in the same entry.
 - **Gone is removed.** `#Remove` treats 404 as removed, so a `#delete` retried after the object went, or one that
   finds it deleted by hand, succeeds.
-- **Credentials come from the Application's namespace.** Generated components and sources read their credential
-  Config from `context.appNamespace`, wherever a topology places the component, so a placement never reaches
-  another namespace's Configs.
+- **Credentials come from the Application's namespace.** `vela/http` resolves a call's credential Config in
+  `context.appNamespace`, wherever a topology places the component, so a placement never reaches another
+  namespace's Configs.
 
 An entry, as the root tracker holds it:
 
@@ -488,6 +488,7 @@ spec:
     children: [{name: user, type: dbaas-user}]          # creation order, for reverse removal
     objects: []                    # what a plain inner part dispatched
     deleteFailingSince: null       # set while #delete keeps failing
+    corrections: ["2026-12-19T20:31:08Z"]               # drift corrections within the window
     hold:                          # set while a conflict holds the run
       inputHash: 9f2c41d0a1b2c3d4
       backoff: 4m0s
@@ -495,18 +496,77 @@ spec:
       conflicts: [{path: repo, cluster: east, holder: local, kind: github-repository, at: https://api.github.com/repos/acme/shop}]
 ```
 
-Two Application conditions come from compositions: `CompositionConflict` (`True` while a placement is held, naming
-both placements and the object; `False`, reason `PlacementsAgree`, once they agree) and `CompositionOrphaned`
-(`True`, reason `DeleteTimedOut`, naming what a timed-out `#delete` left behind).
+Three Application conditions come from compositions: `CompositionConflict` (`True` while a placement is held,
+naming both placements and the object; `False`, reason `PlacementsAgree`, once they agree), `CompositionDrift`
+(`True`, reason `CorrectionsExceeded`, while a fight with another writer stops correction) and
+`CompositionOrphaned` (`True`, reason `DeleteTimedOut`, naming what a timed-out `#delete` left behind).
+
+### Credentials and auth
+
+A call names its credentials and `vela/http` applies them, so the secret never enters CUE:
+
+```cue
+#ReposGet: {
+	client: #Client
+	http.#Do & {$params: {
+		method: "GET"
+		url:    "\(client.base)/repos/..."
+		request: auth: config: client.credentials   // a Config's name; always in context.appNamespace
+	}}
+}
+```
+
+The provider reads the Config from the Application's namespace (never another), takes the scheme from the Config's
+template, adds what the scheme needs and sends. Nothing it read is returned, so the secret is never in the CUE value,
+a record, the ResourceTracker or a log, and a generated composition reads no secret at all.
+
+| Scheme (ConfigTemplate) | The Config holds | The provider |
+|---|---|---|
+| `http-bearer` | `token` | `Authorization: Bearer <token>` |
+| `http-basic` | `username`, `password` | `Authorization: Basic ...` |
+| `oauth2-client-credentials` | `tokenURL`, `clientID`, `clientSecret`, `scopes` | the client-credentials grant; the token cached per Config until shortly before it expires |
+| `aws-sigv4` | `region`, `service`, `accessKeyID`, `secretAccessKey`, optional `sessionToken` and `roleARN` | signs every request (Signature V4), assuming `roleARN` first where set |
+| `gcp-service-account` | a service account key | a signed JWT exchanged for an access token, cached until shortly before it expires |
+
+- **A ConfigTemplate per scheme**, in KEP-2.34's shape, so a Config says what it is and VelaUX draws its form.
+  Generated components still take `credentials: string`, the Config's name.
+- **After the guard.** The guarded client checks the URL first; a redirect to another host drops the auth, and a
+  signed request is not re-signed for a redirect.
+- **Sources too.** A SourceDefinition's calls resolve credentials the same way.
+- **Lands in two repos.** pkg's `vela/http` request params gain `auth`; kubevela's guarded wrapper resolves the
+  Config, mints, signs and caches, since it has the client and the Application's namespace.
 
 ### Drift
 
-`#read` observes and reports which parameters the live object no longer matches, in `context.observed.drift` and
-the component's status; `#apply` corrects them on its next run. A settled composition's `#apply` runs again only
-when its inputs change, so drift alone is reported, not corrected, until the drift policy below lets a component
-ask for correction. `#Diff` compares only what the parameters set, recursing into objects, so fields the server fills in
-(defaults, timestamps, URLs) never read as drift. Lists compare whole. A per-component policy chooses between
-reporting drift and correcting it, and can make a component observe-only or never-delete.
+`#read` observes which parameters the live object no longer matches and reports them in `context.observed.drift`
+and the component's status. `#Diff` compares only what the parameters set, recursing into objects, so fields the
+server fills in (defaults, timestamps, URLs) never read as drift. Lists compare whole, and create-only fields are
+never compared, so never corrected.
+
+**Drift is corrected by default.** A read that finds drift marks the entry unsettled, as a read that finds the
+object gone does, so `#apply` runs at the next reconcile and puts the parameters back through `#update`. A
+component opts out with the `drift` policy:
+
+```yaml
+policies:
+- name: hands-off
+  type: drift
+  properties:
+    components: [repo]
+    mode: report          # correct (the default) or report
+    maxCorrections: 10    # overrides composition-settings for these components
+    window: 1h
+```
+
+**A fight with another writer is held.** When something else keeps changing the object (a person in the API's own
+UI, another tool), correcting at every read would flip it back and forth for ever. The engine counts each
+placement's corrections; after `maxCorrections` within `window` it stops correcting, reports drift only, and sets
+`CompositionDrift` (`True`, reason `CorrectionsExceeded`, naming the component, the cluster and the fields). A
+change to the component's inputs clears the count and the hold. The defaults, 5 corrections within 1h, come from
+`composition-settings` (`drift: {maxCorrections: 5, window: 1h}`) and the policy overrides them per component.
+Drift is found at the read interval, so with the 5m default a fight is held within about half an hour.
+
+The same policy can later make a component observe-only or never-delete.
 
 ### Creates that may repeat
 
@@ -534,7 +594,7 @@ package:
   path: github/repos                 # the import path
   tags: [repos]                      # every operation tagged repos, beyond those the resources use
 auth:
-  value: "Bearer {token}"            # {token} is read from the Config named by the credentials parameter
+  scheme: http-bearer                # the credentials parameter names a Config of this template
 headers:
   Accept: application/vnd.github+json
 resources:
@@ -610,7 +670,7 @@ package repos
 A Package cannot import another package (each is built on its own, so `import "vela/http"` fails with
 `builtin package "vela/http" undefined`), but a call is matched by its `#provider` name, so each function names
 the http provider itself. Request bodies are checked against the document's schema when the CUE compiles, before
-anything is sent. Credentials stay out: the caller builds the `#Client` from a Config.
+anything is sent. Credentials stay out: `#Client` carries a Config's name, and `vela/http` resolves it.
 
 Split by tag. The whole of GitHub's description generates into one Package of 1,307 functions and 1.4 MB, close to
 etcd's 1.5 MiB object limit, so a Package per tag is required, not a nicety.
@@ -618,7 +678,7 @@ etcd's 1.5 MiB object limit, so a Package per tag is required, not a nicety.
 ### The components
 
 ```cue
-_client: repos.#Client & {header: Authorization: "Bearer \(_cred.$returns.config["token"])"}
+_client: repos.#Client & {credentials: parameter.credentials}
 _id: [for i in _recorded {i}, _lookup][0]          // the record once it exists, the name before
 
 #apply: composition.#Resource & {
@@ -673,7 +733,7 @@ template: {
 	storage: {storageTTL: "1m", onStaleFailure: "use-stale"}
 	parameter: {credentials: string, id: string}
 	_cacheBy: {cluster: context.cluster, "appLabels[team]": *context.appLabels["team"] | ""}
-	_cred: velaconfig.#Read & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
+	_client: v1.#Client & {credentials: parameter.credentials}
 	_get:  v1.#GetDatabase & {client: _client, path: id: parameter.id}
 	errs: [if _get.status != 200 {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"}]
 	output: {if _get.response.host != _|_ {host: _get.response.host}, ...}
@@ -682,8 +742,8 @@ template: {
 
 - **Typed.** `schema` comes from the response, or from the projection's types, so `$(source.db.hots)` fails at
   admission.
-- **Only the source compiler's packages.** A source reads its credential with `vela/velaconfig`'s `#Read`; the
-  source compiler leaves `vela/config` out on purpose.
+- **No secret in the source.** `vela/http` resolves the Config the call names, as for components. A source that
+  reads a Config itself uses `vela/velaconfig`'s `#Read`; the source compiler leaves `vela/config` out on purpose.
 - **Keyed by who asked.** Credentials are read from `context.appNamespace`, so that is always in the key: two teams'
   `db` Configs never share an entry. `cacheBy` adds more, and the generator refuses a field the cache-key rules do
   not allow, with the error admission would give.
@@ -739,7 +799,8 @@ Unit and envtest only: a trait on a composition that settles over several reconc
 compositions, and a real API.
 
 Not built in the slice: `#RenderComponent`, `#Dispatch`, `#Delete`, `#Orphan`, `#Keep`, `#Adopt`, `#WriteSecret`,
-`context.previous.outputs`, record redaction and spill, saved results, `vela plan`, the drift policy, the
+`context.previous.outputs`, record redaction and spill, saved results, `vela plan`, drift correction and its
+`drift` policy, credentials resolved by `vela/http` and its auth schemes, the
 declarative `components:` form, the `composition` source surface, `failed` for components that are not
 compositions, and health for a composition's traits.
 
@@ -755,7 +816,7 @@ compositions, and health for a composition's traits.
 - **Other bodies.** Stripe takes `application/x-www-form-urlencoded`; Swagger 2.0 documents need converting first
   (kin-openapi has `openapi2conv`).
 - **Clashing names in `--suggest`.** GitHub has hooks under organisations and under repositories; the first wins.
-- **The ConfigTemplate** for the credentials, in KEP-2.34's shape.
+- **The scheme's ConfigTemplate** named in `auth.scheme`, checked to exist at generation.
 - **Regeneration.** A newer document emits a new Package version and new DefinitionRevisions; KEP-2.27's
   compatibility check flags breaking changes before they ship, and a crate (KEP-2.32) ships the Package and its
   components together.
@@ -801,8 +862,9 @@ And of its own:
 
 - **Bounds.** Timeouts and size limits on every call (the guarded HTTP client), and a shared rate limiter per
   endpoint or Config.
-- **Sensitive values.** CUE does not carry sensitivity through expressions: a string built from a password is a
-  plain string. Values read from a Config's sensitive keys are marked at the boundary, and admission refuses a
+- **Sensitive values.** With credentials resolved by `vela/http`, a generated composition never holds a secret;
+  this is for hand-written ones that read a Config themselves. CUE does not carry sensitivity through expressions:
+  a string built from a password is a plain string. Values read from a Config's sensitive keys are marked at the boundary, and admission refuses a
   composition that lets a marked value reach `#Record`, `outputs` or a dispatched object other than through
   `#WriteSecret`.
 - **Credentials never rendered.** The ResourceTracker records every dispatched object in full.
@@ -818,7 +880,8 @@ And of its own:
 | connection details | `outputs`, `#WriteSecret`, Configs through KEP-2.34 |
 | declarative only | waits and calls beside the dispatch |
 | one control plane, one cluster | `#Dispatch` to any joined cluster |
-| Terraform runs once per apply | continuous reconcile, drift through `#read` |
+| Terraform runs once per apply | continuous reconcile: drift found by `#read`, corrected by `#apply`, held when another writer fights it |
+| provider credentials (`ProviderConfig`) | a Config per auth scheme, resolved by `vela/http`: bearer, basic, OAuth2, SigV4, GCP |
 | providers written in Go | a Package and components generated from OpenAPI |
 
 The gap is managed cloud resources: Crossplane's providers are its moat. Compositions compose the clouds' own
@@ -834,12 +897,14 @@ and the generator. The rest of each phase is listed there as not built.
 1. **Engine.** `#apply` evaluated in the deploy step, `#RenderComponent`, `#Dispatch`, outputs, GC by the
    tracker, the shared package registry, `vela def test` for compositions.
 2. **Outside the cluster.** `#Record` as an external tracker entry, `context.records`, `#read`, `#delete`, the
-   verbs, `#WriteSecret`, saved results per generation.
+   verbs, `#WriteSecret`, saved results per generation, drift correction with its hold, credentials resolved
+   by `vela/http` for every scheme.
 3. **Layers and generation.** `#Component` with nested records and reverse-order removal, health and `#Wait`;
    observations with their cadence; the `composition` source surface; `vela def gen-openapi` from the prototype
    (Package per tag, components over `#Resource`, status rules, sources), async polling, conditional reads,
    ConfigTemplate generation, tests from examples. Then the declarative `components:` form.
-4. **Change control.** `vela plan`, plan pinning, drift policy, `moved` mappings for renamed inner components,
+4. **Change control.** `vela plan`, plan pinning, the `drift` policy's observe-only and never-delete modes,
+   `moved` mappings for renamed inner components,
    bulk adopt.
 5. **VelaUX.** Inner components and records in the resource tree with links out, the plan diff, approval.
 
@@ -859,6 +924,11 @@ and the generator. The rest of each phase is listed there as not built.
 - A hold can end later than its wait, never sooner: the deploy step re-runs at the workflow's own step backoff.
   Should the controller's requeue for a hold reach the workflow, or is the later end acceptable?
 - Which identity runs `#delete` once the Application is being deleted and its operator identity may be going too.
+- Whether an `aws-sigv4` or `gcp-service-account` Config with no key may use the controller's own cloud identity
+  (IRSA, EKS pod identity, GKE workload identity), and who may: every such call would act as the controller's
+  role.
+- Whether the token cache for `oauth2-client-credentials` and `gcp-service-account` is per controller replica or
+  shared, given a sharded controller.
 
 ## Alternatives
 
