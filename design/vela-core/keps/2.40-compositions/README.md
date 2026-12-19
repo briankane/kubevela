@@ -357,7 +357,9 @@ It follows the explicit form once the engine is proven.
 - Override policies do not reach a composition's inner components; the composition owns them.
 - Nesting has a depth limit and a cycle check at admission.
 - Inner components are named from keys, never list indexes, so reordering a list replaces nothing. Their names
-  in the ResourceTracker, `status.services` and VelaUX's tree are `<component>/<inner>`.
+  in the ResourceTracker, `status.services` and VelaUX's tree are `<component>/<inner>`. Each part has its own
+  `status.services` entry, with its health, its status message and its outputs as `details`, beside the
+  composition's own entry under the component's name; a part's entry goes with its component.
 
 ### `CompositionCompiler`
 
