@@ -326,7 +326,10 @@ template: {
   the controller renders it as a component named `<component>-<inner>`, so what it renders has a valid name, and
   dispatches it into the root ResourceTracker, so no revision's garbage collection drops it while the composition
   stays settled. Its inputs are hashed as a composition's are; unchanged, it is health-checked, not dispatched
-  again, and an object it stops rendering is deleted.
+  again, and an object it stops rendering is deleted. It passes values on as an Application component does:
+  `#Component`'s `outputs: [{name, valueFrom}]`, each `valueFrom` a path into its live objects (`output.status.x`,
+  `outputs.<resource>.y`), looked up as the deploy step looks up a component's outputs. A part whose output is
+  not there yet has not settled, so a reader waits as it would for a composition's outputs.
 - **A composition** has its `#apply` run under this one, its records kept under `<component>/<inner>`; its
   `context.records` holds only its own.
 - **Order comes from outputs.** `hook` reads `repo.outputs`, so it waits until `repo` has settled. Nothing else
