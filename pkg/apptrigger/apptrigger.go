@@ -1,0 +1,234 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package apptrigger turns an Application's spec.triggers into triggers for
+// kube-trigger's engine, under the rules an Application's triggers keep: a
+// resource watch stays in the Application's namespace, on the hub, on a kind
+// the settings allow, and the only action is KubeVela's own.
+package apptrigger
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/kubevela/kube-trigger/pkg/engine"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation/field"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+)
+
+// OwnerKind is the engine owner kind for an Application.
+const OwnerKind = "Application"
+
+// ActionRestartWorkflow runs the Application's workflow again.
+const ActionRestartWorkflow = "restart-workflow"
+
+// DefaultDebounce is a resource trigger's debounce when it sets none, so a
+// rollout's burst of updates restarts the workflow once.
+const DefaultDebounce = 10 * time.Second
+
+// Settings say what an Application's triggers may watch.
+type Settings struct {
+	// Kinds a resource-watcher may name.
+	Kinds []schema.GroupVersionKind
+}
+
+// DefaultSettings allow Secrets and ConfigMaps, the objects an Application
+// most often reads and wants to roll on.
+func DefaultSettings() Settings {
+	return Settings{Kinds: []schema.GroupVersionKind{
+		{Version: "v1", Kind: "Secret"},
+		{Version: "v1", Kind: "ConfigMap"},
+	}}
+}
+
+func (s Settings) allows(apiVersion, kind string) bool {
+	gv, err := schema.ParseGroupVersion(apiVersion)
+	if err != nil {
+		return false
+	}
+	return slices.Contains(s.Kinds, gv.WithKind(kind))
+}
+
+func (s Settings) kindList() string {
+	names := make([]string, 0, len(s.Kinds))
+	for _, k := range s.Kinds {
+		names = append(names, strings.TrimPrefix(k.GroupVersion().String()+"/"+k.Kind, "/"))
+	}
+	return strings.Join(names, ", ")
+}
+
+// Owner is app as the engine knows it.
+func Owner(app *v1beta1.Application) engine.Owner {
+	return OwnerFor(types.NamespacedName{Namespace: app.Namespace, Name: app.Name}, app.UID)
+}
+
+// OwnerFor is the engine owner for an Application by key.
+func OwnerFor(key types.NamespacedName, uid types.UID) engine.Owner {
+	return engine.Owner{Kind: OwnerKind, Namespace: key.Namespace, Name: key.Name, UID: uid}
+}
+
+// Built is an Application's triggers as the engine runs them, and the ones
+// refused, by their index in spec.triggers.
+type Built struct {
+	Triggers []engine.Trigger
+	Refused  map[int]*field.Error
+}
+
+// Errors lists the refusals in spec order.
+func (b Built) Errors() field.ErrorList {
+	var errs field.ErrorList
+	for i := 0; len(errs) < len(b.Refused); i++ {
+		if e, ok := b.Refused[i]; ok {
+			errs = append(errs, e)
+		}
+	}
+	return errs
+}
+
+// Build turns app's triggers into the engine's, refusing each one that breaks
+// a rule; the rest are built. A suspended trigger is checked and left out.
+// newAction makes the action for an action type.
+func Build(app *v1beta1.Application, s Settings, newAction func(typ string) engine.Action) Built {
+	b := Built{Refused: map[int]*field.Error{}}
+	seen := map[string]bool{}
+	for i, at := range app.Spec.Triggers {
+		path := field.NewPath("spec", "triggers").Index(i)
+		if seen[at.Name] {
+			b.Refused[i] = field.Duplicate(path.Child("name"), at.Name)
+			continue
+		}
+		seen[at.Name] = true
+		t, err := build(app, at, s, newAction, path)
+		if err != nil {
+			b.Refused[i] = err
+			continue
+		}
+		if !at.Suspend {
+			b.Triggers = append(b.Triggers, t)
+		}
+	}
+	return b
+}
+
+func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
+	newAction func(string) engine.Action, path *field.Path) (engine.Trigger, *field.Error) {
+	src, err := engine.ParseSource(at.Source.Type, at.Source.Properties)
+	if err != nil {
+		return engine.Trigger{}, field.Invalid(path.Child("source"), at.Source.Type, err.Error())
+	}
+	if r := src.Resource; r != nil {
+		props := path.Child("source", "properties")
+		if !s.allows(r.APIVersion, r.Kind) {
+			return engine.Trigger{}, field.Invalid(props.Child("kind"), r.APIVersion+"/"+r.Kind,
+				"a trigger may watch "+s.kindList()+" only")
+		}
+		if r.Namespace != "" && r.Namespace != app.Namespace {
+			return engine.Trigger{}, field.Invalid(props.Child("namespace"), r.Namespace,
+				"a trigger watches the Application's own namespace only")
+		}
+		if len(r.Clusters) > 0 {
+			return engine.Trigger{}, field.Forbidden(props.Child("clusters"), "a trigger watches the hub only")
+		}
+		r.Namespace = app.Namespace
+	}
+	if at.Action.Type != ActionRestartWorkflow {
+		return engine.Trigger{}, field.NotSupported(path.Child("action", "type"), at.Action.Type, []string{ActionRestartWorkflow})
+	}
+	t := engine.Trigger{
+		Name:        at.Name,
+		Source:      src,
+		Filter:      at.Filter,
+		Action:      newAction(at.Action.Type),
+		Concurrency: engine.Concurrency(at.Concurrency),
+	}
+	switch {
+	case at.Debounce != nil:
+		t.Debounce = at.Debounce.Duration
+	case src.Resource != nil:
+		t.Debounce = DefaultDebounce
+	}
+	if err := engine.Check(t); err != nil {
+		return engine.Trigger{}, field.Invalid(path, at.Name, err.Error())
+	}
+	return t, nil
+}
+
+// Status merges what the engine knows with what Build refused, in spec order.
+func Status(app *v1beta1.Application, engineStatus []engine.TriggerStatus, refused map[int]*field.Error) []common.ApplicationTriggerStatus {
+	if len(app.Spec.Triggers) == 0 {
+		return nil
+	}
+	byName := map[string]engine.TriggerStatus{}
+	for _, st := range engineStatus {
+		byName[st.Name] = st
+	}
+	out := make([]common.ApplicationTriggerStatus, 0, len(app.Spec.Triggers))
+	for i, at := range app.Spec.Triggers {
+		st := common.ApplicationTriggerStatus{Name: at.Name, Suspended: at.Suspend}
+		if e, ok := refused[i]; ok {
+			st.Message = e.Error()
+		} else if es, ok := byName[at.Name]; ok {
+			st.LastFired = metaTime(es.LastFired)
+			st.LastResult = string(es.LastResult)
+			st.NextFire = metaTime(es.NextFire)
+			st.Message = es.LastError
+			if es.Waiting != "" {
+				st.Message = es.Waiting
+			}
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+func metaTime(t *time.Time) *metav1.Time {
+	if t == nil {
+		return nil
+	}
+	m := metav1.NewTime(t.Truncate(time.Second))
+	return &m
+}
+
+// RestartWorkflow schedules a restart of the owning Application's workflow,
+// the way the app.oam.dev/restart-workflow annotation does, by setting
+// status.workflowRestartScheduledAt to now. It leaves metadata alone, so a
+// GitOps tool sees no drift and a restart annotation the user set stays; a
+// recurring one keeps its own schedule.
+type RestartWorkflow struct {
+	Client client.Client
+}
+
+// Run writes the schedule, refused if the Application was deleted and made again.
+func (a RestartWorkflow) Run(ctx context.Context, ev engine.Event) error {
+	patch, err := json.Marshal(map[string]interface{}{
+		"metadata": map[string]interface{}{"uid": ev.Owner.UID},
+		"status":   map[string]interface{}{"workflowRestartScheduledAt": metav1.Now().Rfc3339Copy()},
+	})
+	if err != nil {
+		return err
+	}
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: ev.Owner.Namespace, Name: ev.Owner.Name}}
+	return a.Client.Status().Patch(ctx, app, client.RawPatch(types.MergePatchType, patch))
+}

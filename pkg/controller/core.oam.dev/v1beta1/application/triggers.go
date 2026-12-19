@@ -1,0 +1,150 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"time"
+
+	"github.com/kubevela/kube-trigger/pkg/engine"
+	"k8s.io/apimachinery/pkg/api/equality"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/dynamic"
+	"k8s.io/klog/v2"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
+)
+
+// statusFlushInterval batches the status writes the engine asks for, so a
+// trigger firing often writes an Application's status at most this often.
+const statusFlushInterval = time.Second
+
+// appTriggers runs Applications' spec.triggers in kube-trigger's engine,
+// which shares one watch per kind across every Application this controller
+// reconciles. Under sharding each shard runs its own Applications' triggers.
+type appTriggers struct {
+	engine   *engine.Engine
+	settings apptrigger.Settings
+	cli      client.Client
+
+	mu      sync.Mutex
+	pending map[types.NamespacedName]bool
+}
+
+func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
+	cli, err := dynamic.NewForConfig(mgr.GetConfig())
+	if err != nil {
+		return nil, err
+	}
+	mapper := mgr.GetRESTMapper()
+	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), pending: map[types.NamespacedName]bool{}}
+	t.engine, err = engine.New(engine.Options{
+		Clients:  func(context.Context, string) (dynamic.Interface, meta.RESTMapper, error) { return cli, mapper, nil },
+		OnChange: t.markPending,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := mgr.Add(t.engine); err != nil {
+		return nil, err
+	}
+	return t, mgr.Add(t)
+}
+
+func (t *appTriggers) newAction(string) engine.Action {
+	return apptrigger.RestartWorkflow{Client: t.cli}
+}
+
+// sync hands app's triggers to the engine and sets their status on app. A
+// changed status is also queued for the status writer, since not every
+// reconcile writes status.
+func (t *appTriggers) sync(app *v1beta1.Application) {
+	b := apptrigger.Build(app, t.settings, t.newAction)
+	owner := apptrigger.Owner(app)
+	if err := t.engine.Sync(owner, b.Triggers); err != nil {
+		klog.Errorf("cannot run the triggers of Application %s/%s: %v", app.Namespace, app.Name, err)
+	}
+	status := apptrigger.Status(app, t.engine.Status(owner), b.Refused)
+	if !equality.Semantic.DeepEqual(app.Status.Triggers, status) {
+		app.Status.Triggers = status
+		t.markPending(owner)
+	}
+}
+
+func (t *appTriggers) remove(key types.NamespacedName) {
+	t.engine.Remove(apptrigger.OwnerFor(key, ""))
+}
+
+func (t *appTriggers) markPending(o engine.Owner) {
+	if o.Kind != apptrigger.OwnerKind {
+		return
+	}
+	t.mu.Lock()
+	t.pending[types.NamespacedName{Namespace: o.Namespace, Name: o.Name}] = true
+	t.mu.Unlock()
+}
+
+// Start writes the status of each Application whose triggers changed, until
+// ctx ends. It is a controller-runtime Runnable.
+func (t *appTriggers) Start(ctx context.Context) error {
+	tick := time.NewTicker(statusFlushInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+			t.mu.Lock()
+			keys := t.pending
+			t.pending = map[types.NamespacedName]bool{}
+			t.mu.Unlock()
+			for key := range keys {
+				if err := t.writeStatus(ctx, key); err != nil {
+					klog.Errorf("cannot write the trigger status of Application %s: %v", key, err)
+				}
+			}
+		}
+	}
+}
+
+// NeedLeaderElection writes status on the leader only, beside the engine.
+func (t *appTriggers) NeedLeaderElection() bool { return true }
+
+// writeStatus patches status.triggers alone, leaving the rest of the status
+// to the reconcile.
+func (t *appTriggers) writeStatus(ctx context.Context, key types.NamespacedName) error {
+	app := &v1beta1.Application{}
+	if err := t.cli.Get(ctx, key, app); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	b := apptrigger.Build(app, t.settings, t.newAction)
+	status := apptrigger.Status(app, t.engine.Status(apptrigger.Owner(app)), b.Refused)
+	if equality.Semantic.DeepEqual(app.Status.Triggers, status) {
+		return nil
+	}
+	patch, err := json.Marshal(map[string]interface{}{"status": map[string]interface{}{"triggers": status}})
+	if err != nil {
+		return err
+	}
+	return t.cli.Status().Patch(ctx, app, client.RawPatch(types.MergePatchType, patch))
+}

@@ -180,6 +180,11 @@ const (
 	// RequireCelExpressionOptIn is turned off. See there for why.
 	EnableCelExpressions featuregate.Feature = "EnableCelExpressions"
 
+	// EnableApplicationTriggers runs an Application's spec.triggers: a change to an object in its
+	// namespace, or a schedule, restarts its workflow. One watch per kind is shared by every
+	// Application.
+	EnableApplicationTriggers featuregate.Feature = "EnableApplicationTriggers"
+
 	// RequireCelExpressionOptIn keeps expressions to Applications that ask for
 	// them by annotation, so enabling the feature is not itself a fleet-wide
 	// change.
@@ -251,6 +256,7 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	EnableAddonComponent:                          {Default: false, PreRelease: featuregate.Alpha},
 	EnableSourceAutoUpdate:                        {Default: false, PreRelease: featuregate.Alpha},
 	EnableCelExpressions:                          {Default: false, PreRelease: featuregate.Alpha},
+	EnableApplicationTriggers:                     {Default: false, PreRelease: featuregate.Alpha},
 	RequireCelExpressionOptIn:                     {Default: true, PreRelease: featuregate.Alpha},
 	EnableDefinitionInheritance:                   {Default: false, PreRelease: featuregate.Alpha},
 	EnableCrateComponent:                          {Default: false, PreRelease: featuregate.Alpha},

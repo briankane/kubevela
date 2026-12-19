@@ -27,6 +27,7 @@ import (
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 
+	"github.com/kubevela/kube-trigger/pkg/engine"
 	"github.com/kubevela/pkg/controller/sharding"
 	"github.com/kubevela/pkg/util/singleton"
 	authv1 "k8s.io/api/authorization/v1"
@@ -47,6 +48,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
@@ -1130,7 +1132,24 @@ func (h *ValidatingHandler) validateContent(ctx context.Context, app, oldApp *v1
 	appliesToErrs, appliesToWarnings := h.ValidateTraitAppliesTo(ctx, app, oldApp)
 	errs = append(errs, appliesToErrs...)
 	warnings = append(warnings, appliesToWarnings...)
+	triggerErrs, triggerWarnings := ValidateTriggers(app)
+	errs = append(errs, triggerErrs...)
+	warnings = append(warnings, triggerWarnings...)
 	return errs, warnings
+}
+
+// ValidateTriggers refuses a trigger the controller would not run, so it does not sit in the spec
+// waiting to fail. With EnableApplicationTriggers off, triggers are admitted with a warning that
+// nothing runs them.
+func ValidateTriggers(app *v1beta1.Application) (field.ErrorList, []string) {
+	if len(app.Spec.Triggers) == 0 {
+		return nil, nil
+	}
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTriggers) {
+		return nil, []string{"spec.triggers: the EnableApplicationTriggers feature gate is off, so no trigger runs"}
+	}
+	b := apptrigger.Build(app, apptrigger.DefaultSettings(), func(string) engine.Action { return engine.ActionFunc(nil) })
+	return b.Errors(), nil
 }
 
 // validateRendering renders the Application's components.

@@ -118,6 +118,8 @@ type Reconciler struct {
 	// ownWrites holds, per existing Application, the resourceVersion of the last copy a reconcile
 	// finished with, its own status write included. Nil turns the read-your-writes check off.
 	ownWrites *sync.Map
+	// triggers runs spec.triggers; nil when EnableApplicationTriggers is off.
+	triggers *appTriggers
 }
 
 type options struct {
@@ -155,6 +157,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			if r.ownWrites != nil {
 				r.ownWrites.Delete(req.NamespacedName)
 			}
+			if r.triggers != nil {
+				r.triggers.remove(req.NamespacedName)
+			}
 		}
 		return r.result(client.IgnoreNotFound(err)).ret()
 	}
@@ -189,7 +194,19 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		// Another controller owns it now; the series this one exported for it would otherwise
 		// stay until this controller restarts.
 		deleteApplicationMetrics(app.Name, app.Namespace)
+		if r.triggers != nil {
+			r.triggers.remove(req.NamespacedName)
+		}
 		return ctrl.Result{}, nil
+	}
+	// Triggers run while the Application exists and this controller owns it; a terminating one
+	// has no workflow left to restart.
+	if r.triggers != nil {
+		if app.GetDeletionTimestamp() == nil {
+			r.triggers.sync(app)
+		} else {
+			r.triggers.remove(req.NamespacedName)
+		}
 	}
 
 	timeReporter := timeReconcile(app)
@@ -1605,6 +1622,8 @@ func applicationUpdateNeedsReconcile(e ctrlEvent.UpdateEvent) bool {
 	// once the resources is added, the managed fields will also be changed
 	newApp.Status.AppliedResources = old.Status.AppliedResources
 	newApp.Status.Services = old.Status.Services
+	// status.triggers is written by the trigger engine, from what the Application already says
+	newApp.Status.Triggers = old.Status.Triggers
 	// the resource version will be changed if the object is changed
 	// ignore this change and let reflect.DeepEqual to compare the rest of the object
 	newApp.ResourceVersion = old.ResourceVersion
@@ -1639,6 +1658,13 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		APIReader: mgr.GetAPIReader(),
 		options:   parseOptions(args),
 		ownWrites: &sync.Map{},
+	}
+	if feature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTriggers) {
+		t, err := newAppTriggers(mgr)
+		if err != nil {
+			return err
+		}
+		reconciler.triggers = t
 	}
 	return reconciler.SetupWithManager(mgr)
 }
