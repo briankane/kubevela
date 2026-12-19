@@ -146,14 +146,14 @@ func WorkloadPackages() []cuexruntime.Package {
 }
 
 // CompositionPackages are what a composition's #apply, #read and #delete may
-// import: vela/composition, the guarded vela/http, vela/config for
-// credentials, and the pure packages. External packages (generated API
+// import: vela/composition, the guarded vela/http, vela/config's #ReadConfig
+// for credentials, and the pure packages. External packages (generated API
 // Packages) are loaded beside them.
 func CompositionPackages() []cuexruntime.Package {
 	return []cuexruntime.Package{
 		composition.Package,
 		guardedhttp.Package,
-		config.Package,
+		compositionConfigPackage,
 		kuberead.DefaultPackage,
 		base64.Package,
 		cueext.Package,

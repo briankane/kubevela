@@ -48,3 +48,15 @@ d: composition.#Diff & {$params: {desired: {a: 1}, live: {a: 2}}}`
 		require.NoError(t, v.Err(), name)
 	}
 }
+
+// A generated component reads its credential with vela/config's #ReadConfig.
+func TestCompositionCompilerReadsConfigs(t *testing.T) {
+	previous := cuex.EnableExternalPackageForDefaultCompiler
+	cuex.EnableExternalPackageForDefaultCompiler = false
+	t.Cleanup(func() { cuex.EnableExternalPackageForDefaultCompiler = previous })
+	v, err := velacuex.CompositionCompiler.Get().CompileStringWithOptions(context.Background(), `import "vela/config"
+c: config.#ReadConfig & {$params: {name: "gh", namespace: "team-a"}}
+token: c.$returns.config.token`, cuex.DisableResolveProviderFunctions{})
+	require.NoError(t, err)
+	require.NoError(t, v.Err())
+}

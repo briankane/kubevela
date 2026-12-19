@@ -44,6 +44,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/composition"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -131,6 +132,7 @@ func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfil
 	}
 	engine := *runs.engine
 	engine.Plain = &plainParts{h: h, appParser: appParser, af: af}
+	ctx = velaconfig.WithConsumerNamespace(ctx, h.app.Namespace)
 	r, err := engine.Reconcile(ctx, comp.Name, comp.Type, props, composition.Placement{Cluster: cluster, Namespace: namespace})
 	if err != nil {
 		return nil, err
@@ -260,7 +262,7 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 	runs := h.compositions()
 	engine := *runs.engine
 	engine.Plain = &plainParts{h: h}
-	res, err := engine.Prune(ctx, keep)
+	res, err := engine.Prune(velaconfig.WithConsumerNamespace(ctx, h.app.Namespace), keep)
 	if err != nil {
 		return nil, err
 	}
