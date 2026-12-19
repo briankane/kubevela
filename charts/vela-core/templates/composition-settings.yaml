@@ -1,0 +1,12 @@
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata:
+  name: composition-settings
+  namespace: {{ .Release.Namespace }}
+spec:
+  scope: namespace
+  sensitive: false
+  alias: Composition settings
+  description: Namespaces, besides vela-system, whose composition definitions the controller honours.
+  template: |
+{{ .Files.Get "config-templates/composition-settings.cue" | indent 4 }}

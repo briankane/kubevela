@@ -27,11 +27,15 @@ import (
 
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -311,9 +315,47 @@ func orphanedMessage(orphaned []composition.Orphaned) string {
 
 var errNotHonoured = errors.New("composition definitions are honoured only from vela-system")
 
+// CompositionSettingsName names the Config, in vela-system,
+// whose allowedNamespaces lists the further namespaces composition
+// definitions are honoured from, and the ConfigTemplate it is made from.
+const CompositionSettingsName = "composition-settings"
+
+// compositionNamespaceAllowed is whether composition definitions in ns are
+// honoured: vela-system always, any other namespace only when the
+// composition-settings Config lists it.
+func compositionNamespaceAllowed(ctx context.Context, cli client.Client, ns string) (bool, error) {
+	if ns == oam.SystemDefinitionNamespace {
+		return true, nil
+	}
+	cfg := &configv1alpha1.Config{}
+	err := cli.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: CompositionSettingsName}, cfg)
+	if kerrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if cfg.Spec.Properties == nil {
+		return false, nil
+	}
+	var props struct {
+		AllowedNamespaces []string `json:"allowedNamespaces"`
+	}
+	if err := json.Unmarshal(cfg.Spec.Properties.Raw, &props); err != nil {
+		return false, fmt.Errorf("Config %s/%s: %w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
+	}
+	for _, allowed := range props.AllowedNamespaces {
+		if allowed == ns {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // compositionDefinitions finds the ComponentDefinitions compositions name,
 // as an Application's components are found: its own namespace first, then
-// vela-system. A composition is honoured only from vela-system.
+// vela-system. A composition is honoured only from vela-system, or a
+// namespace the composition-settings Config allows.
 type compositionDefinitions struct {
 	h     *AppHandler
 	mu    sync.Mutex
@@ -337,8 +379,15 @@ func (d *compositionDefinitions) Get(ctx context.Context, typ string) (*composit
 		def.Revision = fmt.Sprintf("%s/%d", cd.UID, cd.Generation)
 		def.Composition = cd.Spec.Type == v1beta1.ComponentTypeComposition
 	}
-	if def.Composition && def.Namespace != oam.SystemDefinitionNamespace {
-		return nil, fmt.Errorf("ComponentDefinition %s/%s: %w", def.Namespace, def.Name, errNotHonoured)
+	if def.Composition {
+		ok, err := compositionNamespaceAllowed(ctx, d.h.Client, def.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("ComponentDefinition %s/%s: %w, or a namespace the Config %s/%s lists in allowedNamespaces",
+				def.Namespace, def.Name, errNotHonoured, oam.SystemDefinitionNamespace, CompositionSettingsName)
+		}
 	}
 	d.cache[typ] = def
 	return def, nil
