@@ -22,7 +22,8 @@ import (
 )
 
 // ApplicationTrigger runs an action when its source fires: a change to an
-// object in the Application's namespace, or a schedule.
+// object in the Application's namespace, a schedule, or the Application's own
+// phase changing.
 type ApplicationTrigger struct {
 	// Name is unique in the Application.
 	Name   string                   `json:"name"`
@@ -42,16 +43,21 @@ type ApplicationTrigger struct {
 	// +optional
 	// +kubebuilder:validation:Enum=Allow;Forbid
 	Concurrency string `json:"concurrency,omitempty"`
+	// Cooldown drops an event that comes less than this long after the
+	// trigger last fired. Defaults to 10m for rollback.
+	// +optional
+	Cooldown *metav1.Duration `json:"cooldown,omitempty"`
 	// Suspend stops the trigger firing without removing it.
 	// +optional
 	Suspend bool `json:"suspend,omitempty"`
 }
 
 // ApplicationTriggerSource is what fires a trigger: resource-watcher, with
-// apiVersion, kind, name, matchingLabels and events, or cronjob, with
-// schedule and timeZone.
+// apiVersion, kind, name, matchingLabels and events; cronjob, with schedule
+// and timeZone; or application, with phases, the Application's phases to fire
+// on when it moves into them (empty is every phase).
 type ApplicationTriggerSource struct {
-	// +kubebuilder:validation:Enum=resource-watcher;cronjob
+	// +kubebuilder:validation:Enum=resource-watcher;cronjob;application
 	Type string `json:"type"`
 	// +kubebuilder:pruning:PreserveUnknownFields
 	Properties *runtime.RawExtension `json:"properties,omitempty"`
@@ -59,11 +65,18 @@ type ApplicationTriggerSource struct {
 
 // ApplicationTriggerAction is what a trigger does.
 type ApplicationTriggerAction struct {
-	// Type is restart-workflow, which runs the Application's workflow again
-	// on its current revision, or update-revision, which sets
-	// app.oam.dev/publishVersion and so makes a new revision.
-	// +kubebuilder:validation:Enum=restart-workflow;update-revision
+	// Type is what is done to the Application's workflow, as vela workflow
+	// does it: restart-workflow runs it again on the current revision;
+	// update-revision sets app.oam.dev/publishVersion, making a new revision;
+	// suspend, resume and terminate act on a running workflow; restart-step
+	// runs one step again, and the steps after it; rollback goes back to the
+	// last revision that succeeded.
+	// +kubebuilder:validation:Enum=restart-workflow;update-revision;suspend;resume;terminate;restart-step;rollback
 	Type string `json:"type"`
+	// Step is the step resume, suspend or restart-step acts on; restart-step
+	// needs one. Unset, resume and suspend act on the whole workflow.
+	// +optional
+	Step string `json:"step,omitempty"`
 	// Version is the publishVersion update-revision sets, and may read the
 	// event with $( ), such as $(context.data.data.release). Unset, an
 	// integer publishVersion goes up by one. When it renders to the current

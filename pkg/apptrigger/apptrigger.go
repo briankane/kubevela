@@ -23,6 +23,7 @@ package apptrigger
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -48,7 +49,20 @@ const (
 	ActionRestartWorkflow = "restart-workflow"
 	// ActionUpdateRevision sets app.oam.dev/publishVersion, which makes a new revision.
 	ActionUpdateRevision = "update-revision"
+	// ActionSuspend suspends a running workflow, or one of its steps.
+	ActionSuspend = "suspend"
+	// ActionResume resumes a suspended workflow, or one suspended step.
+	ActionResume = "resume"
+	// ActionTerminate stops a running workflow until the next revision.
+	ActionTerminate = "terminate"
+	// ActionRestartStep runs one step again, and the steps that follow it.
+	ActionRestartStep = "restart-step"
+	// ActionRollback goes back to the last revision that succeeded.
+	ActionRollback = "rollback"
 )
+
+var actionTypes = []string{ActionRestartWorkflow, ActionUpdateRevision, ActionSuspend, ActionResume,
+	ActionTerminate, ActionRestartStep, ActionRollback}
 
 // NewAction makes the action a trigger runs.
 type NewAction func(v1beta1.ApplicationTriggerAction) (engine.Action, error)
@@ -143,7 +157,13 @@ func Build(app *v1beta1.Application, s Settings, newAction NewAction) Built {
 
 func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 	newAction NewAction, path *field.Path) (engine.Trigger, *field.Error) {
-	src, err := engine.ParseSource(at.Source.Type, at.Source.Properties)
+	var src engine.Source
+	var err error
+	if at.Source.Type == SourceTypeApplication {
+		src.Owner, err = parseApplicationSource(at.Source.Properties)
+	} else {
+		src, err = engine.ParseSource(at.Source.Type, at.Source.Properties)
+	}
 	if err != nil {
 		return engine.Trigger{}, field.Invalid(path.Child("source"), at.Source.Type, err.Error())
 	}
@@ -182,6 +202,20 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 	case src.Resource != nil:
 		t.Debounce = DefaultDebounce
 	}
+	if at.Cooldown != nil {
+		t.Cooldown = at.Cooldown.Duration
+	}
+	if at.Action.Type == ActionRollback {
+		switch t.Concurrency {
+		case engine.ConcurrencyAllow:
+			return engine.Trigger{}, field.Invalid(path.Child("concurrency"), at.Concurrency, "rollback runs one at a time: use Forbid")
+		default:
+			t.Concurrency = engine.ConcurrencyForbid
+		}
+		if at.Cooldown == nil {
+			t.Cooldown = DefaultRollbackCooldown
+		}
+	}
 	if err := engine.Check(t); err != nil {
 		return engine.Trigger{}, field.Invalid(path, at.Name, err.Error())
 	}
@@ -189,10 +223,30 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 }
 
 func checkAction(app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, path *field.Path) *field.Error {
+	if !slices.Contains(actionTypes, a.Type) {
+		return field.NotSupported(path.Child("type"), a.Type, actionTypes)
+	}
+	if a.Version != "" && a.Type != ActionUpdateRevision {
+		return field.Invalid(path.Child("version"), a.Version, "only update-revision takes a version")
+	}
 	switch a.Type {
-	case ActionRestartWorkflow:
-		if a.Version != "" {
-			return field.Invalid(path.Child("version"), a.Version, "only update-revision takes a version")
+	case ActionSuspend, ActionResume, ActionRestartStep:
+		if a.Step == "" && a.Type == ActionRestartStep {
+			return field.Required(path.Child("step"), "restart-step needs a step")
+		}
+		if a.Step != "" && !workflowHasStep(app, a.Step) {
+			return field.Invalid(path.Child("step"), a.Step, fmt.Sprintf("the workflow has no step %q", a.Step))
+		}
+		return nil
+	}
+	if a.Step != "" {
+		return field.Invalid(path.Child("step"), a.Step, a.Type+" takes no step")
+	}
+	switch a.Type {
+	case ActionRollback:
+		if _, ok := app.Annotations[oam.AnnotationPublishVersion]; !ok {
+			return field.Invalid(path.Child("type"), a.Type,
+				"rollback returns to an earlier publishVersion: set app.oam.dev/publishVersion first")
 		}
 	case ActionUpdateRevision:
 		if _, ok := app.Annotations[oam.AnnotationPublishVersion]; !ok {
@@ -202,8 +256,6 @@ func checkAction(app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, p
 		if _, err := newVersion(a.Version); err != nil {
 			return field.Invalid(path.Child("version"), a.Version, err.Error())
 		}
-	default:
-		return field.NotSupported(path.Child("type"), a.Type, []string{ActionRestartWorkflow, ActionUpdateRevision})
 	}
 	return nil
 }

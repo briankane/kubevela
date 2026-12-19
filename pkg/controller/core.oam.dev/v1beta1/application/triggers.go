@@ -35,6 +35,12 @@ import (
 	"github.com/oam-dev/kubevela/pkg/apptrigger"
 )
 
+// NewTriggerOperator makes the operator that runs triggers' workflow actions
+// (suspend, resume, terminate, restart-step, rollback). It is set by the
+// binary, since the operator, pkg/workflow/operation, imports this package.
+// Unset, those actions fail when they fire.
+var NewTriggerOperator func(client.Client) apptrigger.WorkflowOperator
+
 // statusFlushInterval batches the status writes the engine asks for, so a
 // trigger firing often writes an Application's status at most this often.
 const statusFlushInterval = time.Second
@@ -47,9 +53,13 @@ type appTriggers struct {
 	settings apptrigger.Settings
 	cli      client.Client
 	reader   client.Reader
+	operator apptrigger.WorkflowOperator
 
 	mu      sync.Mutex
 	pending map[types.NamespacedName]bool
+	// phases is the phase last emitted for each Application, so a reconcile
+	// that writes status twice emits a phase change once.
+	phases map[types.NamespacedName]string
 }
 
 func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
@@ -58,7 +68,11 @@ func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
 		return nil, err
 	}
 	mapper := mgr.GetRESTMapper()
-	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), reader: mgr.GetAPIReader(), pending: map[types.NamespacedName]bool{}}
+	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), reader: mgr.GetAPIReader(),
+		pending: map[types.NamespacedName]bool{}, phases: map[types.NamespacedName]string{}}
+	if NewTriggerOperator != nil {
+		t.operator = NewTriggerOperator(mgr.GetClient())
+	}
 	t.engine, err = engine.New(engine.Options{
 		Clients:  func(context.Context, string) (dynamic.Interface, meta.RESTMapper, error) { return cli, mapper, nil },
 		OnChange: t.markPending,
@@ -73,10 +87,30 @@ func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
 }
 
 func (t *appTriggers) newAction(a v1beta1.ApplicationTriggerAction) (engine.Action, error) {
-	if a.Type == apptrigger.ActionUpdateRevision {
+	switch a.Type {
+	case apptrigger.ActionUpdateRevision:
 		return apptrigger.NewUpdateRevision(t.reader, t.cli, a.Version)
+	case apptrigger.ActionRestartWorkflow:
+		return apptrigger.RestartWorkflow{Client: t.cli}, nil
 	}
-	return apptrigger.RestartWorkflow{Client: t.cli}, nil
+	return apptrigger.WorkflowAction{Reader: t.reader, Operator: t.operator, Action: a}, nil
+}
+
+// statusWritten hands the engine the Application's move from before's phase
+// to after's, for its application sources.
+func (t *appTriggers) statusWritten(before, after *v1beta1.Application) {
+	event, data, ok := apptrigger.PhaseChange(before, after)
+	if !ok {
+		return
+	}
+	key := types.NamespacedName{Namespace: after.Namespace, Name: after.Name}
+	t.mu.Lock()
+	seen := t.phases[key] == event
+	t.phases[key] = event
+	t.mu.Unlock()
+	if !seen {
+		t.engine.Emit(apptrigger.Owner(after), apptrigger.SourceTypeApplication, event, data)
+	}
 }
 
 // sync hands app's triggers to the engine and sets their status on app. A
@@ -97,6 +131,9 @@ func (t *appTriggers) sync(app *v1beta1.Application) {
 
 func (t *appTriggers) remove(key types.NamespacedName) {
 	t.engine.Remove(apptrigger.OwnerFor(key, ""))
+	t.mu.Lock()
+	delete(t.phases, key)
+	t.mu.Unlock()
 }
 
 func (t *appTriggers) markPending(o engine.Owner) {

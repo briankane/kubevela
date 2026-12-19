@@ -1151,7 +1151,8 @@ func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app
 	app.Status.Phase = phase
 	updateObservedGeneration(app)
 	syncReadyCondition(&app.Status, phase)
-	if oldApp, ok := originalAppFrom(ctx); ok && oldApp != nil {
+	oldApp, _ := originalAppFrom(ctx)
+	if oldApp != nil {
 		keepConditionTransitionTimes(&app.Status.ConditionedStatus, oldApp.Status.ConditionedStatus)
 		if equality.Semantic.DeepEqual(oldApp.Status, app.Status) {
 			return nil
@@ -1197,6 +1198,9 @@ func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app
 		*app = *live
 	}
 	statusWritten(ctx, app)
+	if r.triggers != nil {
+		r.triggers.statusWritten(oldApp, app)
+	}
 	if feature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationStatusMetrics) {
 		r.updateMetricsAndLog(ctx, app)
 	}

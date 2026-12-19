@@ -260,20 +260,34 @@ spec:
                         items:
                           description: |-
                             ApplicationTrigger runs an action when its source fires: a change to an
-                            object in the Application's namespace, or a schedule.
+                            object in the Application's namespace, a schedule, or the Application's own
+                            phase changing.
                           properties:
                             action:
                               description: ApplicationTriggerAction is what a trigger
                                 does.
                               properties:
+                                step:
+                                  description: |-
+                                    Step is the step resume, suspend or restart-step acts on; restart-step
+                                    needs one. Unset, resume and suspend act on the whole workflow.
+                                  type: string
                                 type:
                                   description: |-
-                                    Type is restart-workflow, which runs the Application's workflow again
-                                    on its current revision, or update-revision, which sets
-                                    app.oam.dev/publishVersion and so makes a new revision.
+                                    Type is what is done to the Application's workflow, as vela workflow
+                                    does it: restart-workflow runs it again on the current revision;
+                                    update-revision sets app.oam.dev/publishVersion, making a new revision;
+                                    suspend, resume and terminate act on a running workflow; restart-step
+                                    runs one step again, and the steps after it; rollback goes back to the
+                                    last revision that succeeded.
                                   enum:
                                   - restart-workflow
                                   - update-revision
+                                  - suspend
+                                  - resume
+                                  - terminate
+                                  - restart-step
+                                  - rollback
                                   type: string
                                 version:
                                   description: |-
@@ -293,6 +307,11 @@ spec:
                               - Allow
                               - Forbid
                               type: string
+                            cooldown:
+                              description: |-
+                                Cooldown drops an event that comes less than this long after the
+                                trigger last fired. Defaults to 10m for rollback.
+                              type: string
                             debounce:
                               description: |-
                                 Debounce fires once for a burst of changes to one object, after it has
@@ -310,8 +329,9 @@ spec:
                             source:
                               description: |-
                                 ApplicationTriggerSource is what fires a trigger: resource-watcher, with
-                                apiVersion, kind, name, matchingLabels and events, or cronjob, with
-                                schedule and timeZone.
+                                apiVersion, kind, name, matchingLabels and events; cronjob, with schedule
+                                and timeZone; or application, with phases, the Application's phases to fire
+                                on when it moves into them (empty is every phase).
                               properties:
                                 properties:
                                   type: object
@@ -320,6 +340,7 @@ spec:
                                   enum:
                                   - resource-watcher
                                   - cronjob
+                                  - application
                                   type: string
                               required:
                               - type
