@@ -382,9 +382,11 @@ dispatch does not.
 
 ### Records
 
-The identity the API returns is the only handle on the object. `#Record` stores it in the ResourceTracker as an
-external entry beside the Kubernetes objects, with a few saved fields, so `#delete` and `#read` find it through
-`context.records`. Rules:
+The identity the API returns is the only handle on the object. `#Record` stores it in the root ResourceTracker,
+in a `spec.compositions` list kept apart from the dispatched objects (which GC and state-keep would otherwise try to
+apply). One entry per composition path and cluster holds its records, outputs, observation, input hash and inner
+parts in creation order. The root tracker is released only when the Application is deleted, so an update's GC never
+drops a record that still needs `#delete`. `#delete` and `#read` find the records through `context.records`. Rules:
 
 - **Found through the record once it exists, by name only before.** A rename then updates in place instead of
   creating a second object under the new name.
