@@ -343,7 +343,9 @@ It follows the explicit form once the engine is proven.
 
 ### Placement and nesting
 
-- The outer component's topology sets `context.cluster`; `#Dispatch` may name another cluster.
+- A composition runs once per placement its topology resolves to, each run with its own `context.cluster` and its
+  own state, keyed by path and cluster. A composition that wants one external object whatever the placement names
+  it by cluster or by something placement-free. `#Dispatch` may name another cluster.
 - Override policies do not reach a composition's inner components; the composition owns them.
 - Nesting has a depth limit and a cycle check at admission.
 - Inner components are named from keys, never list indexes, so reordering a list replaces nothing. Their names
