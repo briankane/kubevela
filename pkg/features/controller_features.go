@@ -206,6 +206,11 @@ const (
 	// message. An addon's inline crates install either way: an admin installs the addon.
 	EnableCrateComponent featuregate.Feature = "EnableCrateComponent"
 
+	// EnableCompositions runs ComponentDefinitions of type composition: their
+	// #apply, #read and #delete are run by the composition engine, calling
+	// out to APIs as the controller. Off, admission refuses such a definition.
+	EnableCompositions featuregate.Feature = "EnableCompositions"
+
 	// AutoMigrateLegacyConfigs runs one adoption sweep when the controller starts:
 	// every legacy config template (config-template-* ConfigMap) and legacy config
 	// (velacore-config Secret) in the cluster is adopted into a ConfigTemplate or
@@ -254,6 +259,7 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	RequireCelExpressionOptIn:                     {Default: true, PreRelease: featuregate.Alpha},
 	EnableDefinitionInheritance:                   {Default: false, PreRelease: featuregate.Alpha},
 	EnableCrateComponent:                          {Default: false, PreRelease: featuregate.Alpha},
+	EnableCompositions:                            {Default: false, PreRelease: featuregate.Alpha},
 	AutoMigrateLegacyConfigs:                      {Default: false, PreRelease: featuregate.Alpha},
 }
 

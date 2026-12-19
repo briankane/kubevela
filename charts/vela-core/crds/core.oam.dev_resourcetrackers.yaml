@@ -60,6 +60,164 @@ spec:
               applicationGeneration:
                 format: int64
                 type: integer
+              compositions:
+                description: |-
+                  Compositions is what each composition run keeps between reconciles:
+                  one entry per composition path and cluster. Only the root tracker
+                  holds them, so an update's garbage collection never drops a record
+                  that still needs #delete.
+                items:
+                  description: |-
+                    CompositionEntry is one composition run's state: what it recorded outside
+                    the cluster, what it last observed, its outputs and its inner parts.
+                  properties:
+                    children:
+                      description: Children are the inner parts, in the order they
+                        were made.
+                      items:
+                        description: CompositionChild is an inner part a composition
+                          asked for.
+                        properties:
+                          name:
+                            type: string
+                          type:
+                            type: string
+                        required:
+                        - name
+                        - type
+                        type: object
+                      type: array
+                    cluster:
+                      description: Cluster is the placement the run is for.
+                      type: string
+                    definition:
+                      description: |-
+                        Definition is where Type was read from, namespace/name, so #delete
+                        runs the definition that made the entry.
+                      type: string
+                    deleteFailingSince:
+                      description: |-
+                        DeleteFailingSince is when #delete first failed, while it keeps
+                        failing.
+                      format: date-time
+                      type: string
+                    failed:
+                      type: boolean
+                    healthy:
+                      description: Healthy and Failed are what the status rules last
+                        said.
+                      type: boolean
+                    inputHash:
+                      description: 'InputHash is the hash of the inputs #apply last
+                        settled on.'
+                      type: string
+                    message:
+                      description: Message is the status rules' message, or why the
+                        run is waiting.
+                      type: string
+                    namespace:
+                      description: Namespace is the placement's namespace.
+                      type: string
+                    objects:
+                      description: Objects are what an inner plain component dispatched.
+                      items:
+                        description: ClusterObjectReference defines the object reference
+                          with cluster.
+                        properties:
+                          apiVersion:
+                            description: API version of the referent.
+                            type: string
+                          cluster:
+                            type: string
+                          creator:
+                            type: string
+                          fieldPath:
+                            description: |-
+                              If referring to a piece of an object instead of an entire object, this string
+                              should contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].
+                              For example, if the object reference is to a container within a pod, this would take on a value like:
+                              "spec.containers{name}" (where "name" refers to the name of the container that triggered
+                              the event) or if no container name is specified "spec.containers[2]" (container with
+                              index 2 in this pod). This syntax is chosen only to have some well-defined way of
+                              referencing a part of an object.
+                            type: string
+                          kind:
+                            description: |-
+                              Kind of the referent.
+                              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+                            type: string
+                          name:
+                            description: |-
+                              Name of the referent.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                          namespace:
+                            description: |-
+                              Namespace of the referent.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+                            type: string
+                          resourceVersion:
+                            description: |-
+                              Specific resourceVersion to which this reference is made, if any.
+                              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency
+                            type: string
+                          uid:
+                            description: |-
+                              UID of the referent.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids
+                            type: string
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      type: array
+                    observed:
+                      description: 'Observed is what #read last kept: observedAt,
+                        exists, drift, keep.'
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    outputs:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    path:
+                      description: |-
+                        Path names the run: the component's name, then each inner part's
+                        name, joined by "/".
+                      type: string
+                    properties:
+                      description: 'Properties are the inputs #apply last ran with,
+                        for #delete.'
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    records:
+                      description: 'Records are what #Record kept, in the order they
+                        were made.'
+                      items:
+                        description: CompositionRecord is one thing a composition
+                          made outside the cluster.
+                        properties:
+                          fields:
+                            type: object
+                            x-kubernetes-preserve-unknown-fields: true
+                          id:
+                            type: object
+                            x-kubernetes-preserve-unknown-fields: true
+                          kind:
+                            type: string
+                        required:
+                        - kind
+                        type: object
+                      type: array
+                    settled:
+                      description: 'Settled is whether #apply last ran to the end
+                        without waiting.'
+                      type: boolean
+                    type:
+                      description: Type is the ComponentDefinition the run used.
+                      type: string
+                  required:
+                  - path
+                  - type
+                  type: object
+                type: array
               compression:
                 description: ResourceTrackerCompression represents the compressed
                   components in ResourceTracker.

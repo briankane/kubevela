@@ -73,6 +73,11 @@ type ResourceTrackerSpec struct {
 	ApplicationGeneration int64                      `json:"applicationGeneration"`
 	ManagedResources      []ManagedResource          `json:"managedResources,omitempty"`
 	Compression           ResourceTrackerCompression `json:"compression,omitempty"`
+	// Compositions is what each composition run keeps between reconciles:
+	// one entry per composition path and cluster. Only the root tracker
+	// holds them, so an update's garbage collection never drops a record
+	// that still needs #delete.
+	Compositions []CompositionEntry `json:"compositions,omitempty"`
 
 	// UndecodedReason records why Compression could not be decoded on read, or is empty; see
 	// DecodeError. It is set only by UnmarshalJSON and never serialized (json:"-", so it is in
@@ -146,6 +151,64 @@ func (in *ResourceTrackerSpec) UnmarshalJSON(src []byte) error {
 
 	(*ResourceTrackerSpec)(tmp.Alias).DeepCopyInto(in)
 	return nil
+}
+
+// CompositionEntry is one composition run's state: what it recorded outside
+// the cluster, what it last observed, its outputs and its inner parts.
+type CompositionEntry struct {
+	// Path names the run: the component's name, then each inner part's
+	// name, joined by "/".
+	Path string `json:"path"`
+	// Cluster is the placement the run is for.
+	Cluster string `json:"cluster,omitempty"`
+	// Namespace is the placement's namespace.
+	Namespace string `json:"namespace,omitempty"`
+	// Type is the ComponentDefinition the run used.
+	Type string `json:"type"`
+	// Definition is where Type was read from, namespace/name, so #delete
+	// runs the definition that made the entry.
+	Definition string `json:"definition,omitempty"`
+	// InputHash is the hash of the inputs #apply last settled on.
+	InputHash string `json:"inputHash,omitempty"`
+	// Settled is whether #apply last ran to the end without waiting.
+	Settled bool `json:"settled,omitempty"`
+	// Healthy and Failed are what the status rules last said.
+	Healthy bool `json:"healthy,omitempty"`
+	Failed  bool `json:"failed,omitempty"`
+	// Message is the status rules' message, or why the run is waiting.
+	Message string `json:"message,omitempty"`
+	// Properties are the inputs #apply last ran with, for #delete.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Properties *runtime.RawExtension `json:"properties,omitempty"`
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Outputs *runtime.RawExtension `json:"outputs,omitempty"`
+	// Records are what #Record kept, in the order they were made.
+	Records []CompositionRecord `json:"records,omitempty"`
+	// Observed is what #read last kept: observedAt, exists, drift, keep.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Observed *runtime.RawExtension `json:"observed,omitempty"`
+	// Children are the inner parts, in the order they were made.
+	Children []CompositionChild `json:"children,omitempty"`
+	// Objects are what an inner plain component dispatched.
+	Objects []common.ClusterObjectReference `json:"objects,omitempty"`
+	// DeleteFailingSince is when #delete first failed, while it keeps
+	// failing.
+	DeleteFailingSince *metav1.Time `json:"deleteFailingSince,omitempty"`
+}
+
+// CompositionRecord is one thing a composition made outside the cluster.
+type CompositionRecord struct {
+	Kind string `json:"kind"`
+	// +kubebuilder:pruning:PreserveUnknownFields
+	ID *runtime.RawExtension `json:"id,omitempty"`
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Fields *runtime.RawExtension `json:"fields,omitempty"`
+}
+
+// CompositionChild is an inner part a composition asked for.
+type CompositionChild struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
 }
 
 // ManagedResource define the resource to be managed by ResourceTracker
