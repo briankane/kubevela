@@ -1,5 +1,5 @@
 import (
-	"vela/config"
+	"vela/velaconfig"
 	v1 "dbaas/v1"
 )
 
@@ -36,11 +36,11 @@ template: {
 		"appLabels[team]": *context.appLabels["team"] | ""
 	}
 
-	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
+	_cred: velaconfig.#Read & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
 	_client: v1.#Client & {
-		header: Authorization: "Bearer \(_cred.$returns.config["token"])"
-		if _cred.$returns.config.baseURL != _|_ {
-			base: _cred.$returns.config.baseURL
+		header: Authorization: "Bearer \(_cred.$returns.properties["token"])"
+		if _cred.$returns.properties.baseURL != _|_ {
+			base: _cred.$returns.properties.baseURL
 		}
 	}
 

@@ -28,10 +28,12 @@ import (
 	"time"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/parser"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition"
 )
 
@@ -285,6 +287,27 @@ func TestGeneratedSource(t *testing.T) {
 	require.Equal(t, map[string]any{"host": "db-7.db.example.com", "status": "available"}, got)
 	require.Equal(t, []string{"GET /databases/db-7"}, api.takeCalls())
 	require.NoError(t, v.Validate(cue.Concrete(true)))
+}
+
+// A source compiles against the source compiler, so it may import only what
+// that compiler carries, plus the Package generated beside it.
+func TestGeneratedSourceImportsOnlySourcePackages(t *testing.T) {
+	out, _ := generateDBaaS(t)
+	allowed := map[string]bool{"dbaas/v1": true}
+	for _, p := range velacuex.SourcePackages() {
+		allowed[p.GetPath()] = true
+	}
+	def := definition.Definition{}
+	cuex.EnableExternalPackageForDefaultCompiler = false
+	require.NoError(t, def.FromCUEString(string(out["dbaas-database-info"]), nil))
+	tpl, _, err := unstructured.NestedString(def.Object, "spec", "schematic", "cue", "template")
+	require.NoError(t, err)
+	f, err := parser.ParseFile("source.cue", tpl, parser.ImportsOnly)
+	require.NoError(t, err)
+	for _, spec := range f.Imports {
+		path := strings.Trim(spec.Path.Value, `"`)
+		require.True(t, allowed[path], "a source may not import %q", path)
+	}
 }
 
 func TestSourceRefusesContextTheRulesDoNot(t *testing.T) {

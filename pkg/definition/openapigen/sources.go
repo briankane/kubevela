@@ -55,7 +55,7 @@ func generateSource(doc *openapi3.T, cfg *Config, name string, src Source, rules
 	}
 	pkg := cfg.Package.cuePackage()
 	d := &sourceData{
-		Name: name, API: cfg.API, ImportPath: cfg.Package.Path, Pkg: pkg, Auth: authHeader(cfg),
+		Name: name, API: cfg.API, ImportPath: cfg.Package.Path, Pkg: pkg, Auth: authHeader(cfg, "properties"),
 		Get:       call(pkg, read, op, func(p string) string { return "parameter." + label(p) }, ""),
 		TTL:       src.TTL,
 		OnFailure: src.OnStaleFailure,
@@ -179,7 +179,7 @@ var sourceTemplate = template.Must(template.New("source").Funcs(template.FuncMap
 		return b.String()
 	},
 }).Parse(`import (
-	"vela/config"
+	"vela/velaconfig"
 	{{.Pkg}} {{quote .ImportPath}}
 )
 
@@ -212,11 +212,11 @@ template: {
 {{range .CacheBy}}		{{.Key}}: {{.Value}}
 {{end}}	}
 {{end}}
-	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
+	_cred: velaconfig.#Read & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
 	_client: {{.Pkg}}.#Client & {
 		header: {{.Auth.Key}}: {{.Auth.Value}}
-		if _cred.$returns.config.baseURL != _|_ {
-			base: _cred.$returns.config.baseURL
+		if _cred.$returns.properties.baseURL != _|_ {
+			base: _cred.$returns.properties.baseURL
 		}
 	}
 

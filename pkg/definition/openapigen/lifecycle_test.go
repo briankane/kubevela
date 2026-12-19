@@ -207,6 +207,34 @@ func configStub(baseURL string) cuexruntime.Package {
 	}))
 }
 
+// velaconfigStub is vela/velaconfig, answering #Read with the same values as
+// configStub, under properties.
+func velaconfigStub(baseURL string) cuexruntime.Package {
+	type readVars struct {
+		Name      string `json:"name"`
+		Namespace string `json:"namespace"`
+	}
+	type readResult struct {
+		Properties map[string]any `json:"properties"`
+	}
+	read := func(_ context.Context, in *providers.Params[readVars]) (*providers.Returns[readResult], error) {
+		if in.Params.Name != "db" || in.Params.Namespace != "team-a" {
+			return nil, fmt.Errorf("config %s/%s not found", in.Params.Namespace, in.Params.Name)
+		}
+		return &providers.Returns[readResult]{Returns: readResult{Properties: map[string]any{"token": "t0k", "baseURL": baseURL}}}, nil
+	}
+	return runtime.Must(cuexruntime.NewInternalPackage("velaconfig", `package velaconfig
+#Read: {
+	#do:       "read"
+	#provider: "velaconfig"
+	$params: {name: string, namespace?: string}
+	$returns: {properties: {...}, ...}
+}
+`, map[string]cuexruntime.ProviderFn{
+		"read": cuexruntime.GenericProviderFn[providers.Params[readVars], providers.Returns[readResult]](read),
+	}))
+}
+
 // lifecycle runs one of a generated definition's lifecycle functions the way
 // the engine would: parameter and context joined into the template, the
 // function selected, every call resolved.
@@ -259,7 +287,8 @@ func newLifecycle(t *testing.T, srv *httptest.Server) *lifecycle {
 }
 
 // newCompiler is a compiler with what a composition's lifecycle may import:
-// vela/http, vela/composition, a stub vela/config, and the generated Package.
+// vela/http, vela/composition, stubs of vela/config and vela/velaconfig, and
+// the generated Package.
 func newCompiler(t *testing.T, baseURL, path string, pkg []byte) *cuex.Compiler {
 	t.Helper()
 	return newCompilerWith(t, baseURL, path, pkg, composition.Package)
@@ -272,7 +301,7 @@ func newCompilerWith(t *testing.T, baseURL, path string, pkg []byte, comp cuexru
 		Spec:       v1alpha1.PackageSpec{Path: path, Templates: map[string]string{"pkg.cue": string(pkg)}},
 	})
 	require.NoError(t, err)
-	return cuex.NewCompilerWithInternalPackages(cuexhttp.Package, comp, configStub(baseURL), ext)
+	return cuex.NewCompilerWithInternalPackages(cuexhttp.Package, comp, configStub(baseURL), velaconfigStub(baseURL), ext)
 }
 
 func decode[T any](t *testing.T, v cue.Value, path string) T {

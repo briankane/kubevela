@@ -51,7 +51,7 @@ func Generate(doc *openapi3.T, cfg *Config) (map[string][]byte, error) {
 	if baseURL(doc, cfg) == "" {
 		return nil, fmt.Errorf("no baseURL in the config and no server in the document")
 	}
-	auth := authHeader(cfg)
+	auth := authHeader(cfg, "config")
 	out := map[string][]byte{}
 	for _, name := range sortedKeys(cfg.Resources) {
 		data, err := resourceData(doc, cfg, name, cfg.Resources[name])
@@ -361,14 +361,16 @@ var cueInterpolationSafe = regexp.MustCompile(`[\\"]`)
 var credentialKey = regexp.MustCompile(`\{([A-Za-z0-9_-]+)\}`)
 
 // authHeader is the credential header as a CUE field, its value read from
-// the Config through _cred.
-func authHeader(cfg *Config) kv {
+// the Config through _cred, whose returns hold the Config's values under
+// field: config for vela/config's #ReadConfig, properties for
+// vela/velaconfig's #Read.
+func authHeader(cfg *Config, field string) kv {
 	h := cfg.Auth.Header
 	if h == "" {
 		h = "Authorization"
 	}
 	value := credentialKey.ReplaceAllStringFunc(quote(cfg.Auth.Value), func(m string) string {
-		return `\(_cred.$returns.config[` + quote(m[1:len(m)-1]) + `])`
+		return `\(_cred.$returns.` + field + `[` + quote(m[1:len(m)-1]) + `])`
 	})
 	return kv{label(h), value}
 }
