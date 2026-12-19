@@ -147,3 +147,22 @@ func TestPackageFromTags(t *testing.T) {
 	require.NoError(t, v.Err())
 	t.Logf("%d functions, %d bytes, import compiled in %s", strings.Count(string(pkg), ": #Call & {"), len(pkg), time.Since(start))
 }
+
+// A resource's onDeleteFailure reaches #delete; without it, #delete holds.
+func TestOnDeleteFailureReachesDelete(t *testing.T) {
+	doc, err := LoadSpec("testdata/github/spec.json")
+	require.NoError(t, err)
+	cfg, err := LoadConfig("testdata/github/config.yaml")
+	require.NoError(t, err)
+	res := cfg.Resources["github-repository"]
+	res.OnDeleteFailure = &DeletePolicy{Timeout: "10m", OnTimeout: "orphan"}
+	cfg.Resources["github-repository"] = res
+	out, err := Generate(doc, cfg)
+	require.NoError(t, err)
+	require.Contains(t, string(out["github-repository"]), "timeout:   \"10m\"\n\t\tonTimeout: \"orphan\"")
+
+	res.OnDeleteFailure = &DeletePolicy{Timeout: "10m", OnTimeout: "keep"}
+	cfg.Resources["github-repository"] = res
+	_, err = Generate(doc, cfg)
+	require.ErrorContains(t, err, "onDeleteFailure.onTimeout must be orphan")
+}

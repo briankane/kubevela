@@ -111,6 +111,18 @@ type Resource struct {
 	Health *Health `json:"health,omitempty"`
 	// ReadInterval is how often #read runs once healthy, 5m by default.
 	ReadInterval string `json:"readInterval,omitempty"`
+	// OnDeleteFailure lets a failing #delete give up: left out, it holds
+	// the Application until it succeeds.
+	OnDeleteFailure *DeletePolicy `json:"onDeleteFailure,omitempty"`
+}
+
+// DeletePolicy is how long a failing #delete keeps the Application, and what
+// happens after.
+type DeletePolicy struct {
+	// Timeout is how long #delete may keep failing, such as 10m.
+	Timeout string `json:"timeout"`
+	// OnTimeout is orphan: the record is dropped and the object left behind.
+	OnTimeout string `json:"onTimeout"`
 }
 
 // LoadConfig reads a Config from a YAML or JSON file.

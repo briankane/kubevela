@@ -101,10 +101,14 @@ package composition
 }
 
 // #Remove deletes one object, only when it was recorded: something found by
-// name and never recorded is not this composition's to delete.
+// name and never recorded is not this composition's to delete. A failing
+// delete holds the Application; with timeout and onTimeout: "orphan" the
+// engine gives up after timeout, drops the record and leaves the object.
 #Remove: {
 	recorded: bool
 	#remove: _
+	timeout?:   string
+	onTimeout?: "orphan"
 
 	removed: {if recorded {#remove}}
 	errs: [

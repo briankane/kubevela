@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strings"
 	"text/template"
+	"time"
 
 	"cuelang.org/go/cue/format"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -108,6 +109,7 @@ type definitionData struct {
 	HealthField     string
 	Healthy, Failed string
 	ReadInterval    string
+	DeletePolicy    *DeletePolicy
 }
 
 type kv struct{ Key, Value string }
@@ -238,6 +240,15 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 		d.Healthy, d.Failed = cueList(h.Healthy), cueList(h.Failed)
 	}
 	d.ReadInterval = res.ReadInterval
+	if p := res.OnDeleteFailure; p != nil {
+		if _, err := time.ParseDuration(p.Timeout); err != nil {
+			return nil, fmt.Errorf("onDeleteFailure.timeout: %w", err)
+		}
+		if p.OnTimeout != "orphan" {
+			return nil, fmt.Errorf("onDeleteFailure.onTimeout must be orphan, not %q", p.OnTimeout)
+		}
+		d.DeletePolicy = p
+	}
 	d.Description = res.Description
 	if d.Description == "" {
 		d.Description = usage(readOp.Summary)
@@ -384,6 +395,7 @@ var definitionTemplate = template.Must(template.New("definition").Funcs(template
 		"composition.oam.dev/generated-from": {{quote .Source}}
 	}
 	attributes: {
+		type: "composition"
 		workload: type: "autodetects.core.oam.dev"
 		// Judged from what #read last kept, never by calling out.
 		status: {
@@ -482,6 +494,10 @@ template: {
 	#delete: composition.#Remove & {
 		recorded: len(_recorded) > 0
 		#remove:  {{.Remove}}
+{{- if .DeletePolicy}}
+		timeout:   {{quote .DeletePolicy.Timeout}}
+		onTimeout: {{quote .DeletePolicy.OnTimeout}}
+{{- end}}
 	}
 }
 `))

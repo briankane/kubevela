@@ -12,6 +12,7 @@ import (
 		"composition.oam.dev/generated-from": "DBaaS 1.0.0 (createUser, getUser, deleteUser)"
 	}
 	attributes: {
+		type: "composition"
 		workload: type: "autodetects.core.oam.dev"
 		// Judged from what #read last kept, never by calling out.
 		status: {

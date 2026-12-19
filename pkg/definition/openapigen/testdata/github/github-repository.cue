@@ -12,6 +12,7 @@ import (
 		"composition.oam.dev/generated-from": "GitHub v3 REST API 1.1.4 (repos/create-in-org, repos/get, repos/update, repos/delete)"
 	}
 	attributes: {
+		type: "composition"
 		workload: type: "autodetects.core.oam.dev"
 		// Judged from what #read last kept, never by calling out.
 		status: {
