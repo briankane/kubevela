@@ -362,6 +362,14 @@ It follows the explicit form once the engine is proven.
   `context.records`, so it deletes what only it made and leaves the shared objects for the last placement holding
   them. Objects named by cluster have distinct records, so each placement deletes its own; a placement whose every
   record is shared is dropped without running `#delete`.
+- Placements that record one object must agree on it. `#Resource` records where it read the object (`at`, the URL
+  its `#get` reads) and a hash of `desired`, and before it changes an object that is already there it asks the engine
+  (`#Claim`) whether another placement of the same part recorded the same kind at the same place wanting something
+  else. If one did, the placement that recorded it first keeps it (by when each first recorded it, then by cluster
+  name, so every reconcile agrees): the other neither changes nor records it, and is held unsettled with the
+  Application's `CompositionConflict` condition naming both placements and the object, until their inputs agree.
+  The comparison is `desired`, what the placement asks the object to be, not the component's input hash, which
+  differs per cluster by design. Placements that want the same thing share the object as before.
 - A `#read` that finds a recorded object gone (`exists: false`) leaves the run unsettled, so its next reconcile runs
   `#apply`, which makes the object again.
 - Override policies do not reach a composition's inner components; the composition owns them.
