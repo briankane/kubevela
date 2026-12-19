@@ -132,8 +132,10 @@ on every apply. The engine selects one function per run and resolves only that.
 
 ### When `#apply` runs
 
-- **On generation change only.** A settled composition is not re-run every reconcile; state-keep covers what it
-  dispatched, and `#read` covers what it recorded. A side effect therefore runs once per revision.
+- **On a change to its own inputs only.** A settled composition is not re-run every reconcile; state-keep covers
+  what it dispatched, and `#read` covers what it recorded. Its inputs are hashed per component and placement
+  (definition revision, properties, cluster, namespace), so editing one component never re-runs another's side
+  effects. A side effect therefore runs once per change to what it was given.
 - **Re-entered until it settles.** A `#Wait` that is not yet true, or a call that has not answered,
   leaves the component not ready, and the deploy step calls `#apply` again next reconcile, as it already does for
   health.
