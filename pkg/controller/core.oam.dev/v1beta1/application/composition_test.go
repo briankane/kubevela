@@ -525,6 +525,50 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(app.Status.GetCondition(ConditionCompositionConflict).Status).To(Equal(corev1.ConditionTrue))
 	})
 
+	It("clears the conflict when a new revision agrees with the placement that recorded first", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "rival-agrees"}
+		props := func(size string) *runtime.RawExtension {
+			return &runtime.RawExtension{Raw: []byte(fmt.Sprintf(`{"base":%q,"size":%q}`, srv.URL, size))}
+		}
+		comp := common.ApplicationComponent{Name: "ra", Type: "comp-res", Properties: props("s")}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, comp))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+
+		By("another placement that recorded it first, wanting the size it has now")
+		rt := &v1beta1.ResourceTracker{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fmt.Sprintf("%s-%s", key.Name, namespace)}, rt)).To(Succeed())
+		var entry v1beta1.CompositionEntry
+		for _, e := range rt.Spec.Compositions {
+			if e.Path == "ra" {
+				entry = e
+			}
+		}
+		other := *entry.DeepCopy()
+		other.Cluster = "west"
+		other.Records[0].RecordedAt = &metav1.Time{Time: entry.Records[0].RecordedAt.Add(-time.Hour)}
+		rt.Spec.Compositions = append(rt.Spec.Compositions, other)
+		Expect(k8sClient.Update(ctx, rt)).To(Succeed())
+
+		By("a revision that wants another size conflicts")
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		app.Spec.Components[0].Properties = props("m")
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool {
+			return a.Status.GetCondition(ConditionCompositionConflict).Status == corev1.ConditionTrue
+		})
+		Expect(app.Status.GetCondition(ConditionCompositionConflict).Status).To(Equal(corev1.ConditionTrue), "%+v", app.Status)
+
+		By("a revision that agrees again clears it")
+		app.Spec.Components[0].Properties = props("s")
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		cond := app.Status.GetCondition(ConditionCompositionConflict)
+		Expect(cond.Status).To(Equal(corev1.ConditionFalse), "%+v", app.Status.Conditions)
+		Expect(string(cond.Reason)).To(Equal("PlacementsAgree"))
+	})
+
 	It("keeps the placement and trait objects a new revision's deploy finds healthy", func() {
 		key := types.NamespacedName{Namespace: namespace, Name: "redeployed"}
 		comp := compositionComponent("r", "comp-thing", srv.URL)

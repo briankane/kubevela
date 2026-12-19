@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/composition"
 )
@@ -50,4 +51,10 @@ func TestCompositionConflictCondition(t *testing.T) {
 	runs.results["repo\x00east"] = &composition.Result{Settled: true}
 	recordConflicts(app, runs)
 	require.Equal(t, corev1.ConditionFalse, app.Status.GetCondition(ConditionCompositionConflict).Status)
+}
+
+// A conflict is about objects outside the revision, so a new revision's
+// workflow keeps the condition, and agreement then shows as False.
+func TestCompositionConflictIsKeptOnRestart(t *testing.T) {
+	require.True(t, keptOnRestart(condition.Condition{Type: ConditionCompositionConflict, Status: corev1.ConditionTrue}))
 }

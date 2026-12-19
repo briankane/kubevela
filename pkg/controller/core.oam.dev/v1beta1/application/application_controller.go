@@ -1447,10 +1447,11 @@ func (r *Reconciler) recordRedirectedTypes(app *v1beta1.Application, redirects [
 }
 
 // keptOnRestart reports whether a workflow restart keeps cond: the conditions
-// of rendering, which it does not redo, and Redirected and DefinitionsActive,
-// which the reconcile set before it.
+// of rendering, which it does not redo, Redirected and DefinitionsActive,
+// which the reconcile set before it, and CompositionConflict, which is about
+// objects outside the revision and goes False only once placements agree.
 func keptOnRestart(cond condition.Condition) bool {
-	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition {
+	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition || cond.Type == ConditionCompositionConflict {
 		return true
 	}
 	condType, err := common.ParseApplicationConditionType(string(cond.Type))
