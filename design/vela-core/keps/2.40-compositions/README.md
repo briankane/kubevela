@@ -662,9 +662,10 @@ component's parameter as a string; compiling the component against its Package r
 Who may use which Package, component and composition, and as whom calls run, belongs to the tenant and permissions
 work this release (KEP-2.36, KEP-2.37) and to KEP-2.25's restricted functions. Until they land, compositions run
 their calls as the controller, so only composition definitions in `vela-system` are honoured by default. A
-namespaced `composition-settings` ConfigTemplate, and its Config, lists further namespaces that may hold them
-(`allowedNamespaces`); a composition from anywhere else is refused at render, naming that Config. System settings
-are set this way, as data an admin can change and audit, not by controller flag. This KEP needs the following from
+`composition-settings` ConfigTemplate, and its Config in `vela-system`, lists further namespaces that may hold them
+(`allowedNamespaces`); a composition from anywhere else is refused at render, naming that Config. Only the Config in
+`vela-system` is read, so a namespace can never allow itself; tenant-level settings wait for KEP-2.36's Tenants.
+System settings are set this way, as data an admin can change and audit, not by controller flag. This KEP needs the following from
 them rather than designing its own:
 
 - **The gate at the call, not the import.** A call reaches a provider by its `#provider` name without importing
