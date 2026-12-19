@@ -79,7 +79,10 @@ own that only the deploy path uses, and admission and dry-run must compile it wi
 ```cue
 "postgres": {
 	type: "component"
-	attributes: workload: type: "autodetects.core.oam.dev"
+	attributes: {
+		type: "composition"
+		workload: type: "autodetects.core.oam.dev"
+	}
 }
 template: {
 	parameter: {size: *"small" | "large", cmdb: string}
@@ -100,9 +103,15 @@ template: {
 }
 ```
 
-A composition is a CUE ComponentDefinition whose template holds `#apply` instead of `output`. The schematic is
-recognised by that field; no new `Schematic` member is needed, though `schematic.composition` may be added to make
-it explicit (see [Open questions](#open-questions)).
+A composition is a CUE ComponentDefinition with `spec.type: composition` (`attributes: type` in CUE), whose
+template holds `#apply` instead of `output`. The type is explicit, never inferred: it selects the schema the
+admission webhook checks the template against. For `composition` that means `#apply` is required, `#read` and
+`#delete` have their shapes, and `output`/`outputs` are refused. A ComponentDefinition with `#apply`, `#read` or
+`#delete` and no composition type is refused, with a message naming `spec.type: composition` as the fix, so
+nothing becomes a composition by accident. No new `Schematic` member is needed.
+
+`spec.type` is a new CRD field. `helm upgrade` never updates a chart's `crds/`, so an upgrade applies them with
+`kubectl apply --server-side -f charts/vela-core/crds/`; without it the API server prunes the field on write.
 
 ### Lifecycle functions
 
@@ -688,7 +697,6 @@ owning the long creates.
 
 ## Open questions
 
-- An explicit `schematic.composition`, or recognise `#apply` in a CUE template?
 - Saved results: keyed by call path per generation, or by an explicit `#id` on the call?
 - How failure shows in a definition's status rules: the prototype adds `failed` beside `isHealth` in
   `healthPolicy`, which nothing reads today.
