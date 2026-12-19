@@ -358,8 +358,9 @@ A fourth compiler beside the three in `pkg/cue/cuex/compiler.go`, with `vela/com
 Admission, dry-run, `vela def render` and `vela mcp` compile compositions with calls disabled.
 
 Today a package must be registered with two compilers or it fails everywhere but the controller (`vela/helm`,
-`vela/registry` and `vela/velaconfig` have all hit this). A third makes that worse, so the first change is one
-registry every compiler and every tool is built from.
+`vela/registry` and `vela/velaconfig` have all hit this). A third makes that worse. One registry every compiler and
+every tool is built from is its own change; until it lands, `vela/composition` is registered with each compiler by
+hand, and a test fails if any compiler is missing it.
 
 ### CUE's scoping, and what it means for authors
 
