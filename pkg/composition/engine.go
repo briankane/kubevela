@@ -32,6 +32,7 @@ import (
 	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/multicluster"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -285,6 +286,9 @@ func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map
 
 func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, hash string, properties map[string]any, p Placement) (*nodeResult, error) {
 	fields := TemplateFields(def.Template)
+	if h := entry.Hold; h != nil && h.InputHash == hash && e.now().Before(h.Until.Time) {
+		return e.waitOutHold(entry), nil
+	}
 	out := &nodeResult{}
 	var children map[string]*nodeResult
 	// base is why the part is not done, from this reconcile's #apply.
@@ -314,6 +318,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			waiting = waiting || !r.results[c.Name].Settled
 			out.Conflicts = append(out.Conflicts, r.results[c.Name].Conflicts...)
 		}
+		e.hold(entry, hash, len(r.conflicts) > 0, out.Conflicts)
 		switch {
 		case len(r.conflicts) > 0:
 			entry.Settled = false
@@ -371,7 +376,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 
 	out.Settled = entry.Settled
 	healthy, failed, message, next := rollUp(entry, children, base)
-	if fields["#read"] && len(out.Errs) == 0 {
+	if fields["#read"] && len(out.Errs) == 0 && entry.Hold == nil {
 		h, f, m, n, err := e.observe(ctx, entry, def, properties, p)
 		if err != nil {
 			return nil, err
@@ -382,7 +387,10 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		}
 		next = soonest(next, n)
 	}
-	if !healthy || !entry.Settled {
+	switch {
+	case entry.Hold != nil:
+		next = e.untilHoldEnds(entry)
+	case !healthy || !entry.Settled:
 		next = soonest(next, e.recheck())
 	}
 	entry.Healthy, entry.Failed, entry.Message = healthy, failed, message
@@ -394,17 +402,57 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 	return out, nil
 }
 
+// hold holds entry for conflicts at inputs hash when held, and clears its
+// hold when not. The wait is the recheck when the hold is new or its inputs
+// changed, else twice the last wait, never past the part's read interval.
+func (e *Engine) hold(entry *v1beta1.CompositionEntry, hash string, held bool, conflicts []Conflict) {
+	if !held {
+		entry.Hold = nil
+		return
+	}
+	wait := e.recheck()
+	if h := entry.Hold; h != nil && h.InputHash == hash {
+		wait = min(2*h.Backoff.Duration, e.intervalOf(entry))
+	}
+	kept := make([]v1beta1.CompositionConflict, 0, len(conflicts))
+	for _, c := range conflicts {
+		kept = append(kept, v1beta1.CompositionConflict{Path: c.Path, Cluster: c.Cluster, Holder: c.Holder, Kind: c.Kind, At: c.At})
+	}
+	entry.Hold = &v1beta1.CompositionHold{InputHash: hash, Backoff: metav1.Duration{Duration: wait},
+		Until: metav1.NewTime(e.now().Add(wait)), Conflicts: kept}
+}
+
+// waitOutHold is a held part's result while its hold has not ended: what it
+// was held for, and to run again when the hold ends. Nothing is called.
+func (e *Engine) waitOutHold(entry *v1beta1.CompositionEntry) *nodeResult {
+	out := &nodeResult{Healthy: entry.Healthy, Failed: entry.Failed, Message: entry.Message, Next: e.untilHoldEnds(entry)}
+	for _, c := range entry.Hold.Conflicts {
+		out.Conflicts = append(out.Conflicts, Conflict{Path: c.Path, Cluster: c.Cluster, Holder: c.Holder, Kind: c.Kind, At: c.At})
+	}
+	return out
+}
+
+func (e *Engine) untilHoldEnds(entry *v1beta1.CompositionEntry) time.Duration {
+	return max(entry.Hold.Until.Sub(e.now()), time.Second)
+}
+
+// intervalOf is how often entry's #read runs once healthy: the interval it
+// kept, else the controller's.
+func (e *Engine) intervalOf(entry *v1beta1.CompositionEntry) time.Duration {
+	if s, ok := mapOf(entry.Observed)[intervalKey].(string); ok {
+		if d, err := time.ParseDuration(s); err == nil {
+			return max(d, MinReadInterval)
+		}
+	}
+	return e.readInterval()
+}
+
 // observe runs #read when it is due and judges health from what it kept:
 // due on the first reconcile, on every one while unhealthy, and on its
 // interval once healthy.
 func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, properties map[string]any, p Placement) (healthy, failed bool, message string, next time.Duration, err error) {
 	observed := mapOf(entry.Observed)
-	interval := e.readInterval()
-	if s, ok := observed[intervalKey].(string); ok {
-		if d, perr := time.ParseDuration(s); perr == nil {
-			interval = max(d, MinReadInterval)
-		}
-	}
+	interval := e.intervalOf(entry)
 	due := observed == nil || !entry.Healthy
 	if !due {
 		at, perr := time.Parse(time.RFC3339, fmt.Sprint(observed["observedAt"]))

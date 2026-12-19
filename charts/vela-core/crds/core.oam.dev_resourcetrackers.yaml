@@ -130,6 +130,54 @@ spec:
                       description: Healthy and Failed are what the status rules last
                         said.
                       type: boolean
+                    hold:
+                      description: |-
+                        Hold is set while the run is held by a conflict: #apply and #read
+                        wait for it to end, and each look that still conflicts doubles it.
+                      properties:
+                        backoff:
+                          description: Backoff is this hold's wait; Until is when
+                            it ends.
+                          type: string
+                        conflicts:
+                          description: Conflicts are what the run was held for, reported
+                            while it waits.
+                          items:
+                            description: |-
+                              CompositionConflict is a run held from changing an object another
+                              placement of the same part recorded first, with different inputs.
+                            properties:
+                              at:
+                                type: string
+                              cluster:
+                                type: string
+                              holder:
+                                type: string
+                              kind:
+                                description: 'Kind and At name the object: its record''s
+                                  kind and where it is read.'
+                                type: string
+                              path:
+                                description: Path and Cluster name the run held; Holder
+                                  the cluster keeping it.
+                                type: string
+                            required:
+                            - kind
+                            - path
+                            type: object
+                          type: array
+                        inputHash:
+                          description: 'InputHash is the inputs the hold is for: other
+                            inputs end it.'
+                          type: string
+                        until:
+                          format: date-time
+                          type: string
+                      required:
+                      - backoff
+                      - inputHash
+                      - until
+                      type: object
                     inputHash:
                       description: 'InputHash is the hash of the inputs #apply last
                         settled on.'

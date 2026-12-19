@@ -40,6 +40,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/oam/testutil"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 )
@@ -511,6 +512,17 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(cond.Message).To(ContainSubstring("west, which recorded it first"))
 		Expect(app.Status.Phase).NotTo(Equal(common.ApplicationRunning))
 		Expect(api.take()).NotTo(ContainElement("PUT r"))
+
+		By("held, it waits out its back-off rather than looking on every reconcile")
+		for i := 0; i < 3; i++ {
+			res, err := reconciler.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(res.RequeueAfter).To(BeNumerically(">", 0))
+			Expect(res.RequeueAfter).To(BeNumerically("<=", composition.DefaultRecheck))
+		}
+		Expect(api.take()).To(BeEmpty())
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		Expect(app.Status.GetCondition(ConditionCompositionConflict).Status).To(Equal(corev1.ConditionTrue))
 	})
 
 	It("keeps the placement and trait objects a new revision's deploy finds healthy", func() {

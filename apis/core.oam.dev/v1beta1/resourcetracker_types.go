@@ -199,6 +199,33 @@ type CompositionEntry struct {
 	// entry. Once that revision's workflow has finished, a root entry from
 	// an earlier one is a placement the topology no longer names.
 	AppRevision string `json:"appRevision,omitempty"`
+	// Hold is set while the run is held by a conflict: #apply and #read
+	// wait for it to end, and each look that still conflicts doubles it.
+	Hold *CompositionHold `json:"hold,omitempty"`
+}
+
+// CompositionHold is how long a run held by a conflict waits before it
+// looks again.
+type CompositionHold struct {
+	// InputHash is the inputs the hold is for: other inputs end it.
+	InputHash string `json:"inputHash"`
+	// Backoff is this hold's wait; Until is when it ends.
+	Backoff metav1.Duration `json:"backoff"`
+	Until   metav1.Time     `json:"until"`
+	// Conflicts are what the run was held for, reported while it waits.
+	Conflicts []CompositionConflict `json:"conflicts,omitempty"`
+}
+
+// CompositionConflict is a run held from changing an object another
+// placement of the same part recorded first, with different inputs.
+type CompositionConflict struct {
+	// Path and Cluster name the run held; Holder the cluster keeping it.
+	Path    string `json:"path"`
+	Cluster string `json:"cluster,omitempty"`
+	Holder  string `json:"holder,omitempty"`
+	// Kind and At name the object: its record's kind and where it is read.
+	Kind string `json:"kind"`
+	At   string `json:"at,omitempty"`
 }
 
 // CompositionRecord is one thing a composition made outside the cluster.
