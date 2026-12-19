@@ -59,7 +59,15 @@ type ApplicationTriggerSource struct {
 
 // ApplicationTriggerAction is what a trigger does.
 type ApplicationTriggerAction struct {
-	// Type is restart-workflow, which runs the Application's workflow again.
-	// +kubebuilder:validation:Enum=restart-workflow
+	// Type is restart-workflow, which runs the Application's workflow again
+	// on its current revision, or update-revision, which sets
+	// app.oam.dev/publishVersion and so makes a new revision.
+	// +kubebuilder:validation:Enum=restart-workflow;update-revision
 	Type string `json:"type"`
+	// Version is the publishVersion update-revision sets, and may read the
+	// event with $( ), such as $(context.data.data.release). Unset, an
+	// integer publishVersion goes up by one. When it renders to the current
+	// publishVersion, nothing is written.
+	// +optional
+	Version string `json:"version,omitempty"`
 }

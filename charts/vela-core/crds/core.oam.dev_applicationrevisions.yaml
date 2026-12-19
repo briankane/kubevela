@@ -267,10 +267,20 @@ spec:
                                 does.
                               properties:
                                 type:
-                                  description: Type is restart-workflow, which runs
-                                    the Application's workflow again.
+                                  description: |-
+                                    Type is restart-workflow, which runs the Application's workflow again
+                                    on its current revision, or update-revision, which sets
+                                    app.oam.dev/publishVersion and so makes a new revision.
                                   enum:
                                   - restart-workflow
+                                  - update-revision
+                                  type: string
+                                version:
+                                  description: |-
+                                    Version is the publishVersion update-revision sets, and may read the
+                                    event with $( ), such as $(context.data.data.release). Unset, an
+                                    integer publishVersion goes up by one. When it renders to the current
+                                    publishVersion, nothing is written.
                                   type: string
                               required:
                               - type

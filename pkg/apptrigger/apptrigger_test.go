@@ -46,7 +46,9 @@ func watch(name, props string) v1beta1.ApplicationTrigger {
 	}
 }
 
-func noop(string) engine.Action { return engine.ActionFunc(nil) }
+func noop(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
+	return engine.ActionFunc(nil), nil
+}
 
 func TestBuildPinsAWatchToTheApplication(t *testing.T) {
 	b := Build(app(watch("on-secret", `{"apiVersion":"v1","kind":"Secret","name":"db"}`)), DefaultSettings(), noop)
@@ -71,7 +73,7 @@ func TestBuildRefuses(t *testing.T) {
 			t := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
 			t.Action.Type = "patch-resource"
 			return t
-		}(), "restart-workflow"},
+		}(), "update-revision"},
 		"a bad schedule": {v1beta1.ApplicationTrigger{Name: "x", Action: v1beta1.ApplicationTriggerAction{Type: ActionRestartWorkflow},
 			Source: v1beta1.ApplicationTriggerSource{Type: engine.SourceTypeCron, Properties: &runtime.RawExtension{Raw: []byte(`{"schedule":"never"}`)}}}, "schedule"},
 		"a bad filter": {func() v1beta1.ApplicationTrigger {
@@ -137,4 +139,97 @@ func TestRestartWorkflowSchedulesARestartAndLeavesMetadata(t *testing.T) {
 	require.NotNil(t, got.Status.WorkflowRestartScheduledAt)
 	require.True(t, got.Status.WorkflowRestartScheduledAt.After(before))
 	require.Equal(t, "1h", got.Annotations["app.oam.dev/restart-workflow"], "the user's own restart schedule stays")
+}
+
+func pinned(version string, triggers ...v1beta1.ApplicationTrigger) *v1beta1.Application {
+	a := app(triggers...)
+	a.Annotations = map[string]string{"app.oam.dev/publishVersion": version}
+	return a
+}
+
+func updateRevision(version string) v1beta1.ApplicationTrigger {
+	t := watch("new-revision", `{"apiVersion":"v1","kind":"ConfigMap","name":"release"}`)
+	t.Action = v1beta1.ApplicationTriggerAction{Type: ActionUpdateRevision, Version: version}
+	return t
+}
+
+func TestBuildUpdateRevisionRules(t *testing.T) {
+	b := Build(pinned("41", updateRevision("")), DefaultSettings(), noop)
+	require.Empty(t, b.Refused)
+
+	b = Build(pinned("41", updateRevision("$(context.data.data.release)")), DefaultSettings(), noop)
+	require.Empty(t, b.Refused)
+
+	b = Build(app(updateRevision("")), DefaultSettings(), noop)
+	require.Contains(t, b.Errors().ToAggregate().Error(), "set app.oam.dev/publishVersion first")
+
+	b = Build(pinned("41", updateRevision("$(context.data.")), DefaultSettings(), noop)
+	require.Contains(t, b.Errors().ToAggregate().Error(), "spec.triggers[0].action.version")
+
+	restart := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
+	restart.Action.Version = "42"
+	b = Build(pinned("41", restart), DefaultSettings(), noop)
+	require.Contains(t, b.Errors().ToAggregate().Error(), "only update-revision takes a version")
+}
+
+func runUpdateRevision(t *testing.T, stored *v1beta1.Application, version string, ctx map[string]interface{}) (*v1beta1.Application, error) {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(stored).Build()
+	a, err := NewUpdateRevision(cli, cli, version)
+	require.NoError(t, err)
+	runErr := a.Run(context.Background(), engine.Event{Owner: Owner(stored), Context: ctx})
+	got := &v1beta1.Application{}
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(stored), got))
+	return got, runErr
+}
+
+func TestUpdateRevisionBumpsAnInteger(t *testing.T) {
+	got, err := runUpdateRevision(t, pinned("41"), "", nil)
+	require.NoError(t, err)
+	require.Equal(t, "42", got.Annotations["app.oam.dev/publishVersion"])
+}
+
+func TestUpdateRevisionRefusesToGuessANonInteger(t *testing.T) {
+	got, err := runUpdateRevision(t, pinned("v1.4"), "", nil)
+	require.ErrorContains(t, err, `"v1.4" is not an integer`)
+	require.Equal(t, "v1.4", got.Annotations["app.oam.dev/publishVersion"])
+}
+
+func TestUpdateRevisionReadsTheVersionFromTheEvent(t *testing.T) {
+	ev := map[string]interface{}{"data": map[string]interface{}{"data": map[string]interface{}{"release": "2026.12.19"}}}
+	got, err := runUpdateRevision(t, pinned("2026.12.18"), "$(context.data.data.release)", ev)
+	require.NoError(t, err)
+	require.Equal(t, "2026.12.19", got.Annotations["app.oam.dev/publishVersion"])
+
+	got, err = runUpdateRevision(t, pinned("2026.12.19"), "$(context.data.data.release)", ev)
+	require.NoError(t, err)
+	require.Equal(t, "2026.12.19", got.Annotations["app.oam.dev/publishVersion"], "the same version writes nothing")
+}
+
+func TestUpdateRevisionTakesALiteralAndAMixedVersion(t *testing.T) {
+	ev := map[string]interface{}{"data": map[string]interface{}{"data": map[string]interface{}{"build": "77"}}}
+	got, err := runUpdateRevision(t, pinned("1"), "release-$(context.data.data.build)", ev)
+	require.NoError(t, err)
+	require.Equal(t, "release-77", got.Annotations["app.oam.dev/publishVersion"])
+}
+
+func TestUpdateRevisionRefusesAnEmptyVersion(t *testing.T) {
+	ev := map[string]interface{}{"data": map[string]interface{}{"data": map[string]interface{}{"release": ""}}}
+	got, err := runUpdateRevision(t, pinned("41"), "$(context.data.data.release)", ev)
+	require.ErrorContains(t, err, "rendered empty")
+	require.Equal(t, "41", got.Annotations["app.oam.dev/publishVersion"])
+}
+
+func TestUpdateRevisionRefusesARecreatedApplication(t *testing.T) {
+	stored := pinned("41")
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(stored).Build()
+	a, err := NewUpdateRevision(cli, cli, "")
+	require.NoError(t, err)
+	owner := Owner(stored)
+	owner.UID = "an-earlier-one"
+	require.ErrorContains(t, a.Run(context.Background(), engine.Event{Owner: owner}), "made again")
 }

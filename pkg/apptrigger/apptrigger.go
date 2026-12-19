@@ -36,13 +36,22 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // OwnerKind is the engine owner kind for an Application.
 const OwnerKind = "Application"
 
-// ActionRestartWorkflow runs the Application's workflow again.
-const ActionRestartWorkflow = "restart-workflow"
+// Action types.
+const (
+	// ActionRestartWorkflow runs the Application's workflow again on its current revision.
+	ActionRestartWorkflow = "restart-workflow"
+	// ActionUpdateRevision sets app.oam.dev/publishVersion, which makes a new revision.
+	ActionUpdateRevision = "update-revision"
+)
+
+// NewAction makes the action a trigger runs.
+type NewAction func(v1beta1.ApplicationTriggerAction) (engine.Action, error)
 
 // DefaultDebounce is a resource trigger's debounce when it sets none, so a
 // rollout's burst of updates restarts the workflow once.
@@ -110,7 +119,7 @@ func (b Built) Errors() field.ErrorList {
 // Build turns app's triggers into the engine's, refusing each one that breaks
 // a rule; the rest are built. A suspended trigger is checked and left out.
 // newAction makes the action for an action type.
-func Build(app *v1beta1.Application, s Settings, newAction func(typ string) engine.Action) Built {
+func Build(app *v1beta1.Application, s Settings, newAction NewAction) Built {
 	b := Built{Refused: map[int]*field.Error{}}
 	seen := map[string]bool{}
 	for i, at := range app.Spec.Triggers {
@@ -133,7 +142,7 @@ func Build(app *v1beta1.Application, s Settings, newAction func(typ string) engi
 }
 
 func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
-	newAction func(string) engine.Action, path *field.Path) (engine.Trigger, *field.Error) {
+	newAction NewAction, path *field.Path) (engine.Trigger, *field.Error) {
 	src, err := engine.ParseSource(at.Source.Type, at.Source.Properties)
 	if err != nil {
 		return engine.Trigger{}, field.Invalid(path.Child("source"), at.Source.Type, err.Error())
@@ -153,14 +162,18 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 		}
 		r.Namespace = app.Namespace
 	}
-	if at.Action.Type != ActionRestartWorkflow {
-		return engine.Trigger{}, field.NotSupported(path.Child("action", "type"), at.Action.Type, []string{ActionRestartWorkflow})
+	if err := checkAction(app, at.Action, path.Child("action")); err != nil {
+		return engine.Trigger{}, err
+	}
+	act, err := newAction(at.Action)
+	if err != nil {
+		return engine.Trigger{}, field.Invalid(path.Child("action"), at.Action.Type, err.Error())
 	}
 	t := engine.Trigger{
 		Name:        at.Name,
 		Source:      src,
 		Filter:      at.Filter,
-		Action:      newAction(at.Action.Type),
+		Action:      act,
 		Concurrency: engine.Concurrency(at.Concurrency),
 	}
 	switch {
@@ -173,6 +186,26 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 		return engine.Trigger{}, field.Invalid(path, at.Name, err.Error())
 	}
 	return t, nil
+}
+
+func checkAction(app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, path *field.Path) *field.Error {
+	switch a.Type {
+	case ActionRestartWorkflow:
+		if a.Version != "" {
+			return field.Invalid(path.Child("version"), a.Version, "only update-revision takes a version")
+		}
+	case ActionUpdateRevision:
+		if _, ok := app.Annotations[oam.AnnotationPublishVersion]; !ok {
+			return field.Invalid(path.Child("type"), a.Type,
+				"update-revision changes app.oam.dev/publishVersion: set app.oam.dev/publishVersion first")
+		}
+		if _, err := newVersion(a.Version); err != nil {
+			return field.Invalid(path.Child("version"), a.Version, err.Error())
+		}
+	default:
+		return field.NotSupported(path.Child("type"), a.Type, []string{ActionRestartWorkflow, ActionUpdateRevision})
+	}
+	return nil
 }
 
 // Status merges what the engine knows with what Build refused, in spec order.

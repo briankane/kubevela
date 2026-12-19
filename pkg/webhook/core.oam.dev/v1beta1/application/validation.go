@@ -1148,7 +1148,9 @@ func ValidateTriggers(app *v1beta1.Application) (field.ErrorList, []string) {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTriggers) {
 		return nil, []string{"spec.triggers: the EnableApplicationTriggers feature gate is off, so no trigger runs"}
 	}
-	b := apptrigger.Build(app, apptrigger.DefaultSettings(), func(string) engine.Action { return engine.ActionFunc(nil) })
+	b := apptrigger.Build(app, apptrigger.DefaultSettings(), func(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
+		return engine.ActionFunc(nil), nil
+	})
 	return b.Errors(), nil
 }
 

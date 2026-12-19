@@ -46,6 +46,7 @@ type appTriggers struct {
 	engine   *engine.Engine
 	settings apptrigger.Settings
 	cli      client.Client
+	reader   client.Reader
 
 	mu      sync.Mutex
 	pending map[types.NamespacedName]bool
@@ -57,7 +58,7 @@ func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
 		return nil, err
 	}
 	mapper := mgr.GetRESTMapper()
-	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), pending: map[types.NamespacedName]bool{}}
+	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), reader: mgr.GetAPIReader(), pending: map[types.NamespacedName]bool{}}
 	t.engine, err = engine.New(engine.Options{
 		Clients:  func(context.Context, string) (dynamic.Interface, meta.RESTMapper, error) { return cli, mapper, nil },
 		OnChange: t.markPending,
@@ -71,8 +72,11 @@ func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
 	return t, mgr.Add(t)
 }
 
-func (t *appTriggers) newAction(string) engine.Action {
-	return apptrigger.RestartWorkflow{Client: t.cli}
+func (t *appTriggers) newAction(a v1beta1.ApplicationTriggerAction) (engine.Action, error) {
+	if a.Type == apptrigger.ActionUpdateRevision {
+		return apptrigger.NewUpdateRevision(t.reader, t.cli, a.Version)
+	}
+	return apptrigger.RestartWorkflow{Client: t.cli}, nil
 }
 
 // sync hands app's triggers to the engine and sets their status on app. A
