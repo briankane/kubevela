@@ -217,6 +217,15 @@ spec:
                         description: CompositionRecord is one thing a composition
                           made outside the cluster.
                         properties:
+                          at:
+                            description: |-
+                              At is where the object is read from, the URL #Resource gets it at;
+                              placements recording the same kind at the same place hold one object.
+                            type: string
+                          desired:
+                            description: Desired is a hash of what the placement last
+                              asked the object to be.
+                            type: string
                           fields:
                             type: object
                             x-kubernetes-preserve-unknown-fields: true
@@ -224,6 +233,12 @@ spec:
                             type: object
                             x-kubernetes-preserve-unknown-fields: true
                           kind:
+                            type: string
+                          recordedAt:
+                            description: |-
+                              RecordedAt is when the object was first recorded here: of placements
+                              that disagree on one object, the one that recorded it first keeps it.
+                            format: date-time
                             type: string
                         required:
                         - kind

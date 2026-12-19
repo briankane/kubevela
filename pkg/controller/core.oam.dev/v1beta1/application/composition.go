@@ -342,6 +342,36 @@ func recordOrphaned(app *v1beta1.Application, res *composition.DeleteResult) {
 // and, as its definition asked, what it made was left behind.
 const ConditionCompositionOrphaned condition.ConditionType = "CompositionOrphaned"
 
+// ConditionCompositionConflict is True while placements of a composition
+// want one object outside the cluster changed differently: the one that
+// recorded it first keeps it, the others are held.
+const ConditionCompositionConflict condition.ConditionType = "CompositionConflict"
+
+// recordConflicts sets CompositionConflict from this reconcile's runs: True
+// naming each conflict, False once a condition set earlier no longer holds.
+// Nothing is set when no composition ran.
+func recordConflicts(app *v1beta1.Application, runs *compositionRuns) {
+	if runs == nil || len(runs.results) == 0 {
+		return
+	}
+	var msgs []string
+	for _, r := range runs.results {
+		for _, c := range r.Conflicts {
+			msgs = append(msgs, c.Message())
+		}
+	}
+	if len(msgs) == 0 {
+		if prev := app.Status.GetCondition(ConditionCompositionConflict); prev.Status == corev1.ConditionTrue {
+			app.Status.SetConditions(condition.Condition{Type: ConditionCompositionConflict, Status: corev1.ConditionFalse,
+				Reason: "PlacementsAgree", LastTransitionTime: metav1.Now()})
+		}
+		return
+	}
+	sort.Strings(msgs)
+	app.Status.SetConditions(condition.Condition{Type: ConditionCompositionConflict, Status: corev1.ConditionTrue,
+		Reason: "PlacementsDisagree", LastTransitionTime: metav1.Now(), Message: strings.Join(msgs, "; ")})
+}
+
 // stampCompositionRevision records that this revision's deploy ran comp at
 // cluster, so pruning can tell a placement the topology still names.
 func (h *AppHandler) stampCompositionRevision(ctx context.Context, comp, cluster string) error {

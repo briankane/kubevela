@@ -25,6 +25,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -105,6 +106,39 @@ parameter: {base: string}
 	_recorded: len([for r in context.records if r.kind == "thing" {r}]) > 0
 	del: {if _recorded {http.#Delete & {$params: url: "\(parameter.base)/things/\(context.name)"}}}
 	errs: [if _recorded if del.$returns.statusCode >= 300 {"DELETE returned \(del.$returns.statusCode)"}]
+}
+`
+
+// compResTemplate keeps a thing through #Resource, so placements that
+// record it with different sizes conflict.
+const compResTemplate = `import (
+	"encoding/json"
+	"vela/composition"
+	"vela/http"
+)
+
+parameter: {base: string, size: string}
+_url: "\(parameter.base)/things/\(context.name)"
+#apply: composition.#Resource & {
+	kind:  "thing"
+	known: true
+	desired: {size: parameter.size}
+	#get: {
+		_r: http.#Get & {$params: url: _url}
+		$params: {method: "GET", url: _url}
+		status: _r.$returns.statusCode
+		response: {}
+	}
+	#create: {
+		_r: http.#Put & {$params: {url: _url, request: body: json.Marshal(desired)}}
+		$params: {method: "PUT", url: _url}
+		status: _r.$returns.statusCode
+		response: desired
+	}
+	#update: #create
+	state: _
+	id: {name: context.name}
+	outputs: {}
 }
 `
 
@@ -211,6 +245,7 @@ var _ = Describe("Compositions", Ordered, func() {
 			compositionDef("comp-pair", compPairTemplate, true),
 			compositionDef("comp-cm", compCMTemplate, false),
 			compositionDef("comp-expose", compExposeTemplate, true),
+			compositionDef("comp-res", compResTemplate, true),
 		} {
 			Expect(k8sClient.Create(ctx, cd)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
 		}
@@ -434,6 +469,48 @@ var _ = Describe("Compositions", Ordered, func() {
 			clusters = append(clusters, e.Cluster)
 		}
 		Expect(clusters).To(ConsistOf(entry.Cluster))
+	})
+
+	It("holds a placement that wants an object another recorded first changed differently, and says so", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "rival"}
+		props := func(size string) *runtime.RawExtension {
+			return &runtime.RawExtension{Raw: []byte(fmt.Sprintf(`{"base":%q,"size":%q}`, srv.URL, size))}
+		}
+		comp := common.ApplicationComponent{Name: "r", Type: "comp-res", Properties: props("s")}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, comp))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+
+		By("another placement that recorded the thing first, wanting another size")
+		rt := &v1beta1.ResourceTracker{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fmt.Sprintf("%s-%s", key.Name, namespace)}, rt)).To(Succeed())
+		var entry v1beta1.CompositionEntry
+		for _, e := range rt.Spec.Compositions {
+			if e.Path == "r" {
+				entry = e
+			}
+		}
+		Expect(entry.Records).To(HaveLen(1))
+		Expect(entry.Records[0].At).NotTo(BeEmpty())
+		other := *entry.DeepCopy()
+		other.Cluster = "west"
+		other.Records[0].Desired = "another"
+		other.Records[0].RecordedAt = &metav1.Time{Time: entry.Records[0].RecordedAt.Add(-time.Hour)}
+		rt.Spec.Compositions = append(rt.Spec.Compositions, other)
+		Expect(k8sClient.Update(ctx, rt)).To(Succeed())
+
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		app.Spec.Components[0].Properties = props("m")
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		api.take()
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool {
+			return a.Status.GetCondition(ConditionCompositionConflict).Status == corev1.ConditionTrue
+		})
+		cond := app.Status.GetCondition(ConditionCompositionConflict)
+		Expect(cond.Status).To(Equal(corev1.ConditionTrue), "%+v", app.Status)
+		Expect(cond.Message).To(ContainSubstring("west, which recorded it first"))
+		Expect(app.Status.Phase).NotTo(Equal(common.ApplicationRunning))
+		Expect(api.take()).NotTo(ContainElement("PUT r"))
 	})
 
 	It("keeps the placement and trait objects a new revision's deploy finds healthy", func() {

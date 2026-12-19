@@ -31,6 +31,7 @@ import (
 
 	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
+	"github.com/kubevela/pkg/multicluster"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -152,6 +153,52 @@ type Result struct {
 	Next time.Duration
 	// Parts are the inner parts, outermost first, each named by its path.
 	Parts []Part
+	// Conflicts are the objects this placement was refused a change to,
+	// because another placement recorded them first wanting something else.
+	Conflicts []Conflict
+}
+
+// rollUp is a part's health from its own settling and its children's: the
+// message is base, else the first unhealthy child's.
+func rollUp(entry *v1beta1.CompositionEntry, children map[string]*nodeResult, base string) (healthy, failed bool, message string, next time.Duration) {
+	healthy, message = entry.Settled, base
+	for _, c := range entry.Children {
+		res := children[c.Name]
+		if res == nil {
+			continue
+		}
+		healthy = healthy && res.Healthy
+		failed = failed || res.Failed
+		if message == "" && !res.Healthy {
+			message = c.Name + ": " + res.Message
+		}
+		next = soonest(next, res.Next)
+	}
+	return healthy, failed, message, next
+}
+
+// Conflict is a placement held back from changing an object another
+// placement of the same part recorded first, with different inputs.
+type Conflict struct {
+	// Path and Cluster are the part held; Holder the cluster keeping it.
+	Path, Cluster, Holder string
+	// Kind and At name the object: its record's kind and where it is read.
+	Kind, At string
+}
+
+// Message names both placements and the object.
+func (c Conflict) Message() string {
+	return fmt.Sprintf("%s at %s wants %s %s changed differently from %s, which recorded it first; %s is held until they agree",
+		c.Path, clusterName(c.Cluster), c.Kind, c.At, clusterName(c.Holder), clusterName(c.Cluster))
+}
+
+// clusterName is how a message names a placement's cluster, the hub's
+// included.
+func clusterName(c string) string {
+	if c == "" {
+		return multicluster.Local
+	}
+	return c
 }
 
 // Part is an inner part's status, for status.services.
@@ -193,7 +240,7 @@ func (e *Engine) Reconcile(ctx context.Context, name, typ string, properties map
 	if err != nil {
 		return nil, err
 	}
-	r := &Result{Settled: n.Settled, Healthy: n.Healthy, Failed: n.Failed, Message: n.Message, Errs: n.Errs, Next: n.Next}
+	r := &Result{Settled: n.Settled, Healthy: n.Healthy, Failed: n.Failed, Message: n.Message, Errs: n.Errs, Next: n.Next, Conflicts: n.Conflicts}
 	if n.Settled {
 		r.Outputs = n.Outputs
 	}
@@ -210,6 +257,7 @@ type nodeResult struct {
 	Outputs                  map[string]any
 	Errs                     []string
 	Next                     time.Duration
+	Conflicts                []Conflict
 }
 
 func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
@@ -261,10 +309,20 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			}
 		}
 		waiting := r.waiting
+		out.Conflicts = r.conflicts
 		for _, c := range r.children {
 			waiting = waiting || !r.results[c.Name].Settled
+			out.Conflicts = append(out.Conflicts, r.results[c.Name].Conflicts...)
 		}
 		switch {
+		case len(r.conflicts) > 0:
+			entry.Settled = false
+			msgs := make([]string, 0, len(r.conflicts))
+			for _, c := range r.conflicts {
+				msgs = append(msgs, c.Message())
+			}
+			base = strings.Join(msgs, "; ")
+			entry.Children = mergeChildren(entry.Children, r.children)
 		case len(errs) > 0:
 			entry.Settled = false
 			base = strings.Join(errs, "; ")
@@ -307,31 +365,19 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 				return nil, err
 			}
 			children[c.Name] = res
+			out.Conflicts = append(out.Conflicts, res.Conflicts...)
 		}
 	}
 
 	out.Settled = entry.Settled
-	healthy, failed, message := entry.Settled, false, base
-	next := time.Duration(0)
-	for _, c := range entry.Children {
-		res := children[c.Name]
-		if res == nil {
-			continue
-		}
-		healthy = healthy && res.Healthy
-		failed = failed || res.Failed
-		if message == "" && !res.Healthy {
-			message = c.Name + ": " + res.Message
-		}
-		next = soonest(next, res.Next)
-	}
+	healthy, failed, message, next := rollUp(entry, children, base)
 	if fields["#read"] && len(out.Errs) == 0 {
 		h, f, m, n, err := e.observe(ctx, entry, def, properties, p)
 		if err != nil {
 			return nil, err
 		}
 		healthy, failed = healthy && h, failed || f
-		if m != "" {
+		if m != "" && len(out.Conflicts) == 0 {
 			message = m
 		}
 		next = soonest(next, n)

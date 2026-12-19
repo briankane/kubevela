@@ -115,6 +115,10 @@ type RecordVars struct {
 	Kind   string         `json:"kind"`
 	ID     map[string]any `json:"id"`
 	Fields map[string]any `json:"fields"`
+	// At is where the object is read from; Desired what this placement
+	// asked it to be.
+	At      string         `json:"at,omitempty"`
+	Desired map[string]any `json:"desired,omitempty"`
 }
 
 // RecordParams is #Record's input.
@@ -122,6 +126,24 @@ type RecordParams providers.Params[RecordVars]
 
 // RecordReturns is #Record's output, which carries nothing.
 type RecordReturns providers.Returns[struct{}]
+
+// ClaimVars are #Claim's parameters.
+type ClaimVars struct {
+	Kind    string         `json:"kind"`
+	At      string         `json:"at"`
+	Desired map[string]any `json:"desired"`
+}
+
+// ClaimParams is #Claim's input.
+type ClaimParams providers.Params[ClaimVars]
+
+// ClaimResult is #Claim's result.
+type ClaimResult struct {
+	OK bool `json:"ok"`
+}
+
+// ClaimReturns is #Claim's output.
+type ClaimReturns providers.Returns[ClaimResult]
 
 // ComponentVars are #Component's parameters.
 type ComponentVars struct {
@@ -169,12 +191,16 @@ type Engine interface {
 	// Record keeps what #Record was given, at once: a failure later in the
 	// same #apply still leaves it findable.
 	Record(context.Context, *RecordParams) (*RecordReturns, error)
+	// Claim says whether this placement may change an object another
+	// placement of the same part may also hold.
+	Claim(context.Context, *ClaimParams) (*ClaimReturns, error)
 }
 
 var errNoEngine = errors.New("runs only inside the composition engine")
 
 // noEngine answers where nothing runs the composition (vela def render,
-// dry-run, admission): #Record keeps nothing, #Component and #Wait refuse.
+// dry-run, admission): #Record keeps nothing, #Claim lets every change
+// through, #Component and #Wait refuse.
 type noEngine struct{}
 
 func (noEngine) Component(context.Context, *ComponentParams) (*ComponentReturns, error) {
@@ -187,6 +213,12 @@ func (noEngine) Wait(context.Context, *WaitParams) (*WaitReturns, error) {
 
 func (noEngine) Record(context.Context, *RecordParams) (*RecordReturns, error) {
 	return &RecordReturns{}, nil
+}
+
+// Claim lets every change through: with nothing running the composition,
+// there is no other placement to conflict with.
+func (noEngine) Claim(context.Context, *ClaimParams) (*ClaimReturns, error) {
+	return &ClaimReturns{Returns: ClaimResult{OK: true}}, nil
 }
 
 type engineKey struct{}
@@ -210,6 +242,9 @@ func newPackage(engine func(context.Context) Engine) cuexruntime.Package {
 		"diff": cuexruntime.GenericProviderFn[DiffParams, DiffReturns](Diff),
 		"record": cuexruntime.GenericProviderFn[RecordParams, RecordReturns](func(ctx context.Context, in *RecordParams) (*RecordReturns, error) {
 			return engine(ctx).Record(ctx, in)
+		}),
+		"claim": cuexruntime.GenericProviderFn[ClaimParams, ClaimReturns](func(ctx context.Context, in *ClaimParams) (*ClaimReturns, error) {
+			return engine(ctx).Claim(ctx, in)
 		}),
 		"component": cuexruntime.GenericProviderFn[ComponentParams, ComponentReturns](func(ctx context.Context, in *ComponentParams) (*ComponentReturns, error) {
 			return engine(ctx).Component(ctx, in)

@@ -19,6 +19,8 @@ package composition
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sync"
@@ -27,6 +29,7 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/parser"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -48,6 +51,7 @@ type run struct {
 	results     map[string]*nodeResult
 	waiting     bool
 	waitMessage string
+	conflicts   []Conflict
 	// err is a Store failure inside a call, which fails the reconcile.
 	err error
 }
@@ -101,18 +105,24 @@ func (r *run) Wait(_ context.Context, in *compprovider.WaitParams) (*compprovide
 	return &compprovider.WaitReturns{}, nil
 }
 
-// Record keeps a record at once, replacing one of the same kind and id.
+// Record keeps a record at once, replacing one of the same kind and id and
+// keeping when it was first recorded.
 func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compprovider.RecordReturns, error) {
-	rec := v1beta1.CompositionRecord{Kind: in.Params.Kind, ID: rawOf(in.Params.ID), Fields: rawOf(in.Params.Fields)}
+	rec := v1beta1.CompositionRecord{Kind: in.Params.Kind, ID: rawOf(in.Params.ID), Fields: rawOf(in.Params.Fields), At: in.Params.At}
+	if in.Params.Desired != nil {
+		rec.Desired = hashOf(in.Params.Desired)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	replaced := false
 	for i, have := range r.entry.Records {
 		if have.Kind == rec.Kind && sameJSON(have.ID, rec.ID) {
+			rec.RecordedAt = have.RecordedAt
 			r.entry.Records[i], replaced = rec, true
 		}
 	}
 	if !replaced {
+		rec.RecordedAt = &metav1.Time{Time: r.e.now()}
 		r.entry.Records = append(r.entry.Records, rec)
 	}
 	if err := r.e.Store.Save(ctx, r.entry); err != nil {
@@ -120,6 +130,66 @@ func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compp
 		return nil, err
 	}
 	return &compprovider.RecordReturns{}, nil
+}
+
+// Claim refuses a change to an object another placement of the same part
+// recorded first while wanting something else; placements that want the
+// same share it. The refusal is kept as a conflict, which holds this part.
+func (r *run) Claim(_ context.Context, in *compprovider.ClaimParams) (*compprovider.ClaimReturns, error) {
+	want := hashOf(in.Params.Desired)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	mine := recordAt(r.entry.Records, in.Params.Kind, in.Params.At)
+	for _, other := range r.e.Store.List() {
+		if other.Path != r.entry.Path || other.Cluster == r.entry.Cluster {
+			continue
+		}
+		theirs := recordAt(other.Records, in.Params.Kind, in.Params.At)
+		if theirs == nil || theirs.Desired == "" || theirs.Desired == want {
+			continue
+		}
+		if mine != nil && recordedFirst(mine, r.entry.Cluster, theirs, other.Cluster) {
+			continue
+		}
+		r.conflicts = append(r.conflicts, Conflict{Path: r.entry.Path, Cluster: r.entry.Cluster, Holder: other.Cluster,
+			Kind: in.Params.Kind, At: in.Params.At})
+		return &compprovider.ClaimReturns{Returns: compprovider.ClaimResult{OK: false}}, nil
+	}
+	return &compprovider.ClaimReturns{Returns: compprovider.ClaimResult{OK: true}}, nil
+}
+
+// recordAt is the record of kind read at at, nil when there is none.
+func recordAt(records []v1beta1.CompositionRecord, kind, at string) *v1beta1.CompositionRecord {
+	if at == "" {
+		return nil
+	}
+	for i := range records {
+		if records[i].Kind == kind && records[i].At == at {
+			return &records[i]
+		}
+	}
+	return nil
+}
+
+// recordedFirst is whether a, held at cluster ca, was recorded before b at
+// cb; the cluster name decides a tie, so every reconcile agrees.
+func recordedFirst(a *v1beta1.CompositionRecord, ca string, b *v1beta1.CompositionRecord, cb string) bool {
+	switch {
+	case a.RecordedAt == nil:
+		return false
+	case b.RecordedAt == nil:
+		return true
+	case !a.RecordedAt.Equal(b.RecordedAt):
+		return a.RecordedAt.Before(b.RecordedAt)
+	}
+	return ca < cb
+}
+
+// hashOf is a short hash of v's JSON, keys sorted.
+func hashOf(v any) string {
+	b, _ := json.Marshal(v)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
 }
 
 // run compiles one of the template's functions with context and parameter

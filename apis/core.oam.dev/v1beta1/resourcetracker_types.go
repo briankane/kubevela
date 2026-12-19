@@ -208,6 +208,14 @@ type CompositionRecord struct {
 	ID *runtime.RawExtension `json:"id,omitempty"`
 	// +kubebuilder:pruning:PreserveUnknownFields
 	Fields *runtime.RawExtension `json:"fields,omitempty"`
+	// At is where the object is read from, the URL #Resource gets it at;
+	// placements recording the same kind at the same place hold one object.
+	At string `json:"at,omitempty"`
+	// Desired is a hash of what the placement last asked the object to be.
+	Desired string `json:"desired,omitempty"`
+	// RecordedAt is when the object was first recorded here: of placements
+	// that disagree on one object, the one that recorded it first keeps it.
+	RecordedAt *metav1.Time `json:"recordedAt,omitempty"`
 }
 
 // CompositionChild is an inner part a composition asked for.

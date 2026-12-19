@@ -419,6 +419,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		postDispatchApplied = true
 		return nil
 	}
+	// A conflict holds the workflow, so it is reported whatever state that leaves.
+	recordConflicts(app, handler.compRuns)
 	switch workflowState {
 	case workflowv1alpha1.WorkflowStateSuspending:
 		if err := applyPostDispatchTraits(); err != nil {

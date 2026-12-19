@@ -27,8 +27,31 @@ package composition
 		kind: string
 		id: {...}
 		fields: {...}
+		// at is where the object is read from, and desired what this
+		// placement asked it to be: placements recording one object with
+		// different desired values conflict.
+		at?: string
+		desired?: {...}
 	}
 	$returns?: {...}
+}
+
+// #Claim asks whether this placement may change the object of kind read at
+// at into desired. Another placement of the same part that recorded the same
+// object first, wanting something else, keeps it: ok is false, and this
+// placement is held with a conflict rather than changing it back and forth.
+#Claim: {
+	#do:       "claim"
+	#provider: "composition"
+
+	$params: {
+		kind: string
+		at:   string
+		desired: {...}
+	}
+	$returns?: {
+		ok: bool
+	}
 }
 
 // #Resource converges one object behind an API. It is found through #get
@@ -55,6 +78,9 @@ package composition
 
 	current: {if known {#get}}
 	_status: [if known {current.status}, 404][0]
+	// at is where the object is read from, which names it before it has a
+	// record.
+	_at: [if known {current.$params.url}, ""][0]
 	created: {if _status == 404 {#create}}
 	ok: [if _status == 404 {created.status < 300}, _status == 200][0]
 	live: [
@@ -62,14 +88,17 @@ package composition
 		if ok if _status == 200 {current.response},
 		{...},
 	][0]
+	// An object that is already there may be another placement's.
+	claim: {if _status == 200 if _at != "" {#Claim & {$params: {"kind": kind, at: _at, "desired": desired}}}}
+	claimed: [if _status == 200 if _at != "" {claim.$returns.ok}, true][0]
 	// Labels quoted where they share a name with what they read: an unquoted
 	// desired: desired would refer to itself.
-	diff: {if ok if hasUpdate {#Diff & {$params: {"desired": desired, "live": live}}}}
-	_changed: [if ok if hasUpdate {len(diff.$returns.fields) > 0}, false][0]
+	diff: {if ok if hasUpdate if claimed {#Diff & {$params: {"desired": desired, "live": live}}}}
+	_changed: [if ok if hasUpdate if claimed {len(diff.$returns.fields) > 0}, false][0]
 	updated: {if _changed {#update}}
 	_updatedOK: [if _changed {updated.status < 300}, true][0]
 	state: [if _changed if _updatedOK {updated.response}, live][0]
-	record: {if ok if _updatedOK {#Record & {$params: {"kind": kind, "id": id, fields: outputs}}}}
+	record: {if ok if _updatedOK if claimed {#Record & {$params: {"kind": kind, "id": id, fields: outputs, at: _at, "desired": desired}}}}
 	errs: [
 		if _status != 200 && _status != 404 {"\(current.$params.method) \(current.$params.url) returned \(_status)"},
 		if _status == 404 if !ok {"\(created.$params.method) \(created.$params.url) returned \(created.status): \(created.$returns.body)"},
