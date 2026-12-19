@@ -344,7 +344,7 @@ func compositionNamespaceAllowed(ctx context.Context, cli client.Client, ns stri
 		AllowedNamespaces []string `json:"allowedNamespaces"`
 	}
 	if err := json.Unmarshal(cfg.Spec.Properties.Raw, &props); err != nil {
-		return false, fmt.Errorf("Config %s/%s: %w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
+		return false, fmt.Errorf("reading the Config %s/%s: %w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
 	}
 	for _, allowed := range props.AllowedNamespaces {
 		if allowed == ns {
