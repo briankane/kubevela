@@ -391,6 +391,10 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 			interval = max(d, MinReadInterval)
 		}
 		observed[intervalKey] = interval.String()
+		if exists, _ := observed["exists"].(bool); !exists {
+			// Gone from outside: #apply makes it again next reconcile.
+			entry.Settled = false
+		}
 		var outputs map[string]any
 		if o := v.LookupPath(pathOf("outputs")); o.Exists() && o.Decode(&outputs) == nil && len(outputs) > 0 {
 			entry.Outputs = rawOf(outputs)

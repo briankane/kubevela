@@ -93,12 +93,15 @@ parameter: {
 	base: string
 	size: *"s" | string
 	check: *true | bool
+	perCluster: *false | bool
 }
 
+_name: [if parameter.perCluster {"\(context.name)-\(context.cluster)"}, context.name][0]
+
 #apply: {
-	put: http.#Put & {$params: {url: "\(parameter.base)/things/\(context.name)", request: body: parameter.size}}
+	put: http.#Put & {$params: {url: "\(parameter.base)/things/\(_name)", request: body: parameter.size}}
 	_ok: put.$returns.statusCode < 300
-	rec: {if _ok {composition.#Record & {$params: {kind: "thing", id: {name: context.name}, fields: {}}}}}
+	rec: {if _ok {composition.#Record & {$params: {kind: "thing", id: {name: _name}, fields: {}}}}}
 	outputs: {name: context.name, size: parameter.size}
 	errs: [
 		if !_ok {"PUT returned \(put.$returns.statusCode)"},
@@ -107,7 +110,7 @@ parameter: {
 }
 
 #read: {
-	get: http.#Get & {$params: url: "\(parameter.base)/things/\(context.name)"}
+	get: http.#Get & {$params: url: "\(parameter.base)/things/\(_name)"}
 	exists: get.$returns.statusCode == 200
 	drift: []
 	keep: {}
@@ -117,7 +120,7 @@ parameter: {
 
 #delete: {
 	_recorded: len([for r in context.records if r.kind == "thing" {r}]) > 0
-	del: {if _recorded {http.#Delete & {$params: url: "\(parameter.base)/things/\(context.name)"}}}
+	del: {if _recorded {http.#Delete & {$params: url: "\(parameter.base)/things/\(_name)"}}}
 	errs: [if _recorded if del.$returns.statusCode >= 300 {"DELETE returned \(del.$returns.statusCode)"}]
 	%s
 }
@@ -261,14 +264,14 @@ func TestReadCadence(t *testing.T) {
 }
 
 func TestUnhealthyIsReadEveryReconcile(t *testing.T) {
-	f := newFixture(t, "", "")
+	f := newFixture(t, `keep: ready: false`, "")
+	f.defs["thing"].HealthPolicy = "isHealth: context.observed.keep.ready"
 	props := map[string]any{"base": f.base}
 	f.reconcile(t, "x", "thing", props, local)
-	f.api.mu.Lock()
-	delete(f.api.items, "x")
-	f.api.mu.Unlock()
 	f.now = f.now.Add(DefaultReadInterval)
+	f.api.take()
 	r := f.reconcile(t, "x", "thing", props, local)
+	require.Equal(t, []string{"GET x"}, f.api.take())
 	require.False(t, r.Healthy)
 	require.Equal(t, DefaultRecheck, r.Next)
 	f.api.take()
@@ -371,7 +374,7 @@ func TestPruneDeletesComponentsNoLongerWanted(t *testing.T) {
 
 func TestPruneDeletesAPlacementNoLongerWanted(t *testing.T) {
 	f := newFixture(t, "", "")
-	props := map[string]any{"base": f.base}
+	props := map[string]any{"base": f.base, "perCluster": true}
 	east := Placement{Cluster: "east", Namespace: "team-a"}
 	f.reconcile(t, "x", "thing", props, local)
 	f.reconcile(t, "x", "thing", props, east)
@@ -379,9 +382,68 @@ func TestPruneDeletesAPlacementNoLongerWanted(t *testing.T) {
 	res, err := f.e.Prune(context.Background(), func(e v1beta1.CompositionEntry) bool { return e.Cluster == "local" })
 	require.NoError(t, err)
 	require.Empty(t, res.Held)
-	require.Equal(t, []string{"DELETE x"}, f.api.take())
+	require.Equal(t, []string{"DELETE x-east"}, f.api.take())
 	require.NotNil(t, f.store.Get("x", "local"))
 	require.Nil(t, f.store.Get("x", "east"))
+}
+
+// Placements that record the same object share it: dropping one leaves it for
+// the others, and the last to go deletes it.
+func TestASharedObjectIsDeletedByTheLastPlacement(t *testing.T) {
+	f := newFixture(t, "", "")
+	props := map[string]any{"base": f.base}
+	east := Placement{Cluster: "east", Namespace: "team-a"}
+	f.reconcile(t, "x", "thing", props, local)
+	f.reconcile(t, "x", "thing", props, east)
+	f.api.take()
+
+	res, err := f.e.Prune(context.Background(), func(e v1beta1.CompositionEntry) bool { return e.Cluster == "local" })
+	require.NoError(t, err)
+	require.Empty(t, res.Held)
+	require.Empty(t, f.api.take(), "local still holds x")
+	require.Nil(t, f.store.Get("x", "east"))
+	require.NotNil(t, f.store.Get("x", "local"))
+	require.Contains(t, f.api.items, "x")
+
+	res, err = f.e.Prune(context.Background(), nil)
+	require.NoError(t, err)
+	require.Empty(t, res.Held)
+	require.Equal(t, []string{"DELETE x"}, f.api.take())
+	require.Empty(t, f.store.List())
+}
+
+// Deleting the Application deletes a shared object once, whichever placement
+// goes last.
+func TestASharedObjectIsDeletedOnceWithTheApplication(t *testing.T) {
+	f := newFixture(t, "", "")
+	props := map[string]any{"base": f.base}
+	f.reconcile(t, "x", "thing", props, local)
+	f.reconcile(t, "x", "thing", props, Placement{Cluster: "east", Namespace: "team-a"})
+	f.api.take()
+	res, err := f.e.Prune(context.Background(), nil)
+	require.NoError(t, err)
+	require.Empty(t, res.Held)
+	require.Equal(t, []string{"DELETE x"}, f.api.take())
+	require.Empty(t, f.store.List())
+}
+
+// A read that finds the object gone has #apply make it again.
+func TestAMissingObjectIsMadeAgain(t *testing.T) {
+	f := newFixture(t, "", "")
+	props := map[string]any{"base": f.base}
+	require.True(t, f.reconcile(t, "x", "thing", props, local).Healthy)
+	f.api.mu.Lock()
+	delete(f.api.items, "x")
+	f.api.mu.Unlock()
+	f.now = f.now.Add(10 * time.Minute)
+	f.api.take()
+
+	r := f.reconcile(t, "x", "thing", props, local)
+	require.False(t, r.Healthy)
+	r = f.reconcile(t, "x", "thing", props, local)
+	require.Contains(t, f.api.take(), "PUT x")
+	require.True(t, r.Healthy)
+	require.Contains(t, f.api.items, "x")
 }
 
 const nested = `import "vela/composition"

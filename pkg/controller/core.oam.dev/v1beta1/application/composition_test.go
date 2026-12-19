@@ -388,6 +388,10 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(entry.AppRevision).NotTo(BeEmpty(), "the deploy stamps its revision")
 		gone := *entry.DeepCopy()
 		gone.Cluster, gone.AppRevision = "gone", "moved-v0"
+		Expect(gone.Records).NotTo(BeEmpty())
+		for i := range gone.Records {
+			gone.Records[i].ID = &runtime.RawExtension{Raw: []byte(`{"name":"m-gone"}`)}
+		}
 		rt.Spec.Compositions = append(rt.Spec.Compositions, gone)
 		Expect(k8sClient.Update(ctx, rt)).To(Succeed())
 
@@ -400,6 +404,36 @@ var _ = Describe("Compositions", Ordered, func() {
 		}
 		Expect(clusters).To(ConsistOf(entry.Cluster))
 
+	})
+
+	It("drops a placement whose object another placement still records, without deleting it", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "shared"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, compositionComponent("s", "comp-thing", srv.URL)))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		api.take()
+
+		rt := &v1beta1.ResourceTracker{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fmt.Sprintf("%s-%s", key.Name, namespace)}, rt)).To(Succeed())
+		var entry v1beta1.CompositionEntry
+		for _, e := range rt.Spec.Compositions {
+			if e.Path == "s" {
+				entry = e
+			}
+		}
+		gone := *entry.DeepCopy()
+		gone.Cluster, gone.AppRevision = "gone", "shared-v0"
+		rt.Spec.Compositions = append(rt.Spec.Compositions, gone)
+		Expect(k8sClient.Update(ctx, rt)).To(Succeed())
+
+		testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+		Expect(api.take()).NotTo(ContainElement("DELETE s"))
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: rt.Name}, rt)).To(Succeed())
+		var clusters []string
+		for _, e := range rt.Spec.Compositions {
+			clusters = append(clusters, e.Cluster)
+		}
+		Expect(clusters).To(ConsistOf(entry.Cluster))
 	})
 
 	It("keeps the placement and trait objects a new revision's deploy finds healthy", func() {

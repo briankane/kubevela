@@ -113,6 +113,10 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 			return nil
 		}
 	}
+	if e.sharedElsewhere(entry) {
+		// Another placement records the same object; the last to go deletes it.
+		return e.Store.Remove(ctx, path, cluster)
+	}
 	errs, policy, err := e.runDelete(ctx, entry)
 	if err != nil {
 		return err
@@ -179,4 +183,26 @@ func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry)
 		policy.onTimeout, _ = o.String()
 	}
 	return decodeErrs(v), policy, nil
+}
+
+// sharedElsewhere reports whether another placement of the same part records
+// any object this entry records: placements that make the same object outside
+// the cluster share it.
+func (e *Engine) sharedElsewhere(entry *v1beta1.CompositionEntry) bool {
+	if len(entry.Records) == 0 {
+		return false
+	}
+	for _, other := range e.Store.List() {
+		if other.Path != entry.Path || other.Cluster == entry.Cluster {
+			continue
+		}
+		for _, mine := range entry.Records {
+			for _, theirs := range other.Records {
+				if mine.Kind == theirs.Kind && sameJSON(mine.ID, theirs.ID) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
