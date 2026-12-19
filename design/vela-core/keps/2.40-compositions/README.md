@@ -223,7 +223,9 @@ template: #read: composition.#Observe & {
 - **Settled is not healthy.** A database exists, with an id, long before it is available. `#apply` settles once
   it has created it; health comes from the observation.
 - **Failed is not pending.** `failed` marks a state waiting will not fix, so the component is reported failed with
-  its message and whatever waits on it stops, rather than hanging until a timeout.
+  its message and whatever waits on it stops, rather than hanging until a timeout. A definition says so in
+  `healthPolicy`, beside `isHealth`: `failed: <bool>`. Leaving it out means never failed, so existing definitions
+  are unchanged. The engine and VelaUX read it for every component, not only compositions.
 - **Outputs follow the observation.** `#apply.outputs` feeds `$(component.<name>)` and `status.details` until
   `#read` has run; from then on `#read.outputs`, when set, replaces them. A host the server fills in once the
   database is available reaches its readers without another `#apply`.
@@ -698,8 +700,6 @@ owning the long creates.
 ## Open questions
 
 - Saved results: keyed by call path per generation, or by an explicit `#id` on the call?
-- How failure shows in a definition's status rules: the prototype adds `failed` beside `isHealth` in
-  `healthPolicy`, which nothing reads today.
 - What `#RenderComponent` returns for traits on inner components, and whether traits on the outer component reach
   them (KEP-2.35 attaches traits by schema, which may answer it).
 - Which identity runs `#delete` once the Application is being deleted and its operator identity may be going too.
