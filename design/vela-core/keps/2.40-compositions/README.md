@@ -358,6 +358,10 @@ It follows the explicit form once the engine is proven.
   own state, keyed by path and cluster. A composition that wants one external object whatever the placement names
   it by cluster or by something placement-free. `#Dispatch` may name another cluster.
 - Override policies do not reach a composition's inner components; the composition owns them.
+- A placement the topology stops naming is deleted, as revision garbage collection deletes a removed cluster's
+  objects: each run records the ApplicationRevision whose deploy last ran it, and once the current revision's
+  workflow has succeeded, a run from an earlier one has its `#delete` run, with the same hold rules, and its state
+  removed.
 - Nesting has a depth limit and a cycle check at admission.
 - Inner components are named from keys, never list indexes, so reordering a list replaces nothing. Their names
   in the ResourceTracker, `status.services` and VelaUX's tree are `<component>/<inner>`. Each part has its own
