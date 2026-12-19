@@ -219,8 +219,9 @@ template: #read: composition.#Observe & {
   evaluate them.
 - **Only `keep` is stored**, beside the component's record in the ResourceTracker, never the response. A 50 KB
   body is not persisted, and nothing sensitive is kept by accident.
-- **Cadence.** `#read` runs on every reconcile while the component is unhealthy, then once per `interval` (the
-  state-keep interval by default, with a floor). Between reads, health is judged from the stored observation, and
+- **Cadence.** `#read` runs on every reconcile while the component is unhealthy, then once per `interval`:
+  `#Observe`'s `interval` where the component sets one (the generator writes it from `readInterval`), otherwise the
+  controller's `--composition-read-interval` (5m by default). Anything under one minute is raised to one minute. Between reads, health is judged from the stored observation, and
   `status` shows `observedAt`, so a stale reading is visible.
 - **Settled is not healthy.** A database exists, with an id, long before it is available. `#apply` settles once
   it has created it; health comes from the observation.
