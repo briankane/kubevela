@@ -322,7 +322,11 @@ template: {
 
 `#Component` does the right thing for the inner type:
 
-- **A component that renders objects** is rendered and dispatched, as `#RenderComponent` plus `#Dispatch` would.
+- **A component that renders objects** is rendered and dispatched, as `#RenderComponent` plus `#Dispatch` would:
+  the controller renders it as a component named `<component>-<inner>`, so what it renders has a valid name, and
+  dispatches it into the root ResourceTracker, so no revision's garbage collection drops it while the composition
+  stays settled. Its inputs are hashed as a composition's are; unchanged, it is health-checked, not dispatched
+  again, and an object it stops rendering is deleted.
 - **A composition** has its `#apply` run under this one, its records kept under `<component>/<inner>`; its
   `context.records` holds only its own.
 - **Order comes from outputs.** `hook` reads `repo.outputs`, so it waits until `repo` has settled. Nothing else
