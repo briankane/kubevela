@@ -74,7 +74,7 @@ func TestUnknownSurfaceDoesNotResolve(t *testing.T) {
 // the render cannot disagree about what an expression there may read.
 func TestRootsFor(t *testing.T) {
 	both := []string{propexpr.ContextIdent, propexpr.SourceIdent}
-	all := []string{propexpr.ContextIdent, propexpr.SourceIdent, propexpr.ComponentIdent}
+	all := []string{propexpr.ContextIdent, propexpr.SourceIdent, propexpr.ComponentIdent, propexpr.TriggersIdent}
 	for surface, want := range map[string][]string{
 		SurfaceComponent:      all,
 		SurfaceTrait:          all,

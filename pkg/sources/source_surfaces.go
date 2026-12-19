@@ -128,6 +128,9 @@ func RootsFor(surface string) []string {
 	if SurfaceReadsComponents(surface) {
 		roots = append(roots, propexpr.ComponentIdent)
 	}
+	if SurfaceReadsTriggers(surface) {
+		roots = append(roots, propexpr.TriggersIdent)
+	}
 	if surface == SurfaceWorkflowStep {
 		roots = append(roots, propexpr.StepsIdent, propexpr.EachIdent)
 	}

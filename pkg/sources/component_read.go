@@ -289,3 +289,36 @@ func rawMayHoldExpression(raw []byte) bool {
 		}
 	}
 }
+
+// TriggerReads returns the paths of every triggers.<name>... read a component
+// makes, in its own properties and its traits', each once.
+func TriggerReads(comp common.ApplicationComponent) ([][]string, error) {
+	blobs := []*runtime.RawExtension{comp.Properties}
+	for _, tr := range comp.Traits {
+		blobs = append(blobs, tr.Properties)
+	}
+	seen := map[string]bool{}
+	var out [][]string
+	for _, raw := range blobs {
+		if raw == nil || len(raw.Raw) == 0 || !rawMayHoldExpression(raw.Raw) {
+			continue
+		}
+		plan, err := planJSON(raw.Raw)
+		var faults celengine.CheckErrors
+		switch {
+		case errors.As(err, &faults):
+			return nil, celexpr.ExplainFaults(err)
+		case err != nil:
+			//nolint:nilerr // malformed properties are reported by the consumer's own parsing
+			continue
+		}
+		for _, read := range plan.Reads(propexpr.TriggersIdent) {
+			key := strings.Join(read.Path, "\x00")
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, read.Path)
+			}
+		}
+	}
+	return out, nil
+}

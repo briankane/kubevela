@@ -569,6 +569,7 @@ func (h *AppHandler) prepareWorkloadAndManifests(ctx context.Context,
 		}
 		ctxData.Ctx = h.withRenderScope(base, af)
 		withComponentScope(ctxData, scope)
+		h.withTriggerScope(ctxData, comp)
 		if ns := componentNamespaceFromContext(ctx); ns != "" {
 			ctxData.Namespace = ns
 		}

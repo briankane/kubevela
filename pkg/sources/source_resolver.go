@@ -99,6 +99,7 @@ func ResolveSourceExpressions(ctx process.Context, params interface{}, surface s
 		Store:     in.Store,
 
 		ComponentReads: componentScopeFor(ctx, surface),
+		TriggerReads:   triggerScopeFor(ctx, surface),
 	})
 	if err != nil {
 		return nil, err
@@ -178,6 +179,7 @@ type sourceResolver struct {
 	resolvedSizes map[string]int64
 	// componentReads is the delivered `component` scope.
 	componentReads map[string]interface{}
+	triggerReads   map[string]interface{}
 }
 
 // SourceResolutionStatus captures source runtime resolution result.
@@ -247,6 +249,8 @@ type sourceInputs struct {
 	Compiler SourceCompiler
 	// ComponentReads is the delivered `component` scope.
 	ComponentReads map[string]interface{}
+	// TriggerReads is the `triggers` scope.
+	TriggerReads map[string]interface{}
 }
 
 // contextValuesFor flattens the render context into the field values a source may
@@ -376,6 +380,7 @@ func newSourceResolver(goCtx context.Context, ctxValues map[string]interface{}, 
 		sensitivePaths:  in.Sensitive,
 		cacheStore:      in.Store,
 		componentReads:  in.ComponentReads,
+		triggerReads:    in.TriggerReads,
 		resolved:        map[string]map[string]interface{}{},
 		resolving:       map[string]bool{},
 	}

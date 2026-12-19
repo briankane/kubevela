@@ -356,15 +356,16 @@ func redispatchOnRun(comp *appfile.Component, autoUpdate bool) bool {
 }
 
 // componentReadsRequestRedispatch reports whether comp's render read other
-// components. What it renders follows the producers' live objects, which can
-// change while its own properties do not, so it is applied on every workflow
+// components or the Application's triggers. What it renders follows the
+// producers' live objects or what a trigger last found, which can change while
+// its own properties do not, so it is applied on every workflow
 // run like a definition that asks for that; an unchanged render is not
 // rewritten, as its render hash matches.
 func componentReadsRequestRedispatch(comp *appfile.Component) bool {
 	if comp == nil || comp.Ctx == nil {
 		return false
 	}
-	return sources.HasComponentScope(comp.Ctx.GetCtx())
+	return sources.HasComponentScope(comp.Ctx.GetCtx()) || sources.HasTriggerScope(comp.Ctx.GetCtx())
 }
 
 func componentPropertiesChanged(comp *appfile.Component, appRev *v1beta1.ApplicationRevision) bool {

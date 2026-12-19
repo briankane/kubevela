@@ -31,8 +31,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
+	"github.com/oam-dev/kubevela/pkg/sources"
 )
 
 func registrySource(typ, props string) v1beta1.ApplicationTrigger {
@@ -164,3 +166,44 @@ func TestStatusShowsWhatAPollFound(t *testing.T) {
 }
 
 func plumbingHash(s string) plumbing.Hash { return plumbing.NewHash(s) }
+
+func TestScopeNamesEveryTriggerAndWhatItFound(t *testing.T) {
+	a := &v1beta1.Application{}
+	a.Spec.Triggers = []v1beta1.ApplicationTrigger{{Name: "chart"}, {Name: "repo"}}
+	a.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "chart", Observed: map[string]string{"version": "1.1.0"}}}
+	require.Equal(t, map[string]interface{}{
+		"chart": map[string]interface{}{"version": "1.1.0"},
+		"repo":  nil,
+	}, Scope(a))
+}
+
+func TestValidateReads(t *testing.T) {
+	comp := func(props string) common.ApplicationComponent {
+		return common.ApplicationComponent{Name: "api", Type: "webservice", Properties: &runtime.RawExtension{Raw: []byte(props)}}
+	}
+	a := &v1beta1.Application{}
+	a.Spec.Triggers = []v1beta1.ApplicationTrigger{
+		{Name: "chart", Source: v1beta1.ApplicationTriggerSource{Type: SourceTypeHelmRepository}},
+		{Name: "new-image", Source: v1beta1.ApplicationTriggerSource{Type: SourceTypeOCI}},
+		{Name: "rotate", Source: v1beta1.ApplicationTriggerSource{Type: "resource"}},
+	}
+	for name, tc := range map[string]struct{ props, want string }{
+		"a chart version":        {`{"v":"$(triggers.chart.version)"}`, ""},
+		"a hyphenated name":      {`{"v":"api:$(triggers[\"new-image\"].tag)"}`, ""},
+		"no such trigger":        {`{"v":"$(triggers.charts.version)"}`, `no trigger named "charts"`},
+		"a field it never sets":  {`{"v":"$(triggers.chart.commit)"}`, "records chart, version"},
+		"a source with no value": {`{"v":"$(triggers.rotate.version)"}`, "records nothing to read"},
+		"the trigger itself":     {`{"v":"$(string(triggers.chart))"}`, "read a field of one trigger"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a.Spec.Components = []common.ApplicationComponent{comp(tc.props)}
+			errs := ValidateReads(a, sources.TriggerReads)
+			if tc.want == "" {
+				require.Empty(t, errs)
+				return
+			}
+			require.Len(t, errs, 1)
+			require.Contains(t, errs[0].Error(), tc.want)
+		})
+	}
+}

@@ -336,3 +336,28 @@ func observed(data map[string]interface{}) map[string]string {
 	}
 	return out
 }
+
+// Scope is the `triggers` scope of app's renders: each trigger by name -> what
+// its source last found, as status.triggers[].observed records it, nil before
+// its first poll. Never nil, so a read of a trigger app does not have is told
+// apart from a render the controller did not hand a scope.
+func Scope(app *v1beta1.Application) map[string]interface{} {
+	found := map[string]map[string]string{}
+	for _, st := range app.Status.Triggers {
+		found[st.Name] = st.Observed
+	}
+	scope := make(map[string]interface{}, len(app.Spec.Triggers))
+	for _, at := range app.Spec.Triggers {
+		obs := found[at.Name]
+		if len(obs) == 0 {
+			scope[at.Name] = nil
+			continue
+		}
+		v := make(map[string]interface{}, len(obs))
+		for k, s := range obs {
+			v[k] = s
+		}
+		scope[at.Name] = v
+	}
+	return scope
+}

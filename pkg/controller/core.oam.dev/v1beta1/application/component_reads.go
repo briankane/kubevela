@@ -33,6 +33,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	velamulticluster "github.com/oam-dev/kubevela/pkg/multicluster"
@@ -617,13 +618,32 @@ func withComponentScope(ctxData *velaprocess.ContextData, scope map[string]inter
 	ctxData.Ctx = sources.WithComponentScope(base, scope)
 }
 
+// withTriggerScope hands the Application's trigger values to the render of a
+// component that reads them, from status.triggers, which the trigger sync filled
+// from the engine at the top of this reconcile. A component that reads none is
+// handed none, so it keeps being skipped while healthy and unchanged.
+func (h *AppHandler) withTriggerScope(ctxData *velaprocess.ContextData, comp common.ApplicationComponent) {
+	if len(h.app.Spec.Triggers) == 0 {
+		return
+	}
+	if reads, err := sources.TriggerReads(comp); err != nil || len(reads) == 0 {
+		return
+	}
+	base := ctxData.Ctx
+	if base == nil {
+		base = context.Background()
+	}
+	ctxData.Ctx = sources.WithTriggerScope(base, apptrigger.Scope(h.app))
+}
+
 // renderAsRequester puts the requesting user on wl's render context for what
 // follows the render (its dispatch and health checks), keeping the component
 // reads the render was delivered: dispatch reads them to decide whether wl is
 // applied on this run. A context derived from wl.Ctx.GetCtx() keeps them too; one
 // built from anything else does not.
 func (h *AppHandler) renderAsRequester(ctx context.Context, wl *appfile.Component) {
-	wl.Ctx.SetCtx(sources.CarryComponentScope(wl.Ctx.GetCtx(), auth.ContextWithUserInfo(ctx, h.app)))
+	from := wl.Ctx.GetCtx()
+	wl.Ctx.SetCtx(sources.CarryTriggerScope(from, sources.CarryComponentScope(from, auth.ContextWithUserInfo(ctx, h.app))))
 }
 
 // withRenderedTraits is comp with only the traits a render keeps, so that the

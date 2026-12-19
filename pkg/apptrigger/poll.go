@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -33,7 +34,10 @@ import (
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
 )
 
@@ -337,4 +341,52 @@ func highest(names []string, constraint string) (string, error) {
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].v.GreaterThan(found[j].v) })
 	return found[0].name, nil
+}
+
+// ObservedFields is what each registry source records in
+// status.triggers[].observed, and so what triggers.<name> may read.
+var ObservedFields = map[string][]string{
+	SourceTypeHelmRepository: {"chart", "version"},
+	SourceTypeOCI:            {"repository", "tag", "digest", "version"},
+	SourceTypeGit:            {"ref", "tag", "version", "commit"},
+}
+
+// ValidateReads checks the triggers.<name>.<field> reads of app's components:
+// each names a trigger of app with a registry source, and a field that source
+// records.
+func ValidateReads(app *v1beta1.Application, readsOf func(common.ApplicationComponent) ([][]string, error)) field.ErrorList {
+	types := map[string]string{}
+	for _, t := range app.Spec.Triggers {
+		types[t.Name] = t.Source.Type
+	}
+	var errs field.ErrorList
+	for i, c := range app.Spec.Components {
+		p := field.NewPath("spec", "components").Index(i)
+		reads, err := readsOf(c)
+		if err != nil {
+			continue // reported by the expression checks
+		}
+		for _, path := range reads {
+			ref := "triggers." + strings.Join(path, ".")
+			if len(path) < 2 {
+				errs = append(errs, field.Invalid(p, ref, "read a field of one trigger, such as triggers.<name>.version"))
+				continue
+			}
+			typ, ok := types[path[0]]
+			if !ok {
+				errs = append(errs, field.Invalid(p, ref, fmt.Sprintf("the application has no trigger named %q", path[0])))
+				continue
+			}
+			fields, ok := ObservedFields[typ]
+			if !ok {
+				errs = append(errs, field.Invalid(p, ref, fmt.Sprintf("trigger %q has a %s source, which records nothing to read; "+
+					"only helm-repository, oci and git sources do", path[0], typ)))
+				continue
+			}
+			if !slices.Contains(fields, path[1]) {
+				errs = append(errs, field.Invalid(p, ref, fmt.Sprintf("a %s trigger records %s", typ, strings.Join(fields, ", "))))
+			}
+		}
+	}
+	return errs
 }

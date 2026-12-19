@@ -1046,6 +1046,7 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 		var noLiveOutput string
 		manifest, err := af.GenerateComponentManifest(wl, func(ctxData *velaprocess.ContextData) {
 			withComponentScope(ctxData, scope)
+			h.withTriggerScope(ctxData, comp)
 			if svc.Namespace != "" {
 				ctxData.Namespace = svc.Namespace
 			}

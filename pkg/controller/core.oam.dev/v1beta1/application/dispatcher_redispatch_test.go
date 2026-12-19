@@ -24,8 +24,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/yaml"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -121,6 +123,27 @@ func TestComponentReadsRequestRedispatch(t *testing.T) {
 	require.False(t, componentReadsRequestRedispatch(withScope(nil)), "no reads delivered")
 	require.False(t, componentReadsRequestRedispatch(&appfile.Component{}), "no render context")
 	require.False(t, componentReadsRequestRedispatch(nil))
+}
+
+// A component handed the triggers scope is applied on every run too, so a new
+// version a trigger found reaches a render whose properties are unchanged.
+func TestTriggerReadsRequestRedispatch(t *testing.T) {
+	ctx := sources.WithTriggerScope(context.Background(), map[string]interface{}{"chart": nil})
+	comp := &appfile.Component{Ctx: velaprocess.NewContext(velaprocess.ContextData{Ctx: ctx, AppName: "app", CompName: "api"})}
+	require.True(t, componentReadsRequestRedispatch(comp))
+}
+
+// Only a component that reads triggers is handed them.
+func TestTriggerScopeGoesOnlyToAReader(t *testing.T) {
+	h := &AppHandler{app: &v1beta1.Application{}}
+	h.app.Spec.Triggers = []v1beta1.ApplicationTrigger{{Name: "chart"}}
+	scoped := func(props string) bool {
+		var data velaprocess.ContextData
+		h.withTriggerScope(&data, common.ApplicationComponent{Name: "api", Properties: &runtime.RawExtension{Raw: []byte(props)}})
+		return sources.HasTriggerScope(data.Ctx)
+	}
+	require.True(t, scoped(`{"v":"$(triggers.chart.version)"}`))
+	require.False(t, scoped(`{"v":"1.0.0"}`))
 }
 
 // SkipApplyWorkload means a trait applies the workload, not that nothing is
