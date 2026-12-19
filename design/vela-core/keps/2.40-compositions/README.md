@@ -357,6 +357,13 @@ It follows the explicit form once the engine is proven.
 - A composition runs once per placement its topology resolves to, each run with its own `context.cluster` and its
   own state, keyed by path and cluster. A composition that wants one external object whatever the placement names
   it by cluster or by something placement-free. `#Dispatch` may name another cluster.
+- An object outside the cluster is known by its record, `{kind, id}`. Placements whose runs record the same one
+  share it: a placement that goes while another still records any of its objects is dropped without running its
+  `#delete`, and the last placement holding them runs it. Objects named by cluster have distinct records, so each
+  placement deletes its own. A run whose records are only partly shared is dropped the same way, so what only it
+  recorded is left behind (see [Open questions](#open-questions)).
+- A `#read` that finds a recorded object gone (`exists: false`) leaves the run unsettled, so its next reconcile runs
+  `#apply`, which makes the object again.
 - Override policies do not reach a composition's inner components; the composition owns them.
 - A composition takes only traits that add objects. A trait that patches (`patch`, `patchOutputs`) or manages the
   workload is refused, naming the trait: a composition renders no workload for it to patch. A trait that adds
@@ -733,6 +740,9 @@ owning the long creates.
 
 ## Open questions
 
+- **Partly shared records, and placements that disagree.** A run that shares some records with another placement
+  and not others cannot run `#delete` for part of them, so it leaves the unshared ones; and two placements sharing an
+  object may apply different properties to it, each correcting the other. Both want a rule.
 - Saved results: keyed by call path per generation, or by an explicit `#id` on the call?
 - What `#RenderComponent` returns for traits on inner components, and whether traits on the outer component reach
   them (KEP-2.35 attaches traits by schema, which may answer it).
