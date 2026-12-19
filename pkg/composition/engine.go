@@ -1,0 +1,547 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package composition runs compositions: ComponentDefinitions of type
+// composition, whose #apply, #read and #delete call out to APIs and keep
+// what they made as records. It keeps each run's state in a Store, one entry
+// per composition path and cluster.
+package composition
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/kubevela/pkg/cue/cuex"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+)
+
+const (
+	// MaxDepth is how deep compositions may nest, the outermost counted.
+	MaxDepth = 8
+	// MinReadInterval is the least time between two reads of a healthy part.
+	MinReadInterval = time.Minute
+	// DefaultReadInterval is how often a healthy part is read when neither
+	// the controller nor its #read says.
+	DefaultReadInterval = 5 * time.Minute
+	// DefaultRecheck is how soon an unsettled or unhealthy part runs again.
+	DefaultRecheck = 15 * time.Second
+)
+
+// Definition is what the engine needs of a ComponentDefinition.
+type Definition struct {
+	// Name and Namespace are where the definition was read from.
+	Name, Namespace string
+	// Revision changes whenever the definition does, so a new revision runs
+	// #apply again.
+	Revision string
+	// Composition is whether it is of type composition.
+	Composition bool
+	// Template is the CUE template, imports included.
+	Template string
+	// HealthPolicy and CustomStatus are the status rules.
+	HealthPolicy, CustomStatus string
+}
+
+// Definitions finds the ComponentDefinition a type names, refusing one the
+// Application may not use.
+type Definitions interface {
+	Get(ctx context.Context, typ string) (*Definition, error)
+}
+
+// App is the Application the compositions run for.
+type App struct {
+	Name, Namespace string
+}
+
+// Placement is the cluster and namespace a run is for.
+type Placement struct {
+	Cluster, Namespace string
+}
+
+// PlainComponent is an inner part that renders objects rather than calling
+// out: the controller renders and dispatches it.
+type PlainComponent struct {
+	Path, Name, Type string
+	Properties       map[string]any
+	Placement        Placement
+	Definition       *Definition
+}
+
+// PlainResult is what rendering or checking a plain part found.
+type PlainResult struct {
+	Healthy bool
+	Message string
+	Outputs map[string]any
+	// Objects are what the part dispatched.
+	Objects []common.ClusterObjectReference
+}
+
+// Plain renders, checks and deletes plain inner parts.
+type Plain interface {
+	// Apply renders and dispatches the part.
+	Apply(ctx context.Context, c PlainComponent) (*PlainResult, error)
+	// Check judges the part's health from what it dispatched before.
+	Check(ctx context.Context, c PlainComponent, objects []common.ClusterObjectReference) (*PlainResult, error)
+	// Delete deletes what a part dispatched.
+	Delete(ctx context.Context, objects []common.ClusterObjectReference) error
+}
+
+// Store keeps the engine's entries between reconciles, one per path and
+// cluster. Get returns a copy the caller may change and Save.
+type Store interface {
+	Get(path, cluster string) *v1beta1.CompositionEntry
+	List() []v1beta1.CompositionEntry
+	Save(ctx context.Context, entry *v1beta1.CompositionEntry) error
+	Remove(ctx context.Context, path, cluster string) error
+}
+
+// Engine runs one Application's compositions.
+type Engine struct {
+	Compiler    *cuex.Compiler
+	Definitions Definitions
+	Plain       Plain
+	Store       Store
+	App         App
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
+	// ReadInterval is how often a healthy part is read when its #read does
+	// not say; DefaultReadInterval when zero.
+	ReadInterval time.Duration
+	// Recheck is how soon an unsettled or unhealthy part runs again;
+	// DefaultRecheck when zero.
+	Recheck time.Duration
+}
+
+// Result is what reconciling a component found.
+type Result struct {
+	Settled, Healthy, Failed bool
+	Message                  string
+	// Outputs are there once the component has settled.
+	Outputs map[string]any
+	// Errs are what stopped #apply, its parts' included.
+	Errs []string
+	// Next is when the component wants to run again: the next read due, or
+	// Recheck while it is unsettled or unhealthy. Zero is never.
+	Next time.Duration
+	// Parts are the inner parts, outermost first, each named by its path.
+	Parts []Part
+}
+
+// Part is an inner part's status, for status.services.
+type Part struct {
+	// Path is <component>/<inner>, deeper parts adding a segment each.
+	Path, Type      string
+	Healthy, Failed bool
+	Message         string
+	Outputs         map[string]any
+}
+
+func (e *Engine) now() time.Time {
+	if e.Now != nil {
+		return e.Now()
+	}
+	return time.Now()
+}
+
+func (e *Engine) readInterval() time.Duration {
+	if e.ReadInterval > 0 {
+		return max(e.ReadInterval, MinReadInterval)
+	}
+	return DefaultReadInterval
+}
+
+func (e *Engine) recheck() time.Duration {
+	if e.Recheck > 0 {
+		return e.Recheck
+	}
+	return DefaultRecheck
+}
+
+// Reconcile converges the composition a component names at one placement:
+// #apply when its inputs changed or it has not settled, #read when one is
+// due, and health from the status rules. A Store failure is returned; what
+// the composition reports goes in the Result.
+func (e *Engine) Reconcile(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*Result, error) {
+	n, err := e.reconcile(ctx, name, typ, properties, p)
+	if err != nil {
+		return nil, err
+	}
+	r := &Result{Settled: n.Settled, Healthy: n.Healthy, Failed: n.Failed, Message: n.Message, Errs: n.Errs, Next: n.Next}
+	if n.Settled {
+		r.Outputs = n.Outputs
+	}
+	if root := e.Store.Get(name, p.Cluster); root != nil {
+		r.Parts = e.parts(root)
+	}
+	return r, nil
+}
+
+// nodeResult is one part's reconcile.
+type nodeResult struct {
+	Settled, Healthy, Failed bool
+	Message                  string
+	Outputs                  map[string]any
+	Errs                     []string
+	Next                     time.Duration
+}
+
+func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map[string]any, p Placement) (*nodeResult, error) {
+	if depth := strings.Count(path, "/") + 1; depth > MaxDepth {
+		return &nodeResult{Errs: []string{fmt.Sprintf("%s: compositions nest at most %d deep", path, MaxDepth)}, Next: e.recheck()}, nil
+	}
+	def, err := e.Definitions.Get(ctx, typ)
+	if err != nil {
+		return &nodeResult{Errs: []string{err.Error()}, Message: err.Error(), Next: e.recheck()}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
+	}
+	entry := e.Store.Get(path, p.Cluster)
+	if entry == nil {
+		entry = &v1beta1.CompositionEntry{Path: path, Cluster: p.Cluster}
+	}
+	entry.Namespace, entry.Type, entry.Definition = p.Namespace, typ, def.Namespace+"/"+def.Name
+	hash, err := inputHash(def.Revision, properties, p)
+	if err != nil {
+		return nil, err
+	}
+	if !def.Composition {
+		return e.reconcilePlain(ctx, entry, def, hash, properties, p)
+	}
+	return e.reconcileComposition(ctx, entry, def, hash, properties, p)
+}
+
+func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, hash string, properties map[string]any, p Placement) (*nodeResult, error) {
+	fields := TemplateFields(def.Template)
+	out := &nodeResult{}
+	var children map[string]*nodeResult
+	// base is why the part is not done, from this reconcile's #apply.
+	base := ""
+	if entry.InputHash != hash || !entry.Settled {
+		r := newRun(e, entry, p)
+		v, runErr := e.run(ctx, r, def, "#apply", properties, entry)
+		if err := r.err; err != nil {
+			return nil, err
+		}
+		children = r.results
+		entry.Properties = rawOf(properties)
+		var errs []string
+		if runErr != nil {
+			errs = []string{runErr.Error()}
+		} else {
+			errs = decodeErrs(v)
+		}
+		for _, c := range r.children {
+			for _, ce := range r.results[c.Name].Errs {
+				errs = append(errs, c.Name+": "+ce)
+			}
+		}
+		waiting := r.waiting
+		for _, c := range r.children {
+			waiting = waiting || !r.results[c.Name].Settled
+		}
+		switch {
+		case len(errs) > 0:
+			entry.Settled = false
+			base = strings.Join(errs, "; ")
+			entry.Children = mergeChildren(entry.Children, r.children)
+			out.Errs = errs
+		case waiting:
+			entry.Settled = false
+			base = r.waitMessage
+			if base == "" {
+				base = "waiting for " + strings.Join(unsettled(r), ", ")
+			}
+			entry.Children = mergeChildren(entry.Children, r.children)
+		default:
+			outputs := map[string]any{}
+			if o := v.LookupPath(pathOf("outputs")); o.Exists() {
+				if err := o.Decode(&outputs); err != nil {
+					out.Errs = []string{"outputs: " + err.Error()}
+					entry.Settled, base = false, out.Errs[0]
+					break
+				}
+			}
+			kept, held, err := e.removeUnasked(ctx, entry, r.children)
+			if err != nil {
+				return nil, err
+			}
+			entry.Children = kept
+			entry.Outputs = rawOf(outputs)
+			entry.Settled, entry.InputHash = held == "", hash
+			base = held
+		}
+	} else {
+		children = map[string]*nodeResult{}
+		for _, c := range entry.Children {
+			child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster)
+			if child == nil {
+				continue
+			}
+			res, err := e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), p)
+			if err != nil {
+				return nil, err
+			}
+			children[c.Name] = res
+		}
+	}
+
+	out.Settled = entry.Settled
+	healthy, failed, message := entry.Settled, false, base
+	next := time.Duration(0)
+	for _, c := range entry.Children {
+		res := children[c.Name]
+		if res == nil {
+			continue
+		}
+		healthy = healthy && res.Healthy
+		failed = failed || res.Failed
+		if message == "" && !res.Healthy {
+			message = c.Name + ": " + res.Message
+		}
+		next = soonest(next, res.Next)
+	}
+	if fields["#read"] && len(out.Errs) == 0 {
+		h, f, m, n, err := e.observe(ctx, entry, def, properties, p)
+		if err != nil {
+			return nil, err
+		}
+		healthy, failed = healthy && h, failed || f
+		if m != "" {
+			message = m
+		}
+		next = soonest(next, n)
+	}
+	if !healthy || !entry.Settled {
+		next = soonest(next, e.recheck())
+	}
+	entry.Healthy, entry.Failed, entry.Message = healthy, failed, message
+	if err := e.Store.Save(ctx, entry); err != nil {
+		return nil, err
+	}
+	out.Healthy, out.Failed, out.Message, out.Next = healthy, failed, message, next
+	out.Outputs = mapOf(entry.Outputs)
+	return out, nil
+}
+
+// observe runs #read when it is due and judges health from what it kept:
+// due on the first reconcile, on every one while unhealthy, and on its
+// interval once healthy.
+func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, properties map[string]any, p Placement) (healthy, failed bool, message string, next time.Duration, err error) {
+	observed := mapOf(entry.Observed)
+	interval := e.readInterval()
+	if s, ok := observed[intervalKey].(string); ok {
+		if d, perr := time.ParseDuration(s); perr == nil {
+			interval = max(d, MinReadInterval)
+		}
+	}
+	due := observed == nil || !entry.Healthy
+	if !due {
+		at, perr := time.Parse(time.RFC3339, fmt.Sprint(observed["observedAt"]))
+		due = perr != nil || e.now().Sub(at) >= interval
+	}
+	if due {
+		r := newRun(e, entry, p)
+		v, runErr := e.run(ctx, r, def, "#read", properties, entry)
+		if r.err != nil {
+			return false, false, "", 0, r.err
+		}
+		if runErr != nil {
+			return false, false, "#read: " + runErr.Error(), e.recheck(), nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
+		}
+		observed = map[string]any{"observedAt": e.now().UTC().Format(time.RFC3339)}
+		for _, f := range []string{"exists", "drift", "keep"} {
+			var x any
+			if err := v.LookupPath(pathOf(f)).Decode(&x); err != nil {
+				return false, false, fmt.Sprintf("#read: %s: %v", f, err), e.recheck(), nil
+			}
+			observed[f] = x
+		}
+		interval = e.readInterval()
+		if iv := v.LookupPath(pathOf("interval")); iv.Exists() {
+			s, serr := iv.String()
+			d, perr := time.ParseDuration(s)
+			if serr != nil || perr != nil {
+				return false, false, "#read: interval must be a duration such as 10m", e.recheck(), nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
+			}
+			interval = max(d, MinReadInterval)
+		}
+		observed[intervalKey] = interval.String()
+		var outputs map[string]any
+		if o := v.LookupPath(pathOf("outputs")); o.Exists() && o.Decode(&outputs) == nil && len(outputs) > 0 {
+			entry.Outputs = rawOf(outputs)
+		}
+		entry.Observed = rawOf(observed)
+	}
+	healthy, failed, message, err = judge(def, contextObserved(observed), mapOf(entry.Outputs))
+	if err != nil {
+		return false, false, err.Error(), e.recheck(), nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
+	}
+	if healthy {
+		at, _ := time.Parse(time.RFC3339, fmt.Sprint(observed["observedAt"]))
+		next = max(interval-e.now().Sub(at), time.Second)
+	}
+	return healthy, failed, message, next, nil
+}
+
+func (e *Engine) reconcilePlain(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, hash string, properties map[string]any, p Placement) (*nodeResult, error) {
+	if e.Plain == nil {
+		msg := fmt.Sprintf("%s is not a composition, and plain components cannot run here", entry.Type)
+		return &nodeResult{Errs: []string{msg}, Message: msg, Next: e.recheck()}, nil
+	}
+	c := PlainComponent{Path: entry.Path, Name: lastSegment(entry.Path), Type: entry.Type, Properties: properties, Placement: p, Definition: def}
+	var res *PlainResult
+	var err error
+	if entry.InputHash != hash || !entry.Settled {
+		res, err = e.Plain.Apply(ctx, c)
+		if err == nil {
+			if gone := missing(entry.Objects, res.Objects); len(gone) > 0 {
+				err = e.Plain.Delete(ctx, gone)
+			}
+		}
+		if err == nil {
+			entry.Objects, entry.InputHash, entry.Settled = res.Objects, hash, true
+			entry.Properties = rawOf(properties)
+		}
+	} else {
+		res, err = e.Plain.Check(ctx, c, entry.Objects)
+	}
+	if err != nil {
+		entry.Settled, entry.Healthy, entry.Message = false, false, err.Error()
+		if serr := e.Store.Save(ctx, entry); serr != nil {
+			return nil, serr
+		}
+		return &nodeResult{Errs: []string{err.Error()}, Message: err.Error(), Next: e.recheck()}, nil
+	}
+	entry.Healthy, entry.Message, entry.Outputs = res.Healthy, res.Message, rawOf(res.Outputs)
+	if err := e.Store.Save(ctx, entry); err != nil {
+		return nil, err
+	}
+	out := &nodeResult{Settled: true, Healthy: res.Healthy, Message: res.Message, Outputs: res.Outputs}
+	if !res.Healthy {
+		out.Next = e.recheck()
+	}
+	return out, nil
+}
+
+// removeUnasked deletes the children #apply no longer asked for, in the
+// reverse of the order they were made. A delete that holds keeps the child,
+// and the rest of the removal waits behind it; the hold is returned as the
+// message.
+func (e *Engine) removeUnasked(ctx context.Context, entry *v1beta1.CompositionEntry, asked []v1beta1.CompositionChild) ([]v1beta1.CompositionChild, string, error) {
+	wanted := map[string]bool{}
+	for _, c := range asked {
+		wanted[c.Name] = true
+	}
+	kept := append([]v1beta1.CompositionChild{}, asked...)
+	for i := len(entry.Children) - 1; i >= 0; i-- {
+		c := entry.Children[i]
+		if wanted[c.Name] {
+			continue
+		}
+		res := &DeleteResult{}
+		if err := e.delete(ctx, entry.Path+"/"+c.Name, entry.Cluster, res); err != nil {
+			return nil, "", err
+		}
+		if len(res.Held) > 0 {
+			kept = append(kept, c)
+			return kept, res.Held[0].Message(), nil
+		}
+	}
+	return kept, "", nil
+}
+
+func (e *Engine) parts(entry *v1beta1.CompositionEntry) []Part {
+	var parts []Part
+	for _, c := range entry.Children {
+		child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster)
+		if child == nil {
+			continue
+		}
+		parts = append(parts, Part{Path: child.Path, Type: child.Type, Healthy: child.Healthy, Failed: child.Failed,
+			Message: child.Message, Outputs: mapOf(child.Outputs)})
+		parts = append(parts, e.parts(child)...)
+	}
+	return parts
+}
+
+// inputHash is what decides whether #apply runs again: the definition's
+// revision, the properties and the placement.
+func inputHash(revision string, properties map[string]any, p Placement) (string, error) {
+	b, err := json.Marshal(map[string]any{"revision": revision, "properties": properties, "cluster": p.Cluster, "namespace": p.Namespace})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:16]), nil
+}
+
+func mergeChildren(have, asked []v1beta1.CompositionChild) []v1beta1.CompositionChild {
+	out := append([]v1beta1.CompositionChild{}, have...)
+	for _, c := range asked {
+		found := false
+		for _, h := range have {
+			found = found || h.Name == c.Name
+		}
+		if !found {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func unsettled(r *run) []string {
+	var names []string
+	for _, c := range r.children {
+		if !r.results[c.Name].Settled {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
+func missing(had, have []common.ClusterObjectReference) []common.ClusterObjectReference {
+	keep := map[string]bool{}
+	for _, o := range have {
+		keep[objectKey(o)] = true
+	}
+	var gone []common.ClusterObjectReference
+	for _, o := range had {
+		if !keep[objectKey(o)] {
+			gone = append(gone, o)
+		}
+	}
+	return gone
+}
+
+func objectKey(o common.ClusterObjectReference) string {
+	return strings.Join([]string{o.Cluster, o.APIVersion, o.Kind, o.Namespace, o.Name}, "/")
+}
+
+func soonest(a, b time.Duration) time.Duration {
+	if a == 0 || (b != 0 && b < a) {
+		return b
+	}
+	return a
+}
+
+func lastSegment(path string) string {
+	return path[strings.LastIndex(path, "/")+1:]
+}

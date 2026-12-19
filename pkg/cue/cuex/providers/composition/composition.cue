@@ -79,7 +79,8 @@ package composition
 
 // #Observe reads one object and reports which desired fields it no longer
 // holds. It changes nothing. The engine runs it on interval once the
-// component is healthy, and on every reconcile until then; between runs the
+// component is healthy (the controller's --composition-read-interval when
+// left out, never under a minute), and on every reconcile until then; between runs the
 // status rules read what it kept, as context.observed: {observedAt, exists,
 // drift, keep}. keep names the few fields of live worth storing, so the
 // response itself never is. outputs, when set, replace #apply's from then
@@ -89,7 +90,7 @@ package composition
 	known: bool
 	desired: {...}
 	#get: _
-	interval: *"5m" | string
+	interval?: string
 	keep: {...}
 	outputs: {...}
 

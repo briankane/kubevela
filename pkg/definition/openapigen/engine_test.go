@@ -19,17 +19,19 @@ package openapigen
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
-	"cuelang.org/go/cue"
-	"cuelang.org/go/cue/cuecontext"
-	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	engine "github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
+	"github.com/oam-dev/kubevela/pkg/definition"
 )
 
 // teamService composes the two generated leaves: a repository, and a webhook
@@ -38,7 +40,10 @@ const teamService = `import "vela/composition"
 
 "team-service": {
 	type: "component"
-	attributes: workload: type: "autodetects.core.oam.dev"
+	attributes: {
+		type: "composition"
+		workload: type: "autodetects.core.oam.dev"
+	}
 }
 
 template: {
@@ -74,227 +79,88 @@ template: {
 }
 `
 
-type child struct {
-	name, typ string
-	props     map[string]any
+// harness runs the composition engine over definitions written as CUE
+// files, against the fakes, with a clock the test moves.
+type harness struct {
+	t     *testing.T
+	now   time.Time
+	store *engine.MemoryStore
+	eng   *engine.Engine
 }
 
-type pathKey struct{}
+type cueDefinitions map[string]*engine.Definition
 
-// node is what the engine keeps per component path between reconciles.
-type node struct {
-	typ             string
-	generation      string
-	settled         bool
-	outputs         map[string]any
-	children        []child
-	observed        map[string]any
-	healthy, failed bool
-	message         string
-}
-
-type result struct {
-	settled, healthy, failed bool
-	outputs                  map[string]any
-	errs                     []string
-}
-
-// engine is the least of what vela-core would do for compositions: #apply
-// only when the spec changed or it has not settled; #Component answered by
-// reconciling the inner component under the outer one's path; #read on
-// every reconcile until healthy, then on its interval; health from the
-// status rules over what #read kept; removal of children no longer asked
-// for, children first and in reverse on delete.
-type engine struct {
-	t        *testing.T
-	compiler *cuex.Compiler
-	defs     map[string]string
-	now      time.Time
-	nodes    map[string]*node
-	records  map[string][]map[string]any
-	called   map[string][]child
-	waiting  map[string]bool
-}
-
-func newEngine(t *testing.T, baseURL, path string, defs map[string]string, pkg []byte) *engine {
-	e := &engine{t: t, defs: defs, now: time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC),
-		nodes: map[string]*node{}, records: map[string][]map[string]any{}, called: map[string][]child{}, waiting: map[string]bool{}}
-	e.compiler = newCompilerWith(t, baseURL, path, pkg, composition.NewPackage(e))
-	return e
-}
-
-func (e *engine) Component(ctx context.Context, in *composition.ComponentParams) (*composition.ComponentReturns, error) {
-	parent := ctx.Value(pathKey{}).(string)
-	c := child{name: in.Params.Name, typ: in.Params.Type, props: in.Params.Properties}
-	e.called[parent] = append(e.called[parent], c)
-	r := e.reconcile(parent+"/"+c.name, c.typ, c.props)
-	return &composition.ComponentReturns{Returns: composition.ComponentResult{
-		Settled: r.settled, Healthy: r.healthy, Failed: r.failed, Outputs: r.outputs, Errs: r.errs}}, nil
-}
-
-func (e *engine) Wait(ctx context.Context, in *composition.WaitParams) (*composition.WaitReturns, error) {
-	if !in.Params.Continue {
-		e.waiting[ctx.Value(pathKey{}).(string)] = true
+func (d cueDefinitions) Get(_ context.Context, typ string) (*engine.Definition, error) {
+	if def, ok := d[typ]; ok {
+		return def, nil
 	}
-	return &composition.WaitReturns{}, nil
+	return nil, fmt.Errorf("ComponentDefinition %q not found", typ)
 }
 
-// Record keeps nothing at the call: this engine reads record.$params once
-// #apply has resolved.
-func (e *engine) Record(context.Context, *composition.RecordParams) (*composition.RecordReturns, error) {
-	return &composition.RecordReturns{}, nil
+// loadDefinition reads a definition file the way vela def apply does.
+func loadDefinition(t *testing.T, src string) *engine.Definition {
+	t.Helper()
+	def := definition.Definition{Unstructured: unstructured.Unstructured{}}
+	require.NoError(t, def.FromCUEString(src, nil))
+	cd := &v1beta1.ComponentDefinition{}
+	require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(def.Object, cd))
+	d := &engine.Definition{Name: cd.Name, Namespace: "vela-system", Revision: "1",
+		Composition: cd.Spec.Type == v1beta1.ComponentTypeComposition, Template: cd.Spec.Schematic.CUE.Template}
+	if cd.Spec.Status != nil {
+		d.HealthPolicy, d.CustomStatus = cd.Spec.Status.HealthPolicy, cd.Spec.Status.CustomStatus
+	}
+	return d
 }
 
-func (e *engine) run(path, typ, fn string, params map[string]any) cue.Value {
-	e.t.Helper()
-	ctx := context.WithValue(context.Background(), pathKey{}, path)
-	records := e.records[path]
-	if records == nil {
-		records = []map[string]any{}
+func newEngine(t *testing.T, baseURL, path string, defs map[string]string, pkg []byte) *harness {
+	h := &harness{t: t, now: time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC), store: engine.NewMemoryStore()}
+	loaded := cueDefinitions{}
+	for name, src := range defs {
+		loaded[name] = loadDefinition(t, src)
 	}
-	extra := map[string]any{"records": records}
-	if n := e.nodes[path]; n != nil && n.observed != nil {
-		extra["observed"] = n.observed
+	h.eng = &engine.Engine{
+		Compiler:    newCompilerWith(t, baseURL, path, pkg, composition.Package),
+		Definitions: loaded,
+		Store:       h.store,
+		App:         engine.App{Name: "app", Namespace: "team-a"},
+		Now:         func() time.Time { return h.now },
 	}
-	return runDefinition(ctx, e.t, e.compiler, e.defs[typ], fn, path[strings.LastIndex(path, "/")+1:], params, extra)
+	return h
 }
 
-func (e *engine) reconcile(path, typ string, params map[string]any) result {
-	e.t.Helper()
-	n := e.nodes[path]
-	if n == nil {
-		n = &node{typ: typ}
-		e.nodes[path] = n
-	}
-	gen, err := json.Marshal(params)
-	require.NoError(e.t, err)
-	def := e.definition(typ)
-	if n.generation != string(gen) || !n.settled {
-		e.called[path], e.waiting[path] = nil, false
-		run := e.run(path, typ, "#apply", params)
-		if rec := run.LookupPath(cue.ParsePath("record.$params")); rec.Exists() {
-			var r map[string]any
-			require.NoError(e.t, rec.Decode(&r))
-			e.records[path] = []map[string]any{r}
-		}
-		kept := map[string]bool{}
-		for _, c := range e.called[path] {
-			kept[c.name] = true
-		}
-		for i := len(n.children) - 1; i >= 0; i-- {
-			if !kept[n.children[i].name] {
-				e.delete(path+"/"+n.children[i].name, n.children[i].typ, n.children[i].props)
-			}
-		}
-		n.children = e.called[path]
-		var errs []string
-		require.NoError(e.t, run.LookupPath(cue.ParsePath("errs")).Decode(&errs))
-		if errs == nil {
-			errs = []string{}
-		}
-		if len(errs) > 0 {
-			return result{errs: errs}
-		}
-		n.outputs = nil
-		if o := run.LookupPath(cue.ParsePath("outputs")); o.Exists() {
-			require.NoError(e.t, o.Decode(&n.outputs))
-		}
-		n.generation, n.settled = string(gen), !e.waiting[path]
-	} else {
-		for _, c := range n.children {
-			e.reconcile(path+"/"+c.name, c.typ, c.props)
-		}
-	}
+var placement = engine.Placement{Cluster: "local", Namespace: "team-a"}
 
-	if def.interval > 0 {
-		e.observe(path, typ, params, n, def)
-	} else {
-		n.healthy, n.failed = n.settled, false
-		for _, c := range n.children {
-			k := e.nodes[path+"/"+c.name]
-			n.healthy = n.healthy && k.healthy
-			n.failed = n.failed || k.failed
-		}
-	}
-	return result{settled: n.settled, healthy: n.healthy, failed: n.failed, outputs: n.outputs, errs: []string{}}
+func (h *harness) reconcile(name, typ string, params map[string]any) *engine.Result {
+	h.t.Helper()
+	r, err := h.eng.Reconcile(context.Background(), name, typ, params, placement)
+	require.NoError(h.t, err)
+	return r
 }
 
-// observe runs #read when it is due and judges health from what it kept.
-func (e *engine) observe(path, typ string, params map[string]any, n *node, def definitionInfo) {
-	e.t.Helper()
-	due := n.observed == nil || !n.healthy
-	if !due {
-		at, err := time.Parse(time.RFC3339, n.observed["observedAt"].(string))
-		require.NoError(e.t, err)
-		due = e.now.Sub(at) >= def.interval
-	}
-	if due {
-		run := e.run(path, typ, "#read", params)
-		obs := map[string]any{"observedAt": e.now.Format(time.RFC3339)}
-		for _, f := range []string{"exists", "drift", "keep"} {
-			var v any
-			require.NoError(e.t, run.LookupPath(cue.ParsePath(f)).Decode(&v))
-			obs[f] = v
-		}
-		n.observed = obs
-		var outputs map[string]any
-		require.NoError(e.t, run.LookupPath(cue.ParsePath("outputs")).Decode(&outputs))
-		if len(outputs) > 0 {
-			n.outputs = outputs
-		}
-	}
-	ctxJSON, err := json.Marshal(map[string]any{"observed": n.observed})
-	require.NoError(e.t, err)
-	health := cuecontext.New().CompileString("context: " + string(ctxJSON) + "\n" + def.healthPolicy)
-	require.NoError(e.t, health.LookupPath(cue.ParsePath("isHealth")).Decode(&n.healthy))
-	require.NoError(e.t, health.LookupPath(cue.ParsePath("failed")).Decode(&n.failed))
-	status := cuecontext.New().CompileString("context: " + string(ctxJSON) + "\n" + def.customStatus)
-	require.NoError(e.t, status.LookupPath(cue.ParsePath("message")).Decode(&n.message))
+func (h *harness) delete(name string) *engine.DeleteResult {
+	h.t.Helper()
+	r, err := h.eng.Delete(context.Background(), name, placement.Cluster)
+	require.NoError(h.t, err)
+	return r
 }
 
-type definitionInfo struct {
-	interval                   time.Duration
-	healthPolicy, customStatus string
-	hasDelete                  bool
+func (h *harness) entry(path string) *v1beta1.CompositionEntry {
+	return h.store.Get(path, placement.Cluster)
 }
 
-// definition reads what the engine needs from a definition without running
-// anything in it.
-func (e *engine) definition(typ string) definitionInfo {
-	e.t.Helper()
-	src := strings.Replace(e.defs[typ], "\ntemplate: {\n", "\ntemplate: {\ncontext: _\nparameter: _\n", 1)
-	v, err := e.compiler.CompileStringWithOptions(context.Background(), src, cuex.DisableResolveProviderFunctions{})
-	require.NoError(e.t, err)
-	info := definitionInfo{hasDelete: v.LookupPath(cue.MakePath(cue.Str("template"), cue.Def("delete"))).Exists()}
-	read := v.LookupPath(cue.MakePath(cue.Str("template"), cue.Def("read")))
-	if !read.Exists() {
-		return info
-	}
-	var interval string
-	require.NoError(e.t, read.LookupPath(cue.ParsePath("interval")).Decode(&interval))
-	info.interval, err = time.ParseDuration(interval)
-	require.NoError(e.t, err)
-	status := v.LookupPath(cue.MakePath(cue.Str(typ), cue.Str("attributes"), cue.Str("status")))
-	require.NoError(e.t, status.LookupPath(cue.ParsePath("healthPolicy")).Decode(&info.healthPolicy))
-	require.NoError(e.t, status.LookupPath(cue.ParsePath("customStatus")).Decode(&info.customStatus))
-	return info
+func (h *harness) observed(path string) map[string]any {
+	var m map[string]any
+	require.NoError(h.t, json.Unmarshal(h.entry(path).Observed.Raw, &m))
+	return m
 }
 
-func (e *engine) delete(path, typ string, params map[string]any) {
-	e.t.Helper()
-	if n := e.nodes[path]; n != nil {
-		for i := len(n.children) - 1; i >= 0; i-- {
-			e.delete(path+"/"+n.children[i].name, n.children[i].typ, n.children[i].props)
-		}
-	}
-	if e.definition(typ).hasDelete {
-		run := e.run(path, typ, "#delete", params)
-		var errs []string
-		require.NoError(e.t, run.LookupPath(cue.ParsePath("errs")).Decode(&errs))
-		require.Empty(e.t, errs)
-	}
-	delete(e.records, path)
-	delete(e.nodes, path)
+func (h *harness) recordID(path string) map[string]any {
+	e := h.entry(path)
+	require.NotNil(h.t, e, path)
+	require.Len(h.t, e.Records, 1, path)
+	var m map[string]any
+	require.NoError(h.t, json.Unmarshal(e.Records[0].ID.Raw, &m))
+	return m
 }
 
 func TestCompositionOfGeneratedComponents(t *testing.T) {
@@ -302,7 +168,7 @@ func TestCompositionOfGeneratedComponents(t *testing.T) {
 	srv := httptest.NewServer(gh)
 	defer srv.Close()
 	out, pkg := generateGitHub(t)
-	e := newEngine(t, srv.URL, "github/repos", map[string]string{
+	h := newEngine(t, srv.URL, "github/repos", map[string]string{
 		"team-service":              teamService,
 		"github-repository":         string(out["github-repository"]),
 		"github-repository-webhook": string(out["github-repository-webhook"]),
@@ -311,45 +177,46 @@ func TestCompositionOfGeneratedComponents(t *testing.T) {
 
 	// The webhook needs the repository's outputs, so the repository goes
 	// first; each is read once it is made, for its health.
-	r := e.reconcile("team", "team-service", params)
-	require.Empty(t, r.errs)
-	require.True(t, r.healthy)
+	r := h.reconcile("team", "team-service", params)
+	require.Empty(t, r.Errs)
+	require.True(t, r.Healthy)
 	require.Equal(t, []string{
 		"GET /repos/acme/web", "POST /orgs/acme/repos", "GET /repos/acme/web",
 		"POST /repos/acme/web/hooks", "GET /repos/acme/web/hooks/102",
 	}, gh.takeCalls())
-	require.Equal(t, map[string]any{"repository": "https://github.com/acme/web", "webhook": int64(102)}, r.outputs)
-	require.Equal(t, map[string]any{"owner": "acme", "repo": "web"}, e.records["team/repo"][0]["id"])
-	require.Equal(t, map[string]any{"owner": "acme", "repo": "web", "hook_id": int64(102)}, e.records["team/hook"][0]["id"])
-	require.Empty(t, e.records["team"], "the composition records nothing of its own")
+	require.Equal(t, map[string]any{"repository": "https://github.com/acme/web", "webhook": float64(102)}, r.Outputs)
+	require.Equal(t, map[string]any{"owner": "acme", "repo": "web"}, h.recordID("team/repo"))
+	require.Equal(t, map[string]any{"owner": "acme", "repo": "web", "hook_id": float64(102)}, h.recordID("team/hook"))
+	require.Empty(t, h.entry("team").Records, "the composition records nothing of its own")
+	require.Equal(t, []string{"team/repo", "team/hook"}, []string{r.Parts[0].Path, r.Parts[1].Path})
 
 	// Settled and healthy: nothing is called until a read is due.
-	e.reconcile("team", "team-service", params)
+	h.reconcile("team", "team-service", params)
 	require.Empty(t, gh.takeCalls())
 
 	// Due: each leaf reads itself. The webhook's live config carries
 	// insecure_ssl, which no one asked for, so it is not drift.
-	e.now = e.now.Add(5 * time.Minute)
-	e.reconcile("team", "team-service", params)
+	h.now = h.now.Add(5 * time.Minute)
+	h.reconcile("team", "team-service", params)
 	require.Equal(t, []string{"GET /repos/acme/web", "GET /repos/acme/web/hooks/102"}, gh.takeCalls())
-	require.Equal(t, []any{}, e.nodes["team/hook"].observed["drift"])
+	require.Equal(t, []any{}, h.observed("team/hook")["drift"])
 
 	// No longer asked for: the webhook is removed, the repository kept and
 	// not called, since its spec is unchanged and its read is not due.
 	delete(params, "hookURL")
-	r = e.reconcile("team", "team-service", params)
-	require.Empty(t, r.errs)
+	r = h.reconcile("team", "team-service", params)
+	require.Empty(t, r.Errs)
 	require.Equal(t, []string{"DELETE /repos/acme/web/hooks/102"}, gh.takeCalls())
-	require.NotContains(t, e.records, "team/hook")
+	require.Nil(t, h.entry("team/hook"))
 
 	// Deleting the composition removes its parts in the reverse of the order
 	// they were made: the webhook before the repository it lives on.
 	params["hookURL"] = "https://ci.example.com/hook"
-	e.reconcile("team", "team-service", params)
+	h.reconcile("team", "team-service", params)
 	gh.takeCalls()
-	e.delete("team", "team-service", params)
+	require.Empty(t, h.delete("team").Held)
 	require.Equal(t, []string{"DELETE /repos/acme/web/hooks/103", "DELETE /repos/acme/web"}, gh.takeCalls())
 	require.Empty(t, gh.repos)
 	require.Empty(t, gh.hooks)
-	require.Empty(t, e.records)
+	require.Empty(t, h.store.List())
 }

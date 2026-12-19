@@ -1,0 +1,182 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package composition
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+)
+
+// OnTimeoutOrphan gives up on a failing #delete once its timeout has passed:
+// the record is dropped and the object left where it is.
+const OnTimeoutOrphan = "orphan"
+
+// DeleteResult is what deleting found: the deletes still failing, which hold
+// the Application, and the parts given up on.
+type DeleteResult struct {
+	Held     []Held
+	Orphaned []Orphaned
+}
+
+// Held is a delete that keeps failing; it is run again next reconcile.
+type Held struct {
+	Path, Cluster string
+	Errs          []string
+	Since         time.Time
+}
+
+// Message names the part and the failing call.
+func (h Held) Message() string {
+	return fmt.Sprintf("deleting %s: %s", h.Path, strings.Join(h.Errs, "; "))
+}
+
+// Orphaned is a part whose delete timed out with onTimeout: orphan.
+type Orphaned struct {
+	Path, Cluster string
+	Records       []v1beta1.CompositionRecord
+	Errs          []string
+}
+
+// Message names what was left behind.
+func (o Orphaned) Message() string {
+	var kinds []string
+	for _, r := range o.Records {
+		id, _ := json.Marshal(mapOf(r.ID))
+		kinds = append(kinds, fmt.Sprintf("%s %s", r.Kind, id))
+	}
+	return fmt.Sprintf("%s left %s after its delete kept failing: %s", o.Path, strings.Join(kinds, ", "), strings.Join(o.Errs, "; "))
+}
+
+// Delete runs a component's delete at one placement: its parts first, in
+// the reverse of the order they were made, then its own #delete.
+func (e *Engine) Delete(ctx context.Context, name, cluster string) (*DeleteResult, error) {
+	res := &DeleteResult{}
+	return res, e.delete(ctx, name, cluster, res)
+}
+
+// Prune deletes the components no longer wanted: each root entry whose
+// (component, cluster) wanted does not hold. A nil wanted deletes them all.
+func (e *Engine) Prune(ctx context.Context, wanted func(name, cluster string) bool) (*DeleteResult, error) {
+	res := &DeleteResult{}
+	entries := e.Store.List()
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].Path != entries[j].Path {
+			return entries[i].Path < entries[j].Path
+		}
+		return entries[i].Cluster < entries[j].Cluster
+	})
+	for _, entry := range entries {
+		if strings.Contains(entry.Path, "/") || (wanted != nil && wanted(entry.Path, entry.Cluster)) {
+			continue
+		}
+		if err := e.delete(ctx, entry.Path, entry.Cluster, res); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
+}
+
+func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteResult) error {
+	entry := e.Store.Get(path, cluster)
+	if entry == nil {
+		return nil
+	}
+	for i := len(entry.Children) - 1; i >= 0; i-- {
+		held := len(res.Held)
+		if err := e.delete(ctx, path+"/"+entry.Children[i].Name, cluster, res); err != nil {
+			return err
+		}
+		if len(res.Held) > held {
+			// What this part was made before waits behind it.
+			return nil
+		}
+	}
+	errs, policy, err := e.runDelete(ctx, entry)
+	if err != nil {
+		return err
+	}
+	if len(errs) == 0 {
+		return e.Store.Remove(ctx, path, cluster)
+	}
+	now := e.now()
+	if entry.DeleteFailingSince == nil {
+		entry.DeleteFailingSince = &metav1.Time{Time: now}
+	}
+	if policy.onTimeout == OnTimeoutOrphan && now.Sub(entry.DeleteFailingSince.Time) >= policy.timeout {
+		res.Orphaned = append(res.Orphaned, Orphaned{Path: path, Cluster: cluster, Records: entry.Records, Errs: errs})
+		return e.Store.Remove(ctx, path, cluster)
+	}
+	entry.Message = Held{Path: path, Errs: errs}.Message()
+	res.Held = append(res.Held, Held{Path: path, Cluster: cluster, Errs: errs, Since: entry.DeleteFailingSince.Time})
+	return e.Store.Save(ctx, entry)
+}
+
+type deletePolicy struct {
+	timeout   time.Duration
+	onTimeout string
+}
+
+// runDelete runs the part's #delete, or deletes what a plain part
+// dispatched, returning what failed.
+func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry) ([]string, deletePolicy, error) {
+	def, err := e.Definitions.Get(ctx, entry.Type)
+	if err != nil {
+		return []string{err.Error()}, deletePolicy{}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
+	}
+	if !def.Composition {
+		if len(entry.Objects) == 0 {
+			return nil, deletePolicy{}, nil
+		}
+		if e.Plain == nil {
+			return []string{"plain components cannot be deleted here"}, deletePolicy{}, nil
+		}
+		if err := e.Plain.Delete(ctx, entry.Objects); err != nil {
+			return []string{err.Error()}, deletePolicy{}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
+		}
+		return nil, deletePolicy{}, nil
+	}
+	if !TemplateFields(def.Template)["#delete"] {
+		return nil, deletePolicy{}, nil
+	}
+	r := newRun(e, entry, Placement{Cluster: entry.Cluster, Namespace: entry.Namespace})
+	v, runErr := e.run(ctx, r, def, "#delete", mapOf(entry.Properties), entry)
+	if r.err != nil {
+		return nil, deletePolicy{}, r.err
+	}
+	if runErr != nil {
+		return []string{runErr.Error()}, deletePolicy{}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
+	}
+	var policy deletePolicy
+	if t := v.LookupPath(pathOf("timeout")); t.Exists() {
+		s, _ := t.String()
+		if d, perr := time.ParseDuration(s); perr == nil {
+			policy.timeout = d
+		}
+	}
+	if o := v.LookupPath(pathOf("onTimeout")); o.Exists() {
+		policy.onTimeout, _ = o.String()
+	}
+	return decodeErrs(v), policy, nil
+}

@@ -137,8 +137,8 @@ type ComponentResult struct {
 	Settled bool           `json:"settled"`
 	Healthy bool           `json:"healthy"`
 	Failed  bool           `json:"failed"`
-	Outputs map[string]any `json:"outputs"`
-	Errs    []string       `json:"errs"`
+	Outputs map[string]any `json:"outputs,omitempty"`
+	Errs    []string       `json:"errs,omitempty"`
 }
 
 // ComponentReturns is #Component's output.

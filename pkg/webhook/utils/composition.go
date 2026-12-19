@@ -22,12 +22,12 @@ import (
 	"fmt"
 
 	"cuelang.org/go/cue"
-	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/parser"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/features"
 )
@@ -52,11 +52,9 @@ func ValidateComposition(ctx context.Context, cd *v1beta1.ComponentDefinition) e
 		if tmpl == "" {
 			return nil
 		}
-		fields, err := topLevelFields(tmpl)
-		if err != nil {
-			// The template's own validation reports a syntax error.
-			return nil
-		}
+		// A template that does not parse names no fields; its own
+		// validation reports the syntax error.
+		fields := composition.TemplateFields(tmpl)
 		for _, f := range lifecycleFields {
 			if fields[f] {
 				return fmt.Errorf(`%s makes this a composition; set attributes: type: "composition" (spec.type: composition)`, f)
@@ -70,8 +68,9 @@ func ValidateComposition(ctx context.Context, cd *v1beta1.ComponentDefinition) e
 	if tmpl == "" {
 		return errors.New("a composition needs a CUE template")
 	}
-	fields, err := topLevelFields(tmpl)
-	if err != nil {
+	fields := composition.TemplateFields(tmpl)
+	if fields == nil {
+		_, err := parser.ParseFile("template", tmpl)
 		return err
 	}
 	if !fields["#apply"] {
@@ -102,24 +101,4 @@ func ValidateComposition(ctx context.Context, cd *v1beta1.ComponentDefinition) e
 		}
 	}
 	return nil
-}
-
-// topLevelFields names the template's top-level fields, from its syntax
-// alone.
-func topLevelFields(tmpl string) (map[string]bool, error) {
-	f, err := parser.ParseFile("template", tmpl)
-	if err != nil {
-		return nil, err
-	}
-	fields := map[string]bool{}
-	for _, d := range f.Decls {
-		field, ok := d.(*ast.Field)
-		if !ok {
-			continue
-		}
-		if name, _, err := ast.LabelName(field.Label); err == nil {
-			fields[name] = true
-		}
-	}
-	return fields, nil
 }

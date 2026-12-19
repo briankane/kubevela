@@ -165,7 +165,10 @@ const appDatabase = `import "vela/composition"
 
 "app-database": {
 	type: "component"
-	attributes: workload: type: "autodetects.core.oam.dev"
+	attributes: {
+		type: "composition"
+		workload: type: "autodetects.core.oam.dev"
+	}
 }
 
 template: {
@@ -194,7 +197,7 @@ func TestHealthGatesDependents(t *testing.T) {
 	srv := httptest.NewServer(api)
 	defer srv.Close()
 	out, pkg := generateDBaaS(t)
-	e := newEngine(t, srv.URL, "dbaas/v1", map[string]string{
+	h := newEngine(t, srv.URL, "dbaas/v1", map[string]string{
 		"app-database":   appDatabase,
 		"dbaas-database": string(out["dbaas-database"]),
 		"dbaas-user":     string(out["dbaas-user"]),
@@ -203,36 +206,36 @@ func TestHealthGatesDependents(t *testing.T) {
 
 	// Created, and read for its health: still creating, so the composition
 	// waits and the user is not attempted.
-	r := e.reconcile("app", "app-database", params)
-	require.False(t, r.settled)
-	require.False(t, r.healthy)
+	r := h.reconcile("app", "app-database", params)
+	require.False(t, r.Settled)
+	require.False(t, r.Healthy)
 	require.Equal(t, []string{"POST /databases", "GET /databases/db-1"}, api.takeCalls())
-	require.Equal(t, "creating", e.nodes["app/db"].message)
+	require.Equal(t, "creating", h.entry("app/db").Message)
 
 	// Unhealthy, so read again on the next reconcile, not on interval. Now
 	// available: the user is created and the host, which the create response
 	// did not have, reaches the composition's outputs through the read.
-	r = e.reconcile("app", "app-database", params)
-	require.True(t, r.settled)
-	require.True(t, r.healthy)
+	r = h.reconcile("app", "app-database", params)
+	require.True(t, r.Settled)
+	require.True(t, r.Healthy)
 	require.Equal(t, []string{
 		"GET /databases/db-1",
 		"GET /databases/db-1/users/app", "POST /databases/db-1/users", "GET /databases/db-1/users/app",
 	}, api.takeCalls())
-	require.Equal(t, map[string]any{"host": "db-1.db.example.com"}, r.outputs)
+	require.Equal(t, map[string]any{"host": "db-1.db.example.com"}, r.Outputs)
 
 	// Healthy: no calls until a read is due. The user reads on the default
 	// five minutes, the database on its configured ten.
-	e.reconcile("app", "app-database", params)
+	h.reconcile("app", "app-database", params)
 	require.Empty(t, api.takeCalls())
-	e.now = e.now.Add(6 * time.Minute)
-	e.reconcile("app", "app-database", params)
+	h.now = h.now.Add(6 * time.Minute)
+	h.reconcile("app", "app-database", params)
 	require.Equal(t, []string{"GET /databases/db-1/users/app"}, api.takeCalls())
-	e.now = e.now.Add(5 * time.Minute)
-	e.reconcile("app", "app-database", params)
+	h.now = h.now.Add(5 * time.Minute)
+	h.reconcile("app", "app-database", params)
 	require.Equal(t, []string{"GET /databases/db-1", "GET /databases/db-1/users/app"}, api.takeCalls())
 
-	e.delete("app", "app-database", params)
+	require.Empty(t, h.delete("app").Held)
 	require.Equal(t, []string{"DELETE /databases/db-1/users/app", "DELETE /databases/db-1"}, api.takeCalls())
 }
 
@@ -242,16 +245,16 @@ func TestFailedHealthStopsTheWait(t *testing.T) {
 	srv := httptest.NewServer(api)
 	defer srv.Close()
 	out, pkg := generateDBaaS(t)
-	e := newEngine(t, srv.URL, "dbaas/v1", map[string]string{
+	h := newEngine(t, srv.URL, "dbaas/v1", map[string]string{
 		"app-database":   appDatabase,
 		"dbaas-database": string(out["dbaas-database"]),
 		"dbaas-user":     string(out["dbaas-user"]),
 	}, pkg)
 
-	r := e.reconcile("app", "app-database", map[string]any{"name": "orders"})
-	require.False(t, r.healthy)
-	require.True(t, r.failed, "a failed part fails the composition, so nothing waits on it to the timeout")
-	require.Equal(t, "failed", e.nodes["app/db"].message)
+	r := h.reconcile("app", "app-database", map[string]any{"name": "orders"})
+	require.False(t, r.Healthy)
+	require.True(t, r.Failed, "a failed part fails the composition, so nothing waits on it to the timeout")
+	require.Equal(t, "failed", h.entry("app/db").Message)
 }
 
 func TestGeneratedSource(t *testing.T) {

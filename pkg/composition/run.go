@@ -1,0 +1,264 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package composition
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/parser"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	compprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
+)
+
+// intervalKey is where an entry's observed keeps the read interval last in
+// force; it is not handed to the template.
+const intervalKey = "interval"
+
+// run answers vela/composition's calls for one function of one part.
+type run struct {
+	e         *Engine
+	entry     *v1beta1.CompositionEntry
+	placement Placement
+
+	mu          sync.Mutex
+	children    []v1beta1.CompositionChild
+	results     map[string]*nodeResult
+	waiting     bool
+	waitMessage string
+	// err is a Store failure inside a call, which fails the reconcile.
+	err error
+}
+
+func newRun(e *Engine, entry *v1beta1.CompositionEntry, p Placement) *run {
+	return &run{e: e, entry: entry, placement: p, results: map[string]*nodeResult{}}
+}
+
+// Component reconciles an inner part under this one's path.
+func (r *run) Component(ctx context.Context, in *compprovider.ComponentParams) (*compprovider.ComponentReturns, error) {
+	name := in.Params.Name
+	r.mu.Lock()
+	if _, seen := r.results[name]; seen {
+		r.mu.Unlock()
+		return nil, fmt.Errorf("#Component %q is asked for twice", name)
+	}
+	r.results[name] = &nodeResult{}
+	r.children = append(r.children, v1beta1.CompositionChild{Name: name, Type: in.Params.Type})
+	r.mu.Unlock()
+
+	res, err := r.e.reconcile(ctx, r.entry.Path+"/"+name, in.Params.Type, in.Params.Properties, r.placement)
+	if err != nil {
+		r.mu.Lock()
+		r.err = err
+		r.mu.Unlock()
+		return nil, err
+	}
+	r.mu.Lock()
+	r.results[name] = res
+	r.mu.Unlock()
+	ret := compprovider.ComponentResult{Settled: res.Settled, Healthy: res.Healthy, Failed: res.Failed, Errs: res.Errs}
+	if res.Settled {
+		ret.Outputs = res.Outputs
+		if ret.Outputs == nil {
+			ret.Outputs = map[string]any{}
+		}
+	}
+	return &compprovider.ComponentReturns{Returns: ret}, nil
+}
+
+// Wait holds the part unsettled while continue is false.
+func (r *run) Wait(_ context.Context, in *compprovider.WaitParams) (*compprovider.WaitReturns, error) {
+	if !in.Params.Continue {
+		r.mu.Lock()
+		r.waiting = true
+		if r.waitMessage == "" {
+			r.waitMessage = in.Params.Message
+		}
+		r.mu.Unlock()
+	}
+	return &compprovider.WaitReturns{}, nil
+}
+
+// Record keeps a record at once, replacing one of the same kind and id.
+func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compprovider.RecordReturns, error) {
+	rec := v1beta1.CompositionRecord{Kind: in.Params.Kind, ID: rawOf(in.Params.ID), Fields: rawOf(in.Params.Fields)}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	replaced := false
+	for i, have := range r.entry.Records {
+		if have.Kind == rec.Kind && sameJSON(have.ID, rec.ID) {
+			r.entry.Records[i], replaced = rec, true
+		}
+	}
+	if !replaced {
+		r.entry.Records = append(r.entry.Records, rec)
+	}
+	if err := r.e.Store.Save(ctx, r.entry); err != nil {
+		r.err = err
+		return nil, err
+	}
+	return &compprovider.RecordReturns{}, nil
+}
+
+// run compiles one of the template's functions with context and parameter
+// filled in, its calls answered by r.
+func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, properties map[string]any, entry *v1beta1.CompositionEntry) (cue.Value, error) {
+	records := []map[string]any{}
+	for _, rec := range entry.Records {
+		records = append(records, map[string]any{"kind": rec.Kind, "id": mapOf(rec.ID), "fields": mapOf(rec.Fields)})
+	}
+	c := map[string]any{
+		"name": lastSegment(entry.Path), "path": entry.Path,
+		"namespace": r.placement.Namespace, "cluster": r.placement.Cluster,
+		"appName": e.App.Name, "appNamespace": e.App.Namespace,
+		"records": records,
+	}
+	if o := contextObserved(mapOf(entry.Observed)); o != nil {
+		c["observed"] = o
+	}
+	if properties == nil {
+		properties = map[string]any{}
+	}
+	cj, err := json.Marshal(c)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	pj, err := json.Marshal(properties)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	src := fmt.Sprintf("%s\ncontext: %s\nparameter: %s\nrun: %s\n", def.Template, cj, pj, fn)
+	v, err := e.Compiler.CompileString(compprovider.WithEngine(ctx, r), src)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	out := v.LookupPath(pathOf("run"))
+	if err := out.Err(); err != nil {
+		return cue.Value{}, err
+	}
+	return out, nil
+}
+
+// decodeErrs reads errs, treating one not yet concrete as none: a part
+// waiting on another has nothing to report yet.
+func decodeErrs(v cue.Value) []string {
+	var errs []string
+	if ev := v.LookupPath(pathOf("errs")); ev.Exists() {
+		_ = ev.Decode(&errs)
+	}
+	return errs
+}
+
+// judge runs the status rules over what #read kept.
+func judge(def *Definition, observed, outputs map[string]any) (healthy, failed bool, message string, err error) {
+	if outputs == nil {
+		outputs = map[string]any{}
+	}
+	cj, err := json.Marshal(map[string]any{"observed": observed, "outputs": outputs})
+	if err != nil {
+		return false, false, "", err
+	}
+	healthy, _ = observed["exists"].(bool)
+	if def.HealthPolicy != "" {
+		v := cuecontext.New().CompileString("context: " + string(cj) + "\n" + def.HealthPolicy)
+		if err := v.LookupPath(pathOf("isHealth")).Decode(&healthy); err != nil {
+			return false, false, "", fmt.Errorf("healthPolicy: %w", err)
+		}
+		if f := v.LookupPath(pathOf("failed")); f.Exists() {
+			_ = f.Decode(&failed)
+		}
+	}
+	if def.CustomStatus != "" {
+		v := cuecontext.New().CompileString("context: " + string(cj) + "\n" + def.CustomStatus)
+		_ = v.LookupPath(pathOf("message")).Decode(&message)
+	}
+	return healthy && !failed, failed, message, nil
+}
+
+// contextObserved is an entry's observed as the template reads it.
+func contextObserved(observed map[string]any) map[string]any {
+	if observed == nil {
+		return nil
+	}
+	out := map[string]any{}
+	for k, v := range observed {
+		if k != intervalKey {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// TemplateFields names a template's top-level fields, from its syntax alone;
+// nil when it does not parse.
+func TemplateFields(tmpl string) map[string]bool {
+	f, err := parser.ParseFile("template", tmpl)
+	if err != nil {
+		return nil
+	}
+	fields := map[string]bool{}
+	for _, d := range f.Decls {
+		if field, ok := d.(*ast.Field); ok {
+			if name, _, err := ast.LabelName(field.Label); err == nil {
+				fields[name] = true
+			}
+		}
+	}
+	return fields
+}
+
+// sameJSON compares two raw values whatever their key order.
+func sameJSON(a, b *runtime.RawExtension) bool {
+	ja, _ := json.Marshal(mapOf(a))
+	jb, _ := json.Marshal(mapOf(b))
+	return bytes.Equal(ja, jb)
+}
+
+func pathOf(p string) cue.Path { return cue.ParsePath(p) }
+
+func rawOf(v any) *runtime.RawExtension {
+	if v == nil {
+		return nil
+	}
+	if m, ok := v.(map[string]any); ok && m == nil {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	return &runtime.RawExtension{Raw: b}
+}
+
+func mapOf(r *runtime.RawExtension) map[string]any {
+	if r == nil || len(r.Raw) == 0 {
+		return nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(r.Raw, &m); err != nil {
+		return nil
+	}
+	return m
+}
