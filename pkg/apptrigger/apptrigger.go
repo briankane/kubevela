@@ -75,6 +75,9 @@ const DefaultDebounce = 10 * time.Second
 type Settings struct {
 	// Kinds a resource-watcher may name.
 	Kinds []schema.GroupVersionKind
+	// Pollers poll the registries a helm-repository, oci or git source names;
+	// nil checks such sources without running them.
+	Pollers *Pollers
 }
 
 // DefaultSettings allow Secrets and ConfigMaps, the objects an Application
@@ -159,9 +162,12 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 	newAction NewAction, path *field.Path) (engine.Trigger, *field.Error) {
 	var src engine.Source
 	var err error
-	if at.Source.Type == SourceTypeApplication {
+	switch {
+	case at.Source.Type == SourceTypeApplication:
 		src.Owner, err = parseApplicationSource(at.Source.Properties)
-	} else {
+	case isPollSource(at.Source.Type):
+		src.Poll, err = parsePollSource(at.Source.Type, at.Source.Properties, s.Pollers)
+	default:
 		src, err = engine.ParseSource(at.Source.Type, at.Source.Properties)
 	}
 	if err != nil {
@@ -282,6 +288,7 @@ func Status(app *v1beta1.Application, engineStatus []engine.TriggerStatus, refus
 			if es.Waiting != "" {
 				st.Message = es.Waiting
 			}
+			st.Observed = observed(es.Observed)
 		}
 		out = append(out, st)
 	}
@@ -316,4 +323,16 @@ func (a RestartWorkflow) Run(ctx context.Context, ev engine.Event) error {
 	}
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: ev.Owner.Namespace, Name: ev.Owner.Name}}
 	return a.Client.Status().Patch(ctx, app, client.RawPatch(types.MergePatchType, patch))
+}
+
+// observed is what a poll source last found, as status shows it.
+func observed(data map[string]interface{}) map[string]string {
+	if len(data) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(data))
+	for k, v := range data {
+		out[k] = fmt.Sprint(v)
+	}
+	return out
 }

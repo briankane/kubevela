@@ -330,8 +330,12 @@ spec:
                               description: |-
                                 ApplicationTriggerSource is what fires a trigger: resource-watcher, with
                                 apiVersion, kind, name, matchingLabels and events; cronjob, with schedule
-                                and timeZone; or application, with phases, the Application's phases to fire
-                                on when it moves into them (empty is every phase).
+                                and timeZone; application, with phases, the Application's phases to fire
+                                on when it moves into them (empty is every phase); or a registry configured
+                                in the cluster, polled every interval (default 5m): helm-repository, with
+                                registry, chart and a semver version range; oci, with registry, repository,
+                                and a tag or a version range; git, with registry, and a ref (branch) or a
+                                version range over its tags.
                               properties:
                                 properties:
                                   type: object
@@ -341,6 +345,9 @@ spec:
                                   - resource-watcher
                                   - cronjob
                                   - application
+                                  - helm-repository
+                                  - oci
+                                  - git
                                   type: string
                               required:
                               - type
@@ -1156,6 +1163,13 @@ spec:
                             nextFire:
                               format: date-time
                               type: string
+                            observed:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                Observed is what a helm-repository, oci or git source last found, such
+                                as version, tag, digest and commit.
+                              type: object
                             suspended:
                               description: Suspended is true while spec.triggers[].suspend
                                 is.

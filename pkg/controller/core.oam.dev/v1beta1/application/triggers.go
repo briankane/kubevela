@@ -33,6 +33,8 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/apptrigger"
+	"github.com/oam-dev/kubevela/pkg/crate"
+	"github.com/oam-dev/kubevela/pkg/registry/component"
 )
 
 // NewTriggerOperator makes the operator that runs triggers' workflow actions
@@ -73,6 +75,15 @@ func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
 	if NewTriggerOperator != nil {
 		t.operator = NewTriggerOperator(mgr.GetClient())
 	}
+	// Uncached: the manager's cache would watch every ConfigMap and Secret to
+	// read the few a registry is stored in, once per poll.
+	direct, err := client.New(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme(), Mapper: mapper})
+	if err != nil {
+		return nil, err
+	}
+	t.settings.Pollers = &apptrigger.Pollers{Registries: func(ctx context.Context, name string) (component.Registry, error) {
+		return crate.ResolveRegistry(ctx, crate.NewStore(direct), name)
+	}}
 	t.engine, err = engine.New(engine.Options{
 		Clients:  func(context.Context, string) (dynamic.Interface, meta.RESTMapper, error) { return cli, mapper, nil },
 		OnChange: t.markPending,

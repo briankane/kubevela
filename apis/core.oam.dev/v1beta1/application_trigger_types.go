@@ -54,10 +54,14 @@ type ApplicationTrigger struct {
 
 // ApplicationTriggerSource is what fires a trigger: resource-watcher, with
 // apiVersion, kind, name, matchingLabels and events; cronjob, with schedule
-// and timeZone; or application, with phases, the Application's phases to fire
-// on when it moves into them (empty is every phase).
+// and timeZone; application, with phases, the Application's phases to fire
+// on when it moves into them (empty is every phase); or a registry configured
+// in the cluster, polled every interval (default 5m): helm-repository, with
+// registry, chart and a semver version range; oci, with registry, repository,
+// and a tag or a version range; git, with registry, and a ref (branch) or a
+// version range over its tags.
 type ApplicationTriggerSource struct {
-	// +kubebuilder:validation:Enum=resource-watcher;cronjob;application
+	// +kubebuilder:validation:Enum=resource-watcher;cronjob;application;helm-repository;oci;git
 	Type string `json:"type"`
 	// +kubebuilder:pruning:PreserveUnknownFields
 	Properties *runtime.RawExtension `json:"properties,omitempty"`
