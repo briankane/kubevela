@@ -394,6 +394,9 @@ func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.A
 			if err != nil {
 				return nil, nil, false, "", err
 			}
+			if err := h.stampCompositionRevision(ctx, comp.Name, clusterName); err != nil {
+				return nil, nil, false, "", err
+			}
 			healthy, waiting, err := compositionApplyResult(r)
 			return nil, nil, healthy, waiting, err
 		}

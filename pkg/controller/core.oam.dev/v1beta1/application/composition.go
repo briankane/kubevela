@@ -25,6 +25,9 @@ import (
 	"sync"
 	"time"
 
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
+	workflowerrors "github.com/kubevela/workflow/pkg/errors"
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -50,6 +53,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
+	deployprovider "github.com/oam-dev/kubevela/pkg/workflow/providers/multicluster"
 )
 
 // The root tracker keeps the entries the engine runs with.
@@ -243,9 +247,26 @@ func recordOrphaned(app *v1beta1.Application, res *composition.DeleteResult) {
 // and, as its definition asked, what it made was left behind.
 const ConditionCompositionOrphaned condition.ConditionType = "CompositionOrphaned"
 
+// stampCompositionRevision records that this revision's deploy ran comp at
+// cluster, so pruning can tell a placement the topology still names.
+func (h *AppHandler) stampCompositionRevision(ctx context.Context, comp, cluster string) error {
+	if h.currentAppRev == nil {
+		return nil
+	}
+	store := h.resourceKeeper.Compositions()
+	entry := store.Get(comp, cluster)
+	if entry == nil || entry.AppRevision == h.currentAppRev.Name {
+		return nil
+	}
+	entry.AppRevision = h.currentAppRev.Name
+	return store.Save(ctx, entry)
+}
+
 // pruneCompositions deletes the compositions this Application no longer
-// asks for, all of them once it is being deleted. A delete that holds is
-// named on its service; an orphaned part is reported.
+// asks for, all of them once it is being deleted. It runs once the current
+// revision's workflow has finished, so a placement that revision's deploy did
+// not run is one the topology no longer names, and is deleted too. A delete
+// that holds is named on its service; an orphaned part is reported.
 func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composition.DeleteResult, error) {
 	store := h.resourceKeeper.Compositions()
 	if len(store.List()) == 0 {
@@ -255,9 +276,20 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 	for _, c := range h.app.Spec.Components {
 		wanted[c.Name] = true
 	}
-	var keep func(name, cluster string) bool
+	current := ""
+	if h.currentAppRev != nil {
+		current = h.currentAppRev.Name
+	}
+	gone := map[string]bool{}
+	var keep func(entry v1beta1.CompositionEntry) bool
 	if !all {
-		keep = func(name, _ string) bool { return wanted[name] }
+		keep = func(e v1beta1.CompositionEntry) bool {
+			if wanted[e.Path] && (e.AppRevision == "" || current == "" || e.AppRevision == current) {
+				return true
+			}
+			gone[e.Path+"\x00"+e.Cluster] = true
+			return false
+		}
 	}
 	runs := h.compositions()
 	engine := *runs.engine
@@ -285,7 +317,7 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 			if i := strings.Index(root, "/"); i >= 0 {
 				root = root[:i]
 			}
-			if wanted[root] || heldRoot(res.Held, root) {
+			if (wanted[root] && !gone[root+"\x00"+svc.Cluster]) || heldRoot(res.Held, root) {
 				kept = append(kept, svc)
 			}
 		}
@@ -445,7 +477,7 @@ func (p *plainParts) render(ctx context.Context, c composition.PlainComponent) (
 // health judges the part as a component is judged, then names its service
 // <component>/<inner> rather than by the rendered name.
 func (p *plainParts) health(ctx context.Context, wl *appfile.Component, c composition.PlainComponent) (*composition.PlainResult, error) {
-	status, _, _, healthy, err := p.h.collectHealthStatus(ctx, wl, c.Placement.Namespace, false)
+	status, output, outputs, healthy, err := p.h.collectHealthStatus(ctx, wl, c.Placement.Namespace, false)
 	p.h.mu.Lock()
 	kept := p.h.services[:0]
 	for _, svc := range p.h.services {
@@ -459,7 +491,43 @@ func (p *plainParts) health(ctx context.Context, wl *appfile.Component, c compos
 	if err != nil {
 		return nil, err
 	}
-	return &composition.PlainResult{Healthy: healthy, Message: status.Message}, nil
+	res := &composition.PlainResult{Healthy: healthy, Message: status.Message}
+	if err := partOutputs(c, output, outputs, res); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// partOutputs looks the outputs c names up in its live objects, as the deploy
+// step does for an Application component's outputs. One not there yet leaves
+// the part waiting.
+func partOutputs(c composition.PlainComponent, output *unstructured.Unstructured, outputs []*unstructured.Unstructured, res *composition.PlainResult) error {
+	if len(c.Outputs) == 0 {
+		return nil
+	}
+	cc := cuecontext.New()
+	view, err := deployprovider.OutputView(output, outputs, func(s string) cue.Value { return cc.CompileString(s) })
+	if err != nil {
+		return err
+	}
+	res.Outputs = map[string]any{}
+	for _, o := range c.Outputs {
+		v, err := deployprovider.LookupOutput(view, o.ValueFrom)
+		var notFound workflowerrors.LookUpNotFoundErr
+		if errors.As(err, &notFound) {
+			res.Waiting = fmt.Sprintf("output %s is not there yet", o.Name)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var value any
+		if err := v.Decode(&value); err != nil {
+			return errors.Wrapf(err, "output %s", o.Name)
+		}
+		res.Outputs[o.Name] = value
+	}
+	return nil
 }
 
 func (p *plainParts) Apply(ctx context.Context, c composition.PlainComponent) (*composition.PlainResult, error) {

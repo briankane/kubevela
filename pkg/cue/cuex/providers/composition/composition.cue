@@ -131,6 +131,9 @@ package composition
 		name: string
 		type: string
 		properties: {...}
+		// outputs names what a plain component passes on, each read from its
+		// live objects as an Application component's outputs are.
+		outputs?: [...{name: string, valueFrom: string}]
 	}
 	$returns: {
 		settled?: bool

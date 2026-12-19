@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -83,8 +84,11 @@ type Placement struct {
 type PlainComponent struct {
 	Path, Name, Type string
 	Properties       map[string]any
-	Placement        Placement
-	Definition       *Definition
+	// Outputs name the values the part passes on, each looked up in its
+	// live objects as an Application component's outputs are.
+	Outputs    workflowv1alpha1.StepOutputs
+	Placement  Placement
+	Definition *Definition
 }
 
 // PlainResult is what rendering or checking a plain part found.
@@ -92,6 +96,9 @@ type PlainResult struct {
 	Healthy bool
 	Message string
 	Outputs map[string]any
+	// Waiting says which output is not there yet; the part has not settled
+	// until it is.
+	Waiting string
 	// Objects are what the part dispatched.
 	Objects []common.ClusterObjectReference
 }
@@ -182,7 +189,7 @@ func (e *Engine) recheck() time.Duration {
 // due, and health from the status rules. A Store failure is returned; what
 // the composition reports goes in the Result.
 func (e *Engine) Reconcile(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*Result, error) {
-	n, err := e.reconcile(ctx, name, typ, properties, p)
+	n, err := e.reconcile(ctx, name, typ, properties, nil, p)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +212,7 @@ type nodeResult struct {
 	Next                     time.Duration
 }
 
-func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map[string]any, p Placement) (*nodeResult, error) {
+func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
 	if depth := strings.Count(path, "/") + 1; depth > MaxDepth {
 		return &nodeResult{Errs: []string{fmt.Sprintf("%s: compositions nest at most %d deep", path, MaxDepth)}, Next: e.recheck()}, nil
 	}
@@ -223,7 +230,7 @@ func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map
 		return nil, err
 	}
 	if !def.Composition {
-		return e.reconcilePlain(ctx, entry, def, hash, properties, p)
+		return e.reconcilePlain(ctx, entry, def, hash, properties, outputs, p)
 	}
 	return e.reconcileComposition(ctx, entry, def, hash, properties, p)
 }
@@ -295,7 +302,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			if child == nil {
 				continue
 			}
-			res, err := e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), p)
+			res, err := e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), c.Outputs, p)
 			if err != nil {
 				return nil, err
 			}
@@ -401,12 +408,12 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 	return healthy, failed, message, next, nil
 }
 
-func (e *Engine) reconcilePlain(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, hash string, properties map[string]any, p Placement) (*nodeResult, error) {
+func (e *Engine) reconcilePlain(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, hash string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
 	if e.Plain == nil {
 		msg := fmt.Sprintf("%s is not a composition, and plain components cannot run here", entry.Type)
 		return &nodeResult{Errs: []string{msg}, Message: msg, Next: e.recheck()}, nil
 	}
-	c := PlainComponent{Path: entry.Path, Name: lastSegment(entry.Path), Type: entry.Type, Properties: properties, Placement: p, Definition: def}
+	c := PlainComponent{Path: entry.Path, Name: lastSegment(entry.Path), Type: entry.Type, Properties: properties, Outputs: outputs, Placement: p, Definition: def}
 	var res *PlainResult
 	var err error
 	if entry.InputHash != hash || !entry.Settled {
@@ -431,11 +438,17 @@ func (e *Engine) reconcilePlain(ctx context.Context, entry *v1beta1.CompositionE
 		return &nodeResult{Errs: []string{err.Error()}, Message: err.Error(), Next: e.recheck()}, nil
 	}
 	entry.Healthy, entry.Message, entry.Outputs = res.Healthy, res.Message, rawOf(res.Outputs)
+	if res.Waiting != "" {
+		entry.Message, entry.Outputs = res.Waiting, nil
+	}
 	if err := e.Store.Save(ctx, entry); err != nil {
 		return nil, err
 	}
 	out := &nodeResult{Settled: true, Healthy: res.Healthy, Message: res.Message, Outputs: res.Outputs}
-	if !res.Healthy {
+	if res.Waiting != "" {
+		out.Settled, out.Outputs, out.Message = false, nil, res.Waiting
+	}
+	if !res.Healthy || !out.Settled {
 		out.Next = e.recheck()
 	}
 	return out, nil
@@ -497,8 +510,10 @@ func mergeChildren(have, asked []v1beta1.CompositionChild) []v1beta1.Composition
 	out := append([]v1beta1.CompositionChild{}, have...)
 	for _, c := range asked {
 		found := false
-		for _, h := range have {
-			found = found || h.Name == c.Name
+		for i := range out {
+			if out[i].Name == c.Name {
+				out[i], found = c, true
+			}
 		}
 		if !found {
 			out = append(out, c)

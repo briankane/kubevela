@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	wfTypesv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/pkg/util/compression"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -194,6 +195,10 @@ type CompositionEntry struct {
 	// DeleteFailingSince is when #delete first failed, while it keeps
 	// failing.
 	DeleteFailingSince *metav1.Time `json:"deleteFailingSince,omitempty"`
+	// AppRevision is the ApplicationRevision whose deploy last ran a root
+	// entry. Once that revision's workflow has finished, a root entry from
+	// an earlier one is a placement the topology no longer names.
+	AppRevision string `json:"appRevision,omitempty"`
 }
 
 // CompositionRecord is one thing a composition made outside the cluster.
@@ -209,6 +214,9 @@ type CompositionRecord struct {
 type CompositionChild struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
+	// Outputs name what a plain inner part passes on, each read from its
+	// live objects as an Application component's outputs are.
+	Outputs wfTypesv1alpha1.StepOutputs `json:"outputs,omitempty"`
 }
 
 // ManagedResource define the resource to be managed by ResourceTracker

@@ -65,10 +65,10 @@ func (r *run) Component(ctx context.Context, in *compprovider.ComponentParams) (
 		return nil, fmt.Errorf("#Component %q is asked for twice", name)
 	}
 	r.results[name] = &nodeResult{}
-	r.children = append(r.children, v1beta1.CompositionChild{Name: name, Type: in.Params.Type})
+	r.children = append(r.children, v1beta1.CompositionChild{Name: name, Type: in.Params.Type, Outputs: in.Params.Outputs})
 	r.mu.Unlock()
 
-	res, err := r.e.reconcile(ctx, r.entry.Path+"/"+name, in.Params.Type, in.Params.Properties, r.placement)
+	res, err := r.e.reconcile(ctx, r.entry.Path+"/"+name, in.Params.Type, in.Params.Properties, in.Params.Outputs, r.placement)
 	if err != nil {
 		r.mu.Lock()
 		r.err = err

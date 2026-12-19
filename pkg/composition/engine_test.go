@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	compprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
 )
 
@@ -361,11 +362,26 @@ func TestPruneDeletesComponentsNoLongerWanted(t *testing.T) {
 	f.reconcile(t, "x", "thing", props, local)
 	f.reconcile(t, "y", "thing", props, local)
 	f.api.take()
-	res, err := f.e.Prune(context.Background(), func(name, _ string) bool { return name == "x" })
+	res, err := f.e.Prune(context.Background(), func(e v1beta1.CompositionEntry) bool { return e.Path == "x" })
 	require.NoError(t, err)
 	require.Empty(t, res.Held)
 	require.Equal(t, []string{"DELETE y"}, f.api.take())
 	require.NotNil(t, f.store.Get("x", "local"))
+}
+
+func TestPruneDeletesAPlacementNoLongerWanted(t *testing.T) {
+	f := newFixture(t, "", "")
+	props := map[string]any{"base": f.base}
+	east := Placement{Cluster: "east", Namespace: "team-a"}
+	f.reconcile(t, "x", "thing", props, local)
+	f.reconcile(t, "x", "thing", props, east)
+	f.api.take()
+	res, err := f.e.Prune(context.Background(), func(e v1beta1.CompositionEntry) bool { return e.Cluster == "local" })
+	require.NoError(t, err)
+	require.Empty(t, res.Held)
+	require.Equal(t, []string{"DELETE x"}, f.api.take())
+	require.NotNil(t, f.store.Get("x", "local"))
+	require.Nil(t, f.store.Get("x", "east"))
 }
 
 const nested = `import "vela/composition"
@@ -393,18 +409,37 @@ type fakePlain struct {
 	applied, checked []string
 	deleted          []common.ClusterObjectReference
 	healthy          bool
+	// outputs answers the outputs a part asks for; one missing is not there yet.
+	outputs map[string]any
+	asked   []string
+}
+
+func (p *fakePlain) answer(c PlainComponent, res *PlainResult) *PlainResult {
+	for _, o := range c.Outputs {
+		p.asked = append(p.asked, o.Name)
+		v, ok := p.outputs[o.Name]
+		if !ok {
+			res.Waiting = fmt.Sprintf("output %s is not there yet", o.Name)
+			continue
+		}
+		if res.Outputs == nil {
+			res.Outputs = map[string]any{}
+		}
+		res.Outputs[o.Name] = v
+	}
+	return res
 }
 
 func (p *fakePlain) Apply(_ context.Context, c PlainComponent) (*PlainResult, error) {
 	p.applied = append(p.applied, c.Path)
 	obj := common.ClusterObjectReference{Cluster: c.Placement.Cluster}
 	obj.APIVersion, obj.Kind, obj.Namespace, obj.Name = "apps/v1", "Deployment", c.Placement.Namespace, fmt.Sprintf("%s-%v", c.Name, c.Properties["image"])
-	return &PlainResult{Healthy: p.healthy, Message: "rolling out", Objects: []common.ClusterObjectReference{obj}}, nil
+	return p.answer(c, &PlainResult{Healthy: p.healthy, Message: "rolling out", Objects: []common.ClusterObjectReference{obj}}), nil
 }
 
 func (p *fakePlain) Check(_ context.Context, c PlainComponent, _ []common.ClusterObjectReference) (*PlainResult, error) {
 	p.checked = append(p.checked, c.Path)
-	return &PlainResult{Healthy: p.healthy, Message: "ready"}, nil
+	return p.answer(c, &PlainResult{Healthy: p.healthy, Message: "ready"}), nil
 }
 
 func (p *fakePlain) Delete(_ context.Context, objects []common.ClusterObjectReference) error {
@@ -421,6 +456,34 @@ parameter: {image: string}
 	errs: []
 }
 `
+
+const exposed = `import "vela/composition"
+
+parameter: {}
+#apply: {
+	w: composition.#Component & {$params: {name: "w", type: "worker", properties: {image: "v1"},
+		outputs: [{name: "ip", valueFrom: "output.status.ip"}]}}
+	outputs: {if w.$returns.settled {ip: w.outputs.ip}}
+	errs: []
+}
+`
+
+func TestPlainOutputsArePassedOnOnceThere(t *testing.T) {
+	f := newFixture(t, "", "")
+	f.defs["exposed"] = &Definition{Name: "exposed", Namespace: "vela-system", Revision: "1", Composition: true, Template: exposed}
+	f.plain.healthy = true
+	r := f.reconcile(t, "e", "exposed", nil, local)
+	require.False(t, r.Settled, "the part's output is not there yet")
+	require.Equal(t, []string{"ip"}, f.plain.asked, "the part is asked for its outputs by name")
+	require.Equal(t, "waiting for w", r.Message)
+	require.Len(t, r.Parts, 1)
+	require.Equal(t, "output ip is not there yet", r.Parts[0].Message)
+
+	f.plain.outputs = map[string]any{"ip": "10.0.0.7"}
+	r = f.reconcile(t, "e", "exposed", nil, local)
+	require.True(t, r.Settled)
+	require.Equal(t, map[string]any{"ip": "10.0.0.7"}, r.Outputs)
+}
 
 func TestPlainPartsAreDispatchedCheckedAndDeleted(t *testing.T) {
 	f := newFixture(t, "", "")

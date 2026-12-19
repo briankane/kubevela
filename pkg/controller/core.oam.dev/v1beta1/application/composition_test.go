@@ -128,6 +128,19 @@ const compCMTemplate = `output: {
 parameter: {v: string}
 `
 
+// compExposeTemplate passes on a plain part's live data through the part's
+// outputs, as an Application component would.
+const compExposeTemplate = `import "vela/composition"
+
+parameter: {v: string}
+#apply: {
+	cm: composition.#Component & {$params: {name: "cm", type: "comp-cm", properties: {v: parameter.v},
+		outputs: [{name: "v", valueFrom: "output.data.v"}]}}
+	outputs: {if cm.$returns.settled {v: cm.outputs.v}}
+	errs: []
+}
+`
+
 func compositionDef(name, tmpl string, composite bool) *v1beta1.ComponentDefinition {
 	cd := &v1beta1.ComponentDefinition{
 		TypeMeta:   metav1.TypeMeta{Kind: "ComponentDefinition", APIVersion: "core.oam.dev/v1beta1"},
@@ -171,6 +184,7 @@ var _ = Describe("Compositions", Ordered, func() {
 			compositionDef("comp-thing", compThingTemplate, true),
 			compositionDef("comp-pair", compPairTemplate, true),
 			compositionDef("comp-cm", compCMTemplate, false),
+			compositionDef("comp-expose", compExposeTemplate, true),
 		} {
 			Expect(k8sClient.Create(ctx, cd)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
 		}
@@ -281,5 +295,49 @@ var _ = Describe("Compositions", Ordered, func() {
 		api.mu.Lock()
 		defer api.mu.Unlock()
 		Expect(api.items).NotTo(HaveKey("x"))
+	})
+	It("passes on a plain part's live values through its outputs", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "expose"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, common.ApplicationComponent{Name: "e", Type: "comp-expose",
+			Properties: &runtime.RawExtension{Raw: []byte(`{"v":"hello"}`)}}))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool {
+			s := service(a, "e")
+			return s != nil && s.Details["v"] == "hello"
+		})
+		Expect(service(app, "e")).NotTo(BeNil(), "%+v", app.Status)
+		Expect(service(app, "e").Details).To(HaveKeyWithValue("v", "hello"))
+		Expect(service(app, "e/cm").Details).To(HaveKeyWithValue("v", "hello"))
+	})
+
+	It("deletes a placement the topology no longer names", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "moved"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, compositionComponent("m", "comp-thing", srv.URL)))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		api.take()
+
+		By("a placement the last deploy did not run, as a removed cluster leaves")
+		rt := &v1beta1.ResourceTracker{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fmt.Sprintf("%s-%s", key.Name, namespace)}, rt)).To(Succeed())
+		var entry v1beta1.CompositionEntry
+		for _, e := range rt.Spec.Compositions {
+			if e.Path == "m" {
+				entry = e
+			}
+		}
+		Expect(entry.AppRevision).NotTo(BeEmpty(), "the deploy stamps its revision")
+		gone := *entry.DeepCopy()
+		gone.Cluster, gone.AppRevision = "gone", "moved-v0"
+		rt.Spec.Compositions = append(rt.Spec.Compositions, gone)
+		Expect(k8sClient.Update(ctx, rt)).To(Succeed())
+
+		testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+		Expect(api.take()).To(Equal([]string{"DELETE m"}))
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: rt.Name}, rt)).To(Succeed())
+		var clusters []string
+		for _, e := range rt.Spec.Compositions {
+			clusters = append(clusters, e.Cluster)
+		}
+		Expect(clusters).To(ConsistOf(entry.Cluster))
 	})
 })

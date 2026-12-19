@@ -76,9 +76,9 @@ func (e *Engine) Delete(ctx context.Context, name, cluster string) (*DeleteResul
 	return res, e.delete(ctx, name, cluster, res)
 }
 
-// Prune deletes the components no longer wanted: each root entry whose
-// (component, cluster) wanted does not hold. A nil wanted deletes them all.
-func (e *Engine) Prune(ctx context.Context, wanted func(name, cluster string) bool) (*DeleteResult, error) {
+// Prune deletes the components no longer wanted at a placement: each root
+// entry wanted does not hold for. A nil wanted deletes them all.
+func (e *Engine) Prune(ctx context.Context, wanted func(entry v1beta1.CompositionEntry) bool) (*DeleteResult, error) {
 	res := &DeleteResult{}
 	entries := e.Store.List()
 	sort.Slice(entries, func(i, j int) bool {
@@ -88,7 +88,7 @@ func (e *Engine) Prune(ctx context.Context, wanted func(name, cluster string) bo
 		return entries[i].Cluster < entries[j].Cluster
 	})
 	for _, entry := range entries {
-		if strings.Contains(entry.Path, "/") || (wanted != nil && wanted(entry.Path, entry.Cluster)) {
+		if strings.Contains(entry.Path, "/") || (wanted != nil && wanted(entry)) {
 			continue
 		}
 		if err := e.delete(ctx, entry.Path, entry.Cluster, res); err != nil {

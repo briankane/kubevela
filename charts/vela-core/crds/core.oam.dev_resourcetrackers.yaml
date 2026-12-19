@@ -71,6 +71,12 @@ spec:
                     CompositionEntry is one composition run's state: what it recorded outside
                     the cluster, what it last observed, its outputs and its inner parts.
                   properties:
+                    appRevision:
+                      description: |-
+                        AppRevision is the ApplicationRevision whose deploy last ran a root
+                        entry. Once that revision's workflow has finished, a root entry from
+                        an earlier one is a placement the topology no longer names.
+                      type: string
                     children:
                       description: Children are the inner parts, in the order they
                         were made.
@@ -80,6 +86,23 @@ spec:
                         properties:
                           name:
                             type: string
+                          outputs:
+                            description: |-
+                              Outputs name what a plain inner part passes on, each read from its
+                              live objects as an Application component's outputs are.
+                            items:
+                              description: OutputItem defines an output variable of
+                                WorkflowStep
+                              properties:
+                                name:
+                                  type: string
+                                valueFrom:
+                                  type: string
+                              required:
+                              - name
+                              - valueFrom
+                              type: object
+                            type: array
                           type:
                             type: string
                         required:

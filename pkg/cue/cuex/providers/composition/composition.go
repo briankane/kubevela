@@ -27,6 +27,7 @@ import (
 	"reflect"
 	"sort"
 
+	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex/providers"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/runtime"
@@ -127,6 +128,9 @@ type ComponentVars struct {
 	Name       string         `json:"name"`
 	Type       string         `json:"type"`
 	Properties map[string]any `json:"properties"`
+	// Outputs name what a plain component passes on, as an Application
+	// component's outputs do.
+	Outputs workflowv1alpha1.StepOutputs `json:"outputs,omitempty"`
 }
 
 // ComponentParams is #Component's input.
