@@ -4,7 +4,7 @@
 
 **Status:** Drafting
 **Parent:** [vNext Roadmap](../README.md)
-**Related:** KEP-2.15 (operations), KEP-2.16 (`SourceDefinition`), KEP-2.25 (CueX packages), KEP-2.27 (schema compatibility), KEP-2.34 (addon capabilities), KEP-2.35 (schema-attached traits), KEP-2.37 (one access model)
+**Related:** KEP-2.15 (operations), KEP-2.16 (`SourceDefinition`), KEP-2.25 (CueX packages), KEP-2.27 (schema compatibility), KEP-2.34 (addon capabilities), KEP-2.35 (schema-attached traits), KEP-2.36 (projects and tenants), KEP-2.37 (one access model)
 
 A ComponentDefinition renders objects and KubeVela dispatches them. That covers most of what people build, and
 it stops at the cluster's edge: a component cannot create a GitHub repository, wait for a database to come up
@@ -32,7 +32,7 @@ Most of the machinery is there; this KEP mostly wires it together.
 | The deploy step | `pkg/workflow/providers/multicluster/deploy.go`, re-entered every reconcile until `applyComponents` reports healthy | waiting for free: not ready yet means call again later |
 | Runtime parameters | every workflow provider receives `ComponentRender`, `ComponentApply`, `ComponentHealthCheck` and the Appfile (`pkg/workflow/providers/types/types.go`) | `#RenderComponent` and `#Dispatch` are thin wrappers |
 | ResourceKeeper | `Dispatch`, `Delete`, `GarbageCollect`, `StateKeep` (`pkg/resourcekeeper`) | tracking, GC, state-keep and multicluster for dispatched objects |
-| Conditional waits | `builtin.#ConditionalWait` | readiness |
+| Conditional waits | `builtin.#ConditionalWait` in workflow steps | the shape of `#Wait`, a composition's own wait |
 | Provider mocks | `vela def test` already mocks provider calls and asserts them (`mocks`, `calls`) | testing compositions without a live API |
 | Outbound HTTP guard | `guardedhttp` | bounds on what a composition may call |
 
@@ -90,7 +90,7 @@ template: {
 	#apply: {
 		db:   composition.#RenderComponent & {$params: {type: "cnpg-cluster", properties: {instances: 3}}}
 		out:  composition.#Dispatch & {$params: objects: db.$returns.objects}
-		wait: builtin.#ConditionalWait & {$params: continue: out.$returns.healthy}
+		wait: composition.#Wait & {$params: continue: out.$returns.healthy}
 		reg:  {if out.$returns.healthy {http.#Post & {$params: {url: "\(parameter.cmdb)/services", ...}}}}
 		record: {if out.$returns.healthy {composition.#Record & {$params: {kind: "cmdb-entry", id: {...}, fields: {...}}}}}
 		outputs: {endpoint: out.$returns.outputs.service.host}
@@ -452,7 +452,13 @@ drops a record that still needs `#delete`. `#delete` and `#read` find the record
 - **Record as each object is made,** never in one batch at the end, so a failure part way leaves what was made
   findable.
 - **Never record credentials.** Saved fields go through the sources machinery's sensitive-path redaction.
-- **Size.** A ResourceTracker is one etcd object (1.5 MiB). Large state spills to a Secret or a sharded tracker.
+- **Size.** A ResourceTracker is one etcd object (1.5 MiB). Large state spills to a Secret or a sharded tracker;
+  that covers observations and outputs as well as records, since they sit in the same entry.
+- **Gone is removed.** `#Remove` treats 404 as removed, so a `#delete` retried after the object went, or one that
+  finds it deleted by hand, succeeds.
+- **Credentials come from the Application's namespace.** Generated components and sources read their credential
+  Config from `context.appNamespace`, wherever a topology places the component, so a placement never reaches
+  another namespace's Configs.
 
 An entry, as the root tracker holds it:
 
@@ -667,7 +673,7 @@ template: {
 	storage: {storageTTL: "1m", onStaleFailure: "use-stale"}
 	parameter: {credentials: string, id: string}
 	_cacheBy: {cluster: context.cluster, "appLabels[team]": *context.appLabels["team"] | ""}
-	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
+	_cred: velaconfig.#Read & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
 	_get:  v1.#GetDatabase & {client: _client, path: id: parameter.id}
 	errs: [if _get.status != 200 {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"}]
 	output: {if _get.response.host != _|_ {host: _get.response.host}, ...}
@@ -676,6 +682,8 @@ template: {
 
 - **Typed.** `schema` comes from the response, or from the projection's types, so `$(source.db.hots)` fails at
   admission.
+- **Only the source compiler's packages.** A source reads its credential with `vela/velaconfig`'s `#Read`; the
+  source compiler leaves `vela/config` out on purpose.
 - **Keyed by who asked.** Credentials are read from `context.appNamespace`, so that is always in the key: two teams'
   `db` Configs never share an entry. `cacheBy` adds more, and the generator refuses a field the cache-key rules do
   not allow, with the error admission would give.
@@ -740,7 +748,7 @@ compositions, and health for a composition's traits.
 - **Status codes per API.** 404 on read means gone (recreate or report, per policy), 409 on create means it exists
   (adopt), 429 and 5xx retry with backoff. GitHub also answers 301/307 for renamed repositories.
 - **Asynchronous operations.** 202 with `Location`, Azure's `x-ms-long-running-operation`, Google's operation
-  resources: generated polling with `#ConditionalWait`.
+  resources: generated polling with `#Wait`.
 - **Sub-resources** (branch protection under a repository) as their own components taking the parent's identity.
 - **Pagination** for lookups and bulk adopt.
 - **Typed responses.** Functions decode the response but do not type it yet.
