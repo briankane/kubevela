@@ -2,7 +2,7 @@
 
 # KEP-2.34: Addon and Definition Interfaces: References, Capabilities, Markers and Lifecycle
 
-**Status:** Drafting; decisions D1 to D20 taken 2026-12-19 (see [Decisions](#decisions))
+**Status:** Drafting; decisions D1 to D23 taken 2026-12-19, no open questions (see [Decisions](#decisions))
 **Target:** KubeVela 1.14 (phases 1 to 3, markers and `inUse` first); `+perCluster` and abstract definitions later. Nothing in 1.13. Phase 0 is catalog only and works on 1.12
 **Parent:** [vNext Roadmap](../README.md)
 **Absorbs:** KEP-2.42's addon dependency and dependent checks. This KEP was first drafted as "Addon Capabilities"; see [Changes from the first draft](#changes-from-the-first-draft)
@@ -184,11 +184,15 @@ whatever health those give the target. It adds no health rules of its own.
 - **Health rules.** KEP-2.30 and the kstatus kind rules own them.
 - **Creating what is referenced on demand.** A capability hands over a location and credentials. A bucket claimed
   per consumer is a provider's own definition (rook-ceph's `bucket`) or a later abstract definition.
-- **Choosing a provider automatically.** A consumer names one. A default per capability stays an open question.
+- **Choosing a provider automatically.** A consumer names one; there is no default per capability (D14).
 - **Trait to component matching.** KEP-2.35 owns it; this KEP uses its matching rule for contracts.
 - **The definition schema as an object.** KEP-2.41 owns it; the markers here join its closed vocabulary.
 - **Lifecycle hooks on definitions.** KEP-2.40's `#apply` / `#delete` cover them.
 - **Who may use a definition.** KEP-2.37 owns it; this KEP says which of its grants a reference needs.
+- **Project-scoped contracts.** Contracts are platform-wide only: ConfigTemplates in `vela-system`, from the
+  `capabilities` addon or the vela-core chart (D21). A contract a project defines for itself is future work, taken up
+  if asked for. Projects still provide to themselves through component providers, which write Configs of a platform
+  contract in their own namespace.
 
 ## Proposal
 
@@ -347,7 +351,8 @@ be a provider, and the contract's common envelope is fixed.
 
 A contract is a ConfigTemplate in `vela-system`, labelled `capability.oam.dev/name` and
 `capability.oam.dev/version`, owned by the KubeVela project (a catalog `capabilities` addon in phase 0, the vela-core
-chart from phase 2). The first draft's rules all stand: references never values, a breaking change is a new template,
+chart from phase 2). Contracts are cluster-wide and platform only (D21): a ConfigTemplate of a contract's labels
+outside `vela-system` is not a contract, and lint and admission refuse one carrying the labels. The first draft's rules all stand: references never values, a breaking change is a new template,
 fields only every provider can fill.
 
 Every contract carries the same envelope, so tools, VelaUX and multi-cluster distribution treat them alike:
@@ -706,7 +711,9 @@ The check runs in two places, so a disable is held whether or not admission saw 
 | **Finalizer** `addons.oam.dev/in-use-guard` | the Application controller's deletion path, before any garbage collection | a delete that got past admission: the webhook not registered for DELETE, `failurePolicy: Ignore` while it was down, `--use-webhook=false`, or something created in the gap between the check and the delete | holds: deletes nothing, re-checks `inUse` on each reconcile with backoff, and releases once clear |
 
 `pkg/addon` adds the finalizer to every addon Application whose plan has `inUse` entries, on enable and upgrade,
-and drops it from one whose upgrade no longer has any. vela-core's own Application finalizer, which does the
+and drops it from one whose upgrade no longer has any. Addon Applications enabled before 1.14 get it from the
+controller on its first reconcile after the upgrade, on every one whose recorded plan has `inUse` entries (D22), so
+the backstop covers them without a re-enable. vela-core's own Application finalizer, which does the
 garbage collection, waits on it: the guard is checked first in the same deletion path, so no component is removed
 while it holds.
 
@@ -753,8 +760,10 @@ unreachable cluster with backoff.
 update of its own (so the audit log names who), then deletes it. Both guards honour it: admission lets the delete
 through, and the finalizer drops itself without checking. It skips unreachable clusters too, and leaves whatever
 is in use unmanaged. On an addon already held by the finalizer, `--force` writes the annotation to the deleting
-Application, which releases it: the webhook that refuses updates to a terminating Application (kubevela#7835)
-lets exactly this one annotation through.
+Application, which releases it. The webhook that refuses updates to a terminating Application (kubevela#7835) lets
+that one change through, and only that: adding `addons.oam.dev/force-disable` on a terminating Application that
+carries `addons.oam.dev/name` (D23). Any other update to a terminating Application, an addon's or not, is still
+refused, and so is the same annotation on a terminating Application that isn't an addon's.
 
 | Decided (D10) | |
 | --- | --- |
@@ -1002,6 +1011,9 @@ typed into an Application, with no reference machinery at all.
 
 ## Test plan
 
+- Unit: the #7835 webhook admitting `force-disable` on a terminating addon Application, and refusing any other
+  update to it, the same annotation on a terminating non-addon Application, and a terminating addon Application's
+  spec change.
 - Unit: each marker's parse, and its refusal and pass cases at admission; `context.refs` for each target and
   state; `inUse` matching with `where`; dependency resolution across two registries with overlapping versions.
 - `vela def test`: `refs` as fixture input; a `+sensitive` literal refused; a provider's `from` against its
@@ -1010,7 +1022,8 @@ typed into an Application, with no reference machinery at all.
   Bound); a wrong type failing; a sibling provider ordering.
 - Acceptance (k3d): rook-ceph with `inUse` refusing a disable while a PVC exists, and passing once gone, through
   `vela addon disable` and `kubectl delete application addon-rook-ceph`; the same delete with the webhook scaled to
-  zero, held by the finalizer with one `InUse` condition and one Event, then released by `--force`; a spoke stopped
+  zero, held by the finalizer with one `InUse` condition and one Event, then released by `--force`; an addon enabled
+  on 1.13 gaining the finalizer on the first reconcile after the upgrade; a spoke stopped
   mid-check blocking the disable and named; spire refusing a trust domain change;
   loki consuming a component-provided object store; a hub and spoke with the capability's Secret distributed.
 
@@ -1027,7 +1040,7 @@ typed into an Application, with no reference machinery at all.
 
 ## Decisions
 
-Taken 2026-12-19. The rejected alternatives sit beside each in the text.
+Taken 2026-12-19 (D21 to D23 the same day, from the last open questions). The rejected alternatives sit beside each in the text.
 
 | # | Decision | Decided | Rejected |
 | --- | --- | --- | --- |
@@ -1051,13 +1064,10 @@ Taken 2026-12-19. The rejected alternatives sit beside each in the text.
 | D18 | `+sensitive` rollout | warn for one minor on released parameters; refuse on new ones at once | refuse everywhere at once |
 | D19 | `inUse` across many clusters | every placed cluster, in parallel, each with a timeout; an unreachable one blocks and is named, unless `--force` | a cap on clusters checked; skipping unreachable ones |
 | D20 | Missing timeout | 10 minutes to report failed, still checking, tunable by flag | wait for ever |
+| D21 | Contract scope | platform only: cluster-wide contracts from the `capabilities` addon or `vela-system`; project-scoped contracts are future work | `scope: project` contracts now |
+| D22 | The finalizer on addons enabled before 1.14 | the controller adds `in-use-guard` on its first reconcile after the upgrade, to every addon Application with `inUse` entries | only on the next enable or upgrade |
+| D23 | `--force` on a held delete | the #7835 webhook admits adding `addons.oam.dev/force-disable` to a terminating addon Application, and nothing else | a subresource for the release; no release of a held delete |
 
 ## Open questions
 
-1. **Project-scoped contracts.** A team bringing its own bucket. With component providers writing Configs in their
-   own namespace this mostly answers itself; does a contract need `scope: project` too?
-2. **The finalizer on upgrades from 1.13.** Addon Applications enabled before 1.14 have no `in-use-guard`. Add it
-   on the first reconcile after the upgrade, or only on the addon's next enable or upgrade?
-3. **`--force` and the 1.14 webhook on terminating Applications.** The one annotation `--force` writes must pass
-   the refusal of updates to a deleting Application; is an exception for one annotation acceptable, or should the
-   release go through a subresource?
+None: the last three became D21 to D23.
