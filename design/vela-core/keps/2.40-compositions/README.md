@@ -358,6 +358,11 @@ It follows the explicit form once the engine is proven.
   own state, keyed by path and cluster. A composition that wants one external object whatever the placement names
   it by cluster or by something placement-free. `#Dispatch` may name another cluster.
 - Override policies do not reach a composition's inner components; the composition owns them.
+- A composition takes only traits that add objects. A trait that patches (`patch`, `patchOutputs`) or manages the
+  workload is refused, naming the trait: a composition renders no workload for it to patch. A trait that adds
+  objects renders once the composition has settled, with the composition's outputs as `context.output`, and its
+  objects are dispatched and collected as any component's trait objects are. Patch traits, and which of a
+  composition's objects they would reach, are left to revisit.
 - A placement the topology stops naming is deleted, as revision garbage collection deletes a removed cluster's
   objects: each run records the ApplicationRevision whose deploy last ran it, and once the current revision's
   workflow has succeeded, a run from an earlier one has its `#delete` run, with the same hold rules, and its state
