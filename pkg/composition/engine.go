@@ -60,6 +60,8 @@ const (
 	DriftObserve = v1alpha1.DriftObserve
 	// observeOnly is why changing calls are refused under DriftObserve.
 	observeOnly = "the drift policy only observes, so nothing is created, changed or deleted"
+	// adoptOnly is why changing calls are refused while a part adopts.
+	adoptOnly = "the part is adopting what is there, so nothing is created, changed or deleted until it is found"
 )
 
 // Definition is what the engine needs of a ComponentDefinition.
@@ -172,6 +174,40 @@ type DriftPolicy struct {
 	Orphan bool
 	// Ignore are dotted parameter paths #Diff never compares.
 	Ignore []string
+	// Adopt are objects already there that parts take on.
+	Adopt []Adopt
+}
+
+// Adopt is an object a part takes on: its first record of Kind is ID.
+type Adopt struct {
+	Path, Kind string
+	ID         map[string]any
+}
+
+// adopting is what the part at entry is still to take on: an Adopt for its
+// path whose kind it has no record of yet.
+func (d DriftPolicy) adopting(entry *v1beta1.CompositionEntry) *Adopt {
+	for i, a := range d.Adopt {
+		if a.Path == entry.Path && !hasKind(entry.Records, a.Kind) {
+			return &d.Adopt[i]
+		}
+	}
+	return nil
+}
+
+func hasKind(records []v1beta1.CompositionRecord, kind string) bool {
+	for _, r := range records {
+		if r.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// Message is why a part could not take on what it was to adopt.
+func (a Adopt) Message() string {
+	id, _ := json.Marshal(a.ID)
+	return fmt.Sprintf("%s %s is not there to adopt: nothing is created", a.Kind, id)
 }
 
 // observes is whether the policy forbids every change.
@@ -364,6 +400,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			return nil, err
 		}
 		r := newRun(e, entry, p)
+		adopt := e.Drift.adopting(entry)
 		v, runErr := e.run(ctx, r, def, "#apply", properties, entry)
 		if err := r.err; err != nil {
 			return nil, err
@@ -375,6 +412,9 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			errs = []string{runErr.Error()}
 		} else {
 			errs = decodeErrs(v)
+		}
+		if adopt != nil && runErr == nil && !hasKind(entry.Records, adopt.Kind) {
+			errs = []string{adopt.Message()}
 		}
 		for _, c := range r.children {
 			for _, ce := range r.results[c.Name].Errs {

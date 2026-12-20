@@ -68,3 +68,17 @@ _base: "https://things.example.com"
 		expect: orphaned: t2: =~"the drift policy keeps what it made"
 	}]
 }
+
+"adopts only what is there": test.#CompositionRun & {
+	definition: "thing"
+	context: name: "t3"
+	parameter: {base: _base, size: "s"}
+	drift: adopt: [{kind: "thing", id: name: "t3"}]
+	steps: [{
+		mocks: "vela/http": "#Do": {$params: method: "GET", $returns: {statusCode: 404, body: ""}}
+		expect: {settled: false, errors: [#"thing {"name":"t3"} is not there to adopt: nothing is created"#], records: [], calls: "vela/http": "#Put"?: _|_}
+	}, {
+		mocks: "vela/http": "#Do": {$params: method: "GET", $returns: {statusCode: 200, body: #"{"size":"s"}"#}}
+		expect: {settled: true, records: [{kind: "thing", id: name: "t3"}], calls: "vela/http": "#Put"?: _|_}
+	}]
+}

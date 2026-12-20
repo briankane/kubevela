@@ -447,6 +447,13 @@ package test
 		ignore?:         [...string]
 		maxCorrections?: int
 		window?:         string
+		// adopt names objects already there for parts to take on: path is
+		// the part under the component, the component itself when empty.
+		adopt?: [...{
+			path?: string
+			kind:  string
+			id: {...}
+		}]
 	}
 	steps: [_#compositionStep, ..._#compositionStep]
 }

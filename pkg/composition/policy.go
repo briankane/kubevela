@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -57,6 +58,27 @@ func PolicyFor(app *v1beta1.Application, comp string, settings DriftPolicy) (Dri
 			return got, fmt.Errorf("drift policy %s: deletion must be delete or orphan, not %q", p.Name, spec.Deletion)
 		}
 		got.Ignore = append(slices.Clone(got.Ignore), spec.Ignore...)
+		for _, a := range spec.Adopt {
+			if a.Kind == "" || a.ID == nil || len(a.ID.Raw) == 0 {
+				return got, fmt.Errorf("drift policy %s: adopt needs a kind and an id", p.Name)
+			}
+			path := a.Path
+			if path == "" {
+				// One id for one part: the component, when it is the only one named.
+				if len(spec.Components) != 1 {
+					return got, fmt.Errorf("drift policy %s: adopt needs a path unless the policy names one component", p.Name)
+				}
+				path = comp
+			}
+			if path != comp && !strings.HasPrefix(path, comp+"/") {
+				continue
+			}
+			id := map[string]any{}
+			if err := json.Unmarshal(a.ID.Raw, &id); err != nil {
+				return got, fmt.Errorf("drift policy %s: adopt %s id: %w", p.Name, path, err)
+			}
+			got.Adopt = append(slices.Clone(got.Adopt), Adopt{Path: path, Kind: a.Kind, ID: id})
+		}
 		limit, window, err := DriftLimits(spec.MaxCorrections, spec.Window)
 		if err != nil {
 			return got, fmt.Errorf("drift policy %s: %w", p.Name, err)

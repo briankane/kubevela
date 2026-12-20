@@ -242,12 +242,21 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 	for _, rec := range entry.Records {
 		records = append(records, map[string]any{"kind": rec.Kind, "id": mapOf(rec.ID), "fields": mapOf(rec.Fields)})
 	}
+	// A part adopting reads what the id names as if it had recorded it, and
+	// changes nothing until its own #Record keeps it.
+	var adopt *Adopt
+	if fn == "#apply" {
+		adopt = e.Drift.adopting(entry)
+	}
+	if adopt != nil {
+		records = append(records, map[string]any{"kind": adopt.Kind, "id": adopt.ID, "fields": map[string]any{}})
+	}
 	c := map[string]any{
 		"name": lastSegment(entry.Path), "path": entry.Path,
 		"namespace": r.placement.Namespace, "cluster": r.placement.Cluster,
 		"appName": e.App.Name, "appNamespace": e.App.Namespace,
 		"records":     records,
-		"observeOnly": e.Drift.observes(),
+		"observeOnly": e.Drift.observes() || adopt != nil,
 	}
 	if entry.CreateKey != "" {
 		c["createKey"] = entry.CreateKey
@@ -272,8 +281,13 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 		// A plan counts what #apply and #delete would change; #read changes nothing.
 		ctx = callmode.WithPart(ctx, partKey(entry.Path, entry.Cluster))
 	}
-	if e.Drift.observes() && callmode.From(ctx).Plan == nil {
-		ctx = callmode.With(ctx, callmode.Mode{ReadOnly: observeOnly})
+	if callmode.From(ctx).Plan == nil {
+		switch {
+		case e.Drift.observes():
+			ctx = callmode.With(ctx, callmode.Mode{ReadOnly: observeOnly})
+		case adopt != nil:
+			ctx = callmode.With(ctx, callmode.Mode{ReadOnly: adoptOnly})
+		}
 	}
 	v, err := e.Compiler.CompileString(ctx, src)
 	if err != nil {

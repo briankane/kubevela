@@ -226,6 +226,11 @@ func compositionDrift(v cue.Value) (composition.DriftPolicy, error) {
 		Ignore         []string `json:"ignore"`
 		MaxCorrections int      `json:"maxCorrections"`
 		Window         string   `json:"window"`
+		Adopt          []struct {
+			Path string         `json:"path"`
+			Kind string         `json:"kind"`
+			ID   map[string]any `json:"id"`
+		} `json:"adopt"`
 	}
 	if err := v.Decode(&spec); err != nil {
 		return composition.DriftPolicy{}, err
@@ -234,8 +239,12 @@ func compositionDrift(v cue.Value) (composition.DriftPolicy, error) {
 	if err != nil {
 		return composition.DriftPolicy{}, err
 	}
-	return composition.DriftPolicy{Mode: spec.Mode, MaxCorrections: limit, Window: window,
-		Orphan: spec.Deletion == "orphan", Ignore: spec.Ignore}, nil
+	got := composition.DriftPolicy{Mode: spec.Mode, MaxCorrections: limit, Window: window,
+		Orphan: spec.Deletion == "orphan", Ignore: spec.Ignore}
+	for _, a := range spec.Adopt {
+		got.Adopt = append(got.Adopt, composition.Adopt{Path: a.Path, Kind: a.Kind, ID: a.ID})
+	}
+	return got, nil
 }
 
 // runComposition runs a #CompositionRun case's steps in order, each against
@@ -275,6 +284,18 @@ type compositionRun struct {
 	app       composition.App
 }
 
+// drift is the case's policy, an adopt with no path naming the component
+// and a path under it given as from the component.
+func (r *compositionRun) drift(d composition.DriftPolicy) composition.DriftPolicy {
+	adopt := make([]composition.Adopt, 0, len(d.Adopt))
+	for _, a := range d.Adopt {
+		a.Path = strings.TrimSuffix(r.name+"/"+a.Path, "/")
+		adopt = append(adopt, a)
+	}
+	d.Adopt = adopt
+	return d
+}
+
 func (r *compositionRun) step(in *CompositionInput, step CompositionStep) (map[string]any, error) {
 	if step.Parameter != nil {
 		r.props = step.Parameter
@@ -294,7 +315,7 @@ func (r *compositionRun) step(in *CompositionInput, step CompositionStep) (map[s
 		App:          r.app,
 		Now:          func() time.Time { return now },
 		ReadInterval: composition.DefaultReadInterval,
-		Drift:        in.Drift,
+		Drift:        r.drift(in.Drift),
 		Secrets:      r.secrets,
 	}
 	ctx := context.Background()
@@ -328,7 +349,11 @@ func (r *compositionRun) step(in *CompositionInput, step CompositionStep) (map[s
 		}
 		result["settled"], result["healthy"], result["failed"] = res.Settled, res.Healthy, res.Failed
 		result["message"] = res.Message
-		result["outputs"] = toAny(res.Outputs)
+		// Outputs are there once settled; before then the step has none.
+		result["outputs"] = map[string]any{}
+		if res.Outputs != nil {
+			result["outputs"] = toAny(res.Outputs)
+		}
 		result["errors"] = toAny(append([]string{}, res.Errs...))
 	}
 	parts := map[string]any{}
