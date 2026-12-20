@@ -38,6 +38,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -189,7 +190,7 @@ func (h *AppHandler) heldByPlan(ctx context.Context, engine *composition.Engine,
 	if planned == "" || planned == approved {
 		return nil, nil
 	}
-	held := &composition.PlanChanged{Path: comp.Name, Cluster: p.Cluster, Approved: approved, Planned: planned}
+	held := &composition.PlanChanged{Path: comp.Name, Cluster: p.Cluster, Approved: approved, Planned: planned, Plan: plan}
 	r := &composition.Result{Message: held.Message(), Next: composition.DefaultRecheck, PlanChanged: held}
 	if entry := h.resourceKeeper.Compositions().Get(comp.Name, p.Cluster); entry != nil {
 		r.Healthy, r.Outputs = entry.Healthy, nil
@@ -224,6 +225,68 @@ func recordPlanChanged(app *v1beta1.Application, runs *compositionRuns) {
 	sort.Strings(msgs)
 	app.Status.SetConditions(condition.Condition{Type: ConditionCompositionPlanChanged, Status: corev1.ConditionTrue,
 		Reason: "PlanNotApproved", LastTransitionTime: metav1.Now(), Message: strings.Join(msgs, "; ")})
+}
+
+// PlanSecretName is the Secret an Application's held plans are kept in.
+func PlanSecretName(app string) string { return app + "-composition-plan" }
+
+// HeldPlan is one held placement's plan, as its plan Secret keeps it under
+// <component>.<cluster>.json.
+type HeldPlan struct {
+	Component string `json:"component"`
+	Cluster   string `json:"cluster"`
+	// Approved is the hash the annotation pins; Planned is the plan's, which
+	// approving writes there.
+	Approved string               `json:"approved"`
+	Planned  string               `json:"planned"`
+	Changes  []composition.Change `json:"changes"`
+	Waiting  []string             `json:"waiting,omitempty"`
+}
+
+// writePlans keeps the plans this reconcile held in the Application's plan
+// Secret, for a reviewer to read before approving, and removes the Secret on
+// the reconcile that stops holding (wasHeld: CompositionPlanChanged was True
+// before it). A Secret, since a plan names what would be sent where. Nothing
+// is written when compositions did not run.
+func writePlans(ctx context.Context, cli client.Client, app *v1beta1.Application, runs *compositionRuns, wasHeld bool) error {
+	if runs == nil || len(runs.results) == 0 {
+		return nil
+	}
+	data := map[string][]byte{}
+	for _, r := range runs.results {
+		held := r.PlanChanged
+		if held == nil || held.Plan == nil {
+			continue
+		}
+		cluster := clusterOrLocal(held.Cluster)
+		b, err := json.Marshal(HeldPlan{Component: held.Path, Cluster: cluster, Approved: held.Approved, Planned: held.Planned,
+			Changes: held.Plan.Changes, Waiting: held.Plan.Waiting})
+		if err != nil {
+			return err
+		}
+		data[held.Path+"."+cluster+".json"] = b
+	}
+	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: PlanSecretName(app.Name), Namespace: app.Namespace}}
+	if len(data) == 0 {
+		if !wasHeld {
+			return nil
+		}
+		return client.IgnoreNotFound(cli.Delete(ctx, sec))
+	}
+	_, err := controllerutil.CreateOrUpdate(ctx, cli, sec, func() error {
+		sec.Labels = map[string]string{oam.LabelAppName: app.Name, oam.LabelAppNamespace: app.Namespace}
+		sec.Type = corev1.SecretTypeOpaque
+		sec.Data = data
+		return controllerutil.SetControllerReference(app, sec, cli.Scheme())
+	})
+	return err
+}
+
+func clusterOrLocal(cluster string) string {
+	if cluster == "" {
+		return multicluster.ClusterLocalName
+	}
+	return cluster
 }
 
 // compositionTraits parses comp with its traits, refusing a trait that

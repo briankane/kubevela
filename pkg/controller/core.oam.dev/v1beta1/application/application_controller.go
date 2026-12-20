@@ -422,7 +422,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// Reported whatever state the workflow is left in: a conflict holds it.
 	recordConflicts(app, handler.compRuns)
 	recordDrift(app, handler.compRuns)
+	wasHeld := app.Status.GetCondition(ConditionCompositionPlanChanged).Status == corev1.ConditionTrue
 	recordPlanChanged(app, handler.compRuns)
+	if err := writePlans(logCtx, r.Client, app, handler.compRuns, wasHeld); err != nil {
+		logCtx.Error(err, "Failed to keep the held composition plans")
+	}
 	switch workflowState {
 	case workflowv1alpha1.WorkflowStateSuspending:
 		if err := applyPostDispatchTraits(); err != nil {
@@ -485,7 +489,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// On a succeeded workflow the health check is where compositions run.
 	recordConflicts(app, handler.compRuns)
 	recordDrift(app, handler.compRuns)
+	wasHeld = app.Status.GetCondition(ConditionCompositionPlanChanged).Status == corev1.ConditionTrue
 	recordPlanChanged(app, handler.compRuns)
+	if err := writePlans(logCtx, r.Client, app, handler.compRuns, wasHeld); err != nil {
+		logCtx.Error(err, "Failed to keep the held composition plans")
+	}
 	if !isHealthy {
 		phase = common.ApplicationUnhealthy
 	}

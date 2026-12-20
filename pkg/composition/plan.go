@@ -368,6 +368,8 @@ func ApprovedPlan(annotations map[string]string, comp, cluster string) (string, 
 // PlanChanged is a placement held because its plan is not the one approved.
 type PlanChanged struct {
 	Path, Cluster, Approved, Planned string
+	// Plan is what the placement would do, the plan whose hash is Planned.
+	Plan *PlanResult
 }
 
 // Message names the placement and both hashes.

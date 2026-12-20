@@ -18,6 +18,7 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,6 +31,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -41,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/composition"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/testutil"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 )
@@ -561,9 +564,21 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(cond.Status).To(Equal(corev1.ConditionTrue), "%+v", app.Status)
 		Expect(cond.Message).To(ContainSubstring("q at local would make changes that were not approved (approved 0000000000000000, planned "))
 		Expect(api.take()).NotTo(ContainElement(Not(HavePrefix("GET "))), "planned, never sent")
+		planned := cond.Message[strings.LastIndex(cond.Message, "planned ")+len("planned ") : strings.Index(cond.Message, "):")]
+
+		By("the held plan is kept in a Secret for whoever approves it")
+		sec := &corev1.Secret{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: namespace, Name: PlanSecretName(key.Name)}, sec)).To(Succeed())
+		Expect(sec.OwnerReferences).To(ConsistOf(HaveField("Name", key.Name)))
+		Expect(sec.Labels).To(HaveKeyWithValue(oam.LabelAppName, key.Name))
+		var held HeldPlan
+		Expect(json.Unmarshal(sec.Data["q.local.json"], &held)).To(Succeed())
+		Expect(held.Component).To(Equal("q"))
+		Expect(held.Approved).To(Equal("0000000000000000"))
+		Expect(held.Planned).To(Equal(planned))
+		Expect(held.Changes).To(ConsistOf(And(HaveField("Action", composition.ActionCreate), HaveField("Calls", ConsistOf(HaveField("Method", "PUT"))))))
 
 		By("approving the plan it reports lets it apply")
-		planned := cond.Message[strings.LastIndex(cond.Message, "planned ")+len("planned ") : strings.Index(cond.Message, "):")]
 		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
 		app.Annotations[composition.AnnotationPlanPrefix+"q"] = "local=" + planned
 		Expect(k8sClient.Update(ctx, app)).To(Succeed())
@@ -571,6 +586,8 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
 		Expect(api.take()).To(ContainElement("PUT q"))
 		Expect(app.Status.GetCondition(ConditionCompositionPlanChanged).Status).To(Equal(corev1.ConditionFalse))
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: namespace, Name: PlanSecretName(key.Name)}, sec))).
+			To(BeTrue(), "nothing held, nothing kept")
 
 		By("with nothing left to change, the old approval holds nothing")
 		testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
