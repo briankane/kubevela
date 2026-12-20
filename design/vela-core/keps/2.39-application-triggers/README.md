@@ -391,13 +391,17 @@ kube-trigger is its only user.
 
 ## Open questions
 
-1. **Missed cron runs across a controller outage.** Fire once on recovery, fire each missed run, or none?
+1. **What happens while no engine runs.** A registry trigger compares its first poll with what status recorded, so
+   a version published meanwhile fires. A watch has no such record: an object changed while vela-core restarts or
+   hands over leadership (about 15s) never fires. Missed cron runs are the same question: fire once on recovery,
+   each missed run, or none?
 2. **A changed kinds Config** applies at each Application's next reconcile. Should the namespace's Applications
    be requeued at once, so a narrowing stops a watch straight away?
 3. **Triggers on a spoke when the hub is down.** Hub-side watching means no triggers while the hub is
    unreachable. The agent-dispatch design's spoke agent could run them; out of scope here.
-4. **kube-trigger's `TriggerService` users.** Keep the API unchanged on the engine, or offer a converter to
-   Applications with triggers?
+4. **kube-trigger's `TriggerService` users.** Its triggers now take debounce, cooldown, concurrency and suspend,
+   and its status keeps history across restarts, as an Application's do. Offer a converter to Applications with
+   triggers as well?
 5. **`TriggerDefinition`'s group.** `core.oam.dev`, beside the X-Definitions and where `Definition` is today, or
    `standard.oam.dev` with `TriggerService`, since only the standalone controller uses it until a custom source
    lands in core.
