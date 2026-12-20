@@ -773,13 +773,17 @@ definition. Authors only write the config.
 
 ### Prototype
 
-Two branches in kubevela, on the fork, no PRs:
+Three branches on the forks, no PRs: two in kubevela and one in pkg.
 
 - `feat/openapi-compositions`, the generator: `pkg/definition/openapigen` (config, schema to CUE, the Package,
   components, sources, `--suggest`), `vela def gen-openapi`, and `pkg/cue/cuex/providers/composition`.
 - `feat/compositions-engine`, stacked on it, the controller slice behind the `EnableCompositions` gate:
   `spec.type` and `spec.compositions`, admission by type, the `CompositionCompiler`, `pkg/composition` (the engine),
-  the Application controller's wiring, `composition-settings`, and `#Claim`.
+  the Application controller's wiring, `composition-settings`, `#Claim`, drift correction, and the credentials
+  resolver and ConfigTemplates. It pins kubevela/pkg to the fork's `feat/http-auth` with a `replace` of its own,
+  swapped for an upstream version once that merges.
+- `feat/http-auth` in kubevela/pkg: `vela/http`'s typed `request.auth` and `util/httpauth`, the five schemes and their
+  token cache.
 
 The generator, through cuex with a test engine:
 
