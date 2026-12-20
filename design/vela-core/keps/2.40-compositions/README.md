@@ -891,6 +891,7 @@ Since then, in unit and envtest only:
 | Built | Result |
 |---|---|
 | creates that may repeat | one key per create kept across reconciles and sent as `Idempotency-Key`, the same after a restart mid-create, cleared once settled; a generated DBaaS backup answering 202 recorded as an operation, polled, then recorded as the backup; a failed operation forgotten and created again with a new key; a type with no lookup and no key annotated and warned about |
+| change control | a plan reporting the create, the update with its fields, a drift correction, a removal as delete or forget, with GETs only sent and the engine's entries untouched; the same changes, the same hash; `vela plan` printing the approving annotation and `--json` the `resource_changes` shape; a pinned component with another hash held with `CompositionPlanChanged` and no changing call, applied once the hash was approved, the old pin holding nothing after |
 | the drift policy | `observe` adopting an existing object with its GETs only, drift reported, never corrected; a missing object reported, not created; a hand-written `PUT` refused at the transport; `deletion: orphan` leaving the object and its Secret with `OrphanedByPolicy`; `ignore` paths not compared; a re-serialised JSON policy and a reordered set not drift, a changed statement and a missing member drift |
 | sensitive values | a generated DBaaS user's password, returned on create only, written to `<app>-<path>` and in no record, output or tracker field; a template putting it in an output, a record id or a plain part's properties (whole or inside a DSN) refused naming the field; a Secret the controller did not write never overwritten; the Secret gone with the part |
 
@@ -899,8 +900,9 @@ Unit and envtest only: a trait on a composition that settles over several reconc
 compositions, and a real API.
 
 Not built in the slice: `#RenderComponent`, `#Dispatch`, `#Delete`, `#Orphan`, `#Keep`, `#Adopt`,
-`context.previous.outputs`, record spill, marking a Config's sensitive keys read by a hand-written composition, saved results, `vela plan`, the `drift` policy's
-admission check (a bad one is refused at reconcile, naming it), auth in
+`context.previous.outputs`, record spill, marking a Config's sensitive keys read by a hand-written composition, saved results, the `drift` policy's
+admission check (a bad one is refused at reconcile, naming it), plans across a topology's placements before they
+first run (`vela plan` plans a new component at the hub), auth in
 workflow HTTP steps, AWS SigV4 and GCP against the real services (unit-tested against fakes), the
 declarative `components:` form, the `composition` source surface, `failed` for components that are not
 compositions, and health for a composition's traits.
@@ -935,10 +937,44 @@ compositions, and health for a composition's traits.
 
 | Need | Proposal |
 |---|---|
-| Preview | `vela plan`: `#apply` with every changing call reporting what it would do instead; reads run |
-| Approval | a `suspend` step after the plan, as today |
-| Apply exactly what was approved | the plan's hash is kept; apply goes ahead only while it matches, otherwise re-plan and re-approve |
-| Policy over the plan | emit plans in `terraform show -json` shape so conftest, checkov and Infracost run on them unchanged |
+| Preview | `vela plan -f app.yaml` |
+| Approval | a `suspend` step after the plan, as today, or a review of the annotation the plan prints |
+| Apply exactly what was approved | pin the component to the plan's hash; the controller holds it while what it would do differs |
+| Policy over the plan | `vela plan --json` in `terraform show -json`'s `resource_changes` shape, so conftest, checkov and Infracost read it |
+
+**A plan is a reconcile that sends no changes.** `vela plan` runs each composition component against what the
+cluster's copy of the Application recorded in its root tracker, on a copy of those entries. Reads are sent. A
+changing call goes to the guarded `vela/http` in plan mode, which records it against the part that made it and
+answers as the API would on success, echoing the body with `X-Vela-Planned: true`, so the template carries on and
+what follows it is planned too. Secrets are not written and plain parts are not dispatched. A read that finds
+drift is followed by a second pass, since the correction is the next reconcile's.
+
+```
+$ vela plan -f shop.yaml
+  ~ shop.db (dbaas-database): size
+      PATCH https://dbaas.example.com/v1/databases/db-2
+  + shop.db.user (dbaas-user)
+      POST https://dbaas.example.com/v1/databases/db-2/users
+  ! shop.old (dbaas-database): the drift policy keeps it, only its record goes
+Plan: 1 to create, 1 to update, 0 to delete, 1 to forget.
+
+To apply only this plan, annotate the application:
+  plan.composition.oam.dev/db: "local=4be1c0ffee12ab34"
+```
+
+- **Per part:** `create`, `update` with the fields `#Diff` found, `delete`, or `forget` for a part a policy orphans;
+  the calls under each. A component removed from the file is planned as its removal would run.
+- **A part that waits** on what only an apply makes (a database becoming available) is named, and what follows it
+  is planned once it is.
+- **The hash** is of the changes, so the same changes give the same hash whatever order they were found in. A plan
+  with no changes has none.
+- **Pinning.** `plan.composition.oam.dev/<component>: <cluster>=<hash>,...` on the Application pins a component.
+  While it is set, the controller plans before it applies at each placement, and where the plan has changes with
+  another hash it runs nothing there and sets `CompositionPlanChanged` (`True`, reason `PlanNotApproved`, naming
+  both hashes). A plan with no changes is never held, so the pin can stay once applied; `False`, `PlanApproved`,
+  once it matches.
+- **Only the guarded `vela/http` honours a plan.** It is the one provider in `CompositionCompiler` that sends
+  changes, which is why compositions may not import another.
 
 ## Security
 
@@ -981,6 +1017,8 @@ And of its own:
 | connection details (`writeConnectionSecretToRef`) | `#WriteSecret`, refused anywhere else in the reconcile; `outputs` for what is not secret; Configs through KEP-2.34 |
 | declarative only | waits and calls beside the dispatch |
 | one control plane, one cluster | `#Dispatch` to any joined cluster |
+| `terraform plan` and applying a saved plan | `vela plan`, `--json` in the same shape, and a component pinned to the plan's hash |
+| `lifecycle { ignore_changes, prevent_destroy }`, `DiffSuppressFunc` | the `drift` policy's `ignore`, `deletion: orphan` and `observe`; `#Diff` comparing JSON strings and sets by meaning |
 | Terraform runs once per apply | continuous reconcile: drift found by `#read`, corrected by `#apply`, held when another writer fights it |
 | provider credentials (`ProviderConfig`) | a Config per auth scheme, resolved by `vela/http`: bearer, basic, OAuth2, SigV4, GCP |
 | providers written in Go | a Package and components generated from OpenAPI |
@@ -1004,9 +1042,8 @@ and the generator. The rest of each phase is listed there as not built.
    observations with their cadence; the `composition` source surface; `vela def gen-openapi` from the prototype
    (Package per tag, components over `#Resource`, status rules, sources), async polling, conditional reads,
    ConfigTemplate generation, tests from examples. Then the declarative `components:` form.
-4. **Change control.** `vela plan`, plan pinning, the `drift` policy's observe-only and never-delete modes,
-   `moved` mappings for renamed inner components,
-   bulk adopt.
+4. **Change control.** `vela plan` and plan pinning, the `drift` policy's observe and orphan modes (prototyped),
+   plans across every placement, `moved` mappings for renamed inner components, bulk adopt.
 5. **VelaUX.** Inner components and records in the resource tree with links out, the plan diff, approval.
 
 ## Open questions
