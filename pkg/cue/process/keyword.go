@@ -29,6 +29,10 @@ const (
 	ContextAppName = "appName"
 	// ContextAppRevision is the revision name of app of context
 	ContextAppRevision = "appRevision"
+	// ContextTenant is the tenant the render is for (KEP-2.36): name, path and attributes.
+	ContextTenant = "tenant"
+	// ContextProject is the project the render is for: name and attributes.
+	ContextProject = "project"
 	// ContextAppRevisionNum is the revision num of app of context
 	ContextAppRevisionNum = "appRevisionNum"
 	// ContextAppLabels is the labels of app of context

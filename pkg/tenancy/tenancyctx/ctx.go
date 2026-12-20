@@ -1,0 +1,64 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package tenancyctx carries the tenant and project a render is for, as context.tenant and context.project.
+package tenancyctx
+
+import "context"
+
+// Tenant is context.tenant.
+type Tenant struct {
+	Name       string            `json:"name"`
+	Path       []string          `json:"path"`
+	Attributes map[string]string `json:"attributes"`
+}
+
+// Project is context.project.
+type Project struct {
+	Name       string            `json:"name"`
+	Attributes map[string]string `json:"attributes"`
+}
+
+// Info is what a render is told about whose it is. The zero value is outside any project.
+type Info struct {
+	Tenant  Tenant
+	Project Project
+}
+
+type key struct{}
+
+// With records info on ctx.
+func With(ctx context.Context, info Info) context.Context { return context.WithValue(ctx, key{}, info) }
+
+// From returns what ctx records, with every field set, empty outside a project.
+func From(ctx context.Context) Info {
+	var info Info
+	if ctx != nil {
+		if v, ok := ctx.Value(key{}).(Info); ok {
+			info = v
+		}
+	}
+	if info.Tenant.Path == nil {
+		info.Tenant.Path = []string{}
+	}
+	if info.Tenant.Attributes == nil {
+		info.Tenant.Attributes = map[string]string{}
+	}
+	if info.Project.Attributes == nil {
+		info.Project.Attributes = map[string]string{}
+	}
+	return info
+}

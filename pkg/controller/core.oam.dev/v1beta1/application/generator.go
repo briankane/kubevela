@@ -64,6 +64,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/scopeconfine"
 	"github.com/oam-dev/kubevela/pkg/sources"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 	"github.com/oam-dev/kubevela/pkg/utils/apply"
 	"github.com/oam-dev/kubevela/pkg/workflow"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
@@ -698,6 +700,13 @@ func (h *AppHandler) withRenderScope(ctx context.Context, af *appfile.Appfile) c
 		return ctx
 	}
 	ctx = renderscope.WithAppNamespace(ctx, h.app.Namespace)
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		if m, err := tenancy.Lookup(ctx, h.Client, h.app.Namespace); err == nil {
+			ctx = tenancyctx.With(ctx, m.Info())
+		} else {
+			klog.ErrorS(err, "reading the Application's tenant for context.tenant", "app", klog.KObj(h.app))
+		}
+	}
 	var policies []v1beta1.AppPolicy
 	if af != nil {
 		policies = af.Policies

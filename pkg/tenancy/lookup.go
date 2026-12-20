@@ -1,0 +1,126 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package tenancy
+
+import (
+	"context"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
+)
+
+// ProjectMode is --project-mode.
+type ProjectMode string
+
+// The --project-mode values (KEP-2.36, Opting in).
+const (
+	ProjectModeOff                 ProjectMode = "off"
+	ProjectModeEnforceWhereDefined ProjectMode = "enforce-where-defined"
+	ProjectModeRequired            ProjectMode = "required"
+)
+
+// Mode is the hub's --project-mode.
+var Mode = ProjectModeOff
+
+// Membership is what a namespace is to the tenancy model.
+type Membership struct {
+	// Project is set when the namespace is a live project's.
+	Project *v1alpha1.Project
+	// Chain is the project's tenant and its ancestors, root first.
+	Chain []*v1alpha1.Tenant
+	// Retired is set for a namespace whose project was removed under Retain.
+	Retired bool
+}
+
+// IsProject reports whether the namespace is a live project's.
+func (m Membership) IsProject() bool { return m.Project != nil }
+
+// Subject is the identity the project acts and is checked as.
+func (m Membership) Subject() access.Subject {
+	var names []string
+	for _, t := range m.Chain {
+		names = append(names, t.Name)
+	}
+	return access.ProjectSubject(m.Project.Name, names)
+}
+
+// Info is the render context for the namespace.
+func (m Membership) Info() tenancyctx.Info {
+	var info tenancyctx.Info
+	if m.Project == nil || len(m.Chain) == 0 {
+		return info
+	}
+	info.Tenant.Name = m.Chain[len(m.Chain)-1].Name
+	info.Tenant.Attributes = map[string]string{}
+	for _, t := range m.Chain {
+		info.Tenant.Path = append(info.Tenant.Path, t.Name)
+		for k, v := range t.Spec.Attributes {
+			if _, set := info.Tenant.Attributes[k]; !set {
+				info.Tenant.Attributes[k] = v
+			}
+		}
+	}
+	info.Project.Name = m.Project.Name
+	info.Project.Attributes = m.Project.Spec.Attributes
+	return info
+}
+
+// Lookup finds what a namespace is: a project only when the namespace carries its tenant label, is not retired,
+// and a Project of that name names that tenant (or is moving from it).
+func Lookup(ctx context.Context, c client.Reader, namespace string) (Membership, error) {
+	var m Membership
+	var ns corev1.Namespace
+	if err := c.Get(ctx, client.ObjectKey{Name: namespace}, &ns); err != nil {
+		return m, client.IgnoreNotFound(err)
+	}
+	owner := ns.Labels[LabelTenant]
+	if owner == "" {
+		return m, nil
+	}
+	if ns.Labels[LabelRetired] == "true" {
+		m.Retired = true
+		return m, nil
+	}
+	var p v1alpha1.Project
+	if err := c.Get(ctx, client.ObjectKey{Name: namespace}, &p); err != nil {
+		if apierrors.IsNotFound(err) {
+			return m, nil
+		}
+		return m, err
+	}
+	if p.Spec.Tenant != owner && p.Status.Tenant != owner {
+		return m, nil
+	}
+	var tl v1alpha1.TenantList
+	if err := c.List(ctx, &tl); err != nil {
+		return m, err
+	}
+	tenants := map[string]*v1alpha1.Tenant{}
+	for i := range tl.Items {
+		tenants[tl.Items[i].Name] = &tl.Items[i]
+	}
+	m.Project = &p
+	// Until the move finishes, the namespace label names the tenant whose groups are bound.
+	m.Chain = roles.Chain(owner, tenants)
+	return m, nil
+}

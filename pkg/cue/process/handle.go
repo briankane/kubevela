@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 )
 
 // ContextData is the core data of process context
@@ -174,6 +175,10 @@ func NewContext(data ContextData) process.Context {
 		CustomData:     customData,
 	})
 	ctx.PushData(ContextAppName, data.AppName)
+	// Always set, empty outside a project, so a definition never tests whether they exist.
+	whose := tenancyctx.From(data.Ctx)
+	ctx.PushData(ContextTenant, map[string]interface{}{"name": whose.Tenant.Name, "path": whose.Tenant.Path, "attributes": whose.Tenant.Attributes})
+	ctx.PushData(ContextProject, map[string]interface{}{"name": whose.Project.Name, "attributes": whose.Project.Attributes})
 	ctx.PushData(ContextAppNamespace, appNamespace)
 	ctx.PushData(ContextAppRevision, data.AppRevisionName)
 	ctx.PushData(ContextCompRevisionName, data.CompRevision)
