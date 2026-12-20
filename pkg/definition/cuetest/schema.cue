@@ -22,8 +22,8 @@
 // Label cases for filtering with @label(slow, env:prod): after a case, inside
 // it (or inside a struct it is built from), or at the top of the file for all
 // its cases. Every case is also labelled with its kind (component, trait,
-// policy, application-policy, addon, crate, workflow-step, source) and what it does
-// (render, status, exec), and with upgrade when marked @upgrade.
+// policy, application-policy, addon, crate, workflow-step, source, trigger) and
+// what it does (render, status, exec, fire), and with upgrade when marked @upgrade.
 // @pending(reason), in the same places, parks a case: it loads but does not
 // run.
 //
@@ -401,6 +401,64 @@ package test
 			keyInputs?: [...string]
 			key?: _
 		}
+		error?: _
+	}
+}
+
+// #Trigger runs one of an Application's triggers over one event, as the
+// controller's engine would, without a cluster: the source's own matching,
+// the filter, and what the action would do, written nowhere. Debounce,
+// cooldown, concurrency, shared watches and registry grants depend on time or
+// the cluster, and are not run.
+//
+//	"rotating the password restarts": test.#Trigger & {
+//		application: "shop.yaml"
+//		trigger:     "on-rotate"
+//		event: update: {old: _creds, new: _creds & {data: password: "bmV3"}}
+//		expect: {fires: true, action: type: "restart-workflow"}
+//	}
+#Trigger: {
+	$test: "trigger"
+	// application is the Application's file, relative to the test file; or
+	// give it inline as app. One of the two.
+	application?: string
+	app?: {...}
+	// trigger is the name of the trigger under test.
+	trigger: string
+	// properties replace the trigger's source properties, for a source that
+	// reads $( ) and is resolved only at reconcile.
+	properties?: {...}
+	// kinds are what a resource-watcher may watch, as the namespace's
+	// trigger-kinds Config allows them, "<apiVersion>/<kind>"; unset, Secrets
+	// and ConfigMaps, KubeVela's default.
+	kinds?: [...string]
+	// keepSecretData is the engine's --keep-secret-data: off, the filter sees
+	// a Secret's values as hashes.
+	keepSecretData?: bool
+	// event is the one event the trigger sees, of its source's kind.
+	event: {create: {...}} | {delete: {...}} | {update: {old: {...}, new: {...}}} |
+		{poll: {previous?: {...}, current: {...}}} |
+		{application: {event: string, data?: _}} |
+		{schedule: true}
+	expect: {
+		// fires is whether the action runs.
+		fires?: bool
+		// skipped says why the event never reached the filter, such as a name
+		// or label the source leaves out, or a poll that found no change.
+		skipped?: _
+		// context is what the filter read: sourceType, event, data, changed
+		// (an update's changed fields, a Secret's values as hashes),
+		// previous (a poll's last result).
+		context?: {...}
+		// reads is what $(triggers.<trigger>.<field>) gives once a poll has
+		// fired, every field a string.
+		reads?: [string]: string
+		// action is what the action would do: type, step, and for
+		// update-revision the publishVersion it sets and newRevision, whether
+		// that differs from the Application's current one.
+		action?: {...}
+		// error matches the refusal admission would give the trigger, or an
+		// error running it.
 		error?: _
 	}
 }
