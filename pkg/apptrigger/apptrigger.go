@@ -393,19 +393,27 @@ type Reconciliation struct {
 // Run sets or clears the label, refused if the Application was deleted and
 // made again.
 func (a Reconciliation) Run(ctx context.Context, ev engine.Event) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	_, err := SetPaused(ctx, a.Client, types.NamespacedName{Namespace: ev.Owner.Namespace, Name: ev.Owner.Name}, ev.Owner.UID, a.Pause)
+	return err
+}
+
+// SetPaused sets or clears an Application's pause label, and says whether it
+// changed anything. A uid, when given, must still be the Application's.
+func SetPaused(ctx context.Context, c client.Client, key types.NamespacedName, uid types.UID, pause bool) (bool, error) {
+	changed := false
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		app := &v1beta1.Application{}
-		if err := a.Client.Get(ctx, types.NamespacedName{Namespace: ev.Owner.Namespace, Name: ev.Owner.Name}, app); err != nil {
+		if err := c.Get(ctx, key, app); err != nil {
 			return err
 		}
-		if ev.Owner.UID != "" && app.UID != ev.Owner.UID {
+		if uid != "" && app.UID != uid {
 			return fmt.Errorf("the Application was deleted and made again since the trigger was synced")
 		}
-		if ctrlrec.IsPaused(app) == a.Pause {
+		if ctrlrec.IsPaused(app) == pause {
 			return nil
 		}
 		patch := client.MergeFromWithOptions(app.DeepCopy(), client.MergeFromWithOptimisticLock{})
-		if a.Pause {
+		if pause {
 			if app.Labels == nil {
 				app.Labels = map[string]string{}
 			}
@@ -413,8 +421,40 @@ func (a Reconciliation) Run(ctx context.Context, ev engine.Event) error {
 		} else {
 			delete(app.Labels, ctrlrec.LabelPause)
 		}
-		return a.Client.Patch(ctx, app, patch)
+		if err := c.Patch(ctx, app, patch); err != nil {
+			return err
+		}
+		changed = true
+		return nil
 	})
+	return changed, err
+}
+
+// SetSuspended sets spec.triggers[].suspend on an Application's trigger, and
+// says whether it changed anything.
+func SetSuspended(ctx context.Context, c client.Client, key types.NamespacedName, trigger string, suspend bool) (bool, error) {
+	changed := false
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		app := &v1beta1.Application{}
+		if err := c.Get(ctx, key, app); err != nil {
+			return err
+		}
+		i := slices.IndexFunc(app.Spec.Triggers, func(t v1beta1.ApplicationTrigger) bool { return t.Name == trigger })
+		if i < 0 {
+			return fmt.Errorf("application %s has no trigger %q", key, trigger)
+		}
+		if app.Spec.Triggers[i].Suspend == suspend {
+			return nil
+		}
+		patch := client.MergeFromWithOptions(app.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		app.Spec.Triggers[i].Suspend = suspend
+		if err := c.Patch(ctx, app, patch); err != nil {
+			return err
+		}
+		changed = true
+		return nil
+	})
+	return changed, err
 }
 
 // observed is what a poll source last found, as status shows it.

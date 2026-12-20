@@ -103,7 +103,10 @@ func NewAppStatusCommand(c common.Args, order string, ioStreams cmdutil.IOStream
   vela status first-vela-app -o jsonpath='{.status}'
   
   # Get Application metrics status
-  vela status first-vela-app --metrics`,
+  vela status first-vela-app --metrics
+
+  # Show each trigger, its last firings and what its source last found
+  vela status first-vela-app --triggers`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// check args
 			argsLength := len(args)
@@ -174,6 +177,10 @@ func NewAppStatusCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 				}, outputFormat, cmd.OutOrStdout())
 			}
 
+			if showTriggers, err := cmd.Flags().GetBool("triggers"); showTriggers && err == nil {
+				return printAppTriggers(newClient, namespace, appName, outputFormat, cmd.OutOrStdout(), time.Now())
+			}
+
 			if showDeps, err := cmd.Flags().GetBool("dependencies"); showDeps && err == nil {
 				component, _ := cmd.Flags().GetString("component")
 				return printAppDependencies(newClient, namespace, appName, Filter{Component: component}, outputFormat, cmd.OutOrStdout())
@@ -197,9 +204,10 @@ func NewAppStatusCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 	cmd.Flags().BoolP("pod", "", false, "show pod list of the application")
 	cmd.Flags().BoolVarP(&detail, "detail", "d", false, "display more details in the application like input/output data in context. Note that if you want to show the realtime details of application resources, please use it with --tree")
 	cmd.Flags().StringP("detail-format", "", "inline", "the format for displaying details, must be used with --detail. Can be one of inline, wide, list, table, raw.")
-	cmd.Flags().StringVarP(&outputFormat, "output", "o", "", "output format, also applies to --sources. One of: (json, yaml, jsonpath)")
+	cmd.Flags().StringVarP(&outputFormat, "output", "o", "", "output format, also applies to --sources and --triggers. One of: (json, yaml, jsonpath)")
 	cmd.Flags().BoolP("metrics", "m", false, "show resource quota and consumption metrics of the application")
 	cmd.Flags().BoolP("dependencies", "", false, "show what each component depends on: dependsOn, inputs, and the components its property expressions read")
+	cmd.Flags().BoolP("triggers", "", false, "show each trigger in spec.triggers: what fires it, what it does, its last firings and what its source last found")
 	cmd.Flags().BoolP("sources", "", false, "show what the application read from its declared sources, and which component, trait or workflow step used each value")
 	addNamespaceAndEnvArg(cmd)
 	return cmd
@@ -226,6 +234,7 @@ func printAppStatus(_ context.Context, c client.Client, ioStreams cmdutil.IOStre
 		table.AddRow("  Ready:", cmdutil.SanitizeTerminalLine(ready))
 	}
 	cmd.Printf("%s\n\n", table.String())
+	printReconciliation(ioStreams, app)
 	if err := printWorkflowStatus(c, ioStreams, appName, namespace, detail); err != nil {
 		return err
 	}
@@ -235,6 +244,7 @@ func printAppStatus(_ context.Context, c client.Client, ioStreams cmdutil.IOStre
 	// After Services: a source feeds components, so it reads as context for what
 	// is above it rather than as a preamble to the workflow.
 	printSourcesOverview(ioStreams, app)
+	printTriggersOverview(ioStreams, app, time.Now())
 	return nil
 }
 

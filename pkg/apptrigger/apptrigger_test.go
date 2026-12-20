@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -285,4 +286,49 @@ func TestUpdateRevisionRefusesARecreatedApplication(t *testing.T) {
 	owner := Owner(stored)
 	owner.UID = "an-earlier-one"
 	require.ErrorContains(t, a.Run(context.Background(), engine.Event{Owner: owner}), "made again")
+}
+
+func TestSetSuspendedSetsOneTrigger(t *testing.T) {
+	r := require.New(t)
+	app := &v1beta1.Application{
+		ObjectMeta: metav1.ObjectMeta{Name: "checkout", Namespace: "prod"},
+		Spec:       v1beta1.ApplicationSpec{Triggers: []v1beta1.ApplicationTrigger{{Name: "nightly"}, {Name: "on-db-rotate"}}},
+	}
+	scheme := runtime.NewScheme()
+	r.NoError(v1beta1.AddToScheme(scheme))
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(app).Build()
+	key := k8stypes.NamespacedName{Namespace: "prod", Name: "checkout"}
+
+	changed, err := SetSuspended(context.Background(), c, key, "nightly", true)
+	r.NoError(err)
+	r.True(changed)
+	got := &v1beta1.Application{}
+	r.NoError(c.Get(context.Background(), key, got))
+	r.True(got.Spec.Triggers[0].Suspend)
+	r.False(got.Spec.Triggers[1].Suspend)
+
+	changed, err = SetSuspended(context.Background(), c, key, "nightly", true)
+	r.NoError(err)
+	r.False(changed, "already suspended")
+
+	_, err = SetSuspended(context.Background(), c, key, "missing", true)
+	r.ErrorContains(err, `no trigger "missing"`)
+}
+
+func TestSetPausedSaysWhetherItChanged(t *testing.T) {
+	r := require.New(t)
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "checkout", Namespace: "prod"}}
+	scheme := runtime.NewScheme()
+	r.NoError(v1beta1.AddToScheme(scheme))
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(app).Build()
+	key := k8stypes.NamespacedName{Namespace: "prod", Name: "checkout"}
+	changed, err := SetPaused(context.Background(), c, key, "", true)
+	r.NoError(err)
+	r.True(changed)
+	changed, err = SetPaused(context.Background(), c, key, "", true)
+	r.NoError(err)
+	r.False(changed)
+	changed, err = SetPaused(context.Background(), c, key, "", false)
+	r.NoError(err)
+	r.True(changed)
 }
