@@ -73,7 +73,8 @@ const DefaultDebounce = 10 * time.Second
 
 // Settings say what an Application's triggers may watch.
 type Settings struct {
-	// Kinds a resource-watcher may name.
+	// Kinds a resource-watcher may name, as KindsIn gives them for the
+	// Application's namespace.
 	Kinds []schema.GroupVersionKind
 	// Pollers poll the registries a helm-repository, oci or git source names;
 	// nil checks such sources without running them.
@@ -95,6 +96,13 @@ func (s Settings) allows(apiVersion, kind string) bool {
 		return false
 	}
 	return slices.Contains(s.Kinds, gv.WithKind(kind))
+}
+
+func (s Settings) refuseKind() string {
+	if len(s.Kinds) == 0 {
+		return "no kind may be watched by a trigger in this namespace; Configs of the " + KindsConfigTemplate + " ConfigTemplate set them"
+	}
+	return "a trigger in this namespace may watch " + s.kindList() + " only; Configs of the " + KindsConfigTemplate + " ConfigTemplate set them"
 }
 
 func (s Settings) kindList() string {
@@ -193,7 +201,7 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 		props := path.Child("source", "properties")
 		if !s.allows(r.APIVersion, r.Kind) {
 			return engine.Trigger{}, field.Invalid(props.Child("kind"), r.APIVersion+"/"+r.Kind,
-				"a trigger may watch "+s.kindList()+" only")
+				s.refuseKind())
 		}
 		if r.Namespace != "" && r.Namespace != app.Namespace {
 			return engine.Trigger{}, field.Invalid(props.Child("namespace"), r.Namespace,

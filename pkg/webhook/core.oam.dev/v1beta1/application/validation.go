@@ -1132,7 +1132,7 @@ func (h *ValidatingHandler) validateContent(ctx context.Context, app, oldApp *v1
 	appliesToErrs, appliesToWarnings := h.ValidateTraitAppliesTo(ctx, app, oldApp)
 	errs = append(errs, appliesToErrs...)
 	warnings = append(warnings, appliesToWarnings...)
-	triggerErrs, triggerWarnings := ValidateTriggers(app)
+	triggerErrs, triggerWarnings := h.ValidateTriggers(ctx, app)
 	errs = append(errs, triggerErrs...)
 	warnings = append(warnings, triggerWarnings...)
 	return errs, warnings
@@ -1141,14 +1141,22 @@ func (h *ValidatingHandler) validateContent(ctx context.Context, app, oldApp *v1
 // ValidateTriggers refuses a trigger the controller would not run, so it does not sit in the spec
 // waiting to fail. With EnableApplicationTriggers off, triggers are admitted with a warning that
 // nothing runs them.
-func ValidateTriggers(app *v1beta1.Application) (field.ErrorList, []string) {
+func (h *ValidatingHandler) ValidateTriggers(ctx context.Context, app *v1beta1.Application) (field.ErrorList, []string) {
 	if len(app.Spec.Triggers) == 0 {
 		return nil, nil
 	}
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTriggers) {
 		return nil, []string{"spec.triggers: the EnableApplicationTriggers feature gate is off, so no trigger runs"}
 	}
-	b := apptrigger.Build(app, apptrigger.DefaultSettings(), func(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
+	s := apptrigger.DefaultSettings()
+	if h.Client != nil {
+		kinds, err := apptrigger.KindsIn(ctx, h.Client, h.Client.RESTMapper(), app.Namespace)
+		if err != nil {
+			return field.ErrorList{field.InternalError(field.NewPath("spec", "triggers"), fmt.Errorf("reading the kinds a trigger may watch: %w", err))}, nil
+		}
+		s.Kinds = kinds
+	}
+	b := apptrigger.Build(app, s, func(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
 		return engine.ActionFunc(nil), nil
 	}, unresolvedTriggers(app))
 	return b.Errors(), nil

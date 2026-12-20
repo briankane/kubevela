@@ -59,6 +59,7 @@ type appTriggers struct {
 	settings apptrigger.Settings
 	cli      client.Client
 	reader   client.Reader
+	mapper   meta.RESTMapper
 	operator apptrigger.WorkflowOperator
 
 	mu      sync.Mutex
@@ -77,7 +78,7 @@ func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
 		return nil, err
 	}
 	mapper := mgr.GetRESTMapper()
-	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), reader: mgr.GetAPIReader(),
+	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), reader: mgr.GetAPIReader(), mapper: mgr.GetRESTMapper(),
 		pending: map[types.NamespacedName]bool{}, phases: map[types.NamespacedName]string{},
 		resolved: map[types.NamespacedName]apptrigger.Resolutions{}}
 	if NewTriggerOperator != nil {
@@ -136,7 +137,13 @@ func (t *appTriggers) statusWritten(before, after *v1beta1.Application) {
 // changed status is also queued for the status writer, since not every
 // reconcile writes status.
 func (t *appTriggers) sync(app *v1beta1.Application) {
-	b := apptrigger.Build(app, t.settings, t.newAction, t.resolutions(app))
+	s, err := t.settingsFor(context.Background(), app)
+	if err != nil {
+		// What runs keeps running until the kinds can be read.
+		klog.Errorf("cannot read the trigger kinds for Application %s/%s: %v", app.Namespace, app.Name, err)
+		return
+	}
+	b := apptrigger.Build(app, s, t.newAction, t.resolutions(app))
 	owner := apptrigger.Owner(app)
 	if err := t.engine.Sync(owner, b.Triggers); err != nil {
 		klog.Errorf("cannot run the triggers of Application %s/%s: %v", app.Namespace, app.Name, err)
@@ -154,6 +161,23 @@ func (t *appTriggers) remove(key types.NamespacedName) {
 	delete(t.phases, key)
 	delete(t.resolved, key)
 	t.mu.Unlock()
+}
+
+// settingsFor are the settings app's triggers run under: the kinds its
+// namespace may watch.
+func (t *appTriggers) settingsFor(ctx context.Context, app *v1beta1.Application) (apptrigger.Settings, error) {
+	s := t.settings
+	if t.cli == nil {
+		return s, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	kinds, err := apptrigger.KindsIn(ctx, t.cli, t.mapper, app.Namespace)
+	if err != nil {
+		return s, err
+	}
+	s.Kinds = kinds
+	return s, nil
 }
 
 // resolutions are app's trigger resolutions: one for each trigger whose
@@ -294,7 +318,11 @@ func (t *appTriggers) writeStatus(ctx context.Context, key types.NamespacedName)
 	if err := t.cli.Get(ctx, key, app); err != nil {
 		return client.IgnoreNotFound(err)
 	}
-	b := apptrigger.Build(app, t.settings, t.newAction, t.resolutions(app))
+	s, err := t.settingsFor(ctx, app)
+	if err != nil {
+		return err
+	}
+	b := apptrigger.Build(app, s, t.newAction, t.resolutions(app))
 	status := apptrigger.Status(app, t.engine.Status(apptrigger.Owner(app)), b)
 	if equality.Semantic.DeepEqual(app.Status.Triggers, status) {
 		return nil

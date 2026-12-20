@@ -95,15 +95,15 @@ parameter: {name: string}
 	require.Contains(t, errs[0], "neither would ever resolve")
 
 	// Their source is checked once resolved, at reconcile.
-	vErrs, _ := ValidateTriggers(triggerReadingApp("$(source.cfg.data.chart)", cfg(`{"name":"x"}`)))
+	vErrs, _ := h.ValidateTriggers(ctx, triggerReadingApp("$(source.cfg.data.chart)", cfg(`{"name":"x"}`)))
 	require.Empty(t, vErrs)
-	vErrs, _ = ValidateTriggers(triggerReadingApp(""))
+	vErrs, _ = h.ValidateTriggers(ctx, triggerReadingApp(""))
 	require.NotEmpty(t, vErrs, "a trigger with no expression is checked as before")
 }
 
 func TestTriggerPropertiesNeedExpressions(t *testing.T) {
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTriggers, true)
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableCelExpressions, false)
-	vErrs, _ := ValidateTriggers(triggerReadingApp("$(source.cfg.data.chart)"))
+	vErrs, _ := (&ValidatingHandler{}).ValidateTriggers(context.Background(), triggerReadingApp("$(source.cfg.data.chart)"))
 	require.Empty(t, vErrs, "without expressions the chart is the text as written")
 }
