@@ -272,6 +272,33 @@ The `EnableApplicationTriggers` feature gate, off by default, from the chart as
 runs it. Expressions in trigger properties and `$(triggers...)` also need `EnableCelExpressions` and the
 Application's `app.oam.dev/cel-expressions` annotation, as every expression does.
 
+### Testing a trigger
+
+`vela def test` runs a trigger over one event, offline, with `test.#Trigger`: the Application (its file or inline),
+the trigger's name, and the event, a resource's create, update or delete, a poll's previous and current result,
+an application phase, or the schedule. The trigger is admitted as the webhook admits it, then run through the
+engine's own `Evaluate`, the matching and filter context a real firing gets, so a test cannot pass where the
+controller would not fire.
+
+```cue
+"rotating the password restarts": test.#Trigger & {
+	application: "shop.yaml"
+	trigger:     "on-rotate"
+	event: update: {old: _creds, new: _creds & {data: password: "bmV3"}}
+	expect: {
+		fires: true
+		context: changed: data: password: =~"^sha256:"   // the filter sees a hash, never the value
+		action: type: "restart-workflow"
+	}
+}
+```
+
+`expect` takes `fires`, `skipped` (why the event never reached the filter), `context`, `reads` (what
+`triggers.<name>` gives after a poll), `action` (type, step, and for `update-revision` the `publishVersion` it would
+set), or `error` (admission's refusal). Nothing is written. Debounce, cooldown, concurrency, shared watches and
+registry grants depend on time or the cluster, and are e2e's. Cases for a `TriggerDefinition`'s own CUE follow
+milestone 5.
+
 ### Repositories
 
 The shape workflow has: an engine imported by KubeVela, and standalone variants over it.
@@ -329,7 +356,7 @@ kube-trigger is its only user.
 |---|---|---|
 | 0 | kube-trigger's engine: shared watches, debounce, owner events, cooldown, shared polls; `TriggerService` manager and `kubetrigger` binary onto it | prototyped |
 | 1 | `spec.triggers` with `resource-watcher` (hub), `cronjob` and `application`, the seven actions, admission, status, the kinds ConfigTemplate, the chart gate | prototyped |
-| 2 | registry sources with namespace grants; `$(triggers...)` on every surface; `$(source)` in trigger properties | prototyped |
+| 2 | registry sources with namespace grants; `$(triggers...)` on every surface; `$(source)` in trigger properties; `test.#Trigger` in `vela def test` | prototyped |
 | 3 | actions as Operations | after #7610 |
 | 4 | `resource-watcher` on spokes, on the [rules above](#spokes) | 1.13, with agent dispatch and KEP-2.37 |
 | 5 | `Definition` renamed `TriggerDefinition`, both read for a release | M |
