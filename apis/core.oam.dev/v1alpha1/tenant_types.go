@@ -1,0 +1,223 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
+
+// ProjectRole is a role a member holds in a project.
+// +kubebuilder:validation:Enum=admin;developer;operator;viewer;author
+type ProjectRole string
+
+// The shipped project roles.
+const (
+	ProjectRoleAdmin     ProjectRole = "admin"
+	ProjectRoleDeveloper ProjectRole = "developer"
+	ProjectRoleOperator  ProjectRole = "operator"
+	ProjectRoleViewer    ProjectRole = "viewer"
+	ProjectRoleAuthor    ProjectRole = "author"
+)
+
+// Member gives a subject a project role.
+type Member struct {
+	Subject rbacv1.Subject `json:"subject"`
+	Role    ProjectRole    `json:"role"`
+}
+
+// TargetSelector names envs on a cluster, or on every cluster a selector matches.
+// +kubebuilder:validation:XValidation:rule="has(self.cluster) != has(self.clusterSelector)",message="exactly one of cluster and clusterSelector"
+type TargetSelector struct {
+	// +optional
+	Cluster string `json:"cluster,omitempty"`
+	// +optional
+	ClusterSelector *metav1.LabelSelector `json:"clusterSelector,omitempty"`
+	// +kubebuilder:validation:MinItems=1
+	Envs []string `json:"envs"`
+}
+
+// NamedSet is a named selection, granted by the role named after it.
+type NamedSet struct {
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+	// +kubebuilder:validation:Enum=clusters
+	Kind     string               `json:"kind"`
+	Selector metav1.LabelSelector `json:"selector"`
+}
+
+// Crossing lets one project reach another across child tenants: from and to are <tenant>/<project>.
+type Crossing struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	// +kubebuilder:validation:Enum=read;use
+	Verb string `json:"verb"`
+}
+
+// BlueprintRef names a TenantBlueprint as <home>.<name>, at a version or the latest.
+type BlueprintRef struct {
+	Name string `json:"name"`
+	// +optional
+	Version string `json:"version,omitempty"`
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Properties *runtime.RawExtension `json:"properties,omitempty"`
+}
+
+// ProjectRoleSettings is what a project role carries beyond its fixed core.
+type ProjectRoleSettings struct {
+	// +optional
+	OperationImpact []OperationImpact `json:"operationImpact,omitempty"`
+	// +optional
+	TargetAccess []TargetAccess `json:"targetAccess,omitempty"`
+}
+
+// OperationImpact is an operation template's declared impact.
+// +kubebuilder:validation:Enum=safe;disruptive;irreversible
+type OperationImpact string
+
+// TargetAccess is direct access to a target's env.
+// +kubebuilder:validation:Enum=logs;port-forward;exec
+type TargetAccess string
+
+// LocalDefinitionKind is a kind of definition a project may author in its own namespace.
+// +kubebuilder:validation:Enum=component;trait;policy;workflowstep;source;operation
+type LocalDefinitionKind string
+
+// DeletionPolicy says what happens to a project namespace when its Project or Tenant goes.
+// +kubebuilder:validation:Enum=Retain;Delete
+type DeletionPolicy string
+
+// The deletion policies.
+const (
+	DeletionPolicyRetain DeletionPolicy = "Retain"
+	DeletionPolicyDelete DeletionPolicy = "Delete"
+)
+
+// TenantSpec is an organisational group: its place in the tree, its people and its ceiling.
+type TenantSpec struct {
+	// Parent is the tenant above this one; empty for a top-level tenant.
+	// +optional
+	Parent string `json:"parent,omitempty"`
+	// +optional
+	Admins []rbacv1.Subject `json:"admins,omitempty"`
+	// Members of every project below, at any depth.
+	// +optional
+	Members []Member `json:"members,omitempty"`
+	// ProjectNames are the patterns its Projects' names must match.
+	// +optional
+	ProjectNames []string `json:"projectNames,omitempty"`
+	// Targets is the target ceiling; envs may end in *.
+	// +optional
+	Targets []TargetSelector `json:"targets,omitempty"`
+	// Ceiling is the most anything below may be granted, as role names. Never bound.
+	// +optional
+	Ceiling []string `json:"ceiling,omitempty"`
+	// Grants go to every project below, through the group vela:tenant:<name>.
+	// +optional
+	Grants []string `json:"grants,omitempty"`
+	// +optional
+	Sets []NamedSet `json:"sets,omitempty"`
+	// +optional
+	Crossings []Crossing `json:"crossings,omitempty"`
+	// Home is a project of this tenant whose Configs and definitions every project below may read.
+	// +optional
+	Home string `json:"home,omitempty"`
+	// Attributes become context.tenant.attributes, merged with the ancestors'.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=32
+	Attributes map[string]string `json:"attributes,omitempty"`
+	// +optional
+	LocalDefinitions []LocalDefinitionKind `json:"localDefinitions,omitempty"`
+	// +optional
+	Blueprints []BlueprintRef `json:"blueprints,omitempty"`
+	// +optional
+	ProjectRoles map[ProjectRole]ProjectRoleSettings `json:"projectRoles,omitempty"`
+	// StandingGrants false gives members assume on their role instead of the role.
+	// +optional
+	// +kubebuilder:default=true
+	StandingGrants *bool `json:"standingGrants,omitempty"`
+	// +optional
+	// +kubebuilder:default=Retain
+	DeletionPolicy DeletionPolicy `json:"deletionPolicy,omitempty"`
+}
+
+// ObjectProblem names something that no longer fits, and why.
+type ObjectProblem struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// BlueprintStatus is the health of one blueprint's stamps for one scope.
+type BlueprintStatus struct {
+	Name     string `json:"name"`
+	Revision string `json:"revision,omitempty"`
+	Scope    string `json:"scope"`
+	Healthy  bool   `json:"healthy"`
+}
+
+// TenantStatus is what the Tenant controller observed.
+type TenantStatus struct {
+	// +optional
+	Projects []string `json:"projects,omitempty"`
+	// +optional
+	OutsideCeiling []ObjectProblem `json:"outsideCeiling,omitempty"`
+	// +optional
+	Blueprints []BlueprintStatus `json:"blueprints,omitempty"`
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+}
+
+// Tenant is an organisational group of projects (KEP-2.36), and the access it may hand down (KEP-2.37).
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Cluster,categories={oam}
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="PARENT",type=string,JSONPath=".spec.parent"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.parent) || self.spec.parent != self.metadata.name",message="a tenant cannot be its own parent"
+type Tenant struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   TenantSpec   `json:"spec,omitempty"`
+	Status TenantStatus `json:"status,omitempty"`
+}
+
+// TenantList is a list of Tenants.
+// +kubebuilder:object:root=true
+type TenantList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Tenant `json:"items"`
+}
+
+// StandingGrantsEnabled reports whether members hold their roles standing, the default.
+func (t *Tenant) StandingGrantsEnabled() bool {
+	return t.Spec.StandingGrants == nil || *t.Spec.StandingGrants
+}
+
+// DeletionPolicyOrDefault returns the tenant's deletion policy, Retain when unset.
+func (t *Tenant) DeletionPolicyOrDefault() DeletionPolicy {
+	if t.Spec.DeletionPolicy == "" {
+		return DeletionPolicyRetain
+	}
+	return t.Spec.DeletionPolicy
+}

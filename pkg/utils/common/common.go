@@ -70,6 +70,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	configoam "github.com/oam-dev/kubevela/apis/config.oam.dev"
+	accessoam "github.com/oam-dev/kubevela/apis/access.oam.dev"
 	oamcore "github.com/oam-dev/kubevela/apis/core.oam.dev"
 	"github.com/oam-dev/kubevela/apis/types"
 	velacue "github.com/oam-dev/kubevela/pkg/cue"
@@ -91,6 +92,7 @@ func init() {
 	_ = crdv1.AddToScheme(Scheme)
 	_ = oamcore.AddToScheme(Scheme)
 	_ = configoam.AddToScheme(Scheme)
+	_ = accessoam.AddToScheme(Scheme)
 	_ = kruise.AddToScheme(Scheme)
 	_ = terraformapi.AddToScheme(Scheme)
 	_ = terraformapiv1.AddToScheme(Scheme)

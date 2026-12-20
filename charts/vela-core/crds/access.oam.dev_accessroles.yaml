@@ -1,0 +1,155 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: accessroles.access.oam.dev
+spec:
+  group: access.oam.dev
+  names:
+    categories:
+    - oam
+    kind: AccessRole
+    listKind: AccessRoleList
+    plural: accessroles
+    singular: accessrole
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.role
+      name: ROLE
+      type: string
+    - jsonPath: .spec.maxDuration
+      name: MAX
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AccessRole is a role in a project, or a hub role in vela-system,
+          that people assume for a session (KEP-2.37).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AccessRoleSpec is a role people assume for a session.
+            properties:
+              assumableBy:
+                items:
+                  description: |-
+                    Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                    or a value for non-objects such as user and group names.
+                  properties:
+                    apiGroup:
+                      description: |-
+                        apiGroup holds the API group of the referenced subject.
+                        Defaults to "" for ServiceAccount subjects.
+                        Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                      type: string
+                    kind:
+                      description: |-
+                        kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                        If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                      type: string
+                    name:
+                      description: name of the object being referenced.
+                      type: string
+                    namespace:
+                      description: |-
+                        namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                        the Authorizer should report an error.
+                      type: string
+                  required:
+                  - kind
+                  - name
+                  type: object
+                  x-kubernetes-map-type: atomic
+                minItems: 1
+                type: array
+              grants:
+                description: Grants are a hub role's grants, for an AccessRole in
+                  vela-system.
+                items:
+                  type: string
+                type: array
+              maxDuration:
+                default: 1h
+                description: MaxDuration is the longest session, at least the TokenRequest
+                  floor of 10 minutes.
+                type: string
+              requireApproval:
+                description: Approval asks count people from a subject to approve
+                  a session. Reserved until approvals ship.
+                properties:
+                  count:
+                    type: integer
+                  from:
+                    description: |-
+                      Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                      or a value for non-objects such as user and group names.
+                    properties:
+                      apiGroup:
+                        description: |-
+                          apiGroup holds the API group of the referenced subject.
+                          Defaults to "" for ServiceAccount subjects.
+                          Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                        type: string
+                      kind:
+                        description: |-
+                          kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                          If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                        type: string
+                      name:
+                        description: name of the object being referenced.
+                        type: string
+                      namespace:
+                        description: |-
+                          namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                          the Authorizer should report an error.
+                        type: string
+                    required:
+                    - kind
+                    - name
+                    type: object
+                    x-kubernetes-map-type: atomic
+                required:
+                - count
+                - from
+                type: object
+              requireReason:
+                type: boolean
+              role:
+                description: Role is the project role it confers, for an AccessRole
+                  in a project namespace.
+                enum:
+                - admin
+                - developer
+                - operator
+                - viewer
+                - author
+                type: string
+            required:
+            - assumableBy
+            type: object
+            x-kubernetes-validations:
+            - message: exactly one of role and grants
+              rule: has(self.role) != has(self.grants)
+        type: object
+    served: true
+    storage: true
+    subresources: {}

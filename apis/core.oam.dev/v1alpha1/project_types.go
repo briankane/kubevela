@@ -1,0 +1,121 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// ProjectSpec is one hub namespace's tenant, people and grants. Everything but Description and Members is
+// written by the tenant's admins.
+type ProjectSpec struct {
+	// Tenant owns the project. Changing it moves the project.
+	// +kubebuilder:validation:MinLength=1
+	Tenant string `json:"tenant"`
+	// +optional
+	Description string `json:"description,omitempty"`
+	// +optional
+	Members []Member `json:"members,omitempty"`
+	// Attributes become context.project.attributes.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=32
+	Attributes map[string]string `json:"attributes,omitempty"`
+	// +optional
+	LocalDefinitions []LocalDefinitionKind `json:"localDefinitions,omitempty"`
+	// Clusters granted: a cluster name, or set:<name> for a named set.
+	// +optional
+	Clusters []string `json:"clusters,omitempty"`
+	// Envs granted on any of its clusters.
+	// +optional
+	Envs []string `json:"envs,omitempty"`
+	// Targets pin an env to clusters: a pinned env is allowed on those clusters only.
+	// +optional
+	Targets []TargetSelector `json:"targets,omitempty"`
+	// +optional
+	Grants []string `json:"grants,omitempty"`
+	// Reads and Uses are crossings to projects of the same tenant.
+	// +optional
+	Reads []string `json:"reads,omitempty"`
+	// +optional
+	Uses []string `json:"uses,omitempty"`
+	// +optional
+	Operations []string `json:"operations,omitempty"`
+	// OperateClusters narrows cluster operate to the roles listed for each cluster.
+	// +optional
+	OperateClusters map[ProjectRole][]string `json:"operateClusters,omitempty"`
+}
+
+// NamespacePhase is the state of a project's hub namespace.
+type NamespacePhase string
+
+// The namespace phases.
+const (
+	NamespacePending NamespacePhase = "Pending"
+	NamespaceReady   NamespacePhase = "Ready"
+	NamespaceRetired NamespacePhase = "Retired"
+)
+
+// ObjectRef names an object on a cluster.
+type ObjectRef struct {
+	Cluster    string `json:"cluster,omitempty"`
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name"`
+}
+
+// ProjectStatus is what the Tenant controller observed for a project.
+type ProjectStatus struct {
+	// +optional
+	Namespace NamespacePhase `json:"namespace,omitempty"`
+	// Targets are <cluster>/<env> pairs the grants allow now, selectors resolved.
+	// +optional
+	Targets []string `json:"targets,omitempty"`
+	// Tenant is the tenant whose bindings are in place; it differs from spec.tenant while a move is under way.
+	// +optional
+	Tenant string `json:"tenant,omitempty"`
+	// +optional
+	LeftByMove []ObjectRef `json:"leftByMove,omitempty"`
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+}
+
+// Project is a hub namespace that belongs to a tenant (KEP-2.36), with its grants (KEP-2.37).
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Cluster,categories={oam}
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="TENANT",type=string,JSONPath=".spec.tenant"
+// +kubebuilder:printcolumn:name="NAMESPACE",type=string,JSONPath=".status.namespace"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 63",message="a project is named after its namespace, a DNS label"
+type Project struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   ProjectSpec   `json:"spec,omitempty"`
+	Status ProjectStatus `json:"status,omitempty"`
+}
+
+// ProjectList is a list of Projects.
+// +kubebuilder:object:root=true
+type ProjectList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Project `json:"items"`
+}
