@@ -615,9 +615,31 @@ to land somewhere the Application's workloads can read, and nowhere else.
 
 ### Creates that may repeat
 
-A crash between the create call and `#Record` repeats the create. Every generated composition looks the object up
-by name before creating it, where the API allows it; where the server assigns the identity and has no lookup, an
-idempotency key goes with the create where the API supports one. Types with neither are flagged at generation.
+A crash between the create call and `#Record` repeats the create. Three things stop that making a second object:
+
+- **Look before creating.** A generated composition finds the object by name first, where the API allows it.
+- **An idempotency key.** `context.createKey` is a random key the engine saves in the entry before `#apply` runs,
+  kept until the run settles, so a create repeated after a crash carries the same key and the API answers with the
+  object it already made. The engine makes one only for a template that mentions `context.createKey`. The
+  generator sends it in the operation's `Idempotency-Key` (or `X-Idempotency-Key`) header, or the header the
+  config names under `idempotencyKey`.
+- **Flagged otherwise.** A type with neither gets the annotation `composition.oam.dev/create-may-repeat: "true"`, and
+  `vela def gen-openapi` warns naming it.
+
+**Long creates answer 202.** A create the API accepts with `202` and a `Location` is recorded as an operation
+(`<kind>/operation`) straight away, so a restart polls it rather than creating again, and the part waits with
+"`<kind>` is being created". `#Resource` reads the operation through `#poll` each recheck. The definition says what
+done and failed look like (`pollDone`, `pollFailed`) and where the object is (`pollResult`), and on done the object
+is recorded in place of the operation (`#Record` with `replaces`). A failed operation drops its record through
+`#Forget`, and the next run creates again with a new key. The generator writes this from config:
+
+```yaml
+dbaas-backup:
+  create: POST /databases/{id}/backups     # answers 202, Location: /operations/{op}
+  async:
+    status: {field: status, healthy: [done], failed: [failed]}
+    result: backup                         # the object, in the finished operation
+```
 
 ### Saved results
 
@@ -849,6 +871,7 @@ Since then, in unit and envtest only:
 
 | Built | Result |
 |---|---|
+| creates that may repeat | one key per create kept across reconciles and sent as `Idempotency-Key`, the same after a restart mid-create, cleared once settled; a generated DBaaS backup answering 202 recorded as an operation, polled, then recorded as the backup; a failed operation forgotten and created again with a new key; a type with no lookup and no key annotated and warned about |
 | sensitive values | a generated DBaaS user's password, returned on create only, written to `<app>-<path>` and in no record, output or tracker field; a template putting it in an output, a record id or a plain part's properties (whole or inside a DSN) refused naming the field; a Secret the controller did not write never overwritten; the Secret gone with the part |
 
 Unit and envtest only: a trait on a composition that settles over several reconciles, and a
@@ -866,8 +889,8 @@ compositions, and health for a composition's traits.
 
 - **Status codes per API.** 404 on read means gone (recreate or report, per policy), 409 on create means it exists
   (adopt), 429 and 5xx retry with backoff. GitHub also answers 301/307 for renamed repositories.
-- **Asynchronous operations.** 202 with `Location`, Azure's `x-ms-long-running-operation`, Google's operation
-  resources: generated polling with `#Wait`.
+- **Other asynchronous shapes.** 202 with `Location` is generated; Azure's `Azure-AsyncOperation` and
+  `x-ms-long-running-operation`, and Google's operation resources (a 200 with an operation body), are not yet.
 - **Sub-resources** (branch protection under a repository) as their own components taking the parent's identity.
 - **Pagination** for lookups and bulk adopt.
 - **Typed responses.** Functions decode the response but do not type it yet.
