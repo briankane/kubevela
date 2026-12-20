@@ -327,4 +327,4 @@ replace (
 	sigs.k8s.io/apiserver-network-proxy/konnectivity-client => sigs.k8s.io/apiserver-network-proxy/konnectivity-client v0.0.36
 )
 
-replace github.com/kubevela/kube-trigger => github.com/briankane/kube-trigger v0.0.0-20261220102830-d478360bccb8
+replace github.com/kubevela/kube-trigger => github.com/briankane/kube-trigger v0.0.0-20261220105823-2f0cf45d78a2
