@@ -1,0 +1,128 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package guardedhttp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"cuelang.org/go/cue"
+	"github.com/kubevela/pkg/cue/cuex"
+	kvhttp "github.com/kubevela/pkg/cue/cuex/providers/http"
+	"github.com/kubevela/pkg/util/httpauth"
+	"github.com/stretchr/testify/require"
+
+	di "github.com/oam-dev/kubevela/pkg/registry"
+)
+
+type fakeResolver map[string]httpauth.Credentials
+
+func (f fakeResolver) Resolve(_ context.Context, name string) (httpauth.Credentials, error) {
+	c, ok := f[name]
+	if !ok {
+		return httpauth.Credentials{}, errors.New("not found")
+	}
+	return c, nil
+}
+
+func withResolver(t *testing.T, r CredentialResolver) {
+	t.Helper()
+	snapshot := di.Snapshot()
+	t.Cleanup(func() { di.Restore(snapshot) })
+	if r != nil {
+		di.RegisterAs[CredentialResolver](r)
+	}
+}
+
+func authed(url, config string) *kvhttp.DoParams {
+	p := &kvhttp.DoParams{Params: kvhttp.RequestVars{Method: http.MethodGet, URL: url}}
+	p.Params.Request.Auth = &kvhttp.AuthRef{Config: config}
+	return p
+}
+
+func TestDoAppliesTheCredentialsAConfigHolds(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, r.Header.Get("Authorization"))
+	}))
+	defer server.Close()
+	withResolver(t, fakeResolver{"github": {Scheme: httpauth.Bearer, Identity: "1", Values: map[string]any{"token": "t0k"}}})
+
+	src := fmt.Sprintf(`
+import "vela/http"
+
+r: http.#Get & {$params: {url: %q, request: auth: config: "github"}}
+`, server.URL)
+	v, err := cuex.NewCompilerWithInternalPackages(Package).CompileString(context.Background(), src)
+	require.NoError(t, err)
+	body, err := v.LookupPath(cue.ParsePath("r.$returns.body")).String()
+	require.NoError(t, err)
+	require.Equal(t, "Bearer t0k", body)
+}
+
+func TestDoSendsNothingWhenTheCredentialsCannotBeResolved(t *testing.T) {
+	sent := 0
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { sent++ }))
+	defer server.Close()
+
+	withResolver(t, nil)
+	_, err := Do(context.Background(), authed(server.URL, "github"))
+	require.ErrorContains(t, err, `credentials from config "github" cannot be resolved here`)
+
+	withResolver(t, fakeResolver{})
+	_, err = Do(context.Background(), authed(server.URL, "github"))
+	require.ErrorContains(t, err, `credentials from config "github": not found`)
+
+	withResolver(t, fakeResolver{"github": {Scheme: httpauth.Bearer, Identity: "1", Values: map[string]any{}}})
+	_, err = Do(context.Background(), authed(server.URL, "github"))
+	require.ErrorContains(t, err, `credentials from config "github": token is required`)
+	require.Zero(t, sent)
+}
+
+func TestDoDropsTheTokenOnARedirectToAnotherHost(t *testing.T) {
+	got := make(chan string, 1)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("Authorization")
+	}))
+	defer other.Close()
+	// localhost and 127.0.0.1 are one machine and two hosts.
+	otherURL := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, otherURL, http.StatusFound)
+	}))
+	defer first.Close()
+	withResolver(t, fakeResolver{"github": {Scheme: httpauth.Bearer, Identity: "1", Values: map[string]any{"token": "t0k"}}})
+
+	_, err := Do(context.Background(), authed(first.URL, "github"))
+	require.NoError(t, err)
+	require.Empty(t, <-got)
+}
+
+func TestSourcesUseCredentialsToo(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, r.Header.Get("Authorization"))
+	}))
+	defer server.Close()
+	withResolver(t, fakeResolver{"svc": {Scheme: httpauth.Basic, Identity: "1", Values: map[string]any{"username": "u", "password": "p"}}})
+	ret, err := SourceDo(context.Background(), authed(server.URL, "svc"))
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(ret.Returns.Body, "Basic "))
+}
