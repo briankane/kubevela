@@ -154,9 +154,10 @@ spec:
                           the global configuration
                         type: integer
                       continueOnFailure:
-                        description: ContinueOnFailure if is set, continue to execute
-                          gc when the workflow fails, by default gc will be executed
-                          only after the workflow succeeds
+                        description: |-
+                          ContinueOnFailure if is set, continue to execute gc when the workflow fails, by default gc will be executed only after the workflow succeeds.
+                          A failed run collects no older generation when its generation recorded nothing, or when a record of it was refused at the
+                          tracker decode ceiling (--max-decompressed-spec-bytes), since the current tracker then does not hold what the generation keeps.
                         type: boolean
                       keepLegacyResource:
                         description: |-
@@ -627,6 +628,22 @@ spec:
                     type: array
                 required:
                 - traits
+                type: object
+              requester:
+                description: |-
+                  Requester is the identity the Application acts as, which vela-agent applies and deletes
+                  the payload's resources as, so the target cluster's RBAC bounds them. Absent when the
+                  Application acts as the controller itself: vela-agent then acts as itself.
+                properties:
+                  groups:
+                    items:
+                      type: string
+                    type: array
+                  user:
+                    minLength: 1
+                    type: string
+                required:
+                - user
                 type: object
               resources:
                 description: Resources lists what the payload holds, so the applied

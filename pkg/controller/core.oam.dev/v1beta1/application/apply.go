@@ -93,6 +93,10 @@ type AppHandler struct {
 	// tombstoneWaits names, in the order met, the Components whose delete waits on vela-agent
 	// collecting their resources.
 	tombstoneWaits []string
+	// writing holds the payload Secrets this reconcile is delivering, by cluster/namespace/name,
+	// which the hub writes as itself before the Component that names them exists.
+	writingMu sync.Mutex
+	writing   map[string]bool
 
 	app           *v1beta1.Application
 	currentAppRev *v1beta1.ApplicationRevision
