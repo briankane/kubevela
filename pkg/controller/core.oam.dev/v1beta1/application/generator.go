@@ -108,7 +108,7 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 	ctxWithRuntimeParams := oamprovidertypes.WithRuntimeParams(scoped, oamprovidertypes.RuntimeParams{
 		ComponentApply:       h.applyComponentFunc(appParser, af),
 		ComponentRender:      h.renderComponentFunc(appParser, af),
-		ComponentHealthCheck: h.checkComponentHealth(appParser, af),
+		ComponentHealthCheck: h.deployHealthCheck(appParser, af),
 		WorkloadRender: func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error) {
 			return appParser.ParseComponentFromRevisionAndClient(ctx, comp, appRev)
 		},
@@ -398,12 +398,21 @@ func (h *AppHandler) renderComponentFunc(appParser *appfile.Parser, af *appfile.
 	}
 }
 
-func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
-	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources)
+// deployHealthCheck is the check a deploy step runs before it applies: a
+// component it finds healthy is not applied. A component the dispatcher applies
+// on every run (redispatchOnRun) is sent to apply, which leaves an unchanged
+// render as it is.
+func (h *AppHandler) deployHealthCheck(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
+	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources, true)
 }
 
-// checkHealthOf checks the health of a component whose resources dispatched accepts; any other has none yet.
-func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfile, dispatched func(resourcekeeper.ResourceKeeper, []*unstructured.Unstructured) bool) oamprovidertypes.ComponentHealthCheck {
+func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
+	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources, false)
+}
+
+// checkHealthOf checks the health of a component whose resources dispatched accepts; any other has none yet. forDeploy has
+// one that is applied on every run count as not healthy.
+func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfile, dispatched func(resourcekeeper.ResourceKeeper, []*unstructured.Unstructured) bool, forDeploy bool) oamprovidertypes.ComponentHealthCheck {
 	return func(baseCtx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 		ctx := multicluster.ContextWithClusterName(h.withRenderScope(baseCtx, af), clusterName)
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
@@ -427,6 +436,9 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 			return false, nil, nil, nil, err
 		}
 		checkSkipApplyWorkload(wl)
+		if forDeploy && redispatchOnRun(wl, util.IsAutoUpdate(af.AppAnnotations)) {
+			return false, nil, nil, nil, nil
+		}
 
 		dispatchResources := readyTraits
 		if !wl.SkipApplyWorkload {
@@ -449,7 +461,7 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 // revision applied is read too, since the current revision may not have come to it yet. A component with an object gone is
 // not healthy, and the rest of it is read, since a step may have taken that object away.
 func (h *AppHandler) CheckComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
-	check := h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.RecordsResources)
+	check := h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.RecordsResources, false)
 	return func(ctx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 		var gone definition.Gone
 		healthy, status, output, outputs, err := check(definition.ContextWithGone(ctx, &gone), comp, patcher, clusterName, overrideNamespace)
