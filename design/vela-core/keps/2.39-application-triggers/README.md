@@ -125,9 +125,14 @@ spec:
 | `terminate` | stops a running workflow until the next revision | |
 | `restart-step` | runs one step again, and the steps after it | `step`, required |
 | `rollback` | goes back to the last revision that succeeded | runs one at a time (`Forbid`) with a 10m cooldown by default |
+| `pause-reconciliation`, `resume-reconciliation` | sets or clears `controller.core.oam.dev/pause`, the label `vela` and VelaUX's Pause use | |
 
 `update-revision` and `rollback` need `app.oam.dev/publishVersion` set, and admission says so. A named `step`
 must exist in the workflow.
+
+A paused Application's triggers keep firing, so a pair of schedules can freeze changes for a weekend and let
+them through on Monday. While it is paused the controller writes no status, so a firing shows as an Event
+(`TriggerFired`) until it resumes; and an edit to `spec.triggers` waits for it too.
 
 These act as `vela workflow` does, through the same operator, as the controller. **They become Operations once
 the Operation API (#7610, KEP-2.15) merges,** in a follow-up: a trigger then creates an `Operation` with
