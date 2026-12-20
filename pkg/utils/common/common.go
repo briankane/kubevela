@@ -69,8 +69,8 @@ import (
 	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 	"sigs.k8s.io/yaml"
 
-	configoam "github.com/oam-dev/kubevela/apis/config.oam.dev"
 	accessoam "github.com/oam-dev/kubevela/apis/access.oam.dev"
+	configoam "github.com/oam-dev/kubevela/apis/config.oam.dev"
 	oamcore "github.com/oam-dev/kubevela/apis/core.oam.dev"
 	"github.com/oam-dev/kubevela/apis/types"
 	velacue "github.com/oam-dev/kubevela/pkg/cue"
