@@ -319,8 +319,20 @@ func Status(app *v1beta1.Application, engineStatus []engine.TriggerStatus, b Bui
 				st.Message = es.Waiting
 			}
 			st.Observed = observed(es.Observed)
+			st.History = history(es.History)
 		}
 		out = append(out, st)
+	}
+	return out
+}
+
+func history(h []engine.Firing) []common.ApplicationTriggerFiring {
+	if len(h) == 0 {
+		return nil
+	}
+	out := make([]common.ApplicationTriggerFiring, 0, len(h))
+	for _, f := range h {
+		out = append(out, common.ApplicationTriggerFiring{Time: *metaTime(&f.Time), Result: string(f.Result), Message: f.Error})
 	}
 	return out
 }

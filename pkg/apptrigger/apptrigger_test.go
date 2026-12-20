@@ -125,6 +125,21 @@ func TestStatusInSpecOrder(t *testing.T) {
 	require.Contains(t, st[1].Message, "may watch v1/Secret, v1/ConfigMap only")
 }
 
+func TestStatusCarriesTheHistory(t *testing.T) {
+	a := app(watch("first", `{"apiVersion":"v1","kind":"Secret"}`))
+	b := Build(a, DefaultSettings(), noop, nil)
+	late, early := time.Date(2026, 12, 20, 2, 0, 1, 700, time.UTC), time.Date(2026, 12, 20, 2, 0, 0, 0, time.UTC)
+	st := Status(a, []engine.TriggerStatus{{Name: "first", History: []engine.Firing{
+		{Time: late, Result: engine.ResultDropped, Error: "cooling down"},
+		{Time: early, Result: engine.ResultSucceeded},
+	}}}, b)
+	require.Len(t, st[0].History, 2)
+	require.Equal(t, "Dropped", st[0].History[0].Result)
+	require.Equal(t, "cooling down", st[0].History[0].Message)
+	require.True(t, st[0].History[0].Time.Time.Equal(late.Truncate(time.Second)))
+	require.Equal(t, "Succeeded", st[0].History[1].Result)
+}
+
 func TestRestartWorkflowSchedulesARestartAndLeavesMetadata(t *testing.T) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(scheme))

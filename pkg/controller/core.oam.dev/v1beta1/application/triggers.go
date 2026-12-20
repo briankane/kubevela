@@ -20,12 +20,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
@@ -61,6 +64,8 @@ type appTriggers struct {
 	reader   client.Reader
 	mapper   meta.RESTMapper
 	operator apptrigger.WorkflowOperator
+	// recorder reports each firing as an event on its Application.
+	recorder event.Recorder
 
 	mu      sync.Mutex
 	pending map[types.NamespacedName]bool
@@ -72,14 +77,15 @@ type appTriggers struct {
 	resolved map[types.NamespacedName]apptrigger.Resolutions
 }
 
-func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
+func newAppTriggers(mgr ctrl.Manager, recorder event.Recorder) (*appTriggers, error) {
 	cli, err := dynamic.NewForConfig(mgr.GetConfig())
 	if err != nil {
 		return nil, err
 	}
 	mapper := mgr.GetRESTMapper()
 	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), reader: mgr.GetAPIReader(), mapper: mgr.GetRESTMapper(),
-		pending: map[types.NamespacedName]bool{}, phases: map[types.NamespacedName]string{},
+		recorder: recorder,
+		pending:  map[types.NamespacedName]bool{}, phases: map[types.NamespacedName]string{},
 		resolved: map[types.NamespacedName]apptrigger.Resolutions{}}
 	if NewTriggerOperator != nil {
 		t.operator = NewTriggerOperator(mgr.GetClient())
@@ -96,6 +102,7 @@ func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
 	t.engine, err = engine.New(engine.Options{
 		Clients:  func(context.Context, string) (dynamic.Interface, meta.RESTMapper, error) { return cli, mapper, nil },
 		OnChange: t.markPending,
+		OnFiring: t.firing,
 	})
 	if err != nil {
 		return nil, err
@@ -114,6 +121,19 @@ func (t *appTriggers) newAction(a v1beta1.ApplicationTriggerAction) (engine.Acti
 		return apptrigger.RestartWorkflow{Client: t.cli}, nil
 	}
 	return apptrigger.WorkflowAction{Reader: t.reader, Operator: t.operator, Action: a}, nil
+}
+
+// firing reports one of a trigger's firings as an event on its Application.
+func (t *appTriggers) firing(o engine.Owner, name string, f engine.Firing) {
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: o.Namespace, Name: o.Name, UID: o.UID}}
+	switch f.Result {
+	case engine.ResultSucceeded:
+		t.recorder.Event(app, event.Normal("TriggerFired", fmt.Sprintf("trigger %s fired", name)))
+	case engine.ResultFailed:
+		t.recorder.Event(app, event.Warning("TriggerFailed", fmt.Errorf("trigger %s: %s", name, f.Error)))
+	default:
+		t.recorder.Event(app, event.Normal("TriggerDropped", fmt.Sprintf("trigger %s dropped an event: %s", name, f.Error)))
+	}
 }
 
 // statusWritten hands the engine the Application's move from before's phase

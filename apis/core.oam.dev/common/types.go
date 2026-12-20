@@ -826,4 +826,18 @@ type ApplicationTriggerStatus struct {
 	// as version, tag, digest and commit.
 	// +optional
 	Observed map[string]string `json:"observed,omitempty"`
+	// History is the trigger's last five firings, newest first, those
+	// dropped included.
+	// +optional
+	History []ApplicationTriggerFiring `json:"history,omitempty"`
+}
+
+// ApplicationTriggerFiring is one event that passed a trigger's filter.
+type ApplicationTriggerFiring struct {
+	// Time the event was handed to the action, or dropped.
+	Time metav1.Time `json:"time"`
+	// Result is Succeeded, Failed or Dropped.
+	Result string `json:"result"`
+	// +optional
+	Message string `json:"message,omitempty"`
 }

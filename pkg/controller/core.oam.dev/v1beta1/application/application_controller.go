@@ -1675,7 +1675,7 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		ownWrites: &sync.Map{},
 	}
 	if feature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTriggers) {
-		t, err := newAppTriggers(mgr)
+		t, err := newAppTriggers(mgr, reconciler.Recorder)
 		if err != nil {
 			return err
 		}

@@ -1090,6 +1090,29 @@ spec:
                 items:
                   description: ApplicationTriggerStatus is one trigger's state.
                   properties:
+                    history:
+                      description: |-
+                        History is the trigger's last five firings, newest first, those
+                        dropped included.
+                      items:
+                        description: ApplicationTriggerFiring is one event that passed
+                          a trigger's filter.
+                        properties:
+                          message:
+                            type: string
+                          result:
+                            description: Result is Succeeded, Failed or Dropped.
+                            type: string
+                          time:
+                            description: Time the event was handed to the action,
+                              or dropped.
+                            format: date-time
+                            type: string
+                        required:
+                        - result
+                        - time
+                        type: object
+                      type: array
                     lastFired:
                       format: date-time
                       type: string
