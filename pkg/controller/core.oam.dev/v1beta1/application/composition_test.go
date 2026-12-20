@@ -579,6 +579,38 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(app.Status.GetCondition(ConditionCompositionPlanChanged).Status).NotTo(Equal(corev1.ConditionTrue))
 	})
 
+	It("plans an Application against what its tracker recorded, sending nothing", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "planned"}
+		app := compositionApp(key.Name, namespace, compositionComponent("r", "comp-thing", srv.URL))
+		api.take()
+		plans, err := PlanApplication(ctx, k8sClient, app, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(plans).To(HaveLen(1))
+		Expect(plans[0].Plan.Changes).To(HaveLen(1))
+		Expect(plans[0].Plan.Changes[0].Action).To(Equal(composition.ActionCreate))
+		Expect(plans[0].Plan.Changes[0].Calls[0].Method).To(Equal("PUT"))
+		Expect(api.take()).NotTo(ContainElement(Not(HavePrefix("GET "))), "reads only")
+
+		By("once applied, nothing to plan")
+		Expect(k8sClient.Create(ctx, app.DeepCopy())).To(Succeed())
+		reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		api.take()
+		plans, err = PlanApplication(ctx, k8sClient, app, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(plans).To(HaveLen(1))
+		Expect(plans[0].Plan.Changes).To(BeEmpty())
+
+		By("without the component, its delete")
+		app.Spec.Components = nil
+		plans, err = PlanApplication(ctx, k8sClient, app, nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(plans).To(HaveLen(1))
+		Expect(plans[0].Plan.Changes[0].Action).To(Equal(composition.ActionDelete))
+		Expect(plans[0].Plan.Changes[0].Calls).To(ConsistOf(HaveField("Method", "DELETE")))
+		Expect(api.take()).NotTo(ContainElement(HavePrefix("DELETE")))
+		Expect(rootCompositions(&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: namespace}})).To(ConsistOf("r"))
+	})
+
 	It("clears the conflict when a new revision agrees with the placement that recorded first", func() {
 		key := types.NamespacedName{Namespace: namespace, Name: "rival-agrees"}
 		props := func(size string) *runtime.RawExtension {

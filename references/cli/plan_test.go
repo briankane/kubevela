@@ -1,0 +1,52 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package cli
+
+import (
+	"bytes"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/oam-dev/kubevela/pkg/composition"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
+)
+
+func TestWritePlan(t *testing.T) {
+	db := &composition.PlanResult{Changes: []composition.Change{
+		{Path: "db", Cluster: "local", Type: "dbaas-database", Action: composition.ActionUpdate, Fields: []string{"size"},
+			Calls: []callmode.Call{{Method: "PATCH", URL: "https://api.example.com/databases/db"}}},
+		{Path: "db/user", Cluster: "local", Type: "dbaas-user", Action: composition.ActionCreate,
+			Calls: []callmode.Call{{Method: "POST", URL: "https://api.example.com/users"}}},
+	}}
+	gone := &composition.PlanResult{Changes: []composition.Change{
+		{Path: "old", Cluster: "local", Type: "dbaas-database", Action: composition.ActionForget},
+	}}
+	var b bytes.Buffer
+	writePlan(&b, "shop", []application.ComponentPlan{{Component: "db", Cluster: "local", Plan: db}, {Plan: gone}})
+	require.Equal(t, `  ~ shop.db (dbaas-database): size
+      PATCH https://api.example.com/databases/db
+  + shop.db.user (dbaas-user)
+      POST https://api.example.com/users
+  ! shop.old (dbaas-database): the drift policy keeps it, only its record goes
+Plan: 1 to create, 1 to update, 0 to delete, 1 to forget.
+
+To apply only this plan, annotate the application:
+  plan.composition.oam.dev/db: "local=`+db.Hash()+`"
+`, b.String())
+}
