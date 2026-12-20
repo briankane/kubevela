@@ -46,7 +46,22 @@ const (
 	RoleProjectReader = "vela-project-reader"
 	RoleProjectUser   = "vela-project-user"
 	RoleAuthorPrefix  = "vela-project-author:"
+	// RoleDeployer is what a project's identity holds in its own namespace and in each env it may deploy to.
+	RoleDeployer = "vela-deployer"
+	// LabelTarget marks an env binding the controller writes for a project, on the hub or a spoke.
+	LabelTarget = "tenant.oam.dev/target"
 )
+
+// ProxyRole names the role that lets a project through the hub's cluster proxy to a cluster.
+func ProxyRole(cluster string) string { return "vela:clusters:" + cluster + ":proxy" }
+
+// TargetBinding names an env binding on a cluster.
+func TargetBinding(project string) string { return RoleDeployer + ":" + project }
+
+// DeployerRole is the ClusterRole an env binding names, written on the hub and on every spoke.
+func DeployerRole() rbacv1.ClusterRole {
+	return shipped(RoleDeployer, r(write, []string{"*"}, "*"))
+}
 
 // ProjectRoleName is the shipped ClusterRole a member role binds.
 func ProjectRoleName(r v1alpha1.ProjectRole) string { return RoleProjectPrefix + string(r) }
@@ -123,6 +138,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		// A crossing's Kubernetes half: reading another project's objects, or placing resources in its namespace.
 		shipped(RoleProjectReader, r(read, []string{"", "core.oam.dev", "config.oam.dev"}, "*")),
 		shipped(RoleProjectUser, r(write, []string{"*"}, "*")),
+		DeployerRole(),
 	}
 	for _, k := range AllLocalDefinitionKinds {
 		out = append(out, shipped(RoleAuthorPrefix+string(k), r(write, []string{"core.oam.dev"}, definitionResources[k])))

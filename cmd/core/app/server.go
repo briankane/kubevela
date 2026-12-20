@@ -62,6 +62,7 @@ import (
 	"github.com/oam-dev/kubevela/cmd/core/app/hooks"
 	"github.com/oam-dev/kubevela/cmd/core/app/hooks/crdvalidation"
 	"github.com/oam-dev/kubevela/cmd/core/app/options"
+	"github.com/oam-dev/kubevela/pkg/access"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
 	addonservice "github.com/oam-dev/kubevela/pkg/addon/service"
 	"github.com/oam-dev/kubevela/pkg/auth"
@@ -83,6 +84,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/requiredcrds"
 	"github.com/oam-dev/kubevela/pkg/utils/servingcert"
@@ -1036,9 +1038,13 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 			klog.ErrorS(err, "Unable to setup vela-access")
 			return err
 		}
-		if err := (&tenancyctrl.Reconciler{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
+		if err := (&tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway}).SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the Tenant controller")
 			return err
+		}
+		if access.AccessMode == access.ModeEnforce {
+			klog.InfoS("Acting as the project for Applications in project namespaces (--access-mode=enforce)")
+			auth.ProjectIdentity = tenancy.ProjectIdentity(manager.GetClient())
 		}
 	}
 

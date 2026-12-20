@@ -27,6 +27,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
 
 // State is what the plan is computed from.
@@ -52,6 +53,7 @@ type Plan struct {
 
 // ProjectResult is a project's status as the plan resolves it.
 type ProjectResult struct {
+	// Targets are the allowed pairs as cluster/env.
 	Targets  []string
 	Problems []v1alpha1.ObjectProblem
 }
@@ -90,6 +92,7 @@ func Compute(s State) Plan {
 			pl.project(p, s.Bound[name])
 		}
 	}
+	pl.proxies()
 	for _, k := range sortedKeys(pl.crb) {
 		pl.p.ClusterRoleBindings = append(pl.p.ClusterRoleBindings, *pl.crb[k])
 	}
@@ -311,6 +314,15 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		}
 	}
 	res.Targets = sortedKeys(targets)
+	// The identity writes in its own namespace, and in each env it may deploy to on the hub; spokes get theirs
+	// through the gateway (RemoteTargets).
+	pl.bind(ns, RoleDeployer, RoleDeployer, lbl, sa)
+	for _, t := range res.Targets {
+		cluster, env, _ := strings.Cut(t, "/")
+		if cluster == multicluster.ClusterLocalName && env != ns {
+			pl.bind(env, TargetBinding(p.Name), RoleDeployer, map[string]string{LabelProject: p.Name, LabelTarget: "true"}, sa)
+		}
+	}
 
 	// Crossings: reads and uses inside the tenant, the homes above, and crossings granted by an ancestor.
 	cross := func(to, verb string) {
@@ -344,6 +356,44 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	for _, c := range pl.crossingsFrom(p, chain) {
 		cross(c.to, c.verb)
 	}
+}
+
+// proxies lets each project through the hub's cluster proxy to every cluster it has a target on.
+func (pl *planner) proxies() {
+	byCluster := map[string][]rbacv1.Subject{}
+	for _, name := range sortedKeys(pl.p.Projects) {
+		for _, t := range pl.p.Projects[name].Targets {
+			cluster, _, _ := strings.Cut(t, "/")
+			if cluster != multicluster.ClusterLocalName {
+				byCluster[cluster] = append(byCluster[cluster], saSubject(name))
+			}
+		}
+	}
+	for _, c := range sortedKeys(byCluster) {
+		pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{
+			ObjectMeta: metav1.ObjectMeta{Name: ProxyRole(c), Labels: managed(nil)},
+			Rules: []rbacv1.PolicyRule{{Verbs: []string{"create", "get"}, APIGroups: []string{"cluster.core.oam.dev"},
+				Resources: []string{"clustergateways/proxy"}, ResourceNames: []string{c}}}})
+		pl.bindCluster(ProxyRole(c), ProxyRole(c), nil, byCluster[c]...)
+	}
+}
+
+// RemoteTargets are the env bindings to write on each spoke: cluster, then env, then the projects deploying there.
+func (p Plan) RemoteTargets() map[string]map[string][]string {
+	out := map[string]map[string][]string{}
+	for _, name := range sortedKeys(p.Projects) {
+		for _, t := range p.Projects[name].Targets {
+			cluster, env, _ := strings.Cut(t, "/")
+			if cluster == multicluster.ClusterLocalName {
+				continue
+			}
+			if out[cluster] == nil {
+				out[cluster] = map[string][]string{}
+			}
+			out[cluster][env] = append(out[cluster][env], name)
+		}
+	}
+	return out
 }
 
 type resolvedCluster struct {

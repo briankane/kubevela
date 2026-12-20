@@ -1,0 +1,150 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package tenancy
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"time"
+
+	authzv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/klog/v2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+)
+
+// spokeRetry is how soon a cluster that could not be brought in step is tried again.
+const spokeRetry = 30 * time.Second
+
+// syncSpokes writes, on every joined cluster, the namespace and env binding of each target the plan allows there,
+// and removes the env bindings it no longer wants. It returns a problem per cluster it could not bring in step.
+func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Plan) map[string]string {
+	problems := map[string]string{}
+	want := plan.RemoteTargets()
+	for _, c := range st.clusters {
+		if c.Name == multicluster.ClusterLocalName {
+			continue
+		}
+		cctx := multicluster.ContextWithClusterName(ctx, c.Name)
+		if err := r.syncSpoke(cctx, c.Name, want[c.Name]); err != nil {
+			problems[c.Name] = err.Error()
+			klog.ErrorS(err, "Tenant controller: bringing a spoke's env bindings in step", "cluster", c.Name)
+		}
+	}
+	return problems
+}
+
+func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[string][]string) error {
+	if len(envs) > 0 {
+		if tenancy.SpokeEnforcement == tenancy.SpokeEnforce {
+			ok, err := r.canImpersonate(ctx)
+			if err != nil {
+				return fmt.Errorf("cluster %s: checking its credential: %w", cluster, err)
+			}
+			if !ok {
+				return fmt.Errorf("cluster %s: the hub's credential cannot impersonate there, so the cluster cannot hold a project to its targets (--spoke-enforcement=enforce)", cluster)
+			}
+		}
+		if err := r.ensureRole(ctx, tenancy.DeployerRole()); err != nil {
+			return fmt.Errorf("cluster %s: %w", cluster, err)
+		}
+	}
+	keep := map[string]bool{}
+	for _, env := range keys(envs) {
+		ns := corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: env}}
+		if err := r.Client.Create(ctx, &ns); err != nil && !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("cluster %s: namespace %s: %w", cluster, env, err)
+		}
+		for _, project := range envs[env] {
+			want := rbacv1.RoleBinding{
+				ObjectMeta: metav1.ObjectMeta{Namespace: env, Name: tenancy.TargetBinding(project),
+					Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelTarget: "true", tenancy.LabelProject: project}},
+				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: tenancy.RoleDeployer},
+				Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: project, Name: access.ProjectServiceAccount}},
+			}
+			keep[env+"/"+want.Name] = true
+			if err := r.ensureBinding(ctx, &want); err != nil {
+				return fmt.Errorf("cluster %s: %s/%s: %w", cluster, env, want.Name, err)
+			}
+		}
+	}
+	var have rbacv1.RoleBindingList
+	if err := r.Client.List(ctx, &have, client.MatchingLabels{tenancy.LabelTarget: "true"}); err != nil {
+		return fmt.Errorf("cluster %s: listing env bindings: %w", cluster, err)
+	}
+	for i := range have.Items {
+		b := &have.Items[i]
+		if !keep[b.Namespace+"/"+b.Name] {
+			if err := r.Client.Delete(ctx, b); client.IgnoreNotFound(err) != nil {
+				return fmt.Errorf("cluster %s: removing %s/%s: %w", cluster, b.Namespace, b.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// ensureBinding creates want, or replaces a binding of that name whose role or subjects differ (a roleRef cannot
+// be updated).
+func (r *Reconciler) ensureBinding(ctx context.Context, want *rbacv1.RoleBinding) error {
+	var cur rbacv1.RoleBinding
+	err := r.Client.Get(ctx, client.ObjectKeyFromObject(want), &cur)
+	switch {
+	case apierrors.IsNotFound(err):
+		return r.Client.Create(ctx, want)
+	case err != nil:
+		return err
+	case reflect.DeepEqual(cur.Subjects, want.Subjects) && cur.RoleRef == want.RoleRef:
+		return nil
+	}
+	if err := r.Client.Delete(ctx, &cur); client.IgnoreNotFound(err) != nil {
+		return err
+	}
+	return r.Client.Create(ctx, want)
+}
+
+// canImpersonate asks the cluster whether the hub's credential there may impersonate a ServiceAccount.
+func (r *Reconciler) canImpersonate(ctx context.Context) (bool, error) {
+	review := &authzv1.SelfSubjectAccessReview{Spec: authzv1.SelfSubjectAccessReviewSpec{
+		ResourceAttributes: &authzv1.ResourceAttributes{Verb: "impersonate", Resource: "serviceaccounts"}}}
+	if err := r.Client.Create(ctx, review); err != nil {
+		return false, err
+	}
+	return review.Status.Allowed, nil
+}
+
+func (r *Reconciler) ensureRole(ctx context.Context, want rbacv1.ClusterRole) error {
+	var cur rbacv1.ClusterRole
+	err := r.Client.Get(ctx, client.ObjectKey{Name: want.Name}, &cur)
+	switch {
+	case apierrors.IsNotFound(err):
+		return r.Client.Create(ctx, &want)
+	case err != nil:
+		return err
+	case !reflect.DeepEqual(cur.Rules, want.Rules):
+		cur.Rules = want.Rules
+		return r.Client.Update(ctx, &cur)
+	}
+	return nil
+}

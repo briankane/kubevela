@@ -62,6 +62,7 @@ func AddAdmissionFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&resourcekeeper.AllowResourceTypes, "allow-resource-types", "", "If not empty, application can only apply resources with specified types. For example, --allow-resource-types=whitelist:Deployment.v1.apps,Job.v1.batch")
 	legacyflags.AddRenderFlags(fs)
 	fs.Var(&access.AccessMode, "access-mode", "KEP-2.37 access checks with the EnableTenants gate: off, audit (checked, warned and logged) or enforce (refused).")
+	fs.Var(&tenancy.SpokeEnforcement, "spoke-enforcement", "KEP-2.37, with --access-mode=enforce: enforce (a cluster whose credential cannot impersonate gets no env bindings, and is reported) or hub-only (the hub check alone).")
 	fs.Var(&tenancy.Mode, "project-mode", "KEP-2.36 placement checks with the EnableTenants gate: off, enforce-where-defined (project namespaces held to their targets) or required (Applications only in project namespaces).")
 	fs.BoolVar(&scopeconfine.EnableDefinitionGrants, "enable-definition-cluster-scoped-types", false,
 		"If set to true, a ComponentDefinition or TraitDefinition in the system definition namespace may list in its definition.oam.dev/allowed-cluster-scoped-types annotation the cluster-scoped kinds it renders for Applications in any namespace.")

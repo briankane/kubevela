@@ -119,6 +119,7 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 		"vela:targets:dev.payments-api-dev":             {"payments-api/vela-project"},
 		"vela:projects:payments-batch:read":             {"payments-api/vela-project"},
 		"vela:projects:payments-shared:read":            {"payments-api/vela-project"},
+		"vela-deployer":                                 {"payments-api/vela-project"},
 	}
 	for name, subjects := range want {
 		if strings.Join(got[name], ",") != strings.Join(subjects, ",") {
@@ -149,6 +150,19 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 	}
 	if s := crb["vela:tenant:payments:admin"]; len(s) != 1 || s[0].Name != "payments-leads" {
 		t.Errorf("tenant admin binding %v", s)
+	}
+	if s := crb["vela:clusters:prod-eu:proxy"]; len(s) != 1 || s[0].Namespace != "payments-api" {
+		t.Errorf("proxy binding for prod-eu %v", s)
+	}
+	remote := p.RemoteTargets()
+	if got := remote["prod-eu"]["payments-api"]; len(got) != 1 || got[0] != "payments-api" {
+		t.Errorf("payments-api env on prod-eu: %v", remote)
+	}
+	if got := remote["dev"]["payments-api-dev"]; len(got) != 1 {
+		t.Errorf("the pin on dev: %v", remote)
+	}
+	if _, ok := remote["prod-us"]; ok {
+		t.Error("nothing is bound on prod-us")
 	}
 }
 

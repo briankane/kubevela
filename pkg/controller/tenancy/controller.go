@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 	admissionv1 "k8s.io/api/admissionregistration/v1"
@@ -58,6 +59,8 @@ type Reconciler struct {
 	// Exempt are the usernames the admission policies let past: the controller's own and Kubernetes' controllers.
 	// Empty writes no policies.
 	Exempt []string
+	// Spokes writes env bindings on joined clusters through the gateway.
+	Spokes bool
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -120,7 +123,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err := r.apply(ctx, plan); err != nil {
 		return reconcile.Result{}, err
 	}
-	return reconcile.Result{}, r.status(ctx, st, plan, phase, why)
+	spokes := map[string]string{}
+	if r.Spokes {
+		spokes = r.syncSpokes(ctx, st, plan)
+	}
+	if err := r.status(ctx, st, plan, phase, why, spokes); err != nil {
+		return reconcile.Result{}, err
+	}
+	if len(spokes) > 0 {
+		return reconcile.Result{RequeueAfter: spokeRetry}, nil
+	}
+	return reconcile.Result{}, nil
 }
 
 type loaded struct {
@@ -482,7 +495,7 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 	return nil
 }
 
-func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string) error {
+func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string, spokes map[string]string) error {
 	for _, name := range keys(st.projects) {
 		p := st.projects[name]
 		if p.DeletionTimestamp != nil {
@@ -507,6 +520,9 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		}
 		meta.SetStatusCondition(&next.Conditions, cond)
 		meta.SetStatusCondition(&next.Conditions, outside)
+		if res != nil && phase[name] == v1alpha1.NamespaceReady {
+			meta.SetStatusCondition(&next.Conditions, targetsCondition(res.Targets, spokes, p.Generation))
+		}
 		if !reflect.DeepEqual(&p.Status, next) {
 			p.Status = *next
 			if err := r.Client.Status().Update(ctx, p); client.IgnoreNotFound(err) != nil {
@@ -539,6 +555,24 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		}
 	}
 	return nil
+}
+
+// targetsCondition says whether every cluster the project has a target on holds its env bindings.
+func targetsCondition(targets []string, spokes map[string]string, gen int64) metav1.Condition {
+	c := metav1.Condition{Type: "TargetsBound", Status: metav1.ConditionTrue, Reason: "Bound", ObservedGeneration: gen}
+	seen := map[string]bool{}
+	var msgs []string
+	for _, t := range targets {
+		cluster, _, _ := strings.Cut(t, "/")
+		if msg, ok := spokes[cluster]; ok && !seen[cluster] {
+			seen[cluster] = true
+			msgs = append(msgs, msg)
+		}
+	}
+	if len(msgs) > 0 {
+		c.Status, c.Reason, c.Message = metav1.ConditionFalse, "TargetNotBound", strings.Join(msgs, "; ")
+	}
+	return c
 }
 
 func problems(ps []v1alpha1.ObjectProblem) string {

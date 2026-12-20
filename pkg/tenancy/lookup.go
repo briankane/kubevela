@@ -22,11 +22,15 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apiserver/pkg/authentication/user"
+	"k8s.io/apiserver/pkg/endpoints/request"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 )
 
@@ -58,6 +62,34 @@ func (m *ProjectMode) Set(v string) error {
 
 // Type implements pflag.Value.
 func (m *ProjectMode) Type() string { return "mode" }
+
+// SpokeMode is --spoke-enforcement.
+type SpokeMode string
+
+// The --spoke-enforcement values (KEP-2.37, Acting as the project).
+const (
+	SpokeEnforce SpokeMode = "enforce"
+	SpokeHubOnly SpokeMode = "hub-only"
+)
+
+// SpokeEnforcement is the hub's --spoke-enforcement.
+var SpokeEnforcement = SpokeEnforce
+
+// String implements pflag.Value.
+func (m *SpokeMode) String() string { return string(*m) }
+
+// Set implements pflag.Value.
+func (m *SpokeMode) Set(v string) error {
+	switch SpokeMode(v) {
+	case SpokeEnforce, SpokeHubOnly:
+		*m = SpokeMode(v)
+		return nil
+	}
+	return fmt.Errorf("--spoke-enforcement is enforce or hub-only, not %q", v)
+}
+
+// Type implements pflag.Value.
+func (m *SpokeMode) Type() string { return "mode" }
 
 // Membership is what a namespace is to the tenancy model.
 type Membership struct {
@@ -140,4 +172,22 @@ func Lookup(ctx context.Context, c client.Reader, namespace string) (Membership,
 	// Until the move finishes, the namespace label names the tenant whose groups are bound.
 	m.Chain = roles.Chain(owner, tenants)
 	return m, nil
+}
+
+// ProjectIdentity returns the identity an Application in a namespace acts as: the project's ServiceAccount and
+// its tenant groups, or false outside a live project.
+func ProjectIdentity(c client.Reader) func(ctx context.Context, namespace string) (user.Info, bool) {
+	return func(ctx context.Context, namespace string) (user.Info, bool) {
+		// The tenancy model lives on the hub; ctx may already name the cluster a write is going to.
+		m, err := Lookup(multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName), c, namespace)
+		if err != nil {
+			klog.ErrorS(err, "reading the namespace's project; acting with the Application's own identity", "namespace", namespace)
+			return nil, false
+		}
+		if !m.IsProject() {
+			return nil, false
+		}
+		s := m.Subject()
+		return &user.DefaultInfo{Name: s.User, Groups: s.Groups}, true
+	}
 }
