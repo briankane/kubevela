@@ -41,7 +41,7 @@ import (
 func (r *Reconciler) postRender(ctx context.Context, comp *v1alpha1.Component, keeper resourcekeeper.ResourceKeeper,
 	objs []*unstructured.Unstructured) ([]v1alpha1.ComponentResource, error) {
 	index := slices.Clone(comp.Spec.Resources)
-	previous := append(index, previousPostRendered(comp)...)
+	previous := slices.Concat(index, previousPostRendered(comp))
 	if h := comp.Status.Health; h == nil || !(h.WorkloadHealthy || h.Healthy) {
 		setCondition(comp, ConditionPostRendered, metav1.ConditionFalse, "WaitingForWorkload", "waiting for the workload to be healthy")
 		return previous, nil

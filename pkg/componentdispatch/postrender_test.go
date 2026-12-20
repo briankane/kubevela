@@ -181,8 +181,8 @@ outputs: notice: {
 	out, err := PostRender(context.Background(), spec, liveWorkload(), nil)
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{
-		"example.com/own":   "kept",
-		"example.com/owner": "team-a",
+		"example.com/own":                        "kept",
+		"example.com/owner":                      "team-a",
 		"app.oam.dev/last-applied-configuration": "-",
 	}, out[0].Object.GetAnnotations())
 }
