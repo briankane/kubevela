@@ -35,6 +35,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
@@ -48,6 +49,13 @@ const (
 	DefaultReadInterval = 5 * time.Minute
 	// DefaultRecheck is how soon an unsettled or unhealthy part runs again.
 	DefaultRecheck = 15 * time.Second
+	// DefaultMaxCorrections within DefaultCorrectionWindow stop drift
+	// correction when neither the drift policy nor composition-settings say.
+	DefaultMaxCorrections   = 5
+	DefaultCorrectionWindow = time.Hour
+	// DriftCorrect and DriftReport are the drift policy's modes.
+	DriftCorrect = v1alpha1.DriftCorrect
+	DriftReport  = v1alpha1.DriftReport
 )
 
 // Definition is what the engine needs of a ComponentDefinition.
@@ -139,6 +147,29 @@ type Engine struct {
 	// Recheck is how soon an unsettled or unhealthy part runs again;
 	// DefaultRecheck when zero.
 	Recheck time.Duration
+	// Drift is how drift #read finds is treated.
+	Drift DriftPolicy
+}
+
+// DriftPolicy is how drift is treated: corrected unless Mode is
+// DriftReport, until MaxCorrections were made within Window.
+type DriftPolicy struct {
+	Mode           string
+	MaxCorrections int
+	Window         time.Duration
+}
+
+// DriftHold is a placement whose drift is no longer corrected, because
+// another writer kept changing it back.
+type DriftHold struct {
+	Path, Cluster string
+	Fields        []string
+}
+
+// Message is how the CompositionDrift condition names the hold.
+func (d DriftHold) Message() string {
+	return fmt.Sprintf("%s at %s keeps drifting (%s); it is reported, not corrected, until its inputs change",
+		d.Path, clusterName(d.Cluster), strings.Join(d.Fields, ", "))
 }
 
 // Result is what reconciling a component found.
@@ -157,6 +188,8 @@ type Result struct {
 	// Conflicts are the objects this placement was refused a change to,
 	// because another placement recorded them first wanting something else.
 	Conflicts []Conflict
+	// DriftHolds are the parts whose drift correction stopped.
+	DriftHolds []DriftHold
 }
 
 // rollUp is a part's health from its own settling and its children's: the
@@ -241,7 +274,7 @@ func (e *Engine) Reconcile(ctx context.Context, name, typ string, properties map
 	if err != nil {
 		return nil, err
 	}
-	r := &Result{Settled: n.Settled, Healthy: n.Healthy, Failed: n.Failed, Message: n.Message, Errs: n.Errs, Next: n.Next, Conflicts: n.Conflicts}
+	r := &Result{Settled: n.Settled, Healthy: n.Healthy, Failed: n.Failed, Message: n.Message, Errs: n.Errs, Next: n.Next, Conflicts: n.Conflicts, DriftHolds: n.DriftHolds}
 	if n.Settled {
 		r.Outputs = n.Outputs
 	}
@@ -259,6 +292,7 @@ type nodeResult struct {
 	Errs                     []string
 	Next                     time.Duration
 	Conflicts                []Conflict
+	DriftHolds               []DriftHold
 }
 
 func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
@@ -286,6 +320,9 @@ func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map
 
 func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, hash string, properties map[string]any, p Placement) (*nodeResult, error) {
 	fields := TemplateFields(def.Template)
+	if entry.InputHash != hash {
+		entry.Corrections, entry.DriftHold = nil, nil
+	}
 	if h := entry.Hold; h != nil && h.InputHash == hash && e.now().Before(h.Until.Time) {
 		return e.waitOutHold(entry), nil
 	}
@@ -317,6 +354,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		for _, c := range r.children {
 			waiting = waiting || !r.results[c.Name].Settled
 			out.Conflicts = append(out.Conflicts, r.results[c.Name].Conflicts...)
+			out.DriftHolds = append(out.DriftHolds, r.results[c.Name].DriftHolds...)
 		}
 		e.hold(entry, hash, len(r.conflicts) > 0, out.Conflicts)
 		switch {
@@ -371,6 +409,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			}
 			children[c.Name] = res
 			out.Conflicts = append(out.Conflicts, res.Conflicts...)
+			out.DriftHolds = append(out.DriftHolds, res.DriftHolds...)
 		}
 	}
 
@@ -386,6 +425,9 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			message = m
 		}
 		next = soonest(next, n)
+		if h := entry.DriftHold; h != nil {
+			out.DriftHolds = append(out.DriftHolds, DriftHold{Path: entry.Path, Cluster: entry.Cluster, Fields: h.Fields})
+		}
 	}
 	switch {
 	case entry.Hold != nil:
@@ -448,15 +490,15 @@ func (e *Engine) intervalOf(entry *v1beta1.CompositionEntry) time.Duration {
 }
 
 // observe runs #read when it is due and judges health from what it kept:
-// due on the first reconcile, on every one while unhealthy, and on its
-// interval once healthy.
+// due on the first reconcile, on every one while unhealthy or correcting
+// drift, and on its interval once healthy.
 func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, properties map[string]any, p Placement) (healthy, failed bool, message string, next time.Duration, err error) {
 	observed := mapOf(entry.Observed)
 	interval := e.intervalOf(entry)
 	due := observed == nil || !entry.Healthy
 	if !due {
 		at, perr := time.Parse(time.RFC3339, fmt.Sprint(observed["observedAt"]))
-		due = perr != nil || e.now().Sub(at) >= interval
+		due = perr != nil || e.now().Sub(at) >= interval || correctedSince(entry, at)
 	}
 	if due {
 		r := newRun(e, entry, p)
@@ -494,6 +536,7 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 			entry.Outputs = rawOf(outputs)
 		}
 		entry.Observed = rawOf(observed)
+		e.correctDrift(entry, observed)
 	}
 	healthy, failed, message, err = judge(def, contextObserved(observed), mapOf(entry.Outputs))
 	if err != nil {
@@ -504,6 +547,54 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 		next = max(interval-e.now().Sub(at), time.Second)
 	}
 	return healthy, failed, message, next, nil
+}
+
+// correctedSince is whether drift was corrected at or after at, so the read
+// that found it runs again to see the correction.
+func correctedSince(entry *v1beta1.CompositionEntry, at time.Time) bool {
+	n := len(entry.Corrections)
+	return n > 0 && !entry.Corrections[n-1].Time.Before(at)
+}
+
+// correctDrift unsettles entry when the read just kept found drift, so #apply
+// puts it back, unless the drift policy only reports or entry already made
+// its maxCorrections within the window, when it is held instead. A read that
+// finds no drift ends a hold.
+func (e *Engine) correctDrift(entry *v1beta1.CompositionEntry, observed map[string]any) {
+	var fields []string
+	if list, ok := observed["drift"].([]any); ok {
+		for _, f := range list {
+			fields = append(fields, fmt.Sprint(f))
+		}
+	}
+	if exists, _ := observed["exists"].(bool); !exists || len(fields) == 0 {
+		entry.DriftHold = nil
+		return
+	}
+	if e.Drift.Mode == DriftReport || entry.DriftHold != nil {
+		return
+	}
+	now := e.now().UTC().Truncate(time.Second)
+	window, limit := e.Drift.Window, e.Drift.MaxCorrections
+	if window <= 0 {
+		window = DefaultCorrectionWindow
+	}
+	if limit <= 0 {
+		limit = DefaultMaxCorrections
+	}
+	var kept []metav1.Time
+	for _, c := range entry.Corrections {
+		if now.Sub(c.Time) < window {
+			kept = append(kept, c)
+		}
+	}
+	if len(kept) >= limit {
+		entry.Corrections = kept
+		entry.DriftHold = &v1beta1.CompositionDriftHold{InputHash: entry.InputHash, Fields: fields, Since: metav1.NewTime(now)}
+		return
+	}
+	entry.Corrections = append(kept, metav1.NewTime(now))
+	entry.Settled = false
 }
 
 func (e *Engine) reconcilePlain(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, hash string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {

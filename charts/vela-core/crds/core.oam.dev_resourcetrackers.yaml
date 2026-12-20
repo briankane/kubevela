@@ -113,6 +113,14 @@ spec:
                     cluster:
                       description: Cluster is the placement the run is for.
                       type: string
+                    corrections:
+                      description: |-
+                        Corrections are when drift was last corrected, within the drift
+                        policy's window; new inputs clear them.
+                      items:
+                        format: date-time
+                        type: string
+                      type: array
                     definition:
                       description: |-
                         Definition is where Type was read from, namespace/name, so #delete
@@ -124,6 +132,28 @@ spec:
                         failing.
                       format: date-time
                       type: string
+                    driftHold:
+                      description: |-
+                        DriftHold is set while corrections are stopped: the drift policy's
+                        maxCorrections were reached within its window.
+                      properties:
+                        fields:
+                          description: Fields are the parameters found drifted when
+                            the hold began.
+                          items:
+                            type: string
+                          type: array
+                        inputHash:
+                          description: 'InputHash is the inputs the hold is for: other
+                            inputs end it.'
+                          type: string
+                        since:
+                          format: date-time
+                          type: string
+                      required:
+                      - inputHash
+                      - since
+                      type: object
                     failed:
                       type: boolean
                     healthy:

@@ -202,6 +202,22 @@ type CompositionEntry struct {
 	// Hold is set while the run is held by a conflict: #apply and #read
 	// wait for it to end, and each look that still conflicts doubles it.
 	Hold *CompositionHold `json:"hold,omitempty"`
+	// Corrections are when drift was last corrected, within the drift
+	// policy's window; new inputs clear them.
+	Corrections []metav1.Time `json:"corrections,omitempty"`
+	// DriftHold is set while corrections are stopped: the drift policy's
+	// maxCorrections were reached within its window.
+	DriftHold *CompositionDriftHold `json:"driftHold,omitempty"`
+}
+
+// CompositionDriftHold stops correcting a run another writer keeps changing:
+// drift is reported, not corrected, until the inputs change or the drift ends.
+type CompositionDriftHold struct {
+	// InputHash is the inputs the hold is for: other inputs end it.
+	InputHash string `json:"inputHash"`
+	// Fields are the parameters found drifted when the hold began.
+	Fields []string    `json:"fields,omitempty"`
+	Since  metav1.Time `json:"since"`
 }
 
 // CompositionHold is how long a run held by a conflict waits before it
