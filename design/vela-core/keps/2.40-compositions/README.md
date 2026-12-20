@@ -584,6 +584,10 @@ policies:
     ignore: [labels]      # parameter paths never compared
     maxCorrections: 10    # overrides composition-settings for these components
     window: 1h
+    adopt:                # objects already there for parts to take on
+    - path: repo          # the part; the component when the policy names one
+      kind: github-repository
+      id: {owner: acme, name: shop}
 ```
 
 | Field | What it does |
@@ -592,6 +596,13 @@ policies:
 | `mode: observe` | adopts what is there and changes nothing: creates, updates and deletes are all off. A missing object is reported ("the drift policy only observes: nothing is created"), not made. Observing implies `deletion: orphan` |
 | `deletion: orphan` | deleting the component drops its records and never runs `#delete`; `CompositionOrphaned` (`True`, reason `OrphanedByPolicy`) names what was left. The entry keeps the choice the part last ran under, so removing the policy and the component in one change still orphans |
 | `ignore` | paths under the parameters that `#Diff` never compares, for a field another system owns (labels a cost tool writes) |
+| `adopt` | gives a part its first record of `kind` as `id`, for an object made outside KubeVela. The part runs read-only until it finds the object, then keeps the record; from then on the object is the part's under the policy's `mode`, corrected and deleted like anything it made unless the policy observes or orphans. An id naming nothing fails the part ("... is not there to adopt: nothing is created"). Once the part holds a record of the kind, `adopt` does nothing |
+
+**Adopt is how a type found only by its record is taken on.** Observe finds an object by what the part's
+parameters name, which works where the identity is the caller's (a user's name in its database). Where the server
+assigns it (a database's id), only a record finds it, so observe has nothing to look up; `adopt` supplies the record,
+as Terraform's `import` does. The read-only run is held at the transport like observe, so a template that ignores
+`context.observeOnly` still cannot create in the object's place.
 
 **Observe is held at the transport, not trusted to the template.** Generated components read
 `context.observeOnly` and turn `#Resource`'s `changes` off, but a hand-written one may not. For the run, the engine
@@ -906,6 +917,7 @@ from `vela def gen-openapi`):
 | `vela plan` against the running Application | nothing changed: no changes; a new size: `~ shop.orders.db: size` with the `PATCH` it would send, no changing call sent, `--json` naming the update; the hash the CLI printed the same the controller computed |
 | plan pinning | a wrong hash held with `CompositionPlanChanged` (`PlanNotApproved`) and no `PATCH` in 30s; the printed hash approved, one `PATCH`, the size changed, `PlanApproved`; the pin left on, nothing held |
 | `mode: observe` | a user made directly on the API adopted with GETs only and recorded to orphan; a missing one reported, never created; deleting both Applications sent no `DELETE` and the adopted user stayed |
+| `adopt` | a database made on the API adopted by its id with GETs only, then resized with one `PATCH` and deleted with the Application; an inner part (`orders/db`) adopted the same way, its user and backup made on it; an id naming nothing failed the part with no `POST` |
 | generated tests | `vela def test` on the generated output: database and user pass, the async backup parked `@pending` |
 
 It found one bug: planning a create whose identity the server assigns failed on the record's CUE error. A plan now
@@ -1119,9 +1131,6 @@ and the generator. The rest of each phase is listed there as not built.
 ## Open questions
 
 - Saved results: keyed by call path per generation, or by an explicit `#id` on the call?
-- Adopting a type whose identity the server assigns and that has no lookup (the DBaaS database): `observe` finds
-  nothing to adopt, since only a record finds it. Terraform's `import` takes the id; an `adopt: {id: ...}` on the
-  component, recorded before the first run, would do the same.
 - Patch traits on a composition, and which of its objects they reach. One answer is `#Output`/`#Outputs`, naming
   the inner parts' objects that stand as the composition's `output` and `outputs`, so patch traits and object-based
   health work as they do for any component; KEP-2.35 attaches traits by schema, which may answer it too. That
