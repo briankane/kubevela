@@ -48,8 +48,20 @@ const (
 	RoleAuthorPrefix  = "vela-project-author:"
 	// RoleDeployer is what a project's identity holds in its own namespace and in each env it may deploy to.
 	RoleDeployer = "vela-deployer"
-	// LabelTarget marks an env binding the controller writes for a project, on the hub or a spoke.
+	// LabelEnvBinding marks an env binding the controller writes for a project, on the hub or a spoke.
+	LabelEnvBinding = "tenant.oam.dev/env-binding"
+	// LabelBlueprint marks a stamped Application and everything it makes: the blueprint as <home>.<name>.
+	LabelBlueprint = "tenant.oam.dev/blueprint"
+	// LabelScope is a stamp's blueprint scope: tenant, project or target.
+	LabelScope = "tenant.oam.dev/scope"
+	// LabelTarget is a target stamp's <cluster>.<env>.
 	LabelTarget = "tenant.oam.dev/target"
+	// AnnotationRevision is the blueprint version a stamp was rendered from.
+	AnnotationRevision = "tenant.oam.dev/blueprint-revision"
+	// AnnotationFirstHealthy is set on a stamp the first time it is healthy; dispatch waits for it.
+	AnnotationFirstHealthy = "tenant.oam.dev/first-healthy"
+	// AnnotationReleased on a Project holds, as JSON, what a previous tenant's stamps made for it.
+	AnnotationReleased = "tenant.oam.dev/released"
 )
 
 // ProxyRole names the role that lets a project through the hub's cluster proxy to a cluster.

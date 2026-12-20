@@ -396,6 +396,9 @@ func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.A
 		if err != nil {
 			return nil, nil, false, "", err
 		}
+		if waiting := h.blueprintWaiting(baseCtx, clusterName, overrideNamespace); waiting != "" {
+			return nil, nil, false, waiting, nil
+		}
 		checkSkipApplyWorkload(wl)
 
 		isHealth := true
@@ -701,7 +704,9 @@ func (h *AppHandler) withRenderScope(ctx context.Context, af *appfile.Appfile) c
 	}
 	ctx = renderscope.WithAppNamespace(ctx, h.app.Namespace)
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
-		if m, err := tenancy.Lookup(ctx, h.Client, h.app.Namespace); err == nil {
+		if info, ok := tenancy.StampInfo(ctx, h.Client, h.app); ok {
+			ctx = tenancyctx.With(ctx, info)
+		} else if m, err := tenancy.Lookup(ctx, h.Client, h.app.Namespace); err == nil {
 			ctx = tenancyctx.With(ctx, m.Info())
 		} else {
 			klog.ErrorS(err, "reading the Application's tenant for context.tenant", "app", klog.KObj(h.app))

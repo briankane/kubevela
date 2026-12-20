@@ -22,6 +22,7 @@ import (
 	"reflect"
 	"time"
 
+	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -70,6 +71,15 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 		if err := r.ensureRole(ctx, tenancy.DeployerRole()); err != nil {
 			return fmt.Errorf("cluster %s: %w", cluster, err)
 		}
+		// What a blueprint stamps on the spoke is guarded there, past the hub's own admission.
+		review := &authnv1.SelfSubjectReview{}
+		if err := r.Client.Create(ctx, review); err != nil {
+			return fmt.Errorf("cluster %s: finding the hub's identity there: %w", cluster, err)
+		}
+		pols, binds := tenancy.SpokePolicies(append([]string{review.Status.UserInfo.Username}, tenancy.SystemControllers...))
+		if err := r.writePolicies(ctx, pols, binds); err != nil {
+			return fmt.Errorf("cluster %s: blueprint guard: %w", cluster, err)
+		}
 	}
 	keep := map[string]bool{}
 	for _, env := range keys(envs) {
@@ -80,7 +90,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 		for _, project := range envs[env] {
 			want := rbacv1.RoleBinding{
 				ObjectMeta: metav1.ObjectMeta{Namespace: env, Name: tenancy.TargetBinding(project),
-					Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelTarget: "true", tenancy.LabelProject: project}},
+					Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelEnvBinding: "true", tenancy.LabelProject: project}},
 				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: tenancy.RoleDeployer},
 				Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: project, Name: access.ProjectServiceAccount}},
 			}
@@ -91,7 +101,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 		}
 	}
 	var have rbacv1.RoleBindingList
-	if err := r.Client.List(ctx, &have, client.MatchingLabels{tenancy.LabelTarget: "true"}); err != nil {
+	if err := r.Client.List(ctx, &have, client.MatchingLabels{tenancy.LabelEnvBinding: "true"}); err != nil {
 		return fmt.Errorf("cluster %s: listing env bindings: %w", cluster, err)
 	}
 	for i := range have.Items {

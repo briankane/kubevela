@@ -90,6 +90,9 @@ type AppHandler struct {
 	// targetRefusals are the clusters that refused a dispatch as the project (keepTargetRefusal), reported as
 	// targetAllowedCondition.
 	targetRefusals targetRefusals
+	// blueprintGates are the placements waiting for, or beside a degraded, blueprint stamp (blueprintWaiting),
+	// reported as blueprintsCondition.
+	blueprintGates blueprintGates
 	// lastReportedSources is what the Application arrived with, captured before
 	// this reconcile reports anything over it.
 	lastReportedSources []common.ApplicationSourceStatus
@@ -173,8 +176,8 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 // Dispatch apply manifests into k8s.
 func (h *AppHandler) Dispatch(ctx context.Context, _ client.Client, cluster string, owner string, manifests ...*unstructured.Unstructured) error {
 	manifests = multicluster.ResourcesWithClusterName(cluster, manifests...)
-	if err := h.resourceKeeper.Dispatch(ctx, manifests, nil); err != nil {
-		return h.keepTargetRefusal(ctx, cluster, h.keepRecordRefusal(err))
+	if err := h.keepTargetRefusal(ctx, cluster, h.resourceKeeper.Dispatch(ctx, manifests, nil)); err != nil {
+		return h.keepRecordRefusal(err)
 	}
 	for _, mf := range manifests {
 		if mf == nil {

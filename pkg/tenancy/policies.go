@@ -70,6 +70,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	}
 	type spec struct {
 		name        string
+		selector    *metav1.LabelSelector
 		rules       []admissionv1.NamedRuleWithOperations
 		conditions  []admissionv1.MatchCondition
 		validations []admissionv1.Validation
@@ -131,6 +132,24 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					Message: "moving a Tenant needs update on its old and its new parent"},
 			},
 		},
+		{
+			// Choosing a blueprint borrows its home's power, so naming one is a grant (KEP-2.36, Blueprints).
+			name:       "vela-tenancy-blueprint-use",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", cu)},
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			validations: []admissionv1.Validation{{
+				Expression: "object.spec.?blueprints.orValue([]).all(b, (oldObject != null && oldObject.spec.?blueprints.orValue([]).exists(o, o.name == b.name)) || " +
+					"authorizer.group('core.oam.dev').resource('tenantblueprints').name(b.name).check('use').allowed())",
+				Message: "naming a blueprint needs use on tenantblueprints/<home>.<name>"}},
+		},
+		{
+			// What a blueprint stamps is not the project's to change.
+			name:     "vela-tenancy-blueprint-objects",
+			selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelBlueprint, Operator: metav1.LabelSelectorOpExists}}},
+			rules:    []admissionv1.NamedRuleWithOperations{rule("*", "*", cud)},
+			validations: []admissionv1.Validation{{Expression: isController,
+				Message: "this object is a tenant blueprint's (tenant.oam.dev/blueprint); change the blueprint, not the object"}},
+		},
 	}
 	var pols []admissionv1.ValidatingAdmissionPolicy
 	var binds []admissionv1.ValidatingAdmissionPolicyBinding
@@ -139,7 +158,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		pols = append(pols, admissionv1.ValidatingAdmissionPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
 			Spec: admissionv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail,
-				MatchConstraints: &admissionv1.MatchResources{ResourceRules: s.rules},
+				MatchConstraints: &admissionv1.MatchResources{ResourceRules: s.rules, ObjectSelector: s.selector},
 				MatchConditions:  s.conditions, Validations: s.validations},
 		})
 		binds = append(binds, admissionv1.ValidatingAdmissionPolicyBinding{
@@ -149,4 +168,19 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		})
 	}
 	return pols, binds
+}
+
+// SpokePolicyName is the one policy every spoke holds: what a blueprint stamps there is not the project's.
+const SpokePolicyName = "vela-tenancy-blueprint-objects"
+
+// SpokePolicies is the policy a spoke holds, letting past controllers: the hub's credential there and the spoke's
+// own Kubernetes controllers.
+func SpokePolicies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []admissionv1.ValidatingAdmissionPolicyBinding) {
+	pols, binds := Policies(controllers)
+	for i := range pols {
+		if pols[i].Name == SpokePolicyName {
+			return pols[i : i+1], binds[i : i+1]
+		}
+	}
+	return nil, nil
 }

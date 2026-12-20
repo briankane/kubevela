@@ -32,10 +32,17 @@ type Project struct {
 	Attributes map[string]string `json:"attributes"`
 }
 
+// Target is context.target: the cluster and env a blueprint's target stamp is for.
+type Target struct {
+	Cluster string `json:"cluster"`
+	Env     string `json:"env"`
+}
+
 // Info is what a render is told about whose it is. The zero value is outside any project.
 type Info struct {
 	Tenant  Tenant
 	Project Project
+	Target  Target
 }
 
 type key struct{}
@@ -51,6 +58,11 @@ func From(ctx context.Context) Info {
 			info = v
 		}
 	}
+	return info.Filled()
+}
+
+// Filled is info with every map and list set, empty where info has none.
+func (info Info) Filled() Info {
 	if info.Tenant.Path == nil {
 		info.Tenant.Path = []string{}
 	}

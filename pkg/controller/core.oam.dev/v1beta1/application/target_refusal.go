@@ -44,14 +44,21 @@ const reasonTargetNotAllowed condition.ConditionReason = "TargetNotAllowed"
 // targetRefusals are the clusters that refused a dispatch as the project in this reconcile, and why. Dispatches run
 // from parallel workflow steps, so they are kept under a lock and reported on the reconcile's goroutine.
 type targetRefusals struct {
-	mu   sync.Mutex
-	msgs map[string]string
+	mu         sync.Mutex
+	dispatched bool
+	msgs       map[string]string
 }
 
 // keepTargetRefusal keeps a refusal by cluster when the Application acts as its project, and returns err.
 func (h *AppHandler) keepTargetRefusal(ctx context.Context, cluster string, err error) error {
-	if err == nil || auth.ProjectIdentity == nil {
+	if auth.ProjectIdentity == nil {
 		return err
+	}
+	h.targetRefusals.mu.Lock()
+	h.targetRefusals.dispatched = true
+	h.targetRefusals.mu.Unlock()
+	if err == nil {
+		return nil
 	}
 	forbidden := findForbidden(err)
 	if forbidden == nil {
@@ -73,12 +80,12 @@ func (h *AppHandler) keepTargetRefusal(ctx context.Context, cluster string, err 
 }
 
 // reportTargetRefusals sets targetAllowedCondition once the workflow's steps have returned: False naming each
-// refusing cluster, or back to True on a run with none.
+// refusing cluster, or back to True on a run that dispatched and was refused nowhere.
 func (h *AppHandler) reportTargetRefusals(status *common.AppStatus) {
 	h.targetRefusals.mu.Lock()
 	defer h.targetRefusals.mu.Unlock()
 	if len(h.targetRefusals.msgs) == 0 {
-		if status.GetCondition(targetAllowedCondition).Status == corev1.ConditionFalse {
+		if h.targetRefusals.dispatched && status.GetCondition(targetAllowedCondition).Status == corev1.ConditionFalse {
 			status.SetConditions(condition.Condition{Type: targetAllowedCondition, Status: corev1.ConditionTrue,
 				LastTransitionTime: metav1.NewTime(time.Now()), Reason: "Allowed"})
 		}

@@ -174,12 +174,17 @@ func Lookup(ctx context.Context, c client.Reader, namespace string) (Membership,
 	return m, nil
 }
 
+// LookupOnHub is Lookup as the controller on the hub, where the tenancy model lives, whatever cluster and user ctx
+// names for the write it is asked for.
+func LookupOnHub(ctx context.Context, c client.Reader, namespace string) (Membership, error) {
+	return Lookup(multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName), c, namespace)
+}
+
 // ProjectIdentity returns the identity an Application in a namespace acts as: the project's ServiceAccount and
 // its tenant groups, or false outside a live project.
 func ProjectIdentity(c client.Reader) func(ctx context.Context, namespace string) (user.Info, bool) {
 	return func(ctx context.Context, namespace string) (user.Info, bool) {
-		// The tenancy model lives on the hub; ctx may already name the cluster a write is going to.
-		m, err := Lookup(multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName), c, namespace)
+		m, err := LookupOnHub(ctx, c, namespace)
 		if err != nil {
 			klog.ErrorS(err, "reading the namespace's project; acting with the Application's own identity", "namespace", namespace)
 			return nil, false

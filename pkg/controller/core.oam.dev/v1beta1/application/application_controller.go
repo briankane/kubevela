@@ -365,6 +365,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// Before any status write that follows, so the run's failure is never written without it.
 	handler.reportRecordRefusal(&app.Status)
 	handler.reportTargetRefusals(&app.Status)
+	handler.reportBlueprintGates(&app.Status)
 	if err != nil {
 		logCtx.Error(err, "[handle workflow]")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedWorkflow, err))

@@ -320,7 +320,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	for _, t := range res.Targets {
 		cluster, env, _ := strings.Cut(t, "/")
 		if cluster == multicluster.ClusterLocalName && env != ns {
-			pl.bind(env, TargetBinding(p.Name), RoleDeployer, map[string]string{LabelProject: p.Name, LabelTarget: "true"}, sa)
+			pl.bind(env, TargetBinding(p.Name), RoleDeployer, map[string]string{LabelProject: p.Name, LabelEnvBinding: "true"}, sa)
 		}
 	}
 
@@ -372,7 +372,8 @@ func (pl *planner) proxies() {
 	for _, c := range sortedKeys(byCluster) {
 		pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{
 			ObjectMeta: metav1.ObjectMeta{Name: ProxyRole(c), Labels: managed(nil)},
-			Rules: []rbacv1.PolicyRule{{Verbs: []string{"create", "get"}, APIGroups: []string{"cluster.core.oam.dev"},
+			// Every verb: the gateway authorises the proxied request's own verb, on this one cluster.
+			Rules: []rbacv1.PolicyRule{{Verbs: []string{rbacv1.VerbAll}, APIGroups: []string{"cluster.core.oam.dev"},
 				Resources: []string{"clustergateways/proxy"}, ResourceNames: []string{c}}}})
 		pl.bindCluster(ProxyRole(c), ProxyRole(c), nil, byCluster[c]...)
 	}

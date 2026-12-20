@@ -45,6 +45,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -127,7 +128,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if r.Spokes {
 		spokes = r.syncSpokes(ctx, st, plan)
 	}
-	if err := r.status(ctx, st, plan, phase, why, spokes); err != nil {
+	bp, err := r.syncBlueprints(ctx, st, plan)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if err := r.status(ctx, st, plan, phase, why, spokes, bp); err != nil {
 		return reconcile.Result{}, err
 	}
 	if len(spokes) > 0 {
@@ -355,6 +360,11 @@ func (r *Reconciler) ensureShipped(ctx context.Context) error {
 
 func (r *Reconciler) ensurePolicies(ctx context.Context) error {
 	pols, binds := tenancy.Policies(r.Exempt)
+	return r.writePolicies(ctx, pols, binds)
+}
+
+// writePolicies creates or brings in step each policy and its binding, on the cluster ctx names.
+func (r *Reconciler) writePolicies(ctx context.Context, pols []admissionv1.ValidatingAdmissionPolicy, binds []admissionv1.ValidatingAdmissionPolicyBinding) error {
 	for i := range pols {
 		want := pols[i]
 		var cur admissionv1.ValidatingAdmissionPolicy
@@ -366,7 +376,8 @@ func (r *Reconciler) ensurePolicies(ctx context.Context) error {
 			}
 		case err != nil:
 			return err
-		case !reflect.DeepEqual(cur.Spec.Validations, want.Spec.Validations) || !reflect.DeepEqual(cur.Spec.MatchConditions, want.Spec.MatchConditions):
+		case !reflect.DeepEqual(cur.Spec.Validations, want.Spec.Validations) || !reflect.DeepEqual(cur.Spec.MatchConditions, want.Spec.MatchConditions) ||
+			!reflect.DeepEqual(cur.Spec.MatchConstraints.ObjectSelector, want.Spec.MatchConstraints.ObjectSelector):
 			cur.Spec = want.Spec
 			if err := r.Client.Update(ctx, &cur); err != nil {
 				return err
@@ -495,7 +506,7 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 	return nil
 }
 
-func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string, spokes map[string]string) error {
+func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string, spokes map[string]string, bp *blueprintReport) error {
 	for _, name := range keys(st.projects) {
 		p := st.projects[name]
 		if p.DeletionTimestamp != nil {
@@ -523,6 +534,9 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		if res != nil && phase[name] == v1alpha1.NamespaceReady {
 			meta.SetStatusCondition(&next.Conditions, targetsCondition(res.Targets, spokes, p.Generation))
 		}
+		if left, ok := bp.leftByMove[name]; ok {
+			next.LeftByMove = left
+		}
 		if !reflect.DeepEqual(&p.Status, next) {
 			p.Status = *next
 			if err := r.Client.Status().Update(ctx, p); client.IgnoreNotFound(err) != nil {
@@ -547,6 +561,8 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 			cond.Message = fmt.Sprint(res.Problems)
 		}
 		meta.SetStatusCondition(&next.Conditions, cond)
+		next.Blueprints = bp.health[name]
+		meta.SetStatusCondition(&next.Conditions, blueprintsCondition(next.Blueprints, bp.problems[name], t.Generation))
 		if !reflect.DeepEqual(&t.Status, next) {
 			t.Status = *next
 			if err := r.Client.Status().Update(ctx, t); client.IgnoreNotFound(err) != nil {
@@ -555,6 +571,25 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		}
 	}
 	return nil
+}
+
+// blueprintsCondition says whether every blueprint the tenant names is stamped and healthy.
+func blueprintsCondition(health []v1alpha1.BlueprintStatus, problems []string, gen int64) metav1.Condition {
+	c := metav1.Condition{Type: "BlueprintsReady", Status: metav1.ConditionTrue, Reason: "Healthy", ObservedGeneration: gen}
+	var unhealthy []string
+	for _, h := range health {
+		if !h.Healthy {
+			unhealthy = append(unhealthy, h.Name+" ("+h.Scope+")")
+		}
+	}
+	switch {
+	case len(problems) > 0:
+		sort.Strings(problems)
+		c.Status, c.Reason, c.Message = metav1.ConditionFalse, "NotStamped", strings.Join(problems, "; ")
+	case len(unhealthy) > 0:
+		c.Status, c.Reason, c.Message = metav1.ConditionFalse, "StampUnhealthy", strings.Join(unhealthy, ", ")
+	}
+	return c
 }
 
 // targetsCondition says whether every cluster the project has a target on holds its env bindings.
@@ -634,6 +669,11 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&rbacv1.RoleBinding{}, all, ours).
 		Watches(&rbacv1.ClusterRoleBinding{}, all, ours).
 		Watches(&rbacv1.ClusterRole{}, all).
+		Watches(&v1alpha1.TenantBlueprint{}, all).
+		Watches(&v1beta1.Application{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
+			_, ok := o.GetLabels()[tenancy.LabelBlueprint]
+			return ok
+		}))).
 		Watches(&corev1.Secret{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			_, ok := o.GetLabels()[clustercommon.LabelKeyClusterCredentialType]
 			return ok && o.GetNamespace() == multicluster.ClusterGatewaySecretNamespace

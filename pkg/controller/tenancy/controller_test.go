@@ -36,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -55,6 +56,7 @@ func start(t *testing.T) *env {
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	te := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: []string{
 		filepath.Join(crds, "core.oam.dev_tenants.yaml"), filepath.Join(crds, "core.oam.dev_projects.yaml"),
+		filepath.Join(crds, "core.oam.dev_tenantblueprints.yaml"), filepath.Join(crds, "core.oam.dev_applications.yaml"),
 	}, ErrorIfPathMissing: true}}
 	cfg, err := te.Start()
 	if err != nil {
@@ -64,6 +66,7 @@ func start(t *testing.T) *env {
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
 	_ = v1alpha1.AddToScheme(s)
+	_ = v1beta1.AddToScheme(s)
 	c, err := client.New(cfg, client.Options{Scheme: s})
 	if err != nil {
 		t.Fatal(err)
