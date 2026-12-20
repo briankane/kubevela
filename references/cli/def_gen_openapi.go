@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/yaml"
@@ -93,6 +92,10 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 			if err != nil {
 				return err
 			}
+			tests, err := openapigen.GenerateTests(doc, cfg)
+			if err != nil {
+				return err
+			}
 			if err := os.MkdirAll(outDir, 0o750); err != nil {
 				return err
 			}
@@ -101,14 +104,19 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 					return err
 				}
 			}
-			pkgFile := filepath.Join(outDir, "package-"+strings.ReplaceAll(cfg.Package.Path, "/", "-")+".yaml")
-			if err := os.WriteFile(pkgFile, pkgObj, 0o600); err != nil {
+			for name, src := range tests {
+				if err := os.WriteFile(filepath.Join(outDir, name+"_test.cue"), src, 0o600); err != nil {
+					return err
+				}
+			}
+			if err := os.WriteFile(filepath.Join(outDir, openapigen.PackageFileName(cfg)), pkgObj, 0o600); err != nil {
 				return err
 			}
 			for _, w := range openapigen.Warnings(doc, cfg) {
 				streams.Infof("warning: %s\n", w)
 			}
-			streams.Infof("wrote %d definitions (components and sources) and the %s Package to %s\n", len(defs), cfg.Package.Path, outDir)
+			streams.Infof("wrote %d definitions (components and sources), %d tests and the %s Package to %s; run vela def test %s\n",
+				len(defs), len(tests), cfg.Package.Path, outDir, outDir)
 			return nil
 		},
 	}
