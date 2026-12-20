@@ -22,10 +22,13 @@ package composition
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
+	"strings"
 
 	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex/providers"
@@ -43,6 +46,8 @@ var template string
 type DiffVars struct {
 	Desired map[string]any `json:"desired"`
 	Live    any            `json:"live"`
+	// Sets are dotted paths of lists whose order means nothing.
+	Sets []string `json:"sets,omitempty"`
 }
 
 // DiffParams is #Diff's input.
@@ -56,20 +61,47 @@ type DiffResult struct {
 // DiffReturns is #Diff's output.
 type DiffReturns providers.Returns[DiffResult]
 
-// Diff names the fields of desired that live does not hold, by dotted path.
-func Diff(_ context.Context, in *DiffParams) (*DiffReturns, error) {
+type ignoreKey struct{}
+
+// WithIgnore returns ctx carrying dotted paths #Diff never compares.
+func WithIgnore(ctx context.Context, paths []string) context.Context {
+	return context.WithValue(ctx, ignoreKey{}, paths)
+}
+
+// Diff names the fields of desired that live does not hold, by dotted path,
+// leaving out those ctx says to ignore.
+func Diff(ctx context.Context, in *DiffParams) (*DiffReturns, error) {
+	ignore, _ := ctx.Value(ignoreKey{}).([]string)
+	d := differ{ignore: ignore, sets: in.Params.Sets}
 	fields := []string{}
-	diff("", in.Params.Desired, in.Params.Live, &fields)
+	d.diff("", in.Params.Desired, in.Params.Live, &fields)
 	sort.Strings(fields)
 	return &DiffReturns{Returns: DiffResult{Fields: fields}}, nil
 }
 
-func diff(prefix string, desired map[string]any, live any, out *[]string) {
+type differ struct {
+	ignore, sets []string
+}
+
+// ignored is whether path, or an object it is inside, is ignored.
+func (d differ) ignored(path string) bool {
+	for _, p := range d.ignore {
+		if path == p || strings.HasPrefix(path, p+".") {
+			return true
+		}
+	}
+	return false
+}
+
+func (d differ) diff(prefix string, desired map[string]any, live any, out *[]string) {
 	liveMap, _ := live.(map[string]any)
 	for k, want := range desired {
 		path := k
 		if prefix != "" {
 			path = prefix + "." + k
+		}
+		if d.ignored(path) {
+			continue
 		}
 		got, ok := liveMap[k]
 		if !ok {
@@ -77,23 +109,95 @@ func diff(prefix string, desired map[string]any, live any, out *[]string) {
 			continue
 		}
 		if w, isMap := want.(map[string]any); isMap {
-			diff(path, w, got, out)
+			d.diff(path, w, got, out)
 			continue
 		}
-		if !equal(want, got) {
+		if !equal(want, got, slices.Contains(d.sets, path)) {
 			*out = append(*out, path)
 		}
 	}
 }
 
-// equal compares decoded JSON values, treating every number as a float64 so
-// 1 and 1.0 are the same.
-func equal(a, b any) bool {
+// equal compares decoded JSON values by what they mean: every number as a
+// float64, so 1 and 1.0 are the same; strings that both hold a JSON object
+// or list by the values they encode, so a policy document the server
+// re-serialised is not drift; and, where set, lists whatever their order.
+func equal(a, b any, set bool) bool {
 	if fa, ok := number(a); ok {
 		fb, ok := number(b)
 		return ok && fa == fb
 	}
+	if sa, ok := a.(string); ok {
+		sb, ok := b.(string)
+		if !ok {
+			return false
+		}
+		if sa == sb {
+			return true
+		}
+		ja, okA := jsonValue(sa)
+		jb, okB := jsonValue(sb)
+		return okA && okB && equal(ja, jb, false)
+	}
+	switch x := a.(type) {
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for k, v := range x {
+			if w, ok := y[k]; !ok || !equal(v, w, false) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		y, ok := b.([]any)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		if set {
+			return sameMembers(x, y)
+		}
+		for i := range x {
+			if !equal(x[i], y[i], false) {
+				return false
+			}
+		}
+		return true
+	}
 	return reflect.DeepEqual(a, b)
+}
+
+// sameMembers is whether x and y hold the same values, each as often.
+func sameMembers(x, y []any) bool {
+	used := make([]bool, len(y))
+	for _, v := range x {
+		found := false
+		for j, w := range y {
+			if !used[j] && equal(v, w, false) {
+				used[j], found = true, true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// jsonValue decodes s when it holds a JSON object or list.
+func jsonValue(s string) (any, bool) {
+	t := strings.TrimSpace(s)
+	if t == "" || (t[0] != '{' && t[0] != '[') {
+		return nil, false
+	}
+	var v any
+	if err := json.Unmarshal([]byte(t), &v); err != nil {
+		return nil, false
+	}
+	return v, true
 }
 
 func number(v any) (float64, bool) {

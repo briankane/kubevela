@@ -36,6 +36,7 @@ import (
 	"github.com/kubevela/workflow/pkg/utils/httpguard"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/readbudget"
 	di "github.com/oam-dev/kubevela/pkg/registry"
 )
@@ -69,6 +70,15 @@ func requestPolicy() httpguard.Policy {
 // through the same guard.
 func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, error) {
 	params := doParams.Params
+	if callmode.Changes(params.Method) {
+		mode := callmode.From(ctx)
+		if mode.ReadOnly != "" {
+			return nil, fmt.Errorf("%s %s was not sent: %s", strings.ToUpper(params.Method), params.URL, mode.ReadOnly)
+		}
+		if mode.Plan != nil {
+			return planned(mode.Plan, params), nil
+		}
+	}
 	policy := requestPolicy()
 	if parsed, err := neturl.Parse(params.URL); err == nil {
 		if err := policy.BlockedHost(parsed.Host); err != nil {
@@ -135,6 +145,33 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 		},
 	}, nil
 }
+
+// planned records a changing call a plan would send and answers it as the
+// API would on success, echoing the body, so what depends on the answer runs
+// on with what is known before the change.
+func planned(plan *callmode.Plan, params kvhttp.RequestVars) *kvhttp.DoReturns {
+	method := strings.ToUpper(params.Method)
+	plan.Add(callmode.Call{Method: method, URL: params.URL})
+	status := http.StatusOK
+	switch method {
+	case http.MethodPost:
+		status = http.StatusCreated
+	case http.MethodDelete:
+		status = http.StatusNoContent
+	}
+	body := params.Request.Body
+	if status == http.StatusNoContent {
+		body = ""
+	}
+	return &kvhttp.DoReturns{Returns: kvhttp.ResponseVars{
+		Body:       body,
+		Header:     http.Header{PlannedHeader: []string{"true"}},
+		StatusCode: status,
+	}}
+}
+
+// PlannedHeader marks an answer a plan made up rather than received.
+const PlannedHeader = "X-Vela-Planned"
 
 // authorize adds the credentials the named Config holds to req and returns
 // their scheme. Nothing it read is returned to CUE.

@@ -281,6 +281,11 @@ spec:
                         exists, drift, keep.'
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
+                    orphan:
+                      description: |-
+                        Orphan is whether the drift policy the part last ran under keeps what
+                        it made when it goes: its records are dropped and #delete never runs.
+                      type: boolean
                     outputs:
                       type: object
                       x-kubernetes-preserve-unknown-fields: true

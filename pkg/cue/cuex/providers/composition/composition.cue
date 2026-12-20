@@ -2,7 +2,9 @@ package composition
 
 // #Diff names the fields of desired whose value live does not hold. Only what
 // desired sets is compared, recursing into objects, so fields the server fills
-// in never count as drift. Lists compare whole.
+// in never count as drift. Values compare by meaning: numbers whatever their
+// spelling, strings holding JSON by what they encode, and lists in order
+// unless sets names them. Paths the drift policy ignores are never compared.
 #Diff: {
 	#do:       "diff"
 	#provider: "composition"
@@ -10,6 +12,8 @@ package composition
 	$params: {
 		desired: {...}
 		live: _
+		// sets are dotted paths of lists whose order means nothing.
+		sets?: [...string]
 	}
 	$returns?: {
 		fields: [...string]
@@ -121,6 +125,12 @@ package composition
 	// hasUpdate is false where the API has no update; drift is then never
 	// corrected, only reported by #Observe.
 	hasUpdate: *true | bool
+	// changes is false when the drift policy only observes: what is there is
+	// found and recorded, never created or updated. The http provider
+	// refuses changing calls then whatever the template says.
+	changes: *true | bool
+	// sets are dotted paths of desired lists whose order means nothing.
+	sets: *[] | [...string]
 	id: {...}
 	outputs: {...}
 	// secret names the Secret the object's sensitive fields are written
@@ -148,10 +158,10 @@ package composition
 	// at is where the object is read from, which names it before it has a
 	// record.
 	_at: [if known {current.$params.url}, ""][0]
-	created: {if _status == 404 if !_polling {#create}}
+	created: {if _status == 404 if !_polling if changes {#create}}
 	// A comparison kept out of the comprehension: CUE reads one there as a
 	// struct while created is not yet concrete.
-	_createdStatus: [if _status == 404 if !_polling {created.status}, 0][0]
+	_createdStatus: [if _status == 404 if !_polling if changes {created.status}, 0][0]
 	_accepted: _createdStatus == 202
 	_location: [
 		if _accepted if created.$returns.header.Location != _|_ {created.$returns.header.Location[0]},
@@ -160,6 +170,7 @@ package composition
 	accepted: {if _accepted if _location != "" {#Record & {$params: {"kind": _opKind, id: {url: _location}, fields: {}}}}}
 	ok: [
 		if _polling {_done},
+		if _status == 404 if !changes {false},
 		if _status == 404 {_createdStatus < 300 && !_accepted},
 		_status == 200,
 	][0]
@@ -177,8 +188,8 @@ package composition
 	claimed: [if _status == 200 if _at != "" {claim.$returns.ok}, true][0]
 	// Labels quoted where they share a name with what they read: an unquoted
 	// desired: desired would refer to itself.
-	diff: {if ok if hasUpdate if claimed {#Diff & {$params: {"desired": desired, "live": live}}}}
-	_changed: [if ok if hasUpdate if claimed {len(diff.$returns.fields) > 0}, false][0]
+	diff: {if ok if hasUpdate if claimed if changes {#Diff & {$params: {"desired": desired, "live": live, "sets": sets}}}}
+	_changed: [if ok if hasUpdate if claimed if changes {len(diff.$returns.fields) > 0}, false][0]
 	updated: {if _changed {#update}}
 	_updatedOK: [if _changed {updated.status < 300}, true][0]
 	state: [if _changed if _updatedOK {updated.response}, live][0]
@@ -190,7 +201,8 @@ package composition
 	}}}}
 	errs: [
 		if _status != 200 && _status != 404 {"\(current.$params.method) \(current.$params.url) returned \(_status)"},
-		if _status == 404 if !_polling if !ok if !_accepted {"\(created.$params.method) \(created.$params.url) returned \(created.status): \(created.$returns.body)"},
+		if _status == 404 if !changes {"\(kind) is not there, and the drift policy only observes: nothing is created"},
+		if _status == 404 if !_polling if changes if !ok if !_accepted {"\(created.$params.method) \(created.$params.url) returned \(created.status): \(created.$returns.body)"},
 		if _accepted if _location == "" {"\(created.$params.method) \(created.$params.url) returned 202 with no Location to follow"},
 		if _polling if !_pollOK {"GET \(operation) returned \(poll.status)"},
 		if _pollFailed {"creating \(kind) failed: \(operation) reports it will not complete"},
@@ -214,6 +226,8 @@ package composition
 	interval?: string
 	keep: {...}
 	outputs: {...}
+	// sets are dotted paths of desired lists whose order means nothing.
+	sets: *[] | [...string]
 	// secret, in terms of live, keeps the Secret #apply wrote current
 	// when the read returns its fields; empty data writes nothing.
 	secret?: #SecretData
@@ -221,7 +235,7 @@ package composition
 	current: {if known {#get}}
 	exists: [if known {current.status == 200}, false][0]
 	live: [if exists {current.response}, {...}][0]
-	diff: {if exists {#Diff & {$params: {"desired": desired, "live": live}}}}
+	diff: {if exists {#Diff & {$params: {"desired": desired, "live": live, "sets": sets}}}}
 	drift: [if exists {diff.$returns.fields}, []][0]
 	wrote: {if exists if secret != _|_ if len(secret.data) > 0 {#WriteSecret & {$params: secret}}}
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/kubevela/pkg/util/httpauth"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
 	di "github.com/oam-dev/kubevela/pkg/registry"
 )
 
@@ -125,4 +126,33 @@ func TestSourcesUseCredentialsToo(t *testing.T) {
 	ret, err := SourceDo(context.Background(), authed(server.URL, "svc"))
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(ret.Returns.Body, "Basic "))
+}
+
+func TestCallModeHoldsBackChangingCalls(t *testing.T) {
+	var methods []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		methods = append(methods, r.Method)
+	}))
+	defer srv.Close()
+	do := func(ctx context.Context, method string) (*kvhttp.DoReturns, error) {
+		p := &kvhttp.DoParams{}
+		p.Params.Method, p.Params.URL = method, srv.URL+"/x"
+		p.Params.Request.Body = `{"a":1}`
+		return Do(ctx, p)
+	}
+
+	ro := callmode.With(context.Background(), callmode.Mode{ReadOnly: "the drift policy only observes"})
+	_, err := do(ro, "PATCH")
+	require.EqualError(t, err, "PATCH "+srv.URL+"/x was not sent: the drift policy only observes")
+	_, err = do(ro, "GET")
+	require.NoError(t, err, "reads go")
+
+	plan := &callmode.Plan{}
+	pc := callmode.With(context.Background(), callmode.Mode{Plan: plan})
+	r, err := do(pc, "POST")
+	require.NoError(t, err)
+	require.Equal(t, 201, r.Returns.StatusCode)
+	require.Equal(t, `{"a":1}`, r.Returns.Body, "the body echoed")
+	require.Equal(t, []callmode.Call{{Method: "POST", URL: srv.URL + "/x"}}, plan.Calls())
+	require.Equal(t, []string{"GET"}, methods, "only the read reached the server")
 }

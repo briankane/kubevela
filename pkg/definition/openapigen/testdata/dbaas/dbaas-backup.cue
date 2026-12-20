@@ -73,6 +73,8 @@ template: {
 		kind:    "dbaas-backup"
 		known:   _known
 		desired: _desired
+		// Under a drift policy that only observes, nothing is created or updated.
+		changes: !context.observeOnly
 		#get: v1.#GetBackup & {client: _client, path: {id: _id.id, backupId: _id.backupId}}
 		#create: v1.#CreateBackup & {client: _client, path: id: parameter.id, body: _createBody} & {$params: request: header: "Idempotency-Key": context.createKey}
 		operation: _operation

@@ -215,6 +215,9 @@ type CompositionEntry struct {
 	// before #apply runs so a create repeated after a crash sends the same
 	// key; it is cleared once the run records what it made.
 	CreateKey string `json:"createKey,omitempty"`
+	// Orphan is whether the drift policy the part last ran under keeps what
+	// it made when it goes: its records are dropped and #delete never runs.
+	Orphan bool `json:"orphan,omitempty"`
 }
 
 // CompositionDriftHold stops correcting a run another writer keeps changing:

@@ -33,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
 	compprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
 )
 
@@ -245,7 +246,8 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 		"name": lastSegment(entry.Path), "path": entry.Path,
 		"namespace": r.placement.Namespace, "cluster": r.placement.Cluster,
 		"appName": e.App.Name, "appNamespace": e.App.Namespace,
-		"records": records,
+		"records":     records,
+		"observeOnly": e.Drift.observes(),
 	}
 	if entry.CreateKey != "" {
 		c["createKey"] = entry.CreateKey
@@ -265,7 +267,11 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 		return cue.Value{}, err
 	}
 	src := fmt.Sprintf("%s\ncontext: %s\nparameter: %s\nrun: %s\n", def.Template, cj, pj, fn)
-	v, err := e.Compiler.CompileString(compprovider.WithEngine(ctx, r), src)
+	ctx = compprovider.WithIgnore(compprovider.WithEngine(ctx, r), e.Drift.Ignore)
+	if e.Drift.observes() && callmode.From(ctx).Plan == nil {
+		ctx = callmode.With(ctx, callmode.Mode{ReadOnly: observeOnly})
+	}
+	v, err := e.Compiler.CompileString(ctx, src)
 	if err != nil {
 		return cue.Value{}, err
 	}

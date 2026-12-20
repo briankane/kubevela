@@ -54,9 +54,12 @@ const (
 	// correction when neither the drift policy nor composition-settings say.
 	DefaultMaxCorrections   = 5
 	DefaultCorrectionWindow = time.Hour
-	// DriftCorrect and DriftReport are the drift policy's modes.
+	// DriftCorrect, DriftReport and DriftObserve are the drift policy's modes.
 	DriftCorrect = v1alpha1.DriftCorrect
 	DriftReport  = v1alpha1.DriftReport
+	DriftObserve = v1alpha1.DriftObserve
+	// observeOnly is why changing calls are refused under DriftObserve.
+	observeOnly = "the drift policy only observes, so nothing is created, changed or deleted"
 )
 
 // Definition is what the engine needs of a ComponentDefinition.
@@ -164,7 +167,18 @@ type DriftPolicy struct {
 	Mode           string
 	MaxCorrections int
 	Window         time.Duration
+	// Orphan keeps what the part made outside the cluster when it goes;
+	// DriftObserve always does.
+	Orphan bool
+	// Ignore are dotted parameter paths #Diff never compares.
+	Ignore []string
 }
+
+// observes is whether the policy forbids every change.
+func (d DriftPolicy) observes() bool { return d.Mode == DriftObserve }
+
+// orphans is whether the policy keeps what a part made when it goes.
+func (d DriftPolicy) orphans() bool { return d.Orphan || d.observes() }
 
 // DriftHold is a placement whose drift is no longer corrected, because
 // another writer kept changing it back.
@@ -316,6 +330,7 @@ func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map
 		entry = &v1beta1.CompositionEntry{Path: path, Cluster: p.Cluster}
 	}
 	entry.Namespace, entry.Type, entry.Definition = p.Namespace, typ, def.Namespace+"/"+def.Name
+	entry.Orphan = e.Drift.orphans()
 	hash, err := inputHash(def.Revision, properties, p)
 	if err != nil {
 		return nil, err
@@ -614,7 +629,7 @@ func (e *Engine) correctDrift(entry *v1beta1.CompositionEntry, observed map[stri
 		entry.DriftHold = nil
 		return
 	}
-	if e.Drift.Mode == DriftReport || entry.DriftHold != nil {
+	if e.Drift.Mode == DriftReport || e.Drift.observes() || entry.DriftHold != nil {
 		return
 	}
 	now := e.now().UTC().Truncate(time.Second)

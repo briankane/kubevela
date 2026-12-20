@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -120,6 +121,9 @@ type definitionData struct {
 	PollDone, PollFailed, PollResult string
 	// MayRepeat is set when a repeated create would make a second object.
 	MayRepeat bool
+	// Sets are the desired lists the document says hold unique items, so
+	// their order means nothing.
+	Sets string
 
 	// HealthField is the CUE path into live of the field health reads.
 	HealthField     string
@@ -277,6 +281,21 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 		d.ReadSecret = append(d.ReadSecret, kv{key, "live" + strings.TrimPrefix(ref, "state")})
 	}
 
+	var sets []string
+	for _, body := range []*openapi3.Schema{updateBody, createBody} {
+		if body == nil {
+			continue
+		}
+		for _, name := range sortedKeys(body.Properties) {
+			prop := body.Properties[name]
+			if prop != nil && prop.Value != nil && prop.Value.Type.Is("array") && prop.Value.UniqueItems && !slices.Contains(sets, name) {
+				sets = append(sets, name)
+			}
+		}
+	}
+	if len(sets) > 0 {
+		d.Sets = cueList(sets)
+	}
 	d.IdempotencyHeader = res.IdempotencyKey
 	if d.IdempotencyHeader == "" {
 		d.IdempotencyHeader = idempotencyHeader(createOp)
@@ -672,6 +691,11 @@ template: {
 		kind:    {{quote .Name}}
 		known:   _known
 		desired: _desired
+		// Under a drift policy that only observes, nothing is created or updated.
+		changes: !context.observeOnly
+{{- if .Sets}}
+		sets: {{.Sets}}
+{{- end}}
 		#get:    {{.Get}}
 		#create: {{.Create}}{{if .IdempotencyHeader}} & {$params: request: header: {{quote .IdempotencyHeader}}: context.createKey}{{end}}
 {{- if .Async}}
@@ -706,6 +730,9 @@ template: {
 	#read: composition.#Observe & {
 		known:   _known
 		desired: _desired
+{{- if .Sets}}
+		sets: {{.Sets}}
+{{- end}}
 		#get:    {{.Get}}
 {{- if .ReadInterval}}
 		interval: {{quote .ReadInterval}}

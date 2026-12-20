@@ -240,6 +240,8 @@ template: {
 		kind:    "github-repository"
 		known:   _known
 		desired: _desired
+		// Under a drift policy that only observes, nothing is created or updated.
+		changes: !context.observeOnly
 		#get: repos.#ReposGet & {client: _client, path: {owner: _id.owner, repo: _id.repo}}
 		#create: repos.#ReposCreateInOrg & {client: _client, path: org: parameter.org, body: _createBody}
 		#update: repos.#ReposUpdate & {client: _client, path: {owner: _id.owner, repo: _id.repo}, body: _desired}

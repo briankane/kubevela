@@ -342,21 +342,29 @@ func compositionApplyResult(r *composition.Result) (bool, string, error) {
 	return r.Healthy, "", nil
 }
 
-// recordOrphaned sets CompositionOrphaned while deletes timed out with
-// onTimeout: orphan leave things behind; the condition stays until another
-// orphaning replaces it.
+// recordOrphaned sets CompositionOrphaned when parts leave what they made
+// behind, because a delete timed out with onTimeout: orphan (reason
+// DeleteTimedOut) or their drift policy keeps it (OrphanedByPolicy); the
+// condition stays until another orphaning replaces it.
 func recordOrphaned(app *v1beta1.Application, res *composition.DeleteResult) {
 	if res == nil || len(res.Orphaned) == 0 {
 		return
 	}
+	reason := condition.ConditionReason("OrphanedByPolicy")
+	for _, o := range res.Orphaned {
+		if !o.ByPolicy {
+			reason = "DeleteTimedOut"
+		}
+	}
 	app.Status.SetConditions(condition.Condition{
-		Type: ConditionCompositionOrphaned, Status: corev1.ConditionTrue, Reason: "DeleteTimedOut",
+		Type: ConditionCompositionOrphaned, Status: corev1.ConditionTrue, Reason: reason,
 		LastTransitionTime: metav1.Now(), Message: orphanedMessage(res.Orphaned),
 	})
 }
 
-// ConditionCompositionOrphaned is set when a composition's delete timed out
-// and, as its definition asked, what it made was left behind.
+// ConditionCompositionOrphaned is set when what a composition made was left
+// behind: its delete timed out and its definition asked to, or its drift
+// policy keeps what it made.
 const ConditionCompositionOrphaned condition.ConditionType = "CompositionOrphaned"
 
 // ConditionCompositionConflict is True while placements of a composition
@@ -436,10 +444,18 @@ func driftPolicyFor(app *v1beta1.Application, comp string, settings composition.
 			continue
 		}
 		switch spec.Mode {
-		case "", v1alpha1.DriftCorrect, v1alpha1.DriftReport:
+		case "", v1alpha1.DriftCorrect, v1alpha1.DriftReport, v1alpha1.DriftObserve:
 		default:
-			return got, fmt.Errorf("drift policy %s: mode must be correct or report, not %q", p.Name, spec.Mode)
+			return got, fmt.Errorf("drift policy %s: mode must be correct, report or observe, not %q", p.Name, spec.Mode)
 		}
+		switch spec.Deletion {
+		case "":
+		case v1alpha1.DeletionDelete, v1alpha1.DeletionOrphan:
+			got.Orphan = spec.Deletion == v1alpha1.DeletionOrphan
+		default:
+			return got, fmt.Errorf("drift policy %s: deletion must be delete or orphan, not %q", p.Name, spec.Deletion)
+		}
+		got.Ignore = append(slices.Clone(got.Ignore), spec.Ignore...)
 		limit, window, err := driftLimits(spec.MaxCorrections, spec.Window)
 		if err != nil {
 			return got, fmt.Errorf("drift policy %s: %w", p.Name, err)

@@ -88,7 +88,8 @@ func TestDriftPolicyForAComponent(t *testing.T) {
 
 func TestDriftPolicyIsChecked(t *testing.T) {
 	for props, want := range map[string]string{
-		`{"mode": "fix"}`:        `drift policy bad: mode must be correct or report, not "fix"`,
+		`{"mode": "fix"}`:        `drift policy bad: mode must be correct, report or observe, not "fix"`,
+		`{"deletion": "keep"}`:   `drift policy bad: deletion must be delete or orphan, not "keep"`,
 		`{"window": "soon"}`:     `drift policy bad: window "soon" is not a duration such as 1h`,
 		`{"maxCorrections": -1}`: `drift policy bad: maxCorrections must not be negative`,
 	} {
@@ -119,4 +120,29 @@ func TestDriftSettingsComeFromTheSettingsConfig(t *testing.T) {
 	require.Equal(t, composition.DriftPolicy{MaxCorrections: 3, Window: 30 * time.Minute}, got)
 	_, err = read(`{"drift": {"window": "a while"}}`)
 	require.ErrorContains(t, err, `the Config vela-system/composition-settings: drift.window "a while" is not a duration such as 1h`)
+}
+
+// Observe and orphan are per component like the rest; ignored paths from
+// every policy that applies add up.
+func TestDriftPolicyObserveOrphanAndIgnore(t *testing.T) {
+	app := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{Policies: []v1beta1.AppPolicy{
+		driftPolicy("all", `{"ignore": ["labels"]}`),
+		driftPolicy("adopted", `{"components": ["legacy-db"], "mode": "observe", "ignore": ["tags"]}`),
+		driftPolicy("keep", `{"components": ["repo"], "deletion": "orphan"}`),
+	}}}
+	got, err := driftPolicyFor(app, "legacy-db", composition.DriftPolicy{})
+	require.NoError(t, err)
+	require.Equal(t, composition.DriftPolicy{Mode: "observe", Ignore: []string{"labels", "tags"}}, got)
+	got, err = driftPolicyFor(app, "repo", composition.DriftPolicy{})
+	require.NoError(t, err)
+	require.Equal(t, composition.DriftPolicy{Orphan: true, Ignore: []string{"labels"}}, got)
+}
+
+func TestOrphanedByPolicyCondition(t *testing.T) {
+	app := &v1beta1.Application{}
+	recordOrphaned(app, &composition.DeleteResult{Orphaned: []composition.Orphaned{{Path: "repo", ByPolicy: true,
+		Records: []v1beta1.CompositionRecord{{Kind: "github-repository", ID: &runtime.RawExtension{Raw: []byte(`{"name":"shop"}`)}}}}}})
+	cond := app.Status.GetCondition(ConditionCompositionOrphaned)
+	require.Equal(t, "OrphanedByPolicy", string(cond.Reason))
+	require.Equal(t, `repo left github-repository {"name":"shop"}: the drift policy keeps what it made`, cond.Message)
 }

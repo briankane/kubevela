@@ -43,6 +43,8 @@ template: {
 		name: string
 		// +usage=The instance size. Defaults to "small".
 		size?: "small" | "medium" | "large"
+		// +usage=Networks allowed to connect; order does not matter. Set by an update after the resource is created.
+		allowedCIDRs?: [...string]
 	}
 
 	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
@@ -65,6 +67,7 @@ template: {
 		if parameter.size != _|_ {size: parameter.size}
 	}
 	_desired: {
+		if parameter.allowedCIDRs != _|_ {allowedCIDRs: parameter.allowedCIDRs}
 		if parameter.size != _|_ {size: parameter.size}
 	}
 
@@ -72,6 +75,9 @@ template: {
 		kind:    "dbaas-database"
 		known:   _known
 		desired: _desired
+		// Under a drift policy that only observes, nothing is created or updated.
+		changes: !context.observeOnly
+		sets: ["allowedCIDRs"]
 		#get: v1.#GetDatabase & {client: _client, path: id: _id.id}
 		#create: v1.#CreateDatabase & {client: _client, body: _createBody}
 		#update: v1.#UpdateDatabase & {client: _client, path: id: _id.id, body: _desired}
@@ -87,6 +93,7 @@ template: {
 	#read: composition.#Observe & {
 		known:   _known
 		desired: _desired
+		sets: ["allowedCIDRs"]
 		#get: v1.#GetDatabase & {client: _client, path: id: _id.id}
 		interval: "10m"
 		live:     _

@@ -76,6 +76,8 @@ template: {
 		kind:    "dbaas-user"
 		known:   _known
 		desired: _desired
+		// Under a drift policy that only observes, nothing is created or updated.
+		changes: !context.observeOnly
 		#get: v1.#GetUser & {client: _client, path: {id: _id.id, name: _id.name}}
 		#create: v1.#CreateUser & {client: _client, path: id: parameter.id, body: _createBody}
 		hasUpdate: false

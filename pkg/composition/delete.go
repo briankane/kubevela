@@ -52,11 +52,14 @@ func (h Held) Message() string {
 	return fmt.Sprintf("deleting %s: %s", h.Path, strings.Join(h.Errs, "; "))
 }
 
-// Orphaned is a part whose delete timed out with onTimeout: orphan.
+// Orphaned is a part whose records were dropped and what they named left
+// behind: its delete timed out with onTimeout: orphan, or ByPolicy, the
+// drift policy it last ran under keeps what it made.
 type Orphaned struct {
 	Path, Cluster string
 	Records       []v1beta1.CompositionRecord
 	Errs          []string
+	ByPolicy      bool
 }
 
 // Message names what was left behind.
@@ -65,6 +68,9 @@ func (o Orphaned) Message() string {
 	for _, r := range o.Records {
 		id, _ := json.Marshal(mapOf(r.ID))
 		kinds = append(kinds, fmt.Sprintf("%s %s", r.Kind, id))
+	}
+	if o.ByPolicy {
+		return fmt.Sprintf("%s left %s: the drift policy keeps what it made", o.Path, strings.Join(kinds, ", "))
 	}
 	return fmt.Sprintf("%s left %s after its delete kept failing: %s", o.Path, strings.Join(kinds, ", "), strings.Join(o.Errs, "; "))
 }
@@ -118,6 +124,11 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 	own := e.unshared(entry)
 	if len(entry.Records) > 0 && len(own.Records) == 0 {
 		return e.remove(ctx, entry)
+	}
+	if entry.Orphan && len(own.Records) > 0 {
+		// Its Secrets stay too: what they hold is how to reach what is kept.
+		res.Orphaned = append(res.Orphaned, Orphaned{Path: path, Cluster: cluster, Records: own.Records, ByPolicy: true})
+		return e.Store.Remove(ctx, path, cluster)
 	}
 	errs, policy, err := e.runDelete(ctx, own)
 	if err != nil {

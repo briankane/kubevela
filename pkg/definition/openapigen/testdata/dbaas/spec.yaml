@@ -53,6 +53,7 @@ paths:
               type: object
               properties:
                 size: {type: string, enum: [small, medium, large]}
+                allowedCIDRs: {type: array, uniqueItems: true, items: {type: string}, description: Networks allowed to connect; order does not matter.}
       responses:
         "200":
           description: The database.
