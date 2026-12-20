@@ -802,7 +802,7 @@ compositions, and a real API.
 
 Not built in the slice: `#RenderComponent`, `#Dispatch`, `#Delete`, `#Orphan`, `#Keep`, `#Adopt`, `#WriteSecret`,
 `context.previous.outputs`, record redaction and spill, saved results, `vela plan`, the `drift` policy's
-observe-only and never-delete modes, credentials resolved by `vela/http` and its auth schemes, the
+observe-only and never-delete modes and its admission check (a bad one is refused at reconcile, naming it), credentials resolved by `vela/http` and its auth schemes, the
 declarative `components:` form, the `composition` source surface, `failed` for components that are not
 compositions, and health for a composition's traits.
 
@@ -926,6 +926,8 @@ and the generator. The rest of each phase is listed there as not built.
 - A hold can end later than its wait, never sooner: the deploy step re-runs at the workflow's own step backoff.
   Should the controller's requeue for a hold reach the workflow, or is the later end acceptable?
 - Which identity runs `#delete` once the Application is being deleted and its operator identity may be going too.
+- A type whose API has no update (`hasUpdate: false`) cannot correct drift: each correction changes nothing, so it
+  reaches `maxCorrections` and is held. Should such a definition default to the `report` mode instead?
 - Whether an `aws-sigv4` or `gcp-service-account` Config with no key may use the controller's own cloud identity
   (IRSA, EKS pod identity, GKE workload identity), and who may: every such call would act as the controller's
   role.
