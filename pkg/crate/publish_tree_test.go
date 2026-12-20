@@ -29,7 +29,7 @@ import (
 func TestPackageCrateRefusesASymlinkInTheTree(t *testing.T) {
 	dir := minimalCrateDir(t)
 	outside := filepath.Join(t.TempDir(), "secret.yaml")
-	require.NoError(t, os.WriteFile(outside, []byte("kind: Secret\n"), 0o600))
+	require.NoError(t, os.WriteFile(outside, []byte("apiVersion: v1\nkind: Secret\nmetadata:\n  name: outside\n"), 0o600))
 	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "v1", "auxiliary", "link.yaml")))
 
 	_, err := PackageCrate(dir, "")

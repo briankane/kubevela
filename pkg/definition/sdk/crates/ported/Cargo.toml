@@ -1,0 +1,134 @@
+# Every crate tree in the repo written with the Rust SDK, decompiled by
+# structured.DecompileCrate; each bin prints its crate.
+[package]
+name = "ported-crates"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "store"
+path = "store/rs/main.rs"
+
+[[bin]]
+name = "broken-imports-inline-1-0-3-widget-kit"
+path = "broken-imports-inline-1-0-3-widget-kit/rs/main.rs"
+
+[[bin]]
+name = "flow-suite-1-0-0-flow-kit"
+path = "flow-suite-1-0-0-flow-kit/rs/main.rs"
+
+[[bin]]
+name = "inline-mixed-1-0-0-inline-kit"
+path = "inline-mixed-1-0-0-inline-kit/rs/main.rs"
+
+[[bin]]
+name = "kit-suite-inline-1-0-0-gadget-kit-inline"
+path = "kit-suite-inline-1-0-0-gadget-kit-inline/rs/main.rs"
+
+[[bin]]
+name = "kit-suite-inline-1-0-0-widget-kit-inline"
+path = "kit-suite-inline-1-0-0-widget-kit-inline/rs/main.rs"
+
+[[bin]]
+name = "placement-inline-1-0-0-placed-kit"
+path = "placement-inline-1-0-0-placed-kit/rs/main.rs"
+
+[[bin]]
+name = "widget-platform-inline-1-1-0-widget-kit-inline"
+path = "widget-platform-inline-1-1-0-widget-kit-inline/rs/main.rs"
+
+[[bin]]
+name = "widget-platform-inline-1-2-0-widget-kit-inline"
+path = "widget-platform-inline-1-2-0-widget-kit-inline/rs/main.rs"
+
+[[bin]]
+name = "gadget-kit-1-0-0"
+path = "gadget-kit-1-0-0/rs/main.rs"
+
+[[bin]]
+name = "mod-kit-1-0-0"
+path = "mod-kit-1-0-0/rs/main.rs"
+
+[[bin]]
+name = "param-kit-1-0-0"
+path = "param-kit-1-0-0/rs/main.rs"
+
+[[bin]]
+name = "param-kit-2-0-0"
+path = "param-kit-2-0-0/rs/main.rs"
+
+[[bin]]
+name = "probe-kit-1-0-0-a"
+path = "probe-kit-1-0-0-a/rs/main.rs"
+
+[[bin]]
+name = "probe-kit-1-0-0-b"
+path = "probe-kit-1-0-0-b/rs/main.rs"
+
+[[bin]]
+name = "widget-kit-1-0-0"
+path = "widget-kit-1-0-0/rs/main.rs"
+
+[[bin]]
+name = "widget-kit-1-1-0"
+path = "widget-kit-1-1-0/rs/main.rs"
+
+[[bin]]
+name = "widget-kit-1-2-0"
+path = "widget-kit-1-2-0/rs/main.rs"
+
+[[bin]]
+name = "demo-store"
+path = "demo-store/rs/main.rs"
+
+[[bin]]
+name = "demo-store-1-1-0"
+path = "demo-store-1-1-0/rs/main.rs"
+
+[[bin]]
+name = "e2e-widget"
+path = "e2e-widget/rs/main.rs"
+
+[[bin]]
+name = "placement-store"
+path = "placement-store/rs/main.rs"
+
+[[bin]]
+name = "placement-unmarked"
+path = "placement-unmarked/rs/main.rs"
+
+[[bin]]
+name = "readiness-gate"
+path = "readiness-gate/rs/main.rs"
+
+[[bin]]
+name = "dollar-data"
+path = "dollar-data/rs/main.rs"
+
+[[bin]]
+name = "keywords"
+path = "keywords/rs/main.rs"
+
+[[bin]]
+name = "lines"
+path = "lines/rs/main.rs"
+
+[[bin]]
+name = "long-names-for-the-kubernetes-limits"
+path = "long-names-for-the-kubernetes-limits/rs/main.rs"
+
+[[bin]]
+name = "null-defaults"
+path = "null-defaults/rs/main.rs"
+
+[[bin]]
+name = "numbers"
+path = "numbers/rs/main.rs"
+
+[[bin]]
+name = "text"
+path = "text/rs/main.rs"
+
+[dependencies]
+vela-definitions = { path = "../../rust" }

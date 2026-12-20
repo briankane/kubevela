@@ -23,6 +23,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/cue/definition"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
@@ -59,6 +60,11 @@ func TestTraitTypeLabel(t *testing.T) {
 		"crate trait written as the installed name": {
 			traitName: "widget-kit-v1-note",
 			templ:     traitTemplateNamed("widget-kit-v1-note", crateLabels, ""),
+			want:      "widget-kit-v1-note",
+		},
+		"crate trait stored as a v2 Definition, written as Form 3": {
+			traitName: "widget-kit/v1/note",
+			templ:     &Template{Definition: &v2alpha1.Definition{ObjectMeta: metav1.ObjectMeta{Name: "widget-kit-v1-note", Labels: crateLabels}}},
 			want:      "widget-kit-v1-note",
 		},
 		"legacy trait": {

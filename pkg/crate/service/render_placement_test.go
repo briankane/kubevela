@@ -217,6 +217,7 @@ func TestRenderApplication_PlacementRequestTakesUnmarkedObjects(t *testing.T) {
 	app, err := RenderApplication(storeCrate(false), "", &v1alpha1.Placement{Clusters: []string{"spoke-a"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{
+		"store-namespaces",
 		"store-aux",
 		"store-v1-aux",
 		"store-v1-defs",
@@ -224,7 +225,7 @@ func TestRenderApplication_PlacementRequestTakesUnmarkedObjects(t *testing.T) {
 		"store-v2-aux",
 		"store-v2-defs",
 	}, componentNames(t, app))
-	require.Equal(t, []interface{}{"store-aux", "store-v1-aux", "store-v2-aux"}, classTiers(t, app, "crate-runtime"))
+	require.Equal(t, []interface{}{"store-namespaces", "store-aux", "store-v1-aux", "store-v2-aux"}, classTiers(t, app, "crate-runtime"))
 	require.Equal(t, []interface{}{
 		"store-v1-defs",
 		"store-v1beta1-defs",
@@ -241,13 +242,13 @@ func TestRenderApplication_LineWithoutDefinitionsHasNoDefsTier(t *testing.T) {
 			"v1": {
 				APIVersion: "v1",
 				Enabled:    true,
-				Auxiliary:  []map[string]interface{}{placed("store-v1-controller", oam.PlacementHub)},
+				Auxiliary:  []map[string]interface{}{placed("store-v1-controller", oam.PlacementRuntime)},
 			},
 		},
 	}
 	app, err := RenderApplication(parsed, "", nil)
 	require.NoError(t, err)
-	require.Equal(t, []string{"store-v1-aux-hub"}, componentNames(t, app))
+	require.Equal(t, []string{"store-v1-aux"}, componentNames(t, app))
 }
 
 func TestRenderApplication_ExplicitHubDefaultStaysFlat(t *testing.T) {
@@ -353,12 +354,13 @@ func TestRenderApplication_LineDefaultRuntimeYieldsToHubLabel(t *testing.T) {
 	app, err := RenderApplication(parsed, "", &v1alpha1.Placement{Clusters: []string{"spoke"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{
+		"store-namespaces",
 		"store-aux",
 		"store-v1-aux",
 		"store-v1-aux-hub",
 		"store-v1-defs",
 	}, componentNames(t, app))
-	require.Equal(t, []interface{}{"store-aux", "store-v1-aux"}, classTiers(t, app, "crate-runtime"))
+	require.Equal(t, []interface{}{"store-namespaces", "store-aux", "store-v1-aux"}, classTiers(t, app, "crate-runtime"))
 	require.Equal(t, []interface{}{"store-v1-aux-hub", "store-v1-defs"}, classTiers(t, app, "crate-hub"))
 	require.Equal(t, []interface{}{"spoke"}, policyProp(t, app, "crate-runtime", "clusters"))
 }
@@ -384,7 +386,7 @@ func TestRenderApplication_LineDefaultBeatsCrateDefault(t *testing.T) {
 	}
 	app, err := RenderApplication(parsed, "", &v1alpha1.Placement{Clusters: []string{"spoke"}})
 	require.NoError(t, err)
-	require.Equal(t, []interface{}{"store-aux", "store-v1-aux"}, classTiers(t, app, "crate-runtime"))
+	require.Equal(t, []interface{}{"store-namespaces", "store-aux", "store-v1-aux"}, classTiers(t, app, "crate-runtime"))
 	require.Equal(t, []interface{}{"store-v1-aux-hub", "store-v1-defs"}, classTiers(t, app, "crate-hub"))
 }
 
@@ -450,4 +452,87 @@ func policyProp(t *testing.T, app map[string]interface{}, policyName, key string
 	}
 	t.Fatalf("no policy %s", policyName)
 	return nil
+}
+
+// Placement on another cluster creates the namespaces the runtime objects go
+// to, since a topology does not create its target namespace. A namespace that
+// is already there is taken over or shared, and none is ever deleted.
+func TestRenderApplication_PlacementElsewhereCreatesTheNamespaces(t *testing.T) {
+	c := storeCrate(true)
+	other := placed("store-other", oam.PlacementRuntime)
+	other["metadata"].(map[string]interface{})["namespace"] = "other"
+	c.Auxiliary = append(c.Auxiliary, other)
+	app, err := RenderApplication(c, "shop", &v1alpha1.Placement{Clusters: []string{"spoke-a"}})
+	require.NoError(t, err)
+
+	var ns map[string]interface{}
+	for _, comp := range components(t, app) {
+		if comp["name"] == "store-namespaces" {
+			ns = comp
+		}
+	}
+	require.NotNil(t, ns, "components: %v", componentNames(t, app))
+	var names []string
+	for _, o := range ns["properties"].(map[string]interface{})["objects"].([]interface{}) {
+		obj := o.(map[string]interface{})
+		require.Equal(t, "Namespace", obj["kind"])
+		require.NotContains(t, obj["metadata"], "namespace")
+		names = append(names, obj["metadata"].(map[string]interface{})["name"].(string))
+	}
+	require.Equal(t, []string{"other", "shop"}, names)
+	require.Contains(t, classTiers(t, app, "crate-runtime"), "store-namespaces")
+	deps := map[string][]interface{}{}
+	for _, st := range stepPlan(t, app) {
+		deps[st.Step] = st.DependsOn
+	}
+	require.Contains(t, deps["deploy-crate-runtime"], "deploy-crate-namespaces")
+	require.Contains(t, deps["deploy-crate-v1-runtime"], "deploy-crate-namespaces")
+	require.Contains(t, deps["deploy-crate-v1-runtime"], "deploy-crate-runtime", "a line's runtime tier still waits for the crate's")
+	selected := []interface{}{map[string]interface{}{"selector": map[string]interface{}{"componentNames": []interface{}{"store-namespaces"}}}}
+	require.Equal(t, selected, policyProp(t, app, "crate-namespaces-take-over", "rules"))
+	require.Equal(t, selected, policyProp(t, app, "crate-namespaces-shared", "rules"))
+	require.Equal(t, []interface{}{map[string]interface{}{"selector": map[string]interface{}{"componentNames": []interface{}{"store-namespaces"}}, "strategy": "never"}},
+		policyProp(t, app, "crate-namespaces-kept", "rules"))
+
+	for _, place := range []*v1alpha1.Placement{nil, {Clusters: []string{"local"}}} {
+		app, err := RenderApplication(storeCrate(true), "shop", place)
+		require.NoError(t, err)
+		require.NotContains(t, componentNames(t, app), "store-namespaces", "the hub has the namespace the crate installs into")
+	}
+	app, err = RenderApplication(storeCrate(true), "shop", &v1alpha1.Placement{ClusterLabelSelector: map[string]string{"tier": "edge"}})
+	require.NoError(t, err)
+	require.Contains(t, componentNames(t, app), "store-namespaces", "a selector can match clusters other than the hub")
+}
+
+// A crate's install component and a line's live condition render partitioned
+// too: the install component as a runtime stage of its own after the crate's
+// tiers, the condition's tier in the line's definitions stage, its sources on
+// the Application.
+func TestRenderApplication_PartitionedTakesInstallAndConditions(t *testing.T) {
+	parsed := storeCrate(true)
+	parsed.InstallMember = &crate.InstallMember{Definition: "store-install"}
+	parsed.ParameterValues = map[string]any{"team": "payments"}
+	v1 := parsed.Lines["v1"]
+	v1.ConditionSource = "store-v1-enabled"
+	parsed.Lines["v1"] = v1
+
+	app, err := RenderApplication(parsed, "", &v1alpha1.Placement{Clusters: []string{"spoke"}})
+	require.NoError(t, err)
+	require.Contains(t, classTiers(t, app, "crate-runtime"), "store-install")
+	deps := map[string][]interface{}{}
+	for _, st := range stepPlan(t, app) {
+		deps[st.Step] = st.DependsOn
+	}
+	require.Contains(t, deps["deploy-crate-install"], "deploy-crate-runtime")
+	for _, c := range components(t, app) {
+		switch c["name"] {
+		case "store-install":
+			require.Equal(t, map[string]interface{}{"team": "payments"}, c["properties"])
+		case "store-v1-defs":
+			require.Equal(t, "crate-line", c["type"])
+		}
+	}
+	spec := app["spec"].(map[string]interface{})
+	require.Len(t, spec["sources"], 2, "the line's condition and whether it is installed")
+	require.Equal(t, "true", app["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})[oam.AnnotationCelExpressions])
 }

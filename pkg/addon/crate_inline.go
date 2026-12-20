@@ -41,8 +41,8 @@ import (
 // per group (the same fs.FS type the external OCI fetch path builds), and
 // parses each group as an inline crate -- read from the addon's own bundled
 // files via reader, no registry, no fetch. Every immediate subdirectory of
-// crates/ is expected to be an inline crate; one with no _crate.cue at
-// its root is a packaging mistake, not a legitimately-unrelated folder,
+// crates/ is expected to be an inline crate; one with no _crate.cue,
+// crate.json or crate.cue at its root is a packaging mistake, not a legitimately-unrelated folder,
 // so it fails --the same way the external path's ParseCrate/
 // ParseCrateDir already fails loudly on a tree missing _crate.cue.
 //
@@ -91,9 +91,12 @@ func readInlineCratesDir(a *InstallPackage, reader AsyncReader, items []Item, ro
 
 	for _, name := range order {
 		fsys := groups[name]
-		if _, ok := fsys["_crate.cue"]; !ok {
-			return fmt.Errorf("crates/%s: missing _crate.cue; every directory directly under "+
-				"crates/ must be an inline crate (external references belong in "+
+		_, tree := fsys["_crate.cue"]
+		_, doc := fsys[crate.DocumentFileName]
+		_, cueDoc := fsys[crate.CUEFileName]
+		if !tree && !doc && !cueDoc {
+			return fmt.Errorf("crates/%s: missing _crate.cue, crate.json or crate.cue; every directory "+
+				"directly under crates/ must be an inline crate (external references belong in "+
 				"crates/_imports.cue instead)", name)
 		}
 		parsed, err := crate.ParseCrate(fsys)
@@ -245,6 +248,26 @@ func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []com
 		if err != nil {
 			return nil, fmt.Errorf("render inline crate %q for addon %q: %w", inlineCrate.Name, addon.Name, err)
 		}
+		dependsOn := append([]string{}, resourceComponentNames...)
+		// The members the Application renders with install ahead of it, in a
+		// component of their own: its dry run reads them.
+		if bootstrap := craterender.Bootstrap(toRender, namespace); len(bootstrap) > 0 {
+			objects := make([]interface{}, 0, len(bootstrap))
+			for _, o := range bootstrap {
+				objects = append(objects, o)
+			}
+			name := "crate-" + inlineCrate.Name + "-bootstrap"
+			if usedNames[name] {
+				return nil, fmt.Errorf("addon %s: component %q is the name of the component that installs crate %s's bootstrap members; give the addon's own component another name", addon.Name, name, inlineCrate.Name)
+			}
+			c, err := objectsComponent(name, objects, dependsOn)
+			if err != nil {
+				return nil, fmt.Errorf("render inline crate %q for addon %q: %w", inlineCrate.Name, addon.Name, err)
+			}
+			comps = append(comps, c)
+			usedNames[name] = true
+			dependsOn = []string{name}
+		}
 		// Healthy once the crate's Application reports Ready, which it does
 		// when every tier is healthy. Strict, so the moment before its first
 		// status write does not read as ready.
@@ -263,7 +286,7 @@ func RenderInlineCrateComponents(addon *InstallPackage, existingComponents []com
 			Name:       componentName,
 			Type:       "k8s-objects",
 			Properties: &runtime.RawExtension{Raw: raw},
-			DependsOn:  append([]string{}, resourceComponentNames...),
+			DependsOn:  dependsOn,
 		})
 		usedNames[componentName] = true
 	}
@@ -350,4 +373,18 @@ func newCrateDecider(ctx context.Context, namespace string, plan *Plan, hub HubR
 		}
 		return decided, nil
 	}
+}
+
+// objectsComponent is a k8s-objects component applying objects.
+func objectsComponent(name string, objects []interface{}, dependsOn []string) (common2.ApplicationComponent, error) {
+	raw, err := json.Marshal(map[string]interface{}{"objects": objects})
+	if err != nil {
+		return common2.ApplicationComponent{}, err
+	}
+	return common2.ApplicationComponent{
+		Name:       name,
+		Type:       "k8s-objects",
+		Properties: &runtime.RawExtension{Raw: raw},
+		DependsOn:  dependsOn,
+	}, nil
 }

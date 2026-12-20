@@ -26,10 +26,13 @@ import (
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -233,6 +236,17 @@ func resolveForm1(ctx context.Context, cli client.Reader, typeName, name string,
 	if err := refuseUnlabelledClaim(ctx, cli, typeName, capType); err != nil {
 		return Resolution{}, err
 	}
+	if role := v2Role(capType); role != "" {
+		d := new(v2alpha1.Definition)
+		if err := oamutil.GetDefinition(ctx, cli, d, name); err == nil && d.Spec.Role == role {
+			if d.Spec.Crate != "" {
+				return Resolution{}, refusef(
+					"type %q resolves to crate-backed definition %q (spec.crate=%q); write <crate>/<line>/<name>",
+					typeName, name, d.Spec.Crate)
+			}
+			return Resolution{Name: typeName}, nil
+		}
+	}
 
 	refs, err := crateReferencesNamed(ctx, cli, capType, name)
 	if err != nil {
@@ -368,6 +382,21 @@ func listDefinitions(ctx context.Context, cli client.Reader, capType types.CapTy
 		}
 	default:
 		return nil, fmt.Errorf("unsupported capType %q for crate type resolution", capType)
+	}
+	// A crate member written in code installs as a Definition. A client or
+	// cluster without that kind has none to add.
+	if role := v2Role(capType); role != "" {
+		l := &v2alpha1.DefinitionList{}
+		if err := cli.List(ctx, l, opts...); err != nil {
+			if !runtime.IsNotRegisteredError(err) && !meta.IsNoMatchError(err) {
+				return nil, err
+			}
+		}
+		for i := range l.Items {
+			if l.Items[i].Spec.Role == role {
+				all = append(all, &l.Items[i])
+			}
+		}
 	}
 	return all, nil
 }
@@ -525,4 +554,21 @@ func capabilityWord(capType types.CapType) string {
 	default:
 		return "component"
 	}
+}
+
+// v2Role is the Definitions 2.0 role a capability type installs as.
+func v2Role(capType types.CapType) string {
+	switch capType {
+	case types.TypeComponentDefinition:
+		return "#Component"
+	case types.TypeTrait:
+		return "#Trait"
+	case types.TypeWorkflowStep:
+		return "#WorkflowStep"
+	case types.TypePolicy:
+		return "#Policy"
+	case types.TypeSource:
+		return "#Source"
+	}
+	return ""
 }

@@ -113,6 +113,7 @@ func decide(ctx context.Context, c *Crate, in Install, compiler condition.Compil
 	if err != nil {
 		return err
 	}
+	c.ParameterValues = params
 	base := map[string]any{
 		"crate":     map[string]any{"name": c.Name, "version": c.Version},
 		"namespace": in.Namespace,

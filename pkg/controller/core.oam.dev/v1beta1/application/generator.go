@@ -537,7 +537,7 @@ func (h *AppHandler) prepareWorkloadAndManifests(ctx context.Context,
 		if !serviceHealthy && !needPostDispatchOutputs {
 			nonPostDispatchTraits := []*appfile.Trait{}
 			for _, trait := range wl.Traits {
-				if trait.FullTemplate.TraitDefinition.Spec.Stage != v1beta1.PostDispatch {
+				if trait.Stage() != v1beta1.PostDispatch {
 					nonPostDispatchTraits = append(nonPostDispatchTraits, trait)
 				}
 			}
@@ -656,7 +656,7 @@ func componentOutputsConsumed(comp common.ApplicationComponent, components []com
 
 func checkSkipApplyWorkload(comp *appfile.Component) {
 	for _, trait := range comp.Traits {
-		if trait.FullTemplate.TraitDefinition.Spec.ManageWorkload {
+		if trait.ManagesWorkload() {
 			comp.SkipApplyWorkload = true
 			break
 		}

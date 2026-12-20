@@ -1,0 +1,156 @@
+// build-push-image, generated from its CUE by structured.GenerateSDK.
+package ported
+
+import io.kubevela.definitions.*
+import io.kubevela.definitions.providers.*
+import io.kubevela.definitions.k8s.*
+
+private val git = def("Git")
+private val address = local("address")
+private val build = local("build")
+private val creds = local("creds")
+private val pod_ = local("pod")
+private val read = KubeRead.of(::PodRef).result("read")
+private val url = local("url")
+
+/** buildPushImage publishes build-push-image. */
+fun buildPushImage(): String = defineWorkflowStep(
+	name = "build-push-image",
+	imports = listOf("vela/builtin", "vela/kube", "vela/util"),
+	helpers = obj(
+		// #Git is a build context in a branch of a git repository.
+		git to obj(
+			"git" to stringType,
+			"branch" to stringType.default("master"),
+		),
+	),
+	description = "Build and push image from git url",
+	alias = "",
+	params = decl(obj(
+		"kanikoExecutor" to t.string().describe("Specify the kaniko executor image, default to ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37").default("ghcr.io/osscontainertools/kaniko:v1.29.1@sha256:e7cba1f7e70c01c8ee1cbe622d07990c04dea550430c4c81319d26679226cd37"),
+		"context" to paramOf(oneOf(git, stringType)).describe("Specify the context to build image, you can use context with git and branch or directly specify the context, please refer to https://github.com/GoogleContainerTools/kaniko#kaniko-build-contexts"),
+		"dockerfile" to t.string().describe("Specify the dockerfile").default("./Dockerfile"),
+		"image" to t.string().describe("Specify the image"),
+		"platform" to t.string().describe("Specify the platform to build").optional(),
+		"buildArgs" to t.list(t.string()).describe("Specify the build args").optional(),
+		"credentials" to paramOf(obj(
+			optional("git") to marked(obj(
+				"name" to marked(stringType).usage("Specify the secret name"),
+				"key" to marked(stringType).usage("Specify the secret key"),
+			)).usage("Specify the credentials to access git"),
+			optional("image") to marked(obj(
+				"name" to marked(stringType).usage("Specify the secret name"),
+				"key" to marked(stringType.default(".dockerconfigjson")).usage("Specify the secret key"),
+			)).usage("Specify the credentials to access image registry"),
+		)).describe("Specify the credentials to access git and image registry").optional(),
+		"verbosity" to t.enum("panic", "fatal", "error", "warn", "debug", "trace", "info").describe("Specify the verbosity level").default("info"),
+	)),
+	attributes = obj(),
+	category = "CI Integration",
+	run = obj(
+		Let("build") to p("context"),
+		Let("creds") to p("credentials"),
+		Let("pod") to fmt("{}-{}-kaniko", ctx["name"], ctx["stepSessionID"]),
+		"url" to obj(
+			If(build["git"].isSet()) to obj(
+				"address" to strings.trimPrefix(build["git"], "git://"),
+				"value" to fmt("git://{}#refs/heads/{}", address, build["branch"]),
+			),
+			If(build["git"].isUnset()) to obj(
+				"value" to build,
+			),
+		),
+		"kaniko" to call(KubeApply.of(::PodRef), KubeApplyParamsOf<Pod>(
+			value = As<Pod>(pod(obj(
+				"metadata" to obj(
+					"name" to pod_,
+					"namespace" to ctx["namespace"],
+				),
+				"spec" to obj(
+					"containers" to arr(
+						obj(
+							"args" to arr(
+								fmt("--dockerfile={}", p("dockerfile")),
+								fmt("--context={}", url["value"]),
+								fmt("--destination={}", p("image")),
+								fmt("--verbosity={}", p("verbosity")),
+								onlyIf(p("platform").isSet(), fmt("--customPlatform={}", p("platform"))),
+								onlyIf(p("buildArgs").isSet(), listFor(p("buildArgs"), { buildArg -> fmt("--build-arg={}", buildArg) })),
+							),
+							"image" to p("kanikoExecutor"),
+							"name" to "kaniko",
+							If(creds.isSet()) to obj(
+								If(creds["image"].isSet()) to obj(
+									"volumeMounts" to arr(
+										obj(
+											"mountPath" to "/kaniko/.docker/",
+											"name" to creds["image", "name"],
+										),
+									),
+								),
+								If(creds["git"].isSet()) to obj(
+									"env" to arr(
+										obj(
+											"name" to "GIT_TOKEN",
+											"valueFrom" to obj(
+												"secretKeyRef" to obj(
+													"key" to creds["git", "key"],
+													"name" to creds["git", "name"],
+												),
+											),
+										),
+									),
+								),
+							),
+						),
+					),
+					If(creds.isSet()) to obj(
+						If(creds["image"].isSet()) to obj(
+							"volumes" to arr(
+								obj(
+									"name" to creds["image", "name"],
+									"secret" to obj(
+										"defaultMode" to 420,
+										"items" to arr(
+											obj(
+												"key" to creds["image", "key"],
+												"path" to "config.json",
+											),
+										),
+										"secretName" to creds["image", "name"],
+									),
+								),
+							),
+						),
+					),
+					"restartPolicy" to "Never",
+				),
+			))),
+		)),
+		"log" to call(UtilLog, UtilLogParams(
+			source = As<Any?>(obj(
+				"resources" to arr(
+					obj(
+						"name" to pod_,
+						"namespace" to ctx["namespace"],
+					),
+				),
+			)),
+		)),
+		"read" to call(KubeRead.of(::PodRef), KubeReadParamsOf<Pod>(
+			value = As<Pod>(pod(obj(
+				"metadata" to obj(
+					"name" to pod_,
+					"namespace" to ctx["namespace"],
+				),
+			))),
+		)),
+		"wait" to BuiltinConditionalWait.with(obj(
+			If(read.returns().value.status.ref.isSet()) to obj(
+				"\$params" to obj(
+					"continue" to eq(read.returns().value.status.phase, "Succeeded"),
+				),
+			),
+		)),
+	),
+)

@@ -152,6 +152,6 @@ func TestWorkloadCompilerPackageSetIsDeliberate(t *testing.T) {
 		names = append(names, p.GetName())
 	}
 	require.ElementsMatch(t, []string{
-		"helm", "addon", "crate", "base64", "cue", "util", "kube", "velaconfig",
+		"helm", "addon", "crate", "base64", "cue", "util", "kube", "velaconfig", "k8s",
 	}, names, "the workload package set changed: these templates may not write or reach the network")
 }

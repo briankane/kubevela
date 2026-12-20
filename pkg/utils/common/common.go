@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"io"
 	"net/http"
 	neturl "net/url"
@@ -103,6 +104,7 @@ func init() {
 	_ = gatewayv1beta1.AddToScheme(Scheme)
 	_ = workflowv1alpha1.AddToScheme(Scheme)
 	_ = cuexv1alpha1.AddToScheme(Scheme)
+	_ = defv2alpha1.AddToScheme(Scheme)
 	// +kubebuilder:scaffold:scheme
 }
 

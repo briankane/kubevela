@@ -1,0 +1,41 @@
+"""deploy, generated from its CUE by structured.GenerateSDK."""
+from vela_definitions.core import boolean, fmt, integer, list_of, string
+from vela_definitions.define import (If, Let, call, context, decl, eq, local, param_refs, workflow_step_schema)
+from vela_definitions.roles import define_workflow_step
+from vela_definitions.providers import BuiltinSuspend, BuiltinSuspendParams, MulticlusterDeploy, MulticlusterDeployParams
+
+p = param_refs()
+ctx = context()
+deliveryStep = local("DeliveryStep")
+
+print(define_workflow_step(
+	"deploy",
+	imports=["vela/builtin", "vela/multicluster"],
+	helpers={
+		# A step delivering the Application's own components.
+		Let("DeliveryStep"): workflow_step_schema.with_({
+			"category": "Application Delivery",
+			"scope": "Application",
+		}),
+	},
+	with_=[deliveryStep],
+	description="A powerful and unified deploy step for components multi-cluster delivery with policies.",
+	params=decl({
+		"auto": boolean().describe("If set to false, the workflow will suspend automatically before this step, default to be true.").default(True),
+		"policies": list_of(string()).describe("Declare the policies that used for this deployment. If not specified, the components will be deployed to the hub cluster.").default([]),
+		"parallelism": integer().describe("Maximum number of concurrent delivered components.").default(5),
+		"ignoreTerraformComponent": boolean().describe("If set false, this step will apply the components with the terraform workload.").default(True),
+	}),
+	run={
+		If(eq(p.auto, False)): {
+			"suspend": call(BuiltinSuspend, BuiltinSuspendParams(
+				message=fmt("Waiting approval to the deploy step \"{}\"", ctx.stepName),
+			)),
+		},
+		"deploy": call(MulticlusterDeploy, MulticlusterDeployParams(
+			policies=p.policies,
+			parallelism=p.parallelism,
+			ignoreTerraformComponent=p.ignoreTerraformComponent,
+		)),
+	},
+))

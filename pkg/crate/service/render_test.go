@@ -554,3 +554,26 @@ func TestRenderApplicationStampsItsOwnPublishVersion(t *testing.T) {
 		})
 	}
 }
+
+// A package's server installs beside its Package, so the render writes the
+// Package's endpoint from the namespace the Service lands in.
+func TestRenderApplication_PackageEndpointNamesTheServiceNamespace(t *testing.T) {
+	parsed := fixtureCrate()
+	pkg := auxObject("Package", "hello")
+	pkg["metadata"].(map[string]interface{})["annotations"] = map[string]interface{}{crate.AnnotationPackageServer: "hello:9000"}
+	pkg["spec"] = map[string]interface{}{"provider": map[string]interface{}{"protocol": "http", "endpoint": "http://hello:9000"}}
+	parsed.Auxiliary = append(parsed.Auxiliary, pkg)
+
+	app, err := RenderApplication(parsed, "team-a", nil)
+	require.NoError(t, err)
+	var endpoint interface{}
+	for _, c := range components(t, app) {
+		for _, o := range c["properties"].(map[string]interface{})["objects"].([]interface{}) {
+			if o.(map[string]interface{})["kind"] == "Package" {
+				endpoint = o.(map[string]interface{})["spec"].(map[string]interface{})["provider"].(map[string]interface{})["endpoint"]
+			}
+		}
+	}
+	require.Equal(t, "http://hello.team-a.svc:9000", endpoint)
+	require.Equal(t, "http://hello:9000", pkg["spec"].(map[string]interface{})["provider"].(map[string]interface{})["endpoint"], "the parsed crate is left as it was")
+}

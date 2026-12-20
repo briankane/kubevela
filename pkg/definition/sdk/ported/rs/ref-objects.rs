@@ -1,0 +1,74 @@
+// ref-objects, generated from its CUE by structured.GenerateSDK.
+use vela_definitions::*;
+
+/// ref_objects publishes ref-objects.
+pub fn ref_objects() -> String {
+	let k8sObject = def("K8sObject");
+	let objects = local("Objects");
+	let deployment = local("deployment");
+	let observed = local("observed");
+	let out = local("out");
+	let ready = local("ready");
+	let replicas = local("replicas");
+	let updated = local("updated");
+	ComponentDefinition {
+		name: "ref-objects",
+		helpers: Some(obj! {
+			// Objects is a component whose objects are given as properties: the first is
+			// the output and the rest are outputs, numbered from one. Each definition gives
+			// the objects param its type.
+			Let("Objects") => component_schema().with(obj! {
+				"params" => obj! {
+					"objects" => obj! {},
+				},
+				"workload" => obj! {
+					"type" => "autodetects.core.oam.dev",
+					"resource" => open(obj! {
+						If(p("objects").is_set()) => obj! {
+							If(gt(len(p("objects")), 0)) => obj! {
+								..at(p("objects"), 0),
+							},
+						},
+					}),
+				},
+				"outputs" => obj! {
+					..only_if(p("objects").is_set(), obj_for_kv(p("objects"), |key_, object| only_if(gt(key_.clone(), 0), obj! {
+							key(fmt!("objects-{}", key_.clone())) => obj! {
+								"resource" => object.clone(),
+							},
+						}))),
+				},
+			}),
+			k8sObject => open(obj! {
+				optional("resource") => marked(string_type()).usage("The resource type for the Kubernetes objects"),
+				optional("group") => marked(string_type()).usage("The group name for the Kubernetes objects"),
+				optional("name") => marked(string_type()).usage("If specified, fetch the Kubernetes objects with the name, exclusive to labelSelector"),
+				optional("namespace") => marked(string_type()).usage("If specified, fetch the Kubernetes objects from the namespace. Otherwise, fetch from the application's namespace."),
+				optional("cluster") => marked(string_type()).usage("If specified, fetch the Kubernetes objects from the cluster. Otherwise, fetch from the local cluster."),
+				optional("labelSelector") => marked(map_type(string_type())).usage("If specified, fetch the Kubernetes objects according to the label selector, exclusive to name"),
+			}),
+		}.into_value()),
+		with: vec![objects.clone().into_value()],
+		description: "Ref-objects allow users to specify ref objects to use. Notice that this component type have special handle logic.".into(),
+		labels: obj! {
+			"ui-hidden" => "true",
+		}.into(),
+		params: decl(obj! {
+			"objects" => param_of(list_type(k8sObject.clone())).describe("If specified, application will fetch native Kubernetes objects according to the object description").optional(),
+			"urls" => t::list(t::string()).describe("If specified, the objects in the urls will be loaded.").optional(),
+		}).into(),
+		// A Deployment reports its replicas; anything else is healthy as it stands.
+		status: obj! {
+			Let("out") => ctx().get("output"),
+			Let("deployment") => and(eq(out.get("apiVersion"), "apps/v1"), eq(out.get("kind"), "Deployment")),
+			Let("ready") => or_else(out.get(["status", "readyReplicas"]), 0),
+			Let("updated") => or_else(out.get(["status", "updatedReplicas"]), 0),
+			Let("replicas") => or_else(out.get(["status", "replicas"]), 0),
+			Let("observed") => or_else(out.get(["status", "observedGeneration"]), 0),
+			"healthy" => first_of!(only_if(deployment.clone(), and(and(and(eq(out.get(["spec", "replicas"]), ready.clone()), eq(out.get(["spec", "replicas"]), updated.clone())), eq(out.get(["spec", "replicas"]), replicas.clone())), ge(observed.clone(), out.get(["metadata", "generation"])))), true),
+			"message" => first_of!(only_if(deployment.clone(), fmt!("Ready:{}/{}", ready.clone(), out.get(["spec", "replicas"]))), ""),
+		}.into(),
+		..Default::default()
+	}
+	.publish()
+}

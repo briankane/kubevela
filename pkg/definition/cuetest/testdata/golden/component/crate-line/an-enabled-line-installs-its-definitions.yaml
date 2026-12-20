@@ -1,0 +1,35 @@
+calls: {}
+output:
+  apiVersion: v1
+  data:
+    deprecated: "false"
+    enabled: "true"
+  kind: ConfigMap
+  metadata:
+    annotations: {}
+    labels:
+      app.oam.dev/appRevision: test-app-v1
+      app.oam.dev/component: test-component
+      app.oam.dev/name: test-app
+      app.oam.dev/namespace: default
+      app.oam.dev/resourceType: WORKLOAD
+      workload.oam.dev/type: crate-line
+    name: crate-acme-web-v2-line
+    namespace: default
+outputs:
+  object-0:
+    apiVersion: definition.oam.dev/v2alpha1
+    kind: Definition
+    metadata:
+      annotations: {}
+      labels:
+        app.oam.dev/appRevision: test-app-v1
+        app.oam.dev/component: test-component
+        app.oam.dev/name: test-app
+        app.oam.dev/namespace: default
+        app.oam.dev/resourceType: TRAIT
+        trait.oam.dev/resource: object-0
+        trait.oam.dev/type: AuxiliaryWorkload
+      name: acme-web-v2-web-service
+      namespace: default
+traits: {}

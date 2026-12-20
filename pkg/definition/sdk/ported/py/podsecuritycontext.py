@@ -1,0 +1,55 @@
+"""podsecuritycontext, generated from its CUE by structured.GenerateSDK."""
+from vela_definitions.core import boolean, integer
+from vela_definitions.define import (Let, context, decl, def_, enum_type, key, list_type, local, marked, obj_for_kv,
+                                     only_if, optional, param_of, param_refs, spread, string_type, trait_schema)
+from vela_definitions.roles import define_trait
+
+p = param_refs()
+ctx = context()
+securityProfile = def_("SecurityProfile")
+podTrait = local("PodTrait")
+params = local("params")
+
+print(define_trait(
+	"podsecuritycontext",
+	helpers={
+		# A trait patching the pod template of the common pod-owning workloads, which
+		# restarts their pods.
+		Let("PodTrait"): trait_schema.with_({
+			"podDisruptive": True,
+			"appliesTo": list_type(string_type).default([
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			]),
+		}),
+		securityProfile: {
+			"type": enum_type("RuntimeDefault", "Unconfined", "Localhost"),
+			optional("localhostProfile"): marked(string_type).comment("+usage:  localhostProfile is required when type is 'Localhost'"),
+		},
+	},
+	with_=[podTrait],
+	description="Adds security context to the pod spec in path 'spec.template.spec.securityContext'.",
+	params=decl({
+		"appArmorProfile": param_of(securityProfile).describe("Specify the AppArmor profile for the pod").optional(),
+		"fsGroup": integer().optional(),
+		"runAsGroup": integer().optional(),
+		"runAsUser": integer().describe("Specify the UID to run the entrypoint of the container process").optional(),
+		"runAsNonRoot": boolean().describe("Specify if the container runs as a non-root user").default(True),
+		"seccompProfile": param_of(securityProfile).describe("Specify the seccomp profile for the pod").optional(),
+	}),
+	patch={
+		"spec": {
+			"template": {
+				"spec": {
+					"securityContext": {
+						**spread(obj_for_kv(params, lambda key_, param: only_if(param.value.is_set(), {
+								key(key_): param.value,
+							}))),
+					},
+				},
+			},
+		},
+	},
+))

@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strings"
 
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"github.com/kubevela/pkg/util/singleton"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -149,7 +150,30 @@ func (r *rendererImpl) RenderCrate(ctx context.Context, req api.CrateRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	return &api.CrateResult{Application: app}, nil
+	return &api.CrateResult{Application: app, Bootstrap: Bootstrap(parsed, req.Namespace)}, nil
+}
+
+// Bootstrap returns the crate's bootstrap members as they install: in the
+// definitions' namespace, labelled with the crate. They install beside the
+// crate's Application, ahead of it, because it renders with them.
+func Bootstrap(parsed *crate.Crate, definitionNamespace string) []map[string]interface{} {
+	if definitionNamespace == "" {
+		definitionNamespace = types.DefaultKubeVelaNS
+	}
+	out := make([]map[string]interface{}, 0, len(parsed.Bootstrap))
+	for _, obj := range parsed.Bootstrap {
+		o := deepCopyMap(obj)
+		meta, _ := o["metadata"].(map[string]interface{})
+		meta["namespace"] = definitionNamespace
+		labels, _ := meta["labels"].(map[string]interface{})
+		if labels == nil {
+			labels = map[string]interface{}{}
+			meta["labels"] = labels
+		}
+		labels[types.LabelDefinitionCrate] = parsed.Name
+		out = append(out, o)
+	}
+	return out
 }
 
 // RenderInstall decides parsed for the installer's inputs, checks the
@@ -259,6 +283,11 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 		comps = append(comps, auxTier(crateDep, toObjects(parsed.Auxiliary, definitionNamespace), "", parsed.KStatus))
 	}
 
+	if parsed.InstallMember != nil {
+		comps = append(comps, installComponent(parsed, crateDep))
+	}
+
+	var sources []interface{}
 	for _, apiVersion := range enabledLines(parsed) {
 		line := parsed.Lines[apiVersion]
 
@@ -282,13 +311,95 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 			}
 			defs = append(defs, stamped)
 		}
-		comps = append(comps, objectsTier(fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion), defs, dep))
+		tier := fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
+		if line.ConditionSource == "" {
+			comps = append(comps, objectsTier(tier, defs, dep))
+			continue
+		}
+		c, srcs := conditionalTier(tier, parsed.Name, apiVersion, definitionNamespace, line.ConditionSource, defs, dep)
+		comps = append(comps, c)
+		sources = append(sources, srcs...)
 	}
 
-	return ownedApplication(parsed, records, map[string]interface{}{
+	spec := map[string]interface{}{
 		"components": comps,
 		"policies":   []interface{}{crateStateKeepPolicy()},
-	})
+	}
+	if len(sources) > 0 {
+		spec["sources"] = sources
+	}
+	app, err := ownedApplication(parsed, records, spec)
+	if err != nil || len(sources) == 0 {
+		return app, err
+	}
+	return withSources(app, sources), nil
+}
+
+// installComponent is the component of the crate's install member, after
+// dependsOn when set. It takes the crate's parameters as Decide settled them;
+// a crate never decided takes its definition's defaults.
+func installComponent(parsed *crate.Crate, dependsOn string) map[string]interface{} {
+	values := map[string]interface{}{}
+	for k, v := range parsed.ParameterValues {
+		values[k] = v
+	}
+	c := map[string]interface{}{
+		"name":       parsed.Name + "-install",
+		"type":       parsed.InstallMember.Definition,
+		"properties": values,
+	}
+	if dependsOn != "" {
+		c["dependsOn"] = []interface{}{dependsOn}
+	}
+	return c
+}
+
+// withSources opts the owned Application app in to the expressions that read
+// its sources, when it has any.
+func withSources(app map[string]interface{}, sources []interface{}) map[string]interface{} {
+	if len(sources) == 0 {
+		return app
+	}
+	app["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})[oam.AnnotationCelExpressions] = "true"
+	return app
+}
+
+// crateLineType is the shipped component installing a line's definitions
+// while its condition holds, and keeping them, deprecated, once it stops.
+const crateLineType = "crate-line"
+
+// crateLineInstalledType is the shipped source reporting whether a line's
+// definitions are installed.
+const crateLineInstalledType = "crate-line-installed"
+
+// conditionalTier is a conditional line's definitions tier and the sources it
+// reads: the line's condition, and whether its definitions are already
+// installed in namespace. Both refresh live, so a change re-renders the tier.
+func conditionalTier(name, crateName, apiVersion, namespace, condition string, defs []interface{}, dependsOn string) (map[string]interface{}, []interface{}) {
+	// A binding is read as source.<name>, so its name is an identifier.
+	enabled, installed := apiVersion+"_enabled", apiVersion+"_installed"
+	c := map[string]interface{}{
+		"name": name,
+		"type": crateLineType,
+		"properties": map[string]interface{}{
+			"crate":      crateName,
+			"apiVersion": apiVersion,
+			"enabled":    "$(source." + enabled + ".enabled)",
+			"installed":  "$(source." + installed + ".installed)",
+			"objects":    defs,
+		},
+	}
+	if dependsOn != "" {
+		c["dependsOn"] = []interface{}{dependsOn}
+	}
+	sources := []interface{}{
+		map[string]interface{}{"name": enabled, "type": condition, "autoUpdate": true},
+		map[string]interface{}{
+			"name": installed, "type": crateLineInstalledType, "autoUpdate": true,
+			"properties": map[string]interface{}{"crate": crateName, "apiVersion": apiVersion, "namespace": namespace},
+		},
+	}
+	return c, sources
 }
 
 // ownedApplication is the crate's owned Application around spec. Its
@@ -509,6 +620,13 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 	hubStage := crateStage("", "hub", oam.PlacementHub, crateHub, nil)
 	runtimeStage := crateStage("", "runtime", oam.PlacementRuntime, crateRuntime, []string{hubStage.Step})
 	stages := []placement.Stage{hubStage, runtimeStage}
+	// The install component renders runtime objects, after the crate's own.
+	if parsed.InstallMember != nil {
+		c := installComponent(parsed, "")
+		comps = append(comps, c)
+		stages = append(stages, crateStage("", "install", oam.PlacementRuntime, c["name"].(string), []string{hubStage.Step, runtimeStage.Step}))
+	}
+	var sources []interface{}
 
 	for _, apiVersion := range enabledLines(parsed) {
 		line := parsed.Lines[apiVersion]
@@ -538,7 +656,13 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 				defs = append(defs, stamped)
 			}
 			defName = fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
-			comps = append(comps, objectsTier(defName, defs, ""))
+			if line.ConditionSource == "" {
+				comps = append(comps, objectsTier(defName, defs, ""))
+			} else {
+				c, srcs := conditionalTier(defName, parsed.Name, apiVersion, namespace, line.ConditionSource, defs, "")
+				comps = append(comps, c)
+				sources = append(sources, srcs...)
+			}
 		}
 		lineHubStage := crateStage(apiVersion, "hub", oam.PlacementHub, lineHub, []string{hubStage.Step})
 		lineRuntimeStage := crateStage(apiVersion, "runtime", oam.PlacementRuntime, lineRuntime,
@@ -548,11 +672,16 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 		stages = append(stages, lineHubStage, lineRuntimeStage, defsStage)
 	}
 
+	var nsPolicies []interface{}
+	if placesElsewhere(place) {
+		comps, stages, nsPolicies = withNamespaces(parsed.Name, comps, stages)
+	}
 	extraPolicies, steps := placement.Assemble(stages, place, crateTopologies)
 	policies := []interface{}{crateStateKeepPolicy()}
 	for _, p := range extraPolicies {
 		policies = append(policies, p)
 	}
+	policies = append(policies, nsPolicies...)
 	stepList := make([]interface{}, len(steps))
 	for i, step := range steps {
 		stepList[i] = step
@@ -565,7 +694,105 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 			"steps": stepList,
 		},
 	}
-	return ownedApplication(parsed, records, spec)
+	if len(sources) > 0 {
+		spec["sources"] = sources
+	}
+	app, err := ownedApplication(parsed, records, spec)
+	if err != nil {
+		return nil, err
+	}
+	return withSources(app, sources), nil
+}
+
+// placesElsewhere reports whether place can put runtime objects on a cluster
+// other than the hub.
+func placesElsewhere(place *v1alpha1.Placement) bool {
+	if place == nil {
+		return false
+	}
+	if len(place.ClusterLabelSelector) > 0 {
+		return true
+	}
+	for _, c := range place.Clusters {
+		if c != pkgmulticluster.Local {
+			return true
+		}
+	}
+	return false
+}
+
+// withNamespaces adds a runtime stage creating the namespaces the runtime
+// objects go to, which a topology does not create on its clusters, and makes
+// every other runtime stage wait on it. A namespace already there is taken
+// over or shared rather than refused, and none is deleted with the crate:
+// other things may live in it.
+func withNamespaces(crateName string, comps []interface{}, stages []placement.Stage) ([]interface{}, []placement.Stage, []interface{}) {
+	runtime := map[string]bool{}
+	for _, st := range stages {
+		if st.Class != oam.PlacementHub {
+			for _, c := range st.Components {
+				runtime[c] = true
+			}
+		}
+	}
+	names := map[string]bool{}
+	shipped := map[string]bool{}
+	for _, c := range comps {
+		comp := c.(map[string]interface{})
+		if !runtime[comp["name"].(string)] {
+			continue
+		}
+		// A typed component, the install one, renders its objects later; only
+		// the objects a tier lists are known here.
+		objects, _ := comp["properties"].(map[string]interface{})["objects"].([]interface{})
+		for _, o := range objects {
+			obj := o.(map[string]interface{})
+			meta, _ := obj["metadata"].(map[string]interface{})
+			if obj["kind"] == "Namespace" {
+				name, _ := meta["name"].(string)
+				shipped[name] = true
+				continue
+			}
+			if ns, _ := meta["namespace"].(string); ns != "" {
+				names[ns] = true
+			}
+		}
+	}
+	var list []string
+	for ns := range names {
+		if !shipped[ns] {
+			list = append(list, ns)
+		}
+	}
+	if len(list) == 0 {
+		return comps, stages, nil
+	}
+	sort.Strings(list)
+	objects := make([]interface{}, len(list))
+	for i, ns := range list {
+		objects[i] = map[string]interface{}{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]interface{}{"name": ns}}
+	}
+	tier := crateName + "-namespaces"
+	nsStage := crateStage("", "namespaces", oam.PlacementRuntime, tier, nil)
+	for i := range stages {
+		if stages[i].Class != oam.PlacementHub {
+			stages[i].After = append(append([]string{}, stages[i].After...), nsStage.Step)
+		}
+	}
+	comps = append([]interface{}{objectsTier(tier, objects, "")}, comps...)
+	stages = append([]placement.Stage{nsStage}, stages...)
+	selector := func() map[string]interface{} {
+		return map[string]interface{}{"componentNames": []interface{}{tier}}
+	}
+	policies := []interface{}{
+		map[string]interface{}{"name": "crate-namespaces-take-over", "type": "take-over",
+			"properties": map[string]interface{}{"rules": []interface{}{map[string]interface{}{"selector": selector()}}}},
+		map[string]interface{}{"name": "crate-namespaces-shared", "type": v1alpha1.SharedResourcePolicyType,
+			"properties": map[string]interface{}{"rules": []interface{}{map[string]interface{}{"selector": selector()}}}},
+		map[string]interface{}{"name": "crate-namespaces-kept", "type": v1alpha1.GarbageCollectPolicyType,
+			"properties": map[string]interface{}{"rules": []interface{}{map[string]interface{}{"selector": selector(), "strategy": "never"}}}},
+	}
+	return comps, stages, policies
 }
 
 // crateStateKeepPolicyName names the apply-once policy every owned
@@ -628,6 +855,7 @@ func toObjects(aux []map[string]interface{}, namespace string) []interface{} {
 		if ns, _ := meta["namespace"].(string); ns == "" {
 			meta["namespace"] = namespace
 		}
+		serverEndpoint(o)
 		out = append(out, o)
 	}
 	return out
@@ -668,6 +896,29 @@ func holds(objects []interface{}, ref crate.ObjectRef) bool {
 		}
 	}
 	return false
+}
+
+// serverEndpoint writes the endpoint of a Package whose functions a crate's
+// server answers: the server's Service installs beside the Package, and the
+// controller calls it from another namespace, so the endpoint names the
+// Package's own.
+func serverEndpoint(o map[string]interface{}) {
+	if o["kind"] != "Package" {
+		return
+	}
+	meta, _ := o["metadata"].(map[string]interface{})
+	annotations, _ := meta["annotations"].(map[string]interface{})
+	server, _ := annotations[crate.AnnotationPackageServer].(string)
+	name, port, ok := strings.Cut(server, ":")
+	if !ok {
+		return
+	}
+	spec, _ := o["spec"].(map[string]interface{})
+	provider, _ := spec["provider"].(map[string]interface{})
+	if provider == nil {
+		return
+	}
+	provider["endpoint"] = fmt.Sprintf("http://%s.%s.svc:%s", name, meta["namespace"], port)
 }
 
 // objectsTier wraps objects in a k8s-objects component, healthy once applied.

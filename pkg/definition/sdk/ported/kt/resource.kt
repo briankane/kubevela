@@ -1,0 +1,139 @@
+// resource, generated from its CUE by structured.GenerateSDK.
+package ported
+
+import io.kubevela.definitions.*
+
+private val quantity = def("Quantity")
+private val podTrait = local("PodTrait")
+private val both = local("both")
+private val c = local("c")
+private val content = local("content")
+private val lim = local("lim")
+private val m = local("m")
+private val one = local("one")
+private val onlyOne = local("onlyOne")
+private val req = local("req")
+
+/** resource publishes resource. */
+fun resource(): String = defineTrait(
+	name = "resource",
+	helpers = obj(
+		// A trait patching the pod template of the common pod-owning workloads, which
+		// restarts their pods.
+		Let("PodTrait") to traitSchema.with(obj(
+			"podDisruptive" to true,
+			"appliesTo" to listType(stringType).default(arr(
+				"deployments.apps",
+				"statefulsets.apps",
+				"daemonsets.apps",
+				"jobs.batch",
+			)),
+		)),
+		quantity to anyType.matches("^([1-9][0-9]{0,63})(E|P|T|G|M|K|Ei|Pi|Ti|Gi|Mi|Ki)\$"),
+	),
+	with = listOf(podTrait),
+	more = obj(
+		Let("c") to p("cpu"),
+		Let("m") to p("memory"),
+		Let("req") to p("requests"),
+		Let("lim") to p("limits"),
+		Let("both") to obj(
+			"resources" to obj(
+				If(and(and(and(c.isSet(), m.isSet()), req.isUnset()), lim.isUnset())) to obj(
+					"requests" to marked(obj(
+						"cpu" to c,
+						"memory" to m,
+					)).patchStrategy("retainKeys"),
+					"limits" to marked(obj(
+						"cpu" to c,
+						"memory" to m,
+					)).patchStrategy("retainKeys"),
+				),
+				If(req.isSet()) to obj(
+					"requests" to marked(obj(
+						"cpu" to req["cpu"],
+						"memory" to req["memory"],
+					)).patchStrategy("retainKeys"),
+				),
+				If(lim.isSet()) to obj(
+					"limits" to marked(obj(
+						"cpu" to lim["cpu"],
+						"memory" to lim["memory"],
+					)).patchStrategy("retainKeys"),
+				),
+			),
+		),
+		// cpu or memory alone sets only itself, leaving whatever the workload asks of
+		// the other. It is a patch of its own because CUE carries a field's
+		// patch-strategy comment from every branch that declares it, taken or not,
+		// and retainKeys would drop the other.
+		Let("onlyOne") to and(and(ne(c.isSet(), m.isSet()), req.isUnset()), lim.isUnset()),
+		// retainKeys on a scalar replaces it in place, where a plain patch would conflict.
+		Let("one") to obj(
+			If(c.isSet()) to obj(
+				"cpu" to marked(c).patchStrategy("retainKeys"),
+			),
+			If(m.isSet()) to obj(
+				"memory" to marked(m).patchStrategy("retainKeys"),
+			),
+		),
+		Let("content") to firstOf(onlyIf(onlyOne, obj(
+			"resources" to obj(
+				"requests" to one,
+				"limits" to one,
+			),
+		)), onlyIf(not(onlyOne), both)),
+	),
+	description = "Add resource requests and limits on K8s pod for your workload which follows the pod spec in path 'spec.template.'",
+	// cpu and memory are optional, so their defaults sit in their types: a default
+	// would set them, and either one set alone patches only itself.
+	params = decl(obj(
+		"cpu" to paramOf(oneOf(numberType, stringType).default(1)).describe("Specify the amount of cpu for requests and limits; set alone, memory is left as the workload sets it").optional(),
+		"memory" to paramOf(oneOf(quantity).default("2048Mi")).describe("Specify the amount of memory for requests and limits; set alone, cpu is left as the workload sets it").optional(),
+		"requests" to paramOf(obj(
+			"cpu" to marked(oneOf(numberType, stringType).default(1)).usage("Specify the amount of cpu for requests"),
+			"memory" to marked(oneOf(quantity).default("2048Mi")).usage("Specify the amount of memory for requests"),
+		)).describe("Specify the resources in requests").optional(),
+		"limits" to paramOf(obj(
+			"cpu" to marked(oneOf(numberType, stringType).default(1)).usage("Specify the amount of cpu for limits"),
+			"memory" to marked(oneOf(quantity).default("2048Mi")).usage("Specify the amount of memory for limits"),
+		)).describe("Specify the resources in limits").optional(),
+	)),
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+		"jobs.batch",
+		"cronjobs.batch",
+	),
+	patch = obj(
+		If(ctx["output", "spec"].isSet()) to obj(
+			If(ctx["output", "spec", "template"].isSet()) to obj(
+				"spec" to obj(
+					"template" to obj(
+						"spec" to obj(
+							"containers" to marked(arr(
+								content,
+							)).patchKey("name"),
+						),
+					),
+				),
+			),
+			If(ctx["output", "spec", "jobTemplate"].isSet()) to obj(
+				"spec" to obj(
+					"jobTemplate" to obj(
+						"spec" to obj(
+							"template" to obj(
+								"spec" to obj(
+									"containers" to marked(arr(
+										content,
+									)).patchKey("name"),
+								),
+							),
+						),
+					),
+				),
+			),
+		),
+	),
+)

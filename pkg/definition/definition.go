@@ -50,6 +50,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	velacue "github.com/oam-dev/kubevela/pkg/cue"
 	"github.com/oam-dev/kubevela/pkg/definition/cachekey"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/utils"
@@ -510,7 +511,13 @@ func ValidDefinitionTypes() []string {
 
 // FromCUEString converts cue string into Definition
 func (def *Definition) FromCUEString(cueString string, _ *rest.Config) error {
-	// cuectx := cuecontext.New()
+	converted, ok, err := synthesize(cueString)
+	if ok {
+		if err != nil {
+			return err
+		}
+		cueString = converted
+	}
 	f, err := parser.ParseFile("-", cueString, parser.ParseComments)
 	if err != nil {
 		return err
@@ -579,6 +586,24 @@ func (def *Definition) FromCUEString(cueString string, _ *rest.Config) error {
 		return def.FromCUE(&inst, imp+"\n"+templateString)
 	}
 	return def.FromCUE(&inst, templateString)
+}
+
+// synthesize reads a vela/definition file as data and writes the stored form,
+// through the converter for roles the synthesizer does not write yet.
+func synthesize(src string) (string, bool, error) {
+	d, ok, err := structured.Read(src, compileDefinition)
+	if errors.Is(err, structured.ErrNotSynthesized) {
+		return structured.Convert(src, compileDefinition)
+	}
+	if !ok || err != nil {
+		return "", ok, err
+	}
+	out, err := structured.Synthesize(d)
+	return out, true, err
+}
+
+func compileDefinition(src string) (cue.Value, error) {
+	return providers.DefaultCompiler.Get().CompileStringWithOptions(context.Background(), src, cuex.DisableResolveProviderFunctions{})
 }
 
 // SearchDefinition search the Definition in k8s by traversing all possible results across types or namespaces

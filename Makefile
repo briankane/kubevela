@@ -37,6 +37,10 @@ test-definitions: envtest
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" ./bin/vela def test vela-templates/definitions/internal --check-pending
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" VELA_SHIPPED_DEFINITION_TESTS=1 go test ./pkg/definition/cuetest/ -run 'TestShippedDefinitionsAreTested|TestShippedParametersAreCovered|TestShippedDefinitionsMatchTheirGoldenRenders|TestShippedPatchStrategiesAgree'
 
+## test-definition-corpus: Take every legacy definition here, and generated ones, through each SDK and check they publish as they render
+test-definition-corpus: envtest
+	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" VELA_DEFINITION_CORPUS_TESTS=1 go test -timeout 90m ./pkg/definition/structured/ -run 'TestCorpusPublishesAsBefore|TestGeneratedPublishAsBefore'
+
 ## update-definition-goldens: Rewrite the shipped definitions' golden renders after an intended change; note it for the release
 update-definition-goldens: envtest
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" VELA_SHIPPED_DEFINITION_TESTS=1 UPDATE_GOLDEN=1 go test ./pkg/definition/cuetest/ -run TestShippedDefinitionsMatchTheirGoldenRenders

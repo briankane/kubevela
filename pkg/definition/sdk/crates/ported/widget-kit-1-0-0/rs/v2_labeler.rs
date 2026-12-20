@@ -1,0 +1,25 @@
+// labeler, decompiled by structured.DecompileCrate.
+use vela_definitions::*;
+
+/// v2_labeler publishes labeler.
+pub fn v2_labeler() -> String {
+	TraitDefinition {
+		name: "labeler",
+		description: "widget-kit v2 labeler: tier label plus a line label.".into(),
+		params: decl(obj! {
+			"tier" => param_of(one_of!("silver", string_type())).default("silver"),
+		}).into(),
+		pod_disruptive: false.into(),
+		patch: obj! {
+			"metadata" => obj! {
+				"labels" => obj! {
+					"kit.example.com/tier" => p("tier"),
+					"kit.example.com/line" => "v2",
+					"kit.example.com/labeled-by" => "widget-kit-v2-labeler",
+				},
+			},
+		}.into(),
+		..Default::default()
+	}
+	.publish()
+}

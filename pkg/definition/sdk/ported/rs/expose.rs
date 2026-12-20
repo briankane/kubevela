@@ -1,0 +1,94 @@
+// expose, generated from its CUE by structured.GenerateSDK.
+use vela_definitions::*;
+
+/// expose publishes expose.
+pub fn expose() -> String {
+	let name = hidden("name");
+	let ip = local("ip");
+	let svc = local("svc");
+	TraitDefinition {
+		name: "expose",
+		description: "Expose port to enable web traffic for your component.".into(),
+		params: decl(obj! {
+			"port" => t::list(t::int()).describe("Deprecated, the old way to specify the exposion ports").optional(),
+			"ports" => param_of(list_type(obj! {
+			"port" => marked(int_type()).usage("Number of port to expose on the pod's IP address"),
+			optional("name") => marked(string_type()).usage("Name of the port"),
+			"protocol" => marked(one_of!("UDP", "SCTP").default("TCP")).usage("Protocol for port. Must be UDP, TCP, or SCTP"),
+			optional("nodePort") => marked(int_type()).usage("exposed node port. Only Valid when exposeType is NodePort"),
+		})).describe("Specify portsyou want customer traffic sent to").optional(),
+			"annotations" => param_of(map_type(string_type())).describe("Specify the annotations of the exposed service"),
+			"matchLabels" => param_of(map_type(string_type())).optional(),
+			"type" => t::one_of(&["ClusterIP", "NodePort", "LoadBalancer", "ExternalName"]).describe("Specify what kind of Service you want. options: \"ClusterIP\",\"NodePort\",\"LoadBalancer\",\"ExternalName\"").default("ClusterIP"),
+		}).into(),
+		outputs: obj! {
+			"service" => obj! {
+				"resource" => service(obj! {
+					"metadata" => obj! {
+						"name" => ctx().get("name"),
+						"annotations" => p("annotations"),
+					},
+					"spec" => obj! {
+						If(p("matchLabels").is_unset()) => obj! {
+							"selector" => obj! {
+								LABEL_APP_COMPONENT => ctx().get("name"),
+							},
+						},
+						If(p("matchLabels").is_set()) => obj! {
+							"selector" => p("matchLabels"),
+						},
+						If(p("port").is_set()) => obj! {
+							If(p("ports").is_unset()) => obj! {
+								"ports" => list_for(p("port"), |port| obj! {
+										"name" => add("port-", strconv::format_int(port.clone(), 10)),
+										"port" => port.clone(),
+										"targetPort" => port.clone(),
+									}),
+							},
+						},
+						If(p("ports").is_set()) => obj! {
+							"ports" => list_for(p("ports"), |port| obj! {
+									"port" => port.get("port"),
+									"targetPort" => port.get("port"),
+									If(port.get("name").is_set()) => obj! {
+										"name" => port.get("name"),
+									},
+									If(port.get("name").is_unset()) => obj! {
+										name => add("port-", strconv::format_int(port.get("port"), 10)),
+										"name" => string_type().default(name.clone()),
+										If(ne(port.get("protocol"), "TCP")) => obj! {
+											"name" => add(add(name.clone(), "-"), strings::to_lower(port.get("protocol"))),
+										},
+									},
+									If(port.get("nodePort").is_set()) => obj! {
+										If(eq(p("type"), "NodePort")) => obj! {
+											"nodePort" => port.get("nodePort"),
+										},
+									},
+									If(port.get("protocol").is_set()) => obj! {
+										"protocol" => port.get("protocol"),
+									},
+								}),
+						},
+						"type" => p("type"),
+					},
+				}),
+			},
+		}.into(),
+		status: obj! {
+			Let("svc") => ctx().get(["outputs", "service"]),
+			Let("ip") => or_else(field!(at(svc.get(["status", "loadBalancer", "ingress"]), 0), "ip"), ""),
+			"healthy" => or(ne(svc.get(["spec", "type"]), "LoadBalancer"), ne(ip.clone(), "")),
+			"message" => first_of!(only_if(eq(svc.get(["spec", "type"]), "ClusterIP"), fmt!("ClusterIP: {}", svc.get(["spec", "clusterIP"]))), only_if(and(eq(svc.get(["spec", "type"]), "LoadBalancer"), ne(ip.clone(), "")), fmt!("ExternalIP: {}", ip.clone())), only_if(eq(svc.get(["spec", "type"]), "LoadBalancer"), "ExternalIP: Pending"), ""),
+		}.into(),
+		pod_disruptive: false.into(),
+		stage: "PostDispatch".into(),
+		applies_to: arr![
+			"deployments.apps",
+			"statefulsets.apps",
+			"daemonsets.apps",
+		].into(),
+		..Default::default()
+	}
+	.publish()
+}

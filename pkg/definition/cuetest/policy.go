@@ -40,16 +40,28 @@ type Artifact struct {
 	Traits map[string]map[string]map[string]any `json:"traits,omitempty"`
 }
 
-// declaresOutput reports whether a template declares a top-level output.
+// declaresOutput reports whether a template declares a top-level output,
+// unconditionally or under a comprehension.
 func declaresOutput(template string) bool {
 	f, err := parser.ParseFile("template", template)
 	if err != nil {
 		// Left for the render to report.
 		return true
 	}
-	for _, decl := range f.Decls {
-		if field, ok := decl.(*ast.Field); ok {
-			if name, _, _ := ast.LabelName(field.Label); name == "output" {
+	return declares(f.Decls, "output")
+}
+
+// declares is whether decls declare a field named name, directly or in a
+// comprehension's body.
+func declares(decls []ast.Decl, name string) bool {
+	for _, decl := range decls {
+		switch d := decl.(type) {
+		case *ast.Field:
+			if l, _, _ := ast.LabelName(d.Label); l == name {
+				return true
+			}
+		case *ast.Comprehension:
+			if s, ok := d.Value.(*ast.StructLit); ok && declares(s.Elts, name) {
 				return true
 			}
 		}

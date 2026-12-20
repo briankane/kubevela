@@ -1,0 +1,56 @@
+// clean-jobs, generated from its CUE by structured.GenerateSDK.
+import { call, context, decl, fmt, If, Let, local, objectType, paramOf, paramRefs, t } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
+import { job } from "../../ts/kinds";
+import { kube } from "../../ts/providers";
+
+const p = paramRefs();
+const ctx = context();
+const filter = local("filter");
+const targetNamespace = local("targetNamespace");
+
+console.log(defineWorkflowStep({
+	name: "clean-jobs",
+	imports: ["vela/kube"],
+	description: "clean applied jobs in the cluster",
+	params: decl({
+		"labelselector": paramOf(objectType).optional(),
+		"namespace": t.string().default(ctx.namespace),
+	}),
+	category: "Resource Management",
+	run: {
+		// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
+		[Let("targetNamespace")]: fmt`${p.namespace}`,
+		[Let("filter")]: {
+			namespace: targetNamespace,
+			[If(p.labelselector.isSet())]: {
+				matchingLabels: p.labelselector,
+			},
+			[If(p.labelselector.isUnset())]: {
+				matchingLabels: {
+					"workflow.oam.dev/name": ctx.name,
+				},
+			},
+		},
+		cleanJobs: call(kube.Delete, {
+			value: job({
+				metadata: {
+					name: ctx.name,
+					namespace: targetNamespace,
+				},
+			}),
+			filter: filter,
+		}),
+		cleanPods: call(kube.Delete, {
+			value: {
+				apiVersion: "v1",
+				kind: "pod",
+				metadata: {
+					name: ctx.name,
+					namespace: targetNamespace,
+				},
+			},
+			filter: filter,
+		}),
+	},
+}));

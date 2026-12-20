@@ -32,6 +32,8 @@ import (
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"github.com/pkg/errors"
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -42,6 +44,7 @@ import (
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 )
@@ -299,6 +302,11 @@ func getTraitDispatchStage(client client.Client, traitType string, appRev *v1bet
 	if !ok {
 		trait = &v1beta1.TraitDefinition{}
 		err := oamutil.GetCapabilityDefinition(context.Background(), client, trait, name, annotations)
+		if apierrors.IsNotFound(err) {
+			if stage, found, v2err := v2TraitStage(client, name); found || v2err != nil {
+				return stage, v2err
+			}
+		}
 		if err != nil {
 			return DefaultDispatch, err
 		}
@@ -312,6 +320,33 @@ func getTraitDispatchStage(client client.Client, traitType string, appRev *v1bet
 		return DefaultDispatch, err
 	}
 	return stageType, nil
+}
+
+// v2TraitStage is the stage of a trait stored as a Definitions 2.0
+// Definition, from its header; found is false when there is none.
+func v2TraitStage(cli client.Client, traitType string) (StageType, bool, error) {
+	d := &v2alpha1.Definition{}
+	if err := oamutil.GetDefinition(context.Background(), cli, d, traitType); err != nil {
+		if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+			return DefaultDispatch, false, nil
+		}
+		return DefaultDispatch, false, err
+	}
+	var header struct {
+		Attributes struct {
+			Stage string `json:"stage"`
+		} `json:"attributes"`
+	}
+	if d.Spec.Header != nil {
+		if err := json.Unmarshal(d.Spec.Header.Raw, &header); err != nil {
+			return DefaultDispatch, true, errors.Wrapf(err, "definition %s header", traitType)
+		}
+	}
+	if header.Attributes.Stage == "" {
+		return DefaultDispatch, true, nil
+	}
+	stage, err := ParseStageType(header.Attributes.Stage)
+	return stage, true, err
 }
 
 // componentPropertiesChanged compares current component properties against an ApplicationRevision.

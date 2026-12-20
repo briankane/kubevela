@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dollar-data-vars
+  namespace: vela-system
+data:
+  shell: $HOME
+  lower: $home
+  ref: $(context.name)
+  only: $
+  json: '{"$cue": "x"}'

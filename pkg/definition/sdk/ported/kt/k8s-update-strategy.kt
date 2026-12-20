@@ -1,0 +1,85 @@
+// k8s-update-strategy, generated from its CUE by structured.GenerateSDK.
+package ported
+
+import io.kubevela.definitions.*
+
+private val rolling = def("Rolling")
+private val rolling_ = local("rolling")
+private val s = local("s")
+private val target = local("target")
+
+/** k8sUpdateStrategy publishes k8s-update-strategy. */
+fun k8sUpdateStrategy(): String = defineTrait(
+	name = "k8s-update-strategy",
+	helpers = obj(
+		// The rolling update bounds, each defaulted when left out.
+		rolling to obj(
+			"maxSurge" to stringType.default("25%"),
+			"maxUnavailable" to stringType.default("25%"),
+			"partition" to intType.default(0),
+		),
+	),
+	more = obj(
+		Let("s") to p("strategy"),
+		Let("target") to p("targetKind"),
+		Let("rolling") to rolling.with(obj(
+			If(s["rollingStrategy"].isSet()) to obj(
+				spread(s["rollingStrategy"]),
+			),
+		)),
+	),
+	description = "Set k8s update strategy for Deployment/DaemonSet/StatefulSet",
+	alias = "",
+	params = decl(obj(
+		"targetAPIVersion" to t.string().describe("Specify the apiVersion of target").default("apps/v1"),
+		"targetKind" to t.enum("Deployment", "StatefulSet", "DaemonSet").describe("Specify the kind of target").default("Deployment"),
+		"strategy" to paramOf(obj(
+			"type" to marked(oneOf("Recreate", "OnDelete").default("RollingUpdate")).usage("Specify the strategy type"),
+			optional("rollingStrategy") to marked(rolling).usage("Specify the parameters of rollong update strategy"),
+		)).describe("Specify the strategy of update"),
+	)),
+	podDisruptive = false,
+	appliesTo = arr(
+		"deployments.apps",
+		"statefulsets.apps",
+		"daemonsets.apps",
+	),
+	conflictsWith = arr(),
+	workloadRefPath = "",
+	patch = obj(
+		"spec" to obj(
+			If(and(eq(target, "Deployment"), ne(s["type"], "OnDelete"))) to obj(
+				"strategy" to marked(obj(
+					"type" to s["type"],
+					If(eq(s["type"], "RollingUpdate")) to obj(
+						"rollingUpdate" to obj(
+							"maxSurge" to rolling_["maxSurge"],
+							"maxUnavailable" to rolling_["maxUnavailable"],
+						),
+					),
+				)).patchStrategy("retainKeys"),
+			),
+			If(and(eq(target, "StatefulSet"), ne(s["type"], "Recreate"))) to obj(
+				"updateStrategy" to marked(obj(
+					"type" to s["type"],
+					If(eq(s["type"], "RollingUpdate")) to obj(
+						"rollingUpdate" to obj(
+							"partition" to rolling_["partition"],
+						),
+					),
+				)).patchStrategy("retainKeys"),
+			),
+			If(and(eq(target, "DaemonSet"), ne(s["type"], "Recreate"))) to obj(
+				"updateStrategy" to marked(obj(
+					"type" to s["type"],
+					If(eq(s["type"], "RollingUpdate")) to obj(
+						"rollingUpdate" to obj(
+							"maxSurge" to rolling_["maxSurge"],
+							"maxUnavailable" to rolling_["maxUnavailable"],
+						),
+					),
+				)).patchStrategy("retainKeys"),
+			),
+		),
+	),
+)

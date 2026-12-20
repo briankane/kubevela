@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: text-strings
+  namespace: vela-system
+  labels:
+    app.kubernetes.io/name: text
+  annotations:
+    note: "üñíçødé ✓ — 日本語 🚀"
+data:
+  quote: 'she said "hi" and \n is not a newline'
+  backslash: 'C:\temp\new'
+  interp: '\(not.cue) and ${not.shell} and {{not.go}}'
+  tab: "a	b"
+  multi: |
+    line one
+      indented two
+    line three with trailing spaces   
+  empty: ""
+  dollar-brace: "${HOME}"
+  cue-ish: 'x: 1, y: [2, 3]'
+  "key.with.dots": dotted
+  "key/with/slashes": slashed
+  "key with spaces": spaced

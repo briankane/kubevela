@@ -18,6 +18,7 @@ package crate
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +28,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
@@ -47,6 +50,12 @@ import (
 // nothing to a cluster and performs no identity or structural validation
 // beyond what validate.go covers.
 func ParseCrate(fsys fs.FS) (*Crate, error) {
+	if _, err := fs.Stat(fsys, DocumentFileName); err == nil {
+		return ReadDocumentFS(fsys)
+	}
+	if _, err := fs.Stat(fsys, CUEFileName); err == nil {
+		return ReadCUEFS(fsys)
+	}
 	name, err := readCUEStringField(fsys, "_crate.cue", "crate")
 	if err != nil {
 		return nil, fmt.Errorf("parse crate: read crate name: %w", err)
@@ -396,17 +405,23 @@ func readAuxiliaryFiles(fsys fs.FS, dir string, hubFolder bool, warnings *[]stri
 		}
 		excluded = append(excluded, marked...)
 		for _, obj := range decoded {
+			if notObject(obj) {
+				*warnings = append(*warnings, p+": a document with no kind or metadata is not a Kubernetes object and is skipped")
+				continue
+			}
+			if err := checkWholeObject(obj, p); err != nil {
+				return nil, nil, err
+			}
 			if err := checkObjectPlacement(obj, p); err != nil {
 				return nil, nil, err
 			}
-			if !hubFolder {
-				continue
+			if hubFolder {
+				if err := applyHubFolder(obj, p, warnings); err != nil {
+					return nil, nil, err
+				}
 			}
-			if err := applyHubFolder(obj, p, warnings); err != nil {
-				return nil, nil, err
-			}
+			objects = append(objects, obj)
 		}
-		objects = append(objects, decoded...)
 	}
 	return objects, excluded, nil
 }
@@ -550,6 +565,53 @@ func stampHub(obj map[string]interface{}) error {
 	return nil
 }
 
+// notObject reports whether obj has neither kind nor metadata: a file kept
+// beside the objects, such as a chart's Chart.yaml, which has an apiVersion.
+func notObject(obj map[string]interface{}) bool {
+	_, k := obj["kind"]
+	_, m := obj["metadata"]
+	return !k && !m
+}
+
+// checkWholeObject refuses an object with no apiVersion, kind or
+// metadata.name, naming where it is and which it lacks.
+func checkWholeObject(obj map[string]interface{}, where string) error {
+	str := func(v interface{}) string { s, _ := v.(string); return s }
+	kind := str(obj["kind"])
+	meta, _ := obj["metadata"].(map[string]interface{})
+	name := str(meta["name"])
+	what := strings.TrimSpace(kind + " " + name)
+	if kind == "" && name != "" {
+		what = "an object named " + name
+	}
+	if what != "" {
+		what += " "
+	}
+	switch {
+	case str(obj["apiVersion"]) == "":
+		return fmt.Errorf("%s: %shas no apiVersion", where, what)
+	case kind == "":
+		return fmt.Errorf("%s: %shas no kind", where, what)
+	case meta["name"] != nil && name == "":
+		if b, ok := meta["name"].(bool); ok {
+			return fmt.Errorf("%s: %s's metadata.name is %v, not a string: YAML reads an unquoted %s as a boolean", where, kind, b, yamlBoolWord(b))
+		}
+		return fmt.Errorf("%s: %s's metadata.name is %v, not a string: quote it", where, kind, meta["name"])
+	case name == "":
+		return fmt.Errorf("%s: %shas no metadata.name", where, what)
+	}
+	return nil
+}
+
+// yamlBoolWord is how a boolean name was most likely written: no for false,
+// yes for true.
+func yamlBoolWord(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
 // decodeAuxiliaryFile decodes one auxiliary file into the objects it
 // contains: a .yaml/.yml file may hold multiple "---"-separated documents,
 // each becoming its own object; a .cue file is a single object at its root.
@@ -570,18 +632,22 @@ func decodeAuxiliaryFile(name string, data []byte) ([]map[string]interface{}, er
 }
 
 // decodeYAMLDocuments splits data on YAML document boundaries and unmarshals
-// each into a generic map, skipping empty documents (a leading or trailing
+// each into a generic map, integers as int64, skipping empty documents (a leading or trailing
 // "---" produces one). This is what lets one auxiliary file hold several
 // objects, the same way a plain Kubernetes manifest can.
 func decodeYAMLDocuments(data []byte) ([]map[string]interface{}, error) {
 	decoder := k8syaml.NewYAMLOrJSONDecoder(bytes.NewReader(data), len(data))
 	var docs []map[string]interface{}
 	for {
-		var raw map[string]interface{}
-		if err := decoder.Decode(&raw); err != nil {
+		var js json.RawMessage
+		if err := decoder.Decode(&js); err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
+			return nil, err
+		}
+		var raw map[string]interface{}
+		if err := utiljson.Unmarshal(js, &raw); err != nil {
 			return nil, err
 		}
 		if len(raw) == 0 {
@@ -609,9 +675,15 @@ func decodeCUEObject(data []byte) (map[string]interface{}, error) {
 	return obj, nil
 }
 
+// unmarshalYAML reads an object as the API server would: integers as int64,
+// so one past what a float holds is kept.
 func unmarshalYAML(data []byte) (map[string]interface{}, error) {
+	js, err := yaml.YAMLToJSON(data)
+	if err != nil {
+		return nil, err
+	}
 	obj := map[string]interface{}{}
-	if err := yaml.Unmarshal(data, &obj); err != nil {
+	if err := utiljson.Unmarshal(js, &obj); err != nil {
 		return nil, err
 	}
 	return obj, nil

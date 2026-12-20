@@ -1,0 +1,90 @@
+# A CRD using each schema feature the generator reads: required and optional
+# fields, enums, int-or-string, preserved unknown fields, an embedded
+# resource, a map, a list of objects, a multi-line description, and two
+# versions, v1 storing.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: widgets.example.com
+spec:
+  group: example.com
+  names:
+    kind: Widget
+    plural: widgets
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: false
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                old:
+                  type: string
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              description: |-
+                What the widget should be.
+                Set by its owner.
+              required: [size]
+              properties:
+                size:
+                  type: integer
+                  description: How many parts.
+                ratio:
+                  type: number
+                enabled:
+                  type: boolean
+                  default: true
+                mode:
+                  type: string
+                  enum: [fast, safe]
+                maxUnavailable:
+                  x-kubernetes-int-or-string: true
+                extra:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                template:
+                  type: object
+                  x-kubernetes-embedded-resource: true
+                  x-kubernetes-preserve-unknown-fields: true
+                labels:
+                  type: object
+                  additionalProperties:
+                    type: string
+                ports:
+                  type: array
+                  items:
+                    type: object
+                    required: [port]
+                    properties:
+                      port:
+                        type: integer
+                      name:
+                        type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+            status:
+              type: object
+              properties:
+                ready:
+                  type: boolean

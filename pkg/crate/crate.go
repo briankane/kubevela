@@ -66,6 +66,9 @@ type Line struct {
 	// DefKit crate. Its definitions come from compiling it (ResolveDefKit),
 	// after the line's own definitions/ files.
 	GoPackage string
+	// ConditionSource is the stored name of the source whose output says
+	// whether the line installs, read live. Empty means Enabled alone decides.
+	ConditionSource string
 }
 
 // Source names a published package in a configured registry: a definition
@@ -84,6 +87,13 @@ type Source struct {
 	// Revision is the registry revision the package was read at: an OCI tag and
 	// digest, or a git commit. It stays empty when the registry cannot report one.
 	Revision string `json:"revision,omitempty"`
+}
+
+// InstallMember is the component definition that renders a crate's objects
+// from its parameters.
+type InstallMember struct {
+	// Definition is the component's stored name.
+	Definition string
 }
 
 // Crate is a parsed crate source tree: its identity, crate-wide auxiliary
@@ -127,12 +137,24 @@ type Crate struct {
 	KStatus TierKStatus
 	// Lines are the crate's API lines, keyed by APIVersion.
 	Lines map[string]Line
+	// Description says what the crate is for.
+	Description string
+	// InstallMember renders the crate's objects from its parameters; nil when
+	// it has none.
+	InstallMember *InstallMember
+	// Bootstrap are the members the crate's own Application uses (its install
+	// component, its lines' condition sources), so they install beside that
+	// Application rather than inside it.
+	Bootstrap []map[string]interface{}
 	// Origin is where a fetched crate was read from, nil for a crate parsed
 	// from files.
 	Origin *Source
 	// Parameters is the schema of _crate.cue's parameter field, nil when the
 	// crate takes none. Its enabled conditions may read only these paths.
 	Parameters *cue.Value
+	// ParameterValues are the parameters Decide settled: the installer's
+	// values over the schema's defaults. Nil until Decide runs.
+	ParameterValues map[string]any
 	// Condition is _crate.cue's enabled when it is an expression. A false
 	// crate-level enabled switches every line off.
 	Condition *condition.File

@@ -1,0 +1,70 @@
+// create-config, generated from its CUE by structured.GenerateSDK.
+import { anyType, context, def, If, Let, local, objectType, open, parameterSchema, paramRefs, paramsSchema, stringType, workflowStepSchema } from "../../ts/typed";
+import { defineWorkflowStep } from "../../ts/roles";
+import { config } from "../../ts/providers";
+
+const p = paramRefs();
+const ctx = context();
+const configName = def("ConfigName");
+const configNamespace = def("ConfigNamespace");
+const configParams = def("ConfigParams");
+const configRef = def("ConfigRef");
+const params = def("params");
+const configStep = local("ConfigStep");
+const params_ = local("params");
+
+console.log(defineWorkflowStep({
+	name: "create-config",
+	imports: ["vela/config"],
+	helpers: {
+		[configName]: parameterSchema.with({
+			type: stringType,
+			required: true,
+			description: "Specify the name of the config.",
+		}),
+		// A default read from the context is not concrete when the schema is
+		// published, so required keeps the parameter listed as required there.
+		[configNamespace]: parameterSchema.with({
+			type: stringType,
+			default: ctx.namespace,
+			required: true,
+			description: "Specify the namespace of the config.",
+		}),
+		// The parameters naming one config.
+		[configParams]: paramsSchema.with({
+			name: configName,
+			namespace: configNamespace,
+		}),
+		// The $params naming one config, from a step's params.
+		[configRef]: open({
+			[params]: anyType,
+			name: params.name.value,
+			namespace: params.namespace.value,
+		}),
+		[Let("ConfigStep")]: workflowStepSchema.with({
+			category: "Config Management",
+		}),
+	},
+	with: [configStep],
+	description: "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)",
+	params: configParams.with({
+		template: {
+			type: stringType,
+			description: "Specify the template of the config.",
+		},
+		config: {
+			type: objectType,
+			required: true,
+			description: "Specify the content of the config.",
+		},
+	}),
+	run: {
+		deploy: config.CreateConfig.callWith(configRef.with({
+			[params]: params_,
+			[If(p.template.isSet())]: {
+				template: p.template,
+			},
+			config: p.config,
+		})),
+	},
+}));

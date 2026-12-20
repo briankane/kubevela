@@ -79,6 +79,8 @@ type RenderVars struct {
 // ResultVars is the $returns shape.
 type ResultVars struct {
 	Application map[string]interface{} `json:"application"`
+	// Bootstrap are the objects the Application renders with.
+	Bootstrap []map[string]interface{} `json:"bootstrap"`
 }
 
 // RenderParams is the params for the render action.
@@ -145,7 +147,11 @@ func Render(ctx context.Context, params *RenderParams) (*RenderReturns, error) {
 	if res == nil {
 		return nil, fmt.Errorf("crate renderer returned no result")
 	}
-	return &RenderReturns{Returns: ResultVars{Application: res.Application}}, nil
+	bootstrap := res.Bootstrap
+	if bootstrap == nil {
+		bootstrap = []map[string]interface{}{}
+	}
+	return &RenderReturns{Returns: ResultVars{Application: res.Application, Bootstrap: bootstrap}}, nil
 }
 
 // runtimeClusters is the installer's cluster request, read from the alpha.3
@@ -198,6 +204,7 @@ func placeholderReturns(p RenderVars) *RenderReturns {
 				"components": []interface{}{},
 			},
 		},
+		Bootstrap: []map[string]interface{}{},
 	}}
 }
 

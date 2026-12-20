@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +44,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/component"
@@ -672,6 +674,18 @@ func (p *Parser) fetchAndSetWorkflowStepDefinition(ctx context.Context, af *Appf
 		return nil
 	}
 	def, err := p.getWorkflowStepDefinition(ctx, workflowStepType, af.AppAnnotations)
+	if kerrors.IsNotFound(err) {
+		// A Definitions 2.0 step is recorded as the program that runs, so the
+		// revision re-runs what ran whatever later becomes of the Definition.
+		if tmpl, v2err := loadDefinition(ctx, p.client, workflowStepType, "workflow-step"); v2err == nil {
+			recorded, err := v2StepDefinition(tmpl.Definition)
+			if err != nil {
+				return err
+			}
+			af.RelatedWorkflowStepDefinitions[workflowStepType] = recorded
+			return nil
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -725,6 +739,12 @@ func (p *Parser) convertTemplate2Component(name, typ string, capType types.CapTy
 	if err != nil {
 		cpType = typ
 	}
+	engine := newEngineFor(capType, name, cpType, templ.Ancestors...)
+	if templ.Definition != nil {
+		if engine, err = v2engine.NewComponent(name, cpType, &templ.Definition.Spec); err != nil {
+			return nil, errors.WithMessagef(err, "prepare definition %s", cpType)
+		}
+	}
 	return &Component{
 		Traits:             []*Trait{},
 		Name:               name,
@@ -733,7 +753,7 @@ func (p *Parser) convertTemplate2Component(name, typ string, capType types.CapTy
 		CapabilityCategory: templ.CapabilityCategory,
 		FullTemplate:       templ,
 		Params:             settings,
-		engine:             newEngineFor(capType, name, cpType, templ.Ancestors...),
+		engine:             engine,
 	}, nil
 }
 
@@ -795,6 +815,12 @@ func setComponentDefinitions(af *Appfile, comps []*Component) {
 				if strings.Contains(t.Reference, "@") {
 					af.RelatedTraitDefinitions[t.Reference] = td.DeepCopy()
 				}
+			}
+			if d := t.FullTemplate.Definition; d != nil && t.FullTemplate.TraitDefinition == nil {
+				if af.RelatedV2Traits == nil {
+					af.RelatedV2Traits = map[string]*v2alpha1.Definition{}
+				}
+				af.RelatedV2Traits[d.Name] = d
 			}
 			for name, ancestor := range t.FullTemplate.AncestorTraitDefinitions {
 				af.RelatedTraitDefinitions[name] = ancestor.DeepCopy()
@@ -954,6 +980,12 @@ func (p *Parser) convertTemplate2Trait(name string, properties map[string]interf
 		traitName = name
 	}
 	typeLabel := traitTypeLabel(traitName, templ)
+	engine := definition.NewTraitAbstractEngineWithTypeLabel(traitName, typeLabel, templ.Ancestors...)
+	if templ.Definition != nil {
+		if engine, err = v2engine.NewTrait(traitName, typeLabel, &templ.Definition.Spec); err != nil {
+			return nil, errors.WithMessagef(err, "prepare definition %s", traitName)
+		}
+	}
 	return &Trait{
 		Name:               traitName,
 		TypeLabel:          typeLabel,
@@ -963,7 +995,7 @@ func (p *Parser) convertTemplate2Trait(name string, properties map[string]interf
 		Template:           templ.TemplateStr,
 		CustomStatusFormat: templ.CustomStatus,
 		FullTemplate:       templ,
-		engine:             definition.NewTraitAbstractEngineWithTypeLabel(traitName, typeLabel, templ.Ancestors...),
+		engine:             engine,
 	}, nil
 }
 
@@ -981,13 +1013,20 @@ func abstractTypeError(typ, kind string) error {
 // definition under. Every other trait keeps its name, so legacy and
 // revisioned traits ("scaler", "scaler-v1") are labelled as before.
 func traitTypeLabel(traitName string, templ *Template) string {
-	if templ == nil || templ.TraitDefinition == nil || templ.TraitDefinition.Name == "" {
+	if templ == nil {
 		return traitName
 	}
-	if templ.TraitDefinition.Labels[types.LabelDefinitionCrate] == "" && templ.ReplacedBy == "" {
+	var meta metav1.ObjectMeta
+	switch {
+	case templ.TraitDefinition != nil:
+		meta = templ.TraitDefinition.ObjectMeta
+	case templ.Definition != nil:
+		meta = templ.Definition.ObjectMeta
+	}
+	if meta.Name == "" || (meta.Labels[types.LabelDefinitionCrate] == "" && templ.ReplacedBy == "") {
 		return traitName
 	}
-	return templ.TraitDefinition.Name
+	return meta.Name
 }
 
 // ValidateComponentNames validate all component names whether repeat in app

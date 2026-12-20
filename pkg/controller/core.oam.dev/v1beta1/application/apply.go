@@ -19,6 +19,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"maps"
 	"slices"
 	"sort"
@@ -173,6 +174,8 @@ func (h *AppHandler) Dispatch(ctx context.Context, _ client.Client, cluster stri
 	if err := h.resourceKeeper.Dispatch(ctx, manifests, nil); err != nil {
 		return h.keepRecordRefusal(err)
 	}
+	// A Package just applied is one a definition may use at once.
+	velacuex.PackagesApplied(ctx, manifests)
 	for _, mf := range manifests {
 		if mf == nil {
 			continue
@@ -322,7 +325,7 @@ func (h *AppHandler) collectTraitHealthStatus(comp *appfile.Component, tr *appfi
 		traitOverrideNamespace = overrideNamespace
 		err                    error
 	)
-	if tr.FullTemplate.TraitDefinition.Spec.ControlPlaneOnly {
+	if tr.ControlPlaneOnly() {
 		traitOverrideNamespace = appRev.GetNamespace()
 		pCtx.SetCtx(pkgmulticluster.WithCluster(pCtx.GetCtx(), pkgmulticluster.Local))
 	}
@@ -1015,7 +1018,7 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 		// Filter to keep ONLY PostDispatch traits
 		var postDispatchTraits []*appfile.Trait
 		for _, trait := range wl.Traits {
-			if trait.FullTemplate.TraitDefinition.Spec.Stage == v1beta1.PostDispatch {
+			if trait.Stage() == v1beta1.PostDispatch {
 				postDispatchTraits = append(postDispatchTraits, trait)
 			}
 		}

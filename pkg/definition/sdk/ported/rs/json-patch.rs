@@ -1,0 +1,25 @@
+// json-patch, generated from its CUE by structured.GenerateSDK.
+use vela_definitions::*;
+
+/// json_patch publishes json-patch.
+pub fn json_patch() -> String {
+	TraitDefinition {
+		name: "json-patch",
+		description: "Patch the output following Json Patch strategy, following RFC 6902.".into(),
+		labels: obj! {
+			"ui-hidden" => "true",
+		}.into(),
+		params: decl(obj! {
+			"operations" => param_of(list_type(object_type())),
+		}).into(),
+		pod_disruptive: true.into(),
+		applies_to: arr![
+			"*",
+		].into(),
+		patch: marked(obj! {
+			"operations" => p("operations"),
+		}).patch_strategy("jsonPatch").into(),
+		..Default::default()
+	}
+	.publish()
+}

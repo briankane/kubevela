@@ -38,6 +38,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	pkgcrate "github.com/oam-dev/kubevela/pkg/crate"
@@ -91,6 +92,29 @@ func addonDefKindOf(kind string) (addonDefKind, bool) {
 	return addonDefKind{}, false
 }
 
+// v2Kinds are the legacy definition kinds each Definitions 2.0 role stands for.
+var v2Kinds = map[string]string{
+	"#Component":    v1beta1.ComponentDefinitionKind,
+	"#Trait":        v1beta1.TraitDefinitionKind,
+	"#WorkflowStep": v1beta1.WorkflowStepDefinitionKind,
+	"#Policy":       v1beta1.PolicyDefinitionKind,
+	"#Source":       v1beta1.SourceDefinitionKind,
+}
+
+// definitionKind is the definition kind an addon's definition object installs
+// as: a legacy definition's kind, or the kind a v2 Definition's role stands for.
+// A v2 role with no legacy kind is returned as written.
+func definitionKind(def *unstructured.Unstructured) string {
+	if def.GroupVersionKind() != v2alpha1.DefinitionGroupVersionKind {
+		return def.GetKind()
+	}
+	role, _, _ := unstructured.NestedString(def.Object, "spec", "role")
+	if kind, ok := v2Kinds[role]; ok {
+		return kind
+	}
+	return role
+}
+
 // parse addon's created x-defs in addon-app's annotation, this will be used to check whether app still using it while disabling.
 func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Application) error {
 	names := map[string][]string{}
@@ -99,7 +123,7 @@ func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Appl
 			// if the definition binding a component, and the component not exist, skip recording.
 			continue
 		}
-		kind := def.GetObjectKind().GroupVersionKind().Kind
+		kind := definitionKind(def)
 		k, ok := addonDefKindOf(kind)
 		if !ok {
 			return fmt.Errorf("cannot handle definition types %s, name %s", kind, def.GetName())
@@ -292,7 +316,7 @@ func findLegacyAddonDefs(ctx context.Context, k8sClient client.Client, addonName
 // the in-use check matches an Application's types against.
 func addonDefsFromObjects(defObjects []*unstructured.Unstructured, defs map[string]bool) {
 	for _, defObject := range defObjects {
-		if k, ok := addonDefKindOf(defObject.GetObjectKind().GroupVersionKind().Kind); ok {
+		if k, ok := addonDefKindOf(definitionKind(defObject)); ok {
 			defs[fmt.Sprintf(defKeytemplate, k.mapKey, defObject.GetName())] = true
 		}
 	}

@@ -30,6 +30,7 @@ package crate
 	}
 	$returns?: {
 		application: {...}
+		bootstrap: [...{...}]
 		...
 	}
 	...

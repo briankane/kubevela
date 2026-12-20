@@ -1,0 +1,10 @@
+"""The param-kit crate, decompiled by structured.DecompileCrate. It prints the crate document."""
+from vela_definitions.crate import Crate
+
+from v1_meter import v1_meter
+
+c = Crate("param-kit", "2.0.0")
+(c.line("v1")
+    .definition(v1_meter))
+
+print(c.publish())

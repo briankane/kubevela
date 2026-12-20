@@ -121,6 +121,7 @@ func DefinitionCommandGroup(c common.Args, order string, ioStreams util.IOStream
 		NewDefinitionListDeprecatedCommand(c),
 		NewDefinitionEditCommand(c),
 		NewDefinitionRenderCommand(c),
+		NewDefinitionDecompileCommand(c),
 		NewDefinitionTestCommand(),
 		NewDefinitionApplyCommand(c, ioStreams),
 		NewDefinitionDelCommand(c),
@@ -132,6 +133,7 @@ func DefinitionCommandGroup(c common.Args, order string, ioStreams util.IOStream
 		NewCapabilityShowCommand(c, "", ioStreams),
 		NewDefinitionGenAPICommand(c),
 		NewDefinitionGenCUECommand(c, ioStreams),
+		NewDefinitionGenTypesCommand(c),
 		NewDefinitionGenDocCommand(c, ioStreams),
 		// Module commands for Go definition modules
 		NewDefinitionInitModuleCommand(c, ioStreams),
@@ -1792,10 +1794,14 @@ func NewDefinitionApplyCommand(c common.Args, streams util.IOStreams) *cobra.Com
 			if len(args) < 1 {
 				return errors.New("you must specify the definition path, directory or URL")
 			}
+			if v2, _ := cmd.Flags().GetBool("v2"); v2 {
+				return defApplyV2(ctx, c, streams, namespace, args[0], dryRun)
+			}
 			return defApplyAll(ctx, c, streams, namespace, args[0], dryRun)
 		},
 	}
 
+	cmd.Flags().Bool("v2", false, "Apply as Definitions 2.0: a .cue file or directory written against vela/definition, or an SDK's .json document")
 	cmd.Flags().BoolP(FlagDryRun, "", false, "only build definition from CUE into CRB object without applying it to kubernetes clusters")
 	cmd.Flags().StringP(Namespace, "n", types.DefaultKubeVelaNS, "Specify which namespace the definition locates.")
 	return cmd

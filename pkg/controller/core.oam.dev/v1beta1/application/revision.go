@@ -31,6 +31,8 @@ import (
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	ktypes "k8s.io/apimachinery/pkg/types"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
@@ -47,12 +49,15 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/cache"
 	"github.com/oam-dev/kubevela/pkg/component"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	"github.com/oam-dev/kubevela/pkg/controller/utils"
+	"github.com/oam-dev/kubevela/pkg/definition"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/legacy"
 	"github.com/oam-dev/kubevela/pkg/monitor/metrics"
@@ -214,6 +219,13 @@ func (h *AppHandler) gatherRevisionSpec(af *appfile.Appfile) (*v1beta1.Applicati
 			cd.Status = v1beta1.ComponentDefinitionStatus{}
 			appRev.Spec.ComponentDefinitions[w.FullTemplate.ComponentDefinition.Name] = cd.DeepCopy()
 		}
+		if d := w.FullTemplate.Definition; d != nil && w.FullTemplate.ComponentDefinition == nil {
+			cd := &v1beta1.ComponentDefinition{}
+			if err := recordedDefinition(d, cd); err != nil {
+				return nil, "", err
+			}
+			appRev.Spec.ComponentDefinitions[d.Name] = cd
+		}
 		if w.FullTemplate.WorkloadDefinition != nil {
 			wd := w.FullTemplate.WorkloadDefinition.DeepCopy()
 			wd.Status = v1beta1.WorkloadDefinitionStatus{}
@@ -227,6 +239,13 @@ func (h *AppHandler) gatherRevisionSpec(af *appfile.Appfile) (*v1beta1.Applicati
 				td := t.FullTemplate.TraitDefinition.DeepCopy()
 				td.Status = v1beta1.TraitDefinitionStatus{}
 				appRev.Spec.TraitDefinitions[t.FullTemplate.TraitDefinition.Name] = td.DeepCopy()
+			}
+			if d := t.FullTemplate.Definition; d != nil && t.FullTemplate.TraitDefinition == nil {
+				td := &v1beta1.TraitDefinition{}
+				if err := recordedDefinition(d, td); err != nil {
+					return nil, "", err
+				}
+				appRev.Spec.TraitDefinitions[d.Name] = td
 			}
 		}
 	}
@@ -846,4 +865,41 @@ func withoutPinnedSources(data map[string]string) map[string]string {
 		}
 	}
 	return out
+}
+
+// recordedDefinition is a Definitions 2.0 component or trait as the legacy
+// definition an ApplicationRevision records: its synthesized header and
+// program, under the Definition's name and metadata. The revision's CRD has
+// no field for a Definition, and the legacy engine renders the same program.
+func recordedDefinition(d *v2alpha1.Definition, into client.Object) error {
+	src, err := structured.Synthesize(&d.Spec)
+	if err != nil {
+		return errors.WithMessagef(err, "synthesize definition %s for the revision", d.Name)
+	}
+	def := definition.Definition{Unstructured: unstructured.Unstructured{Object: map[string]interface{}{}}}
+	if err := def.FromCUEString(src, nil); err != nil {
+		return errors.WithMessagef(err, "read synthesized definition %s", d.Name)
+	}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(def.Object, into); err != nil {
+		return errors.WithMessagef(err, "convert synthesized definition %s", d.Name)
+	}
+	into.SetName(d.Name)
+	into.SetNamespace(d.Namespace)
+	labels := into.GetLabels()
+	for k, v := range d.Labels {
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		labels[k] = v
+	}
+	into.SetLabels(labels)
+	annotations := into.GetAnnotations()
+	for k, v := range d.Annotations {
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		annotations[k] = v
+	}
+	into.SetAnnotations(annotations)
+	return nil
 }

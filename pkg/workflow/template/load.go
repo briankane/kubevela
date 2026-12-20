@@ -20,6 +20,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
 
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
@@ -70,6 +71,9 @@ func (loader *WorkflowStepLoader) LoadTemplate(ctx context.Context, name string)
 	templ, err := loader.loadCapabilityDefinition(ctx, name)
 	if err != nil {
 		return "", err
+	}
+	if templ.Definition != nil {
+		return v2engine.Program(&templ.Definition.Spec)
 	}
 	schematic := templ.WorkflowStepDefinition.Spec.Schematic
 	if schematic != nil && schematic.CUE != nil {

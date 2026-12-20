@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
 	"strings"
 
 	"github.com/kubevela/pkg/multicluster"
@@ -36,6 +37,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/cue/nesting"
@@ -67,6 +69,10 @@ type Template struct {
 	ComponentDefinition *v1beta1.ComponentDefinition
 	WorkloadDefinition  *v1beta1.WorkloadDefinition
 	TraitDefinition     *v1beta1.TraitDefinition
+
+	// Definition is a Definitions 2.0 definition, rendered by its own engine
+	// from its data rather than from TemplateStr.
+	Definition *v2alpha1.Definition
 
 	PolicyDefinition       *v1beta1.PolicyDefinition
 	WorkflowStepDefinition *v1beta1.WorkflowStepDefinition
@@ -127,6 +133,9 @@ func loadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 		err := oamutil.GetCapabilityDefinition(ctx, cli, cd, capName, annotations)
 		if err != nil {
 			if kerrors.IsNotFound(err) {
+				if tmpl, err := loadDefinition(ctx, cli, capName, "component"); err == nil || !definitionAbsent(err) {
+					return tmpl, err
+				}
 				wd := new(v1beta1.WorkloadDefinition)
 				if err := oamutil.GetDefinition(ctx, cli, wd, capName); err != nil {
 					return nil, errors.WithMessagef(err, "load template from component definition [%s] ", capName)
@@ -161,6 +170,11 @@ func loadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 	case types.TypeTrait:
 		td := new(v1beta1.TraitDefinition)
 		err := oamutil.GetCapabilityDefinition(ctx, cli, td, capName, annotations)
+		if kerrors.IsNotFound(err) {
+			if tmpl, err := loadDefinition(ctx, cli, capName, "trait"); err == nil || !definitionAbsent(err) {
+				return tmpl, err
+			}
+		}
 		if err != nil {
 			return nil, errors.WithMessagef(err, "load template from trait definition [%s] ", capName)
 		}
@@ -183,6 +197,11 @@ func loadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 	case types.TypeWorkflowStep:
 		d := new(v1beta1.WorkflowStepDefinition)
 		err := oamutil.GetCapabilityDefinition(ctx, cli, d, capName, annotations)
+		if kerrors.IsNotFound(err) {
+			if tmpl, err := loadDefinition(ctx, cli, capName, "workflow-step"); err == nil || !definitionAbsent(err) {
+				return tmpl, err
+			}
+		}
 		if err != nil {
 			return nil, errors.WithMessagef(err, "load template from workflow step definition  [%s] ", capName)
 		}
@@ -204,6 +223,51 @@ func loadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 		return tmpl, nil
 	}
 	return nil, fmt.Errorf("kind(%s) of %s not supported", capType, capName)
+}
+
+// definitionAbsent is whether err means there is no such Definition: none by
+// that name, or a client or cluster that does not know the kind.
+func definitionAbsent(err error) bool {
+	return kerrors.IsNotFound(err) || runtime.IsNotRegisteredError(err) || meta.IsNoMatchError(err)
+}
+
+// loadDefinition loads a Definitions 2.0 Definition of the given kind.
+func loadDefinition(ctx context.Context, cli client.Client, name, kind string) (*Template, error) {
+	d := new(v2alpha1.Definition)
+	if err := oamutil.GetDefinition(ctx, cli, d, name); err != nil {
+		return nil, err
+	}
+	var header struct {
+		Type       string `json:"type"`
+		Attributes struct {
+			Workload common.WorkloadTypeDescriptor `json:"workload"`
+		} `json:"attributes"`
+	}
+	if d.Spec.Header != nil {
+		if err := json.Unmarshal(d.Spec.Header.Raw, &header); err != nil {
+			return nil, errors.Wrapf(err, "definition %s header", name)
+		}
+	}
+	if header.Type != kind {
+		return nil, errors.Errorf("definition %s is a %s, not a %s", name, header.Type, kind)
+	}
+	return &Template{Definition: d, CapabilityCategory: types.CUECategory, Reference: header.Attributes.Workload}, nil
+}
+
+// v2StepDefinition is a Definitions 2.0 step as the WorkflowStepDefinition an
+// ApplicationRevision records: its prepared program as the template.
+func v2StepDefinition(d *v2alpha1.Definition) (*v1beta1.WorkflowStepDefinition, error) {
+	program, err := v2engine.Program(&d.Spec)
+	if err != nil {
+		return nil, errors.WithMessagef(err, "prepare definition %s", d.Name)
+	}
+	return &v1beta1.WorkflowStepDefinition{
+		TypeMeta:   metav1.TypeMeta{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: v1beta1.WorkflowStepDefinitionKind},
+		ObjectMeta: metav1.ObjectMeta{Name: d.Name, Namespace: d.Namespace},
+		Spec: v1beta1.WorkflowStepDefinitionSpec{
+			Schematic: &common.Schematic{CUE: &common.CUE{Template: program}},
+		},
+	}, nil
 }
 
 // LoadTemplateFromRevision will load Definition template from app revision

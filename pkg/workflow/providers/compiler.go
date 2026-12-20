@@ -18,6 +18,7 @@ package providers
 
 import (
 	"context"
+	"github.com/oam-dev/kubevela/pkg/definition/kubeschema"
 
 	"github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
@@ -33,11 +34,13 @@ import (
 	"github.com/kubevela/workflow/pkg/providers/time"
 	"github.com/kubevela/workflow/pkg/providers/util"
 
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	addonprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/addon"
 	crateprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/crate"
 	velaregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
 	velaconfig "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	"github.com/oam-dev/kubevela/pkg/cue/externalpackages"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/utils/kubeconfig"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/config"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/helm"
@@ -89,11 +92,16 @@ func WorkflowPackages() []cuexruntime.Package {
 		// two places and the provider's own ProviderName in a third.
 		addonprovider.Package,
 		crateprovider.Package,
+		// The vela/definition schema is read only while a definition is
+		// authored: lowering removes the import before anything renders it.
+		runtime.Must(cuexruntime.NewInternalPackage(structured.PackageName, structured.Schema, nil)),
 		// SourceDefinitions compile against this compiler too - vela def render,
 		// the SDK generator and dry-run all reach it - so the packages a source
 		// may import belong here as well as in WorkloadCompiler.
 		velaregistry.Package,
 		velaconfig.Package,
+		// The Kubernetes API, so a definition's resources are built against it.
+		kubeschema.Package,
 	}
 }
 
@@ -101,6 +109,12 @@ func WorkflowPackages() []cuexruntime.Package {
 var compiler = singleton.NewSingletonE[*cuex.Compiler](func() (*cuex.Compiler, error) {
 	return cuex.NewCompilerWithInternalPackages(WorkflowPackages()...), nil
 })
+
+func init() {
+	velacuex.RegisterPackageReloader(func(ctx context.Context) error {
+		return DefaultCompiler.Get().LoadExternalPackages(ctx)
+	})
+}
 
 // DefaultCompiler compiler for cuex to compile
 var DefaultCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {

@@ -1,0 +1,161 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: definitions.definition.oam.dev
+spec:
+  group: definition.oam.dev
+  names:
+    categories:
+    - oam
+    kind: Definition
+    listKind: DefinitionList
+    plural: definitions
+    shortNames:
+    - def2
+    singular: definition
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.header.type
+      name: KIND
+      type: string
+    - jsonPath: .spec.header.description
+      name: DESCRIPTION
+      type: string
+    name: v2alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Definition is a definition as data: written in any language against the
+          vela/definition schema and rendered by the Definitions 2.0 engine.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              DefinitionSpec is the definition as data: its header, parameters in
+              declared order, the runtime slots it feeds, and its logic as CUE source.
+              Types and defaults are CUE source as written.
+            properties:
+              apiVersion:
+                description: APIVersion is the crate's API line the definition is
+                  a member of.
+                type: string
+              body:
+                description: Body is the definition itself, read against the role's
+                  schema type.
+                type: string
+              crate:
+                description: |-
+                  Crate is the crate the definition is a member of. Empty for a
+                  definition applied on its own.
+                type: string
+              header:
+                description: Header is the definition's header, from the schema's
+                  +header markers.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              helpers:
+                description: 'Helpers are the lets, #definitions and hidden fields
+                  the body reads.'
+                type: string
+              imports:
+                items:
+                  type: string
+                type: array
+              name:
+                type: string
+              parameter:
+                description: |-
+                  Parameter is the definition's parameter as one type, set in place of
+                  Params where it is not named fields.
+                properties:
+                  description:
+                    type: string
+                  type:
+                    description: 'Type is the parameter''s CUE type, such as *#A |
+                      #B.'
+                    type: string
+                required:
+                - type
+                type: object
+              params:
+                items:
+                  description: DefinitionParam is one parameter.
+                  properties:
+                    default:
+                      type: string
+                    description:
+                      type: string
+                    final:
+                      type: boolean
+                    hidden:
+                      type: boolean
+                    immutable:
+                      type: boolean
+                    name:
+                      type: string
+                    optional:
+                      type: boolean
+                    removed:
+                      description: |-
+                        Removed is why the parameter is no longer accepted: it is not
+                        published, and setting it fails with this message.
+                      type: string
+                    required:
+                      type: boolean
+                    short:
+                      type: string
+                    type:
+                      type: string
+                  required:
+                  - name
+                  - type
+                  type: object
+                type: array
+              role:
+                description: 'Role is the schema type the definition is written against,
+                  such as #Component.'
+                type: string
+              run:
+                description: |-
+                  Run is a program, as CUE: lifted to the template's top level, where the
+                  workflow engine runs its tasks and they read each other's results.
+                type: string
+              slots:
+                additionalProperties:
+                  type: string
+                description: Slots maps each runtime slot the definition feeds to
+                  its field's path.
+                type: object
+            required:
+            - body
+            - header
+            - name
+            - params
+            - role
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

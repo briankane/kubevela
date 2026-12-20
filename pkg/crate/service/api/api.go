@@ -66,6 +66,9 @@ type CrateRequest struct {
 // generic map, ready to hand back to CUE.
 type CrateResult struct {
 	Application map[string]interface{}
+	// Bootstrap are the objects the Application renders with, installed
+	// beside it and ahead of it.
+	Bootstrap []map[string]interface{}
 }
 
 // Renderer fetches a crate and renders its owned Application without

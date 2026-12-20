@@ -1,0 +1,230 @@
+// The widget-kit crate, decompiled by structured.DecompileCrate. It prints the crate document.
+import { Crate } from "../../../../ts/crate";
+import { v1Gauge } from "./v1-gauge";
+import { v1Labeler } from "./v1-labeler";
+import { v1Note } from "./v1-note";
+import { v1Widget } from "./v1-widget";
+import { v1beta1Widget } from "./v1beta1-widget";
+import { v2Labeler } from "./v2-labeler";
+import { v2Widget } from "./v2-widget";
+
+const c = new Crate("widget-kit", "1.2.0");
+c.resource({
+	apiVersion: "apiextensions.k8s.io/v1",
+	kind: "CustomResourceDefinition",
+	metadata: {
+		name: "widgets.kit.example.com",
+	},
+	spec: {
+		group: "kit.example.com",
+		names: {
+			kind: "Widget",
+			listKind: "WidgetList",
+			plural: "widgets",
+			singular: "widget",
+		},
+		scope: "Namespaced",
+		versions: [
+			{
+				additionalPrinterColumns: [
+					{
+						jsonPath: ".spec.classRef",
+						name: "Class",
+						type: "string",
+					},
+					{
+						jsonPath: ".spec.apiLine",
+						name: "Line",
+						type: "string",
+					},
+				],
+				name: "v1alpha1",
+				schema: {
+					openAPIV3Schema: {
+						properties: {
+							spec: {
+								type: "object",
+								"x-kubernetes-preserve-unknown-fields": true,
+							},
+						},
+						type: "object",
+					},
+				},
+				served: true,
+				storage: true,
+			},
+		],
+	},
+});
+c.resource({
+	apiVersion: "apiextensions.k8s.io/v1",
+	kind: "CustomResourceDefinition",
+	metadata: {
+		name: "widgetclasses.kit.example.com",
+	},
+	spec: {
+		group: "kit.example.com",
+		names: {
+			kind: "WidgetClass",
+			listKind: "WidgetClassList",
+			plural: "widgetclasses",
+			singular: "widgetclass",
+		},
+		scope: "Cluster",
+		versions: [
+			{
+				name: "v1alpha1",
+				schema: {
+					openAPIV3Schema: {
+						properties: {
+							spec: {
+								type: "object",
+								"x-kubernetes-preserve-unknown-fields": true,
+							},
+						},
+						type: "object",
+					},
+				},
+				served: true,
+				storage: true,
+			},
+		],
+	},
+});
+c.resource({
+	apiVersion: "v1",
+	data: {
+		crate: "widget-kit",
+		crateVersion: "1.2.0",
+		disabledLines: "v1beta1,v2",
+		renderedFrom: "auxiliary/10-crate-info.cue",
+		servedLines: "v1",
+	},
+	kind: "ConfigMap",
+	metadata: {
+		labels: {
+			"kit.example.com/tier": "crate",
+		},
+		name: "widget-kit-crate-info",
+	},
+});
+c.resource({
+	apiVersion: "rbac.authorization.k8s.io/v1",
+	kind: "ClusterRole",
+	metadata: {
+		labels: {
+			"kit.example.com/tier": "crate",
+		},
+		name: "widget-kit-viewer",
+	},
+	rules: [
+		{
+			apiGroups: [
+				"kit.example.com",
+			],
+			resources: [
+				"widgets",
+				"widgetclasses",
+			],
+			verbs: [
+				"get",
+				"list",
+				"watch",
+			],
+		},
+	],
+});
+c.line("v1")
+	.definition(v1Gauge)
+	.definition(v1Labeler)
+	.definition(v1Note)
+	.definition(v1Widget)
+	.resource({
+		apiVersion: "kit.example.com/v1alpha1",
+		kind: "WidgetClass",
+		metadata: {
+			labels: {
+				"kit.example.com/line": "v1",
+				"kit.example.com/tier": "line",
+			},
+			name: "widget-kit-v1-standard",
+		},
+		spec: {
+			colors: [
+				"blue",
+				"red",
+				"green",
+			],
+			line: "v1",
+			maxReplicas: 3,
+		},
+	})
+	.resource({
+		apiVersion: "v1",
+		data: {
+			configRevision: "2",
+			defaultClass: "widget-kit-v1-standard",
+			line: "v1",
+		},
+		kind: "ConfigMap",
+		metadata: {
+			labels: {
+				"kit.example.com/line": "v1",
+				"kit.example.com/tier": "line",
+			},
+			name: "widget-kit-v1-line-config",
+		},
+	});
+c.line("v1beta1")
+	.enabled(false)
+	.definition(v1beta1Widget)
+	.resource({
+		apiVersion: "v1",
+		data: {
+			line: "v1beta1",
+		},
+		kind: "ConfigMap",
+		metadata: {
+			name: "widget-kit-v1beta1-preview",
+		},
+	});
+c.line("v2")
+	.enabled(false)
+	.definition(v2Labeler)
+	.definition(v2Widget)
+	.resource({
+		apiVersion: "kit.example.com/v1alpha1",
+		kind: "WidgetClass",
+		metadata: {
+			labels: {
+				"kit.example.com/line": "v2",
+				"kit.example.com/tier": "line",
+			},
+			name: "widget-kit-v2-premium",
+		},
+		spec: {
+			line: "v2",
+			sizes: [
+				"S",
+				"M",
+				"L",
+			],
+		},
+	})
+	.resource({
+		apiVersion: "v1",
+		data: {
+			defaultClass: "widget-kit-v2-premium",
+			line: "v2",
+		},
+		kind: "ConfigMap",
+		metadata: {
+			labels: {
+				"kit.example.com/line": "v2",
+				"kit.example.com/tier": "line",
+			},
+			name: "widget-kit-v2-line-config",
+		},
+	});
+
+console.log(c.publish());

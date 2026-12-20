@@ -40,7 +40,7 @@ func CueXCommandGroup(f velacmd.Factory, order string) *cobra.Command {
 			types.TagCommandOrder: order,
 		},
 	}
-	cmd.AddCommand(NewCueXEvalCommand(f))
+	cmd.AddCommand(NewCueXEvalCommand(f), NewCueXGenCommand(f))
 	return cmd
 }
 

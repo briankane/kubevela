@@ -813,3 +813,30 @@ spec:
       type: webservice
 `
 )
+
+func TestV2DefinitionsRecordedOnAddonApp(t *testing.T) {
+	v2 := func(name, role string) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{Object: map[string]interface{}{"spec": map[string]interface{}{"role": role}}}
+		u.SetAPIVersion("definition.oam.dev/v2alpha1")
+		u.SetKind("Definition")
+		u.SetName(name)
+		return u
+	}
+	legacy := &unstructured.Unstructured{}
+	legacy.SetAPIVersion("core.oam.dev/v1beta1")
+	legacy.SetKind(v1beta1.TraitDefinitionKind)
+	legacy.SetName("old-trait")
+	defs := []*unstructured.Unstructured{
+		v2("helm", "#Component"), v2("helm-labels", "#Trait"), legacy,
+		v2("deploy-it", "#WorkflowStep"), v2("spread", "#Policy"),
+	}
+	app := v1beta1.Application{}
+	assert.NoError(t, passDefInAppAnnotation(defs, &app))
+	anno := app.GetAnnotations()
+	assert.Equal(t, "helm", anno[compDefAnnotation])
+	assert.Equal(t, "helm-labels,old-trait", anno[traitDefAnnotation])
+	assert.Equal(t, "deploy-it", anno[workflowStepDefAnnotation])
+	assert.Equal(t, "spread", anno[policyDefAnnotation])
+
+	assert.ErrorContains(t, passDefInAppAnnotation([]*unstructured.Unstructured{v2("x", "#Gadget")}, &app), "#Gadget")
+}
