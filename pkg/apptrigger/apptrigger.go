@@ -115,11 +115,13 @@ func OwnerFor(key types.NamespacedName, uid types.UID) engine.Owner {
 	return engine.Owner{Kind: OwnerKind, Namespace: key.Namespace, Name: key.Name, UID: uid}
 }
 
-// Built is an Application's triggers as the engine runs them, and the ones
-// refused, by their index in spec.triggers.
+// Built is an Application's triggers as the engine runs them, and, by their
+// index in spec.triggers, the ones refused and the ones waiting for their
+// properties to resolve.
 type Built struct {
 	Triggers []engine.Trigger
 	Refused  map[int]*field.Error
+	Waiting  map[int]string
 }
 
 // Errors lists the refusals in spec order.
@@ -135,9 +137,11 @@ func (b Built) Errors() field.ErrorList {
 
 // Build turns app's triggers into the engine's, refusing each one that breaks
 // a rule; the rest are built. A suspended trigger is checked and left out.
-// newAction makes the action for an action type.
-func Build(app *v1beta1.Application, s Settings, newAction NewAction) Built {
-	b := Built{Refused: map[int]*field.Error{}}
+// newAction makes the action for an action type. A trigger with a resolution
+// is built from its resolved properties, and one still waiting on them is
+// checked without its source and left out.
+func Build(app *v1beta1.Application, s Settings, newAction NewAction, resolved Resolutions) Built {
+	b := Built{Refused: map[int]*field.Error{}, Waiting: map[int]string{}}
 	seen := map[string]bool{}
 	for i, at := range app.Spec.Triggers {
 		path := field.NewPath("spec", "triggers").Index(i)
@@ -146,6 +150,18 @@ func Build(app *v1beta1.Application, s Settings, newAction NewAction) Built {
 			continue
 		}
 		seen[at.Name] = true
+		res, ok := resolved.current(at)
+		if ok && res.Waiting != "" {
+			if err := checkAction(app, at.Action, path.Child("action")); err != nil {
+				b.Refused[i] = err
+				continue
+			}
+			b.Waiting[i] = res.Waiting
+			continue
+		}
+		if ok {
+			at.Source.Properties = res.Properties
+		}
 		t, err := build(app, at, s, newAction, path)
 		if err != nil {
 			b.Refused[i] = err
@@ -266,8 +282,9 @@ func checkAction(app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, p
 	return nil
 }
 
-// Status merges what the engine knows with what Build refused, in spec order.
-func Status(app *v1beta1.Application, engineStatus []engine.TriggerStatus, refused map[int]*field.Error) []common.ApplicationTriggerStatus {
+// Status merges what the engine knows with what Build refused or left
+// waiting, in spec order.
+func Status(app *v1beta1.Application, engineStatus []engine.TriggerStatus, b Built) []common.ApplicationTriggerStatus {
 	if len(app.Spec.Triggers) == 0 {
 		return nil
 	}
@@ -278,8 +295,13 @@ func Status(app *v1beta1.Application, engineStatus []engine.TriggerStatus, refus
 	out := make([]common.ApplicationTriggerStatus, 0, len(app.Spec.Triggers))
 	for i, at := range app.Spec.Triggers {
 		st := common.ApplicationTriggerStatus{Name: at.Name, Suspended: at.Suspend}
-		if e, ok := refused[i]; ok {
+		if e, ok := b.Refused[i]; ok {
 			st.Message = e.Error()
+		} else if w, ok := b.Waiting[i]; ok {
+			st.Message = w
+			// What it found before its properties changed is kept until it polls
+			// again, so readers do not lose a value they had.
+			st.Observed = priorObserved(app, at.Name)
 		} else if es, ok := byName[at.Name]; ok {
 			st.LastFired = metaTime(es.LastFired)
 			st.LastResult = string(es.LastResult)
@@ -293,6 +315,15 @@ func Status(app *v1beta1.Application, engineStatus []engine.TriggerStatus, refus
 		out = append(out, st)
 	}
 	return out
+}
+
+func priorObserved(app *v1beta1.Application, name string) map[string]string {
+	for _, st := range app.Status.Triggers {
+		if st.Name == name {
+			return st.Observed
+		}
+	}
+	return nil
 }
 
 func metaTime(t *time.Time) *metav1.Time {

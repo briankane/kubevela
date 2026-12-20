@@ -83,13 +83,14 @@ func CarryTriggerScope(from, to context.Context) context.Context {
 }
 
 // SurfaceReadsTriggers reports whether an expression on this surface may read
-// `triggers`: every surface may.
-func SurfaceReadsTriggers(string) bool { return true }
+// `triggers`: every surface but a trigger's own properties, which are resolved
+// before the trigger runs and so cannot wait on what triggers find.
+func SurfaceReadsTriggers(surface string) bool { return surface != SurfaceTrigger }
 
-func triggerScopeFor(ctx process.Context, surface string) map[string]interface{} {
-	if !SurfaceReadsTriggers(surface) {
-		return nil
-	}
+// triggerScopeFor is the `triggers` scope of a render on surface. A trigger's
+// properties are handed it too, for the sources they read: those may read
+// another trigger.
+func triggerScopeFor(ctx process.Context, _ string) map[string]interface{} {
 	return TriggerScopeFrom(ctx.GetCtx())
 }
 

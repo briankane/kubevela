@@ -58,6 +58,9 @@ func (h *ValidatingHandler) validateExpressionTargetTypes(ctx context.Context, a
 // parameter it feeds.
 func targetTypeFaults(bp blobPlan, t *typing, reported map[string]bool, loadTarget func(kind, defType string) *cueStruct) field.ErrorList {
 	switch bp.targetKind {
+	case triggerTarget:
+		// Checked by the trigger's own parsing once resolved.
+		return nil
 	case forEachItemsTarget:
 		return wholeValueTypes(bp, t, reported, forEachItemsList, forEachItemsWording)
 	case conditionTarget:

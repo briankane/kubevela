@@ -47,7 +47,7 @@ func registrySource(typ, props string) v1beta1.ApplicationTrigger {
 }
 
 func TestBuildRegistrySources(t *testing.T) {
-	b := Build(app(registrySource(SourceTypeHelmRepository, `{"registry":"charts","chart":"redis","version":"^18","interval":"2m"}`)), DefaultSettings(), noop)
+	b := Build(app(registrySource(SourceTypeHelmRepository, `{"registry":"charts","chart":"redis","version":"^18","interval":"2m"}`)), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 	p := b.Triggers[0].Source.Poll
 	require.Equal(t, SourceTypeHelmRepository, p.Kind)
@@ -67,7 +67,7 @@ func TestBuildRegistrySources(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			b := Build(app(registrySource(c.typ, c.props)), DefaultSettings(), noop)
+			b := Build(app(registrySource(c.typ, c.props)), DefaultSettings(), noop, nil)
 			require.Contains(t, b.Errors().ToAggregate().Error(), c.want)
 		})
 	}
@@ -80,7 +80,7 @@ func pollWith(t *testing.T, reg component.Registry, typ, props string) (engine.P
 		require.Equal(t, reg.Name, name)
 		return reg, nil
 	}}
-	b := Build(app(registrySource(typ, props)), s, noop)
+	b := Build(app(registrySource(typ, props)), s, noop, nil)
 	require.Empty(t, b.Refused)
 	return b.Triggers[0].Source.Poll.Target.Poll(context.Background())
 }
@@ -162,7 +162,7 @@ func TestGitRemoteReadsAnAddonRegistryURL(t *testing.T) {
 
 func TestStatusShowsWhatAPollFound(t *testing.T) {
 	a := app(registrySource(SourceTypeHelmRepository, `{"registry":"charts","chart":"redis"}`))
-	st := Status(a, []engine.TriggerStatus{{Name: "new-release", Observed: map[string]interface{}{"version": "1.2.0"}}}, nil)
+	st := Status(a, []engine.TriggerStatus{{Name: "new-release", Observed: map[string]interface{}{"version": "1.2.0"}}}, Built{})
 	require.Equal(t, map[string]string{"version": "1.2.0"}, st[0].Observed)
 }
 

@@ -42,6 +42,7 @@ surfaces: {
 | `policy-rendered` | a PolicyDefinition with a CUE template |
 | `policy-default` | a built-in policy (`topology`, `override`), read off the appfile |
 | `policy-app` | an Application-scoped policy, rendered before the appfile exists |
+| `trigger` | a trigger's source properties, resolved on the hub before the trigger runs |
 
 Which of these may resolve a source is decided by `sourceReadingSurfaces` in
 `pkg/sources/source_surfaces.go`, not here. That list also contains `source`,

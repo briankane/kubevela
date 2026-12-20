@@ -54,13 +54,13 @@ func withSteps(a *v1beta1.Application, steps ...string) *v1beta1.Application {
 
 func TestBuildAnApplicationSource(t *testing.T) {
 	b := Build(app(onPhase("on-failed", `{"phases":["workflowFailed","unhealthy"]}`,
-		v1beta1.ApplicationTriggerAction{Type: ActionTerminate})), DefaultSettings(), noop)
+		v1beta1.ApplicationTriggerAction{Type: ActionTerminate})), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 	require.Equal(t, &engine.OwnerSource{Kind: SourceTypeApplication, Events: []string{"workflowFailed", "unhealthy"}},
 		b.Triggers[0].Source.Owner)
 	require.Zero(t, b.Triggers[0].Debounce, "phase changes are not debounced")
 
-	b = Build(app(onPhase("x", `{"phases":["broken"]}`, v1beta1.ApplicationTriggerAction{Type: ActionTerminate})), DefaultSettings(), noop)
+	b = Build(app(onPhase("x", `{"phases":["broken"]}`, v1beta1.ApplicationTriggerAction{Type: ActionTerminate})), DefaultSettings(), noop, nil)
 	require.Contains(t, b.Errors().ToAggregate().Error(), `"broken" is not an Application phase`)
 }
 
@@ -86,7 +86,7 @@ func TestBuildWorkflowActionRules(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			b := Build(c.app, DefaultSettings(), noop)
+			b := Build(c.app, DefaultSettings(), noop, nil)
 			if c.want == "" {
 				require.Empty(t, b.Refused)
 				return
@@ -98,17 +98,17 @@ func TestBuildWorkflowActionRules(t *testing.T) {
 
 func TestRollbackIsForbidAndCoolsDown(t *testing.T) {
 	rollback := onPhase("undo", `{"phases":["workflowFailed"]}`, v1beta1.ApplicationTriggerAction{Type: ActionRollback})
-	b := Build(pinned("3", rollback), DefaultSettings(), noop)
+	b := Build(pinned("3", rollback), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 	require.Equal(t, engine.ConcurrencyForbid, b.Triggers[0].Concurrency)
 	require.Equal(t, DefaultRollbackCooldown, b.Triggers[0].Cooldown)
 
 	rollback.Cooldown = &metav1.Duration{Duration: time.Hour}
-	b = Build(pinned("3", rollback), DefaultSettings(), noop)
+	b = Build(pinned("3", rollback), DefaultSettings(), noop, nil)
 	require.Equal(t, time.Hour, b.Triggers[0].Cooldown)
 
 	rollback.Concurrency = "Allow"
-	b = Build(pinned("3", rollback), DefaultSettings(), noop)
+	b = Build(pinned("3", rollback), DefaultSettings(), noop, nil)
 	require.Contains(t, b.Errors().ToAggregate().Error(), "rollback runs one at a time")
 }
 

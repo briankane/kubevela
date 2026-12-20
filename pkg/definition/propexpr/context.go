@@ -111,6 +111,10 @@ var RenderedPolicyContext = surfaceSchema("policy-rendered")
 // expressions read appName or policyName, which say what they are.
 var ScopedPolicyContext = surfaceSchema("policy-app")
 
+// TriggerContext is what a trigger's source properties see: the Application,
+// and the hub as its cluster, since a trigger watches and polls from there.
+var TriggerContext = surfaceSchema("trigger")
+
 // field returns the declared type of a context field on this surface.
 func (c ContextSchema) field(name string) (cue.Value, bool) {
 	if !c.value.Exists() {

@@ -149,6 +149,7 @@ labels: {
 	"policy-default":        "built-in policy"
 	"policy-rendered":       "policy"
 	"policy-app":            "application-scoped policy"
+	trigger:                 "trigger"
 }
 
 plurals: {
@@ -159,6 +160,7 @@ plurals: {
 	"policy-default":        "built-in policies"
 	"policy-rendered":       "policies"
 	"policy-app":            "application-scoped policies"
+	trigger:                 "triggers"
 }
 
 // surfaces are the call sites. Each is the readable context at that point.
@@ -238,6 +240,13 @@ surfaces: {
 			gitVersion: string
 			platform:   string
 		}
+	}
+	// A trigger's source properties, resolved each reconcile once the appfile is
+	// built, before the trigger is handed to the engine. Its cluster is the hub,
+	// where a trigger watches and polls, and there is no delivery to read.
+	trigger: {
+		#AppIdentity
+		#ClusterIdentity
 	}
 }
 

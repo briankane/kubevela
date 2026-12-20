@@ -1150,8 +1150,24 @@ func ValidateTriggers(app *v1beta1.Application) (field.ErrorList, []string) {
 	}
 	b := apptrigger.Build(app, apptrigger.DefaultSettings(), func(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
 		return engine.ActionFunc(nil), nil
-	})
+	}, unresolvedTriggers(app))
 	return b.Errors(), nil
+}
+
+// unresolvedTriggers leaves out the source of each trigger whose properties
+// hold an expression: what they resolve to is known only at reconcile, where
+// the source is checked. Their reads are checked with the other surfaces'.
+func unresolvedTriggers(app *v1beta1.Application) apptrigger.Resolutions {
+	if !sources.ExpressionsEnabledFor(app.GetAnnotations()) {
+		return nil
+	}
+	out := apptrigger.Resolutions{}
+	for _, at := range app.Spec.Triggers {
+		if sources.HoldsExpression(at.Source.Properties) {
+			out[at.Name] = apptrigger.Resolution{For: at.Source.Properties.Raw, Waiting: "resolved at reconcile"}
+		}
+	}
+	return out
 }
 
 // validateRendering renders the Application's components.

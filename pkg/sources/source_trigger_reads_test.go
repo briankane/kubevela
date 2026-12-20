@@ -65,12 +65,14 @@ func TestATriggerTheApplicationDoesNotHaveIsRefused(t *testing.T) {
 	require.False(t, IsComponentReadNotReady(err))
 }
 
-func TestEverySurfaceReadsTriggers(t *testing.T) {
+func TestEverySurfaceButATriggerReadsTriggers(t *testing.T) {
 	require.Contains(t, RootsFor(SurfaceComponent), "triggers")
 	require.Contains(t, RootsFor(SurfaceTrait), "triggers")
 	require.Contains(t, RootsFor(SurfaceWorkflowStep), "triggers")
 	require.Contains(t, RootsFor(SurfacePolicy), "triggers")
 	require.Contains(t, RootsFor(SurfaceSource), "triggers")
+	require.NotContains(t, RootsFor(SurfaceTrigger), "triggers",
+		"a trigger's properties resolve before it runs, so cannot wait on what triggers find")
 }
 
 func TestCarryTriggerScope(t *testing.T) {

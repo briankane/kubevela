@@ -17,6 +17,7 @@ limitations under the License.
 package application
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"sync"
@@ -25,6 +26,7 @@ import (
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/klog/v2"
@@ -32,9 +34,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
+	"github.com/oam-dev/kubevela/pkg/sources"
 )
 
 // NewTriggerOperator makes the operator that runs triggers' workflow actions
@@ -62,6 +66,9 @@ type appTriggers struct {
 	// phases is the phase last emitted for each Application, so a reconcile
 	// that writes status twice emits a phase change once.
 	phases map[types.NamespacedName]string
+	// resolved is what each Application's trigger properties last resolved to,
+	// for the triggers whose properties hold expressions.
+	resolved map[types.NamespacedName]apptrigger.Resolutions
 }
 
 func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
@@ -71,7 +78,8 @@ func newAppTriggers(mgr ctrl.Manager) (*appTriggers, error) {
 	}
 	mapper := mgr.GetRESTMapper()
 	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), reader: mgr.GetAPIReader(),
-		pending: map[types.NamespacedName]bool{}, phases: map[types.NamespacedName]string{}}
+		pending: map[types.NamespacedName]bool{}, phases: map[types.NamespacedName]string{},
+		resolved: map[types.NamespacedName]apptrigger.Resolutions{}}
 	if NewTriggerOperator != nil {
 		t.operator = NewTriggerOperator(mgr.GetClient())
 	}
@@ -128,12 +136,12 @@ func (t *appTriggers) statusWritten(before, after *v1beta1.Application) {
 // changed status is also queued for the status writer, since not every
 // reconcile writes status.
 func (t *appTriggers) sync(app *v1beta1.Application) {
-	b := apptrigger.Build(app, t.settings, t.newAction)
+	b := apptrigger.Build(app, t.settings, t.newAction, t.resolutions(app))
 	owner := apptrigger.Owner(app)
 	if err := t.engine.Sync(owner, b.Triggers); err != nil {
 		klog.Errorf("cannot run the triggers of Application %s/%s: %v", app.Namespace, app.Name, err)
 	}
-	status := apptrigger.Status(app, t.engine.Status(owner), b.Refused)
+	status := apptrigger.Status(app, t.engine.Status(owner), b)
 	if !equality.Semantic.DeepEqual(app.Status.Triggers, status) {
 		app.Status.Triggers = status
 		t.markPending(owner)
@@ -144,7 +152,104 @@ func (t *appTriggers) remove(key types.NamespacedName) {
 	t.engine.Remove(apptrigger.OwnerFor(key, ""))
 	t.mu.Lock()
 	delete(t.phases, key)
+	delete(t.resolved, key)
 	t.mu.Unlock()
+}
+
+// resolutions are app's trigger resolutions: one for each trigger whose
+// properties hold an expression, waiting until resolve has answered them.
+func (t *appTriggers) resolutions(app *v1beta1.Application) apptrigger.Resolutions {
+	if !sources.ExpressionsEnabledFor(app.GetAnnotations()) {
+		return nil
+	}
+	t.mu.Lock()
+	have := t.resolved[types.NamespacedName{Namespace: app.Namespace, Name: app.Name}]
+	t.mu.Unlock()
+	out := apptrigger.Resolutions{}
+	for _, at := range app.Spec.Triggers {
+		if !sources.HoldsExpression(at.Source.Properties) {
+			continue
+		}
+		if res, ok := have[at.Name]; ok {
+			out[at.Name] = res
+			continue
+		}
+		out[at.Name] = apptrigger.Resolution{Waiting: "waiting for its properties to resolve"}
+	}
+	return out
+}
+
+// resolve answers the expressions in app's trigger properties from af's
+// sources and app's context, then syncs the triggers again if any changed. A
+// trigger whose properties cannot resolve yet waits, saying why.
+func (t *appTriggers) resolve(ctx context.Context, app *v1beta1.Application, af *appfile.Appfile) {
+	if t.resolveProperties(ctx, app, af) {
+		t.sync(app)
+	}
+}
+
+// resolveProperties records what app's trigger properties resolve to, and
+// reports whether that changed.
+func (t *appTriggers) resolveProperties(ctx context.Context, app *v1beta1.Application, af *appfile.Appfile) bool {
+	if !sources.ExpressionsEnabledFor(app.GetAnnotations()) {
+		return false
+	}
+	refused := apptrigger.RefusedSourceReads(app, sources.RootReads)
+	key := types.NamespacedName{Namespace: app.Namespace, Name: app.Name}
+	t.mu.Lock()
+	had := t.resolved[key]
+	t.mu.Unlock()
+	out := apptrigger.Resolutions{}
+	for _, at := range app.Spec.Triggers {
+		if !sources.HoldsExpression(at.Source.Properties) {
+			continue
+		}
+		res := resolveTrigger(ctx, af, at, refused[at.Name])
+		// A source that fails for a while leaves a running trigger as it was,
+		// so it keeps what it found and fires on the next change.
+		if prev, ok := had[at.Name]; ok && res.Waiting != "" && refused[at.Name] == "" &&
+			prev.Properties != nil && bytes.Equal(prev.For, res.For) {
+			klog.V(2).Infof("trigger %s of Application %s keeps its last properties: %s", at.Name, key, res.Waiting)
+			res = prev
+		}
+		out[at.Name] = res
+	}
+	t.mu.Lock()
+	changed := !equality.Semantic.DeepEqual(t.resolved[key], out)
+	if len(out) == 0 {
+		delete(t.resolved, key)
+	} else {
+		t.resolved[key] = out
+	}
+	t.mu.Unlock()
+	return changed
+}
+
+func resolveTrigger(ctx context.Context, af *appfile.Appfile, at v1beta1.ApplicationTrigger, refused string) apptrigger.Resolution {
+	res := apptrigger.Resolution{For: at.Source.Properties.Raw}
+	if refused != "" {
+		res.Waiting = refused
+		return res
+	}
+	var props interface{}
+	if err := json.Unmarshal(at.Source.Properties.Raw, &props); err != nil {
+		res.Waiting = err.Error()
+		return res
+	}
+	data := appfile.GenerateContextDataFromAppFile(af, "")
+	data.Ctx = ctx
+	resolved, err := sources.ResolveSourceExpressions(appfile.NewBasicContext(data, nil), props, sources.SurfaceTrigger)
+	if err != nil {
+		res.Waiting = "waiting for its properties to resolve: " + err.Error()
+		return res
+	}
+	raw, err := json.Marshal(resolved)
+	if err != nil {
+		res.Waiting = err.Error()
+		return res
+	}
+	res.Properties = &runtime.RawExtension{Raw: raw}
+	return res
 }
 
 func (t *appTriggers) markPending(o engine.Owner) {
@@ -189,8 +294,8 @@ func (t *appTriggers) writeStatus(ctx context.Context, key types.NamespacedName)
 	if err := t.cli.Get(ctx, key, app); err != nil {
 		return client.IgnoreNotFound(err)
 	}
-	b := apptrigger.Build(app, t.settings, t.newAction)
-	status := apptrigger.Status(app, t.engine.Status(apptrigger.Owner(app)), b.Refused)
+	b := apptrigger.Build(app, t.settings, t.newAction, t.resolutions(app))
+	status := apptrigger.Status(app, t.engine.Status(apptrigger.Owner(app)), b)
 	if equality.Semantic.DeepEqual(app.Status.Triggers, status) {
 		return nil
 	}

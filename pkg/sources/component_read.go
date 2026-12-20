@@ -311,6 +311,11 @@ func componentBlobs(comp common.ApplicationComponent) []*runtime.RawExtension {
 	return blobs
 }
 
+// HoldsExpression reports whether raw may hold a $( ) expression.
+func HoldsExpression(raw *runtime.RawExtension) bool {
+	return raw != nil && rawMayHoldExpression(raw.Raw)
+}
+
 // RootReads returns the paths of every read of root in the blobs, each once.
 func RootReads(root string, blobs ...*runtime.RawExtension) ([][]string, error) {
 	seen := map[string]bool{}

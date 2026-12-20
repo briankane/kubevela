@@ -51,7 +51,7 @@ func noop(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
 }
 
 func TestBuildPinsAWatchToTheApplication(t *testing.T) {
-	b := Build(app(watch("on-secret", `{"apiVersion":"v1","kind":"Secret","name":"db"}`)), DefaultSettings(), noop)
+	b := Build(app(watch("on-secret", `{"apiVersion":"v1","kind":"Secret","name":"db"}`)), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 	require.Len(t, b.Triggers, 1)
 	r := b.Triggers[0].Source.Resource
@@ -85,7 +85,7 @@ func TestBuildRefuses(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			ok := watch("ok", `{"apiVersion":"v1","kind":"ConfigMap"}`)
-			b := Build(app(ok, c.trigger), DefaultSettings(), noop)
+			b := Build(app(ok, c.trigger), DefaultSettings(), noop, nil)
 			require.Len(t, b.Triggers, 1, "the good trigger still runs")
 			require.Len(t, b.Refused, 1)
 			require.Equal(t, "spec.triggers[1]", b.Refused[1].Field[:len("spec.triggers[1]")])
@@ -95,7 +95,7 @@ func TestBuildRefuses(t *testing.T) {
 }
 
 func TestBuildRefusesATwiceUsedName(t *testing.T) {
-	b := Build(app(watch("x", `{"apiVersion":"v1","kind":"Secret"}`), watch("x", `{"apiVersion":"v1","kind":"ConfigMap"}`)), DefaultSettings(), noop)
+	b := Build(app(watch("x", `{"apiVersion":"v1","kind":"Secret"}`), watch("x", `{"apiVersion":"v1","kind":"ConfigMap"}`)), DefaultSettings(), noop, nil)
 	require.Len(t, b.Triggers, 1)
 	require.Contains(t, b.Errors().ToAggregate().Error(), "Duplicate value")
 }
@@ -104,19 +104,19 @@ func TestASuspendedTriggerIsCheckedButDoesNotRun(t *testing.T) {
 	s := watch("paused", `{"apiVersion":"v1","kind":"Secret"}`)
 	s.Suspend = true
 	a := app(s)
-	b := Build(a, DefaultSettings(), noop)
+	b := Build(a, DefaultSettings(), noop, nil)
 	require.Empty(t, b.Triggers)
 	require.Empty(t, b.Refused)
-	st := Status(a, nil, b.Refused)
+	st := Status(a, nil, b)
 	require.Len(t, st, 1)
 	require.True(t, st[0].Suspended)
 }
 
 func TestStatusInSpecOrder(t *testing.T) {
 	a := app(watch("first", `{"apiVersion":"v1","kind":"Secret"}`), watch("bad", `{"apiVersion":"v1","kind":"Pod"}`))
-	b := Build(a, DefaultSettings(), noop)
+	b := Build(a, DefaultSettings(), noop, nil)
 	fired := time.Date(2026, 12, 19, 2, 0, 0, 500, time.UTC)
-	st := Status(a, []engine.TriggerStatus{{Name: "first", LastFired: &fired, LastResult: engine.ResultSucceeded}}, b.Refused)
+	st := Status(a, []engine.TriggerStatus{{Name: "first", LastFired: &fired, LastResult: engine.ResultSucceeded}}, b)
 	require.Len(t, st, 2)
 	require.Equal(t, "first", st[0].Name)
 	require.Equal(t, "Succeeded", st[0].LastResult)
@@ -154,21 +154,21 @@ func updateRevision(version string) v1beta1.ApplicationTrigger {
 }
 
 func TestBuildUpdateRevisionRules(t *testing.T) {
-	b := Build(pinned("41", updateRevision("")), DefaultSettings(), noop)
+	b := Build(pinned("41", updateRevision("")), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 
-	b = Build(pinned("41", updateRevision("$(context.data.data.release)")), DefaultSettings(), noop)
+	b = Build(pinned("41", updateRevision("$(context.data.data.release)")), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 
-	b = Build(app(updateRevision("")), DefaultSettings(), noop)
+	b = Build(app(updateRevision("")), DefaultSettings(), noop, nil)
 	require.Contains(t, b.Errors().ToAggregate().Error(), "set app.oam.dev/publishVersion first")
 
-	b = Build(pinned("41", updateRevision("$(context.data.")), DefaultSettings(), noop)
+	b = Build(pinned("41", updateRevision("$(context.data.")), DefaultSettings(), noop, nil)
 	require.Contains(t, b.Errors().ToAggregate().Error(), "spec.triggers[0].action.version")
 
 	restart := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
 	restart.Action.Version = "42"
-	b = Build(pinned("41", restart), DefaultSettings(), noop)
+	b = Build(pinned("41", restart), DefaultSettings(), noop, nil)
 	require.Contains(t, b.Errors().ToAggregate().Error(), "only update-revision takes a version")
 }
 

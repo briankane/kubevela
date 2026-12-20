@@ -56,6 +56,9 @@ const (
 	// i.e. source chaining. It resolves because the chain is walked during a
 	// component render.
 	SurfaceSource = "source"
+	// SurfaceTrigger is an expression in a trigger's source properties. It
+	// resolves on the hub before the trigger runs, and may not read `triggers`.
+	SurfaceTrigger = "trigger"
 )
 
 // sourceReadingSurfaces is the one list of surfaces where an expression may read
@@ -71,6 +74,7 @@ var sourceReadingSurfaces = []string{
 	SurfaceSource,
 	SurfaceWorkflowStep,
 	SurfacePolicyRendered,
+	SurfaceTrigger,
 }
 
 // ConsumableSurfaces are the surfaces a SourceDefinition may name in
@@ -118,8 +122,9 @@ func SurfaceReadsComponents(surface string) bool {
 }
 
 // RootsFor is every root an expression on this surface may read. Every surface
-// offers `context` and `triggers`, a workflow step alone offers `steps` and
-// `each`, and the rest follow from the surface lists above.
+// offers `context`, every one but a trigger's own properties offers `triggers`,
+// a workflow step alone offers `steps` and `each`, and the rest follow from the
+// surface lists above.
 func RootsFor(surface string) []string {
 	roots := []string{propexpr.ContextIdent}
 	if SurfaceReadsSource(surface) {
