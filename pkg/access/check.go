@@ -34,6 +34,22 @@ const (
 // AccessMode is the hub's --access-mode.
 var AccessMode = ModeOff
 
+// String implements pflag.Value.
+func (m *Mode) String() string { return string(*m) }
+
+// Set implements pflag.Value, refusing anything but the three modes.
+func (m *Mode) Set(v string) error {
+	switch Mode(v) {
+	case ModeOff, ModeAudit, ModeEnforce:
+		*m = Mode(v)
+		return nil
+	}
+	return fmt.Errorf("--access-mode is off, audit or enforce, not %q", v)
+}
+
+// Type implements pflag.Value.
+func (m *Mode) Type() string { return "mode" }
+
 // Checker answers the questions KubeVela asks about a project, through one Decider.
 type Checker struct {
 	Decider Decider

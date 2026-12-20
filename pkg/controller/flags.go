@@ -23,6 +23,7 @@ import (
 	wfContext "github.com/kubevela/workflow/pkg/context"
 
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/cache"
@@ -34,6 +35,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/legacy/legacyflags"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/scopeconfine"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/query"
 )
 
@@ -59,6 +61,8 @@ func AddAdmissionFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&resourcekeeper.AllowCrossNamespaceResource, "allow-cross-namespace-resource", true, "If set to false, application can only apply resources within its namespace. Default to be true.")
 	fs.StringVar(&resourcekeeper.AllowResourceTypes, "allow-resource-types", "", "If not empty, application can only apply resources with specified types. For example, --allow-resource-types=whitelist:Deployment.v1.apps,Job.v1.batch")
 	legacyflags.AddRenderFlags(fs)
+	fs.Var(&access.AccessMode, "access-mode", "KEP-2.37 access checks with the EnableTenants gate: off, audit (checked, warned and logged) or enforce (refused).")
+	fs.Var(&tenancy.Mode, "project-mode", "KEP-2.36 placement checks with the EnableTenants gate: off, enforce-where-defined (project namespaces held to their targets) or required (Applications only in project namespaces).")
 	fs.BoolVar(&scopeconfine.EnableDefinitionGrants, "enable-definition-cluster-scoped-types", false,
 		"If set to true, a ComponentDefinition or TraitDefinition in the system definition namespace may list in its definition.oam.dev/allowed-cluster-scoped-types annotation the cluster-scoped kinds it renders for Applications in any namespace.")
 	fs.StringVar(&component.RefObjectsAvailableScope, "ref-objects-available-scope", component.RefObjectsAvailableScopeGlobal, "The available scope for ref-objects component to refer objects. Should be one of `namespace`, `cluster`, `global`")

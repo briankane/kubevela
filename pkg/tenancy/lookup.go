@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"context"
+	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -41,6 +42,22 @@ const (
 
 // Mode is the hub's --project-mode.
 var Mode = ProjectModeOff
+
+// String implements pflag.Value.
+func (m *ProjectMode) String() string { return string(*m) }
+
+// Set implements pflag.Value, refusing anything but the three modes.
+func (m *ProjectMode) Set(v string) error {
+	switch ProjectMode(v) {
+	case ProjectModeOff, ProjectModeEnforceWhereDefined, ProjectModeRequired:
+		*m = ProjectMode(v)
+		return nil
+	}
+	return fmt.Errorf("--project-mode is off, enforce-where-defined or required, not %q", v)
+}
+
+// Type implements pflag.Value.
+func (m *ProjectMode) Type() string { return "mode" }
 
 // Membership is what a namespace is to the tenancy model.
 type Membership struct {

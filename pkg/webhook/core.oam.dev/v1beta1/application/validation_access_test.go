@@ -1,0 +1,231 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+)
+
+func groupSubject(n string) rbacv1.Subject {
+	return rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: n}
+}
+
+// accessHub builds a fake hub holding what vela-access and the Tenant controller would write for payments-api.
+func accessHub(t *testing.T) client.Client {
+	t.Helper()
+	tenant := v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{
+		Grants:           []string{roles.RoleDefinitionsStandard},
+		LocalDefinitions: []v1alpha1.LocalDefinitionKind{"policy"},
+		Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-*"}},
+			{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}, Envs: []string{"payments-*"}}},
+		Sets: []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}}}}}
+	project := v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+		Grants: []string{"vela:definitions:category:database"}, Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
+		Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}},
+		Status: v1alpha1.ProjectStatus{Tenant: "payments"}}
+	cluster := func(name string, l map[string]string) *corev1.Secret {
+		l[clustercommon.LabelKeyClusterCredentialType] = "X509Certificate"
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: multicluster.ClusterGatewaySecretNamespace, Labels: l},
+			Data: map[string][]byte{"endpoint": []byte("https://" + name)}}
+	}
+	clusters := []roles.Cluster{{Name: "local"}, {Name: "prod-eu", Labels: map[string]string{"team": "payments", "region": "eu"}},
+		{Name: "prod-us", Labels: map[string]string{"team": "payments", "region": "us"}}}
+	defs := []roles.Definition{
+		{Kind: roles.DefinitionKinds[0], Namespace: "vela-system", Name: "webservice"},
+		{Kind: roles.DefinitionKinds[0], Namespace: "vela-system", Name: "aws-rds", Category: "database"},
+		{Kind: roles.DefinitionKinds[0], Namespace: "vela-system", Name: "k8s-objects"},
+	}
+	out := roles.Desired(roles.Inputs{Config: roles.FreshInstall(), SystemNamespace: "vela-system", Definitions: defs, Clusters: clusters,
+		Tenants: []v1alpha1.Tenant{tenant}, Projects: []v1alpha1.Project{project}})
+	// The API server fills aggregated roles; do it here.
+	byName := map[string]rbacv1.ClusterRole{}
+	for _, r := range out.Roles {
+		byName[r.Name] = r
+	}
+	for name, r := range byName {
+		if r.AggregationRule == nil {
+			continue
+		}
+		for _, sel := range r.AggregationRule.ClusterRoleSelectors {
+			s, _ := metav1.LabelSelectorAsSelector(&sel)
+			for _, member := range out.Roles {
+				if member.AggregationRule == nil && s.Matches(labels.Set(member.Labels)) {
+					r.Rules = append(r.Rules, member.Rules...)
+				}
+			}
+		}
+		byName[name] = r
+	}
+	plan := tenancy.Compute(tenancy.State{
+		Tenants:  map[string]*v1alpha1.Tenant{"payments": &tenant},
+		Projects: map[string]*v1alpha1.Project{"payments-api": &project},
+		Clusters: clusters, Bound: map[string][]string{"payments-api": {"payments"}},
+		Roles: func(n string) (rbacv1.ClusterRole, bool) { r, ok := byName[n]; return r, ok }})
+	if p := plan.Projects["payments-api"].Problems; len(p) > 0 {
+		t.Fatalf("fixture outside its ceiling: %v", p)
+	}
+	s := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(s)
+	_ = v1beta1.AddToScheme(s)
+	_ = v1alpha1.AddToScheme(s)
+	objs := []client.Object{&tenant, &project,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{tenancy.LabelTenant: "payments"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "old-team", Labels: map[string]string{tenancy.LabelTenant: "payments", tenancy.LabelRetired: "true"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere"}},
+		cluster("prod-eu", map[string]string{"team": "payments", "region": "eu"}), cluster("prod-us", map[string]string{"team": "payments", "region": "us"}),
+		&v1beta1.TraitDefinition{ObjectMeta: metav1.ObjectMeta{Name: "my-trait", Namespace: "payments-api"}},
+		&v1beta1.PolicyDefinition{ObjectMeta: metav1.ObjectMeta{Name: "my-policy", Namespace: "payments-api"}},
+	}
+	for _, d := range defs {
+		objs = append(objs, &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: d.Name, Namespace: d.Namespace}})
+	}
+	for _, r := range byName {
+		r := r
+		objs = append(objs, &r)
+	}
+	for i := range plan.ClusterRoleBindings {
+		objs = append(objs, &plan.ClusterRoleBindings[i])
+	}
+	for i := range plan.RoleBindings {
+		objs = append(objs, &plan.RoleBindings[i])
+	}
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).Build()
+}
+
+func accessApp(ns string, components []string, traits []string, policies ...v1beta1.AppPolicy) *v1beta1.Application {
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "api", Namespace: ns}}
+	for _, c := range components {
+		comp := common.ApplicationComponent{Name: c, Type: c}
+		for _, tr := range traits {
+			comp.Traits = append(comp.Traits, common.ApplicationTrait{Type: tr})
+		}
+		app.Spec.Components = append(app.Spec.Components, comp)
+	}
+	app.Spec.Policies = policies
+	return app
+}
+
+func topology(name, namespace string, clusters ...string) v1beta1.AppPolicy {
+	props := `{"clusters":["` + strings.Join(clusters, `","`) + `"],"namespace":"` + namespace + `"}`
+	return v1beta1.AppPolicy{Name: name, Type: v1alpha1.TopologyPolicyType, Properties: &runtime.RawExtension{Raw: []byte(props)}}
+}
+
+func modes(t *testing.T, am access.Mode, pm tenancy.ProjectMode) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, true)
+	oldA, oldP := access.AccessMode, tenancy.Mode
+	access.AccessMode, tenancy.Mode = am, pm
+	t.Cleanup(func() { access.AccessMode, tenancy.Mode = oldA, oldP })
+}
+
+func refusals(errs interface{ Error() string }) string { return errs.Error() }
+
+func TestValidateAccess(t *testing.T) {
+	h := &ValidatingHandler{Client: accessHub(t)}
+	ctx := context.Background()
+	cases := []struct {
+		name    string
+		am      access.Mode
+		pm      tenancy.ProjectMode
+		app     *v1beta1.Application
+		refused []string
+		warned  []string
+	}{
+		{name: "a tenant grant and a project grant", am: access.ModeEnforce, pm: tenancy.ProjectModeEnforceWhereDefined,
+			app: accessApp("payments-api", []string{"webservice", "aws-rds"}, nil)},
+		{name: "a privileged definition nobody granted", am: access.ModeEnforce,
+			app:     accessApp("payments-api", []string{"k8s-objects"}, nil),
+			refused: []string{"project payments-api may not use ComponentDefinition vela-system/k8s-objects"}},
+		{name: "audit warns instead", am: access.ModeAudit,
+			app:    accessApp("payments-api", []string{"k8s-objects"}, nil),
+			warned: []string{"--access-mode=enforce would refuse", "vela-system/k8s-objects"}},
+		{name: "a local kind the tenant allows", am: access.ModeEnforce,
+			app: accessApp("payments-api", []string{"webservice"}, nil, v1beta1.AppPolicy{Name: "mine", Type: "my-policy"})},
+		{name: "a local kind the tenant does not allow", am: access.ModeEnforce,
+			app:     accessApp("payments-api", []string{"webservice"}, []string{"my-trait"}),
+			refused: []string{"may not author trait definitions"}},
+		{name: "a cluster in the set and the env", pm: tenancy.ProjectModeEnforceWhereDefined,
+			app: accessApp("payments-api", []string{"webservice"}, nil, topology("eu", "payments-api", "prod-eu"))},
+		{name: "the env on a cluster outside the set", pm: tenancy.ProjectModeEnforceWhereDefined,
+			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("us", "payments-api", "prod-us")),
+			refused: []string{"namespace payments-api on cluster prod-us", "granted env payments-api but not cluster prod-us"}},
+		{name: "the pin", pm: tenancy.ProjectModeEnforceWhereDefined,
+			app: accessApp("payments-api", []string{"webservice"}, nil, topology("dev", "payments-api-dev", "local"))},
+		{name: "the pinned env on another cluster", pm: tenancy.ProjectModeEnforceWhereDefined,
+			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("dev-eu", "payments-api-dev", "prod-eu")),
+			refused: []string{"granted cluster prod-eu but not env payments-api-dev"}},
+		{name: "a topology that does not resolve is refused, not skipped", pm: tenancy.ProjectModeEnforceWhereDefined,
+			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("ghost", "payments-api", "nowhere")),
+			refused: []string{"cannot check topology ghost"}},
+		{name: "a retired namespace", pm: tenancy.ProjectModeOff,
+			app:     accessApp("old-team", []string{"webservice"}, nil),
+			refused: []string{"namespace old-team is retired"}},
+		{name: "outside a project, where defined", am: access.ModeEnforce, pm: tenancy.ProjectModeEnforceWhereDefined,
+			app: accessApp("elsewhere", []string{"k8s-objects"}, nil)},
+		{name: "outside a project, required", pm: tenancy.ProjectModeRequired,
+			app:     accessApp("elsewhere", []string{"webservice"}, nil),
+			refused: []string{"belongs to no tenant"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			am, pm := c.am, c.pm
+			if am == "" {
+				am = access.ModeOff
+			}
+			if pm == "" {
+				pm = tenancy.ProjectModeOff
+			}
+			modes(t, am, pm)
+			errs, warnings := h.ValidateAccess(ctx, c.app)
+			if len(c.refused) == 0 && len(errs) > 0 {
+				t.Fatalf("refused: %v", errs.ToAggregate())
+			}
+			for _, want := range c.refused {
+				if len(errs) == 0 || !strings.Contains(refusals(errs.ToAggregate()), want) {
+					t.Errorf("want a refusal containing %q, got %v", want, errs.ToAggregate())
+				}
+			}
+			for _, want := range c.warned {
+				if !strings.Contains(strings.Join(warnings, "\n"), want) {
+					t.Errorf("want a warning containing %q, got %v", want, warnings)
+				}
+			}
+		})
+	}
+}

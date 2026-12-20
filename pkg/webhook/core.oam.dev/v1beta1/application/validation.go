@@ -1033,7 +1033,13 @@ func (h *ValidatingHandler) ValidateCreate(ctx context.Context, app *v1beta1.App
 	if errs := h.ValidateEarlierTrackers(ctx, app); len(errs) > 0 {
 		return errs, nil
 	}
+	// Refused as its project: only the refusals, as for the requester's.
+	accessErrs, accessWarnings := h.ValidateAccess(ctx, app)
+	if len(accessErrs) > 0 {
+		return accessErrs, accessWarnings
+	}
 	errs, warnings := h.validateSoundness(ctx, app, nil, req)
+	warnings = append(accessWarnings, warnings...)
 	if len(errs) > 0 {
 		return errs, warnings
 	}
@@ -1167,13 +1173,23 @@ func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *
 	// A definition removed since is no rule that changed: the Application can no longer render,
 	// so its update is validated in full.
 	specUnchanged := apiequality.Semantic.DeepEqual(newApp.Spec, oldApp.Spec) && !h.usesMissingDefinition(ctx, newApp)
+	// An unchanged spec was checked when it was written: a finalizer or label update must never be held
+	// to a grant the project has lost since.
+	var accessWarnings []string
+	if !apiequality.Semantic.DeepEqual(newApp.Spec, oldApp.Spec) {
+		var accessErrs field.ErrorList
+		accessErrs, accessWarnings = h.ValidateAccess(ctx, newApp)
+		if len(accessErrs) > 0 {
+			return accessErrs, accessWarnings
+		}
+	}
 	errs, refusedDefinitions := h.validateRequester(ctx, newApp, oldApp, req)
 	if refusedDefinitions {
 		return errs, nil // only the refusals, as on create
 	}
 	errs = append(errs, h.ValidateImmutableFields(ctx, newApp, oldApp)...)
 	contentErrs, warnings := h.validateContent(ctx, newApp, oldApp)
-	warnings = append(workflowRestartWarnings(newApp, oldApp), warnings...)
+	warnings = append(append(accessWarnings, workflowRestartWarnings(newApp, oldApp)...), warnings...)
 	contentErrs, stored := withoutStoredProblems(contentErrs, specUnchanged, func() field.ErrorList {
 		storedErrs, _ := h.validateContent(ctx, oldApp, oldApp)
 		return storedErrs
