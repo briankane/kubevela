@@ -181,8 +181,8 @@ const (
 	EnableCelExpressions featuregate.Feature = "EnableCelExpressions"
 
 	// EnableApplicationTriggers runs an Application's spec.triggers: a change to an object in its
-	// namespace, or a schedule, restarts its workflow. One watch per kind is shared by every
-	// Application.
+	// namespace, a schedule, its own phase or a new version in a registry runs an action on its
+	// workflow. One watch or poll is shared by every Application that asks for the same thing.
 	EnableApplicationTriggers featuregate.Feature = "EnableApplicationTriggers"
 
 	// RequireCelExpressionOptIn keeps expressions to Applications that ask for
