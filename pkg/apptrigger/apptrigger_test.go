@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
@@ -331,4 +332,32 @@ func TestSetPausedSaysWhetherItChanged(t *testing.T) {
 	changed, err = SetPaused(context.Background(), c, key, "", false)
 	r.NoError(err)
 	r.True(changed)
+}
+
+func TestBuildHandsTheEngineWhatStatusRecorded(t *testing.T) {
+	a := app(watch("on-secret", `{"apiVersion":"v1","kind":"Secret","name":"db"}`), watch("fresh", `{"apiVersion":"v1","kind":"ConfigMap"}`))
+	fired := metav1.NewTime(time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC))
+	next := metav1.NewTime(fired.Add(time.Hour))
+	a.Status.Triggers = []common.ApplicationTriggerStatus{{
+		Name: "on-secret", LastFired: &fired, LastResult: "Failed", Message: "workflow is terminated", NextFire: &next,
+		Observed: map[string]string{"tag": "1.4.0"},
+		History:  []common.ApplicationTriggerFiring{{Time: fired, Result: "Failed", Message: "workflow is terminated"}},
+	}}
+	b := Build(a, DefaultSettings(), noop, nil)
+	require.Len(t, b.Triggers, 2)
+	r := b.Triggers[0].Recorded
+	require.NotNil(t, r)
+	require.Equal(t, fired.Time, *r.LastFired)
+	require.Equal(t, engine.ResultFailed, r.LastResult)
+	require.Equal(t, "workflow is terminated", r.LastError)
+	require.Equal(t, map[string]interface{}{"tag": "1.4.0"}, r.Observed)
+	require.Equal(t, []engine.Firing{{Time: fired.Time, Result: engine.ResultFailed, Error: "workflow is terminated"}}, r.History)
+	require.Nil(t, b.Triggers[1].Recorded, "a trigger status has not reported has no record")
+}
+
+func TestARecordedMessageIsAnErrorOnlyAfterAFailure(t *testing.T) {
+	a := app(watch("on-secret", `{"apiVersion":"v1","kind":"Secret","name":"db"}`))
+	fired := metav1.NewTime(time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC))
+	a.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "on-secret", LastFired: &fired, LastResult: "Succeeded", Message: "waiting for kind Widget"}}
+	require.Empty(t, Build(a, DefaultSettings(), noop, nil).Triggers[0].Recorded.LastError)
 }

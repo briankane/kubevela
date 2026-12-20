@@ -232,6 +232,7 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 		Filter:      at.Filter,
 		Action:      act,
 		Concurrency: engine.Concurrency(at.Concurrency),
+		Recorded:    recordedStatus(app, at.Name),
 	}
 	switch {
 	case at.Debounce != nil:
@@ -342,6 +343,36 @@ func history(h []engine.Firing) []common.ApplicationTriggerFiring {
 		out = append(out, common.ApplicationTriggerFiring{Time: *metaTime(&f.Time), Result: string(f.Result), Message: f.Error})
 	}
 	return out
+}
+
+// recordedStatus is what app's status recorded of a trigger, for the engine
+// to start from after a restart. Status keeps one message, so it is the last
+// error only after a failure or a drop.
+func recordedStatus(app *v1beta1.Application, name string) *engine.TriggerStatus {
+	for _, st := range app.Status.Triggers {
+		if st.Name != name {
+			continue
+		}
+		r := &engine.TriggerStatus{Name: name, LastResult: engine.Result(st.LastResult)}
+		if st.LastFired != nil {
+			t := st.LastFired.Time
+			r.LastFired = &t
+		}
+		if r.LastResult == engine.ResultFailed || r.LastResult == engine.ResultDropped {
+			r.LastError = st.Message
+		}
+		if len(st.Observed) > 0 {
+			r.Observed = make(map[string]interface{}, len(st.Observed))
+			for k, v := range st.Observed {
+				r.Observed[k] = v
+			}
+		}
+		for _, f := range st.History {
+			r.History = append(r.History, engine.Firing{Time: f.Time.Time, Result: engine.Result(f.Result), Error: f.Message})
+		}
+		return r
+	}
+	return nil
 }
 
 func priorObserved(app *v1beta1.Application, name string) map[string]string {
