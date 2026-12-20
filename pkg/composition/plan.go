@@ -99,13 +99,46 @@ func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[stri
 			return nil, err
 		}
 	}
-	var waiting []string
-	if !r.Settled && r.Message != "" {
-		waiting = append(waiting, r.Message)
-	}
 	res := pe.changes(before, plan)
-	res.Waiting = waiting
+	res.Waiting = pe.waiting(plan)
+	if len(res.Waiting) == 0 && !r.Settled && r.Message != "" {
+		res.Waiting = []string{r.Message}
+	}
 	return res, nil
+}
+
+// waiting names where the plan stopped: each unsettled part none of whose
+// parts is unsettled too. One that made a planned call stopped on what the
+// call returns, which only the apply learns: an identity the server assigns,
+// or what a read shows once a change is made.
+func (e *Engine) waiting(plan *callmode.Plan) []string {
+	planned := map[string]bool{}
+	for _, c := range plan.Calls() {
+		planned[c.Part] = true
+	}
+	var out []string
+	for _, entry := range e.Store.List() {
+		if entry.Settled {
+			continue
+		}
+		leaf := true
+		for _, c := range entry.Children {
+			if child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster); child != nil && !child.Settled {
+				leaf = false
+			}
+		}
+		if !leaf {
+			continue
+		}
+		switch {
+		case planned[partKey(entry.Path, entry.Cluster)]:
+			out = append(out, entry.Path+": what follows needs the API's answer to the change, known after apply")
+		case entry.Message != "":
+			out = append(out, entry.Path+": "+entry.Message)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // PlanPrune reports what deleting the components wanted does not hold for

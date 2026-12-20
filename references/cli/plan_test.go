@@ -34,6 +34,7 @@ func TestWritePlan(t *testing.T) {
 		{Path: "db/user", Cluster: "local", Type: "dbaas-user", Action: composition.ActionCreate,
 			Calls: []callmode.Call{{Method: "POST", URL: "https://api.example.com/users"}}},
 	}}
+	db.Waiting = []string{"db/user: waiting for https://api.example.com/databases/db"}
 	gone := &composition.PlanResult{Changes: []composition.Change{
 		{Path: "old", Cluster: "local", Type: "dbaas-database", Action: composition.ActionForget},
 	}}
@@ -43,6 +44,7 @@ func TestWritePlan(t *testing.T) {
       PATCH https://api.example.com/databases/db
   + shop.db.user (dbaas-user)
       POST https://api.example.com/users
+  ? shop.db.user: waiting for https://api.example.com/databases/db
   ! shop.old (dbaas-database): the drift policy keeps it, only its record goes
 Plan: 1 to create, 1 to update, 0 to delete, 1 to forget.
 

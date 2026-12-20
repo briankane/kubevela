@@ -123,7 +123,8 @@ func writePlan(w io.Writer, app string, plans []application.ComponentPlan) {
 			}
 		}
 		for _, wait := range p.Plan.Waiting {
-			_, _ = fmt.Fprintf(w, "  ? %s.%s: %s; what follows is planned once it is\n", app, p.Component, wait)
+			path, why, _ := strings.Cut(wait, ": ")
+			_, _ = fmt.Fprintf(w, "  ? %s.%s: %s\n", app, strings.ReplaceAll(path, "/", "."), why)
 		}
 		if p.Component != "" && len(p.Plan.Changes) > 0 {
 			if approvals[p.Component] == nil {

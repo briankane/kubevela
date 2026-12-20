@@ -19,6 +19,7 @@ package composition
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/kubevela/pkg/cue/cuex"
@@ -122,4 +123,18 @@ func TestAPlanAsTerraformJSON(t *testing.T) {
 	require.Equal(t, "shop.x", rc["address"])
 	require.Equal(t, "res", rc["type"])
 	require.Equal(t, map[string]any{"actions": []any{"create"}}, rc["change"])
+}
+
+// assigned is res with an identity only the API's answer holds.
+var assigned = strings.Replace(resRead, "\tid: {name: context.name}", "\tid: {id: state.id}", 1)
+
+// What a create returns is known only after the apply: the plan says so,
+// rather than failing on the record it cannot make.
+func TestAPlanStopsAtWhatTheCreateReturns(t *testing.T) {
+	f, props := planFixture(t)
+	f.defs["res"].Template = assigned
+	p := f.plan(t, props)
+	require.Len(t, p.Changes, 1)
+	require.Equal(t, ActionCreate, p.Changes[0].Action)
+	require.Equal(t, []string{"x: what follows needs the API's answer to the change, known after apply"}, p.Waiting)
 }
