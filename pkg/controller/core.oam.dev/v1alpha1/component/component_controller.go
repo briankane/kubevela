@@ -32,6 +32,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apiserver/pkg/authentication/user"
+	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -293,7 +295,7 @@ func (r *Reconciler) apply(ctx context.Context, comp *v1alpha1.Component) (ctrl.
 	if err != nil {
 		return r.refused(ctx, comp, err)
 	}
-	keeper, err := resourcekeeper.New(ctx, r.Client, tracked(comp, false), policies(comp), resourcekeeper.Options{})
+	keeper, err := resourcekeeper.New(ctx, r.Client, tracked(comp, false), policies(comp), keeperOptions(comp))
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -376,6 +378,19 @@ func appliedResources(resources []v1alpha1.ComponentResource, refs []common.Clus
 	return out
 }
 
+// keeperOptions has the keeper apply and delete as the Component's requester, so this cluster's
+// RBAC bounds what it carries. Without one, vela-agent acts as itself.
+func keeperOptions(comp *v1alpha1.Component) resourcekeeper.Options {
+	r := comp.Spec.Requester
+	if r == nil {
+		return resourcekeeper.Options{}
+	}
+	u := &user.DefaultInfo{Name: r.User, Groups: r.Groups}
+	return resourcekeeper.Options{Requester: func(ctx context.Context) context.Context {
+		return request.WithUser(ctx, u)
+	}}
+}
+
 // payload reads the payload Secret and checks it against the signed digest and index.
 func (r *Reconciler) payload(ctx context.Context, comp *v1alpha1.Component) ([]*unstructured.Unstructured, error) {
 	if comp.Spec.Payload == nil {
@@ -412,13 +427,14 @@ func (r *Reconciler) payload(ctx context.Context, comp *v1alpha1.Component) ([]*
 
 // collectAll garbage-collects everything the Component tracks, on a verified tombstone.
 func (r *Reconciler) collectAll(ctx context.Context, comp *v1alpha1.Component) (ctrl.Result, error) {
-	keeper, err := resourcekeeper.New(ctx, r.Client, tracked(comp, true), policies(comp), resourcekeeper.Options{})
+	keeper, err := resourcekeeper.New(ctx, r.Client, tracked(comp, true), policies(comp), keeperOptions(comp))
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	finished, _, err := keeper.GarbageCollect(ctx)
 	if err != nil {
-		return ctrl.Result{}, err
+		setCondition(comp, ConditionApplied, metav1.ConditionFalse, ReasonDeleting, "tombstone: "+err.Error())
+		return ctrl.Result{}, errors.Join(err, r.writeStatus(ctx, comp))
 	}
 	setCondition(comp, ConditionVerified, metav1.ConditionTrue, ConditionVerified, "")
 	comp.Status.Health, comp.Status.Observed, comp.Status.SealedObserved, comp.Status.SealedWith = nil, nil, nil, ""

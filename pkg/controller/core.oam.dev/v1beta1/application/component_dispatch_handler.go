@@ -29,6 +29,7 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	monitorContext "github.com/kubevela/pkg/monitor/context"
 	"github.com/pkg/errors"
+	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -42,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/cue/definition"
 	"github.com/oam-dev/kubevela/pkg/cue/definition/health"
@@ -339,6 +341,7 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 	if err != nil {
 		return deliveredComponent{}, err
 	}
+	comp.Spec.Requester = h.requester()
 	written := time.Now().UTC().Truncate(time.Second)
 	if live != nil {
 		same, err := componentdispatch.SameSpec(live, comp)
@@ -362,6 +365,7 @@ func (h *AppHandler) deliver(ctx context.Context, p componentPackage) (delivered
 	if err := ring.Signer().Sign(comp); err != nil {
 		return deliveredComponent{}, err
 	}
+	h.notePayload(p.target.cluster, secret)
 	// Separate dispatches, so the payload is in place before the Component that names it.
 	for _, obj := range []runtime.Object{secret, comp} {
 		u, err := toManifest(obj)
@@ -603,12 +607,84 @@ func toManifest(obj runtime.Object) (*unstructured.Unstructured, error) {
 }
 
 // keeperOptions holds the delete of a dispatched Component until vela-agent has collected what
-// it applied. Without signing keys there is nothing to sign a tombstone with, and a delete goes
-// straight through, which vela-agent treats as leaving the resources in place.
+// it applied, and has the hub write its Components and their payloads as itself. Without signing
+// keys there is nothing to sign a tombstone with, and a delete goes straight through, which
+// vela-agent treats as leaving the resources in place.
 func (h *AppHandler) keeperOptions(opts *resourcekeeper.Options) {
 	if h.componentKeys != nil {
 		opts.BeforeDelete = h.tombstoneFirst
+		opts.OwnObject = h.ownObject
+		opts.OwnRecord = ownRecord
 	}
+}
+
+// requester is the identity vela-agent applies this Application's resources as: the one the
+// Application acts as in process. Nil when that is the controller itself.
+func (h *AppHandler) requester() *v1alpha1.ComponentRequester {
+	u := auth.GetUserInfoInAnnotation(&h.app.ObjectMeta)
+	if u == nil || u.GetName() == "" {
+		return nil
+	}
+	return &v1alpha1.ComponentRequester{User: u.GetName(), Groups: u.GetGroups()}
+}
+
+// notePayload records a payload Secret this reconcile is about to write.
+func (h *AppHandler) notePayload(cluster string, secret *corev1.Secret) {
+	h.writingMu.Lock()
+	defer h.writingMu.Unlock()
+	if h.writing == nil {
+		h.writing = map[string]bool{}
+	}
+	h.writing[normaliseCluster(cluster)+"/"+secret.Namespace+"/"+secret.Name] = true
+}
+
+// ownObject reports whether obj is one the hub makes for this Application rather than on its
+// requester's behalf, and so writes as itself: a Component labelled as this Application's whose
+// spec bears the hub's signature, or the payload Secret of one. The signature is what an
+// Application's own workflow cannot forge.
+func (h *AppHandler) ownObject(ctx context.Context, obj *unstructured.Unstructured) bool {
+	if obj.GetLabels()[oam.LabelAppName] != h.app.Name || obj.GetLabels()[oam.LabelAppNamespace] != h.app.Namespace {
+		return false
+	}
+	switch obj.GroupVersionKind() {
+	case v1alpha1.ComponentGroupVersionKind:
+		comp := &v1alpha1.Component{}
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, comp); err != nil {
+			return false
+		}
+		return h.signedByHub(ctx, comp)
+	case corev1.SchemeGroupVersion.WithKind("Secret"):
+		name, ok := strings.CutSuffix(obj.GetName(), payloadSuffix)
+		if !ok {
+			return false
+		}
+		cluster := normaliseCluster(oam.GetCluster(obj))
+		h.writingMu.Lock()
+		writing := h.writing[cluster+"/"+obj.GetNamespace()+"/"+obj.GetName()]
+		h.writingMu.Unlock()
+		if writing {
+			return true
+		}
+		comp := &v1alpha1.Component{}
+		if err := h.reader().Get(multicluster.ContextWithClusterName(ctx, cluster), client.ObjectKey{Namespace: obj.GetNamespace(), Name: name}, comp); err != nil {
+			return false
+		}
+		return comp.Labels[oam.LabelAppName] == h.app.Name && comp.Labels[oam.LabelAppNamespace] == h.app.Namespace &&
+			comp.Spec.Payload != nil && comp.Spec.Payload.SecretRef.Name == obj.GetName() && h.signedByHub(ctx, comp)
+	}
+	return false
+}
+
+// signedByHub reports whether comp's spec bears a signature by one of the hub's keys.
+func (h *AppHandler) signedByHub(ctx context.Context, comp *v1alpha1.Component) bool {
+	ring, err := h.keyRing(ctx)
+	return err == nil && ring.Trusted().Verify(comp) == nil
+}
+
+// ownRecord reports whether a tracked record may be one of the hub's own Components or
+// payload Secrets, which the keeper then reads as itself; ownObject decides once it is read.
+func ownRecord(_ context.Context, mr v1beta1.ManagedResource) bool {
+	return isComponentRecord(mr) || (mr.Kind == "Secret" && mr.APIVersion == "v1" && strings.HasSuffix(mr.Name, payloadSuffix))
 }
 
 // tombstoneFirst lets a Component's delete through once vela-agent has observed its signed

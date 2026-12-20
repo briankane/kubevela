@@ -264,7 +264,7 @@ func (h *gcHandler) scan(ctx context.Context) (inactiveRTs []*v1beta1.ResourceTr
 				if rt != nil {
 					inactive := true
 					for _, mr := range rt.Spec.ManagedResources {
-						entry := h.cache.get(h.asRequester(ctx), mr)
+						entry := h.cache.get(h.asReaderOf(ctx, mr), mr)
 						if entry.err == nil && (entry.gcExecutorRT != rt || !entry.exists) {
 							continue
 						}
@@ -311,7 +311,7 @@ func (h *gcHandler) Mark(ctx context.Context) error {
 // checkAndRemoveResourceTrackerFinalizer return (all resource recycled, error)
 func (h *gcHandler) checkAndRemoveResourceTrackerFinalizer(ctx context.Context, rt *v1beta1.ResourceTracker) (bool, v1beta1.ManagedResource, error) {
 	for _, mr := range rt.Spec.ManagedResources {
-		entry := h.cache.get(h.asRequester(ctx), mr)
+		entry := h.cache.get(h.asReaderOf(ctx, mr), mr)
 		if entry.err != nil {
 			return false, entry.mr, entry.err
 		}
@@ -356,7 +356,6 @@ func (h *gcHandler) Sweep(ctx context.Context) (finished bool, waiting []v1beta1
 }
 
 func (h *gcHandler) recycleResourceTracker(ctx context.Context, rt *v1beta1.ResourceTracker) error {
-	ctx = h.asRequester(ctx)
 	switch h.cfg.order {
 	case v1alpha1.OrderDependency:
 		// Without dependency information, dependency order is plain order.
@@ -389,7 +388,7 @@ func (h *gcHandler) deleteIndependentComponent(ctx context.Context, mr v1beta1.M
 		dependentClear := true
 		for _, mr := range rt.Spec.ManagedResources {
 			if slices.Contains(dependent, mr.Component) {
-				entry := h.cache.get(ctx, mr)
+				entry := h.cache.get(h.asReaderOf(ctx, mr), mr)
 				if entry.gcExecutorRT != rt {
 					continue
 				}
@@ -429,7 +428,7 @@ func UpdateSharedManagedResourceOwner(ctx context.Context, cli client.Client, ma
 }
 
 func (h *gcHandler) deleteManagedResource(ctx context.Context, mr v1beta1.ManagedResource, rt *v1beta1.ResourceTracker) error {
-	entry := h.cache.get(ctx, mr)
+	entry := h.cache.get(h.asReaderOf(ctx, mr), mr)
 	if entry.gcExecutorRT != rt {
 		return nil
 	}
@@ -442,7 +441,7 @@ func (h *gcHandler) deleteManagedResource(ctx context.Context, mr v1beta1.Manage
 	// a copy: a retry overwrites it. A delete held by BeforeDelete leaves the resource, so its
 	// tracker keeps its finalizer and garbage collection reports unfinished until a later pass
 	// deletes it.
-	if _, err := deleteManagedResourceWithRetry(ctx, h.Client, mr, entry.obj.DeepCopy(), h.owner, h.policies.GarbageCollect, true, h.opts.BeforeDelete); err != nil {
+	if _, err := deleteManagedResourceWithRetry(h.asOwnerOf(ctx, entry.obj), h.Client, mr, entry.obj.DeepCopy(), h.owner, h.policies.GarbageCollect, true, h.opts.BeforeDelete); err != nil {
 		return err
 	}
 	// Keep this pass's dependency snapshot stable. The next Sweep must read

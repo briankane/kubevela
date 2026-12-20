@@ -98,8 +98,22 @@ type ComponentSpec struct {
 	// +optional
 	Payload *ComponentPayload `json:"payload,omitempty"`
 
+	// Requester is the identity the Application acts as, which vela-agent applies and deletes
+	// the payload's resources as, so the target cluster's RBAC bounds them. Absent when the
+	// Application acts as the controller itself: vela-agent then acts as itself.
+	// +optional
+	Requester *ComponentRequester `json:"requester,omitempty"`
+
 	// Signature is the hub's signature over the rest of the spec.
 	Signature ComponentSignature `json:"signature"`
+}
+
+// ComponentRequester is a user and the groups they act in.
+type ComponentRequester struct {
+	// +kubebuilder:validation:MinLength=1
+	User string `json:"user"`
+	// +optional
+	Groups []string `json:"groups,omitempty"`
 }
 
 // ComponentTarget is the cluster a Component is addressed to.
