@@ -34,6 +34,8 @@ type sourceData struct {
 	Name, Description, API, Source string
 	ImportPath, Pkg                string
 	Auth                           kv
+	// Scheme is set when the provider applies the credentials.
+	Scheme string
 
 	Parameters []field
 	Schema     []field
@@ -55,7 +57,7 @@ func generateSource(doc *openapi3.T, cfg *Config, name string, src Source, rules
 	}
 	pkg := cfg.Package.cuePackage()
 	d := &sourceData{
-		Name: name, API: cfg.API, ImportPath: cfg.Package.Path, Pkg: pkg, Auth: authHeader(cfg, "properties"),
+		Name: name, API: cfg.API, ImportPath: cfg.Package.Path, Pkg: pkg, Auth: authHeader(cfg, "properties"), Scheme: cfg.Auth.Scheme,
 		Get:       call(pkg, read, op, func(p string) string { return "parameter." + label(p) }, ""),
 		TTL:       src.TTL,
 		OnFailure: src.OnStaleFailure,
@@ -179,7 +181,9 @@ var sourceTemplate = template.Must(template.New("source").Funcs(template.FuncMap
 		return b.String()
 	},
 }).Parse(`import (
+{{- if not .Scheme}}
 	"vela/velaconfig"
+{{- end}}
 	{{.Pkg}} {{quote .ImportPath}}
 )
 
@@ -202,8 +206,15 @@ template: {
 	}
 
 	parameter: {
+{{- if .Scheme}}
+		// +usage=Name of the {{.Scheme}} Config in this namespace holding the API credentials
+		credentials: string
+		// +usage=Where the API is served, when not at the document's server, such as a self-hosted install
+		baseURL?: string
+{{- else}}
 		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL
 		credentials: string
+{{- end}}
 {{range .Parameters}}{{write .}}{{end}}	}
 {{if .CacheBy}}
 	// Entries are kept apart by every context field the template reads;
@@ -212,6 +223,15 @@ template: {
 {{range .CacheBy}}		{{.Key}}: {{.Value}}
 {{end}}	}
 {{end}}
+{{- if .Scheme}}
+	// The http provider applies the Config's credentials, so they never enter CUE.
+	_client: {{.Pkg}}.#Client & {
+		credentials: parameter.credentials
+		if parameter.baseURL != _|_ {
+			base: parameter.baseURL
+		}
+	}
+{{- else}}
 	_cred: velaconfig.#Read & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
 	_client: {{.Pkg}}.#Client & {
 		header: {{.Auth.Key}}: {{.Auth.Value}}
@@ -219,6 +239,7 @@ template: {
 			base: _cred.$returns.properties.baseURL
 		}
 	}
+{{- end}}
 
 	_get: {{.Get}}
 	errs: [if _get.status != 200 {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"}]

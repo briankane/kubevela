@@ -2,7 +2,7 @@ api: github
 package:
   path: github/repos
 auth:
-  value: "Bearer {token}"
+  scheme: http-bearer
 headers:
   Accept: application/vnd.github+json
   X-GitHub-Api-Version: "2022-11-28"

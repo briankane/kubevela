@@ -31,13 +31,15 @@ import (
 	"github.com/kubevela/pkg/apis/cue/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/cue/cuex/providers"
-	cuexhttp "github.com/kubevela/pkg/cue/cuex/providers/http"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
+	"github.com/kubevela/pkg/util/httpauth"
 	"github.com/kubevela/pkg/util/runtime"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
+	di "github.com/oam-dev/kubevela/pkg/registry"
 )
 
 // fakeGitHub serves the four repository operations from memory, the way
@@ -278,7 +280,7 @@ func runDefinition(ctx context.Context, t *testing.T, compiler *cuex.Compiler, d
 }
 
 func newLifecycle(t *testing.T, srv *httptest.Server) *lifecycle {
-	out, pkg := generateGitHub(t)
+	out, pkg := generateGitHub(t, srv.URL)
 	return &lifecycle{
 		t:        t,
 		def:      string(out["github-repository"]),
@@ -301,7 +303,20 @@ func newCompilerWith(t *testing.T, baseURL, path string, pkg []byte, comp cuexru
 		Spec:       v1alpha1.PackageSpec{Path: path, Templates: map[string]string{"pkg.cue": string(pkg)}},
 	})
 	require.NoError(t, err)
-	return cuex.NewCompilerWithInternalPackages(cuexhttp.Package, comp, configStub(baseURL), velaconfigStub(baseURL), ext)
+	snapshot := di.Snapshot()
+	t.Cleanup(func() { di.Restore(snapshot) })
+	di.RegisterAs[guardedhttp.CredentialResolver](testCredentials{})
+	return cuex.NewCompilerWithInternalPackages(guardedhttp.Package, comp, configStub(baseURL), velaconfigStub(baseURL), ext)
+}
+
+// testCredentials resolves the Config "gh" to the token the fake GitHub takes.
+type testCredentials struct{}
+
+func (testCredentials) Resolve(_ context.Context, name string) (httpauth.Credentials, error) {
+	if name != "gh" {
+		return httpauth.Credentials{}, fmt.Errorf("no Config %q", name)
+	}
+	return httpauth.Credentials{Scheme: httpauth.Bearer, Identity: "gh", Values: map[string]any{"token": "t0k"}}, nil
 }
 
 func decode[T any](t *testing.T, v cue.Value, path string) T {

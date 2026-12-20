@@ -5,10 +5,12 @@ import (
 	"net"
 )
 
-// #Client is where and as whom a function calls. The caller sets the
-// credential header; base defaults to the document's server.
+// #Client is where and as whom a function calls: credentials names the Config
+// the http provider applies, or the caller sets a credential header; base
+// defaults to the document's server.
 #Client: {
-	base: *"https://api.github.com" | string
+	base:         *"https://api.github.com" | string
+	credentials?: string
 	header: {
 		Accept:                 *"application/vnd.github+json" | string
 		"Content-Type":         *"application/json" | string
@@ -29,6 +31,9 @@ import (
 		request: {
 			header: client.header
 			body?:  string
+			if client.credentials != _|_ {
+				auth: config: client.credentials
+			}
 		}
 		...
 	}

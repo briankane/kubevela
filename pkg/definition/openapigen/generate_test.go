@@ -28,12 +28,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func generateGitHub(t *testing.T) (map[string][]byte, []byte) {
+// generateGitHub generates the GitHub testdata, served at baseURL when one
+// is given.
+func generateGitHub(t *testing.T, baseURL ...string) (map[string][]byte, []byte) {
 	t.Helper()
 	doc, err := LoadSpec("testdata/github/spec.json")
 	require.NoError(t, err)
 	cfg, err := LoadConfig("testdata/github/config.yaml")
 	require.NoError(t, err)
+	if len(baseURL) > 0 {
+		cfg.BaseURL = baseURL[0]
+	}
 	out, err := Generate(doc, cfg)
 	require.NoError(t, err)
 	pkg, err := GeneratePackage(doc, cfg)
@@ -165,4 +170,35 @@ func TestOnDeleteFailureReachesDelete(t *testing.T) {
 	cfg.Resources["github-repository"] = res
 	_, err = Generate(doc, cfg)
 	require.ErrorContains(t, err, "onDeleteFailure.onTimeout must be orphan")
+}
+
+func TestAuthSchemeConfig(t *testing.T) {
+	doc, err := LoadSpec("testdata/dbaas/spec.yaml")
+	require.NoError(t, err)
+	cfg, err := LoadConfig("testdata/dbaas/config.yaml")
+	require.NoError(t, err)
+
+	cfg.Auth = Auth{Scheme: "kerberos"}
+	_, err = Generate(doc, cfg)
+	require.ErrorContains(t, err, `auth.scheme "kerberos" is not one of`)
+
+	cfg.Auth = Auth{Scheme: "http-bearer", Value: "Bearer {token}"}
+	_, err = Generate(doc, cfg)
+	require.ErrorContains(t, err, "exclusive")
+
+	cfg.Auth = Auth{}
+	_, err = Generate(doc, cfg)
+	require.ErrorContains(t, err, "auth.scheme or auth.value is required")
+
+	// A scheme reads no Config into CUE, in resources and sources alike.
+	cfg.Auth = Auth{Scheme: "oauth2-client-credentials"}
+	out, err := Generate(doc, cfg)
+	require.NoError(t, err)
+	require.NotEmpty(t, out)
+	for name, src := range out {
+		require.NotContains(t, string(src), "_cred", name)
+		require.NotContains(t, string(src), `"vela/config"`, name)
+		require.NotContains(t, string(src), `"vela/velaconfig"`, name)
+		require.Contains(t, string(src), "credentials: parameter.credentials", name)
+	}
 }

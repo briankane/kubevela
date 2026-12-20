@@ -60,6 +60,7 @@ func Generate(doc *openapi3.T, cfg *Config) (map[string][]byte, error) {
 		}
 		data.API = cfg.API
 		data.Auth = auth
+		data.Scheme = cfg.Auth.Scheme
 		var buf bytes.Buffer
 		if err := definitionTemplate.Execute(&buf, data); err != nil {
 			return nil, err
@@ -93,6 +94,8 @@ type definitionData struct {
 	Name, Description, API, Source string
 	ImportPath, Pkg                string
 	Auth                           kv
+	// Scheme is set when the provider applies the credentials.
+	Scheme string
 
 	Parameters []field
 
@@ -162,7 +165,7 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 		}
 		d.Parameters = append(d.Parameters, f)
 	}
-	taken := map[string]bool{"credentials": true}
+	taken := map[string]bool{"credentials": true, "baseURL": cfg.Auth.Scheme != ""}
 	for _, p := range create.params() {
 		taken[p] = true
 	}
@@ -385,7 +388,9 @@ var definitionTemplate = template.Must(template.New("definition").Funcs(template
 	},
 }).Parse(`import (
 	"vela/composition"
+{{- if not .Scheme}}
 	"vela/config"
+{{- end}}
 	{{.Pkg}} {{quote .ImportPath}}
 )
 
@@ -427,10 +432,25 @@ var definitionTemplate = template.Must(template.New("definition").Funcs(template
 
 template: {
 	parameter: {
+{{- if .Scheme}}
+		// +usage=Name of the {{.Scheme}} Config in this namespace holding the API credentials
+		credentials: string
+		// +usage=Where the API is served, when not at the document's server, such as a self-hosted install
+		baseURL?: string
+{{- else}}
 		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL
 		credentials: string
+{{- end}}
 {{range .Parameters}}{{write .}}{{end}}	}
-
+{{if .Scheme}}
+	// The http provider applies the Config's credentials, so they never enter CUE.
+	_client: {{.Pkg}}.#Client & {
+		credentials: parameter.credentials
+		if parameter.baseURL != _|_ {
+			base: parameter.baseURL
+		}
+	}
+{{else}}
 	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
 	_client: {{.Pkg}}.#Client & {
 		header: {{.Auth.Key}}: {{.Auth.Value}}
@@ -440,7 +460,7 @@ template: {
 			base: _cred.$returns.config.baseURL
 		}
 	}
-
+{{end}}
 	_recorded: [for r in context.records if r.kind == {{quote .Name}} {r.id}]
 {{if .Lookup}}	// Found through its record once it has one, by name before.
 	_lookup: {

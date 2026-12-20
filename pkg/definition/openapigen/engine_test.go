@@ -167,7 +167,7 @@ func TestCompositionOfGeneratedComponents(t *testing.T) {
 	gh := newFakeGitHub()
 	srv := httptest.NewServer(gh)
 	defer srv.Close()
-	out, pkg := generateGitHub(t)
+	out, pkg := generateGitHub(t, srv.URL)
 	h := newEngine(t, srv.URL, "github/repos", map[string]string{
 		"team-service":              teamService,
 		"github-repository":         string(out["github-repository"]),

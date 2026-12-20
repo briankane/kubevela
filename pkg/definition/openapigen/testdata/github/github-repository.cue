@@ -1,6 +1,5 @@
 import (
 	"vela/composition"
-	"vela/config"
 	repos "github/repos"
 )
 
@@ -33,8 +32,10 @@ import (
 
 template: {
 	parameter: {
-		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL
+		// +usage=Name of the http-bearer Config in this namespace holding the API credentials
 		credentials: string
+		// +usage=Where the API is served, when not at the document's server, such as a self-hosted install
+		baseURL?: string
 		// +usage=The organization name. The name is not case sensitive.
 		org: string
 		// +usage=Either `true` to allow auto-merge on pull requests, or `false` to disallow auto-merge. Defaults to false.
@@ -160,13 +161,11 @@ template: {
 		web_commit_signoff_required?: bool
 	}
 
-	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
+	// The http provider applies the Config's credentials, so they never enter CUE.
 	_client: repos.#Client & {
-		header: Authorization: "Bearer \(_cred.$returns.config["token"])"
-		// A baseURL in the Config points at another server, such as a
-		// self-hosted install of the same API.
-		if _cred.$returns.config.baseURL != _|_ {
-			base: _cred.$returns.config.baseURL
+		credentials: parameter.credentials
+		if parameter.baseURL != _|_ {
+			base: parameter.baseURL
 		}
 	}
 

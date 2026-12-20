@@ -22,9 +22,11 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/kubevela/pkg/util/httpauth"
 	"sigs.k8s.io/yaml"
 )
 
@@ -36,7 +38,7 @@ type Config struct {
 	API string `json:"api"`
 	// BaseURL overrides the document's first server.
 	BaseURL string `json:"baseURL,omitempty"`
-	// Auth says how the credential read from a Config is sent.
+	// Auth says how a request's credentials are sent.
 	Auth Auth `json:"auth"`
 	// Headers are sent with every request.
 	Headers map[string]string `json:"headers,omitempty"`
@@ -81,12 +83,17 @@ type Source struct {
 	CacheBy []string `json:"cacheBy,omitempty"`
 }
 
-// Auth places a credential from a Config on each request.
+// Auth says how a request's credentials are sent: by scheme, applied by the
+// http provider from a sensitive Config so the secret never enters CUE, or
+// as a header built from a readable Config.
 type Auth struct {
+	// Scheme is the credentials template the Config is made from, one of
+	// httpauth.Schemes. The provider applies it; Header and Value are unused.
+	Scheme string `json:"scheme,omitempty"`
 	// Header is the header carrying the credential, Authorization by default.
 	Header string `json:"header,omitempty"`
 	// Value is the header's value; {key} is replaced by that key of the Config.
-	Value string `json:"value"`
+	Value string `json:"value,omitempty"`
 }
 
 // Resource is one resource's operations, each written "METHOD /path".
@@ -166,8 +173,15 @@ func (c *Config) validate() error {
 	if c.Package.Path == "" {
 		return fmt.Errorf("package.path is required")
 	}
-	if c.Auth.Value == "" {
-		return fmt.Errorf("auth.value is required")
+	switch {
+	case c.Auth.Scheme != "" && c.Auth.Value != "":
+		return fmt.Errorf("auth.scheme and auth.value are exclusive: a scheme is applied by the provider")
+	case c.Auth.Scheme != "":
+		if !slices.Contains(httpauth.Schemes, c.Auth.Scheme) {
+			return fmt.Errorf("auth.scheme %q is not one of %s", c.Auth.Scheme, strings.Join(httpauth.Schemes, ", "))
+		}
+	case c.Auth.Value == "":
+		return fmt.Errorf("auth.scheme or auth.value is required")
 	}
 	if len(c.Resources) == 0 && len(c.Sources) == 0 && len(c.Package.Tags) == 0 {
 		return fmt.Errorf("no resources, no sources and no package tags")

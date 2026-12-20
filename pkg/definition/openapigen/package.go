@@ -316,10 +316,12 @@ import (
 {{- end}}
 )
 
-// #Client is where and as whom a function calls. The caller sets the
-// credential header; base defaults to the document's server.
+// #Client is where and as whom a function calls: credentials names the Config
+// the http provider applies, or the caller sets a credential header; base
+// defaults to the document's server.
 #Client: {
 	base: *{{quote .BaseURL}} | string
+	credentials?: string
 	header: {
 {{range .Headers}}		{{.}}
 {{end}}		[string]: string
@@ -338,6 +340,9 @@ import (
 		request: {
 			header: client.header
 			body?:  string
+			if client.credentials != _|_ {
+				auth: config: client.credentials
+			}
 		}
 		...
 	}
