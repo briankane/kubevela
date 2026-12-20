@@ -69,13 +69,15 @@ type ApplicationTriggerSource struct {
 
 // ApplicationTriggerAction is what a trigger does.
 type ApplicationTriggerAction struct {
-	// Type is what is done to the Application's workflow, as vela workflow
-	// does it: restart-workflow runs it again on the current revision;
+	// Type is what is done to the Application, as vela workflow does it:
+	// restart-workflow runs its workflow again on the current revision;
 	// update-revision sets app.oam.dev/publishVersion, making a new revision;
 	// suspend, resume and terminate act on a running workflow; restart-step
 	// runs one step again, and the steps after it; rollback goes back to the
-	// last revision that succeeded.
-	// +kubebuilder:validation:Enum=restart-workflow;update-revision;suspend;resume;terminate;restart-step;rollback
+	// last revision that succeeded; pause-reconciliation stops the controller
+	// reconciling it, and resume-reconciliation lets it again. Its triggers
+	// keep firing while it is paused.
+	// +kubebuilder:validation:Enum=restart-workflow;update-revision;suspend;resume;terminate;restart-step;rollback;pause-reconciliation;resume-reconciliation
 	Type string `json:"type"`
 	// Step is the step resume, suspend or restart-step acts on; restart-step
 	// needs one. Unset, resume and suspend act on the whole workflow.

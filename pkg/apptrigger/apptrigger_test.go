@@ -156,6 +156,44 @@ func TestRestartWorkflowSchedulesARestartAndLeavesMetadata(t *testing.T) {
 	require.Equal(t, "1h", got.Annotations["app.oam.dev/restart-workflow"], "the user's own restart schedule stays")
 }
 
+func TestPauseAndResumeReconciliation(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	stored := app()
+	stored.Labels = map[string]string{"team": "shop"}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(stored).Build()
+	ctx := context.Background()
+	got := &v1beta1.Application{}
+
+	require.NoError(t, Reconciliation{Client: cli, Pause: true}.Run(ctx, engine.Event{Owner: Owner(stored)}))
+	require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(stored), got))
+	require.Equal(t, "true", got.Labels["controller.core.oam.dev/pause"])
+	require.Equal(t, "shop", got.Labels["team"], "other labels stay")
+
+	require.NoError(t, Reconciliation{Client: cli}.Run(ctx, engine.Event{Owner: Owner(stored)}))
+	require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(stored), got))
+	require.NotContains(t, got.Labels, "controller.core.oam.dev/pause")
+	require.Equal(t, "shop", got.Labels["team"])
+
+	other := Owner(stored)
+	other.UID = "another"
+	require.Error(t, Reconciliation{Client: cli, Pause: true}.Run(ctx, engine.Event{Owner: other}),
+		"an Application made again since the trigger was synced is left alone")
+}
+
+func TestBuildReconciliationActionsTakeNoStep(t *testing.T) {
+	pause := watch("freeze", `{"apiVersion":"v1","kind":"ConfigMap","name":"freeze"}`)
+	pause.Action = v1beta1.ApplicationTriggerAction{Type: ActionPauseReconciliation}
+	resume := watch("thaw", `{"apiVersion":"v1","kind":"ConfigMap","name":"thaw"}`)
+	resume.Action = v1beta1.ApplicationTriggerAction{Type: ActionResumeReconciliation}
+	b := Build(app(pause, resume), DefaultSettings(), noop, nil)
+	require.Empty(t, b.Refused)
+
+	pause.Action.Step = "apply"
+	b = Build(app(pause), DefaultSettings(), noop, nil)
+	require.Len(t, b.Refused, 1)
+}
+
 func pinned(version string, triggers ...v1beta1.ApplicationTrigger) *v1beta1.Application {
 	a := app(triggers...)
 	a.Annotations = map[string]string{"app.oam.dev/publishVersion": version}

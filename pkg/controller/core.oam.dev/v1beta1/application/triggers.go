@@ -119,6 +119,8 @@ func (t *appTriggers) newAction(a v1beta1.ApplicationTriggerAction) (engine.Acti
 		return apptrigger.NewUpdateRevision(t.reader, t.cli, a.Version)
 	case apptrigger.ActionRestartWorkflow:
 		return apptrigger.RestartWorkflow{Client: t.cli}, nil
+	case apptrigger.ActionPauseReconciliation, apptrigger.ActionResumeReconciliation:
+		return apptrigger.Reconciliation{Client: t.cli, Pause: a.Type == apptrigger.ActionPauseReconciliation}, nil
 	}
 	return apptrigger.WorkflowAction{Reader: t.reader, Operator: t.operator, Action: a}, nil
 }

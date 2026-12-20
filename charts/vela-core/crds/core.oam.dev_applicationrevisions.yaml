@@ -274,12 +274,14 @@ spec:
                                   type: string
                                 type:
                                   description: |-
-                                    Type is what is done to the Application's workflow, as vela workflow
-                                    does it: restart-workflow runs it again on the current revision;
+                                    Type is what is done to the Application, as vela workflow does it:
+                                    restart-workflow runs its workflow again on the current revision;
                                     update-revision sets app.oam.dev/publishVersion, making a new revision;
                                     suspend, resume and terminate act on a running workflow; restart-step
                                     runs one step again, and the steps after it; rollback goes back to the
-                                    last revision that succeeded.
+                                    last revision that succeeded; pause-reconciliation stops the controller
+                                    reconciling it, and resume-reconciliation lets it again. Its triggers
+                                    keep firing while it is paused.
                                   enum:
                                   - restart-workflow
                                   - update-revision
@@ -288,6 +290,8 @@ spec:
                                   - terminate
                                   - restart-step
                                   - rollback
+                                  - pause-reconciliation
+                                  - resume-reconciliation
                                   type: string
                                 version:
                                   description: |-

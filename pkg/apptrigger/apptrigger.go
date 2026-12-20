@@ -17,7 +17,7 @@ limitations under the License.
 // Package apptrigger turns an Application's spec.triggers into triggers for
 // kube-trigger's engine, under the rules an Application's triggers keep: a
 // resource watch stays in the Application's namespace, on the hub, on a kind
-// the settings allow, and the only action is KubeVela's own.
+// the settings allow, and the only actions are KubeVela's own.
 package apptrigger
 
 import (
@@ -29,10 +29,12 @@ import (
 	"time"
 
 	"github.com/kubevela/kube-trigger/pkg/engine"
+	ctrlrec "github.com/kubevela/pkg/controller/reconciler"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -59,10 +61,15 @@ const (
 	ActionRestartStep = "restart-step"
 	// ActionRollback goes back to the last revision that succeeded.
 	ActionRollback = "rollback"
+	// ActionPauseReconciliation stops the controller reconciling the
+	// Application; its triggers keep firing.
+	ActionPauseReconciliation = "pause-reconciliation"
+	// ActionResumeReconciliation lets the controller reconcile the Application again.
+	ActionResumeReconciliation = "resume-reconciliation"
 )
 
 var actionTypes = []string{ActionRestartWorkflow, ActionUpdateRevision, ActionSuspend, ActionResume,
-	ActionTerminate, ActionRestartStep, ActionRollback}
+	ActionTerminate, ActionRestartStep, ActionRollback, ActionPauseReconciliation, ActionResumeReconciliation}
 
 // NewAction makes the action a trigger runs.
 type NewAction func(v1beta1.ApplicationTriggerAction) (engine.Action, error)
@@ -374,6 +381,40 @@ func (a RestartWorkflow) Run(ctx context.Context, ev engine.Event) error {
 	}
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: ev.Owner.Namespace, Name: ev.Owner.Name}}
 	return a.Client.Status().Patch(ctx, app, client.RawPatch(types.MergePatchType, patch))
+}
+
+// Reconciliation pauses the Application's reconciliation, or resumes it,
+// with the label the controller and vela's pause commands share.
+type Reconciliation struct {
+	Client client.Client
+	Pause  bool
+}
+
+// Run sets or clears the label, refused if the Application was deleted and
+// made again.
+func (a Reconciliation) Run(ctx context.Context, ev engine.Event) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		app := &v1beta1.Application{}
+		if err := a.Client.Get(ctx, types.NamespacedName{Namespace: ev.Owner.Namespace, Name: ev.Owner.Name}, app); err != nil {
+			return err
+		}
+		if ev.Owner.UID != "" && app.UID != ev.Owner.UID {
+			return fmt.Errorf("the Application was deleted and made again since the trigger was synced")
+		}
+		if ctrlrec.IsPaused(app) == a.Pause {
+			return nil
+		}
+		patch := client.MergeFromWithOptions(app.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		if a.Pause {
+			if app.Labels == nil {
+				app.Labels = map[string]string{}
+			}
+			app.Labels[ctrlrec.LabelPause] = ctrlrec.ValueTrue
+		} else {
+			delete(app.Labels, ctrlrec.LabelPause)
+		}
+		return a.Client.Patch(ctx, app, patch)
+	})
 }
 
 // observed is what a poll source last found, as status shows it.
