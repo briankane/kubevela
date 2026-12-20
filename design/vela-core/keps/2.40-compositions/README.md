@@ -1055,6 +1055,11 @@ To apply only this plan, annotate the application:
   another hash it runs nothing there and sets `CompositionPlanChanged` (`True`, reason `PlanNotApproved`, naming
   both hashes). A plan with no changes is never held, so the pin can stay once applied; `False`, `PlanApproved`,
   once it matches.
+- **The held plan is kept for its reviewer.** While a placement is held, the controller writes the plan it held on
+  to the Application's `<app>-composition-plan` Secret, one `<component>.<cluster>.json` each: both hashes, the
+  changes with the calls they would send, and what waits on the API. VelaUX shows it as a diff and approves by writing
+  the planned hash into the pin, so it never plans, and never calls an API, itself. A Secret, since a plan names what
+  would be sent where; owned by the Application, and removed once nothing is held.
 - **Only the guarded `vela/http` honours a plan.** It is the one provider in `CompositionCompiler` that sends
   changes, which is why compositions may not import another.
 
