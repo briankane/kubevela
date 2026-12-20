@@ -22,6 +22,7 @@ package callmode
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -34,16 +35,19 @@ type Mode struct {
 	Plan *Plan
 }
 
-// Call is a changing call a plan recorded.
+// Call is a changing call a plan recorded, with the part that made it.
 type Call struct {
+	Part   string `json:"-"`
 	Method string `json:"method"`
 	URL    string `json:"url"`
 }
 
-// Plan collects the changing calls a run would have sent.
+// Plan collects the changing calls a run would have sent, and the fields
+// each part found changed.
 type Plan struct {
-	mu    sync.Mutex
-	calls []Call
+	mu     sync.Mutex
+	calls  []Call
+	fields map[string][]string
 }
 
 // Add records a call.
@@ -60,7 +64,41 @@ func (p *Plan) Calls() []Call {
 	return append([]Call(nil), p.calls...)
 }
 
+// AddFields records fields a part found changed.
+func (p *Plan) AddFields(part string, fields []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.fields == nil {
+		p.fields = map[string][]string{}
+	}
+	for _, f := range fields {
+		if !slices.Contains(p.fields[part], f) {
+			p.fields[part] = append(p.fields[part], f)
+		}
+	}
+}
+
+// Fields are the fields a part found changed.
+func (p *Plan) Fields(part string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.fields[part]...)
+}
+
 type key struct{}
+
+type partKey struct{}
+
+// WithPart returns ctx naming the part whose calls follow.
+func WithPart(ctx context.Context, part string) context.Context {
+	return context.WithValue(ctx, partKey{}, part)
+}
+
+// PartFrom is the part ctx names, empty when none.
+func PartFrom(ctx context.Context) string {
+	p, _ := ctx.Value(partKey{}).(string)
+	return p
+}
 
 // With returns ctx carrying m.
 func With(ctx context.Context, m Mode) context.Context {

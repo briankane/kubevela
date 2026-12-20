@@ -422,6 +422,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// Reported whatever state the workflow is left in: a conflict holds it.
 	recordConflicts(app, handler.compRuns)
 	recordDrift(app, handler.compRuns)
+	recordPlanChanged(app, handler.compRuns)
 	switch workflowState {
 	case workflowv1alpha1.WorkflowStateSuspending:
 		if err := applyPostDispatchTraits(); err != nil {
@@ -484,6 +485,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// On a succeeded workflow the health check is where compositions run.
 	recordConflicts(app, handler.compRuns)
 	recordDrift(app, handler.compRuns)
+	recordPlanChanged(app, handler.compRuns)
 	if !isHealthy {
 		phase = common.ApplicationUnhealthy
 	}

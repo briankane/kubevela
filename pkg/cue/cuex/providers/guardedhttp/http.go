@@ -76,7 +76,7 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 			return nil, fmt.Errorf("%s %s was not sent: %s", strings.ToUpper(params.Method), params.URL, mode.ReadOnly)
 		}
 		if mode.Plan != nil {
-			return planned(mode.Plan, params), nil
+			return planned(mode.Plan, callmode.PartFrom(ctx), params), nil
 		}
 	}
 	policy := requestPolicy()
@@ -149,9 +149,9 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 // planned records a changing call a plan would send and answers it as the
 // API would on success, echoing the body, so what depends on the answer runs
 // on with what is known before the change.
-func planned(plan *callmode.Plan, params kvhttp.RequestVars) *kvhttp.DoReturns {
+func planned(plan *callmode.Plan, part string, params kvhttp.RequestVars) *kvhttp.DoReturns {
 	method := strings.ToUpper(params.Method)
-	plan.Add(callmode.Call{Method: method, URL: params.URL})
+	plan.Add(callmode.Call{Part: part, Method: method, URL: params.URL})
 	status := http.StatusOK
 	switch method {
 	case http.MethodPost:

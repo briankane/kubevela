@@ -34,6 +34,8 @@ import (
 	"github.com/kubevela/pkg/cue/cuex/providers"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/runtime"
+
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
 )
 
 // ProviderName is the package's provider, and vela/<name> its import path.
@@ -76,6 +78,11 @@ func Diff(ctx context.Context, in *DiffParams) (*DiffReturns, error) {
 	fields := []string{}
 	d.diff("", in.Params.Desired, in.Params.Live, &fields)
 	sort.Strings(fields)
+	if plan := callmode.From(ctx).Plan; plan != nil && len(fields) > 0 {
+		if part := callmode.PartFrom(ctx); part != "" {
+			plan.AddFields(part, fields)
+		}
+	}
 	return &DiffReturns{Returns: DiffResult{Fields: fields}}, nil
 }
 

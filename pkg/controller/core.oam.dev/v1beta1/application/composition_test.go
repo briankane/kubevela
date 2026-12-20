@@ -548,6 +548,37 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(cond.Message).To(ContainSubstring("f at local keeps drifting (description)"))
 	})
 
+	It("holds a pinned component whose plan is not the one approved, sending nothing", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "pinned"}
+		app := compositionApp(key.Name, namespace, compositionComponent("q", "comp-thing", srv.URL))
+		app.Annotations = map[string]string{composition.AnnotationPlanPrefix + "q": "local=0000000000000000"}
+		api.take()
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool {
+			return a.Status.GetCondition(ConditionCompositionPlanChanged).Status == corev1.ConditionTrue
+		})
+		cond := app.Status.GetCondition(ConditionCompositionPlanChanged)
+		Expect(cond.Status).To(Equal(corev1.ConditionTrue), "%+v", app.Status)
+		Expect(cond.Message).To(ContainSubstring("q at local would make changes that were not approved (approved 0000000000000000, planned "))
+		Expect(api.take()).NotTo(ContainElement(Not(HavePrefix("GET "))), "planned, never sent")
+
+		By("approving the plan it reports lets it apply")
+		planned := cond.Message[strings.LastIndex(cond.Message, "planned ")+len("planned ") : strings.Index(cond.Message, "):")]
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		app.Annotations[composition.AnnotationPlanPrefix+"q"] = "local=" + planned
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		Expect(api.take()).To(ContainElement("PUT q"))
+		Expect(app.Status.GetCondition(ConditionCompositionPlanChanged).Status).To(Equal(corev1.ConditionFalse))
+
+		By("with nothing left to change, the old approval holds nothing")
+		testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+		Expect(api.take()).NotTo(ContainElement(Not(HavePrefix("GET "))))
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		Expect(app.Status.GetCondition(ConditionCompositionPlanChanged).Status).NotTo(Equal(corev1.ConditionTrue))
+	})
+
 	It("clears the conflict when a new revision agrees with the placement that recorded first", func() {
 		key := types.NamespacedName{Namespace: namespace, Name: "rival-agrees"}
 		props := func(size string) *runtime.RawExtension {

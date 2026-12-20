@@ -268,6 +268,10 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 	}
 	src := fmt.Sprintf("%s\ncontext: %s\nparameter: %s\nrun: %s\n", def.Template, cj, pj, fn)
 	ctx = compprovider.WithIgnore(compprovider.WithEngine(ctx, r), e.Drift.Ignore)
+	if fn != "#read" {
+		// A plan counts what #apply and #delete would change; #read changes nothing.
+		ctx = callmode.WithPart(ctx, partKey(entry.Path, entry.Cluster))
+	}
 	if e.Drift.observes() && callmode.From(ctx).Plan == nil {
 		ctx = callmode.With(ctx, callmode.Mode{ReadOnly: observeOnly})
 	}

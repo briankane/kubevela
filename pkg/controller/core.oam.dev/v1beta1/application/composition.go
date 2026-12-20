@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -43,7 +42,6 @@ import (
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -156,9 +154,15 @@ func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfil
 	}
 	engine.Drift = drift
 	ctx = velaconfig.WithConsumerNamespace(ctx, h.app.Namespace)
-	r, err := engine.Reconcile(ctx, comp.Name, comp.Type, props, composition.Placement{Cluster: cluster, Namespace: namespace})
+	placement := composition.Placement{Cluster: cluster, Namespace: namespace}
+	r, err := h.heldByPlan(ctx, &engine, comp, props, placement)
 	if err != nil {
 		return nil, err
+	}
+	if r == nil {
+		if r, err = engine.Reconcile(ctx, comp.Name, comp.Type, props, placement); err != nil {
+			return nil, err
+		}
 	}
 	runs.results[key] = r
 	if r.Next > 0 && (runs.next == 0 || r.Next < runs.next) {
@@ -166,6 +170,60 @@ func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfil
 	}
 	h.recordCompositionStatus(comp.Name, cluster, namespace, r)
 	return r, nil
+}
+
+// heldByPlan plans comp at a placement when the Application pins it to an
+// approved plan, and returns the held result when the plan has changes
+// with another hash; nil lets the reconcile run.
+func (h *AppHandler) heldByPlan(ctx context.Context, engine *composition.Engine, comp common.ApplicationComponent,
+	props map[string]any, p composition.Placement) (*composition.Result, error) {
+	approved, pinned := composition.ApprovedPlan(h.app.Annotations, comp.Name, p.Cluster)
+	if !pinned {
+		return nil, nil
+	}
+	plan, err := engine.Plan(ctx, comp.Name, comp.Type, props, p)
+	if err != nil {
+		return nil, err
+	}
+	planned := plan.Hash()
+	if planned == "" || planned == approved {
+		return nil, nil
+	}
+	held := &composition.PlanChanged{Path: comp.Name, Cluster: p.Cluster, Approved: approved, Planned: planned}
+	r := &composition.Result{Message: held.Message(), Next: composition.DefaultRecheck, PlanChanged: held}
+	if entry := h.resourceKeeper.Compositions().Get(comp.Name, p.Cluster); entry != nil {
+		r.Healthy, r.Outputs = entry.Healthy, nil
+	}
+	return r, nil
+}
+
+// ConditionCompositionPlanChanged is True while a pinned composition is
+// held because what it would change is not the plan approved.
+const ConditionCompositionPlanChanged condition.ConditionType = "CompositionPlanChanged"
+
+// recordPlanChanged sets CompositionPlanChanged from this reconcile's runs:
+// True naming each held placement, False once a condition set earlier no
+// longer holds.
+func recordPlanChanged(app *v1beta1.Application, runs *compositionRuns) {
+	if runs == nil || len(runs.results) == 0 {
+		return
+	}
+	var msgs []string
+	for _, r := range runs.results {
+		if r.PlanChanged != nil {
+			msgs = append(msgs, r.PlanChanged.Message())
+		}
+	}
+	if len(msgs) == 0 {
+		if prev := app.Status.GetCondition(ConditionCompositionPlanChanged); prev.Status == corev1.ConditionTrue {
+			app.Status.SetConditions(condition.Condition{Type: ConditionCompositionPlanChanged, Status: corev1.ConditionFalse,
+				Reason: "PlanApproved", LastTransitionTime: metav1.Now()})
+		}
+		return
+	}
+	sort.Strings(msgs)
+	app.Status.SetConditions(condition.Condition{Type: ConditionCompositionPlanChanged, Status: corev1.ConditionTrue,
+		Reason: "PlanNotApproved", LastTransitionTime: metav1.Now(), Message: strings.Join(msgs, "; ")})
 }
 
 // compositionTraits parses comp with its traits, refusing a trait that
@@ -426,66 +484,8 @@ func recordDrift(app *v1beta1.Application, runs *compositionRuns) {
 		Reason: "CorrectionsExceeded", LastTransitionTime: metav1.Now(), Message: strings.Join(msgs, "; ")})
 }
 
-// driftPolicyFor is how comp's compositions treat drift: settings, then each
-// drift policy naming comp or no component, in order, field by field.
-func driftPolicyFor(app *v1beta1.Application, comp string, settings composition.DriftPolicy) (composition.DriftPolicy, error) {
-	got := settings
-	for _, p := range app.Spec.Policies {
-		if p.Type != v1alpha1.DriftPolicyType {
-			continue
-		}
-		spec := &v1alpha1.DriftPolicySpec{}
-		if p.Properties != nil && len(p.Properties.Raw) > 0 {
-			if err := json.Unmarshal(p.Properties.Raw, spec); err != nil {
-				return got, fmt.Errorf("drift policy %s: %w", p.Name, err)
-			}
-		}
-		if len(spec.Components) > 0 && !slices.Contains(spec.Components, comp) {
-			continue
-		}
-		switch spec.Mode {
-		case "", v1alpha1.DriftCorrect, v1alpha1.DriftReport, v1alpha1.DriftObserve:
-		default:
-			return got, fmt.Errorf("drift policy %s: mode must be correct, report or observe, not %q", p.Name, spec.Mode)
-		}
-		switch spec.Deletion {
-		case "":
-		case v1alpha1.DeletionDelete, v1alpha1.DeletionOrphan:
-			got.Orphan = spec.Deletion == v1alpha1.DeletionOrphan
-		default:
-			return got, fmt.Errorf("drift policy %s: deletion must be delete or orphan, not %q", p.Name, spec.Deletion)
-		}
-		got.Ignore = append(slices.Clone(got.Ignore), spec.Ignore...)
-		limit, window, err := driftLimits(spec.MaxCorrections, spec.Window)
-		if err != nil {
-			return got, fmt.Errorf("drift policy %s: %w", p.Name, err)
-		}
-		if spec.Mode != "" {
-			got.Mode = spec.Mode
-		}
-		if limit > 0 {
-			got.MaxCorrections = limit
-		}
-		if window > 0 {
-			got.Window = window
-		}
-	}
-	return got, nil
-}
-
-func driftLimits(limit int, window string) (int, time.Duration, error) {
-	if limit < 0 {
-		return 0, 0, errors.New("maxCorrections must not be negative")
-	}
-	if window == "" {
-		return limit, 0, nil
-	}
-	d, err := time.ParseDuration(window)
-	if err != nil || d <= 0 {
-		return 0, 0, fmt.Errorf("window %q is not a duration such as 1h", window)
-	}
-	return limit, d, nil
-}
+// driftPolicyFor is how comp's compositions treat drift.
+var driftPolicyFor = composition.PolicyFor
 
 // stampCompositionRevision records that this revision's deploy ran comp at
 // cluster, so pruning can tell a placement the topology still names.
@@ -651,7 +651,7 @@ func compositionDriftSettings(ctx context.Context, cli client.Client) (compositi
 	if err != nil {
 		return composition.DriftPolicy{}, err
 	}
-	limit, window, err := driftLimits(props.Drift.MaxCorrections, props.Drift.Window)
+	limit, window, err := composition.DriftLimits(props.Drift.MaxCorrections, props.Drift.Window)
 	if err != nil {
 		return composition.DriftPolicy{}, fmt.Errorf("the Config %s/%s: drift.%w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
 	}
