@@ -97,7 +97,7 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 	ctxWithRuntimeParams := oamprovidertypes.WithRuntimeParams(ctx.GetContext(), oamprovidertypes.RuntimeParams{
 		ComponentApply:       h.applyComponentFunc(appParser, af),
 		ComponentRender:      h.renderComponentFunc(appParser, af),
-		ComponentHealthCheck: h.checkComponentHealth(appParser, af),
+		ComponentHealthCheck: h.deployHealthCheck(appParser, af),
 		WorkloadRender: func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error) {
 			return appParser.ParseComponentFromRevisionAndClient(ctx, comp, appRev)
 		},
@@ -326,7 +326,19 @@ func (h *AppHandler) renderComponentFunc(appParser *appfile.Parser, af *appfile.
 	}
 }
 
+// deployHealthCheck is the check a deploy step runs before it applies: a
+// component it finds healthy is not applied. What a trigger last found can
+// change a healthy component's render, so a reader is sent to apply, which
+// leaves an unchanged render as it is.
+func (h *AppHandler) deployHealthCheck(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
+	return h.componentHealthCheck(appParser, af, true)
+}
+
 func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
+	return h.componentHealthCheck(appParser, af, false)
+}
+
+func (h *AppHandler) componentHealthCheck(appParser *appfile.Parser, af *appfile.Appfile, applyReaders bool) oamprovidertypes.ComponentHealthCheck {
 	return func(baseCtx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 		ctx := multicluster.ContextWithClusterName(h.withRenderScope(baseCtx, af), clusterName)
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
@@ -341,6 +353,9 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 			return false, nil, nil, nil, err
 		}
 		h.renderAsRequester(ctx, wl)
+		if applyReaders && sources.ReadsTriggers(wl.Ctx.GetCtx()) {
+			return false, nil, nil, nil, nil
+		}
 
 		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, overrideNamespace)
 		if err != nil {

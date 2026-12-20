@@ -65,11 +65,12 @@ func TestATriggerTheApplicationDoesNotHaveIsRefused(t *testing.T) {
 	require.False(t, IsComponentReadNotReady(err))
 }
 
-func TestTriggersAreReadOnlyByComponentsAndTraits(t *testing.T) {
+func TestEverySurfaceReadsTriggers(t *testing.T) {
 	require.Contains(t, RootsFor(SurfaceComponent), "triggers")
 	require.Contains(t, RootsFor(SurfaceTrait), "triggers")
-	require.NotContains(t, RootsFor(SurfaceWorkflowStep), "triggers")
-	require.NotContains(t, RootsFor(SurfacePolicy), "triggers")
+	require.Contains(t, RootsFor(SurfaceWorkflowStep), "triggers")
+	require.Contains(t, RootsFor(SurfacePolicy), "triggers")
+	require.Contains(t, RootsFor(SurfaceSource), "triggers")
 }
 
 func TestCarryTriggerScope(t *testing.T) {

@@ -106,9 +106,14 @@ output: {region: %q, replicas: %d}
 
 func (s *stepSources) eval(t *testing.T, run string, wfCtx *runContext, step, props string) (string, error) {
 	t.Helper()
+	return s.evalIn(context.Background(), t, run, wfCtx, step, props)
+}
+
+func (s *stepSources) evalIn(ctx context.Context, t *testing.T, run string, wfCtx *runContext, step, props string) (string, error) {
+	t.Helper()
 	ev, err := expressions.NewEvaluator(s.options(), nil, run)
 	require.NoError(t, err)
-	out, err := ev.Properties(context.Background(), wftypes.ExpressionStep{Name: step, Type: "notification"},
+	out, err := ev.Properties(ctx, wftypes.ExpressionStep{Name: step, Type: "notification"},
 		&runtime.RawExtension{Raw: []byte(props)}, wfCtx, wfprocess.NewContext(wfprocess.ContextData{}), nil)
 	if err != nil {
 		return "", err
@@ -297,4 +302,13 @@ func TestASensitiveSourceWithNoVaultIsNotPinned(t *testing.T) {
 	out, err := s.eval(t, "run-1", wfCtx, "second", props)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"m":"us-east"}`, out)
+}
+
+func TestAStepReadsTriggers(t *testing.T) {
+	s := &stepSources{region: "eu-west", recorded: map[string]map[string]SourceResolutionStatus{}}
+	ctx := WithTriggerScope(context.Background(), map[string]interface{}{"chart": map[string]interface{}{"version": "18.2.0"}})
+	out, err := s.evalIn(ctx, t, "run-1", &runContext{data: map[string]string{}}, "notify",
+		`{"m":"redis $(triggers.chart.version) in $(source.cfg.region)"}`)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"m":"redis 18.2.0 in eu-west"}`, out)
 }

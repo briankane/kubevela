@@ -365,7 +365,7 @@ func componentReadsRequestRedispatch(comp *appfile.Component) bool {
 	if comp == nil || comp.Ctx == nil {
 		return false
 	}
-	return sources.HasComponentScope(comp.Ctx.GetCtx()) || sources.HasTriggerScope(comp.Ctx.GetCtx())
+	return sources.HasComponentScope(comp.Ctx.GetCtx()) || sources.ReadsTriggers(comp.Ctx.GetCtx())
 }
 
 func componentPropertiesChanged(comp *appfile.Component, appRev *v1beta1.ApplicationRevision) bool {

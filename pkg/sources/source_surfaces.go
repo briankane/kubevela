@@ -118,8 +118,8 @@ func SurfaceReadsComponents(surface string) bool {
 }
 
 // RootsFor is every root an expression on this surface may read. Every surface
-// offers `context`, a workflow step alone offers `steps` and `each`, and the rest
-// follow from the surface lists above.
+// offers `context` and `triggers`, a workflow step alone offers `steps` and
+// `each`, and the rest follow from the surface lists above.
 func RootsFor(surface string) []string {
 	roots := []string{propexpr.ContextIdent}
 	if SurfaceReadsSource(surface) {
@@ -128,11 +128,11 @@ func RootsFor(surface string) []string {
 	if SurfaceReadsComponents(surface) {
 		roots = append(roots, propexpr.ComponentIdent)
 	}
-	if SurfaceReadsTriggers(surface) {
-		roots = append(roots, propexpr.TriggersIdent)
-	}
 	if surface == SurfaceWorkflowStep {
 		roots = append(roots, propexpr.StepsIdent, propexpr.EachIdent)
+	}
+	if SurfaceReadsTriggers(surface) {
+		roots = append(roots, propexpr.TriggersIdent)
 	}
 	return roots
 }

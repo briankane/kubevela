@@ -28,6 +28,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/kubevela/kube-trigger/pkg/engine"
+	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -197,7 +198,7 @@ func TestValidateReads(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a.Spec.Components = []common.ApplicationComponent{comp(tc.props)}
-			errs := ValidateReads(a, sources.TriggerReads)
+			errs := ValidateReads(a, sources.RootReads)
 			if tc.want == "" {
 				require.Empty(t, errs)
 				return
@@ -206,4 +207,21 @@ func TestValidateReads(t *testing.T) {
 			require.Contains(t, errs[0].Error(), tc.want)
 		})
 	}
+}
+
+func TestValidateReadsCoversEverySurface(t *testing.T) {
+	bad := &runtime.RawExtension{Raw: []byte(`{"v":"$(triggers.nope.version)"}`)}
+	a := &v1beta1.Application{}
+	a.Spec.Components = []common.ApplicationComponent{{Name: "api", Traits: []common.ApplicationTrait{{Type: "x", Properties: bad}}}}
+	a.Spec.Sources = []v1beta1.ApplicationSource{{Name: "s", Properties: bad}}
+	a.Spec.Policies = []v1beta1.AppPolicy{{Name: "p", Type: "topology", Properties: bad}}
+	a.Spec.Workflow = &v1beta1.Workflow{Steps: []workflowv1alpha1.WorkflowStep{{
+		WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{Name: "s1", Type: "notification"},
+		SubSteps:         []workflowv1alpha1.WorkflowStepBase{{Name: "sub", Type: "notification", Properties: bad}},
+	}}}
+	var at []string
+	for _, e := range ValidateReads(a, sources.RootReads) {
+		at = append(at, e.Field)
+	}
+	require.Equal(t, []string{"spec.components[0]", "spec.sources[0]", "spec.policies[0]", "spec.workflow.steps[0]"}, at)
 }

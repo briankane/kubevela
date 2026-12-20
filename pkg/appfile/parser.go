@@ -1086,8 +1086,8 @@ func (p *Parser) validateExpressionSurfaces(ctx context.Context, af *Appfile) er
 //
 // `source` stays unavailable, matching what admission allows. Policy properties
 // are consumed outside any component render, so there is no resolver to reach a
-// source through; permitting context alone is what the surface can actually
-// honour.
+// source through; context, and the `triggers` the reconcile carries, are what
+// the surface can actually honour.
 //
 // The context is PolicyContext, not ScopedPolicyContext: this pass runs while the
 // appfile is built, so it has no cluster and no policy revision metadata. The
@@ -1101,7 +1101,11 @@ func (p *Parser) validateExpressionSurfaces(ctx context.Context, af *Appfile) er
 // expression the surface promises into a reconciliation error, and substituting
 // them is not possible from here. Leaving them alone hands them to
 // substituteScopedPolicyExpressions, which has the render's context.
-func evalWhatIsKnown(node interface{}, values map[string]interface{}) (interface{}, error) {
+//
+// trigs is the reconcile's `triggers` scope. Without one, as in a dry run, a
+// trigger read is left as written; a trigger that has found nothing yet fails
+// the pass, so the Application waits for its first poll.
+func evalWhatIsKnown(node interface{}, values, trigs map[string]interface{}) (interface{}, error) {
 	return template.Map(node, "", func(_, raw string) (interface{}, error) {
 		parsed, perr := template.Parse(raw)
 		if perr != nil || !parsed.HasExpr() {
@@ -1121,14 +1125,24 @@ func evalWhatIsKnown(node interface{}, values map[string]interface{}) (interface
 				if propexpr.IsSource(ref) || len(ref.Path) == 0 {
 					continue
 				}
+				if ref.Root == propexpr.TriggersIdent {
+					if trigs == nil {
+						return raw, nil
+					}
+					if _, err := sources.AnswerTriggerReads(trigs, []celengine.Read{{Reference: ref}}); err != nil {
+						return nil, err
+					}
+					continue
+				}
 				if _, known := values[ref.Path[0]]; !known {
 					return raw, nil
 				}
 			}
 		}
 		return celexpr.Vela.EvalProperty(celexpr.Vela.DynEnv(), raw, map[string]interface{}{
-			"context": values,
-			"source":  map[string]interface{}{},
+			"context":  values,
+			"source":   map[string]interface{}{},
+			"triggers": trigs,
 		})
 	})
 }
@@ -1204,7 +1218,7 @@ func (p *Parser) resolvePolicyExpressions(ctx context.Context, af *Appfile) erro
 			values["clusterVersion"] = controlPlaneClusterVersion()
 		}
 
-		resolved, err := evalWhatIsKnown(decoded, values)
+		resolved, err := evalWhatIsKnown(decoded, values, sources.TriggerScopeFrom(ctx))
 		if err != nil {
 			return fmt.Errorf("policy %q: %w", af.Policies[i].Name, err)
 		}

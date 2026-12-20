@@ -36,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
+	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	velamulticluster "github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/sources"
@@ -618,22 +619,46 @@ func withComponentScope(ctxData *velaprocess.ContextData, scope map[string]inter
 	ctxData.Ctx = sources.WithComponentScope(base, scope)
 }
 
-// withTriggerScope hands the Application's trigger values to the render of a
-// component that reads them, from status.triggers, which the trigger sync filled
-// from the engine at the top of this reconcile. A component that reads none is
-// handed none, so it keeps being skipped while healthy and unchanged.
+// withTriggerScope hands a render the Application's trigger values, from
+// status.triggers, which the trigger sync filled from the engine at the top of
+// this reconcile. A component that reads them, itself or through one of the
+// Application's sources, is marked so it is applied on every run; the rest keep
+// being skipped while healthy and unchanged.
 func (h *AppHandler) withTriggerScope(ctxData *velaprocess.ContextData, comp common.ApplicationComponent) {
 	if len(h.app.Spec.Triggers) == 0 {
-		return
-	}
-	if reads, err := sources.TriggerReads(comp); err != nil || len(reads) == 0 {
 		return
 	}
 	base := ctxData.Ctx
 	if base == nil {
 		base = context.Background()
 	}
-	ctxData.Ctx = sources.WithTriggerScope(base, apptrigger.Scope(h.app))
+	base = sources.WithTriggerScope(base, apptrigger.Scope(h.app))
+	if h.readsTriggers(comp) {
+		base = sources.WithTriggerReader(base)
+	}
+	ctxData.Ctx = base
+}
+
+// readsTriggers reports whether comp reads `triggers`, reads a source while any
+// of the Application's sources does, or may be patched by a policy that does.
+func (h *AppHandler) readsTriggers(comp common.ApplicationComponent) bool {
+	if reads, err := sources.TriggerReads(comp); err == nil && len(reads) > 0 {
+		return true
+	}
+	for _, pol := range h.app.Spec.Policies {
+		if reads, err := sources.RootReads(propexpr.TriggersIdent, pol.Properties); err == nil && len(reads) > 0 {
+			return true
+		}
+	}
+	if !sources.ReadsSource(comp) {
+		return false
+	}
+	for _, src := range h.app.Spec.Sources {
+		if reads, err := sources.RootReads(propexpr.TriggersIdent, src.Properties); err == nil && len(reads) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // renderAsRequester puts the requesting user on wl's render context for what

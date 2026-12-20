@@ -128,22 +128,30 @@ func TestComponentReadsRequestRedispatch(t *testing.T) {
 // A component handed the triggers scope is applied on every run too, so a new
 // version a trigger found reaches a render whose properties are unchanged.
 func TestTriggerReadsRequestRedispatch(t *testing.T) {
-	ctx := sources.WithTriggerScope(context.Background(), map[string]interface{}{"chart": nil})
+	ctx := sources.WithTriggerReader(sources.WithTriggerScope(context.Background(), map[string]interface{}{"chart": nil}))
 	comp := &appfile.Component{Ctx: velaprocess.NewContext(velaprocess.ContextData{Ctx: ctx, AppName: "app", CompName: "api"})}
 	require.True(t, componentReadsRequestRedispatch(comp))
 }
 
-// Only a component that reads triggers is handed them.
+// Every render is handed the triggers; only one that reads them is marked to
+// run every time.
 func TestTriggerScopeGoesOnlyToAReader(t *testing.T) {
 	h := &AppHandler{app: &v1beta1.Application{}}
 	h.app.Spec.Triggers = []v1beta1.ApplicationTrigger{{Name: "chart"}}
 	scoped := func(props string) bool {
 		var data velaprocess.ContextData
 		h.withTriggerScope(&data, common.ApplicationComponent{Name: "api", Properties: &runtime.RawExtension{Raw: []byte(props)}})
-		return sources.HasTriggerScope(data.Ctx)
+		return sources.ReadsTriggers(data.Ctx)
 	}
 	require.True(t, scoped(`{"v":"$(triggers.chart.version)"}`))
 	require.False(t, scoped(`{"v":"1.0.0"}`))
+	h.app.Spec.Sources = []v1beta1.ApplicationSource{{Name: "rel", Type: "configmap-local",
+		Properties: &runtime.RawExtension{Raw: []byte(`{"name":"rel-$(triggers[\"chart\"].version)"}`)}}}
+	require.True(t, scoped(`{"objects":[{"data":{"v":"$(source.rel.data.note)"}}]}`), "through a source that reads a trigger")
+	h.app.Spec.Sources = nil
+	h.app.Spec.Policies = []v1beta1.AppPolicy{{Name: "env", Type: "override",
+		Properties: &runtime.RawExtension{Raw: []byte(`{"components":[{"properties":{"v":"$(triggers.chart.version)"}}]}`)}}}
+	require.True(t, scoped(`{"v":"1.0.0"}`), "patched by a policy that reads a trigger")
 }
 
 // SkipApplyWorkload means a trait applies the workload, not that nothing is

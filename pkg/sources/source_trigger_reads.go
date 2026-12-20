@@ -25,13 +25,18 @@ import (
 	"github.com/kubevela/workflow/pkg/cue/process"
 )
 
-// triggerScopeKey carries the `triggers` scope of a render: each of the
-// Application's triggers by name -> what its registry source last found, nil
-// before its first poll. A Go context value, like the component scope, so the
-// values reach the render without being written into the component.
+// triggerScopeKey carries the `triggers` scope: each of the Application's
+// triggers by name -> what its registry source last found, nil before its first
+// poll. A Go context value, so it reaches every surface of a reconcile (renders,
+// policies, workflow steps, chained sources) without being written into the
+// spec.
 type triggerScopeKey struct{}
 
-// WithTriggerScope attaches the `triggers` scope for a render.
+// triggerReaderKey marks a component render that reads `triggers`, directly or
+// through a source.
+type triggerReaderKey struct{}
+
+// WithTriggerScope attaches the `triggers` scope.
 func WithTriggerScope(ctx context.Context, scope map[string]interface{}) context.Context {
 	if scope == nil {
 		return ctx
@@ -39,54 +44,76 @@ func WithTriggerScope(ctx context.Context, scope map[string]interface{}) context
 	return context.WithValue(ctx, triggerScopeKey{}, scope)
 }
 
-// CarryTriggerScope returns to with from's `triggers` scope, if it has one, so
-// the scope stays known after a render's context is replaced.
+// TriggerScopeFrom is the `triggers` scope ctx carries, or nil.
+func TriggerScopeFrom(ctx context.Context) map[string]interface{} {
+	if ctx == nil {
+		return nil
+	}
+	scope, _ := ctx.Value(triggerScopeKey{}).(map[string]interface{})
+	return scope
+}
+
+// WithTriggerReader marks the render as one that reads `triggers`.
+func WithTriggerReader(ctx context.Context) context.Context {
+	return context.WithValue(ctx, triggerReaderKey{}, true)
+}
+
+// ReadsTriggers reports whether the render ctx belongs to reads `triggers`. Such
+// a component is applied on every workflow run, since what it renders follows
+// what a trigger last found.
+func ReadsTriggers(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(triggerReaderKey{}).(bool)
+	return v
+}
+
+// CarryTriggerScope returns to with from's `triggers` scope and reader mark, if
+// it has them, so they stay known after a render's context is replaced.
 func CarryTriggerScope(from, to context.Context) context.Context {
 	if from == nil {
 		return to
 	}
-	scope, _ := from.Value(triggerScopeKey{}).(map[string]interface{})
-	return WithTriggerScope(to, scope)
-}
-
-// HasTriggerScope reports whether the render ctx belongs to was handed the
-// `triggers` scope, which it is only when it reads it.
-func HasTriggerScope(ctx context.Context) bool {
-	if ctx == nil {
-		return false
+	to = WithTriggerScope(to, TriggerScopeFrom(from))
+	if ReadsTriggers(from) {
+		to = WithTriggerReader(to)
 	}
-	_, ok := ctx.Value(triggerScopeKey{}).(map[string]interface{})
-	return ok
+	return to
 }
 
 // SurfaceReadsTriggers reports whether an expression on this surface may read
-// `triggers`: a component or trait render, which the controller hands the
-// Application's trigger values.
-func SurfaceReadsTriggers(surface string) bool {
-	return SurfaceReadsComponents(surface)
-}
+// `triggers`: every surface may.
+func SurfaceReadsTriggers(string) bool { return true }
 
 func triggerScopeFor(ctx process.Context, surface string) map[string]interface{} {
-	if !SurfaceReadsTriggers(surface) || ctx.GetCtx() == nil {
+	if !SurfaceReadsTriggers(surface) {
 		return nil
 	}
-	scope, _ := ctx.GetCtx().Value(triggerScopeKey{}).(map[string]interface{})
-	return scope
+	return TriggerScopeFrom(ctx.GetCtx())
 }
 
-// triggerReadsFor answers triggers.<name>.<field> from the scope. A trigger the
-// Application does not have is an error; one that has found nothing yet makes
-// the component wait for its first poll.
 func (r *sourceResolver) triggerReadsFor(_ context.Context, reads []celengine.Read) (interface{}, error) {
-	if r.triggerReads == nil {
-		return nil, fmt.Errorf("triggers are read only in an Application's render by the controller")
+	scope := r.triggerReads
+	if scope == nil {
+		scope = TriggerScopeFrom(r.goCtx)
+	}
+	return AnswerTriggerReads(scope, reads)
+}
+
+// AnswerTriggerReads answers triggers.<name>.<field> from scope. A trigger the
+// Application does not have is an error; one that has found nothing yet is not
+// ready, which a component waits on.
+func AnswerTriggerReads(scope map[string]interface{}, reads []celengine.Read) (map[string]interface{}, error) {
+	if scope == nil {
+		return nil, fmt.Errorf("triggers are read only while the controller reconciles an Application with triggers")
 	}
 	for _, read := range reads {
 		if len(read.Path) == 0 {
 			continue
 		}
 		name := read.Path[0]
-		v, ok := r.triggerReads[name]
+		v, ok := scope[name]
 		if !ok {
 			return nil, fmt.Errorf("the Application has no trigger named %q", name)
 		}
@@ -94,5 +121,5 @@ func (r *sourceResolver) triggerReadsFor(_ context.Context, reads []celengine.Re
 			return nil, ComponentReadNotReady{Reason: fmt.Sprintf("waiting for trigger %s to find something", name)}
 		}
 	}
-	return r.triggerReads, nil
+	return scope, nil
 }

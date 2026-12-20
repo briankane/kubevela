@@ -69,6 +69,7 @@ import (
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
@@ -83,6 +84,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/scopecatalog"
 	"github.com/oam-dev/kubevela/pkg/scopeconfine"
+	"github.com/oam-dev/kubevela/pkg/sources"
 	"github.com/oam-dev/kubevela/pkg/workflow"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 	"github.com/oam-dev/kubevela/version"
@@ -204,6 +206,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	if r.triggers != nil {
 		if app.GetDeletionTimestamp() == nil {
 			r.triggers.sync(app)
+			// Every surface of this reconcile reads `triggers` from here: policies,
+			// renders, workflow steps and the sources they resolve.
+			if len(app.Spec.Triggers) > 0 {
+				ctx = sources.WithTriggerScope(ctx, apptrigger.Scope(app))
+			}
 		} else {
 			r.triggers.remove(req.NamespacedName)
 		}
