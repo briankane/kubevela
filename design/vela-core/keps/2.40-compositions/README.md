@@ -891,6 +891,7 @@ Since then, in unit and envtest only:
 | Built | Result |
 |---|---|
 | creates that may repeat | one key per create kept across reconciles and sent as `Idempotency-Key`, the same after a restart mid-create, cleared once settled; a generated DBaaS backup answering 202 recorded as an operation, polled, then recorded as the backup; a failed operation forgotten and created again with a new key; a type with no lookup and no key annotated and warned about |
+| `vela def test` | `#CompositionRun` creating, reading, planning drift, correcting it and deleting through the real engine with mocked `vela/http`; an observe case adopting with reads only and orphaning on delete; an unmocked call failing the step; tests generated for the DBaaS and GitHub fixtures passing as generated |
 | change control | a plan reporting the create, the update with its fields, a drift correction, a removal as delete or forget, with GETs only sent and the engine's entries untouched; the same changes, the same hash; `vela plan` printing the approving annotation and `--json` the `resource_changes` shape; a pinned component with another hash held with `CompositionPlanChanged` and no changing call, applied once the hash was approved, the old pin holding nothing after |
 | the drift policy | `observe` adopting an existing object with its GETs only, drift reported, never corrected; a missing object reported, not created; a hand-written `PUT` refused at the transport; `deletion: orphan` leaving the object and its Secret with `OrphanedByPolicy`; `ignore` paths not compared; a re-serialised JSON policy and a reordered set not drift, a changed statement and a missing member drift |
 | sensitive values | a generated DBaaS user's password, returned on create only, written to `<app>-<path>` and in no record, output or tracker field; a template putting it in an output, a record id or a plain part's properties (whole or inside a DSN) refused naming the field; a Secret the controller did not write never overwritten; the Secret gone with the part |
@@ -924,7 +925,8 @@ compositions, and health for a composition's traits.
 - **Regeneration.** A newer document emits a new Package version and new DefinitionRevisions; KEP-2.27's
   compatibility check flags breaking changes before they ship, and a crate (KEP-2.32) ships the Package and its
   components together.
-- **Tests from `examples`.** The document's examples become `vela def test` cases with mocked HTTP.
+- **Tests from `examples`.** Generated tests build their objects from the schemas; the document's own `examples`
+  and the async lifecycle are next.
 - **Conditional reads.** Keep each response's `ETag` and send `If-None-Match`; a 304 extends a source's TTL or
   confirms an observation with no body, and on GitHub does not count against the rate limit.
 - **Sources in `--suggest`.** Every GET outside a resource is a candidate, around 600 on GitHub, so suggestions are
@@ -932,6 +934,59 @@ compositions, and health for a composition's traits.
 - **Paged sources.** A list source follows `Link` headers to a configured cap, and refuses rather than truncating.
 - **Seeding the first observation from `#apply`.** The engine reads straight after a create today, one GET that
   the create's own response could answer.
+
+## Testing
+
+A composition's behaviour is spread over reconciles: a create, a read ten minutes on, a correction, a delete. So
+its `vela def test` case is a run of steps, as `terraform test` runs `run` blocks, against the real engine and no
+cluster:
+
+```cue
+"creates, finds drift and deletes": test.#CompositionRun & {
+	definition: "dbaas-database"
+	packages: ["package-dbaas-v1.yaml"]
+	parameter: {credentials: "api", name: "orders", size: "small"}
+	mocks: "vela/config": "#ReadConfig": {$returns: config: token: "t"}
+	steps: [{
+		mocks: "vela/http": "#Do": [
+			{$params: method: "POST", $returns: {statusCode: 201, body: #"{"id":"d1","size":"small"}"#}},
+			{$params: method: "GET", $returns: {statusCode: 200, body: #"{"id":"d1","size":"small","status":"available"}"#}},
+		]
+		expect: {settled: true, healthy: true, records: [{kind: "dbaas-database", id: id: "d1"}]}
+	}, {
+		command: "plan"
+		after:   "10m"
+		mocks: "vela/http": "#Do": {$params: method: "GET", $returns: {statusCode: 200, body: #"{"id":"d1","size":"large"}"#}}
+		expect: plan: changes: [{action: "update", fields: ["size"]}]
+	}, {
+		command: "delete"
+		mocks: "vela/http": "#Do": {$params: method: "DELETE", $returns: {statusCode: 204, body: ""}}
+		expect: deleted: true
+	}]
+}
+```
+
+- **A step** applies (the default), plans or deletes. It can change the parameters, move the clock on with `after`
+  so a read or recheck falls due, and carry its own mocks before the case's. What it records and writes is what
+  the next step starts from.
+- **It is matched against** settled, healthy, failed, message, outputs, errors, records, drift, every part by path,
+  the Secrets written so far, the plan, whether a delete finished (and what it held or orphaned), and the calls
+  made.
+- **Every call that reaches outside is mocked**: usually `vela/http` by method and URL, and `vela/config`. An
+  unmocked call fails the step whatever the case expects, since an engine that carried on past it shows nothing
+  about the definition.
+- **Mocks answer in turn.** A mock may carry `times`, answering that many calls before the next mock does, so one
+  list answers the look before a create with 404 and the read after it with 200.
+- **Plans and observe stay honest.** In a plan step, or under an observe policy, a changing call goes to the
+  guarded `vela/http`, which plans or refuses it, never to a mock.
+- **Inner parts.** A case names the definitions its parts use (`definitions`); a plain part is not rendered, it
+  reads as applied and healthy, with its properties in `parts`.
+
+**`vela def gen-openapi` writes a test beside every component**: create (looking first where the type is found by
+name), a clean plan, a field drifted where the update body has one to drift, and a delete, with objects built from
+the document's schemas. Sample strings differ per field so none is part of a value its Secret holds, and a
+sensitive field's value is expected in the Secret. They pass as generated, so a definition ships tested, and its
+author extends the file. An asynchronous create is generated `@pending` for now.
 
 ## Change control
 
@@ -1034,7 +1089,7 @@ The controller slice (see [Prototype](#prototype)) covers part of phases 1 to 3:
 and the generator. The rest of each phase is listed there as not built.
 
 1. **Engine.** `#apply` evaluated in the deploy step, `#RenderComponent`, `#Dispatch`, outputs, GC by the
-   tracker, the shared package registry, `vela def test` for compositions.
+   tracker, the shared package registry, `vela def test` for compositions (prototyped).
 2. **Outside the cluster.** `#Record` as an external tracker entry, `context.records`, `#read`, `#delete`, the
    verbs, `#WriteSecret`, saved results per generation, drift correction with its hold, credentials resolved
    by `vela/http` for every scheme.
