@@ -21,6 +21,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 
@@ -112,6 +113,13 @@ func TestOnlyTheHubsOwnObjectsAreWrittenAsItself(t *testing.T) {
 		})
 	}
 
+	// A Component the hub did not sign gets no tombstone: its delete goes through.
+	unsigned := toUnstructured(t, component(target, false))
+	ready, err := h.tombstoneFirst(ctx, unsigned)
+	require.NoError(t, err)
+	require.True(t, ready)
+	require.Empty(t, h.tombstoneWaits)
+
 	// A payload this reconcile is about to write, before its Component exists.
 	next := target
 	next.component = "api"
@@ -139,15 +147,16 @@ var _ = Describe("Component dispatch identity", func() {
 		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
 
 		var mu sync.Mutex
-		asUser := map[string]string{}
-		note := func(ctx context.Context, obj client.Object) {
+		asUser := map[string]map[string]bool{}
+		note := func(ctx context.Context, verb string, obj runtime.Object) {
 			kind := obj.GetObjectKind().GroupVersionKind().Kind
 			switch obj.(type) {
-			case *v1alpha1.Component:
+			case *v1alpha1.Component, *v1alpha1.ComponentList:
 				kind = v1alpha1.ComponentKind
 			case *corev1.Secret:
 				kind = "Secret"
 			}
+			kind = strings.TrimSuffix(kind, "List")
 			if kind != v1alpha1.ComponentKind && kind != "Secret" {
 				return
 			}
@@ -156,22 +165,33 @@ var _ = Describe("Component dispatch identity", func() {
 				who = u.GetName()
 			}
 			mu.Lock()
-			asUser[kind] = who
+			if asUser[verb+" "+kind] == nil {
+				asUser[verb+" "+kind] = map[string]bool{}
+			}
+			asUser[verb+" "+kind][who] = true
 			mu.Unlock()
 		}
 		watcher, err := client.NewWithWatch(cfg, client.Options{Scheme: testScheme})
 		Expect(err).NotTo(HaveOccurred())
 		cli := interceptor.NewClient(watcher, interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				note(ctx, "read", obj)
+				return c.Get(ctx, key, obj, opts...)
+			},
+			List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+				note(ctx, "read", list)
+				return c.List(ctx, list, opts...)
+			},
 			Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
-				note(ctx, obj)
+				note(ctx, "write", obj)
 				return c.Create(ctx, obj, opts...)
 			},
 			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-				note(ctx, obj)
+				note(ctx, "write", obj)
 				return c.Update(ctx, obj, opts...)
 			},
 			Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
-				note(ctx, obj)
+				note(ctx, "write", obj)
 				return c.Patch(ctx, obj, p, opts...)
 			},
 		})
@@ -193,8 +213,12 @@ var _ = Describe("Component dispatch identity", func() {
 		Expect(err).NotTo(HaveOccurred())
 
 		mu.Lock()
-		Expect(asUser).To(Equal(map[string]string{v1alpha1.ComponentKind: "hub", "Secret": "hub"}),
-			"the requester is no producer, and needs no access to Components or their payloads")
+		hub := map[string]bool{"hub": true}
+		Expect(asUser).To(HaveKeyWithValue("write "+v1alpha1.ComponentKind, hub))
+		Expect(asUser).To(HaveKeyWithValue("write Secret", hub))
+		for verb, who := range asUser {
+			Expect(who).To(Equal(hub), "%s: the requester is no producer, and needs no access to the hub's keys, Components or payloads", verb)
+		}
 		mu.Unlock()
 		comp := &v1alpha1.Component{}
 		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: componentName(ns, "shop", "web")}, comp)).To(Succeed())

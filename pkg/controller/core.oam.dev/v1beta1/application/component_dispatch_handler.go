@@ -71,7 +71,7 @@ func (h *AppHandler) keyRing(ctx context.Context) (*componentdispatch.KeyRing, e
 	if h.ring != nil {
 		return h.ring, nil
 	}
-	ring, err := h.componentKeys.Ring(ctx)
+	ring, err := h.componentKeys.Ring(asHub(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +410,7 @@ func (h *AppHandler) liveComponent(ctx context.Context, target componentTarget) 
 		return seen.DeepCopy(), nil
 	}
 	live := &v1alpha1.Component{}
-	err := h.reader().Get(multicluster.ContextWithClusterName(ctx, target.cluster), key, live)
+	err := h.reader().Get(multicluster.ContextWithClusterName(asHub(ctx), target.cluster), key, live)
 	if kerrors.IsNotFound(err) {
 		h.rememberComponent(target, nil)
 		return nil, nil
@@ -666,13 +666,20 @@ func (h *AppHandler) ownObject(ctx context.Context, obj *unstructured.Unstructur
 			return true
 		}
 		comp := &v1alpha1.Component{}
-		if err := h.reader().Get(multicluster.ContextWithClusterName(ctx, cluster), client.ObjectKey{Namespace: obj.GetNamespace(), Name: name}, comp); err != nil {
+		if err := h.reader().Get(multicluster.ContextWithClusterName(asHub(ctx), cluster), client.ObjectKey{Namespace: obj.GetNamespace(), Name: name}, comp); err != nil {
 			return false
 		}
 		return comp.Labels[oam.LabelAppName] == h.app.Name && comp.Labels[oam.LabelAppNamespace] == h.app.Namespace &&
 			comp.Spec.Payload != nil && comp.Spec.Payload.SecretRef.Name == obj.GetName() && h.signedByHub(ctx, comp)
 	}
 	return false
+}
+
+// asHub is ctx acting as the hub itself, for what dispatch reads and writes of its own: its
+// signing keys, and its Components and their payloads wherever they are delivered. The
+// requester needs no access to them.
+func asHub(ctx context.Context) context.Context {
+	return auth.ContextClearUserInfo(ctx)
 }
 
 // signedByHub reports whether comp's spec bears a signature by one of the hub's keys.
@@ -691,12 +698,14 @@ func ownRecord(_ context.Context, mr v1beta1.ManagedResource) bool {
 // tombstone, which it does only after collecting everything the Component applied. Until then
 // it writes the tombstone if it is missing, and records what the delete waits on. It waits for
 // as long as it takes: a cluster that never answers keeps the Component, and its resources.
+// A Component the hub did not sign for this Application is no tombstone's to wait on: its delete
+// goes through as the requester.
 func (h *AppHandler) tombstoneFirst(ctx context.Context, obj *unstructured.Unstructured) (bool, error) {
-	if obj.GroupVersionKind() != v1alpha1.ComponentGroupVersionKind {
+	if obj.GroupVersionKind() != v1alpha1.ComponentGroupVersionKind || !h.ownObject(ctx, obj) {
 		return true, nil
 	}
 	live := &v1alpha1.Component{}
-	if err := h.reader().Get(ctx, client.ObjectKeyFromObject(obj), live); err != nil {
+	if err := h.reader().Get(asHub(ctx), client.ObjectKeyFromObject(obj), live); err != nil {
 		if kerrors.IsNotFound(err) {
 			return true, nil
 		}
@@ -719,7 +728,7 @@ func (h *AppHandler) tombstoneFirst(ctx context.Context, obj *unstructured.Unstr
 		if err := ring.Signer().Sign(live); err != nil {
 			return false, err
 		}
-		if err := h.Client.Update(ctx, live); err != nil {
+		if err := h.Client.Update(asHub(ctx), live); err != nil {
 			return false, errors.WithMessagef(err, "writing the tombstone for component %s/%s", live.Namespace, live.Name)
 		}
 	}
@@ -742,7 +751,7 @@ func (h *AppHandler) observedObjects(ctx context.Context, component, cluster, ns
 	var comps []v1alpha1.Component
 	list := func(onCluster, namespace string, match client.MatchingLabels, controlPlane bool) error {
 		var l v1alpha1.ComponentList
-		if err := h.reader().List(multicluster.ContextWithClusterName(ctx, onCluster), &l, client.InNamespace(namespace), match); err != nil {
+		if err := h.reader().List(multicluster.ContextWithClusterName(asHub(ctx), onCluster), &l, client.InNamespace(namespace), match); err != nil {
 			return errors.WithMessagef(err, "listing the Components of %q on cluster %s", component, onCluster)
 		}
 		for _, c := range l.Items {
@@ -999,7 +1008,7 @@ func (h *AppHandler) liveComponents(ctx context.Context, dispatched []v1beta1.Ma
 			continue
 		}
 		live := &v1alpha1.Component{}
-		err := h.reader().Get(multicluster.ContextWithClusterName(ctx, mr.Cluster), mr.NamespacedName(), live)
+		err := h.reader().Get(multicluster.ContextWithClusterName(asHub(ctx), mr.Cluster), mr.NamespacedName(), live)
 		if kerrors.IsNotFound(err) {
 			continue
 		}
