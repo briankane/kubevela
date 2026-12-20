@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +43,7 @@ import (
 	corev1beta1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	pkgdef "github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/legacy/legacyflags"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -59,6 +61,7 @@ type DryRunCmdOptions struct {
 	ApplicationFiles     []string
 	DefinitionFile       string
 	OfflineMode          bool
+	PlanJSON             bool
 	MergeStandaloneFiles bool
 	DefinitionNamespace  string
 }
@@ -136,6 +139,7 @@ vela dry-run -f app.yaml -f policy.yaml -f workflow.yaml
 	legacyflags.AddRenderFlags(cmd.Flags())
 	cmd.Flags().StringVarP(&o.DefinitionFile, "definition", "d", "", "specify a definition file or directory, it will only be used in dry-run rather than applied to K8s cluster")
 	cmd.Flags().BoolVar(&o.OfflineMode, "offline", false, "Run `dry-run` in offline / local mode, all validation steps will be skipped. Without a usable kubeconfig, what a source or template reads with vela/kube comes from the objects given with -d")
+	cmd.Flags().BoolVar(&o.PlanJSON, "plan-json", false, "Write only what the compositions would change, as terraform show -json's resource_changes, for policy checks such as conftest")
 	cmd.Flags().BoolVar(&o.MergeStandaloneFiles, "merge", false, "Merge standalone files to produce dry-run results")
 	cmd.Flags().StringVarP(&o.DefinitionNamespace, "definition-namespace", "x", "", "Specify which namespace the definition locates. (default \"vela-system\")")
 	cmd.Flags().BoolVar(&oam.LegacyDefinitionRevisionPins, oam.SettingLegacyDefinitionRevisionPins, false, "Read <name>@v<n> on a definition that sets spec.version as the revision <name>-v<n> where one exists, as vela-core does with --legacy-definition-revision-pins. "+controllerSettingDefault)
@@ -151,6 +155,9 @@ vela dry-run -f app.yaml -f policy.yaml -f workflow.yaml
 func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace string, namespaceEnv string) (bytes.Buffer, error) {
 	var err error
 	buff := bytes.Buffer{}
+	if cmdOption.PlanJSON && cmdOption.OfflineMode {
+		return buff, errors.New("--plan-json plans compositions against the cluster, so it cannot run with --offline")
+	}
 
 	var objs []*unstructured.Unstructured
 	if cmdOption.DefinitionFile != "" {
@@ -218,11 +225,33 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 		ctx = oamutil.SetNamespaceInCtx(ctx, app.Namespace)
 	}
 
+	// Compositions are planned against the cluster; offline, each is only named.
+	var planOut *bytes.Buffer
+	if !cmdOption.OfflineMode {
+		hook := planCompositions(ctx, newClient, cmdOption.PlanJSON)
+		dryRunOpt.Compositions = hook
+		if cmdOption.PlanJSON {
+			planOut = &bytes.Buffer{}
+			dryRunOpt.Compositions = func(_ io.Writer, a *corev1beta1.Application, names []string) error {
+				return hook(planOut, a, names)
+			}
+		}
+	}
 	err = dryRunOpt.ExecuteDryRunWithPolicies(ctx, app, &buff)
 	if err != nil {
 		return buff, err
 	}
-	return buff, nil
+	if planOut == nil {
+		return buff, nil
+	}
+	if planOut.Len() == 0 {
+		b, err := composition.TerraformJSON(app.Name)
+		if err != nil {
+			return buff, err
+		}
+		planOut.Write(append(b, '\n'))
+	}
+	return *planOut, nil
 }
 
 // defaultDefinitionNamespace gives each definition in objs that names no

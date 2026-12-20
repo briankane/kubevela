@@ -140,13 +140,13 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 		// Manage Apps
 		NewDryRunCommand(commandArgs, "1", ioStream),
 		NewLiveDiffCommand(commandArgs, "2", ioStream),
-		NewPlanCommand(commandArgs, "2", ioStream),
 		NewLogsCommand(commandArgs, "3", ioStream),
 		NewPortForwardCommand(commandArgs, "4", ioStream),
 		NewExecCommand(commandArgs, "5", ioStream),
 		RevisionCommandGroup(commandArgs, "6"),
 		NewDebugCommand(commandArgs, "7", ioStream),
 		PolicyCommandGroup(commandArgs, "8", ioStream),
+		NewApproveCommand(commandArgs, "9", ioStream),
 
 		// Continuous Delivery
 		NewWorkflowCommand(commandArgs, "1", ioStream),

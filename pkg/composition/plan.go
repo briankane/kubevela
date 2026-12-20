@@ -378,6 +378,6 @@ func (p PlanChanged) Message() string {
 	if approved == "" {
 		approved = "no changes"
 	}
-	return fmt.Sprintf("%s at %s would make changes that were not approved (approved %s, planned %s): run vela plan and approve it again",
+	return fmt.Sprintf("%s at %s would make changes that were not approved (approved %s, planned %s): vela status shows what it would change, vela approve approves it",
 		p.Path, clusterName(p.Cluster), approved, p.Planned)
 }
