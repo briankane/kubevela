@@ -559,8 +559,15 @@ and fails naming the Config and the cause, never a value.
 
 `#read` observes which parameters the live object no longer matches and reports them in `context.observed.drift`
 and the component's status. `#Diff` compares only what the parameters set, recursing into objects, so fields the
-server fills in (defaults, timestamps, URLs) never read as drift. Lists compare whole, and create-only fields are
-never compared, so never corrected.
+server fills in (defaults, timestamps, URLs) never read as drift. Create-only fields are never compared, so never
+corrected. It compares by meaning rather than by spelling, which is where Terraform providers grow their
+`DiffSuppressFunc`s:
+
+- **Numbers by value,** so `1` and `1.0` agree.
+- **JSON in a string by what it encodes.** An IAM policy the server hands back re-indented and re-ordered is not
+  drift; one with a changed statement is.
+- **Sets in any order.** Lists compare in order, except those a definition names in `sets`; the generator names
+  every list the document marks `uniqueItems`.
 
 **Drift is corrected by default.** A read that finds drift marks the entry unsettled, as a read that finds the
 object gone does, so `#apply` runs at the next reconcile and puts the parameters back through `#update`. A
@@ -572,10 +579,24 @@ policies:
   type: drift
   properties:
     components: [repo]
-    mode: report          # correct (the default) or report
+    mode: report          # correct (the default), report or observe
+    deletion: delete      # delete (the default) or orphan
+    ignore: [labels]      # parameter paths never compared
     maxCorrections: 10    # overrides composition-settings for these components
     window: 1h
 ```
+
+| Field | What it does |
+|---|---|
+| `mode: report` | finds and reports drift, never corrects it |
+| `mode: observe` | adopts what is there and changes nothing: creates, updates and deletes are all off. A missing object is reported ("the drift policy only observes: nothing is created"), not made. Observing implies `deletion: orphan` |
+| `deletion: orphan` | deleting the component drops its records and never runs `#delete`; `CompositionOrphaned` (`True`, reason `OrphanedByPolicy`) names what was left. The entry keeps the choice the part last ran under, so removing the policy and the component in one change still orphans |
+| `ignore` | paths under the parameters that `#Diff` never compares, for a field another system owns (labels a cost tool writes) |
+
+**Observe is held at the transport, not trusted to the template.** Generated components read
+`context.observeOnly` and turn `#Resource`'s `changes` off, but a hand-written one may not. For the run, the engine
+puts the guarded `vela/http` in a read-only call mode, which refuses every method but `GET`, `HEAD` and `OPTIONS`
+before anything is sent: "PUT .../things/x was not sent: the drift policy only observes".
 
 **A fight with another writer is held.** When something else keeps changing the object (a person in the API's own
 UI, another tool), correcting at every read would flip it back and forth for ever. The engine counts each
@@ -584,8 +605,6 @@ placement's corrections; after `maxCorrections` within `window` it stops correct
 change to the component's inputs clears the count and the hold. The defaults, 5 corrections within 1h, come from
 `composition-settings` (`drift: {maxCorrections: 5, window: 1h}`) and the policy overrides them per component.
 Drift is found at the read interval, so with the 5m default a fight is held within about half an hour.
-
-The same policy can later make a component observe-only or never-delete.
 
 ### Sensitive values
 
@@ -872,6 +891,7 @@ Since then, in unit and envtest only:
 | Built | Result |
 |---|---|
 | creates that may repeat | one key per create kept across reconciles and sent as `Idempotency-Key`, the same after a restart mid-create, cleared once settled; a generated DBaaS backup answering 202 recorded as an operation, polled, then recorded as the backup; a failed operation forgotten and created again with a new key; a type with no lookup and no key annotated and warned about |
+| the drift policy | `observe` adopting an existing object with its GETs only, drift reported, never corrected; a missing object reported, not created; a hand-written `PUT` refused at the transport; `deletion: orphan` leaving the object and its Secret with `OrphanedByPolicy`; `ignore` paths not compared; a re-serialised JSON policy and a reordered set not drift, a changed statement and a missing member drift |
 | sensitive values | a generated DBaaS user's password, returned on create only, written to `<app>-<path>` and in no record, output or tracker field; a template putting it in an output, a record id or a plain part's properties (whole or inside a DSN) refused naming the field; a Secret the controller did not write never overwritten; the Secret gone with the part |
 
 Unit and envtest only: a trait on a composition that settles over several reconciles, and a
@@ -880,7 +900,7 @@ compositions, and a real API.
 
 Not built in the slice: `#RenderComponent`, `#Dispatch`, `#Delete`, `#Orphan`, `#Keep`, `#Adopt`,
 `context.previous.outputs`, record spill, marking a Config's sensitive keys read by a hand-written composition, saved results, `vela plan`, the `drift` policy's
-observe-only and never-delete modes and its admission check (a bad one is refused at reconcile, naming it), auth in
+admission check (a bad one is refused at reconcile, naming it), auth in
 workflow HTTP steps, AWS SigV4 and GCP against the real services (unit-tested against fakes), the
 declarative `components:` form, the `composition` source surface, `failed` for components that are not
 compositions, and health for a composition's traits.
