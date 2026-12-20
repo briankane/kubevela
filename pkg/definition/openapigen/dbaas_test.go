@@ -48,10 +48,17 @@ type fakeDBaaS struct {
 	users     map[string]map[string]any
 	failNext  bool
 	next      int
+	// backups by database/id; operations by id, with how often each was
+	// read; keys maps an Idempotency-Key to the operation it started.
+	backups    map[string]map[string]any
+	operations map[string]int
+	opBackup   map[string]map[string]any
+	keys       map[string]string
 }
 
 func newFakeDBaaS() *fakeDBaaS {
-	return &fakeDBaaS{databases: map[string]map[string]any{}, reads: map[string]int{}, users: map[string]map[string]any{}}
+	return &fakeDBaaS{databases: map[string]map[string]any{}, reads: map[string]int{}, users: map[string]map[string]any{},
+		backups: map[string]map[string]any{}, operations: map[string]int{}, opBackup: map[string]map[string]any{}, keys: map[string]string{}}
 }
 
 func (f *fakeDBaaS) takeCalls() []string {
@@ -95,7 +102,7 @@ func (f *fakeDBaaS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.databases[id] = db
 		reply(http.StatusCreated, db)
-	case len(parts) == 2:
+	case len(parts) == 2 && parts[0] == "databases":
 		db, ok := f.databases[parts[1]]
 		if !ok {
 			reply(http.StatusNotFound, map[string]any{"message": "not found"})
@@ -117,6 +124,43 @@ func (f *fakeDBaaS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			delete(f.databases, parts[1])
 			reply(http.StatusNoContent, nil)
 		}
+	case len(parts) == 3 && parts[2] == "backups" && r.Method == http.MethodPost:
+		// Started, not made: the backup exists once its operation is done.
+		op, seen := f.keys[r.Header.Get("Idempotency-Key")]
+		if !seen {
+			f.next++
+			op = fmt.Sprintf("op-%d", f.next)
+			f.keys[r.Header.Get("Idempotency-Key")] = op
+			f.opBackup[op] = map[string]any{"id": fmt.Sprintf("bk-%d", f.next), "database": parts[1], "label": body["label"]}
+		}
+		w.Header().Set("Location", "/operations/"+op)
+		reply(http.StatusAccepted, nil)
+	case len(parts) == 2 && parts[0] == "operations":
+		bk, ok := f.opBackup[parts[1]]
+		if !ok {
+			reply(http.StatusNotFound, nil)
+			return
+		}
+		f.operations[parts[1]]++
+		if f.operations[parts[1]] < 2 {
+			reply(http.StatusOK, map[string]any{"status": "running"})
+			return
+		}
+		f.backups[fmt.Sprint(bk["database"])+"/"+fmt.Sprint(bk["id"])] = bk
+		reply(http.StatusOK, map[string]any{"status": "done", "backup": bk})
+	case len(parts) == 4 && parts[2] == "backups":
+		key := parts[1] + "/" + parts[3]
+		bk, ok := f.backups[key]
+		if !ok {
+			reply(http.StatusNotFound, nil)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			delete(f.backups, key)
+			reply(http.StatusNoContent, nil)
+			return
+		}
+		reply(http.StatusOK, bk)
 	case len(parts) == 3 && r.Method == http.MethodPost:
 		db, ok := f.databases[parts[1]]
 		if !ok || db["status"] != "available" {
@@ -360,4 +404,49 @@ func TestSensitiveFieldsStayOutOfOutputsAndRecords(t *testing.T) {
 			require.ErrorContains(t, err, tc.err)
 		})
 	}
+}
+
+// A backup is made by an operation: the create answers 202, the part waits
+// while the operation runs, and the backup it made is recorded once done.
+func TestAnAsyncCreateIsFollowedToTheObject(t *testing.T) {
+	api := newFakeDBaaS()
+	api.databases["db-1"] = map[string]any{"id": "db-1", "name": "orders", "status": "available"}
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	out, pkg := generateDBaaS(t)
+	require.Contains(t, string(out["dbaas-backup"]), `"Idempotency-Key": context.createKey`)
+	require.NotContains(t, string(out["dbaas-backup"]), "create-may-repeat")
+	h := newEngine(t, srv.URL, "dbaas/v1", map[string]string{"dbaas-backup": string(out["dbaas-backup"])}, pkg)
+	params := map[string]any{"credentials": "db", "id": "db-1", "label": "nightly"}
+
+	r := h.reconcile("bk", "dbaas-backup", params)
+	require.Empty(t, r.Errs)
+	require.Equal(t, "dbaas-backup is being created", r.Message)
+	require.Equal(t, []string{"POST /databases/db-1/backups"}, api.takeCalls())
+
+	r = h.reconcile("bk", "dbaas-backup", params)
+	require.Empty(t, r.Errs)
+	require.False(t, r.Settled, "still running")
+	require.Equal(t, []string{"GET /operations/op-1"}, api.takeCalls())
+
+	r = h.reconcile("bk", "dbaas-backup", params)
+	require.Empty(t, r.Errs)
+	require.True(t, r.Settled)
+	require.Equal(t, map[string]any{"id": "bk-1"}, r.Outputs)
+	require.Equal(t, map[string]any{"id": "db-1", "backupId": "bk-1"}, h.recordID("bk"))
+	require.Len(t, api.keys, 1, "one key, one operation")
+	require.NotContains(t, api.keys, "", "the create carried a key")
+
+	require.Empty(t, h.delete("bk").Held)
+	require.Contains(t, api.takeCalls(), "DELETE /databases/db-1/backups/bk-1")
+}
+
+func TestWarningsNameCreatesThatMayRepeat(t *testing.T) {
+	doc, err := LoadSpec("testdata/dbaas/spec.yaml")
+	require.NoError(t, err)
+	cfg, err := LoadConfig("testdata/dbaas/config.yaml")
+	require.NoError(t, err)
+	w := Warnings(doc, cfg)
+	require.Len(t, w, 1)
+	require.Contains(t, w[0], "dbaas-database: the server assigns its identity and its create takes no idempotency key")
 }

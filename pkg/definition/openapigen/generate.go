@@ -112,6 +112,15 @@ type definitionData struct {
 	// into state; ReadSecret the same into live.
 	Secret, ReadSecret []kv
 
+	// IdempotencyHeader carries context.createKey with the create.
+	IdempotencyHeader string
+	// Async is set when the create may answer 202: PollDone, PollFailed and
+	// PollResult are CUE in terms of polled.
+	Async, AsyncStatus               bool
+	PollDone, PollFailed, PollResult string
+	// MayRepeat is set when a repeated create would make a second object.
+	MayRepeat bool
+
 	// HealthField is the CUE path into live of the field health reads.
 	HealthField     string
 	Healthy, Failed string
@@ -268,6 +277,15 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 		d.ReadSecret = append(d.ReadSecret, kv{key, "live" + strings.TrimPrefix(ref, "state")})
 	}
 
+	d.IdempotencyHeader = res.IdempotencyKey
+	if d.IdempotencyHeader == "" {
+		d.IdempotencyHeader = idempotencyHeader(createOp)
+	}
+	d.MayRepeat = len(res.Lookup) == 0 && d.IdempotencyHeader == ""
+	if err := asyncData(d, res, createOp); err != nil {
+		return nil, err
+	}
+
 	if h := res.Health; h != nil {
 		expr, err := responsePath(readResponse, h.Field)
 		if err != nil {
@@ -292,6 +310,78 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 	}
 	d.Source = fmt.Sprintf("%s %s (%s)", doc.Info.Title, doc.Info.Version, strings.Join(opIDs, ", "))
 	return d, nil
+}
+
+// idempotencyHeader is the create's header parameter taking an idempotency
+// key, empty when it has none.
+func idempotencyHeader(op *openapi3.Operation) string {
+	for _, p := range op.Parameters {
+		if p == nil || p.Value == nil || p.Value.In != openapi3.ParameterInHeader {
+			continue
+		}
+		switch strings.ToLower(p.Value.Name) {
+		case "idempotency-key", "x-idempotency-key":
+			return p.Value.Name
+		}
+	}
+	return ""
+}
+
+// asyncData sets how the operation a create answered 202 started is read.
+func asyncData(d *definitionData, res Resource, createOp *openapi3.Operation) error {
+	accepts := createOp.Responses != nil && createOp.Responses.Status(202) != nil
+	if res.Async != nil && !accepts {
+		return fmt.Errorf("async is set, and the create has no 202 response")
+	}
+	if !accepts {
+		return nil
+	}
+	d.Async, d.PollDone, d.PollFailed, d.PollResult = true, "true", "false", "polled"
+	a := res.Async
+	if a == nil {
+		return nil
+	}
+	if st := a.Status; st != nil {
+		if st.Field == "" || len(st.Healthy) == 0 {
+			return fmt.Errorf("async.status needs a field and at least one done value")
+		}
+		d.AsyncStatus = true
+		// Each guarded by a comprehension: && does not stop CUE reading a
+		// field a running operation does not have yet.
+		ref := "polled" + dotted(st.Field)
+		d.PollDone = fmt.Sprintf("[if %s != _|_ {list.Contains(%s, %s)}, false][0]", ref, cueList(st.Healthy), ref)
+		if len(st.Failed) > 0 {
+			d.PollFailed = fmt.Sprintf("[if %s != _|_ {list.Contains(%s, %s)}, false][0]", ref, cueList(st.Failed), ref)
+		}
+	}
+	if a.Result != "" {
+		ref := "polled" + dotted(a.Result)
+		d.PollResult = fmt.Sprintf("[if %s != _|_ {%s}, {}][0]", ref, ref)
+	}
+	return nil
+}
+
+// dotted is a dotted path as CUE selectors, each label quoted where needed.
+func dotted(path string) string {
+	var b strings.Builder
+	for _, part := range strings.Split(path, ".") {
+		b.WriteString("." + label(part))
+	}
+	return b.String()
+}
+
+// Warnings are what generation cannot guard against, one line each.
+func Warnings(doc *openapi3.T, cfg *Config) []string {
+	var out []string
+	for _, name := range sortedKeys(cfg.Resources) {
+		d, err := resourceData(doc, cfg, name, cfg.Resources[name])
+		if err != nil || !d.MayRepeat {
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s: the server assigns its identity and its create takes no idempotency key, "+
+			"so a create sent again after a lost answer makes a second one; set idempotencyKey if the API takes one", name))
+	}
+	return out
 }
 
 // sensitiveFields are the response paths whose values go to a Secret: those
@@ -452,7 +542,13 @@ var definitionTemplate = template.Must(template.New("definition").Funcs(template
 		return b.String()
 	},
 }).Parse(`import (
-{{- if .Secret}}
+{{- if .Async}}
+{{- if .AsyncStatus}}
+	"list"
+{{- end}}
+	"regexp"
+{{- end}}
+{{- if or .Secret .Async}}
 	"strings"
 {{- end}}
 	"vela/composition"
@@ -468,6 +564,10 @@ var definitionTemplate = template.Must(template.New("definition").Funcs(template
 	annotations: {
 		"composition.oam.dev/api":            {{quote .API}}
 		"composition.oam.dev/generated-from": {{quote .Source}}
+{{- if .MayRepeat}}
+		// The server assigns the identity and the create takes no idempotency key.
+		"composition.oam.dev/create-may-repeat": "true"
+{{- end}}
 	}
 	attributes: {
 		type: "composition"
@@ -559,12 +659,29 @@ template: {
 {{range .UpdateBody}}		if parameter.{{label .}} != _|_ { {{label .}}: parameter.{{label .}} }
 {{end}}	}
 
+{{- if .Async}}
+	// A create answered 202 left its operation's Location as a record.
+	_operation: [for r in context.records if r.kind == "{{.Name}}/operation" {r.id.url}, ""][0]
+	_operationURL: [
+		if strings.HasPrefix(_operation, "http") {_operation},
+		regexp.Find(#"^https?://[^/]+"#, _client.base) + _operation,
+	][0]
+{{- end}}
+
 	#apply: composition.#Resource & {
 		kind:    {{quote .Name}}
 		known:   _known
 		desired: _desired
 		#get:    {{.Get}}
-		#create: {{.Create}}
+		#create: {{.Create}}{{if .IdempotencyHeader}} & {$params: request: header: {{quote .IdempotencyHeader}}: context.createKey}{{end}}
+{{- if .Async}}
+		operation: _operation
+		#poll:     {{.Pkg}}.#Call & {client: _client, $params: {method: "GET", url: _operationURL}}
+		polled:     _
+		pollDone:   {{.PollDone}}
+		pollFailed: {{.PollFailed}}
+		pollResult: {{.PollResult}}
+{{- end}}
 {{if .Update}}		#update: {{.Update}}
 {{else}}		hasUpdate: false
 {{end}}

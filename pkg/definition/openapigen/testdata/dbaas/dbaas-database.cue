@@ -10,6 +10,8 @@ import (
 	annotations: {
 		"composition.oam.dev/api":            "dbaas"
 		"composition.oam.dev/generated-from": "DBaaS 1.0.0 (createDatabase, getDatabase, updateDatabase, deleteDatabase)"
+		// The server assigns the identity and the create takes no idempotency key.
+		"composition.oam.dev/create-may-repeat": "true"
 	}
 	attributes: {
 		type: "composition"

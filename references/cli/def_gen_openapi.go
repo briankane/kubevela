@@ -105,6 +105,9 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 			if err := os.WriteFile(pkgFile, pkgObj, 0o600); err != nil {
 				return err
 			}
+			for _, w := range openapigen.Warnings(doc, cfg) {
+				streams.Infof("warning: %s\n", w)
+			}
 			streams.Infof("wrote %d definitions (components and sources) and the %s Package to %s\n", len(defs), cfg.Package.Path, outDir)
 			return nil
 		},

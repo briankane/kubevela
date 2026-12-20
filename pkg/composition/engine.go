@@ -22,6 +22,7 @@ package composition
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -337,7 +338,13 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 	var children map[string]*nodeResult
 	// base is why the part is not done, from this reconcile's #apply.
 	base := ""
+	// waited is whether that #apply waited itself, as on an operation it
+	// started: there is nothing for #read to find yet.
+	waited := false
 	if entry.InputHash != hash || !entry.Settled {
+		if err := e.keepCreateKey(ctx, entry, def); err != nil {
+			return nil, err
+		}
 		r := newRun(e, entry, p)
 		v, runErr := e.run(ctx, r, def, "#apply", properties, entry)
 		if err := r.err; err != nil {
@@ -357,6 +364,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			}
 		}
 		waiting := r.waiting
+		waited = waiting
 		out.Conflicts = r.conflicts
 		for _, c := range r.children {
 			waiting = waiting || !r.results[c.Name].Settled
@@ -406,6 +414,9 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			entry.Children = kept
 			entry.Outputs = rawOf(outputs)
 			entry.Settled, entry.InputHash = held == "", hash
+			if entry.Settled {
+				entry.CreateKey = ""
+			}
 			base = held
 		}
 	} else {
@@ -427,7 +438,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 
 	out.Settled = entry.Settled
 	healthy, failed, message, next := rollUp(entry, children, base)
-	if fields["#read"] && len(out.Errs) == 0 && entry.Hold == nil {
+	if fields["#read"] && len(out.Errs) == 0 && entry.Hold == nil && !waited {
 		h, f, m, n, err := e.observe(ctx, entry, def, properties, p)
 		if err != nil {
 			return nil, err
@@ -454,6 +465,23 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 	out.Healthy, out.Failed, out.Message, out.Next = healthy, failed, message, next
 	out.Outputs = mapOf(entry.Outputs)
 	return out, nil
+}
+
+// keepCreateKey gives an entry whose definition reads context.createKey a
+// key before #apply runs, saved first, so a create repeated after a crash or
+// a lost answer sends the key the first one did. The key is cleared once
+// #apply settles, and when an operation it started is forgotten, so the next
+// create is a new one.
+func (e *Engine) keepCreateKey(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition) error {
+	if entry.CreateKey != "" || !strings.Contains(def.Template, "context.createKey") {
+		return nil
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return err
+	}
+	entry.CreateKey = hex.EncodeToString(b)
+	return e.Store.Save(ctx, entry)
 }
 
 // hold holds entry for conflicts at inputs hash when held, and clears its

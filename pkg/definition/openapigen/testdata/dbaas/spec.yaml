@@ -108,8 +108,72 @@ paths:
       tags: [databases]
       responses:
         "204": {description: Deleted.}
+  /databases/{id}/backups:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: createBackup
+      summary: Back up a database
+      tags: [databases]
+      parameters:
+        - {name: Idempotency-Key, in: header, schema: {type: string}, description: A create sent again with the same key starts nothing new.}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: {type: string, description: A label for the backup.}
+      responses:
+        "202":
+          description: Started; the Location header names the operation.
+          headers:
+            Location: {schema: {type: string}}
+  /databases/{id}/backups/{backupId}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: backupId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getBackup
+      summary: Get a backup
+      tags: [databases]
+      responses:
+        "200":
+          description: The backup.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Backup"}
+    delete:
+      operationId: deleteBackup
+      summary: Delete a backup
+      tags: [databases]
+      responses:
+        "204": {description: Deleted.}
+  /operations/{op}:
+    parameters:
+      - {name: op, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getOperation
+      summary: Get an operation
+      tags: [databases]
+      responses:
+        "200":
+          description: The operation.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [running, done, failed]}
+                  backup: {$ref: "#/components/schemas/Backup"}
 components:
   schemas:
+    Backup:
+      type: object
+      properties:
+        id: {type: string, readOnly: true}
+        database: {type: string, readOnly: true}
+        label: {type: string}
     Database:
       type: object
       required: [id, name, status]

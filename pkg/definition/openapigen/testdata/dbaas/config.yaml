@@ -31,6 +31,18 @@ resources:
       name: name
     outputs:
       name: name
+  dbaas-backup:
+    create: POST /databases/{id}/backups
+    read: GET /databases/{id}/backups/{backupId}
+    delete: DELETE /databases/{id}/backups/{backupId}
+    id:
+      id: parameter.id
+      backupId: id
+    outputs:
+      id: id
+    async:
+      status: {field: status, healthy: [done], failed: [failed]}
+      result: backup
 sources:
   dbaas-database-info:
     description: A database's connection details.

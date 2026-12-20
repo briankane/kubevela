@@ -35,6 +35,25 @@ package composition
 		// secret is written before the record is kept, and its values
 		// may then appear in no record, output or dispatched object.
 		secret?: #SecretData
+		// replaces is a record dropped as this one is kept, such as the
+		// operation that made the object.
+		replaces?: {
+			kind: string
+			id: {...}
+		}
+	}
+	$returns?: {...}
+}
+
+// #Forget drops a record, as when an operation it named ended without making
+// anything: nothing is deleted.
+#Forget: {
+	#do:       "forget"
+	#provider: "composition"
+
+	$params: {
+		kind: string
+		id: {...}
 	}
 	$returns?: {...}
 }
@@ -86,6 +105,12 @@ package composition
 // A caller refers to state by declaring it in its own literal:
 //
 //	composition.#Resource & {state: _, id: {name: state.name}}
+//
+// A create answered 202 is still running: its Location is recorded as an
+// operation (kind "<kind>/operation") and the part waits. While operation
+// names it and the object is not yet known, #poll reads it; the caller
+// writes pollDone, pollFailed and pollResult in terms of polled, and once
+// done the object, pollResult, is recorded in the operation's place.
 #Resource: {
 	kind:  string
 	known: bool
@@ -101,19 +126,52 @@ package composition
 	// secret names the Secret the object's sensitive fields are written
 	// to, in terms of state; empty data writes nothing.
 	secret?: #SecretData
+	// operation is the URL of a create still running, from its record.
+	operation: *"" | string
+	#poll:     _
+	pollDone:   *false | bool
+	pollFailed: *false | bool
+	pollResult: *{} | {...}
+
+	_opKind:  "\(kind)/operation"
+	_polling: operation != "" && !known
+	poll: {if _polling {#poll}}
+	_pollOK: [if _polling {poll.status == 200}, false][0]
+	polled: [if _pollOK {poll.response}, {...}][0]
+	// Read only once the poll answered: the caller's pollDone and
+	// pollFailed refer to fields of polled that are not there before.
+	_done: [if _pollOK {pollDone}, false][0]
+	_pollFailed: [if _pollOK {pollFailed}, false][0]
 
 	current: {if known {#get}}
 	_status: [if known {current.status}, 404][0]
 	// at is where the object is read from, which names it before it has a
 	// record.
 	_at: [if known {current.$params.url}, ""][0]
-	created: {if _status == 404 {#create}}
-	ok: [if _status == 404 {created.status < 300}, _status == 200][0]
+	created: {if _status == 404 if !_polling {#create}}
+	// A comparison kept out of the comprehension: CUE reads one there as a
+	// struct while created is not yet concrete.
+	_createdStatus: [if _status == 404 if !_polling {created.status}, 0][0]
+	_accepted: _createdStatus == 202
+	_location: [
+		if _accepted if created.$returns.header.Location != _|_ {created.$returns.header.Location[0]},
+		"",
+	][0]
+	accepted: {if _accepted if _location != "" {#Record & {$params: {"kind": _opKind, id: {url: _location}, fields: {}}}}}
+	ok: [
+		if _polling {_done},
+		if _status == 404 {_createdStatus < 300 && !_accepted},
+		_status == 200,
+	][0]
 	live: [
+		if ok if _polling {pollResult},
 		if ok if _status == 404 {created.response},
 		if ok if _status == 200 {current.response},
 		{...},
 	][0]
+	_running: [if _pollOK {!_done && !_pollFailed}, false][0]
+	running: {if _accepted || _running {#Wait & {$params: {continue: false, message: "\(kind) is being created"}}}}
+	forgot: {if _pollFailed {#Forget & {$params: {"kind": _opKind, id: {url: operation}}}}}
 	// An object that is already there may be another placement's.
 	claim: {if _status == 200 if _at != "" {#Claim & {$params: {"kind": kind, at: _at, "desired": desired}}}}
 	claimed: [if _status == 200 if _at != "" {claim.$returns.ok}, true][0]
@@ -128,10 +186,14 @@ package composition
 	record: {if ok if _updatedOK if claimed {#Record & {$params: {
 		"kind": kind, "id": id, fields: outputs, at: _at, "desired": desired
 		if _secret != null {"secret": _secret}
+		if operation != "" {replaces: {"kind": _opKind, id: {url: operation}}}
 	}}}}
 	errs: [
 		if _status != 200 && _status != 404 {"\(current.$params.method) \(current.$params.url) returned \(_status)"},
-		if _status == 404 if !ok {"\(created.$params.method) \(created.$params.url) returned \(created.status): \(created.$returns.body)"},
+		if _status == 404 if !_polling if !ok if !_accepted {"\(created.$params.method) \(created.$params.url) returned \(created.status): \(created.$returns.body)"},
+		if _accepted if _location == "" {"\(created.$params.method) \(created.$params.url) returned 202 with no Location to follow"},
+		if _polling if !_pollOK {"GET \(operation) returned \(poll.status)"},
+		if _pollFailed {"creating \(kind) failed: \(operation) reports it will not complete"},
 		if !_updatedOK {"\(updated.$params.method) \(updated.$params.url) returned \(updated.status): \(updated.$returns.body)"},
 	]
 }

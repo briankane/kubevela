@@ -125,6 +125,24 @@ type Resource struct {
 	// OnDeleteFailure lets a failing #delete give up: left out, it holds
 	// the Application until it succeeds.
 	OnDeleteFailure *DeletePolicy `json:"onDeleteFailure,omitempty"`
+	// IdempotencyKey is the header the create takes an idempotency key in,
+	// so a create sent again after a lost answer makes nothing new. A
+	// create header parameter named Idempotency-Key is used without it.
+	IdempotencyKey string `json:"idempotencyKey,omitempty"`
+	// Async says how to read the operation a create answered 202 starts,
+	// from its Location. Without it, the operation is done once reading it
+	// answers 200, and that answer is the object.
+	Async *Async `json:"async,omitempty"`
+}
+
+// Async reads the operation a create answered 202 started.
+type Async struct {
+	// Status is the operation's field saying how it is going, with the
+	// values that mean done and failed.
+	Status *Health `json:"status,omitempty"`
+	// Result is a dotted path to the object in the finished operation;
+	// the whole answer by default.
+	Result string `json:"result,omitempty"`
 }
 
 // DeletePolicy is how long a failing #delete keeps the Application, and what

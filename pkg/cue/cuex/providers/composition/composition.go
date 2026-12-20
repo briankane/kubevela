@@ -121,7 +121,21 @@ type RecordVars struct {
 	Desired map[string]any `json:"desired,omitempty"`
 	// Secret is written before the record is kept.
 	Secret *SecretVars `json:"secret,omitempty"`
+	// Replaces is a record dropped as this one is kept.
+	Replaces *RecordRef `json:"replaces,omitempty"`
 }
+
+// RecordRef names a record by its kind and id.
+type RecordRef struct {
+	Kind string         `json:"kind"`
+	ID   map[string]any `json:"id"`
+}
+
+// ForgetParams is #Forget's input.
+type ForgetParams providers.Params[RecordRef]
+
+// ForgetReturns is #Forget's output, which carries nothing.
+type ForgetReturns providers.Returns[struct{}]
 
 // SecretVars are #WriteSecret's parameters: a Secret's name and values.
 type SecretVars struct {
@@ -211,6 +225,8 @@ type Engine interface {
 	// WriteSecret writes a Secret beside the placement and marks its values
 	// sensitive.
 	WriteSecret(context.Context, *WriteSecretParams) (*WriteSecretReturns, error)
+	// Forget drops a record.
+	Forget(context.Context, *ForgetParams) (*ForgetReturns, error)
 }
 
 var errNoEngine = errors.New("runs only inside the composition engine")
@@ -236,6 +252,11 @@ func (noEngine) Record(context.Context, *RecordParams) (*RecordReturns, error) {
 // no placement to write to.
 func (noEngine) WriteSecret(context.Context, *WriteSecretParams) (*WriteSecretReturns, error) {
 	return &WriteSecretReturns{}, nil
+}
+
+// Forget keeps nothing to drop.
+func (noEngine) Forget(context.Context, *ForgetParams) (*ForgetReturns, error) {
+	return &ForgetReturns{}, nil
 }
 
 // Claim lets every change through: with nothing running the composition,
@@ -271,6 +292,9 @@ func newPackage(engine func(context.Context) Engine) cuexruntime.Package {
 		}),
 		"write-secret": cuexruntime.GenericProviderFn[WriteSecretParams, WriteSecretReturns](func(ctx context.Context, in *WriteSecretParams) (*WriteSecretReturns, error) {
 			return engine(ctx).WriteSecret(ctx, in)
+		}),
+		"forget": cuexruntime.GenericProviderFn[ForgetParams, ForgetReturns](func(ctx context.Context, in *ForgetParams) (*ForgetReturns, error) {
+			return engine(ctx).Forget(ctx, in)
 		}),
 		"component": cuexruntime.GenericProviderFn[ComponentParams, ComponentReturns](func(ctx context.Context, in *ComponentParams) (*ComponentReturns, error) {
 			return engine(ctx).Component(ctx, in)

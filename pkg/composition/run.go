@@ -126,6 +126,9 @@ func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compp
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if ref := in.Params.Replaces; ref != nil {
+		r.entry.Records = dropRecord(r.entry.Records, ref.Kind, rawOf(ref.ID))
+	}
 	replaced := false
 	for i, have := range r.entry.Records {
 		if have.Kind == rec.Kind && sameJSON(have.ID, rec.ID) {
@@ -142,6 +145,33 @@ func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compp
 		return nil, err
 	}
 	return &compprovider.RecordReturns{}, nil
+}
+
+// Forget drops a record and keeps the entry at once. A record is forgotten
+// when what it named ended without making anything, so the create key goes
+// with it.
+func (r *run) Forget(ctx context.Context, in *compprovider.ForgetParams) (*compprovider.ForgetReturns, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entry.Records = dropRecord(r.entry.Records, in.Params.Kind, rawOf(in.Params.ID))
+	// What the key asked for ended without making anything.
+	r.entry.CreateKey = ""
+	if err := r.e.Store.Save(ctx, r.entry); err != nil {
+		r.err = err
+		return nil, err
+	}
+	return &compprovider.ForgetReturns{}, nil
+}
+
+// dropRecord is records without the one of kind and id.
+func dropRecord(records []v1beta1.CompositionRecord, kind string, id *runtime.RawExtension) []v1beta1.CompositionRecord {
+	kept := records[:0:0]
+	for _, rec := range records {
+		if rec.Kind != kind || !sameJSON(rec.ID, id) {
+			kept = append(kept, rec)
+		}
+	}
+	return kept
 }
 
 // Claim refuses a change to an object another placement of the same part
@@ -216,6 +246,9 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 		"namespace": r.placement.Namespace, "cluster": r.placement.Cluster,
 		"appName": e.App.Name, "appNamespace": e.App.Namespace,
 		"records": records,
+	}
+	if entry.CreateKey != "" {
+		c["createKey"] = entry.CreateKey
 	}
 	if o := contextObserved(mapOf(entry.Observed)); o != nil {
 		c["observed"] = o
