@@ -371,7 +371,7 @@ func (d inProcessDelivery) health(ctx context.Context, p renderedPlacement) (boo
 
 func (d dispatchedDelivery) health(ctx context.Context, p renderedPlacement) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 	h := d.h
-	dispatched, err := h.componentDispatched(p.af, p.wl, p.workload, p.traits, p.af.Components, p.cluster, p.namespace, p.replicaKey)
+	dispatched, err := h.componentDispatched(ctx, p.af, p.wl, p.workload, p.traits, p.af.Components, p.cluster, p.namespace, p.replicaKey)
 	if err != nil || !dispatched {
 		return false, nil, nil, nil, err
 	}
