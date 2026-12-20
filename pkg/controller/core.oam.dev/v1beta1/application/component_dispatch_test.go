@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/cue/definition"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 )
 
 func renderedObject(kind, ns, name string, labels map[string]string) *unstructured.Unstructured {
@@ -501,4 +502,28 @@ func TestRendersAtMostEveryRenderIntervalWhileWaitingOnVelaAgent(t *testing.T) {
 	h = &AppHandler{app: app}
 	h.reportComponentHealth(wl, "spoke", target, []deliveredComponent{waiting})
 	require.Equal(t, defaultComponentAgentRenderInterval, h.workflowRequeue(time.Second), "the default when unset")
+}
+
+func TestAdmitsWhatAComponentCarriesAsDispatchWould(t *testing.T) {
+	var seen []string
+	restore := resourcekeeper.SetAdmissionCheck(func(_ context.Context, ownerNamespace string, manifests []*unstructured.Unstructured) error {
+		for _, m := range manifests {
+			seen = append(seen, ownerNamespace+" "+oam.GetCluster(m)+" "+m.GetKind()+"/"+m.GetName())
+			if m.GetKind() == "ClusterRole" {
+				return errors.New("ClusterRole refused")
+			}
+		}
+		return nil
+	})
+	defer restore()
+	h := &AppHandler{app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "default"}}}
+
+	r := shop("spoke")
+	require.NoError(t, h.admitRendered(context.Background(), r))
+	require.Equal(t, []string{
+		"default spoke ConfigMap/web", "default spoke Service/web-svc", "default spoke ConfigMap/web-route", "default local ConfigMap/web-record",
+	}, seen)
+
+	r.traits = append(r.traits, renderedObject("ClusterRole", "", "admin", nil))
+	require.ErrorContains(t, h.admitRendered(context.Background(), r), "ClusterRole refused")
 }

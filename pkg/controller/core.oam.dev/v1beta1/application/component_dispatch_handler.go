@@ -117,6 +117,9 @@ func (h *AppHandler) dispatchComponent(ctx context.Context, af *appfile.Appfile,
 	if err != nil {
 		return false, "", err
 	}
+	if err := h.admitRendered(ctx, rendered); err != nil {
+		return false, "", err
+	}
 	if rendered.reads, err = h.readsOfProducer(wl.Name, all); err != nil {
 		return false, "", err
 	}
@@ -139,13 +142,16 @@ func (h *AppHandler) dispatchComponent(ctx context.Context, af *appfile.Appfile,
 // componentDispatched reports whether the current revision's tracker already holds the
 // Components that carry the component, and their payloads: as for a component applied in
 // process, only a new revision of the Application dispatches it again.
-func (h *AppHandler) componentDispatched(af *appfile.Appfile, wl *appfile.Component, workload *unstructured.Unstructured,
+func (h *AppHandler) componentDispatched(ctx context.Context, af *appfile.Appfile, wl *appfile.Component, workload *unstructured.Unstructured,
 	traits []*unstructured.Unstructured, all []common.ApplicationComponent, cluster, overrideNamespace, replicaKey string) (bool, error) {
 	if h.resourceKeeper == nil {
 		return false, nil
 	}
 	rendered, err := h.renderedComponent(af, wl, workload, traits, cluster, overrideNamespace, replicaKey)
 	if err != nil {
+		return false, err
+	}
+	if err := h.admitRendered(ctx, rendered); err != nil {
 		return false, err
 	}
 	if rendered.reads, err = h.readsOfProducer(wl.Name, all); err != nil {
@@ -252,6 +258,36 @@ func (h *AppHandler) renderedComponent(af *appfile.Appfile, wl *appfile.Componen
 		})
 	}
 	return r, nil
+}
+
+// admitRendered runs the admission chain the in-process path runs at dispatch (the Application's
+// confinement, --allow-resource-types, cross-namespace writes) on the resources r's Components
+// carry, each on the cluster it is applied to. vela-agent applies them with its own permissions,
+// so this is where they are held to what the Application may write. The chain may change the
+// resources, so it runs before they are packaged.
+func (h *AppHandler) admitRendered(ctx context.Context, r renderedComponent) error {
+	controlPlaneOnly := map[string]bool{}
+	for _, t := range r.traitHealth {
+		controlPlaneOnly[t.typeLabel] = t.controlPlaneOnly
+	}
+	split := r.target.cluster != multicluster.ClusterLocalName
+	var objs []*unstructured.Unstructured
+	if r.workload != nil {
+		oam.SetCluster(r.workload, r.target.cluster)
+		objs = append(objs, r.workload)
+	}
+	for _, obj := range r.traits {
+		cluster := r.target.cluster
+		if split && controlPlaneOnly[obj.GetLabels()[oam.TraitTypeLabel]] {
+			cluster = multicluster.ClusterLocalName
+		}
+		oam.SetCluster(obj, cluster)
+		objs = append(objs, obj)
+	}
+	if err := resourcekeeper.CheckAdmission(ctx, h.app.Namespace, objs); err != nil {
+		return errors.WithMessagef(err, "component %s", r.target.component)
+	}
+	return nil
 }
 
 func healthSubject(req *health.StatusRequest) (v1alpha1.ComponentHealthSubject, error) {
