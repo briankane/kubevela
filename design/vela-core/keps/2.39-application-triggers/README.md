@@ -258,6 +258,16 @@ status:
 next run; `suspended` marks a suspended trigger. The engine's changes are written by a status writer of their
 own, at most once a second per Application, so firing does not wait for a reconcile.
 
+The CLI reads and acts on the same fields:
+
+| Command | Does |
+|---|---|
+| `vela status APP` | lists the triggers after the sources (when, does, state, last fired, next), and says when reconciliation is paused |
+| `vela status APP --triggers [-o json]` | each trigger with its last five firings and what its source last found |
+| `vela trigger ls [-A]` | every trigger across Applications |
+| `vela trigger suspend\|resume APP TRIGGER` | sets `spec.triggers[].suspend` |
+| `vela app pause\|resume APP` | sets or clears `controller.core.oam.dev/pause`, as the reconciliation actions do |
+
 ### Spokes
 
 Triggers watch and poll the hub only for now, and admission refuses `clusters`. Watching a spoke is deferred to
