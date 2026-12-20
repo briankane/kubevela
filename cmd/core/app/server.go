@@ -67,6 +67,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/auth/signature"
 	"github.com/oam-dev/kubevela/pkg/cache"
+	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
@@ -1026,6 +1027,15 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		return err
 	}
 	klog.InfoS("OAM controllers setup completed successfully")
+
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		klog.InfoS("Setting up vela-access")
+		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true}
+		if err := gen.SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup vela-access")
+			return err
+		}
+	}
 
 	klog.InfoS("Setting up config controllers")
 	if err := configv1alpha1.Setup(manager, args); err != nil {

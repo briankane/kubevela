@@ -1,0 +1,439 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package roles computes the ClusterRoles vela-access writes (KEP-2.37, Generated roles) from what the
+// hub holds. It is pure: the controller gathers the inputs, calls Desired, and makes the cluster match.
+package roles
+
+import (
+	"regexp"
+	"sort"
+	"strings"
+
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+)
+
+// Labels and annotations vela-access writes on its roles, and only it.
+const (
+	LabelManaged    = "access.oam.dev/managed"
+	LabelKind       = "access.oam.dev/kind"
+	LabelModule     = "access.oam.dev/module"
+	LabelCategory   = "access.oam.dev/category"
+	LabelPrivileged = "access.oam.dev/privileged"
+	AnnotationName  = "access.oam.dev/name"
+)
+
+// The fixed role names.
+const (
+	RoleAll                 = "vela:all"
+	RoleSystem              = "vela:system"
+	RoleDefinitionsAll      = "vela:definitions:all"
+	RoleDefinitionsStandard = "vela:definitions:standard"
+	RolePackagesAll         = "vela:packages:all"
+	RoleBlueprintsAll       = "vela:blueprints:all"
+	RoleClustersAll         = "vela:clusters:all"
+	DefaultGrantBinding     = "vela:default-grant"
+)
+
+// API groups the checks name.
+const (
+	GroupCore    = "core.oam.dev"
+	GroupCluster = "cluster.core.oam.dev"
+	GroupAccess  = "access.oam.dev"
+	GroupCue     = "cue.oam.dev"
+)
+
+// DefinitionKind is one of the five definition kinds, by its role segment.
+type DefinitionKind struct {
+	Segment  string // components, traits, ...
+	Resource string // componentdefinitions, ...
+	Label    string // componentdefinition, ...
+}
+
+// DefinitionKinds are the definition kinds roles are written for.
+var DefinitionKinds = []DefinitionKind{
+	{"components", "componentdefinitions", "componentdefinition"},
+	{"traits", "traitdefinitions", "traitdefinition"},
+	{"policies", "policydefinitions", "policydefinition"},
+	{"workflowsteps", "workflowstepdefinitions", "workflowstepdefinition"},
+	{"sources", "sourcedefinitions", "sourcedefinition"},
+}
+
+// KindByResource finds a definition kind by its resource.
+func KindByResource(resource string) (DefinitionKind, bool) {
+	for _, k := range DefinitionKinds {
+		if k.Resource == resource {
+			return k, true
+		}
+	}
+	return DefinitionKind{}, false
+}
+
+// ShippedPrivileged are definitions kept out of vela:definitions:standard on every hub.
+var ShippedPrivileged = []string{"componentdefinitions/k8s-objects", "componentdefinitions/ref-objects"}
+
+// Definition is a definition as roles see it.
+type Definition struct {
+	Kind      DefinitionKind
+	Namespace string
+	Name      string
+	// Module and Category come from KubeVela's own fields: the crate a definition was installed from,
+	// and its declared category.
+	Module   string
+	Category string
+}
+
+// Cluster is a joined cluster and its labels.
+type Cluster struct {
+	Name   string
+	Labels map[string]string
+}
+
+// Inputs is everything the roles are computed from.
+type Inputs struct {
+	Config      Config
+	Definitions []Definition
+	Clusters    []Cluster
+	Projects    []v1alpha1.Project
+	Tenants     []v1alpha1.Tenant
+	Packages    []string // <namespace>.<name>
+	Blueprints  []string // <home>.<name>
+	// SystemNamespace is where the hub catalog lives, vela-system.
+	SystemNamespace string
+}
+
+// Output is what vela-access should hold.
+type Output struct {
+	Roles    []rbacv1.ClusterRole
+	Bindings []rbacv1.ClusterRoleBinding
+	// Problems are things the inputs ask for that cannot be written, reported on the Config or a Tenant.
+	Problems []string
+}
+
+type builder struct {
+	in    Inputs
+	roles map[string]*rbacv1.ClusterRole
+	out   Output
+}
+
+// Desired computes the roles and bindings vela-access holds for in.
+func Desired(in Inputs) Output {
+	b := &builder{in: in, roles: map[string]*rbacv1.ClusterRole{}}
+	b.wildcards()
+	b.definitions()
+	b.clusters()
+	b.projects()
+	b.named(in.Packages, "vela:packages:", GroupCue, "packages")
+	b.named(in.Blueprints, "vela:blueprints:", GroupCore, "tenantblueprints")
+	b.defaultGrant()
+	names := make([]string, 0, len(b.roles))
+	for n := range b.roles {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		r := b.roles[n]
+		if max := in.Config.Limits.MaxRulesPerRole; max > 0 && len(r.Rules) > max {
+			b.out.Problems = append(b.out.Problems, n+": more rules than limits.maxRulesPerRole, truncated")
+			r.Rules = r.Rules[:max]
+		}
+		b.out.Roles = append(b.out.Roles, *r)
+	}
+	return b.out
+}
+
+func (b *builder) add(name string, rules []rbacv1.PolicyRule, lbls map[string]string) *rbacv1.ClusterRole {
+	l := map[string]string{LabelManaged: "true"}
+	for k, v := range lbls {
+		l[k] = v
+	}
+	r := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: l}, Rules: rules}
+	b.roles[name] = r
+	return r
+}
+
+func (b *builder) aggregate(name string, selectors ...metav1.LabelSelector) {
+	r := b.add(name, nil, nil)
+	r.AggregationRule = &rbacv1.AggregationRule{ClusterRoleSelectors: selectors}
+}
+
+func rule(verbs []string, group, resource string, names ...string) rbacv1.PolicyRule {
+	return rbacv1.PolicyRule{Verbs: verbs, APIGroups: []string{group}, Resources: []string{resource}, ResourceNames: names}
+}
+
+var kubevelaVerbs = []string{access.VerbUse, access.VerbRead, access.VerbInvoke, access.VerbOperate}
+
+func (b *builder) wildcards() {
+	c := b.in.Config
+	all := []rbacv1.PolicyRule{{Verbs: kubevelaVerbs, APIGroups: []string{GroupCore, GroupCluster, GroupAccess, GroupCue}, Resources: []string{"*"}}}
+	b.add(RoleSystem, all, nil)
+	if c.Wildcards.All {
+		b.add(RoleAll, all, nil)
+	}
+	if c.Wildcards.Definitions {
+		var res []string
+		for _, k := range DefinitionKinds {
+			res = append(res, k.Resource)
+			b.add("vela:definitions:"+k.Segment+":all", []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCore, k.Resource)}, nil)
+		}
+		b.add(RoleDefinitionsAll, []rbacv1.PolicyRule{{Verbs: []string{access.VerbUse}, APIGroups: []string{GroupCore}, Resources: res}}, nil)
+	}
+	if c.Wildcards.Packages {
+		b.add(RolePackagesAll, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCue, "packages")}, nil)
+	}
+	if c.Wildcards.Clusters {
+		b.add(RoleClustersAll, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCluster, "virtualclusters")}, nil)
+	}
+	b.add(RoleBlueprintsAll, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCore, "tenantblueprints")}, nil)
+}
+
+var labelValue = regexp.MustCompile(`[^a-z0-9._-]+`)
+
+// LabelValue makes s safe as a label value: lower case, other characters dashed, at most 63 bytes.
+func LabelValue(s string) string {
+	v := strings.Trim(labelValue.ReplaceAllString(strings.ToLower(s), "-"), "-._")
+	if len(v) > 63 {
+		v = strings.TrimRight(v[:63], "-._")
+	}
+	return v
+}
+
+// DefinitionRole names the per-thing role for a definition.
+func DefinitionRole(k DefinitionKind, namespace, name string) string {
+	return "vela:definitions:" + k.Segment + ":" + access.QualifiedName(namespace, name)
+}
+
+func (b *builder) definitions() {
+	privileged := map[string]bool{}
+	for _, p := range append(append([]string{}, ShippedPrivileged...), b.in.Config.Privileged...) {
+		privileged[p] = true
+	}
+	modules, categories := map[string]map[string]bool{}, map[string]bool{}
+	for _, d := range b.in.Definitions {
+		q := access.QualifiedName(d.Namespace, d.Name)
+		lbls := map[string]string{}
+		// Only the hub catalog joins the levels: a project's own definitions are granted one by one, so a
+		// project author cannot place a definition in a level someone else holds.
+		if d.Namespace == b.in.SystemNamespace {
+			lbls[LabelKind] = d.Kind.Label
+			if privileged[d.Kind.Resource+"/"+d.Name] {
+				lbls[LabelPrivileged] = "true"
+			}
+			if m := LabelValue(d.Module); m != "" {
+				lbls[LabelModule] = m
+				if modules[m] == nil {
+					modules[m] = map[string]bool{}
+				}
+				modules[m][d.Kind.Label] = true
+			}
+			if c := LabelValue(d.Category); c != "" {
+				lbls[LabelCategory] = c
+				categories[c] = true
+			}
+		}
+		r := b.add(DefinitionRole(d.Kind, d.Namespace, d.Name), []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCore, d.Kind.Resource, q)}, lbls)
+		r.Annotations = map[string]string{AnnotationName: d.Namespace + "/" + d.Name}
+	}
+	var kinds []string
+	for _, k := range DefinitionKinds {
+		kinds = append(kinds, k.Label)
+	}
+	b.aggregate(RoleDefinitionsStandard, metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+		{Key: LabelKind, Operator: metav1.LabelSelectorOpIn, Values: kinds},
+		{Key: LabelPrivileged, Operator: metav1.LabelSelectorOpDoesNotExist},
+	}})
+	if b.in.Config.Levels.Modules {
+		for m, kinds := range modules {
+			b.aggregate("vela:definitions:module:"+m, metav1.LabelSelector{MatchLabels: map[string]string{LabelModule: m}})
+			for _, k := range DefinitionKinds {
+				if !kinds[k.Label] {
+					continue
+				}
+				b.aggregate("vela:definitions:"+k.Segment+":module:"+m, metav1.LabelSelector{MatchLabels: map[string]string{LabelModule: m, LabelKind: k.Label}})
+			}
+		}
+	}
+	if b.in.Config.Levels.Categories {
+		for c := range categories {
+			b.aggregate("vela:definitions:category:"+c, metav1.LabelSelector{MatchLabels: map[string]string{LabelCategory: c}})
+		}
+	}
+}
+
+// ClusterRole names the per-cluster role.
+func ClusterRole(cluster string) string { return "vela:clusters:" + cluster }
+
+// ClusterSetRole names a hub set's role.
+func ClusterSetRole(set string) string { return "vela:clusters:set:" + set }
+
+// TenantClusterSetRole names a tenant set's role.
+func TenantClusterSetRole(tenant, set string) string {
+	return "vela:tenant:" + tenant + ":clusters:set:" + set
+}
+
+// EnvRole names the role for an env on any granted cluster.
+func EnvRole(env string) string { return "vela:envs:" + env }
+
+// TargetRole names the role for one pinned cluster and env.
+func TargetRole(cluster, env string) string { return "vela:targets:" + cluster + "." + env }
+
+// ProjectRole names a crossing role into a project: verb is read or use.
+func ProjectRole(project, verb string) string { return "vela:projects:" + project + ":" + verb }
+
+func (b *builder) clusters() {
+	use := []string{access.VerbUse}
+	for _, c := range b.in.Clusters {
+		b.add(ClusterRole(c.Name), []rbacv1.PolicyRule{rule(use, GroupCluster, "virtualclusters", c.Name)}, nil)
+	}
+	for _, s := range b.in.Config.Sets {
+		b.add(ClusterSetRole(s.Name), []rbacv1.PolicyRule{rule(use, GroupCluster, "virtualclusters", b.match(s.Selector, nil)...)}, nil)
+	}
+	byName := map[string]*v1alpha1.Tenant{}
+	for i := range b.in.Tenants {
+		byName[b.in.Tenants[i].Name] = &b.in.Tenants[i]
+	}
+	for i := range b.in.Tenants {
+		t := &b.in.Tenants[i]
+		chain := Chain(t.Name, byName)
+		for _, s := range t.Spec.Sets {
+			members := b.match(s.Selector, func(c Cluster) bool { return WithinTargetCeiling(chain, c) })
+			b.add(TenantClusterSetRole(t.Name, s.Name), []rbacv1.PolicyRule{rule(use, GroupCluster, "virtualclusters", members...)}, nil)
+		}
+	}
+}
+
+// match returns the clusters a selector matches and keep allows, sorted. A role with no names would
+// grant every cluster, so an empty match is written as a name no cluster has.
+func (b *builder) match(sel metav1.LabelSelector, keep func(Cluster) bool) []string {
+	s, err := metav1.LabelSelectorAsSelector(&sel)
+	if err != nil {
+		return []string{"-"}
+	}
+	var out []string
+	for _, c := range b.in.Clusters {
+		if s.Matches(labels.Set(c.Labels)) && (keep == nil || keep(c)) {
+			out = append(out, c.Name)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"-"}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Chain returns a tenant and its ancestors, root first. A missing parent or a cycle ends it.
+func Chain(name string, tenants map[string]*v1alpha1.Tenant) []*v1alpha1.Tenant {
+	var rev []*v1alpha1.Tenant
+	seen := map[string]bool{}
+	for n := name; n != "" && !seen[n]; {
+		seen[n] = true
+		t, ok := tenants[n]
+		if !ok {
+			break
+		}
+		rev = append(rev, t)
+		n = t.Spec.Parent
+	}
+	out := make([]*v1alpha1.Tenant, len(rev))
+	for i, t := range rev {
+		out[len(rev)-1-i] = t
+	}
+	return out
+}
+
+// WithinTargetCeiling reports whether every tenant in chain that writes a target ceiling lets a cluster in.
+func WithinTargetCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
+	for _, t := range chain {
+		if len(t.Spec.Targets) == 0 {
+			continue
+		}
+		in := false
+		for _, ts := range t.Spec.Targets {
+			if SelectsCluster(ts, c) {
+				in = true
+				break
+			}
+		}
+		if !in {
+			return false
+		}
+	}
+	return true
+}
+
+// SelectsCluster reports whether a target selector names a cluster.
+func SelectsCluster(ts v1alpha1.TargetSelector, c Cluster) bool {
+	if ts.Cluster != "" {
+		return ts.Cluster == c.Name
+	}
+	if ts.ClusterSelector == nil {
+		return false
+	}
+	s, err := metav1.LabelSelectorAsSelector(ts.ClusterSelector)
+	return err == nil && s.Matches(labels.Set(c.Labels))
+}
+
+func (b *builder) projects() {
+	use := []string{access.VerbUse}
+	for _, p := range b.in.Projects {
+		b.add(ProjectRole(p.Name, access.VerbRead), []rbacv1.PolicyRule{rule([]string{access.VerbRead}, GroupCore, "projects", p.Name)}, nil)
+		b.add(ProjectRole(p.Name, access.VerbUse), []rbacv1.PolicyRule{rule(use, GroupCore, "projects", p.Name)}, nil)
+		for _, e := range p.Spec.Envs {
+			b.add(EnvRole(e), []rbacv1.PolicyRule{rule(use, GroupAccess, "envs", e)}, nil)
+		}
+		if !b.in.Config.PerThing.Targets {
+			continue
+		}
+		for _, ts := range p.Spec.Targets {
+			for _, c := range b.in.Clusters {
+				if !SelectsCluster(ts, c) {
+					continue
+				}
+				for _, e := range ts.Envs {
+					b.add(TargetRole(c.Name, e), []rbacv1.PolicyRule{rule(use, GroupAccess, "targets", c.Name+"."+e)}, nil)
+				}
+			}
+		}
+	}
+}
+
+func (b *builder) named(qualified []string, prefix, group, resource string) {
+	for _, q := range qualified {
+		b.add(prefix+q, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, group, resource, q)}, nil)
+	}
+}
+
+func (b *builder) defaultGrant() {
+	g := b.in.Config.DefaultGrant
+	if g == "" || g == "none" {
+		return
+	}
+	if _, ok := b.roles[g]; !ok {
+		b.out.Problems = append(b.out.Problems, "defaultGrant "+g+" names no role vela-access writes")
+		return
+	}
+	b.out.Bindings = append(b.out.Bindings, rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: DefaultGrantBinding, Labels: map[string]string{LabelManaged: "true"}},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: g},
+		Subjects:   []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "system:authenticated"}},
+	})
+}

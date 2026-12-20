@@ -1,0 +1,147 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package roles
+
+import (
+	"testing"
+
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+)
+
+func comp(ns, name, module, category string) Definition {
+	return Definition{Kind: DefinitionKinds[0], Namespace: ns, Name: name, Module: module, Category: category}
+}
+
+func index(out Output) map[string]rbacv1.ClusterRole {
+	m := map[string]rbacv1.ClusterRole{}
+	for _, r := range out.Roles {
+		m[r.Name] = r
+	}
+	return m
+}
+
+func paymentsInputs(cfg Config) Inputs {
+	return Inputs{
+		Config:          cfg,
+		SystemNamespace: "vela-system",
+		Definitions: []Definition{
+			comp("vela-system", "webservice", "", "workload"),
+			comp("vela-system", "aws-rds", "aws", "Database"),
+			comp("vela-system", "k8s-objects", "", ""),
+			comp("payments-api", "checkout", "aws", "database"),
+		},
+		Clusters: []Cluster{
+			{Name: "local"},
+			{Name: "dev", Labels: map[string]string{"tier": "dev"}},
+			{Name: "prod-eu", Labels: map[string]string{"team": "payments", "region": "eu", "tier": "prod"}},
+			{Name: "prod-us", Labels: map[string]string{"team": "payments", "region": "us", "tier": "prod"}},
+		},
+		Tenants: []v1alpha1.Tenant{
+			{ObjectMeta: metav1.ObjectMeta{Name: "acme"}},
+			{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
+				Targets: []v1alpha1.TargetSelector{{Cluster: "dev", Envs: []string{"payments-*"}},
+					{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}, Envs: []string{"payments-*"}}},
+				Sets: []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}}}}},
+		},
+		Projects: []v1alpha1.Project{{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+			Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
+			Targets: []v1alpha1.TargetSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}}}}},
+		Blueprints: []string{"vela-system.standard-team"},
+	}
+}
+
+func TestDesiredFreshInstall(t *testing.T) {
+	out := Desired(paymentsInputs(FreshInstall()))
+	roles := index(out)
+	for _, want := range []string{
+		RoleSystem, RoleDefinitionsAll, "vela:definitions:components:all", RoleDefinitionsStandard, RoleClustersAll, RoleBlueprintsAll,
+		"vela:definitions:components:vela-system.aws-rds", "vela:definitions:components:payments-api.checkout",
+		"vela:definitions:module:aws", "vela:definitions:components:module:aws", "vela:definitions:category:database",
+		"vela:clusters:prod-eu", "vela:tenant:payments:clusters:set:payments-eu",
+		"vela:envs:payments-api", "vela:targets:dev.payments-api-dev",
+		"vela:projects:payments-api:read", "vela:projects:payments-api:use", "vela:blueprints:vela-system.standard-team",
+	} {
+		if _, ok := roles[want]; !ok {
+			t.Errorf("missing role %s", want)
+		}
+	}
+	for _, absent := range []string{RoleAll, RolePackagesAll, "vela:definitions:traits:module:aws"} {
+		if _, ok := roles[absent]; ok {
+			t.Errorf("%s is off in a fresh install", absent)
+		}
+	}
+	rds := roles["vela:definitions:components:vela-system.aws-rds"]
+	if rds.Labels[LabelCategory] != "database" || rds.Labels[LabelModule] != "aws" || rds.Labels[LabelKind] != "componentdefinition" {
+		t.Errorf("aws-rds labels: %v", rds.Labels)
+	}
+	if got := rds.Rules[0].ResourceNames; len(got) != 1 || got[0] != "vela-system.aws-rds" {
+		t.Errorf("aws-rds rule names %v", got)
+	}
+	if roles["vela:definitions:components:vela-system.k8s-objects"].Labels[LabelPrivileged] != "true" {
+		t.Error("k8s-objects is on the shipped privileged list")
+	}
+	if l := roles["vela:definitions:components:payments-api.checkout"].Labels; l[LabelKind] != "" || l[LabelModule] != "" {
+		t.Errorf("a project's own definition joins no level: %v", l)
+	}
+	// payments' set selects team=payments inside its ceiling (dev, or region=eu): prod-us is dropped.
+	if got := roles["vela:tenant:payments:clusters:set:payments-eu"].Rules[0].ResourceNames; len(got) != 1 || got[0] != "prod-eu" {
+		t.Errorf("tenant set members %v, want [prod-eu]", got)
+	}
+	if len(out.Bindings) != 1 || out.Bindings[0].RoleRef.Name != RoleDefinitionsStandard {
+		t.Errorf("default grant %v", out.Bindings)
+	}
+}
+
+func TestDesiredParity(t *testing.T) {
+	out := Desired(paymentsInputs(Parity()))
+	if _, ok := index(out)[RoleAll]; !ok {
+		t.Error("parity keeps vela:all")
+	}
+	if out.Bindings[0].RoleRef.Name != RoleAll {
+		t.Errorf("parity grants vela:all by default, got %s", out.Bindings[0].RoleRef.Name)
+	}
+}
+
+func TestEmptySetGrantsNothing(t *testing.T) {
+	in := paymentsInputs(FreshInstall())
+	in.Config.Sets = []v1alpha1.NamedSet{{Name: "nowhere", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"region": "mars"}}}}
+	r := index(Desired(in))["vela:clusters:set:nowhere"]
+	if len(r.Rules[0].ResourceNames) == 0 {
+		t.Error("an empty set must not become a rule with no resourceNames, which grants every cluster")
+	}
+}
+
+func TestConfigRefusesLockout(t *testing.T) {
+	if _, err := ParseConfig([]byte(`{"defaultGrant":"vela:all","wildcards":{"all":false}}`)); err == nil {
+		t.Error("a Config granting a role it turns off is refused")
+	}
+	c, err := ParseConfig([]byte(`{"privileged":["componentdefinitions/aws-rds"]}`))
+	if err != nil || c.DefaultGrant != RoleDefinitionsStandard {
+		t.Errorf("fresh defaults under a partial Config: %+v %v", c, err)
+	}
+}
+
+func TestLabelValue(t *testing.T) {
+	for in, want := range map[string]string{"Database": "database", "Cloud Resources/AWS": "cloud-resources-aws", "": "", "--x--": "x"} {
+		if got := LabelValue(in); got != want {
+			t.Errorf("LabelValue(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
