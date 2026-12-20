@@ -775,6 +775,16 @@ func (e *Engine) removeUnasked(ctx context.Context, entry *v1beta1.CompositionEn
 	return kept, "", nil
 }
 
+// RecordedParts are the inner parts of the component at path as last
+// recorded, for a placement reported without running it.
+func (e *Engine) RecordedParts(path, cluster string) []Part {
+	entry := e.Store.Get(path, cluster)
+	if entry == nil {
+		return nil
+	}
+	return e.parts(entry)
+}
+
 func (e *Engine) parts(entry *v1beta1.CompositionEntry) []Part {
 	var parts []Part
 	for _, c := range entry.Children {

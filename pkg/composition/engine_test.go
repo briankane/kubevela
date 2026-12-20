@@ -570,3 +570,18 @@ func TestPlainPartsAreDispatchedCheckedAndDeleted(t *testing.T) {
 	require.Equal(t, "w-v2", f.plain.deleted[1].Name)
 	require.Empty(t, f.store.List())
 }
+
+// A component's parts are read back as recorded, without running anything.
+func TestRecordedParts(t *testing.T) {
+	f := newFixture(t, "", "")
+	f.defs["res"] = &Definition{Name: "res", Namespace: "vela-system", Revision: "1", Composition: true, Template: res}
+	f.defs["wrap"] = &Definition{Name: "wrap", Namespace: "vela-system", Revision: "1", Composition: true, Template: wrap}
+	require.True(t, f.reconcile(t, "x", "wrap", map[string]any{"base": f.base, "size": "s"}, local).Settled)
+	f.api.take()
+	parts := f.e.RecordedParts("x", "local")
+	require.Len(t, parts, 1)
+	require.Equal(t, "x/inner", parts[0].Path)
+	require.Equal(t, "res", parts[0].Type)
+	require.Empty(t, f.api.take())
+	require.Nil(t, f.e.RecordedParts("nothing", "local"))
+}

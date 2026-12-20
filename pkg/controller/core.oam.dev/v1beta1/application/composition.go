@@ -191,7 +191,9 @@ func (h *AppHandler) heldByPlan(ctx context.Context, engine *composition.Engine,
 		return nil, nil
 	}
 	held := &composition.PlanChanged{Path: comp.Name, Cluster: p.Cluster, Approved: approved, Planned: planned, Plan: plan}
-	r := &composition.Result{Message: held.Message(), Next: composition.DefaultRecheck, PlanChanged: held}
+	// Held, the parts are reported as last recorded, since none of them ran.
+	r := &composition.Result{Message: held.Message(), Next: composition.DefaultRecheck, PlanChanged: held,
+		Parts: engine.RecordedParts(comp.Name, p.Cluster)}
 	if entry := h.resourceKeeper.Compositions().Get(comp.Name, p.Cluster); entry != nil {
 		r.Healthy, r.Outputs = entry.Healthy, nil
 	}
