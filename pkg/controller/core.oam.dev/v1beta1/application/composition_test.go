@@ -525,6 +525,29 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(app.Status.GetCondition(ConditionCompositionConflict).Status).To(Equal(corev1.ConditionTrue))
 	})
 
+	It("says so on a running Application when a part's drift correction is held", func() {
+		key := types.NamespacedName{Namespace: namespace, Name: "fought"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, compositionComponent("f", "comp-thing", srv.URL)))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+
+		By("a part held after another writer kept undoing its corrections")
+		rt := &v1beta1.ResourceTracker{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: fmt.Sprintf("%s-%s", key.Name, namespace)}, rt)).To(Succeed())
+		for i := range rt.Spec.Compositions {
+			if e := &rt.Spec.Compositions[i]; e.Path == "f" {
+				e.DriftHold = &v1beta1.CompositionDriftHold{InputHash: e.InputHash, Fields: []string{"description"}, Since: metav1.Now()}
+			}
+		}
+		Expect(k8sClient.Update(ctx, rt)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool {
+			return a.Status.GetCondition(ConditionCompositionDrift).Status == corev1.ConditionTrue
+		})
+		cond := app.Status.GetCondition(ConditionCompositionDrift)
+		Expect(cond.Status).To(Equal(corev1.ConditionTrue), "%+v", app.Status)
+		Expect(cond.Message).To(ContainSubstring("f at local keeps drifting (description)"))
+	})
+
 	It("clears the conflict when a new revision agrees with the placement that recorded first", func() {
 		key := types.NamespacedName{Namespace: namespace, Name: "rival-agrees"}
 		props := func(size string) *runtime.RawExtension {

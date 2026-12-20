@@ -61,6 +61,7 @@ var builtinPolicyTypes = map[string]bool{
 	v1alpha1.OverridePolicyType:       true,
 	v1alpha1.DebugPolicyType:          true,
 	v1alpha1.ReplicationPolicyType:    true,
+	v1alpha1.DriftPolicyType:          true,
 }
 
 // PolicySurface names the surface a policy's property expressions live on.

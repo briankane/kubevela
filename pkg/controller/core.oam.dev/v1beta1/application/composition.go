@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -42,6 +43,7 @@ import (
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -69,6 +71,8 @@ type compositionRuns struct {
 	engine  *composition.Engine
 	defs    *compositionDefinitions
 	results map[string]*composition.Result
+	// drift is composition-settings' drift block, read on first use.
+	drift *composition.DriftPolicy
 	// next is the soonest any composition wants to run again.
 	next time.Duration
 }
@@ -136,8 +140,20 @@ func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfil
 			return nil, errors.Wrapf(err, "component %s properties", comp.Name)
 		}
 	}
+	if runs.drift == nil {
+		settings, err := compositionDriftSettings(ctx, h.Client)
+		if err != nil {
+			return nil, err
+		}
+		runs.drift = &settings
+	}
 	engine := *runs.engine
 	engine.Plain = &plainParts{h: h, appParser: appParser, af: af}
+	drift, err := driftPolicyFor(h.app, comp.Name, *runs.drift)
+	if err != nil {
+		return nil, err
+	}
+	engine.Drift = drift
 	ctx = velaconfig.WithConsumerNamespace(ctx, h.app.Namespace)
 	r, err := engine.Reconcile(ctx, comp.Name, comp.Type, props, composition.Placement{Cluster: cluster, Namespace: namespace})
 	if err != nil {
@@ -372,6 +388,88 @@ func recordConflicts(app *v1beta1.Application, runs *compositionRuns) {
 		Reason: "PlacementsDisagree", LastTransitionTime: metav1.Now(), Message: strings.Join(msgs, "; ")})
 }
 
+// ConditionCompositionDrift is True while a composition's drift is reported
+// and not corrected, because another writer kept changing it back.
+const ConditionCompositionDrift condition.ConditionType = "CompositionDrift"
+
+// recordDrift sets CompositionDrift from this reconcile's runs: True naming
+// each part held, False once a condition set earlier no longer holds.
+// Nothing is set when no composition ran.
+func recordDrift(app *v1beta1.Application, runs *compositionRuns) {
+	if runs == nil || len(runs.results) == 0 {
+		return
+	}
+	var msgs []string
+	for _, r := range runs.results {
+		for _, d := range r.DriftHolds {
+			msgs = append(msgs, d.Message())
+		}
+	}
+	if len(msgs) == 0 {
+		if prev := app.Status.GetCondition(ConditionCompositionDrift); prev.Status == corev1.ConditionTrue {
+			app.Status.SetConditions(condition.Condition{Type: ConditionCompositionDrift, Status: corev1.ConditionFalse,
+				Reason: "Correcting", LastTransitionTime: metav1.Now()})
+		}
+		return
+	}
+	sort.Strings(msgs)
+	app.Status.SetConditions(condition.Condition{Type: ConditionCompositionDrift, Status: corev1.ConditionTrue,
+		Reason: "CorrectionsExceeded", LastTransitionTime: metav1.Now(), Message: strings.Join(msgs, "; ")})
+}
+
+// driftPolicyFor is how comp's compositions treat drift: settings, then each
+// drift policy naming comp or no component, in order, field by field.
+func driftPolicyFor(app *v1beta1.Application, comp string, settings composition.DriftPolicy) (composition.DriftPolicy, error) {
+	got := settings
+	for _, p := range app.Spec.Policies {
+		if p.Type != v1alpha1.DriftPolicyType {
+			continue
+		}
+		spec := &v1alpha1.DriftPolicySpec{}
+		if p.Properties != nil && len(p.Properties.Raw) > 0 {
+			if err := json.Unmarshal(p.Properties.Raw, spec); err != nil {
+				return got, fmt.Errorf("drift policy %s: %w", p.Name, err)
+			}
+		}
+		if len(spec.Components) > 0 && !slices.Contains(spec.Components, comp) {
+			continue
+		}
+		switch spec.Mode {
+		case "", v1alpha1.DriftCorrect, v1alpha1.DriftReport:
+		default:
+			return got, fmt.Errorf("drift policy %s: mode must be correct or report, not %q", p.Name, spec.Mode)
+		}
+		limit, window, err := driftLimits(spec.MaxCorrections, spec.Window)
+		if err != nil {
+			return got, fmt.Errorf("drift policy %s: %w", p.Name, err)
+		}
+		if spec.Mode != "" {
+			got.Mode = spec.Mode
+		}
+		if limit > 0 {
+			got.MaxCorrections = limit
+		}
+		if window > 0 {
+			got.Window = window
+		}
+	}
+	return got, nil
+}
+
+func driftLimits(limit int, window string) (int, time.Duration, error) {
+	if limit < 0 {
+		return 0, 0, errors.New("maxCorrections must not be negative")
+	}
+	if window == "" {
+		return limit, 0, nil
+	}
+	d, err := time.ParseDuration(window)
+	if err != nil || d <= 0 {
+		return 0, 0, fmt.Errorf("window %q is not a duration such as 1h", window)
+	}
+	return limit, d, nil
+}
+
 // stampCompositionRevision records that this revision's deploy ran comp at
 // cluster, so pruning can tell a placement the topology still names.
 func (h *AppHandler) stampCompositionRevision(ctx context.Context, comp, cluster string) error {
@@ -486,22 +584,9 @@ func compositionNamespaceAllowed(ctx context.Context, cli client.Client, ns stri
 	if ns == oam.SystemDefinitionNamespace {
 		return true, nil
 	}
-	cfg := &configv1alpha1.Config{}
-	err := cli.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: CompositionSettingsName}, cfg)
-	if kerrors.IsNotFound(err) || meta.IsNoMatchError(err) {
-		return false, nil
-	}
+	props, err := compositionSettings(ctx, cli)
 	if err != nil {
 		return false, err
-	}
-	if cfg.Spec.Properties == nil {
-		return false, nil
-	}
-	var props struct {
-		AllowedNamespaces []string `json:"allowedNamespaces"`
-	}
-	if err := json.Unmarshal(cfg.Spec.Properties.Raw, &props); err != nil {
-		return false, fmt.Errorf("reading the Config %s/%s: %w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
 	}
 	for _, allowed := range props.AllowedNamespaces {
 		if allowed == ns {
@@ -509,6 +594,51 @@ func compositionNamespaceAllowed(ctx context.Context, cli client.Client, ns stri
 		}
 	}
 	return false, nil
+}
+
+// compositionSettingsProps is the composition-settings Config's properties.
+type compositionSettingsProps struct {
+	AllowedNamespaces []string `json:"allowedNamespaces"`
+	Drift             struct {
+		MaxCorrections int    `json:"maxCorrections"`
+		Window         string `json:"window"`
+	} `json:"drift"`
+}
+
+// compositionSettings reads the composition-settings Config in vela-system,
+// empty when there is none.
+func compositionSettings(ctx context.Context, cli client.Client) (*compositionSettingsProps, error) {
+	props := &compositionSettingsProps{}
+	cfg := &configv1alpha1.Config{}
+	err := cli.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: CompositionSettingsName}, cfg)
+	if kerrors.IsNotFound(err) || meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+		return props, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Spec.Properties == nil {
+		return props, nil
+	}
+	if err := json.Unmarshal(cfg.Spec.Properties.Raw, props); err != nil {
+		return nil, fmt.Errorf("reading the Config %s/%s: %w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
+	}
+	return props, nil
+}
+
+// compositionDriftSettings is the composition-settings Config's drift
+// block, the defaults every drift policy starts from; zero leaves the
+// engine's.
+func compositionDriftSettings(ctx context.Context, cli client.Client) (composition.DriftPolicy, error) {
+	props, err := compositionSettings(ctx, cli)
+	if err != nil {
+		return composition.DriftPolicy{}, err
+	}
+	limit, window, err := driftLimits(props.Drift.MaxCorrections, props.Drift.Window)
+	if err != nil {
+		return composition.DriftPolicy{}, fmt.Errorf("the Config %s/%s: drift.%w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
+	}
+	return composition.DriftPolicy{MaxCorrections: limit, Window: window}, nil
 }
 
 // compositionDefinitions finds the ComponentDefinitions compositions name,

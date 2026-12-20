@@ -419,8 +419,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		postDispatchApplied = true
 		return nil
 	}
-	// A conflict holds the workflow, so it is reported whatever state that leaves.
+	// Reported whatever state the workflow is left in: a conflict holds it.
 	recordConflicts(app, handler.compRuns)
+	recordDrift(app, handler.compRuns)
 	switch workflowState {
 	case workflowv1alpha1.WorkflowStateSuspending:
 		if err := applyPostDispatchTraits(); err != nil {
@@ -480,6 +481,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// so the earlier call above saw an empty accumulator and reported every
 	// binding Unused.
 	app.Status.Sources = handler.sourceStatusList()
+	// On a succeeded workflow the health check is where compositions run.
+	recordConflicts(app, handler.compRuns)
+	recordDrift(app, handler.compRuns)
 	if !isHealthy {
 		phase = common.ApplicationUnhealthy
 	}
@@ -1451,7 +1455,8 @@ func (r *Reconciler) recordRedirectedTypes(app *v1beta1.Application, redirects [
 // which the reconcile set before it, and CompositionConflict, which is about
 // objects outside the revision and goes False only once placements agree.
 func keptOnRestart(cond condition.Condition) bool {
-	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition || cond.Type == ConditionCompositionConflict {
+	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition || cond.Type == ConditionCompositionConflict ||
+		cond.Type == ConditionCompositionDrift {
 		return true
 	}
 	condType, err := common.ParseApplicationConditionType(string(cond.Type))
