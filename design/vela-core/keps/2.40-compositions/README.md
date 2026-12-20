@@ -507,35 +507,51 @@ naming both placements and the object; `False`, reason `PlacementsAgree`, once t
 A call names its credentials and `vela/http` applies them, so the secret never enters CUE:
 
 ```cue
-#ReposGet: {
+#Client: {
+	base:         *"https://api.github.com" | string
+	credentials?: string                       // a Config's name; always in context.appNamespace
+	header: {...}
+}
+#Call: {
 	client: #Client
-	http.#Do & {$params: {
-		method: "GET"
-		url:    "\(client.base)/repos/..."
-		request: auth: config: client.credentials   // a Config's name; always in context.appNamespace
-	}}
+	$params: request: {
+		header: client.header
+		if client.credentials != _|_ {auth: config: client.credentials}
+	}
 }
 ```
 
 The provider reads the Config from the Application's namespace (never another), takes the scheme from the Config's
 template, adds what the scheme needs and sends. Nothing it read is returned, so the secret is never in the CUE value,
-a record, the ResourceTracker or a log, and a generated composition reads no secret at all.
+a record, the ResourceTracker or a log, and a generated composition reads no secret at all. A call whose
+credentials cannot be resolved (no Config, another template, a missing value, a failed token grant) sends nothing
+and fails naming the Config and the cause, never a value.
 
 | Scheme (ConfigTemplate) | The Config holds | The provider |
 |---|---|---|
 | `http-bearer` | `token` | `Authorization: Bearer <token>` |
 | `http-basic` | `username`, `password` | `Authorization: Basic ...` |
-| `oauth2-client-credentials` | `tokenURL`, `clientID`, `clientSecret`, `scopes` | the client-credentials grant; the token cached per Config until shortly before it expires |
-| `aws-sigv4` | `region`, `service`, `accessKeyID`, `secretAccessKey`, optional `sessionToken` and `roleARN` | signs every request (Signature V4), assuming `roleARN` first where set |
-| `gcp-service-account` | a service account key | a signed JWT exchanged for an access token, cached until shortly before it expires |
+| `oauth2-client-credentials` | `tokenURL`, `clientID`, `clientSecret`, optional `scopes` | the client-credentials grant; the token cached until a minute before it expires |
+| `aws-sigv4` | `region`, `service`, `accessKeyID`, `secretAccessKey`, optional `sessionToken`, `roleARN` and `externalID` | signs every request and its body (Signature V4), assuming `roleARN` first where set, the role's keys cached the same way |
+| `gcp-service-account` | `key`, the service account's JSON key file; optional `scopes` (`cloud-platform` when unset) | a JWT signed with the key exchanged for an access token, cached the same way |
 
-- **A ConfigTemplate per scheme**, in KEP-2.34's shape, so a Config says what it is and VelaUX draws its form.
-  Generated components still take `credentials: string`, the Config's name.
-- **After the guard.** The guarded client checks the URL first; a redirect to another host drops the auth, and a
-  signed request is not re-signed for a redirect.
+- **A ConfigTemplate per scheme**, shipped in the chart: sensitive, so the values are usable by `vela/http` and
+  never readable back (`velaconfig.#Read`, `config.#ReadConfig`, VelaUX), and system-scoped, so every namespace
+  makes its own Configs from them. Generated components take `credentials: string`, the Config's name.
+- **Keys only.** A cloud Config must carry keys; none falls back to the controller's own cloud identity (IRSA,
+  workload identity), since every such call would act as the controller.
+- **The cache** is per controller replica, keyed by the Config's UID and resourceVersion and its properties
+  Secret's, so a rotated secret never reuses what the old one minted. It holds at most 1,024 entries.
+- **After the guard.** The guarded client checks the URL first, and a token grant or an STS call goes through the
+  same checks. A redirect to another host drops the token; a signature is never carried to another request.
 - **Sources too.** A SourceDefinition's calls resolve credentials the same way.
-- **Lands in two repos.** pkg's `vela/http` request params gain `auth`; kubevela's guarded wrapper resolves the
-  Config, mints, signs and caches, since it has the client and the Application's namespace.
+- **Two repos.** pkg's `vela/http` takes a typed `request.auth`, and its `util/httpauth` applies the schemes and
+  caches; pkg's own provider resolves no Configs, so it refuses a call naming one. kubevela's guarded wrapper
+  resolves the Config and calls `httpauth`. Workflow HTTP steps use workflow's own provider and adopt the same
+  library later.
+- **Another server** is the component's `baseURL` parameter, since a sensitive Config cannot be read for one.
+- **A Config change alone runs nothing.** The next call that runs (a read at its interval, an apply for a
+  parameter change) uses the new values.
 
 ### Drift
 
@@ -708,7 +724,7 @@ The calls are definitions (`#get`, `#create`) so none runs until `#Resource` pla
 | `readOnly` properties | left out |
 | `enum`, `required`, `pattern`, `minimum`/`maximum`, `oneOf`/`anyOf`/`allOf`, integer path parameters | CUE constraints, the same in the function and the component |
 | descriptions, defaults | `+usage`, so VelaUX's form and the definition reference carry them |
-| the first server | `#Client.base`; a `baseURL` in the credentials Config overrides it (self-hosted installs) |
+| the first server | `#Client.base`; the component's `baseURL` parameter overrides it (self-hosted installs) |
 | response properties | `outputs` and `id`, checked against the read response at generation |
 
 Defaults are documented, not set. A parameter the user leaves out is not sent, so the server applies its own
@@ -793,6 +809,7 @@ GitHub and DBaaS APIs, the definitions generated by `vela def gen-openapi`:
 | a `#delete` failing with 500 | the Application's deletion held, naming the call, retried every 15s, and finished once the API answered; with `onTimeout: orphan`, `CompositionOrphaned` after the timeout, the database left on the API |
 | placements wanting different repository descriptions | `CompositionConflict` naming both and the object; no PATCH in five minutes; the held placement read at 0:00, 0:15, 0:52, 2:43, 4:43, its hold then at 4m; agreeing through a spec change showed `False`, `PlacementsAgree` |
 | drift on a generated GitHub repository, read every minute, `composition-settings` allowing 2 corrections an hour | a hand edit put back within 44s (the read, then one GET, PATCH and GET at the 15s recheck); a second the same; the third held, `CompositionDrift` (`CorrectionsExceeded`) naming `description`, no PATCH while held; a spec change ended the hold within 4s, count cleared; a component under the `drift` policy's `report` mode read and reported, never patched |
+| credentials | GitHub through an `http-bearer` Config and DBaaS through `oauth2-client-credentials`, both made with `vela config create` in `team-a`, values in their properties Secrets: the Application converged with one grant serving a POST and two GETs; neither secret in the Application, revisions, events, ResourceTracker or controller log; a wrong client secret failed the next call with `token grant from <host>: invalid_client (status 401)`, the old token not reused, and putting it back recovered with a new grant and the pending PATCH; a wrong token read as `returned 401`, then recovered |
 | `composition-settings` | a composition defined in `team-a` refused naming the Config; listed there, it ran with no restart |
 | admission | an untyped `#apply` refused; the generated SourceDefinition admitted, and a nullable field it projects accepted in an expression |
 
@@ -802,7 +819,8 @@ compositions, and a real API.
 
 Not built in the slice: `#RenderComponent`, `#Dispatch`, `#Delete`, `#Orphan`, `#Keep`, `#Adopt`, `#WriteSecret`,
 `context.previous.outputs`, record redaction and spill, saved results, `vela plan`, the `drift` policy's
-observe-only and never-delete modes and its admission check (a bad one is refused at reconcile, naming it), credentials resolved by `vela/http` and its auth schemes, the
+observe-only and never-delete modes and its admission check (a bad one is refused at reconcile, naming it), auth in
+workflow HTTP steps, AWS SigV4 and GCP against the real services (unit-tested against fakes), the
 declarative `components:` form, the `composition` source surface, `failed` for components that are not
 compositions, and health for a composition's traits.
 
@@ -818,7 +836,8 @@ compositions, and health for a composition's traits.
 - **Other bodies.** Stripe takes `application/x-www-form-urlencoded`; Swagger 2.0 documents need converting first
   (kin-openapi has `openapi2conv`).
 - **Clashing names in `--suggest`.** GitHub has hooks under organisations and under repositories; the first wins.
-- **The scheme's ConfigTemplate** named in `auth.scheme`, checked to exist at generation.
+- **The scheme's ConfigTemplate** named in `auth.scheme` is checked against the five schemes at generation, not
+  against the cluster; a custom header scheme (`X-API-Key`) still needs `auth.value` and a readable Config.
 - **Regeneration.** A newer document emits a new Package version and new DefinitionRevisions; KEP-2.27's
   compatibility check flags breaking changes before they ship, and a crate (KEP-2.32) ships the Package and its
   components together.
@@ -928,11 +947,10 @@ and the generator. The rest of each phase is listed there as not built.
 - Which identity runs `#delete` once the Application is being deleted and its operator identity may be going too.
 - A type whose API has no update (`hasUpdate: false`) cannot correct drift: each correction changes nothing, so it
   reaches `maxCorrections` and is held. Should such a definition default to the `report` mode instead?
-- Whether an `aws-sigv4` or `gcp-service-account` Config with no key may use the controller's own cloud identity
-  (IRSA, EKS pod identity, GKE workload identity), and who may: every such call would act as the controller's
-  role.
-- Whether the token cache for `oauth2-client-credentials` and `gcp-service-account` is per controller replica or
-  shared, given a sharded controller.
+- A keyless cloud Config is refused today. If one may later use the controller's own cloud identity (IRSA, EKS pod
+  identity, GKE workload identity), who may, given every such call acts as the controller's role?
+- The token cache is per replica. A sharded controller mints once per shard: acceptable, or shared?
+- An API keyed by a custom header (`X-API-Key`) has no scheme: add an `http-header` template naming the header?
 
 ## Alternatives
 
