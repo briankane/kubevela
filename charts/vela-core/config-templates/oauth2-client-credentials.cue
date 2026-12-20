@@ -4,7 +4,7 @@ metadata: {
 	name:        "oauth2-client-credentials"
 	alias:       "OAuth2 client credentials"
 	description: "An OAuth2 client whose access token vela/http sends with the requests that name this Config."
-	scope:       "namespace"
+	scope:       "system"
 	sensitive:   true
 }
 

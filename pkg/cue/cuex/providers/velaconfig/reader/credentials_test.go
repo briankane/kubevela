@@ -105,8 +105,8 @@ func TestCredentialsIdentityFollowsThePropertiesSecret(t *testing.T) {
 	require.NotEqual(t, before.Identity, after.Identity, "a rotated secret never reuses what the old one minted")
 }
 
-// Every scheme has a sensitive ConfigTemplate in the chart, named after it,
-// that takes the values the scheme reads.
+// Every scheme has a sensitive, system-scoped ConfigTemplate in the chart,
+// named after it, that takes the values the scheme reads.
 func TestEveryCredentialsSchemeHasAChartTemplate(t *testing.T) {
 	valid := map[string]map[string]interface{}{
 		httpauth.Bearer: {"token": "t"},
@@ -133,6 +133,7 @@ func TestEveryCredentialsSchemeHasAChartTemplate(t *testing.T) {
 		require.NoError(t, err, scheme)
 		require.Equal(t, scheme, tmpl.Name)
 		require.True(t, tmpl.Sensitive, "%s must be sensitive, so its values are never read back", scheme)
+		require.Equal(t, "system", tmpl.Scope, "%s must be system-scoped, so every namespace may make Configs from it", scheme)
 		require.NoError(t, factory.CreateOrUpdateConfigTemplate(ctx, "vela-system", tmpl))
 
 		_, err = factory.ParseConfig(ctx, config.NamespacedName{Name: scheme, Namespace: "vela-system"},

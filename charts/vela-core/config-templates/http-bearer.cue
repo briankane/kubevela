@@ -4,7 +4,7 @@ metadata: {
 	name:        "http-bearer"
 	alias:       "HTTP bearer token"
 	description: "A bearer token vela/http sends with the requests that name this Config."
-	scope:       "namespace"
+	scope:       "system"
 	sensitive:   true
 }
 

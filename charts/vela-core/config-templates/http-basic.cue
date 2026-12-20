@@ -3,7 +3,7 @@ metadata: {
 	name:        "http-basic"
 	alias:       "HTTP basic auth"
 	description: "A username and password vela/http sends as basic auth with the requests that name this Config."
-	scope:       "namespace"
+	scope:       "system"
 	sensitive:   true
 }
 

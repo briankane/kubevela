@@ -4,7 +4,7 @@ metadata: {
 	name:        "aws-sigv4"
 	alias:       "AWS Signature V4"
 	description: "AWS keys vela/http signs the requests that name this Config with, optionally assuming a role first."
-	scope:       "namespace"
+	scope:       "system"
 	sensitive:   true
 }
 

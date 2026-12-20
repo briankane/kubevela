@@ -6,7 +6,7 @@ metadata: {
 	name:        "gcp-service-account"
 	alias:       "GCP service account"
 	description: "A GCP service account key whose access token vela/http sends with the requests that name this Config."
-	scope:       "namespace"
+	scope:       "system"
 	sensitive:   true
 }
 
