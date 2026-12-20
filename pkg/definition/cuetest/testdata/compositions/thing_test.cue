@@ -35,7 +35,7 @@ _base: "https://things.example.com"
 	}, {
 		// The read falls due and finds the drift.
 		mocks: "vela/http": "#Do": {$params: method: "GET", $returns: {statusCode: 200, body: #"{"size":"m"}"#}}
-		expect: {drift: ["size"], message: "1 fields drifted", calls: "vela/http": "#Put"?: _|_}
+		expect: {drift: ["size"], message: "1 field drifted", calls: "vela/http": "#Put"?: _|_}
 	}, {
 		// The next reconcile corrects it.
 		mocks: "vela/http": "#Do": [

@@ -22,7 +22,8 @@ import (
 			customStatus: #"""
 				message: [
 					if !context.observed.exists {"Not found"},
-					if len(context.observed.drift) > 0 {"\(len(context.observed.drift)) fields drifted"},
+					if len(context.observed.drift) == 1 {"1 field drifted"},
+					if len(context.observed.drift) > 1 {"\(len(context.observed.drift)) fields drifted"},
 					"Ready",
 				][0]
 				"""#

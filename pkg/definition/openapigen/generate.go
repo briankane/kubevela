@@ -606,7 +606,8 @@ var definitionTemplate = template.Must(template.New("definition").Funcs(template
 			customStatus: #"""
 				message: [
 					if !context.observed.exists {"Not found"},
-					if len(context.observed.drift) > 0 {"\(len(context.observed.drift)) fields drifted"},
+					if len(context.observed.drift) == 1 {"1 field drifted"},
+					if len(context.observed.drift) > 1 {"\(len(context.observed.drift)) fields drifted"},
 {{- if .HealthField}}
 					if context.observed.keep.health != _|_ {"\(context.observed.keep.health)"},
 {{- end}}
