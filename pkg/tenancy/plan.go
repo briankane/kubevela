@@ -1,0 +1,521 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package tenancy
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+)
+
+// State is what the plan is computed from.
+type State struct {
+	Tenants  map[string]*v1alpha1.Tenant
+	Projects map[string]*v1alpha1.Project
+	Clusters []roles.Cluster
+	Roles    RoleLookup
+	// Bound names, for each project to plan, the tenants whose people reach it: its own, or during a move the
+	// old and the new. A project not listed (being retired, or its namespace not yet the controller's) gets
+	// nothing.
+	Bound map[string][]string
+}
+
+// Plan is everything the Tenant controller holds.
+type Plan struct {
+	ClusterRoles        []rbacv1.ClusterRole
+	ClusterRoleBindings []rbacv1.ClusterRoleBinding
+	RoleBindings        []rbacv1.RoleBinding
+	Projects            map[string]*ProjectResult
+	Tenants             map[string]*TenantResult
+}
+
+// ProjectResult is a project's status as the plan resolves it.
+type ProjectResult struct {
+	Targets  []string
+	Problems []v1alpha1.ObjectProblem
+}
+
+// TenantResult is a tenant's status as the plan resolves it.
+type TenantResult struct {
+	Projects       []string
+	OutsideCeiling []v1alpha1.ObjectProblem
+	Problems       []string
+}
+
+type planner struct {
+	s   State
+	p   Plan
+	crb map[string]*rbacv1.ClusterRoleBinding
+	rb  map[string]*rbacv1.RoleBinding
+}
+
+// Compute works out the plan for s.
+func Compute(s State) Plan {
+	pl := &planner{s: s, crb: map[string]*rbacv1.ClusterRoleBinding{}, rb: map[string]*rbacv1.RoleBinding{},
+		p: Plan{Projects: map[string]*ProjectResult{}, Tenants: map[string]*TenantResult{}}}
+	for _, name := range sortedKeys(s.Tenants) {
+		pl.p.Tenants[name] = &TenantResult{}
+	}
+	for _, name := range sortedKeys(s.Projects) {
+		if t, ok := pl.p.Tenants[s.Projects[name].Spec.Tenant]; ok {
+			t.Projects = append(t.Projects, name)
+		}
+	}
+	for _, name := range sortedKeys(s.Tenants) {
+		pl.tenant(s.Tenants[name])
+	}
+	for _, name := range sortedKeys(s.Bound) {
+		if p, ok := s.Projects[name]; ok {
+			pl.project(p, s.Bound[name])
+		}
+	}
+	for _, k := range sortedKeys(pl.crb) {
+		pl.p.ClusterRoleBindings = append(pl.p.ClusterRoleBindings, *pl.crb[k])
+	}
+	for _, k := range sortedKeys(pl.rb) {
+		pl.p.RoleBindings = append(pl.p.RoleBindings, *pl.rb[k])
+	}
+	return pl.p
+}
+
+func (pl *planner) chain(tenant string) []*v1alpha1.Tenant {
+	return roles.Chain(tenant, pl.s.Tenants)
+}
+
+func managed(extra map[string]string) map[string]string {
+	l := map[string]string{LabelManaged: "true"}
+	for k, v := range extra {
+		l[k] = v
+	}
+	return l
+}
+
+func clusterRef(name string) rbacv1.RoleRef {
+	return rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name}
+}
+
+func (pl *planner) bindCluster(name, role string, lbls map[string]string, subjects ...rbacv1.Subject) {
+	b, ok := pl.crb[name]
+	if !ok {
+		b = &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: managed(lbls)}, RoleRef: clusterRef(role)}
+		pl.crb[name] = b
+	}
+	b.Subjects = mergeSubjects(b.Subjects, subjects)
+}
+
+func (pl *planner) bind(namespace, name, role string, lbls map[string]string, subjects ...rbacv1.Subject) {
+	key := namespace + "/" + name
+	b, ok := pl.rb[key]
+	if !ok {
+		b = &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: managed(lbls)}, RoleRef: clusterRef(role)}
+		pl.rb[key] = b
+	}
+	b.Subjects = mergeSubjects(b.Subjects, subjects)
+}
+
+func (pl *planner) tenant(t *v1alpha1.Tenant) {
+	res := pl.p.Tenants[t.Name]
+	if msg := ChainProblem(t.Name, pl.s.Tenants); msg != "" {
+		res.Problems = append(res.Problems, msg)
+		return
+	}
+	chain := pl.chain(t.Name)
+	// The admin role reaches this tenant, every tenant below it and their projects.
+	below := pl.descendants(t.Name)
+	var projects []string
+	for _, n := range sortedKeys(pl.s.Projects) {
+		if contains(below, pl.s.Projects[n].Spec.Tenant) {
+			projects = append(projects, n)
+		}
+	}
+	rules := []rbacv1.PolicyRule{
+		{Verbs: []string{"get", "update", "patch", "delete"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"tenants"}, ResourceNames: below},
+		{Verbs: []string{"create"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"tenants", "projects"}},
+	}
+	if len(projects) > 0 {
+		rules = append(rules, rbacv1.PolicyRule{Verbs: []string{"get", "update", "patch", "delete"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"projects"}, ResourceNames: projects})
+	}
+	pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{
+		ObjectMeta: metav1.ObjectMeta{Name: TenantAdminRole(t.Name), Labels: managed(map[string]string{LabelTenant: t.Name})}, Rules: rules})
+	if len(t.Spec.Admins) > 0 {
+		pl.bindCluster(TenantAdminRole(t.Name), TenantAdminRole(t.Name), map[string]string{LabelTenant: t.Name}, t.Spec.Admins...)
+	}
+	group := rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: access.TenantGroup(t.Name)}
+	for _, g := range t.Spec.Grants {
+		if msg := WithinCeiling(g, chain, pl.s.Roles); msg != "" {
+			res.Problems = append(res.Problems, "grant withheld: "+msg)
+			if t.Spec.Parent != "" {
+				if parent, ok := pl.p.Tenants[t.Spec.Parent]; ok {
+					parent.OutsideCeiling = append(parent.OutsideCeiling, v1alpha1.ObjectProblem{Kind: "Tenant", Name: t.Name, Reason: msg})
+				}
+			}
+			continue
+		}
+		pl.bindCluster(TenantGrantBinding(t.Name, g), g, map[string]string{LabelTenant: t.Name}, group)
+	}
+}
+
+// descendants returns a tenant and every tenant below it, sorted.
+func (pl *planner) descendants(name string) []string {
+	out := []string{name}
+	for _, n := range sortedKeys(pl.s.Tenants) {
+		if n == name {
+			continue
+		}
+		for _, a := range pl.chain(n) {
+			if a.Name == name {
+				out = append(out, n)
+				break
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func saSubject(project string) rbacv1.Subject {
+	return rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: access.ProjectServiceAccount, Namespace: project}
+}
+
+func (pl *planner) project(p *v1alpha1.Project, bound []string) {
+	res := &ProjectResult{}
+	pl.p.Projects[p.Name] = res
+	problem := func(kind, name, reason string) {
+		res.Problems = append(res.Problems, v1alpha1.ObjectProblem{Kind: kind, Name: name, Reason: reason})
+		if t, ok := pl.p.Tenants[p.Spec.Tenant]; ok {
+			t.OutsideCeiling = append(t.OutsideCeiling, v1alpha1.ObjectProblem{Kind: "Project", Name: p.Name, Reason: reason})
+		}
+	}
+	if msg := ChainProblem(p.Spec.Tenant, pl.s.Tenants); msg != "" {
+		problem("Tenant", p.Spec.Tenant, msg)
+		return
+	}
+	chain := pl.chain(p.Spec.Tenant)
+	if msg := NameWithinCeiling(chain, p.Name); msg != "" {
+		problem("Project", p.Name, msg)
+	}
+	ns := p.Name
+	lbl := map[string]string{LabelProject: p.Name}
+	sa := saSubject(p.Name)
+
+	// People: admins of every tenant above, members of every tenant above, and the project's own members.
+	people := map[v1alpha1.ProjectRole][]rbacv1.Subject{}
+	for _, tn := range bound {
+		for _, t := range pl.chain(tn) {
+			people[v1alpha1.ProjectRoleAdmin] = append(people[v1alpha1.ProjectRoleAdmin], t.Spec.Admins...)
+			for _, m := range t.Spec.Members {
+				people[m.Role] = append(people[m.Role], m.Subject)
+			}
+		}
+	}
+	var projectAdmins []rbacv1.Subject
+	for _, m := range p.Spec.Members {
+		people[m.Role] = append(people[m.Role], m.Subject)
+		if m.Role == v1alpha1.ProjectRoleAdmin {
+			projectAdmins = append(projectAdmins, m.Subject)
+		}
+	}
+	for role, subjects := range people {
+		if len(subjects) > 0 {
+			pl.bind(ns, ProjectRoleName(role), ProjectRoleName(role), lbl, subjects...)
+		}
+	}
+	// Project admins edit their own Project's description and members through a per-project role.
+	pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{
+		ObjectMeta: metav1.ObjectMeta{Name: ProjectEditRole(p.Name), Labels: managed(lbl)},
+		Rules:      []rbacv1.PolicyRule{{Verbs: []string{"get", "update", "patch"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"projects"}, ResourceNames: []string{p.Name}}}})
+	if len(projectAdmins) > 0 {
+		pl.bindCluster(ProjectEditRole(p.Name), ProjectEditRole(p.Name), lbl, projectAdmins...)
+	}
+
+	// Authors get the definition kinds the chain and the project allow.
+	if authors := people[v1alpha1.ProjectRoleAuthor]; len(authors) > 0 {
+		for _, k := range LocalDefinitionKinds(chain, p) {
+			pl.bind(ns, RoleAuthorPrefix+string(k), RoleAuthorPrefix+string(k), lbl, authors...)
+		}
+	}
+
+	grant := func(role string) {
+		if msg := WithinCeiling(role, chain, pl.s.Roles); msg != "" {
+			problem("Grant", role, msg)
+			return
+		}
+		pl.bind(ns, role, role, lbl, sa)
+	}
+	for _, g := range p.Spec.Grants {
+		grant(g)
+	}
+
+	// Clusters and envs are granted independently; a pin grants one pair.
+	clusters := pl.resolveClusters(p, chain, problem)
+	for _, c := range clusters {
+		pl.bind(ns, c.role, c.role, lbl, sa)
+	}
+	targets := map[string]bool{}
+	for _, e := range p.Spec.Envs {
+		ok := true
+		for _, c := range clusters {
+			for _, m := range c.members {
+				if msg := TargetWithinCeiling(chain, m, e); msg != "" {
+					problem("Env", e, msg)
+					ok = false
+				}
+			}
+		}
+		if !ok {
+			continue
+		}
+		pl.bind(ns, roles.EnvRole(e), roles.EnvRole(e), lbl, sa)
+		for _, c := range clusters {
+			for _, m := range c.members {
+				targets[m.Name+"/"+e] = true
+			}
+		}
+	}
+	for _, ts := range p.Spec.Targets {
+		for _, c := range pl.s.Clusters {
+			if !roles.SelectsCluster(ts, c) {
+				continue
+			}
+			for _, e := range ts.Envs {
+				if msg := TargetWithinCeiling(chain, c, e); msg != "" {
+					problem("Target", c.Name+"/"+e, msg)
+					continue
+				}
+				role := roles.TargetRole(c.Name, e)
+				// A pin is allowed alone. Binding its cluster too would let every env in envs onto it.
+				pl.bind(ns, role, role, lbl, sa)
+				targets[c.Name+"/"+e] = true
+			}
+		}
+	}
+	res.Targets = sortedKeys(targets)
+
+	// Crossings: reads and uses inside the tenant, the homes above, and crossings granted by an ancestor.
+	cross := func(to, verb string) {
+		pl.bind(ns, roles.ProjectRole(to, verb), roles.ProjectRole(to, verb), lbl, sa)
+		k8s := RoleProjectReader
+		if verb == access.VerbUse {
+			k8s = RoleProjectUser
+		}
+		pl.bind(to, "vela-crossing:"+p.Name+":"+verb, k8s, map[string]string{LabelProject: p.Name}, sa)
+	}
+	for verb, list := range map[string][]string{access.VerbRead: p.Spec.Reads, access.VerbUse: p.Spec.Uses} {
+		for _, to := range list {
+			target, ok := pl.s.Projects[to]
+			switch {
+			case !ok:
+				problem("Crossing", to, fmt.Sprintf("project %s does not exist", to))
+			case target.Spec.Tenant != p.Spec.Tenant:
+				problem("Crossing", to, fmt.Sprintf("project %s is in tenant %s: a crossing between tenants is granted on their common ancestor", to, target.Spec.Tenant))
+			default:
+				cross(to, verb)
+			}
+		}
+	}
+	for _, t := range chain {
+		if h := t.Spec.Home; h != "" && h != p.Name {
+			if home, ok := pl.s.Projects[h]; ok && home.Spec.Tenant == t.Name {
+				cross(h, access.VerbRead)
+			}
+		}
+	}
+	for _, c := range pl.crossingsFrom(p, chain) {
+		cross(c.to, c.verb)
+	}
+}
+
+type resolvedCluster struct {
+	role    string
+	members []roles.Cluster
+}
+
+func (pl *planner) resolveClusters(p *v1alpha1.Project, chain []*v1alpha1.Tenant, problem func(kind, name, reason string)) []resolvedCluster {
+	byName := map[string]roles.Cluster{}
+	for _, c := range pl.s.Clusters {
+		byName[c.Name] = c
+	}
+	var out []resolvedCluster
+	for _, entry := range p.Spec.Clusters {
+		if set, ok := strings.CutPrefix(entry, "set:"); ok {
+			rc, found := pl.resolveSet(set, chain)
+			if !found {
+				problem("Cluster", entry, fmt.Sprintf("no set %s in the tenant or the hub", set))
+				continue
+			}
+			bad := false
+			for _, m := range rc.members {
+				if msg := ClusterWithinCeiling(chain, m); msg != "" {
+					problem("Cluster", entry, msg)
+					bad = true
+				}
+			}
+			if !bad {
+				out = append(out, rc)
+			}
+			continue
+		}
+		c, ok := byName[entry]
+		if !ok {
+			problem("Cluster", entry, fmt.Sprintf("cluster %s is not joined", entry))
+			continue
+		}
+		if msg := ClusterWithinCeiling(chain, c); msg != "" {
+			problem("Cluster", entry, msg)
+			continue
+		}
+		out = append(out, resolvedCluster{role: roles.ClusterRole(entry), members: []roles.Cluster{c}})
+	}
+	return out
+}
+
+// resolveSet finds a set by name: the nearest tenant in the chain that names it, else the hub's.
+func (pl *planner) resolveSet(name string, chain []*v1alpha1.Tenant) (resolvedCluster, bool) {
+	for i := len(chain) - 1; i >= 0; i-- {
+		for _, s := range chain[i].Spec.Sets {
+			if s.Name == name {
+				return resolvedCluster{role: roles.TenantClusterSetRole(chain[i].Name, name), members: pl.members(s.Selector, chain[:i+1])}, true
+			}
+		}
+	}
+	r, ok := pl.s.Roles(roles.ClusterSetRole(name))
+	if !ok {
+		return resolvedCluster{}, false
+	}
+	rc := resolvedCluster{role: r.Name}
+	for _, c := range pl.s.Clusters {
+		for _, rule := range r.Rules {
+			if contains(rule.ResourceNames, c.Name) {
+				rc.members = append(rc.members, c)
+			}
+		}
+	}
+	return rc, true
+}
+
+func (pl *planner) members(sel metav1.LabelSelector, chain []*v1alpha1.Tenant) []roles.Cluster {
+	s, err := metav1.LabelSelectorAsSelector(&sel)
+	if err != nil {
+		return nil
+	}
+	var out []roles.Cluster
+	for _, c := range pl.s.Clusters {
+		if s.Matches(labelSet(c.Labels)) && roles.WithinTargetCeiling(chain, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+type crossing struct{ to, verb string }
+
+// crossingsFrom returns the crossings an ancestor grants this project: entries naming it as `from`, written on a
+// tenant above both ends.
+func (pl *planner) crossingsFrom(p *v1alpha1.Project, chain []*v1alpha1.Tenant) []crossing {
+	var out []crossing
+	for _, anc := range chain {
+		for _, c := range anc.Spec.Crossings {
+			ft, fp, ok1 := strings.Cut(c.From, "/")
+			tt, tp, ok2 := strings.Cut(c.To, "/")
+			if !ok1 || !ok2 || fp != p.Name || ft != p.Spec.Tenant {
+				continue
+			}
+			to, ok := pl.s.Projects[tp]
+			if !ok || to.Spec.Tenant != tt || !inChain(pl.chain(tt), anc.Name) {
+				continue
+			}
+			out = append(out, crossing{to: tp, verb: c.Verb})
+		}
+	}
+	return out
+}
+
+// LocalDefinitionKinds is what a project's authors may write: every kind, narrowed by each tenant in the chain
+// that lists kinds, then by the project's own list.
+func LocalDefinitionKinds(chain []*v1alpha1.Tenant, p *v1alpha1.Project) []v1alpha1.LocalDefinitionKind {
+	allowed := append([]v1alpha1.LocalDefinitionKind{}, AllLocalDefinitionKinds...)
+	narrow := func(list []v1alpha1.LocalDefinitionKind) {
+		if len(list) == 0 {
+			return
+		}
+		var keep []v1alpha1.LocalDefinitionKind
+		for _, k := range allowed {
+			for _, l := range list {
+				if k == l {
+					keep = append(keep, k)
+				}
+			}
+		}
+		allowed = keep
+	}
+	for _, t := range chain {
+		narrow(t.Spec.LocalDefinitions)
+	}
+	narrow(p.Spec.LocalDefinitions)
+	return allowed
+}
+
+func inChain(chain []*v1alpha1.Tenant, name string) bool {
+	for _, t := range chain {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func mergeSubjects(have, add []rbacv1.Subject) []rbacv1.Subject {
+	seen := map[string]bool{}
+	key := func(s rbacv1.Subject) string { return s.Kind + "/" + s.Namespace + "/" + s.Name }
+	var out []rbacv1.Subject
+	for _, s := range append(append([]rbacv1.Subject{}, have...), add...) {
+		if s.Kind != rbacv1.ServiceAccountKind && s.APIGroup == "" {
+			s.APIGroup = rbacv1.GroupName
+		}
+		if !seen[key(s)] {
+			seen[key(s)] = true
+			out = append(out, s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return key(out[i]) < key(out[j]) })
+	return out
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

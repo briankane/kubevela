@@ -1,0 +1,152 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package tenancy
+
+import (
+	"strings"
+
+	admissionv1 "k8s.io/api/admissionregistration/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// tenantOwnedFields are the Project fields only its tenant admins may change (KEP-2.36, Who writes which fields).
+var tenantOwnedFields = []string{"attributes", "localDefinitions", "clusters", "envs", "targets", "grants", "reads", "uses", "operations", "operateClusters"}
+
+// SystemControllers are the Kubernetes controllers that write what the guards protect: role aggregation, and
+// namespace and garbage collection deleting a namespace's bindings with it.
+var SystemControllers = []string{
+	"system:kube-controller-manager",
+	"system:serviceaccount:kube-system:clusterrole-aggregation-controller",
+	"system:serviceaccount:kube-system:namespace-controller",
+	"system:serviceaccount:kube-system:generic-garbage-collector",
+}
+
+// Policies are the ValidatingAdmissionPolicies that guard what the Tenant controller owns. controllers are the
+// usernames allowed past the guards, the Tenant controller's own among them.
+func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []admissionv1.ValidatingAdmissionPolicyBinding) {
+	quoted := make([]string, len(controllers))
+	for i, c := range controllers {
+		quoted[i] = "'" + c + "'"
+	}
+	isController := "request.userInfo.username in [" + strings.Join(quoted, ", ") + "]"
+	canUpdate := func(nameExpr string) string {
+		return "authorizer.group('core.oam.dev').resource('tenants').name(" + nameExpr + ").check('update').allowed()"
+	}
+	hubAdmin := "authorizer.group('core.oam.dev').resource('tenants').check('update').allowed()"
+	label := func(obj, key string) string {
+		return "(" + obj + " != null && has(" + obj + ".metadata.labels) && '" + key + "' in " + obj + ".metadata.labels ? " + obj + ".metadata.labels['" + key + "'] : '')"
+	}
+	changed := func(key string) string {
+		return label("object", key) + " != " + label("oldObject", key)
+	}
+	adopted := func(obj string) string {
+		return "(" + obj + " != null && has(" + obj + ".metadata.annotations) && '" + AnnotationAdopt + "' in " + obj + ".metadata.annotations)"
+	}
+	field := func(obj, f string) string { return obj + ".spec.?" + f + ".orValue(null)" }
+
+	var fieldsUnchanged []string
+	for _, f := range tenantOwnedFields {
+		fieldsUnchanged = append(fieldsUnchanged, field("object", f)+" == "+field("oldObject", f))
+	}
+
+	ops := func(o ...admissionv1.OperationType) []admissionv1.OperationType { return o }
+	rule := func(group, resource string, o []admissionv1.OperationType) admissionv1.NamedRuleWithOperations {
+		return admissionv1.NamedRuleWithOperations{RuleWithOperations: admissionv1.RuleWithOperations{Operations: o,
+			Rule: admissionv1.Rule{APIGroups: []string{group}, APIVersions: []string{"*"}, Resources: []string{resource}}}}
+	}
+	type spec struct {
+		name        string
+		rules       []admissionv1.NamedRuleWithOperations
+		conditions  []admissionv1.MatchCondition
+		validations []admissionv1.Validation
+	}
+	cu := ops(admissionv1.Create, admissionv1.Update)
+	cud := ops(admissionv1.Create, admissionv1.Update, admissionv1.Delete)
+	specs := []spec{
+		{
+			name:  "vela-tenancy-namespace-label",
+			rules: []admissionv1.NamedRuleWithOperations{rule("", "namespaces", cu)},
+			conditions: []admissionv1.MatchCondition{{Name: "label-changed",
+				Expression: changed(LabelTenant) + " || " + changed(LabelRetired)}},
+			validations: []admissionv1.Validation{{Expression: isController,
+				Message: "the " + LabelTenant + " and " + LabelRetired + " labels are the Tenant controller's: change the Project instead"}},
+		},
+		{
+			name: "vela-tenancy-managed-rbac",
+			rules: []admissionv1.NamedRuleWithOperations{rule("rbac.authorization.k8s.io", "rolebindings", cud),
+				rule("rbac.authorization.k8s.io", "clusterrolebindings", cud), rule("rbac.authorization.k8s.io", "clusterroles", cud)},
+			conditions: []admissionv1.MatchCondition{{Name: "managed",
+				Expression: label("object", LabelManaged) + " == 'true' || " + label("oldObject", LabelManaged) + " == 'true' || " +
+					label("object", "access.oam.dev/managed") + " == 'true' || " + label("oldObject", "access.oam.dev/managed") + " == 'true'"}},
+			validations: []admissionv1.Validation{{Expression: isController,
+				Message: "this role or binding is written by KubeVela from Tenants, Projects and the access-roles Config: change those instead"}},
+		},
+		{
+			name:  "vela-tenancy-project-identity",
+			rules: []admissionv1.NamedRuleWithOperations{rule("rbac.authorization.k8s.io", "rolebindings", cu), rule("rbac.authorization.k8s.io", "clusterrolebindings", cu)},
+			conditions: []admissionv1.MatchCondition{{Name: "binds-a-project",
+				Expression: "object.?subjects.orValue([]).exists(s, s.kind == 'ServiceAccount' && s.name == 'vela-project')"}},
+			validations: []admissionv1.Validation{{Expression: isController,
+				Message: "a project's grants come from its Tenant: add them to the Project's spec, which its tenant admins write"}},
+		},
+		{
+			name:       "vela-tenancy-project-fields",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "projects", cu)},
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			validations: []admissionv1.Validation{
+				{Expression: "request.operation != 'CREATE' || " + canUpdate("object.spec.tenant"),
+					MessageExpression: "'creating a Project in tenant ' + object.spec.tenant + ' needs update on tenants/' + object.spec.tenant"},
+				{Expression: "request.operation != 'UPDATE' || object.spec.tenant == oldObject.spec.tenant || (" + canUpdate("object.spec.tenant") + " && " + canUpdate("oldObject.spec.tenant") + ")",
+					MessageExpression: "'moving a project from ' + oldObject.spec.tenant + ' to ' + object.spec.tenant + ' needs update on both Tenants: an admin of their common ancestor, or a hub admin'"},
+				{Expression: "request.operation != 'UPDATE' || (" + strings.Join(fieldsUnchanged, " && ") + ") || " + canUpdate("object.spec.tenant"),
+					MessageExpression: "'only tenant ' + object.spec.tenant + \"'s admins change a Project's " + strings.Join(tenantOwnedFields, ", ") + "; project admins change description and members\""},
+				{Expression: "!(" + adopted("object") + " && !" + adopted("oldObject") + ") || " + hubAdmin,
+					Message: "adopting an existing namespace into a project is a hub admin's: it hands the tenant whatever runs there"},
+			},
+		},
+		{
+			name:       "vela-tenancy-tenant-parent",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", cu)},
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			validations: []admissionv1.Validation{
+				{Expression: "request.operation != 'CREATE' || (" + field("object", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("object.spec.parent") + ")",
+					Message: "a top-level Tenant is a hub admin's to create; a child needs update on its parent"},
+				{Expression: "request.operation != 'UPDATE' || " + field("object", "parent") + " == " + field("oldObject", "parent") + " || ((" +
+					field("object", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("object.spec.parent") + ") && (" +
+					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + "))",
+					Message: "moving a Tenant needs update on its old and its new parent"},
+			},
+		},
+	}
+	var pols []admissionv1.ValidatingAdmissionPolicy
+	var binds []admissionv1.ValidatingAdmissionPolicyBinding
+	fail := admissionv1.Fail
+	for _, s := range specs {
+		pols = append(pols, admissionv1.ValidatingAdmissionPolicy{
+			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
+			Spec: admissionv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail,
+				MatchConstraints: &admissionv1.MatchResources{ResourceRules: s.rules},
+				MatchConditions:  s.conditions, Validations: s.validations},
+		})
+		binds = append(binds, admissionv1.ValidatingAdmissionPolicyBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
+			Spec: admissionv1.ValidatingAdmissionPolicyBindingSpec{PolicyName: s.name,
+				ValidationActions: []admissionv1.ValidationAction{admissionv1.Deny}},
+		})
+	}
+	return pols, binds
+}

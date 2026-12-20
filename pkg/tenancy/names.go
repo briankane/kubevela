@@ -1,0 +1,131 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package tenancy computes what the Tenant controller writes for KEP-2.36's Tenants and Projects and KEP-2.37's
+// bindings, and checks what they ask for against their ceilings.
+package tenancy
+
+import (
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+)
+
+// Labels and annotations the Tenant controller owns.
+const (
+	LabelTenant       = "tenant.oam.dev/name"
+	LabelRetired      = "tenant.oam.dev/retired"
+	LabelManaged      = "tenant.oam.dev/managed"
+	LabelProject      = "tenant.oam.dev/project"
+	AnnotationAdopt   = "tenant.oam.dev/adopt"
+	AnnotationEndWith = "tenant.oam.dev/deletion-policy"
+	Finalizer         = "tenant.oam.dev/finalizer"
+)
+
+// MaxDepth bounds a tenant chain.
+const MaxDepth = 5
+
+// The roles the chart ships for people in a project namespace.
+const (
+	RoleProjectPrefix = "vela-project-"
+	RoleProjectReader = "vela-project-reader"
+	RoleProjectUser   = "vela-project-user"
+	RoleAuthorPrefix  = "vela-project-author:"
+)
+
+// ProjectRoleName is the shipped ClusterRole a member role binds.
+func ProjectRoleName(r v1alpha1.ProjectRole) string { return RoleProjectPrefix + string(r) }
+
+// TenantAdminRole names the ClusterRole that lets a tenant's admins edit it and everything below it.
+func TenantAdminRole(tenant string) string { return "vela:tenant:" + tenant + ":admin" }
+
+// TenantGrantBinding names the binding of a tenant-wide grant to the tenant's group.
+func TenantGrantBinding(tenant, role string) string {
+	return "vela:tenant:" + tenant + ":grant:" + role
+}
+
+// ProjectEditRole names the per-project ClusterRole that lets project admins edit their Project.
+func ProjectEditRole(project string) string { return "vela:project:" + project + ":edit" }
+
+// AllLocalDefinitionKinds is what a project may author when nothing in its chain narrows it.
+var AllLocalDefinitionKinds = []v1alpha1.LocalDefinitionKind{"component", "trait", "policy", "workflowstep", "source", "operation"}
+
+var definitionResources = map[v1alpha1.LocalDefinitionKind]string{
+	"component": "componentdefinitions", "trait": "traitdefinitions", "policy": "policydefinitions",
+	"workflowstep": "workflowstepdefinitions", "source": "sourcedefinitions", "operation": "operationdefinitions",
+}
+
+func shipped(name string, rules ...rbacv1.PolicyRule) rbacv1.ClusterRole {
+	return rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{LabelManaged: "true"}}, Rules: rules}
+}
+
+var (
+	read  = []string{"get", "list", "watch"}
+	write = []string{"get", "list", "watch", "create", "update", "patch", "delete"}
+)
+
+func r(verbs []string, groups []string, resources ...string) rbacv1.PolicyRule {
+	return rbacv1.PolicyRule{Verbs: verbs, APIGroups: groups, Resources: resources}
+}
+
+var (
+	velaApps    = []string{"applications", "applicationrevisions", "workflows", "policies", "resourcetrackers"}
+	velaConfigs = []string{"configs"}
+)
+
+// ShippedRoles are the ClusterRoles the chart ships for projects (KEP-2.36 Members, KEP-2.37 authors and
+// crossings). The Tenant controller writes them on start so the prototype runs without a chart change.
+func ShippedRoles() []rbacv1.ClusterRole {
+	viewer := []rbacv1.PolicyRule{
+		r(read, []string{"core.oam.dev"}, velaApps...),
+		r(read, []string{"config.oam.dev"}, velaConfigs...),
+		r(read, []string{""}, "configmaps", "pods", "pods/log", "services", "events"),
+		r(read, []string{"apps"}, "deployments", "replicasets", "statefulsets", "daemonsets"),
+	}
+	developer := append(append([]rbacv1.PolicyRule{}, viewer...),
+		r(write, []string{"core.oam.dev"}, "applications", "workflows", "policies"),
+		r(write, []string{"config.oam.dev"}, velaConfigs...),
+	)
+	operator := append(append([]rbacv1.PolicyRule{}, viewer...),
+		r([]string{access.VerbOperate}, []string{"core.oam.dev"}, "applications"),
+	)
+	admin := append(append([]rbacv1.PolicyRule{}, developer...),
+		r([]string{access.VerbOperate}, []string{"core.oam.dev"}, "applications"),
+		r(write, []string{"rbac.authorization.k8s.io"}, "rolebindings"),
+		rbacv1.PolicyRule{Verbs: []string{"bind"}, APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"clusterroles"},
+			ResourceNames: []string{"vela-project-admin", "vela-project-developer", "vela-project-operator", "vela-project-viewer", "vela-project-author"}},
+	)
+	author := append(append([]rbacv1.PolicyRule{}, developer...),
+		r(write, []string{"cue.oam.dev"}, "packages"),
+		r(write, []string{"core.oam.dev"}, "crates"),
+	)
+	out := []rbacv1.ClusterRole{
+		shipped(ProjectRoleName(v1alpha1.ProjectRoleViewer), viewer...),
+		shipped(ProjectRoleName(v1alpha1.ProjectRoleDeveloper), developer...),
+		shipped(ProjectRoleName(v1alpha1.ProjectRoleOperator), operator...),
+		shipped(ProjectRoleName(v1alpha1.ProjectRoleAdmin), admin...),
+		shipped(ProjectRoleName(v1alpha1.ProjectRoleAuthor), author...),
+		// A crossing's Kubernetes half: reading another project's objects, or placing resources in its namespace.
+		shipped(RoleProjectReader, r(read, []string{"", "core.oam.dev", "config.oam.dev"}, "*")),
+		shipped(RoleProjectUser, r(write, []string{"*"}, "*")),
+	}
+	for _, k := range AllLocalDefinitionKinds {
+		out = append(out, shipped(RoleAuthorPrefix+string(k), r(write, []string{"core.oam.dev"}, definitionResources[k])))
+	}
+	return out
+}

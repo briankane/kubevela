@@ -72,6 +72,7 @@ import (
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
+	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
 	helmprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -1033,6 +1034,10 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true}
 		if err := gen.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup vela-access")
+			return err
+		}
+		if err := (&tenancyctrl.Reconciler{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the Tenant controller")
 			return err
 		}
 	}

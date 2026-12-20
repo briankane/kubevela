@@ -1,0 +1,610 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package tenancy holds the Tenant controller (KEP-2.36, KEP-2.37): project namespaces and identities, people's
+// and projects' bindings, ceilings, moves and retirement.
+package tenancy
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"sort"
+
+	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
+	admissionv1 "k8s.io/api/admissionregistration/v1"
+	authnv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/klog/v2"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+)
+
+var everything = reconcile.Request{NamespacedName: types.NamespacedName{Name: "tenancy"}}
+
+// Reconciler is the Tenant controller.
+type Reconciler struct {
+	Client client.Client
+	// Exempt are the usernames the admission policies let past: the controller's own and Kubernetes' controllers.
+	// Empty writes no policies.
+	Exempt []string
+}
+
+// Reconcile implements reconcile.Reconciler.
+func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconcile.Result, error) {
+	if err := r.ensureShipped(ctx); err != nil {
+		return reconcile.Result{}, err
+	}
+	if len(r.Exempt) > 0 {
+		if err := r.ensurePolicies(ctx); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+	st, err := r.load(ctx)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if err := r.finalize(ctx, st); err != nil {
+		return reconcile.Result{}, err
+	}
+	// Namespaces first: a project is bound only once its namespace is the controller's.
+	phase := map[string]v1alpha1.NamespacePhase{}
+	why := map[string]string{}
+	bound := map[string][]string{}
+	final := map[string][]string{}
+	var moving []string
+	for _, name := range keys(st.projects) {
+		p := st.projects[name]
+		if p.DeletionTimestamp != nil {
+			continue
+		}
+		ph, msg, err := r.namespace(ctx, p, st)
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+		phase[name], why[name] = ph, msg
+		if ph != v1alpha1.NamespaceReady {
+			continue
+		}
+		final[name] = []string{p.Spec.Tenant}
+		bound[name] = final[name]
+		if old := p.Status.Tenant; old != "" && old != p.Spec.Tenant {
+			bound[name] = []string{old, p.Spec.Tenant}
+			moving = append(moving, name)
+		}
+	}
+	state := tenancy.State{Tenants: st.tenants, Projects: st.projects, Clusters: st.clusters, Roles: st.lookup, Bound: bound}
+	if len(moving) > 0 {
+		// Make before break: both tenants' people are bound, then the label moves, then the old ones go.
+		if err := r.apply(ctx, tenancy.Compute(state)); err != nil {
+			return reconcile.Result{}, err
+		}
+		for _, name := range moving {
+			if err := r.label(ctx, name, st.projects[name].Spec.Tenant, false); err != nil {
+				return reconcile.Result{}, err
+			}
+		}
+		state.Bound = final
+	}
+	plan := tenancy.Compute(state)
+	if err := r.apply(ctx, plan); err != nil {
+		return reconcile.Result{}, err
+	}
+	return reconcile.Result{}, r.status(ctx, st, plan, phase, why)
+}
+
+type loaded struct {
+	tenants  map[string]*v1alpha1.Tenant
+	projects map[string]*v1alpha1.Project
+	clusters []roles.Cluster
+	roles    map[string]rbacv1.ClusterRole
+}
+
+func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
+	r, ok := l.roles[name]
+	return r, ok
+}
+
+func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
+	st := &loaded{tenants: map[string]*v1alpha1.Tenant{}, projects: map[string]*v1alpha1.Project{}, roles: map[string]rbacv1.ClusterRole{}}
+	var tl v1alpha1.TenantList
+	if err := r.Client.List(ctx, &tl); err != nil {
+		return nil, err
+	}
+	for i := range tl.Items {
+		st.tenants[tl.Items[i].Name] = &tl.Items[i]
+	}
+	var pl v1alpha1.ProjectList
+	if err := r.Client.List(ctx, &pl); err != nil {
+		return nil, err
+	}
+	for i := range pl.Items {
+		st.projects[pl.Items[i].Name] = &pl.Items[i]
+	}
+	st.clusters = append(st.clusters, roles.Cluster{Name: multicluster.ClusterLocalName})
+	var secrets corev1.SecretList
+	if err := r.Client.List(ctx, &secrets, client.InNamespace(multicluster.ClusterGatewaySecretNamespace), client.HasLabels{clustercommon.LabelKeyClusterCredentialType}); err != nil {
+		return nil, err
+	}
+	for _, s := range secrets.Items {
+		st.clusters = append(st.clusters, roles.Cluster{Name: s.Name, Labels: s.Labels})
+	}
+	var crs rbacv1.ClusterRoleList
+	if err := r.Client.List(ctx, &crs); err != nil {
+		return nil, err
+	}
+	for _, c := range crs.Items {
+		st.roles[c.Name] = c
+	}
+	return st, nil
+}
+
+// finalize adds finalizers and ends what is being deleted: a Tenant ends its Projects, a Project its namespace.
+func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
+	for _, name := range keys(st.tenants) {
+		t := st.tenants[name]
+		if t.DeletionTimestamp == nil {
+			if controllerutil.AddFinalizer(t, tenancy.Finalizer) {
+				if err := r.Client.Update(ctx, t); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		waiting := false
+		for _, other := range st.tenants {
+			if other.Spec.Parent == t.Name {
+				waiting = true
+			}
+		}
+		for _, p := range st.projects {
+			if p.Spec.Tenant != t.Name {
+				continue
+			}
+			waiting = true
+			if p.DeletionTimestamp != nil {
+				continue
+			}
+			if p.Annotations == nil {
+				p.Annotations = map[string]string{}
+			}
+			p.Annotations[tenancy.AnnotationEndWith] = string(t.DeletionPolicyOrDefault())
+			if err := r.Client.Update(ctx, p); err != nil {
+				return err
+			}
+			if err := r.Client.Delete(ctx, p); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
+		if !waiting && controllerutil.RemoveFinalizer(t, tenancy.Finalizer) {
+			if err := r.Client.Update(ctx, t); err != nil {
+				return err
+			}
+			delete(st.tenants, name)
+		}
+	}
+	for _, name := range keys(st.projects) {
+		p := st.projects[name]
+		if p.DeletionTimestamp == nil {
+			if controllerutil.AddFinalizer(p, tenancy.Finalizer) {
+				if err := r.Client.Update(ctx, p); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		policy := v1alpha1.DeletionPolicy(p.Annotations[tenancy.AnnotationEndWith])
+		if policy == "" {
+			policy = v1alpha1.DeletionPolicyRetain
+			if t, ok := st.tenants[p.Spec.Tenant]; ok {
+				policy = t.DeletionPolicyOrDefault()
+			}
+		}
+		if err := r.end(ctx, p, policy); err != nil {
+			return err
+		}
+		if controllerutil.RemoveFinalizer(p, tenancy.Finalizer) {
+			if err := r.Client.Update(ctx, p); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// end retires or deletes a removed project's namespace. Its bindings go when the plan no longer holds them.
+func (r *Reconciler) end(ctx context.Context, p *v1alpha1.Project, policy v1alpha1.DeletionPolicy) error {
+	var ns corev1.Namespace
+	if err := r.Client.Get(ctx, client.ObjectKey{Name: p.Name}, &ns); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if ns.Labels[tenancy.LabelTenant] == "" || ns.Labels[tenancy.LabelRetired] == "true" {
+		return nil
+	}
+	if policy == v1alpha1.DeletionPolicyDelete {
+		return client.IgnoreNotFound(r.Client.Delete(ctx, &ns))
+	}
+	return r.label(ctx, p.Name, ns.Labels[tenancy.LabelTenant], true)
+}
+
+func (r *Reconciler) label(ctx context.Context, namespace, tenant string, retired bool) error {
+	var ns corev1.Namespace
+	if err := r.Client.Get(ctx, client.ObjectKey{Name: namespace}, &ns); err != nil {
+		return err
+	}
+	if ns.Labels == nil {
+		ns.Labels = map[string]string{}
+	}
+	before := fmt.Sprint(ns.Labels)
+	ns.Labels[tenancy.LabelTenant] = tenant
+	if retired {
+		ns.Labels[tenancy.LabelRetired] = "true"
+	} else {
+		delete(ns.Labels, tenancy.LabelRetired)
+	}
+	if fmt.Sprint(ns.Labels) == before {
+		return nil
+	}
+	return r.Client.Update(ctx, &ns)
+}
+
+// namespace makes a project's namespace the controller's: created when absent, taken when it is already this
+// project's (its tenant's, or the old tenant's mid-move), and otherwise only when a hub admin adopted it.
+func (r *Reconciler) namespace(ctx context.Context, p *v1alpha1.Project, st *loaded) (v1alpha1.NamespacePhase, string, error) {
+	if _, ok := st.tenants[p.Spec.Tenant]; !ok {
+		return v1alpha1.NamespacePending, fmt.Sprintf("tenant %s does not exist", p.Spec.Tenant), nil
+	}
+	var ns corev1.Namespace
+	err := r.Client.Get(ctx, client.ObjectKey{Name: p.Name}, &ns)
+	switch {
+	case apierrors.IsNotFound(err):
+		ns = corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: p.Name, Labels: map[string]string{tenancy.LabelTenant: p.Spec.Tenant}}}
+		if err := r.Client.Create(ctx, &ns); err != nil {
+			return "", "", err
+		}
+	case err != nil:
+		return "", "", err
+	case ns.DeletionTimestamp != nil:
+		return v1alpha1.NamespacePending, "namespace is being deleted", nil
+	default:
+		owner := ns.Labels[tenancy.LabelTenant]
+		ours := ns.Labels[tenancy.LabelRetired] != "true" && owner != "" && (owner == p.Spec.Tenant || owner == p.Status.Tenant)
+		if !ours {
+			if p.Annotations[tenancy.AnnotationAdopt] != "true" {
+				return v1alpha1.NamespacePending, fmt.Sprintf("namespace %s already exists: a hub admin adopts it (vela tenant adopt)", p.Name), nil
+			}
+			if err := r.label(ctx, p.Name, p.Spec.Tenant, false); err != nil {
+				return "", "", err
+			}
+		}
+	}
+	sa := corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: p.Name, Name: access.ProjectServiceAccount,
+		Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelProject: p.Name}}}
+	if err := r.Client.Create(ctx, &sa); err != nil && !apierrors.IsAlreadyExists(err) {
+		return "", "", err
+	}
+	return v1alpha1.NamespaceReady, "", nil
+}
+
+func (r *Reconciler) ensureShipped(ctx context.Context) error {
+	for _, want := range tenancy.ShippedRoles() {
+		want := want
+		var cur rbacv1.ClusterRole
+		err := r.Client.Get(ctx, client.ObjectKey{Name: want.Name}, &cur)
+		if apierrors.IsNotFound(err) {
+			if err := r.Client.Create(ctx, &want); err != nil && !apierrors.IsAlreadyExists(err) {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(cur.Rules, want.Rules) || !reflect.DeepEqual(cur.Labels, want.Labels) {
+			cur.Rules, cur.Labels = want.Rules, want.Labels
+			if err := r.Client.Update(ctx, &cur); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *Reconciler) ensurePolicies(ctx context.Context) error {
+	pols, binds := tenancy.Policies(r.Exempt)
+	for i := range pols {
+		want := pols[i]
+		var cur admissionv1.ValidatingAdmissionPolicy
+		err := r.Client.Get(ctx, client.ObjectKey{Name: want.Name}, &cur)
+		switch {
+		case apierrors.IsNotFound(err):
+			if err := r.Client.Create(ctx, &want); err != nil && !apierrors.IsAlreadyExists(err) {
+				return err
+			}
+		case err != nil:
+			return err
+		case !reflect.DeepEqual(cur.Spec.Validations, want.Spec.Validations) || !reflect.DeepEqual(cur.Spec.MatchConditions, want.Spec.MatchConditions):
+			cur.Spec = want.Spec
+			if err := r.Client.Update(ctx, &cur); err != nil {
+				return err
+			}
+		}
+		b := binds[i]
+		if err := r.Client.Create(ctx, &b); err != nil && !apierrors.IsAlreadyExists(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
+	shipped := map[string]bool{}
+	for _, s := range tenancy.ShippedRoles() {
+		shipped[s.Name] = true
+	}
+	sel := client.MatchingLabels{tenancy.LabelManaged: "true"}
+
+	wantCR := map[string]rbacv1.ClusterRole{}
+	for _, c := range plan.ClusterRoles {
+		wantCR[c.Name] = c
+	}
+	var haveCR rbacv1.ClusterRoleList
+	if err := r.Client.List(ctx, &haveCR, sel); err != nil {
+		return err
+	}
+	for i := range haveCR.Items {
+		cur := &haveCR.Items[i]
+		if shipped[cur.Name] {
+			continue
+		}
+		w, ok := wantCR[cur.Name]
+		delete(wantCR, cur.Name)
+		if !ok {
+			if err := r.Client.Delete(ctx, cur); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+			continue
+		}
+		if !reflect.DeepEqual(cur.Rules, w.Rules) || !reflect.DeepEqual(cur.Labels, w.Labels) {
+			cur.Rules, cur.Labels = w.Rules, w.Labels
+			if err := r.Client.Update(ctx, cur); err != nil {
+				return err
+			}
+		}
+	}
+	for _, name := range keys(wantCR) {
+		w := wantCR[name]
+		if err := r.Client.Create(ctx, &w); err != nil && !apierrors.IsAlreadyExists(err) {
+			return err
+		}
+	}
+
+	wantCRB := map[string]rbacv1.ClusterRoleBinding{}
+	for _, b := range plan.ClusterRoleBindings {
+		wantCRB[b.Name] = b
+	}
+	var haveCRB rbacv1.ClusterRoleBindingList
+	if err := r.Client.List(ctx, &haveCRB, sel); err != nil {
+		return err
+	}
+	for i := range haveCRB.Items {
+		cur := &haveCRB.Items[i]
+		w, ok := wantCRB[cur.Name]
+		delete(wantCRB, cur.Name)
+		if ok && cur.RoleRef == w.RoleRef {
+			if !reflect.DeepEqual(cur.Subjects, w.Subjects) || !reflect.DeepEqual(cur.Labels, w.Labels) {
+				cur.Subjects, cur.Labels = w.Subjects, w.Labels
+				if err := r.Client.Update(ctx, cur); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if err := r.Client.Delete(ctx, cur); client.IgnoreNotFound(err) != nil {
+			return err
+		}
+		if ok {
+			wantCRB[w.Name] = w
+		}
+	}
+	for _, name := range keys(wantCRB) {
+		w := wantCRB[name]
+		if err := r.Client.Create(ctx, &w); err != nil && !apierrors.IsAlreadyExists(err) {
+			return err
+		}
+	}
+
+	wantRB := map[string]rbacv1.RoleBinding{}
+	for _, b := range plan.RoleBindings {
+		wantRB[b.Namespace+"/"+b.Name] = b
+	}
+	var haveRB rbacv1.RoleBindingList
+	if err := r.Client.List(ctx, &haveRB, sel); err != nil {
+		return err
+	}
+	for i := range haveRB.Items {
+		cur := &haveRB.Items[i]
+		key := cur.Namespace + "/" + cur.Name
+		w, ok := wantRB[key]
+		delete(wantRB, key)
+		if ok && cur.RoleRef == w.RoleRef {
+			if !reflect.DeepEqual(cur.Subjects, w.Subjects) || !reflect.DeepEqual(cur.Labels, w.Labels) {
+				cur.Subjects, cur.Labels = w.Subjects, w.Labels
+				if err := r.Client.Update(ctx, cur); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if err := r.Client.Delete(ctx, cur); client.IgnoreNotFound(err) != nil {
+			return err
+		}
+		if ok {
+			wantRB[key] = w
+		}
+	}
+	for _, key := range keys(wantRB) {
+		w := wantRB[key]
+		if err := r.Client.Create(ctx, &w); err != nil && !apierrors.IsAlreadyExists(err) && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string) error {
+	for _, name := range keys(st.projects) {
+		p := st.projects[name]
+		if p.DeletionTimestamp != nil {
+			continue
+		}
+		next := p.Status.DeepCopy()
+		next.ObservedGeneration = p.Generation
+		next.Namespace = phase[name]
+		res := plan.Projects[name]
+		cond := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Bound", ObservedGeneration: p.Generation}
+		outside := metav1.Condition{Type: "OutsideCeiling", Status: metav1.ConditionFalse, Reason: "WithinCeiling", ObservedGeneration: p.Generation}
+		switch {
+		case phase[name] != v1alpha1.NamespaceReady:
+			cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, "NamespacePending", why[name]
+			next.Targets = nil
+		case res != nil:
+			next.Tenant = p.Spec.Tenant
+			next.Targets = res.Targets
+			if len(res.Problems) > 0 {
+				outside.Status, outside.Reason, outside.Message = metav1.ConditionTrue, "Withheld", problems(res.Problems)
+			}
+		}
+		meta.SetStatusCondition(&next.Conditions, cond)
+		meta.SetStatusCondition(&next.Conditions, outside)
+		if !reflect.DeepEqual(&p.Status, next) {
+			p.Status = *next
+			if err := r.Client.Status().Update(ctx, p); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
+	}
+	for _, name := range keys(st.tenants) {
+		t := st.tenants[name]
+		res := plan.Tenants[name]
+		if res == nil {
+			continue
+		}
+		next := t.Status.DeepCopy()
+		next.ObservedGeneration = t.Generation
+		next.Projects = res.Projects
+		next.OutsideCeiling = res.OutsideCeiling
+		cond := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Bound", ObservedGeneration: t.Generation}
+		if len(res.Problems) > 0 {
+			cond.Status, cond.Reason = metav1.ConditionFalse, "CeilingViolated"
+			sort.Strings(res.Problems)
+			cond.Message = fmt.Sprint(res.Problems)
+		}
+		meta.SetStatusCondition(&next.Conditions, cond)
+		if !reflect.DeepEqual(&t.Status, next) {
+			t.Status = *next
+			if err := r.Client.Status().Update(ctx, t); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func problems(ps []v1alpha1.ObjectProblem) string {
+	out := ""
+	for i, p := range ps {
+		if i > 0 {
+			out += "; "
+		}
+		out += p.Reason
+	}
+	return out
+}
+
+func keys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Whoami returns the username a rest config authenticates as.
+func Whoami(ctx context.Context, cs kubernetes.Interface) (string, error) {
+	res, err := cs.AuthenticationV1().SelfSubjectReviews().Create(ctx, &authnv1.SelfSubjectReview{}, metav1.CreateOptions{})
+	if err != nil {
+		return "", err
+	}
+	return res.Status.UserInfo.Username, nil
+}
+
+// SetupWithManager watches everything the plan is computed from and what it writes.
+func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if len(r.Exempt) == 0 {
+		cs, err := kubernetes.NewForConfig(mgr.GetConfig())
+		if err != nil {
+			return err
+		}
+		me, err := Whoami(context.Background(), cs)
+		if err != nil {
+			return fmt.Errorf("tenant controller: finding its own username for the admission policies: %w", err)
+		}
+		klog.InfoS("Tenant controller", "username", me)
+		r.Exempt = append([]string{me}, tenancy.SystemControllers...)
+	}
+	all := handler.EnqueueRequestsFromMapFunc(func(context.Context, client.Object) []reconcile.Request {
+		return []reconcile.Request{everything}
+	})
+	ours := builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
+		return o.GetLabels()[tenancy.LabelManaged] == "true"
+	}))
+	return ctrl.NewControllerManagedBy(mgr).Named("tenancy").
+		For(&v1alpha1.Tenant{}).
+		Watches(&v1alpha1.Project{}, all).
+		Watches(&corev1.Namespace{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
+			_, ok := o.GetLabels()[tenancy.LabelTenant]
+			return ok
+		}))).
+		Watches(&rbacv1.RoleBinding{}, all, ours).
+		Watches(&rbacv1.ClusterRoleBinding{}, all, ours).
+		Watches(&rbacv1.ClusterRole{}, all).
+		Watches(&corev1.Secret{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
+			_, ok := o.GetLabels()[clustercommon.LabelKeyClusterCredentialType]
+			return ok && o.GetNamespace() == multicluster.ClusterGatewaySecretNamespace
+		}))).
+		Complete(reconcile.Func(func(ctx context.Context, _ reconcile.Request) (reconcile.Result, error) {
+			return r.Reconcile(ctx, everything)
+		}))
+}

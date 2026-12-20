@@ -1,0 +1,213 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package tenancy
+
+import (
+	"sort"
+	"strings"
+	"testing"
+
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+)
+
+func group(n string) rbacv1.Subject { return rbacv1.Subject{Kind: rbacv1.GroupKind, Name: n} }
+
+// kepState is the KEP-2.37 example: acme above payments, with payments-api, payments-batch and payments-shared.
+func kepState() State {
+	tenants := map[string]*v1alpha1.Tenant{
+		"acme": {ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{
+			Admins:    []rbacv1.Subject{group("acme-platform")},
+			Members:   []v1alpha1.Member{{Subject: group("acme-sre"), Role: v1alpha1.ProjectRoleOperator}},
+			Crossings: []v1alpha1.Crossing{{From: "risk/scoring", To: "payments/payments-batch", Verb: "read"}}}},
+		"risk": {ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
+		"payments": {ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{
+			Parent:  "acme",
+			Admins:  []rbacv1.Subject{group("payments-leads")},
+			Ceiling: []string{roles.RoleDefinitionsStandard, "vela:definitions:category:database"},
+			Grants:  []string{roles.RoleDefinitionsStandard},
+			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleViewer}},
+			Targets: []v1alpha1.TargetSelector{{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}, Envs: []string{"payments-*"}},
+				{Cluster: "dev", Envs: []string{"payments-*"}}},
+			Sets:             []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments", "region": "eu"}}}},
+			Home:             "payments-shared",
+			LocalDefinitions: []v1alpha1.LocalDefinitionKind{"trait", "policy"},
+			ProjectNames:     []string{"payments-*"}}},
+	}
+	projects := map[string]*v1alpha1.Project{
+		"payments-api": {ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+			Members:  []v1alpha1.Member{{Subject: group("payments-api-devs"), Role: v1alpha1.ProjectRoleDeveloper}, {Subject: group("payments-api-authors"), Role: v1alpha1.ProjectRoleAuthor}},
+			Grants:   []string{"vela:definitions:category:database"},
+			Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
+			Targets: []v1alpha1.TargetSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}},
+			Reads:   []string{"payments-batch"}}},
+		"payments-batch":  {ObjectMeta: metav1.ObjectMeta{Name: "payments-batch"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments"}},
+		"payments-shared": {ObjectMeta: metav1.ObjectMeta{Name: "payments-shared"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments"}},
+		"scoring":         {ObjectMeta: metav1.ObjectMeta{Name: "scoring"}, Spec: v1alpha1.ProjectSpec{Tenant: "risk"}},
+	}
+	clusters := []roles.Cluster{
+		{Name: "dev", Labels: map[string]string{"tier": "dev"}},
+		{Name: "prod-eu", Labels: map[string]string{"team": "payments", "region": "eu"}},
+		{Name: "prod-us", Labels: map[string]string{"team": "payments", "region": "us"}},
+		{Name: "shared-eu", Labels: map[string]string{"team": "platform", "region": "eu"}},
+	}
+	rolesByName := map[string]rbacv1.ClusterRole{}
+	use := func(name, group, resource string, names ...string) {
+		rolesByName[name] = rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name},
+			Rules: []rbacv1.PolicyRule{{Verbs: []string{"use"}, APIGroups: []string{group}, Resources: []string{resource}, ResourceNames: names}}}
+	}
+	use(roles.RoleDefinitionsStandard, "core.oam.dev", "componentdefinitions", "vela-system.webservice")
+	use("vela:definitions:category:database", "core.oam.dev", "componentdefinitions", "vela-system.aws-rds")
+	use("vela:definitions:privileged", "core.oam.dev", "componentdefinitions", "vela-system.k8s-objects")
+	bound := map[string][]string{}
+	for n, p := range projects {
+		bound[n] = []string{p.Spec.Tenant}
+	}
+	return State{Tenants: tenants, Projects: projects, Clusters: clusters, Bound: bound,
+		Roles: func(n string) (rbacv1.ClusterRole, bool) { r, ok := rolesByName[n]; return r, ok }}
+}
+
+func bindingsIn(p Plan, ns string) map[string][]string {
+	out := map[string][]string{}
+	for _, b := range p.RoleBindings {
+		if b.Namespace != ns {
+			continue
+		}
+		for _, s := range b.Subjects {
+			who := s.Name
+			if s.Kind == rbacv1.ServiceAccountKind {
+				who = s.Namespace + "/" + s.Name
+			}
+			out[b.Name] = append(out[b.Name], who)
+		}
+		sort.Strings(out[b.Name])
+	}
+	return out
+}
+
+func TestPlanMatchesTheKEPTable(t *testing.T) {
+	p := Compute(kepState())
+	got := bindingsIn(p, "payments-api")
+	want := map[string][]string{
+		"vela-project-admin":                            {"acme-platform", "payments-leads"},
+		"vela-project-developer":                        {"payments-api-devs"},
+		"vela-project-viewer":                           {"payments-oncall"},
+		"vela-project-operator":                         {"acme-sre"},
+		"vela-project-author":                           {"payments-api-authors"},
+		"vela-project-author:trait":                     {"payments-api-authors"},
+		"vela-project-author:policy":                    {"payments-api-authors"},
+		"vela:definitions:category:database":            {"payments-api/vela-project"},
+		"vela:tenant:payments:clusters:set:payments-eu": {"payments-api/vela-project"},
+		"vela:envs:payments-api":                        {"payments-api/vela-project"},
+		"vela:targets:dev.payments-api-dev":             {"payments-api/vela-project"},
+		"vela:projects:payments-batch:read":             {"payments-api/vela-project"},
+		"vela:projects:payments-shared:read":            {"payments-api/vela-project"},
+	}
+	for name, subjects := range want {
+		if strings.Join(got[name], ",") != strings.Join(subjects, ",") {
+			t.Errorf("%s: got %v, want %v", name, got[name], subjects)
+		}
+	}
+	for name := range got {
+		if _, ok := want[name]; !ok {
+			t.Errorf("unexpected binding %s %v", name, got[name])
+		}
+	}
+	if _, ok := got["vela:clusters:dev"]; ok {
+		t.Error("a pin must not bind its cluster: every env in envs would land on it")
+	}
+	// The crossing's Kubernetes half sits in the namespace crossed into.
+	if b := bindingsIn(p, "payments-batch")["vela-crossing:payments-api:read"]; len(b) != 1 {
+		t.Errorf("crossing binding in payments-batch: %v", b)
+	}
+	if got := strings.Join(p.Projects["payments-api"].Targets, ","); got != "dev/payments-api-dev,prod-eu/payments-api" {
+		t.Errorf("targets %s", got)
+	}
+	crb := map[string][]rbacv1.Subject{}
+	for _, b := range p.ClusterRoleBindings {
+		crb[b.Name] = b.Subjects
+	}
+	if s := crb["vela:tenant:payments:grant:vela:definitions:standard"]; len(s) != 1 || s[0].Name != "vela:tenant:payments" {
+		t.Errorf("tenant grant binding %v", s)
+	}
+	if s := crb["vela:tenant:payments:admin"]; len(s) != 1 || s[0].Name != "payments-leads" {
+		t.Errorf("tenant admin binding %v", s)
+	}
+}
+
+func TestAncestorCrossing(t *testing.T) {
+	p := Compute(kepState())
+	if _, ok := bindingsIn(p, "scoring")["vela:projects:payments-batch:read"]; !ok {
+		t.Error("acme's crossing from risk/scoring to payments/payments-batch is bound")
+	}
+}
+
+func TestOutsideCeilingIsWithheldAndReported(t *testing.T) {
+	s := kepState()
+	api := s.Projects["payments-api"]
+	api.Spec.Grants = append(api.Spec.Grants, "vela:definitions:privileged")
+	api.Spec.Clusters = append(api.Spec.Clusters, "shared-eu")
+	api.Spec.Reads = append(api.Spec.Reads, "scoring")
+	api.Spec.Targets = append(api.Spec.Targets, v1alpha1.TargetSelector{Cluster: "dev", Envs: []string{"risk-dev"}})
+	p := Compute(s)
+	got := bindingsIn(p, "payments-api")
+	for _, absent := range []string{"vela:definitions:privileged", "vela:clusters:shared-eu", "vela:projects:scoring:read", "vela:targets:dev.risk-dev"} {
+		if _, ok := got[absent]; ok {
+			t.Errorf("%s is outside the ceiling and must be withheld", absent)
+		}
+	}
+	if n := len(p.Projects["payments-api"].Problems); n != 4 {
+		t.Errorf("want 4 problems, got %d: %v", n, p.Projects["payments-api"].Problems)
+	}
+	if n := len(p.Tenants["payments"].OutsideCeiling); n != 4 {
+		t.Errorf("the tenant reports them too, got %d", n)
+	}
+}
+
+func TestMoveBindsBothTenantsPeople(t *testing.T) {
+	s := kepState()
+	s.Tenants["risk"].Spec.Members = []v1alpha1.Member{{Subject: group("risk-oncall"), Role: v1alpha1.ProjectRoleViewer}}
+	s.Bound["payments-api"] = []string{"payments", "risk"}
+	got := bindingsIn(Compute(s), "payments-api")
+	if strings.Join(got["vela-project-viewer"], ",") != "payments-oncall,risk-oncall" {
+		t.Errorf("during a move both tenants' viewers are bound: %v", got["vela-project-viewer"])
+	}
+}
+
+func TestChainProblems(t *testing.T) {
+	s := kepState()
+	s.Tenants["acme"].Spec.Parent = "payments"
+	if msg := ChainProblem("payments", s.Tenants); !strings.Contains(msg, "own ancestor") {
+		t.Errorf("cycle: %q", msg)
+	}
+	if msg := ChainProblem("nope", s.Tenants); !strings.Contains(msg, "does not exist") {
+		t.Errorf("missing: %q", msg)
+	}
+}
+
+func TestCovers(t *testing.T) {
+	owner := []rbacv1.PolicyRule{{Verbs: []string{"use"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"componentdefinitions"}}}
+	if !Covers(owner, rbacv1.PolicyRule{Verbs: []string{"use"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"componentdefinitions"}, ResourceNames: []string{"x"}}) {
+		t.Error("an unnamed rule covers a named one")
+	}
+	if Covers([]rbacv1.PolicyRule{{Verbs: []string{"use"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"componentdefinitions"}, ResourceNames: []string{"x"}}}, owner[0]) {
+		t.Error("a named rule does not cover an unnamed one")
+	}
+}

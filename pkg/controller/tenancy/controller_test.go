@@ -1,0 +1,351 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package tenancy
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+)
+
+type env struct {
+	t      *testing.T
+	cfg    *rest.Config
+	scheme *runtime.Scheme
+	admin  client.Client
+	r      *Reconciler
+}
+
+func start(t *testing.T) *env {
+	t.Helper()
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		t.Skip("KUBEBUILDER_ASSETS not set")
+	}
+	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
+	te := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: []string{
+		filepath.Join(crds, "core.oam.dev_tenants.yaml"), filepath.Join(crds, "core.oam.dev_projects.yaml"),
+	}, ErrorIfPathMissing: true}}
+	cfg, err := te.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = te.Stop() })
+	s := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(s)
+	_ = v1alpha1.AddToScheme(s)
+	c, err := client.New(cfg, client.Options{Scheme: s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	me, err := Whoami(context.Background(), kubernetes.NewForConfigOrDie(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &env{t: t, cfg: cfg, scheme: s, admin: c, r: &Reconciler{Client: c, Exempt: append([]string{me}, tenancy.SystemControllers...)}}
+}
+
+// as is a client acting as a user in groups.
+func (e *env) as(user string, groups ...string) client.Client {
+	cfg := rest.CopyConfig(e.cfg)
+	cfg.Impersonate = rest.ImpersonationConfig{UserName: user, Groups: append(groups, "system:authenticated")}
+	c, err := client.New(cfg, client.Options{Scheme: e.scheme})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return c
+}
+
+func (e *env) reconcile() {
+	e.t.Helper()
+	for i := 0; i < 3; i++ {
+		if _, err := e.r.Reconcile(context.Background(), everything); err != nil {
+			e.t.Fatalf("reconcile: %v", err)
+		}
+	}
+}
+
+func (e *env) create(objs ...client.Object) {
+	e.t.Helper()
+	for _, o := range objs {
+		if err := e.admin.Create(context.Background(), o); err != nil {
+			e.t.Fatalf("create %s: %v", o.GetName(), err)
+		}
+	}
+}
+
+// eventually retries f for a few seconds: RBAC and admission policies take effect a moment after they are written.
+func eventually(t *testing.T, what string, f func() error) {
+	t.Helper()
+	var err error
+	for i := 0; i < 50; i++ {
+		if err = f(); err == nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("%s: %v", what, err)
+}
+
+func refused(t *testing.T, what, want string, f func() error) {
+	t.Helper()
+	eventually(t, what, func() error {
+		err := f()
+		if err == nil {
+			return errString("was allowed")
+		}
+		if !strings.Contains(err.Error(), want) {
+			return errString("refused for another reason: " + err.Error())
+		}
+		return nil
+	})
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func group(n string) rbacv1.Subject {
+	return rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: n}
+}
+
+func role(name string) *rbacv1.ClusterRole {
+	return &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}, Rules: []rbacv1.PolicyRule{{Verbs: []string{"use"},
+		APIGroups: []string{"core.oam.dev"}, Resources: []string{"componentdefinitions"}, ResourceNames: []string{"vela-system." + name}}}}
+}
+
+func (e *env) bindings(ns string) map[string]string {
+	var l rbacv1.RoleBindingList
+	if err := e.admin.List(context.Background(), &l, client.InNamespace(ns), client.MatchingLabels{tenancy.LabelManaged: "true"}); err != nil {
+		e.t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, b := range l.Items {
+		var who []string
+		for _, s := range b.Subjects {
+			who = append(who, s.Name)
+		}
+		sort.Strings(who)
+		out[b.Name] = strings.Join(who, ",")
+	}
+	return out
+}
+
+func (e *env) project(name string) *v1alpha1.Project {
+	var p v1alpha1.Project
+	if err := e.admin.Get(context.Background(), client.ObjectKey{Name: name}, &p); err != nil {
+		e.t.Fatal(err)
+	}
+	return &p
+}
+
+func (e *env) namespace(name string) *corev1.Namespace {
+	var ns corev1.Namespace
+	if err := e.admin.Get(context.Background(), client.ObjectKey{Name: name}, &ns); err != nil {
+		e.t.Fatal(err)
+	}
+	return &ns
+}
+
+func TestTenantController(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	e.create(role("standard"), role("database"), role("privileged"))
+	e.create(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{Admins: []rbacv1.Subject{group("acme-platform")}}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
+			Admins:  []rbacv1.Subject{group("payments-leads")},
+			Ceiling: []string{"standard", "database"}, Grants: []string{"standard"},
+			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleViewer}}}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
+			Admins: []rbacv1.Subject{group("risk-leads")}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+			Members: []v1alpha1.Member{{Subject: group("api-admins"), Role: v1alpha1.ProjectRoleAdmin}, {Subject: group("api-devs"), Role: v1alpha1.ProjectRoleDeveloper}},
+			Grants:  []string{"database", "privileged"}, Envs: []string{"payments-api"}}},
+	)
+	e.reconcile()
+
+	t.Run("namespace, identity and bindings", func(t *testing.T) {
+		ns := e.namespace("payments-api")
+		if ns.Labels[tenancy.LabelTenant] != "payments" {
+			t.Errorf("namespace label %v", ns.Labels)
+		}
+		var sa corev1.ServiceAccount
+		if err := e.admin.Get(ctx, client.ObjectKey{Namespace: "payments-api", Name: "vela-project"}, &sa); err != nil {
+			t.Errorf("vela-project ServiceAccount: %v", err)
+		}
+		got := e.bindings("payments-api")
+		for name, who := range map[string]string{
+			"vela-project-admin": "acme-platform,api-admins,payments-leads", "vela-project-developer": "api-devs",
+			"vela-project-viewer": "payments-oncall", "database": "vela-project", "vela:envs:payments-api": "vela-project",
+		} {
+			if got[name] != who {
+				t.Errorf("binding %s: got %q, want %q", name, got[name], who)
+			}
+		}
+		if _, ok := got["privileged"]; ok {
+			t.Error("a grant outside the ceiling is withheld")
+		}
+		p := e.project("payments-api")
+		if p.Status.Namespace != v1alpha1.NamespaceReady || p.Status.Tenant != "payments" {
+			t.Errorf("status %+v", p.Status)
+		}
+		if c := findCondition(p.Status.Conditions, "OutsideCeiling"); c == nil || c.Status != metav1.ConditionTrue || !strings.Contains(c.Message, "privileged") {
+			t.Errorf("OutsideCeiling condition %+v", c)
+		}
+	})
+
+	t.Run("project admins edit description and members only", func(t *testing.T) {
+		projectAdmin := e.as("pat", "api-admins")
+		eventually(t, "project admin edits the description", func() error {
+			p := e.project("payments-api")
+			p.Spec.Description = "Payments public API"
+			return projectAdmin.Update(ctx, p)
+		})
+		refused(t, "project admin widens the grants", "only tenant payments's admins", func() error {
+			p := e.project("payments-api")
+			p.Spec.Grants = append(p.Spec.Grants, "standard")
+			return projectAdmin.Update(ctx, p)
+		})
+		eventually(t, "tenant admin changes the grants", func() error {
+			p := e.project("payments-api")
+			p.Spec.Grants = []string{"database"}
+			return e.as("lee", "payments-leads").Update(ctx, p)
+		})
+	})
+
+	t.Run("the guards", func(t *testing.T) {
+		hub := e.as("hub", "system:masters")
+		refused(t, "hand edit of the namespace label", "labels are the Tenant controller's", func() error {
+			ns := e.namespace("payments-api")
+			ns.Labels[tenancy.LabelTenant] = "risk"
+			return hub.Update(ctx, ns)
+		})
+		refused(t, "hand edit of a managed binding", "written by KubeVela", func() error {
+			var b rbacv1.RoleBinding
+			if err := e.admin.Get(ctx, client.ObjectKey{Namespace: "payments-api", Name: "vela-project-viewer"}, &b); err != nil {
+				return err
+			}
+			b.Subjects = append(b.Subjects, group("everyone"))
+			return hub.Update(ctx, &b)
+		})
+		refused(t, "binding the project's identity by hand", "come from its Tenant", func() error {
+			return hub.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "sneaky"},
+				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "privileged"},
+				Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "payments-api", Name: "vela-project"}}})
+		})
+		refused(t, "a tenant admin creating a top-level tenant", "hub admin", func() error {
+			return e.as("lee", "payments-leads").Create(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "rogue"}})
+		})
+	})
+
+	t.Run("moving a project", func(t *testing.T) {
+		refused(t, "payments' admin pushes the project to risk", "needs update on both Tenants", func() error {
+			p := e.project("payments-api")
+			p.Spec.Tenant = "risk"
+			return e.as("lee", "payments-leads").Update(ctx, p)
+		})
+		eventually(t, "acme's admin moves it", func() error {
+			p := e.project("payments-api")
+			p.Spec.Tenant = "risk"
+			return e.as("ada", "acme-platform").Update(ctx, p)
+		})
+		e.reconcile()
+		if l := e.namespace("payments-api").Labels[tenancy.LabelTenant]; l != "risk" {
+			t.Errorf("label after the move %q", l)
+		}
+		got := e.bindings("payments-api")
+		if got["vela-project-admin"] != "acme-platform,api-admins,risk-leads" {
+			t.Errorf("admins after the move %q", got["vela-project-admin"])
+		}
+		if _, ok := got["vela-project-viewer"]; ok {
+			t.Error("payments' viewers no longer reach it")
+		}
+		if got["database"] != "vela-project" {
+			t.Errorf("the project's own grant stays: %q", got["database"])
+		}
+		if e.project("payments-api").Status.Tenant != "risk" {
+			t.Error("status.tenant follows the move")
+		}
+	})
+
+	t.Run("an existing namespace needs a hub admin", func(t *testing.T) {
+		e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}})
+		e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments"}})
+		e.reconcile()
+		if p := e.project("legacy"); p.Status.Namespace != v1alpha1.NamespacePending {
+			t.Errorf("legacy phase %s", p.Status.Namespace)
+		}
+		refused(t, "a tenant admin adopts", "hub admin", func() error {
+			p := e.project("legacy")
+			p.Annotations = map[string]string{tenancy.AnnotationAdopt: "true"}
+			return e.as("lee", "payments-leads").Update(ctx, p)
+		})
+		eventually(t, "a hub admin adopts", func() error {
+			p := e.project("legacy")
+			p.Annotations = map[string]string{tenancy.AnnotationAdopt: "true"}
+			return e.as("hub", "system:masters").Update(ctx, p)
+		})
+		e.reconcile()
+		if p := e.project("legacy"); p.Status.Namespace != v1alpha1.NamespaceReady {
+			t.Errorf("adopted phase %s", p.Status.Namespace)
+		}
+	})
+
+	t.Run("removing a project retires its namespace", func(t *testing.T) {
+		if err := e.admin.Delete(ctx, e.project("legacy")); err != nil {
+			t.Fatal(err)
+		}
+		e.reconcile()
+		ns := e.namespace("legacy")
+		if ns.Labels[tenancy.LabelRetired] != "true" || ns.Labels[tenancy.LabelTenant] != "payments" {
+			t.Errorf("retired labels %v", ns.Labels)
+		}
+		if got := e.bindings("legacy"); len(got) != 0 {
+			t.Errorf("bindings left in a retired namespace: %v", got)
+		}
+		var p v1alpha1.Project
+		if err := e.admin.Get(ctx, client.ObjectKey{Name: "legacy"}, &p); err == nil {
+			t.Error("the Project is gone once its namespace is retired")
+		}
+	})
+}
+
+func findCondition(cs []metav1.Condition, t string) *metav1.Condition {
+	for i := range cs {
+		if cs[i].Type == t {
+			return &cs[i]
+		}
+	}
+	return nil
+}
