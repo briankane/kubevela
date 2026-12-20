@@ -108,6 +108,18 @@ func (r *run) Wait(_ context.Context, in *compprovider.WaitParams) (*compprovide
 // Record keeps a record at once, replacing one of the same kind and id and
 // keeping when it was first recorded.
 func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compprovider.RecordReturns, error) {
+	if s := in.Params.Secret; s != nil {
+		if err := r.writeSecret(ctx, s); err != nil {
+			return nil, err
+		}
+	}
+	what := "#Record " + in.Params.Kind
+	if field := r.e.secret.find(in.Params.Fields); field != "" {
+		return nil, refuseSensitive(what+" fields", field)
+	}
+	if field := r.e.secret.find(in.Params.ID); field != "" {
+		return nil, refuseSensitive(what+" id", field)
+	}
 	rec := v1beta1.CompositionRecord{Kind: in.Params.Kind, ID: rawOf(in.Params.ID), Fields: rawOf(in.Params.Fields), At: in.Params.At}
 	if in.Params.Desired != nil {
 		rec.Desired = hashOf(in.Params.Desired)

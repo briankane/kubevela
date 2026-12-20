@@ -117,14 +117,14 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 	// last placement to go deletes it.
 	own := e.unshared(entry)
 	if len(entry.Records) > 0 && len(own.Records) == 0 {
-		return e.Store.Remove(ctx, path, cluster)
+		return e.remove(ctx, entry)
 	}
 	errs, policy, err := e.runDelete(ctx, own)
 	if err != nil {
 		return err
 	}
 	if len(errs) == 0 {
-		return e.Store.Remove(ctx, path, cluster)
+		return e.remove(ctx, entry)
 	}
 	now := e.now()
 	if entry.DeleteFailingSince == nil {
@@ -132,11 +132,19 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 	}
 	if policy.onTimeout == OnTimeoutOrphan && now.Sub(entry.DeleteFailingSince.Time) >= policy.timeout {
 		res.Orphaned = append(res.Orphaned, Orphaned{Path: path, Cluster: cluster, Records: own.Records, Errs: errs})
-		return e.Store.Remove(ctx, path, cluster)
+		return e.remove(ctx, entry)
 	}
 	entry.Message = Held{Path: path, Errs: errs}.Message()
 	res.Held = append(res.Held, Held{Path: path, Cluster: cluster, Errs: errs, Since: entry.DeleteFailingSince.Time})
 	return e.Store.Save(ctx, entry)
+}
+
+// remove drops a deleted part's entry, and the Secrets its runs wrote.
+func (e *Engine) remove(ctx context.Context, entry *v1beta1.CompositionEntry) error {
+	if err := e.deleteSecrets(ctx, entry); err != nil {
+		return err
+	}
+	return e.Store.Remove(ctx, entry.Path, entry.Cluster)
 }
 
 type deletePolicy struct {

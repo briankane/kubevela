@@ -114,6 +114,10 @@ type Resource struct {
 	ID map[string]string `json:"id"`
 	// Outputs are dotted paths into the response body, keyed by output name.
 	Outputs map[string]string `json:"outputs,omitempty"`
+	// Sensitive are dotted paths into the create or read response whose
+	// values go to a Secret, never to outputs or the record. Fields the
+	// document marks format: password are sensitive without being listed.
+	Sensitive []string `json:"sensitive,omitempty"`
 	// Health reads readiness from the object; it exists is enough without.
 	Health *Health `json:"health,omitempty"`
 	// ReadInterval is how often #read runs once healthy, 5m by default.

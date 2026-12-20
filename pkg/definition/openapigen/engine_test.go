@@ -82,10 +82,11 @@ template: {
 // harness runs the composition engine over definitions written as CUE
 // files, against the fakes, with a clock the test moves.
 type harness struct {
-	t     *testing.T
-	now   time.Time
-	store *engine.MemoryStore
-	eng   *engine.Engine
+	t       *testing.T
+	now     time.Time
+	store   *engine.MemoryStore
+	eng     *engine.Engine
+	secrets *memorySecrets
 }
 
 type cueDefinitions map[string]*engine.Definition
@@ -118,10 +119,12 @@ func newEngine(t *testing.T, baseURL, path string, defs map[string]string, pkg [
 	for name, src := range defs {
 		loaded[name] = loadDefinition(t, src)
 	}
+	h.secrets = &memorySecrets{data: map[string]map[string]string{}}
 	h.eng = &engine.Engine{
 		Compiler:    newCompilerWith(t, baseURL, path, pkg, composition.Package),
 		Definitions: loaded,
 		Store:       h.store,
+		Secrets:     h.secrets,
 		App:         engine.App{Name: "app", Namespace: "team-a"},
 		Now:         func() time.Time { return h.now },
 	}
@@ -129,6 +132,21 @@ func newEngine(t *testing.T, baseURL, path string, defs map[string]string, pkg [
 }
 
 var placement = engine.Placement{Cluster: "local", Namespace: "team-a"}
+
+// memorySecrets keeps the Secrets the engine writes, by namespace/name.
+type memorySecrets struct {
+	data map[string]map[string]string
+}
+
+func (s *memorySecrets) Write(_ context.Context, p engine.Placement, _ engine.SecretOwner, name string, data map[string]string) error {
+	s.data[p.Namespace+"/"+name] = data
+	return nil
+}
+
+func (s *memorySecrets) Delete(_ context.Context, p engine.Placement, _ engine.SecretOwner, name string) error {
+	delete(s.data, p.Namespace+"/"+name)
+	return nil
+}
 
 func (h *harness) reconcile(name, typ string, params map[string]any) *engine.Result {
 	h.t.Helper()

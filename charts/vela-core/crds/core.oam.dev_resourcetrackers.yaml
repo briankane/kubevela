@@ -121,6 +121,12 @@ spec:
                         format: date-time
                         type: string
                       type: array
+                    createKey:
+                      description: |-
+                        CreateKey is the idempotency key of a create not yet recorded, kept
+                        before #apply runs so a create repeated after a crash sends the same
+                        key; it is cleared once the run records what it made.
+                      type: string
                     definition:
                       description: |-
                         Definition is where Type was read from, namespace/name, so #delete
@@ -321,6 +327,13 @@ spec:
                         required:
                         - kind
                         type: object
+                      type: array
+                    secrets:
+                      description: |-
+                        Secrets are the Secrets #WriteSecret wrote for the run, in its
+                        namespace and cluster; they are deleted with it.
+                      items:
+                        type: string
                       type: array
                     settled:
                       description: 'Settled is whether #apply last ran to the end

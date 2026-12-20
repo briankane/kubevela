@@ -125,3 +125,4 @@ components:
       properties:
         name: {type: string}
         database: {type: string, readOnly: true}
+        password: {type: string, format: password, readOnly: true, description: Returned only when the user is created.}

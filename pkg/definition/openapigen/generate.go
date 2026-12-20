@@ -108,6 +108,10 @@ type definitionData struct {
 
 	CreateBody, UpdateBody []string
 
+	// Secret are the sensitive fields, keyed by their Secret key, as paths
+	// into state; ReadSecret the same into live.
+	Secret, ReadSecret []kv
+
 	// HealthField is the CUE path into live of the field health reads.
 	HealthField     string
 	Healthy, Failed string
@@ -165,7 +169,11 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 		}
 		d.Parameters = append(d.Parameters, f)
 	}
-	taken := map[string]bool{"credentials": true, "baseURL": cfg.Auth.Scheme != ""}
+	sensitive, err := sensitiveFields(res, createOp, readOp)
+	if err != nil {
+		return nil, err
+	}
+	taken := map[string]bool{"credentials": true, "baseURL": cfg.Auth.Scheme != "", "secretName": len(sensitive) > 0}
 	for _, p := range create.params() {
 		taken[p] = true
 	}
@@ -225,13 +233,39 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 		}
 		d.ID = append(d.ID, kv{label(k), expr})
 	}
+	for _, k := range sortedKeys(res.ID) {
+		if sensitive[res.ID[k]] {
+			return nil, fmt.Errorf("id %s names %s, which is sensitive: it would be kept in the record", k, res.ID[k])
+		}
+	}
 	for _, k := range sortedKeys(res.Outputs) {
+		if sensitive[res.Outputs[k]] {
+			return nil, fmt.Errorf("output %s names %s, which is sensitive: it goes to the Secret, and secretName is the output naming it", k, res.Outputs[k])
+		}
+		if k == "secretName" && len(sensitive) > 0 {
+			return nil, fmt.Errorf("output secretName is taken: it names the Secret the sensitive fields go to")
+		}
 		expr, err := responsePath(readResponse, res.Outputs[k])
 		if err != nil {
 			return nil, fmt.Errorf("output %s: %w", k, err)
 		}
 		d.Out = append(d.Out, kv{label(k), expr})
 		d.ReadOut = append(d.ReadOut, kv{label(k), "live" + strings.TrimPrefix(expr, "state")})
+	}
+
+	keys := map[string]string{}
+	for _, path := range sortedKeys(sensitive) {
+		key := path[strings.LastIndex(path, ".")+1:]
+		if other, ok := keys[key]; ok {
+			return nil, fmt.Errorf("sensitive %s and %s would share the Secret key %s", other, path, key)
+		}
+		keys[key] = path
+		ref := "state"
+		for _, part := range strings.Split(path, ".") {
+			ref += "." + label(part)
+		}
+		d.Secret = append(d.Secret, kv{key, ref})
+		d.ReadSecret = append(d.ReadSecret, kv{key, "live" + strings.TrimPrefix(ref, "state")})
 	}
 
 	if h := res.Health; h != nil {
@@ -258,6 +292,37 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 	}
 	d.Source = fmt.Sprintf("%s %s (%s)", doc.Info.Title, doc.Info.Version, strings.Join(opIDs, ", "))
 	return d, nil
+}
+
+// sensitiveFields are the response paths whose values go to a Secret: those
+// the config lists, which must be in the create or read response, and the
+// top-level fields either marks format: password.
+func sensitiveFields(res Resource, createOp, readOp *openapi3.Operation) (map[string]bool, error) {
+	out := map[string]bool{}
+	schemas := []*openapi3.Schema{responseSchema(createOp), responseSchema(readOp)}
+	for _, s := range schemas {
+		if s == nil {
+			continue
+		}
+		for name, prop := range s.Properties {
+			if prop != nil && prop.Value != nil && prop.Value.Format == "password" {
+				out[name] = true
+			}
+		}
+	}
+	for _, path := range res.Sensitive {
+		found := false
+		for _, s := range schemas {
+			if _, err := responsePath(s, path); err == nil && s != nil {
+				found = true
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("sensitive %s is in neither the create nor the read response", path)
+		}
+		out[path] = true
+	}
+	return out, nil
 }
 
 // call writes a call of the package's function for an operation, its path
@@ -387,6 +452,9 @@ var definitionTemplate = template.Must(template.New("definition").Funcs(template
 		return b.String()
 	},
 }).Parse(`import (
+{{- if .Secret}}
+	"strings"
+{{- end}}
 	"vela/composition"
 {{- if not .Scheme}}
 	"vela/config"
@@ -441,7 +509,19 @@ template: {
 		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL
 		credentials: string
 {{- end}}
+{{- if .Secret}}
+		// +usage=Name of the Secret the sensitive fields ({{range $i, $s := .Secret}}{{if $i}}, {{end}}{{$s.Key}}{{end}}) are written to; <app>-<component> by default
+		secretName?: string
+{{- end}}
 {{range .Parameters}}{{write .}}{{end}}	}
+{{- if .Secret}}
+
+	// Sensitive fields go to this Secret, never to outputs or the record.
+	_secretName: [
+		if parameter.secretName != _|_ {parameter.secretName},
+		strings.Replace("\(context.appName)-\(context.path)", "/", "-", -1),
+	][0]
+{{- end}}
 {{if .Scheme}}
 	// The http provider applies the Config's credentials, so they never enter CUE.
 	_client: {{.Pkg}}.#Client & {
@@ -494,7 +574,16 @@ template: {
 {{end}}		}
 		outputs: {
 {{range .Out}}			if {{.Value}} != _|_ { {{.Key}}: {{.Value}} }
+{{end}}{{if .Secret}}			secretName: _secretName
 {{end}}		}
+{{- if .Secret}}
+		secret: {
+			name: _secretName
+			data: {
+{{range .Secret}}				if {{.Value}} != _|_ { {{quote .Key}}: "\({{.Value}})" }
+{{end}}			}
+		}
+{{- end}}
 	}
 
 	#read: composition.#Observe & {
@@ -510,7 +599,16 @@ template: {
 {{- end}}
 		outputs: {
 {{range .ReadOut}}			if {{.Value}} != _|_ { {{.Key}}: {{.Value}} }
+{{end}}{{if .Secret}}			secretName: _secretName
 {{end}}		}
+{{- if .Secret}}
+		secret: {
+			name: _secretName
+			data: {
+{{range .ReadSecret}}				if {{.Value}} != _|_ { {{quote .Key}}: "\({{.Value}})" }
+{{end}}			}
+		}
+{{- end}}
 	}
 
 	#delete: composition.#Remove & {

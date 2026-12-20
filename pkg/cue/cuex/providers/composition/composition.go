@@ -119,7 +119,21 @@ type RecordVars struct {
 	// asked it to be.
 	At      string         `json:"at,omitempty"`
 	Desired map[string]any `json:"desired,omitempty"`
+	// Secret is written before the record is kept.
+	Secret *SecretVars `json:"secret,omitempty"`
 }
+
+// SecretVars are #WriteSecret's parameters: a Secret's name and values.
+type SecretVars struct {
+	Name string            `json:"name"`
+	Data map[string]string `json:"data"`
+}
+
+// WriteSecretParams is #WriteSecret's input.
+type WriteSecretParams providers.Params[SecretVars]
+
+// WriteSecretReturns is #WriteSecret's output, which carries nothing.
+type WriteSecretReturns providers.Returns[struct{}]
 
 // RecordParams is #Record's input.
 type RecordParams providers.Params[RecordVars]
@@ -194,6 +208,9 @@ type Engine interface {
 	// Claim says whether this placement may change an object another
 	// placement of the same part may also hold.
 	Claim(context.Context, *ClaimParams) (*ClaimReturns, error)
+	// WriteSecret writes a Secret beside the placement and marks its values
+	// sensitive.
+	WriteSecret(context.Context, *WriteSecretParams) (*WriteSecretReturns, error)
 }
 
 var errNoEngine = errors.New("runs only inside the composition engine")
@@ -213,6 +230,12 @@ func (noEngine) Wait(context.Context, *WaitParams) (*WaitReturns, error) {
 
 func (noEngine) Record(context.Context, *RecordParams) (*RecordReturns, error) {
 	return &RecordReturns{}, nil
+}
+
+// WriteSecret writes nothing: with nothing running the composition, there is
+// no placement to write to.
+func (noEngine) WriteSecret(context.Context, *WriteSecretParams) (*WriteSecretReturns, error) {
+	return &WriteSecretReturns{}, nil
 }
 
 // Claim lets every change through: with nothing running the composition,
@@ -245,6 +268,9 @@ func newPackage(engine func(context.Context) Engine) cuexruntime.Package {
 		}),
 		"claim": cuexruntime.GenericProviderFn[ClaimParams, ClaimReturns](func(ctx context.Context, in *ClaimParams) (*ClaimReturns, error) {
 			return engine(ctx).Claim(ctx, in)
+		}),
+		"write-secret": cuexruntime.GenericProviderFn[WriteSecretParams, WriteSecretReturns](func(ctx context.Context, in *WriteSecretParams) (*WriteSecretReturns, error) {
+			return engine(ctx).WriteSecret(ctx, in)
 		}),
 		"component": cuexruntime.GenericProviderFn[ComponentParams, ComponentReturns](func(ctx context.Context, in *ComponentParams) (*ComponentReturns, error) {
 			return engine(ctx).Component(ctx, in)

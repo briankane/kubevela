@@ -125,7 +125,8 @@ func (f *fakeDBaaS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		u := map[string]any{"name": body["name"], "database": parts[1]}
 		f.users[parts[1]+"/"+fmt.Sprint(body["name"])] = u
-		reply(http.StatusCreated, u)
+		// The password is in the create's answer and never again.
+		reply(http.StatusCreated, map[string]any{"name": u["name"], "database": u["database"], "password": userPassword})
 	case len(parts) == 4:
 		key := parts[1] + "/" + parts[3]
 		u, ok := f.users[key]
@@ -225,6 +226,13 @@ func TestHealthGatesDependents(t *testing.T) {
 		"GET /databases/db-1/users/app", "POST /databases/db-1/users", "GET /databases/db-1/users/app",
 	}, api.takeCalls())
 	require.Equal(t, map[string]any{"host": "db-1.db.example.com"}, r.Outputs)
+	// The password went to a Secret named for the part, and nowhere the
+	// tracker keeps.
+	require.Equal(t, map[string]string{"password": userPassword}, h.secrets.data["team-a/app-app-user"])
+	stored, err := json.Marshal(h.store.List())
+	require.NoError(t, err)
+	require.NotContains(t, string(stored), userPassword)
+	require.Contains(t, string(h.entry("app/user").Outputs.Raw), `"secretName":"app-app-user"`)
 
 	// Healthy: no calls until a read is due. The user reads on the default
 	// five minutes, the database on its configured ten.
@@ -239,7 +247,10 @@ func TestHealthGatesDependents(t *testing.T) {
 
 	require.Empty(t, h.delete("app").Held)
 	require.Equal(t, []string{"DELETE /databases/db-1/users/app", "DELETE /databases/db-1"}, api.takeCalls())
+	require.Empty(t, h.secrets.data, "the Secret goes with the user")
 }
+
+const userPassword = "pw-5Xq9-app"
 
 func TestFailedHealthStopsTheWait(t *testing.T) {
 	api := newFakeDBaaS()
@@ -320,4 +331,33 @@ func TestSourceRefusesContextTheRulesDoNot(t *testing.T) {
 	cfg.Sources["dbaas-database-info"] = src
 	_, err = Generate(doc, cfg)
 	require.ErrorContains(t, err, "records")
+}
+
+func TestSensitiveFieldsStayOutOfOutputsAndRecords(t *testing.T) {
+	doc, err := LoadSpec("testdata/dbaas/spec.yaml")
+	require.NoError(t, err)
+	cases := map[string]struct {
+		change func(r *Resource)
+		err    string
+	}{
+		"an output naming one": {func(r *Resource) { r.Outputs["pw"] = "password" },
+			"output pw names password, which is sensitive"},
+		"the id naming one": {func(r *Resource) { r.ID["pw"] = "password" },
+			"id pw names password, which is sensitive"},
+		"one in neither response": {func(r *Resource) { r.Sensitive = []string{"token"} },
+			"sensitive token is in neither the create nor the read response"},
+		"an output called secretName": {func(r *Resource) { r.Outputs["secretName"] = "name" },
+			"output secretName is taken"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := LoadConfig("testdata/dbaas/config.yaml")
+			require.NoError(t, err)
+			r := cfg.Resources["dbaas-user"]
+			tc.change(&r)
+			cfg.Resources["dbaas-user"] = r
+			_, err = Generate(doc, cfg)
+			require.ErrorContains(t, err, tc.err)
+		})
+	}
 }

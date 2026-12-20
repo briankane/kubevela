@@ -1,4 +1,5 @@
 import (
+	"strings"
 	"vela/composition"
 	"vela/config"
 	v1 "dbaas/v1"
@@ -35,9 +36,17 @@ template: {
 	parameter: {
 		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL
 		credentials: string
+		// +usage=Name of the Secret the sensitive fields (password) are written to; <app>-<component> by default
+		secretName?: string
 		id:          string
 		name:        string
 	}
+
+	// Sensitive fields go to this Secret, never to outputs or the record.
+	_secretName: [
+		if parameter.secretName != _|_ {parameter.secretName},
+		strings.Replace("\(context.appName)-\(context.path)", "/", "-", -1),
+	][0]
 
 	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
 	_client: v1.#Client & {
@@ -78,6 +87,15 @@ template: {
 		}
 		outputs: {
 			if state.name != _|_ {name: state.name}
+			secretName: _secretName
+		}
+		secret: {
+			name: _secretName
+			data: {
+				if state.password != _|_ {
+					password: "\(state.password)"
+				}
+			}
 		}
 	}
 
@@ -88,6 +106,15 @@ template: {
 		live: _
 		outputs: {
 			if live.name != _|_ {name: live.name}
+			secretName: _secretName
+		}
+		secret: {
+			name: _secretName
+			data: {
+				if live.password != _|_ {
+					password: "\(live.password)"
+				}
+			}
 		}
 	}
 

@@ -149,6 +149,12 @@ type Engine struct {
 	Recheck time.Duration
 	// Drift is how drift #read finds is treated.
 	Drift DriftPolicy
+	// Secrets writes what #WriteSecret is given; nil refuses it.
+	Secrets Secrets
+
+	// secret is the values written to Secrets, which nothing else this
+	// engine records or returns may hold.
+	secret *sensitive
 }
 
 // DriftPolicy is how drift is treated: corrected unless Mode is
@@ -270,6 +276,7 @@ func (e *Engine) recheck() time.Duration {
 // due, and health from the status rules. A Store failure is returned; what
 // the composition reports goes in the Result.
 func (e *Engine) Reconcile(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*Result, error) {
+	e.sensitiveValues()
 	n, err := e.reconcile(ctx, name, typ, properties, nil, p)
 	if err != nil {
 		return nil, err
@@ -386,6 +393,11 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 					entry.Settled, base = false, out.Errs[0]
 					break
 				}
+			}
+			if field := e.secret.find(outputs); field != "" {
+				out.Errs = []string{refuseSensitive("outputs", field).Error()}
+				entry.Settled, base = false, out.Errs[0]
+				break
 			}
 			kept, held, err := e.removeUnasked(ctx, entry, r.children)
 			if err != nil {
@@ -533,6 +545,9 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 		}
 		var outputs map[string]any
 		if o := v.LookupPath(pathOf("outputs")); o.Exists() && o.Decode(&outputs) == nil && len(outputs) > 0 {
+			if field := e.secret.find(outputs); field != "" {
+				return false, false, "#read: " + refuseSensitive("outputs", field).Error(), e.recheck(), nil
+			}
 			entry.Outputs = rawOf(outputs)
 		}
 		entry.Observed = rawOf(observed)
@@ -600,6 +615,10 @@ func (e *Engine) correctDrift(entry *v1beta1.CompositionEntry, observed map[stri
 func (e *Engine) reconcilePlain(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, hash string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
 	if e.Plain == nil {
 		msg := fmt.Sprintf("%s is not a composition, and plain components cannot run here", entry.Type)
+		return &nodeResult{Errs: []string{msg}, Message: msg, Next: e.recheck()}, nil
+	}
+	if field := e.secret.find(properties); field != "" {
+		msg := refuseSensitive(entry.Path+" properties", field).Error()
 		return &nodeResult{Errs: []string{msg}, Message: msg, Next: e.recheck()}, nil
 	}
 	c := PlainComponent{Path: entry.Path, Name: lastSegment(entry.Path), Type: entry.Type, Properties: properties, Outputs: outputs, Placement: p, Definition: def}

@@ -208,6 +208,13 @@ type CompositionEntry struct {
 	// DriftHold is set while corrections are stopped: the drift policy's
 	// maxCorrections were reached within its window.
 	DriftHold *CompositionDriftHold `json:"driftHold,omitempty"`
+	// Secrets are the Secrets #WriteSecret wrote for the run, in its
+	// namespace and cluster; they are deleted with it.
+	Secrets []string `json:"secrets,omitempty"`
+	// CreateKey is the idempotency key of a create not yet recorded, kept
+	// before #apply runs so a create repeated after a crash sends the same
+	// key; it is cleared once the run records what it made.
+	CreateKey string `json:"createKey,omitempty"`
 }
 
 // CompositionDriftHold stops correcting a run another writer keeps changing:

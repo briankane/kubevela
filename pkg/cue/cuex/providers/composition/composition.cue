@@ -32,7 +32,30 @@ package composition
 		// different desired values conflict.
 		at?: string
 		desired?: {...}
+		// secret is written before the record is kept, and its values
+		// may then appear in no record, output or dispatched object.
+		secret?: #SecretData
 	}
+	$returns?: {...}
+}
+
+// #SecretData is a Secret's name and its string values.
+#SecretData: {
+	name: string
+	data: [string]: string
+}
+
+// #WriteSecret writes values the composition must keep but never record,
+// such as a password an API returns once, to a Secret in the placement's
+// namespace and cluster. The Secret is written straight to the cluster,
+// never through the ResourceTracker, and deleted with the part. Every value
+// written is sensitive from then on: a record, output or dispatched object
+// holding one is refused.
+#WriteSecret: {
+	#do:       "write-secret"
+	#provider: "composition"
+
+	$params: #SecretData
 	$returns?: {...}
 }
 
@@ -75,6 +98,9 @@ package composition
 	hasUpdate: *true | bool
 	id: {...}
 	outputs: {...}
+	// secret names the Secret the object's sensitive fields are written
+	// to, in terms of state; empty data writes nothing.
+	secret?: #SecretData
 
 	current: {if known {#get}}
 	_status: [if known {current.status}, 404][0]
@@ -98,7 +124,11 @@ package composition
 	updated: {if _changed {#update}}
 	_updatedOK: [if _changed {updated.status < 300}, true][0]
 	state: [if _changed if _updatedOK {updated.response}, live][0]
-	record: {if ok if _updatedOK if claimed {#Record & {$params: {"kind": kind, "id": id, fields: outputs, at: _at, "desired": desired}}}}
+	_secret: [if secret != _|_ if len(secret.data) > 0 {secret}, null][0]
+	record: {if ok if _updatedOK if claimed {#Record & {$params: {
+		"kind": kind, "id": id, fields: outputs, at: _at, "desired": desired
+		if _secret != null {"secret": _secret}
+	}}}}
 	errs: [
 		if _status != 200 && _status != 404 {"\(current.$params.method) \(current.$params.url) returned \(_status)"},
 		if _status == 404 if !ok {"\(created.$params.method) \(created.$params.url) returned \(created.status): \(created.$returns.body)"},
@@ -122,12 +152,16 @@ package composition
 	interval?: string
 	keep: {...}
 	outputs: {...}
+	// secret, in terms of live, keeps the Secret #apply wrote current
+	// when the read returns its fields; empty data writes nothing.
+	secret?: #SecretData
 
 	current: {if known {#get}}
 	exists: [if known {current.status == 200}, false][0]
 	live: [if exists {current.response}, {...}][0]
 	diff: {if exists {#Diff & {$params: {"desired": desired, "live": live}}}}
 	drift: [if exists {diff.$returns.fields}, []][0]
+	wrote: {if exists if secret != _|_ if len(secret.data) > 0 {#WriteSecret & {$params: secret}}}
 }
 
 // #Remove deletes one object, only when it was recorded: something found by

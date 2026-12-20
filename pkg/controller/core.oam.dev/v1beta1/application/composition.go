@@ -93,6 +93,7 @@ func (h *AppHandler) compositions() *compositionRuns {
 				Store:        h.resourceKeeper.Compositions(),
 				App:          composition.App{Name: h.app.Name, Namespace: h.app.Namespace},
 				ReadInterval: common2.CompositionReadInterval,
+				Secrets:      compositionSecrets{cli: h.Client},
 			},
 		}
 	}
