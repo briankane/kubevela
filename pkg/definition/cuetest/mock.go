@@ -43,6 +43,11 @@ import (
 type Mock struct {
 	Params  cue.Value
 	Returns cue.Value
+	// Times, when set, is how many calls the mock answers in a run; the
+	// calls after them go to the mocks that follow.
+	Times int
+	// id tells the mock apart when a run counts its answers.
+	id *int
 }
 
 // Mocks holds a case's mocks by import path, then by definition, such as
@@ -65,6 +70,10 @@ type Call struct {
 type recorder struct {
 	mu    sync.Mutex
 	calls []Call
+	// answered counts the calls each mock with Times has answered.
+	answered map[*int]int
+	// refused are the calls no mock answered that may not run for real.
+	refused []string
 	// observe, when set, is told of each call run for real, before it runs,
 	// and the function it returns after.
 	observe func(call cue.Value) (after func())
@@ -78,6 +87,24 @@ func (r *recorder) add(c Call) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, c)
+}
+
+// answer reports whether m may answer one more call, counting it if so. A
+// mock without Times answers every call; a nil recorder counts nothing.
+func (r *recorder) answer(m Mock) bool {
+	if m.Times == 0 || r == nil {
+		return true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.answered == nil {
+		r.answered = map[*int]int{}
+	}
+	if r.answered[m.id] >= m.Times {
+		return false
+	}
+	r.answered[m.id]++
+	return true
 }
 
 // provider is a package whose functions tests mock, with the #do each of its
@@ -450,10 +477,22 @@ func (f mockFn) Call(ctx context.Context, value cue.Value) (cue.Value, error) {
 		}
 		f.rec.add(call)
 	}
+	if heldBack(ctx, f.path, params) {
+		out, err := f.real.Call(ctx, value)
+		var returns any
+		if r := out.LookupPath(returnsPath); err == nil && r.Exists() {
+			_ = r.Decode(&returns)
+		}
+		record(returns)
+		return out, err
+	}
 	for _, v := range owners {
 		for _, m := range v.mocks {
 			// The call's parameters are carried into the mock's runtime as data.
 			if m.Params.Exists() && len(Match(m.Params, m.Params.Context().Encode(params))) > 0 {
+				continue
+			}
+			if !f.rec.answer(m) {
 				continue
 			}
 			if !m.Returns.Exists() {
@@ -478,6 +517,11 @@ func (f mockFn) Call(ctx context.Context, value cue.Value) (cue.Value, error) {
 	}
 	shown, _ := json.Marshal(params)
 	if err := f.unmatched(f.path, owners[0].def, f.do, shown); err != nil {
+		if f.rec != nil {
+			f.rec.mu.Lock()
+			f.rec.refused = append(f.rec.refused, err.Error())
+			f.rec.mu.Unlock()
+		}
 		return value, err
 	}
 	var after func()
@@ -575,8 +619,14 @@ func parseMocksFor(v cue.Value, set *providerSet) (Mocks, error) {
 			} else {
 				entries = []cue.Value{defs.Value()}
 			}
-			for _, e := range entries {
-				out[path][def] = append(out[path][def], Mock{Params: e.LookupPath(paramsPath), Returns: e.LookupPath(returnsPath)})
+			for i, e := range entries {
+				m := Mock{Params: e.LookupPath(paramsPath), Returns: e.LookupPath(returnsPath), id: new(int)}
+				if t := e.LookupPath(cue.ParsePath("times")); t.Exists() {
+					if err := t.Decode(&m.Times); err != nil || m.Times < 1 {
+						return nil, fmt.Errorf("mocks.%q.%q[%d].times: a count of 1 or more", path, def, i)
+					}
+				}
+				out[path][def] = append(out[path][def], m)
 			}
 		}
 	}

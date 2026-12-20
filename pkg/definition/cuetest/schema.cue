@@ -23,7 +23,7 @@
 // it (or inside a struct it is built from), or at the top of the file for all
 // its cases. Every case is also labelled with its kind (component, trait,
 // policy, application-policy, addon, crate, workflow-step, source) and what it does
-// (render, status, exec), and with upgrade when marked @upgrade.
+// (render, status, exec, run), and with upgrade when marked @upgrade.
 // @pending(reason), in the same places, parks a case: it loads but does not
 // run.
 //
@@ -405,6 +405,103 @@ package test
 	}
 }
 
+// #CompositionRun runs a composition definition through the composition
+// engine, step by step, as reconciles of one component would: what a step
+// records, writes to Secrets and leaves settled is what the next starts
+// from. Every call that reaches outside is answered by the step's mocks,
+// usually vela/http matched on method and url, and vela/config's
+// #ReadConfig; an unanswered one fails the step. Nothing needs a cluster.
+//
+//	"creates, then finds drift": test.#CompositionRun & {
+//		definition: "dbaas-database"
+//		packages: ["package-dbaas-v1.yaml"]
+//		parameter: {name: "orders", size: "small"}
+//		steps: [{
+//			mocks: "vela/http": "#Do": [
+//				{$params: method: "GET", $returns: statusCode: 404},
+//				{$params: method: "POST", $returns: {statusCode: 201, body: "{\"id\":\"d1\"}"}},
+//			]
+//			expect: {settled: true, records: [{kind: "database", id: id: "d1"}]}
+//		}, {
+//			command: "plan"
+//			after:   "10m"
+//			mocks: "vela/http": "#Do": {$returns: {statusCode: 200, body: "{\"id\":\"d1\",\"size\":\"large\"}"}}
+//			expect: plan: changes: [{action: "update", fields: ["size"]}]
+//		}]
+//	}
+#CompositionRun: {
+	_#case
+	$test: "composition-run"
+	// packages are the CueX Package files the definitions import, such as the
+	// package-<path>.yaml vela def gen-openapi writes, relative to the test file.
+	packages?: [...string]
+	// definitions are the other definitions the composition's parts name,
+	// composition or plain, relative to the test file. A plain part is not
+	// rendered: it reads as applied and healthy, and its properties are in
+	// the step's parts.
+	definitions?: [...string]
+	// drift is the component's drift policy, as an app-drift policy sets it.
+	drift?: {
+		mode?:           "correct" | "report" | "observe"
+		deletion?:       "delete" | "orphan"
+		ignore?:         [...string]
+		maxCorrections?: int
+		window?:         string
+	}
+	steps: [_#compositionStep, ..._#compositionStep]
+}
+
+_#compositionStep: {
+	// command is what the step does: apply reconciles, plan reports what a
+	// reconcile would change and changes nothing, delete removes the
+	// component as deleting it from the Application would.
+	command: *"apply" | "plan" | "delete"
+	// parameter replaces the component's properties from this step on.
+	parameter?: {...}
+	// after is how long has passed since the step before, as a duration, so
+	// a read or a recheck falls due: "10m".
+	after?: string
+	// mocks answer this step's calls, as a case's mocks do.
+	mocks?: [string]: [string]: _
+	expect: {
+		// settled, healthy, failed and message are the component's, as the
+		// Application's status would show them.
+		settled?: bool
+		healthy?: bool
+		failed?:  bool
+		message?: _
+		outputs?: {...}
+		// errors are what the run raised: the templates' errs and the
+		// engine's refusals.
+		errors?: [...string]
+		// records are what the component's own part has recorded, each
+		// {kind, id, fields}.
+		records?: [...{...}]
+		// drift is the fields its last #read found drifted.
+		drift?: [...string]
+		// parts are every part by path, the component's own included:
+		// {settled, healthy, message, records, drift, outputs}, and for a
+		// plain part, {type, properties}.
+		parts?: [string]: {...}
+		// secrets are the Secrets written so far that still exist, by name,
+		// each its data.
+		secrets?: [string]: [string]: string
+		// plan is a plan step's {changes: [{path, type, action, fields,
+		// calls: [{method, url}]}], waiting, hash}.
+		plan?: {...}
+		// deleted is whether a delete step finished; held are the parts
+		// whose #delete failed, by path, each its errors; orphaned are the
+		// parts left behind, by path, each its message.
+		deleted?: bool
+		held?: [string]: [...string]
+		orphaned?: [string]: string
+		// calls holds this step's provider calls, by import path then
+		// definition.
+		calls?: [string]: [string]: _
+		error?: _
+	}
+}
+
 // _#trait attaches a trait to the component under test. Traits are
 // evaluated in order, each patching the workload the one before it left.
 _#trait: {
@@ -432,8 +529,10 @@ _#case: {
 	parameter?: {...}
 	// mocks answer the calls templates make to side-effecting providers, by
 	// import path then definition, e.g. "vela/kube": "#Get". Each is one mock
-	// or a list, tried in order: {$params?, $returns?}. A mock without $params
-	// answers every call; with it, calls whose $params include those fields.
+	// or a list, tried in order: {$params?, $returns?, times?}. A mock without
+	// $params answers every call; with it, calls whose $params include those
+	// fields. With times it answers that many, then gives way to the next, so
+	// a list can answer the same call differently in turn.
 	// A legacy vela/op function takes its parameters and gives its results
 	// beside them, so its mock matches and fills those fields. What an
 	// unmatched call does depends on the test: a render fails it rather than
