@@ -40,6 +40,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/cue/condition"
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -64,6 +65,13 @@ type Document struct {
 	// Install is a component definition whose parameters are the crate's
 	// install parameters and whose outputs are the objects built from them.
 	Install json.RawMessage `json:"install,omitempty"`
+	// Parameter is the crate's parameter schema as _crate.cue writes it, for
+	// a crate with no install component; one with one takes its params.
+	Parameter string `json:"parameter,omitempty"`
+	// Condition decides whether the crate installs: a CUE file as
+	// _crate.cue writes it, whose enabled field reads the crate's parameter,
+	// the installer's context and read-only vela/kube.
+	Condition string `json:"condition,omitempty"`
 	// Auxiliary are crate-wide objects.
 	Auxiliary []map[string]interface{} `json:"auxiliary,omitempty"`
 	Lines     []LineDocument           `json:"lines"`
@@ -76,9 +84,11 @@ type LineDocument struct {
 	Enabled *bool `json:"enabled,omitempty"`
 	// Placement is where the line's objects install by default.
 	Placement string `json:"placement,omitempty"`
-	// When is a source definition whose output is {enabled: bool}: the line
-	// installs while it holds, read live through the crate's Application.
-	When        json.RawMessage          `json:"when,omitempty"`
+	// Condition decides whether the line installs: a CUE file as
+	// _version.cue writes it, whose enabled field reads the crate's
+	// parameter, the installer's context and read-only vela/kube. One that
+	// reads the cluster is read again live once the line installs.
+	Condition   string                   `json:"condition,omitempty"`
 	Packages    []PackageDocument        `json:"packages,omitempty"`
 	Definitions []json.RawMessage        `json:"definitions,omitempty"`
 	Resources   []map[string]interface{} `json:"resources,omitempty"`
@@ -158,12 +168,14 @@ type cueDocument struct {
 	Description string                   `json:"description,omitempty"`
 	Placement   string                   `json:"placement,omitempty"`
 	Install     string                   `json:"install,omitempty"`
+	Parameter   string                   `json:"parameter,omitempty"`
+	Condition   string                   `json:"condition,omitempty"`
 	Auxiliary   []map[string]interface{} `json:"auxiliary,omitempty"`
 	Lines       []struct {
 		APIVersion string `json:"apiVersion"`
 		Enabled    *bool  `json:"enabled,omitempty"`
 		Placement  string `json:"placement,omitempty"`
-		When       string `json:"when,omitempty"`
+		Condition  string `json:"condition,omitempty"`
 		Packages   []struct {
 			Name  string   `json:"name"`
 			Files []string `json:"files"`
@@ -205,16 +217,28 @@ func CUEDocument(fsys fs.FS) ([]byte, error) {
 		}
 		return json.Marshal(string(bs))
 	}
-	doc := Document{Crate: in.Crate, Version: in.Version, Description: in.Description, Placement: in.Placement, Auxiliary: in.Auxiliary}
+	doc := Document{Crate: in.Crate, Version: in.Version, Description: in.Description, Placement: in.Placement, Parameter: in.Parameter, Auxiliary: in.Auxiliary}
 	if in.Install != "" {
 		if doc.Install, err = file(in.Install); err != nil {
 			return nil, err
 		}
 	}
+	text := func(path string) (string, error) {
+		bs, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", CUEFileName, err)
+		}
+		return string(bs), nil
+	}
+	if in.Condition != "" {
+		if doc.Condition, err = text(in.Condition); err != nil {
+			return nil, err
+		}
+	}
 	for _, l := range in.Lines {
 		line := LineDocument{APIVersion: l.APIVersion, Enabled: l.Enabled, Placement: l.Placement, Resources: l.Resources}
-		if l.When != "" {
-			if line.When, err = file(l.When); err != nil {
+		if l.Condition != "" {
+			if line.Condition, err = text(l.Condition); err != nil {
 				return nil, err
 			}
 		}
@@ -340,6 +364,21 @@ func ReadDocument(data []byte) (*Crate, error) {
 		}
 		out.Bootstrap = append(out.Bootstrap, obj)
 	}
+	if doc.Parameter != "" {
+		if out.InstallMember != nil {
+			return nil, fmt.Errorf("%s: parameter: the install component's params are the crate's parameters; declare them there", DocumentFileName)
+		}
+		var err error
+		if out.Parameters, err = compileParameterSchema(DocumentFileName, doc.Parameter); err != nil {
+			return nil, err
+		}
+	}
+	if doc.Condition != "" {
+		var err error
+		if out.Condition, err = condition.ParseFile(DocumentFileName+": condition", doc.Condition, "enabled", conditionScope(out.Parameters)); err != nil {
+			return nil, err
+		}
+	}
 
 	for _, l := range doc.Lines {
 		where := fmt.Sprintf("%s: line %s", DocumentFileName, l.APIVersion)
@@ -383,17 +422,11 @@ func ReadDocument(data []byte) (*Crate, error) {
 			return nil, fmt.Errorf("%s: has no definitions", where)
 		}
 
-		if len(l.When) > 0 {
-			obj, kind, err := definitionMember(l.When, ConditionSourceName(doc.Crate, l.APIVersion), compile)
-			if err != nil {
-				return nil, fmt.Errorf("%s: when: %w", where, err)
+		if l.Condition != "" {
+			var err error
+			if line.Condition, err = condition.ParseFile(where, l.Condition, "enabled", conditionScope(out.Parameters)); err != nil {
+				return nil, err
 			}
-			if kind != "source" {
-				return nil, fmt.Errorf("%s: when: is a %s, not a source", where, kind)
-			}
-			setName(obj, ConditionSourceName(doc.Crate, l.APIVersion))
-			line.ConditionSource = ConditionSourceName(doc.Crate, l.APIVersion)
-			out.Bootstrap = append(out.Bootstrap, obj)
 		}
 		out.Lines[l.APIVersion] = line
 	}

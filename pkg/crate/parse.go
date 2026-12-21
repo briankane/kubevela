@@ -855,17 +855,32 @@ func readEnabled(fsys fs.FS, p string, scope condition.Scope) (bool, *condition.
 // readParameterSchema compiles _crate.cue's parameter field, nil when the
 // crate declares none.
 func readParameterSchema(fsys fs.FS, p string) (*cue.Value, error) {
+	src, err := parameterSource(fsys, p)
+	if err != nil || src == "" {
+		return nil, err
+	}
+	return compileParameterSchema(p, src)
+}
+
+// parameterSource is the CUE of the control file's parameter field, empty
+// when it declares none.
+func parameterSource(fsys fs.FS, p string) (string, error) {
 	expr, err := topLevelField(fsys, p, "parameter")
 	if err != nil || expr == nil {
-		return nil, err
+		return "", err
 	}
 	src, err := format.Node(expr)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", p, err)
+		return "", fmt.Errorf("%s: %w", p, err)
 	}
-	val := cuecontext.New().CompileBytes(src)
+	return string(src), nil
+}
+
+// compileParameterSchema compiles a parameter schema written at where.
+func compileParameterSchema(where, src string) (*cue.Value, error) {
+	val := cuecontext.New().CompileString(src)
 	if err := val.Err(); err != nil {
-		return nil, fmt.Errorf("%s: parameter: %w", p, err)
+		return nil, fmt.Errorf("%s: parameter: %w", where, err)
 	}
 	return &val, nil
 }

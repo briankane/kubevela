@@ -108,11 +108,16 @@ func buildCrateApplication(namespace string, props crateComponentProperties) (*v
 }
 
 // buildLocalCrateApplication builds the one-component Application that
-// installs a crate rendered from a directory, holding its owned Application.
+// installs a crate rendered from a directory, holding the members its owned
+// Application renders with (bootstrap), then the owned Application itself.
 // It has the name and component name a registry deploy gives the crate, so
 // a registry deploy later updates this Application in place, and the reverse.
-func buildLocalCrateApplication(crateName, namespace string, owned map[string]interface{}) (*v1beta1.Application, error) {
-	raw, err := json.Marshal(map[string]interface{}{"objects": []interface{}{owned}})
+func buildLocalCrateApplication(crateName, namespace string, owned map[string]interface{}, bootstrap ...map[string]interface{}) (*v1beta1.Application, error) {
+	objects := make([]interface{}, 0, len(bootstrap)+1)
+	for _, b := range bootstrap {
+		objects = append(objects, b)
+	}
+	raw, err := json.Marshal(map[string]interface{}{"objects": append(objects, owned)})
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode the crate Application: %w", err)
 	}
@@ -422,12 +427,12 @@ func (o *crateDeployOptions) localApplication(ctx context.Context, cli client.Cl
 		return nil, err
 	}
 	in := pkgcrate.Install{Parameters: params, Lines: o.lineSelection(), Namespace: o.namespace, Cluster: cluster}
-	owned, err := cratesvc.RenderInstall(ctx, parsed, installed, in, place, func() pkgcrate.Facts { return facts })
+	owned, bootstrap, err := cratesvc.RenderInstall(ctx, parsed, installed, in, place, func() pkgcrate.Facts { return facts })
 	if err != nil {
 		return nil, err
 	}
 	o.crate = parsed.Name
-	return buildLocalCrateApplication(parsed.Name, o.namespace, owned)
+	return buildLocalCrateApplication(parsed.Name, o.namespace, owned, bootstrap...)
 }
 
 // parameters parses --set, nil when it is not given.

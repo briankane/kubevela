@@ -15,6 +15,10 @@ type Crate struct {
 	Description string
 	// Placement is where the crate's objects install by default, hub or runtime.
 	Placement string
+	// Parameter is the crate's parameter schema as _crate.cue writes it, for a crate with no install component; one with one declares its parameters as the component's params.
+	Parameter string
+	// Condition decides whether the crate installs: CUE as _crate.cue writes it, whose enabled field reads parameter, context and read-only vela/kube.
+	Condition string
 
 	install   json.RawMessage
 	auxiliary []any
@@ -76,6 +80,12 @@ func (c Crate) Document() (Obj, error) {
 	if c.install != nil {
 		doc = append(doc, KV{"install", c.install})
 	}
+	if c.Parameter != "" {
+		doc = append(doc, KV{"parameter", c.Parameter})
+	}
+	if c.Condition != "" {
+		doc = append(doc, KV{"condition", c.Condition})
+	}
 	if len(c.auxiliary) > 0 {
 		doc = append(doc, KV{"auxiliary", c.auxiliary})
 	}
@@ -101,7 +111,7 @@ type Line struct {
 	apiVersion  string
 	placement   string
 	enabled     *bool
-	when        json.RawMessage
+	condition   string
 	packages    []cratePackage
 	definitions []json.RawMessage
 	resources   []any
@@ -125,13 +135,9 @@ func (l *Line) Enabled(on bool) *Line {
 	return l
 }
 
-// EnabledWhen installs the line while a source's output holds enabled: true, read live; once it stops holding, an installed line stays, deprecated.
-func (l *Line) EnabledWhen(doc []byte, err error) *Line {
-	if err != nil {
-		l.fail("when", err)
-		return l
-	}
-	l.when = doc
+// Condition decides whether the line installs: CUE as _version.cue writes it, whose enabled field reads parameter, context and read-only vela/kube. One reading the cluster is read again live; once it stops holding, an installed line stays, deprecated.
+func (l *Line) Condition(cue string) *Line {
+	l.condition = cue
 	return l
 }
 
@@ -188,8 +194,8 @@ func (l *Line) document() Obj {
 	if l.enabled != nil {
 		doc = append(doc, KV{"enabled", *l.enabled})
 	}
-	if l.when != nil {
-		doc = append(doc, KV{"when", l.when})
+	if l.condition != "" {
+		doc = append(doc, KV{"condition", l.condition})
 	}
 	if len(l.packages) > 0 {
 		doc = append(doc, KV{"packages", l.packages})

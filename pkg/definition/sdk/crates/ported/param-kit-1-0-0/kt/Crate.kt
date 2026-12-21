@@ -5,6 +5,7 @@ import io.kubevela.definitions.Crate
 
 fun main() {
 	val c = Crate("param-kit", "1.0.0")
+	c.parameter("{\n\ttier: *\"standard\" | \"premium\"\n\ttags?: [string]: string\n}")
 	c.line("v1")
 		.definition(v1Meter())
 	c.line("v2")

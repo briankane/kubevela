@@ -140,7 +140,7 @@ func (r *rendererImpl) RenderCrate(ctx context.Context, req api.CrateRequest) (*
 			return nil, err
 		}
 	}
-	app, err := RenderInstall(ctx, parsed, held, crate.Install{
+	app, bootstrap, err := RenderInstall(ctx, parsed, held, crate.Install{
 		Parameters: req.Parameters,
 		Lines:      req.Lines,
 		Deprecated: req.Deprecated,
@@ -150,7 +150,7 @@ func (r *rendererImpl) RenderCrate(ctx context.Context, req api.CrateRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	return &api.CrateResult{Application: app, Bootstrap: Bootstrap(parsed, req.Namespace)}, nil
+	return &api.CrateResult{Application: app, Bootstrap: bootstrap}, nil
 }
 
 // Bootstrap returns the crate's bootstrap members as they install: in the
@@ -180,21 +180,24 @@ func Bootstrap(parsed *crate.Crate, definitionNamespace string) []map[string]int
 // requirements of the crate and of each line it installs against facts,
 // read only when it declares any, keeps what Applications use of held, the
 // crate's installed definitions, as crate.KeepInstalled does, and renders its
-// owned Application.
-func RenderInstall(ctx context.Context, parsed *crate.Crate, held []crate.Installed, in crate.Install, place *v1alpha1.Placement, facts func() crate.Facts) (map[string]interface{}, error) {
+// owned Application and the members it renders with (Bootstrap).
+func RenderInstall(ctx context.Context, parsed *crate.Crate, held []crate.Installed, in crate.Install, place *v1alpha1.Placement, facts func() crate.Facts) (app map[string]interface{}, bootstrap []map[string]interface{}, err error) {
 	decided, err := crate.Decide(ctx, parsed, in, velacuex.ConditionCompiler.Get())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if decided.HasRequirements() {
 		if err := crate.CheckRequirements(decided, facts()); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if len(held) > 0 {
 		decided = crate.KeepInstalled(decided, held, oam.DeprecatedByCrate(decided.Name, decided.Version))
 	}
-	return RenderApplication(decided, in.Namespace, place)
+	if app, err = RenderApplication(decided, in.Namespace, place); err != nil {
+		return nil, nil, err
+	}
+	return app, Bootstrap(decided, in.Namespace), nil
 }
 
 // cluster returns the injected cluster (tests) or reads the hub's.

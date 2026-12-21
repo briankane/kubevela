@@ -4,7 +4,6 @@
 mod naming;
 
 use naming::*;
-use vela_definitions::source::*;
 use vela_definitions::*;
 
 /// install is what an install of acme-web sets: the settings its workloads read.
@@ -89,35 +88,6 @@ fn scaler() -> String {
 	.publish()
 }
 
-/// v2_enabled holds while a ConfigMap in the crate's namespace switches v2 on.
-fn v2_enabled() -> String {
-	let flags = KUBE_LIST.hidden("flags");
-	let items = hidden("items");
-	SourceDefinition {
-		name: "enabled",
-		imports: vec!["vela/kube"],
-		description: "Whether acme-web's v2 line is switched on.".into(),
-		schema: obj! {"enabled" => bool_type()}.into(),
-		storage: obj! {"storageTTL" => "30s", "onStaleFailure" => "use-stale"}.into(),
-		run: obj! {
-			flags.clone() => call(KUBE_LIST, KubeListParams {
-				resource: as_val(obj! {"apiVersion" => "v1", "kind" => "ConfigMap"}),
-				filter: KubeListParamsFilter {
-					namespace: ctx().get("namespace").into(),
-					matching_labels: as_val(obj! {"acme.com/flags" => "acme-web", "acme.com/enable-v2" => "true"}),
-					..Default::default()
-				}.into(),
-				..Default::default()
-			}),
-			// A list matching nothing may hold no items at all.
-			items.clone() => one_of!(arr![]).default(flags.returns().0.get("items")),
-			"output" => obj! {"enabled" => gt(len(items), 0)},
-		}.into(),
-		..Default::default()
-	}
-	.publish()
-}
-
 fn main() {
 	let naming_cue = std::fs::read_to_string("naming.cue").expect("naming.cue");
 	let mut c = Crate::new("acme-web", "0.1.0", "Web services for Acme, named by team.");
@@ -131,7 +101,8 @@ fn main() {
 			"metadata" => obj! {"name" => "acme-web-v1-info"},
 			"data" => obj! {"line" => "v1"},
 		});
-	c.line("v2").enabled_when(v2_enabled()).definition(web_service("v2"));
+	let v2_condition = std::fs::read_to_string("cue/v2/enabled.cue").expect("cue/v2/enabled.cue");
+	c.line("v2").condition(&v2_condition).definition(web_service("v2"));
 	if std::env::args().any(|a| a == "--addon") {
 		println!("{}", Addon::new("acme-web", "0.1.0", "Installs the acme-web crate.", vec![&c]).publish());
 	} else {

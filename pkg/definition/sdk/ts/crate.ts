@@ -6,6 +6,8 @@ import { addonPackage, data, sorted } from "./crate_data";
 export class Crate {
   private placementOf?: string;
   private installOf?: unknown;
+  private parameterOf?: string;
+  private conditionOf?: string;
   private readonly auxiliaryOf: unknown[] = [];
   private readonly linesOf: Line[] = [];
 
@@ -20,6 +22,18 @@ export class Crate {
   /** install sets the install parameters: a component whose params an install sets, as its define result. */
   install(doc: string): this {
     this.installOf = parseExact(doc);
+    return this;
+  }
+
+  /** parameter is the crate's parameter schema as _crate.cue writes it, for a crate with no install component; one with one declares its parameters as the component's params. */
+  parameter(cue: string): this {
+    this.parameterOf = cue;
+    return this;
+  }
+
+  /** condition decides whether the crate installs: CUE as _crate.cue writes it, whose enabled field reads parameter, context and read-only vela/kube. */
+  condition(cue: string): this {
+    this.conditionOf = cue;
     return this;
   }
 
@@ -47,6 +61,8 @@ export class Crate {
     if (this.description) doc.description = this.description;
     if (this.placementOf !== undefined) doc.placement = this.placementOf;
     if (this.installOf !== undefined) doc.install = this.installOf;
+    if (this.parameterOf !== undefined) doc.parameter = this.parameterOf;
+    if (this.conditionOf !== undefined) doc.condition = this.conditionOf;
     if (this.auxiliaryOf.length) doc.auxiliary = this.auxiliaryOf;
     doc.lines = this.linesOf.map((x) => x.document());
     return doc;
@@ -62,7 +78,7 @@ export class Crate {
 export class Line {
   private placementOf?: string;
   private enabledOf?: boolean;
-  private whenOf?: unknown;
+  private conditionOf?: string;
   private readonly packagesOf: { name: string; templates?: Record<string, string>; functions?: unknown[]; server?: unknown }[] = [];
   private readonly definitionsOf: unknown[] = [];
   private readonly resourcesOf: unknown[] = [];
@@ -82,9 +98,9 @@ export class Line {
     return this;
   }
 
-  /** enabledWhen installs the line while a source's output holds enabled: true, read live; once it stops holding, an installed line stays, deprecated. */
-  enabledWhen(doc: string): this {
-    this.whenOf = parseExact(doc);
+  /** condition decides whether the line installs: CUE as _version.cue writes it, whose enabled field reads parameter, context and read-only vela/kube. One reading the cluster is read again live; once it stops holding, an installed line stays, deprecated. */
+  condition(cue: string): this {
+    this.conditionOf = cue;
     return this;
   }
 
@@ -124,7 +140,7 @@ export class Line {
     doc.apiVersion = this.apiVersion;
     if (this.placementOf !== undefined) doc.placement = this.placementOf;
     if (this.enabledOf !== undefined) doc.enabled = this.enabledOf;
-    if (this.whenOf !== undefined) doc.when = this.whenOf;
+    if (this.conditionOf !== undefined) doc.condition = this.conditionOf;
     if (this.packagesOf.length) doc.packages = this.packagesOf;
     doc.definitions = this.definitionsOf;
     if (this.resourcesOf.length) doc.resources = this.resourcesOf;

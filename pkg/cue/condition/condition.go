@@ -244,24 +244,11 @@ func ParseFile(name, src, field string, scope Scope) (*File, error) {
 // sets the field at all. A file that imports needs compiler. In every field,
 // a term that reads a parameter still unset is false.
 func (f *File) Eval(ctx context.Context, in Inputs, compiler Compiler) (value bool, present bool, err error) {
-	if in.Parameter, err = withDefaults(f.params, in.Parameter); err != nil {
-		return false, false, fmt.Errorf("%s: %w", f.Name, err)
-	}
-	inputs, err := inputsCUE(in)
+	imports, body, err := f.Bound(in)
 	if err != nil {
 		return false, false, err
 	}
-	parsed, err := parser.ParseFile(f.Name, f.src)
-	if err != nil {
-		return false, false, err
-	}
-	falsifyUnsetFields(parsed.Decls, in.Parameter)
-	parsed.Decls = withoutField(parsed.Decls, systemField)
-	body, err := format.Node(parsed)
-	if err != nil {
-		return false, false, fmt.Errorf("%s: %w", f.Name, err)
-	}
-	src := string(body) + "\n" + inputs
+	src := imports + body
 	var v cue.Value
 	if len(f.imports) > 0 {
 		if compiler == nil {
@@ -278,6 +265,54 @@ func (f *File) Eval(ctx context.Context, in Inputs, compiler Compiler) (value bo
 	}
 	b, err := boolAt(v, f.Field, &Error{Where: f.Name, Field: f.Field})
 	return b, true, err
+}
+
+// Source is the file as written.
+func (f *File) Source() string { return f.src }
+
+// Imports are the packages the file imports.
+func (f *File) Imports() []string { return append([]string(nil), f.imports...) }
+
+// Bound is the program Eval compiles for in: the file's import declarations,
+// and its other declarations with parameter and context bound to in. The
+// body is valid CUE inside a struct, where the bound parameter and context
+// shadow any of an enclosing scope.
+func (f *File) Bound(in Inputs) (imports, body string, err error) {
+	if in.Parameter, err = withDefaults(f.params, in.Parameter); err != nil {
+		return "", "", fmt.Errorf("%s: %w", f.Name, err)
+	}
+	inputs, err := inputsCUE(in)
+	if err != nil {
+		return "", "", err
+	}
+	parsed, err := parser.ParseFile(f.Name, f.src)
+	if err != nil {
+		return "", "", err
+	}
+	falsifyUnsetFields(parsed.Decls, in.Parameter)
+	parsed.Decls = withoutField(parsed.Decls, systemField)
+	var head, rest []ast.Decl
+	for _, d := range parsed.Decls {
+		switch d.(type) {
+		case *ast.ImportDecl:
+			head = append(head, d)
+		case *ast.Package:
+		default:
+			rest = append(rest, d)
+		}
+	}
+	if len(head) > 0 {
+		bs, err := format.Node(&ast.File{Decls: head})
+		if err != nil {
+			return "", "", fmt.Errorf("%s: %w", f.Name, err)
+		}
+		imports = string(bs) + "\n"
+	}
+	bs, err := format.Node(&ast.File{Decls: rest})
+	if err != nil {
+		return "", "", fmt.Errorf("%s: %w", f.Name, err)
+	}
+	return imports, string(bs) + "\n" + inputs, nil
 }
 
 // checkReads refuses a read of system.apis, a free identifier outside

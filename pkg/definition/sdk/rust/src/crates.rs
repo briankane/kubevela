@@ -15,13 +15,15 @@ pub struct Crate {
     pub description: String,
     placement: Option<String>,
     install: Option<String>,
+    parameter: Option<String>,
+    condition: Option<String>,
     auxiliary: Vec<String>,
     lines: Vec<Line>,
 }
 
 impl Crate {
     pub fn new(name: &str, version: &str, description: &str) -> Self {
-        Crate { name: name.into(), version: version.into(), description: description.into(), placement: None, install: None, auxiliary: vec![], lines: vec![] }
+        Crate { name: name.into(), version: version.into(), description: description.into(), placement: None, install: None, parameter: None, condition: None, auxiliary: vec![], lines: vec![] }
     }
 
     /// placement is where the crate's objects install by default, hub or runtime.
@@ -33,6 +35,18 @@ impl Crate {
     /// install sets the install parameters: a component whose params an install sets, as its define result.
     pub fn install(&mut self, doc: String) -> &mut Self {
         self.install = Some(doc);
+        self
+    }
+
+    /// parameter is the crate's parameter schema as _crate.cue writes it, for a crate with no install component; one with one declares its parameters as the component's params.
+    pub fn parameter(&mut self, cue: &str) -> &mut Self {
+        self.parameter = Some(cue.into());
+        self
+    }
+
+    /// condition decides whether the crate installs: CUE as _crate.cue writes it, whose enabled field reads parameter, context and read-only vela/kube.
+    pub fn condition(&mut self, cue: &str) -> &mut Self {
+        self.condition = Some(cue.into());
         self
     }
 
@@ -62,6 +76,8 @@ impl Crate {
             ("description", (!self.description.is_empty()).then(|| quote(&self.description))),
             ("placement", self.placement.as_deref().map(quote)),
             ("install", self.install.clone()),
+            ("parameter", self.parameter.as_deref().map(quote)),
+            ("condition", self.condition.as_deref().map(quote)),
             ("auxiliary", (!self.auxiliary.is_empty()).then(|| json_list(&self.auxiliary))),
             ("lines", Some(json_list(&self.lines.iter().map(Line::publish).collect::<Vec<_>>()))),
         ])
@@ -73,7 +89,7 @@ pub struct Line {
     pub api_version: String,
     placement: Option<String>,
     enabled: Option<bool>,
-    when: Option<String>,
+    condition: Option<String>,
     packages: Vec<String>,
     definitions: Vec<String>,
     resources: Vec<String>,
@@ -82,7 +98,7 @@ pub struct Line {
 
 impl Line {
     fn new(api_version: &str) -> Self {
-        Line { api_version: api_version.into(), placement: None, enabled: None, when: None, packages: vec![], definitions: vec![], resources: vec![], source: None }
+        Line { api_version: api_version.into(), placement: None, enabled: None, condition: None, packages: vec![], definitions: vec![], resources: vec![], source: None }
     }
 
     /// placement is where the line's objects install by default, hub or runtime.
@@ -97,9 +113,9 @@ impl Line {
         self
     }
 
-    /// enabled_when installs the line while a source's output holds enabled: true, read live; once it stops holding, an installed line stays, deprecated.
-    pub fn enabled_when(&mut self, doc: String) -> &mut Self {
-        self.when = Some(doc);
+    /// condition decides whether the line installs: CUE as _version.cue writes it, whose enabled field reads parameter, context and read-only vela/kube. One reading the cluster is read again live; once it stops holding, an installed line stays, deprecated.
+    pub fn condition(&mut self, cue: &str) -> &mut Self {
+        self.condition = Some(cue.into());
         self
     }
 
@@ -139,7 +155,7 @@ impl Line {
             ("apiVersion", Some(quote(&self.api_version))),
             ("placement", self.placement.as_deref().map(quote)),
             ("enabled", self.enabled.map(|on| on.to_string())),
-            ("when", self.when.clone()),
+            ("condition", self.condition.as_deref().map(quote)),
             ("packages", (!self.packages.is_empty()).then(|| json_list(&self.packages))),
             ("definitions", Some(json_list(&self.definitions))),
             ("resources", (!self.resources.is_empty()).then(|| json_list(&self.resources))),

@@ -54,6 +54,12 @@ func TreeDocument(fsys fs.FS) ([]byte, []string, error) {
 	}
 	warnings := c.Warnings
 	doc := Document{Crate: c.Name, Version: c.Version, Description: c.Description, Placement: c.Placement, Auxiliary: c.Auxiliary}
+	if c.Condition != nil {
+		doc.Condition = c.Condition.Source()
+	}
+	if doc.Parameter, err = parameterSource(fsys, "_crate.cue"); err != nil {
+		return nil, nil, err
+	}
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return nil, nil, err
@@ -70,6 +76,9 @@ func TreeDocument(fsys fs.FS) ([]byte, []string, error) {
 		line := LineDocument{APIVersion: apiVersion, Placement: l.Placement, Resources: l.Auxiliary}
 		if !l.Enabled {
 			line.Enabled = &l.Enabled
+		}
+		if l.Condition != nil {
+			line.Condition = l.Condition.Source()
 		}
 		line.Source = l.Source
 		if line.Definitions, err = treeDefinitions(fsys, path.Join(entry.Name(), "definitions"), &warnings); err != nil {
@@ -143,6 +152,9 @@ func legacySource(file string, data []byte) (string, *structured.ObjectMeta, err
 	obj, err := unmarshalYAML(data)
 	if err != nil {
 		return "", nil, err
+	}
+	if _, ok := obj["spec"].(map[string]interface{}); !ok {
+		return "", nil, fmt.Errorf("%s has no spec", file)
 	}
 	if schematic, ok, _ := unstructured.NestedMap(obj, "spec", "schematic"); ok {
 		if err := structured.CUESchematic(schematic); err != nil {

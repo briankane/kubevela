@@ -395,7 +395,7 @@ func TestScopedParamKitChecksAndKeeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := crateservice.RenderInstall(ctx, v2, held, pkgcrate.Install{Namespace: s.Namespace}, nil, nil)
+	app, _, err := crateservice.RenderInstall(ctx, v2, held, pkgcrate.Install{Namespace: s.Namespace}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

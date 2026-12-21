@@ -31,15 +31,22 @@ import (
 
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 
+	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/cue/token"
 	"github.com/kubevela/pkg/cue/cuex"
+	"github.com/kubevela/pkg/util/singleton"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/pkg/addon"
@@ -48,11 +55,35 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 )
 
 func TestMain(m *testing.M) {
 	cuex.EnableExternalPackageForDefaultCompiler = false
+	singleton.KubeClient.Set(flagsCluster())
 	os.Exit(m.Run())
+}
+
+// flagsCluster holds the ConfigMap that switches acme-web's v2 line on, in
+// each namespace the tests install into.
+func flagsCluster() client.Client {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	b := fake.NewClientBuilder().WithScheme(scheme)
+	for _, ns := range []string{"vela-system", "crates-test"} {
+		b = b.WithObjects(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+			Name: "acme-web-flags", Namespace: ns,
+			Labels: map[string]string{"acme.com/flags": "acme-web", "acme.com/enable-v2": "true"},
+		}})
+	}
+	return b.Build()
+}
+
+// installCtx is the render of a crate component in an Application in
+// namespace, whose reads stay there.
+func installCtx(namespace string) context.Context {
+	ctx := renderscope.WithAppNamespace(context.Background(), namespace)
+	return renderscope.WithDefinition(ctx, renderscope.DefinitionRef{Kind: "ComponentDefinition", Name: "crate", Namespace: "vela-system"})
 }
 
 const acmeWeb = "acme-web"
@@ -119,8 +150,8 @@ func TestGoCrate(t *testing.T) {
 	require.Equal(t, "acme-web", c.Name)
 	require.Equal(t, []string{"v1", "v2"}, sortedLines(c))
 	require.NotNil(t, c.InstallMember)
-	require.Len(t, c.Bootstrap, 2, "the install component and v2's condition")
-	require.Equal(t, crate.ConditionSourceName("acme-web", "v2"), c.Lines["v2"].ConditionSource)
+	require.Len(t, c.Bootstrap, 1, "the install component")
+	require.NotNil(t, c.Lines["v2"].Condition, "v2's condition, decided at install")
 	require.Len(t, c.Lines["v1"].Definitions, 2)
 	require.Len(t, c.Lines["v1"].Auxiliary, 2, "the package and the info ConfigMap")
 
@@ -163,15 +194,15 @@ func rendered(t require.TestingT, doc []byte) string {
 // renderedCrate is a crate as it installs.
 func renderedCrate(t require.TestingT, c *crate.Crate) string {
 	// Installed where no object names, so an object's own namespace shows.
-	// A crate that declares parameters takes a team; one that declares none
-	// refuses any value.
+	// A crate that declares a team takes one; others refuse the value.
 	var params map[string]any
-	if c.Parameters != nil {
+	if c.Parameters != nil && c.Parameters.LookupPath(cue.ParsePath("team")).Exists() {
 		params = map[string]any{"team": "payments"}
 	}
-	app, err := renderWith(c, "crates-test", params)
+	app, bootstrap, err := craterender.RenderInstall(installCtx("crates-test"), c, nil,
+		crate.Install{Parameters: params, Namespace: "crates-test"}, nil, func() crate.Facts { return crate.Facts{} })
 	require.NoError(t, err)
-	out := canonical(t, map[string]any{"bootstrap": craterender.Bootstrap(c, "crates-test"), "application": app})
+	out := canonical(t, map[string]any{"bootstrap": bootstrap, "application": app})
 	bs, err := json.MarshalIndent(out, "", "  ")
 	require.NoError(t, err)
 	return string(bs)
@@ -604,7 +635,7 @@ func TestAddonFromSDK(t *testing.T) {
 // renderWith is the owned Application of c installed into namespace with
 // params for its parameters.
 func renderWith(c *crate.Crate, namespace string, params map[string]any) (map[string]interface{}, error) {
-	decided, err := crate.Decide(context.Background(), c, crate.Install{Parameters: params, Namespace: namespace}, velacuex.ConditionCompiler.Get())
+	decided, err := crate.Decide(installCtx(namespace), c, crate.Install{Parameters: params, Namespace: namespace}, velacuex.ConditionCompiler.Get())
 	if err != nil {
 		return nil, err
 	}
@@ -615,7 +646,7 @@ func renderWith(c *crate.Crate, namespace string, params map[string]any) (map[st
 // add to its Application when it is enabled with args, as vela-core renders
 // them on a hub that reports nothing.
 func inlineCrateComponents(pkg *addon.InstallPackage, args map[string]any) ([]common.ApplicationComponent, error) {
-	ctx := context.Background()
+	ctx := installCtx("vela-system")
 	plan, err := addon.PlanAddon(ctx, pkg, args)
 	if err != nil {
 		return nil, err
@@ -645,19 +676,22 @@ func installedCrate(t *testing.T, dir string) *crate.Crate {
 func TestConditionalCrateOptsInToExpressions(t *testing.T) {
 	c, err := crate.ReadDocument(goDocument(t, false))
 	require.NoError(t, err)
-	app, err := craterender.RenderApplication(c, "vela-system", nil)
+	app, err := renderWith(c, "vela-system", map[string]any{"team": "payments"})
 	require.NoError(t, err)
 	annos := app["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})
 	require.Equal(t, "true", annos[oam.AnnotationCelExpressions])
 }
 
-// A line's condition is stored under its crate's name for it, and its
+// A line's live condition is stored under its crate's name for it, and its
 // output's cache key is derived from that name, as admission derives it.
 func TestConditionKeyIsItsStoredName(t *testing.T) {
 	c, err := crate.ReadDocument(goDocument(t, false))
 	require.NoError(t, err)
+	decided, err := crate.Decide(installCtx("vela-system"), c, crate.Install{Parameters: map[string]any{"team": "payments"}, Namespace: "vela-system"}, velacuex.ConditionCompiler.Get())
+	require.NoError(t, err)
+	require.Equal(t, crate.ConditionSourceName("acme-web", "v2"), decided.Lines["v2"].ConditionSource)
 	var found bool
-	for _, o := range c.Bootstrap {
+	for _, o := range decided.Bootstrap {
 		if o["kind"] != "SourceDefinition" {
 			continue
 		}

@@ -38,7 +38,7 @@ func main() {
 
 // crate is the param-kit crate.
 func crate() *sdk.Crate {
-	c := &sdk.Crate{Name: "param-kit", Version: "1.0.0"}
+	c := &sdk.Crate{Name: "param-kit", Version: "1.0.0", Parameter: "{\n\ttier: *\"standard\" | \"premium\"\n\ttags?: [string]: string\n}"}
 	c.Line("v1").
 		Definition(V1Meter())
 	c.Line("v2").

@@ -16,6 +16,6 @@ lines: [{
 	}]
 }, {
 	apiVersion: "v2"
-	when:       "cue/v2/enabled.cue"
+	condition:  "cue/v2/enabled.cue"
 	definitions: ["cue/v2/web-service.cue"]
 }]

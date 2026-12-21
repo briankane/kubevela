@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/oam-dev/kubevela/pkg/crate/crategen"
+	"github.com/oam-dev/kubevela/pkg/cue/condition"
 )
 
 // crateTrees are the crate trees in this repo, by path from here.
@@ -91,10 +92,18 @@ func crateShape(c *Crate) map[string]any {
 			defs = append(defs, map[string]any{"name": nameOf(d), "type": memberType(d), "metadata": memberMeta(d)})
 		}
 		lines[v] = map[string]any{"enabled": l.Enabled, "placement": l.Placement, "auxiliary": l.Auxiliary,
-			"condition": l.Condition, "definitions": defs}
+			"condition": conditionText(l.Condition), "definitions": defs}
 	}
 	return map[string]any{"name": c.Name, "version": c.Version, "description": c.Description,
-		"placement": c.Placement, "auxiliary": c.Auxiliary, "lines": lines}
+		"placement": c.Placement, "auxiliary": c.Auxiliary, "condition": conditionText(c.Condition), "lines": lines}
+}
+
+// conditionText is what a condition says, empty for none.
+func conditionText(c *condition.File) string {
+	if c == nil {
+		return ""
+	}
+	return c.Source()
 }
 
 // memberType is a definition's type, component, trait and so on, whether it

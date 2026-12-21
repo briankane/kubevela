@@ -26,7 +26,6 @@ import (
 
 	"github.com/oam-dev/kubevela/pkg/definition/sdk"
 	"github.com/oam-dev/kubevela/pkg/definition/sdk/crates/acme-web/go/naming"
-	"github.com/oam-dev/kubevela/pkg/definition/sdk/source"
 )
 
 // install is what an install of acme-web sets: the settings its workloads read.
@@ -111,32 +110,6 @@ func scaler() ([]byte, error) {
 	}.Publish()
 }
 
-// v2Enabled holds while a ConfigMap in the crate's namespace switches v2 on.
-func v2Enabled() ([]byte, error) {
-	ctx := sdk.Ctx()
-	flags := source.KubeList.Hidden("flags")
-	items := sdk.Hidden("items")
-	return sdk.SourceDefinition{
-		Name:        "enabled",
-		Imports:     []string{"vela/kube"},
-		Description: "Whether acme-web's v2 line is switched on.",
-		Schema:      sdk.Obj{{"enabled", sdk.BoolType}},
-		Storage:     sdk.Obj{{"storageTTL", "30s"}, {"onStaleFailure", "use-stale"}},
-		Run: sdk.Obj{
-			{flags, sdk.Call(source.KubeList, source.KubeListParams{
-				Resource: sdk.As[source.KubeListParamsResource](sdk.Obj{{"apiVersion", "v1"}, {"kind", "ConfigMap"}}),
-				Filter: source.KubeListParamsFilter{
-					Namespace:      sdk.As[string](ctx.Get("namespace")),
-					MatchingLabels: sdk.As[map[string]any](sdk.Obj{{"acme.com/flags", "acme-web"}, {"acme.com/enable-v2", "true"}}),
-				},
-			})},
-			// A list matching nothing may hold no items at all.
-			{items, sdk.OneOf(sdk.Arr{}).Default(flags.Returns().Get("items"))},
-			{"output", sdk.Obj{{"enabled", sdk.Gt(sdk.Len(items), 0)}}},
-		},
-	}.Publish()
-}
-
 func acmeWeb() (*sdk.Crate, error) {
 	pkg, err := os.ReadFile("naming.cue")
 	if err != nil {
@@ -153,8 +126,12 @@ func acmeWeb() (*sdk.Crate, error) {
 			"metadata": map[string]any{"name": "acme-web-v1-info"},
 			"data":     map[string]any{"line": "v1"},
 		})
+	cond, err := os.ReadFile("cue/v2/enabled.cue")
+	if err != nil {
+		return nil, err
+	}
 	c.Line("v2").
-		EnabledWhen(v2Enabled()).
+		Condition(string(cond)).
 		Definition(webService("v2"))
 	return c, nil
 }

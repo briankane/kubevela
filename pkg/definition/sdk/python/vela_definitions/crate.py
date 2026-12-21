@@ -16,7 +16,7 @@ class Line:
         self.api_version = api_version
         self._placement = ""
         self._enabled: Optional[bool] = None
-        self._when: Optional[Any] = None
+        self._condition = ""
         self._packages: List[Any] = []
         self._definitions: List[Any] = []
         self._resources: List[Any] = []
@@ -32,9 +32,9 @@ class Line:
         self._enabled = on
         return self
 
-    def enabled_when(self, doc: str) -> "Line":
-        """enabled_when installs the line while a source's output holds enabled: true, read live; once it stops holding, an installed line stays, deprecated."""
-        self._when = json.loads(doc)
+    def condition(self, cue: str) -> "Line":
+        """condition decides whether the line installs: CUE as _version.cue writes it, whose enabled field reads parameter, context and read-only vela/kube. One reading the cluster is read again live; once it stops holding, an installed line stays, deprecated."""
+        self._condition = cue
         return self
 
     def package(self, name: str, templates: Dict[str, str]) -> "Line":
@@ -70,8 +70,8 @@ class Line:
             doc["placement"] = self._placement
         if self._enabled is not None:
             doc["enabled"] = self._enabled
-        if self._when is not None:
-            doc["when"] = self._when
+        if self._condition:
+            doc["condition"] = self._condition
         if self._packages:
             doc["packages"] = self._packages
         doc["definitions"] = self._definitions
@@ -91,6 +91,8 @@ class Crate:
         self.description = description
         self._placement = ""
         self._install: Optional[Any] = None
+        self._parameter = ""
+        self._condition = ""
         self._auxiliary: List[Any] = []
         self._lines: List[Any] = []
 
@@ -102,6 +104,16 @@ class Crate:
     def install(self, doc: str) -> "Crate":
         """install sets the install parameters: a component whose params an install sets, as its define result."""
         self._install = json.loads(doc)
+        return self
+
+    def parameter(self, cue: str) -> "Crate":
+        """parameter is the crate's parameter schema as _crate.cue writes it, for a crate with no install component; one with one declares its parameters as the component's params."""
+        self._parameter = cue
+        return self
+
+    def condition(self, cue: str) -> "Crate":
+        """condition decides whether the crate installs: CUE as _crate.cue writes it, whose enabled field reads parameter, context and read-only vela/kube."""
+        self._condition = cue
         return self
 
     def resource(self, obj: Any) -> "Crate":
@@ -129,6 +141,10 @@ class Crate:
             doc["placement"] = self._placement
         if self._install is not None:
             doc["install"] = self._install
+        if self._parameter:
+            doc["parameter"] = self._parameter
+        if self._condition:
+            doc["condition"] = self._condition
         if self._auxiliary:
             doc["auxiliary"] = self._auxiliary
         doc["lines"] = [x.document() for x in self._lines]

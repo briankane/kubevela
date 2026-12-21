@@ -4,6 +4,7 @@ import { v1Meter } from "./v1-meter";
 import { v2Dial } from "./v2-dial";
 
 const c = new Crate("param-kit", "1.0.0");
+c.parameter("{\n\ttier: *\"standard\" | \"premium\"\n\ttags?: [string]: string\n}");
 c.line("v1")
 	.definition(v1Meter);
 c.line("v2")

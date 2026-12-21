@@ -7,6 +7,8 @@ package io.kubevela.definitions
 class Crate(val name: String, val version: String, val description: String = "") {
     private var placementOf: String? = null
     private var installOf: String? = null
+    private var parameterOf: String? = null
+    private var conditionOf: String? = null
     private val auxiliaryOf = mutableListOf<String>()
     private val linesOf = mutableListOf<Line>()
 
@@ -15,6 +17,12 @@ class Crate(val name: String, val version: String, val description: String = "")
 
     /** install sets the install parameters: a component whose params an install sets, as its define result. */
     fun install(doc: String): Crate = apply { installOf = doc }
+
+    /** parameter is the crate's parameter schema as _crate.cue writes it, for a crate with no install component; one with one declares its parameters as the component's params. */
+    fun parameter(cue: String): Crate = apply { parameterOf = cue }
+
+    /** condition decides whether the crate installs: CUE as _crate.cue writes it, whose enabled field reads parameter, context and read-only vela/kube. */
+    fun condition(cue: String): Crate = apply { conditionOf = cue }
 
     /** resource adds a crate-wide object. A resource is data: one built from install parameters belongs in install. */
     fun resource(obj: Map<String, Any?>): Crate = apply { auxiliaryOf += crateData(obj) }
@@ -29,6 +37,8 @@ class Crate(val name: String, val version: String, val description: String = "")
         "description" to description.takeIf { it.isNotEmpty() }?.let(::quote),
         "placement" to placementOf?.let(::quote),
         "install" to installOf,
+        "parameter" to parameterOf?.let(::quote),
+        "condition" to conditionOf?.let(::quote),
         "auxiliary" to auxiliaryOf.takeIf { it.isNotEmpty() }?.let(::crateJsonList),
         "lines" to crateJsonList(linesOf.map { it.publish() }),
     )
@@ -38,7 +48,7 @@ class Crate(val name: String, val version: String, val description: String = "")
 class Line(val apiVersion: String) {
     private var placementOf: String? = null
     private var enabledOf: Boolean? = null
-    private var whenOf: String? = null
+    private var conditionOf: String? = null
     private val packagesOf = mutableListOf<String>()
     private val definitionsOf = mutableListOf<String>()
     private val resourcesOf = mutableListOf<String>()
@@ -50,8 +60,8 @@ class Line(val apiVersion: String) {
     /** enabled is the author's switch for the line: a line not enabled is left out of every install. */
     fun enabled(on: Boolean): Line = apply { enabledOf = on }
 
-    /** enabledWhen installs the line while a source's output holds enabled: true, read live; once it stops holding, an installed line stays, deprecated. */
-    fun enabledWhen(doc: String): Line = apply { whenOf = doc }
+    /** condition decides whether the line installs: CUE as _version.cue writes it, whose enabled field reads parameter, context and read-only vela/kube. One reading the cluster is read again live; once it stops holding, an installed line stays, deprecated. */
+    fun condition(cue: String): Line = apply { conditionOf = cue }
 
     /** pkg adds a CueX package by its CUE files; members import it as <crate>/<apiVersion>/<name>. */
     fun pkg(name: String, templates: Map<String, String>): Line = apply { packagesOf += crateJsonObj("name" to quote(name), "templates" to toJson(templates)) }
@@ -72,7 +82,7 @@ class Line(val apiVersion: String) {
         "apiVersion" to quote(apiVersion),
         "placement" to placementOf?.let(::quote),
         "enabled" to enabledOf?.toString(),
-        "when" to whenOf,
+        "condition" to conditionOf?.let(::quote),
         "packages" to packagesOf.takeIf { it.isNotEmpty() }?.let(::crateJsonList),
         "definitions" to crateJsonList(definitionsOf),
         "resources" to resourcesOf.takeIf { it.isNotEmpty() }?.let(::crateJsonList),

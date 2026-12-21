@@ -54,12 +54,14 @@ type crateDoc struct {
 	Description string            `json:"description"`
 	Placement   string            `json:"placement"`
 	Install     json.RawMessage   `json:"install"`
+	Parameter   string            `json:"parameter"`
+	Condition   string            `json:"condition"`
 	Auxiliary   []json.RawMessage `json:"auxiliary"`
 	Lines       []struct {
 		APIVersion string          `json:"apiVersion"`
 		Enabled    *bool           `json:"enabled"`
 		Placement  string          `json:"placement"`
-		When       json.RawMessage `json:"when"`
+		Condition  string          `json:"condition"`
 		Packages   []struct {
 			Name      string            `json:"name"`
 			Templates map[string]string `json:"templates"`
@@ -157,13 +159,6 @@ func newCrateProgram(d crateDoc, bindings Bindings, prefix string) (crateProgram
 	}
 	for i, l := range d.Lines {
 		cl := &c.lines[i]
-		if len(l.When) > 0 {
-			m, err := member(l.When, l.APIVersion+"-enabled")
-			if err != nil {
-				return c, nil, err
-			}
-			cl.when = &m
-		}
 		for _, doc := range l.Definitions {
 			name, err := memberName(doc)
 			if err != nil {
@@ -272,7 +267,6 @@ type crateProgram struct {
 }
 
 type crateLine struct {
-	when *crateMember
 	defs []crateMember
 }
 
@@ -282,9 +276,6 @@ func (c crateProgram) members() []crateMember {
 		ms = append(ms, *c.install)
 	}
 	for _, l := range c.lines {
-		if l.when != nil {
-			ms = append(ms, *l.when)
-		}
 		ms = append(ms, l.defs...)
 	}
 	return ms
@@ -381,8 +372,8 @@ func (c crateProgram) chain(l crateLang, i int, ind string) ([]string, error) {
 	if dl.Enabled != nil {
 		calls = append(calls, l.set("Line", "enabled", l.tbool(*dl.Enabled)))
 	}
-	if w := c.lines[i].when; w != nil {
-		calls = append(calls, l.set("Line", "when", l.fn(*w)))
+	if dl.Condition != "" {
+		calls = append(calls, l.set("Line", "condition", l.str(dl.Condition)))
 	}
 	for _, p := range dl.Packages {
 		if len(p.Functions) == 0 {
@@ -565,6 +556,12 @@ func (c crateProgram) block(lang, ind string) (string, error) {
 		if c.doc.Placement != "" {
 			fields = append(fields, "Placement: "+strconv.Quote(c.doc.Placement))
 		}
+		if c.doc.Parameter != "" {
+			fields = append(fields, "Parameter: "+strconv.Quote(c.doc.Parameter))
+		}
+		if c.doc.Condition != "" {
+			fields = append(fields, "Condition: "+strconv.Quote(c.doc.Condition))
+		}
 		b.WriteString(ind + "c := &sdk.Crate{" + strings.Join(fields, ", ") + "}\n")
 	case "ts":
 		b.WriteString(ind + "const c = new Crate(" + strings.Join(args, ", ") + ");\n")
@@ -577,6 +574,12 @@ func (c crateProgram) block(lang, ind string) (string, error) {
 	}
 	if c.doc.Placement != "" && lang != "go" {
 		b.WriteString(ind + "c." + l.set("Crate", "placement", l.str(c.doc.Placement)) + end + "\n")
+	}
+	if c.doc.Parameter != "" && lang != "go" {
+		b.WriteString(ind + "c." + l.set("Crate", "parameter", l.str(c.doc.Parameter)) + end + "\n")
+	}
+	if c.doc.Condition != "" && lang != "go" {
+		b.WriteString(ind + "c." + l.set("Crate", "condition", l.str(c.doc.Condition)) + end + "\n")
 	}
 	if c.install != nil {
 		b.WriteString(ind + "c." + l.set("Crate", "install", l.fn(*c.install)) + end + "\n")

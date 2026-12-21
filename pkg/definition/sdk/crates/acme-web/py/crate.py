@@ -5,10 +5,9 @@ import sys
 
 from vela_definitions.core import integer, string
 from vela_definitions.crate import Addon, Crate
-from vela_definitions.define import bool_type, call, context, decl, gt, hidden, len_, one_of, param_refs
+from vela_definitions.define import call, context, decl, hidden, param_refs
 from vela_definitions.kinds import config_map
-from vela_definitions.roles import define_component, define_source, define_trait
-from vela_definitions.source import KubeList, KubeListParams, KubeListParamsFilter
+from vela_definitions.roles import define_component, define_trait
 
 from naming import NamingName, NamingNameParams
 
@@ -82,31 +81,6 @@ def scaler() -> str:
     )
 
 
-def v2_enabled() -> str:
-    """Holds while a ConfigMap in the crate's namespace switches v2 on."""
-    flags = KubeList.hidden("flags")
-    items = hidden("items")
-    return define_source(
-        "enabled",
-        imports=["vela/kube"],
-        description="Whether acme-web's v2 line is switched on.",
-        schema={"enabled": bool_type},
-        storage={"storageTTL": "30s", "onStaleFailure": "use-stale"},
-        run={
-            flags: call(KubeList, KubeListParams(
-                resource={"apiVersion": "v1", "kind": "ConfigMap"},
-                filter=KubeListParamsFilter(
-                    namespace=ctx.namespace,
-                    matchingLabels={"acme.com/flags": "acme-web", "acme.com/enable-v2": "true"},
-                ),
-            )),
-            # A list matching nothing may hold no items at all.
-            items: one_of([]).default(flags.returns().get("items")),
-            "output": {"enabled": gt(len_(items), 0)},
-        },
-    )
-
-
 with open("naming.cue") as f:
     naming_cue = f.read()
 
@@ -117,6 +91,8 @@ c.install(install())
     .definition(web_service("v1"))
     .definition(scaler())
     .resource({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "acme-web-v1-info"}, "data": {"line": "v1"}}))
-c.line("v2").enabled_when(v2_enabled()).definition(web_service("v2"))
+with open("cue/v2/enabled.cue") as f:
+    v2_condition = f.read()
+c.line("v2").condition(v2_condition).definition(web_service("v2"))
 
 print(Addon("acme-web", "0.1.0", "Installs the acme-web crate.", [c]).publish() if "--addon" in sys.argv else c.publish())

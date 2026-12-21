@@ -93,6 +93,7 @@ func conditionScope(params *cue.Value) condition.Scope {
 // packages. c itself is left as parsed, since a fetched crate is shared.
 func Decide(ctx context.Context, parsed *Crate, in Install, compiler condition.Compiler) (*Crate, error) {
 	c := *parsed
+	c.Bootstrap = append([]map[string]interface{}(nil), parsed.Bootstrap...)
 	c.Lines = make(map[string]Line, len(parsed.Lines))
 	for k, v := range parsed.Lines {
 		c.Lines[k] = v
@@ -130,23 +131,35 @@ func decide(ctx context.Context, c *Crate, in Install, compiler condition.Compil
 	for _, v := range sortedLineNames(c) {
 		line := c.Lines[v]
 		on := line.Enabled && crateOn
+		// live is a condition the line's Application re-reads, as it reads
+		// the cluster.
+		live := false
+		lineInputs := inputs
 		if on && line.Condition != nil {
 			lineCtx := map[string]any{"apiVersion": v}
 			for k, val := range base {
 				lineCtx[k] = val
 			}
-			lineInputs := inputs
 			lineInputs.Context = lineCtx
 			var present bool
 			if on, present, err = line.Condition.Eval(ctx, lineInputs, compiler); err != nil {
 				return err
 			}
 			on = on || !present
+			live = present && readsTheCluster(line.Condition)
 		}
 		if sel, named := lineSelection(in.Lines, v); named && !sel && in.Deprecated[v] == "" {
 			on = false
 		}
 		line.Enabled = on
+		if on && live {
+			src, err := conditionSource(c.Name, v, line.Condition, lineInputs)
+			if err != nil {
+				return err
+			}
+			line.ConditionSource = ConditionSourceName(c.Name, v)
+			c.Bootstrap = append(c.Bootstrap, src)
+		}
 		c.Lines[v] = line
 	}
 	if err := narrowMembers(c, in.Definitions, in.DeprecatedDefinitions); err != nil {

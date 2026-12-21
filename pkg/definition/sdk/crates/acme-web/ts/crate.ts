@@ -1,10 +1,9 @@
 // The acme-web crate written with the TypeScript SDK. It prints the crate
 // document, or with --addon the addon that installs it. It reads the crate's
 // package from naming.cue in the working directory.
-import { boolType, call, context, decl, gt, hidden, len, oneOf, paramRefs, t } from "../../../ts/typed";
-import { defineComponent, defineSource, defineTrait } from "../../../ts/roles";
+import { call, context, decl, hidden, paramRefs, t } from "../../../ts/typed";
+import { defineComponent, defineTrait } from "../../../ts/roles";
 import { configMap } from "../../../ts/kinds";
-import { kube } from "../../../ts/source";
 import { Addon, Crate } from "../../../ts/crate";
 import { naming } from "./naming";
 
@@ -85,31 +84,6 @@ function scaler(): string {
   });
 }
 
-/** v2Enabled holds while a ConfigMap in the crate's namespace switches v2 on. */
-function v2Enabled(): string {
-  const flags = kube.List.hidden("flags");
-  const items = hidden("items");
-  return defineSource({
-    name: "enabled",
-    imports: ["vela/kube"],
-    description: "Whether acme-web's v2 line is switched on.",
-    schema: { enabled: boolType },
-    storage: { storageTTL: "30s", onStaleFailure: "use-stale" },
-    run: {
-      [flags]: call(kube.List, {
-        resource: { apiVersion: "v1", kind: "ConfigMap" },
-        filter: {
-          namespace: ctx.namespace,
-          matchingLabels: { "acme.com/flags": "acme-web", "acme.com/enable-v2": "true" },
-        },
-      }),
-      // A list matching nothing may hold no items at all.
-      [items]: oneOf([]).default(flags.returns().get("items")),
-      output: { enabled: gt(len(items), 0) },
-    },
-  });
-}
-
 const fs = require("fs");
 const c = new Crate("acme-web", "0.1.0", "Web services for Acme, named by team.");
 c.install(install());
@@ -119,7 +93,7 @@ c.line("v1")
   .definition(scaler())
   .resource({ apiVersion: "v1", kind: "ConfigMap", metadata: { name: "acme-web-v1-info" }, data: { line: "v1" } });
 c.line("v2")
-  .enabledWhen(v2Enabled())
+  .condition(fs.readFileSync("cue/v2/enabled.cue", "utf8"))
   .definition(webService("v2"));
 
 console.log(process.argv.includes("--addon")

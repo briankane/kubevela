@@ -3,7 +3,6 @@
 // package from naming.cue in the working directory.
 import acme.naming.*
 import io.kubevela.definitions.*
-import io.kubevela.definitions.source.*
 import java.io.File
 
 /** install is what an install of acme-web sets: the settings its workloads read. */
@@ -69,31 +68,6 @@ fun scaler(): String = defineTrait(
     patch = obj("spec" to obj("replicas" to p("replicas"))),
 )
 
-/** v2Enabled holds while a ConfigMap in the crate's namespace switches v2 on. */
-fun v2Enabled(): String {
-    val flags = KubeList.hidden("flags")
-    val items = hidden("items")
-    return defineSource(
-        "enabled",
-        imports = listOf("vela/kube"),
-        description = "Whether acme-web's v2 line is switched on.",
-        schema = obj("enabled" to boolType),
-        storage = obj("storageTTL" to "30s", "onStaleFailure" to "use-stale"),
-        run = obj(
-            flags to call(KubeList, KubeListParams(
-                resource = As<KubeListParamsResource>(obj("apiVersion" to "v1", "kind" to "ConfigMap")),
-                filter = KubeListParamsFilter(
-                    namespace = ctx["namespace"],
-                    matchingLabels = As<Map<String, Val<Any?>>>(obj("acme.com/flags" to "acme-web", "acme.com/enable-v2" to "true")),
-                ),
-            )),
-            // A list matching nothing may hold no items at all.
-            items to oneOf(arr()).default(flags.returns().ref["items"]),
-            "output" to obj("enabled" to gt(len(items), 0)),
-        ),
-    )
-}
-
 fun main(args: Array<String>) {
     val c = Crate("acme-web", "0.1.0", "Web services for Acme, named by team.")
     c.install(install())
@@ -102,6 +76,6 @@ fun main(args: Array<String>) {
         .definition(webService("v1"))
         .definition(scaler())
         .resource(mapOf("apiVersion" to "v1", "kind" to "ConfigMap", "metadata" to mapOf("name" to "acme-web-v1-info"), "data" to mapOf("line" to "v1")))
-    c.line("v2").enabledWhen(v2Enabled()).definition(webService("v2"))
+    c.line("v2").condition(File("cue/v2/enabled.cue").readText()).definition(webService("v2"))
     println(if ("--addon" in args) Addon("acme-web", "0.1.0", "Installs the acme-web crate.", listOf(c)).publish() else c.publish())
 }

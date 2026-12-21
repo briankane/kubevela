@@ -5,6 +5,7 @@ from v1_meter import v1_meter
 from v2_dial import v2_dial
 
 c = Crate("param-kit", "1.0.0")
+c.parameter("{\n\ttier: *\"standard\" | \"premium\"\n\ttags?: [string]: string\n}")
 (c.line("v1")
     .definition(v1_meter))
 (c.line("v2")
