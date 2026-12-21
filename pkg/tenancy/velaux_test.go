@@ -70,6 +70,7 @@ func TestFromVelaUX(t *testing.T) {
 	require.Equal(t, "prod", byName["shop-prod"].Annotations[AnnotationVelaUXEnv])
 	require.JSONEq(t, `["eu-prod","gone"]`, byName["shop-prod"].Annotations[AnnotationVelaUXEnvTargets])
 	require.Equal(t, "ann", shop.Annotations[AnnotationVelaUXOwner])
+	require.JSONEq(t, `{"bob":["deployer"]}`, shop.Annotations[AnnotationVelaUXMemberRoles], "VelaUX keeps checking custom roles")
 	require.JSONEq(t, `{"hub-dev":{"cluster":"local","namespace":"shop-dev"},"eu-dev":{"cluster":"eu","namespace":"shop"},"eu-prod":{"cluster":"eu"}}`,
 		shop.Annotations[AnnotationVelaUXTargets], "named targets stay readable from the Tenant")
 	_, hasHome := byName["shop"].Annotations[AnnotationVelaUXEnv]
@@ -77,7 +78,7 @@ func TestFromVelaUX(t *testing.T) {
 
 	all := strings.Join(m.Report, "\n")
 	for _, want := range []string{
-		"user bob holds custom role deployer in VelaUX project shop (permissions app-management): not mapped",
+		"user bob holds custom role deployer in VelaUX project shop (permissions app-management): VelaUX keeps it, tenancy does not",
 		"env prod names target gone",
 		"target eu-prod names no namespace: pinned as eu/shop-prod",
 		"namespace shop-prod is used by VelaUX projects shop and ops",

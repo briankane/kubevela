@@ -46,6 +46,9 @@ const (
 	AnnotationVelaUXEnv = "velaux.oam.dev/env"
 	// AnnotationVelaUXEnvTargets are the env's target names, as a JSON list, on its Project.
 	AnnotationVelaUXEnvTargets = "velaux.oam.dev/env-targets"
+	// AnnotationVelaUXMemberRoles are the VelaUX roles no project role stands for, as JSON lists by username, on a
+	// Tenant. VelaUX still checks them; tenancy does not.
+	AnnotationVelaUXMemberRoles = "velaux.oam.dev/member-roles"
 )
 
 // VelaUXTargetInfo is a named target as AnnotationVelaUXTargets holds it.
@@ -125,13 +128,18 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 		named[t.Project][t.Name] = VelaUXTargetInfo{Alias: t.Alias, Description: t.Description, Cluster: t.Cluster, Namespace: t.Namespace, Variable: t.Variable}
 	}
 	byProject := map[string][]v1alpha1.Member{}
+	custom := map[string]map[string][]string{}
 	for _, m := range d.Members {
 		seen := map[v1alpha1.ProjectRole]bool{}
 		for _, r := range m.Roles {
 			role, ok := VelaUXRoles[r]
 			if !ok {
-				report("user %s holds custom role %s in VelaUX project %s (permissions %s): not mapped; give them a project role on Tenant %s",
+				report("user %s holds custom role %s in VelaUX project %s (permissions %s): VelaUX keeps it, tenancy does not; give them a project role on Tenant %s",
 					m.Username, r, m.Project, strings.Join(d.Roles[m.Project][r], ", "), m.Project)
+				if custom[m.Project] == nil {
+					custom[m.Project] = map[string][]string{}
+				}
+				custom[m.Project][m.Username] = append(custom[m.Project][m.Username], r)
 				continue
 			}
 			if seen[role] {
@@ -170,6 +178,10 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 		setNonEmpty(t.Annotations, AnnotationAlias, up.Alias)
 		setNonEmpty(t.Annotations, AnnotationDescription, up.Description)
 		setNonEmpty(t.Annotations, AnnotationVelaUXOwner, up.Owner)
+		if len(custom[up.Name]) > 0 {
+			b, _ := json.Marshal(custom[up.Name])
+			t.Annotations[AnnotationVelaUXMemberRoles] = string(b)
+		}
 		if len(named[up.Name]) > 0 {
 			b, _ := json.Marshal(named[up.Name])
 			t.Annotations[AnnotationVelaUXTargets] = string(b)
