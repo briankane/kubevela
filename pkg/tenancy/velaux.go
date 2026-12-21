@@ -1,0 +1,182 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package tenancy
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+)
+
+// AnnotationMigratedFrom marks a Tenant or Project written from VelaUX's datastore, with the record it came from.
+const AnnotationMigratedFrom = "tenant.oam.dev/migrated-from"
+
+// VelaUXData is what VelaUX's datastore holds about projects and people, whichever driver stores it. VelaUX fills
+// it from its models; vela access migrate from the kubeapi driver's ConfigMaps.
+type VelaUXData struct {
+	Projects []VelaUXProject
+	Envs     []VelaUXEnv
+	Targets  []VelaUXTarget
+	Members  []VelaUXMember
+	// PlatformRoles are users' platform-wide roles, by username.
+	PlatformRoles map[string][]string
+	// Roles are the custom project roles, by project and name, with their permissions.
+	Roles map[string]map[string][]string
+}
+
+// VelaUXProject is a VelaUX project: it becomes a Tenant.
+type VelaUXProject struct {
+	Name, Alias, Description, Owner string
+	// Namespace holds the project's Configs; it becomes the Tenant's home project.
+	Namespace string
+}
+
+// VelaUXEnv is a VelaUX env: it becomes a project of its project's Tenant, on its existing namespace.
+type VelaUXEnv struct {
+	Name, Alias, Project, Namespace string
+	Targets                         []string
+}
+
+// VelaUXTarget is a delivery target: a cluster and a namespace, pinned on its env's project.
+type VelaUXTarget struct {
+	Name, Project, Cluster, Namespace string
+}
+
+// VelaUXMember is a user's roles in a VelaUX project.
+type VelaUXMember struct {
+	Username, Project string
+	Roles             []string
+}
+
+// VelaUXRoles map VelaUX's built-in project roles onto project roles.
+var VelaUXRoles = map[string]v1alpha1.ProjectRole{
+	"project-admin":  v1alpha1.ProjectRoleAdmin,
+	"app-developer":  v1alpha1.ProjectRoleDeveloper,
+	"project-viewer": v1alpha1.ProjectRoleViewer,
+}
+
+// VelaUXMigration is what migration writes: a Tenant per VelaUX project, a Project per env namespace (adopted,
+// nothing moves), and a report of what it could not map.
+type VelaUXMigration struct {
+	Tenants  []v1alpha1.Tenant
+	Projects []v1alpha1.Project
+	Report   []string
+}
+
+// FromVelaUX maps VelaUX's projects, envs, targets and members onto Tenants and Projects (KEP-2.36, VelaUX; KEP-2.37,
+// Migration). Members are the users VelaUX impersonates, by username. A custom role is reported, never guessed.
+func FromVelaUX(d VelaUXData) VelaUXMigration {
+	var out VelaUXMigration
+	report := func(format string, args ...interface{}) { out.Report = append(out.Report, fmt.Sprintf(format, args...)) }
+	targets := map[string]VelaUXTarget{}
+	for _, t := range d.Targets {
+		targets[t.Project+"/"+t.Name] = t
+	}
+	byProject := map[string][]v1alpha1.Member{}
+	for _, m := range d.Members {
+		seen := map[v1alpha1.ProjectRole]bool{}
+		for _, r := range m.Roles {
+			role, ok := VelaUXRoles[r]
+			if !ok {
+				report("user %s holds custom role %s in VelaUX project %s (permissions %s): not mapped; give them a project role on Tenant %s",
+					m.Username, r, m.Project, strings.Join(d.Roles[m.Project][r], ", "), m.Project)
+				continue
+			}
+			if seen[role] {
+				continue
+			}
+			seen[role] = true
+			byProject[m.Project] = append(byProject[m.Project], v1alpha1.Member{Role: role,
+				Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: m.Username}})
+		}
+	}
+	projects := map[string]*v1alpha1.Project{}
+	project := func(ns, tenant, from string) *v1alpha1.Project {
+		if p, ok := projects[ns]; ok {
+			if p.Spec.Tenant != tenant {
+				report("namespace %s is used by VelaUX projects %s and %s: it stays in %s; move it by hand", ns, p.Spec.Tenant, tenant, p.Spec.Tenant)
+				return nil
+			}
+			return p
+		}
+		p := &v1alpha1.Project{TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: "Project"},
+			ObjectMeta: metav1.ObjectMeta{Name: ns, Annotations: map[string]string{AnnotationAdopt: "true", AnnotationMigratedFrom: from}},
+			Spec:       v1alpha1.ProjectSpec{Tenant: tenant}}
+		projects[ns] = p
+		return p
+	}
+	for _, up := range d.Projects {
+		home := up.Namespace
+		if home == "" {
+			home = up.Name
+		}
+		members := byProject[up.Name]
+		sort.SliceStable(members, func(i, j int) bool { return members[i].Subject.Name < members[j].Subject.Name })
+		t := v1alpha1.Tenant{TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: "Tenant"},
+			ObjectMeta: metav1.ObjectMeta{Name: up.Name, Annotations: map[string]string{AnnotationMigratedFrom: "velaux project " + up.Name}},
+			Spec:       v1alpha1.TenantSpec{Members: members, Home: home}}
+		if up.Alias != "" {
+			t.Annotations["tenant.oam.dev/alias"] = up.Alias
+		}
+		out.Tenants = append(out.Tenants, t)
+		project(home, up.Name, "velaux project "+up.Name+" (its Configs)")
+	}
+	for _, e := range d.Envs {
+		p := project(e.Namespace, e.Project, "velaux env "+e.Name)
+		if p == nil {
+			continue
+		}
+		if e.Alias != "" {
+			p.Annotations["tenant.oam.dev/alias"] = e.Alias
+		}
+		for _, name := range e.Targets {
+			t, ok := targets[e.Project+"/"+name]
+			if !ok {
+				report("env %s names target %s, which VelaUX project %s does not have: skipped", e.Name, name, e.Project)
+				continue
+			}
+			ns := t.Namespace
+			if ns == "" {
+				ns = e.Namespace
+				report("target %s names no namespace: pinned as %s/%s, the env's namespace", t.Name, t.Cluster, ns)
+			}
+			if t.Cluster == multicluster.ClusterLocalName && ns == e.Namespace {
+				continue // the project's own namespace on the hub
+			}
+			p.Spec.Targets = append(p.Spec.Targets, v1alpha1.TargetSelector{Cluster: t.Cluster, Envs: []string{ns}})
+		}
+	}
+	for _, ns := range sortedKeys(projects) {
+		out.Projects = append(out.Projects, *projects[ns])
+	}
+	users := make([]string, 0, len(d.PlatformRoles))
+	for u := range d.PlatformRoles {
+		users = append(users, u)
+	}
+	sort.Strings(users)
+	for _, u := range users {
+		report("user %s holds VelaUX platform roles %s: there is no hub membership to map them to yet; bind them as hub admins are bound today",
+			u, strings.Join(d.PlatformRoles[u], ", "))
+	}
+	return out
+}
