@@ -91,16 +91,18 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	why := map[string]string{}
 	bound := map[string][]string{}
 	final := map[string][]string{}
+	nsLabels := map[string]map[string]string{}
 	var moving []string
 	for _, name := range keys(st.projects) {
 		p := st.projects[name]
 		if p.DeletionTimestamp != nil {
 			continue
 		}
-		ph, msg, err := r.namespace(ctx, p, st)
+		ph, msg, lbls, err := r.namespace(ctx, p, st)
 		if err != nil {
 			return reconcile.Result{}, err
 		}
+		nsLabels[name] = lbls
 		phase[name], why[name] = ph, msg
 		if ph != v1alpha1.NamespaceReady {
 			continue
@@ -117,7 +119,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 		cfg = r.Config.Get(ctx)
 	}
 	state := tenancy.State{Tenants: st.tenants, Projects: st.projects, Clusters: st.clusters, Roles: st.lookup, Bound: bound, Config: cfg,
-		AccessRoles: st.accessRoles}
+		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels}
 	if len(moving) > 0 {
 		// Make before break: both tenants' people are bound, then the label moves, then the old ones go.
 		if err := r.apply(ctx, tenancy.Compute(state)); err != nil {
@@ -318,7 +320,19 @@ func (r *Reconciler) label(ctx context.Context, namespace, tenant string, retire
 
 // namespace makes a project's namespace the controller's: created when absent, taken when it is already this
 // project's (its tenant's, or the old tenant's mid-move), and otherwise only when a hub admin adopted it.
-func (r *Reconciler) namespace(ctx context.Context, p *v1alpha1.Project, st *loaded) (v1alpha1.NamespacePhase, string, error) {
+// namespace makes or adopts a project's namespace, and returns its labels for selector grants.
+func (r *Reconciler) namespace(ctx context.Context, p *v1alpha1.Project, st *loaded) (v1alpha1.NamespacePhase, string, map[string]string, error) {
+	ph, msg, err := r.ensureNamespace(ctx, p, st)
+	var ns corev1.Namespace
+	if err == nil && ph == v1alpha1.NamespaceReady {
+		if err := r.Client.Get(ctx, client.ObjectKey{Name: p.Name}, &ns); err != nil {
+			return "", "", nil, err
+		}
+	}
+	return ph, msg, ns.Labels, err
+}
+
+func (r *Reconciler) ensureNamespace(ctx context.Context, p *v1alpha1.Project, st *loaded) (v1alpha1.NamespacePhase, string, error) {
 	if _, ok := st.tenants[p.Spec.Tenant]; !ok {
 		return v1alpha1.NamespacePending, fmt.Sprintf("tenant %s does not exist", p.Spec.Tenant), nil
 	}

@@ -28,6 +28,7 @@ import (
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 )
 
@@ -435,6 +436,56 @@ func TestHandWrittenAccessRolesGetTheirRolesOperations(t *testing.T) {
 	for name, who := range got {
 		if slices.Contains(who, "payments-api/vela-role-no-role") {
 			t.Errorf("an AccessRole with no project role gets nothing: %s", name)
+		}
+	}
+}
+
+func TestSelectorGrantsFollowNamespaceLabels(t *testing.T) {
+	st := kepState()
+	st.Tenants["acme"].Spec.SelectorGrants = []v1alpha1.SelectorGrant{{
+		NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "gold"}},
+		Grants:            []string{"vela:definitions:category:database", "vela:definitions:privileged"},
+	}}
+	st.NamespaceLabels = map[string]map[string]string{"payments-shared": {"tier": "gold"}, "payments-batch": {"tier": "bronze"}}
+	p := Compute(st)
+	sa := "payments-shared/" + access.ProjectServiceAccount
+	if got := bindingsIn(p, "payments-shared")["vela:definitions:category:database"]; !slices.Contains(got, sa) {
+		t.Errorf("a matching namespace gets the grant: %v", got)
+	}
+	if _, ok := bindingsIn(p, "payments-shared")["vela:definitions:privileged"]; ok {
+		t.Error("a selector grant is held to the ceiling like any grant")
+	}
+	if !slices.ContainsFunc(p.Projects["payments-shared"].Problems, func(o v1alpha1.ObjectProblem) bool { return o.Name == "vela:definitions:privileged" }) {
+		t.Errorf("and the withheld grant is reported: %v", p.Projects["payments-shared"].Problems)
+	}
+	if _, ok := bindingsIn(p, "payments-batch")["vela:definitions:category:database"]; ok {
+		t.Error("a namespace that does not match gets nothing")
+	}
+
+	st.NamespaceLabels["payments-shared"] = map[string]string{"tier": "silver"}
+	if _, ok := bindingsIn(Compute(st), "payments-shared")["vela:definitions:category:database"]; ok {
+		t.Error("relabelled out of the selector, the grant goes")
+	}
+}
+
+func TestSelectorGrantsMatchAsRestrictionsDid(t *testing.T) {
+	chain := []*v1alpha1.Tenant{{Spec: v1alpha1.TenantSpec{SelectorGrants: []v1alpha1.SelectorGrant{
+		{Namespaces: []string{"shop-*"}, Grants: []string{"a"}},
+		{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "gold"}}, Grants: []string{"b"}},
+		{Grants: []string{"never"}},
+	}}}}
+	for _, tc := range []struct {
+		ns     string
+		labels map[string]string
+		want   []string
+	}{
+		{"shop-dev", nil, []string{"a"}},
+		{"ops", map[string]string{"tier": "gold"}, []string{"b"}},
+		{"shop-prod", map[string]string{"tier": "gold"}, []string{"a", "b"}},
+		{"ops", nil, nil},
+	} {
+		if got := SelectorGrants(chain, tc.ns, tc.labels); !slices.Equal(got, tc.want) {
+			t.Errorf("%s %v: %v, want %v", tc.ns, tc.labels, got, tc.want)
 		}
 	}
 }

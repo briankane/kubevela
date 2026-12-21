@@ -61,6 +61,20 @@ type NamedSet struct {
 	Selector metav1.LabelSelector `json:"selector"`
 }
 
+// SelectorGrant grants roles to every project below the tenant whose namespace matches, as a definition's
+// restrictions did: by name or glob, or by label. Either matching is enough. The roles are held to the ceiling like
+// any grant.
+// +kubebuilder:validation:XValidation:rule="has(self.namespaces) || has(self.namespaceSelector)",message="name namespaces or a namespaceSelector"
+type SelectorGrant struct {
+	// Namespaces are names or globs ("tenant-*").
+	// +optional
+	Namespaces []string `json:"namespaces,omitempty"`
+	// +optional
+	NamespaceSelector *metav1.LabelSelector `json:"namespaceSelector,omitempty"`
+	// +kubebuilder:validation:MinItems=1
+	Grants []string `json:"grants"`
+}
+
 // Crossing lets one project reach another across child tenants: from and to are <tenant>/<project>.
 type Crossing struct {
 	From string `json:"from"`
@@ -131,6 +145,9 @@ type TenantSpec struct {
 	// Grants go to every project below, through the group vela:tenant:<name>.
 	// +optional
 	Grants []string `json:"grants,omitempty"`
+	// SelectorGrants go to the projects below whose namespace matches, kept in step as labels change.
+	// +optional
+	SelectorGrants []SelectorGrant `json:"selectorGrants,omitempty"`
 	// +optional
 	Sets []NamedSet `json:"sets,omitempty"`
 	// +optional

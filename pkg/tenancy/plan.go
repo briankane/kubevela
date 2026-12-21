@@ -26,10 +26,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
+	"github.com/oam-dev/kubevela/pkg/definition/nsrestrict"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
 
@@ -48,6 +50,8 @@ type State struct {
 	// AccessRoles are the AccessRoles in each project namespace, hand-written ones included: whoever assumes one
 	// gets its project role's operations and target access as well as the role itself.
 	AccessRoles map[string][]accessv1alpha1.AccessRole
+	// NamespaceLabels are each project namespace's labels, which selector grants match.
+	NamespaceLabels map[string]map[string]string
 }
 
 // Plan is everything the Tenant controller holds.
@@ -312,6 +316,9 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		pl.bind(ns, role, role, lbl, sa)
 	}
 	for _, g := range p.Spec.Grants {
+		grant(g)
+	}
+	for _, g := range SelectorGrants(chain, ns, pl.s.NamespaceLabels[ns]) {
 		grant(g)
 	}
 
@@ -637,5 +644,24 @@ func sortedKeys[V any](m map[string]V) []string {
 		out = append(out, k)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// SelectorGrants are the roles the chain's selector grants give the project in namespace ns, with these labels.
+func SelectorGrants(chain []*v1alpha1.Tenant, ns string, nsLabels map[string]string) []string {
+	var out []string
+	for _, t := range chain {
+		for _, sg := range t.Spec.SelectorGrants {
+			r := &common.DefinitionRestrictions{Namespaces: sg.Namespaces, NamespaceSelector: sg.NamespaceSelector}
+			if (len(sg.Namespaces) == 0 && sg.NamespaceSelector == nil) || !nsrestrict.Allows(r, ns, nsLabels) {
+				continue
+			}
+			for _, g := range sg.Grants {
+				if !contains(out, g) {
+					out = append(out, g)
+				}
+			}
+		}
+	}
 	return out
 }
