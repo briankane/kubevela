@@ -95,8 +95,14 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 		oam.LabelAppName:      app.Name,
 		oam.LabelAppNamespace: app.Namespace,
 	}
-	pCtx := velaprocess.NewContext(appfile.WorkflowContextData(ctx.GetContext(), app, appRev.Name))
-	ctxWithRuntimeParams := oamprovidertypes.WithRuntimeParams(ctx.GetContext(), oamprovidertypes.RuntimeParams{
+	// Each step's kube calls are confined by the tier of the definition the
+	// step comes from (pkg/workflow/providers/stepscope.go): reads to the
+	// Application's namespace plus read grants; a tenant-tier step's writes
+	// to the Application's namespace plus write grants. The steps' context
+	// carries the same scope, its tenant and project included.
+	scoped := h.withRenderScope(ctx.GetContext(), af)
+	pCtx := velaprocess.NewContext(appfile.WorkflowContextData(scoped, app, appRev.Name))
+	ctxWithRuntimeParams := oamprovidertypes.WithRuntimeParams(scoped, oamprovidertypes.RuntimeParams{
 		ComponentApply:       h.applyComponentFunc(appParser, af),
 		ComponentRender:      h.renderComponentFunc(appParser, af),
 		ComponentHealthCheck: h.checkComponentHealth(appParser, af),
@@ -118,11 +124,6 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 		}),
 		KubeClient: h.Client,
 	})
-	// Each step's kube calls are confined by the tier of the definition the
-	// step comes from (pkg/workflow/providers/stepscope.go): reads to the
-	// Application's namespace plus read grants; a tenant-tier step's writes
-	// to the Application's namespace plus write grants.
-	ctxWithRuntimeParams = h.withRenderScope(ctxWithRuntimeParams, af)
 	ctxWithRuntimeParams = providers.WithStepDefinitions(ctxWithRuntimeParams,
 		providers.NewStepDefinitions(af.WorkflowSteps, appRev.Spec.WorkflowStepDefinitions))
 	ctx.SetContext(ctxWithRuntimeParams)

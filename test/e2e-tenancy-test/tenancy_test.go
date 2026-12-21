@@ -241,7 +241,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}, 2*time.Minute).Should(Succeed())
 	})
 
-	It("checks a project's own definition's calls as the project", func() {
+	It("checks a project's own step's calls as the project, and gives it the tenant and project", func() {
 		applyFile("testdata/touch.yaml")
 		touch := func(name string) *v1beta1.Application {
 			a := app("e2e-web", name, "e2e-db")
@@ -268,9 +268,11 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			return allowed(web, "e2e-web", access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Apply")
 		}, time.Minute).Should(BeTrue())
 		Expect(hub.Create(ctx, touch("touch"))).Should(Succeed())
-		Eventually(func() error {
-			return hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "touch-out"}, &corev1.ConfigMap{})
-		}, 2*time.Minute).Should(Succeed())
+		Eventually(func(g Gomega) map[string]string {
+			cm := &corev1.ConfigMap{}
+			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "touch-out"}, cm)).Should(Succeed())
+			return cm.Data
+		}, 2*time.Minute).Should(Equal(map[string]string{"by": "e2e-touch", "tenant": "e2e-pay", "project": "e2e-web"}), "a step renders with the tenant and the project too")
 
 		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
 		p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1]

@@ -12,6 +12,6 @@ spec:
         	apiVersion: "v1"
         	kind:       "ConfigMap"
         	metadata: {name: parameter.name, namespace: context.namespace}
-        	data: by: "e2e-touch"
+        	data: {by: "e2e-touch", tenant: context.tenant.name, project: context.project.name}
         }}
         parameter: name: string
