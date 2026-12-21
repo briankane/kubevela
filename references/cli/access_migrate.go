@@ -43,14 +43,17 @@ import (
 )
 
 func newAccessMigrateCommand(f clientFactory, streams util.IOStreams) *cobra.Command {
-	var dryRun, asJSON bool
+	var dryRun, asJSON, writeLabels bool
 	var uxNamespace string
 	cmd := &cobra.Command{
 		Use:   "migrate --dry-run",
 		Short: "Write today's access as Tenants, Projects and grants, as manifests, with a report of what cannot be mapped.",
-		Long: "Reads definition restrictions, VelaUX's datastore (its kubeapi driver) and the RBAC vela auth grant-privileges " +
-			"wrote into clusters, and prints the Tenants, Projects and grants they become, with a report. Apply the " +
-			"manifests, run --access-mode=audit, and move to enforce once audit is quiet.",
+		Long: "Reads definition restrictions, VelaUX's datastore (its kubeapi driver), every namespace holding an " +
+			"Application and the RBAC vela auth grant-privileges wrote into clusters, and prints the Tenants, Projects and " +
+			"grants they become, with a report. Each namespace is adopted as it is, under its own name: label it " +
+			tenancy.LabelMigrateTenant + " and " + tenancy.LabelMigrateProject + " first to choose where it goes, or it joins " +
+			"the shared Tenant " + MigratedTenant + ". Namespaces a Project already holds are skipped, so it can run again. " +
+			"Apply the manifests, run --access-mode=audit, and move to enforce once audit is quiet.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !dryRun {
 				return fmt.Errorf("migrate only writes manifests in this version: pass --dry-run and apply what it prints")
@@ -59,6 +62,7 @@ func newAccessMigrateCommand(f clientFactory, streams util.IOStreams) *cobra.Com
 			if err != nil {
 				return err
 			}
+			in.writeLabels = writeLabels
 			out := planMigration(in)
 			if asJSON {
 				b, err := json.MarshalIndent(out, "", "  ")
@@ -84,6 +88,7 @@ func newAccessMigrateCommand(f clientFactory, streams util.IOStreams) *cobra.Com
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Print the manifests and the report; change nothing.")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print {manifests, report} as JSON.")
+	cmd.Flags().BoolVar(&writeLabels, "write-labels", false, "Let KubeVela label each adopted namespace with its Tenant ("+tenancy.LabelTenant+"); without it the namespaces are never written.")
 	cmd.Flags().StringVar(&uxNamespace, "velaux-namespace", "kubevela", "The namespace VelaUX's kubeapi datastore keeps its records in (its --datastore-database).")
 	return cmd
 }
@@ -107,6 +112,9 @@ type migrationInput struct {
 	projects    map[string]v1alpha1.Project
 	velaux      *tenancy.VelaUXData
 	spoke       []spokeBinding
+	namespaces  []appNamespace
+	// writeLabels lets the controller label each adopted namespace with its Tenant.
+	writeLabels bool
 	notes       []string
 }
 
@@ -158,6 +166,9 @@ func loadMigration(ctx context.Context, c client.Client, uxNamespace string) (mi
 	in.velaux = ux
 	if note != "" {
 		in.notes = append(in.notes, note)
+	}
+	if in.namespaces, err = loadAppNamespaces(ctx, c); err != nil {
+		return in, err
 	}
 	spoke, notes := loadSpokePrivileges(ctx, c)
 	in.spoke, in.notes = spoke, append(in.notes, notes...)
@@ -360,6 +371,8 @@ func planMigration(in migrationInput) migrationResult {
 		}
 		out.Report = append(out.Report, m.Report...)
 	}
+	// Then every other namespace with Applications, so the restrictions below see them as projects.
+	planNamespaces(in, newTenants, newProjects, report)
 	isProject := func(ns string) bool { _, a := in.projects[ns]; _, b := newProjects[ns]; return a || b }
 
 	// Restrictions: a project named outright gets a grant; globs and selectors become selector grants on every root

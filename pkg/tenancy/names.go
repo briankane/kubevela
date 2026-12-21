@@ -31,7 +31,11 @@ const (
 	LabelTenant  = access.LabelTenant
 	LabelRetired = access.LabelRetired
 	LabelManaged = "tenant.oam.dev/managed"
-	LabelProject = "tenant.oam.dev/project"
+	// LabelMigrateTenant and LabelMigrateProject, set on a namespace ahead of vela access migrate, choose the
+	// Tenant and Project name it migrates to.
+	LabelMigrateTenant  = "migrate.oam.dev/tenant"
+	LabelMigrateProject = "migrate.oam.dev/project"
+	LabelProject        = "tenant.oam.dev/project"
 	// AnnotationMovedFrom, on a Project written into a new Tenant with spec.namespace, names the Tenant it moves
 	// from; the controller completes the move only if that Tenant holds the namespace.
 	AnnotationMovedFrom = "tenant.oam.dev/moved-from"
