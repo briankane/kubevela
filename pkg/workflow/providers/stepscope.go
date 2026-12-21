@@ -162,6 +162,19 @@ func stepScope(ctx context.Context) (context.Context, bool) {
 	return renderscope.WithDefinition(ctx, sd.For(name)), true
 }
 
+// StepDefinition is the definition of the workflow step ctx runs, and whether ctx runs one.
+func StepDefinition(ctx context.Context) (renderscope.DefinitionRef, bool) {
+	if wfprovidertypes.RuntimeParamsFrom(ctx).ProcessContext == nil {
+		return renderscope.DefinitionRef{}, false
+	}
+	sctx, ok := stepScope(ctx)
+	if !ok {
+		return renderscope.DefinitionRef{}, false
+	}
+	s, _ := renderscope.From(sctx)
+	return s.Definition, true
+}
+
 // TenantStep reports whether ctx is a call from a workflow step of an
 // Application whose definition is tenant tier.
 func TenantStep(ctx context.Context) bool {

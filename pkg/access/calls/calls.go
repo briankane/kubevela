@@ -1,0 +1,147 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package calls checks a render's provider calls as the home of the definition making them (KEP-2.37, Authors
+// and what their definitions do): a definition calls a package function with its home's grants, not with those
+// of the project using it.
+package calls
+
+import (
+	"context"
+	"fmt"
+	"sync"
+
+	"cuelang.org/go/cue"
+	"k8s.io/apiserver/pkg/endpoints/request"
+	"k8s.io/klog/v2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
+
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers"
+)
+
+// ResourceFunctions is what a function call is checked against: use on cue.oam.dev packages/functions, named
+// <package path>.<function>, as vela/kube.#Apply.
+const ResourceFunctions = "packages/functions"
+
+// Check decides each provider call in a render. Reader reads Namespaces, Projects and Tenants on the hub;
+// Decider answers as the home's project.
+type Check struct {
+	Reader  client.Reader
+	Decider access.Decider
+
+	functions sync.Map // cuexruntime.CUETemplater -> map[string]cuexruntime.Function
+}
+
+// Call is a cuex.CallCheck. A call is checked only under --access-mode, only to a function that is not pure
+// computation, and only when the definition making it is a project's: vela-system holds vela:system, and a definition in a namespace that is no project's keeps the
+// hub's rules from before tenants. Under audit a refusal is logged and the call runs.
+func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do string, _ cue.Value) error {
+	if access.AccessMode == access.ModeOff {
+		return nil
+	}
+	def, ok := Home(ctx)
+	if !ok || def.Namespace == oam.SystemDefinitionNamespace {
+		return nil
+	}
+	pkg, ok := provider.(cuexruntime.CUETemplater)
+	if !ok {
+		return nil
+	}
+	hub := multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
+	m, err := tenancy.Lookup(hub, c.Reader, def.Namespace)
+	if err != nil {
+		return fmt.Errorf("reading the project of %s: %w", describe(def), err)
+	}
+	if !m.IsProject() {
+		return nil
+	}
+	fn := c.function(pkg, do)
+	if fn.Effect == cuexruntime.EffectNone {
+		return nil
+	}
+	name := FunctionName(pkg, fn)
+	d, err := c.Decider.Decide(hub, access.Request{Subject: m.Subject(), Verb: access.VerbUse, Group: roles.GroupCue,
+		Resource: ResourceFunctions, Name: name, Namespace: def.Namespace})
+	if err != nil {
+		return fmt.Errorf("checking %s's call to %s: %w", describe(def), name, err)
+	}
+	if d.Allowed {
+		return nil
+	}
+	refusal := fmt.Errorf("%s may not call %s: its home %s holds no role granting use of packages/functions %s",
+		describe(def), name, def.Namespace, name)
+	if access.AccessMode == access.ModeAudit {
+		klog.InfoS("--access-mode=enforce would refuse a call", "reason", refusal.Error())
+		return nil
+	}
+	return refusal
+}
+
+// Home is the definition whose template is making a call: the running workflow step's, else the one the render
+// is for, with a source's own definition in place of the render it resolves inside. A definition's namespace is
+// its home; one with none is taken to live in the Application's namespace. ok is false outside a render.
+func Home(ctx context.Context) (renderscope.DefinitionRef, bool) {
+	s, ok := renderscope.From(ctx)
+	if !ok {
+		return renderscope.DefinitionRef{}, false
+	}
+	def := s.Definition
+	if step, ok := providers.StepDefinition(ctx); ok {
+		def = step
+	}
+	if s.Reader.Kind != "" {
+		def = s.Reader
+	}
+	if def.Namespace == "" {
+		def.Namespace = s.AppNamespace
+	}
+	return def, def.Namespace != ""
+}
+
+// FunctionName is how a check and a role name a function: its package's path and the definition declaring it.
+func FunctionName(pkg cuexruntime.CUETemplater, fn cuexruntime.Function) string {
+	return pkg.GetPath() + "." + fn.Name
+}
+
+func (c *Check) function(pkg cuexruntime.CUETemplater, do string) cuexruntime.Function {
+	fns, ok := c.functions.Load(pkg)
+	if !ok {
+		fns, _ = c.functions.LoadOrStore(pkg, cuexruntime.FunctionsOf(pkg))
+	}
+	if fn, ok := fns.(map[string]cuexruntime.Function)[do]; ok {
+		return declared(pkg.GetPath(), fn)
+	}
+	return cuexruntime.Function{Name: "#" + do, Effect: cuexruntime.EffectWrite}
+}
+
+func describe(d renderscope.DefinitionRef) string {
+	kind := d.Kind
+	if kind == "" {
+		kind = "the definition"
+	}
+	if d.Name == "" {
+		return kind + " in " + d.Namespace
+	}
+	return kind + " " + d.Namespace + "/" + d.Name
+}

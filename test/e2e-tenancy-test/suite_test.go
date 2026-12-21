@@ -22,6 +22,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -108,8 +109,9 @@ func withToken(token string) client.Client {
 
 // allowed asks the hub API server, as s, whether it may verb group/resource/name in namespace.
 func allowed(s access.Subject, namespace, verb, group, resource, name string) bool {
+	res, sub, _ := strings.Cut(resource, "/")
 	sar := &authzv1.SubjectAccessReview{Spec: authzv1.SubjectAccessReviewSpec{User: s.User, Groups: s.Groups,
-		ResourceAttributes: &authzv1.ResourceAttributes{Namespace: namespace, Verb: verb, Group: group, Resource: resource, Name: name}}}
+		ResourceAttributes: &authzv1.ResourceAttributes{Namespace: namespace, Verb: verb, Group: group, Resource: res, Subresource: sub, Name: name}}}
 	Expect(hub.Create(ctx, sar)).Should(Succeed())
 	return sar.Status.Allowed
 }

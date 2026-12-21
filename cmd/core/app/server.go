@@ -32,6 +32,7 @@ import (
 
 	velaclient "github.com/kubevela/pkg/controller/client"
 	"github.com/kubevela/pkg/controller/sharding"
+	upstreamcuex "github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/meta"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"github.com/kubevela/pkg/util/profiling"
@@ -63,6 +64,7 @@ import (
 	"github.com/oam-dev/kubevela/cmd/core/app/hooks/crdvalidation"
 	"github.com/oam-dev/kubevela/cmd/core/app/options"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/calls"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
 	addonservice "github.com/oam-dev/kubevela/pkg/addon/service"
@@ -76,6 +78,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	helmprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/logging"
@@ -1041,6 +1044,10 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 			klog.ErrorS(err, "Unable to setup vela-access")
 			return err
 		}
+		// A render's provider calls are checked as the home of the definition making them.
+		check := &calls.Check{Reader: manager.GetClient(), Decider: access.Logged(access.Local{Reader: manager.GetClient()})}
+		velacuex.SetCallCheck(check.Call)
+		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
 		if err := (&tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Config: rolesConfig}).SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the Tenant controller")
 			return err

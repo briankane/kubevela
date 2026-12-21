@@ -33,11 +33,14 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/references/cli"
@@ -236,6 +239,42 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(func() error {
 			return hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web-dev", Name: "pinned"}, &corev1.ConfigMap{})
 		}, 2*time.Minute).Should(Succeed())
+	})
+
+	It("checks a project's own definition's calls as the project", func() {
+		applyFile("testdata/touch.yaml")
+		touch := func(name string) *v1beta1.Application {
+			a := app("e2e-web", name, "e2e-db")
+			props, _ := json.Marshal(map[string]string{"name": name + "-out"})
+			a.Spec.Workflow = &v1beta1.Workflow{Steps: []workflowv1alpha1.WorkflowStep{{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{
+				Name: "touch", Type: "e2e-touch", Properties: &runtime.RawExtension{Raw: props}}}}}
+			return a
+		}
+		refused := touch("touch-refused")
+		Expect(hub.Create(ctx, refused)).Should(Succeed())
+		Eventually(func(g Gomega) string {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(refused), refused)).Should(Succeed())
+			b, _ := json.Marshal(refused.Status.Workflow)
+			return string(b)
+		}, 2*time.Minute).Should(ContainSubstring("may not call vela/kube.#Apply"))
+		Expect(hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "touch-refused-out"}, &corev1.ConfigMap{})).ShouldNot(Succeed())
+
+		write := "vela:packages:" + roles.PackageRoleSegment("vela/kube") + ":write"
+		p := &v1alpha1.Project{}
+		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
+		p.Spec.Grants = append(p.Spec.Grants, write)
+		Expect(hub.Update(ctx, p)).Should(Succeed())
+		Eventually(func() bool {
+			return allowed(web, "e2e-web", access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Apply")
+		}, time.Minute).Should(BeTrue())
+		Expect(hub.Create(ctx, touch("touch"))).Should(Succeed())
+		Eventually(func() error {
+			return hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "touch-out"}, &corev1.ConfigMap{})
+		}, 2*time.Minute).Should(Succeed())
+
+		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
+		p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1]
+		Expect(hub.Update(ctx, p)).Should(Succeed())
 	})
 
 	It("stamps the tenant's blueprint, and guards what it made", func() {

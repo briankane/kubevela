@@ -68,7 +68,7 @@ apiVersion: config.oam.dev/v1alpha1
 kind: Config
 metadata: {name: access-roles, namespace: vela-system}
 spec:
-  properties: {defaultGrant: none}
+  properties: {defaultGrant: none, wildcards: {packages: true}}
 ---
 apiVersion: core.oam.dev/v1alpha1
 kind: Tenant
@@ -84,8 +84,9 @@ spec:
   parent: e2e-acme
   deletionPolicy: Delete
   admins: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-leads}]
-  ceiling: [vela:definitions:standard, vela:definitions:category:database, vela:clusters:all]
+  ceiling: [vela:definitions:standard, vela:definitions:category:database, vela:clusters:all, vela:packages:all]
   grants: [vela:definitions:standard]
+  localDefinitions: [workflowstep]
   targets: [{cluster: local, envs: ["e2e-*"]}, {clusterSelector: {matchLabels: {region: eu}}, envs: ["e2e-*"]}]
   sets: [{name: e2e-eu, kind: clusters, selector: {matchLabels: {team: payments}}}]
   blueprints: [{name: vela-system.e2e-team, properties: {quotaCpu: "2"}}]
