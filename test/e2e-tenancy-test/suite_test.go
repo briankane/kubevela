@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"k8s.io/client-go/util/retry"
 	"os"
 	"strings"
 	"testing"
@@ -114,6 +115,17 @@ func allowed(s access.Subject, namespace, verb, group, resource, name string) bo
 		ResourceAttributes: &authzv1.ResourceAttributes{Namespace: namespace, Verb: verb, Group: group, Resource: res, Subresource: sub, Name: name}}}
 	Expect(hub.Create(ctx, sar)).Should(Succeed())
 	return sar.Status.Allowed
+}
+
+// edit reads obj by name, changes it and writes it back, again on a conflict with the controller's writes.
+func edit(obj client.Object, name string, change func()) {
+	Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if err := hub.Get(ctx, client.ObjectKey{Name: name}, obj); err != nil {
+			return err
+		}
+		change()
+		return hub.Update(ctx, obj)
+	})).Should(Succeed())
 }
 
 // applyFile server-side applies every document in a YAML file.

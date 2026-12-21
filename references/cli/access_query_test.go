@@ -18,6 +18,9 @@ package cli
 
 import (
 	"context"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	"sigs.k8s.io/yaml"
 	"strings"
 	"testing"
 
@@ -52,19 +55,57 @@ func TestMigrate(t *testing.T) {
 		return &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "vela-system"},
 			Spec: v1beta1.ComponentDefinitionSpec{Restrictions: r}}
 	}
+	record := func(table, name string, data string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "kubevela", Name: name, Labels: map[string]string{"table": table}},
+			BinaryData: map[string][]byte{"data": []byte(data)}}
+	}
 	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
-		restricted("aws-rds", &common2.DefinitionRestrictions{Namespaces: []string{"data-platform", "legacy"}}),
+		restricted("aws-rds", &common2.DefinitionRestrictions{Namespaces: []string{"data-platform", "legacy", "shop-dev"}}),
 		restricted("by-label", &common2.DefinitionRestrictions{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "x"}}}),
+		restricted("by-glob", &common2.DefinitionRestrictions{Namespaces: []string{"tenant-*"}}),
 		restricted("open", nil),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "data"}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "data-platform"}, Spec: v1alpha1.ProjectSpec{Tenant: "data", Grants: []string{"vela:crates:x"}}},
+		record("vela_project", "project-shop", `{"name":"shop","owner":"ann","namespace":"shop"}`),
+		record("vela_env", "env-dev", `{"name":"dev","project":"shop","namespace":"shop-dev","targets":["eu-dev"]}`),
+		record("vela_target", "tg-eu-dev", `{"name":"eu-dev","project":"shop","cluster":{"clusterName":"eu","namespace":"shop-dev"}}`),
+		record("vela_project_user", "pusr-ann-shop", `{"username":"ann","projectName":"shop","userRoles":["project-admin"]}`),
+		record("vela_user", "user-root", `{"name":"root","userRoles":["admin"]}`),
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "kubevela:writer:binding"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "kubevela:writer"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, Name: "alice"}}},
 	).Build()
-	out, report, err := migrate(context.Background(), c)
+	in, err := loadMigration(context.Background(), c, "kubevela")
 	require.NoError(t, err)
+	res := planMigration(in)
+	var docs []string
+	for _, m := range res.Manifests {
+		b, err := yaml.Marshal(m.Object)
+		require.NoError(t, err)
+		docs = append(docs, "# "+m.Comment+"\n"+string(b))
+	}
+	out := strings.Join(docs, "---\n")
 	require.Contains(t, out, "name: data-platform")
 	require.Contains(t, out, "- vela:crates:x\n  - vela:definitions:components:vela-system.aws-rds")
-	require.NotContains(t, out, "open")
-	require.Contains(t, out, `"defaultGrant":"vela:all"`)
-	joined := strings.Join(report, "\n")
+	require.NotContains(t, out, "vela-system.open")
+	require.Contains(t, out, "defaultGrant: vela:all")
+	require.Contains(t, out, "# merge into Tenant data: the selector grants")
+	require.Contains(t, out, "namespaces:\n    - tenant-*")
+	require.Contains(t, out, "# new Tenant from velaux project shop")
+	require.Contains(t, out, "# new Project from velaux env dev, adopting its namespace")
+	require.Contains(t, out, "cluster: eu")
+	require.Contains(t, out, "name: shop-dev")
+	joined := strings.Join(res.Report, "\n")
 	require.Contains(t, joined, "namespace legacy, which is not a project")
-	require.Contains(t, joined, "by-label restricts by namespaceSelector team=x")
+	require.NotContains(t, joined, "namespace shop-dev, which is not a project", "a namespace VelaUX's migration makes a project gets its grant")
+	require.Contains(t, joined, "cluster local: User alice hold kubevela:writer cluster-wide")
+	require.Contains(t, joined, "user root holds VelaUX platform roles admin")
+
+	var shopDev map[string]interface{}
+	for _, m := range res.Manifests {
+		if md, _ := m.Object["metadata"].(map[string]interface{}); md["name"] == "shop-dev" {
+			shopDev = m.Object
+		}
+	}
+	require.Equal(t, []interface{}{"vela:definitions:components:vela-system.aws-rds"}, shopDev["spec"].(map[string]interface{})["grants"])
 }

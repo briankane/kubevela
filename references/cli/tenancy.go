@@ -18,9 +18,7 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"sort"
 	"strings"
 
@@ -32,7 +30,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -42,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/env"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -281,115 +279,6 @@ func loadTenancyState(ctx context.Context, c client.Client) (tenancy.State, erro
 	st.Roles = func(n string) (rbacv1.ClusterRole, bool) { r, ok := byName[n]; return r, ok }
 	st.Config = (&velaaccess.ConfigSource{Client: c, SystemNamespace: oam.SystemDefinitionNamespace}).Get(ctx)
 	return st, nil
-}
-
-func newAccessMigrateCommand(f clientFactory, streams util.IOStreams) *cobra.Command {
-	var dryRun bool
-	cmd := &cobra.Command{
-		Use:   "migrate --dry-run",
-		Short: "Write today's definition restrictions as project grants, as manifests, with a report of what cannot be mapped.",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if !dryRun {
-				return fmt.Errorf("migrate only writes manifests in this version: pass --dry-run and apply what it prints")
-			}
-			manifests, report, err := migrate(cmd.Context(), f.Client())
-			if err != nil {
-				return err
-			}
-			streams.Info(manifests)
-			streams.Info("# Report")
-			for _, r := range report {
-				streams.Infof("# - %s\n", r)
-			}
-			return nil
-		},
-	}
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Print the manifests and the report; change nothing.")
-	return cmd
-}
-
-// migrate maps definition restrictions to per-thing grants on the Projects they name.
-func migrate(ctx context.Context, c client.Client) (string, []string, error) {
-	var report []string
-	grants := map[string]map[string]bool{}
-	type restricted struct {
-		kind       roles.DefinitionKind
-		ns, name   string
-		namespaces []string
-		selector   *metav1.LabelSelector
-	}
-	var all []restricted
-	var comps v1beta1.ComponentDefinitionList
-	if err := c.List(ctx, &comps); err != nil {
-		return "", nil, err
-	}
-	for _, d := range comps.Items {
-		if r := d.Spec.Restrictions; r != nil {
-			all = append(all, restricted{roles.DefinitionKinds[0], d.Namespace, d.Name, r.Namespaces, r.NamespaceSelector})
-		}
-	}
-	var traits v1beta1.TraitDefinitionList
-	if err := c.List(ctx, &traits); err != nil {
-		return "", nil, err
-	}
-	for _, d := range traits.Items {
-		if r := d.Spec.Restrictions; r != nil {
-			all = append(all, restricted{roles.DefinitionKinds[1], d.Namespace, d.Name, r.Namespaces, r.NamespaceSelector})
-		}
-	}
-	var pols v1beta1.PolicyDefinitionList
-	if err := c.List(ctx, &pols); err != nil {
-		return "", nil, err
-	}
-	for _, d := range pols.Items {
-		if r := d.Spec.Restrictions; r != nil {
-			all = append(all, restricted{roles.DefinitionKinds[2], d.Namespace, d.Name, r.Namespaces, r.NamespaceSelector})
-		}
-	}
-	var projects v1alpha1.ProjectList
-	if err := c.List(ctx, &projects); err != nil {
-		return "", nil, err
-	}
-	byName := map[string]v1alpha1.Project{}
-	for _, p := range projects.Items {
-		byName[p.Name] = p
-	}
-	for _, r := range all {
-		role := roles.DefinitionRole(r.kind, r.ns, r.name)
-		if r.selector != nil {
-			report = append(report, fmt.Sprintf("%s/%s restricts by namespaceSelector %s: a selector grant, not mapped by this version", r.ns, r.name, metav1.FormatLabelSelector(r.selector)))
-		}
-		for _, ns := range r.namespaces {
-			if _, ok := byName[ns]; !ok {
-				report = append(report, fmt.Sprintf("%s/%s is restricted to namespace %s, which is not a project: adopt it (vela tenant adopt) and migrate again", r.ns, r.name, ns))
-				continue
-			}
-			if grants[ns] == nil {
-				grants[ns] = map[string]bool{}
-			}
-			grants[ns][role] = true
-		}
-	}
-	var docs []string
-	for _, ns := range sortedSetKeys(grants) {
-		p := byName[ns]
-		next := append([]string{}, p.Spec.Grants...)
-		for _, g := range sortedSet(grants[ns]) {
-			if !containsStr(next, g) {
-				next = append(next, g)
-			}
-		}
-		doc := map[string]interface{}{"apiVersion": "core.oam.dev/v1alpha1", "kind": "Project", "metadata": map[string]interface{}{"name": ns},
-			"spec": map[string]interface{}{"tenant": p.Spec.Tenant, "grants": next}}
-		b, _ := yaml.Marshal(doc)
-		docs = append(docs, "# merge into Project "+ns+": the grants its definitions' restrictions named\n"+string(b))
-	}
-	cfg, _ := json.Marshal(map[string]interface{}{"defaultGrant": roles.RoleAll})
-	docs = append(docs, "# parity: the ValidateDefinitionPermissions gate is off by default, so every project keeps using everything\n"+
-		"apiVersion: config.oam.dev/v1alpha1\nkind: Config\nmetadata: {name: "+roles.ConfigName+", namespace: "+oam.SystemDefinitionNamespace+"}\nspec:\n  properties: "+string(cfg)+"\n")
-	report = append(report, "spoke privileges from vela auth grant-privileges are not read by this version; they stay where they are",
-		"the VelaUX datastore is not read by this version")
-	return strings.Join(docs, "---\n"), report, nil
 }
 
 func sortedSetKeys(m map[string]map[string]bool) []string {

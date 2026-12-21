@@ -20,9 +20,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 	"os"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -168,14 +170,10 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 
 	It("withholds a grant outside the tenant's ceiling, and says why", func() {
 		p := &v1alpha1.Project{}
-		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
-		p.Spec.Grants = append(p.Spec.Grants, "vela:definitions:components:vela-system.k8s-objects")
-		Expect(hub.Update(ctx, p)).Should(Succeed())
+		edit(p, "e2e-web", func() { p.Spec.Grants = append(p.Spec.Grants, "vela:definitions:components:vela-system.k8s-objects") })
 		Eventually(condition(p, func() []metav1.Condition { return p.Status.Conditions }, "OutsideCeiling"), time.Minute).Should(Equal(metav1.ConditionTrue))
 		Expect(allowed(web, "e2e-web", access.VerbUse, defs, "componentdefinitions", "vela-system.k8s-objects")).Should(BeFalse())
-		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
-		p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1]
-		Expect(hub.Update(ctx, p)).Should(Succeed())
+		edit(p, "e2e-web", func() { p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1] })
 		Eventually(condition(p, func() []metav1.Condition { return p.Status.Conditions }, "OutsideCeiling"), time.Minute).Should(Equal(metav1.ConditionFalse))
 	})
 
@@ -268,9 +266,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 
 		write := "vela:packages:" + roles.PackageRoleSegment("vela/kube") + ":write"
 		p := &v1alpha1.Project{}
-		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
-		p.Spec.Grants = append(p.Spec.Grants, write)
-		Expect(hub.Update(ctx, p)).Should(Succeed())
+		edit(p, "e2e-web", func() { p.Spec.Grants = append(p.Spec.Grants, write) })
 		Eventually(func() bool {
 			return allowed(web, "e2e-web", access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Apply")
 		}, time.Minute).Should(BeTrue())
@@ -281,9 +277,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			return cm.Data
 		}, 2*time.Minute).Should(Equal(map[string]string{"by": "e2e-touch", "tenant": "e2e-pay", "project": "e2e-web"}), "a step renders with the tenant and the project too")
 
-		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
-		p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1]
-		Expect(hub.Update(ctx, p)).Should(Succeed())
+		edit(p, "e2e-web", func() { p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1] })
 	})
 
 	It("serves what the project may use, and renders as the project (KEP-2.38)", func() {
@@ -354,6 +348,84 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		text, err = vela("project", "targets", "-n", "e2e-web")
 		Expect(err).Should(Succeed(), text)
 		Expect(text).Should(ContainSubstring("local.e2e-web-dev"))
+	})
+
+	It("migrates VelaUX's datastore, selector restrictions and spoke privileges (KEP-2.37, Migration)", func() {
+		applyFile("testdata/migrate.yaml")
+		reader := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "kubevela:reader:binding"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "kubevela:reader"},
+			Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "e2e-carol"}}}
+		Expect(client.IgnoreAlreadyExists(spoke.Create(ctx, reader))).Should(Succeed())
+		var merged []string
+		DeferCleanup(func() {
+			_ = spoke.Delete(ctx, reader)
+			for _, t := range merged {
+				_ = hub.Patch(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: t}}, client.RawPatch(types.MergePatchType, []byte(`{"spec":{"selectorGrants":null}}`)))
+			}
+			for _, n := range []string{"e2e-ux", "e2e-ux-dev"} {
+				_ = hub.Delete(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: n}})
+			}
+			_ = hub.Delete(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "e2e-ux"}})
+			for _, obj := range readFile("testdata/migrate.yaml") {
+				_ = hub.Delete(ctx, obj)
+			}
+			_ = hub.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-ux"}})
+		})
+		gold := "vela:definitions:components:vela-system.e2e-gold"
+		Eventually(func() error { return hub.Get(ctx, client.ObjectKey{Name: gold}, &rbacv1.ClusterRole{}) }, time.Minute).Should(Succeed())
+
+		text, err := vela("access", "migrate", "--dry-run", "--json")
+		Expect(err).Should(Succeed(), text)
+		var res struct {
+			Manifests []struct {
+				Comment string                 `json:"comment"`
+				Object  map[string]interface{} `json:"object"`
+			} `json:"manifests"`
+			Report []string `json:"report"`
+		}
+		Expect(json.Unmarshal([]byte(text), &res)).Should(Succeed(), text)
+		report := strings.Join(res.Report, "\n")
+		Expect(report).Should(ContainSubstring("cluster " + spokeName + ": User e2e-carol hold kubevela:reader cluster-wide"))
+
+		By("applying what it prints: new objects created, the rest merged")
+		for _, m := range res.Manifests {
+			u := &unstructured.Unstructured{Object: m.Object}
+			switch {
+			case strings.HasPrefix(m.Comment, "parity"):
+				continue // the suite's own access-roles Config stands
+			case strings.HasPrefix(m.Comment, "merge into"):
+				b, err := json.Marshal(m.Object)
+				Expect(err).Should(Succeed())
+				Expect(hub.Patch(ctx, u, client.RawPatch(types.MergePatchType, b))).Should(Succeed(), m.Comment)
+				if u.GetKind() == "Tenant" {
+					merged = append(merged, u.GetName())
+				}
+			default:
+				Expect(hub.Create(ctx, u)).Should(Succeed(), m.Comment)
+			}
+		}
+		Expect(merged).ShouldNot(BeEmpty(), "the selector restriction lands on the root tenants")
+
+		ann := access.Subject{User: "e2e-ann", Groups: []string{"system:authenticated"}}
+		bound := func(ns, name string) bool {
+			return hub.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &rbacv1.RoleBinding{}) == nil
+		}
+		Eventually(func(g Gomega) {
+			var p v1alpha1.Project
+			g.Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-ux-dev"}, &p)).Should(Succeed())
+			g.Expect(p.Status.Namespace).Should(Equal(v1alpha1.NamespaceReady), "the env's namespace is adopted where it is")
+			g.Expect(allowed(ann, "e2e-ux-dev", "create", "core.oam.dev", "applications", "")).Should(BeTrue(), "VelaUX's project admin is the Tenant's admin member")
+			g.Expect(bound("e2e-ux-dev", gold)).Should(BeTrue(), "the label restriction is a selector grant")
+		}, 2*time.Minute).Should(Succeed())
+
+		By("the selector grant follows the namespace's labels")
+		Expect(hub.Patch(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-ux-dev"}},
+			client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"tier":"silver"}}}`)))).Should(Succeed())
+		Eventually(func() bool { return bound("e2e-ux-dev", gold) }, time.Minute).Should(BeFalse())
+
+		By("vela access grant --spoke-rbac is grant-privileges, and says what it is")
+		_, err = vela("access", "grant", "--user", "e2e-carol", "--for-cluster", spokeName)
+		Expect(err).Should(MatchError(ContainSubstring("pass --spoke-rbac to say so")))
 	})
 
 	It("checks an Operation as its invoker: the template, the Application, the clusters", func() {
@@ -439,10 +511,8 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 
 	It("holds members to sessions under standingGrants false, in their project only", func() {
 		t := &v1alpha1.Tenant{}
-		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-pay"}, t)).Should(Succeed())
 		off := false
-		t.Spec.StandingGrants = &off
-		Expect(hub.Update(ctx, t)).Should(Succeed())
+		edit(t, "e2e-pay", func() { t.Spec.StandingGrants = &off })
 		ann := as("e2e-ann", "e2e-devs", "system:authenticated")
 		Eventually(func() error {
 			return ann.Create(ctx, app("e2e-web", "standing", "e2e-db"), client.DryRunAll)

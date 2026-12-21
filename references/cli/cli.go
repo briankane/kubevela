@@ -155,7 +155,7 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 		NewTopCommand(commandArgs, "1", ioStream),
 		ClusterCommandGroup(f, "2", commandArgs, ioStream),
 		AuthCommandGroup(f, "3", ioStream),
-		AccessCommandGroup(f, "3", ioStream),
+		withSpokeRBACGrant(AccessCommandGroup(f, "3", ioStream), f, ioStream),
 		TenantCommandGroup(f, "3", ioStream),
 		ProjectCommandGroup(f, commandArgs, "3", ioStream),
 		// Config management

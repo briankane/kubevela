@@ -345,7 +345,7 @@ func newAccessListCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 	return cmd
 }
 
-func sortedKeysOf(m map[string][]string) []string {
+func sortedKeysOf[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)

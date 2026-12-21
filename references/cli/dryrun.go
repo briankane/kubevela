@@ -228,7 +228,7 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 		case !errors.Is(err, errViewsNotServed):
 			return buff, err
 		}
-		cmdOption.IOStreams.Info("# This hub does not render as the project; rendering here with your own access.\n")
+		buff.WriteString("# This hub does not render as the project; rendering here with your own access.\n")
 	}
 	err = dryRunOpt.ExecuteDryRunWithPolicies(ctx, app, &buff)
 	if err != nil {
