@@ -53,6 +53,17 @@ func AuthCommandGroup(f velacmd.Factory, order string, streams util.IOStreams) *
 	cmd.AddCommand(NewListPrivilegesCommand(f, streams))
 	cmd.AddCommand(NewGrantPrivilegesCommand(f, streams))
 	cmd.AddCommand(NewRevokePrivilegesCommand(f, streams))
+	replacedBy := map[string]string{
+		"gen-kubeconfig":    "vela access kubeconfig",
+		"list-privileges":   "vela access list",
+		"grant-privileges":  "project membership on the Tenant or Project",
+		"revoke-privileges": "project membership on the Tenant or Project",
+	}
+	cmd.PersistentPreRun = func(c *cobra.Command, _ []string) {
+		if r, ok := replacedBy[c.Name()]; ok {
+			fmt.Fprintf(streams.ErrOut, "vela auth %s is deprecated: use %s.\n", c.Name(), r)
+		}
+	}
 	return cmd
 }
 

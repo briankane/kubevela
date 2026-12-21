@@ -44,7 +44,7 @@ import (
 )
 
 // AccessCommandGroup is vela access: assumed roles (KEP-2.37).
-func AccessCommandGroup(order string, streams util.IOStreams) *cobra.Command {
+func AccessCommandGroup(f clientFactory, order string, streams util.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "access",
 		Short: i18n.T("Assume a project role for a session."),
@@ -53,7 +53,9 @@ func AccessCommandGroup(order string, streams util.IOStreams) *cobra.Command {
 			types.TagCommandOrder: order,
 		},
 	}
-	cmd.AddCommand(newAccessAssumeCommand(streams), newAccessTokenCommand(streams), newAccessKubeconfigCommand(streams), newAccessEndCommand(streams))
+	cmd.AddCommand(newAccessAssumeCommand(streams), newAccessTokenCommand(streams), newAccessKubeconfigCommand(streams), newAccessEndCommand(streams),
+		newAccessCanICommand(f, streams), newAccessWhyCommand(f, streams), newAccessListCommand(f, streams), newAccessRolesCommand(f, streams),
+		newAccessSessionsCommand(f, streams), newAccessMigrateCommand(f, streams))
 	return cmd
 }
 
