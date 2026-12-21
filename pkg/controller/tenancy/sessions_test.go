@@ -264,4 +264,13 @@ func TestAssumedRoles(t *testing.T) {
 			return e.as("ann", "api-devs").Delete(ctx, &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "ann-careful-2"}})
 		})
 	})
+
+	t.Run("a deleted project's accounts go with it", func(t *testing.T) {
+		ns := e.as("system:serviceaccount:kube-system:namespace-controller", "system:serviceaccounts", "system:serviceaccounts:kube-system")
+		for _, obj := range []client.Object{&accessv1alpha1.AccessSession{}, &accessv1alpha1.AccessRole{}, &corev1.ServiceAccount{}} {
+			eventually(t, fmt.Sprintf("the namespace controller emptying the namespace of %T", obj), func() error {
+				return ns.DeleteAllOf(ctx, obj, client.InNamespace("payments-api"))
+			})
+		}
+	})
 }

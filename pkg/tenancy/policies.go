@@ -189,9 +189,10 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			},
 		},
 		{
-			name:       "vela-access-role-accounts",
-			rules:      []admissionv1.NamedRuleWithOperations{rule("", "serviceaccounts", cud)},
-			conditions: []admissionv1.MatchCondition{{Name: "role-account", Expression: "request.name.startsWith('" + sessions.RolePrefix + "')"}},
+			name:  "vela-access-role-accounts",
+			rules: []admissionv1.NamedRuleWithOperations{rule("", "serviceaccounts", cud)},
+			// A collection delete names no account, so it is held to the controllers too.
+			conditions: []admissionv1.MatchCondition{{Name: "role-account", Expression: "!has(request.name) || request.name == '' || request.name.startsWith('" + sessions.RolePrefix + "')"}},
 			validations: []admissionv1.Validation{{Expression: isController,
 				Message: sessions.RolePrefix + "* ServiceAccounts are vela-access's, written from AccessRoles"}},
 		},
@@ -212,12 +213,19 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	var pols []admissionv1.ValidatingAdmissionPolicy
 	var binds []admissionv1.ValidatingAdmissionPolicyBinding
 	fail := admissionv1.Fail
+	// Kubernetes' own controllers pass every guard: aggregation fills roles, and the namespace and garbage
+	// collectors delete what a namespace held, with collection deletes that name no object.
+	var system []string
+	for _, u := range SystemControllers {
+		system = append(system, "'"+u+"'")
+	}
+	notSystem := admissionv1.MatchCondition{Name: "not-a-system-controller", Expression: "!(request.userInfo.username in [" + strings.Join(system, ", ") + "])"}
 	for _, s := range specs {
 		pols = append(pols, admissionv1.ValidatingAdmissionPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
 			Spec: admissionv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail,
 				MatchConstraints: &admissionv1.MatchResources{ResourceRules: s.rules, ObjectSelector: s.selector},
-				MatchConditions:  s.conditions, Validations: s.validations},
+				MatchConditions:  append([]admissionv1.MatchCondition{notSystem}, s.conditions...), Validations: s.validations},
 		})
 		binds = append(binds, admissionv1.ValidatingAdmissionPolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
