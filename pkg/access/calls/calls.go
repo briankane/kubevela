@@ -57,15 +57,19 @@ type Check struct {
 // computation, and only when the definition making it is a project's: vela-system holds vela:system, and a definition in a namespace that is no project's keeps the
 // hub's rules from before tenants. Under audit a refusal is logged and the call runs.
 func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do string, _ cue.Value) error {
-	if access.AccessMode == access.ModeOff {
+	pkg, ok := provider.(cuexruntime.CUETemplater)
+	if !ok {
+		return nil
+	}
+	fn := c.function(pkg, do)
+	if readOnly(ctx) && fn.Effect == cuexruntime.EffectWrite {
+		return fmt.Errorf("a render writes nothing, and %s writes", FunctionName(pkg, fn))
+	}
+	if access.AccessMode == access.ModeOff || fn.Effect == cuexruntime.EffectNone {
 		return nil
 	}
 	def, ok := Home(ctx)
 	if !ok || def.Namespace == oam.SystemDefinitionNamespace {
-		return nil
-	}
-	pkg, ok := provider.(cuexruntime.CUETemplater)
-	if !ok {
 		return nil
 	}
 	hub := multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
@@ -74,10 +78,6 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 		return fmt.Errorf("reading the project of %s: %w", describe(def), err)
 	}
 	if !m.IsProject() {
-		return nil
-	}
-	fn := c.function(pkg, do)
-	if fn.Effect == cuexruntime.EffectNone {
 		return nil
 	}
 	name := FunctionName(pkg, fn)
@@ -97,6 +97,14 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 	}
 	return refusal
 }
+
+type readOnlyKey struct{}
+
+// ReadOnly marks ctx so that no call whose function writes is made under it, whoever's home makes it: a render
+// for a person shows what would be applied and changes nothing.
+func ReadOnly(ctx context.Context) context.Context { return context.WithValue(ctx, readOnlyKey{}, true) }
+
+func readOnly(ctx context.Context) bool { return ctx.Value(readOnlyKey{}) == true }
 
 // Home is the definition whose template is making a call: the running workflow step's, else the one the render
 // is for, with a source's own definition in place of the render it resolves inside. A definition's namespace is

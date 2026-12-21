@@ -125,6 +125,9 @@ func TestCallsAreCheckedAsTheDefinitionsHome(t *testing.T) {
 		{name: "outside a render nothing is checked", fn: "Put", ctx: context.Background(), mode: access.ModeEnforce},
 		{name: "audit logs the refusal and runs the call", fn: "Put", ctx: in("payments-api", "payments-api"), mode: access.ModeAudit},
 		{name: "off checks nothing", fn: "Put", ctx: in("payments-api", "payments-api"), mode: access.ModeOff},
+		{name: "a read-only render makes no write, even a hub definition's", fn: "Put", ctx: calls.ReadOnly(in("payments-api", "vela-system")), mode: access.ModeOff,
+			refusal: "a render writes nothing, and vela/echo.#Put writes"},
+		{name: "a read-only render still reads", fn: "Get", ctx: calls.ReadOnly(in("payments-api", "payments-api")), mode: access.ModeEnforce},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			access.AccessMode = tc.mode
