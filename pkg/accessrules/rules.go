@@ -157,6 +157,26 @@ type NamespaceAccess struct {
 	Rules   []NamespaceRule `json:"rules,omitempty"`
 	Sharing *SharingLimit   `json:"sharing,omitempty"`
 	Configs *Configs        `json:"configs,omitempty"`
+	// Connections are the Platform's caps on what Tenants share with each other; the Tenant controller reads them.
+	Connections []Connection `json:"connections,omitempty"`
+}
+
+// Connection lets the projects of one Tenant, and of the Tenants below it, be shared with those of another. It
+// shares nothing itself: each switch and rule opens what sharing rules across it may share. One way only.
+type Connection struct {
+	Name       string           `json:"name"`
+	From       string           `json:"from"`
+	To         string           `json:"to"`
+	Configs    bool             `json:"configs,omitempty"`
+	ConfigMaps bool             `json:"configMaps,omitempty"`
+	Secrets    bool             `json:"secrets,omitempty"`
+	Rules      []ConnectionRule `json:"rules,omitempty"`
+}
+
+// ConnectionRule opens further kinds, Kind.version[.group], with the verbs listed.
+type ConnectionRule struct {
+	Kinds []string `json:"kinds"`
+	Verbs []string `json:"verbs"`
 }
 
 // ClusterScopedRule lets the namespaces it applies to reach cluster-scoped

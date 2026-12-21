@@ -20,6 +20,7 @@ package tenancy
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"sort"
@@ -33,6 +34,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/klog/v2"
@@ -50,6 +52,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -132,8 +135,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	for k, in := range st.moves {
 		planned[k] = in
 	}
+	connections, err := r.connections(ctx)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
 	state := tenancy.State{Tenants: st.tenants, Projects: planned, Clusters: st.clusters, Roles: st.lookup, Bound: bound, Config: cfg,
-		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels}
+		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, Names: r.names(ctx)}
 	if len(moving) > 0 {
 		// Make before break: both Tenants' people are bound, then the label moves, then the old Project goes.
 		if err := r.apply(ctx, tenancy.Compute(state)); err != nil {
@@ -928,7 +935,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// Every AccessRole: a hand-written one gets its project role's operations and target access.
 		Watches(&accessv1alpha1.AccessRole{}, all).
 		Watches(&configv1alpha1.Config{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
-			return o.GetName() == roles.ConfigName
+			cfg, ok := o.(*configv1alpha1.Config)
+			return o.GetName() == roles.ConfigName || (ok && isNamespaceAccess(cfg))
 		}))).
 		Watches(&v1beta1.Application{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			_, ok := o.GetLabels()[tenancy.LabelBlueprint]
@@ -941,4 +949,53 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(reconcile.Func(func(ctx context.Context, _ reconcile.Request) (reconcile.Result, error) {
 			return r.Reconcile(ctx, everything)
 		}))
+}
+
+// isNamespaceAccess reports whether cfg is a namespace-access Config in the system namespace, where connections live.
+func isNamespaceAccess(cfg *configv1alpha1.Config) bool {
+	ref := cfg.Spec.TemplateRef
+	return cfg.Namespace == tenancy.PlatformTenant() && ref != nil && ref.Name == accessrules.TemplateNamespaceAccess &&
+		(ref.Namespace == "" || ref.Namespace == tenancy.PlatformTenant())
+}
+
+// connections are every connection the namespace-access Configs in the system namespace hold. A Config that does
+// not parse contributes none; vela-access reports it.
+func (r *Reconciler) connections(ctx context.Context) ([]accessrules.Connection, error) {
+	var list configv1alpha1.ConfigList
+	if err := r.Client.List(ctx, &list, client.InNamespace(tenancy.PlatformTenant())); err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	var out []accessrules.Connection
+	for i := range list.Items {
+		cfg := &list.Items[i]
+		if !isNamespaceAccess(cfg) || cfg.Spec.Properties == nil {
+			continue
+		}
+		var na accessrules.NamespaceAccess
+		if err := json.Unmarshal(cfg.Spec.Properties.Raw, &na); err != nil {
+			continue
+		}
+		out = append(out, na.Connections...)
+	}
+	return out, nil
+}
+
+// names lists the objects a sharing rule's globs match, by namespace, group and resource.
+func (r *Reconciler) names(ctx context.Context) func(namespace, group, resource string) []string {
+	return func(namespace, group, resource string) []string {
+		gvk, err := r.Client.RESTMapper().KindFor(schema.GroupVersionResource{Group: group, Resource: resource})
+		if err != nil {
+			return nil
+		}
+		list := &metav1.PartialObjectMetadataList{}
+		list.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+		if err := r.Client.List(ctx, list, client.InNamespace(namespace)); err != nil {
+			return nil
+		}
+		out := make([]string, 0, len(list.Items))
+		for _, o := range list.Items {
+			out = append(out, o.Name)
+		}
+		return out
+	}
 }

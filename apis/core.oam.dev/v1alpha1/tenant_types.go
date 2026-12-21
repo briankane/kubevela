@@ -81,15 +81,37 @@ type SelectorGrant struct {
 	Grants []string `json:"grants"`
 }
 
-// Share lets a project in one child Tenant be read or used by a project in another, decided on a Tenant above both:
-// project and with are <tenant>/<project>.
-type Share struct {
-	// Project is the one shared.
-	Project string `json:"project"`
-	// With is the project it is shared with.
-	With string `json:"with"`
-	// +kubebuilder:validation:Enum=read;use
-	Verb string `json:"verb"`
+// SharingRule shares a project's objects, or a Tenant namespace's, with projects in other Tenants. It binds only
+// inside a connection the Platform wrote from the owner's Tenant to the receiver's, and only what that opens.
+type SharingRule struct {
+	With SharingTargets `json:"with"`
+	// Configs, ConfigMaps and Secrets are names, globs allowed, shared for reading; a bare * shares the kind.
+	// +optional
+	Configs []string `json:"configs,omitempty"`
+	// +optional
+	ConfigMaps []string `json:"configMaps,omitempty"`
+	// +optional
+	Secrets []string `json:"secrets,omitempty"`
+	// +optional
+	Objects []SharedObjects `json:"objects,omitempty"`
+}
+
+// SharingTargets are who a sharing rule reaches: Tenants (and every Tenant below each), or projects as
+// <tenant>/<project>.
+type SharingTargets struct {
+	// +optional
+	Tenants []string `json:"tenants,omitempty"`
+	// +optional
+	Projects []string `json:"projects,omitempty"`
+}
+
+// SharedObjects shares objects of a further kind, Kind.version[.group], by name with the verbs listed.
+type SharedObjects struct {
+	Kind string `json:"kind"`
+	// +kubebuilder:validation:MinItems=1
+	Names []string `json:"names"`
+	// +kubebuilder:validation:MinItems=1
+	Verbs []string `json:"verbs"`
 }
 
 // BlueprintRef names a TenantBlueprint as <home>.<name>, at a version or the latest.
@@ -225,8 +247,9 @@ type TenantSpec struct {
 	SelectorGrants []SelectorGrant `json:"selectorGrants,omitempty"`
 	// +optional
 	Sets []NamedSet `json:"sets,omitempty"`
+	// SharingRules share this Tenant namespace's objects with other Tenants' projects; its own admins write them.
 	// +optional
-	Shares []Share `json:"shares,omitempty"`
+	SharingRules []SharingRule `json:"sharingRules,omitempty"`
 	// Attributes become context.tenant.attributes, merged with the ancestors'.
 	// +optional
 	// +kubebuilder:validation:MaxProperties=32

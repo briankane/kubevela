@@ -40,8 +40,7 @@ func kepState() State {
 	tenants := map[string]*v1alpha1.Tenant{
 		"acme": {ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{
 			Admins:  []v1alpha1.TenantAdmin{{Subject: group("acme-platform")}},
-			Members: []v1alpha1.Member{{Subject: group("acme-sre"), Role: v1alpha1.ProjectRoleOperator}},
-			Shares:  []v1alpha1.Share{{Project: "payments/batch", With: "risk/scoring", Verb: "read"}}}},
+			Members: []v1alpha1.Member{{Subject: group("acme-sre"), Role: v1alpha1.ProjectRoleOperator}}}},
 		"risk": {ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
 		"payments": {ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{
 			Parent:  "acme",
@@ -174,13 +173,6 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 	}
 	if _, ok := remote["prod-us"]; ok {
 		t.Error("nothing is bound on prod-us")
-	}
-}
-
-func TestAncestorCrossing(t *testing.T) {
-	p := Compute(kepState())
-	if _, ok := bindingsIn(p, "scoring")["vela:projects:payments-batch:read"]; !ok {
-		t.Error("acme's share of payments/payments-batch with risk/scoring is bound")
 	}
 }
 

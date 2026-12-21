@@ -172,10 +172,73 @@ spec:
                   type: string
                 type: array
               reads:
-                description: Reads and Uses reach projects of the same Tenant; across
-                  Tenants, a Tenant above both shares them.
+                description: Reads and Uses reach projects of the same Tenant, by
+                  name.
                 items:
                   type: string
+                type: array
+              sharingRules:
+                description: SharingRules share this project's objects with projects
+                  in other Tenants, inside a connection.
+                items:
+                  description: |-
+                    SharingRule shares a project's objects, or a Tenant namespace's, with projects in other Tenants. It binds only
+                    inside a connection the Platform wrote from the owner's Tenant to the receiver's, and only what that opens.
+                  properties:
+                    configMaps:
+                      items:
+                        type: string
+                      type: array
+                    configs:
+                      description: Configs, ConfigMaps and Secrets are names, globs
+                        allowed, shared for reading; a bare * shares the kind.
+                      items:
+                        type: string
+                      type: array
+                    objects:
+                      items:
+                        description: SharedObjects shares objects of a further kind,
+                          Kind.version[.group], by name with the verbs listed.
+                        properties:
+                          kind:
+                            type: string
+                          names:
+                            items:
+                              type: string
+                            minItems: 1
+                            type: array
+                          verbs:
+                            items:
+                              type: string
+                            minItems: 1
+                            type: array
+                        required:
+                        - kind
+                        - names
+                        - verbs
+                        type: object
+                      type: array
+                    secrets:
+                      items:
+                        type: string
+                      type: array
+                    with:
+                      description: |-
+                        SharingTargets are who a sharing rule reaches: Tenants (and every Tenant below each), or projects as
+                        <tenant>/<project>.
+                      properties:
+                        projects:
+                          items:
+                            type: string
+                          type: array
+                        tenants:
+                          items:
+                            type: string
+                          type: array
+                      type: object
+                  required:
+                  - with
+                  type: object
                 type: array
               targets:
                 description: 'Targets pin an env to clusters: a pinned env is allowed

@@ -30,6 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/definition/nsrestrict"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -53,6 +54,10 @@ type State struct {
 	AccessRoles map[string][]accessv1alpha1.AccessRole
 	// NamespaceLabels are each project namespace's labels, which selector grants match.
 	NamespaceLabels map[string]map[string]string
+	// Connections are the Platform's, from the namespace-access Configs in vela-system.
+	Connections []accessrules.Connection
+	// Names lists the objects of group/resource in a namespace, to resolve a sharing rule's globs; nil lists none.
+	Names func(namespace, group, resource string) []string
 }
 
 // Plan is everything the Tenant controller holds.
@@ -115,6 +120,7 @@ func Compute(s State) Plan {
 			pl.project(p, s.Bound[name])
 		}
 	}
+	pl.sharing()
 	pl.proxies()
 	pl.bindCluster(RoleSessionRequester, RoleSessionRequester, nil, rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "system:authenticated"})
 	for _, k := range sortedKeys(pl.crb) {
@@ -525,9 +531,6 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 			}
 		}
 	}
-	for _, c := range pl.sharedWith(p, chain) {
-		cross(c.to, c.verb)
-	}
 }
 
 // proxies lets each project through the hub's cluster proxy to every cluster it has a target on.
@@ -646,29 +649,6 @@ func (pl *planner) members(sel metav1.LabelSelector, chain []*v1alpha1.Tenant) [
 	for _, c := range pl.s.Clusters {
 		if s.Matches(labelSet(c.Labels)) && roles.WithinTargetCeiling(chain, c) {
 			out = append(out, c)
-		}
-	}
-	return out
-}
-
-type share struct{ to, verb string }
-
-// sharedWith returns what an ancestor shares with this project: entries naming it as `with`, written on a Tenant
-// above both ends.
-func (pl *planner) sharedWith(p *v1alpha1.Project, chain []*v1alpha1.Tenant) []share {
-	var out []share
-	for _, anc := range chain {
-		for _, c := range anc.Spec.Shares {
-			ft, fp, ok1 := strings.Cut(c.With, "/")
-			tt, tp, ok2 := strings.Cut(c.Project, "/")
-			if !ok1 || !ok2 || fp != p.Name || ft != ProjectTenant(p) {
-				continue
-			}
-			to := pl.byRef(tt, tp)
-			if to == nil || !inChain(pl.chain(tt), anc.Name) {
-				continue
-			}
-			out = append(out, share{to: ProjectNamespace(to), verb: c.Verb})
 		}
 	}
 	return out

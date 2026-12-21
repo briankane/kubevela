@@ -40,6 +40,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -63,6 +64,7 @@ func start(t *testing.T) *env {
 		filepath.Join(crds, "core.oam.dev_tenants.yaml"), filepath.Join(crds, "core.oam.dev_projects.yaml"),
 		filepath.Join(crds, "core.oam.dev_tenantblueprints.yaml"), filepath.Join(crds, "core.oam.dev_applications.yaml"),
 		filepath.Join(crds, "access.oam.dev_accessroles.yaml"), filepath.Join(crds, "access.oam.dev_accesssessions.yaml"), filepath.Join(crds, "access.oam.dev_accessapprovals.yaml"),
+		filepath.Join(crds, "config.oam.dev_configs.yaml"),
 	}, ErrorIfPathMissing: true}}
 	cfg, err := te.Start()
 	if err != nil {
@@ -74,6 +76,7 @@ func start(t *testing.T) *env {
 	_ = v1alpha1.AddToScheme(s)
 	_ = v1beta1.AddToScheme(s)
 	_ = accessv1alpha1.AddToScheme(s)
+	_ = configv1alpha1.AddToScheme(s)
 	c, err := client.New(cfg, client.Options{Scheme: s})
 	if err != nil {
 		t.Fatal(err)

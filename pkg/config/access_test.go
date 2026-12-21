@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -288,4 +289,22 @@ func inNamespace(cfg *configv1alpha1.Config, namespace string, props ...string) 
 		cfg.Spec.Properties = &runtime.RawExtension{Raw: []byte(props[0])}
 	}
 	return cfg
+}
+
+func TestAProjectReadsAConfigItsIdentityMayGet(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateApplication, false)
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "risk-scoring", Labels: map[string]string{access.LabelTenant: "risk"}}},
+		&configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "data-warehouse", Name: "warehouse-dsn"}},
+		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: "data-warehouse", Name: "vela-share:risk-scoring"},
+			Rules: []rbacv1.PolicyRule{{Verbs: []string{"get"}, APIGroups: []string{"config.oam.dev"}, Resources: []string{"configs"}, ResourceNames: []string{"warehouse-dsn"}}}},
+		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "data-warehouse", Name: "vela-share:risk-scoring"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "vela-share:risk-scoring"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "risk-scoring", Name: access.ProjectServiceAccount}}},
+	).Build()
+	ctx := context.Background()
+	require.NoError(t, AllowConfigAccess(ctx, cli, "get", "data-warehouse", "warehouse-dsn", "", "risk-scoring"), "shared with scoring")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "data-warehouse", "other", "", "risk-scoring"), "only what the share names")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "data-warehouse", "warehouse-dsn", "", "plain"), "not for a namespace in no Tenant")
 }

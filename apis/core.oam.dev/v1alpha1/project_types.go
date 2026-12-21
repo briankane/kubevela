@@ -47,11 +47,14 @@ type ProjectSpec struct {
 	Targets []TargetSelector `json:"targets,omitempty"`
 	// +optional
 	Grants []string `json:"grants,omitempty"`
-	// Reads and Uses reach projects of the same Tenant; across Tenants, a Tenant above both shares them.
+	// Reads and Uses reach projects of the same Tenant, by name.
 	// +optional
 	Reads []string `json:"reads,omitempty"`
 	// +optional
 	Uses []string `json:"uses,omitempty"`
+	// SharingRules share this project's objects with projects in other Tenants, inside a connection.
+	// +optional
+	SharingRules []SharingRule `json:"sharingRules,omitempty"`
 	// +optional
 	Operations []string `json:"operations,omitempty"`
 	// OperateClusters narrows cluster operate to the roles listed for each cluster.
