@@ -66,6 +66,8 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		return obj + ".metadata.?annotations[?'" + key + "'].orValue('')"
 	}
 	field := func(obj, f string) string { return obj + ".spec.?" + f + ".orValue(null)" }
+	platform := "'" + PlatformTenant() + "'"
+	isTenants := "(request.resource.resource == 'tenants')"
 
 	var aboveUnchanged []string
 	for _, f := range aboveFields {
@@ -154,6 +156,26 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			validations: []admissionv1.Validation{{
 				Expression: "(" + strings.Join(aboveUnchanged, " && ") + ") || (" + field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
 				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its admins, members and blueprints\""}},
+		},
+		{
+			// The Platform holds the system namespace, where write access is close to cluster-admin: its people are a
+			// hub admin's to choose, and it is never deleted, nested or shared with another Project.
+			name:       "vela-tenancy-platform",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", cud), rule("core.oam.dev", "projects", cud)},
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			validations: []admissionv1.Validation{
+				{Expression: "request.operation != 'DELETE' || oldObject.metadata.name != " + platform,
+					Message: "the Platform Tenant and its " + PlatformTenant() + " Project stay while KubeVela runs"},
+				{Expression: "request.operation == 'DELETE' || !" + isTenants + " || object.metadata.name != " + platform + " || " + field("object", "parent") + " == null",
+					Message: "the Platform Tenant is top-level"},
+				{Expression: "request.operation == 'DELETE' || !" + isTenants + " || " + field("object", "parent") + " != " + platform,
+					Message: "nothing goes under the Platform Tenant"},
+				{Expression: "request.operation != 'UPDATE' || !" + isTenants + " || object.metadata.name != " + platform + " || (" +
+					field("object", "admins") + " == " + field("oldObject", "admins") + " && " + field("object", "members") + " == " + field("oldObject", "members") + ") || " + hubAdmin,
+					Message: "only a hub admin chooses who holds roles in the Platform Tenant: write access to " + PlatformTenant() + " is close to cluster-admin"},
+				{Expression: "request.operation == 'DELETE' || " + isTenants + " || (object.spec.tenant == " + platform + ") == (object.metadata.name == " + platform + ")",
+					Message: "the Platform Tenant holds only the " + PlatformTenant() + " Project, and that Project stays in it"},
+			},
 		},
 		{
 			// Choosing a blueprint borrows its home's power, so naming one is a grant (KEP-2.36, Blueprints).

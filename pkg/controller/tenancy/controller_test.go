@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -309,6 +310,62 @@ func TestTenantController(t *testing.T) {
 			tn := tenant("acme")
 			tn.Spec.Ceiling = []string{"privileged"}
 			return e.as("ada", "acme-platform").Update(ctx, tn)
+		})
+	})
+
+	t.Run("the Platform Tenant holds the system namespace, and only hub admins choose its people", func(t *testing.T) {
+		platform := tenancy.PlatformTenant()
+		hub := e.as("hub", "system:masters")
+		get := func() *v1alpha1.Tenant {
+			var tn v1alpha1.Tenant
+			if err := e.admin.Get(ctx, client.ObjectKey{Name: platform}, &tn); err != nil {
+				t.Fatal(err)
+			}
+			return &tn
+		}
+		e.reconcile()
+		eventually(t, "KubeVela writes the Platform Tenant and binds the system namespace to it", func() error {
+			var tn v1alpha1.Tenant
+			if err := e.admin.Get(ctx, client.ObjectKey{Name: platform}, &tn); err != nil {
+				return err
+			}
+			if tn.Annotations[tenancy.AnnotationAlias] != "Platform" || tn.Spec.Parent != "" {
+				return fmt.Errorf("platform tenant is %+v", tn.ObjectMeta)
+			}
+			if label := e.namespace(platform).Labels[tenancy.LabelTenant]; label != platform {
+				return fmt.Errorf("namespace %s is labelled for %q", platform, label)
+			}
+			return nil
+		})
+		eventually(t, "a hub admin names the Platform's admins", func() error {
+			tn := get()
+			tn.Spec.Admins = []rbacv1.Subject{group("acme-platform")}
+			return hub.Update(ctx, tn)
+		})
+		ada := e.as("ada", "acme-platform")
+		e.reconcile()
+		eventually(t, "the Platform's admin may update it", func() error { return ada.Update(ctx, get()) })
+		refused(t, "the Platform's own admin adds a member", "only a hub admin", func() error {
+			tn := get()
+			tn.Spec.Members = append(tn.Spec.Members, v1alpha1.Member{Subject: group("friends"), Role: v1alpha1.ProjectRoleAdmin})
+			return ada.Update(ctx, tn)
+		})
+		refused(t, "anyone deletes the Platform Tenant", "stay while KubeVela runs", func() error {
+			return hub.Delete(ctx, get())
+		})
+		refused(t, "anyone deletes the system namespace's Project", "stay while KubeVela runs", func() error {
+			return hub.Delete(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: platform}})
+		})
+		refused(t, "a Tenant goes under the Platform", "nothing goes under the Platform", func() error {
+			return hub.Create(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "sneaky"}, Spec: v1alpha1.TenantSpec{Parent: platform}})
+		})
+		refused(t, "another Project joins the Platform", "holds only the "+platform+" Project", func() error {
+			return hub.Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "sneaky"}, Spec: v1alpha1.ProjectSpec{Tenant: platform}})
+		})
+		eventually(t, "a hub admin restores what it was", func() error {
+			tn := get()
+			tn.Spec.Admins = nil
+			return hub.Update(ctx, tn)
 		})
 	})
 

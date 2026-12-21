@@ -173,5 +173,6 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		out = append(out, shipped(RoleAuthorPrefix+string(k), r(write, []string{"core.oam.dev"}, definitionResources[k])))
 	}
 	out = append(out, TargetAccessRoles()...)
+	out = append(out, PlatformReachRole())
 	return out
 }

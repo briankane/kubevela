@@ -74,6 +74,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err := r.ensureShipped(ctx); err != nil {
 		return reconcile.Result{}, err
 	}
+	if err := r.ensurePlatform(ctx); err != nil {
+		return reconcile.Result{}, err
+	}
 	if len(r.Exempt) > 0 {
 		if err := r.ensurePolicies(ctx); err != nil {
 			return reconcile.Result{}, err
@@ -387,6 +390,18 @@ func (r *Reconciler) ensureShipped(ctx context.Context) error {
 			if err := r.Client.Update(ctx, &cur); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// ensurePlatform writes the Platform Tenant and its Project when they are missing, and never overwrites them: a hub
+// admin may narrow what the Platform reaches.
+func (r *Reconciler) ensurePlatform(ctx context.Context) error {
+	t, p := tenancy.PlatformObjects()
+	for _, obj := range []client.Object{t, p} {
+		if err := r.Client.Create(ctx, obj); err != nil && !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("writing the Platform's %s: %w", obj.GetName(), err)
 		}
 	}
 	return nil
