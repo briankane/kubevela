@@ -14,7 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-
 package tenancy
 
 import (
@@ -24,6 +23,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 )
 
 func TestTheInstallNamesThePlatformsPeople(t *testing.T) {
@@ -41,5 +41,6 @@ func TestTheInstallNamesThePlatformsPeople(t *testing.T) {
 		{Subject: rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "platform-team"}, Role: v1alpha1.ProjectRoleViewer, Assume: write},
 		{Subject: rbacv1.Subject{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "ann"}, Role: v1alpha1.ProjectRoleViewer, Assume: write},
 	}, tenant.Spec.Members, "viewer always; writing only through a session")
+	require.Equal(t, []string{roles.RoleSystem}, tenant.Spec.Grants, "the Platform reaches through vela:system, which no Config turns off")
 	require.Equal(t, "group:platform-team,user:ann", m.String())
 }

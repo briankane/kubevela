@@ -26,6 +26,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -368,11 +371,12 @@ func TestTenantController(t *testing.T) {
 			return hub.Update(ctx, tn)
 		})
 		refused(t, "a hub admin narrows the Platform's role", "written by KubeVela", func() error {
-			var role rbacv1.ClusterRole
-			if err := e.admin.Get(ctx, client.ObjectKey{Name: tenancy.RolePlatform}, &role); err != nil {
+			role := rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: roles.RoleSystem, Labels: map[string]string{"access.oam.dev/managed": "true"}},
+				Rules: []rbacv1.PolicyRule{{Verbs: []string{"use"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"*"}}}}
+			if err := e.admin.Create(ctx, &role); err != nil && !apierrors.IsAlreadyExists(err) {
 				return err
 			}
-			role.Rules = role.Rules[:1]
+			role.Rules = nil
 			return hub.Update(ctx, &role)
 		})
 		eventually(t, "a hub admin restores what it was", func() error {

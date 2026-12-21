@@ -21,6 +21,8 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -154,7 +156,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", ops(admissionv1.Update))},
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
 			validations: []admissionv1.Validation{{
-				Expression: "(" + strings.Join(aboveUnchanged, " && ") + ") || (" + field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
+				Expression:        "(" + strings.Join(aboveUnchanged, " && ") + ") || (" + field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
 				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its admins, members and blueprints\""}},
 		},
 		{
@@ -173,8 +175,8 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "request.operation != 'UPDATE' || !" + isTenants + " || object.metadata.name != " + platform + " || (" +
 					field("object", "admins") + " == " + field("oldObject", "admins") + " && " + field("object", "members") + " == " + field("oldObject", "members") + ") || " + hubAdmin,
 					Message: "only a hub admin chooses who holds roles in the Platform Tenant: write access to " + PlatformTenant() + " is close to cluster-admin"},
-				{Expression: "request.operation == 'DELETE' || !" + isTenants + " || object.metadata.name != " + platform + " || object.spec.?grants.orValue([]).exists(g, g == '" + RolePlatform + "')",
-					Message: RolePlatform + " stays in the Platform Tenant's grants: addons in " + PlatformTenant() + " render and deploy through it"},
+				{Expression: "request.operation == 'DELETE' || !" + isTenants + " || object.metadata.name != " + platform + " || object.spec.?grants.orValue([]).exists(g, g == '" + roles.RoleSystem + "')",
+					Message: roles.RoleSystem + " stays in the Platform Tenant's grants: addons in " + PlatformTenant() + " render and deploy through it"},
 				{Expression: "request.operation == 'DELETE' || " + isTenants + " || (object.spec.tenant == " + platform + ") == (object.metadata.name == " + platform + ")",
 					Message: "the Platform Tenant holds only the " + PlatformTenant() + " Project, and that Project stays in it"},
 			},

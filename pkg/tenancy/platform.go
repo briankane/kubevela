@@ -25,6 +25,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -32,23 +33,6 @@ import (
 // holds roles where addons, definitions and global policies live. Its power is that namespace's own; the Tenant
 // decides only who holds roles there.
 func PlatformTenant() string { return oam.SystemDefinitionNamespace }
-
-// RolePlatform lets the Platform project use every definition and deploy to every target, as addons do.
-const RolePlatform = "vela-platform"
-
-// PlatformRole is what the Platform Tenant grants its project. It is ordinary data on the Tenant, so a hub
-// admin can narrow it.
-func PlatformRole() rbacv1.ClusterRole {
-	use := []string{"use"}
-	var defs []string
-	for _, k := range AllLocalDefinitionKinds {
-		defs = append(defs, definitionResources[k])
-	}
-	return shipped(RolePlatform,
-		r(use, []string{"core.oam.dev"}, defs...),
-		r(use, []string{"access.oam.dev"}, "targets", "envs"),
-		r(use, []string{"cluster.core.oam.dev"}, "virtualclusters"))
-}
 
 // PlatformAdminMembers are --platform-admin-member: who the install names into the Platform, as group:<name> or user:<name>.
 type PlatformAdminMembers []rbacv1.Subject
@@ -88,10 +72,10 @@ func (m *PlatformAdminMembers) Type() string { return "subject" }
 func PlatformObjects() (*v1alpha1.Tenant, *v1alpha1.Project) {
 	guarded := &v1alpha1.SessionLimits{MaxDuration: metav1.Duration{Duration: time.Hour}, RequireReason: true,
 		Approval: &v1alpha1.SessionApproval{Approvers: v1alpha1.SessionApprovers{ProjectAdmins: true}}}
-	roles := map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{}
+	guardedRoles := map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{}
 	for _, role := range []v1alpha1.ProjectRole{v1alpha1.ProjectRoleAdmin, v1alpha1.ProjectRoleDeveloper,
 		v1alpha1.ProjectRoleOperator, v1alpha1.ProjectRoleAuthor} {
-		roles[role] = v1alpha1.ProjectRoleSettings{Sessions: guarded.DeepCopy()}
+		guardedRoles[role] = v1alpha1.ProjectRoleSettings{Sessions: guarded.DeepCopy()}
 	}
 	var members []v1alpha1.Member
 	for _, s := range PlatformAdmins {
@@ -100,7 +84,7 @@ func PlatformObjects() (*v1alpha1.Tenant, *v1alpha1.Project) {
 	}
 	t := &v1alpha1.Tenant{
 		ObjectMeta: metav1.ObjectMeta{Name: PlatformTenant(), Annotations: map[string]string{AnnotationAlias: "Platform"}},
-		Spec: v1alpha1.TenantSpec{Home: PlatformTenant(), Grants: []string{RolePlatform}, ProjectRoles: roles,
+		Spec: v1alpha1.TenantSpec{Home: PlatformTenant(), Grants: []string{roles.RoleSystem}, ProjectRoles: guardedRoles,
 			Members: members},
 	}
 	p := &v1alpha1.Project{
