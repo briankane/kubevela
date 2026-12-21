@@ -153,7 +153,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
 			validations: []admissionv1.Validation{{
 				Expression: "(" + strings.Join(aboveUnchanged, " && ") + ") || (" + field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
-				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin' : oldObject.spec.parent + \"'s admins\") + ' change what Tenant ' + object.metadata.name + \" may reach; its own admins change its admins, members and blueprints\""}},
+				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its admins, members and blueprints\""}},
 		},
 		{
 			// Choosing a blueprint borrows its home's power, so naming one is a grant (KEP-2.36, Blueprints).
