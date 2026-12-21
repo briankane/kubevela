@@ -114,7 +114,7 @@ type Inputs struct {
 	Clusters    []Cluster
 	Projects    []v1alpha1.Project
 	Tenants     []v1alpha1.Tenant
-	Packages    []string // <namespace>.<name>
+	Packages    []Package
 	Blueprints  []string // <home>.<name>
 	// OperationTemplates are KEP-2.15's, where their CRD is installed.
 	OperationTemplates []OperationTemplate
@@ -145,7 +145,7 @@ func Desired(in Inputs) Output {
 	b.operateClusters()
 	b.projects()
 	b.operations()
-	b.named(in.Packages, "vela:packages:", GroupCue, "packages")
+	b.packages()
 	b.named(in.Blueprints, "vela:blueprints:", GroupCore, "tenantblueprints")
 	b.defaultGrant()
 	names := make([]string, 0, len(b.roles))
@@ -201,7 +201,7 @@ func (b *builder) wildcards() {
 		b.add(RoleDefinitionsAll, []rbacv1.PolicyRule{{Verbs: []string{access.VerbUse}, APIGroups: []string{GroupCore}, Resources: res}}, nil)
 	}
 	if c.Wildcards.Packages {
-		b.add(RolePackagesAll, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCue, "packages")}, nil)
+		b.add(RolePackagesAll, []rbacv1.PolicyRule{{Verbs: []string{access.VerbUse}, APIGroups: []string{GroupCue}, Resources: []string{"packages", ResourceFunctions}}}, nil)
 	}
 	if c.Wildcards.Clusters {
 		b.add(RoleClustersAll, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCluster, "virtualclusters")}, nil)

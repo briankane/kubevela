@@ -44,6 +44,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/calls"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
@@ -129,13 +130,16 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 	for _, b := range blueprints.Items {
 		in.Blueprints = append(in.Blueprints, access.QualifiedName(b.Namespace, b.Name))
 	}
+	in.Packages = calls.Builtins()
 	if g.WithPackages {
 		var pkgs cuev1alpha1.PackageList
 		if err := g.Client.List(ctx, &pkgs); err != nil {
 			return in, err
 		}
-		for _, p := range pkgs.Items {
-			in.Packages = append(in.Packages, access.QualifiedName(p.Namespace, p.Name))
+		for i := range pkgs.Items {
+			if p, ok := calls.FromPackage(&pkgs.Items[i]); ok {
+				in.Packages = append(in.Packages, p)
+			}
 		}
 	}
 	if g.WithOperations {

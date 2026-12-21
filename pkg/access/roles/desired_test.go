@@ -17,6 +17,9 @@ limitations under the License.
 package roles
 
 import (
+	"slices"
+	"sort"
+	"strings"
 	"testing"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -143,5 +146,62 @@ func TestLabelValue(t *testing.T) {
 		if got := LabelValue(in); got != want {
 			t.Errorf("LabelValue(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestPackageFunctionRoles(t *testing.T) {
+	kube := Package{Path: "vela/kube", Functions: []Function{
+		{Name: "#Get", Effect: "read", Groups: []string{"objects"}},
+		{Name: "#List", Effect: "list", Groups: []string{"objects"}},
+		{Name: "#Apply", Effect: "write", Groups: []string{"objects"}},
+		{Name: "#Patch", Effect: "write"},
+	}}
+	in := paymentsInputs(Parity())
+	in.Packages = []Package{kube, {Path: "base64", Functions: []Function{{Name: "#Encode", Effect: "read"}}}}
+	roles := index(Desired(in))
+	short := PackageRoleSegment("vela/kube")
+	if !strings.HasPrefix(short, "kube-") || len(short) != len("kube-")+8 {
+		t.Fatalf("short form %q", short)
+	}
+	if PackageRoleSegment("base64") != "base64" {
+		t.Errorf("a path RBAC takes keeps its name: %q", PackageRoleSegment("base64"))
+	}
+	fns := func(role string) []string {
+		r, ok := roles[role]
+		if !ok {
+			t.Fatalf("no role %s", role)
+		}
+		var out []string
+		for _, rule := range r.Rules {
+			if slices.Contains(rule.Resources, "packages/functions") {
+				out = append(out, rule.ResourceNames...)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	p := "vela:packages:" + short + ":"
+	for role, want := range map[string][]string{
+		p + "all":                   {"vela/kube.#Apply", "vela/kube.#Get", "vela/kube.#List", "vela/kube.#Patch"},
+		p + "read":                  {"vela/kube.#Get"},
+		p + "list":                  {"vela/kube.#List"},
+		p + "write":                 {"vela/kube.#Apply", "vela/kube.#Patch"},
+		p + "group:objects":         {"vela/kube.#Apply", "vela/kube.#Get", "vela/kube.#List"},
+		p + "group:objects:read":    {"vela/kube.#Get"},
+		"vela:packages:base64:read": {"base64.#Encode"},
+	} {
+		if got := fns(role); !slices.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", role, got, want)
+		}
+	}
+	if roles[p+"all"].Annotations["access.oam.dev/name"] != "vela/kube" {
+		t.Errorf("the role names its package: %v", roles[p+"all"].Annotations)
+	}
+	if _, ok := roles["vela:packages:base64:list"]; ok {
+		t.Error("an effect with no functions gets no role")
+	}
+	all := roles[RolePackagesAll]
+	if len(all.Rules) != 1 || !slices.Contains(all.Rules[0].Resources, "packages/functions") || len(all.Rules[0].ResourceNames) != 0 {
+		t.Errorf("vela:packages:all covers every function: %v", all.Rules)
 	}
 }
