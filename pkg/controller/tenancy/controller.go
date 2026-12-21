@@ -20,7 +20,6 @@ package tenancy
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -53,7 +52,6 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
-	"github.com/oam-dev/kubevela/pkg/accessrules"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -140,7 +138,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	for k, in := range st.moves {
 		planned[k] = in
 	}
-	connections, platformRules, err := r.platformConfigs(ctx)
+	connections, platformRules, err := tenancy.PlatformConfigs(ctx, r.Client)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
@@ -1084,53 +1082,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}))
 }
 
-// platformTemplate is the access-rule template of cfg that the Tenant controller reads, namespace-access or
-// platform-namespace-access, when cfg is in the system namespace; otherwise "".
-func platformTemplate(cfg *configv1alpha1.Config) string {
-	ref := cfg.Spec.TemplateRef
-	if cfg.Namespace != tenancy.PlatformTenant() || ref == nil || (ref.Namespace != "" && ref.Namespace != tenancy.PlatformTenant()) {
-		return ""
-	}
-	if ref.Name == accessrules.TemplateNamespaceAccess || ref.Name == accessrules.TemplatePlatformNamespaceAccess {
-		return ref.Name
-	}
-	return ""
-}
-
-func isNamespaceAccess(cfg *configv1alpha1.Config) bool { return platformTemplate(cfg) != "" }
-
-// platformConfigs are the connections and platform-namespace-access rules the system namespace's Configs hold. A
-// Config that does not parse contributes none; vela-access reports it.
-func (r *Reconciler) platformConfigs(ctx context.Context) ([]accessrules.Connection, []accessrules.PlatformNamespaceRule, error) {
-	var list configv1alpha1.ConfigList
-	if err := r.Client.List(ctx, &list, client.InNamespace(tenancy.PlatformTenant())); err != nil {
-		return nil, nil, client.IgnoreNotFound(err)
-	}
-	var conns []accessrules.Connection
-	var rules []accessrules.PlatformNamespaceRule
-	for i := range list.Items {
-		cfg := &list.Items[i]
-		template := platformTemplate(cfg)
-		if template == "" || cfg.Spec.Properties == nil {
-			continue
-		}
-		if _, err := accessrules.Parse(cfg.Namespace, cfg.Name, template, cfg.Spec.Properties.Raw); err != nil {
-			continue
-		}
-		if template == accessrules.TemplateNamespaceAccess {
-			var na accessrules.NamespaceAccess
-			if json.Unmarshal(cfg.Spec.Properties.Raw, &na) == nil {
-				conns = append(conns, na.Connections...)
-			}
-			continue
-		}
-		var pa accessrules.PlatformNamespaceAccess
-		if json.Unmarshal(cfg.Spec.Properties.Raw, &pa) == nil {
-			rules = append(rules, pa.Rules...)
-		}
-	}
-	return conns, rules, nil
-}
+func isNamespaceAccess(cfg *configv1alpha1.Config) bool { return tenancy.PlatformTemplate(cfg) != "" }
 
 // annotate sets want on ns for the keys it may write for p, removing the empty ones, and writes it only when
 // that changes something.

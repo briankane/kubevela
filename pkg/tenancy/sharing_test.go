@@ -155,3 +155,20 @@ func TestATenantAndItsProjectShareOneNamespace(t *testing.T) {
 		t.Errorf("and still where its Projects live: %v", got)
 	}
 }
+
+func TestClosedSaysWhatOfARuleReachesNobody(t *testing.T) {
+	s := sharingState()
+	rule := v1alpha1.SharingRule{With: v1alpha1.SharingTargets{Tenants: []string{"risk"}, Projects: []string{"risk/scoring"}},
+		Configs: []string{"*"}, Secrets: []string{"signing"}}
+	if got := Closed(s.Tenants, nil, "payments", rule); strings.Join(got, "; ") != "no connection to risk" {
+		t.Errorf("%v", got)
+	}
+	conns := []accessrules.Connection{{Name: "acme-to-risk", From: "acme", To: "risk", Configs: true}}
+	if got := Closed(s.Tenants, conns, "payments", rule); strings.Join(got, "; ") != "connection acme-to-risk does not open Secrets" {
+		t.Errorf("%v", got)
+	}
+	conns[0].Secrets = true
+	if got := Closed(s.Tenants, conns, "payments", rule); len(got) != 0 {
+		t.Errorf("all open: %v", got)
+	}
+}
