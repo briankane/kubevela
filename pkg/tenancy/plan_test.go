@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 )
@@ -390,4 +392,49 @@ func TestPlanTargetAccess(t *testing.T) {
 			t.Errorf("developer exec under sessions: %v", got)
 		}
 	})
+}
+
+func TestHandWrittenAccessRolesGetTheirRolesOperations(t *testing.T) {
+	st := kepState()
+	st.Config = roles.Config{DefaultOperations: "vela:operations:module:workflow"}
+	byName := map[string]rbacv1.ClusterRole{}
+	for _, i := range roles.Impacts {
+		n := roles.ImpactRole("vela:operations:module:workflow", i)
+		byName[n] = rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: n}}
+	}
+	inner := st.Roles
+	st.Roles = func(n string) (rbacv1.ClusterRole, bool) {
+		if r, ok := byName[n]; ok {
+			return r, true
+		}
+		return inner(n)
+	}
+	st.AccessRoles = map[string][]accessv1alpha1.AccessRole{"payments-api": {
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "careful"}, Spec: accessv1alpha1.AccessRoleSpec{Role: "developer"}},
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "no-role"}},
+	}}
+	p := Compute(st)
+	got := bindingsIn(p, "payments-api")
+	if !slices.Contains(got["vela-ops:developer:module:workflow:impact:disruptive"], "payments-api/vela-role-careful") {
+		t.Errorf("careful assumes developer, so it gets developer's operations: %v", got["vela-ops:developer:module:workflow:impact:disruptive"])
+	}
+	if !slices.Contains(got[OperateBinding(v1alpha1.ProjectRoleDeveloper, "prod-eu")], "payments-api/vela-role-careful") {
+		t.Errorf("and developer's clusters: %v", got[OperateBinding(v1alpha1.ProjectRoleDeveloper, "prod-eu")])
+	}
+	var reaches bool
+	for _, b := range p.EnvBindings["prod-eu"] {
+		if b.Name == TargetAccessBinding("payments-api", "developer", "exec") {
+			for _, s := range b.Subjects {
+				reaches = reaches || s.Name == "vela-role-careful"
+			}
+		}
+	}
+	if !reaches {
+		t.Error("and developer's access to its targets")
+	}
+	for name, who := range got {
+		if slices.Contains(who, "payments-api/vela-role-no-role") {
+			t.Errorf("an AccessRole with no project role gets nothing: %s", name)
+		}
+	}
 }

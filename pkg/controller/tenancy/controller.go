@@ -116,7 +116,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if r.Config != nil {
 		cfg = r.Config.Get(ctx)
 	}
-	state := tenancy.State{Tenants: st.tenants, Projects: st.projects, Clusters: st.clusters, Roles: st.lookup, Bound: bound, Config: cfg}
+	state := tenancy.State{Tenants: st.tenants, Projects: st.projects, Clusters: st.clusters, Roles: st.lookup, Bound: bound, Config: cfg,
+		AccessRoles: st.accessRoles}
 	if len(moving) > 0 {
 		// Make before break: both tenants' people are bound, then the label moves, then the old ones go.
 		if err := r.apply(ctx, tenancy.Compute(state)); err != nil {
@@ -155,6 +156,8 @@ type loaded struct {
 	projects map[string]*v1alpha1.Project
 	clusters []roles.Cluster
 	roles    map[string]rbacv1.ClusterRole
+	// accessRoles are every AccessRole, by namespace.
+	accessRoles map[string][]accessv1alpha1.AccessRole
 }
 
 func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
@@ -163,7 +166,15 @@ func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
 }
 
 func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
-	st := &loaded{tenants: map[string]*v1alpha1.Tenant{}, projects: map[string]*v1alpha1.Project{}, roles: map[string]rbacv1.ClusterRole{}}
+	st := &loaded{tenants: map[string]*v1alpha1.Tenant{}, projects: map[string]*v1alpha1.Project{}, roles: map[string]rbacv1.ClusterRole{},
+		accessRoles: map[string][]accessv1alpha1.AccessRole{}}
+	var arl accessv1alpha1.AccessRoleList
+	if err := r.Client.List(ctx, &arl); err != nil {
+		return nil, err
+	}
+	for _, ar := range arl.Items {
+		st.accessRoles[ar.Namespace] = append(st.accessRoles[ar.Namespace], ar)
+	}
 	var tl v1alpha1.TenantList
 	if err := r.Client.List(ctx, &tl); err != nil {
 		return nil, err
@@ -731,7 +742,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&rbacv1.ClusterRoleBinding{}, all, ours).
 		Watches(&rbacv1.ClusterRole{}, all).
 		Watches(&v1alpha1.TenantBlueprint{}, all).
-		Watches(&accessv1alpha1.AccessRole{}, all, ours).
+		// Every AccessRole: a hand-written one gets its project role's operations and target access.
+		Watches(&accessv1alpha1.AccessRole{}, all).
 		Watches(&configv1alpha1.Config{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			return o.GetName() == roles.ConfigName
 		}))).

@@ -30,6 +30,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -75,8 +76,10 @@ func condition(obj client.Object, conds func() []metav1.Condition, t string) fun
 
 // removeFixtures deletes what a run leaves, the stamps and namespaces with it, so every run starts from nothing.
 func removeFixtures() {
-	for _, obj := range readFile("testdata/base.yaml") {
-		_ = hub.Delete(ctx, obj)
+	for _, f := range []string{"testdata/base.yaml", "testdata/operations.yaml"} {
+		for _, obj := range readFile(f) {
+			_ = hub.Delete(ctx, obj)
+		}
 	}
 	// An env namespace outlives its project, on the hub as on a spoke.
 	_ = hub.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-web-dev"}})
@@ -277,6 +280,49 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
 		p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1]
 		Expect(hub.Update(ctx, p)).Should(Succeed())
+	})
+
+	It("checks an Operation as its invoker: the template, the Application, the clusters", func() {
+		applyFile("testdata/operations.yaml")
+		operation := func(name, template string, clusters ...string) *unstructured.Unstructured {
+			u := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
+				"metadata": map[string]interface{}{"namespace": "e2e-web", "name": name},
+				"spec":     map[string]interface{}{"template": template, "source": map[string]interface{}{"app": "ctx"}}}}
+			if len(clusters) > 0 {
+				_ = unstructured.SetNestedStringSlice(u.Object, clusters, "spec", "clusters")
+			}
+			return u
+		}
+		dev := as("e2e-dev", "e2e-devs", "system:authenticated")
+		viewer := as("e2e-viewer", "e2e-watch", "system:authenticated")
+		devs := access.Subject{User: "e2e-dev", Groups: []string{"e2e-devs", "system:authenticated"}}
+		Eventually(func() bool {
+			return allowed(devs, "e2e-web", access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-restart")
+		}, time.Minute).Should(BeTrue(), "the roles for the new template are written and bound")
+		Expect(dev.Create(ctx, operation("restart", "e2e-restart", spokeName))).Should(Succeed())
+
+		err := dev.Create(ctx, operation("wipe", "e2e-wipe"))
+		Expect(err).Should(HaveOccurred())
+		Expect(err.Error()).Should(ContainSubstring("may not invoke OperationTemplate vela-system/e2e-wipe"))
+		Expect(err.Error()).Should(ContainSubstring("may not operate-irreversible on Application ctx"))
+
+		err = dev.Create(ctx, operation("elsewhere", "e2e-restart", "e2e-nowhere"))
+		Expect(err).Should(HaveOccurred())
+		Expect(err.Error()).Should(ContainSubstring("may not operate on cluster e2e-nowhere"))
+
+		err = viewer.Create(ctx, operation("look", "e2e-restart"))
+		Expect(err).Should(HaveOccurred())
+		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "RBAC refuses a viewer before admission: %v", err)
+
+		By("a hand-written AccessRole gets its role's operations")
+		Expect(hub.Create(ctx, &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: "e2e-web", Name: "careful"},
+			Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", AssumableBy: []rbacv1.Subject{{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "e2e-devs"}}}})).Should(Succeed())
+		careful := access.Subject{User: access.ServiceAccountUser("e2e-web", "vela-role-careful"),
+			Groups: []string{"system:serviceaccounts", "system:serviceaccounts:e2e-web", "system:authenticated"}}
+		Eventually(func() bool {
+			return allowed(careful, "e2e-web", access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-restart")
+		}, time.Minute).Should(BeTrue())
+		Expect(allowed(careful, "e2e-web-dev", "create", "", "pods/exec", "")).Should(BeTrue(), "and its target access")
 	})
 
 	It("stamps the tenant's blueprint, and guards what it made", func() {

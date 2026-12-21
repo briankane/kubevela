@@ -45,6 +45,9 @@ type State struct {
 	// old and the new. A project not listed (being retired, or its namespace not yet the controller's) gets
 	// nothing.
 	Bound map[string][]string
+	// AccessRoles are the AccessRoles in each project namespace, hand-written ones included: whoever assumes one
+	// gets its project role's operations and target access as well as the role itself.
+	AccessRoles map[string][]accessv1alpha1.AccessRole
 }
 
 // Plan is everything the Tenant controller holds.
@@ -372,6 +375,11 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	}
 	for role := range assumers {
 		operating[role] = append(operating[role], rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: ns, Name: sessions.RoleAccount(string(role))})
+	}
+	for _, ar := range pl.s.AccessRoles[ns] {
+		if role := v1alpha1.ProjectRole(ar.Spec.Role); role != "" {
+			operating[role] = append(operating[role], rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: ns, Name: sessions.RoleAccount(ar.Name)})
+		}
 	}
 	pl.operations(p, chain, operating, res.Targets, lbl, problem)
 	pl.targetAccess(p, chain, operating, res.Targets)
