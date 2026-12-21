@@ -30,6 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -132,7 +133,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 				continue // the content checks report a type that does not resolve
 			}
 			name := baseDefinitionName(resolution.Name)
-			home, found, err := h.definitionHome(ctx, kind.typ, app.Namespace, name)
+			home, privileged, found, err := h.definitionHome(ctx, kind.typ, app.Namespace, name)
 			if err != nil {
 				for _, p := range paths {
 					errs = append(errs, field.InternalError(p, err))
@@ -143,11 +144,16 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 				continue // built-in policy and step types, and missing definitions, which the content checks report
 			}
 			var why string
-			if home == app.Namespace {
+			_, inTenant := access.TenantOfNamespace(home)
+			switch {
+			case inTenant && home != oam.SystemDefinitionNamespace && !privileged:
+				// A Tenant's definitions are its authors' to write, and every project below it uses them unless they
+				// are privileged.
+			case home == app.Namespace:
 				if !authorable[kind.local] {
 					why = fmt.Sprintf("project %s may not author %s definitions, so its own %s is not used", tenancy.ProjectRef(m.Project), kind.local, name)
 				}
-			} else {
+			default:
 				msg, err := checker.Use(ctx, s, app.Namespace, "core.oam.dev", info.GVR.Resource, access.QualifiedName(home, name))
 				if err != nil {
 					for _, p := range paths {
@@ -170,19 +176,24 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 	return errs
 }
 
-// definitionHome finds where a definition resolves: the Application's namespace first, then vela-system.
-func (h *ValidatingHandler) definitionHome(ctx context.Context, typ reflect.Type, namespace, name string) (string, bool, error) {
-	for _, ns := range []string{namespace, oam.SystemDefinitionNamespace} {
+// definitionHome finds where a definition resolves: the Application's namespace, each Tenant namespace above it,
+// then vela-system; privileged is its access.oam.dev/privileged label.
+func (h *ValidatingHandler) definitionHome(ctx context.Context, typ reflect.Type, namespace, name string) (home string, privileged, found bool, err error) {
+	above, err := access.TenantNamespacesAbove(ctx, h.Client, namespace)
+	if err != nil {
+		return "", false, false, err
+	}
+	for _, ns := range append(append([]string{namespace}, above...), oam.SystemDefinitionNamespace) {
 		obj := reflect.New(typ).Interface().(client.Object)
 		err := h.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, obj)
 		if err == nil {
-			return ns, true, nil
+			return ns, obj.GetLabels()[roles.LabelPrivileged] == "true", true, nil
 		}
 		if client.IgnoreNotFound(err) != nil {
-			return "", false, err
+			return "", false, false, err
 		}
 	}
-	return "", false, nil
+	return "", false, false, nil
 }
 
 func (h *ValidatingHandler) targetRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership, checker access.Checker) field.ErrorList {

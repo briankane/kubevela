@@ -36,7 +36,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	apitypes "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -146,4 +148,47 @@ func TestAllowConfigAccessIgnoresTheUserWithTheGateOff(t *testing.T) {
 		},
 	}).Build()
 	require.ErrorContains(t, AllowConfigAccess(asAlice, cli, "get", "team-b", "db", "", "team-a"), "feature gate is off")
+}
+
+func TestConfigsAndTemplatesAreSharedDownTheTenantChain(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateApplication, false)
+	cfg := func(ns, name string, private bool) *configv1alpha1.Config {
+		c := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+		if private {
+			c.Labels = map[string]string{access.LabelPrivate: "true"}
+		}
+		return c
+	}
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{access.LabelTenant: "payments"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
+		cfg("vela-tenant-acme", "registry", false), cfg("vela-tenant-payments", "signing", true),
+		cfg("vela-tenant-risk", "scoring", false), cfg("vela-system", "mirror", false),
+	).Build()
+	ctx := context.Background()
+	for _, tc := range []struct {
+		from, ns, name string
+		shared         bool
+	}{
+		{"payments-api", "vela-tenant-acme", "registry", true},
+		{"payments-api", "vela-system", "mirror", true},
+		{"payments-api", "vela-tenant-payments", "signing", false},
+		{"payments-api", "vela-tenant-risk", "scoring", false},
+		{"plain", "vela-system", "mirror", false},
+	} {
+		err := AllowConfigAccess(ctx, cli, "get", tc.ns, tc.name, "", tc.from)
+		require.Equal(t, tc.shared, err == nil, "%s reading %s/%s: %v", tc.from, tc.ns, tc.name, err)
+	}
+	require.Error(t, AllowConfigAccess(ctx, cli, "create", "vela-tenant-acme", "registry", "", "payments-api"), "shared for reading only")
+
+	tmpl := &ResolvedTemplate{Name: "image-registry", Namespace: "vela-tenant-acme"}
+	got, err := AccessToTemplateFrom(ctx, cli, tmpl, "payments-api")
+	require.NoError(t, err)
+	require.Nil(t, got.Review, "a Tenant's template is usable below it")
+	tmpl.Private = true
+	got, err = AccessToTemplateFrom(ctx, cli, tmpl, "payments-api")
+	require.NoError(t, err)
+	require.NotNil(t, got.Review, "unless private")
 }

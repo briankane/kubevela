@@ -68,6 +68,20 @@ func ProjectSubject(project string, tenants []string) Subject {
 // ProjectServiceAccount is the ServiceAccount a project acts as.
 const ProjectServiceAccount = "vela-project"
 
+// TenantDefinitionAccount is the ServiceAccount, in a Tenant's namespace, its definitions act and are checked as.
+const TenantDefinitionAccount = "vela-tenant"
+
+// TenantSubject is the identity a Tenant's definitions act as: its vela-tenant account, carrying the groups of the
+// Tenant and of each Tenant above it, so it holds what the Tenant was granted and no project's own grants.
+func TenantSubject(tenant string, above []string) Subject {
+	groups := []string{TenantGroup(tenant)}
+	for _, t := range above {
+		groups = append(groups, TenantGroup(t))
+	}
+	groups = append(groups, "system:authenticated")
+	return Subject{User: ServiceAccountUser(TenantNamespace(tenant), TenantDefinitionAccount), Groups: groups}
+}
+
 // TenantGroup is the group KubeVela asserts for every project under a tenant.
 func TenantGroup(tenant string) string { return "vela:tenant:" + tenant }
 

@@ -98,6 +98,10 @@ func hub() client.Client {
 		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "reads", Namespace: "payments-api"},
 			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "vela:packages:echo:read"},
 			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "payments-api", Name: access.ProjectServiceAccount}}},
+		// payments' grants go to the group every project and definition under it carries.
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "vela:tenant:payments:grant:echo-read"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "vela:packages:echo:read"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: access.TenantGroup("payments")}}},
 	).Build()
 }
 
@@ -119,6 +123,9 @@ func TestCallsAreCheckedAsTheDefinitionsHome(t *testing.T) {
 		{name: "a project's definition is refused what its home is not granted", fn: "Put", ctx: in("payments-api", "payments-api"), mode: access.ModeEnforce,
 			refusal: "WorkflowStepDefinition payments-api/notify may not call vela/echo.#Put: its home payments-api holds no role granting use of packages/functions vela/echo.#Put"},
 		{name: "pure computation needs no grant", fn: "Hash", ctx: in("payments-api", "payments-api"), mode: access.ModeEnforce},
+		{name: "a Tenant's definition calls what the Tenant is granted", fn: "Get", ctx: in("payments-api", "vela-tenant-payments"), mode: access.ModeEnforce},
+		{name: "and nothing else", fn: "Put", ctx: in("payments-api", "vela-tenant-payments"), mode: access.ModeEnforce,
+			refusal: "WorkflowStepDefinition vela-tenant-payments/notify may not call vela/echo.#Put: its home vela-tenant-payments holds no role granting use"},
 		{name: "a hub definition calls anything for the project", fn: "Put", ctx: in("payments-api", "vela-system"), mode: access.ModeEnforce},
 		{name: "a definition with no namespace lives in the Application's", fn: "Put", ctx: in("payments-api", ""), mode: access.ModeEnforce, refusal: "may not call vela/echo.#Put"},
 		{name: "a namespace that is no project's keeps the old rules", fn: "Put", ctx: in("plain", "plain"), mode: access.ModeEnforce},

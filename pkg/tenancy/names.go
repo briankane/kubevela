@@ -28,8 +28,8 @@ import (
 
 // Labels and annotations the Tenant controller owns.
 const (
-	LabelTenant  = "tenant.oam.dev/name"
-	LabelRetired = "tenant.oam.dev/retired"
+	LabelTenant  = access.LabelTenant
+	LabelRetired = access.LabelRetired
 	LabelManaged = "tenant.oam.dev/managed"
 	LabelProject = "tenant.oam.dev/project"
 	// AnnotationMovedFrom, on a Project written into a new Tenant with spec.namespace, names the Tenant it moves
@@ -100,6 +100,9 @@ const RoleTenantAdmin = "vela-tenant-admin"
 
 // RoleTenantAdminName is the AccessRole role, and the name of the AccessRole, that confers a Tenant's admin rights.
 const RoleTenantAdminName = "tenant-admin"
+
+// RoleTenantAuthorName is the Tenant role that writes the Tenant's own definitions, of the kinds its chain allows.
+const RoleTenantAuthorName = "tenant-author"
 
 // ProjectEditRole names the Role, in its Tenant namespace, that lets project admins edit their Project.
 func ProjectEditRole(project string) string { return "vela:project:" + project + ":edit" }

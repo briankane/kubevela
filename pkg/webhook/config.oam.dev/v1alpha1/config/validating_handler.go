@@ -122,13 +122,17 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		return admission.ValidationResponse(true, "")
 	}
 
-	// May a Config here use that template (issue #7410 section 6)? The same namespace and a
-	// system template need no user, nor does a binding the template recorded when migration
+	// May a Config here use that template (issue #7410 section 6)? The same namespace, a system
+	// template and one shared down from a Tenant above need no user, nor does a binding the template recorded when migration
 	// adopted it; a namespace-scoped template elsewhere is the requesting user's to read or
 	// not, asked of the API server as that user. The controller's own write has no user to
 	// ask, so for it a review is a refusal. Create only: templateRef is immutable (above), so
 	// the answer at creation holds for the Config's lifetime.
-	if access := legacyconfig.AccessToTemplate(tmpl, from); creating && access.Review != nil && !tmpl.Grandfathers(client.ObjectKeyFromObject(obj)) {
+	access, err := legacyconfig.AccessToTemplateFrom(ctx, h.Client, tmpl, from)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if creating && access.Review != nil && !tmpl.Grandfathers(client.ObjectKeyFromObject(obj)) {
 		if asController {
 			return admission.Denied(fmt.Sprintf("%s; the controller writes this config with no user to ask (an application with the %s feature gate off, or migration), so it may use only a template in %s or a system one (requestUID=%s)",
 				access.Reason, features.AuthenticateApplication, from, req.UID))

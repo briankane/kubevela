@@ -54,8 +54,9 @@ type Check struct {
 }
 
 // Call is a cuex.CallCheck. A call is checked only under --access-mode, only to a function that is not pure
-// computation, and only when the definition making it is a project's: vela-system holds vela:system, and a definition in a namespace that is no project's keeps the
-// hub's rules from before tenants. Under audit a refusal is logged and the call runs.
+// computation, and only when the definition making it is a project's or a Tenant's: vela-system holds vela:system,
+// and a definition in a namespace that is neither keeps the hub's rules from before tenants. Under audit a refusal
+// is logged and the call runs.
 func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do string, _ cue.Value) error {
 	pkg, ok := provider.(cuexruntime.CUETemplater)
 	if !ok {
@@ -73,15 +74,15 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 		return nil
 	}
 	hub := multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
-	m, err := tenancy.Lookup(hub, c.Reader, def.Namespace)
+	subject, ok, err := c.homeSubject(hub, def.Namespace)
 	if err != nil {
 		return fmt.Errorf("reading the project of %s: %w", describe(def), err)
 	}
-	if !m.IsProject() {
+	if !ok {
 		return nil
 	}
 	name := FunctionName(pkg, fn)
-	d, err := c.Decider.Decide(hub, access.Request{Subject: m.Subject(), Verb: access.VerbUse, Group: roles.GroupCue,
+	d, err := c.Decider.Decide(hub, access.Request{Subject: subject, Verb: access.VerbUse, Group: roles.GroupCue,
 		Resource: ResourceFunctions, Name: name, Namespace: def.Namespace})
 	if err != nil {
 		return fmt.Errorf("checking %s's call to %s: %w", describe(def), name, err)
@@ -96,6 +97,28 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 		return nil
 	}
 	return refusal
+}
+
+// homeSubject is who a definition in ns is checked as: a Tenant's definitions as the Tenant, a project's as the
+// project. ok is false for a namespace that is neither.
+func (c *Check) homeSubject(ctx context.Context, ns string) (access.Subject, bool, error) {
+	if tenant, ok := access.TenantOfNamespace(ns); ok {
+		above, err := access.TenantNamespacesAbove(ctx, c.Reader, ns)
+		if err != nil {
+			return access.Subject{}, false, err
+		}
+		var names []string
+		for _, a := range above {
+			t, _ := access.TenantOfNamespace(a)
+			names = append(names, t)
+		}
+		return access.TenantSubject(tenant, names), true, nil
+	}
+	m, err := tenancy.Lookup(ctx, c.Reader, ns)
+	if err != nil || !m.IsProject() {
+		return access.Subject{}, false, err
+	}
+	return m.Subject(), true, nil
 }
 
 type readOnlyKey struct{}

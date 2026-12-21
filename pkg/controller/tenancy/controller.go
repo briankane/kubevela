@@ -341,7 +341,8 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 	return nil
 }
 
-// tenantNamespaces makes each Tenant's own namespace, where its Projects and Tenant roles live.
+// tenantNamespaces makes each Tenant's own namespace, where its Projects, Tenant roles and definitions live, with
+// the vela-tenant ServiceAccount its definitions act as.
 func (r *Reconciler) tenantNamespaces(ctx context.Context, st *loaded) error {
 	for _, name := range keys(st.tenants) {
 		if st.tenants[name].DeletionTimestamp != nil || name == tenancy.PlatformTenant() {
@@ -350,6 +351,11 @@ func (r *Reconciler) tenantNamespaces(ctx context.Context, st *loaded) error {
 		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenancy.TenantNamespace(name),
 			Labels: map[string]string{tenancy.LabelTenantNamespace: name}}}
 		if err := r.Client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
+			return err
+		}
+		sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: ns.Name, Name: access.TenantDefinitionAccount,
+			Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelTenant: name}}}
+		if err := r.Client.Create(ctx, sa); err != nil && !apierrors.IsAlreadyExists(err) {
 			return err
 		}
 	}

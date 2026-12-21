@@ -205,7 +205,7 @@ spec:
               role:
                 description: |-
                   Role is the project role it confers: in a project namespace, there; in a Tenant namespace, in every project
-                  below it, or tenant-admin, the Tenant's own admin rights.
+                  below it, tenant-admin, the Tenant's own admin rights, or tenant-author, writing the Tenant's definitions.
                 enum:
                 - admin
                 - developer
@@ -213,6 +213,7 @@ spec:
                 - viewer
                 - author
                 - tenant-admin
+                - tenant-author
                 type: string
             required:
             - assumableBy

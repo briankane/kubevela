@@ -63,9 +63,9 @@ type SessionLimit struct {
 // +kubebuilder:validation:XValidation:rule="has(self.role) != has(self.grants)",message="exactly one of role and grants"
 type AccessRoleSpec struct {
 	// Role is the project role it confers: in a project namespace, there; in a Tenant namespace, in every project
-	// below it, or tenant-admin, the Tenant's own admin rights.
+	// below it, tenant-admin, the Tenant's own admin rights, or tenant-author, writing the Tenant's definitions.
 	// +optional
-	// +kubebuilder:validation:Enum=admin;developer;operator;viewer;author;tenant-admin
+	// +kubebuilder:validation:Enum=admin;developer;operator;viewer;author;tenant-admin;tenant-author
 	Role string `json:"role,omitempty"`
 	// Grants are a hub role's grants, for an AccessRole in vela-system.
 	// +optional

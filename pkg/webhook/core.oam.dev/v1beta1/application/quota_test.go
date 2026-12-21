@@ -549,18 +549,25 @@ func TestNoQuotaCostsNoList(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "webservice", Namespace: oam.SystemDefinitionNamespace},
 	}
 	restrictedOnly := restrictedCompDef("worker", oam.SystemDefinitionNamespace, "tenant-*")
+	plainWorker := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: oam.SystemDefinitionNamespace}}
 
-	h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(scheme).
-		WithObjects(unrestricted, restrictedOnly,
-			appWith("tenant-a", "neighbour", "webservice", "worker")).
-		WithInterceptorFuncs(count).Build()}
-
-	errs, warnings := h.ValidateDefinitionRestrictions(context.Background(),
-		appWith("tenant-a", "app-1", "webservice", "worker"), nil)
-	assert.Empty(t, errs)
-	assert.Empty(t, warnings)
+	validate := func(worker *v1beta1.ComponentDefinition) {
+		h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(scheme).
+			WithObjects(unrestricted, worker,
+				appWith("tenant-a", "neighbour", "webservice", "worker")).
+			WithInterceptorFuncs(count).Build()}
+		errs, warnings := h.ValidateDefinitionRestrictions(context.Background(),
+			appWith("tenant-a", "app-1", "webservice", "worker"), nil)
+		assert.Empty(t, errs)
+		assert.Empty(t, warnings)
+	}
+	// Resolving a definition past the Application's namespace reads the namespace for its Tenant chain.
+	validate(plainWorker)
+	resolving := namespaceGets
+	namespaceGets = 0
+	validate(restrictedOnly)
 	assert.Zero(t, lists, "no quota, so the namespace is never counted")
-	assert.Zero(t, namespaceGets, "and a name glob settles without reading the namespace")
+	assert.Equal(t, resolving, namespaceGets, "and a name glob settles without reading the namespace again")
 }
 
 // And one quota costs exactly one list, however many components draw on it.

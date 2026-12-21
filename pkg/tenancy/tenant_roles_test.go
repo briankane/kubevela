@@ -90,3 +90,23 @@ func TestATenantRoleGivesItsRoleInEveryProjectBelow(t *testing.T) {
 		}
 	}
 }
+
+func TestTenantDefinitionsAreWrittenByItsAdminsAndTenantAuthors(t *testing.T) {
+	s := kepState()
+	s.Tenants["payments"].Spec.LocalDefinitions = []v1alpha1.LocalDefinitionKind{"component", "trait"}
+	s.AccessRoles = map[string][]accessv1alpha1.AccessRole{"vela-tenant-payments": {{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "defs"},
+		Spec: accessv1alpha1.AccessRoleSpec{Role: RoleTenantAuthorName, AssumableBy: []rbacv1.Subject{group("payments-platform")}}}}}
+	p := Compute(s)
+	got := bindingsIn(p, "vela-tenant-payments")
+	for _, k := range []string{"component", "trait"} {
+		if b := got[RoleAuthorPrefix+k]; !slices.Contains(b, "payments-leads") || !slices.Contains(b, "acme-platform") || !slices.Contains(b, roleAccount("payments", "defs")) {
+			t.Errorf("%s definitions in payments' namespace: %v", k, b)
+		}
+	}
+	if _, ok := got[RoleAuthorPrefix+"workflowstep"]; ok {
+		t.Error("only the kinds payments' localDefinitions allow")
+	}
+	if b := bindingsIn(p, "vela-tenant-acme")[RoleAuthorPrefix+"component"]; slices.Contains(b, "payments-leads") {
+		t.Error("nothing in the Tenant above")
+	}
+}

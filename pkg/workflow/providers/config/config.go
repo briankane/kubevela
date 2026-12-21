@@ -182,7 +182,10 @@ func templateAllowed(ctx context.Context, deps Deps, tmpl config.NamespacedName,
 	if waiting {
 		return config.PendingTemplateError(resolved, tmpl.Namespace, tmpl.Name, from)
 	}
-	access := config.AccessToTemplate(resolved, from)
+	access, err := config.AccessToTemplateFrom(asController, deps.Client, resolved, from)
+	if err != nil {
+		return err
+	}
 	if access.Review == nil || resolved.Grandfathers(client.ObjectKey{Namespace: ccp.Namespace, Name: ccp.Name}) {
 		return nil
 	}

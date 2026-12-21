@@ -501,6 +501,13 @@ func TestTenantRoles(t *testing.T) {
 		}
 	})
 
+	t.Run("a Tenant's definitions act as its vela-tenant account", func(t *testing.T) {
+		var sa corev1.ServiceAccount
+		if err := e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-payments", Name: "vela-tenant"}, &sa); err != nil {
+			t.Error(err)
+		}
+	})
+
 	t.Run("a Tenant's admins may not write their own tenant-admin", func(t *testing.T) {
 		refused(t, "a hand-written tenant-admin", "tenant-admin", func() error {
 			return e.as("ada", "acme-platform").Create(ctx, &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "mine"},

@@ -29,6 +29,7 @@ import (
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	apitypes "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
 )
@@ -44,14 +45,14 @@ type ConfigAccess struct {
 }
 
 // AccessToConfig answers for verb (get, list, create or delete) on the config name in namespace,
-// from an Application in fromNamespace. sharedSystemConfig says the configs read are shared
-// system configs (SharedSystemConfig), which any namespace may read but not write.
+// from an Application in fromNamespace. sharedSystemConfig says the configs read are shared with
+// fromNamespace (SharedSystemConfig, SharedDown), which it may read but not write.
 func AccessToConfig(verb, namespace, name, fromNamespace string, sharedSystemConfig bool) ConfigAccess {
 	if namespace == fromNamespace {
 		return ConfigAccess{}
 	}
 	read := verb == "get" || verb == "list"
-	if read && sharedSystemConfig && namespace == apitypes.DefaultKubeVelaNS {
+	if read && sharedSystemConfig {
 		return ConfigAccess{}
 	}
 	target := fmt.Sprintf("config %s/%s", namespace, name)
@@ -125,6 +126,12 @@ func AllowConfigAccess(ctx context.Context, cli client.Client, verb, namespace, 
 			return err
 		}
 	}
+	if verb == "get" && name != "" && !shared && cli != nil {
+		var err error
+		if shared, err = sharedConfig(asController, cli, namespace, name, fromNamespace); err != nil {
+			return err
+		}
+	}
 	access := AccessToConfig(verb, namespace, name, fromNamespace, shared)
 	if access.Review == nil {
 		return nil
@@ -147,6 +154,40 @@ func AllowConfigAccess(ctx context.Context, cli client.Client, verb, namespace, 
 		return fmt.Errorf("%s; %s may not", access.Reason, user.GetName())
 	}
 	return nil
+}
+
+// SharedDown reports whether namespace shares its Configs and ConfigTemplates with fromNamespace: it is vela-system
+// or a Tenant namespace above fromNamespace, and fromNamespace is in a Tenant. Each object may still be private.
+func SharedDown(ctx context.Context, cli client.Reader, namespace, fromNamespace string) (bool, error) {
+	above, err := access.TenantNamespacesAbove(ctx, cli, fromNamespace)
+	if err != nil || len(above) == 0 {
+		return false, err
+	}
+	if namespace == apitypes.DefaultKubeVelaNS {
+		return true, nil
+	}
+	for _, ns := range above {
+		if ns == namespace {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// sharedConfig reports whether the config name in namespace is shared with fromNamespace and not private.
+func sharedConfig(ctx context.Context, cli client.Client, namespace, name, fromNamespace string) (bool, error) {
+	if down, err := SharedDown(ctx, cli, namespace, fromNamespace); err != nil || !down {
+		return false, err
+	}
+	var cfg configv1alpha1.Config
+	switch err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &cfg); {
+	case err == nil:
+		return cfg.Labels[access.LabelPrivate] != "true", nil
+	case apierrors.IsNotFound(err), IsCRDTypeMissing(err):
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 // legacyAccess turns a review of Configs into the same review of the Secrets legacy configs are.

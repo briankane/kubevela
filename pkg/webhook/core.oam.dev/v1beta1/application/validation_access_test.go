@@ -110,6 +110,8 @@ func accessHub(t *testing.T) client.Client {
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere"}},
 		cluster("prod-eu", map[string]string{"team": "payments", "region": "eu"}), cluster("prod-us", map[string]string{"team": "payments", "region": "us"}),
 		&v1beta1.TraitDefinition{ObjectMeta: metav1.ObjectMeta{Name: "my-trait", Namespace: "payments-api"}},
+		&v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "ledger", Namespace: "vela-tenant-payments"}},
+		&v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "raw", Namespace: "vela-tenant-payments", Labels: map[string]string{roles.LabelPrivileged: "true"}}},
 		&v1beta1.PolicyDefinition{ObjectMeta: metav1.ObjectMeta{Name: "my-policy", Namespace: "payments-api"}},
 	}
 	for _, d := range defs {
@@ -174,6 +176,11 @@ func TestValidateAccess(t *testing.T) {
 		{name: "audit warns instead", am: access.ModeAudit,
 			app:    accessApp("payments-api", []string{"k8s-objects"}, nil),
 			warned: []string{"--access-mode=enforce would refuse", "vela-system/k8s-objects"}},
+		{name: "a definition of the Tenant's", am: access.ModeEnforce,
+			app: accessApp("payments-api", []string{"ledger"}, nil)},
+		{name: "a privileged one of the Tenant's needs a grant", am: access.ModeEnforce,
+			app:     accessApp("payments-api", []string{"raw"}, nil),
+			refused: []string{"may not use ComponentDefinition vela-tenant-payments/raw"}},
 		{name: "a local kind the tenant allows", am: access.ModeEnforce,
 			app: accessApp("payments-api", []string{"webservice"}, nil, v1beta1.AppPolicy{Name: "mine", Type: "my-policy"})},
 		{name: "a local kind the tenant does not allow", am: access.ModeEnforce,

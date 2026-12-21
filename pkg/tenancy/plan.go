@@ -200,6 +200,19 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 		pl.bindCluster(TenantAdminRole(t.Name), TenantAdminRole(t.Name), map[string]string{LabelTenant: t.Name}, admins...)
 		for _, d := range below {
 			pl.bind(TenantNamespace(d), TenantAdminRole(t.Name), RoleTenantAdmin, map[string]string{LabelTenant: t.Name}, admins...)
+			// Every Tenant's definitions are its own admins', and its ancestors'.
+			for _, k := range LocalDefinitionKinds(pl.chain(d), &v1alpha1.Project{}) {
+				pl.bind(TenantNamespace(d), RoleAuthorPrefix+string(k), RoleAuthorPrefix+string(k), map[string]string{LabelTenant: d}, admins...)
+			}
+		}
+	}
+	for _, ar := range pl.s.AccessRoles[TenantNamespace(t.Name)] {
+		if ar.Spec.Role != RoleTenantAuthorName {
+			continue
+		}
+		who := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: TenantNamespace(t.Name), Name: sessions.RoleAccount(ar.Name)}
+		for _, k := range LocalDefinitionKinds(chain, &v1alpha1.Project{}) {
+			pl.bind(TenantNamespace(t.Name), RoleAuthorPrefix+string(k), RoleAuthorPrefix+string(k), map[string]string{LabelTenant: t.Name}, who)
 		}
 	}
 	// Assume-only admins take tenant-admin for a session, under the rules the level above set in adminSessions.
@@ -460,7 +473,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		operating[role] = append(operating[role], rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: ns, Name: sessions.RoleAccount(string(role))})
 	}
 	for _, ar := range pl.s.AccessRoles[ns] {
-		if role := v1alpha1.ProjectRole(ar.Spec.Role); role != "" && ar.Spec.Role != RoleTenantAdminName {
+		if role := v1alpha1.ProjectRole(ar.Spec.Role); role != "" && ar.Spec.Role != RoleTenantAdminName && ar.Spec.Role != RoleTenantAuthorName {
 			operating[role] = append(operating[role], rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: ns, Name: sessions.RoleAccount(ar.Name)})
 		}
 	}
@@ -473,7 +486,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 			}
 			for _, ar := range pl.s.AccessRoles[tns] {
 				role := v1alpha1.ProjectRole(ar.Spec.Role)
-				if role == "" || ar.Spec.Role == RoleTenantAdminName {
+				if role == "" || ar.Spec.Role == RoleTenantAdminName || ar.Spec.Role == RoleTenantAuthorName {
 					continue
 				}
 				who := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: tns, Name: sessions.RoleAccount(ar.Name)}

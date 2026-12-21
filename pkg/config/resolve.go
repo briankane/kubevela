@@ -30,6 +30,7 @@ import (
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	apitypes "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/config/writer"
 	"github.com/oam-dev/kubevela/pkg/cue/script"
 )
@@ -45,6 +46,8 @@ type ResolvedTemplate struct {
 	// label of a legacy ConfigMap (free text there). EffectiveScope is what the rules read.
 	Scope     string
 	Sensitive bool
+	// Private keeps a template in a Tenant namespace or vela-system from the projects below (access.LabelPrivate).
+	Private bool
 	// Legacy marks a template that is still a config-template-* ConfigMap.
 	Legacy bool
 	// Grandfathered lists, as namespace/name, the configs in other namespaces that were
@@ -128,6 +131,20 @@ func AccessToTemplate(tmpl *ResolvedTemplate, fromNamespace string) TemplateAcce
 		Reason: fmt.Sprintf("config template %s/%s is namespace-scoped: a config in %s may use it only if its author can get it (grant get on configtemplates.%s %s in namespace %s)",
 			tmpl.Namespace, tmpl.Name, fromNamespace, configv1alpha1.Group, tmpl.Name, tmpl.Namespace),
 	}
+}
+
+// AccessToTemplateFrom is AccessToTemplate, with a template shared down the Tenant chain (SharedDown) usable
+// from fromNamespace unless it is private.
+func AccessToTemplateFrom(ctx context.Context, cli client.Reader, tmpl *ResolvedTemplate, fromNamespace string) (TemplateAccess, error) {
+	a := AccessToTemplate(tmpl, fromNamespace)
+	if a.Review == nil || tmpl.Private {
+		return a, nil
+	}
+	down, err := SharedDown(ctx, cli, tmpl.Namespace, fromNamespace)
+	if err != nil || !down {
+		return a, err
+	}
+	return TemplateAccess{}, nil
 }
 
 // PendingTemplateError is the answer for a Config whose template is not usable yet (pending
@@ -280,6 +297,7 @@ func templateOfCR(ct *configv1alpha1.ConfigTemplate) *ResolvedTemplate {
 		Namespace:     ct.Namespace,
 		Scope:         string(ct.Spec.Scope),
 		Sensitive:     ct.Spec.Sensitive,
+		Private:       ct.Labels[access.LabelPrivate] == "true",
 		Grandfathered: grandfatheredOf(ct.Annotations),
 	}
 }
