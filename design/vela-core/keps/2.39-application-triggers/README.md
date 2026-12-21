@@ -350,7 +350,8 @@ spec:
 ```
 
 `spec` is unchanged. `type` loses its `trigger-` prefix, since the kind now says it, and the name drops the
-`trigger-action-` prefix the loader looks for first today. No short name is registered.
+`trigger-action-` prefix the loader looked for first. No short name is registered. It stays in `core.oam.dev`,
+where `Definition` was, beside the X-Definitions it sits with in a hub.
 
 | Type | Used by |
 |---|---|
@@ -360,10 +361,9 @@ spec:
 
 Core installs the `TriggerDefinition` CRD with the first `type: source` it honours, not before.
 
-**Migration.** The standalone controller reads both kinds for one minor release, `TriggerDefinition` winning on a
-name clash, and `kube-trigger migrate` rewrites `Definition`s in place. The type moves from
-`kubevela/pkg/apis/oam/v1alpha1` to kube-trigger's `api/`, with the loader in `pkg/util/template/definition`, since
-kube-trigger is its only user.
+**Migration.** None: kube-trigger is alpha, so it reads `TriggerDefinition` only, and its README gives the three
+fields a `Definition` changes (kind, name, type). The type and its loader move from kubevela/pkg into kube-trigger
+(`api/core/v1alpha1`, `pkg/definition`), since kube-trigger is its only user.
 
 ## Milestones
 
@@ -374,7 +374,7 @@ kube-trigger is its only user.
 | 2 | registry sources with namespace grants; `$(triggers...)` on every surface; `$(source)` in trigger properties; `test.#Trigger` in `vela def test` | prototyped |
 | 3 | actions as Operations | after #7610 |
 | 4 | `resource-watcher` on spokes, on the [rules above](#spokes) | 1.13, with agent dispatch and KEP-2.37 |
-| 5 | `Definition` renamed `TriggerDefinition`, both read for a release | M |
+| 5 | `Definition` renamed `TriggerDefinition`, a clean break | prototyped |
 | 6 | workflow's `EventListener` onto the engine | S |
 | 7 | VelaUX: triggers on the Application page, firing history | M |
 
@@ -402,8 +402,5 @@ kube-trigger is its only user.
 4. **kube-trigger's `TriggerService` users.** Its triggers now take debounce, cooldown, concurrency and suspend,
    and its status keeps history across restarts, as an Application's do. Offer a converter to Applications with
    triggers as well?
-5. **`TriggerDefinition`'s group.** `core.oam.dev`, beside the X-Definitions and where `Definition` is today, or
-   `standard.oam.dev` with `TriggerService`, since only the standalone controller uses it until a custom source
-   lands in core.
-6. **Registry grants for `git-file`.** The shipped `git-file` source reads a registry from any namespace today
+5. **Registry grants for `git-file`.** The shipped `git-file` source reads a registry from any namespace today
    (kubevela#8065); applying the same grant there breaks Applications that read one now, so it is a 1.13 change.
