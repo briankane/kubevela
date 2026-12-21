@@ -14,10 +14,11 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-
 package tenancy
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -49,8 +50,41 @@ func PlatformReachRole() rbacv1.ClusterRole {
 		r(use, []string{"cluster.core.oam.dev"}, "virtualclusters"))
 }
 
+// PlatformMembers are --platform-member: who the install names into the Platform, as group:<name> or user:<name>.
+type PlatformMembers []rbacv1.Subject
+
+// Platform is the hub's --platform-member list, read only when KubeVela first writes the Platform.
+var Platform PlatformMembers
+
+// String implements pflag.Value.
+func (m *PlatformMembers) String() string {
+	out := make([]string, len(*m))
+	for i, s := range *m {
+		out[i] = strings.ToLower(s.Kind) + ":" + s.Name
+	}
+	return strings.Join(out, ",")
+}
+
+// Set implements pflag.Value; each use adds one.
+func (m *PlatformMembers) Set(v string) error {
+	kind, name, _ := strings.Cut(v, ":")
+	if name == "" || (kind != "group" && kind != "user") {
+		return fmt.Errorf("--platform-member is group:<name> or user:<name>, not %q", v)
+	}
+	k := rbacv1.UserKind
+	if kind == "group" {
+		k = rbacv1.GroupKind
+	}
+	*m = append(*m, rbacv1.Subject{Kind: k, APIGroup: rbacv1.GroupName, Name: name})
+	return nil
+}
+
+// Type implements pflag.Value.
+func (m *PlatformMembers) Type() string { return "subject" }
+
 // PlatformObjects are the Platform Tenant and its one Project as KubeVela first writes them. A session in a role
-// that changes anything is short, says why, and waits for another of the Platform's admins.
+// that changes anything is short, says why, and waits for another of the Platform's admins. The install's
+// --platform-member subjects read it always and write through a session.
 func PlatformObjects() (*v1alpha1.Tenant, *v1alpha1.Project) {
 	guarded := &v1alpha1.SessionLimits{MaxDuration: metav1.Duration{Duration: time.Hour}, RequireReason: true,
 		Approval: &v1alpha1.SessionApproval{Approvers: v1alpha1.SessionApprovers{ProjectAdmins: true}}}
@@ -59,9 +93,15 @@ func PlatformObjects() (*v1alpha1.Tenant, *v1alpha1.Project) {
 		v1alpha1.ProjectRoleOperator, v1alpha1.ProjectRoleAuthor} {
 		roles[role] = v1alpha1.ProjectRoleSettings{Sessions: guarded.DeepCopy()}
 	}
+	var members []v1alpha1.Member
+	for _, s := range Platform {
+		members = append(members, v1alpha1.Member{Subject: s, Role: v1alpha1.ProjectRoleViewer,
+			Assume: []v1alpha1.ProjectRole{v1alpha1.ProjectRoleOperator, v1alpha1.ProjectRoleDeveloper, v1alpha1.ProjectRoleAdmin}})
+	}
 	t := &v1alpha1.Tenant{
 		ObjectMeta: metav1.ObjectMeta{Name: PlatformTenant(), Annotations: map[string]string{AnnotationAlias: "Platform"}},
-		Spec:       v1alpha1.TenantSpec{Home: PlatformTenant(), Grants: []string{RolePlatformReach}, ProjectRoles: roles},
+		Spec: v1alpha1.TenantSpec{Home: PlatformTenant(), Grants: []string{RolePlatformReach}, ProjectRoles: roles,
+			Members: members},
 	}
 	p := &v1alpha1.Project{
 		ObjectMeta: metav1.ObjectMeta{Name: PlatformTenant(), Annotations: map[string]string{AnnotationAdopt: "true"}},
