@@ -14,14 +14,14 @@ spec:
     listKind: ProjectList
     plural: projects
     singular: project
-  scope: Cluster
+  scope: Namespaced
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .spec.tenant
-      name: TENANT
-      type: string
     - jsonPath: .status.namespace
       name: NAMESPACE
+      type: string
+    - jsonPath: .status.phase
+      name: PHASE
       type: string
     - jsonPath: .metadata.creationTimestamp
       name: AGE
@@ -29,8 +29,8 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: Project is a hub namespace that belongs to a tenant (KEP-2.36),
-          with its grants (KEP-2.37).
+        description: Project is a hub namespace that belongs to the Tenant whose namespace
+          holds it (KEP-2.36), with its grants (KEP-2.37).
         properties:
           apiVersion:
             description: |-
@@ -51,8 +51,8 @@ spec:
             type: object
           spec:
             description: |-
-              ProjectSpec is one hub namespace's tenant, people and grants. Everything but Description and Members is
-              written by the tenant's admins.
+              ProjectSpec is one hub namespace's people and grants. Everything but Description and Members is written by
+              its Tenant's admins; Namespace by hub admins and moves.
             properties:
               attributes:
                 additionalProperties:
@@ -155,6 +155,10 @@ spec:
                     rule: has(self.role) || (has(self.assume) && size(self.assume)
                       > 0)
                 type: array
+              namespace:
+                description: Namespace is an existing hub namespace the project adopts.
+                  Absent, it is <tenant>-<project>.
+                type: string
               operateClusters:
                 additionalProperties:
                   items:
@@ -168,8 +172,8 @@ spec:
                   type: string
                 type: array
               reads:
-                description: Reads and Uses are crossings to projects of the same
-                  tenant.
+                description: Reads and Uses reach projects of the same Tenant; across
+                  Tenants, a Tenant above both shares them.
                 items:
                   type: string
                 type: array
@@ -243,16 +247,10 @@ spec:
                   - message: exactly one of cluster and clusterSelector
                     rule: has(self.cluster) != has(self.clusterSelector)
                 type: array
-              tenant:
-                description: Tenant owns the project. Changing it moves the project.
-                minLength: 1
-                type: string
               uses:
                 items:
                   type: string
                 type: array
-            required:
-            - tenant
             type: object
           status:
             description: ProjectStatus is what the Tenant controller observed for
@@ -335,25 +333,25 @@ spec:
                   type: object
                 type: array
               namespace:
-                description: NamespacePhase is the state of a project's hub namespace.
+                description: Namespace is the project's hub namespace, fixed when
+                  it is first made.
                 type: string
               observedGeneration:
                 format: int64
                 type: integer
+              phase:
+                description: NamespacePhase is the state of a project's hub namespace.
+                type: string
               targets:
                 description: Targets are <cluster>/<env> pairs the grants allow now,
                   selectors resolved.
                 items:
                   type: string
                 type: array
-              tenant:
-                description: Tenant is the tenant whose bindings are in place; it
-                  differs from spec.tenant while a move is under way.
-                type: string
             type: object
         type: object
         x-kubernetes-validations:
-        - message: a project is named after its namespace, a DNS label
+        - message: a project name is a DNS label
           rule: self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name)
             <= 63
     served: true

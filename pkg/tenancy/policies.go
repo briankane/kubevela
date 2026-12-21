@@ -61,14 +61,16 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	changed := func(key string) string {
 		return label("object", key) + " != " + label("oldObject", key)
 	}
-	adopted := func(obj string) string {
-		return "(" + obj + " != null && has(" + obj + ".metadata.annotations) && '" + AnnotationAdopt + "' in " + obj + ".metadata.annotations)"
-	}
 	annotation := func(obj, key string) string {
 		return obj + ".metadata.?annotations[?'" + key + "'].orValue('')"
 	}
 	field := func(obj, f string) string { return obj + ".spec.?" + f + ".orValue(null)" }
 	platform := "'" + PlatformTenant() + "'"
+	// A Project's Tenant is the namespace it lives in.
+	inTenantNS := "(request.namespace == " + platform + " || (request.namespace.startsWith('" + TenantNamespacePrefix + "') && size(request.namespace) > " + fmt.Sprint(len(TenantNamespacePrefix)) + "))"
+	tenantOf := "(request.namespace == " + platform + " ? " + platform + " : request.namespace.substring(" + fmt.Sprint(len(TenantNamespacePrefix)) + "))"
+	movedFrom := annotation("object", AnnotationMovedFrom)
+	newNS := field("object", "namespace")
 	isTenants := "(request.resource.resource == 'tenants')"
 
 	var aboveUnchanged []string
@@ -127,14 +129,19 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "projects", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
 			validations: []admissionv1.Validation{
-				{Expression: "request.operation != 'CREATE' || " + canUpdate("object.spec.tenant"),
-					MessageExpression: "'creating a Project in tenant ' + object.spec.tenant + ' needs update on tenants/' + object.spec.tenant"},
-				{Expression: "request.operation != 'UPDATE' || object.spec.tenant == oldObject.spec.tenant || (" + canUpdate("object.spec.tenant") + " && " + canUpdate("oldObject.spec.tenant") + ")",
-					MessageExpression: "'moving a project from ' + oldObject.spec.tenant + ' to ' + object.spec.tenant + ' needs update on both Tenants: an admin of their common ancestor, or a hub admin'"},
-				{Expression: "request.operation != 'UPDATE' || (" + strings.Join(fieldsUnchanged, " && ") + ") || " + canUpdate("object.spec.tenant"),
-					MessageExpression: "'only tenant ' + object.spec.tenant + \"'s admins change a Project's " + strings.Join(tenantOwnedFields, ", ") + "; project admins change description and members\""},
-				{Expression: "!(" + adopted("object") + " && !" + adopted("oldObject") + ") || " + hubAdmin,
-					Message: "adopting an existing namespace into a project is a hub admin's: it hands the tenant whatever runs there"},
+				{Expression: inTenantNS,
+					Message: "a Project lives in its Tenant's namespace, " + TenantNamespacePrefix + "<tenant>"},
+				{Expression: "!" + inTenantNS + " || request.operation != 'CREATE' || " + canUpdate(tenantOf),
+					MessageExpression: "'creating a Project in Tenant ' + " + tenantOf + " + ' needs update on tenants/' + " + tenantOf},
+				{Expression: "!" + inTenantNS + " || request.operation != 'UPDATE' || (" + strings.Join(fieldsUnchanged, " && ") + ") || " + canUpdate(tenantOf),
+					MessageExpression: "'only Tenant ' + " + tenantOf + " + \"'s admins change a Project's " + strings.Join(tenantOwnedFields, ", ") + "; project admins change description and members\""},
+				{Expression: "!" + inTenantNS + " || " + newNS + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || " + hubAdmin + " || (" +
+					movedFrom + " != '' && " + canUpdate(movedFrom) + " && " + canUpdate(tenantOf) + ")",
+					Message: "spec.namespace adopts an existing namespace, which hands the Tenant whatever runs there: a hub admin sets it, or a move (vela project move) by an admin of both Tenants"},
+				{Expression: "!" + inTenantNS + " || " + newNS + " != null || size(" + tenantOf + ") + 1 + size(object.metadata.name) <= 63",
+					MessageExpression: "'the project namespace ' + " + tenantOf + " + '-' + object.metadata.name + ' is longer than 63 characters'"},
+				{Expression: "!" + inTenantNS + " || " + newNS + " == null || !string(" + newNS + ").startsWith('vela-') || request.namespace == " + platform,
+					Message: "namespaces starting vela- are reserved for KubeVela and Tenant namespaces"},
 			},
 		},
 		{
@@ -177,7 +184,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					Message: "only a hub admin chooses who holds roles in the Platform Tenant: write access to " + PlatformTenant() + " is close to cluster-admin"},
 				{Expression: "request.operation == 'DELETE' || !" + isTenants + " || object.metadata.name != " + platform + " || object.spec.?grants.orValue([]).exists(g, g == '" + roles.RoleSystem + "')",
 					Message: roles.RoleSystem + " stays in the Platform Tenant's grants: addons in " + PlatformTenant() + " render and deploy through it"},
-				{Expression: "request.operation == 'DELETE' || " + isTenants + " || (object.spec.tenant == " + platform + ") == (object.metadata.name == " + platform + ")",
+				{Expression: "request.operation != 'CREATE' || !" + isTenants + " || object.metadata.name == " + platform + " || !(object.metadata.name == 'vela' || object.metadata.name.startsWith('vela-'))",
+					Message: "Tenant names vela and vela-* are reserved: a project's namespace is <tenant>-<project>, and vela- names KubeVela's own"},
+				{Expression: "request.operation == 'DELETE' || " + isTenants + " || (request.namespace == " + platform + ") == (object.metadata.name == " + platform + ")",
 					Message: "the Platform Tenant holds only the " + PlatformTenant() + " Project, and that Project stays in it"},
 			},
 		},

@@ -72,7 +72,7 @@ type subjectFlags struct {
 }
 
 func (sf *subjectFlags) add(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&sf.project, "project", "", "Ask as this project's identity, in its namespace.")
+	cmd.Flags().StringVar(&sf.project, "project", "", "Ask as this project's identity, in its namespace: <tenant>/<project>, or the namespace.")
 	cmd.Flags().StringVar(&sf.as, "as", "", "Ask as this user (a SubjectAccessReview, so no impersonation is needed).")
 	cmd.Flags().StringSliceVar(&sf.asGroups, "as-group", nil, "Groups for --as.")
 	cmd.Flags().StringVarP(&sf.namespace, "namespace", "n", "", "The namespace to ask in; the project's with --project.")
@@ -88,6 +88,11 @@ func (sf *subjectFlags) request(ctx context.Context, c client.Client, verb, thin
 	req := &access.Request{Verb: verb, Group: g, Resource: r, Name: n, Namespace: sf.namespace}
 	switch {
 	case sf.project != "":
+		ns, err := projectNamespace(ctx, c, sf.project)
+		if err != nil {
+			return nil, err
+		}
+		sf.project = ns
 		m, err := tenancy.Lookup(ctx, c, sf.project)
 		if err != nil {
 			return nil, err
@@ -179,7 +184,7 @@ func newAccessCanICommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 	cmd := &cobra.Command{
 		Use:     "can-i <verb> <resource>/<name>",
 		Short:   "Ask whether a project, a person or you may do something: yes or no, exit code 0 or 1.",
-		Example: "  vela access can-i use componentdefinitions/vela-system.aws-rds --project payments-api",
+		Example: "  vela access can-i use componentdefinitions/vela-system.aws-rds --project payments/api",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -224,7 +229,7 @@ func newAccessWhyCommand(f clientFactory, streams util.IOStreams) *cobra.Command
 	cmd := &cobra.Command{
 		Use:     "why <verb> <resource>/<name>",
 		Short:   "Show the binding and role that decide a check, asking the API server and reading the bindings.",
-		Example: "  vela access why use componentdefinitions/vela-system.webservice --project payments-api",
+		Example: "  vela access why use componentdefinitions/vela-system.webservice --project payments/api",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -355,7 +360,23 @@ func sortedKeysOf[V any](m map[string]V) []string {
 	return out
 }
 
+// projectNamespace is the hub namespace of a project named <tenant>/<project>, or ref itself.
+func projectNamespace(ctx context.Context, c client.Client, ref string) (string, error) {
+	if !strings.Contains(ref, "/") {
+		return ref, nil
+	}
+	p, err := findProject(ctx, c, ref)
+	if err != nil {
+		return "", err
+	}
+	return tenancy.ProjectNamespace(p), nil
+}
+
 func listProject(ctx context.Context, c client.Client, project string) (map[string][]string, error) {
+	project, err := projectNamespace(ctx, c, project)
+	if err != nil {
+		return nil, err
+	}
 	m, err := tenancy.Lookup(ctx, c, project)
 	if err != nil {
 		return nil, err

@@ -21,7 +21,6 @@ import (
 	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/klog/v2"
@@ -110,7 +109,7 @@ func (m Membership) Subject() access.Subject {
 	for _, t := range m.Chain {
 		names = append(names, t.Name)
 	}
-	return access.ProjectSubject(m.Project.Name, names)
+	return access.ProjectSubject(ProjectNamespace(m.Project), names)
 }
 
 // Info is the render context for the namespace.
@@ -134,8 +133,8 @@ func (m Membership) Info() tenancyctx.Info {
 	return info
 }
 
-// Lookup finds what a namespace is: a project only when the namespace carries its tenant label, is not retired,
-// and a Project of that name names that tenant (or is moving from it).
+// Lookup finds what a namespace is: a project only when the namespace carries its Tenant label, is not retired,
+// and a Project in that Tenant's namespace holds it. Mid-move the label still names the old Tenant.
 func Lookup(ctx context.Context, c client.Reader, namespace string) (Membership, error) {
 	var m Membership
 	var ns corev1.Namespace
@@ -150,14 +149,17 @@ func Lookup(ctx context.Context, c client.Reader, namespace string) (Membership,
 		m.Retired = true
 		return m, nil
 	}
-	var p v1alpha1.Project
-	if err := c.Get(ctx, client.ObjectKey{Name: namespace}, &p); err != nil {
-		if apierrors.IsNotFound(err) {
-			return m, nil
-		}
+	var pl v1alpha1.ProjectList
+	if err := c.List(ctx, &pl, client.InNamespace(TenantNamespace(owner))); err != nil {
 		return m, err
 	}
-	if p.Spec.Tenant != owner && p.Status.Tenant != owner {
+	var p *v1alpha1.Project
+	for i := range pl.Items {
+		if ProjectNamespace(&pl.Items[i]) == namespace {
+			p = &pl.Items[i]
+		}
+	}
+	if p == nil {
 		return m, nil
 	}
 	var tl v1alpha1.TenantList
@@ -168,7 +170,7 @@ func Lookup(ctx context.Context, c client.Reader, namespace string) (Membership,
 	for i := range tl.Items {
 		tenants[tl.Items[i].Name] = &tl.Items[i]
 	}
-	m.Project = &p
+	m.Project = p
 	// Until the move finishes, the namespace label names the tenant whose groups are bound.
 	m.Chain = roles.Chain(owner, tenants)
 	return m, nil

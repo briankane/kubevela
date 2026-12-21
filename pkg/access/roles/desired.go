@@ -399,8 +399,9 @@ func SelectsCluster(ts v1alpha1.TargetSelector, c Cluster) bool {
 func (b *builder) projects() {
 	use := []string{access.VerbUse}
 	for _, p := range b.in.Projects {
-		b.add(ProjectRole(p.Name, access.VerbRead), []rbacv1.PolicyRule{rule([]string{access.VerbRead}, GroupCore, "projects", p.Name)}, nil)
-		b.add(ProjectRole(p.Name, access.VerbUse), []rbacv1.PolicyRule{rule(use, GroupCore, "projects", p.Name)}, nil)
+		ns := access.ProjectNamespace(&p)
+		b.add(ProjectRole(ns, access.VerbRead), []rbacv1.PolicyRule{rule([]string{access.VerbRead}, GroupCore, "projects", ns)}, nil)
+		b.add(ProjectRole(ns, access.VerbUse), []rbacv1.PolicyRule{rule(use, GroupCore, "projects", ns)}, nil)
 		for _, e := range p.Spec.Envs {
 			b.add(EnvRole(e), []rbacv1.PolicyRule{rule(use, GroupAccess, "envs", e)}, nil)
 		}

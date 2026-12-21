@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -79,16 +80,21 @@ func TestCRDValidation(t *testing.T) {
 			Targets: []v1alpha1.TargetSelector{{Cluster: "dev", ClusterSelector: &metav1.LabelSelector{}, Envs: []string{"x"}}}}}, false},
 		{"unknown role", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "role"}, Spec: v1alpha1.TenantSpec{
 			Members: []v1alpha1.Member{{Subject: group, Role: "owner"}}}}, false},
-		{"project", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+		{"project", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Clusters: []string{"dev", "set:payments-eu"}, Envs: []string{"payments-api"}}}, true},
 		{"project without tenant", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "orphan"}}, false},
-		{"project not a DNS label", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "a.b"}, Spec: v1alpha1.ProjectSpec{Tenant: "t"}}, false},
+		{"project not a DNS label", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-t", Name: "a.b"}, Spec: v1alpha1.ProjectSpec{Namespace: "a.b"}}, false},
 		{"blueprint bad version", &v1alpha1.TenantBlueprint{ObjectMeta: metav1.ObjectMeta{Name: "bp", Namespace: "default"},
 			Spec: v1alpha1.TenantBlueprintSpec{Version: "latest"}}, false},
 		{"access role", &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Name: "dev", Namespace: "default"},
 			Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", AssumableBy: []rbacv1.Subject{group}}}, true},
 		{"access role with role and grants", &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Name: "both", Namespace: "default"},
 			Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", Grants: []string{"vela:all"}, AssumableBy: []rbacv1.Subject{group}}}, false},
+	}
+	for _, ns := range []string{"vela-tenant-payments", "vela-tenant-t"} {
+		if err := c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, tc := range cases {
 		err := c.Create(ctx, tc.obj)

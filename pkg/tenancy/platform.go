@@ -84,12 +84,12 @@ func PlatformObjects() (*v1alpha1.Tenant, *v1alpha1.Project) {
 	}
 	t := &v1alpha1.Tenant{
 		ObjectMeta: metav1.ObjectMeta{Name: PlatformTenant(), Annotations: map[string]string{AnnotationAlias: "Platform"}},
-		Spec: v1alpha1.TenantSpec{Home: PlatformTenant(), Grants: []string{roles.RoleSystem}, ProjectRoles: guardedRoles,
+		Spec: v1alpha1.TenantSpec{Grants: []string{roles.RoleSystem}, ProjectRoles: guardedRoles,
 			Members: members},
 	}
 	p := &v1alpha1.Project{
-		ObjectMeta: metav1.ObjectMeta{Name: PlatformTenant(), Annotations: map[string]string{AnnotationAdopt: "true"}},
-		Spec:       v1alpha1.ProjectSpec{Tenant: PlatformTenant()},
+		ObjectMeta: metav1.ObjectMeta{Namespace: PlatformTenant(), Name: PlatformTenant()},
+		Spec:       v1alpha1.ProjectSpec{Namespace: PlatformTenant()},
 	}
 	return t, p
 }

@@ -156,15 +156,20 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 	projects := map[string]*v1alpha1.Project{}
 	project := func(ns, tenant, from string) *v1alpha1.Project {
 		if p, ok := projects[ns]; ok {
-			if p.Spec.Tenant != tenant {
-				report("namespace %s is used by VelaUX projects %s and %s: it stays in %s; move it by hand", ns, p.Spec.Tenant, tenant, p.Spec.Tenant)
+			if ProjectTenant(p) != tenant {
+				report("namespace %s is used by VelaUX projects %s and %s: it stays in %s; move it by hand", ns, ProjectTenant(p), tenant, ProjectTenant(p))
 				return nil
 			}
 			return p
 		}
+		// The namespace keeps its name: the Project adopts it, named for it without the Tenant's prefix.
+		name := strings.TrimPrefix(ns, tenant+"-")
+		if name == "" {
+			name = ns
+		}
 		p := &v1alpha1.Project{TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: "Project"},
-			ObjectMeta: metav1.ObjectMeta{Name: ns, Annotations: map[string]string{AnnotationAdopt: "true", AnnotationMigratedFrom: from}},
-			Spec:       v1alpha1.ProjectSpec{Tenant: tenant}}
+			ObjectMeta: metav1.ObjectMeta{Namespace: TenantNamespace(tenant), Name: name, Annotations: map[string]string{AnnotationMigratedFrom: from}},
+			Spec:       v1alpha1.ProjectSpec{Namespace: ns}}
 		projects[ns] = p
 		return p
 	}
@@ -177,7 +182,7 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 		sort.SliceStable(members, func(i, j int) bool { return members[i].Subject.Name < members[j].Subject.Name })
 		t := v1alpha1.Tenant{TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: "Tenant"},
 			ObjectMeta: metav1.ObjectMeta{Name: up.Name, Annotations: map[string]string{AnnotationMigratedFrom: "velaux project " + up.Name}},
-			Spec:       v1alpha1.TenantSpec{Members: members, Home: home}}
+			Spec:       v1alpha1.TenantSpec{Members: members}}
 		setNonEmpty(t.Annotations, AnnotationAlias, up.Alias)
 		setNonEmpty(t.Annotations, AnnotationDescription, up.Description)
 		setNonEmpty(t.Annotations, AnnotationVelaUXOwner, up.Owner)

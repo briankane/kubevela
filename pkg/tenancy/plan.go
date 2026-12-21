@@ -37,7 +37,8 @@ import (
 
 // State is what the plan is computed from.
 type State struct {
-	Tenants  map[string]*v1alpha1.Tenant
+	Tenants map[string]*v1alpha1.Tenant
+	// Projects are keyed by hub namespace (ProjectNamespace).
 	Projects map[string]*v1alpha1.Project
 	Clusters []roles.Cluster
 	Roles    RoleLookup
@@ -56,7 +57,9 @@ type State struct {
 
 // Plan is everything the Tenant controller holds.
 type Plan struct {
-	ClusterRoles        []rbacv1.ClusterRole
+	ClusterRoles []rbacv1.ClusterRole
+	// Roles are namespaced: each project's edit Role in its Tenant namespace.
+	Roles               []rbacv1.Role
 	ClusterRoleBindings []rbacv1.ClusterRoleBinding
 	RoleBindings        []rbacv1.RoleBinding
 	Projects            map[string]*ProjectResult
@@ -97,9 +100,12 @@ func Compute(s State) Plan {
 		pl.p.Tenants[name] = &TenantResult{}
 	}
 	for _, name := range sortedKeys(s.Projects) {
-		if t, ok := pl.p.Tenants[s.Projects[name].Spec.Tenant]; ok {
-			t.Projects = append(t.Projects, name)
+		if t, ok := pl.p.Tenants[ProjectTenant(s.Projects[name])]; ok {
+			t.Projects = append(t.Projects, s.Projects[name].Name)
 		}
+	}
+	for _, t := range pl.p.Tenants {
+		sort.Strings(t.Projects)
 	}
 	for _, name := range sortedKeys(s.Tenants) {
 		pl.tenant(s.Tenants[name])
@@ -150,6 +156,21 @@ func (pl *planner) bindCluster(name, role string, lbls map[string]string, subjec
 	b.Subjects = mergeSubjects(b.Subjects, subjects)
 }
 
+// byRef finds a Tenant's project by its name.
+func (pl *planner) byRef(tenant, name string) *v1alpha1.Project {
+	for _, p := range pl.s.Projects {
+		if p.Name == name && ProjectTenant(p) == tenant {
+			return p
+		}
+	}
+	return nil
+}
+
+func (pl *planner) bindRole(namespace, name, role string, lbls map[string]string, subjects ...rbacv1.Subject) {
+	pl.bind(namespace, name, role, lbls, subjects...)
+	pl.rb[namespace+"/"+name].RoleRef.Kind = "Role"
+}
+
 func (pl *planner) bind(namespace, name, role string, lbls map[string]string, subjects ...rbacv1.Subject) {
 	key := namespace + "/" + name
 	b, ok := pl.rb[key]
@@ -167,25 +188,19 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 		return
 	}
 	chain := pl.chain(t.Name)
-	// The admin role reaches this tenant, every tenant below it and their projects.
+	// The admin role reaches this Tenant and every Tenant below it; their Projects through the Tenant namespaces.
 	below := pl.descendants(t.Name)
-	var projects []string
-	for _, n := range sortedKeys(pl.s.Projects) {
-		if contains(below, pl.s.Projects[n].Spec.Tenant) {
-			projects = append(projects, n)
-		}
-	}
 	rules := []rbacv1.PolicyRule{
 		{Verbs: []string{"get", "update", "patch", "delete"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"tenants"}, ResourceNames: below},
-		{Verbs: []string{"create"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"tenants", "projects"}},
-	}
-	if len(projects) > 0 {
-		rules = append(rules, rbacv1.PolicyRule{Verbs: []string{"get", "update", "patch", "delete"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"projects"}, ResourceNames: projects})
+		{Verbs: []string{"create"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"tenants"}},
 	}
 	pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{Name: TenantAdminRole(t.Name), Labels: managed(map[string]string{LabelTenant: t.Name})}, Rules: rules})
 	if len(t.Spec.Admins) > 0 {
 		pl.bindCluster(TenantAdminRole(t.Name), TenantAdminRole(t.Name), map[string]string{LabelTenant: t.Name}, t.Spec.Admins...)
+		for _, d := range below {
+			pl.bind(TenantNamespace(d), TenantAdminRole(t.Name), RoleTenantAdmin, map[string]string{LabelTenant: t.Name}, t.Spec.Admins...)
+		}
 	}
 	group := rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: access.TenantGroup(t.Name)}
 	for _, g := range t.Spec.Grants {
@@ -226,24 +241,24 @@ func saSubject(project string) rbacv1.Subject {
 
 func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	res := &ProjectResult{}
-	pl.p.Projects[p.Name] = res
+	tenant, ns := ProjectTenant(p), ProjectNamespace(p)
+	pl.p.Projects[ns] = res
 	problem := func(kind, name, reason string) {
 		res.Problems = append(res.Problems, v1alpha1.ObjectProblem{Kind: kind, Name: name, Reason: reason})
-		if t, ok := pl.p.Tenants[p.Spec.Tenant]; ok {
+		if t, ok := pl.p.Tenants[tenant]; ok {
 			t.OutsideCeiling = append(t.OutsideCeiling, v1alpha1.ObjectProblem{Kind: "Project", Name: p.Name, Reason: reason})
 		}
 	}
-	if msg := ChainProblem(p.Spec.Tenant, pl.s.Tenants); msg != "" {
-		problem("Tenant", p.Spec.Tenant, msg)
+	if msg := ChainProblem(tenant, pl.s.Tenants); msg != "" {
+		problem("Tenant", tenant, msg)
 		return
 	}
-	chain := pl.chain(p.Spec.Tenant)
+	chain := pl.chain(tenant)
 	if msg := NameWithinCeiling(chain, p.Name); msg != "" {
 		problem("Project", p.Name, msg)
 	}
-	ns := p.Name
-	lbl := map[string]string{LabelProject: p.Name}
-	sa := saSubject(p.Name)
+	lbl := map[string]string{LabelProject: ns}
+	sa := saSubject(ns)
 
 	// People: admins of every tenant above, members of every tenant above, and the project's own members. A member
 	// holds their role and may assume the roles they list. Under standingGrants: false anywhere in the chain, members
@@ -328,12 +343,13 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		pl.p.AccessRoles = append(pl.p.AccessRoles, accessv1alpha1.AccessRole{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: string(role), Labels: managed(lbl)}, Spec: spec})
 	}
-	// Project admins edit their own Project's description and members through a per-project role.
-	pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: ProjectEditRole(p.Name), Labels: managed(lbl)},
+	// Project admins edit their own Project's description and members through a Role in the Tenant namespace.
+	edit := ProjectEditRole(p.Name)
+	pl.p.Roles = append(pl.p.Roles, rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{Namespace: p.Namespace, Name: edit, Labels: managed(lbl)},
 		Rules:      []rbacv1.PolicyRule{{Verbs: []string{"get", "update", "patch"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"projects"}, ResourceNames: []string{p.Name}}}})
 	if len(projectAdmins) > 0 {
-		pl.bindCluster(ProjectEditRole(p.Name), ProjectEditRole(p.Name), lbl, projectAdmins...)
+		pl.bindRole(p.Namespace, edit, edit, lbl, projectAdmins...)
 	}
 
 	// Authors get the definition kinds the chain and the project allow.
@@ -431,36 +447,25 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	for _, t := range res.Targets {
 		cluster, env, _ := strings.Cut(t, "/")
 		if cluster == multicluster.ClusterLocalName && env != ns {
-			pl.bind(env, TargetBinding(p.Name), RoleDeployer, map[string]string{LabelProject: p.Name, LabelEnvBinding: "true"}, sa)
+			pl.bind(env, TargetBinding(ns), RoleDeployer, map[string]string{LabelProject: ns, LabelEnvBinding: "true"}, sa)
 		}
 	}
 
-	// Reach: reads and uses inside the Tenant, the homes above, and what an ancestor shares.
+	// Reach: reads and uses inside the Tenant, by project name, and what an ancestor shares.
 	cross := func(to, verb string) {
 		pl.bind(ns, roles.ProjectRole(to, verb), roles.ProjectRole(to, verb), lbl, sa)
 		k8s := RoleProjectReader
 		if verb == access.VerbUse {
 			k8s = RoleProjectUser
 		}
-		pl.bind(to, "vela-share:"+p.Name+":"+verb, k8s, map[string]string{LabelProject: p.Name}, sa)
+		pl.bind(to, "vela-share:"+ns+":"+verb, k8s, map[string]string{LabelProject: ns}, sa)
 	}
 	for verb, list := range map[string][]string{access.VerbRead: p.Spec.Reads, access.VerbUse: p.Spec.Uses} {
 		for _, to := range list {
-			target, ok := pl.s.Projects[to]
-			switch {
-			case !ok:
-				problem("Reach", to, fmt.Sprintf("project %s does not exist", to))
-			case target.Spec.Tenant != p.Spec.Tenant:
-				problem("Reach", to, fmt.Sprintf("project %s is in Tenant %s: between Tenants, their common ancestor shares it (spec.shares)", to, target.Spec.Tenant))
-			default:
-				cross(to, verb)
-			}
-		}
-	}
-	for _, t := range chain {
-		if h := t.Spec.Home; h != "" && h != p.Name {
-			if home, ok := pl.s.Projects[h]; ok && home.Spec.Tenant == t.Name {
-				cross(h, access.VerbRead)
+			if target := pl.byRef(tenant, to); target == nil {
+				problem("Reach", to, fmt.Sprintf("Tenant %s has no project %s", tenant, to))
+			} else {
+				cross(ProjectNamespace(target), verb)
 			}
 		}
 	}
@@ -600,14 +605,14 @@ func (pl *planner) sharedWith(p *v1alpha1.Project, chain []*v1alpha1.Tenant) []s
 		for _, c := range anc.Spec.Shares {
 			ft, fp, ok1 := strings.Cut(c.With, "/")
 			tt, tp, ok2 := strings.Cut(c.Project, "/")
-			if !ok1 || !ok2 || fp != p.Name || ft != p.Spec.Tenant {
+			if !ok1 || !ok2 || fp != p.Name || ft != ProjectTenant(p) {
 				continue
 			}
-			to, ok := pl.s.Projects[tp]
-			if !ok || to.Spec.Tenant != tt || !inChain(pl.chain(tt), anc.Name) {
+			to := pl.byRef(tt, tp)
+			if to == nil || !inChain(pl.chain(tt), anc.Name) {
 				continue
 			}
-			out = append(out, share{to: tp, verb: c.Verb})
+			out = append(out, share{to: ProjectNamespace(to), verb: c.Verb})
 		}
 	}
 	return out

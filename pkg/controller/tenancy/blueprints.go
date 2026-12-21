@@ -265,7 +265,7 @@ func (r *Reconciler) applyStamp(ctx context.Context, s tenancy.Stamp, cur *v1bet
 func (r *Reconciler) removeStamp(ctx context.Context, app *v1beta1.Application, st *loaded) error {
 	orphan := app.Annotations[tenancy.AnnotationEndWith] != string(v1alpha1.DeletionPolicyDelete)
 	if pn := app.Labels[tenancy.LabelProject]; pn != "" {
-		if p := st.projects[pn]; p != nil && p.DeletionTimestamp == nil && !inChain(app.Labels[tenancy.LabelTenant], p.Spec.Tenant, st) {
+		if p := st.projects[pn]; p != nil && p.DeletionTimestamp == nil && !inChain(app.Labels[tenancy.LabelTenant], tenancy.ProjectTenant(p), st) {
 			orphan = true
 			if err := r.release(ctx, p, app); err != nil {
 				return err

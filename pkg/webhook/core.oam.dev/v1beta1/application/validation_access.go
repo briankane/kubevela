@@ -145,7 +145,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 			var why string
 			if home == app.Namespace {
 				if !authorable[kind.local] {
-					why = fmt.Sprintf("project %s may not author %s definitions, so its own %s is not used", m.Project.Name, kind.local, name)
+					why = fmt.Sprintf("project %s may not author %s definitions, so its own %s is not used", tenancy.ProjectRef(m.Project), kind.local, name)
 				}
 			} else {
 				msg, err := checker.Use(ctx, s, app.Namespace, "core.oam.dev", info.GVR.Resource, access.QualifiedName(home, name))
@@ -157,7 +157,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 				}
 				if msg != "" {
 					why = fmt.Sprintf("project %s may not use %s %s/%s: %s (vela access why use %s/%s --project %s)",
-						m.Project.Name, info.Kind, home, name, msg, info.GVR.Resource, access.QualifiedName(home, name), m.Project.Name)
+						tenancy.ProjectRef(m.Project), info.Kind, home, name, msg, info.GVR.Resource, access.QualifiedName(home, name), tenancy.ProjectRef(m.Project))
 				}
 			}
 			if why != "" {
@@ -196,7 +196,7 @@ func (h *ValidatingHandler) targetRefusals(ctx context.Context, app *v1beta1.App
 		placements, err := pkgpolicy.GetPlacementsFromTopologyPolicies(ctx, h.Client, app.Namespace, []v1beta1.AppPolicy{p}, true)
 		if err != nil {
 			// Unresolved placements are refused: a target nobody could check is not one the project was granted.
-			errs = append(errs, field.Forbidden(path, fmt.Sprintf("cannot check topology %s against project %s's targets: %v", p.Name, m.Project.Name, err)))
+			errs = append(errs, field.Forbidden(path, fmt.Sprintf("cannot check topology %s against project %s's targets: %v", p.Name, tenancy.ProjectRef(m.Project), err)))
 			continue
 		}
 		for _, pl := range placements {
@@ -217,7 +217,7 @@ func (h *ValidatingHandler) targetRefusals(ctx context.Context, app *v1beta1.App
 				klog.InfoS("target refused", "app", klog.KObj(app), "cluster", pl.Cluster, "env", env)
 				errs = append(errs, field.Forbidden(path, fmt.Sprintf(
 					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to: %s",
-					p.Name, env, pl.Cluster, m.Project.Name, msg)))
+					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), msg)))
 			}
 		}
 	}

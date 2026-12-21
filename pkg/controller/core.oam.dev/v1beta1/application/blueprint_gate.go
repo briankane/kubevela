@@ -80,9 +80,9 @@ func (h *AppHandler) blueprintWaiting(ctx context.Context, cluster, namespace st
 	if namespace == "" {
 		namespace = h.app.Namespace
 	}
-	selector := client.MatchingLabels{tenancy.LabelProject: m.Project.Name, tenancy.LabelScope: "target", tenancy.LabelTarget: cluster + "." + namespace}
-	if cluster == multicluster.ClusterLocalName && namespace == m.Project.Name {
-		selector = client.MatchingLabels{tenancy.LabelProject: m.Project.Name, tenancy.LabelScope: "project"}
+	selector := client.MatchingLabels{tenancy.LabelProject: tenancy.ProjectNamespace(m.Project), tenancy.LabelScope: "target", tenancy.LabelTarget: cluster + "." + namespace}
+	if cluster == multicluster.ClusterLocalName && namespace == tenancy.ProjectNamespace(m.Project) {
+		selector = client.MatchingLabels{tenancy.LabelProject: tenancy.ProjectNamespace(m.Project), tenancy.LabelScope: "project"}
 	}
 	var stamps v1beta1.ApplicationList
 	if err := h.Client.List(multicluster.ContextWithClusterName(ctx, multicluster.ClusterLocalName), &stamps, selector); err != nil {

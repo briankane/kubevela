@@ -51,9 +51,9 @@ func TestStamps(t *testing.T) {
 		"search":   {ObjectMeta: metav1.ObjectMeta{Name: "search"}, Spec: v1alpha1.TenantSpec{Blueprints: []v1alpha1.BlueprintRef{{Name: "vela-system.standard-team"}}}},
 	}
 	projects := map[string]*v1alpha1.Project{
-		"payments-api": {ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments"}},
-		"search-ui":    {ObjectMeta: metav1.ObjectMeta{Name: "search-ui"}, Spec: v1alpha1.ProjectSpec{Tenant: "search"}},
-		"not-ready":    {ObjectMeta: metav1.ObjectMeta{Name: "not-ready"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments"}},
+		"payments-api": {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{}},
+		"search-ui":    {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-search", Name: "ui"}, Spec: v1alpha1.ProjectSpec{}},
+		"not-ready":    {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "not-ready"}, Spec: v1alpha1.ProjectSpec{Namespace: "not-ready"}},
 	}
 	targets := map[string][]string{"payments-api": {"spoke/payments-api", "local/payments-api-dev"}, "search-ui": {"spoke/search-ui"}}
 	stamps, problems := Stamps(tenants, projects, targets, bs)
@@ -73,11 +73,11 @@ func TestStamps(t *testing.T) {
 	want := map[string]map[string]any{
 		"tenant|vela-system.standard-team|acme||":                                   {"folder": "acme"},
 		"tenant|vela-system.payments-extra|payments||":                              {},
-		"project|vela-system.standard-team|acme|payments-api|":                      {"path": []any{"acme", "payments"}, "who": "payments-api of payments"},
+		"project|vela-system.standard-team|acme|payments-api|":                      {"path": []any{"acme", "payments"}, "who": "api of payments"},
 		"target|vela-system.standard-team|acme|payments-api|spoke.payments-api":     {"cpu": "40", "env": "payments-api"},
 		"target|vela-system.standard-team|acme|payments-api|local.payments-api-dev": {"cpu": "40", "env": "payments-api-dev"},
 		"tenant|vela-system.standard-team|search||":                                 {"folder": "search"},
-		"project|vela-system.standard-team|search|search-ui|":                       {"path": []any{"search"}, "who": "search-ui of search"},
+		"project|vela-system.standard-team|search|search-ui|":                       {"path": []any{"search"}, "who": "ui of search"},
 		"target|vela-system.standard-team|search|search-ui|spoke.search-ui":         {"cpu": "20", "env": "search-ui"},
 	}
 	for k, w := range want {

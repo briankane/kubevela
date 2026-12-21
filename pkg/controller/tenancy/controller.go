@@ -89,6 +89,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err := r.finalize(ctx, st); err != nil {
 		return reconcile.Result{}, err
 	}
+	if err := r.tenantNamespaces(ctx, st); err != nil {
+		return reconcile.Result{}, err
+	}
 	// Namespaces first: a project is bound only once its namespace is the controller's.
 	phase := map[string]v1alpha1.NamespacePhase{}
 	why := map[string]string{}
@@ -110,10 +113,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 		if ph != v1alpha1.NamespaceReady {
 			continue
 		}
-		final[name] = []string{p.Spec.Tenant}
+		final[name] = []string{tenancy.ProjectTenant(p)}
 		bound[name] = final[name]
-		if old := p.Status.Tenant; old != "" && old != p.Spec.Tenant {
-			bound[name] = []string{old, p.Spec.Tenant}
+		if in, ok := st.moves[name]; ok {
+			bound[name] = []string{tenancy.ProjectTenant(p), tenancy.ProjectTenant(in)}
+			final[name] = []string{tenancy.ProjectTenant(in)}
 			moving = append(moving, name)
 		}
 	}
@@ -121,17 +125,31 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if r.Config != nil {
 		cfg = r.Config.Get(ctx)
 	}
-	state := tenancy.State{Tenants: st.tenants, Projects: st.projects, Clusters: st.clusters, Roles: st.lookup, Bound: bound, Config: cfg,
+	planned := map[string]*v1alpha1.Project{}
+	for k, p := range st.projects {
+		planned[k] = p
+	}
+	for k, in := range st.moves {
+		planned[k] = in
+	}
+	state := tenancy.State{Tenants: st.tenants, Projects: planned, Clusters: st.clusters, Roles: st.lookup, Bound: bound, Config: cfg,
 		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels}
 	if len(moving) > 0 {
-		// Make before break: both tenants' people are bound, then the label moves, then the old ones go.
+		// Make before break: both Tenants' people are bound, then the label moves, then the old Project goes.
 		if err := r.apply(ctx, tenancy.Compute(state)); err != nil {
 			return reconcile.Result{}, err
 		}
 		for _, name := range moving {
-			if err := r.label(ctx, name, st.projects[name].Spec.Tenant, false); err != nil {
+			in := st.moves[name]
+			if err := r.label(ctx, name, tenancy.ProjectTenant(in), false); err != nil {
 				return reconcile.Result{}, err
 			}
+			if err := r.retire(ctx, st.projects[name], tenancy.ProjectRef(in)); err != nil {
+				return reconcile.Result{}, err
+			}
+			st.projects[name] = in
+			phase[name] = v1alpha1.NamespaceReady
+			delete(st.moves, name)
 		}
 		state.Bound = final
 	}
@@ -163,6 +181,12 @@ type loaded struct {
 	roles    map[string]rbacv1.ClusterRole
 	// accessRoles are every AccessRole, by namespace.
 	accessRoles map[string][]accessv1alpha1.AccessRole
+	// projects are keyed by hub namespace. A second Project claiming one is a move into it (moves), or a clash
+	// (clashes, the holder's <tenant>/<project> by the newcomer's).
+	moves   map[string]*v1alpha1.Project
+	clashes map[*v1alpha1.Project]string
+	// leaving are Projects a finished move replaced, still finalizing.
+	leaving []*v1alpha1.Project
 }
 
 func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
@@ -172,7 +196,7 @@ func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
 
 func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	st := &loaded{tenants: map[string]*v1alpha1.Tenant{}, projects: map[string]*v1alpha1.Project{}, roles: map[string]rbacv1.ClusterRole{},
-		accessRoles: map[string][]accessv1alpha1.AccessRole{}}
+		accessRoles: map[string][]accessv1alpha1.AccessRole{}, moves: map[string]*v1alpha1.Project{}, clashes: map[*v1alpha1.Project]string{}}
 	var arl accessv1alpha1.AccessRoleList
 	if err := r.Client.List(ctx, &arl); err != nil {
 		return nil, err
@@ -191,8 +215,29 @@ func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	if err := r.Client.List(ctx, &pl); err != nil {
 		return nil, err
 	}
+	// The older Project holds a namespace both claim.
+	sort.SliceStable(pl.Items, func(i, j int) bool {
+		return pl.Items[i].CreationTimestamp.Before(&pl.Items[j].CreationTimestamp)
+	})
 	for i := range pl.Items {
-		st.projects[pl.Items[i].Name] = &pl.Items[i]
+		p := &pl.Items[i]
+		key := tenancy.ProjectNamespace(p)
+		held, taken := st.projects[key]
+		switch {
+		case !taken:
+			st.projects[key] = p
+		case p.DeletionTimestamp == nil && p.Spec.Namespace == key && p.Annotations[tenancy.AnnotationMovedFrom] == tenancy.ProjectTenant(held):
+			st.moves[key] = p
+		default:
+			st.clashes[p] = tenancy.ProjectRef(held)
+		}
+	}
+	for key, in := range st.moves {
+		if held := st.projects[key]; held.DeletionTimestamp != nil && held.Annotations[tenancy.AnnotationMovedTo] != "" {
+			st.leaving = append(st.leaving, held)
+			st.projects[key] = in
+			delete(st.moves, key)
+		}
 	}
 	st.clusters = append(st.clusters, roles.Cluster{Name: multicluster.ClusterLocalName})
 	var secrets corev1.SecretList
@@ -231,7 +276,7 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 			}
 		}
 		for _, p := range st.projects {
-			if p.Spec.Tenant != t.Name {
+			if tenancy.ProjectTenant(p) != t.Name {
 				continue
 			}
 			waiting = true
@@ -249,6 +294,12 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 				return err
 			}
 		}
+		if !waiting && t.DeletionPolicyOrDefault() == v1alpha1.DeletionPolicyDelete && t.Name != tenancy.PlatformTenant() {
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenancy.TenantNamespace(t.Name)}}
+			if err := r.Client.Delete(ctx, ns); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
 		if !waiting && controllerutil.RemoveFinalizer(t, tenancy.Finalizer) {
 			if err := r.Client.Update(ctx, t); err != nil {
 				return err
@@ -256,8 +307,11 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 			delete(st.tenants, name)
 		}
 	}
+	ending := make([]*v1alpha1.Project, 0, len(st.projects)+len(st.leaving))
 	for _, name := range keys(st.projects) {
-		p := st.projects[name]
+		ending = append(ending, st.projects[name])
+	}
+	for _, p := range append(ending, st.leaving...) {
 		if p.DeletionTimestamp == nil {
 			if controllerutil.AddFinalizer(p, tenancy.Finalizer) {
 				if err := r.Client.Update(ctx, p); err != nil {
@@ -269,12 +323,14 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 		policy := v1alpha1.DeletionPolicy(p.Annotations[tenancy.AnnotationEndWith])
 		if policy == "" {
 			policy = v1alpha1.DeletionPolicyRetain
-			if t, ok := st.tenants[p.Spec.Tenant]; ok {
+			if t, ok := st.tenants[tenancy.ProjectTenant(p)]; ok {
 				policy = t.DeletionPolicyOrDefault()
 			}
 		}
-		if err := r.end(ctx, p, policy); err != nil {
-			return err
+		if p.Annotations[tenancy.AnnotationMovedTo] == "" {
+			if err := r.end(ctx, p, policy); err != nil {
+				return err
+			}
 		}
 		if controllerutil.RemoveFinalizer(p, tenancy.Finalizer) {
 			if err := r.Client.Update(ctx, p); client.IgnoreNotFound(err) != nil {
@@ -285,19 +341,46 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 	return nil
 }
 
+// tenantNamespaces makes each Tenant's own namespace, where its Projects and Tenant roles live.
+func (r *Reconciler) tenantNamespaces(ctx context.Context, st *loaded) error {
+	for _, name := range keys(st.tenants) {
+		if st.tenants[name].DeletionTimestamp != nil || name == tenancy.PlatformTenant() {
+			continue
+		}
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenancy.TenantNamespace(name),
+			Labels: map[string]string{tenancy.LabelTenantNamespace: name}}}
+		if err := r.Client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// retire deletes the Project a move replaced, marked so that ending it leaves the namespace alone.
+func (r *Reconciler) retire(ctx context.Context, p *v1alpha1.Project, to string) error {
+	if p.Annotations == nil {
+		p.Annotations = map[string]string{}
+	}
+	p.Annotations[tenancy.AnnotationMovedTo] = to
+	if err := r.Client.Update(ctx, p); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	return client.IgnoreNotFound(r.Client.Delete(ctx, p))
+}
+
 // end retires or deletes a removed project's namespace. Its bindings go when the plan no longer holds them.
 func (r *Reconciler) end(ctx context.Context, p *v1alpha1.Project, policy v1alpha1.DeletionPolicy) error {
 	var ns corev1.Namespace
-	if err := r.Client.Get(ctx, client.ObjectKey{Name: p.Name}, &ns); err != nil {
+	if err := r.Client.Get(ctx, client.ObjectKey{Name: tenancy.ProjectNamespace(p)}, &ns); err != nil {
 		return client.IgnoreNotFound(err)
 	}
-	if ns.Labels[tenancy.LabelTenant] == "" || ns.Labels[tenancy.LabelRetired] == "true" {
+	if ns.Labels[tenancy.LabelTenant] != tenancy.ProjectTenant(p) || ns.Labels[tenancy.LabelRetired] == "true" {
 		return nil
 	}
 	if policy == v1alpha1.DeletionPolicyDelete {
 		return client.IgnoreNotFound(r.Client.Delete(ctx, &ns))
 	}
-	return r.label(ctx, p.Name, ns.Labels[tenancy.LabelTenant], true)
+	return r.label(ctx, ns.Name, ns.Labels[tenancy.LabelTenant], true)
 }
 
 func (r *Reconciler) label(ctx context.Context, namespace, tenant string, retired bool) error {
@@ -321,14 +404,14 @@ func (r *Reconciler) label(ctx context.Context, namespace, tenant string, retire
 	return r.Client.Update(ctx, &ns)
 }
 
-// namespace makes a project's namespace the controller's: created when absent, taken when it is already this
-// project's (its tenant's, or the old tenant's mid-move), and otherwise only when a hub admin adopted it.
-// namespace makes or adopts a project's namespace, and returns its labels for selector grants.
+// namespace makes a project's namespace the controller's: created when absent, taken when it is already its
+// Tenant's, held for a move from the Tenant that has it, and otherwise only when a hub admin adopted it
+// (spec.namespace). It returns the namespace's labels for selector grants.
 func (r *Reconciler) namespace(ctx context.Context, p *v1alpha1.Project, st *loaded) (v1alpha1.NamespacePhase, string, map[string]string, error) {
 	ph, msg, err := r.ensureNamespace(ctx, p, st)
 	var ns corev1.Namespace
 	if err == nil && ph == v1alpha1.NamespaceReady {
-		if err := r.Client.Get(ctx, client.ObjectKey{Name: p.Name}, &ns); err != nil {
+		if err := r.Client.Get(ctx, client.ObjectKey{Name: tenancy.ProjectNamespace(p)}, &ns); err != nil {
 			return "", "", nil, err
 		}
 	}
@@ -336,14 +419,18 @@ func (r *Reconciler) namespace(ctx context.Context, p *v1alpha1.Project, st *loa
 }
 
 func (r *Reconciler) ensureNamespace(ctx context.Context, p *v1alpha1.Project, st *loaded) (v1alpha1.NamespacePhase, string, error) {
-	if _, ok := st.tenants[p.Spec.Tenant]; !ok {
-		return v1alpha1.NamespacePending, fmt.Sprintf("tenant %s does not exist", p.Spec.Tenant), nil
+	tenant, name := tenancy.ProjectTenant(p), tenancy.ProjectNamespace(p)
+	if tenant == "" {
+		return v1alpha1.NamespacePending, fmt.Sprintf("a Project lives in its Tenant's namespace, %s<tenant>", tenancy.TenantNamespacePrefix), nil
+	}
+	if _, ok := st.tenants[tenant]; !ok {
+		return v1alpha1.NamespacePending, fmt.Sprintf("Tenant %s does not exist", tenant), nil
 	}
 	var ns corev1.Namespace
-	err := r.Client.Get(ctx, client.ObjectKey{Name: p.Name}, &ns)
+	err := r.Client.Get(ctx, client.ObjectKey{Name: name}, &ns)
 	switch {
 	case apierrors.IsNotFound(err):
-		ns = corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: p.Name, Labels: map[string]string{tenancy.LabelTenant: p.Spec.Tenant}}}
+		ns = corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{tenancy.LabelTenant: tenant}}}
 		if err := r.Client.Create(ctx, &ns); err != nil {
 			return "", "", err
 		}
@@ -352,19 +439,21 @@ func (r *Reconciler) ensureNamespace(ctx context.Context, p *v1alpha1.Project, s
 	case ns.DeletionTimestamp != nil:
 		return v1alpha1.NamespacePending, "namespace is being deleted", nil
 	default:
-		owner := ns.Labels[tenancy.LabelTenant]
-		ours := ns.Labels[tenancy.LabelRetired] != "true" && owner != "" && (owner == p.Spec.Tenant || owner == p.Status.Tenant)
-		if !ours {
-			if p.Annotations[tenancy.AnnotationAdopt] != "true" {
-				return v1alpha1.NamespacePending, fmt.Sprintf("namespace %s already exists: a hub admin adopts it (vela tenant adopt)", p.Name), nil
-			}
-			if err := r.label(ctx, p.Name, p.Spec.Tenant, false); err != nil {
+		owner, retired := ns.Labels[tenancy.LabelTenant], ns.Labels[tenancy.LabelRetired] == "true"
+		switch {
+		case !retired && owner == tenant:
+		case !retired && owner != "" && owner == p.Annotations[tenancy.AnnotationMovedFrom]:
+			// Mid-move: the label moves once both Tenants' people are bound.
+		case p.Spec.Namespace == name:
+			if err := r.label(ctx, name, tenant, false); err != nil {
 				return "", "", err
 			}
+		default:
+			return v1alpha1.NamespacePending, fmt.Sprintf("namespace %s already exists: a hub admin adopts it (vela tenant adopt)", name), nil
 		}
 	}
-	sa := corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: p.Name, Name: access.ProjectServiceAccount,
-		Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelProject: p.Name}}}
+	sa := corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: name, Name: access.ProjectServiceAccount,
+		Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelProject: name}}}
 	if err := r.Client.Create(ctx, &sa); err != nil && !apierrors.IsAlreadyExists(err) {
 		return "", "", err
 	}
@@ -399,7 +488,8 @@ func (r *Reconciler) ensureShipped(ctx context.Context) error {
 // people are hub admins' to change.
 func (r *Reconciler) ensurePlatform(ctx context.Context) error {
 	t, p := tenancy.PlatformObjects()
-	for _, obj := range []client.Object{t, p} {
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenancy.PlatformTenant()}}
+	for _, obj := range []client.Object{ns, t, p} {
 		if err := r.Client.Create(ctx, obj); err != nil && !apierrors.IsAlreadyExists(err) {
 			return fmt.Errorf("writing the Platform's %s: %w", obj.GetName(), err)
 		}
@@ -480,6 +570,10 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 		if err := r.Client.Create(ctx, &w); err != nil && !apierrors.IsAlreadyExists(err) {
 			return err
 		}
+	}
+
+	if err := r.applyRoles(ctx, plan.Roles, sel); err != nil {
+		return err
 	}
 
 	wantCRB := map[string]rbacv1.ClusterRoleBinding{}
@@ -566,6 +660,43 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 	return r.applyAccessRoles(ctx, plan.AccessRoles, sel, true)
 }
 
+// applyRoles brings the namespaced Roles the plan holds in step.
+func (r *Reconciler) applyRoles(ctx context.Context, want []rbacv1.Role, sel client.MatchingLabels) error {
+	byKey := map[string]rbacv1.Role{}
+	for _, w := range want {
+		byKey[w.Namespace+"/"+w.Name] = w
+	}
+	var have rbacv1.RoleList
+	if err := r.Client.List(ctx, &have, sel); err != nil {
+		return err
+	}
+	for i := range have.Items {
+		cur := &have.Items[i]
+		key := cur.Namespace + "/" + cur.Name
+		w, ok := byKey[key]
+		delete(byKey, key)
+		if !ok {
+			if err := r.Client.Delete(ctx, cur); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+			continue
+		}
+		if !reflect.DeepEqual(cur.Rules, w.Rules) || !reflect.DeepEqual(cur.Labels, w.Labels) {
+			cur.Rules, cur.Labels = w.Rules, w.Labels
+			if err := r.Client.Update(ctx, cur); err != nil {
+				return err
+			}
+		}
+	}
+	for _, key := range keys(byKey) {
+		w := byKey[key]
+		if err := r.Client.Create(ctx, &w); err != nil && !apierrors.IsAlreadyExists(err) && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 // applyAccessRoles writes the roles members assume under standingGrants: false, and with prune removes the ones
 // the plan no longer has; vela-access does the rest.
 func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1.AccessRole, sel client.MatchingLabels, prune bool) error {
@@ -615,7 +746,10 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		}
 		next := p.Status.DeepCopy()
 		next.ObservedGeneration = p.Generation
-		next.Namespace = phase[name]
+		next.Phase = phase[name]
+		if phase[name] == v1alpha1.NamespaceReady {
+			next.Namespace = name
+		}
 		res := plan.Projects[name]
 		cond := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Bound", ObservedGeneration: p.Generation}
 		outside := metav1.Condition{Type: "OutsideCeiling", Status: metav1.ConditionFalse, Reason: "WithinCeiling", ObservedGeneration: p.Generation}
@@ -624,7 +758,6 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 			cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, "NamespacePending", why[name]
 			next.Targets = nil
 		case res != nil:
-			next.Tenant = p.Spec.Tenant
 			next.Targets = res.Targets
 			if len(res.Problems) > 0 {
 				outside.Status, outside.Reason, outside.Message = metav1.ConditionTrue, "Withheld", problems(res.Problems)
@@ -638,6 +771,21 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		if left, ok := bp.leftByMove[name]; ok {
 			next.LeftByMove = left
 		}
+		if !reflect.DeepEqual(&p.Status, next) {
+			p.Status = *next
+			if err := r.Client.Status().Update(ctx, p); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
+	}
+	for p, holder := range st.clashes {
+		if p.DeletionTimestamp != nil {
+			continue
+		}
+		next := p.Status.DeepCopy()
+		next.ObservedGeneration, next.Phase, next.Targets = p.Generation, v1alpha1.NamespacePending, nil
+		meta.SetStatusCondition(&next.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: "NamespaceTaken",
+			Message: fmt.Sprintf("namespace %s is project %s's", tenancy.ProjectNamespace(p), holder), ObservedGeneration: p.Generation})
 		if !reflect.DeepEqual(&p.Status, next) {
 			p.Status = *next
 			if err := r.Client.Status().Update(ctx, p); client.IgnoreNotFound(err) != nil {

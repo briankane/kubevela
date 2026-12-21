@@ -108,7 +108,13 @@ func (e *env) reconcile() {
 func (e *env) create(objs ...client.Object) {
 	e.t.Helper()
 	for _, o := range objs {
-		if err := e.admin.Create(context.Background(), o); err != nil {
+		err := e.admin.Create(context.Background(), o)
+		if _, isProject := o.(*v1alpha1.Project); isProject && apierrors.IsNotFound(err) {
+			// A Tenant's namespace is the controller's to make, a reconcile after the Tenant is written.
+			e.reconcile()
+			err = e.admin.Create(context.Background(), o)
+		}
+		if err != nil {
 			e.t.Fatalf("create %s: %v", o.GetName(), err)
 		}
 	}
@@ -171,9 +177,11 @@ func (e *env) bindings(ns string) map[string]string {
 	return out
 }
 
-func (e *env) project(name string) *v1alpha1.Project {
+// project gets a Project by <tenant>/<project>.
+func (e *env) project(ref string) *v1alpha1.Project {
 	var p v1alpha1.Project
-	if err := e.admin.Get(context.Background(), client.ObjectKey{Name: name}, &p); err != nil {
+	t, name, _ := strings.Cut(ref, "/")
+	if err := e.admin.Get(context.Background(), client.ObjectKey{Namespace: tenancy.TenantNamespace(t), Name: name}, &p); err != nil {
 		e.t.Fatal(err)
 	}
 	return &p
@@ -199,7 +207,7 @@ func TestTenantController(t *testing.T) {
 			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleViewer}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
 			Admins: []rbacv1.Subject{group("risk-leads")}}},
-		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Members: []v1alpha1.Member{{Subject: group("api-admins"), Role: v1alpha1.ProjectRoleAdmin}, {Subject: group("api-devs"), Role: v1alpha1.ProjectRoleDeveloper}},
 			Grants:  []string{"database", "privileged"}, Envs: []string{"payments-api"}}},
 	)
@@ -226,8 +234,8 @@ func TestTenantController(t *testing.T) {
 		if _, ok := got["privileged"]; ok {
 			t.Error("a grant outside the ceiling is withheld")
 		}
-		p := e.project("payments-api")
-		if p.Status.Namespace != v1alpha1.NamespaceReady || p.Status.Tenant != "payments" {
+		p := e.project("payments/api")
+		if p.Status.Phase != v1alpha1.NamespaceReady || p.Status.Namespace != "payments-api" {
 			t.Errorf("status %+v", p.Status)
 		}
 		if c := findCondition(p.Status.Conditions, "OutsideCeiling"); c == nil || c.Status != metav1.ConditionTrue || !strings.Contains(c.Message, "privileged") {
@@ -244,7 +252,7 @@ func TestTenantController(t *testing.T) {
 		if err := e.admin.Update(ctx, tn); err != nil {
 			t.Fatal(err)
 		}
-		p := e.project("payments-api")
+		p := e.project("payments/api")
 		p.Spec.Targets = []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}
 		if err := e.admin.Update(ctx, p); err != nil {
 			t.Fatal(err)
@@ -259,17 +267,17 @@ func TestTenantController(t *testing.T) {
 	t.Run("project admins edit description and members only", func(t *testing.T) {
 		projectAdmin := e.as("pat", "api-admins")
 		eventually(t, "project admin edits the description", func() error {
-			p := e.project("payments-api")
+			p := e.project("payments/api")
 			p.Spec.Description = "Payments public API"
 			return projectAdmin.Update(ctx, p)
 		})
-		refused(t, "project admin widens the grants", "only tenant payments's admins", func() error {
-			p := e.project("payments-api")
+		refused(t, "project admin widens the grants", "only Tenant payments's admins", func() error {
+			p := e.project("payments/api")
 			p.Spec.Grants = append(p.Spec.Grants, "standard")
 			return projectAdmin.Update(ctx, p)
 		})
 		eventually(t, "tenant admin changes the grants", func() error {
-			p := e.project("payments-api")
+			p := e.project("payments/api")
 			p.Spec.Grants = []string{"database"}
 			return e.as("lee", "payments-leads").Update(ctx, p)
 		})
@@ -357,13 +365,16 @@ func TestTenantController(t *testing.T) {
 			return hub.Delete(ctx, get())
 		})
 		refused(t, "anyone deletes the system namespace's Project", "stay while KubeVela runs", func() error {
-			return hub.Delete(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: platform}})
+			return hub.Delete(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: platform, Name: platform}})
+		})
+		refused(t, "a Tenant takes a reserved name", "are reserved", func() error {
+			return hub.Create(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "vela-tools"}})
 		})
 		refused(t, "a Tenant goes under the Platform", "nothing goes under the Platform", func() error {
 			return hub.Create(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "sneaky"}, Spec: v1alpha1.TenantSpec{Parent: platform}})
 		})
 		refused(t, "another Project joins the Platform", "holds only the "+platform+" Project", func() error {
-			return hub.Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "sneaky"}, Spec: v1alpha1.ProjectSpec{Tenant: platform}})
+			return hub.Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: platform, Name: "sneaky"}, Spec: v1alpha1.ProjectSpec{Namespace: "sneaky"}})
 		})
 		refused(t, "a hub admin takes the Platform's grant away", "stays in the Platform Tenant's grants", func() error {
 			tn := get()
@@ -411,16 +422,67 @@ func TestTenantController(t *testing.T) {
 		})
 	})
 
+	t.Run("each Tenant has its own Projects and namespace", func(t *testing.T) {
+		e.reconcile()
+		if l := e.namespace("vela-tenant-risk").Labels[tenancy.LabelTenantNamespace]; l != "risk" {
+			t.Errorf("risk's own namespace is labelled %q", l)
+		}
+		eventually(t, "risk's admin creates its own api project", func() error {
+			return e.as("rae", "risk-leads").Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "api"}})
+		})
+		refused(t, "risk's admin creates a project in payments", "cannot create resource", func() error {
+			return e.as("rae", "risk-leads").Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "x"}})
+		})
+		refused(t, "a Project outside a Tenant namespace", "lives in its Tenant's namespace", func() error {
+			return e.as("hub", "system:masters").Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "x"}})
+		})
+		e.reconcile()
+		if p := e.project("risk/api"); p.Status.Namespace != "risk-api" || e.namespace("risk-api").Labels[tenancy.LabelTenant] != "risk" {
+			t.Errorf("risk/api's namespace %+v", p.Status)
+		}
+		if e.project("payments/api").Status.Namespace != "payments-api" {
+			t.Error("payments/api keeps its own")
+		}
+		if err := e.admin.Delete(ctx, e.project("risk/api")); err != nil {
+			t.Fatal(err)
+		}
+		e.reconcile()
+	})
+
+	t.Run("two projects whose names derive one namespace", func(t *testing.T) {
+		e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api-v2"}})
+		e.reconcile()
+		e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}})
+		e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments-api", Name: "v2"}})
+		e.reconcile()
+		p := e.project("payments-api/v2")
+		if c := findCondition(p.Status.Conditions, "Ready"); p.Status.Phase != v1alpha1.NamespacePending || c == nil || !strings.Contains(c.Message, "payments/api-v2") {
+			t.Errorf("the later one waits, naming the holder: %+v", p.Status)
+		}
+		if l := e.namespace("payments-api-v2").Labels[tenancy.LabelTenant]; l != "payments" {
+			t.Errorf("the holder keeps it: %q", l)
+		}
+		for _, ref := range []string{"payments-api/v2", "payments/api-v2"} {
+			if err := e.admin.Delete(ctx, e.project(ref)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.reconcile()
+	})
+
 	t.Run("moving a project", func(t *testing.T) {
-		refused(t, "payments' admin pushes the project to risk", "needs update on both Tenants", func() error {
-			p := e.project("payments-api")
-			p.Spec.Tenant = "risk"
-			return e.as("lee", "payments-leads").Update(ctx, p)
+		moved := func() *v1alpha1.Project {
+			p := e.project("payments/api")
+			spec := *p.Spec.DeepCopy()
+			spec.Namespace = "payments-api"
+			return &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "api",
+				Annotations: map[string]string{tenancy.AnnotationMovedFrom: "payments"}}, Spec: spec}
+		}
+		refused(t, "risk's admin takes the project", "admin of both Tenants", func() error {
+			return e.as("rae", "risk-leads").Create(ctx, moved())
 		})
 		eventually(t, "acme's admin moves it", func() error {
-			p := e.project("payments-api")
-			p.Spec.Tenant = "risk"
-			return e.as("ada", "acme-platform").Update(ctx, p)
+			return e.as("ada", "acme-platform").Create(ctx, moved())
 		})
 		e.reconcile()
 		if l := e.namespace("payments-api").Labels[tenancy.LabelTenant]; l != "risk" {
@@ -436,36 +498,42 @@ func TestTenantController(t *testing.T) {
 		if got["database"] != "vela-project" {
 			t.Errorf("the project's own grant stays: %q", got["database"])
 		}
-		if e.project("payments-api").Status.Tenant != "risk" {
-			t.Error("status.tenant follows the move")
+		if p := e.project("risk/api"); p.Status.Namespace != "payments-api" || p.Status.Phase != v1alpha1.NamespaceReady {
+			t.Errorf("the new Project holds the namespace: %+v", p.Status)
+		}
+		var old v1alpha1.Project
+		if err := e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-payments", Name: "api"}, &old); err == nil {
+			t.Error("the old Project is gone")
+		}
+		if e.namespace("payments-api").Labels[tenancy.LabelRetired] == "true" {
+			t.Error("a move is not a removal: the namespace is not retired")
 		}
 	})
 
 	t.Run("an existing namespace needs a hub admin", func(t *testing.T) {
 		e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}})
-		e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments"}})
-		e.reconcile()
-		if p := e.project("legacy"); p.Status.Namespace != v1alpha1.NamespacePending {
-			t.Errorf("legacy phase %s", p.Status.Namespace)
+		legacy := func() *v1alpha1.Project {
+			return &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "legacy"}, Spec: v1alpha1.ProjectSpec{Namespace: "legacy"}}
 		}
-		refused(t, "a tenant admin adopts", "hub admin", func() error {
-			p := e.project("legacy")
-			p.Annotations = map[string]string{tenancy.AnnotationAdopt: "true"}
-			return e.as("lee", "payments-leads").Update(ctx, p)
+		refused(t, "a Tenant admin adopts", "a hub admin sets it", func() error {
+			return e.as("lee", "payments-leads").Create(ctx, legacy())
+		})
+		refused(t, "a hub admin adopts a reserved name", "reserved", func() error {
+			p := legacy()
+			p.Spec.Namespace = "vela-thing"
+			return e.as("hub", "system:masters").Create(ctx, p)
 		})
 		eventually(t, "a hub admin adopts", func() error {
-			p := e.project("legacy")
-			p.Annotations = map[string]string{tenancy.AnnotationAdopt: "true"}
-			return e.as("hub", "system:masters").Update(ctx, p)
+			return e.as("hub", "system:masters").Create(ctx, legacy())
 		})
 		e.reconcile()
-		if p := e.project("legacy"); p.Status.Namespace != v1alpha1.NamespaceReady {
-			t.Errorf("adopted phase %s", p.Status.Namespace)
+		if p := e.project("payments/legacy"); p.Status.Phase != v1alpha1.NamespaceReady || p.Status.Namespace != "legacy" {
+			t.Errorf("adopted %+v", p.Status)
 		}
 	})
 
 	t.Run("removing a project retires its namespace", func(t *testing.T) {
-		if err := e.admin.Delete(ctx, e.project("legacy")); err != nil {
+		if err := e.admin.Delete(ctx, e.project("payments/legacy")); err != nil {
 			t.Fatal(err)
 		}
 		e.reconcile()
@@ -477,7 +545,7 @@ func TestTenantController(t *testing.T) {
 			t.Errorf("bindings left in a retired namespace: %v", got)
 		}
 		var p v1alpha1.Project
-		if err := e.admin.Get(ctx, client.ObjectKey{Name: "legacy"}, &p); err == nil {
+		if err := e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-payments", Name: "legacy"}, &p); err == nil {
 			t.Error("the Project is gone once its namespace is retired")
 		}
 	})

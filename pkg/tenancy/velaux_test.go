@@ -51,7 +51,6 @@ func TestFromVelaUX(t *testing.T) {
 	require.Len(t, m.Tenants, 2)
 	shop := m.Tenants[0]
 	require.Equal(t, "shop", shop.Name)
-	require.Equal(t, "shop", shop.Spec.Home, "the project's Config namespace is the Tenant's home")
 	require.Equal(t, []v1alpha1.Member{
 		{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "ann"}, Role: v1alpha1.ProjectRoleAdmin},
 		{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "bob"}, Role: v1alpha1.ProjectRoleDeveloper},
@@ -59,14 +58,16 @@ func TestFromVelaUX(t *testing.T) {
 
 	byName := map[string]v1alpha1.Project{}
 	for _, p := range m.Projects {
-		byName[p.Name] = p
-		require.Equal(t, "true", p.Annotations[AnnotationAdopt], "every namespace is adopted where it is: nothing moves")
+		byName[ProjectNamespace(&p)] = p
+		require.Equal(t, ProjectNamespace(&p), p.Spec.Namespace, "every namespace is adopted where it is: nothing moves")
+		require.Equal(t, TenantNamespace(ProjectTenant(&p)), p.Namespace)
 	}
 	require.ElementsMatch(t, []string{"shop", "shop-dev", "shop-prod", "ops"}, keysOf(byName))
 	require.Equal(t, []v1alpha1.TargetSelector{{Cluster: "eu", Envs: []string{"shop"}}}, byName["shop-dev"].Spec.Targets,
 		"the hub's own namespace is implicit; other targets are pins")
 	require.Equal(t, []v1alpha1.TargetSelector{{Cluster: "eu", Envs: []string{"shop-prod"}}}, byName["shop-prod"].Spec.Targets)
-	require.Equal(t, "shop", byName["shop-prod"].Spec.Tenant, "a namespace two projects claim stays with the first")
+	require.Equal(t, "shop", ProjectTenant(&[]v1alpha1.Project{byName["shop-prod"]}[0]), "a namespace two projects claim stays with the first")
+	require.Equal(t, "prod", byName["shop-prod"].Name, "named in its Tenant without the Tenant's prefix")
 	require.Equal(t, "Production", byName["shop-prod"].Annotations[AnnotationAlias])
 	require.Equal(t, "prod", byName["shop-prod"].Annotations[AnnotationVelaUXEnv])
 	require.JSONEq(t, `["eu-prod","gone"]`, byName["shop-prod"].Annotations[AnnotationVelaUXEnvTargets])

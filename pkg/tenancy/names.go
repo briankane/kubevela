@@ -28,13 +28,19 @@ import (
 
 // Labels and annotations the Tenant controller owns.
 const (
-	LabelTenant       = "tenant.oam.dev/name"
-	LabelRetired      = "tenant.oam.dev/retired"
-	LabelManaged      = "tenant.oam.dev/managed"
-	LabelProject      = "tenant.oam.dev/project"
-	AnnotationAdopt   = "tenant.oam.dev/adopt"
-	AnnotationEndWith = "tenant.oam.dev/deletion-policy"
-	Finalizer         = "tenant.oam.dev/finalizer"
+	LabelTenant  = "tenant.oam.dev/name"
+	LabelRetired = "tenant.oam.dev/retired"
+	LabelManaged = "tenant.oam.dev/managed"
+	LabelProject = "tenant.oam.dev/project"
+	// AnnotationMovedFrom, on a Project written into a new Tenant with spec.namespace, names the Tenant it moves
+	// from; the controller completes the move only if that Tenant holds the namespace.
+	AnnotationMovedFrom = "tenant.oam.dev/moved-from"
+	// AnnotationMovedTo marks the Project a move replaced, so ending it leaves the namespace to the new one.
+	AnnotationMovedTo = "tenant.oam.dev/moved-to"
+	// LabelTenantNamespace marks a Tenant's own namespace with the Tenant's name.
+	LabelTenantNamespace = "tenant.oam.dev/tenant-namespace"
+	AnnotationEndWith    = "tenant.oam.dev/deletion-policy"
+	Finalizer            = "tenant.oam.dev/finalizer"
 )
 
 // MaxDepth bounds a tenant chain.
@@ -88,7 +94,11 @@ func TenantGrantBinding(tenant, role string) string {
 	return "vela:tenant:" + tenant + ":grant:" + role
 }
 
-// ProjectEditRole names the per-project ClusterRole that lets project admins edit their Project.
+// RoleTenantAdmin is what a Tenant's admins hold in its namespace and the namespaces of the Tenants below: their
+// Projects, and the Configs and Secrets they share down.
+const RoleTenantAdmin = "vela-tenant-admin"
+
+// ProjectEditRole names the Role, in its Tenant namespace, that lets project admins edit their Project.
 func ProjectEditRole(project string) string { return "vela:project:" + project + ":edit" }
 
 // AllLocalDefinitionKinds is what a project may author when nothing in its chain narrows it.
@@ -164,6 +174,8 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		shipped(RoleProjectReader, r(read, []string{"", "core.oam.dev", "config.oam.dev"}, "*")),
 		shipped(RoleProjectUser, r(write, []string{"*"}, "*")),
 		DeployerRole(),
+		shipped(RoleTenantAdmin, r(write, []string{"core.oam.dev"}, "projects"), r(write, []string{"config.oam.dev"}, velaConfigs...),
+			r(write, []string{""}, "secrets", "configmaps")),
 		// Admission holds deleting a session to tenant admins, and the minter counts an answer only from an approver.
 		shipped(RoleSessionRequester, r([]string{"get", "list", "watch", "create", "update", "patch", "delete"}, []string{"access.oam.dev"}, "accesssessions"),
 			r([]string{"get", "list", "watch", "create"}, []string{"access.oam.dev"}, "accessapprovals"),
@@ -175,3 +187,16 @@ func ShippedRoles() []rbacv1.ClusterRole {
 	out = append(out, TargetAccessRoles()...)
 	return out
 }
+
+// TenantNamespacePrefix starts every Tenant's namespace but the Platform's.
+const TenantNamespacePrefix = access.TenantNamespacePrefix
+
+// TenantNamespace, TenantOfNamespace, ProjectTenant, ProjectNamespace and ProjectRef name Tenants' namespaces and
+// projects; they live in pkg/access, which the role generator shares.
+var (
+	TenantNamespace   = access.TenantNamespace
+	TenantOfNamespace = access.TenantOfNamespace
+	ProjectTenant     = access.ProjectTenant
+	ProjectNamespace  = access.ProjectNamespace
+	ProjectRef        = access.ProjectRef
+)

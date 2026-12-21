@@ -38,7 +38,7 @@ func TestProjectIdentityReadsTheHub(t *testing.T) {
 	_ = v1alpha1.AddToScheme(s)
 	hub := fake.NewClientBuilder().WithScheme(s).WithObjects(
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}},
-		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "payments-web"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "web"}, Spec: v1alpha1.ProjectSpec{}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-web", Labels: map[string]string{LabelTenant: "payments"}}},
 	).Build()
 	// A read naming another cluster goes to that cluster, where the namespace carries no tenant.

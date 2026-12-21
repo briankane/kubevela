@@ -41,7 +41,7 @@ func kepState() State {
 		"acme": {ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{
 			Admins:  []rbacv1.Subject{group("acme-platform")},
 			Members: []v1alpha1.Member{{Subject: group("acme-sre"), Role: v1alpha1.ProjectRoleOperator}},
-			Shares:  []v1alpha1.Share{{Project: "payments/payments-batch", With: "risk/scoring", Verb: "read"}}}},
+			Shares:  []v1alpha1.Share{{Project: "payments/batch", With: "risk/scoring", Verb: "read"}}}},
 		"risk": {ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
 		"payments": {ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{
 			Parent:  "acme",
@@ -52,20 +52,19 @@ func kepState() State {
 			Targets: []v1alpha1.TargetSelector{{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}, Envs: []string{"payments-*"}},
 				{Cluster: "dev", Envs: []string{"payments-*"}}},
 			Sets:             []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments", "region": "eu"}}}},
-			Home:             "payments-shared",
 			LocalDefinitions: []v1alpha1.LocalDefinitionKind{"trait", "policy"},
-			ProjectNames:     []string{"payments-*"}}},
+			ProjectNames:     []string{"api", "batch", "shared"}}},
 	}
 	projects := map[string]*v1alpha1.Project{
-		"payments-api": {ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+		"payments-api": {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Members:  []v1alpha1.Member{{Subject: group("payments-api-devs"), Role: v1alpha1.ProjectRoleDeveloper}, {Subject: group("payments-api-authors"), Role: v1alpha1.ProjectRoleAuthor}},
 			Grants:   []string{"vela:definitions:category:database"},
 			Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
 			Targets: []v1alpha1.TargetSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}},
-			Reads:   []string{"payments-batch"}}},
-		"payments-batch":  {ObjectMeta: metav1.ObjectMeta{Name: "payments-batch"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments"}},
-		"payments-shared": {ObjectMeta: metav1.ObjectMeta{Name: "payments-shared"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments"}},
-		"scoring":         {ObjectMeta: metav1.ObjectMeta{Name: "scoring"}, Spec: v1alpha1.ProjectSpec{Tenant: "risk"}},
+			Reads:   []string{"batch"}}},
+		"payments-batch":  {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "batch"}, Spec: v1alpha1.ProjectSpec{}},
+		"payments-shared": {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "shared"}, Spec: v1alpha1.ProjectSpec{}},
+		"scoring":         {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "scoring"}, Spec: v1alpha1.ProjectSpec{Namespace: "scoring"}},
 	}
 	clusters := []roles.Cluster{
 		{Name: "dev", Labels: map[string]string{"tier": "dev"}},
@@ -83,7 +82,7 @@ func kepState() State {
 	use("vela:definitions:privileged", "core.oam.dev", "componentdefinitions", "vela-system.k8s-objects")
 	bound := map[string][]string{}
 	for n, p := range projects {
-		bound[n] = []string{p.Spec.Tenant}
+		bound[n] = []string{ProjectTenant(p)}
 	}
 	return State{Tenants: tenants, Projects: projects, Clusters: clusters, Bound: bound,
 		Roles: func(n string) (rbacv1.ClusterRole, bool) { r, ok := rolesByName[n]; return r, ok }}
@@ -123,7 +122,6 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 		"vela:envs:payments-api":                        {"payments-api/vela-project"},
 		"vela:targets:dev.payments-api-dev":             {"payments-api/vela-project"},
 		"vela:projects:payments-batch:read":             {"payments-api/vela-project"},
-		"vela:projects:payments-shared:read":            {"payments-api/vela-project"},
 		"vela-deployer":                                 {"payments-api/vela-project"},
 		// Operators and up operate on each target cluster, asked in the project.
 		"vela-operate:operator:dev":      {"acme-sre"},

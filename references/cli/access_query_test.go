@@ -67,7 +67,7 @@ func TestMigrate(t *testing.T) {
 		restricted("by-glob", &common2.DefinitionRestrictions{Namespaces: []string{"tenant-*"}}),
 		restricted("open", nil),
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "data"}},
-		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "data-platform"}, Spec: v1alpha1.ProjectSpec{Tenant: "data", Grants: []string{"vela:crates:x"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-data", Name: "platform"}, Spec: v1alpha1.ProjectSpec{Grants: []string{"vela:crates:x"}}},
 		record("vela_project", "project-shop", `{"name":"shop","owner":"ann","namespace":"shop"}`),
 		record("vela_env", "env-dev", `{"name":"dev","project":"shop","namespace":"shop-dev","targets":["eu-dev"]}`),
 		record("vela_target", "tg-eu-dev", `{"name":"eu-dev","project":"shop","cluster":{"clusterName":"eu","namespace":"shop-dev"}}`),
@@ -87,7 +87,7 @@ func TestMigrate(t *testing.T) {
 		docs = append(docs, "# "+m.Comment+"\n"+string(b))
 	}
 	out := strings.Join(docs, "---\n")
-	require.Contains(t, out, "name: data-platform")
+	require.Contains(t, out, "name: platform\n  namespace: vela-tenant-data")
 	require.Contains(t, out, "- vela:crates:x\n  - vela:definitions:components:vela-system.aws-rds")
 	require.NotContains(t, out, "vela-system.open")
 	require.Contains(t, out, "defaultGrant: vela:all")
@@ -96,7 +96,7 @@ func TestMigrate(t *testing.T) {
 	require.Contains(t, out, "# new Tenant from velaux project shop")
 	require.Contains(t, out, "# new Project from velaux env dev, adopting its namespace")
 	require.Contains(t, out, "cluster: eu")
-	require.Contains(t, out, "name: shop-dev")
+	require.Contains(t, out, "name: dev\n  namespace: vela-tenant-shop\nspec:\n  grants:\n  - vela:definitions:components:vela-system.aws-rds\n  namespace: shop-dev")
 	joined := strings.Join(res.Report, "\n")
 	require.Contains(t, joined, "namespace legacy, which is not a project")
 	require.NotContains(t, joined, "namespace shop-dev, which is not a project", "a namespace VelaUX's migration makes a project gets its grant")
@@ -105,7 +105,7 @@ func TestMigrate(t *testing.T) {
 
 	var shopDev map[string]interface{}
 	for _, m := range res.Manifests {
-		if md, _ := m.Object["metadata"].(map[string]interface{}); md["name"] == "shop-dev" {
+		if spec, _ := m.Object["spec"].(map[string]interface{}); m.Object["kind"] == "Project" && spec["namespace"] == "shop-dev" {
 			shopDev = m.Object
 		}
 	}

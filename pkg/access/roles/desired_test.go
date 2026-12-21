@@ -63,7 +63,7 @@ func paymentsInputs(cfg Config) Inputs {
 					{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}, Envs: []string{"payments-*"}}},
 				Sets: []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}}}}},
 		},
-		Projects: []v1alpha1.Project{{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+		Projects: []v1alpha1.Project{{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
 			Targets: []v1alpha1.TargetSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}}}}},
 		Blueprints: []string{"vela-system.standard-team"},

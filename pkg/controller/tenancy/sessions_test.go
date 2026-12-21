@@ -50,7 +50,7 @@ func TestAssumedRoles(t *testing.T) {
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme", StandingGrants: &no,
 			Admins:  []rbacv1.Subject{group("payments-leads")},
 			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleOperator}}}},
-		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Members: []v1alpha1.Member{{Subject: group("api-devs"), Role: v1alpha1.ProjectRoleDeveloper},
 				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "ci", Name: "deployer"}, Role: v1alpha1.ProjectRoleDeveloper}}}},
 	)

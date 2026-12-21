@@ -123,10 +123,6 @@ spec:
                 items:
                   type: string
                 type: array
-              home:
-                description: Home is a project of this tenant whose Configs and definitions
-                  every project below may read.
-                type: string
               localDefinitions:
                 items:
                   description: LocalDefinitionKind is a kind of definition a project

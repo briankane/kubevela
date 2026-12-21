@@ -149,7 +149,7 @@ func loadMigration(ctx context.Context, c client.Client, uxNamespace string) (mi
 		return in, err
 	}
 	for _, p := range pl.Items {
-		in.projects[p.Name] = p
+		in.projects[tenancy.ProjectNamespace(&p)] = p
 	}
 	ux, note, err := loadVelaUX(ctx, c, uxNamespace)
 	if err != nil {
@@ -346,16 +346,17 @@ func planMigration(in migrationInput) migrationResult {
 		}
 		for i := range m.Projects {
 			p := m.Projects[i]
-			if _, ok := in.projects[p.Name]; ok {
-				report("Project %s already exists: left as it is", p.Name)
+			ns := tenancy.ProjectNamespace(&p)
+			if _, ok := in.projects[ns]; ok {
+				report("Project %s already exists: left as it is", ns)
 				continue
 			}
-			if _, ok := newTenants[p.Spec.Tenant]; !ok {
-				if _, exists := in.tenants[p.Spec.Tenant]; !exists {
+			if _, ok := newTenants[tenancy.ProjectTenant(&p)]; !ok {
+				if _, exists := in.tenants[tenancy.ProjectTenant(&p)]; !exists {
 					continue
 				}
 			}
-			newProjects[p.Name] = &p
+			newProjects[ns] = &p
 		}
 		out.Report = append(out.Report, m.Report...)
 	}
@@ -432,8 +433,8 @@ func planMigration(in migrationInput) migrationResult {
 			}
 		}
 		out.add("merge into Project "+ns+": the grants its definitions' restrictions named",
-			map[string]interface{}{"apiVersion": v1alpha1.SchemeGroupVersion.String(), "kind": "Project", "metadata": map[string]interface{}{"name": ns},
-				"spec": map[string]interface{}{"tenant": p.Spec.Tenant, "grants": next}})
+			map[string]interface{}{"apiVersion": v1alpha1.SchemeGroupVersion.String(), "kind": "Project", "metadata": map[string]interface{}{"name": p.Name, "namespace": p.Namespace},
+				"spec": map[string]interface{}{"grants": next}})
 	}
 	out.add("parity: the ValidateDefinitionPermissions gate is off by default, so every project keeps using everything",
 		map[string]interface{}{"apiVersion": "config.oam.dev/v1alpha1", "kind": "Config",

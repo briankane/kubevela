@@ -83,10 +83,10 @@ func TargetAccessBinding(project string, role v1alpha1.ProjectRole, access v1alp
 // targetAccess binds each role's people to the building blocks it carries, in every env the project deploys to
 // other than its own namespace, and lets them through the gateway to the clusters those envs are on.
 func (pl *planner) targetAccess(p *v1alpha1.Project, chain []*v1alpha1.Tenant, subjects map[v1alpha1.ProjectRole][]rbacv1.Subject, targets []string) {
-	lbl := map[string]string{LabelProject: p.Name, LabelEnvBinding: "true"}
+	lbl := map[string]string{LabelProject: ProjectNamespace(p), LabelEnvBinding: "true"}
 	for _, t := range targets {
 		cluster, env, _ := strings.Cut(t, "/")
-		if cluster == multicluster.ClusterLocalName && env == p.Name {
+		if cluster == multicluster.ClusterLocalName && env == ProjectNamespace(p) {
 			continue
 		}
 		for _, role := range []v1alpha1.ProjectRole{v1alpha1.ProjectRoleViewer, v1alpha1.ProjectRoleOperator, v1alpha1.ProjectRoleDeveloper, v1alpha1.ProjectRoleAdmin} {
@@ -95,7 +95,7 @@ func (pl *planner) targetAccess(p *v1alpha1.Project, chain []*v1alpha1.Tenant, s
 				continue
 			}
 			for _, a := range RoleTargetAccess(role, chain, pl.s.Config) {
-				name := TargetAccessBinding(p.Name, role, a)
+				name := TargetAccessBinding(ProjectNamespace(p), role, a)
 				if cluster == multicluster.ClusterLocalName {
 					pl.bind(env, name, targetAccessRole[a], lbl, who...)
 					continue

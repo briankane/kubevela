@@ -56,10 +56,9 @@ func accessHub(t *testing.T) client.Client {
 		Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-*"}},
 			{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}, Envs: []string{"payments-*"}}},
 		Sets: []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}}}}}
-	project := v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+	project := v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 		Grants: []string{"vela:definitions:category:database"}, Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
-		Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}},
-		Status: v1alpha1.ProjectStatus{Tenant: "payments"}}
+		Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}}}
 	cluster := func(name string, l map[string]string) *corev1.Secret {
 		l[clustercommon.LabelKeyClusterCredentialType] = "X509Certificate"
 		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: multicluster.ClusterGatewaySecretNamespace, Labels: l},
@@ -171,7 +170,7 @@ func TestValidateAccess(t *testing.T) {
 			app: accessApp("payments-api", []string{"webservice", "aws-rds"}, nil)},
 		{name: "a privileged definition nobody granted", am: access.ModeEnforce,
 			app:     accessApp("payments-api", []string{"k8s-objects"}, nil),
-			refused: []string{"project payments-api may not use ComponentDefinition vela-system/k8s-objects"}},
+			refused: []string{"project payments/api may not use ComponentDefinition vela-system/k8s-objects"}},
 		{name: "audit warns instead", am: access.ModeAudit,
 			app:    accessApp("payments-api", []string{"k8s-objects"}, nil),
 			warned: []string{"--access-mode=enforce would refuse", "vela-system/k8s-objects"}},

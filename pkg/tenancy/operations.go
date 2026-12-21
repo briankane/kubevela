@@ -65,7 +65,7 @@ func OperateBinding(role v1alpha1.ProjectRole, cluster string) string {
 // grant and the impact meet in one role and the cluster check is asked in the project.
 func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, subjects map[v1alpha1.ProjectRole][]rbacv1.Subject,
 	targets []string, lbl map[string]string, problem func(kind, name, reason string)) {
-	ns := p.Name
+	ns := ProjectNamespace(p)
 	var levels []string
 	for _, l := range p.Spec.Operations {
 		if msg := WithinCeiling(l, chain, pl.s.Roles); msg != "" {

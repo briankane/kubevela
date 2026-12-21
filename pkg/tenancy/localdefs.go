@@ -52,5 +52,5 @@ func LocalDefinitionRefusal(ctx context.Context, c client.Reader, req admission.
 		}
 	}
 	return fmt.Sprintf("project %s may not author %s definitions; it may author %v, set by its Tenant and Project's localDefinitions",
-		m.Project.Name, kind, allowed)
+		ProjectRef(m.Project), kind, allowed)
 }

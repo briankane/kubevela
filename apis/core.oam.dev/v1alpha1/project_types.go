@@ -20,12 +20,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// ProjectSpec is one hub namespace's tenant, people and grants. Everything but Description and Members is
-// written by the tenant's admins.
+// ProjectSpec is one hub namespace's people and grants. Everything but Description and Members is written by
+// its Tenant's admins; Namespace by hub admins and moves.
 type ProjectSpec struct {
-	// Tenant owns the project. Changing it moves the project.
-	// +kubebuilder:validation:MinLength=1
-	Tenant string `json:"tenant"`
+	// Namespace is an existing hub namespace the project adopts. Absent, it is <tenant>-<project>.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 	// +optional
 	Description string `json:"description,omitempty"`
 	// +optional
@@ -80,14 +80,14 @@ type ObjectRef struct {
 
 // ProjectStatus is what the Tenant controller observed for a project.
 type ProjectStatus struct {
+	// Namespace is the project's hub namespace, fixed when it is first made.
 	// +optional
-	Namespace NamespacePhase `json:"namespace,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	// +optional
+	Phase NamespacePhase `json:"phase,omitempty"`
 	// Targets are <cluster>/<env> pairs the grants allow now, selectors resolved.
 	// +optional
 	Targets []string `json:"targets,omitempty"`
-	// Tenant is the tenant whose bindings are in place; it differs from spec.tenant while a move is under way.
-	// +optional
-	Tenant string `json:"tenant,omitempty"`
 	// +optional
 	LeftByMove []ObjectRef `json:"leftByMove,omitempty"`
 	// +optional
@@ -96,14 +96,14 @@ type ProjectStatus struct {
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 }
 
-// Project is a hub namespace that belongs to a tenant (KEP-2.36), with its grants (KEP-2.37).
+// Project is a hub namespace that belongs to the Tenant whose namespace holds it (KEP-2.36), with its grants (KEP-2.37).
 // +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Cluster,categories={oam}
+// +kubebuilder:resource:scope=Namespaced,categories={oam}
 // +kubebuilder:subresource:status
-// +kubebuilder:printcolumn:name="TENANT",type=string,JSONPath=".spec.tenant"
 // +kubebuilder:printcolumn:name="NAMESPACE",type=string,JSONPath=".status.namespace"
+// +kubebuilder:printcolumn:name="PHASE",type=string,JSONPath=".status.phase"
 // +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
-// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 63",message="a project is named after its namespace, a DNS label"
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 63",message="a project name is a DNS label"
 type Project struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

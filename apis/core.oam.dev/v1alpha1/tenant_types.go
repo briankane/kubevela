@@ -216,9 +216,6 @@ type TenantSpec struct {
 	Sets []NamedSet `json:"sets,omitempty"`
 	// +optional
 	Shares []Share `json:"shares,omitempty"`
-	// Home is a project of this tenant whose Configs and definitions every project below may read.
-	// +optional
-	Home string `json:"home,omitempty"`
 	// Attributes become context.tenant.attributes, merged with the ancestors'.
 	// +optional
 	// +kubebuilder:validation:MaxProperties=32

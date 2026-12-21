@@ -79,7 +79,7 @@ func TestBlueprints(t *testing.T) {
 			Blueprints: []v1alpha1.BlueprintRef{{Name: "vela-system.payments-extra"}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
 			Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-*"}}}}},
-		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}, Spec: v1alpha1.ProjectSpec{Tenant: "payments",
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}}},
 	)
 	e.reconcile()
@@ -193,11 +193,11 @@ func TestBlueprints(t *testing.T) {
 		}
 		e.reconcile()
 		before := e.stamps(client.MatchingLabels{tenancy.LabelProject: "payments-api"})
-		proj := e.project("payments-api")
-		proj.Spec.Tenant = "risk"
-		if err := e.admin.Update(ctx, proj); err != nil {
-			t.Fatal(err)
-		}
+		proj := e.project("payments/api")
+		spec := *proj.Spec.DeepCopy()
+		spec.Namespace = "payments-api"
+		e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "api",
+			Annotations: map[string]string{tenancy.AnnotationMovedFrom: "payments"}}, Spec: spec})
 		e.reconcile()
 		after := e.stamps(client.MatchingLabels{tenancy.LabelProject: "payments-api"})
 		for k, a := range after {
@@ -214,8 +214,8 @@ func TestBlueprints(t *testing.T) {
 		e.create(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "log-index", Namespace: "payments-api", Labels: map[string]string{tenancy.LabelBlueprint: "vela-system.payments-extra"}}})
 		e.reconcile()
 		var released []v1alpha1.ObjectRef
-		_ = json.Unmarshal([]byte(e.project("payments-api").Annotations[tenancy.AnnotationReleased]), &released)
-		left := e.project("payments-api").Status.LeftByMove
+		_ = json.Unmarshal([]byte(e.project("risk/api").Annotations[tenancy.AnnotationReleased]), &released)
+		left := e.project("risk/api").Status.LeftByMove
 		if len(released) != 1 || released[0].Name != "log-index" || len(left) != 1 || left[0].Name != "log-index" {
 			t.Errorf("released %+v, leftByMove %+v", released, left)
 		}

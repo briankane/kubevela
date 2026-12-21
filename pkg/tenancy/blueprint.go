@@ -147,10 +147,10 @@ func Stamps(tenants map[string]*v1alpha1.Tenant, projects map[string]*v1alpha1.P
 			for _, pn := range sortedKeys(projects) {
 				p := projects[pn]
 				ts, planned := targets[pn]
-				if !planned || p.DeletionTimestamp != nil || !inChain(roles.Chain(p.Spec.Tenant, tenants), tn) {
+				if !planned || p.DeletionTimestamp != nil || !inChain(roles.Chain(ProjectTenant(p), tenants), tn) {
 					continue
 				}
-				info := chainInfo(roles.Chain(p.Spec.Tenant, tenants), p)
+				info := chainInfo(roles.Chain(ProjectTenant(p), tenants), p)
 				add(v1alpha1.BlueprintScopeProject, rev.Spec.Scopes.Project, info, pn, map[string]string{LabelProject: pn},
 					topology(multicluster.ClusterLocalName, pn))
 				for _, target := range ts {

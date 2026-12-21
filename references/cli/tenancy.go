@@ -77,22 +77,27 @@ func TenantCommandGroup(f clientFactory, order string, streams util.IOStreams) *
 			return nil
 		},
 	})
-	var tenant string
+	var tenant, as string
 	adopt := &cobra.Command{
 		Use:   "adopt <namespace> --tenant <tenant>",
-		Short: "Bring an existing namespace into a tenant as a project. A hub admin's: it hands the tenant whatever runs there.",
+		Short: "Bring an existing namespace into a Tenant as a project. A hub admin's: it hands the Tenant whatever runs there.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			p := &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: args[0], Annotations: map[string]string{tenancy.AnnotationAdopt: "true"}},
-				Spec: v1alpha1.ProjectSpec{Tenant: tenant}}
+			name := as
+			if name == "" {
+				name = strings.TrimPrefix(args[0], tenant+"-")
+			}
+			p := &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: tenancy.TenantNamespace(tenant), Name: name},
+				Spec: v1alpha1.ProjectSpec{Namespace: args[0]}}
 			if err := f.Client().Create(cmd.Context(), p); err != nil {
 				return err
 			}
-			streams.Infof("Project %s created in tenant %s, adopting the namespace.\n", args[0], tenant)
+			streams.Infof("Project %s created, adopting namespace %s.\n", tenancy.ProjectRef(p), args[0])
 			return nil
 		},
 	}
-	adopt.Flags().StringVar(&tenant, "tenant", "", "The tenant to adopt it into.")
+	adopt.Flags().StringVar(&tenant, "tenant", "", "The Tenant to adopt it into.")
+	adopt.Flags().StringVar(&as, "as", "", "The project's name in the Tenant; the namespace without the Tenant's prefix by default.")
 	_ = adopt.MarkFlagRequired("tenant")
 	cmd.AddCommand(adopt)
 	return cmd
@@ -111,32 +116,34 @@ func ProjectCommandGroup(f clientFactory, c common.Args, order string, streams u
 				return err
 			}
 			cur, _ := env.GetCurrentEnv()
-			streams.Infof("  %-18s %-12s %-10s %s\n", "PROJECT", "TENANT", "STATUS", "TARGETS")
-			for _, p := range pl.Items {
+			streams.Infof("  %-24s %-20s %-10s %s\n", "PROJECT", "NAMESPACE", "STATUS", "TARGETS")
+			for i := range pl.Items {
+				p := &pl.Items[i]
 				mark, ready := " ", "Ready"
-				if cur != nil && cur.Namespace == p.Name {
+				if cur != nil && cur.Namespace == tenancy.ProjectNamespace(p) {
 					mark = "*"
 				}
 				if c := meta.FindStatusCondition(p.Status.Conditions, "Ready"); c != nil && c.Status != metav1.ConditionTrue {
 					ready = c.Reason
 				}
-				streams.Infof("%s %-18s %-12s %-10s %s\n", mark, p.Name, p.Spec.Tenant, ready, strings.Join(p.Status.Targets, ", "))
+				streams.Infof("%s %-24s %-20s %-10s %s\n", mark, tenancy.ProjectRef(p), tenancy.ProjectNamespace(p), ready, strings.Join(p.Status.Targets, ", "))
 			}
 			return nil
 		},
 	}, &cobra.Command{
-		Use:   "use <project>",
+		Use:   "use <tenant>/<project>",
 		Short: "Make a project current: vela commands that follow the current env follow it.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var p v1alpha1.Project
-			if err := f.Client().Get(cmd.Context(), client.ObjectKey{Name: args[0]}, &p); err != nil {
+			p, err := findProject(cmd.Context(), f.Client(), args[0])
+			if err != nil {
 				return err
 			}
-			if err := env.SetCurrentEnv(&types.EnvMeta{Name: p.Name, Namespace: p.Name}); err != nil {
+			ns := tenancy.ProjectNamespace(p)
+			if err := env.SetCurrentEnv(&types.EnvMeta{Name: ns, Namespace: ns}); err != nil {
 				return err
 			}
-			streams.Infof("Now using project %s (tenant %s).\n", p.Name, p.Spec.Tenant)
+			streams.Infof("Now using project %s (namespace %s).\n", tenancy.ProjectRef(p), ns)
 			return nil
 		},
 	}, newProjectMoveCommand(f, streams))
@@ -145,12 +152,12 @@ func ProjectCommandGroup(f clientFactory, c common.Args, order string, streams u
 }
 
 func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Command {
-	var to string
+	var to, as string
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use:     "move <project> --to <tenant>",
-		Short:   "Move a project to another tenant; --dry-run lists what does not fit and which Applications would re-render.",
-		Example: "  vela project move payments-api --to risk --dry-run",
+		Use:     "move <tenant>/<project> --to <tenant>",
+		Short:   "Move a project to another Tenant, keeping its namespace; --dry-run lists what does not fit and which Applications would re-render.",
+		Example: "  vela project move payments/api --to risk --dry-run",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -159,23 +166,26 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			if err != nil {
 				return err
 			}
-			p, ok := st.Projects[args[0]]
-			if !ok {
-				return fmt.Errorf("no Project %s", args[0])
+			p, err := findProject(ctx, c, args[0])
+			if err != nil {
+				return err
 			}
 			if _, ok := st.Tenants[to]; !ok {
 				return fmt.Errorf("no Tenant %s", to)
 			}
-			from := p.Spec.Tenant
+			from, ns := tenancy.ProjectTenant(p), tenancy.ProjectNamespace(p)
 			before := tenancy.Compute(st)
-			moved := p.DeepCopy()
-			moved.Spec.Tenant = to
-			st.Projects[p.Name] = moved
-			st.Bound[p.Name] = []string{to}
+			moved := movedProject(p, to, as)
+			st.Projects[ns] = moved
+			st.Bound[ns] = []string{to}
 			after := tenancy.Compute(st)
 
 			var problems []string
-			for _, pr := range after.Projects[p.Name].Problems {
+			var existing v1alpha1.Project
+			if err := c.Get(ctx, client.ObjectKeyFromObject(moved), &existing); err == nil {
+				problems = append(problems, fmt.Sprintf("Tenant %s already has a project %s: pass --as <name>", to, moved.Name))
+			}
+			for _, pr := range after.Projects[ns].Problems {
 				problems = append(problems, fmt.Sprintf("%s %s: %s", pr.Kind, pr.Name, pr.Reason))
 			}
 			for _, t := range []string{from, to} {
@@ -183,12 +193,12 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 					problems = append(problems, "you may not update tenant "+t+": a move is decided by an admin of both, or a hub admin")
 				}
 			}
-			lost := minus(before.Projects[p.Name].Targets, after.Projects[p.Name].Targets)
+			lost := minus(before.Projects[ns].Targets, after.Projects[ns].Targets)
 			var apps v1beta1.ApplicationList
-			if err := c.List(ctx, &apps, client.InNamespace(p.Name)); err != nil {
+			if err := c.List(ctx, &apps, client.InNamespace(ns)); err != nil {
 				return err
 			}
-			streams.Infof("Moving %s from %s to %s.\n", p.Name, from, to)
+			streams.Infof("Moving %s to %s, keeping namespace %s.\n", tenancy.ProjectRef(p), tenancy.ProjectRef(moved), ns)
 			if len(problems) == 0 {
 				streams.Info("Fits the new tenant.")
 			} else {
@@ -210,20 +220,57 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			if len(problems) > 0 {
 				return fmt.Errorf("not moved: %d problems", len(problems))
 			}
-			patch := client.MergeFrom(p.DeepCopy())
-			live := p.DeepCopy()
-			live.Spec.Tenant = to
-			if err := c.Patch(ctx, live, patch); err != nil {
+			// The controller binds both Tenants' people, moves the namespace's label, then removes the old Project.
+			if err := c.Create(ctx, moved); err != nil {
 				return err
 			}
-			streams.Info("Moved.")
+			streams.Info("Moving: the Tenant controller completes it.")
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&to, "to", "", "The tenant to move it to.")
+	cmd.Flags().StringVar(&to, "to", "", "The Tenant to move it to.")
+	cmd.Flags().StringVar(&as, "as", "", "Its name in the new Tenant, if that Tenant already has a project of the same name.")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Only report.")
 	_ = cmd.MarkFlagRequired("to")
 	return cmd
+}
+
+// movedProject is p written into Tenant to, holding its namespace.
+func movedProject(p *v1alpha1.Project, to, as string) *v1alpha1.Project {
+	name := as
+	if name == "" {
+		name = p.Name
+	}
+	return &v1alpha1.Project{
+		ObjectMeta: metav1.ObjectMeta{Namespace: tenancy.TenantNamespace(to), Name: name, Labels: p.Labels,
+			Annotations: map[string]string{tenancy.AnnotationMovedFrom: tenancy.ProjectTenant(p)}},
+		Spec: func() v1alpha1.ProjectSpec {
+			s := *p.Spec.DeepCopy()
+			s.Namespace = tenancy.ProjectNamespace(p)
+			return s
+		}(),
+	}
+}
+
+// findProject finds a project by <tenant>/<project>, or by its hub namespace.
+func findProject(ctx context.Context, c client.Client, ref string) (*v1alpha1.Project, error) {
+	if t, name, ok := strings.Cut(ref, "/"); ok {
+		var p v1alpha1.Project
+		if err := c.Get(ctx, client.ObjectKey{Namespace: tenancy.TenantNamespace(t), Name: name}, &p); err != nil {
+			return nil, err
+		}
+		return &p, nil
+	}
+	var pl v1alpha1.ProjectList
+	if err := c.List(ctx, &pl); err != nil {
+		return nil, err
+	}
+	for i := range pl.Items {
+		if tenancy.ProjectNamespace(&pl.Items[i]) == ref {
+			return &pl.Items[i], nil
+		}
+	}
+	return nil, fmt.Errorf("no project %s: name it <tenant>/<project>, or by its namespace", ref)
 }
 
 func mayUpdateTenant(ctx context.Context, c client.Client, tenant string) bool {
@@ -257,8 +304,9 @@ func loadTenancyState(ctx context.Context, c client.Client) (tenancy.State, erro
 		return st, err
 	}
 	for i := range pl.Items {
-		st.Projects[pl.Items[i].Name] = &pl.Items[i]
-		st.Bound[pl.Items[i].Name] = []string{pl.Items[i].Spec.Tenant}
+		p := &pl.Items[i]
+		st.Projects[tenancy.ProjectNamespace(p)] = p
+		st.Bound[tenancy.ProjectNamespace(p)] = []string{tenancy.ProjectTenant(p)}
 	}
 	st.Clusters = []roles.Cluster{{Name: multicluster.ClusterLocalName}}
 	var secrets corev1.SecretList
