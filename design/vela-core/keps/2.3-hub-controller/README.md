@@ -60,6 +60,8 @@ This matters for sequencing, because the steps are independently deliverable and
 
 The hub signature ([KEP-2.5](../2.5-credential-model/README.md)) does not change this either: it proves a Component came from the hub, not that the hub should have asked for it.
 
+PostDispatch outputs are the concrete case today. vela-agent renders them on the spoke, so the hub's admission checks never see them, and only step 3 can hold them to what the Application may write.
+
 Steps 1 and 2 are worth doing on their own merits, and each is useful without the next. Nobody should declare the credential problem solved after step 2.
 
 Step 4 is not free with today's transport. cluster-gateway proxies with an upgrade-aware handler, so watches and streaming already pass through. But konnectivity's agent only ever *receives* `DIAL_REQ` and never sends one, so the tunnel cannot be reversed to let a spoke initiate connections to the hub. Pull needs its own channel and its own registration flow, not a reuse of the existing one.
@@ -196,6 +198,8 @@ The three trait phases:
 One `Component` per component, per target cluster. The full shape is in [KEP-2.1](../2.1-core-api/README.md#component-crd).
 
 > **On the name.** `Component` is free at the API level: no `Component` kind is registered under `core.oam.dev` and no such CRD ships today; `component_types.go` holds only constants, and the inline type in `spec.components[]` is `ApplicationComponent`. The ambiguity is in prose rather than in the API: "component" will mean both an entry in `spec.components[]` and a dispatched CR, and the two are one-to-many (one per cluster) but not the same object. `ComponentWork` was considered and rejected as needless once the collision turned out not to exist.
+
+Before signing, the hub runs the admission checks the in-process path runs at dispatch on every resource the Component carries, on the cluster it is applied to: definition confinement (never `vela-system`, a cluster-scoped kind only where granted), `--allow-resource-types` and cross-namespace writes. A refusal stops the component; nothing is signed or written.
 
 The payload Secret is written before the Component. A reader that sees the new Secret under the previous spec fails the digest check and retries.
 
