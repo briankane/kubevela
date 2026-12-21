@@ -33,18 +33,18 @@ import (
 // decides only who holds roles there.
 func PlatformTenant() string { return oam.SystemDefinitionNamespace }
 
-// RolePlatformReach lets the Platform project use every definition and deploy to every target, as addons do.
-const RolePlatformReach = "vela-platform-reach"
+// RolePlatform lets the Platform project use every definition and deploy to every target, as addons do.
+const RolePlatform = "vela-platform"
 
-// PlatformReachRole is what the Platform Tenant grants its project. It is ordinary data on the Tenant, so a hub
+// PlatformRole is what the Platform Tenant grants its project. It is ordinary data on the Tenant, so a hub
 // admin can narrow it.
-func PlatformReachRole() rbacv1.ClusterRole {
+func PlatformRole() rbacv1.ClusterRole {
 	use := []string{"use"}
 	var defs []string
 	for _, k := range AllLocalDefinitionKinds {
 		defs = append(defs, definitionResources[k])
 	}
-	return shipped(RolePlatformReach,
+	return shipped(RolePlatform,
 		r(use, []string{"core.oam.dev"}, defs...),
 		r(use, []string{"access.oam.dev"}, "targets", "envs"),
 		r(use, []string{"cluster.core.oam.dev"}, "virtualclusters"))
@@ -100,7 +100,7 @@ func PlatformObjects() (*v1alpha1.Tenant, *v1alpha1.Project) {
 	}
 	t := &v1alpha1.Tenant{
 		ObjectMeta: metav1.ObjectMeta{Name: PlatformTenant(), Annotations: map[string]string{AnnotationAlias: "Platform"}},
-		Spec: v1alpha1.TenantSpec{Home: PlatformTenant(), Grants: []string{RolePlatformReach}, ProjectRoles: roles,
+		Spec: v1alpha1.TenantSpec{Home: PlatformTenant(), Grants: []string{RolePlatform}, ProjectRoles: roles,
 			Members: members},
 	}
 	p := &v1alpha1.Project{
