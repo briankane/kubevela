@@ -19,6 +19,7 @@ package tenancy
 import (
 	"encoding/json"
 	"fmt"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	"sort"
 	"strings"
 
@@ -117,7 +118,9 @@ type VelaUXMigration struct {
 // Migration). Members are the users VelaUX impersonates, by username. A custom role is reported, never guessed.
 func FromVelaUX(d VelaUXData) VelaUXMigration {
 	var out VelaUXMigration
-	report := func(format string, args ...interface{}) { out.Report = append(out.Report, fmt.Sprintf(format, args...)) }
+	report := func(format string, args ...interface{}) {
+		out.Report = append(out.Report, fmt.Sprintf(format, args...))
+	}
 	targets := map[string]VelaUXTarget{}
 	named := map[string]map[string]VelaUXTargetInfo{}
 	for _, t := range d.Targets {
@@ -247,4 +250,36 @@ func setNonEmpty(m map[string]string, k, v string) {
 	if v != "" {
 		m[k] = v
 	}
+}
+
+// VelaUXRoleOf is the built-in VelaUX role that what a person may do in a project namespace amounts to, highest
+// first, or "" for none: writing accessroles is an admin's, creating applications a developer's, listing them a
+// viewer's.
+func VelaUXRoleOf(rules []authorizationv1.ResourceRule) string {
+	switch {
+	case allows(rules, "create", "access.oam.dev", "accessroles"):
+		return "project-admin"
+	case allows(rules, "create", "core.oam.dev", "applications"):
+		return "app-developer"
+	case allows(rules, "list", "core.oam.dev", "applications"):
+		return "project-viewer"
+	}
+	return ""
+}
+
+func allows(rules []authorizationv1.ResourceRule, verb, group, resource string) bool {
+	has := func(xs []string, x string) bool {
+		for _, v := range xs {
+			if v == x || v == "*" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range rules {
+		if len(r.ResourceNames) == 0 && has(r.Verbs, verb) && has(r.APIGroups, group) && has(r.Resources, resource) {
+			return true
+		}
+	}
+	return false
 }

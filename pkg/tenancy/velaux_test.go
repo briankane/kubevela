@@ -17,6 +17,7 @@ limitations under the License.
 package tenancy
 
 import (
+	authorizationv1 "k8s.io/api/authorization/v1"
 	"strings"
 	"testing"
 
@@ -94,4 +95,33 @@ func keysOf[V any](m map[string]V) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+func TestVelaUXRoleOfTheShippedRoles(t *testing.T) {
+	rulesOf := func(role v1alpha1.ProjectRole) []authorizationv1.ResourceRule {
+		for _, cr := range ShippedRoles() {
+			if cr.Name == ProjectRoleName(role) {
+				var out []authorizationv1.ResourceRule
+				for _, r := range cr.Rules {
+					out = append(out, authorizationv1.ResourceRule{Verbs: r.Verbs, APIGroups: r.APIGroups, Resources: r.Resources, ResourceNames: r.ResourceNames})
+				}
+				return out
+			}
+		}
+		t.Fatalf("no shipped role %s", role)
+		return nil
+	}
+	for role, want := range map[v1alpha1.ProjectRole]string{
+		v1alpha1.ProjectRoleAdmin:     "project-admin",
+		v1alpha1.ProjectRoleDeveloper: "app-developer",
+		v1alpha1.ProjectRoleAuthor:    "app-developer",
+		v1alpha1.ProjectRoleOperator:  "project-viewer",
+		v1alpha1.ProjectRoleViewer:    "project-viewer",
+	} {
+		require.Equal(t, want, VelaUXRoleOf(rulesOf(role)), role)
+	}
+	require.Equal(t, "project-admin", VelaUXRoleOf([]authorizationv1.ResourceRule{{Verbs: []string{"*"}, APIGroups: []string{"*"}, Resources: []string{"*"}}}), "cluster-admin")
+	require.Equal(t, "", VelaUXRoleOf([]authorizationv1.ResourceRule{{Verbs: []string{"create"}, APIGroups: []string{"authorization.k8s.io"}, Resources: []string{"selfsubjectaccessreviews"}}}))
+	require.Equal(t, "", VelaUXRoleOf([]authorizationv1.ResourceRule{{Verbs: []string{"list"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications"}, ResourceNames: []string{"one"}}}),
+		"a named object is not the project")
 }
