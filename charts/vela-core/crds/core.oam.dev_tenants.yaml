@@ -110,26 +110,6 @@ spec:
                 items:
                   type: string
                 type: array
-              crossings:
-                items:
-                  description: 'Crossing lets one project reach another across child
-                    tenants: from and to are <tenant>/<project>.'
-                  properties:
-                    from:
-                      type: string
-                    to:
-                      type: string
-                    verb:
-                      enum:
-                      - read
-                      - use
-                      type: string
-                  required:
-                  - from
-                  - to
-                  - verb
-                  type: object
-                type: array
               deletionPolicy:
                 default: Retain
                 description: DeletionPolicy says what happens to a project namespace
@@ -504,6 +484,29 @@ spec:
                   - kind
                   - name
                   - selector
+                  type: object
+                type: array
+              shares:
+                items:
+                  description: |-
+                    Share lets a project in one child Tenant be read or used by a project in another, decided on a Tenant above both:
+                    project and with are <tenant>/<project>.
+                  properties:
+                    project:
+                      description: Project is the one shared.
+                      type: string
+                    verb:
+                      enum:
+                      - read
+                      - use
+                      type: string
+                    with:
+                      description: With is the project it is shared with.
+                      type: string
+                  required:
+                  - project
+                  - verb
+                  - with
                   type: object
                 type: array
               standingGrants:

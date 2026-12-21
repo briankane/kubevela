@@ -299,7 +299,7 @@ func EnvRole(env string) string { return "vela:envs:" + env }
 // TargetRole names the role for one pinned cluster and env.
 func TargetRole(cluster, env string) string { return "vela:targets:" + cluster + "." + env }
 
-// ProjectRole names a crossing role into a project: verb is read or use.
+// ProjectRole names the role to read or use a project: verb is read or use.
 func ProjectRole(project, verb string) string { return "vela:projects:" + project + ":" + verb }
 
 func (b *builder) clusters() {

@@ -39,9 +39,9 @@ func group(n string) rbacv1.Subject { return rbacv1.Subject{Kind: rbacv1.GroupKi
 func kepState() State {
 	tenants := map[string]*v1alpha1.Tenant{
 		"acme": {ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{
-			Admins:    []rbacv1.Subject{group("acme-platform")},
-			Members:   []v1alpha1.Member{{Subject: group("acme-sre"), Role: v1alpha1.ProjectRoleOperator}},
-			Crossings: []v1alpha1.Crossing{{From: "risk/scoring", To: "payments/payments-batch", Verb: "read"}}}},
+			Admins:  []rbacv1.Subject{group("acme-platform")},
+			Members: []v1alpha1.Member{{Subject: group("acme-sre"), Role: v1alpha1.ProjectRoleOperator}},
+			Shares:  []v1alpha1.Share{{Project: "payments/payments-batch", With: "risk/scoring", Verb: "read"}}}},
 		"risk": {ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
 		"payments": {ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{
 			Parent:  "acme",
@@ -146,9 +146,9 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 	if _, ok := got["vela:clusters:dev"]; ok {
 		t.Error("a pin must not bind its cluster: every env in envs would land on it")
 	}
-	// The crossing's Kubernetes half sits in the namespace crossed into.
-	if b := bindingsIn(p, "payments-batch")["vela-crossing:payments-api:read"]; len(b) != 1 {
-		t.Errorf("crossing binding in payments-batch: %v", b)
+	// The Kubernetes half sits in the namespace of the project reached.
+	if b := bindingsIn(p, "payments-batch")["vela-share:payments-api:read"]; len(b) != 1 {
+		t.Errorf("reach binding in payments-batch: %v", b)
 	}
 	if got := strings.Join(p.Projects["payments-api"].Targets, ","); got != "dev/payments-api-dev,prod-eu/payments-api" {
 		t.Errorf("targets %s", got)
@@ -182,7 +182,7 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 func TestAncestorCrossing(t *testing.T) {
 	p := Compute(kepState())
 	if _, ok := bindingsIn(p, "scoring")["vela:projects:payments-batch:read"]; !ok {
-		t.Error("acme's crossing from risk/scoring to payments/payments-batch is bound")
+		t.Error("acme's share of payments/payments-batch with risk/scoring is bound")
 	}
 }
 

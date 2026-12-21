@@ -99,7 +99,7 @@ func TestAssumedRoles(t *testing.T) {
 		Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", MaxDuration: metav1.Duration{Duration: 20 * time.Minute}, RequireReason: true,
 			AssumableBy: []rbacv1.Subject{group("api-devs")}}}
 
-	// pat writes everything in the project, as a crossing's vela-project-user does.
+	// pat writes everything in the project, as a project reached with use does through vela-project-user.
 	e.create(&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "pat-writes"},
 		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: tenancy.RoleProjectUser},
 		Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "pat"}}})

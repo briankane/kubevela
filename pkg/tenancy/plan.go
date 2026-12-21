@@ -435,23 +435,23 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		}
 	}
 
-	// Crossings: reads and uses inside the tenant, the homes above, and crossings granted by an ancestor.
+	// Reach: reads and uses inside the Tenant, the homes above, and what an ancestor shares.
 	cross := func(to, verb string) {
 		pl.bind(ns, roles.ProjectRole(to, verb), roles.ProjectRole(to, verb), lbl, sa)
 		k8s := RoleProjectReader
 		if verb == access.VerbUse {
 			k8s = RoleProjectUser
 		}
-		pl.bind(to, "vela-crossing:"+p.Name+":"+verb, k8s, map[string]string{LabelProject: p.Name}, sa)
+		pl.bind(to, "vela-share:"+p.Name+":"+verb, k8s, map[string]string{LabelProject: p.Name}, sa)
 	}
 	for verb, list := range map[string][]string{access.VerbRead: p.Spec.Reads, access.VerbUse: p.Spec.Uses} {
 		for _, to := range list {
 			target, ok := pl.s.Projects[to]
 			switch {
 			case !ok:
-				problem("Crossing", to, fmt.Sprintf("project %s does not exist", to))
+				problem("Reach", to, fmt.Sprintf("project %s does not exist", to))
 			case target.Spec.Tenant != p.Spec.Tenant:
-				problem("Crossing", to, fmt.Sprintf("project %s is in tenant %s: a crossing between tenants is granted on their common ancestor", to, target.Spec.Tenant))
+				problem("Reach", to, fmt.Sprintf("project %s is in Tenant %s: between Tenants, their common ancestor shares it (spec.shares)", to, target.Spec.Tenant))
 			default:
 				cross(to, verb)
 			}
@@ -464,7 +464,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 			}
 		}
 	}
-	for _, c := range pl.crossingsFrom(p, chain) {
+	for _, c := range pl.sharedWith(p, chain) {
 		cross(c.to, c.verb)
 	}
 }
@@ -590,16 +590,16 @@ func (pl *planner) members(sel metav1.LabelSelector, chain []*v1alpha1.Tenant) [
 	return out
 }
 
-type crossing struct{ to, verb string }
+type share struct{ to, verb string }
 
-// crossingsFrom returns the crossings an ancestor grants this project: entries naming it as `from`, written on a
-// tenant above both ends.
-func (pl *planner) crossingsFrom(p *v1alpha1.Project, chain []*v1alpha1.Tenant) []crossing {
-	var out []crossing
+// sharedWith returns what an ancestor shares with this project: entries naming it as `with`, written on a Tenant
+// above both ends.
+func (pl *planner) sharedWith(p *v1alpha1.Project, chain []*v1alpha1.Tenant) []share {
+	var out []share
 	for _, anc := range chain {
-		for _, c := range anc.Spec.Crossings {
-			ft, fp, ok1 := strings.Cut(c.From, "/")
-			tt, tp, ok2 := strings.Cut(c.To, "/")
+		for _, c := range anc.Spec.Shares {
+			ft, fp, ok1 := strings.Cut(c.With, "/")
+			tt, tp, ok2 := strings.Cut(c.Project, "/")
 			if !ok1 || !ok2 || fp != p.Name || ft != p.Spec.Tenant {
 				continue
 			}
@@ -607,7 +607,7 @@ func (pl *planner) crossingsFrom(p *v1alpha1.Project, chain []*v1alpha1.Tenant) 
 			if !ok || to.Spec.Tenant != tt || !inChain(pl.chain(tt), anc.Name) {
 				continue
 			}
-			out = append(out, crossing{to: tp, verb: c.Verb})
+			out = append(out, share{to: tp, verb: c.Verb})
 		}
 	}
 	return out

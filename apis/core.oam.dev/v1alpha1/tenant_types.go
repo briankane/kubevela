@@ -81,10 +81,13 @@ type SelectorGrant struct {
 	Grants []string `json:"grants"`
 }
 
-// Crossing lets one project reach another across child tenants: from and to are <tenant>/<project>.
-type Crossing struct {
-	From string `json:"from"`
-	To   string `json:"to"`
+// Share lets a project in one child Tenant be read or used by a project in another, decided on a Tenant above both:
+// project and with are <tenant>/<project>.
+type Share struct {
+	// Project is the one shared.
+	Project string `json:"project"`
+	// With is the project it is shared with.
+	With string `json:"with"`
 	// +kubebuilder:validation:Enum=read;use
 	Verb string `json:"verb"`
 }
@@ -212,7 +215,7 @@ type TenantSpec struct {
 	// +optional
 	Sets []NamedSet `json:"sets,omitempty"`
 	// +optional
-	Crossings []Crossing `json:"crossings,omitempty"`
+	Shares []Share `json:"shares,omitempty"`
 	// Home is a project of this tenant whose Configs and definitions every project below may read.
 	// +optional
 	Home string `json:"home,omitempty"`

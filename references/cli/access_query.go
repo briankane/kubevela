@@ -279,7 +279,7 @@ func tierOf(role string) string {
 	for _, t := range []struct{ prefix, tier string }{
 		{"vela:definitions:", "definitions"}, {"vela:packages:", "packages"}, {"vela:crates:", "crates"},
 		{"vela:operations:", "operations"}, {"vela:clusters:", "clusters"}, {"vela:tenant:", "clusters"},
-		{"vela:envs:", "envs"}, {"vela:targets:", "targets"}, {"vela:projects:", "crossings"}, {"vela:blueprints:", "blueprints"},
+		{"vela:envs:", "envs"}, {"vela:targets:", "targets"}, {"vela:projects:", "projects"}, {"vela:blueprints:", "blueprints"},
 		{"vela-project-", "people"},
 	} {
 		if strings.HasPrefix(role, t.prefix) {

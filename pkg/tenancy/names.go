@@ -117,8 +117,8 @@ var (
 	velaConfigs = []string{"configs"}
 )
 
-// ShippedRoles are the ClusterRoles the chart ships for projects (KEP-2.36 Members, KEP-2.37 authors and
-// crossings). The Tenant controller writes them on start so the prototype runs without a chart change.
+// ShippedRoles are the ClusterRoles the chart ships for projects (KEP-2.36 Members, KEP-2.37 authors, reads and
+// uses). The Tenant controller writes them on start so the prototype runs without a chart change.
 func ShippedRoles() []rbacv1.ClusterRole {
 	viewer := []rbacv1.PolicyRule{
 		r(read, []string{"core.oam.dev"}, velaApps...),
@@ -160,7 +160,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		shipped(ProjectRoleName(v1alpha1.ProjectRoleOperator), operator...),
 		shipped(ProjectRoleName(v1alpha1.ProjectRoleAdmin), admin...),
 		shipped(ProjectRoleName(v1alpha1.ProjectRoleAuthor), author...),
-		// A crossing's Kubernetes half: reading another project's objects, or placing resources in its namespace.
+		// The Kubernetes half of reaching another project: reading its objects, or placing resources in its namespace.
 		shipped(RoleProjectReader, r(read, []string{"", "core.oam.dev", "config.oam.dev"}, "*")),
 		shipped(RoleProjectUser, r(write, []string{"*"}, "*")),
 		DeployerRole(),

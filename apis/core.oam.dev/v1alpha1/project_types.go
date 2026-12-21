@@ -47,7 +47,7 @@ type ProjectSpec struct {
 	Targets []TargetSelector `json:"targets,omitempty"`
 	// +optional
 	Grants []string `json:"grants,omitempty"`
-	// Reads and Uses are crossings to projects of the same tenant.
+	// Reads and Uses reach projects of the same Tenant; across Tenants, a Tenant above both shares them.
 	// +optional
 	Reads []string `json:"reads,omitempty"`
 	// +optional
