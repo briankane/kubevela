@@ -689,6 +689,29 @@ func newAccessDecideCommand(f clientFactory, streams util.IOStreams, d accessv1a
 			if err := c.Create(cmd.Context(), who); err != nil {
 				return fmt.Errorf("asking the API server who you are: %w", err)
 			}
+			s := &accessv1alpha1.AccessSession{}
+			if err := c.Get(cmd.Context(), key, s); err != nil {
+				return err
+			}
+			if err := answerable(who.Status.UserInfo.Username, s); err != nil {
+				return err
+			}
+			may := access.VerbApprove
+			if s.Spec.Exemption {
+				may = access.VerbExempt
+			}
+			review := &authzv1.SelfSubjectAccessReview{Spec: authzv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authzv1.ResourceAttributes{
+				Namespace: s.Namespace, Verb: may, Group: "access.oam.dev", Resource: "roles", Name: s.Spec.Role}}}
+			if err := c.Create(cmd.Context(), review); err != nil {
+				return err
+			}
+			if !review.Status.Allowed {
+				what := "approve " + s.Spec.Role
+				if s.Spec.Exemption {
+					what = "approve an exemption from " + s.Spec.Role + "'s limits"
+				}
+				return fmt.Errorf("you may not %s in %s", what, s.Namespace)
+			}
 			a := &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, GenerateName: key.Name + "-" + verb + "-",
 				Annotations: map[string]string{sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
 				Spec: accessv1alpha1.AccessApprovalSpec{Session: key.Name, Decision: d}}
@@ -699,4 +722,16 @@ func newAccessDecideCommand(f clientFactory, streams util.IOStreams, d accessv1a
 			return nil
 		},
 	}
+}
+
+// answerable refuses a session that is not waiting for approval, or that me asked for: a requester never answers
+// their own. The hub refuses both too; this says so before anything is written.
+func answerable(me string, s *accessv1alpha1.AccessSession) error {
+	if s.Status.Phase != accessv1alpha1.SessionPending {
+		return fmt.Errorf("session %s/%s is %s, not waiting for approval", s.Namespace, s.Name, s.Status.Phase)
+	}
+	if s.Annotations[sessions.AnnotationUser] == me {
+		return fmt.Errorf("session %s/%s is your own: someone else answers it", s.Namespace, s.Name)
+	}
+	return nil
 }

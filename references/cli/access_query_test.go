@@ -28,9 +28,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
@@ -108,4 +110,14 @@ func TestMigrate(t *testing.T) {
 		}
 	}
 	require.Equal(t, []interface{}{"vela:definitions:components:vela-system.aws-rds"}, shopDev["spec"].(map[string]interface{})["grants"])
+}
+
+func TestOnlyAnotherPersonAnswersAWaitingSession(t *testing.T) {
+	s := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "developer-x",
+		Annotations: map[string]string{sessions.AnnotationUser: "cat"}},
+		Status: accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionPending}}
+	require.ErrorContains(t, answerable("cat", s), "your own")
+	require.NoError(t, answerable("ann", s))
+	s.Status.Phase = accessv1alpha1.SessionOpen
+	require.ErrorContains(t, answerable("ann", s), "is Open, not waiting for approval")
 }

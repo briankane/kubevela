@@ -70,12 +70,15 @@ type sessionFlags struct {
 }
 
 func (s *sessionFlags) add(cmd *cobra.Command) {
-	cmd.Flags().DurationVar(&s.duration, "for", 30*time.Minute, "How long the session lasts, at least 10m.")
+	cmd.Flags().DurationVar(&s.duration, "for", 0, "How long the session lasts, at least 10m; 30m when unset, or the role's longest if that is shorter.")
 	cmd.Flags().StringVar(&s.reason, "reason", "", "Why you need the role; some roles require one.")
 	cmd.Flags().StringVar(&s.baseContext, "base-context", "", "The kubeconfig context to ask for the session as; the current one when empty.")
 	cmd.Flags().DurationVar(&s.wait, "wait", 30*time.Second, "How long to wait for the session to open; one waiting for approval is kept, and assume again picks it up.")
 	cmd.Flags().BoolVar(&s.exemption, "exemption", false, "Ask to pass the role's session limits: someone above the role must approve, and --reason is required.")
 }
+
+// defaultSession is a session's length when --for is unset and the role allows it.
+const defaultSession = 30 * time.Minute
 
 func newAccessAssumeCommand(streams util.IOStreams) *cobra.Command {
 	var sf sessionFlags
@@ -347,9 +350,17 @@ func assume(ctx context.Context, role string, sf sessionFlags) (*cachedSession, 
 	if err != nil {
 		return nil, err
 	}
+	d := sf.duration
+	if d == 0 {
+		d = defaultSession
+		ar := &accessv1alpha1.AccessRole{}
+		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: r}, ar); err == nil && ar.Spec.MaxDuration.Duration > 0 && ar.Spec.MaxDuration.Duration < d {
+			d = ar.Spec.MaxDuration.Duration
+		}
+	}
 	s := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: ns, GenerateName: r + "-",
 		Annotations: map[string]string{sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
-		Spec: accessv1alpha1.AccessSessionSpec{Role: r, Duration: metav1.Duration{Duration: sf.duration}, Reason: sf.reason,
+		Spec: accessv1alpha1.AccessSessionSpec{Role: r, Duration: metav1.Duration{Duration: d}, Reason: sf.reason,
 			Exemption: sf.exemption, PublicKey: pub}}
 	if err := c.Create(ctx, s); err != nil {
 		if apierrors.IsForbidden(err) || apierrors.IsInvalid(err) {
