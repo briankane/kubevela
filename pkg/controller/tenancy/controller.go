@@ -395,8 +395,8 @@ func (r *Reconciler) ensureShipped(ctx context.Context) error {
 	return nil
 }
 
-// ensurePlatform writes the Platform Tenant and its Project when they are missing, and never overwrites them: a hub
-// admin may narrow what the Platform reaches.
+// ensurePlatform writes the Platform Tenant and its Project when they are missing, and never overwrites them: its
+// people are hub admins' to change.
 func (r *Reconciler) ensurePlatform(ctx context.Context) error {
 	t, p := tenancy.PlatformObjects()
 	for _, obj := range []client.Object{t, p} {

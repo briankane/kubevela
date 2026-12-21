@@ -362,6 +362,19 @@ func TestTenantController(t *testing.T) {
 		refused(t, "another Project joins the Platform", "holds only the "+platform+" Project", func() error {
 			return hub.Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "sneaky"}, Spec: v1alpha1.ProjectSpec{Tenant: platform}})
 		})
+		refused(t, "a hub admin takes the Platform's grant away", "stays in the Platform Tenant's grants", func() error {
+			tn := get()
+			tn.Spec.Grants = nil
+			return hub.Update(ctx, tn)
+		})
+		refused(t, "a hub admin narrows the Platform's role", "written by KubeVela", func() error {
+			var role rbacv1.ClusterRole
+			if err := e.admin.Get(ctx, client.ObjectKey{Name: tenancy.RolePlatform}, &role); err != nil {
+				return err
+			}
+			role.Rules = role.Rules[:1]
+			return hub.Update(ctx, &role)
+		})
 		eventually(t, "a hub admin restores what it was", func() error {
 			tn := get()
 			tn.Spec.Admins = nil

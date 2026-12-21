@@ -159,7 +159,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		},
 		{
 			// The Platform holds the system namespace, where write access is close to cluster-admin: its people are a
-			// hub admin's to choose, and it is never deleted, nested or shared with another Project.
+			// hub admin's to choose, it keeps its grant, and it is never deleted, nested or shared with another Project.
 			name:       "vela-tenancy-platform",
 			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", cud), rule("core.oam.dev", "projects", cud)},
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
@@ -173,6 +173,8 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "request.operation != 'UPDATE' || !" + isTenants + " || object.metadata.name != " + platform + " || (" +
 					field("object", "admins") + " == " + field("oldObject", "admins") + " && " + field("object", "members") + " == " + field("oldObject", "members") + ") || " + hubAdmin,
 					Message: "only a hub admin chooses who holds roles in the Platform Tenant: write access to " + PlatformTenant() + " is close to cluster-admin"},
+				{Expression: "request.operation == 'DELETE' || !" + isTenants + " || object.metadata.name != " + platform + " || object.spec.?grants.orValue([]).exists(g, g == '" + RolePlatform + "')",
+					Message: RolePlatform + " stays in the Platform Tenant's grants: addons in " + PlatformTenant() + " render and deploy through it"},
 				{Expression: "request.operation == 'DELETE' || " + isTenants + " || (object.spec.tenant == " + platform + ") == (object.metadata.name == " + platform + ")",
 					Message: "the Platform Tenant holds only the " + PlatformTenant() + " Project, and that Project stays in it"},
 			},
