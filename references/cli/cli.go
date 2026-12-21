@@ -157,7 +157,7 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 		AuthCommandGroup(f, "3", ioStream),
 		AccessCommandGroup(f, "3", ioStream),
 		TenantCommandGroup(f, "3", ioStream),
-		ProjectCommandGroup(f, "3", ioStream),
+		ProjectCommandGroup(f, commandArgs, "3", ioStream),
 		// Config management
 		ConfigCommandGroup(f, "4", ioStream),
 		TemplateCommandGroup(f, "5", ioStream),

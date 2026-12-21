@@ -59,6 +59,7 @@ type DryRunCmdOptions struct {
 	ApplicationFiles     []string
 	DefinitionFile       string
 	OfflineMode          bool
+	LocalMode            bool
 	MergeStandaloneFiles bool
 	DefinitionNamespace  string
 }
@@ -136,6 +137,7 @@ vela dry-run -f app.yaml -f policy.yaml -f workflow.yaml
 	legacyflags.AddRenderFlags(cmd.Flags())
 	cmd.Flags().StringVarP(&o.DefinitionFile, "definition", "d", "", "specify a definition file or directory, it will only be used in dry-run rather than applied to K8s cluster")
 	cmd.Flags().BoolVar(&o.OfflineMode, "offline", false, "Run `dry-run` in offline / local mode, all validation steps will be skipped. Without a usable kubeconfig, what a source or template reads with vela/kube comes from the objects given with -d")
+	cmd.Flags().BoolVar(&o.LocalMode, "local", false, "Render here, with your own access, rather than through the hub as the project (vela.oam.dev renders). A dry-run with -d always renders here")
 	cmd.Flags().BoolVar(&o.MergeStandaloneFiles, "merge", false, "Merge standalone files to produce dry-run results")
 	cmd.Flags().StringVarP(&o.DefinitionNamespace, "definition-namespace", "x", "", "Specify which namespace the definition locates. (default \"vela-system\")")
 	cmd.Flags().BoolVar(&oam.LegacyDefinitionRevisionPins, oam.SettingLegacyDefinitionRevisionPins, false, "Read <name>@v<n> on a definition that sets spec.version as the revision <name>-v<n> where one exists, as vela-core does with --legacy-definition-revision-pins. "+controllerSettingDefault)
@@ -218,6 +220,16 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 		ctx = oamutil.SetNamespaceInCtx(ctx, app.Namespace)
 	}
 
+	if !cmdOption.OfflineMode && !cmdOption.LocalMode && cmdOption.DefinitionFile == "" {
+		dc, err := viewsClient(config)
+		switch {
+		case err == nil:
+			return buff, renderOnHub(ctx, dc, oamutil.GetDefinitionNamespaceWithCtx(ctx), app, &buff)
+		case !errors.Is(err, errViewsNotServed):
+			return buff, err
+		}
+		cmdOption.IOStreams.Info("# This hub does not render as the project; rendering here with your own access.\n")
+	}
 	err = dryRunOpt.ExecuteDryRunWithPolicies(ctx, app, &buff)
 	if err != nil {
 		return buff, err

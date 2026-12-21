@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"sort"
 	"strings"
 
@@ -100,7 +101,7 @@ func TenantCommandGroup(f clientFactory, order string, streams util.IOStreams) *
 }
 
 // ProjectCommandGroup is vela project (KEP-2.36).
-func ProjectCommandGroup(f clientFactory, order string, streams util.IOStreams) *cobra.Command {
+func ProjectCommandGroup(f clientFactory, c common.Args, order string, streams util.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{Use: "project", Short: "Show projects, choose the current one, and move one between tenants.",
 		Annotations: map[string]string{types.TagCommandType: types.TypePlatform, types.TagCommandOrder: order}}
 	cmd.AddCommand(&cobra.Command{
@@ -141,6 +142,7 @@ func ProjectCommandGroup(f clientFactory, order string, streams util.IOStreams) 
 			return nil
 		},
 	}, newProjectMoveCommand(f, streams))
+	cmd.AddCommand(newProjectViewCommands(c, streams)...)
 	return cmd
 }
 

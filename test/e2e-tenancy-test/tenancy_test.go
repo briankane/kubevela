@@ -19,6 +19,10 @@ package e2e_tenancy_test
 import (
 	"encoding/json"
 	"fmt"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/rest"
+	"os"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -280,6 +284,76 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
 		p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1]
 		Expect(hub.Update(ctx, p)).Should(Succeed())
+	})
+
+	It("serves what the project may use, and renders as the project (KEP-2.38)", func() {
+		views := func(user string, groups ...string) dynamic.Interface {
+			cfg := rest.CopyConfig(hubConfig)
+			cfg.Impersonate = rest.ImpersonationConfig{UserName: user, Groups: groups}
+			d, err := dynamic.NewForConfig(cfg)
+			Expect(err).Should(Succeed())
+			return d
+		}
+		gv := schema.GroupVersion{Group: "vela.oam.dev", Version: "v1alpha1"}
+		dev := views("e2e-dev", "e2e-devs", "system:authenticated")
+		viewer := views("e2e-viewer", "e2e-watch", "system:authenticated")
+		names := func(d dynamic.Interface, resource string) []string {
+			list, err := d.Resource(gv.WithResource(resource)).Namespace("e2e-web").List(ctx, metav1.ListOptions{})
+			Expect(err).Should(Succeed())
+			var out []string
+			for _, u := range list.Items {
+				out = append(out, u.GetName())
+			}
+			return out
+		}
+		Eventually(func() error {
+			_, err := viewer.Resource(gv.WithResource("definitions")).Namespace("e2e-web").List(ctx, metav1.ListOptions{})
+			return err
+		}, 2*time.Minute).Should(Succeed(), "vela-core-apiserver answers through the hub")
+
+		defs := names(viewer, "definitions")
+		Expect(defs).Should(ContainElements("vela-system.webservice", "vela-system.e2e-db"), "the tenant's grant and the project's")
+		Expect(defs).ShouldNot(ContainElement("vela-system.k8s-objects"), "privileged, granted to neither")
+		Expect(names(viewer, "targets")).Should(ContainElements("local.e2e-web", "local.e2e-web-dev"))
+
+		got, err := viewer.Resource(gv.WithResource("definitions")).Namespace("e2e-web").Get(ctx, "vela-system.webservice", metav1.GetOptions{})
+		Expect(err).Should(Succeed())
+		_, hasSchema, _ := unstructured.NestedMap(got.Object, "spec", "schema")
+		Expect(hasSchema).Should(BeTrue(), "a get carries the parameter schema")
+
+		render := func(d dynamic.Interface, typ string) (*unstructured.Unstructured, error) {
+			return d.Resource(gv.WithResource("renders")).Namespace("e2e-web").Create(ctx, &unstructured.Unstructured{Object: map[string]interface{}{
+				"apiVersion": gv.String(), "kind": "Render", "metadata": map[string]interface{}{"name": "look"},
+				"spec": map[string]interface{}{"components": []interface{}{map[string]interface{}{"name": "db", "type": typ}}},
+			}}, metav1.CreateOptions{})
+		}
+		out, err := render(dev, "e2e-db")
+		Expect(err).Should(Succeed())
+		objects, _, _ := unstructured.NestedSlice(out.Object, "status", "objects")
+		Expect(objects).Should(HaveLen(1))
+		Expect(objects[0]).Should(HaveKeyWithValue("component", "db"))
+		var cms corev1.ConfigMapList
+		Expect(hub.List(ctx, &cms, client.InNamespace("e2e-web"))).Should(Succeed())
+		for _, cm := range cms.Items {
+			Expect(cm.Name).ShouldNot(Equal("db"), "a render writes nothing")
+		}
+
+		_, err = render(dev, "k8s-objects")
+		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%v", err)
+		Expect(err.Error()).Should(ContainSubstring("k8s-objects"))
+
+		_, err = render(viewer, "e2e-db")
+		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "RBAC: a viewer reads, a developer renders: %v", err)
+
+		By("vela dry-run renders through the hub, vela project shows the views")
+		Expect(os.WriteFile("/tmp/e2e-render-app.yaml", []byte("apiVersion: core.oam.dev/v1beta1\nkind: Application\nmetadata: {name: look, namespace: e2e-web}\nspec:\n  components: [{name: db, type: e2e-db}]\n"), 0o600)).Should(Succeed())
+		text, err := vela("dry-run", "-f", "/tmp/e2e-render-app.yaml", "-n", "e2e-web")
+		Expect(err).Should(Succeed(), text)
+		Expect(text).Should(ContainSubstring("# Application(look) -- Component(db)"))
+		Expect(text).ShouldNot(ContainSubstring("rendering here"))
+		text, err = vela("project", "targets", "-n", "e2e-web")
+		Expect(err).Should(Succeed(), text)
+		Expect(text).Should(ContainSubstring("local.e2e-web-dev"))
 	})
 
 	It("checks an Operation as its invoker: the template, the Application, the clusters", func() {
