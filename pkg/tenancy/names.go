@@ -45,7 +45,9 @@ const (
 	RoleProjectPrefix = "vela-project-"
 	RoleProjectReader = "vela-project-reader"
 	RoleProjectUser   = "vela-project-user"
-	RoleAuthorPrefix  = "vela-project-author:"
+	// RoleSessionRequester lets anyone signed in ask for a session; the minter decides.
+	RoleSessionRequester = "vela-access-session-requester"
+	RoleAuthorPrefix     = "vela-project-author:"
 	// RoleDeployer is what a project's identity holds in its own namespace and in each env it may deploy to.
 	RoleDeployer = "vela-deployer"
 	// LabelEnvBinding marks an env binding the controller writes for a project, on the hub or a spoke.
@@ -133,6 +135,8 @@ func ShippedRoles() []rbacv1.ClusterRole {
 	)
 	admin := append(append([]rbacv1.PolicyRule{}, developer...),
 		r([]string{access.VerbOperate}, []string{"core.oam.dev"}, "applications"),
+		// Admission narrows this to the project's tenant admins (KEP-2.37, Assumed roles).
+		r(write, []string{"access.oam.dev"}, "accessroles"),
 		r(write, []string{"rbac.authorization.k8s.io"}, "rolebindings"),
 		rbacv1.PolicyRule{Verbs: []string{"bind"}, APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"clusterroles"},
 			ResourceNames: []string{"vela-project-admin", "vela-project-developer", "vela-project-operator", "vela-project-viewer", "vela-project-author"}},
@@ -151,6 +155,8 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		shipped(RoleProjectReader, r(read, []string{"", "core.oam.dev", "config.oam.dev"}, "*")),
 		shipped(RoleProjectUser, r(write, []string{"*"}, "*")),
 		DeployerRole(),
+		shipped(RoleSessionRequester, r([]string{"get", "list", "watch", "create", "delete"}, []string{"access.oam.dev"}, "accesssessions"),
+			r(read, []string{"access.oam.dev"}, "accessroles")),
 	}
 	for _, k := range AllLocalDefinitionKinds {
 		out = append(out, shipped(RoleAuthorPrefix+string(k), r(write, []string{"core.oam.dev"}, definitionResources[k])))

@@ -56,12 +56,19 @@ spec:
               duration:
                 default: 30m
                 type: string
+              publicKey:
+                description: |-
+                  PublicKey is the requester's X25519 public key, base64: the token is sealed to it, so only the requester
+                  can read it.
+                minLength: 1
+                type: string
               reason:
                 type: string
               role:
                 description: Role is an AccessRole in the session's namespace.
                 type: string
             required:
+            - publicKey
             - role
             type: object
           status:
@@ -77,9 +84,13 @@ spec:
               phase:
                 description: SessionPhase is the state of a session.
                 type: string
+              sealedToken:
+                description: SealedToken is the token sealed to spec.publicKey (NaCl
+                  anonymous box), base64.
+                type: string
               tokenSecret:
-                description: TokenSecret holds the bound token, readable only by the
-                  requester.
+                description: 'TokenSecret is the Secret the token is bound to: deleting
+                  it, or the session, revokes the token.'
                 type: string
             type: object
         type: object

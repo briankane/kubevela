@@ -63,6 +63,7 @@ import (
 	"github.com/oam-dev/kubevela/cmd/core/app/hooks/crdvalidation"
 	"github.com/oam-dev/kubevela/cmd/core/app/options"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
 	addonservice "github.com/oam-dev/kubevela/pkg/addon/service"
 	"github.com/oam-dev/kubevela/pkg/auth"
@@ -1040,6 +1041,21 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		}
 		if err := (&tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway}).SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the Tenant controller")
+			return err
+		}
+		if err := (&velaaccess.Roles{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup vela-access roles")
+			return err
+		}
+		// vela-access-sessions runs in the manager here, but writes as its own identity, which alone may mint.
+		minterCfg := rest.CopyConfig(manager.GetConfig())
+		minterCfg.Impersonate = rest.ImpersonationConfig{UserName: sessions.Minter}
+		minter, err := ctrlclient.New(minterCfg, ctrlclient.Options{Scheme: manager.GetScheme(), Mapper: manager.GetRESTMapper()})
+		if err != nil {
+			return err
+		}
+		if err := (&velaaccess.Sessions{Reader: manager.GetClient(), Writer: minter}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup vela-access-sessions")
 			return err
 		}
 		if access.AccessMode == access.ModeEnforce {

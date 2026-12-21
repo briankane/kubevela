@@ -24,6 +24,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/cache"
@@ -62,6 +63,8 @@ func AddAdmissionFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&resourcekeeper.AllowResourceTypes, "allow-resource-types", "", "If not empty, application can only apply resources with specified types. For example, --allow-resource-types=whitelist:Deployment.v1.apps,Job.v1.batch")
 	legacyflags.AddRenderFlags(fs)
 	fs.Var(&access.AccessMode, "access-mode", "KEP-2.37 access checks with the EnableTenants gate: off, audit (checked, warned and logged) or enforce (refused).")
+	fs.DurationVar(&sessions.MaxDuration, "max-session-duration", sessions.MaxDuration, "KEP-2.37: the longest AccessSession on this hub; admission refuses a role token minted for longer.")
+	fs.StringVar(&sessions.Minter, "session-minter", sessions.Minter, "KEP-2.37: the username vela-access-sessions mints role tokens as, the only one admission lets mint them.")
 	fs.Var(&tenancy.SpokeEnforcement, "spoke-enforcement", "KEP-2.37, with --access-mode=enforce: enforce (a cluster whose credential cannot impersonate gets no env bindings, and is reported) or hub-only (the hub check alone).")
 	fs.Var(&tenancy.Mode, "project-mode", "KEP-2.36 placement checks with the EnableTenants gate: off, enforce-where-defined (project namespaces held to their targets) or required (Applications only in project namespaces).")
 	fs.BoolVar(&scopeconfine.EnableDefinitionGrants, "enable-definition-cluster-scoped-types", false,

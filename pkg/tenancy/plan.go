@@ -20,10 +20,12 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
@@ -49,6 +51,8 @@ type Plan struct {
 	RoleBindings        []rbacv1.RoleBinding
 	Projects            map[string]*ProjectResult
 	Tenants             map[string]*TenantResult
+	// AccessRoles are the roles members assume under standingGrants: false, one per member role per project.
+	AccessRoles []accessv1alpha1.AccessRole
 }
 
 // ProjectResult is a project's status as the plan resolves it.
@@ -93,6 +97,7 @@ func Compute(s State) Plan {
 		}
 	}
 	pl.proxies()
+	pl.bindCluster(RoleSessionRequester, RoleSessionRequester, nil, rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "system:authenticated"})
 	for _, k := range sortedKeys(pl.crb) {
 		pl.p.ClusterRoleBindings = append(pl.p.ClusterRoleBindings, *pl.crb[k])
 	}
@@ -222,19 +227,33 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	lbl := map[string]string{LabelProject: p.Name}
 	sa := saSubject(p.Name)
 
-	// People: admins of every tenant above, members of every tenant above, and the project's own members.
+	// People: admins of every tenant above, members of every tenant above, and the project's own members. Under
+	// standingGrants: false anywhere in the chain, members (people and groups, not ServiceAccounts) assume their
+	// role for a session instead; tenant admins keep theirs.
+	standing := true
+	for _, t := range chain {
+		standing = standing && t.StandingGrantsEnabled()
+	}
 	people := map[v1alpha1.ProjectRole][]rbacv1.Subject{}
+	assumers := map[v1alpha1.ProjectRole][]rbacv1.Subject{}
+	member := func(role v1alpha1.ProjectRole, s rbacv1.Subject) {
+		if standing || s.Kind == rbacv1.ServiceAccountKind {
+			people[role] = append(people[role], s)
+		} else {
+			assumers[role] = append(assumers[role], s)
+		}
+	}
 	for _, tn := range bound {
 		for _, t := range pl.chain(tn) {
 			people[v1alpha1.ProjectRoleAdmin] = append(people[v1alpha1.ProjectRoleAdmin], t.Spec.Admins...)
 			for _, m := range t.Spec.Members {
-				people[m.Role] = append(people[m.Role], m.Subject)
+				member(m.Role, m.Subject)
 			}
 		}
 	}
 	var projectAdmins []rbacv1.Subject
 	for _, m := range p.Spec.Members {
-		people[m.Role] = append(people[m.Role], m.Subject)
+		member(m.Role, m.Subject)
 		if m.Role == v1alpha1.ProjectRoleAdmin {
 			projectAdmins = append(projectAdmins, m.Subject)
 		}
@@ -243,6 +262,18 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		if len(subjects) > 0 {
 			pl.bind(ns, ProjectRoleName(role), ProjectRoleName(role), lbl, subjects...)
 		}
+	}
+	roleNames := make([]string, 0, len(assumers))
+	for role := range assumers {
+		roleNames = append(roleNames, string(role))
+	}
+	sort.Strings(roleNames)
+	for _, name := range roleNames {
+		role := v1alpha1.ProjectRole(name)
+		pl.p.AccessRoles = append(pl.p.AccessRoles, accessv1alpha1.AccessRole{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: string(role), Labels: managed(lbl)},
+			Spec: accessv1alpha1.AccessRoleSpec{Role: string(role), MaxDuration: metav1.Duration{Duration: time.Hour},
+				AssumableBy: mergeSubjects(nil, assumers[role])}})
 	}
 	// Project admins edit their own Project's description and members through a per-project role.
 	pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{

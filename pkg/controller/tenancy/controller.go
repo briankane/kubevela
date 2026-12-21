@@ -44,6 +44,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
@@ -503,6 +504,43 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 			return err
 		}
 	}
+	return r.applyAccessRoles(ctx, plan.AccessRoles, sel)
+}
+
+// applyAccessRoles writes the roles members assume under standingGrants: false; vela-access does the rest.
+func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1.AccessRole, sel client.MatchingLabels) error {
+	byKey := map[string]accessv1alpha1.AccessRole{}
+	for _, w := range want {
+		byKey[w.Namespace+"/"+w.Name] = w
+	}
+	var have accessv1alpha1.AccessRoleList
+	if err := r.Client.List(ctx, &have, sel); err != nil {
+		return err
+	}
+	for i := range have.Items {
+		cur := &have.Items[i]
+		key := cur.Namespace + "/" + cur.Name
+		w, ok := byKey[key]
+		delete(byKey, key)
+		if !ok {
+			if err := r.Client.Delete(ctx, cur); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+			continue
+		}
+		if !reflect.DeepEqual(cur.Spec, w.Spec) || !reflect.DeepEqual(cur.Labels, w.Labels) {
+			cur.Spec, cur.Labels = w.Spec, w.Labels
+			if err := r.Client.Update(ctx, cur); err != nil {
+				return err
+			}
+		}
+	}
+	for _, key := range keys(byKey) {
+		w := byKey[key]
+		if err := r.Client.Create(ctx, &w); err != nil && !apierrors.IsAlreadyExists(err) && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -670,6 +708,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&rbacv1.ClusterRoleBinding{}, all, ours).
 		Watches(&rbacv1.ClusterRole{}, all).
 		Watches(&v1alpha1.TenantBlueprint{}, all).
+		Watches(&accessv1alpha1.AccessRole{}, all, ours).
 		Watches(&v1beta1.Application{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			_, ok := o.GetLabels()[tenancy.LabelBlueprint]
 			return ok

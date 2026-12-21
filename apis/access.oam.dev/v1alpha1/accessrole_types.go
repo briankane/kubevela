@@ -89,6 +89,10 @@ type AccessSessionSpec struct {
 	Duration metav1.Duration `json:"duration,omitempty"`
 	// +optional
 	Reason string `json:"reason,omitempty"`
+	// PublicKey is the requester's X25519 public key, base64: the token is sealed to it, so only the requester
+	// can read it.
+	// +kubebuilder:validation:MinLength=1
+	PublicKey string `json:"publicKey"`
 }
 
 // AccessSessionStatus is what the minter did.
@@ -99,9 +103,12 @@ type AccessSessionStatus struct {
 	Message string `json:"message,omitempty"`
 	// +optional
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
-	// TokenSecret holds the bound token, readable only by the requester.
+	// TokenSecret is the Secret the token is bound to: deleting it, or the session, revokes the token.
 	// +optional
 	TokenSecret string `json:"tokenSecret,omitempty"`
+	// SealedToken is the token sealed to spec.publicKey (NaCl anonymous box), base64.
+	// +optional
+	SealedToken string `json:"sealedToken,omitempty"`
 	// +optional
 	CredentialID string `json:"credentialID,omitempty"`
 }

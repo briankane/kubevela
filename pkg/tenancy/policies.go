@@ -17,10 +17,13 @@ limitations under the License.
 package tenancy
 
 import (
+	"fmt"
 	"strings"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 )
 
 // tenantOwnedFields are the Project fields only its tenant admins may change (KEP-2.36, Who writes which fields).
@@ -56,6 +59,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	adopted := func(obj string) string {
 		return "(" + obj + " != null && has(" + obj + ".metadata.annotations) && '" + AnnotationAdopt + "' in " + obj + ".metadata.annotations)"
 	}
+	annotation := func(obj, key string) string {
+		return obj + ".metadata.?annotations[?'" + key + "'].orValue('')"
+	}
 	field := func(obj, f string) string { return obj + ".spec.?" + f + ".orValue(null)" }
 
 	var fieldsUnchanged []string
@@ -88,7 +94,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		},
 		{
 			name: "vela-tenancy-managed-rbac",
-			rules: []admissionv1.NamedRuleWithOperations{rule("rbac.authorization.k8s.io", "rolebindings", cud),
+			rules: []admissionv1.NamedRuleWithOperations{rule("rbac.authorization.k8s.io", "rolebindings", cud), rule("rbac.authorization.k8s.io", "roles", cud),
 				rule("rbac.authorization.k8s.io", "clusterrolebindings", cud), rule("rbac.authorization.k8s.io", "clusterroles", cud)},
 			conditions: []admissionv1.MatchCondition{{Name: "managed",
 				Expression: label("object", LabelManaged) + " == 'true' || " + label("oldObject", LabelManaged) + " == 'true' || " +
@@ -149,6 +155,58 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			rules:    []admissionv1.NamedRuleWithOperations{rule("*", "*", cud)},
 			validations: []admissionv1.Validation{{Expression: isController,
 				Message: "this object is a tenant blueprint's (tenant.oam.dev/blueprint); change the blueprint, not the object"}},
+		},
+		{
+			// The minter acts for whoever these name, so only the API server's word for the requester stands.
+			name:  "vela-access-session-requester",
+			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accesssessions", cud)},
+			validations: []admissionv1.Validation{
+				{Expression: "request.operation != 'CREATE' || (" + annotation("object", sessions.AnnotationUser) + " == request.userInfo.username && " +
+					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
+					Message: "a session records its requester as the API server sees them: set " + sessions.AnnotationUser + " and " +
+						sessions.AnnotationGroups + " from kubectl auth whoami, or use vela access assume"},
+				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
+					" && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
+					Message: "a session's requester cannot change"},
+				{Expression: "request.operation != 'DELETE' || " + annotation("oldObject", sessions.AnnotationUser) + " == request.userInfo.username || " +
+					"(" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")",
+					Message: "a session is ended by its requester, or by the project's tenant admins"},
+			},
+		},
+		{
+			// Minting a token is acting as its ServiceAccount, so only the minter mints role tokens, and only those.
+			name:  "vela-access-role-tokens",
+			rules: []admissionv1.NamedRuleWithOperations{rule("", "serviceaccounts/token", ops(admissionv1.Create))},
+			conditions: []admissionv1.MatchCondition{{Name: "role-or-minter",
+				Expression: "request.name.startsWith('" + sessions.RolePrefix + "') || request.userInfo.username == '" + sessions.Minter + "'"}},
+			validations: []admissionv1.Validation{
+				{Expression: "request.userInfo.username == '" + sessions.Minter + "'",
+					Message: "a role's tokens come from an AccessSession: vela access assume"},
+				{Expression: "request.name.startsWith('" + sessions.RolePrefix + "')",
+					Message: "vela-access-sessions mints tokens for " + sessions.RolePrefix + "* ServiceAccounts only"},
+				{Expression: "object.spec.?expirationSeconds.orValue(3600) <= " + fmt.Sprint(int64(sessions.MaxDuration.Seconds())),
+					Message: "longer than the hub's session limit"},
+			},
+		},
+		{
+			name:       "vela-access-role-accounts",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("", "serviceaccounts", cud)},
+			conditions: []admissionv1.MatchCondition{{Name: "role-account", Expression: "request.name.startsWith('" + sessions.RolePrefix + "')"}},
+			validations: []admissionv1.Validation{{Expression: isController,
+				Message: sessions.RolePrefix + "* ServiceAccounts are vela-access's, written from AccessRoles"}},
+		},
+		{
+			// A project cannot widen who reaches it: its roles are its tenant admins' to write.
+			name:       "vela-access-roles",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accessroles", cud)},
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			validations: []admissionv1.Validation{
+				{Expression: "!(" + label("object", LabelManaged) + " == 'true' || " + label("oldObject", LabelManaged) + " == 'true')",
+					Message: "this AccessRole is the Tenant controller's, from standingGrants: false: change the Tenant's members instead"},
+				{Expression: "(" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")",
+					MessageExpression: "(" + label("namespaceObject", LabelTenant) + " != '' ? 'only tenant ' + " + label("namespaceObject", LabelTenant) +
+						" + \"'s admins write a project's AccessRoles\" : 'only hub admins write a hub role')"},
+			},
 		},
 	}
 	var pols []admissionv1.ValidatingAdmissionPolicy
