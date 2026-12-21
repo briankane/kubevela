@@ -156,7 +156,7 @@ func TestBlueprints(t *testing.T) {
 	})
 
 	t.Run("what a stamp makes is not the project's to change", func(t *testing.T) {
-		e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api-dev"}})
+		e.namespace("payments-api-dev") // the pin's env, created by the controller
 		e.create(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "quota", Namespace: "payments-api-dev", Labels: map[string]string{tenancy.LabelBlueprint: "vela-system.standard-team"}}})
 		refused(t, "anyone else edits a stamped object", "is a tenant blueprint's", func() error {
 			var c corev1.ConfigMap

@@ -231,6 +231,27 @@ func TestTenantController(t *testing.T) {
 		}
 	})
 
+	t.Run("a local env gets its namespace and the project's binding", func(t *testing.T) {
+		tn := &v1alpha1.Tenant{}
+		if err := e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, tn); err != nil {
+			t.Fatal(err)
+		}
+		tn.Spec.Targets = []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-*"}}}
+		if err := e.admin.Update(ctx, tn); err != nil {
+			t.Fatal(err)
+		}
+		p := e.project("payments-api")
+		p.Spec.Targets = []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}
+		if err := e.admin.Update(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		e.reconcile()
+		e.namespace("payments-api-dev")
+		if got := e.bindings("payments-api-dev")[tenancy.TargetBinding("payments-api")]; got != "vela-project" {
+			t.Errorf("deployer binding in payments-api-dev: %q", got)
+		}
+	})
+
 	t.Run("project admins edit description and members only", func(t *testing.T) {
 		projectAdmin := e.as("pat", "api-admins")
 		eventually(t, "project admin edits the description", func() error {

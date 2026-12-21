@@ -480,6 +480,13 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 	wantRB := map[string]rbacv1.RoleBinding{}
 	for _, b := range plan.RoleBindings {
 		wantRB[b.Namespace+"/"+b.Name] = b
+		// A local env is a hub namespace the project deploys to, created as a spoke's env is.
+		if b.Labels[tenancy.LabelEnvBinding] == "true" {
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: b.Namespace}}
+			if err := r.Client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
+				return err
+			}
+		}
 	}
 	var haveRB rbacv1.RoleBindingList
 	if err := r.Client.List(ctx, &haveRB, sel); err != nil {

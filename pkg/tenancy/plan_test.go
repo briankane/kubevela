@@ -17,6 +17,7 @@ limitations under the License.
 package tenancy
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -199,6 +200,25 @@ func TestOutsideCeilingIsWithheldAndReported(t *testing.T) {
 	}
 	if n := len(p.Tenants["payments"].OutsideCeiling); n != 4 {
 		t.Errorf("the tenant reports them too, got %d", n)
+	}
+}
+
+func TestLocalEnvMayNotBeAnotherProject(t *testing.T) {
+	s := kepState()
+	s.Clusters = append(s.Clusters, roles.Cluster{Name: "local"})
+	s.Tenants["payments"].Spec.Targets = append(s.Tenants["payments"].Spec.Targets, v1alpha1.TargetSelector{Cluster: "local", Envs: []string{"payments-*"}})
+	s.Projects["payments-api"].Spec.Targets = append(s.Projects["payments-api"].Spec.Targets,
+		v1alpha1.TargetSelector{Cluster: "local", Envs: []string{"payments-api-local", "payments-batch"}})
+	p := Compute(s)
+	targets := p.Projects["payments-api"].Targets
+	if !contains(targets, "local/payments-api-local") || contains(targets, "local/payments-batch") {
+		t.Errorf("targets %v", targets)
+	}
+	if _, ok := bindingsIn(p, "payments-batch")[TargetBinding("payments-api")]; ok {
+		t.Error("no binding into another project's namespace")
+	}
+	if !strings.Contains(fmt.Sprint(p.Projects["payments-api"].Problems), "payments-batch is project payments-batch's namespace") {
+		t.Errorf("problems %v", p.Projects["payments-api"].Problems)
 	}
 }
 

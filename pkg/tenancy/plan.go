@@ -326,6 +326,10 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		pl.bind(ns, roles.EnvRole(e), roles.EnvRole(e), lbl, sa)
 		for _, c := range clusters {
 			for _, m := range c.members {
+				if m.Name == multicluster.ClusterLocalName && e != ns && pl.s.Projects[e] != nil {
+					problem("Target", m.Name+"/"+e, e+" is project "+e+"'s namespace")
+					continue
+				}
 				targets[m.Name+"/"+e] = true
 			}
 		}
@@ -338,6 +342,10 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 			for _, e := range ts.Envs {
 				if msg := TargetWithinCeiling(chain, c, e); msg != "" {
 					problem("Target", c.Name+"/"+e, msg)
+					continue
+				}
+				if c.Name == multicluster.ClusterLocalName && e != ns && pl.s.Projects[e] != nil {
+					problem("Target", c.Name+"/"+e, e+" is project "+e+"'s namespace")
 					continue
 				}
 				role := roles.TargetRole(c.Name, e)
