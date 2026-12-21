@@ -1,0 +1,92 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package tenancy
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
+)
+
+func roleAccount(tenant, role string) string {
+	return TenantNamespace(tenant) + "/" + sessions.RoleAccount(role)
+}
+
+func accessRole(p Plan, ns, name string) *accessv1alpha1.AccessRole {
+	for i := range p.AccessRoles {
+		if p.AccessRoles[i].Namespace == ns && p.AccessRoles[i].Name == name {
+			return &p.AccessRoles[i]
+		}
+	}
+	return nil
+}
+
+func TestAnAssumeOnlyTenantAdminTakesTenantAdminForASession(t *testing.T) {
+	s := kepState()
+	pay := s.Tenants["payments"]
+	pay.Spec.Admins = []v1alpha1.TenantAdmin{{Subject: group("payments-leads"), Assume: true}}
+	pay.Spec.AdminSessions = &v1alpha1.SessionLimits{MaxDuration: metav1.Duration{Duration: 30 * time.Minute}, RequireReason: true,
+		Approval: &v1alpha1.SessionApproval{Approvers: v1alpha1.SessionApprovers{Subjects: []rbacv1.Subject{group("acme-platform")}}}}
+	p := Compute(s)
+
+	ar := accessRole(p, "vela-tenant-payments", RoleTenantAdminName)
+	if ar == nil {
+		t.Fatalf("no %s AccessRole in vela-tenant-payments: %v", RoleTenantAdminName, p.AccessRoles)
+	}
+	if ar.Spec.Role != RoleTenantAdminName || ar.Spec.MaxDuration.Duration != 30*time.Minute || !ar.Spec.RequireReason ||
+		ar.Spec.RequireApproval == nil || !slices.ContainsFunc(ar.Spec.RequireApproval.Approvers, func(s rbacv1.Subject) bool { return s.Name == "acme-platform" }) {
+		t.Errorf("session rules are the level above's: %+v", ar.Spec)
+	}
+	if len(ar.Spec.AssumableBy) != 1 || ar.Spec.AssumableBy[0].Name != "payments-leads" {
+		t.Errorf("assumable by the assume-only admins: %v", ar.Spec.AssumableBy)
+	}
+
+	crb := map[string][]string{}
+	for _, b := range p.ClusterRoleBindings {
+		for _, s := range b.Subjects {
+			crb[b.Name] = append(crb[b.Name], s.Namespace+"/"+s.Name)
+		}
+	}
+	if got := crb[TenantAdminRole("payments")]; !slices.Contains(got, roleAccount("payments", RoleTenantAdminName)) || slices.Contains(got, "/payments-leads") {
+		t.Errorf("the session account holds the Tenant's admin role, the people do not: %v", got)
+	}
+	if got := bindingsIn(p, "vela-tenant-payments")[TenantAdminRole("payments")]; !slices.Contains(got, roleAccount("payments", RoleTenantAdminName)) {
+		t.Errorf("and its Projects, in the Tenant namespace: %v", got)
+	}
+	if got := bindingsIn(p, "payments-api")[ProjectRoleName(v1alpha1.ProjectRoleAdmin)]; !slices.Contains(got, roleAccount("payments", RoleTenantAdminName)) || slices.Contains(got, "payments-leads") {
+		t.Errorf("and admin in every project below: %v", got)
+	}
+}
+
+func TestATenantRoleGivesItsRoleInEveryProjectBelow(t *testing.T) {
+	s := kepState()
+	s.AccessRoles = map[string][]accessv1alpha1.AccessRole{"vela-tenant-acme": {{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "oncall"},
+		Spec: accessv1alpha1.AccessRoleSpec{Role: string(v1alpha1.ProjectRoleOperator), AssumableBy: []rbacv1.Subject{group("sre")}}}}}
+	p := Compute(s)
+	for _, ns := range []string{"payments-api", "payments-batch", "scoring"} {
+		if got := bindingsIn(p, ns)[ProjectRoleName(v1alpha1.ProjectRoleOperator)]; !slices.Contains(got, roleAccount("acme", "oncall")) {
+			t.Errorf("acme's oncall is operator in %s: %v", ns, got)
+		}
+	}
+}

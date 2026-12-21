@@ -187,13 +187,24 @@ const (
 	DeletionPolicyDelete DeletionPolicy = "Delete"
 )
 
+// TenantAdmin is one of a Tenant's admins: holding the role, or with Assume, taking tenant-admin for a session.
+type TenantAdmin struct {
+	Subject rbacv1.Subject `json:"subject"`
+	// +optional
+	Assume bool `json:"assume,omitempty"`
+}
+
 // TenantSpec is an organisational group: its place in the tree, its people and its ceiling.
 type TenantSpec struct {
 	// Parent is the tenant above this one; empty for a top-level tenant.
 	// +optional
 	Parent string `json:"parent,omitempty"`
+	// Admins change the Tenant's people and blueprints and run its Projects and the Tenants below.
 	// +optional
-	Admins []rbacv1.Subject `json:"admins,omitempty"`
+	Admins []TenantAdmin `json:"admins,omitempty"`
+	// AdminSessions are the session rules for assume-only admins taking tenant-admin, set by the level above.
+	// +optional
+	AdminSessions *SessionLimits `json:"adminSessions,omitempty"`
 	// Members of every project below, at any depth.
 	// +optional
 	Members []Member `json:"members,omitempty"`

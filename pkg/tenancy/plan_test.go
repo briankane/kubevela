@@ -39,13 +39,13 @@ func group(n string) rbacv1.Subject { return rbacv1.Subject{Kind: rbacv1.GroupKi
 func kepState() State {
 	tenants := map[string]*v1alpha1.Tenant{
 		"acme": {ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{
-			Admins:  []rbacv1.Subject{group("acme-platform")},
+			Admins:  []v1alpha1.TenantAdmin{{Subject: group("acme-platform")}},
 			Members: []v1alpha1.Member{{Subject: group("acme-sre"), Role: v1alpha1.ProjectRoleOperator}},
 			Shares:  []v1alpha1.Share{{Project: "payments/batch", With: "risk/scoring", Verb: "read"}}}},
 		"risk": {ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
 		"payments": {ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{
 			Parent:  "acme",
-			Admins:  []rbacv1.Subject{group("payments-leads")},
+			Admins:  []v1alpha1.TenantAdmin{{Subject: group("payments-leads")}},
 			Ceiling: []string{roles.RoleDefinitionsStandard, "vela:definitions:category:database"},
 			Grants:  []string{roles.RoleDefinitionsStandard},
 			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleViewer}},

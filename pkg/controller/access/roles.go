@@ -77,7 +77,15 @@ func (r *Roles) write(ctx context.Context, role *accessv1alpha1.AccessRole) erro
 	subject := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: role.Namespace, Name: account}
 
 	var hub []string
-	if role.Spec.Role != "" {
+	// A Tenant role, and tenant-admin, reach projects through the bindings the Tenant controller writes for them.
+	_, inTenantNS := tenancy.TenantOfNamespace(role.Namespace)
+	tenantRole := role.Spec.Role == tenancy.RoleTenantAdminName || (role.Namespace != r.SystemNamespace && inTenantNS)
+	if tenantRole {
+		rb := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: role.Namespace, Name: account}}
+		if err := r.Client.Delete(ctx, rb); client.IgnoreNotFound(err) != nil {
+			return err
+		}
+	} else if role.Spec.Role != "" {
 		if err := r.bind(ctx, role, account, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole",
 			Name: tenancy.ProjectRoleName(v1alpha1.ProjectRole(role.Spec.Role))}, []rbacv1.Subject{subject}); err != nil {
 			return err

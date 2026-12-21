@@ -29,7 +29,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
@@ -223,9 +222,8 @@ func (v *Views) PackageViews(ctx context.Context, ns string) ([]views.Package, e
 // resolve to. A namespace that is no project's has only itself.
 func (v *Views) Targets(ctx context.Context, ns string) ([]views.Target, error) {
 	pairs := []string{multicluster.ClusterLocalName + "/" + ns}
-	var p v1alpha1.Project
-	if err := v.Client.Get(hub(ctx), client.ObjectKey{Name: ns}, &p); err == nil {
-		pairs = append(pairs, p.Status.Targets...)
+	if m, err := tenancy.Lookup(hub(ctx), v.Client, ns); err == nil && m.Project != nil {
+		pairs = append(pairs, m.Project.Status.Targets...)
 	}
 	aliases := v.aliases(ctx)
 	seen := map[string]bool{}

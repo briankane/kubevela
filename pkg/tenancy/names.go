@@ -98,6 +98,9 @@ func TenantGrantBinding(tenant, role string) string {
 // Projects, and the Configs and Secrets they share down.
 const RoleTenantAdmin = "vela-tenant-admin"
 
+// RoleTenantAdminName is the AccessRole role, and the name of the AccessRole, that confers a Tenant's admin rights.
+const RoleTenantAdminName = "tenant-admin"
+
 // ProjectEditRole names the Role, in its Tenant namespace, that lets project admins edit their Project.
 func ProjectEditRole(project string) string { return "vela:project:" + project + ":edit" }
 
@@ -175,6 +178,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		shipped(RoleProjectUser, r(write, []string{"*"}, "*")),
 		DeployerRole(),
 		shipped(RoleTenantAdmin, r(write, []string{"core.oam.dev"}, "projects"), r(write, []string{"config.oam.dev"}, velaConfigs...),
+			r(write, []string{"access.oam.dev"}, "accessroles"),
 			r(write, []string{""}, "secrets", "configmaps")),
 		// Admission holds deleting a session to tenant admins, and the minter counts an answer only from an approver.
 		shipped(RoleSessionRequester, r([]string{"get", "list", "watch", "create", "update", "patch", "delete"}, []string{"access.oam.dev"}, "accesssessions"),

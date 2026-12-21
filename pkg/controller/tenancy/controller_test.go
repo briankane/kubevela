@@ -200,13 +200,13 @@ func TestTenantController(t *testing.T) {
 	ctx := context.Background()
 	e.create(role("standard"), role("database"), role("privileged"))
 	e.create(
-		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{Admins: []rbacv1.Subject{group("acme-platform")}}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: group("acme-platform")}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
-			Admins:  []rbacv1.Subject{group("payments-leads")},
+			Admins:  []v1alpha1.TenantAdmin{{Subject: group("payments-leads")}},
 			Ceiling: []string{"standard", "database"}, Grants: []string{"standard"},
 			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleViewer}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
-			Admins: []rbacv1.Subject{group("risk-leads")}}},
+			Admins: []v1alpha1.TenantAdmin{{Subject: group("risk-leads")}}}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Members: []v1alpha1.Member{{Subject: group("api-admins"), Role: v1alpha1.ProjectRoleAdmin}, {Subject: group("api-devs"), Role: v1alpha1.ProjectRoleDeveloper}},
 			Grants:  []string{"database", "privileged"}, Envs: []string{"payments-api"}}},
@@ -299,7 +299,7 @@ func TestTenantController(t *testing.T) {
 		})
 		eventually(t, "payments' admin adds an admin", func() error {
 			tn := tenant("payments")
-			tn.Spec.Admins = append(tn.Spec.Admins, group("payments-deputies"))
+			tn.Spec.Admins = append(tn.Spec.Admins, v1alpha1.TenantAdmin{Subject: group("payments-deputies")})
 			return lee.Update(ctx, tn)
 		})
 		refused(t, "payments' admin widens its own grants", "acme's admins", func() error {
@@ -350,7 +350,7 @@ func TestTenantController(t *testing.T) {
 		})
 		eventually(t, "a hub admin names the Platform's admins", func() error {
 			tn := get()
-			tn.Spec.Admins = []rbacv1.Subject{group("acme-platform")}
+			tn.Spec.Admins = []v1alpha1.TenantAdmin{{Subject: group("acme-platform")}}
 			return hub.Update(ctx, tn)
 		})
 		ada := e.as("ada", "acme-platform")

@@ -203,14 +203,16 @@ spec:
               requireReason:
                 type: boolean
               role:
-                description: Role is the project role it confers, for an AccessRole
-                  in a project namespace.
+                description: |-
+                  Role is the project role it confers: in a project namespace, there; in a Tenant namespace, in every project
+                  below it, or tenant-admin, the Tenant's own admin rights.
                 enum:
                 - admin
                 - developer
                 - operator
                 - viewer
                 - author
+                - tenant-admin
                 type: string
             required:
             - assumableBy

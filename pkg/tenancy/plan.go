@@ -196,11 +196,36 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 	}
 	pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{Name: TenantAdminRole(t.Name), Labels: managed(map[string]string{LabelTenant: t.Name})}, Rules: rules})
-	if len(t.Spec.Admins) > 0 {
-		pl.bindCluster(TenantAdminRole(t.Name), TenantAdminRole(t.Name), map[string]string{LabelTenant: t.Name}, t.Spec.Admins...)
+	if admins := pl.admins(t); len(admins) > 0 {
+		pl.bindCluster(TenantAdminRole(t.Name), TenantAdminRole(t.Name), map[string]string{LabelTenant: t.Name}, admins...)
 		for _, d := range below {
-			pl.bind(TenantNamespace(d), TenantAdminRole(t.Name), RoleTenantAdmin, map[string]string{LabelTenant: t.Name}, t.Spec.Admins...)
+			pl.bind(TenantNamespace(d), TenantAdminRole(t.Name), RoleTenantAdmin, map[string]string{LabelTenant: t.Name}, admins...)
 		}
+	}
+	// Assume-only admins take tenant-admin for a session, under the rules the level above set in adminSessions.
+	if assumers := assumeAdmins(t); len(assumers) > 0 {
+		spec := accessv1alpha1.AccessRoleSpec{Role: RoleTenantAdminName, AssumableBy: assumers}
+		addLimits(&spec, t.Spec.AdminSessions)
+		spec = withDefaults(spec)
+		var above []rbacv1.Subject
+		for _, a := range chain[1:] {
+			above = mergeSubjects(above, pl.admins(a))
+		}
+		if a := spec.RequireApproval; a != nil {
+			ap := t.Spec.AdminSessions.Approval.Approvers
+			a.Approvers = mergeSubjects(nil, ap.Subjects)
+			if ap.RoleHolders {
+				a.Approvers = mergeSubjects(a.Approvers, holdingAdmins(t))
+			}
+			if ap.ProjectAdmins {
+				a.Approvers = mergeSubjects(a.Approvers, above)
+			}
+		}
+		if len(spec.Limits) > 0 {
+			spec.ExemptionApprovers = above
+		}
+		pl.p.AccessRoles = append(pl.p.AccessRoles, accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: TenantNamespace(t.Name),
+			Name: RoleTenantAdminName, Labels: managed(map[string]string{LabelTenant: t.Name})}, Spec: spec})
 	}
 	group := rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: access.TenantGroup(t.Name)}
 	for _, g := range t.Spec.Grants {
@@ -283,7 +308,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	}
 	for _, tn := range bound {
 		for _, t := range pl.chain(tn) {
-			people[v1alpha1.ProjectRoleAdmin] = append(people[v1alpha1.ProjectRoleAdmin], t.Spec.Admins...)
+			people[v1alpha1.ProjectRoleAdmin] = append(people[v1alpha1.ProjectRoleAdmin], pl.admins(t)...)
 			for _, m := range t.Spec.Members {
 				member(m)
 			}
@@ -309,7 +334,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	admins := mergeSubjects(people[v1alpha1.ProjectRoleAdmin], assumers[v1alpha1.ProjectRoleAdmin])
 	var tenantAdmins []rbacv1.Subject
 	for _, t := range chain {
-		tenantAdmins = mergeSubjects(tenantAdmins, t.Spec.Admins)
+		tenantAdmins = mergeSubjects(tenantAdmins, pl.admins(t))
 	}
 	for _, name := range roleNames {
 		role := v1alpha1.ProjectRole(name)
@@ -435,8 +460,26 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		operating[role] = append(operating[role], rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: ns, Name: sessions.RoleAccount(string(role))})
 	}
 	for _, ar := range pl.s.AccessRoles[ns] {
-		if role := v1alpha1.ProjectRole(ar.Spec.Role); role != "" {
+		if role := v1alpha1.ProjectRole(ar.Spec.Role); role != "" && ar.Spec.Role != RoleTenantAdminName {
 			operating[role] = append(operating[role], rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: ns, Name: sessions.RoleAccount(ar.Name)})
+		}
+	}
+	// A Tenant role confers its project role in every project of the Tenant and the Tenants below.
+	for _, tn := range bound {
+		for _, t := range pl.chain(tn) {
+			tns := TenantNamespace(t.Name)
+			if tns == ns {
+				continue
+			}
+			for _, ar := range pl.s.AccessRoles[tns] {
+				role := v1alpha1.ProjectRole(ar.Spec.Role)
+				if role == "" || ar.Spec.Role == RoleTenantAdminName {
+					continue
+				}
+				who := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: tns, Name: sessions.RoleAccount(ar.Name)}
+				pl.bind(ns, ProjectRoleName(role), ProjectRoleName(role), lbl, who)
+				operating[role] = append(operating[role], who)
+			}
 		}
 	}
 	pl.operations(p, chain, operating, res.Targets, lbl, problem)
@@ -712,33 +755,41 @@ func SelectorGrants(chain []*v1alpha1.Tenant, ns string, nsLabels map[string]str
 func sessionSpec(chain []*v1alpha1.Tenant, role v1alpha1.ProjectRole) accessv1alpha1.AccessRoleSpec {
 	var spec accessv1alpha1.AccessRoleSpec
 	for _, t := range chain {
-		l := t.Spec.ProjectRoles[role].Sessions
-		if l == nil {
-			continue
+		addLimits(&spec, t.Spec.ProjectRoles[role].Sessions)
+	}
+	return withDefaults(spec)
+}
+
+// addLimits narrows spec by l: the shorter duration, the stricter approval, every limit.
+func addLimits(spec *accessv1alpha1.AccessRoleSpec, l *v1alpha1.SessionLimits) {
+	if l == nil {
+		return
+	}
+	if d := l.MaxDuration.Duration; d > 0 && (spec.MaxDuration.Duration == 0 || d < spec.MaxDuration.Duration) {
+		spec.MaxDuration.Duration = d
+	}
+	spec.RequireReason = spec.RequireReason || l.RequireReason
+	for _, lim := range l.Limits {
+		scope := accessv1alpha1.LimitScope(lim.Scope)
+		if scope == "" {
+			scope = accessv1alpha1.LimitPersonAndRole
 		}
-		if d := l.MaxDuration.Duration; d > 0 && (spec.MaxDuration.Duration == 0 || d < spec.MaxDuration.Duration) {
-			spec.MaxDuration.Duration = d
+		spec.Limits = append(spec.Limits, accessv1alpha1.SessionLimit{Count: lim.Count, Per: lim.Per, Scope: scope})
+	}
+	if a := l.Approval; a != nil {
+		if spec.RequireApproval == nil {
+			spec.RequireApproval = &accessv1alpha1.Approval{Count: 1}
 		}
-		spec.RequireReason = spec.RequireReason || l.RequireReason
-		for _, lim := range l.Limits {
-			scope := accessv1alpha1.LimitScope(lim.Scope)
-			if scope == "" {
-				scope = accessv1alpha1.LimitPersonAndRole
-			}
-			spec.Limits = append(spec.Limits, accessv1alpha1.SessionLimit{Count: lim.Count, Per: lim.Per, Scope: scope})
+		if a.Count > spec.RequireApproval.Count {
+			spec.RequireApproval.Count = a.Count
 		}
-		if a := l.Approval; a != nil {
-			if spec.RequireApproval == nil {
-				spec.RequireApproval = &accessv1alpha1.Approval{Count: 1}
-			}
-			if a.Count > spec.RequireApproval.Count {
-				spec.RequireApproval.Count = a.Count
-			}
-			if d := a.ExpiresAfter.Duration; d > 0 && (spec.RequireApproval.ExpiresAfter.Duration == 0 || d < spec.RequireApproval.ExpiresAfter.Duration) {
-				spec.RequireApproval.ExpiresAfter.Duration = d
-			}
+		if d := a.ExpiresAfter.Duration; d > 0 && (spec.RequireApproval.ExpiresAfter.Duration == 0 || d < spec.RequireApproval.ExpiresAfter.Duration) {
+			spec.RequireApproval.ExpiresAfter.Duration = d
 		}
 	}
+}
+
+func withDefaults(spec accessv1alpha1.AccessRoleSpec) accessv1alpha1.AccessRoleSpec {
 	if spec.MaxDuration.Duration == 0 {
 		spec.MaxDuration.Duration = time.Hour
 	}
@@ -746,4 +797,34 @@ func sessionSpec(chain []*v1alpha1.Tenant, role v1alpha1.ProjectRole) accessv1al
 		a.ExpiresAfter.Duration = time.Hour
 	}
 	return spec
+}
+
+// admins are who holds a Tenant's admin rights: its standing admins, and tenant-admin's session account when any
+// admin is assume-only.
+func (pl *planner) admins(t *v1alpha1.Tenant) []rbacv1.Subject {
+	out := holdingAdmins(t)
+	if len(assumeAdmins(t)) > 0 {
+		out = append(out, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: TenantNamespace(t.Name), Name: sessions.RoleAccount(RoleTenantAdminName)})
+	}
+	return out
+}
+
+func holdingAdmins(t *v1alpha1.Tenant) []rbacv1.Subject {
+	var out []rbacv1.Subject
+	for _, a := range t.Spec.Admins {
+		if !a.Assume {
+			out = append(out, a.Subject)
+		}
+	}
+	return out
+}
+
+func assumeAdmins(t *v1alpha1.Tenant) []rbacv1.Subject {
+	var out []rbacv1.Subject
+	for _, a := range t.Spec.Admins {
+		if a.Assume {
+			out = append(out, a.Subject)
+		}
+	}
+	return out
 }

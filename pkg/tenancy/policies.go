@@ -58,6 +58,8 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	label := func(obj, key string) string {
 		return "(" + obj + " != null && has(" + obj + ".metadata.labels) && '" + key + "' in " + obj + ".metadata.labels ? " + obj + ".metadata.labels['" + key + "'] : '')"
 	}
+	// ownerTenant is the Tenant a namespace belongs to: a project namespace's, or a Tenant namespace's own.
+	ownerTenant := "(" + label("namespaceObject", LabelTenant) + " != '' ? " + label("namespaceObject", LabelTenant) + " : " + label("namespaceObject", LabelTenantNamespace) + ")"
 	changed := func(key string) string {
 		return label("object", key) + " != " + label("oldObject", key)
 	}
@@ -164,7 +166,11 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
 			validations: []admissionv1.Validation{{
 				Expression:        "(" + strings.Join(aboveUnchanged, " && ") + ") || (" + field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
-				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its admins, members and blueprints\""}},
+				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its admins, members and blueprints\""}, {
+				// An assume-only admin stays one until the level above says otherwise.
+				Expression: "oldObject.spec.?admins.orValue([]).filter(o, o.?assume.orValue(false)).all(o, !object.spec.?admins.orValue([]).exists(a, a.subject == o.subject && !a.?assume.orValue(false))) || (" +
+					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
+				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin' : oldObject.spec.parent + \"'s admins\") + ' make an assume-only admin of Tenant ' + object.metadata.name + ' a standing one'"}},
 		},
 		{
 			// The Platform holds the system namespace, where write access is close to cluster-admin: its people are a
@@ -279,9 +285,11 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			validations: []admissionv1.Validation{
 				{Expression: "!(" + label("object", LabelManaged) + " == 'true' || " + label("oldObject", LabelManaged) + " == 'true')",
 					Message: "this AccessRole is the Tenant controller's, from standingGrants: false: change the Tenant's members instead"},
-				{Expression: "(" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")",
-					MessageExpression: "(" + label("namespaceObject", LabelTenant) + " != '' ? 'only tenant ' + " + label("namespaceObject", LabelTenant) +
-						" + \"'s admins write a project's AccessRoles\" : 'only hub admins write a hub role')"},
+				{Expression: "object == null || object.spec.?role.orValue('') != '" + RoleTenantAdminName + "'",
+					Message: "tenant-admin is the Tenant controller's, from the Tenant's assume-only admins and adminSessions"},
+				{Expression: "(" + ownerTenant + " != '' ? " + canUpdate(ownerTenant) + " : " + hubAdmin + ")",
+					MessageExpression: "(" + ownerTenant + " != '' ? 'only Tenant ' + " + ownerTenant +
+						" + \"'s admins write its AccessRoles\" : 'only hub admins write a hub role')"},
 			},
 		},
 	}

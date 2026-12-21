@@ -46,9 +46,9 @@ func TestAssumedRoles(t *testing.T) {
 	ctx := context.Background()
 	no := false
 	e.create(
-		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{Admins: []rbacv1.Subject{group("acme-platform")}}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: group("acme-platform")}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme", StandingGrants: &no,
-			Admins:  []rbacv1.Subject{group("payments-leads")},
+			Admins:  []v1alpha1.TenantAdmin{{Subject: group("payments-leads")}},
 			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleOperator}}}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Members: []v1alpha1.Member{{Subject: group("api-devs"), Role: v1alpha1.ProjectRoleDeveloper},
@@ -56,20 +56,8 @@ func TestAssumedRoles(t *testing.T) {
 	)
 	e.reconcile()
 
-	// The minter's own RBAC, as the chart grants it.
-	e.create(&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "vela-access-sessions"}, Rules: sessions.MinterRules},
-		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "vela-access-sessions"},
-			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "vela-access-sessions"},
-			Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: sessions.Minter}}})
-	roles := &velaaccess.Roles{Client: e.admin, SystemNamespace: "vela-system"}
-	minterCfg := rest.CopyConfig(e.cfg)
-	minterCfg.Impersonate = rest.ImpersonationConfig{UserName: sessions.Minter}
-	minter, err := client.New(minterCfg, client.Options{Scheme: e.scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now()
-	sess := &velaaccess.Sessions{Reader: e.admin, Writer: minter, Now: func() time.Time { return now }}
+	roles, minter, sess := e.sessionKit(&now)
 
 	t.Run("members assume instead of holding", func(t *testing.T) {
 		got := e.bindings("payments-api")
@@ -105,7 +93,7 @@ func TestAssumedRoles(t *testing.T) {
 		Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "pat"}}})
 	t.Run("a project's roles are its tenant admins'", func(t *testing.T) {
 		try := 0
-		refused(t, "a project writer", "only tenant payments's admins", func() error {
+		refused(t, "a project writer", "only Tenant payments's admins", func() error {
 			// A fresh name each time: the guard loads a moment after it is written.
 			try++
 			r := extra.DeepCopy()
@@ -414,6 +402,149 @@ func TestAssumedRoles(t *testing.T) {
 			eventually(t, fmt.Sprintf("the namespace controller emptying the namespace of %T", obj), func() error {
 				return ns.DeleteAllOf(ctx, obj, client.InNamespace("payments-api"))
 			})
+		}
+	})
+}
+
+// sessionKit stands up the minter as the chart grants it, with the role writer and a session reconciler on the clock now.
+func (e *env) sessionKit(now *time.Time) (*velaaccess.Roles, client.Client, *velaaccess.Sessions) {
+	e.create(&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "vela-access-sessions"}, Rules: sessions.MinterRules},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "vela-access-sessions"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "vela-access-sessions"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: sessions.Minter}}})
+	minterCfg := rest.CopyConfig(e.cfg)
+	minterCfg.Impersonate = rest.ImpersonationConfig{UserName: sessions.Minter}
+	minter, err := client.New(minterCfg, client.Options{Scheme: e.scheme})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return &velaaccess.Roles{Client: e.admin, SystemNamespace: "vela-system"}, minter,
+		&velaaccess.Sessions{Reader: e.admin, Writer: minter, Now: func() time.Time { return *now }}
+}
+
+// assume opens a session on role in ns for user and returns its token, or "" with the session's message.
+func (e *env) assume(sess *velaaccess.Sessions, ns, name, role, user string, groups []string, reason string) (string, string) {
+	e.t.Helper()
+	ctx := context.Background()
+	pub, priv, _ := sessions.NewKey()
+	s := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name,
+		Annotations: map[string]string{sessions.AnnotationUser: user, sessions.AnnotationGroups: sessions.JoinGroups(append(groups, "system:authenticated"))}},
+		Spec: accessv1alpha1.AccessSessionSpec{Role: role, Duration: metav1.Duration{Duration: 15 * time.Minute}, Reason: reason, PublicKey: pub}}
+	eventually(e.t, "creating "+name, func() error { return e.as(user, groups...).Create(ctx, s) })
+	key := client.ObjectKeyFromObject(s)
+	for i := 0; i < 3 && (i == 0 || s.Status.Phase == ""); i++ {
+		if _, err := sess.Reconcile(ctx, reconcile.Request{NamespacedName: key}); err != nil {
+			e.t.Fatalf("reconcile %s: %v", name, err)
+		}
+		_ = e.admin.Get(ctx, key, s)
+	}
+	if s.Status.Phase != accessv1alpha1.SessionOpen {
+		return "", string(s.Status.Phase) + ": " + s.Status.Message
+	}
+	tok, err := sessions.Open(pub, priv, s.Status.SealedToken)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return tok, ""
+}
+
+// tokenCan asks the API server whether token may do verb on group/resource in ns.
+func (e *env) tokenCan(token, ns, verb, group, resource string) bool {
+	cfg := rest.AnonymousClientConfig(e.cfg)
+	cfg.BearerToken = token
+	r, err := kubernetes.NewForConfigOrDie(cfg).AuthorizationV1().SelfSubjectAccessReviews().Create(context.Background(), &authzv1.SelfSubjectAccessReview{
+		Spec: authzv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authzv1.ResourceAttributes{Namespace: ns, Verb: verb, Group: group, Resource: resource}}}, metav1.CreateOptions{})
+	return err == nil && r.Status.Allowed
+}
+
+func TestTenantRoles(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	e.create(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: group("acme-platform")}}}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
+			Admins:        []v1alpha1.TenantAdmin{{Subject: group("payments-leads"), Assume: true}},
+			AdminSessions: &v1alpha1.SessionLimits{MaxDuration: metav1.Duration{Duration: 30 * time.Minute}, RequireReason: true}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}},
+	)
+	e.reconcile()
+	now := time.Now()
+	roles, _, sess := e.sessionKit(&now)
+	write := func(ns, name string) {
+		t.Helper()
+		if _, err := roles.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Namespace: ns, Name: name}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("assume-only admins take tenant-admin for a session", func(t *testing.T) {
+		var ar accessv1alpha1.AccessRole
+		if err := e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-payments", Name: tenancy.RoleTenantAdminName}, &ar); err != nil {
+			t.Fatalf("the Tenant controller writes tenant-admin: %v", err)
+		}
+		write("vela-tenant-payments", tenancy.RoleTenantAdminName)
+		if e.as("lee", "payments-leads").Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "standing"}}) == nil {
+			t.Error("an assume-only admin creates Projects without a session")
+		}
+		if tok, msg := e.assume(sess, "vela-tenant-payments", "lee-no-reason", tenancy.RoleTenantAdminName, "lee", []string{"payments-leads"}, ""); tok != "" || !strings.Contains(msg, "needs a reason") {
+			t.Errorf("acme's rule wants a reason: %q", msg)
+		}
+		tok, msg := e.assume(sess, "vela-tenant-payments", "lee-admin", tenancy.RoleTenantAdminName, "lee", []string{"payments-leads"}, "INC-7")
+		if tok == "" {
+			t.Fatalf("not open: %s", msg)
+		}
+		if !e.tokenCan(tok, "vela-tenant-payments", "create", "core.oam.dev", "projects") || !e.tokenCan(tok, "payments-api", "create", "core.oam.dev", "applications") {
+			t.Error("the session runs the Tenant: its Projects and their namespaces")
+		}
+		if e.tokenCan(tok, "vela-tenant-acme", "create", "core.oam.dev", "projects") {
+			t.Error("and nothing above it")
+		}
+	})
+
+	t.Run("a Tenant's admins may not write their own tenant-admin", func(t *testing.T) {
+		refused(t, "a hand-written tenant-admin", "tenant-admin", func() error {
+			return e.as("ada", "acme-platform").Create(ctx, &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "mine"},
+				Spec: accessv1alpha1.AccessRoleSpec{Role: tenancy.RoleTenantAdminName, AssumableBy: []rbacv1.Subject{group("acme-platform")}}})
+		})
+		refused(t, "loosening one's own session rules", "may reach", func() error {
+			var tn v1alpha1.Tenant
+			_ = e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, &tn)
+			tn.Spec.AdminSessions = nil
+			// As the tenant-admin session acts.
+			return e.as("system:serviceaccount:vela-tenant-payments:vela-role-tenant-admin", "system:serviceaccounts", "system:serviceaccounts:vela-tenant-payments").Update(ctx, &tn)
+		})
+	})
+
+	t.Run("an assume-only admin stays one", func(t *testing.T) {
+		refused(t, "dropping assume", "a standing one", func() error {
+			var tn v1alpha1.Tenant
+			_ = e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, &tn)
+			tn.Spec.Admins[0].Assume = false
+			return e.as("system:serviceaccount:vela-tenant-payments:vela-role-tenant-admin", "system:serviceaccounts", "system:serviceaccounts:vela-tenant-payments").Update(ctx, &tn)
+		})
+		eventually(t, "acme's admins may", func() error {
+			var tn v1alpha1.Tenant
+			_ = e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, &tn)
+			tn.Spec.Admins = append(tn.Spec.Admins, v1alpha1.TenantAdmin{Subject: group("payments-deputies")})
+			return e.as("ada", "acme-platform").Update(ctx, &tn)
+		})
+	})
+
+	t.Run("a Tenant role gives its role in every project below", func(t *testing.T) {
+		oncall := &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "oncall"},
+			Spec: accessv1alpha1.AccessRoleSpec{Role: string(v1alpha1.ProjectRoleOperator), AssumableBy: []rbacv1.Subject{group("sre")}}}
+		eventually(t, "acme's admin writes a Tenant role", func() error { return e.as("ada", "acme-platform").Create(ctx, oncall.DeepCopy()) })
+		write("vela-tenant-acme", "oncall")
+		e.reconcile()
+		if got := e.bindings("payments-api")[tenancy.ProjectRoleName(v1alpha1.ProjectRoleOperator)]; !strings.Contains(got, "vela-role-oncall") {
+			t.Errorf("payments-api's operator binding: %q", got)
+		}
+		tok, msg := e.assume(sess, "vela-tenant-acme", "sam-oncall", "oncall", "sam", []string{"sre"}, "")
+		if tok == "" {
+			t.Fatalf("not open: %s", msg)
+		}
+		if !e.tokenCan(tok, "payments-api", "operate", "core.oam.dev", "applications") || e.tokenCan(tok, "vela-tenant-acme", "get", "", "configmaps") {
+			t.Error("operator in the projects below, nothing in the Tenant namespace itself")
 		}
 	})
 }
