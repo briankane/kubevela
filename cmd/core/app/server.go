@@ -1034,12 +1034,14 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		klog.InfoS("Setting up vela-access")
-		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true}
+		_, opsErr := manager.GetRESTMapper().RESTMapping(velaaccess.OperationTemplateGVK.GroupKind(), velaaccess.OperationTemplateGVK.Version)
+		rolesConfig := &velaaccess.ConfigSource{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace}
+		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true, WithOperations: opsErr == nil, Config: rolesConfig}
 		if err := gen.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup vela-access")
 			return err
 		}
-		if err := (&tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway}).SetupWithManager(manager); err != nil {
+		if err := (&tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Config: rolesConfig}).SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the Tenant controller")
 			return err
 		}

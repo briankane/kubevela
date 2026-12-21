@@ -20,12 +20,16 @@ package access
 import (
 	"context"
 	"reflect"
+	"strings"
+	"sync"
 
 	cuev1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -56,7 +60,10 @@ type Generator struct {
 	SystemNamespace string
 	// WithPackages lists cue.oam.dev Packages; off where their CRD is absent.
 	WithPackages bool
-	lastGood     *roles.Config
+	// WithOperations lists KEP-2.15 OperationTemplates; off where their CRD is absent.
+	WithOperations bool
+	// Config is shared with the Tenant controller; one is made from Client when nil.
+	Config *ConfigSource
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -131,19 +138,84 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 			in.Packages = append(in.Packages, access.QualifiedName(p.Namespace, p.Name))
 		}
 	}
+	if g.WithOperations {
+		ops, err := operationTemplates(ctx, g.Client)
+		if err != nil {
+			return in, err
+		}
+		in.OperationTemplates = ops
+	}
 	return in, nil
 }
 
-// config reads the access-roles Config: absent is parity, a bad one keeps the last good.
-func (g *Generator) config(ctx context.Context) roles.Config {
+// OperationTemplateGVK is KEP-2.15's template, read unstructured until its types are on master.
+var OperationTemplateGVK = schema.GroupVersionKind{Group: "core.oam.dev", Version: "v2alpha1", Kind: "OperationTemplate"}
+
+func operationTemplates(ctx context.Context, c client.Client) ([]roles.OperationTemplate, error) {
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(OperationTemplateGVK.GroupVersion().WithKind("OperationTemplateList"))
+	if err := c.List(ctx, list); err != nil {
+		return nil, err
+	}
+	var out []roles.OperationTemplate
+	for _, o := range list.Items {
+		out = append(out, roles.OperationTemplate{Namespace: o.GetNamespace(), Name: o.GetName(),
+			Module: o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory],
+			Impact: TemplateImpact(o.Object)})
+	}
+	return out, nil
+}
+
+// TemplateImpact is the highest impact its steps' authors declare (meta.impact), sub-steps included; a template
+// that declares none is safe.
+func TemplateImpact(obj map[string]interface{}) v1alpha1.OperationImpact {
+	best := roles.Impacts[0]
+	var walk func(steps []interface{})
+	walk = func(steps []interface{}) {
+		for _, st := range steps {
+			m, ok := st.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if v, ok, _ := unstructured.NestedString(m, "meta", "impact"); ok {
+				i := v1alpha1.OperationImpact(strings.ToLower(v))
+				if roles.ImpactRank(i) > roles.ImpactRank(best) {
+					best = i
+				}
+			}
+			if sub, ok, _ := unstructured.NestedSlice(m, "subSteps"); ok {
+				walk(sub)
+			}
+		}
+	}
+	if steps, ok, _ := unstructured.NestedSlice(obj, "spec", "workflow", "steps"); ok {
+		walk(steps)
+	}
+	if roles.ImpactRank(best) >= len(roles.Impacts) {
+		// An impact nobody recognises is treated as the worst.
+		return roles.Impacts[len(roles.Impacts)-1]
+	}
+	return best
+}
+
+// ConfigSource reads the access-roles Config: absent is parity, and a bad one keeps the last good.
+type ConfigSource struct {
+	Client          client.Reader
+	SystemNamespace string
+	mu              sync.Mutex
+	lastGood        *roles.Config
+}
+
+// Get returns the Config to act on now.
+func (cs *ConfigSource) Get(ctx context.Context) roles.Config {
 	var c configv1alpha1.Config
-	err := g.Client.Get(ctx, client.ObjectKey{Namespace: g.SystemNamespace, Name: roles.ConfigName}, &c)
+	err := cs.Client.Get(ctx, client.ObjectKey{Namespace: cs.SystemNamespace, Name: roles.ConfigName}, &c)
 	if apierrors.IsNotFound(err) {
 		return roles.Parity()
 	}
 	if err != nil {
 		klog.ErrorS(err, "vela-access: reading the access-roles Config; keeping the last good one")
-		return g.lastGoodOr()
+		return cs.lastGoodOr()
 	}
 	var raw []byte
 	if c.Spec.Properties != nil {
@@ -152,17 +224,28 @@ func (g *Generator) config(ctx context.Context) roles.Config {
 	parsed, err := roles.ParseConfig(raw)
 	if err != nil {
 		klog.ErrorS(err, "vela-access: the access-roles Config is invalid; keeping the last good one")
-		return g.lastGoodOr()
+		return cs.lastGoodOr()
 	}
-	g.lastGood = &parsed
+	cs.mu.Lock()
+	cs.lastGood = &parsed
+	cs.mu.Unlock()
 	return parsed
 }
 
-func (g *Generator) lastGoodOr() roles.Config {
-	if g.lastGood != nil {
-		return *g.lastGood
+func (cs *ConfigSource) lastGoodOr() roles.Config {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if cs.lastGood != nil {
+		return *cs.lastGood
 	}
 	return roles.Parity()
+}
+
+func (g *Generator) config(ctx context.Context) roles.Config {
+	if g.Config == nil {
+		g.Config = &ConfigSource{Client: g.Client, SystemNamespace: g.SystemNamespace}
+	}
+	return g.Config.Get(ctx)
 }
 
 func (g *Generator) apply(ctx context.Context, out roles.Output) error {
@@ -270,6 +353,11 @@ func (g *Generator) SetupWithManager(mgr ctrl.Manager) error {
 		})))
 	if g.WithPackages {
 		b = b.Watches(&cuev1alpha1.Package{}, all)
+	}
+	if g.WithOperations {
+		tmpl := &unstructured.Unstructured{}
+		tmpl.SetGroupVersionKind(OperationTemplateGVK)
+		b = b.Watches(tmpl, all)
 	}
 	return b.Complete(reconcile.Func(func(ctx context.Context, _ reconcile.Request) (reconcile.Result, error) {
 		return g.Reconcile(ctx, everything)

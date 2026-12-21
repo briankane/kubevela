@@ -116,6 +116,8 @@ type Inputs struct {
 	Tenants     []v1alpha1.Tenant
 	Packages    []string // <namespace>.<name>
 	Blueprints  []string // <home>.<name>
+	// OperationTemplates are KEP-2.15's, where their CRD is installed.
+	OperationTemplates []OperationTemplate
 	// SystemNamespace is where the hub catalog lives, vela-system.
 	SystemNamespace string
 }
@@ -140,7 +142,9 @@ func Desired(in Inputs) Output {
 	b.wildcards()
 	b.definitions()
 	b.clusters()
+	b.operateClusters()
 	b.projects()
+	b.operations()
 	b.named(in.Packages, "vela:packages:", GroupCue, "packages")
 	b.named(in.Blueprints, "vela:blueprints:", GroupCore, "tenantblueprints")
 	b.defaultGrant()

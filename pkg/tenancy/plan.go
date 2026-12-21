@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
 
@@ -38,6 +39,8 @@ type State struct {
 	Projects map[string]*v1alpha1.Project
 	Clusters []roles.Cluster
 	Roles    RoleLookup
+	// Config is the access-roles Config: defaultOperations and the hub's projectRoles.
+	Config roles.Config
 	// Bound names, for each project to plan, the tenants whose people reach it: its own, or during a move the
 	// old and the new. A project not listed (being retired, or its namespace not yet the controller's) gets
 	// nothing.
@@ -345,6 +348,16 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		}
 	}
 	res.Targets = sortedKeys(targets)
+
+	// Operations go to each role's people: its standing members, and its ServiceAccount when members assume it.
+	operating := map[v1alpha1.ProjectRole][]rbacv1.Subject{}
+	for role, who := range people {
+		operating[role] = append(operating[role], who...)
+	}
+	for role := range assumers {
+		operating[role] = append(operating[role], rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: ns, Name: sessions.RoleAccount(string(role))})
+	}
+	pl.operations(p, chain, operating, res.Targets, lbl, problem)
 	// The identity writes in its own namespace, and in each env it may deploy to on the hub; spokes get theirs
 	// through the gateway (RemoteTargets).
 	pl.bind(ns, RoleDeployer, RoleDeployer, lbl, sa)

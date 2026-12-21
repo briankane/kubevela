@@ -128,13 +128,14 @@ func ShippedRoles() []rbacv1.ClusterRole {
 	}
 	developer := append(append([]rbacv1.PolicyRule{}, viewer...),
 		r(write, []string{"core.oam.dev"}, "applications", "workflows", "policies"),
+		r([]string{access.VerbOperate}, []string{"core.oam.dev"}, "applications"),
 		r(write, []string{"config.oam.dev"}, velaConfigs...),
 	)
 	operator := append(append([]rbacv1.PolicyRule{}, viewer...),
 		r([]string{access.VerbOperate}, []string{"core.oam.dev"}, "applications"),
 	)
 	admin := append(append([]rbacv1.PolicyRule{}, developer...),
-		r([]string{access.VerbOperate}, []string{"core.oam.dev"}, "applications"),
+		r([]string{access.VerbOperateIrreversible}, []string{"core.oam.dev"}, "applications"),
 		// Admission narrows this to the project's tenant admins (KEP-2.37, Assumed roles).
 		r(write, []string{"access.oam.dev"}, "accessroles"),
 		r(write, []string{"rbac.authorization.k8s.io"}, "rolebindings"),

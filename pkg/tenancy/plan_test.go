@@ -120,6 +120,13 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 		"vela:projects:payments-batch:read":             {"payments-api/vela-project"},
 		"vela:projects:payments-shared:read":            {"payments-api/vela-project"},
 		"vela-deployer":                                 {"payments-api/vela-project"},
+		// Operators and up operate on each target cluster, asked in the project.
+		"vela-operate:operator:dev":      {"acme-sre"},
+		"vela-operate:operator:prod-eu":  {"acme-sre"},
+		"vela-operate:developer:dev":     {"payments-api-devs"},
+		"vela-operate:developer:prod-eu": {"payments-api-devs"},
+		"vela-operate:admin:dev":         {"acme-platform", "payments-leads"},
+		"vela-operate:admin:prod-eu":     {"acme-platform", "payments-leads"},
 	}
 	for name, subjects := range want {
 		if strings.Join(got[name], ",") != strings.Join(subjects, ",") {
@@ -223,5 +230,73 @@ func TestCovers(t *testing.T) {
 	}
 	if Covers([]rbacv1.PolicyRule{{Verbs: []string{"use"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"componentdefinitions"}, ResourceNames: []string{"x"}}}, owner[0]) {
 		t.Error("a named rule does not cover an unnamed one")
+	}
+}
+
+func TestPlanOperations(t *testing.T) {
+	st := kepState()
+	st.Config = roles.Config{DefaultOperations: "vela:operations:module:workflow"}
+	st.Tenants["payments"].Spec.Ceiling = append(st.Tenants["payments"].Spec.Ceiling, "vela:operations:module:postgres", "vela:operations:vela-system.pg-failover")
+	st.Tenants["payments"].Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{
+		v1alpha1.ProjectRoleOperator: {OperationImpact: []v1alpha1.OperationImpact{"safe"}}}
+	api := st.Projects["payments-api"]
+	api.Spec.Operations = []string{"vela:operations:module:postgres", "vela:operations:vela-system.pg-failover", "vela:operations:module:kafka"}
+	api.Spec.OperateClusters = map[v1alpha1.ProjectRole][]string{v1alpha1.ProjectRoleAdmin: {"prod-eu"}, v1alpha1.ProjectRoleOperator: {"prod-us"}}
+	byName := map[string]rbacv1.ClusterRole{}
+	for _, n := range []string{"vela:operations:module:postgres", "vela:operations:module:kafka", "vela:operations:module:workflow"} {
+		byName[n] = rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: n}}
+		for _, i := range roles.Impacts {
+			byName[roles.ImpactRole(n, i)] = rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: roles.ImpactRole(n, i)}}
+		}
+	}
+	delete(byName, roles.ImpactRole("vela:operations:module:workflow", "disruptive"))
+	byName["vela:operations:vela-system.pg-failover"] = rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "vela:operations:vela-system.pg-failover",
+		Labels: map[string]string{roles.LabelImpact: "irreversible"}}, Rules: []rbacv1.PolicyRule{{Verbs: []string{"invoke"}, APIGroups: []string{"core.oam.dev"},
+		Resources: []string{"operationtemplates"}, ResourceNames: []string{"vela-system.pg-failover"}}}}
+	inner := st.Roles
+	st.Roles = func(n string) (rbacv1.ClusterRole, bool) {
+		if r, ok := byName[n]; ok {
+			return r, true
+		}
+		return inner(n)
+	}
+	p := Compute(st)
+	got := bindingsIn(p, "payments-api")
+	check := func(name string, want ...string) {
+		t.Helper()
+		if strings.Join(got[name], ",") != strings.Join(want, ",") {
+			t.Errorf("%s: got %v, want %v", name, got[name], want)
+		}
+	}
+	// The Tenant narrows operator to safe; developer keeps the default; admin has every impact.
+	check("vela-ops:operator:module:postgres:impact:safe", "acme-sre")
+	check("vela-ops:operator:module:postgres:impact:disruptive")
+	check("vela-ops:developer:module:postgres:impact:disruptive", "payments-api-devs")
+	check("vela-ops:developer:module:postgres:impact:irreversible")
+	check("vela-ops:admin:module:postgres:impact:irreversible", "acme-platform", "payments-leads")
+	// One template goes only to roles whose impacts include its own.
+	check("vela-ops:admin:vela-system.pg-failover", "acme-platform", "payments-leads")
+	check("vela-ops:developer:vela-system.pg-failover")
+	// The hub's default reaches every project, outside the ceiling, through roles that exist.
+	check("vela-ops:operator:module:workflow:impact:safe", "acme-sre")
+	check("vela-ops:developer:module:workflow:impact:disruptive")
+	// operateClusters narrows prod-eu to admins; dev keeps every operating role.
+	check("vela-operate:admin:prod-eu", "acme-platform", "payments-leads")
+	check("vela-operate:developer:prod-eu")
+	check("vela-operate:operator:dev", "acme-sre")
+	if _, ok := got["vela-ops:operator:impact:safe"]; ok {
+		t.Error("a plain impact role is never bound for a module grant")
+	}
+	var problems []string
+	for _, pr := range p.Projects["payments-api"].Problems {
+		problems = append(problems, pr.Kind+" "+pr.Name)
+	}
+	if strings.Join(problems, ";") != "Operation vela:operations:module:kafka;OperateCluster prod-us" {
+		t.Errorf("problems %v: kafka is outside the ceiling, prod-us is not a target cluster", problems)
+	}
+	for _, b := range p.RoleBindings {
+		if b.Namespace == "payments-api" && strings.HasPrefix(b.Name, "vela-operate:") && b.RoleRef.Name != roles.ClusterOperateRole(roles.ClusterRole(strings.SplitN(b.Name, ":", 3)[2])) {
+			t.Errorf("%s binds %s", b.Name, b.RoleRef.Name)
+		}
 	}
 }

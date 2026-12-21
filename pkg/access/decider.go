@@ -34,7 +34,9 @@ const (
 	VerbRead    = "read"
 	VerbInvoke  = "invoke"
 	VerbOperate = "operate"
-	VerbAssume  = "assume"
+	// VerbOperateIrreversible is operate for a template with an Irreversible step (KEP-2.15).
+	VerbOperateIrreversible = "operate-irreversible"
+	VerbAssume              = "assume"
 )
 
 // Subject is who is asking: a user name and its groups, as the API server would see them.

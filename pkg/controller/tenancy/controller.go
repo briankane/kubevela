@@ -45,10 +45,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -63,6 +65,8 @@ type Reconciler struct {
 	Exempt []string
 	// Spokes writes env bindings on joined clusters through the gateway.
 	Spokes bool
+	// Config is the access-roles Config, shared with vela-access; parity when nil.
+	Config *velaaccess.ConfigSource
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -108,7 +112,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 			moving = append(moving, name)
 		}
 	}
-	state := tenancy.State{Tenants: st.tenants, Projects: st.projects, Clusters: st.clusters, Roles: st.lookup, Bound: bound}
+	cfg := roles.Parity()
+	if r.Config != nil {
+		cfg = r.Config.Get(ctx)
+	}
+	state := tenancy.State{Tenants: st.tenants, Projects: st.projects, Clusters: st.clusters, Roles: st.lookup, Bound: bound, Config: cfg}
 	if len(moving) > 0 {
 		// Make before break: both tenants' people are bound, then the label moves, then the old ones go.
 		if err := r.apply(ctx, tenancy.Compute(state)); err != nil {
@@ -709,6 +717,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&rbacv1.ClusterRole{}, all).
 		Watches(&v1alpha1.TenantBlueprint{}, all).
 		Watches(&accessv1alpha1.AccessRole{}, all, ours).
+		Watches(&configv1alpha1.Config{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
+			return o.GetName() == roles.ConfigName
+		}))).
 		Watches(&v1beta1.Application{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			_, ok := o.GetLabels()[tenancy.LabelBlueprint]
 			return ok
