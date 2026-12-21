@@ -18,12 +18,14 @@ package tenancy
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 )
 
@@ -64,6 +66,11 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		return obj + ".metadata.?annotations[?'" + key + "'].orValue('')"
 	}
 	field := func(obj, f string) string { return obj + ".spec.?" + f + ".orValue(null)" }
+
+	var aboveUnchanged []string
+	for _, f := range aboveFields {
+		aboveUnchanged = append(aboveUnchanged, field("object", f)+" == "+field("oldObject", f))
+	}
 
 	var fieldsUnchanged []string
 	for _, f := range tenantOwnedFields {
@@ -138,6 +145,15 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + "))",
 					Message: "moving a Tenant needs update on its old and its new parent"},
 			},
+		},
+		{
+			// A Tenant's admins run its people; everything it may reach is decided a level up, so no Tenant widens itself.
+			name:       "vela-tenancy-tenant-fields",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", ops(admissionv1.Update))},
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			validations: []admissionv1.Validation{{
+				Expression: "(" + strings.Join(aboveUnchanged, " && ") + ") || (" + field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
+				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin' : oldObject.spec.parent + \"'s admins\") + ' change what Tenant ' + object.metadata.name + \" may reach; its own admins change its admins, members and blueprints\""}},
 		},
 		{
 			// Choosing a blueprint borrows its home's power, so naming one is a grant (KEP-2.36, Blueprints).
@@ -274,3 +290,17 @@ func SpokePolicies(controllers []string) ([]admissionv1.ValidatingAdmissionPolic
 	}
 	return nil, nil
 }
+
+// aboveFields are a Tenant's spec fields that only the level above changes: every field but its people, its parent,
+// which moving guards, and its blueprints, which need use on each blueprint named.
+var aboveFields = func() []string {
+	var out []string
+	t := reflect.TypeOf(v1alpha1.TenantSpec{})
+	for i := 0; i < t.NumField(); i++ {
+		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
+		if name != "" && name != "admins" && name != "members" && name != "parent" && name != "blueprints" {
+			out = append(out, name)
+		}
+	}
+	return out
+}()

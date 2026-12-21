@@ -271,6 +271,47 @@ func TestTenantController(t *testing.T) {
 		})
 	})
 
+	t.Run("a tenant's admins run its people; what it may reach is the level above's", func(t *testing.T) {
+		tenant := func(name string) *v1alpha1.Tenant {
+			var tn v1alpha1.Tenant
+			if err := e.admin.Get(ctx, client.ObjectKey{Name: name}, &tn); err != nil {
+				t.Fatal(err)
+			}
+			return &tn
+		}
+		lee := e.as("lee", "payments-leads")
+		eventually(t, "payments' admin adds a member", func() error {
+			tn := tenant("payments")
+			tn.Spec.Members = append(tn.Spec.Members, v1alpha1.Member{Subject: group("payments-new"), Role: v1alpha1.ProjectRoleDeveloper})
+			return lee.Update(ctx, tn)
+		})
+		eventually(t, "payments' admin adds an admin", func() error {
+			tn := tenant("payments")
+			tn.Spec.Admins = append(tn.Spec.Admins, group("payments-deputies"))
+			return lee.Update(ctx, tn)
+		})
+		refused(t, "payments' admin widens its own grants", "acme's admins", func() error {
+			tn := tenant("payments")
+			tn.Spec.Grants = append(tn.Spec.Grants, "database")
+			return lee.Update(ctx, tn)
+		})
+		refused(t, "payments' admin loosens its own session rules", "acme's admins", func() error {
+			tn := tenant("payments")
+			tn.Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{v1alpha1.ProjectRoleAdmin: {}}
+			return lee.Update(ctx, tn)
+		})
+		eventually(t, "acme's admin changes payments' grants", func() error {
+			tn := tenant("payments")
+			tn.Spec.Grants = []string{"standard", "database"}
+			return e.as("ada", "acme-platform").Update(ctx, tn)
+		})
+		refused(t, "acme's admin changes acme's own ceiling", "only a hub admin", func() error {
+			tn := tenant("acme")
+			tn.Spec.Ceiling = []string{"privileged"}
+			return e.as("ada", "acme-platform").Update(ctx, tn)
+		})
+	})
+
 	t.Run("the guards", func(t *testing.T) {
 		hub := e.as("hub", "system:masters")
 		refused(t, "hand edit of the namespace label", "labels are the Tenant controller's", func() error {
