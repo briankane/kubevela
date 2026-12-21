@@ -92,10 +92,25 @@ spec:
                 type: array
               members:
                 items:
-                  description: Member gives a subject a project role.
+                  description: Member gives a subject a project role to hold, roles
+                    to assume for a while, or both.
                   properties:
+                    assume:
+                      description: Assume are roles the subject may assume in a session,
+                        within the role's session limits.
+                      items:
+                        description: ProjectRole is a role a member holds in a project.
+                        enum:
+                        - admin
+                        - developer
+                        - operator
+                        - viewer
+                        - author
+                        type: string
+                      type: array
                     role:
-                      description: ProjectRole is a role a member holds in a project.
+                      description: 'Role is held all the time; under standingGrants:
+                        false it is assumed instead.'
                       enum:
                       - admin
                       - developer
@@ -133,9 +148,12 @@ spec:
                       type: object
                       x-kubernetes-map-type: atomic
                   required:
-                  - role
                   - subject
                   type: object
+                  x-kubernetes-validations:
+                  - message: a member holds a role, may assume one, or both
+                    rule: has(self.role) || (has(self.assume) && size(self.assume)
+                      > 0)
                 type: array
               operateClusters:
                 additionalProperties:

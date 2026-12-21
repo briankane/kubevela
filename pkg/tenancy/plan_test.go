@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -487,5 +488,40 @@ func TestSelectorGrantsMatchAsRestrictionsDid(t *testing.T) {
 		if got := SelectorGrants(chain, tc.ns, tc.labels); !slices.Equal(got, tc.want) {
 			t.Errorf("%s %v: %v, want %v", tc.ns, tc.labels, got, tc.want)
 		}
+	}
+}
+
+func TestAMemberHoldsOneRoleAndMayAssumeAnother(t *testing.T) {
+	s := kepState()
+	pay := s.Tenants["payments"]
+	pay.Spec.Members[0].Assume = []v1alpha1.ProjectRole{v1alpha1.ProjectRoleDeveloper}
+	pay.Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{
+		v1alpha1.ProjectRoleDeveloper: {Sessions: &v1alpha1.SessionLimits{MaxDuration: metav1.Duration{Duration: 15 * time.Minute}, RequireReason: true}}}
+	p := Compute(s)
+
+	got := bindingsIn(p, "payments-api")
+	if !slices.Contains(got[ProjectRoleName(v1alpha1.ProjectRoleViewer)], "payments-oncall") {
+		t.Errorf("on-call keeps viewer standing: %v", got)
+	}
+	if slices.Contains(got[ProjectRoleName(v1alpha1.ProjectRoleDeveloper)], "payments-oncall") {
+		t.Errorf("but holds developer only in a session: %v", got[ProjectRoleName(v1alpha1.ProjectRoleDeveloper)])
+	}
+	if !slices.Contains(got[ProjectRoleName(v1alpha1.ProjectRoleDeveloper)], "payments-api-devs") {
+		t.Errorf("the developers keep developer standing: %v", got[ProjectRoleName(v1alpha1.ProjectRoleDeveloper)])
+	}
+	var dev *accessv1alpha1.AccessRole
+	for i, ar := range p.AccessRoles {
+		if ar.Namespace == "payments-api" && ar.Name == "developer" {
+			dev = &p.AccessRoles[i]
+		}
+	}
+	if dev == nil {
+		t.Fatalf("no developer AccessRole in payments-api: %v", p.AccessRoles)
+	}
+	if len(dev.Spec.AssumableBy) != 1 || dev.Spec.AssumableBy[0].Name != "payments-oncall" {
+		t.Errorf("assumable by on-call only: %v", dev.Spec.AssumableBy)
+	}
+	if dev.Spec.MaxDuration.Duration != 15*time.Minute || !dev.Spec.RequireReason {
+		t.Errorf("the role's session limits: %v, reason %v", dev.Spec.MaxDuration, dev.Spec.RequireReason)
 	}
 }

@@ -245,33 +245,38 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	lbl := map[string]string{LabelProject: p.Name}
 	sa := saSubject(p.Name)
 
-	// People: admins of every tenant above, members of every tenant above, and the project's own members. Under
-	// standingGrants: false anywhere in the chain, members (people and groups, not ServiceAccounts) assume their
-	// role for a session instead; tenant admins keep theirs.
+	// People: admins of every tenant above, members of every tenant above, and the project's own members. A member
+	// holds their role and may assume the roles they list. Under standingGrants: false anywhere in the chain, members
+	// (people and groups, not ServiceAccounts) assume their role for a session instead; tenant admins keep theirs.
 	standing := true
 	for _, t := range chain {
 		standing = standing && t.StandingGrantsEnabled()
 	}
 	people := map[v1alpha1.ProjectRole][]rbacv1.Subject{}
 	assumers := map[v1alpha1.ProjectRole][]rbacv1.Subject{}
-	member := func(role v1alpha1.ProjectRole, s rbacv1.Subject) {
-		if standing || s.Kind == rbacv1.ServiceAccountKind {
-			people[role] = append(people[role], s)
-		} else {
-			assumers[role] = append(assumers[role], s)
+	member := func(m v1alpha1.Member) {
+		if m.Role != "" {
+			if standing || m.Subject.Kind == rbacv1.ServiceAccountKind {
+				people[m.Role] = append(people[m.Role], m.Subject)
+			} else {
+				assumers[m.Role] = append(assumers[m.Role], m.Subject)
+			}
+		}
+		for _, role := range m.Assume {
+			assumers[role] = append(assumers[role], m.Subject)
 		}
 	}
 	for _, tn := range bound {
 		for _, t := range pl.chain(tn) {
 			people[v1alpha1.ProjectRoleAdmin] = append(people[v1alpha1.ProjectRoleAdmin], t.Spec.Admins...)
 			for _, m := range t.Spec.Members {
-				member(m.Role, m.Subject)
+				member(m)
 			}
 		}
 	}
 	var projectAdmins []rbacv1.Subject
 	for _, m := range p.Spec.Members {
-		member(m.Role, m.Subject)
+		member(m)
 		if m.Role == v1alpha1.ProjectRoleAdmin {
 			projectAdmins = append(projectAdmins, m.Subject)
 		}
@@ -288,10 +293,11 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	sort.Strings(roleNames)
 	for _, name := range roleNames {
 		role := v1alpha1.ProjectRole(name)
+		limit, reason := sessionLimits(chain, role)
 		pl.p.AccessRoles = append(pl.p.AccessRoles, accessv1alpha1.AccessRole{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: string(role), Labels: managed(lbl)},
-			Spec: accessv1alpha1.AccessRoleSpec{Role: string(role), MaxDuration: metav1.Duration{Duration: time.Hour},
-				AssumableBy: mergeSubjects(nil, assumers[role])}})
+			Spec: accessv1alpha1.AccessRoleSpec{Role: string(role), MaxDuration: metav1.Duration{Duration: limit},
+				RequireReason: reason, AssumableBy: mergeSubjects(nil, assumers[role])}})
 	}
 	// Project admins edit their own Project's description and members through a per-project role.
 	pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{
@@ -664,4 +670,24 @@ func SelectorGrants(chain []*v1alpha1.Tenant, ns string, nsLabels map[string]str
 		}
 	}
 	return out
+}
+
+// sessionLimits are the strictest session limits the chain sets on role: the shortest duration (an hour when none
+// sets one), and a reason if any asks for one.
+func sessionLimits(chain []*v1alpha1.Tenant, role v1alpha1.ProjectRole) (time.Duration, bool) {
+	limit, reason := time.Duration(0), false
+	for _, t := range chain {
+		l := t.Spec.ProjectRoles[role].Sessions
+		if l == nil {
+			continue
+		}
+		if d := l.MaxDuration.Duration; d > 0 && (limit == 0 || d < limit) {
+			limit = d
+		}
+		reason = reason || l.RequireReason
+	}
+	if limit == 0 {
+		limit = time.Hour
+	}
+	return limit, reason
 }

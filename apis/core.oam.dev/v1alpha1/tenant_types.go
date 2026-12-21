@@ -35,10 +35,16 @@ const (
 	ProjectRoleAuthor    ProjectRole = "author"
 )
 
-// Member gives a subject a project role.
+// Member gives a subject a project role to hold, roles to assume for a while, or both.
+// +kubebuilder:validation:XValidation:rule="has(self.role) || (has(self.assume) && size(self.assume) > 0)",message="a member holds a role, may assume one, or both"
 type Member struct {
 	Subject rbacv1.Subject `json:"subject"`
-	Role    ProjectRole    `json:"role"`
+	// Role is held all the time; under standingGrants: false it is assumed instead.
+	// +optional
+	Role ProjectRole `json:"role,omitempty"`
+	// Assume are roles the subject may assume in a session, within the role's session limits.
+	// +optional
+	Assume []ProjectRole `json:"assume,omitempty"`
 }
 
 // TargetSelector names envs on a cluster, or on every cluster a selector matches.
@@ -93,8 +99,21 @@ type BlueprintRef struct {
 	Properties *runtime.RawExtension `json:"properties,omitempty"`
 }
 
+// SessionLimits bound a session assuming a project role.
+type SessionLimits struct {
+	// MaxDuration is the longest a session may last; one hour when unset.
+	// +optional
+	MaxDuration metav1.Duration `json:"maxDuration,omitempty"`
+	// RequireReason refuses a session that gives no reason.
+	// +optional
+	RequireReason bool `json:"requireReason,omitempty"`
+}
+
 // ProjectRoleSettings is what a project role carries beyond its fixed core.
 type ProjectRoleSettings struct {
+	// Sessions limit a session assuming the role.
+	// +optional
+	Sessions *SessionLimits `json:"sessions,omitempty"`
 	// +optional
 	OperationImpact []OperationImpact `json:"operationImpact,omitempty"`
 	// +optional
