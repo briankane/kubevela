@@ -384,8 +384,8 @@ spec:
             - "--spoke-enforcement={{ .Values.tenancy.spokeEnforcement }}"
             - "--max-session-duration={{ .Values.tenancy.maxSessionDuration }}"
             - "--session-minter=system:serviceaccount:{{ .Release.Namespace }}:vela-access-sessions"
-            {{- range .Values.tenancy.platform.members }}
-            - "--platform-member={{ if .group }}group:{{ .group }}{{ else }}user:{{ .user }}{{ end }}"
+            {{- range .Values.tenancy.platform.adminMembers }}
+            - "--platform-admin-member={{ if .group }}group:{{ .group }}{{ else }}user:{{ .user }}{{ end }}"
             {{- end }}
             {{- end }}
             - "--system-definition-namespace={{ include "systemDefinitionNamespace" . }}"

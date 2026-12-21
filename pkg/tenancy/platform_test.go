@@ -27,14 +27,14 @@ import (
 )
 
 func TestTheInstallNamesThePlatformsPeople(t *testing.T) {
-	var m PlatformMembers
+	var m PlatformAdminMembers
 	require.NoError(t, m.Set("group:platform-team"))
 	require.NoError(t, m.Set("user:ann"))
 	require.ErrorContains(t, m.Set("platform-team"), "group:<name> or user:<name>")
 	require.ErrorContains(t, m.Set("group:"), "group:<name> or user:<name>")
 
-	defer func(old PlatformMembers) { Platform = old }(Platform)
-	Platform = m
+	defer func(old PlatformAdminMembers) { PlatformAdmins = old }(PlatformAdmins)
+	PlatformAdmins = m
 	tenant, _ := PlatformObjects()
 	write := []v1alpha1.ProjectRole{v1alpha1.ProjectRoleOperator, v1alpha1.ProjectRoleDeveloper, v1alpha1.ProjectRoleAdmin}
 	require.Equal(t, []v1alpha1.Member{

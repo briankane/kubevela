@@ -50,14 +50,14 @@ func PlatformReachRole() rbacv1.ClusterRole {
 		r(use, []string{"cluster.core.oam.dev"}, "virtualclusters"))
 }
 
-// PlatformMembers are --platform-member: who the install names into the Platform, as group:<name> or user:<name>.
-type PlatformMembers []rbacv1.Subject
+// PlatformAdminMembers are --platform-admin-member: who the install names into the Platform, as group:<name> or user:<name>.
+type PlatformAdminMembers []rbacv1.Subject
 
-// Platform is the hub's --platform-member list, read only when KubeVela first writes the Platform.
-var Platform PlatformMembers
+// PlatformAdmins is the hub's --platform-admin-member list, read only when KubeVela first writes the Platform.
+var PlatformAdmins PlatformAdminMembers
 
 // String implements pflag.Value.
-func (m *PlatformMembers) String() string {
+func (m *PlatformAdminMembers) String() string {
 	out := make([]string, len(*m))
 	for i, s := range *m {
 		out[i] = strings.ToLower(s.Kind) + ":" + s.Name
@@ -66,10 +66,10 @@ func (m *PlatformMembers) String() string {
 }
 
 // Set implements pflag.Value; each use adds one.
-func (m *PlatformMembers) Set(v string) error {
+func (m *PlatformAdminMembers) Set(v string) error {
 	kind, name, _ := strings.Cut(v, ":")
 	if name == "" || (kind != "group" && kind != "user") {
-		return fmt.Errorf("--platform-member is group:<name> or user:<name>, not %q", v)
+		return fmt.Errorf("--platform-admin-member is group:<name> or user:<name>, not %q", v)
 	}
 	k := rbacv1.UserKind
 	if kind == "group" {
@@ -80,11 +80,11 @@ func (m *PlatformMembers) Set(v string) error {
 }
 
 // Type implements pflag.Value.
-func (m *PlatformMembers) Type() string { return "subject" }
+func (m *PlatformAdminMembers) Type() string { return "subject" }
 
 // PlatformObjects are the Platform Tenant and its one Project as KubeVela first writes them. A session in a role
 // that changes anything is short, says why, and waits for another of the Platform's admins. The install's
-// --platform-member subjects read it always and write through a session.
+// --platform-admin-member subjects read it always and write through a session.
 func PlatformObjects() (*v1alpha1.Tenant, *v1alpha1.Project) {
 	guarded := &v1alpha1.SessionLimits{MaxDuration: metav1.Duration{Duration: time.Hour}, RequireReason: true,
 		Approval: &v1alpha1.SessionApproval{Approvers: v1alpha1.SessionApprovers{ProjectAdmins: true}}}
@@ -94,7 +94,7 @@ func PlatformObjects() (*v1alpha1.Tenant, *v1alpha1.Project) {
 		roles[role] = v1alpha1.ProjectRoleSettings{Sessions: guarded.DeepCopy()}
 	}
 	var members []v1alpha1.Member
-	for _, s := range Platform {
+	for _, s := range PlatformAdmins {
 		members = append(members, v1alpha1.Member{Subject: s, Role: v1alpha1.ProjectRoleViewer,
 			Assume: []v1alpha1.ProjectRole{v1alpha1.ProjectRoleOperator, v1alpha1.ProjectRoleDeveloper, v1alpha1.ProjectRoleAdmin}})
 	}

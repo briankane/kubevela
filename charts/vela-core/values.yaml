@@ -669,7 +669,7 @@ kubeClient:
 ## @param tenancy.accessMode Access checks: off, audit (warned and logged) or enforce (refused, and KubeVela acts as the project)
 ## @param tenancy.spokeEnforcement With accessMode enforce: enforce (a spoke whose credential cannot impersonate gets no env bindings) or hub-only
 ## @param tenancy.maxSessionDuration The longest AccessSession on this hub
-## @param tenancy.platform.members Who the Platform Tenant (the system namespace's people) starts with, each `group: <name>` or `user: <name>`: viewer always, operator, developer and admin through a session. Read only when KubeVela first writes the Platform; hub admins change it afterwards. A standing role above viewer, given later, skips the Platform's session rules.
+## @param tenancy.platform.adminMembers Who the Platform Tenant (the system namespace's people) starts with, each `group: <name>` or `user: <name>`: viewer always, operator, developer and admin through a session. Read only when KubeVela first writes the Platform; hub admins change it afterwards. A standing role above viewer, given later, skips the Platform's session rules.
 tenancy:
   enabled: false
   projectMode: enforce-where-defined
@@ -677,7 +677,7 @@ tenancy:
   spokeEnforcement: enforce
   maxSessionDuration: 8h
   platform:
-    members: []
+    adminMembers: []
   # vela-core apiserver, serving vela.oam.dev (KEP-2.38).
   apiserver:
     replicas: 1
