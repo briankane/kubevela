@@ -87,6 +87,16 @@ func as(user string, groups ...string) client.Client {
 	return c
 }
 
+// asThroughGateway is a hub client impersonating a person that reaches other clusters through cluster-gateway.
+func asThroughGateway(user string, groups ...string) client.Client {
+	cfg := rest.CopyConfig(hubConfig)
+	cfg.Impersonate = rest.ImpersonationConfig{UserName: user, Groups: groups}
+	cfg.Wrap(multicluster.NewTransportWrapper())
+	c, err := multicluster.NewClient(cfg, multicluster.ClientOptions{Options: client.Options{Scheme: common.Scheme}})
+	Expect(err).Should(Succeed())
+	return c
+}
+
 // withToken is a hub client authenticating with a bearer token alone.
 func withToken(token string) client.Client {
 	cfg := rest.AnonymousClientConfig(hubConfig)

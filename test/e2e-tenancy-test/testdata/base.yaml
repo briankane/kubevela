@@ -105,7 +105,9 @@ metadata: {name: e2e-web}
 spec:
   tenant: e2e-pay
   attributes: {logIndex: e2e-web}
-  members: [{subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-devs}, role: developer}]
+  members:
+    - {subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-devs}, role: developer}
+    - {subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-watch}, role: viewer}
   grants: [vela:definitions:category:database]
   clusters: [set:e2e-eu]
   envs: [e2e-web]

@@ -49,7 +49,7 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 			continue
 		}
 		cctx := multicluster.ContextWithClusterName(ctx, c.Name)
-		if err := r.syncSpoke(cctx, c.Name, want[c.Name]); err != nil {
+		if err := r.syncSpoke(cctx, c.Name, want[c.Name], plan.EnvBindings[c.Name]); err != nil {
 			problems[c.Name] = err.Error()
 			klog.ErrorS(err, "Tenant controller: bringing a spoke's env bindings in step", "cluster", c.Name)
 		}
@@ -57,7 +57,7 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 	return problems
 }
 
-func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[string][]string) error {
+func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[string][]string, members []rbacv1.RoleBinding) error {
 	if len(envs) > 0 {
 		if tenancy.SpokeEnforcement == tenancy.SpokeEnforce {
 			ok, err := r.canImpersonate(ctx)
@@ -68,8 +68,10 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 				return fmt.Errorf("cluster %s: the hub's credential cannot impersonate there, so the cluster cannot hold a project to its targets (--spoke-enforcement=enforce)", cluster)
 			}
 		}
-		if err := r.ensureRole(ctx, tenancy.DeployerRole()); err != nil {
-			return fmt.Errorf("cluster %s: %w", cluster, err)
+		for _, role := range append([]rbacv1.ClusterRole{tenancy.DeployerRole()}, tenancy.TargetAccessRoles()...) {
+			if err := r.ensureRole(ctx, role); err != nil {
+				return fmt.Errorf("cluster %s: %w", cluster, err)
+			}
 		}
 		// What a blueprint stamps on the spoke is guarded there, past the hub's own admission.
 		review := &authnv1.SelfSubjectReview{}
@@ -98,6 +100,17 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 			if err := r.ensureBinding(ctx, &want); err != nil {
 				return fmt.Errorf("cluster %s: %s/%s: %w", cluster, env, want.Name, err)
 			}
+		}
+	}
+	// Members reach their envs as themselves through the gateway, to read and debug what runs there.
+	for i := range members {
+		b := members[i].DeepCopy()
+		if _, ok := envs[b.Namespace]; !ok {
+			continue
+		}
+		keep[b.Namespace+"/"+b.Name] = true
+		if err := r.ensureBinding(ctx, b); err != nil {
+			return fmt.Errorf("cluster %s: %s/%s: %w", cluster, b.Namespace, b.Name, err)
 		}
 	}
 	var have rbacv1.RoleBindingList

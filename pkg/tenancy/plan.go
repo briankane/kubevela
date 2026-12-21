@@ -56,6 +56,8 @@ type Plan struct {
 	Tenants             map[string]*TenantResult
 	// AccessRoles are the roles members assume under standingGrants: false, one per member role per project.
 	AccessRoles []accessv1alpha1.AccessRole
+	// EnvBindings are members' bindings in each spoke's envs, by cluster, beside the project's deployer binding.
+	EnvBindings map[string][]rbacv1.RoleBinding
 }
 
 // ProjectResult is a project's status as the plan resolves it.
@@ -77,12 +79,13 @@ type planner struct {
 	p   Plan
 	crb map[string]*rbacv1.ClusterRoleBinding
 	rb  map[string]*rbacv1.RoleBinding
+	env map[string]map[string]*rbacv1.RoleBinding
 }
 
 // Compute works out the plan for s.
 func Compute(s State) Plan {
-	pl := &planner{s: s, crb: map[string]*rbacv1.ClusterRoleBinding{}, rb: map[string]*rbacv1.RoleBinding{},
-		p: Plan{Projects: map[string]*ProjectResult{}, Tenants: map[string]*TenantResult{}}}
+	pl := &planner{s: s, crb: map[string]*rbacv1.ClusterRoleBinding{}, rb: map[string]*rbacv1.RoleBinding{}, env: map[string]map[string]*rbacv1.RoleBinding{},
+		p: Plan{EnvBindings: map[string][]rbacv1.RoleBinding{}, Projects: map[string]*ProjectResult{}, Tenants: map[string]*TenantResult{}}}
 	for _, name := range sortedKeys(s.Tenants) {
 		pl.p.Tenants[name] = &TenantResult{}
 	}
@@ -106,6 +109,11 @@ func Compute(s State) Plan {
 	}
 	for _, k := range sortedKeys(pl.rb) {
 		pl.p.RoleBindings = append(pl.p.RoleBindings, *pl.rb[k])
+	}
+	for _, c := range sortedKeys(pl.env) {
+		for _, k := range sortedKeys(pl.env[c]) {
+			pl.p.EnvBindings[c] = append(pl.p.EnvBindings[c], *pl.env[c][k])
+		}
 	}
 	return pl.p
 }
@@ -366,6 +374,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		operating[role] = append(operating[role], rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: ns, Name: sessions.RoleAccount(string(role))})
 	}
 	pl.operations(p, chain, operating, res.Targets, lbl, problem)
+	pl.targetAccess(p, chain, operating, res.Targets)
 	// The identity writes in its own namespace, and in each env it may deploy to on the hub; spokes get theirs
 	// through the gateway (RemoteTargets).
 	pl.bind(ns, RoleDeployer, RoleDeployer, lbl, sa)

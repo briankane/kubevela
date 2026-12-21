@@ -159,7 +159,8 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 	if s := crb["vela:tenant:payments:admin"]; len(s) != 1 || s[0].Name != "payments-leads" {
 		t.Errorf("tenant admin binding %v", s)
 	}
-	if s := crb["vela:clusters:prod-eu:proxy"]; len(s) != 1 || s[0].Namespace != "payments-api" {
+	// The project dispatches through the proxy; its members reach their envs through it too (TestPlanTargetAccess).
+	if s := crb["vela:clusters:prod-eu:proxy"]; len(s) != 6 || s[5].Name != "vela-project" || s[5].Namespace != "payments-api" {
 		t.Errorf("proxy binding for prod-eu %v", s)
 	}
 	remote := p.RemoteTargets()
@@ -319,4 +320,74 @@ func TestPlanOperations(t *testing.T) {
 			t.Errorf("%s binds %s", b.Name, b.RoleRef.Name)
 		}
 	}
+}
+
+func TestPlanTargetAccess(t *testing.T) {
+	envBindings := func(p Plan, cluster, ns string) map[string][]string {
+		out := map[string][]string{}
+		for _, b := range p.EnvBindings[cluster] {
+			if b.Namespace != ns {
+				continue
+			}
+			for _, s := range b.Subjects {
+				out[b.Name+" "+b.RoleRef.Name] = append(out[b.Name+" "+b.RoleRef.Name], s.Name)
+			}
+		}
+		return out
+	}
+	s := kepState()
+	p := Compute(s)
+	got := envBindings(p, "prod-eu", "payments-api")
+	want := map[string]string{
+		TargetAccessBinding("payments-api", "viewer", "logs") + " " + RoleTargetLogs:                   "payments-oncall",
+		TargetAccessBinding("payments-api", "operator", "logs") + " " + RoleTargetLogs:                 "acme-sre",
+		TargetAccessBinding("payments-api", "developer", "logs") + " " + RoleTargetLogs:                "payments-api-devs",
+		TargetAccessBinding("payments-api", "developer", "port-forward") + " " + RoleTargetPortForward: "payments-api-devs",
+		TargetAccessBinding("payments-api", "developer", "exec") + " " + RoleTargetExec:                "payments-api-devs",
+		TargetAccessBinding("payments-api", "admin", "exec") + " " + RoleTargetExec:                    "acme-platform,payments-leads",
+	}
+	for k, w := range want {
+		if strings.Join(got[k], ",") != w {
+			t.Errorf("%s: got %v, want %s", k, got[k], w)
+		}
+	}
+	if _, ok := got[TargetAccessBinding("payments-api", "operator", "exec")+" "+RoleTargetExec]; ok {
+		t.Error("operator has no exec by default")
+	}
+	if len(envBindings(p, "dev", "payments-api-dev")) == 0 {
+		t.Error("the pin's env gets the members' access too")
+	}
+	proxy := map[string]bool{}
+	for _, b := range p.ClusterRoleBindings {
+		if b.Name == ProxyRole("prod-eu") {
+			for _, s := range b.Subjects {
+				proxy[s.Name] = true
+			}
+		}
+	}
+	for _, who := range []string{"vela-project", "payments-api-devs", "payments-oncall", "acme-sre"} {
+		if !proxy[who] {
+			t.Errorf("%s reaches prod-eu through the gateway: %v", who, proxy)
+		}
+	}
+
+	t.Run("a tenant gives on-call a shell", func(t *testing.T) {
+		s := kepState()
+		s.Tenants["payments"].Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{
+			v1alpha1.ProjectRoleOperator: {TargetAccess: []v1alpha1.TargetAccess{"logs", "exec"}}}
+		got := envBindings(Compute(s), "prod-eu", "payments-api")
+		if strings.Join(got[TargetAccessBinding("payments-api", "operator", "exec")+" "+RoleTargetExec], ",") != "acme-sre" {
+			t.Errorf("operator exec: %v", got)
+		}
+	})
+
+	t.Run("under standingGrants false the role's account holds it", func(t *testing.T) {
+		s := kepState()
+		off := false
+		s.Tenants["payments"].Spec.StandingGrants = &off
+		got := envBindings(Compute(s), "prod-eu", "payments-api")
+		if strings.Join(got[TargetAccessBinding("payments-api", "developer", "exec")+" "+RoleTargetExec], ",") != "vela-role-developer" {
+			t.Errorf("developer exec under sessions: %v", got)
+		}
+	})
 }

@@ -162,5 +162,6 @@ func ShippedRoles() []rbacv1.ClusterRole {
 	for _, k := range AllLocalDefinitionKinds {
 		out = append(out, shipped(RoleAuthorPrefix+string(k), r(write, []string{"core.oam.dev"}, definitionResources[k])))
 	}
+	out = append(out, TargetAccessRoles()...)
 	return out
 }

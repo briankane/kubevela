@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	authnv1 "k8s.io/api/authentication/v1"
+	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -38,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/references/cli"
 )
 
@@ -140,8 +142,8 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 				verb, group, resource, name string
 				want                        bool
 			}{
-				{access.VerbUse, defs, "componentdefinitions", "vela-system.webservice", true},  // tenant grant
-				{access.VerbUse, defs, "componentdefinitions", "vela-system.e2e-db", true},      // project grant
+				{access.VerbUse, defs, "componentdefinitions", "vela-system.webservice", true},   // tenant grant
+				{access.VerbUse, defs, "componentdefinitions", "vela-system.e2e-db", true},       // project grant
 				{access.VerbUse, defs, "componentdefinitions", "vela-system.k8s-objects", false}, // privileged
 				{access.VerbUse, clusters, "virtualclusters", spokeName, true},                   // set
 				{access.VerbUse, clusters, "virtualclusters", "local", false},                    // only through its pin
@@ -202,6 +204,31 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			}
 		}
 		Expect(toProject).Should(BeTrue(), "the spoke binds the hub's project ServiceAccount")
+	})
+
+	It("lets members read and debug their targets as themselves, and nowhere else", func() {
+		onSpoke := multicluster.ContextWithClusterName(ctx, spokeName)
+		may := func(c client.Client, namespace, verb, resource, sub string) bool {
+			r := &authzv1.SelfSubjectAccessReview{Spec: authzv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authzv1.ResourceAttributes{
+				Namespace: namespace, Verb: verb, Resource: resource, Subresource: sub}}}
+			Expect(c.Create(onSpoke, r)).Should(Succeed())
+			return r.Status.Allowed
+		}
+		dev := asThroughGateway("e2e-dev", "e2e-devs", "system:authenticated")
+		viewer := asThroughGateway("e2e-viewer", "e2e-watch", "system:authenticated")
+		Eventually(func(g Gomega) {
+			g.Expect(may(dev, "e2e-web", "create", "pods", "exec")).Should(BeTrue(), "developer exec")
+			g.Expect(may(viewer, "e2e-web", "get", "pods", "log")).Should(BeTrue(), "viewer logs")
+		}, time.Minute).Should(Succeed())
+		Expect(may(viewer, "e2e-web", "create", "pods", "exec")).Should(BeFalse(), "viewer exec")
+		Expect(may(dev, "e2e-web", "get", "secrets", "")).Should(BeFalse(), "secrets")
+		Expect(may(dev, "e2e-web", "update", "configmaps", "")).Should(BeFalse(), "writes")
+		Expect(may(dev, "kube-system", "get", "pods", "log")).Should(BeFalse(), "another namespace")
+		Expect(may(viewer, "e2e-batch", "get", "pods", "log")).Should(BeFalse(), "another project's env")
+		stranger := asThroughGateway("e2e-stranger", "system:authenticated")
+		err := stranger.Create(onSpoke, &authzv1.SelfSubjectAccessReview{Spec: authzv1.SelfSubjectAccessReviewSpec{
+			ResourceAttributes: &authzv1.ResourceAttributes{Namespace: "e2e-web", Verb: "get", Resource: "pods"}}})
+		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "the hub refuses the proxy to a stranger: %v", err)
 	})
 
 	It("deploys to its pinned env on the hub", func() {
