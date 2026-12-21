@@ -55,6 +55,12 @@ type ProjectSpec struct {
 	// SharingRules share this project's objects with projects in other Tenants, inside a connection.
 	// +optional
 	SharingRules []SharingRule `json:"sharingRules,omitempty"`
+	// ClusterScopedRules take up Tenant-wide rules of the Platform's cluster-scoped-access Config, by name.
+	// +optional
+	ClusterScopedRules []string `json:"clusterScopedRules,omitempty"`
+	// PlatformNamespaceRules take up Tenant-wide rules of the Platform's platform-namespace-access Config, by name.
+	// +optional
+	PlatformNamespaceRules []string `json:"platformNamespaceRules,omitempty"`
 	// +optional
 	Operations []string `json:"operations,omitempty"`
 	// OperateClusters narrows cluster operate to the roles listed for each cluster.

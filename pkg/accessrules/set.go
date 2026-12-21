@@ -17,6 +17,9 @@ limitations under the License.
 package accessrules
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -104,6 +107,29 @@ type clusterRule struct {
 	namespaces        selector
 	write, read, refs kinds
 	expires           time.Time
+	// tenant is set when the rule selects Tenants' projects; names then holds each write entry's names.
+	tenant *tenantSelector
+	names  []writeNames
+	prefix bool
+}
+
+type writeNames struct {
+	kinds kinds
+	names []string
+}
+
+type platformRule struct {
+	src                          Source
+	sel                          tenantSelector
+	namespaces                   []string
+	configs, configMaps, secrets bool
+	kinds                        []verbKinds
+	expires                      time.Time
+}
+
+type verbKinds struct {
+	kinds kinds
+	verbs []string
 }
 
 type configShare struct {
@@ -122,6 +148,7 @@ type Part struct {
 	namespaceRules []namespaceRule
 	configRules    []configRule
 	clusterRules   []clusterRule
+	platformRules  []platformRule
 	sharing        *sharing
 	namespace      string
 	limits         []limit
@@ -149,6 +176,8 @@ func Parse(namespace, name, template string, raw []byte) (*Part, error) {
 		err = p.parseClusterScopedAccess(raw, src)
 	case TemplateNamespaceSharing:
 		err = p.parseNamespaceSharing(raw, src)
+	case TemplatePlatformNamespaceAccess:
+		err = p.parsePlatformNamespaceAccess(raw, src)
 	default:
 		err = errors.Errorf("%s is not an access-rule template", template)
 	}
@@ -222,12 +251,52 @@ func (p *Part) parseClusterScopedAccess(raw []byte, src Source) error {
 	seen := map[string]bool{}
 	for i, r := range props.Rules {
 		field := fieldAt("rules", i)
-		c, err := compileCommon(r.Common, field, seen, src)
-		if err != nil {
-			return err
+		var cr clusterRule
+		if r.selectsTenants() {
+			sel, err := compileTenantSelection(r.TenantSelection, field)
+			if err != nil {
+				return err
+			}
+			if len(r.Namespaces.Names) > 0 || len(r.Namespaces.MatchLabels) > 0 {
+				return errors.Errorf("%s: select namespaces, or tenants and projects, not both", field)
+			}
+			if err := checkRuleName(r.Name, field, seen); err != nil {
+				return err
+			}
+			exp, err := parseExpiry(r.Expires, field+".expires")
+			if err != nil {
+				return err
+			}
+			s := src
+			s.Rule, s.Report = r.Name, r.Report
+			cr = clusterRule{src: s, expires: exp, tenant: &sel, prefix: r.EnforceTenantPrefix}
+			for j, w := range r.Write {
+				wf := fmt.Sprintf("%s.write[%d]", field, j)
+				if len(w.Names) == 0 {
+					return errors.Errorf("%s: a rule selecting tenants or projects names the objects it writes; write [\"*\"] for every name", wf)
+				}
+				k, err := compileKinds([]string{w.Kind}, wf+".kind", false)
+				if err != nil {
+					return err
+				}
+				cr.names = append(cr.names, writeNames{kinds: k, names: w.Names})
+			}
+		} else {
+			if r.EnforceTenantPrefix {
+				return errors.Errorf("%s: enforceTenantPrefix applies to rules selecting tenants or projects", field)
+			}
+			c, err := compileCommon(r.Common, field, seen, src)
+			if err != nil {
+				return err
+			}
+			cr = clusterRule{src: c.src, namespaces: c.namespaces, expires: c.expires}
 		}
-		cr := clusterRule{src: c.src, namespaces: c.namespaces, expires: c.expires}
-		if cr.write, err = compileKinds(r.Write, field+".write", false); err != nil {
+		var err error
+		var write []string
+		for _, w := range r.Write {
+			write = append(write, w.Kind)
+		}
+		if cr.write, err = compileKinds(write, field+".write", false); err != nil {
 			return err
 		}
 		if cr.read, err = compileKinds(r.Read, field+".read", false); err != nil {
@@ -299,6 +368,7 @@ type Set struct {
 	namespaceRules []namespaceRule
 	configRules    []configRule
 	clusterRules   []clusterRule
+	platformRules  []platformRule
 	sharing        map[string][]*sharing
 	limit          limit
 	configLimit    limit
@@ -317,6 +387,7 @@ func NewSet(parts ...*Part) *Set {
 		s.namespaceRules = append(s.namespaceRules, p.namespaceRules...)
 		s.configRules = append(s.configRules, p.configRules...)
 		s.clusterRules = append(s.clusterRules, p.clusterRules...)
+		s.platformRules = append(s.platformRules, p.platformRules...)
 		if p.sharing != nil {
 			s.sharing[p.namespace] = append(s.sharing[p.namespace], p.sharing)
 		}
@@ -422,6 +493,9 @@ func (s *Set) CrossNamespace(now time.Time, access renderscope.Access, consumer,
 			return &r.src
 		}
 	}
+	if src := s.platform(now, consumer, target, func(r *platformRule) bool { return r.allows(access, gk) }); src != nil {
+		return src
+	}
 	if !s.limit.allows(consumer) {
 		return nil
 	}
@@ -432,6 +506,45 @@ func (s *Set) CrossNamespace(now time.Time, access renderscope.Access, consumer,
 	}
 	return nil
 }
+
+// platform returns the first live platform-namespace-access rule taking
+// consumer into target for which ok holds. A project's or Tenant's namespace
+// is never a platform namespace, whatever a rule names.
+func (s *Set) platform(now time.Time, consumer, target Namespace, ok func(*platformRule) bool) *Source {
+	if target.Annotations[AnnotationProjectRef] != "" || target.Labels[labelTenant] != "" || strings.HasPrefix(target.Name, tenantNamespacePrefix) {
+		return nil
+	}
+	for i := range s.platformRules {
+		r := &s.platformRules[i]
+		if live(r.expires, now) && slices.Contains(r.namespaces, target.Name) && r.sel.matches(consumer, r.src.Rule, AnnotationPlatformNamespaceRules) && ok(r) {
+			return &r.src
+		}
+	}
+	return nil
+}
+
+// allows reports whether the rule opens gk for access: the ConfigMap switch
+// for reads, or a kind listed with a verb of the access.
+func (r *platformRule) allows(access renderscope.Access, gk schema.GroupKind) bool {
+	if gk == (schema.GroupKind{Kind: "ConfigMap"}) && access == renderscope.Read && r.configMaps {
+		return true
+	}
+	verbs := writeVerbs
+	if access == renderscope.Read {
+		verbs = readVerbs
+	}
+	for _, k := range r.kinds {
+		if k.kinds.has(gk) && slices.ContainsFunc(k.verbs, func(v string) bool { return slices.Contains(verbs, v) }) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	readVerbs  = []string{"get", "list", "watch"}
+	writeVerbs = []string{"create", "update", "patch"}
+)
 
 // ClusterScoped returns the rule that lets an Application in app read or
 // write cluster-scoped objects of gk, or nil.
@@ -445,11 +558,48 @@ func (s *Set) ClusterScoped(now time.Time, access renderscope.Access, app Namesp
 		if access == renderscope.Write {
 			k = r.write
 		}
-		if live(r.expires, now) && r.namespaces.matches(app) && k.has(gk) {
+		if live(r.expires, now) && r.applies(app) && k.has(gk) {
 			return &r.src
 		}
 	}
 	return nil
+}
+
+// ClusterScopedObject returns the rule that lets an Application in app write
+// the cluster-scoped object gk/name on cluster, or nil. A rule selecting
+// namespaces covers every name and cluster.
+func (s *Set) ClusterScopedObject(now time.Time, app Namespace, cluster string, gk schema.GroupKind, name string) *Source {
+	if s == nil {
+		return nil
+	}
+	for i := range s.clusterRules {
+		r := &s.clusterRules[i]
+		if !live(r.expires, now) || !r.applies(app) {
+			continue
+		}
+		if r.tenant == nil {
+			if r.write.has(gk) {
+				return &r.src
+			}
+			continue
+		}
+		if !r.tenant.onCluster(cluster) || (r.prefix && !strings.HasPrefix(name, ownTenant(app)+"-")) {
+			continue
+		}
+		for _, w := range r.names {
+			if w.kinds.has(gk) && matchesAny(w.names, name) {
+				return &r.src
+			}
+		}
+	}
+	return nil
+}
+
+func (r *clusterRule) applies(app Namespace) bool {
+	if r.tenant != nil {
+		return r.tenant.matches(app, r.src.Rule, AnnotationClusterScopedRules)
+	}
+	return r.namespaces.matches(app)
 }
 
 // ClusterScopedGained returns a live rule that gives Applications in target
@@ -540,6 +690,9 @@ func (s *Set) ConfigRead(now time.Time, consumer, target Namespace, template, na
 			return &r.src
 		}
 	}
+	if src := s.platform(now, consumer, target, func(r *platformRule) bool { return r.configs }); src != nil {
+		return src
+	}
 	if !s.configLimit.allows(consumer) {
 		return nil
 	}
@@ -570,6 +723,11 @@ func (s *Set) Expired(now time.Time) []Source {
 		}
 	}
 	for _, r := range s.clusterRules {
+		if !live(r.expires, now) {
+			out = append(out, r.src)
+		}
+	}
+	for _, r := range s.platformRules {
 		if !live(r.expires, now) {
 			out = append(out, r.src)
 		}

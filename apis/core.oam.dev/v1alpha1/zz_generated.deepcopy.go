@@ -948,6 +948,16 @@ func (in *ProjectSpec) DeepCopyInto(out *ProjectSpec) {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.ClusterScopedRules != nil {
+		in, out := &in.ClusterScopedRules, &out.ClusterScopedRules
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
+	if in.PlatformNamespaceRules != nil {
+		in, out := &in.PlatformNamespaceRules, &out.PlatformNamespaceRules
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.Operations != nil {
 		in, out := &in.Operations, &out.Operations
 		*out = make([]string, len(*in))

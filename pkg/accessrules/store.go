@@ -302,6 +302,14 @@ func (s *Store) ClusterScoped(ctx context.Context, access renderscope.Access, ap
 	return src != nil
 }
 
+// ClusterScopedObject reports whether a rule lets an Application in app write
+// the cluster-scoped object gk/name on cluster.
+func (s *Store) ClusterScopedObject(ctx context.Context, app renderscope.Namespace, cluster string, gk schema.GroupKind, name string) bool {
+	src := s.Rules(ctx).ClusterScopedObject(s.clock(), app, cluster, gk, name)
+	s.used(ctx, src, string(renderscope.Write), "cluster-scoped "+describeGK(gk)+" "+name+" for "+app.Name)
+	return src != nil
+}
+
 // RefObjects reports whether a rule lets a ref-objects component of an
 // Application in app refer to cluster-scoped objects of gk.
 func (s *Store) RefObjects(ctx context.Context, app renderscope.Namespace, gk schema.GroupKind) bool {

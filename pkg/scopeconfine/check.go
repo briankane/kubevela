@@ -279,7 +279,7 @@ func (c *Checker) checkOne(ctx context.Context, owner string, m *unstructured.Un
 	if !known {
 		reason = "its kind is unknown on the cluster, so it is treated as cluster-scoped"
 	}
-	err := c.granted(ctx, owner, gk)
+	err := c.granted(ctx, owner, cluster, gk, m.GetName())
 	if err == nil {
 		return nil
 	}
@@ -454,15 +454,15 @@ func (c *Checker) noGrantGained(ctx context.Context, owner string, app *unstruct
 }
 
 // granted returns nil when owner's Namespace lists gk, or an access rule
-// allows it for owner.
-func (c *Checker) granted(ctx context.Context, owner string, gk schema.GroupKind) error {
+// allows owner to write gk/name on cluster.
+func (c *Checker) granted(ctx context.Context, owner, cluster string, gk schema.GroupKind, name string) error {
 	e := c.lookup(ctx, owner)
 	if e.err == nil {
 		if _, ok := e.kinds[renderscope.GroupKindKey(gk.Group, gk.Kind)]; ok {
 			return nil
 		}
 	}
-	if c.Rules != nil && e.found && c.Rules.ClusterScoped(ctx, renderscope.Write, e.ns, gk) {
+	if c.Rules != nil && e.found && c.Rules.ClusterScopedObject(ctx, e.ns, cluster, gk, name) {
 		return nil
 	}
 	if e.err != nil {

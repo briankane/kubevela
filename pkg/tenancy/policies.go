@@ -21,18 +21,18 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/oam-dev/kubevela/pkg/access/roles"
-
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 )
 
 // tenantOwnedFields are the Project fields only its tenant admins may change (KEP-2.36, Who writes which fields).
-var tenantOwnedFields = []string{"attributes", "localDefinitions", "clusters", "envs", "targets", "grants", "reads", "uses", "sharingRules", "operations", "operateClusters"}
+var tenantOwnedFields = []string{"attributes", "localDefinitions", "clusters", "envs", "targets", "grants", "reads", "uses", "sharingRules", "clusterScopedRules", "platformNamespaceRules", "operations", "operateClusters"}
 
 // SystemControllers are the Kubernetes controllers that write what the guards protect: role aggregation, and
 // namespace and garbage collection deleting a namespace's bindings with it.
@@ -104,9 +104,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			name:  "vela-tenancy-namespace-label",
 			rules: []admissionv1.NamedRuleWithOperations{rule("", "namespaces", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "label-changed",
-				Expression: changed(LabelTenant) + " || " + changed(LabelRetired)}},
+				Expression: changed(LabelTenant) + " || " + changed(LabelRetired) + " || " + strings.Join(annotationsChanged(namespaceAnnotationKeys), " || ")}},
 			validations: []admissionv1.Validation{{Expression: isController,
-				Message: "the " + LabelTenant + " and " + LabelRetired + " labels are the Tenant controller's: change the Project instead"}},
+				Message: "the " + LabelTenant + " and " + LabelRetired + " labels are the Tenant controller's, and so are the namespace's tenant.oam.dev annotations: change the Project instead"}},
 		},
 		{
 			name: "vela-tenancy-managed-rbac",
@@ -348,3 +348,16 @@ var aboveFields = func() []string {
 	}
 	return out
 }()
+
+var namespaceAnnotationKeys = []string{accessrules.AnnotationProjectRef, accessrules.AnnotationTenantChain,
+	accessrules.AnnotationClusterScopedRules, accessrules.AnnotationPlatformNamespaceRules}
+
+// annotationsChanged is a CEL test per key, true when a write changes that annotation.
+func annotationsChanged(keys []string) []string {
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		get := func(o string) string { return o + ".?metadata.annotations[" + "'" + k + "'" + "].orValue('')" }
+		out[i] = "(oldObject == null ? " + get("object") + " != '' : " + get("object") + " != " + get("oldObject") + ")"
+	}
+	return out
+}

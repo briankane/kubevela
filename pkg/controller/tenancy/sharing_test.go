@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -28,6 +29,7 @@ import (
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -104,4 +106,68 @@ func statusText(p v1alpha1.Project) string {
 		out = append(out, c.Message)
 	}
 	return strings.Join(out, " | ")
+}
+
+func TestPlatformRulesReachTheProjectsThatTakeThem(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	e.create(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
+			ClusterScopedRules: []string{"payments-crossplane"}, PlatformNamespaceRules: []string{"payments-monitoring"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "batch"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "monitoring"}},
+		&configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "platform-namespaces"},
+			Spec: configv1alpha1.ConfigSpec{TemplateRef: &configv1alpha1.ConfigTemplateReference{Name: "platform-namespace-access"},
+				Properties: &runtime.RawExtension{Raw: []byte(`{"rules":[{"name":"payments-monitoring","tenants":["acme"],"namespaces":["monitoring"],"configMaps":true}]}`)}}},
+	)
+	e.reconcile()
+
+	t.Run("the project namespace says who it is and what it took", func(t *testing.T) {
+		a := e.namespace("payments-api").Annotations
+		if a[accessrules.AnnotationProjectRef] != "payments/api" || a[accessrules.AnnotationTenantChain] != "payments,acme" ||
+			a[accessrules.AnnotationClusterScopedRules] != "payments-crossplane" || a[accessrules.AnnotationPlatformNamespaceRules] != "payments-monitoring" {
+			t.Errorf("annotations %v", a)
+		}
+		if _, ok := e.namespace("payments-batch").Annotations[accessrules.AnnotationClusterScopedRules]; ok {
+			t.Error("batch took nothing")
+		}
+	})
+
+	t.Run("the hub holds the platform rule as RBAC", func(t *testing.T) {
+		if got := e.bindings("monitoring")[tenancy.PlatformRole("payments-api")]; got != "vela-project" {
+			t.Errorf("bound to %q", got)
+		}
+		if _, ok := e.bindings("monitoring")[tenancy.PlatformRole("payments-batch")]; ok {
+			t.Error("batch did not take it up")
+		}
+	})
+
+	t.Run("nobody else writes those annotations", func(t *testing.T) {
+		refused(t, "a hub admin widens a project's rules", "tenant.oam.dev annotations", func() error {
+			ns := e.namespace("payments-batch")
+			if ns.Annotations == nil {
+				ns.Annotations = map[string]string{}
+			}
+			ns.Annotations[accessrules.AnnotationClusterScopedRules] = "payments-crossplane"
+			return e.as("hub", "system:masters").Update(ctx, ns)
+		})
+	})
+
+	t.Run("taking the rule up again from the Project", func(t *testing.T) {
+		var p v1alpha1.Project
+		_ = e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-payments", Name: "api"}, &p)
+		p.Spec.PlatformNamespaceRules = nil
+		if err := e.admin.Update(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+		e.reconcile()
+		if _, ok := e.bindings("monitoring")[tenancy.PlatformRole("payments-api")]; ok {
+			t.Error("still bound")
+		}
+		if _, ok := e.namespace("payments-api").Annotations[accessrules.AnnotationPlatformNamespaceRules]; ok {
+			t.Error("still annotated")
+		}
+	})
 }

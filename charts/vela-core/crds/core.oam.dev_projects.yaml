@@ -60,6 +60,12 @@ spec:
                 description: Attributes become context.project.attributes.
                 maxProperties: 32
                 type: object
+              clusterScopedRules:
+                description: ClusterScopedRules take up Tenant-wide rules of the Platform's
+                  cluster-scoped-access Config, by name.
+                items:
+                  type: string
+                type: array
               clusters:
                 description: 'Clusters granted: a cluster name, or set:<name> for
                   a named set.'
@@ -168,6 +174,12 @@ spec:
                   listed for each cluster.
                 type: object
               operations:
+                items:
+                  type: string
+                type: array
+              platformNamespaceRules:
+                description: PlatformNamespaceRules take up Tenant-wide rules of the
+                  Platform's platform-namespace-access Config, by name.
                 items:
                   type: string
                 type: array

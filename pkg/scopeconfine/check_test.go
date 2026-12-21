@@ -529,3 +529,18 @@ func TestANamespaceWriteKeepsTheGrantsItDoesNotRender(t *testing.T) {
 	require.Equal(t, "ConfigMap.v1", write.GetAnnotations()[renderscope.AnnotationWritableExcept])
 	require.Equal(t, "x", write.GetAnnotations()["note"])
 }
+
+func TestTenantClusterScopedRulesNameTheirObjects(t *testing.T) {
+	withModes(t, legacy.Off, legacy.Off)
+	c := checker(t, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Annotations: map[string]string{
+		accessrules.AnnotationProjectRef: "payments/api", accessrules.AnnotationTenantChain: "payments,acme",
+		accessrules.AnnotationClusterScopedRules: "roles"}}})
+	c.Rules = rulesFrom(t, clusterScopedRule(`{"rules":[{"name":"roles","tenants":["acme"],"enforceTenantPrefix":true,
+		"write":[{"kind":"ClusterRole.v1.rbac.authorization.k8s.io","names":["*-reader"]}]}]}`))
+	role := func(name string) *unstructured.Unstructured {
+		return obj("rbac.authorization.k8s.io/v1", "ClusterRole", "", name)
+	}
+	require.NoError(t, check(c, "payments-api", role("payments-orders-reader")))
+	require.ErrorContains(t, check(c, "payments-api", role("payments-admin")), "cluster-scoped-access rule", "a name the rule does not list")
+	require.Error(t, check(c, "payments-api", role("orders-reader")), "a name without the Tenant prefix")
+}

@@ -53,6 +53,21 @@ const (
 	TemplateNamespaceAccess     = "namespace-access"
 	TemplateClusterScopedAccess = "cluster-scoped-access"
 	TemplateNamespaceSharing    = "namespace-sharing"
+	// TemplatePlatformNamespaceAccess lets Tenants' projects reach namespaces no project owns.
+	TemplatePlatformNamespaceAccess = "platform-namespace-access"
+)
+
+// The annotations the Tenant controller keeps on each project's hub namespace, which rules selecting Tenants and
+// projects match. Namespaces are cluster-scoped, so only the controller and cluster admins write them.
+const (
+	// AnnotationProjectRef is the project as <tenant>/<project>.
+	AnnotationProjectRef = "tenant.oam.dev/ref"
+	// AnnotationTenantChain is the project's Tenant and those above it, nearest first, comma separated.
+	AnnotationTenantChain = "tenant.oam.dev/chain"
+	// AnnotationClusterScopedRules are the Tenant-wide cluster-scoped-access rules the project took up.
+	AnnotationClusterScopedRules = "tenant.oam.dev/cluster-scoped-rules"
+	// AnnotationPlatformNamespaceRules are the Tenant-wide platform-namespace-access rules the project took up.
+	AnnotationPlatformNamespaceRules = "tenant.oam.dev/platform-namespace-rules"
 )
 
 // AnnotationIsolated set to "true" on a Namespace stops every grant into it:
@@ -66,7 +81,7 @@ const AnnotationIsolated = "app.oam.dev/isolated"
 // IsTemplate reports whether name is one of the access-rule templates.
 func IsTemplate(name string) bool {
 	switch name {
-	case TemplateNamespaceAccess, TemplateClusterScopedAccess, TemplateNamespaceSharing:
+	case TemplateNamespaceAccess, TemplateClusterScopedAccess, TemplateNamespaceSharing, TemplatePlatformNamespaceAccess:
 		return true
 	}
 	return false
@@ -75,7 +90,7 @@ func IsTemplate(name string) bool {
 // AdminTemplate reports whether name is a template whose Configs are honoured
 // only in the system definition namespace.
 func AdminTemplate(name string) bool {
-	return name == TemplateNamespaceAccess || name == TemplateClusterScopedAccess
+	return name == TemplateNamespaceAccess || name == TemplateClusterScopedAccess || name == TemplatePlatformNamespaceAccess
 }
 
 // Isolated reports whether a Namespace with annotations is locked against
@@ -182,11 +197,68 @@ type ConnectionRule struct {
 // ClusterScopedRule lets the namespaces it applies to reach cluster-scoped
 // kinds. Each entry is Kind.version[.group], or a group pattern *.<group>
 // covering every kind in the groups under it (*.aws.upbound.io).
+//
+// A rule selects namespaces, or else Tenants' projects with TenantSelection:
+// a Tenant-wide rule is a ceiling that each project takes up by name, and
+// its writes name their objects.
 type ClusterScopedRule struct {
-	Common     `json:",inline"`
-	Write      []string `json:"write,omitempty"`
-	Read       []string `json:"read,omitempty"`
-	RefObjects []string `json:"refObjects,omitempty"`
+	Common          `json:",inline"`
+	TenantSelection `json:",inline"`
+	// EnforceTenantPrefix holds every name written to <tenant>-, the writing project's own Tenant.
+	EnforceTenantPrefix bool        `json:"enforceTenantPrefix,omitempty"`
+	Write               []KindNames `json:"write,omitempty"`
+	Read                []string    `json:"read,omitempty"`
+	RefObjects          []string    `json:"refObjects,omitempty"`
+}
+
+// TenantSelection picks Tenants' projects: every project below a Tenant
+// listed that takes the rule up, and each project listed directly.
+type TenantSelection struct {
+	Tenants []string `json:"tenants,omitempty"`
+	// Projects are <tenant>/<project>.
+	Projects []string `json:"projects,omitempty"`
+	// Clusters narrow the rule to these clusters, local being the hub. A rule never adds a target.
+	Clusters []string `json:"clusters,omitempty"`
+}
+
+// KindNames is a kind written, Kind.version[.group] or *.<group>, and the
+// names allowed, globs included. It is written as the kind alone where no
+// names are needed.
+type KindNames struct {
+	Kind  string   `json:"kind"`
+	Names []string `json:"names,omitempty"`
+}
+
+// UnmarshalJSON reads a kind alone or {kind, names}.
+func (k *KindNames) UnmarshalJSON(b []byte) error {
+	var kind string
+	if err := json.Unmarshal(b, &kind); err == nil {
+		*k = KindNames{Kind: kind}
+		return nil
+	}
+	type plain KindNames
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	return dec.Decode((*plain)(k))
+}
+
+// PlatformNamespaceRule lets Tenants' projects reach namespaces no project
+// owns. Each switch reads; Rules allow further kinds, each with its verbs.
+type PlatformNamespaceRule struct {
+	Name            string `json:"name"`
+	TenantSelection `json:",inline"`
+	Namespaces      []string         `json:"namespaces"`
+	Configs         bool             `json:"configs,omitempty"`
+	ConfigMaps      bool             `json:"configMaps,omitempty"`
+	Secrets         bool             `json:"secrets,omitempty"`
+	Rules           []ConnectionRule `json:"rules,omitempty"`
+	Report          bool             `json:"report,omitempty"`
+	Expires         string           `json:"expires,omitempty"`
+}
+
+// PlatformNamespaceAccess is the properties of a platform-namespace-access Config.
+type PlatformNamespaceAccess struct {
+	Rules []PlatformNamespaceRule `json:"rules,omitempty"`
 }
 
 // ClusterScopedAccess is the properties of a cluster-scoped-access Config.

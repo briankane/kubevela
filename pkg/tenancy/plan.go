@@ -30,8 +30,8 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
-	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/definition/nsrestrict"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
@@ -56,6 +56,8 @@ type State struct {
 	NamespaceLabels map[string]map[string]string
 	// Connections are the Platform's, from the namespace-access Configs in vela-system.
 	Connections []accessrules.Connection
+	// PlatformRules are the Platform's platform-namespace-access rules, from vela-system.
+	PlatformRules []accessrules.PlatformNamespaceRule
 	// Names lists the objects of group/resource in a namespace, to resolve a sharing rule's globs; nil lists none.
 	Names func(namespace, group, resource string) []string
 }
@@ -121,6 +123,7 @@ func Compute(s State) Plan {
 		}
 	}
 	pl.sharing()
+	pl.platform()
 	pl.proxies()
 	pl.bindCluster(RoleSessionRequester, RoleSessionRequester, nil, rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "system:authenticated"})
 	for _, k := range sortedKeys(pl.crb) {

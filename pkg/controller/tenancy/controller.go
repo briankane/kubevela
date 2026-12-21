@@ -135,12 +135,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	for k, in := range st.moves {
 		planned[k] = in
 	}
-	connections, err := r.connections(ctx)
+	connections, platformRules, err := r.platformConfigs(ctx)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
 	state := tenancy.State{Tenants: st.tenants, Projects: planned, Clusters: st.clusters, Roles: st.lookup, Bound: bound, Config: cfg,
-		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, Names: r.names(ctx)}
+		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, PlatformRules: platformRules, Names: r.names(ctx)}
 	if len(moving) > 0 {
 		// Make before break: both Tenants' people are bound, then the label moves, then the old Project goes.
 		if err := r.apply(ctx, tenancy.Compute(state)); err != nil {
@@ -425,6 +425,9 @@ func (r *Reconciler) namespace(ctx context.Context, p *v1alpha1.Project, st *loa
 	var ns corev1.Namespace
 	if err == nil && ph == v1alpha1.NamespaceReady {
 		if err := r.Client.Get(ctx, client.ObjectKey{Name: tenancy.ProjectNamespace(p)}, &ns); err != nil {
+			return "", "", nil, err
+		}
+		if err := r.annotate(ctx, &ns, tenancy.NamespaceAnnotations(p, st.tenants)); err != nil {
 			return "", "", nil, err
 		}
 	}
@@ -951,33 +954,71 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}))
 }
 
-// isNamespaceAccess reports whether cfg is a namespace-access Config in the system namespace, where connections live.
-func isNamespaceAccess(cfg *configv1alpha1.Config) bool {
+// platformTemplate is the access-rule template of cfg that the Tenant controller reads, namespace-access or
+// platform-namespace-access, when cfg is in the system namespace; otherwise "".
+func platformTemplate(cfg *configv1alpha1.Config) string {
 	ref := cfg.Spec.TemplateRef
-	return cfg.Namespace == tenancy.PlatformTenant() && ref != nil && ref.Name == accessrules.TemplateNamespaceAccess &&
-		(ref.Namespace == "" || ref.Namespace == tenancy.PlatformTenant())
+	if cfg.Namespace != tenancy.PlatformTenant() || ref == nil || (ref.Namespace != "" && ref.Namespace != tenancy.PlatformTenant()) {
+		return ""
+	}
+	if ref.Name == accessrules.TemplateNamespaceAccess || ref.Name == accessrules.TemplatePlatformNamespaceAccess {
+		return ref.Name
+	}
+	return ""
 }
 
-// connections are every connection the namespace-access Configs in the system namespace hold. A Config that does
-// not parse contributes none; vela-access reports it.
-func (r *Reconciler) connections(ctx context.Context) ([]accessrules.Connection, error) {
+func isNamespaceAccess(cfg *configv1alpha1.Config) bool { return platformTemplate(cfg) != "" }
+
+// platformConfigs are the connections and platform-namespace-access rules the system namespace's Configs hold. A
+// Config that does not parse contributes none; vela-access reports it.
+func (r *Reconciler) platformConfigs(ctx context.Context) ([]accessrules.Connection, []accessrules.PlatformNamespaceRule, error) {
 	var list configv1alpha1.ConfigList
 	if err := r.Client.List(ctx, &list, client.InNamespace(tenancy.PlatformTenant())); err != nil {
-		return nil, client.IgnoreNotFound(err)
+		return nil, nil, client.IgnoreNotFound(err)
 	}
-	var out []accessrules.Connection
+	var conns []accessrules.Connection
+	var rules []accessrules.PlatformNamespaceRule
 	for i := range list.Items {
 		cfg := &list.Items[i]
-		if !isNamespaceAccess(cfg) || cfg.Spec.Properties == nil {
+		template := platformTemplate(cfg)
+		if template == "" || cfg.Spec.Properties == nil {
 			continue
 		}
-		var na accessrules.NamespaceAccess
-		if err := json.Unmarshal(cfg.Spec.Properties.Raw, &na); err != nil {
+		if _, err := accessrules.Parse(cfg.Namespace, cfg.Name, template, cfg.Spec.Properties.Raw); err != nil {
 			continue
 		}
-		out = append(out, na.Connections...)
+		if template == accessrules.TemplateNamespaceAccess {
+			var na accessrules.NamespaceAccess
+			if json.Unmarshal(cfg.Spec.Properties.Raw, &na) == nil {
+				conns = append(conns, na.Connections...)
+			}
+			continue
+		}
+		var pa accessrules.PlatformNamespaceAccess
+		if json.Unmarshal(cfg.Spec.Properties.Raw, &pa) == nil {
+			rules = append(rules, pa.Rules...)
+		}
 	}
-	return out, nil
+	return conns, rules, nil
+}
+
+// annotate sets want on ns, removing the empty ones, and writes it only when that changes something.
+func (r *Reconciler) annotate(ctx context.Context, ns *corev1.Namespace, want map[string]string) error {
+	if ns.Annotations == nil {
+		ns.Annotations = map[string]string{}
+	}
+	before := fmt.Sprint(ns.Annotations)
+	for k, v := range want {
+		if v == "" {
+			delete(ns.Annotations, k)
+		} else {
+			ns.Annotations[k] = v
+		}
+	}
+	if fmt.Sprint(ns.Annotations) == before {
+		return nil
+	}
+	return r.Client.Update(ctx, ns)
 }
 
 // names lists the objects a sharing rule's globs match, by namespace, group and resource.
