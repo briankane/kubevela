@@ -361,8 +361,11 @@ where `Definition` was, beside the X-Definitions it sits with in a hub.
 
 Core installs the `TriggerDefinition` CRD with the first `type: source` it honours, not before.
 
-**Migration.** None: kube-trigger is alpha, so it reads `TriggerDefinition` only, and its README gives the three
-fields a `Definition` changes (kind, name, type). The type and its loader move from kubevela/pkg into kube-trigger
+**Migration.** kube-trigger reads `TriggerDefinition` only. For one release the `Definition` CRD stays installed and
+kube-trigger copies each `Definition` in `vela-system` to its `TriggerDefinition` (renamed without the prefix, type
+`action` or `worker`, marked `trigger.oam.dev/migrated-from`): the manager watches them, `kubetrigger` copies at
+startup. A copy follows its `Definition`; a `TriggerDefinition` without the mark is never overwritten; the old objects
+stay for a downgrade. The release after drops the copying and the CRD. The type and its loader move from kubevela/pkg into kube-trigger
 (`api/core/v1alpha1`, `pkg/definition`), since kube-trigger is its only user.
 
 ## Milestones
@@ -374,7 +377,7 @@ fields a `Definition` changes (kind, name, type). The type and its loader move f
 | 2 | registry sources with namespace grants; `$(triggers...)` on every surface; `$(source)` in trigger properties; `test.#Trigger` in `vela def test` | prototyped |
 | 3 | actions as Operations | after #7610 |
 | 4 | `resource-watcher` on spokes, on the [rules above](#spokes) | 1.13, with agent dispatch and KEP-2.37 |
-| 5 | `Definition` renamed `TriggerDefinition`, a clean break | prototyped |
+| 5 | `Definition` renamed `TriggerDefinition`, copied over for a release | prototyped |
 | 6 | workflow's `EventListener` onto the engine | S |
 | 7 | VelaUX: triggers on the Application page, firing history | M |
 
