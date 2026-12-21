@@ -89,7 +89,8 @@ func PlatformObjects() (*v1alpha1.Tenant, *v1alpha1.Project) {
 	}
 	p := &v1alpha1.Project{
 		ObjectMeta: metav1.ObjectMeta{Namespace: PlatformTenant(), Name: PlatformTenant()},
-		Spec:       v1alpha1.ProjectSpec{Namespace: PlatformTenant()},
+		// The system namespace is KubeVela's own, so it carries the Tenant label.
+		Spec: v1alpha1.ProjectSpec{Namespace: PlatformTenant(), Adoption: &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{LabelTenant}}}},
 	}
 	return t, p
 }

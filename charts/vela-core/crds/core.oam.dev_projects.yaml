@@ -54,6 +54,27 @@ spec:
               ProjectSpec is one hub namespace's people and grants. Everything but Description and Members is written by
               its Tenant's admins; Namespace by hub admins and moves.
             properties:
+              adoption:
+                description: Adoption is what the controller may write on an adopted
+                  namespace (spec.namespace); a hub admin sets it.
+                properties:
+                  write:
+                    description: |-
+                      AdoptionWrite lists KubeVela's own keys the controller may set on an adopted namespace; it writes none
+                      unless listed, so a tool that owns the namespace can be told to ignore exactly these.
+                    properties:
+                      annotations:
+                        items:
+                          pattern: ^tenant\.oam\.dev/
+                          type: string
+                        type: array
+                      labels:
+                        items:
+                          pattern: ^tenant\.oam\.dev/
+                          type: string
+                        type: array
+                    type: object
+                type: object
               attributes:
                 additionalProperties:
                   type: string

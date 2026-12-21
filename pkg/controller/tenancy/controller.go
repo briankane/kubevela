@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -148,7 +149,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 		}
 		for _, name := range moving {
 			in := st.moves[name]
-			if err := r.label(ctx, name, tenancy.ProjectTenant(in), false); err != nil {
+			if err := r.labelNamespace(ctx, name, in); err != nil {
 				return reconcile.Result{}, err
 			}
 			if err := r.retire(ctx, st.projects[name], tenancy.ProjectRef(in)); err != nil {
@@ -387,34 +388,82 @@ func (r *Reconciler) end(ctx context.Context, p *v1alpha1.Project, policy v1alph
 	if err := r.Client.Get(ctx, client.ObjectKey{Name: tenancy.ProjectNamespace(p)}, &ns); err != nil {
 		return client.IgnoreNotFound(err)
 	}
-	if ns.Labels[tenancy.LabelTenant] != tenancy.ProjectTenant(p) || ns.Labels[tenancy.LabelRetired] == "true" {
+	if p.Status.Namespace != ns.Name || ns.Labels[tenancy.LabelRetired] == "true" {
 		return nil
 	}
 	if policy == v1alpha1.DeletionPolicyDelete {
 		return client.IgnoreNotFound(r.Client.Delete(ctx, &ns))
 	}
-	return r.label(ctx, ns.Name, ns.Labels[tenancy.LabelTenant], true)
+	if mayLabel(&ns, p, tenancy.LabelRetired) {
+		return r.label(ctx, &ns, p, true)
+	}
+	return r.holdOnTenant(ctx, tenancy.ProjectTenant(p), ns.Name)
 }
 
-func (r *Reconciler) label(ctx context.Context, namespace, tenant string, retired bool) error {
-	var ns corev1.Namespace
-	if err := r.Client.Get(ctx, client.ObjectKey{Name: namespace}, &ns); err != nil {
-		return err
+// holdOnTenant records an adopted namespace, retired without a label, on its Tenant's status, or the Platform's
+// when the Tenant is going too.
+func (r *Reconciler) holdOnTenant(ctx context.Context, tenant, namespace string) error {
+	t := &v1alpha1.Tenant{}
+	err := r.Client.Get(ctx, client.ObjectKey{Name: tenant}, t)
+	if apierrors.IsNotFound(err) || (err == nil && t.DeletionTimestamp != nil) {
+		err = r.Client.Get(ctx, client.ObjectKey{Name: tenancy.PlatformTenant()}, t)
 	}
+	if err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if slices.Contains(t.Status.Retired, namespace) {
+		return nil
+	}
+	t.Status.Retired = append(t.Status.Retired, namespace)
+	sort.Strings(t.Status.Retired)
+	return r.Client.Status().Update(ctx, t)
+}
+
+// mayLabel reports whether the controller may write key on ns for p: every key on a namespace it made, only
+// those adoption.write lists on one it adopted.
+func mayLabel(ns *corev1.Namespace, p *v1alpha1.Project, key string) bool {
+	if ns.Labels[tenancy.LabelManaged] == "true" {
+		return true
+	}
+	return p.Spec.Adoption != nil && slices.Contains(p.Spec.Adoption.Write.Labels, key)
+}
+
+func mayAnnotate(ns *corev1.Namespace, p *v1alpha1.Project, key string) bool {
+	if ns.Labels[tenancy.LabelManaged] == "true" {
+		return true
+	}
+	return p.Spec.Adoption != nil && slices.Contains(p.Spec.Adoption.Write.Annotations, key)
+}
+
+// label keeps the Tenant and retired labels on ns in step with p, writing only the keys it may.
+func (r *Reconciler) label(ctx context.Context, ns *corev1.Namespace, p *v1alpha1.Project, retired bool) error {
 	if ns.Labels == nil {
 		ns.Labels = map[string]string{}
 	}
 	before := fmt.Sprint(ns.Labels)
-	ns.Labels[tenancy.LabelTenant] = tenant
-	if retired {
-		ns.Labels[tenancy.LabelRetired] = "true"
-	} else {
-		delete(ns.Labels, tenancy.LabelRetired)
+	if mayLabel(ns, p, tenancy.LabelTenant) {
+		ns.Labels[tenancy.LabelTenant] = tenancy.ProjectTenant(p)
+	}
+	if mayLabel(ns, p, tenancy.LabelRetired) {
+		if retired {
+			ns.Labels[tenancy.LabelRetired] = "true"
+		} else {
+			delete(ns.Labels, tenancy.LabelRetired)
+		}
 	}
 	if fmt.Sprint(ns.Labels) == before {
 		return nil
 	}
-	return r.Client.Update(ctx, &ns)
+	return r.Client.Update(ctx, ns)
+}
+
+// labelNamespace is label on the namespace named.
+func (r *Reconciler) labelNamespace(ctx context.Context, name string, p *v1alpha1.Project) error {
+	var ns corev1.Namespace
+	if err := r.Client.Get(ctx, client.ObjectKey{Name: name}, &ns); err != nil {
+		return err
+	}
+	return r.label(ctx, &ns, p, false)
 }
 
 // namespace makes a project's namespace the controller's: created when absent, taken when it is already its
@@ -427,7 +476,7 @@ func (r *Reconciler) namespace(ctx context.Context, p *v1alpha1.Project, st *loa
 		if err := r.Client.Get(ctx, client.ObjectKey{Name: tenancy.ProjectNamespace(p)}, &ns); err != nil {
 			return "", "", nil, err
 		}
-		if err := r.annotate(ctx, &ns, tenancy.NamespaceAnnotations(p, st.tenants)); err != nil {
+		if err := r.annotate(ctx, &ns, p, tenancy.NamespaceAnnotations(p, st.tenants)); err != nil {
 			return "", "", nil, err
 		}
 	}
@@ -446,7 +495,7 @@ func (r *Reconciler) ensureNamespace(ctx context.Context, p *v1alpha1.Project, s
 	err := r.Client.Get(ctx, client.ObjectKey{Name: name}, &ns)
 	switch {
 	case apierrors.IsNotFound(err):
-		ns = corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{tenancy.LabelTenant: tenant}}}
+		ns = corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{tenancy.LabelTenant: tenant, tenancy.LabelManaged: "true"}}}
 		if err := r.Client.Create(ctx, &ns); err != nil {
 			return "", "", err
 		}
@@ -455,13 +504,15 @@ func (r *Reconciler) ensureNamespace(ctx context.Context, p *v1alpha1.Project, s
 	case ns.DeletionTimestamp != nil:
 		return v1alpha1.NamespacePending, "namespace is being deleted", nil
 	default:
-		owner, retired := ns.Labels[tenancy.LabelTenant], ns.Labels[tenancy.LabelRetired] == "true"
+		made, owner, retired := ns.Labels[tenancy.LabelManaged] == "true", ns.Labels[tenancy.LabelTenant], ns.Labels[tenancy.LabelRetired] == "true"
 		switch {
-		case !retired && owner == tenant:
-		case !retired && owner != "" && owner == p.Annotations[tenancy.AnnotationMovedFrom]:
+		case p.Status.Namespace == name && !retired:
+			// Claimed already: the Project holds it.
+		case made && !retired && owner == tenant:
+		case made && !retired && owner != "" && owner == p.Annotations[tenancy.AnnotationMovedFrom]:
 			// Mid-move: the label moves once both Tenants' people are bound.
 		case p.Spec.Namespace == name:
-			if err := r.label(ctx, name, tenant, false); err != nil {
+			if err := r.label(ctx, &ns, p, false); err != nil {
 				return "", "", err
 			}
 		default:
@@ -799,7 +850,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 			continue
 		}
 		next := p.Status.DeepCopy()
-		next.ObservedGeneration, next.Phase, next.Targets = p.Generation, v1alpha1.NamespacePending, nil
+		next.ObservedGeneration, next.Phase, next.Targets, next.Namespace = p.Generation, v1alpha1.NamespaceConflict, nil, ""
 		meta.SetStatusCondition(&next.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: "NamespaceTaken",
 			Message: fmt.Sprintf("namespace %s is project %s's", tenancy.ProjectNamespace(p), holder), ObservedGeneration: p.Generation})
 		if !reflect.DeepEqual(&p.Status, next) {
@@ -818,6 +869,13 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		next := t.Status.DeepCopy()
 		next.ObservedGeneration = t.Generation
 		next.Projects = res.Projects
+		next.Retired = slices.DeleteFunc(slices.Clone(next.Retired), func(ns string) bool {
+			p, held := st.projects[ns]
+			return held && p.DeletionTimestamp == nil
+		})
+		if len(next.Retired) == 0 {
+			next.Retired = nil
+		}
 		next.OutsideCeiling = res.OutsideCeiling
 		cond := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Bound", ObservedGeneration: t.Generation}
 		if len(res.Problems) > 0 {
@@ -906,6 +964,9 @@ func Whoami(ctx context.Context, cs kubernetes.Interface) (string, error) {
 
 // SetupWithManager watches everything the plan is computed from and what it writes.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &v1alpha1.Project{}, access.ProjectNamespaceIndex, access.ProjectNamespaceIndexValue); err != nil {
+		return err
+	}
 	if len(r.Exempt) == 0 {
 		cs, err := kubernetes.NewForConfig(mgr.GetConfig())
 		if err != nil {
@@ -1002,13 +1063,17 @@ func (r *Reconciler) platformConfigs(ctx context.Context) ([]accessrules.Connect
 	return conns, rules, nil
 }
 
-// annotate sets want on ns, removing the empty ones, and writes it only when that changes something.
-func (r *Reconciler) annotate(ctx context.Context, ns *corev1.Namespace, want map[string]string) error {
+// annotate sets want on ns for the keys it may write for p, removing the empty ones, and writes it only when
+// that changes something.
+func (r *Reconciler) annotate(ctx context.Context, ns *corev1.Namespace, p *v1alpha1.Project, want map[string]string) error {
 	if ns.Annotations == nil {
 		ns.Annotations = map[string]string{}
 	}
 	before := fmt.Sprint(ns.Annotations)
 	for k, v := range want {
+		if !mayAnnotate(ns, p, k) {
+			continue
+		}
 		if v == "" {
 			delete(ns.Annotations, k)
 		} else {

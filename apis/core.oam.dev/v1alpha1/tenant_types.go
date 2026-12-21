@@ -288,6 +288,10 @@ type BlueprintStatus struct {
 type TenantStatus struct {
 	// +optional
 	Projects []string `json:"projects,omitempty"`
+	// Retired are adopted namespaces still held after their Project went under Retain: nothing places into them
+	// until a hub admin adopts or releases them.
+	// +optional
+	Retired []string `json:"retired,omitempty"`
 	// +optional
 	OutsideCeiling []ObjectProblem `json:"outsideCeiling,omitempty"`
 	// +optional

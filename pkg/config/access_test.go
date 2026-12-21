@@ -168,6 +168,7 @@ func TestConfigsAndTemplatesAreSharedDownTheTenantChain(t *testing.T) {
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{access.LabelTenant: "payments"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
 		cfg("vela-tenant-acme", "registry", false), cfg("vela-tenant-payments", "signing", true),
 		cfg("vela-tenant-risk", "scoring", false), cfg("vela-system", "mirror", false),
@@ -296,6 +297,7 @@ func TestAProjectReadsAConfigItsIdentityMayGet(t *testing.T) {
 	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "risk-scoring", Labels: map[string]string{access.LabelTenant: "risk"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "scoring"}, Status: v1alpha1.ProjectStatus{Namespace: "risk-scoring", Phase: v1alpha1.NamespaceReady}},
 		&configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "data-warehouse", Name: "warehouse-dsn"}},
 		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: "data-warehouse", Name: "vela-share:risk-scoring"},
 			Rules: []rbacv1.PolicyRule{{Verbs: []string{"get"}, APIGroups: []string{"config.oam.dev"}, Resources: []string{"configs"}, ResourceNames: []string{"warehouse-dsn"}}}},

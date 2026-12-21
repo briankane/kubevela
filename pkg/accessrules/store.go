@@ -18,6 +18,7 @@ package accessrules
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,6 +57,11 @@ var Default *Store
 // listed at most once per TTL, and only a Config whose resourceVersion changed
 // is parsed again, so a check is a walk over rules held in memory.
 type Store struct {
+	// Tenancy, when set, gives the tenant.oam.dev annotations for the Project holding a namespace, which rules
+	// selecting Tenants and projects match. They are read from the Project, so a namespace adopted without them
+	// still matches, and a namespace's own copies count for nothing.
+	Tenancy func(ctx context.Context, namespace string) map[string]string
+
 	reader   func() client.Reader
 	ttl      time.Duration
 	recorder record.EventRecorder
@@ -289,6 +295,7 @@ func (s *Store) SelectorLabels(ctx context.Context) map[string]bool {
 // CrossNamespace reports whether a rule lets an Application in consumer read
 // or write objects of gk in target. It is renderscope.RuleGrants.
 func (s *Store) CrossNamespace(ctx context.Context, access renderscope.Access, consumer, target renderscope.Namespace, gk schema.GroupKind) bool {
+	consumer, target = s.describe(ctx, consumer), s.describe(ctx, target)
 	src := s.Rules(ctx).CrossNamespace(s.clock(), access, consumer, target, gk)
 	s.used(ctx, src, string(access), describeGK(gk)+" in "+target.Name+" for "+consumer.Name)
 	return src != nil
@@ -297,6 +304,7 @@ func (s *Store) CrossNamespace(ctx context.Context, access renderscope.Access, c
 // ClusterScoped reports whether a rule lets an Application in app read or
 // write cluster-scoped objects of gk. It is renderscope.RuleGrants.
 func (s *Store) ClusterScoped(ctx context.Context, access renderscope.Access, app renderscope.Namespace, gk schema.GroupKind) bool {
+	app = s.describe(ctx, app)
 	src := s.Rules(ctx).ClusterScoped(s.clock(), access, app, gk)
 	s.used(ctx, src, string(access), "cluster-scoped "+describeGK(gk)+" for "+app.Name)
 	return src != nil
@@ -305,6 +313,7 @@ func (s *Store) ClusterScoped(ctx context.Context, access renderscope.Access, ap
 // ClusterScopedObject reports whether a rule lets an Application in app write
 // the cluster-scoped object gk/name on cluster.
 func (s *Store) ClusterScopedObject(ctx context.Context, app renderscope.Namespace, cluster string, gk schema.GroupKind, name string) bool {
+	app = s.describe(ctx, app)
 	src := s.Rules(ctx).ClusterScopedObject(s.clock(), app, cluster, gk, name)
 	s.used(ctx, src, string(renderscope.Write), "cluster-scoped "+describeGK(gk)+" "+name+" for "+app.Name)
 	return src != nil
@@ -313,6 +322,7 @@ func (s *Store) ClusterScopedObject(ctx context.Context, app renderscope.Namespa
 // RefObjects reports whether a rule lets a ref-objects component of an
 // Application in app refer to cluster-scoped objects of gk.
 func (s *Store) RefObjects(ctx context.Context, app renderscope.Namespace, gk schema.GroupKind) bool {
+	app = s.describe(ctx, app)
 	src := s.Rules(ctx).RefObjects(s.clock(), app, gk)
 	s.used(ctx, src, "refObjects", "cluster-scoped "+describeGK(gk)+" for "+app.Name)
 	return src != nil
@@ -323,15 +333,35 @@ func (s *Store) RefObjects(ctx context.Context, app renderscope.Namespace, gk sc
 // annotation's kinds, or nil: an Application in owner may not create an
 // Application in target to gain it.
 func (s *Store) ClusterScopedGained(ctx context.Context, owner, target renderscope.Namespace, ownerWrites map[schema.GroupKind]struct{}) *Source {
-	return s.Rules(ctx).ClusterScopedGained(s.clock(), owner, target, ownerWrites)
+	return s.Rules(ctx).ClusterScopedGained(s.clock(), s.describe(ctx, owner), s.describe(ctx, target), ownerWrites)
 }
 
 // ConfigRead reports whether a rule lets an Application in consumer read the
 // Config name, made from template, in target; name is empty for a list.
 func (s *Store) ConfigRead(ctx context.Context, consumer, target renderscope.Namespace, template, name string) bool {
+	consumer, target = s.describe(ctx, consumer), s.describe(ctx, target)
 	src := s.Rules(ctx).ConfigRead(s.clock(), consumer, target, template, name)
 	s.used(ctx, src, "config", "Configs of "+template+" "+name+" in "+target.Name+" for "+consumer.Name)
 	return src != nil
+}
+
+// describe is ns with its tenancy annotations taken from its Project when Tenancy is set: the namespace's own
+// copies are dropped, and a project's values put in their place.
+func (s *Store) describe(ctx context.Context, ns renderscope.Namespace) renderscope.Namespace {
+	if s == nil || s.Tenancy == nil {
+		return ns
+	}
+	out := ns
+	out.Annotations = map[string]string{}
+	for k, v := range ns.Annotations {
+		if !strings.HasPrefix(k, "tenant.oam.dev/") {
+			out.Annotations[k] = v
+		}
+	}
+	for k, v := range s.Tenancy(ctx, ns.Name) {
+		out.Annotations[k] = v
+	}
+	return out
 }
 
 func (s *Store) clock() time.Time {

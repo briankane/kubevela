@@ -43,7 +43,8 @@ func TestLocalDefinitionRefusal(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{LocalDefinitions: []v1alpha1.LocalDefinitionKind{"trait", "policy"}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
-		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{LocalDefinitions: []v1alpha1.LocalDefinitionKind{"trait"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{LocalDefinitions: []v1alpha1.LocalDefinitionKind{"trait"}},
+			Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{LabelTenant: "payments"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team-x"}},
 	).Build()

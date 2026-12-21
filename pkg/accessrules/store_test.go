@@ -412,3 +412,26 @@ func TestStoreListsOnceATTLWhileListsFail(t *testing.T) {
 	s.ClusterScoped(ctx, renderscope.Read, teamA, coreKind("Namespace"))
 	require.Equal(t, 2, lists)
 }
+
+func TestStoreReadsTenancyFromTheProjectNotTheNamespace(t *testing.T) {
+	ctx := context.Background()
+	cli := fakeClient(t,
+		config("vela-system", "csa", TemplateClusterScopedAccess, `{"rules":[{"name":"r","tenants":["migrated"],
+			"write":[{"kind":"ClusterRole.v1.rbac.authorization.k8s.io","names":["migrated-*"]}]}]}`),
+		config("vela-system", "pna", TemplatePlatformNamespaceAccess, `{"rules":[{"name":"p","projects":["migrated/orders"],
+			"namespaces":["monitoring","shop-dev"],"configMaps":true}]}`))
+	s := NewStore(func() client.Reader { return cli }, 10*time.Second, nil)
+	projects := map[string]string{"shop-prod-eu": "migrated/orders", "shop-dev": "migrated/dev"}
+	s.Tenancy = func(_ context.Context, ns string) map[string]string {
+		ref, ok := projects[ns]
+		if !ok {
+			return nil
+		}
+		return map[string]string{AnnotationProjectRef: ref, AnnotationTenantChain: "migrated", AnnotationClusterScopedRules: "r"}
+	}
+	adopted := renderscope.Namespace{Name: "shop-prod-eu"}
+	require.True(t, s.ClusterScopedObject(ctx, adopted, "local", clusterRole, "migrated-reader"), "an adopted namespace with no annotations is matched through its Project")
+	require.True(t, s.CrossNamespace(ctx, renderscope.Read, adopted, renderscope.Namespace{Name: "monitoring"}, coreKind("ConfigMap")))
+	require.False(t, s.CrossNamespace(ctx, renderscope.Read, adopted, renderscope.Namespace{Name: "shop-dev"}, coreKind("ConfigMap")),
+		"a namespace a Project holds is never a platform namespace, labelled or not")
+}

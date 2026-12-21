@@ -832,6 +832,13 @@ spec:
                 items:
                   type: string
                 type: array
+              retired:
+                description: |-
+                  Retired are adopted namespaces still held after their Project went under Retain: nothing places into them
+                  until a hub admin adopts or releases them.
+                items:
+                  type: string
+                type: array
             type: object
         type: object
         x-kubernetes-validations:

@@ -38,7 +38,8 @@ func TestProjectIdentityReadsTheHub(t *testing.T) {
 	_ = v1alpha1.AddToScheme(s)
 	hub := fake.NewClientBuilder().WithScheme(s).WithObjects(
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}},
-		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "web"}, Spec: v1alpha1.ProjectSpec{}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "web"}, Spec: v1alpha1.ProjectSpec{},
+			Status: v1alpha1.ProjectStatus{Namespace: "payments-web", Phase: v1alpha1.NamespaceReady}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-web", Labels: map[string]string{LabelTenant: "payments"}}},
 	).Build()
 	// A read naming another cluster goes to that cluster, where the namespace carries no tenant.
@@ -55,5 +56,49 @@ func TestProjectIdentityReadsTheHub(t *testing.T) {
 	u, ok := ProjectIdentity(routed)(ctx, "payments-web")
 	if !ok || u.GetName() != "system:serviceaccount:payments-web:vela-project" {
 		t.Fatalf("a write to the spoke from a project namespace acts as the project, got %v %v", u, ok)
+	}
+}
+
+func TestLookupReadsTheProjectThatHoldsTheNamespace(t *testing.T) {
+	s := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(s)
+	_ = v1alpha1.AddToScheme(s)
+	held := func(tenant, name, ns string, phase v1alpha1.NamespacePhase) *v1alpha1.Project {
+		return &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: TenantNamespace(tenant), Name: name},
+			Spec: v1alpha1.ProjectSpec{Namespace: ns}, Status: v1alpha1.ProjectStatus{Namespace: ns, Phase: phase}}
+	}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "migrated"}, Status: v1alpha1.TenantStatus{Retired: []string{"gone-eu"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-prod-eu"}},
+		held("migrated", "orders", "shop-prod-eu", v1alpha1.NamespaceReady),
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "migrated-new"}},
+		held("migrated", "new", "migrated-new", v1alpha1.NamespacePending),
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "gone-eu"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "old", Labels: map[string]string{LabelTenant: "migrated", LabelRetired: "true"}}},
+	).Build()
+	ctx := context.Background()
+
+	m, err := Lookup(ctx, c, "shop-prod-eu")
+	if err != nil || !m.IsProject() || m.Project.Name != "orders" || len(m.Chain) != 1 || m.Chain[0].Name != "migrated" {
+		t.Errorf("an adopted namespace with no labels is its Project's: %+v, %v", m, err)
+	}
+	if m, _ := Lookup(ctx, c, "migrated-new"); m.IsProject() {
+		t.Error("a Project the controller has not claimed the namespace for holds nothing")
+	}
+	if m, _ := Lookup(ctx, c, "gone-eu"); !m.Retired {
+		t.Error("an adopted namespace retired on its Tenant's status")
+	}
+	if m, _ := Lookup(ctx, c, "old"); !m.Retired {
+		t.Error("a namespace the controller made, retired by its label")
+	}
+}
+
+func TestLookupOnAHubWithoutTenancy(t *testing.T) {
+	s := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(s)
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team-a"}}).Build()
+	m, err := Lookup(context.Background(), c, "team-a")
+	if err != nil || m.IsProject() || m.Retired {
+		t.Errorf("a hub with no Tenant or Project kinds has plain namespaces: %+v, %v", m, err)
 	}
 }

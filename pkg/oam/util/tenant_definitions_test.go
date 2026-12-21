@@ -46,6 +46,7 @@ func TestDefinitionsResolveUpTheTenantChain(t *testing.T) {
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{access.LabelTenant: "payments"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
 		def("vela-tenant-acme", "queue", "acme's"), def("vela-system", "queue", "the hub's"),
 		def("vela-tenant-payments", "ledger", "payments'"), def("vela-tenant-acme", "ledger", "acme's"),

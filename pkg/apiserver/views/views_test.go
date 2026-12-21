@@ -65,7 +65,7 @@ func hub() client.Client {
 	return fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{LocalDefinitions: []v1alpha1.LocalDefinitionKind{"component"}}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{},
-			Status: v1alpha1.ProjectStatus{Targets: []string{"spoke/payments-api-prod"}}},
+			Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady, Targets: []string{"spoke/payments-api-prod"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{tenancy.LabelTenant: "payments"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "spoke", Annotations: map[string]string{"cluster.core.oam.dev/cluster-alias": "Spoke one"}}},

@@ -85,6 +85,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/scopecatalog"
 	"github.com/oam-dev/kubevela/pkg/scopeconfine"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/workflow"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 	"github.com/oam-dev/kubevela/version"
@@ -1913,8 +1914,9 @@ func setupScopeCatalogue(mgr ctrl.Manager) error {
 		func() client.Reader { return mgr.GetClient() }, 10*time.Second)
 	scopeconfine.Default.LiveReader = func() client.Reader { return mgr.GetAPIReader() }
 	// Access rules ride on the same 10s as the Namespace grants they add to.
-	installAccessRules(accessrules.NewStore(func() client.Reader { return mgr.GetClient() }, 10*time.Second,
-		mgr.GetEventRecorderFor("AccessRules")))
+	rules := accessrules.NewStore(func() client.Reader { return mgr.GetClient() }, 10*time.Second, mgr.GetEventRecorderFor("AccessRules"))
+	rules.Tenancy = tenancy.RuleAnnotations(mgr.GetClient())
+	installAccessRules(rules)
 	resourcekeeper.SetAdmissionCheck(scopeconfine.Default.Check)
 	return mgr.Add(scopecatalog.Runnable{Store: scopecatalog.Default, List: func(ctx context.Context) ([]string, error) {
 		clusters, err := multicluster.ListVirtualClusters(ctx, mgr.GetClient())

@@ -104,9 +104,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			name:  "vela-tenancy-namespace-label",
 			rules: []admissionv1.NamedRuleWithOperations{rule("", "namespaces", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "label-changed",
-				Expression: changed(LabelTenant) + " || " + changed(LabelRetired) + " || " + strings.Join(annotationsChanged(namespaceAnnotationKeys), " || ")}},
+				Expression: changed(LabelTenant) + " || " + changed(LabelRetired) + " || " + changed(LabelManaged) + " || " + strings.Join(annotationsChanged(namespaceAnnotationKeys), " || ")}},
 			validations: []admissionv1.Validation{{Expression: isController,
-				Message: "the " + LabelTenant + " and " + LabelRetired + " labels are the Tenant controller's, and so are the namespace's tenant.oam.dev annotations: change the Project instead"}},
+				Message: "the " + LabelTenant + ", " + LabelRetired + " and " + LabelManaged + " labels are the Tenant controller's, and so are the namespace's tenant.oam.dev annotations: change the Project instead"}},
 		},
 		{
 			name: "vela-tenancy-managed-rbac",
@@ -140,6 +140,8 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "!" + inTenantNS + " || " + newNS + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || " + hubAdmin + " || (" +
 					movedFrom + " != '' && " + canUpdate(movedFrom) + " && " + canUpdate(tenantOf) + ")",
 					Message: "spec.namespace adopts an existing namespace, which hands the Tenant whatever runs there: a hub admin sets it, or a move (vela project move) by an admin of both Tenants"},
+				{Expression: "!" + inTenantNS + " || " + field("object", "adoption") + " == (request.operation == 'UPDATE' ? " + field("oldObject", "adoption") + " : null) || " + hubAdmin,
+					Message: "spec.adoption says what KubeVela may write on a namespace something else owns: a hub admin sets it"},
 				{Expression: "!" + inTenantNS + " || " + newNS + " != null || size(" + tenantOf + ") + 1 + size(object.metadata.name) <= 63",
 					MessageExpression: "'the project namespace ' + " + tenantOf + " + '-' + object.metadata.name + ' is longer than 63 characters'"},
 				{Expression: "!" + inTenantNS + " || " + newNS + " == null || !string(" + newNS + ").startsWith('vela-') || request.namespace == " + platform,

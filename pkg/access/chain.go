@@ -20,6 +20,9 @@ import (
 	"context"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
+
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -35,6 +38,46 @@ const (
 // LabelPrivate keeps a Config or ConfigTemplate in a Tenant namespace, or in vela-system, to its own namespace,
 // rather than shared with every project below.
 const LabelPrivate = "access.oam.dev/private"
+
+// ProjectNamespaceIndex indexes Projects by the hub namespace the Tenant controller claimed for them.
+const ProjectNamespaceIndex = "status.namespace"
+
+// ProjectNamespaceIndexValue is ProjectNamespaceIndex's value for a Project.
+func ProjectNamespaceIndexValue(obj client.Object) []string {
+	if p, ok := obj.(*v1alpha1.Project); ok && p.Status.Namespace != "" {
+		return []string{p.Status.Namespace}
+	}
+	return nil
+}
+
+// HolderOf is the Project holding the hub namespace ns, or nil: the oldest Project the Tenant controller has
+// claimed it for (status.namespace, phase Ready). Status is the controller's alone, so naming a namespace in a
+// Project, or labelling the namespace, claims nothing.
+func HolderOf(ctx context.Context, r client.Reader, ns string) (*v1alpha1.Project, error) {
+	var pl v1alpha1.ProjectList
+	if err := r.List(ctx, &pl, client.MatchingFields{ProjectNamespaceIndex: ns}); err != nil {
+		// A reader without the index (an uncached client, a fake) lists them all.
+		if err := r.List(ctx, &pl); err != nil {
+			// A hub that does not serve Projects has none.
+			if meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+				return nil, nil
+			}
+			return nil, err
+		}
+	}
+	var holder *v1alpha1.Project
+	for i := range pl.Items {
+		p := &pl.Items[i]
+		if p.Status.Namespace != ns || p.Status.Phase != v1alpha1.NamespaceReady {
+			continue
+		}
+		if holder == nil || p.CreationTimestamp.Before(&holder.CreationTimestamp) ||
+			(p.CreationTimestamp.Equal(&holder.CreationTimestamp) && ProjectRef(p) < ProjectRef(holder)) {
+			holder = p
+		}
+	}
+	return holder, nil
+}
 
 // maxChain bounds the walk up a Tenant chain, past the deepest chain admission allows.
 const maxChain = 8
@@ -54,14 +97,15 @@ func TenantNamespacesAbove(ctx context.Context, r client.Reader, ns string) ([]s
 		}
 		tenant = t.Spec.Parent
 	} else {
-		var n corev1.Namespace
-		if err := r.Get(ctx, client.ObjectKey{Name: ns}, &n); err != nil {
+		// A namespace that does not exist is no project's, so the Project list is left out.
+		if err := r.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}); err != nil {
 			return nil, client.IgnoreNotFound(err)
 		}
-		if n.Labels[LabelRetired] == "true" {
-			return nil, nil
+		p, err := HolderOf(ctx, r, ns)
+		if err != nil || p == nil {
+			return nil, err
 		}
-		tenant = n.Labels[LabelTenant]
+		tenant = ProjectTenant(p)
 	}
 	var out []string
 	for i := 0; tenant != "" && tenant != oam.SystemDefinitionNamespace && i < maxChain; i++ {

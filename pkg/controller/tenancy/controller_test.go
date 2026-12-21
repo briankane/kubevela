@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -459,7 +460,7 @@ func TestTenantController(t *testing.T) {
 		e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments-api", Name: "v2"}})
 		e.reconcile()
 		p := e.project("payments-api/v2")
-		if c := findCondition(p.Status.Conditions, "Ready"); p.Status.Phase != v1alpha1.NamespacePending || c == nil || !strings.Contains(c.Message, "payments/api-v2") {
+		if c := findCondition(p.Status.Conditions, "Ready"); p.Status.Phase != v1alpha1.NamespaceConflict || c == nil || !strings.Contains(c.Message, "payments/api-v2") {
 			t.Errorf("the later one waits, naming the holder: %+v", p.Status)
 		}
 		if l := e.namespace("payments-api-v2").Labels[tenancy.LabelTenant]; l != "payments" {
@@ -540,9 +541,13 @@ func TestTenantController(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.reconcile()
-		ns := e.namespace("legacy")
-		if ns.Labels[tenancy.LabelRetired] != "true" || ns.Labels[tenancy.LabelTenant] != "payments" {
-			t.Errorf("retired labels %v", ns.Labels)
+		var tn v1alpha1.Tenant
+		_ = e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, &tn)
+		if !slices.Contains(tn.Status.Retired, "legacy") {
+			t.Errorf("an adopted namespace is held on its Tenant: %v", tn.Status.Retired)
+		}
+		if ns := e.namespace("legacy"); ns.Labels[tenancy.LabelRetired] != "" {
+			t.Errorf("and not labelled: %v", ns.Labels)
 		}
 		if got := e.bindings("legacy"); len(got) != 0 {
 			t.Errorf("bindings left in a retired namespace: %v", got)

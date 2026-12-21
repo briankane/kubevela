@@ -26,6 +26,9 @@ type ProjectSpec struct {
 	// Namespace is an existing hub namespace the project adopts. Absent, it is <tenant>-<project>.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
+	// Adoption is what the controller may write on an adopted namespace (spec.namespace); a hub admin sets it.
+	// +optional
+	Adoption *Adoption `json:"adoption,omitempty"`
 	// +optional
 	Description string `json:"description,omitempty"`
 	// +optional
@@ -76,7 +79,26 @@ const (
 	NamespacePending NamespacePhase = "Pending"
 	NamespaceReady   NamespacePhase = "Ready"
 	NamespaceRetired NamespacePhase = "Retired"
+	// NamespaceConflict is a Project naming a namespace an older Project holds.
+	NamespaceConflict NamespacePhase = "Conflict"
 )
+
+// Adoption is what the Tenant controller may write on a namespace it did not make.
+type Adoption struct {
+	// +optional
+	Write AdoptionWrite `json:"write,omitempty"`
+}
+
+// AdoptionWrite lists KubeVela's own keys the controller may set on an adopted namespace; it writes none
+// unless listed, so a tool that owns the namespace can be told to ignore exactly these.
+type AdoptionWrite struct {
+	// +optional
+	// +kubebuilder:validation:items:Pattern=`^tenant\.oam\.dev/`
+	Labels []string `json:"labels,omitempty"`
+	// +optional
+	// +kubebuilder:validation:items:Pattern=`^tenant\.oam\.dev/`
+	Annotations []string `json:"annotations,omitempty"`
+}
 
 // ObjectRef names an object on a cluster.
 type ObjectRef struct {

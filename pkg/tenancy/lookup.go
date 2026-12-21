@@ -19,8 +19,11 @@ package tenancy
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/klog/v2"
@@ -133,47 +136,69 @@ func (m Membership) Info() tenancyctx.Info {
 	return info
 }
 
-// Lookup finds what a namespace is: a project only when the namespace carries its Tenant label, is not retired,
-// and a Project in that Tenant's namespace holds it. Mid-move the label still names the old Tenant.
+// Lookup finds what a namespace is: a project when a Project holds it (access.HolderOf), retired when the
+// controller's label says so or, for an adopted namespace, its Tenant's status does. Mid-move the older Project,
+// in the old Tenant, holds it until it goes.
 func Lookup(ctx context.Context, c client.Reader, namespace string) (Membership, error) {
 	var m Membership
 	var ns corev1.Namespace
 	if err := c.Get(ctx, client.ObjectKey{Name: namespace}, &ns); err != nil {
 		return m, client.IgnoreNotFound(err)
 	}
-	owner := ns.Labels[LabelTenant]
-	if owner == "" {
-		return m, nil
-	}
 	if ns.Labels[LabelRetired] == "true" {
 		m.Retired = true
 		return m, nil
 	}
-	var pl v1alpha1.ProjectList
-	if err := c.List(ctx, &pl, client.InNamespace(TenantNamespace(owner))); err != nil {
+	p, err := access.HolderOf(ctx, c, namespace)
+	if err != nil {
 		return m, err
-	}
-	var p *v1alpha1.Project
-	for i := range pl.Items {
-		if ProjectNamespace(&pl.Items[i]) == namespace {
-			p = &pl.Items[i]
-		}
-	}
-	if p == nil {
-		return m, nil
 	}
 	var tl v1alpha1.TenantList
 	if err := c.List(ctx, &tl); err != nil {
+		// A hub that does not serve Tenants has no projects.
+		if meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+			return m, nil
+		}
 		return m, err
 	}
 	tenants := map[string]*v1alpha1.Tenant{}
 	for i := range tl.Items {
 		tenants[tl.Items[i].Name] = &tl.Items[i]
+		if p == nil && slices.Contains(tl.Items[i].Status.Retired, namespace) {
+			m.Retired = true
+		}
+	}
+	if p == nil {
+		return m, nil
 	}
 	m.Project = p
-	// Until the move finishes, the namespace label names the tenant whose groups are bound.
-	m.Chain = roles.Chain(owner, tenants)
+	m.Chain = roles.Chain(ProjectTenant(p), tenants)
 	return m, nil
+}
+
+// RuleAnnotations gives, for a namespace a Project holds, the annotations access rules selecting Tenants and
+// projects match (accessrules.Store.Tenancy), read on the hub from the Project and its Tenants.
+func RuleAnnotations(c client.Reader) func(ctx context.Context, namespace string) map[string]string {
+	return func(ctx context.Context, namespace string) map[string]string {
+		ctx = multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
+		p, err := access.HolderOf(ctx, c, namespace)
+		if err != nil || p == nil {
+			if err != nil {
+				klog.ErrorS(err, "reading the namespace's project for access rules", "namespace", namespace)
+			}
+			return nil
+		}
+		var tl v1alpha1.TenantList
+		if err := c.List(ctx, &tl); err != nil {
+			klog.ErrorS(err, "reading Tenants for access rules", "namespace", namespace)
+			return nil
+		}
+		tenants := map[string]*v1alpha1.Tenant{}
+		for i := range tl.Items {
+			tenants[tl.Items[i].Name] = &tl.Items[i]
+		}
+		return NamespaceAnnotations(p, tenants)
+	}
 }
 
 // LookupOnHub is Lookup as the controller on the hub, where the tenancy model lives, whatever cluster and user ctx
