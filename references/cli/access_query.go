@@ -19,8 +19,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 
@@ -38,6 +38,9 @@ import (
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
+
+// ErrAccessRefused is can-i's answer of no, so vela exits 1 after printing it.
+var ErrAccessRefused = errors.New("refused")
 
 // thingGroups is the API group of each resource a KubeVela check names.
 var thingGroups = map[string]string{
@@ -205,7 +208,8 @@ func newAccessCanICommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 				streams.Info("no")
 			}
 			if !ok {
-				os.Exit(1)
+				cmd.SilenceErrors, cmd.SilenceUsage = true, true
+				return ErrAccessRefused
 			}
 			return nil
 		},

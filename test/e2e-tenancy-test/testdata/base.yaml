@@ -1,0 +1,121 @@
+# Two tenants under e2e-acme, a project with a set, an env and a pin, and the definitions the checks name.
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-db, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec: {workload: {definition: {apiVersion: v1, kind: ConfigMap}}, schematic: {cue: {template: "output: {apiVersion: \"v1\", kind: \"ConfigMap\", metadata: name: context.name}\nparameter: {}"}}}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-context, namespace: vela-system}
+spec:
+  workload: {definition: {apiVersion: v1, kind: ConfigMap}}
+  schematic:
+    cue:
+      template: |
+        import "strings"
+
+        output: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: name: context.name
+          data: {
+            tenant:     context.tenant.name
+            path:       strings.Join(context.tenant.path, "/")
+            costCentre: context.tenant.attributes.costCentre
+            project:    context.project.name
+            logIndex:   context.project.attributes.logIndex
+          }
+        }
+        parameter: {}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-limits, namespace: vela-system}
+spec:
+  workload: {definition: {apiVersion: v1, kind: LimitRange}}
+  schematic:
+    cue:
+      template: |
+        output: {apiVersion: "v1", kind: "LimitRange", metadata: name: context.name, spec: limits: [{type: "Container", default: cpu: parameter.defaultCpu}]}
+        parameter: defaultCpu: *"500m" | string
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-quota, namespace: vela-system}
+spec:
+  workload: {definition: {apiVersion: v1, kind: ResourceQuota}}
+  schematic:
+    cue:
+      template: |
+        output: {apiVersion: "v1", kind: "ResourceQuota", metadata: name: context.name, spec: hard: "limits.cpu": parameter.cpu}
+        parameter: cpu: string
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: TenantBlueprint
+metadata: {name: e2e-team, namespace: vela-system}
+spec:
+  version: "1.0.0"
+  parameter: '{quotaCpu: *"20" | string}'
+  scopes:
+    project:
+      components:
+        - {name: limits, type: e2e-limits}
+    target:
+      components:
+        - {name: quota, type: e2e-quota, properties: {cpu: "$(parameter.quotaCpu)"}}
+---
+apiVersion: config.oam.dev/v1alpha1
+kind: Config
+metadata: {name: access-roles, namespace: vela-system}
+spec:
+  properties: {defaultGrant: none}
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: e2e-acme}
+spec:
+  deletionPolicy: Delete
+  attributes: {costCentre: "4410"}
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: e2e-pay}
+spec:
+  parent: e2e-acme
+  deletionPolicy: Delete
+  admins: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-leads}]
+  ceiling: [vela:definitions:standard, vela:definitions:category:database, vela:clusters:all]
+  grants: [vela:definitions:standard]
+  targets: [{cluster: local, envs: ["e2e-*"]}, {clusterSelector: {matchLabels: {region: eu}}, envs: ["e2e-*"]}]
+  sets: [{name: e2e-eu, kind: clusters, selector: {matchLabels: {team: payments}}}]
+  blueprints: [{name: vela-system.e2e-team, properties: {quotaCpu: "2"}}]
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: e2e-risk}
+spec:
+  parent: e2e-acme
+  deletionPolicy: Delete
+  ceiling: [vela:definitions:standard]
+  targets: [{cluster: local, envs: ["e2e-risk-*"]}]
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Project
+metadata: {name: e2e-web}
+spec:
+  tenant: e2e-pay
+  attributes: {logIndex: e2e-web}
+  members: [{subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-devs}, role: developer}]
+  grants: [vela:definitions:category:database]
+  clusters: [set:e2e-eu]
+  envs: [e2e-web]
+  targets: [{cluster: local, envs: [e2e-web-dev]}]
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Project
+metadata: {name: e2e-batch}
+spec:
+  tenant: e2e-pay
+  members: [{subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-devs}, role: developer}]
+  clusters: [set:e2e-eu]
+  envs: [e2e-batch]
