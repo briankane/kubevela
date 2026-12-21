@@ -242,6 +242,9 @@ spec:
     secretRef: {name: shop-backend-prod-use1-payload}
     format: gzip+json/v1
     sha256: 5be0...
+  requester:                       # whom vela-agent applies the payload as; absent when the Application acts as the controller
+    user: bob
+    groups: [kubevela:shop-devs]
   signature:
     keyID: hub-2026-11
     value: <Ed25519 signature over the whole spec>
@@ -264,6 +267,8 @@ status:
 ```
 
 `status.resources` holds what vela-agent rendered from `spec.postRender` as well as what the payload carried.
+
+`spec.requester` is the identity the Application acts as in process: the user and groups the hub's webhook recorded under authentication, or the service account it names. vela-agent applies what the Component carries as that identity ([KEP-2.2](../2.2-spoke-controller/README.md#apply-behaviour)), so the target cluster's RBAC bounds it.
 
 Each resource names its `definition`: the ComponentDefinition that rendered it (the workload and any auxiliary outputs) or the TraitDefinition. `status.resources` is how tools list a dispatched Application's resources (`vela status --tree`, VelaQL, VelaUX): from the Component, never from the ResourceTrackers in the target cluster, which the hub cannot reach once spokes pull.
 
@@ -297,7 +302,7 @@ vela-agent renders only the CUE standard library. A PostDispatch trait that impo
 
 ### Signing
 
-The hub signs the whole spec: target, revision, tombstone flag, resource index, apply options, health, status paths, post render, and the payload reference and digest. vela-agent verifies before it applies anything. Keys, trust distribution and rotation are in [KEP-2.5](../2.5-credential-model/README.md).
+The hub signs the whole spec: target, revision, tombstone flag, resource index, apply options, health, status paths, post render, the payload reference and digest, and the requester. vela-agent verifies before it applies anything. Keys, trust distribution and rotation are in [KEP-2.5](../2.5-credential-model/README.md).
 
 ---
 

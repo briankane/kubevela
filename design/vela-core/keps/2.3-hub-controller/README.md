@@ -60,7 +60,9 @@ This matters for sequencing, because the steps are independently deliverable and
 
 The hub signature ([KEP-2.5](../2.5-credential-model/README.md)) does not change this either: it proves a Component came from the hub, not that the hub should have asked for it.
 
-PostDispatch outputs are the concrete case today. vela-agent renders them on the spoke, so the hub's admission checks never see them, and only step 3 can hold them to what the Application may write.
+PostDispatch outputs are the concrete case. vela-agent renders them on the spoke, so the hub's admission checks never see them.
+
+Step 3 is part delivered: with authentication on, vela-agent applies as the Application's requester (`spec.requester`), so the spoke's RBAC for that identity bounds every Component, PostDispatch outputs included. A GVK allowlist and a policy over what a Component may apply are still to come, and are all there is with authentication off.
 
 Steps 1 and 2 are worth doing on their own merits, and each is useful without the next. Nobody should declare the credential problem solved after step 2.
 
@@ -200,6 +202,8 @@ One `Component` per component, per target cluster. The full shape is in [KEP-2.1
 > **On the name.** `Component` is free at the API level: no `Component` kind is registered under `core.oam.dev` and no such CRD ships today; `component_types.go` holds only constants, and the inline type in `spec.components[]` is `ApplicationComponent`. The ambiguity is in prose rather than in the API: "component" will mean both an entry in `spec.components[]` and a dispatched CR, and the two are one-to-many (one per cluster) but not the same object. `ComponentWork` was considered and rejected as needless once the collision turned out not to exist.
 
 Before signing, the hub runs the admission checks the in-process path runs at dispatch on every resource the Component carries, on the cluster it is applied to: definition confinement (never `vela-system`, a cluster-scoped kind only where granted), `--allow-resource-types` and cross-namespace writes. A refusal stops the component; nothing is signed or written.
+
+The hub writes Components and their payload Secrets, reads their status and reads its signing keys as itself, never as the Application's requester: only the configured producers may write a Component, and the requester needs no access to them. It does so only for the Components it signed for this Application and the payloads they name, which an Application's own workflow cannot forge. What a Component carries is applied as the requester on the spoke (`spec.requester`, [KEP-2.2](../2.2-spoke-controller/README.md#apply-behaviour)).
 
 The payload Secret is written before the Component. A reader that sees the new Secret under the previous spec fails the digest check and retries.
 
