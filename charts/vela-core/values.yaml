@@ -675,6 +675,12 @@ tenancy:
   accessMode: audit
   spokeEnforcement: enforce
   maxSessionDuration: 8h
+  # vela-core apiserver, serving vela.oam.dev (KEP-2.38).
+  apiserver:
+    replicas: 1
+    resources:
+      limits: {cpu: 500m, memory: 512Mi}
+      requests: {cpu: 50m, memory: 64Mi}
 
 authentication:
   enabled: false

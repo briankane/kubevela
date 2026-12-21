@@ -122,6 +122,7 @@ func NewCoreCommand() *cobra.Command {
 		},
 	}
 
+	cmd.AddCommand(newAPIServerCommand())
 	flags := cmd.Flags()
 	namedFlagSets := coreOptions.Flags()
 	for _, flagSet := range namedFlagSets.FlagSets {

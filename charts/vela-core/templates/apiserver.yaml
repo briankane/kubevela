@@ -1,0 +1,91 @@
+{{- if .Values.tenancy.enabled }}
+# vela.oam.dev (KEP-2.38): what each project may use, and renders as the project, served by the vela-core image in
+# a Deployment of its own, since an unavailable aggregated API breaks discovery for every client on the hub.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kubevela.fullname" . }}-apiserver
+  namespace: {{ .Release.Namespace }}
+  labels: {app.kubernetes.io/name: vela-core-apiserver}
+spec:
+  replicas: {{ .Values.tenancy.apiserver.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: vela-core-apiserver}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: vela-core-apiserver}
+    spec:
+      serviceAccountName: {{ include "kubevela.serviceAccountName" . }}
+      containers:
+        - name: apiserver
+          image: {{ .Values.imageRegistry }}{{ .Values.image.repository }}:{{ .Values.image.tag }}
+          imagePullPolicy: {{ quote .Values.image.pullPolicy }}
+          args:
+            - apiserver
+            - "--secure-port=9443"
+            - "--access-mode={{ .Values.tenancy.accessMode }}"
+            - "--project-mode={{ .Values.tenancy.projectMode }}"
+            - "--feature-gates=EnableTenants=true"
+          ports:
+            - {containerPort: 9443, name: https}
+          readinessProbe:
+            httpGet: {path: /readyz, port: 9443, scheme: HTTPS}
+          livenessProbe:
+            httpGet: {path: /livez, port: 9443, scheme: HTTPS}
+          resources: {{- toYaml .Values.tenancy.apiserver.resources | nindent 12 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "kubevela.fullname" . }}-apiserver
+  namespace: {{ .Release.Namespace }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: vela-core-apiserver}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubevela.fullname" . }}-apiserver
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: {app.kubernetes.io/name: vela-core-apiserver}
+  ports:
+    - {port: 443, targetPort: 9443, name: https}
+---
+# The server serves a self-signed certificate it makes on start; the release wires cert-manager or the chart's
+# secureTLS job, as cluster-gateway's.
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1alpha1.vela.oam.dev
+spec:
+  group: vela.oam.dev
+  version: v1alpha1
+  groupPriorityMinimum: 2000
+  versionPriority: 10
+  insecureSkipTLSVerify: true
+  service:
+    name: {{ include "kubevela.fullname" . }}-apiserver
+    namespace: {{ .Release.Namespace }}
+    port: 443
+---
+# Delegated authentication and authorisation: read the front-proxy CA, ask TokenReviews and SubjectAccessReviews.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubevela.fullname" . }}:apiserver-auth-delegator
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: system:auth-delegator}
+subjects:
+  - {kind: ServiceAccount, name: {{ include "kubevela.serviceAccountName" . }}, namespace: {{ .Release.Namespace }}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "kubevela.fullname" . }}:apiserver-authentication-reader
+  namespace: kube-system
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: extension-apiserver-authentication-reader}
+subjects:
+  - {kind: ServiceAccount, name: {{ include "kubevela.serviceAccountName" . }}, namespace: {{ .Release.Namespace }}}
+{{- end }}

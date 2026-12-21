@@ -1,0 +1,212 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package registry serves vela.oam.dev's views as REST storage: every read is derived for the request's
+// namespace, and a render writes nothing.
+package registry
+
+import (
+	"context"
+	"fmt"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metainternalversion "k8s.io/apimachinery/pkg/apis/meta/internalversion"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	genericrequest "k8s.io/apiserver/pkg/endpoints/request"
+	"k8s.io/apiserver/pkg/registry/rest"
+
+	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
+)
+
+// Column is one column of a list's table.
+type Column struct {
+	Name string
+	Cell func(obj runtime.Object) interface{}
+}
+
+// View is a read-only namespaced resource, listed for the request's namespace.
+type View struct {
+	Resource  string
+	Kind      string
+	Empty     func() runtime.Object
+	EmptyList func() runtime.Object
+	// Items gives the items for a namespace, already filtered to what its project may use.
+	Items func(ctx context.Context, ns string) ([]runtime.Object, error)
+	// Detail fills in what only a get returns, such as a definition's schema.
+	Detail  func(ctx context.Context, obj runtime.Object) runtime.Object
+	Columns []Column
+}
+
+var (
+	_ rest.Getter               = &View{}
+	_ rest.Lister               = &View{}
+	_ rest.Scoper               = &View{}
+	_ rest.Storage              = &View{}
+	_ rest.SingularNameProvider = &View{}
+	_ rest.TableConvertor       = &View{}
+	_ rest.CategoriesProvider   = &View{}
+)
+
+// New implements rest.Storage.
+func (v *View) New() runtime.Object { return v.Empty() }
+
+// Destroy implements rest.Storage.
+func (v *View) Destroy() {}
+
+// NamespaceScoped implements rest.Scoper.
+func (v *View) NamespaceScoped() bool { return true }
+
+// GetSingularName implements rest.SingularNameProvider.
+func (v *View) GetSingularName() string { return v.Resource[:len(v.Resource)-1] }
+
+// Categories implements rest.CategoriesProvider.
+func (v *View) Categories() []string { return []string{"vela"} }
+
+// NewList implements rest.Lister.
+func (v *View) NewList() runtime.Object { return v.EmptyList() }
+
+func namespace(ctx context.Context) (string, error) {
+	ns, ok := genericrequest.NamespaceFrom(ctx)
+	if !ok || ns == "" {
+		return "", apierrors.NewBadRequest("a namespace is required: the views answer for its project")
+	}
+	return ns, nil
+}
+
+// Get implements rest.Getter.
+func (v *View) Get(ctx context.Context, name string, _ *metav1.GetOptions) (runtime.Object, error) {
+	ns, err := namespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := v.Items(ctx, ns)
+	if err != nil {
+		return nil, apierrors.NewInternalError(err)
+	}
+	for _, o := range items {
+		if m, err := meta.Accessor(o); err == nil && m.GetName() == name {
+			if v.Detail != nil {
+				o = v.Detail(ctx, o)
+			}
+			return o, nil
+		}
+	}
+	return nil, apierrors.NewNotFound(schema.GroupResource{Group: views.GroupName, Resource: v.Resource}, name)
+}
+
+// List implements rest.Lister.
+func (v *View) List(ctx context.Context, opts *metainternalversion.ListOptions) (runtime.Object, error) {
+	ns, err := namespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := v.Items(ctx, ns)
+	if err != nil {
+		return nil, apierrors.NewInternalError(err)
+	}
+	sel := labels.Everything()
+	if opts != nil && opts.LabelSelector != nil {
+		sel = opts.LabelSelector
+	}
+	var kept []runtime.Object
+	for _, o := range items {
+		if m, err := meta.Accessor(o); err == nil && sel.Matches(labels.Set(m.GetLabels())) {
+			kept = append(kept, o)
+		}
+	}
+	list := v.EmptyList()
+	if err := meta.SetList(list, kept); err != nil {
+		return nil, apierrors.NewInternalError(err)
+	}
+	return list, nil
+}
+
+// ConvertToTable implements rest.TableConvertor, so kubectl and k9s show the columns.
+func (v *View) ConvertToTable(_ context.Context, obj runtime.Object, _ runtime.Object) (*metav1.Table, error) {
+	t := &metav1.Table{ColumnDefinitions: []metav1.TableColumnDefinition{{Name: "Name", Type: "string", Format: "name"}}}
+	for _, c := range v.Columns {
+		t.ColumnDefinitions = append(t.ColumnDefinitions, metav1.TableColumnDefinition{Name: c.Name, Type: "string"})
+	}
+	var items []runtime.Object
+	if meta.IsListType(obj) {
+		var err error
+		if items, err = meta.ExtractList(obj); err != nil {
+			return nil, err
+		}
+	} else {
+		items = []runtime.Object{obj}
+	}
+	for _, o := range items {
+		m, err := meta.Accessor(o)
+		if err != nil {
+			return nil, err
+		}
+		row := metav1.TableRow{Cells: []interface{}{m.GetName()}, Object: runtime.RawExtension{Object: o}}
+		for _, c := range v.Columns {
+			row.Cells = append(row.Cells, c.Cell(o))
+		}
+		t.Rows = append(t.Rows, row)
+	}
+	return t, nil
+}
+
+// Renderer renders an Application as its namespace's project.
+type Renderer func(ctx context.Context, ns string, r *views.Render) (*views.Render, error)
+
+// Renders is create-only: the body is an Application, the result what the controller would apply.
+type Renders struct {
+	Render Renderer
+}
+
+var (
+	_ rest.Creater              = &Renders{}
+	_ rest.Scoper               = &Renders{}
+	_ rest.SingularNameProvider = &Renders{}
+)
+
+// New implements rest.Storage.
+func (r *Renders) New() runtime.Object { return &views.Render{} }
+
+// Destroy implements rest.Storage.
+func (r *Renders) Destroy() {}
+
+// NamespaceScoped implements rest.Scoper.
+func (r *Renders) NamespaceScoped() bool { return true }
+
+// GetSingularName implements rest.SingularNameProvider.
+func (r *Renders) GetSingularName() string { return "render" }
+
+// Create implements rest.Creater. Nothing is stored, so dry run and a real create are the same.
+func (r *Renders) Create(ctx context.Context, obj runtime.Object, validate rest.ValidateObjectFunc, _ *metav1.CreateOptions) (runtime.Object, error) {
+	ns, err := namespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in, ok := obj.(*views.Render)
+	if !ok {
+		return nil, apierrors.NewBadRequest(fmt.Sprintf("not a Render: %T", obj))
+	}
+	if validate != nil {
+		if err := validate(ctx, obj); err != nil {
+			return nil, err
+		}
+	}
+	return r.Render(ctx, ns, in)
+}
