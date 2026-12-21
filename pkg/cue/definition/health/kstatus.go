@@ -102,6 +102,28 @@ func decodeKStatus(raw []byte) (*KStatusPolicy, error) {
 	return &p, nil
 }
 
+// KStatusVerdict is a kstatus block's reading of a component's objects.
+type KStatusVerdict struct {
+	// Healthy is whether every object it checks reads as current.
+	Healthy bool
+	// Message names the first object that does not, and why.
+	Message string
+	// Exposed is what a status program reads as context.status.kstatus.
+	Exposed map[string]interface{}
+}
+
+// JudgeKStatus reads the objects in templateContext with the kstatus block
+// raw, as a health policy's kstatus field gives it. A block not enabled
+// gives no verdict.
+func JudgeKStatus(templateContext map[string]interface{}, raw []byte) (*KStatusVerdict, error) {
+	policy, err := decodeKStatus(raw)
+	if err != nil || !policy.Enabled {
+		return nil, err
+	}
+	v := judge(templateContext, policy)
+	return &KStatusVerdict{Healthy: v.healthy, Message: v.message, Exposed: v.exposed}, nil
+}
+
 // kstatusChain evaluates the kstatus block of every level of a chain, in the
 // chain's order. A level with no enabled block has a nil verdict.
 //

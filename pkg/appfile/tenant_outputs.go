@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -51,6 +52,8 @@ func definitionRef(t *Template) renderscope.DefinitionRef {
 		return renderscope.DefinitionRef{Kind: v1beta1.TraitDefinitionKind, Name: t.TraitDefinition.Name, Namespace: t.TraitDefinition.Namespace}
 	case t.PolicyDefinition != nil:
 		return renderscope.DefinitionRef{Kind: v1beta1.PolicyDefinitionKind, Name: t.PolicyDefinition.Name, Namespace: t.PolicyDefinition.Namespace}
+	case t.Definition != nil:
+		return renderscope.DefinitionRef{Kind: v2alpha1.DefinitionKind, Name: t.Definition.Name, Namespace: t.Definition.Namespace}
 	}
 	return renderscope.DefinitionRef{}
 }

@@ -105,35 +105,57 @@ func (c *engine) GetTemplateContext(ctx process.Context, cli client.Client, acce
 	return c.legacy.GetTemplateContext(ctx, cli, accessor)
 }
 
-// Status evaluates the definition's status slots once, against the live
-// objects, rather than a separate program per status field.
+// Status evaluates the definition's status slots against the live objects:
+// its kstatus block first, whose results the other slots read as
+// context.status.kstatus, then health, message and details in one pass.
 func (c *engine) Status(templateContext map[string]interface{}, request *health.StatusRequest) (*health.StatusResult, error) {
 	res := &health.StatusResult{Healthy: true, Details: map[string]string{}}
-	if c.slots["health"] == "" && c.slots["message"] == "" && c.slots["details"] == "" {
+	if c.slots["health"] == "" && c.slots["message"] == "" && c.slots["details"] == "" && c.slots["kstatus"] == "" {
 		return res, nil
-	}
-	ctxJSON, err := json.Marshal(templateContext)
-	if err != nil {
-		return res, err
 	}
 	param := []byte("{}")
 	if request != nil && request.Parameter != nil {
+		var err error
 		if param, err = json.Marshal(request.Parameter); err != nil {
 			return res, err
 		}
 	}
-	v, err := velacuex.WorkloadCompiler.Get().CompileStringWithOptions(context.Background(),
-		c.program+"\nparameter: "+string(param)+"\ncontext: "+string(ctxJSON)+"\n", cuex.DisableResolveProviderFunctions{})
-	if err != nil {
-		return res, fmt.Errorf("evaluate status: %w", err)
+	eval := func() (cue.Value, error) {
+		ctxJSON, err := json.Marshal(templateContext)
+		if err != nil {
+			return cue.Value{}, err
+		}
+		v, err := velacuex.WorkloadCompiler.Get().CompileStringWithOptions(context.Background(),
+			c.program+"\nparameter: "+string(param)+"\ncontext: "+string(ctxJSON)+"\n", cuex.DisableResolveProviderFunctions{})
+		if err != nil {
+			return cue.Value{}, fmt.Errorf("evaluate status: %w", err)
+		}
+		return structured.Hidden(v, "_def"), nil
 	}
-	def := structured.Hidden(v, "_def")
+	verdict, err := c.kstatus(templateContext, eval)
+	if err != nil {
+		res.Healthy = false
+		res.Message = err.Error()
+		return res, err
+	}
+	def, err := eval()
+	if err != nil {
+		return res, err
+	}
 	slot := func(name string) cue.Value {
 		if path, ok := c.slots[name]; ok {
 			return def.LookupPath(cue.ParsePath(path))
 		}
 		return cue.Value{}
 	}
+	defer func() {
+		if verdict != nil {
+			res.Healthy = res.Healthy && verdict.Healthy
+			if !res.Healthy && res.Message == "" {
+				res.Message = verdict.Message
+			}
+		}
+	}()
 	var errs []error
 	if h := slot("health"); h.Exists() {
 		if res.Healthy, err = h.Bool(); err != nil {
@@ -170,4 +192,37 @@ func (c *engine) Status(templateContext map[string]interface{}, request *health.
 		return res, fmt.Errorf("%v", errs)
 	}
 	return res, nil
+}
+
+// kstatus is the verdict of the definition's kstatus block, nil when it has
+// none or the block is not enabled. Its results go into templateContext as
+// context.status.kstatus, where the other status slots read them.
+func (c *engine) kstatus(templateContext map[string]interface{}, eval func() (cue.Value, error)) (*health.KStatusVerdict, error) {
+	path, ok := c.slots["kstatus"]
+	if !ok {
+		return nil, nil
+	}
+	def, err := eval()
+	if err != nil {
+		return nil, err
+	}
+	block := def.LookupPath(cue.ParsePath(path))
+	if !block.Exists() {
+		return nil, nil
+	}
+	raw, err := block.MarshalJSON()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", health.KStatusField, err)
+	}
+	verdict, err := health.JudgeKStatus(templateContext, raw)
+	if err != nil || verdict == nil {
+		return nil, err
+	}
+	status, _ := templateContext["status"].(map[string]interface{})
+	if status == nil {
+		status = map[string]interface{}{}
+		templateContext["status"] = status
+	}
+	status[health.KStatusField] = verdict.Exposed
+	return verdict, nil
 }
