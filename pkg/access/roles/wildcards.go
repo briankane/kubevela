@@ -35,8 +35,8 @@ type Wildcard struct {
 	Holders []string `json:"holders"`
 }
 
-// WildcardHolders are the ClusterRoles with a wildcard verb or resource, or use, on KubeVela's groups, and every binding to
-// one, as "<kind> <name> (cluster-wide|in <namespace>)". A role bound to nobody is left out.
+// WildcardHolders are the ClusterRoles with a wildcard verb, or use, on KubeVela's groups, and every binding to one, as
+// "<kind> <name> (cluster-wide|in <namespace>)". Kubernetes' own system: roles and a role bound to nobody are left out.
 func WildcardHolders(ctx context.Context, c client.Client) ([]Wildcard, error) {
 	var crs rbacv1.ClusterRoleList
 	if err := c.List(ctx, &crs); err != nil {
@@ -44,11 +44,14 @@ func WildcardHolders(ctx context.Context, c client.Client) ([]Wildcard, error) {
 	}
 	wild := map[string]bool{}
 	for _, cr := range crs.Items {
+		if strings.HasPrefix(cr.Name, "system:") {
+			continue
+		}
 		for _, r := range cr.Rules {
 			if len(r.ResourceNames) > 0 || !kubevelaGroup(r.APIGroups) {
 				continue
 			}
-			if has(r.Verbs, "*") || has(r.Verbs, access.VerbUse) || has(r.Resources, "*") {
+			if has(r.Verbs, "*") || has(r.Verbs, access.VerbUse) {
 				wild[cr.Name] = true
 			}
 		}

@@ -36,7 +36,9 @@ func TestWildcardHoldersAreEveryBindingToAWildcardOnKubeVela(t *testing.T) {
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(
 		role("cluster-admin", rbacv1.PolicyRule{Verbs: []string{"*"}, APIGroups: []string{"*"}, Resources: []string{"*"}}),
-		role("sessions", rbacv1.PolicyRule{Verbs: []string{"get"}, APIGroups: []string{"access.oam.dev"}, Resources: []string{"*"}}),
+		role("sessions", rbacv1.PolicyRule{Verbs: []string{"*"}, APIGroups: []string{"access.oam.dev"}, Resources: []string{"*"}}),
+		role("reader", rbacv1.PolicyRule{Verbs: []string{"get", "list"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"*"}}),
+		role("system:controller:gc", rbacv1.PolicyRule{Verbs: []string{"*"}, APIGroups: []string{"*"}, Resources: []string{"*"}}),
 		role("one-def", rbacv1.PolicyRule{Verbs: []string{"use"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"componentdefinitions"}, ResourceNames: []string{"webservice"}}),
 		role("pods", rbacv1.PolicyRule{Verbs: []string{"*"}, APIGroups: []string{""}, Resources: []string{"pods"}}),
 		role("unbound", rbacv1.PolicyRule{Verbs: []string{"*"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"*"}}),
@@ -46,6 +48,10 @@ func TestWildcardHoldersAreEveryBindingToAWildcardOnKubeVela(t *testing.T) {
 			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "shop", Name: "bot"}}},
 		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "d"}, RoleRef: ref("one-def"),
 			Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, Name: "ann"}}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "r"}, RoleRef: ref("reader"),
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, Name: "cat"}}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "gc"}, RoleRef: ref("system:controller:gc"),
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "kube-system", Name: "gc"}}},
 		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "p"}, RoleRef: ref("pods"),
 			Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, Name: "bob"}}},
 	).Build()
