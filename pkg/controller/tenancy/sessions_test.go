@@ -132,12 +132,13 @@ func TestAssumedRoles(t *testing.T) {
 			Spec: accessv1alpha1.AccessSessionSpec{Role: role, Duration: metav1.Duration{Duration: d}, Reason: reason, PublicKey: pub}}
 		eventually(t, "creating "+name, func() error { return e.as(user, groups...).Create(ctx, s) })
 		key := client.ObjectKeyFromObject(s)
-		for i := 0; i < 3; i++ {
+		// Until it settles: once open, the test's clock may already be past its end.
+		for i := 0; i < 3 && (i == 0 || s.Status.Phase == ""); i++ {
 			if _, err := sess.Reconcile(ctx, reconcile.Request{NamespacedName: key}); err != nil {
 				t.Fatalf("reconcile %s: %v", name, err)
 			}
+			_ = e.admin.Get(ctx, key, s)
 		}
-		_ = e.admin.Get(ctx, key, s)
 		if s.Status.Phase != accessv1alpha1.SessionOpen {
 			return s, ""
 		}
@@ -232,6 +233,148 @@ func TestAssumedRoles(t *testing.T) {
 		}
 	})
 
+	gated := &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "gated"},
+		Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", MaxDuration: metav1.Duration{Duration: time.Hour},
+			AssumableBy: []rbacv1.Subject{group("api-devs")},
+			RequireApproval: &accessv1alpha1.Approval{Approvers: []rbacv1.Subject{group("payments-leads"), group("api-devs")}, Count: 1,
+				ExpiresAfter: metav1.Duration{Duration: time.Hour}}}}
+	limited := &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "limited"},
+		Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", MaxDuration: metav1.Duration{Duration: time.Hour},
+			AssumableBy:        []rbacv1.Subject{group("api-devs")},
+			Limits:             []accessv1alpha1.SessionLimit{{Count: 2, Per: metav1.Duration{Duration: 24 * time.Hour}, Scope: accessv1alpha1.LimitPersonAndRole}},
+			ExemptionApprovers: []rbacv1.Subject{group("payments-leads")}}}
+	for _, r := range []*accessv1alpha1.AccessRole{gated, limited} {
+		eventually(t, "a tenant admin writing "+r.Name, func() error { return e.as("lee", "payments-leads").Create(ctx, r.DeepCopy()) })
+		if _, err := roles.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(r)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconcileSession := func(t *testing.T, name string) *accessv1alpha1.AccessSession {
+		t.Helper()
+		key := client.ObjectKey{Namespace: "payments-api", Name: name}
+		var s accessv1alpha1.AccessSession
+		_ = e.admin.Get(ctx, key, &s)
+		before := s.Status.Phase
+		for i := 0; i < 3 && s.Status.Phase == before; i++ {
+			if _, err := sess.Reconcile(ctx, reconcile.Request{NamespacedName: key}); err != nil {
+				t.Fatalf("reconcile %s: %v", name, err)
+			}
+			_ = e.admin.Get(ctx, key, &s)
+		}
+		return &s
+	}
+	decide := func(t *testing.T, name, session string, d accessv1alpha1.Decision, user string, groups ...string) {
+		t.Helper()
+		a := &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: name,
+			Annotations: map[string]string{sessions.AnnotationUser: user, sessions.AnnotationGroups: sessions.JoinGroups(append(groups, "system:authenticated"))}},
+			Spec: accessv1alpha1.AccessApprovalSpec{Session: session, Decision: d}}
+		eventually(t, user+" answering "+session, func() error { return e.as(user, groups...).Create(ctx, a) })
+	}
+
+	t.Run("limits count sessions in the window, ended ones too", func(t *testing.T) {
+		first, tok := open(t, "ann-lim-1", "limited", "ann", []string{"api-devs"}, 15*time.Minute, "")
+		if tok == "" {
+			t.Fatalf("first: %s %s", first.Status.Phase, first.Status.Message)
+		}
+		// Ending keeps the session, so it still counts.
+		forged := first.DeepCopy()
+		forged.Annotations[accessv1alpha1.AnnotationEnd] = "bob"
+		refused(t, "someone else ending it", "ended by its requester", func() error { return e.as("bob", "strangers").Update(ctx, forged) })
+		first.Annotations[accessv1alpha1.AnnotationEnd] = "ann"
+		eventually(t, "ann ending her session", func() error { return e.as("ann", "api-devs").Update(ctx, first) })
+		if got := reconcileSession(t, "ann-lim-1"); got.Status.Phase != accessv1alpha1.SessionEnded {
+			t.Errorf("after end: %s %s", got.Status.Phase, got.Status.Message)
+		}
+		if s, tok := open(t, "ann-lim-2", "limited", "ann", []string{"api-devs"}, 15*time.Minute, ""); tok == "" {
+			t.Fatalf("second: %s %s", s.Status.Phase, s.Status.Message)
+		}
+		s, _ := open(t, "ann-lim-3", "limited", "ann", []string{"api-devs"}, 15*time.Minute, "")
+		if s.Status.Phase != accessv1alpha1.SessionDenied || !strings.Contains(s.Status.Message, "2 sessions of limited in 24h0m0s") {
+			t.Errorf("third: %s %q", s.Status.Phase, s.Status.Message)
+		}
+		if s, tok := open(t, "cal-lim-1", "limited", "cal", []string{"api-devs"}, 15*time.Minute, ""); tok == "" {
+			t.Errorf("someone else's count is their own: %s %s", s.Status.Phase, s.Status.Message)
+		}
+		now = now.Add(25 * time.Hour)
+		if s, tok := open(t, "ann-lim-4", "limited", "ann", []string{"api-devs"}, 15*time.Minute, ""); tok == "" {
+			t.Errorf("after the window: %s %s", s.Status.Phase, s.Status.Message)
+		} // Back to the API server's clock, which stamps the sessions' creation.
+		now = time.Now()
+	})
+
+	t.Run("past the limit, an exemption comes from above the role, not a peer", func(t *testing.T) {
+		if s, _ := open(t, "ann-lim-6", "limited", "ann", []string{"api-devs"}, 15*time.Minute, ""); s.Status.Phase != accessv1alpha1.SessionDenied {
+			t.Fatalf("over the limit: %s %s", s.Status.Phase, s.Status.Message)
+		}
+		openExempt := func(name, reason string) *accessv1alpha1.AccessSession {
+			pub, _, _ := sessions.NewKey()
+			x := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: name,
+				Annotations: map[string]string{sessions.AnnotationUser: "ann", sessions.AnnotationGroups: "api-devs,system:authenticated"}},
+				Spec: accessv1alpha1.AccessSessionSpec{Role: "limited", Duration: metav1.Duration{Duration: 15 * time.Minute}, Reason: reason, Exemption: true, PublicKey: pub}}
+			eventually(t, "asking for "+name, func() error { return e.as("ann", "api-devs").Create(ctx, x) })
+			return reconcileSession(t, name)
+		}
+		if got := openExempt("ann-ex-noreason", ""); got.Status.Phase != accessv1alpha1.SessionDenied || !strings.Contains(got.Status.Message, "needs a reason") {
+			t.Errorf("no reason: %s %q", got.Status.Phase, got.Status.Message)
+		}
+		got := openExempt("ann-ex", "INC-77 second rollback")
+		if got.Status.Phase != accessv1alpha1.SessionPending || !strings.Contains(got.Status.Message, "exemption") {
+			t.Fatalf("asking: %s %q", got.Status.Phase, got.Status.Message)
+		}
+		decide(t, "cal-peer", "ann-ex", accessv1alpha1.DecisionApprove, "cal", "api-devs")
+		if got := reconcileSession(t, "ann-ex"); got.Status.Phase != accessv1alpha1.SessionPending {
+			t.Fatalf("a peer approving: %s %s", got.Status.Phase, got.Status.Message)
+		}
+		decide(t, "lee-exempts", "ann-ex", accessv1alpha1.DecisionApprove, "lee", "payments-leads")
+		if got := reconcileSession(t, "ann-ex"); got.Status.Phase != accessv1alpha1.SessionOpen || !strings.Contains(got.Status.Message, "approved by lee") {
+			t.Errorf("exempted: %s %q", got.Status.Phase, got.Status.Message)
+		}
+	})
+
+	t.Run("approval opens a session, from approvers other than the requester", func(t *testing.T) {
+		s, tok := open(t, "ann-gated", "gated", "ann", []string{"api-devs"}, 15*time.Minute, "")
+		if tok != "" || s.Status.Phase != accessv1alpha1.SessionPending || !strings.Contains(s.Status.Message, "waiting for approval") {
+			t.Fatalf("before approval: %s %q", s.Status.Phase, s.Status.Message)
+		}
+		decide(t, "ann-own", "ann-gated", accessv1alpha1.DecisionApprove, "ann", "api-devs")
+		decide(t, "bob-says", "ann-gated", accessv1alpha1.DecisionApprove, "bob", "strangers")
+		if got := reconcileSession(t, "ann-gated"); got.Status.Phase != accessv1alpha1.SessionPending {
+			t.Fatalf("the requester and a stranger approving: %s %s", got.Status.Phase, got.Status.Message)
+		}
+		decide(t, "lee-yes", "ann-gated", accessv1alpha1.DecisionApprove, "lee", "payments-leads")
+		got := reconcileSession(t, "ann-gated")
+		if got.Status.Phase != accessv1alpha1.SessionOpen || got.Status.ExpiresAt == nil {
+			t.Fatalf("approved: %s %s", got.Status.Phase, got.Status.Message)
+		}
+		if !strings.Contains(got.Status.Message, "approved by lee") {
+			t.Errorf("message %q names the approver", got.Status.Message)
+		}
+
+		s, _ = open(t, "ann-gated-2", "gated", "ann", []string{"api-devs"}, 15*time.Minute, "")
+		decide(t, "lee-no", "ann-gated-2", accessv1alpha1.DecisionDeny, "lee", "payments-leads")
+		if got := reconcileSession(t, "ann-gated-2"); got.Status.Phase != accessv1alpha1.SessionDenied || !strings.Contains(got.Status.Message, "denied by lee") {
+			t.Errorf("denied: %s %q", got.Status.Phase, got.Status.Message)
+		}
+
+		open(t, "ann-gated-3", "gated", "ann", []string{"api-devs"}, 15*time.Minute, "")
+		now = now.Add(2 * time.Hour)
+		if got := reconcileSession(t, "ann-gated-3"); got.Status.Phase != accessv1alpha1.SessionExpired || !strings.Contains(got.Status.Message, "not approved within") {
+			t.Errorf("unanswered: %s %q", got.Status.Phase, got.Status.Message)
+		}
+	})
+
+	t.Run("admission holds approvers and keeps the record", func(t *testing.T) {
+		forged := &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "forged-approval",
+			Annotations: map[string]string{sessions.AnnotationUser: "lee", sessions.AnnotationGroups: "payments-leads,system:authenticated"}},
+			Spec: accessv1alpha1.AccessApprovalSpec{Session: "ann-gated-3", Decision: accessv1alpha1.DecisionApprove}}
+		refused(t, "approving as someone else", "records its approver", func() error {
+			return e.as("ann", "api-devs").Create(ctx, forged.DeepCopy())
+		})
+		refused(t, "the requester deleting their session", "ended, not deleted", func() error {
+			return e.as("ann", "api-devs").Delete(ctx, &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "ann-lim-2"}})
+		})
+	})
+
 	t.Run("admission holds the requester and the minter", func(t *testing.T) {
 		pub, _, _ := sessions.NewKey()
 		forged := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "forged",
@@ -257,17 +400,17 @@ func TestAssumedRoles(t *testing.T) {
 			sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "vela-role-developer"}}
 			return e.as("pat").SubResource("token").Create(ctx, sa, tr.DeepCopy())
 		})
-		refused(t, "ending someone else's session", "ended by its requester", func() error {
+		refused(t, "ending someone else's session", "removed by the project's tenant admins", func() error {
 			return e.as("bob", "strangers").Delete(ctx, &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "ann-careful-2"}})
 		})
-		eventually(t, "ending your own", func() error {
-			return e.as("ann", "api-devs").Delete(ctx, &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "ann-careful-2"}})
+		eventually(t, "a tenant admin removing a session", func() error {
+			return e.as("lee", "payments-leads").Delete(ctx, &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "ann-careful-2"}})
 		})
 	})
 
 	t.Run("a deleted project's accounts go with it", func(t *testing.T) {
 		ns := e.as("system:serviceaccount:kube-system:namespace-controller", "system:serviceaccounts", "system:serviceaccounts:kube-system")
-		for _, obj := range []client.Object{&accessv1alpha1.AccessSession{}, &accessv1alpha1.AccessRole{}, &corev1.ServiceAccount{}} {
+		for _, obj := range []client.Object{&accessv1alpha1.AccessApproval{}, &accessv1alpha1.AccessSession{}, &accessv1alpha1.AccessRole{}, &corev1.ServiceAccount{}} {
 			eventually(t, fmt.Sprintf("the namespace controller emptying the namespace of %T", obj), func() error {
 				return ns.DeleteAllOf(ctx, obj, client.InNamespace("payments-api"))
 			})

@@ -56,6 +56,11 @@ spec:
               duration:
                 default: 30m
                 type: string
+              exemption:
+                description: |-
+                  Exemption asks to pass the role's limits: the session waits for an exemption approver, whatever the role's
+                  usual approvers, and needs a reason.
+                type: boolean
               publicKey:
                 description: |-
                   PublicKey is the requester's X25519 public key, base64: the token is sealed to it, so only the requester

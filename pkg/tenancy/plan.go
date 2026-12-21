@@ -291,13 +291,42 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		roleNames = append(roleNames, string(role))
 	}
 	sort.Strings(roleNames)
+	admins := mergeSubjects(people[v1alpha1.ProjectRoleAdmin], assumers[v1alpha1.ProjectRoleAdmin])
+	var tenantAdmins []rbacv1.Subject
+	for _, t := range chain {
+		tenantAdmins = mergeSubjects(tenantAdmins, t.Spec.Admins)
+	}
 	for _, name := range roleNames {
 		role := v1alpha1.ProjectRole(name)
-		limit, reason := sessionLimits(chain, role)
+		spec := sessionSpec(chain, role)
+		spec.Role, spec.AssumableBy = string(role), mergeSubjects(nil, assumers[role])
+		if spec.RequireApproval != nil {
+			var approvers []rbacv1.Subject
+			for _, t := range chain {
+				ap := t.Spec.ProjectRoles[role].Sessions
+				if ap == nil || ap.Approval == nil {
+					continue
+				}
+				approvers = mergeSubjects(approvers, ap.Approval.Approvers.Subjects)
+				if ap.Approval.Approvers.ProjectAdmins {
+					approvers = mergeSubjects(approvers, admins)
+				}
+				if ap.Approval.Approvers.RoleHolders {
+					approvers = mergeSubjects(approvers, mergeSubjects(people[role], assumers[role]))
+				}
+			}
+			spec.RequireApproval.Approvers = approvers
+		}
+		// An exemption from the limits comes from above the role, never a peer: the tenants' admins, and the
+		// project's admins for a role below admin.
+		if len(spec.Limits) > 0 {
+			spec.ExemptionApprovers = tenantAdmins
+			if role != v1alpha1.ProjectRoleAdmin {
+				spec.ExemptionApprovers = mergeSubjects(tenantAdmins, admins)
+			}
+		}
 		pl.p.AccessRoles = append(pl.p.AccessRoles, accessv1alpha1.AccessRole{
-			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: string(role), Labels: managed(lbl)},
-			Spec: accessv1alpha1.AccessRoleSpec{Role: string(role), MaxDuration: metav1.Duration{Duration: limit},
-				RequireReason: reason, AssumableBy: mergeSubjects(nil, assumers[role])}})
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: string(role), Labels: managed(lbl)}, Spec: spec})
 	}
 	// Project admins edit their own Project's description and members through a per-project role.
 	pl.p.ClusterRoles = append(pl.p.ClusterRoles, rbacv1.ClusterRole{
@@ -672,22 +701,44 @@ func SelectorGrants(chain []*v1alpha1.Tenant, ns string, nsLabels map[string]str
 	return out
 }
 
-// sessionLimits are the strictest session limits the chain sets on role: the shortest duration (an hour when none
-// sets one), and a reason if any asks for one.
-func sessionLimits(chain []*v1alpha1.Tenant, role v1alpha1.ProjectRole) (time.Duration, bool) {
-	limit, reason := time.Duration(0), false
+// sessionSpec is the strictest the chain sets on role's sessions: the shortest duration (an hour when none sets
+// one), a reason if any asks for one, every Tenant's limits, and approval if any asks for it, from the most
+// approvers any asks for, lapsing at the shortest wait. Approvers are the caller's to resolve.
+func sessionSpec(chain []*v1alpha1.Tenant, role v1alpha1.ProjectRole) accessv1alpha1.AccessRoleSpec {
+	var spec accessv1alpha1.AccessRoleSpec
 	for _, t := range chain {
 		l := t.Spec.ProjectRoles[role].Sessions
 		if l == nil {
 			continue
 		}
-		if d := l.MaxDuration.Duration; d > 0 && (limit == 0 || d < limit) {
-			limit = d
+		if d := l.MaxDuration.Duration; d > 0 && (spec.MaxDuration.Duration == 0 || d < spec.MaxDuration.Duration) {
+			spec.MaxDuration.Duration = d
 		}
-		reason = reason || l.RequireReason
+		spec.RequireReason = spec.RequireReason || l.RequireReason
+		for _, lim := range l.Limits {
+			scope := accessv1alpha1.LimitScope(lim.Scope)
+			if scope == "" {
+				scope = accessv1alpha1.LimitPersonAndRole
+			}
+			spec.Limits = append(spec.Limits, accessv1alpha1.SessionLimit{Count: lim.Count, Per: lim.Per, Scope: scope})
+		}
+		if a := l.Approval; a != nil {
+			if spec.RequireApproval == nil {
+				spec.RequireApproval = &accessv1alpha1.Approval{Count: 1}
+			}
+			if a.Count > spec.RequireApproval.Count {
+				spec.RequireApproval.Count = a.Count
+			}
+			if d := a.ExpiresAfter.Duration; d > 0 && (spec.RequireApproval.ExpiresAfter.Duration == 0 || d < spec.RequireApproval.ExpiresAfter.Duration) {
+				spec.RequireApproval.ExpiresAfter.Duration = d
+			}
+		}
 	}
-	if limit == 0 {
-		limit = time.Hour
+	if spec.MaxDuration.Duration == 0 {
+		spec.MaxDuration.Duration = time.Hour
 	}
-	return limit, reason
+	if a := spec.RequireApproval; a != nil && a.ExpiresAfter.Duration == 0 {
+		a.ExpiresAfter.Duration = time.Hour
+	}
+	return spec
 }

@@ -525,3 +525,53 @@ func TestAMemberHoldsOneRoleAndMayAssumeAnother(t *testing.T) {
 		t.Errorf("the role's session limits: %v, reason %v", dev.Spec.MaxDuration, dev.Spec.RequireReason)
 	}
 }
+
+func TestSessionLimitsApprovalsAndExemptionsReachTheAccessRole(t *testing.T) {
+	s := kepState()
+	s.Tenants["acme"].Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{
+		v1alpha1.ProjectRoleDeveloper: {Sessions: &v1alpha1.SessionLimits{
+			Limits: []v1alpha1.SessionLimit{{Count: 10, Per: metav1.Duration{Duration: 7 * 24 * time.Hour}, Scope: "Role"}}}}}
+	pay := s.Tenants["payments"]
+	pay.Spec.Members[0].Assume = []v1alpha1.ProjectRole{v1alpha1.ProjectRoleDeveloper}
+	pay.Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{
+		v1alpha1.ProjectRoleDeveloper: {Sessions: &v1alpha1.SessionLimits{
+			Limits: []v1alpha1.SessionLimit{{Count: 3, Per: metav1.Duration{Duration: 24 * time.Hour}}},
+			Approval: &v1alpha1.SessionApproval{Count: 1, ExpiresAfter: metav1.Duration{Duration: 30 * time.Minute},
+				Approvers: v1alpha1.SessionApprovers{Subjects: []rbacv1.Subject{group("change-board")}, RoleHolders: true}}}}}
+	p := Compute(s)
+
+	var dev *accessv1alpha1.AccessRole
+	for i, ar := range p.AccessRoles {
+		if ar.Namespace == "payments-api" && ar.Name == "developer" {
+			dev = &p.AccessRoles[i]
+		}
+	}
+	if dev == nil {
+		t.Fatal("no developer AccessRole in payments-api")
+	}
+	names := func(subjects []rbacv1.Subject) []string {
+		var out []string
+		for _, s := range subjects {
+			out = append(out, s.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if len(dev.Spec.Limits) != 2 || dev.Spec.Limits[0].Scope != accessv1alpha1.LimitRole || dev.Spec.Limits[1].Scope != accessv1alpha1.LimitPersonAndRole {
+		t.Errorf("every Tenant's limits apply, scope defaulting to person and role: %+v", dev.Spec.Limits)
+	}
+	a := dev.Spec.RequireApproval
+	if a == nil || a.Count != 1 || a.ExpiresAfter.Duration != 30*time.Minute {
+		t.Fatalf("approval %+v", a)
+	}
+	if got := names(a.Approvers); !slices.Equal(got, []string{"change-board", "payments-api-devs", "payments-oncall"}) {
+		t.Errorf("approvers are the named ones and the role's holders: %v", got)
+	}
+	// An exemption comes from above the role: the tenants' admins, and the project's admins below admin.
+	if got := names(dev.Spec.ExemptionApprovers); !slices.Equal(got, []string{"acme-platform", "payments-leads"}) {
+		t.Errorf("exemption approvers %v", got)
+	}
+	if slices.Contains(names(dev.Spec.ExemptionApprovers), "payments-oncall") {
+		t.Error("a peer never grants an exemption")
+	}
+}

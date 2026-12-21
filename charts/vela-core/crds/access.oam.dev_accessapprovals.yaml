@@ -1,0 +1,73 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: accessapprovals.access.oam.dev
+spec:
+  group: access.oam.dev
+  names:
+    categories:
+    - oam
+    kind: AccessApproval
+    listKind: AccessApprovalList
+    plural: accessapprovals
+    singular: accessapproval
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.session
+      name: SESSION
+      type: string
+    - jsonPath: .spec.decision
+      name: DECISION
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          AccessApproval is one approver's answer to a session (KEP-2.37). The approver is recorded by admission in the
+          access.oam.dev/user annotation, as a session's requester is; the minter counts it only if they may approve the role.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AccessApprovalSpec answers a session waiting for approval.
+            properties:
+              decision:
+                description: Decision is an approver's answer.
+                enum:
+                - Approve
+                - Deny
+                type: string
+              session:
+                description: Session is an AccessSession in the approval's namespace.
+                minLength: 1
+                type: string
+            required:
+            - decision
+            - session
+            type: object
+        type: object
+        x-kubernetes-validations:
+        - message: an approval cannot change
+          rule: '!has(oldSelf.spec) || self.spec == oldSelf.spec'
+    served: true
+    storage: true
+    subresources: {}

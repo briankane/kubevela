@@ -22,10 +22,41 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// Approval asks count people from a subject to approve a session. Reserved until approvals ship.
+// Approval holds a session until enough of its approvers approve it, never the requester; one denial denies it.
 type Approval struct {
-	From  rbacv1.Subject `json:"from"`
-	Count int            `json:"count"`
+	// Approvers may approve or deny a session of this role: the controller grants them approve on it.
+	// +kubebuilder:validation:MinItems=1
+	Approvers []rbacv1.Subject `json:"approvers"`
+	// Count is how many different approvers must approve.
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=1
+	Count int `json:"count,omitempty"`
+	// ExpiresAfter is how long a session waits for approval before it lapses.
+	// +kubebuilder:default="1h"
+	ExpiresAfter metav1.Duration `json:"expiresAfter,omitempty"`
+}
+
+// LimitScope is whose sessions a limit counts.
+// +kubebuilder:validation:Enum=PersonAndRole;Person;Role
+type LimitScope string
+
+// The limit scopes.
+const (
+	// LimitPersonAndRole counts one person's sessions of this role.
+	LimitPersonAndRole LimitScope = "PersonAndRole"
+	// LimitPerson counts one person's sessions of any role in the namespace.
+	LimitPerson LimitScope = "Person"
+	// LimitRole counts everyone's sessions of this role.
+	LimitRole LimitScope = "Role"
+)
+
+// SessionLimit caps how many sessions open within a window; a denied session does not count.
+type SessionLimit struct {
+	// +kubebuilder:validation:Minimum=1
+	Count int             `json:"count"`
+	Per   metav1.Duration `json:"per"`
+	// +kubebuilder:default=PersonAndRole
+	Scope LimitScope `json:"scope,omitempty"`
 }
 
 // AccessRoleSpec is a role people assume for a session.
@@ -45,6 +76,12 @@ type AccessRoleSpec struct {
 	RequireReason bool `json:"requireReason,omitempty"`
 	// +optional
 	RequireApproval *Approval `json:"requireApproval,omitempty"`
+	// +optional
+	Limits []SessionLimit `json:"limits,omitempty"`
+	// ExemptionApprovers approve a session asking to pass the limits: people above the role, never its peers. The
+	// controller grants them exempt on the role; with none, no session passes a limit.
+	// +optional
+	ExemptionApprovers []rbacv1.Subject `json:"exemptionApprovers,omitempty"`
 	// +kubebuilder:validation:MinItems=1
 	AssumableBy []rbacv1.Subject `json:"assumableBy"`
 }
@@ -81,6 +118,10 @@ const (
 	SessionDenied  SessionPhase = "Denied"
 )
 
+// AnnotationEnd on a session asks the minter to end it, naming who ends it: its requester or the project's tenant
+// admins. A session is ended rather than deleted, so it still counts against the role's limits.
+const AnnotationEnd = "access.oam.dev/end"
+
 // AccessSessionSpec asks to hold a role for a while.
 type AccessSessionSpec struct {
 	// Role is an AccessRole in the session's namespace.
@@ -89,6 +130,10 @@ type AccessSessionSpec struct {
 	Duration metav1.Duration `json:"duration,omitempty"`
 	// +optional
 	Reason string `json:"reason,omitempty"`
+	// Exemption asks to pass the role's limits: the session waits for an exemption approver, whatever the role's
+	// usual approvers, and needs a reason.
+	// +optional
+	Exemption bool `json:"exemption,omitempty"`
 	// PublicKey is the requester's X25519 public key, base64: the token is sealed to it, so only the requester
 	// can read it.
 	// +kubebuilder:validation:MinLength=1
@@ -140,3 +185,43 @@ type AccessSessionList struct {
 
 // SessionUser is the requester as admission recorded it.
 type SessionUser = authenticationv1.UserInfo
+
+// Decision is an approver's answer.
+// +kubebuilder:validation:Enum=Approve;Deny
+type Decision string
+
+// The decisions.
+const (
+	DecisionApprove Decision = "Approve"
+	DecisionDeny    Decision = "Deny"
+)
+
+// AccessApprovalSpec answers a session waiting for approval.
+type AccessApprovalSpec struct {
+	// Session is an AccessSession in the approval's namespace.
+	// +kubebuilder:validation:MinLength=1
+	Session  string   `json:"session"`
+	Decision Decision `json:"decision"`
+}
+
+// AccessApproval is one approver's answer to a session (KEP-2.37). The approver is recorded by admission in the
+// access.oam.dev/user annotation, as a session's requester is; the minter counts it only if they may approve the role.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:categories={oam}
+// +kubebuilder:printcolumn:name="SESSION",type=string,JSONPath=".spec.session"
+// +kubebuilder:printcolumn:name="DECISION",type=string,JSONPath=".spec.decision"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.spec) || self.spec == oldSelf.spec",message="an approval cannot change"
+type AccessApproval struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec AccessApprovalSpec `json:"spec,omitempty"`
+}
+
+// AccessApprovalList is a list of AccessApprovals.
+// +kubebuilder:object:root=true
+type AccessApprovalList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []AccessApproval `json:"items"`
+}

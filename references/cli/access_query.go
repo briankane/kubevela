@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -610,7 +611,7 @@ func newAccessSessionsCommand(f clientFactory, streams util.IOStreams) *cobra.Co
 			if !ok {
 				return fmt.Errorf("a session is <project>/<session>")
 			}
-			if err := f.Client().Delete(cmd.Context(), &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: n}}); err != nil {
+			if err := endSession(cmd.Context(), f.Client(), ns, n); err != nil {
 				return err
 			}
 			streams.Infof("Session %s/%s ended.\n", ns, n)
@@ -623,4 +624,79 @@ func newAccessSessionsCommand(f clientFactory, streams util.IOStreams) *cobra.Co
 // clientFactory is the part of velacmd.Factory the access commands use.
 type clientFactory interface {
 	Client() client.Client
+}
+
+// requestKey is a session waiting for an answer, as the approve and deny commands name it.
+func requestKey(arg string) (client.ObjectKey, error) {
+	ns, n, ok := strings.Cut(arg, "/")
+	if !ok || ns == "" || n == "" {
+		return client.ObjectKey{}, fmt.Errorf("a request is <project>/<session>, not %q", arg)
+	}
+	return client.ObjectKey{Namespace: ns, Name: n}, nil
+}
+
+func newAccessRequestsCommand(f clientFactory, streams util.IOStreams) *cobra.Command {
+	var namespace string
+	cmd := &cobra.Command{
+		Use:   "requests",
+		Short: "List sessions waiting for you to approve: vela access approve or deny <project>/<session>.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c := f.Client()
+			var list accessv1alpha1.AccessSessionList
+			opts := []client.ListOption{}
+			if namespace != "" {
+				opts = append(opts, client.InNamespace(namespace))
+			}
+			if err := c.List(cmd.Context(), &list, opts...); err != nil {
+				return err
+			}
+			streams.Infof("%-16s %-24s %-12s %-14s %-10s %s\n", "PROJECT", "SESSION", "ROLE", "USER", "ASKS", "REASON")
+			for _, s := range list.Items {
+				if s.Status.Phase != accessv1alpha1.SessionPending {
+					continue
+				}
+				verb, asks := access.VerbApprove, "approval"
+				if s.Spec.Exemption {
+					verb, asks = access.VerbExempt, "exemption"
+				}
+				review := &authzv1.SelfSubjectAccessReview{Spec: authzv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authzv1.ResourceAttributes{
+					Namespace: s.Namespace, Verb: verb, Group: "access.oam.dev", Resource: "roles", Name: s.Spec.Role}}}
+				if err := c.Create(cmd.Context(), review); err != nil || !review.Status.Allowed {
+					continue
+				}
+				streams.Infof("%-16s %-24s %-12s %-14s %-10s %s\n", s.Namespace, s.Name, s.Spec.Role, s.Annotations[sessions.AnnotationUser], asks, s.Spec.Reason)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&namespace, "namespace", "n", "", "Only requests in this project.")
+	return cmd
+}
+
+func newAccessDecideCommand(f clientFactory, streams util.IOStreams, d accessv1alpha1.Decision) *cobra.Command {
+	verb := strings.ToLower(string(d))
+	return &cobra.Command{
+		Use:   verb + " <project>/<session>",
+		Short: string(d) + " a session waiting for approval; a requester never answers their own.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			key, err := requestKey(args[0])
+			if err != nil {
+				return err
+			}
+			c := f.Client()
+			who := &authnv1.SelfSubjectReview{}
+			if err := c.Create(cmd.Context(), who); err != nil {
+				return fmt.Errorf("asking the API server who you are: %w", err)
+			}
+			a := &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, GenerateName: key.Name + "-" + verb + "-",
+				Annotations: map[string]string{sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
+				Spec: accessv1alpha1.AccessApprovalSpec{Session: key.Name, Decision: d}}
+			if err := c.Create(cmd.Context(), a); err != nil {
+				return err
+			}
+			streams.Infof("%s %s/%s.\n", map[accessv1alpha1.Decision]string{accessv1alpha1.DecisionApprove: "Approved", accessv1alpha1.DecisionDeny: "Denied"}[d], key.Namespace, key.Name)
+			return nil
+		},
+	}
 }

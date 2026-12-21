@@ -44,7 +44,7 @@ var (
 )
 
 func init() {
-	SchemeBuilder.Register(&AccessRole{}, &AccessRoleList{}, &AccessSession{}, &AccessSessionList{})
+	SchemeBuilder.Register(&AccessRole{}, &AccessRoleList{}, &AccessSession{}, &AccessSessionList{}, &AccessApproval{}, &AccessApprovalList{})
 	_ = SchemeBuilder.AddToScheme(k8sscheme.Scheme)
 }
 

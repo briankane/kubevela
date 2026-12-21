@@ -107,6 +107,48 @@ type SessionLimits struct {
 	// RequireReason refuses a session that gives no reason.
 	// +optional
 	RequireReason bool `json:"requireReason,omitempty"`
+	// Limits cap how many sessions open within a window.
+	// +optional
+	Limits []SessionLimit `json:"limits,omitempty"`
+	// Approval holds a session until its approvers approve it.
+	// +optional
+	Approval *SessionApproval `json:"approval,omitempty"`
+}
+
+// SessionLimit caps how many sessions of a role open within a window: per person and role, per person across
+// roles, or for everyone together.
+type SessionLimit struct {
+	// +kubebuilder:validation:Minimum=1
+	Count int             `json:"count"`
+	Per   metav1.Duration `json:"per"`
+	// +kubebuilder:default=PersonAndRole
+	// +kubebuilder:validation:Enum=PersonAndRole;Person;Role
+	Scope string `json:"scope,omitempty"`
+}
+
+// SessionApproval asks approvers to approve a session before it opens; the session's time starts at approval.
+type SessionApproval struct {
+	Approvers SessionApprovers `json:"approvers"`
+	// Count is how many different approvers must approve.
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=1
+	Count int `json:"count,omitempty"`
+	// ExpiresAfter is how long a session waits for approval before it lapses.
+	// +kubebuilder:default="1h"
+	ExpiresAfter metav1.Duration `json:"expiresAfter,omitempty"`
+}
+
+// SessionApprovers are who may approve: the subjects named, the project's admins, and the role's own holders,
+// any of them. A requester never approves their own session.
+// +kubebuilder:validation:XValidation:rule="has(self.subjects) || (has(self.projectAdmins) && self.projectAdmins) || (has(self.roleHolders) && self.roleHolders)",message="name at least one approver"
+type SessionApprovers struct {
+	// +optional
+	// +kubebuilder:validation:MinItems=1
+	Subjects []rbacv1.Subject `json:"subjects,omitempty"`
+	// +optional
+	ProjectAdmins bool `json:"projectAdmins,omitempty"`
+	// +optional
+	RoleHolders bool `json:"roleHolders,omitempty"`
 }
 
 // ProjectRoleSettings is what a project role carries beyond its fixed core.

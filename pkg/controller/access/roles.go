@@ -108,7 +108,43 @@ func (r *Roles) write(ctx context.Context, role *accessv1alpha1.AccessRole) erro
 	}); err != nil {
 		return err
 	}
-	return r.bind(ctx, role, assume, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: assume}, role.Spec.AssumableBy)
+	if err := r.bind(ctx, role, assume, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: assume}, role.Spec.AssumableBy); err != nil {
+		return err
+	}
+
+	// approve and exempt on this one role, for its approvers and its exemption approvers.
+	var approvers []rbacv1.Subject
+	if role.Spec.RequireApproval != nil {
+		approvers = role.Spec.RequireApproval.Approvers
+	}
+	if err := r.grantVerb(ctx, role, "vela-approve-"+role.Name, access.VerbApprove, approvers); err != nil {
+		return err
+	}
+	return r.grantVerb(ctx, role, "vela-exempt-"+role.Name, access.VerbExempt, role.Spec.ExemptionApprovers)
+}
+
+// grantVerb gives subjects verb on the role through a Role and binding called name, or removes both with no subjects.
+func (r *Roles) grantVerb(ctx context.Context, role *accessv1alpha1.AccessRole, name, verb string, subjects []rbacv1.Subject) error {
+	if len(subjects) == 0 {
+		for _, obj := range []client.Object{&rbacv1.RoleBinding{}, &rbacv1.Role{}} {
+			obj.SetNamespace(role.Namespace)
+			obj.SetName(name)
+			if err := r.Client.Delete(ctx, obj); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	rl := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: role.Namespace, Name: name}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, rl, func() error {
+		rl.Labels = roleLabels(role)
+		rl.Rules = []rbacv1.PolicyRule{{Verbs: []string{verb}, APIGroups: []string{"access.oam.dev"},
+			Resources: []string{"roles"}, ResourceNames: []string{role.Name}}}
+		return controllerutil.SetControllerReference(role, rl, r.Client.Scheme())
+	}); err != nil {
+		return err
+	}
+	return r.bind(ctx, role, name, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: name}, subjects)
 }
 
 func (r *Roles) bind(ctx context.Context, role *accessv1alpha1.AccessRole, name string, ref rbacv1.RoleRef, subjects []rbacv1.Subject) error {

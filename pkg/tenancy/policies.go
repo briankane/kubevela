@@ -23,6 +23,7 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 )
 
@@ -168,9 +169,32 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
 					" && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
 					Message: "a session's requester cannot change"},
-				{Expression: "request.operation != 'DELETE' || " + annotation("oldObject", sessions.AnnotationUser) + " == request.userInfo.username || " +
+				{Expression: "request.operation != 'UPDATE' || " + annotation("object", accessv1alpha1.AnnotationEnd) + " == " + annotation("oldObject", accessv1alpha1.AnnotationEnd) +
+					" || (" + annotation("object", accessv1alpha1.AnnotationEnd) + " == request.userInfo.username && (" + annotation("oldObject", sessions.AnnotationUser) +
+					" == request.userInfo.username || (" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")))",
+					Message: "a session is ended by its requester or the project's tenant admins, who set " + accessv1alpha1.AnnotationEnd + " to their own name"},
+				// A session is the record its role's limits count, so its requester ends it (access.oam.dev/end) and
+				// the minter removes it once no window reaches it.
+				{Expression: "request.operation != 'DELETE' || " + isController + " || request.userInfo.username == '" + sessions.Minter + "' || " +
 					"(" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")",
-					Message: "a session is ended by its requester, or by the project's tenant admins"},
+					Message: "a session is ended, not deleted, by its requester (set " + accessv1alpha1.AnnotationEnd + "); it is removed by the project's tenant admins"},
+			},
+		},
+		{
+			// The minter counts an answer from whoever this names, so only the API server's word for the approver stands.
+			name:  "vela-access-approval-approver",
+			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accessapprovals", cud)},
+			validations: []admissionv1.Validation{
+				{Expression: "request.operation != 'CREATE' || (" + annotation("object", sessions.AnnotationUser) + " == request.userInfo.username && " +
+					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
+					Message: "an approval records its approver as the API server sees them: set " + sessions.AnnotationUser + " and " +
+						sessions.AnnotationGroups + " from kubectl auth whoami"},
+				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
+					" && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
+					Message: "an approval's approver cannot change"},
+				{Expression: "request.operation != 'DELETE' || " + isController + " || request.userInfo.username == '" + sessions.Minter + "' || " +
+					"(" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")",
+					Message: "an approval is removed with its session, or by the project's tenant admins"},
 			},
 		},
 		{

@@ -81,11 +81,68 @@ spec:
                   x-kubernetes-map-type: atomic
                 minItems: 1
                 type: array
+              exemptionApprovers:
+                description: |-
+                  ExemptionApprovers approve a session asking to pass the limits: people above the role, never its peers. The
+                  controller grants them exempt on the role; with none, no session passes a limit.
+                items:
+                  description: |-
+                    Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                    or a value for non-objects such as user and group names.
+                  properties:
+                    apiGroup:
+                      description: |-
+                        apiGroup holds the API group of the referenced subject.
+                        Defaults to "" for ServiceAccount subjects.
+                        Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                      type: string
+                    kind:
+                      description: |-
+                        kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                        If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                      type: string
+                    name:
+                      description: name of the object being referenced.
+                      type: string
+                    namespace:
+                      description: |-
+                        namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                        the Authorizer should report an error.
+                      type: string
+                  required:
+                  - kind
+                  - name
+                  type: object
+                  x-kubernetes-map-type: atomic
+                type: array
               grants:
                 description: Grants are a hub role's grants, for an AccessRole in
                   vela-system.
                 items:
                   type: string
+                type: array
+              limits:
+                items:
+                  description: SessionLimit caps how many sessions open within a window;
+                    a denied session does not count.
+                  properties:
+                    count:
+                      minimum: 1
+                      type: integer
+                    per:
+                      type: string
+                    scope:
+                      default: PersonAndRole
+                      description: LimitScope is whose sessions a limit counts.
+                      enum:
+                      - PersonAndRole
+                      - Person
+                      - Role
+                      type: string
+                  required:
+                  - count
+                  - per
+                  type: object
                 type: array
               maxDuration:
                 default: 1h
@@ -93,43 +150,55 @@ spec:
                   floor of 10 minutes.
                 type: string
               requireApproval:
-                description: Approval asks count people from a subject to approve
-                  a session. Reserved until approvals ship.
+                description: Approval holds a session until enough of its approvers
+                  approve it, never the requester; one denial denies it.
                 properties:
+                  approvers:
+                    description: 'Approvers may approve or deny a session of this
+                      role: the controller grants them approve on it.'
+                    items:
+                      description: |-
+                        Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                        or a value for non-objects such as user and group names.
+                      properties:
+                        apiGroup:
+                          description: |-
+                            apiGroup holds the API group of the referenced subject.
+                            Defaults to "" for ServiceAccount subjects.
+                            Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                          type: string
+                        kind:
+                          description: |-
+                            kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                            If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                          type: string
+                        name:
+                          description: name of the object being referenced.
+                          type: string
+                        namespace:
+                          description: |-
+                            namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                            the Authorizer should report an error.
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    minItems: 1
+                    type: array
                   count:
+                    default: 1
+                    description: Count is how many different approvers must approve.
+                    minimum: 1
                     type: integer
-                  from:
-                    description: |-
-                      Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
-                      or a value for non-objects such as user and group names.
-                    properties:
-                      apiGroup:
-                        description: |-
-                          apiGroup holds the API group of the referenced subject.
-                          Defaults to "" for ServiceAccount subjects.
-                          Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
-                        type: string
-                      kind:
-                        description: |-
-                          kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
-                          If the Authorizer does not recognized the kind value, the Authorizer should report an error.
-                        type: string
-                      name:
-                        description: name of the object being referenced.
-                        type: string
-                      namespace:
-                        description: |-
-                          namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
-                          the Authorizer should report an error.
-                        type: string
-                    required:
-                    - kind
-                    - name
-                    type: object
-                    x-kubernetes-map-type: atomic
+                  expiresAfter:
+                    default: 1h
+                    description: ExpiresAfter is how long a session waits for approval
+                      before it lapses.
+                    type: string
                 required:
-                - count
-                - from
+                - approvers
                 type: object
               requireReason:
                 type: boolean

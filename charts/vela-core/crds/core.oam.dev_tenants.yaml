@@ -254,6 +254,96 @@ spec:
                     sessions:
                       description: Sessions limit a session assuming the role.
                       properties:
+                        approval:
+                          description: Approval holds a session until its approvers
+                            approve it.
+                          properties:
+                            approvers:
+                              description: |-
+                                SessionApprovers are who may approve: the subjects named, the project's admins, and the role's own holders,
+                                any of them. A requester never approves their own session.
+                              properties:
+                                projectAdmins:
+                                  type: boolean
+                                roleHolders:
+                                  type: boolean
+                                subjects:
+                                  items:
+                                    description: |-
+                                      Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                                      or a value for non-objects such as user and group names.
+                                    properties:
+                                      apiGroup:
+                                        description: |-
+                                          apiGroup holds the API group of the referenced subject.
+                                          Defaults to "" for ServiceAccount subjects.
+                                          Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                                        type: string
+                                      kind:
+                                        description: |-
+                                          kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                                          If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                                        type: string
+                                      name:
+                                        description: name of the object being referenced.
+                                        type: string
+                                      namespace:
+                                        description: |-
+                                          namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                                          the Authorizer should report an error.
+                                        type: string
+                                    required:
+                                    - kind
+                                    - name
+                                    type: object
+                                    x-kubernetes-map-type: atomic
+                                  minItems: 1
+                                  type: array
+                              type: object
+                              x-kubernetes-validations:
+                              - message: name at least one approver
+                                rule: has(self.subjects) || (has(self.projectAdmins)
+                                  && self.projectAdmins) || (has(self.roleHolders)
+                                  && self.roleHolders)
+                            count:
+                              default: 1
+                              description: Count is how many different approvers must
+                                approve.
+                              minimum: 1
+                              type: integer
+                            expiresAfter:
+                              default: 1h
+                              description: ExpiresAfter is how long a session waits
+                                for approval before it lapses.
+                              type: string
+                          required:
+                          - approvers
+                          type: object
+                        limits:
+                          description: Limits cap how many sessions open within a
+                            window.
+                          items:
+                            description: |-
+                              SessionLimit caps how many sessions of a role open within a window: per person and role, per person across
+                              roles, or for everyone together.
+                            properties:
+                              count:
+                                minimum: 1
+                                type: integer
+                              per:
+                                type: string
+                              scope:
+                                default: PersonAndRole
+                                enum:
+                                - PersonAndRole
+                                - Person
+                                - Role
+                                type: string
+                            required:
+                            - count
+                            - per
+                            type: object
+                          type: array
                         maxDuration:
                           description: MaxDuration is the longest a session may last;
                             one hour when unset.

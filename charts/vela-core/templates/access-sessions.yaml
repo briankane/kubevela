@@ -13,8 +13,11 @@ metadata:
   name: vela-access-sessions
 rules:
   - apiGroups: ["access.oam.dev"]
-    resources: ["accessroles", "accesssessions"]
+    resources: ["accessroles", "accesssessions", "accessapprovals"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["access.oam.dev"]
+    resources: ["accesssessions", "accessapprovals"]
+    verbs: ["delete"]
   - apiGroups: ["access.oam.dev"]
     resources: ["accesssessions/status"]
     verbs: ["update", "patch"]

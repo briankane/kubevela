@@ -58,7 +58,7 @@ func start(t *testing.T) *env {
 	te := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: []string{
 		filepath.Join(crds, "core.oam.dev_tenants.yaml"), filepath.Join(crds, "core.oam.dev_projects.yaml"),
 		filepath.Join(crds, "core.oam.dev_tenantblueprints.yaml"), filepath.Join(crds, "core.oam.dev_applications.yaml"),
-		filepath.Join(crds, "access.oam.dev_accessroles.yaml"), filepath.Join(crds, "access.oam.dev_accesssessions.yaml"),
+		filepath.Join(crds, "access.oam.dev_accessroles.yaml"), filepath.Join(crds, "access.oam.dev_accesssessions.yaml"), filepath.Join(crds, "access.oam.dev_accessapprovals.yaml"),
 	}, ErrorIfPathMissing: true}}
 	cfg, err := te.Start()
 	if err != nil {

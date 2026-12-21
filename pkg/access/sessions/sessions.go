@@ -137,10 +137,12 @@ func CredentialID(token string) string {
 	return "JTI=" + claims.JTI
 }
 
-// MinterRules are all vela-access-sessions holds: read roles and sessions, check assume, write a session's status
-// and its binding Secret, and mint tokens, which admission holds to role ServiceAccounts.
+// MinterRules are all vela-access-sessions holds: read roles, sessions and approvals, check assume and approve, write
+// a session's status and its binding Secret, remove finished sessions, and mint tokens, which admission holds to role
+// ServiceAccounts.
 var MinterRules = []rbacv1.PolicyRule{
-	{Verbs: []string{"get", "list", "watch"}, APIGroups: []string{"access.oam.dev"}, Resources: []string{"accessroles", "accesssessions"}},
+	{Verbs: []string{"get", "list", "watch"}, APIGroups: []string{"access.oam.dev"}, Resources: []string{"accessroles", "accesssessions", "accessapprovals"}},
+	{Verbs: []string{"delete"}, APIGroups: []string{"access.oam.dev"}, Resources: []string{"accesssessions", "accessapprovals"}},
 	{Verbs: []string{"update", "patch"}, APIGroups: []string{"access.oam.dev"}, Resources: []string{"accesssessions/status"}},
 	{Verbs: []string{"create"}, APIGroups: []string{"authorization.k8s.io"}, Resources: []string{"subjectaccessreviews"}},
 	{Verbs: []string{"create", "delete"}, APIGroups: []string{""}, Resources: []string{"secrets"}},

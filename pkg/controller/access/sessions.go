@@ -19,6 +19,8 @@ package access
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	authnv1 "k8s.io/api/authentication/v1"
@@ -30,6 +32,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
@@ -40,8 +43,12 @@ import (
 // minTokenSeconds is the TokenRequest API's shortest token.
 const minTokenSeconds = 600
 
-// Sessions is vela-access-sessions: it opens an AccessSession by checking assume and the role's conditions, then
-// mints a token for the role's ServiceAccount, bound to a Secret of the session's, and seals it to the requester.
+// minKeep is the least time a finished session is kept, as the record of who held what.
+const minKeep = 24 * time.Hour
+
+// Sessions is vela-access-sessions: it opens an AccessSession by checking assume and the role's conditions (reason,
+// limits, approval), then mints a token for the role's ServiceAccount, bound to a Secret of the session's, and seals
+// it to the requester. A finished session is kept until no limit's window reaches it, then removed.
 // Reader is the manager's cache; Writer acts as the minter, which admission lets mint only role tokens.
 type Sessions struct {
 	Reader client.Reader
@@ -59,38 +66,259 @@ func (s *Sessions) Reconcile(ctx context.Context, req reconcile.Request) (reconc
 		return reconcile.Result{}, nil
 	}
 	now := s.now()
+	endedBy := sess.Annotations[accessv1alpha1.AnnotationEnd]
+	ending := endedBy != ""
 	switch sess.Status.Phase {
 	case accessv1alpha1.SessionExpired, accessv1alpha1.SessionEnded, accessv1alpha1.SessionDenied:
-		return reconcile.Result{}, nil
+		return s.forget(ctx, &sess, now)
 	case accessv1alpha1.SessionOpen:
+		if ending {
+			return reconcile.Result{Requeue: true}, s.close(ctx, &sess, accessv1alpha1.SessionEnded, "ended by "+endedBy)
+		}
 		if sess.Status.ExpiresAt != nil && now.Before(sess.Status.ExpiresAt.Time) {
 			return reconcile.Result{RequeueAfter: sess.Status.ExpiresAt.Sub(now)}, nil
 		}
 		// The API server has already stopped accepting the token; the Secret goes with it.
-		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sess.Namespace, Name: sessions.SecretName(sess.Name)}}
-		if err := s.Writer.Delete(ctx, secret); client.IgnoreNotFound(err) != nil {
-			return reconcile.Result{}, err
-		}
-		return reconcile.Result{}, s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionExpired,
-			Message: "the session reached its end", ExpiresAt: sess.Status.ExpiresAt, CredentialID: sess.Status.CredentialID})
+		return reconcile.Result{Requeue: true}, s.close(ctx, &sess, accessv1alpha1.SessionExpired, "the session reached its end")
+	}
+	if ending {
+		return reconcile.Result{Requeue: true}, s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionEnded,
+			Message: "withdrawn by " + endedBy})
 	}
 
-	role, msg, err := s.check(ctx, &sess)
+	role, msg, err := s.check(ctx, &sess, now)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
 	if msg != "" {
-		phase := accessv1alpha1.SessionDenied
-		if role != nil && role.Spec.RequireApproval != nil {
-			phase = accessv1alpha1.SessionPending
-		}
-		return reconcile.Result{}, s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: phase, Message: msg})
+		return reconcile.Result{Requeue: true}, s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionDenied, Message: msg})
 	}
-	return s.open(ctx, &sess, role, now)
+	if a := approvalFor(&sess, role); a != nil {
+		wait, msg, err := s.approval(ctx, &sess, a, now)
+		if err != nil || wait > 0 {
+			if err == nil && (sess.Status.Phase != accessv1alpha1.SessionPending || sess.Status.Message != msg) {
+				err = s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionPending, Message: msg})
+			}
+			return reconcile.Result{RequeueAfter: wait}, err
+		}
+		if msg != "" {
+			phase := accessv1alpha1.SessionDenied
+			if strings.HasPrefix(msg, "not approved") {
+				phase = accessv1alpha1.SessionExpired
+			}
+			return reconcile.Result{Requeue: true}, s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: phase, Message: msg})
+		}
+		return s.open(ctx, &sess, role, now, approvedBy(ctx, s, &sess))
+	}
+	return s.open(ctx, &sess, role, now, "")
+}
+
+// close revokes an open session's token by deleting its Secret, and records how it ended.
+func (s *Sessions) close(ctx context.Context, sess *accessv1alpha1.AccessSession, phase accessv1alpha1.SessionPhase, msg string) error {
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sess.Namespace, Name: sessions.SecretName(sess.Name)}}
+	if err := s.Writer.Delete(ctx, secret); client.IgnoreNotFound(err) != nil {
+		return err
+	}
+	return s.setStatus(ctx, sess, accessv1alpha1.AccessSessionStatus{Phase: phase, Message: msg,
+		ExpiresAt: sess.Status.ExpiresAt, CredentialID: sess.Status.CredentialID})
+}
+
+// forget removes a finished session, and its approvals, once no limit's window reaches back to it.
+func (s *Sessions) forget(ctx context.Context, sess *accessv1alpha1.AccessSession, now time.Time) (reconcile.Result, error) {
+	keep := minKeep
+	var role accessv1alpha1.AccessRole
+	if err := s.Reader.Get(ctx, client.ObjectKey{Namespace: sess.Namespace, Name: sess.Spec.Role}, &role); err == nil {
+		for _, l := range role.Spec.Limits {
+			if l.Per.Duration > keep {
+				keep = l.Per.Duration
+			}
+		}
+	}
+	if until := sess.CreationTimestamp.Add(keep); now.Before(until) {
+		return reconcile.Result{RequeueAfter: until.Sub(now)}, nil
+	}
+	approvals, err := s.approvals(ctx, sess)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	for i := range approvals {
+		if err := s.Writer.Delete(ctx, &approvals[i]); client.IgnoreNotFound(err) != nil {
+			return reconcile.Result{}, err
+		}
+	}
+	return reconcile.Result{}, client.IgnoreNotFound(s.Writer.Delete(ctx, sess))
+}
+
+func (s *Sessions) approvals(ctx context.Context, sess *accessv1alpha1.AccessSession) ([]accessv1alpha1.AccessApproval, error) {
+	var list accessv1alpha1.AccessApprovalList
+	if err := s.Reader.List(ctx, &list, client.InNamespace(sess.Namespace)); err != nil {
+		return nil, err
+	}
+	var out []accessv1alpha1.AccessApproval
+	for _, a := range list.Items {
+		if a.Spec.Session == sess.Name {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// approvalFor is what a session waits for: an exemption from someone above the role when it asks to pass the limits
+// (the role's usual approvers do not count then), else the role's own approval, if any.
+func approvalFor(sess *accessv1alpha1.AccessSession, role *accessv1alpha1.AccessRole) *accessv1alpha1.Approval {
+	a := role.Spec.RequireApproval
+	if !sess.Spec.Exemption {
+		return a
+	}
+	ex := &accessv1alpha1.Approval{Count: 1, Approvers: role.Spec.ExemptionApprovers}
+	if a != nil {
+		ex.Count, ex.ExpiresAfter = a.Count, a.ExpiresAfter
+	}
+	return ex
+}
+
+func verbFor(sess *accessv1alpha1.AccessSession) string {
+	if sess.Spec.Exemption {
+		return access.VerbExempt
+	}
+	return access.VerbApprove
+}
+
+// approval counts the answers of approvers who may approve the role, never the requester's own. It returns how long
+// to wait for more, or why the session cannot open ("" with no wait when it is approved).
+func (s *Sessions) approval(ctx context.Context, sess *accessv1alpha1.AccessSession, a *accessv1alpha1.Approval, now time.Time) (time.Duration, string, error) {
+	answers, err := s.approvals(ctx, sess)
+	if err != nil {
+		return 0, "", err
+	}
+	need := a.Count
+	if need < 1 {
+		need = 1
+	}
+	approvers := map[string]bool{}
+	for _, ans := range answers {
+		who := ans.Annotations[sessions.AnnotationUser]
+		if who == "" || who == sess.Annotations[sessions.AnnotationUser] || approvers[who] {
+			continue
+		}
+		ok, err := s.may(ctx, who, ans.Annotations[sessions.AnnotationGroups], verbFor(sess), sess)
+		if err != nil {
+			return 0, "", err
+		}
+		if !ok {
+			continue
+		}
+		if ans.Spec.Decision == accessv1alpha1.DecisionDeny {
+			return 0, "denied by " + who, nil
+		}
+		approvers[who] = true
+	}
+	if len(approvers) >= need {
+		return 0, "", nil
+	}
+	lapse := a.ExpiresAfter.Duration
+	if lapse == 0 {
+		lapse = time.Hour
+	}
+	until := sess.CreationTimestamp.Add(lapse)
+	if !now.Before(until) {
+		return 0, fmt.Sprintf("not approved within %s", lapse), nil
+	}
+	what := "approval"
+	if sess.Spec.Exemption {
+		what = "an exemption from the limits"
+	}
+	return until.Sub(now), fmt.Sprintf("waiting for %s (%d of %d)", what, len(approvers), need), nil
+}
+
+func approvedBy(ctx context.Context, s *Sessions, sess *accessv1alpha1.AccessSession) string {
+	answers, _ := s.approvals(ctx, sess)
+	var names []string
+	for _, a := range answers {
+		if who := a.Annotations[sessions.AnnotationUser]; a.Spec.Decision == accessv1alpha1.DecisionApprove && who != sess.Annotations[sessions.AnnotationUser] {
+			if ok, _ := s.may(ctx, who, a.Annotations[sessions.AnnotationGroups], verbFor(sess), sess); ok && !contains(names, who) {
+				names = append(names, who)
+			}
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// may asks the API server whether user may verb the session's role.
+func (s *Sessions) may(ctx context.Context, user, groups, verb string, sess *accessv1alpha1.AccessSession) (bool, error) {
+	sar := &authzv1.SubjectAccessReview{Spec: authzv1.SubjectAccessReviewSpec{
+		User: user, Groups: sessions.SplitGroups(groups),
+		ResourceAttributes: &authzv1.ResourceAttributes{Namespace: sess.Namespace, Verb: verb,
+			Group: "access.oam.dev", Resource: "roles", Name: sess.Spec.Role}}}
+	if err := s.Writer.Create(ctx, sar); err != nil {
+		return false, err
+	}
+	return sar.Status.Allowed, nil
+}
+
+// overLimit says which of the role's limits the session would pass, counting the namespace's sessions created in
+// each window, other than denied ones.
+func (s *Sessions) overLimit(ctx context.Context, sess *accessv1alpha1.AccessSession, role *accessv1alpha1.AccessRole, now time.Time) (string, error) {
+	if len(role.Spec.Limits) == 0 {
+		return "", nil
+	}
+	var list accessv1alpha1.AccessSessionList
+	if err := s.Reader.List(ctx, &list, client.InNamespace(sess.Namespace)); err != nil {
+		return "", err
+	}
+	user := sess.Annotations[sessions.AnnotationUser]
+	for _, l := range role.Spec.Limits {
+		n := 0
+		for _, o := range list.Items {
+			if o.Name == sess.Name || o.Status.Phase == accessv1alpha1.SessionDenied || o.Status.Phase == "" ||
+				o.CreationTimestamp.Time.Before(now.Add(-l.Per.Duration)) {
+				continue
+			}
+			mine := o.Annotations[sessions.AnnotationUser] == user
+			same := o.Spec.Role == sess.Spec.Role
+			switch l.Scope {
+			case accessv1alpha1.LimitPerson:
+				if !mine {
+					continue
+				}
+			case accessv1alpha1.LimitRole:
+				if !same {
+					continue
+				}
+			default:
+				if !mine || !same {
+					continue
+				}
+			}
+			n++
+		}
+		if n >= l.Count {
+			who := user + " has had"
+			if l.Scope == accessv1alpha1.LimitRole {
+				who = "there have been"
+			}
+			what := "sessions of " + role.Name
+			if l.Scope == accessv1alpha1.LimitPerson {
+				what = "sessions"
+			}
+			return fmt.Sprintf("%s %d %s in %s, the limit", who, n, what, l.Per.Duration), nil
+		}
+	}
+	return "", nil
 }
 
 // check returns why a session cannot open, or "" when it can.
-func (s *Sessions) check(ctx context.Context, sess *accessv1alpha1.AccessSession) (*accessv1alpha1.AccessRole, string, error) {
+func (s *Sessions) check(ctx context.Context, sess *accessv1alpha1.AccessSession, now time.Time) (*accessv1alpha1.AccessRole, string, error) {
 	user := sess.Annotations[sessions.AnnotationUser]
 	if user == "" {
 		return nil, "no requester is recorded on the session", nil
@@ -102,11 +330,8 @@ func (s *Sessions) check(ctx context.Context, sess *accessv1alpha1.AccessSession
 		}
 		return nil, "", err
 	}
-	sar := &authzv1.SubjectAccessReview{Spec: authzv1.SubjectAccessReviewSpec{
-		User: user, Groups: sessions.SplitGroups(sess.Annotations[sessions.AnnotationGroups]),
-		ResourceAttributes: &authzv1.ResourceAttributes{Namespace: sess.Namespace, Verb: access.VerbAssume,
-			Group: "access.oam.dev", Resource: "roles", Name: role.Name}}}
-	if err := s.Writer.Create(ctx, sar); err != nil {
+	allowed, err := s.may(ctx, user, sess.Annotations[sessions.AnnotationGroups], access.VerbAssume, sess)
+	if err != nil {
 		return nil, "", err
 	}
 	limit := role.Spec.MaxDuration.Duration
@@ -114,7 +339,7 @@ func (s *Sessions) check(ctx context.Context, sess *accessv1alpha1.AccessSession
 		limit = sessions.MaxDuration
 	}
 	switch {
-	case !sar.Status.Allowed:
+	case !allowed:
 		return &role, fmt.Sprintf("%s may not assume %s: it needs assume on roles.access.oam.dev/%s", user, role.Name, role.Name), nil
 	case sess.Spec.Duration.Duration > limit:
 		return &role, fmt.Sprintf("%s is longer than %s allows (%s)", sess.Spec.Duration.Duration, role.Name, limit), nil
@@ -122,13 +347,21 @@ func (s *Sessions) check(ctx context.Context, sess *accessv1alpha1.AccessSession
 		return &role, fmt.Sprintf("a session lasts at least %s, the shortest token Kubernetes mints", minTokenSeconds*time.Second), nil
 	case role.Spec.RequireReason && sess.Spec.Reason == "":
 		return &role, role.Name + " needs a reason", nil
-	case role.Spec.RequireApproval != nil:
-		return &role, "waiting for approval: approvals are not built yet", nil
+	case sess.Spec.Exemption && sess.Spec.Reason == "":
+		return &role, "an exemption from the limits needs a reason", nil
+	case sess.Spec.Exemption && len(role.Spec.ExemptionApprovers) == 0:
+		return &role, role.Name + " has nobody who may grant an exemption from its limits", nil
+	}
+	// A session is counted against the limits when asked for, not again while it waits; one asking for an exemption
+	// waits for it instead.
+	if sess.Status.Phase == "" && !sess.Spec.Exemption {
+		msg, err := s.overLimit(ctx, sess, &role, now)
+		return &role, msg, err
 	}
 	return &role, "", nil
 }
 
-func (s *Sessions) open(ctx context.Context, sess *accessv1alpha1.AccessSession, role *accessv1alpha1.AccessRole, now time.Time) (reconcile.Result, error) {
+func (s *Sessions) open(ctx context.Context, sess *accessv1alpha1.AccessSession, role *accessv1alpha1.AccessRole, now time.Time, approvers string) (reconcile.Result, error) {
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: sess.Namespace, Name: sessions.SecretName(sess.Name),
 		Labels: map[string]string{sessions.LabelSession: sess.Name}}}
 	if err := controllerutil.SetOwnerReference(sess, secret, s.Writer.Scheme()); err != nil {
@@ -159,8 +392,12 @@ func (s *Sessions) open(ctx context.Context, sess *accessv1alpha1.AccessSession,
 		return reconcile.Result{}, s.setStatus(ctx, sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionDenied, Message: err.Error()})
 	}
 	expires := tr.Status.ExpirationTimestamp
+	msg := "acting as " + sa.Name
+	if approvers != "" {
+		msg += ", approved by " + approvers
+	}
 	err = s.setStatus(ctx, sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionOpen,
-		Message: "acting as " + sa.Name, ExpiresAt: &expires, TokenSecret: secret.Name, SealedToken: sealed,
+		Message: msg, ExpiresAt: &expires, TokenSecret: secret.Name, SealedToken: sealed,
 		CredentialID: sessions.CredentialID(tr.Status.Token)})
 	return reconcile.Result{RequeueAfter: expires.Sub(now)}, err
 }
@@ -181,5 +418,12 @@ func (s *Sessions) now() time.Time {
 func (s *Sessions) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).Named("vela-access-sessions").
 		For(&accessv1alpha1.AccessSession{}).
+		Watches(&accessv1alpha1.AccessApproval{}, handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []reconcile.Request {
+			a, ok := o.(*accessv1alpha1.AccessApproval)
+			if !ok {
+				return nil
+			}
+			return []reconcile.Request{{NamespacedName: client.ObjectKey{Namespace: a.Namespace, Name: a.Spec.Session}}}
+		})).
 		Complete(s)
 }

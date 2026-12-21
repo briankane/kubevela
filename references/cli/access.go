@@ -19,6 +19,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,6 +55,7 @@ func AccessCommandGroup(f clientFactory, order string, streams util.IOStreams) *
 		},
 	}
 	cmd.AddCommand(newAccessAssumeCommand(streams), newAccessTokenCommand(streams), newAccessKubeconfigCommand(streams), newAccessEndCommand(streams),
+		newAccessRequestsCommand(f, streams), newAccessDecideCommand(f, streams, accessv1alpha1.DecisionApprove), newAccessDecideCommand(f, streams, accessv1alpha1.DecisionDeny),
 		newAccessCanICommand(f, streams), newAccessWhyCommand(f, streams), newAccessListCommand(f, streams), newAccessRolesCommand(f, streams),
 		newAccessSessionsCommand(f, streams), newAccessMigrateCommand(f, streams))
 	return cmd
@@ -64,25 +66,34 @@ type sessionFlags struct {
 	reason      string
 	baseContext string
 	wait        time.Duration
+	exemption   bool
 }
 
 func (s *sessionFlags) add(cmd *cobra.Command) {
 	cmd.Flags().DurationVar(&s.duration, "for", 30*time.Minute, "How long the session lasts, at least 10m.")
 	cmd.Flags().StringVar(&s.reason, "reason", "", "Why you need the role; some roles require one.")
 	cmd.Flags().StringVar(&s.baseContext, "base-context", "", "The kubeconfig context to ask for the session as; the current one when empty.")
-	cmd.Flags().DurationVar(&s.wait, "wait", 30*time.Second, "How long to wait for the session to open.")
+	cmd.Flags().DurationVar(&s.wait, "wait", 30*time.Second, "How long to wait for the session to open; one waiting for approval is kept, and assume again picks it up.")
+	cmd.Flags().BoolVar(&s.exemption, "exemption", false, "Ask to pass the role's session limits: someone above the role must approve, and --reason is required.")
 }
 
 func newAccessAssumeCommand(streams util.IOStreams) *cobra.Command {
 	var sf sessionFlags
 	var printToken bool
 	cmd := &cobra.Command{
-		Use:     "assume <project>/<role>",
-		Short:   "Open a session holding a role.",
-		Example: `  vela access assume payments-api/developer --for 1h --reason "INC-42"`,
-		Args:    cobra.ExactArgs(1),
+		Use:   "assume <project>/<role>",
+		Short: "Open a session holding a role.",
+		Example: `  vela access assume payments-api/developer --for 1h --reason "INC-42"
+  vela access assume payments-api/developer --exemption --reason "INC-42, second rollback today"`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cached, err := assume(cmd.Context(), args[0], sf)
+			var pending *errPending
+			if errors.As(err, &pending) {
+				streams.Infof("Session %s/%s is waiting: %s. Run this again once it is approved; vela access end %s withdraws it.\n",
+					pending.namespace, pending.session, pending.message, args[0])
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -182,7 +193,7 @@ func newAccessEndCommand(streams util.IOStreams) *cobra.Command {
 	var baseContext string
 	cmd := &cobra.Command{
 		Use:   "end <project>/<role>",
-		Short: "End your session for a role: its token stops working within seconds.",
+		Short: "End your session for a role, or withdraw one waiting for approval: its token stops working within seconds.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cached, err := readCache(args[0])
@@ -193,8 +204,7 @@ func newAccessEndCommand(streams util.IOStreams) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			err = c.Delete(cmd.Context(), &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: cached.Namespace, Name: cached.Session}})
-			if client.IgnoreNotFound(err) != nil {
+			if err := endSession(cmd.Context(), c, cached.Namespace, cached.Session); client.IgnoreNotFound(err) != nil {
 				return err
 			}
 			_ = os.Remove(cachePath(args[0]))
@@ -206,13 +216,49 @@ func newAccessEndCommand(streams util.IOStreams) *cobra.Command {
 	return cmd
 }
 
-// cachedSession is a session's token, kept 0600 beside the vela config like any kubeconfig credential.
+// cachedSession is a session's token, kept 0600 beside the vela config like any kubeconfig credential. A session
+// waiting for approval keeps its key instead, to open the token once it is approved.
 type cachedSession struct {
 	Namespace string    `json:"namespace"`
 	Role      string    `json:"role"`
 	Session   string    `json:"session"`
-	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	Token     string    `json:"token,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt,omitempty"`
+	PublicKey string    `json:"publicKey,omitempty"`
+	Private   []byte    `json:"privateKey,omitempty"`
+}
+
+// errPending is a session still waiting for approval.
+type errPending struct{ namespace, session, message string }
+
+func (e *errPending) Error() string {
+	return fmt.Sprintf("session %s/%s is waiting: %s", e.namespace, e.session, e.message)
+}
+
+// endSession marks a session ended in the caller's name; admission lets its requester or the tenant admins do so.
+func endSession(ctx context.Context, c client.Client, ns, name string) error {
+	who := &authnv1.SelfSubjectReview{}
+	if err := c.Create(ctx, who); err != nil {
+		return fmt.Errorf("asking the API server who you are: %w", err)
+	}
+	var s accessv1alpha1.AccessSession
+	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s); err != nil {
+		return err
+	}
+	patch := client.MergeFrom(s.DeepCopy())
+	if s.Annotations == nil {
+		s.Annotations = map[string]string{}
+	}
+	s.Annotations[accessv1alpha1.AnnotationEnd] = who.Status.UserInfo.Username
+	return c.Patch(ctx, &s, patch)
+}
+
+func writeCache(role string, cached *cachedSession) error {
+	b, _ := json.Marshal(cached)
+	if err := os.MkdirAll(filepath.Dir(cachePath(role)), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(cachePath(role), b, 0o600)
 }
 
 func splitRole(role string) (string, string, error) {
@@ -282,6 +328,16 @@ func assume(ctx context.Context, role string, sf sessionFlags) (*cachedSession, 
 	if err != nil {
 		return nil, err
 	}
+	// A session asked for earlier and kept waiting for approval is picked up rather than asked for again.
+	if cached, err := readCache(role); err == nil && cached.Token == "" && len(cached.Private) == 32 {
+		s := &accessv1alpha1.AccessSession{}
+		if err := c.Get(ctx, client.ObjectKey{Namespace: cached.Namespace, Name: cached.Session}, s); err == nil {
+			var priv [32]byte
+			copy(priv[:], cached.Private)
+			return settle(ctx, c, role, s, cached.PublicKey, &priv, sf.wait)
+		}
+		_ = os.Remove(cachePath(role))
+	}
 	// The session records the requester as the API server sees them; admission refuses anything else.
 	who := &authnv1.SelfSubjectReview{}
 	if err := c.Create(ctx, who); err != nil {
@@ -293,34 +349,49 @@ func assume(ctx context.Context, role string, sf sessionFlags) (*cachedSession, 
 	}
 	s := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: ns, GenerateName: r + "-",
 		Annotations: map[string]string{sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
-		Spec: accessv1alpha1.AccessSessionSpec{Role: r, Duration: metav1.Duration{Duration: sf.duration}, Reason: sf.reason, PublicKey: pub}}
+		Spec: accessv1alpha1.AccessSessionSpec{Role: r, Duration: metav1.Duration{Duration: sf.duration}, Reason: sf.reason,
+			Exemption: sf.exemption, PublicKey: pub}}
 	if err := c.Create(ctx, s); err != nil {
 		if apierrors.IsForbidden(err) || apierrors.IsInvalid(err) {
 			return nil, fmt.Errorf("the hub refused the session: %w", err)
 		}
 		return nil, err
 	}
-	deadline := time.Now().Add(sf.wait)
+	return settle(ctx, c, role, s, pub, priv, sf.wait)
+}
+
+// settle waits for a session to open and caches its token; one still waiting for approval is cached with its key.
+func settle(ctx context.Context, c client.Client, role string, s *accessv1alpha1.AccessSession, pub string, priv *[32]byte, wait time.Duration) (*cachedSession, error) {
+	deadline := time.Now().Add(wait)
 	for s.Status.Phase == "" || s.Status.Phase == accessv1alpha1.SessionPending && time.Now().Before(deadline) {
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("session %s/%s did not open within %s", ns, s.Name, sf.wait)
+		if s.Status.Phase == "" && time.Now().After(deadline) {
+			return nil, fmt.Errorf("session %s/%s did not open within %s", s.Namespace, s.Name, wait)
 		}
 		time.Sleep(500 * time.Millisecond)
 		if err := c.Get(ctx, client.ObjectKeyFromObject(s), s); err != nil {
 			return nil, err
 		}
 	}
-	if s.Status.Phase != accessv1alpha1.SessionOpen {
-		return nil, fmt.Errorf("session %s/%s is %s: %s", ns, s.Name, s.Status.Phase, s.Status.Message)
+	switch s.Status.Phase {
+	case accessv1alpha1.SessionPending:
+		pending := &cachedSession{Namespace: s.Namespace, Role: s.Spec.Role, Session: s.Name, PublicKey: pub, Private: priv[:]}
+		if err := writeCache(role, pending); err != nil {
+			return nil, err
+		}
+		return nil, &errPending{namespace: s.Namespace, session: s.Name, message: s.Status.Message}
+	case accessv1alpha1.SessionOpen:
+	default:
+		_ = os.Remove(cachePath(role))
+		msg := fmt.Sprintf("session %s/%s is %s: %s", s.Namespace, s.Name, s.Status.Phase, s.Status.Message)
+		if strings.HasSuffix(s.Status.Message, "the limit") {
+			msg += "; ask for an exemption with --exemption --reason"
+		}
+		return nil, errors.New(msg)
 	}
 	tok, err := sessions.Open(pub, priv, s.Status.SealedToken)
 	if err != nil {
 		return nil, err
 	}
-	cached := &cachedSession{Namespace: ns, Role: r, Session: s.Name, Token: tok, ExpiresAt: s.Status.ExpiresAt.Time}
-	b, _ := json.Marshal(cached)
-	if err := os.MkdirAll(filepath.Dir(cachePath(role)), 0o700); err != nil {
-		return nil, err
-	}
-	return cached, os.WriteFile(cachePath(role), b, 0o600)
+	cached := &cachedSession{Namespace: s.Namespace, Role: s.Spec.Role, Session: s.Name, Token: tok, ExpiresAt: s.Status.ExpiresAt.Time}
+	return cached, writeCache(role, cached)
 }

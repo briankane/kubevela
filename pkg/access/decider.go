@@ -37,6 +37,10 @@ const (
 	// VerbOperateIrreversible is operate for a template with an Irreversible step (KEP-2.15).
 	VerbOperateIrreversible = "operate-irreversible"
 	VerbAssume              = "assume"
+	// VerbApprove lets an approver answer someone else's session of a role.
+	VerbApprove = "approve"
+	// VerbExempt lets someone above a role approve a session past the role's limits.
+	VerbExempt = "exempt"
 )
 
 // Subject is who is asking: a user name and its groups, as the API server would see them.
