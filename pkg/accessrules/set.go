@@ -511,7 +511,7 @@ func (s *Set) CrossNamespace(now time.Time, access renderscope.Access, consumer,
 // consumer into target for which ok holds. A project's or Tenant's namespace
 // is never a platform namespace, whatever a rule names.
 func (s *Set) platform(now time.Time, consumer, target Namespace, ok func(*platformRule) bool) *Source {
-	if target.Annotations[AnnotationProjectRef] != "" || target.Labels[labelTenant] != "" || strings.HasPrefix(target.Name, tenantNamespacePrefix) {
+	if target.Annotations[AnnotationProjectRef] != "" || target.Annotations[AnnotationTenantNamespace] != "" || target.Labels[labelTenant] != "" || strings.HasPrefix(target.Name, tenantNamespacePrefix) {
 		return nil
 	}
 	for i := range s.platformRules {

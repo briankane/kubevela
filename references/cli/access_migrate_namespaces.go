@@ -83,11 +83,14 @@ func (n appNamespace) eligible() bool {
 	return false
 }
 
-// tenantAndName is the Tenant and Project name n migrates to: its migrate.oam.dev labels, then VelaUX's project
+// tenantAndName is the Tenant and Project name n migrates to: sharedBy, the Tenant keeping its shared objects
+// there, if any; its migrate.oam.dev labels, then VelaUX's project
 // and env labels, then the shared Tenant under the namespace's own name.
-func (n appNamespace) tenantAndName() (tenant, name, why string) {
+func (n appNamespace) tenantAndName(sharedBy string) (tenant, name, why string) {
 	l := n.ns.Labels
 	switch {
+	case sharedBy != "":
+		tenant = sharedBy
 	case l[tenancy.LabelMigrateTenant] != "":
 		tenant, why = l[tenancy.LabelMigrateTenant], "label "+tenancy.LabelMigrateTenant+" on namespace "+n.ns.Name
 	case l[oam.LabelProject] != "":
@@ -157,11 +160,16 @@ func planNamespaces(in migrationInput, newTenants map[string]*v1alpha1.Tenant, n
 	for _, p := range newProjects {
 		taken[tenancy.ProjectTenant(p)+"/"+p.Name] = true
 	}
+	// A namespace already holding a Tenant's shared objects is that Tenant's, whatever its labels say.
+	sharedBy := map[string]string{}
+	for name, t := range in.tenants {
+		sharedBy[tenancy.SharedNamespace(&t)] = name
+	}
 	for _, n := range in.namespaces {
 		if _, held := in.projects[n.ns.Name]; held || newProjects[n.ns.Name] != nil || !n.eligible() {
 			continue
 		}
-		tenant, name, why := n.tenantAndName()
+		tenant, name, why := n.tenantAndName(sharedBy[n.ns.Name])
 		if _, ok := in.tenants[tenant]; !ok && newTenants[tenant] == nil {
 			t := &v1alpha1.Tenant{TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: "Tenant"},
 				ObjectMeta: metav1.ObjectMeta{Name: tenant, Annotations: map[string]string{tenancy.AnnotationMigratedFrom: why}}}

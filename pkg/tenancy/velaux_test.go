@@ -72,7 +72,7 @@ func TestFromVelaUX(t *testing.T) {
 	require.Equal(t, "prod", byName["shop-prod"].Annotations[AnnotationVelaUXEnv])
 	require.JSONEq(t, `["eu-prod","gone"]`, byName["shop-prod"].Annotations[AnnotationVelaUXEnvTargets])
 	require.Equal(t, "ann", shop.Annotations[AnnotationVelaUXOwner])
-	require.Equal(t, "shop", shop.Annotations[AnnotationVelaUXNamespace], "the VelaUX project's own namespace, held by its home Project")
+	require.Equal(t, "shop", shop.Spec.Namespace, "the VelaUX project's namespace is the Tenant's, and its home Project's")
 	require.JSONEq(t, `{"bob":["deployer"]}`, shop.Annotations[AnnotationVelaUXMemberRoles], "VelaUX keeps checking custom roles")
 	require.JSONEq(t, `{"hub-dev":{"cluster":"local","namespace":"shop-dev"},"eu-dev":{"cluster":"eu","namespace":"shop"},"eu-prod":{"cluster":"eu"}}`,
 		shop.Annotations[AnnotationVelaUXTargets], "named targets stay readable from the Tenant")
@@ -126,4 +126,16 @@ func TestVelaUXRoleOfTheShippedRoles(t *testing.T) {
 	require.Equal(t, "", VelaUXRoleOf([]authorizationv1.ResourceRule{{Verbs: []string{"create"}, APIGroups: []string{"authorization.k8s.io"}, Resources: []string{"selfsubjectaccessreviews"}}}))
 	require.Equal(t, "", VelaUXRoleOf([]authorizationv1.ResourceRule{{Verbs: []string{"list"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications"}, ResourceNames: []string{"one"}}}),
 		"a named object is not the project")
+}
+
+func TestFromVelaUXLeavesKubeVelasNamespacesToThePlatform(t *testing.T) {
+	m := FromVelaUX(VelaUXData{
+		Projects: []VelaUXProject{{Name: "system", Alias: "System", Namespace: "vela-system"}},
+		Envs:     []VelaUXEnv{{Name: "system", Project: "system", Namespace: "vela-system"}, {Name: "tools", Project: "system", Namespace: "tools"}},
+	})
+	require.Len(t, m.Tenants, 1)
+	require.Empty(t, m.Tenants[0].Spec.Namespace)
+	require.Len(t, m.Projects, 1)
+	require.Equal(t, "tools", m.Projects[0].Spec.Namespace)
+	require.Contains(t, m.Report, "namespace vela-system, of VelaUX project system, is KubeVela's own: the Platform Tenant holds it, so add its people there")
 }

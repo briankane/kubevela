@@ -155,6 +155,10 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			validations: []admissionv1.Validation{
 				{Expression: "request.operation != 'CREATE' || (" + field("object", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("object.spec.parent") + ")",
 					Message: "a top-level Tenant is a hub admin's to create; a child needs update on its parent"},
+				{Expression: field("object", "namespace") + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || " + hubAdmin,
+					Message: "spec.namespace hands the Tenant whatever is in an existing namespace: a hub admin sets it"},
+				{Expression: field("object", "namespace") + " == null || !(string(object.spec.namespace).startsWith('vela-') || string(object.spec.namespace).startsWith('kube-'))",
+					Message: "namespaces starting vela- and kube- are KubeVela's and Kubernetes': a Tenant keeps its shared objects in another"},
 				{Expression: "request.operation != 'UPDATE' || " + field("object", "parent") + " == " + field("oldObject", "parent") + " || ((" +
 					field("object", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("object.spec.parent") + ") && (" +
 					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + "))",

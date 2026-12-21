@@ -90,3 +90,45 @@ func TestAHubWithoutProjectsHasNoHolders(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, above)
 }
+
+func TestATenantsSharedNamespaceIsTheOneItsControllerClaimed(t *testing.T) {
+	s := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(s)
+	_ = v1alpha1.AddToScheme(s)
+	tenant := func(name, parent, spec, status string) *v1alpha1.Tenant {
+		return &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.TenantSpec{Parent: parent, Namespace: spec},
+			Status: v1alpha1.TenantStatus{Namespace: status}}
+	}
+	ns := func(name string) *corev1.Namespace {
+		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	}
+	held := func(tenant, name, ns string) *v1alpha1.Project {
+		return &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: TenantNamespace(tenant), Name: name},
+			Status: v1alpha1.ProjectStatus{Namespace: ns, Phase: v1alpha1.NamespaceReady}}
+	}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(
+		tenant("acme", "", "acme-shared", "acme-shared"), ns("acme-shared"),
+		tenant("shop", "acme", "shop", "shop"), ns("shop"), held("shop", "home", "shop"),
+		ns("shop-dev"), held("shop", "dev", "shop-dev"),
+		tenant("greedy", "", "bank", ""), ns("bank"),
+		ns("greedy-x"), held("greedy", "x", "greedy-x"),
+	).Build()
+	ctx := context.Background()
+	for ns, want := range map[string][]TenantLevel{
+		"shop-dev":         {{"shop", "shop"}, {"acme", "acme-shared"}},
+		"shop":             {{"shop", "shop"}, {"acme", "acme-shared"}},
+		"acme-shared":      nil,
+		"vela-tenant-shop": {{"acme", "acme-shared"}},
+		"greedy-x":         {{"greedy", "vela-tenant-greedy"}}, // named in the spec, not claimed
+		"bank":             nil,
+	} {
+		got, err := TenantsAbove(ctx, c, ns)
+		require.NoError(t, err)
+		require.Equal(t, want, got, ns)
+	}
+	for ns, want := range map[string]string{"shop": "shop", "acme-shared": "acme", "vela-tenant-shop": "shop", "bank": "", "shop-dev": ""} {
+		got, err := TenantOf(ctx, c, ns)
+		require.NoError(t, err)
+		require.Equal(t, want, got, ns)
+	}
+}

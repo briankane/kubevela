@@ -64,6 +64,8 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 		ns("empty", nil),
 		ns("held", nil), app("held", "x", nil),
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "data"}},
+		ns("lake", nil), app("lake", "x", nil),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "lakes"}, Status: v1alpha1.TenantStatus{Namespace: "lake"}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-data", Name: "held"}, Spec: v1alpha1.ProjectSpec{Namespace: "held"}},
 	}
 	plan := func(writeLabels bool) (migrationResult, map[string]map[string]interface{}) {
@@ -104,6 +106,9 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 	})
 	t.Run("VelaUX's labels choose its project's Tenant and the env's name", func(t *testing.T) {
 		require.Contains(t, got, "Project vela-tenant-shop/staging")
+	})
+	t.Run("a namespace holding a Tenant's shared objects becomes that Tenant's Project", func(t *testing.T) {
+		require.Contains(t, got, "Project vela-tenant-lakes/lake")
 	})
 	t.Run("a name taken in the Tenant gets a suffix, reported", func(t *testing.T) {
 		require.Contains(t, got, "Project vela-tenant-migrated/orders")

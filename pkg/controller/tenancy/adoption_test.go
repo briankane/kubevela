@@ -20,10 +20,12 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -118,6 +120,100 @@ func TestAnAdoptedNamespaceIsLeftAlone(t *testing.T) {
 		}
 		if p := e.project("migrated/orders"); p.Status.Phase != v1alpha1.NamespaceReady {
 			t.Errorf("status %+v", p.Status)
+		}
+	})
+}
+
+func TestATenantKeepsItsSharedObjectsInAnExistingNamespace(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	tenant := func(name string) *v1alpha1.Tenant {
+		var tn v1alpha1.Tenant
+		if err := e.admin.Get(ctx, client.ObjectKey{Name: name}, &tn); err != nil {
+			t.Fatal(err)
+		}
+		return &tn
+	}
+	e.create(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "shop"}, Spec: v1alpha1.TenantSpec{Namespace: "shop", DeletionPolicy: v1alpha1.DeletionPolicyDelete}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "early"}, Spec: v1alpha1.TenantSpec{Namespace: "not-there"}},
+	)
+	before := e.namespace("shop")
+	e.reconcile()
+	e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-shop", Name: "home"}, Spec: v1alpha1.ProjectSpec{Namespace: "shop"}})
+	e.reconcile()
+
+	t.Run("claimed, shared with its own Project, and reported", func(t *testing.T) {
+		tn := tenant("shop")
+		if tn.Status.Namespace != "shop" {
+			t.Errorf("status.namespace %q", tn.Status.Namespace)
+		}
+		if c := findCondition(tn.Status.Conditions, "SharedWithProject"); c == nil || c.Status != metav1.ConditionTrue || !strings.Contains(c.Message, "shop/home") {
+			t.Errorf("SharedWithProject %+v", c)
+		}
+		if p := e.project("shop/home"); p.Status.Phase != v1alpha1.NamespaceReady {
+			t.Errorf("project %+v", p.Status)
+		}
+		if after := e.namespace("shop"); after.ResourceVersion != before.ResourceVersion {
+			t.Errorf("the namespace was written: %v", after.Labels)
+		}
+	})
+	t.Run("without one, the Tenant's own namespace", func(t *testing.T) {
+		if ns := tenant("plain").Status.Namespace; ns != "vela-tenant-plain" {
+			t.Errorf("status.namespace %q", ns)
+		}
+	})
+	t.Run("a namespace that is not there is not claimed", func(t *testing.T) {
+		tn := tenant("early")
+		if c := findCondition(tn.Status.Conditions, "NamespaceConflict"); tn.Status.Namespace != "vela-tenant-early" || c == nil || !strings.Contains(c.Message, "does not exist") {
+			t.Errorf("%q %+v", tn.Status.Namespace, c)
+		}
+	})
+	t.Run("another Tenant, or its Project, cannot take it", func(t *testing.T) {
+		e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "rival"}, Spec: v1alpha1.TenantSpec{Namespace: "shop"}},
+			&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "vault"}},
+			&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "bank"}, Spec: v1alpha1.TenantSpec{Namespace: "vault"}})
+		e.reconcile()
+		if c := findCondition(tenant("rival").Status.Conditions, "NamespaceConflict"); c == nil || !strings.Contains(c.Message, "Tenant shop") {
+			t.Errorf("rival %+v", c)
+		}
+		e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-rival", Name: "vault"}, Spec: v1alpha1.ProjectSpec{Namespace: "vault"}})
+		e.reconcile()
+		if p := e.project("rival/vault"); p.Status.Phase != v1alpha1.NamespaceConflict {
+			t.Errorf("a Project in a namespace another Tenant claimed: %+v", p.Status)
+		}
+	})
+	t.Run("only a hub admin points a Tenant at an existing namespace", func(t *testing.T) {
+		e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "led"}, Spec: v1alpha1.TenantSpec{
+			Admins: []v1alpha1.TenantAdmin{{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "lee"}}}}},
+			&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "led-child"}, Spec: v1alpha1.TenantSpec{Parent: "led"}})
+		e.reconcile()
+		child := tenant("led-child")
+		child.Spec.Namespace = "vault"
+		if err := e.as("lee").Update(ctx, child); err == nil || !strings.Contains(err.Error(), "hub admin sets it") {
+			t.Errorf("a parent Tenant's admin: %v", err)
+		}
+		child = tenant("led-child")
+		child.Spec.Namespace = "kube-public"
+		if err := e.as("root", "system:masters").Update(ctx, child); err == nil || !strings.Contains(err.Error(), "KubeVela's and Kubernetes'") {
+			t.Errorf("a reserved namespace: %v", err)
+		}
+	})
+	t.Run("removing the Project under Delete leaves the Tenant its namespace", func(t *testing.T) {
+		if err := e.admin.Delete(ctx, e.project("shop/home")); err != nil {
+			t.Fatal(err)
+		}
+		e.reconcile()
+		if ns := e.namespace("shop"); ns.DeletionTimestamp != nil {
+			t.Error("the Tenant's namespace was deleted with its Project")
+		}
+		if !slices.Contains(tenant("shop").Status.Retired, "shop") {
+			t.Errorf("nothing deploys there with no project: %v", tenant("shop").Status.Retired)
+		}
+		if c := findCondition(tenant("shop").Status.Conditions, "SharedWithProject"); c != nil {
+			t.Errorf("no longer shared: %+v", c)
 		}
 	})
 }

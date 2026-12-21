@@ -126,3 +126,32 @@ func TestSharingWithinATenantIsReadsAndUses(t *testing.T) {
 		t.Error("a sharing rule reaches other Tenants only")
 	}
 }
+
+func TestATenantAndItsProjectShareOneNamespace(t *testing.T) {
+	s := sharingState()
+	s.SharedNamespaces = map[string]string{"payments": "payments-batch"}
+	s.Tenants["payments"].Spec.SharingRules = []v1alpha1.SharingRule{{
+		With: v1alpha1.SharingTargets{Tenants: []string{"risk"}}, ConfigMaps: []string{"rates"}}}
+	s.Connections = []accessrules.Connection{{Name: "acme-to-risk", From: "acme", To: "risk", Configs: true, ConfigMaps: true}}
+	p := Compute(s)
+	var roles int
+	var resources []string
+	for _, r := range p.Roles {
+		if r.Namespace == "payments-batch" && r.Name == ShareRole("scoring") {
+			roles++
+			for _, rule := range r.Rules {
+				resources = append(resources, rule.Resources...)
+			}
+		}
+	}
+	slices.Sort(resources)
+	if roles != 1 || strings.Join(resources, ",") != "configmaps,configs" {
+		t.Errorf("one Role carries what both share, got %d with %v", roles, resources)
+	}
+	if got := bindingsIn(p, "payments-batch"); len(got[TenantAdminRole("payments")]) == 0 {
+		t.Errorf("the Tenant's admins hold tenant-admin where its shared objects live: %v", got)
+	}
+	if got := bindingsIn(p, "vela-tenant-payments"); len(got[TenantAdminRole("payments")]) == 0 {
+		t.Errorf("and still where its Projects live: %v", got)
+	}
+}

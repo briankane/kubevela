@@ -175,14 +175,13 @@ func SharedDown(ctx context.Context, cli client.Reader, namespace, fromNamespace
 // sharedConfig reports whether the config name in namespace is shared with the project in fromNamespace: down its
 // Tenant chain and not private, or to the project's own identity (reads within its Tenant, sharing rules across).
 func sharedConfig(ctx context.Context, cli client.Client, namespace, name, fromNamespace string) (bool, error) {
-	above, err := access.TenantNamespacesAbove(ctx, cli, fromNamespace)
+	above, err := access.TenantsAbove(ctx, cli, fromNamespace)
 	if err != nil || len(above) == 0 {
 		return false, err
 	}
 	var tenants []string
-	for _, ns := range above {
-		t, _ := access.TenantOfNamespace(ns)
-		tenants = append(tenants, t)
+	for _, l := range above {
+		tenants = append(tenants, l.Tenant)
 	}
 	d, err := access.Local{Reader: cli}.Decide(ctx, access.Request{Subject: access.ProjectSubject(fromNamespace, tenants),
 		Verb: "get", Group: configv1alpha1.Group, Resource: "configs", Name: name, Namespace: namespace})

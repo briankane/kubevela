@@ -43,8 +43,6 @@ const (
 	// AnnotationVelaUXTargets are the VelaUX project's named targets, as JSON by name, on its Tenant. They are not
 	// the Tenant's targets: those would reach every project below, where each env reaches only its own as pins.
 	AnnotationVelaUXTargets = "velaux.oam.dev/targets"
-	// AnnotationVelaUXNamespace on a Tenant is its VelaUX project's own namespace, which its home Project holds.
-	AnnotationVelaUXNamespace = "velaux.oam.dev/namespace"
 	// AnnotationVelaUXEnv is the VelaUX env a Project is, by name.
 	AnnotationVelaUXEnv = "velaux.oam.dev/env"
 	// AnnotationVelaUXEnvTargets are the env's target names, as a JSON list, on its Project.
@@ -156,7 +154,15 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 		}
 	}
 	projects := map[string]*v1alpha1.Project{}
+	reserved := map[string]bool{}
 	project := func(ns, tenant, from string) *v1alpha1.Project {
+		if reservedNamespace(ns) {
+			if !reserved[ns] {
+				reserved[ns] = true
+				report("namespace %s, of VelaUX project %s, is KubeVela's own: the Platform Tenant holds it, so add its people there", ns, tenant)
+			}
+			return nil
+		}
 		if p, ok := projects[ns]; ok {
 			if ProjectTenant(p) != tenant {
 				report("namespace %s is used by VelaUX projects %s and %s: it stays in %s; move it by hand", ns, ProjectTenant(p), tenant, ProjectTenant(p))
@@ -182,7 +188,9 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 		setNonEmpty(t.Annotations, AnnotationAlias, up.Alias)
 		setNonEmpty(t.Annotations, AnnotationDescription, up.Description)
 		setNonEmpty(t.Annotations, AnnotationVelaUXOwner, up.Owner)
-		t.Annotations[AnnotationVelaUXNamespace] = home
+		if !reservedNamespace(home) {
+			t.Spec.Namespace = home
+		}
 		if len(custom[up.Name]) > 0 {
 			b, _ := json.Marshal(custom[up.Name])
 			t.Annotations[AnnotationVelaUXMemberRoles] = string(b)
@@ -246,6 +254,11 @@ func VelaUXPin(t VelaUXTargetInfo, ns string) (v1alpha1.TargetSelector, bool) {
 		return v1alpha1.TargetSelector{}, false
 	}
 	return v1alpha1.TargetSelector{Cluster: t.Cluster, Envs: []string{env}}, true
+}
+
+// reservedNamespace reports whether ns is KubeVela's or Kubernetes' own, which no Tenant or Project adopts.
+func reservedNamespace(ns string) bool {
+	return ns == PlatformTenant() || strings.HasPrefix(ns, "vela-") || strings.HasPrefix(ns, "kube-")
 }
 
 func setNonEmpty(m map[string]string, k, v string) {

@@ -61,7 +61,9 @@ const (
 // projects match. Namespaces are cluster-scoped, so only the controller and cluster admins write them.
 const (
 	// AnnotationProjectRef is the project as <tenant>/<project>.
-	AnnotationProjectRef = "tenant.oam.dev/ref"
+	// AnnotationTenantNamespace names the Tenant whose shared objects a namespace holds.
+	AnnotationTenantNamespace = "tenant.oam.dev/tenant-namespace"
+	AnnotationProjectRef      = "tenant.oam.dev/ref"
 	// AnnotationTenantChain is the project's Tenant and those above it, nearest first, comma separated.
 	AnnotationTenantChain = "tenant.oam.dev/chain"
 	// AnnotationClusterScopedRules are the Tenant-wide cluster-scoped-access rules the project took up.

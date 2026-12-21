@@ -82,39 +82,101 @@ func HolderOf(ctx context.Context, r client.Reader, ns string) (*v1alpha1.Projec
 // maxChain bounds the walk up a Tenant chain, past the deepest chain admission allows.
 const maxChain = 8
 
-// TenantNamespacesAbove are the Tenant namespaces above ns, nearest first: for a project's namespace its Tenant's
-// and each ancestor's, for a Tenant namespace its ancestors'. The Platform's, vela-system, is never among them:
-// everything already falls back to it. A namespace in no Tenant, or retired, has none.
-func TenantNamespacesAbove(ctx context.Context, r client.Reader, ns string) ([]string, error) {
+// TenantLevel is one Tenant of a chain and the namespace holding its shared objects.
+type TenantLevel struct {
+	Tenant, Namespace string
+}
+
+// SharedNamespace is where t's shared Configs, Secrets and definitions live: the namespace its controller claimed
+// for it, else its own. The spec alone claims nothing.
+func SharedNamespace(t *v1alpha1.Tenant) string {
+	if t.Status.Namespace != "" {
+		return t.Status.Namespace
+	}
+	return TenantNamespace(t.Name)
+}
+
+// TenantOf is the Tenant whose shared objects or Projects ns holds, or "".
+func TenantOf(ctx context.Context, r client.Reader, ns string) (string, error) {
+	if t, ok := TenantOfNamespace(ns); ok {
+		return t, nil
+	}
+	var tl v1alpha1.TenantList
+	if err := r.List(ctx, &tl); err != nil {
+		// A hub that does not serve Tenants has none.
+		if meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	for i := range tl.Items {
+		if tl.Items[i].Status.Namespace == ns {
+			return tl.Items[i].Name, nil
+		}
+	}
+	return "", nil
+}
+
+// TenantsAbove are the Tenants above ns, nearest first: for a project's namespace its Tenant and each ancestor,
+// that Tenant included where the two share the namespace; for a Tenant's its ancestors. The Platform is never
+// among them: everything already falls back to vela-system. A namespace in no Tenant, or retired, has none.
+func TenantsAbove(ctx context.Context, r client.Reader, ns string) ([]TenantLevel, error) {
 	if ns == oam.SystemDefinitionNamespace {
 		return nil, nil
 	}
+	parentOf := func(name string) (string, error) {
+		var t v1alpha1.Tenant
+		if err := r.Get(ctx, client.ObjectKey{Name: name}, &t); err != nil {
+			return "", client.IgnoreNotFound(err)
+		}
+		return t.Spec.Parent, nil
+	}
 	tenant, isTenantNS := TenantOfNamespace(ns)
 	if isTenantNS {
-		var t v1alpha1.Tenant
-		if err := r.Get(ctx, client.ObjectKey{Name: tenant}, &t); err != nil {
-			return nil, client.IgnoreNotFound(err)
+		up, err := parentOf(tenant)
+		if err != nil {
+			return nil, err
 		}
-		tenant = t.Spec.Parent
+		tenant = up
 	} else {
 		// A namespace that does not exist is no project's, so the Project list is left out.
 		if err := r.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}); err != nil {
 			return nil, client.IgnoreNotFound(err)
 		}
 		p, err := HolderOf(ctx, r, ns)
-		if err != nil || p == nil {
+		if err != nil {
 			return nil, err
 		}
-		tenant = ProjectTenant(p)
+		if p != nil {
+			tenant = ProjectTenant(p)
+		} else {
+			owner, err := TenantOf(ctx, r, ns)
+			if err != nil || owner == "" {
+				return nil, err
+			}
+			if tenant, err = parentOf(owner); err != nil {
+				return nil, err
+			}
+		}
 	}
-	var out []string
+	var out []TenantLevel
 	for i := 0; tenant != "" && tenant != oam.SystemDefinitionNamespace && i < maxChain; i++ {
-		out = append(out, TenantNamespace(tenant))
 		var t v1alpha1.Tenant
 		if err := r.Get(ctx, client.ObjectKey{Name: tenant}, &t); err != nil {
-			return out, client.IgnoreNotFound(err)
+			return append(out, TenantLevel{tenant, TenantNamespace(tenant)}), client.IgnoreNotFound(err)
 		}
+		out = append(out, TenantLevel{tenant, SharedNamespace(&t)})
 		tenant = t.Spec.Parent
 	}
 	return out, nil
+}
+
+// TenantNamespacesAbove are the namespaces of TenantsAbove.
+func TenantNamespacesAbove(ctx context.Context, r client.Reader, ns string) ([]string, error) {
+	levels, err := TenantsAbove(ctx, r, ns)
+	var out []string
+	for _, l := range levels {
+		out = append(out, l.Namespace)
+	}
+	return out, err
 }

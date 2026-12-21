@@ -312,6 +312,11 @@ spec:
                     rule: has(self.role) || (has(self.assume) && size(self.assume)
                       > 0)
                 type: array
+              namespace:
+                description: |-
+                  Namespace is an existing namespace holding the Tenant's shared Configs, Secrets and definitions, in place of
+                  vela-tenant-<tenant>, where its Projects and roles stay. It may be one of its own Projects'. A hub admin sets it.
+                type: string
               parent:
                 description: Parent is the tenant above this one; empty for a top-level
                   tenant.
@@ -808,6 +813,10 @@ spec:
                   - type
                   type: object
                 type: array
+              namespace:
+                description: 'Namespace holds the Tenant''s shared objects: spec.namespace
+                  once claimed, else vela-tenant-<tenant>.'
+                type: string
               observedGeneration:
                 format: int64
                 type: integer

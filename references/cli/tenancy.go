@@ -185,6 +185,9 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			if err := c.Get(ctx, client.ObjectKeyFromObject(moved), &existing); err == nil {
 				problems = append(problems, fmt.Sprintf("Tenant %s already has a project %s: pass --as <name>", to, moved.Name))
 			}
+			if t := st.Tenants[from]; t != nil && tenancy.SharedNamespace(t) == ns {
+				problems = append(problems, fmt.Sprintf("namespace %s also holds Tenant %s's shared Configs and definitions: point its spec.namespace elsewhere first", ns, from))
+			}
 			for _, pr := range after.Projects[ns].Problems {
 				problems = append(problems, fmt.Sprintf("%s %s: %s", pr.Kind, pr.Name, pr.Reason))
 			}
@@ -291,13 +294,15 @@ func minus(a, b []string) []string {
 
 // loadTenancyState reads what the Tenant controller plans from, as the caller sees it.
 func loadTenancyState(ctx context.Context, c client.Client) (tenancy.State, error) {
-	st := tenancy.State{Tenants: map[string]*v1alpha1.Tenant{}, Projects: map[string]*v1alpha1.Project{}, Bound: map[string][]string{}}
+	st := tenancy.State{Tenants: map[string]*v1alpha1.Tenant{}, Projects: map[string]*v1alpha1.Project{}, Bound: map[string][]string{},
+		SharedNamespaces: map[string]string{}}
 	var tl v1alpha1.TenantList
 	if err := c.List(ctx, &tl); err != nil {
 		return st, err
 	}
 	for i := range tl.Items {
 		st.Tenants[tl.Items[i].Name] = &tl.Items[i]
+		st.SharedNamespaces[tl.Items[i].Name] = tenancy.SharedNamespace(&tl.Items[i])
 	}
 	var pl v1alpha1.ProjectList
 	if err := c.List(ctx, &pl); err != nil {

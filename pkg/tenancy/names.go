@@ -207,6 +207,7 @@ const TenantNamespacePrefix = access.TenantNamespacePrefix
 var (
 	TenantNamespace   = access.TenantNamespace
 	TenantOfNamespace = access.TenantOfNamespace
+	SharedNamespace   = access.SharedNamespace
 	ProjectTenant     = access.ProjectTenant
 	ProjectNamespace  = access.ProjectNamespace
 	ProjectRef        = access.ProjectRef

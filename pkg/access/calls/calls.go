@@ -100,17 +100,20 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 }
 
 // homeSubject is who a definition in ns is checked as: a Tenant's definitions as the Tenant, a project's as the
-// project. ok is false for a namespace that is neither.
+// project, and those in a namespace the two share as the Tenant, which the Tenant reports (SharedWithProject). ok is false for a namespace that is neither.
 func (c *Check) homeSubject(ctx context.Context, ns string) (access.Subject, bool, error) {
-	if tenant, ok := access.TenantOfNamespace(ns); ok {
-		above, err := access.TenantNamespacesAbove(ctx, c.Reader, ns)
+	tenant, err := access.TenantOf(ctx, c.Reader, ns)
+	if err != nil {
+		return access.Subject{}, false, err
+	}
+	if tenant != "" {
+		above, err := access.TenantsAbove(ctx, c.Reader, access.TenantNamespace(tenant))
 		if err != nil {
 			return access.Subject{}, false, err
 		}
 		var names []string
 		for _, a := range above {
-			t, _ := access.TenantOfNamespace(a)
-			names = append(names, t)
+			names = append(names, a.Tenant)
 		}
 		return access.TenantSubject(tenant, names), true, nil
 	}

@@ -32,6 +32,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 )
@@ -182,11 +183,19 @@ func RuleAnnotations(c client.Reader) func(ctx context.Context, namespace string
 	return func(ctx context.Context, namespace string) map[string]string {
 		ctx = multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
 		p, err := access.HolderOf(ctx, c, namespace)
-		if err != nil || p == nil {
-			if err != nil {
-				klog.ErrorS(err, "reading the namespace's project for access rules", "namespace", namespace)
-			}
+		if err != nil {
+			klog.ErrorS(err, "reading the namespace's project for access rules", "namespace", namespace)
 			return nil
+		}
+		if p == nil {
+			tenant, err := access.TenantOf(ctx, c, namespace)
+			if err != nil {
+				klog.ErrorS(err, "reading the namespace's Tenant for access rules", "namespace", namespace)
+			}
+			if tenant == "" {
+				return nil
+			}
+			return map[string]string{accessrules.AnnotationTenantNamespace: tenant}
 		}
 		var tl v1alpha1.TenantList
 		if err := c.List(ctx, &tl); err != nil {

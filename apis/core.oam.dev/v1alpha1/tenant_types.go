@@ -221,6 +221,10 @@ type TenantSpec struct {
 	// Parent is the tenant above this one; empty for a top-level tenant.
 	// +optional
 	Parent string `json:"parent,omitempty"`
+	// Namespace is an existing namespace holding the Tenant's shared Configs, Secrets and definitions, in place of
+	// vela-tenant-<tenant>, where its Projects and roles stay. It may be one of its own Projects'. A hub admin sets it.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 	// Admins change the Tenant's people and blueprints and run its Projects and the Tenants below.
 	// +optional
 	Admins []TenantAdmin `json:"admins,omitempty"`
@@ -286,6 +290,9 @@ type BlueprintStatus struct {
 
 // TenantStatus is what the Tenant controller observed.
 type TenantStatus struct {
+	// Namespace holds the Tenant's shared objects: spec.namespace once claimed, else vela-tenant-<tenant>.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 	// +optional
 	Projects []string `json:"projects,omitempty"`
 	// Retired are adopted namespaces still held after their Project went under Retain: nothing places into them

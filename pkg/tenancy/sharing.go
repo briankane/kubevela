@@ -51,7 +51,7 @@ func (pl *planner) sharing() {
 			continue
 		}
 		res := pl.p.Tenants[name]
-		owners = append(owners, sharer{tenant: name, namespace: TenantNamespace(name), rules: t.Spec.SharingRules,
+		owners = append(owners, sharer{tenant: name, namespace: pl.shared(name), rules: t.Spec.SharingRules,
 			problem: func(msg string) { res.Problems = append(res.Problems, msg) }})
 	}
 	for _, ns := range sortedKeys(pl.s.Projects) {
@@ -102,6 +102,11 @@ func (pl *planner) share(o sharer) {
 		}
 		name := ShareRole(rns)
 		lbl := map[string]string{LabelProject: rns}
+		// A Tenant and its Project sharing one namespace share through one Role.
+		if i := slices.IndexFunc(pl.p.Roles, func(r rbacv1.Role) bool { return r.Namespace == o.namespace && r.Name == name }); i >= 0 {
+			pl.p.Roles[i].Rules = append(pl.p.Roles[i].Rules, rules...)
+			continue
+		}
 		pl.p.Roles = append(pl.p.Roles, rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: o.namespace, Name: name, Labels: managed(lbl)}, Rules: rules})
 		pl.bindRole(o.namespace, name, name, lbl, saSubject(rns))
 	}

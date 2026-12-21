@@ -49,6 +49,8 @@ type State struct {
 	// old and the new. A project not listed (being retired, or its namespace not yet the controller's) gets
 	// nothing.
 	Bound map[string][]string
+	// SharedNamespaces are the namespaces holding each Tenant's shared objects where that is not its own.
+	SharedNamespaces map[string]string
 	// AccessRoles are the AccessRoles in each project namespace, hand-written ones included: whoever assumes one
 	// gets its project role's operations and target access as well as the role itself.
 	AccessRoles map[string][]accessv1alpha1.AccessRole
@@ -190,6 +192,14 @@ func (pl *planner) bind(namespace, name, role string, lbls map[string]string, su
 	b.Subjects = mergeSubjects(b.Subjects, subjects)
 }
 
+// shared is the namespace holding tenant's shared Configs, Secrets and definitions.
+func (pl *planner) shared(tenant string) string {
+	if ns := pl.s.SharedNamespaces[tenant]; ns != "" {
+		return ns
+	}
+	return TenantNamespace(tenant)
+}
+
 func (pl *planner) tenant(t *v1alpha1.Tenant) {
 	res := pl.p.Tenants[t.Name]
 	if msg := ChainProblem(t.Name, pl.s.Tenants); msg != "" {
@@ -209,9 +219,12 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 		pl.bindCluster(TenantAdminRole(t.Name), TenantAdminRole(t.Name), map[string]string{LabelTenant: t.Name}, admins...)
 		for _, d := range below {
 			pl.bind(TenantNamespace(d), TenantAdminRole(t.Name), RoleTenantAdmin, map[string]string{LabelTenant: t.Name}, admins...)
+			if shared := pl.shared(d); shared != TenantNamespace(d) {
+				pl.bind(shared, TenantAdminRole(t.Name), RoleTenantAdmin, map[string]string{LabelTenant: t.Name}, admins...)
+			}
 			// Every Tenant's definitions are its own admins', and its ancestors'.
 			for _, k := range LocalDefinitionKinds(pl.chain(d), &v1alpha1.Project{}) {
-				pl.bind(TenantNamespace(d), RoleAuthorPrefix+string(k), RoleAuthorPrefix+string(k), map[string]string{LabelTenant: d}, admins...)
+				pl.bind(pl.shared(d), RoleAuthorPrefix+string(k), RoleAuthorPrefix+string(k), map[string]string{LabelTenant: d}, admins...)
 			}
 		}
 	}
@@ -221,7 +234,7 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 		}
 		who := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: TenantNamespace(t.Name), Name: sessions.RoleAccount(ar.Name)}
 		for _, k := range LocalDefinitionKinds(chain, &v1alpha1.Project{}) {
-			pl.bind(TenantNamespace(t.Name), RoleAuthorPrefix+string(k), RoleAuthorPrefix+string(k), map[string]string{LabelTenant: t.Name}, who)
+			pl.bind(pl.shared(t.Name), RoleAuthorPrefix+string(k), RoleAuthorPrefix+string(k), map[string]string{LabelTenant: t.Name}, who)
 		}
 	}
 	// Assume-only admins take tenant-admin for a session, under the rules the level above set in adminSessions.

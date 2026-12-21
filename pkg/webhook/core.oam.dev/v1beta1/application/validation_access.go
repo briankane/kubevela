@@ -144,9 +144,15 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 				continue // built-in policy and step types, and missing definitions, which the content checks report
 			}
 			var why string
-			_, inTenant := access.TenantOfNamespace(home)
+			tenant, err := access.TenantOf(ctx, h.Client, home)
+			if err != nil {
+				for _, p := range paths {
+					errs = append(errs, field.InternalError(p, err))
+				}
+				continue
+			}
 			switch {
-			case inTenant && home != oam.SystemDefinitionNamespace && !privileged:
+			case tenant != "" && home != oam.SystemDefinitionNamespace && !privileged:
 				// A Tenant's definitions are its authors' to write, and every project below it uses them unless they
 				// are privileged.
 			case home == app.Namespace:
