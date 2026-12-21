@@ -102,7 +102,9 @@ type readOnlyKey struct{}
 
 // ReadOnly marks ctx so that no call whose function writes is made under it, whoever's home makes it: a render
 // for a person shows what would be applied and changes nothing.
-func ReadOnly(ctx context.Context) context.Context { return context.WithValue(ctx, readOnlyKey{}, true) }
+func ReadOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readOnlyKey{}, true)
+}
 
 func readOnly(ctx context.Context) bool { return ctx.Value(readOnlyKey{}) == true }
 

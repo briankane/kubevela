@@ -468,4 +468,3 @@ func (r *migrationResult) add(comment string, obj interface{}) {
 	}
 	r.Manifests = append(r.Manifests, migrationManifest{Comment: comment, Object: m})
 }
-
