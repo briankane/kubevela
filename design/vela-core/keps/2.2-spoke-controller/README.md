@@ -135,6 +135,8 @@ The apply-time policies of a v1 Application are fields of `spec.apply`. The hub 
 
 Shared resources are keyed by owner, so two Components (from one Application or two) may share a resource, and the last owner to let go deletes it.
 
+With `spec.requester` set, vela-agent applies, state-keeps and garbage-collects what a Component carries as that user and groups, by impersonation, so this cluster's RBAC bounds it, PostDispatch outputs included. Without one it acts as itself. A refused apply or collection is reported on the Component's `Applied` condition, naming what was refused. The requester is taken to be the same user on every cluster, as KubeVela already takes it in process through cluster-gateway; a cluster with no RBAC for them refuses everything the Component carries.
+
 `apply.adoptFrom` names an owner key whose resources this Component takes over in place, with no delete or recreate. The hub sets it on the revisions of a Component that replaces an Application's in-process apply, until the Application has forgotten what the Component adopted (KEP-2.3, Opt-in and Handover). Being in the spec, it is signed like everything else.
 
 ---
