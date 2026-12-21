@@ -378,6 +378,13 @@ spec:
             - "--optimize-enable-resource-tracker-delete-only-trigger=false"
             {{ end }}
             - "--health-addr=:{{ .Values.healthCheck.port }}"
+            {{- if .Values.tenancy.enabled }}
+            - "--project-mode={{ .Values.tenancy.projectMode }}"
+            - "--access-mode={{ .Values.tenancy.accessMode }}"
+            - "--spoke-enforcement={{ .Values.tenancy.spokeEnforcement }}"
+            - "--max-session-duration={{ .Values.tenancy.maxSessionDuration }}"
+            - "--session-minter=system:serviceaccount:{{ .Release.Namespace }}:vela-access-sessions"
+            {{- end }}
             - "--system-definition-namespace={{ include "systemDefinitionNamespace" . }}"
             - "--application-revision-limit={{ .Values.applicationRevisionLimit }}"
             - "--definition-revision-limit={{ .Values.definitionRevisionLimit }}"
@@ -472,6 +479,7 @@ spec:
             - "--feature-gates=EnableSuspendOnFailure={{- .Values.workflow.enableSuspendOnFailure | toString -}}"
             - "--feature-gates=GzipResourceTracker={{- .Values.featureGates.gzipResourceTracker | toString -}}"
             - "--feature-gates=AuthenticateApplication={{- .Values.authentication.enabled | toString -}}"
+            - "--feature-gates=EnableTenants={{- .Values.tenancy.enabled | toString -}}"
             - "--feature-gates=ZstdResourceTracker={{- .Values.featureGates.zstdResourceTracker | toString -}}"
             - "--feature-gates=ApplyOnce={{- .Values.featureGates.applyOnce | toString -}}"
             - "--feature-gates=MultiStageComponentApply= {{- .Values.featureGates.multiStageComponentApply | toString -}}"

@@ -8,6 +8,13 @@ spec:
         source:
           group: kubevela:ux
         type: PrivilegedIdentityExchanger
+      {{- if .Values.tenancy.enabled }}
+      # vela-core dispatches as the project; its own requests reach clusters as the hub's credential.
+      - name: vela-core
+        source:
+          user: system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubevela.serviceAccountName" . }}
+        type: PrivilegedIdentityExchanger
+      {{- end }}
   {{- if ne (toString .Values.multicluster.clusterGateway.clientGroupIdentityPenetration) "false" }}
   # Requests from users in kubevela:client (user kubeconfigs from vela auth
   # gen-kubeconfig) reach managed clusters as those users.
@@ -72,7 +79,7 @@ spec:
             - "--secure-port={{ .Values.multicluster.clusterGateway.port }}"
             - "--secret-namespace={{ .Release.Namespace }}"
             - "--enable-priority-and-fairness=false"
-            - "--feature-gates=ClientIdentityPenetration={{ .Values.authentication.enabled }}"
+            - "--feature-gates=ClientIdentityPenetration={{ or .Values.authentication.enabled .Values.tenancy.enabled }}"
             - "--cluster-gateway-proxy-config=/etc/proxy-config/config.yaml"
             {{- if .Values.multicluster.clusterGateway.secureTLS.enabled }}
             - "--tls-cert-file={{ .Values.multicluster.clusterGateway.secureTLS.certPath }}/tls.crt"
