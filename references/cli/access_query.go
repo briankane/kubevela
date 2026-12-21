@@ -498,41 +498,13 @@ func listSubject(ctx context.Context, c client.Client, want rbacv1.Subject) (map
 }
 
 func listWildcards(ctx context.Context, c client.Client) (map[string][]string, error) {
-	var crs rbacv1.ClusterRoleList
-	if err := c.List(ctx, &crs); err != nil {
+	ws, err := roles.WildcardHolders(ctx, c)
+	if err != nil {
 		return nil, err
-	}
-	wild := map[string]bool{}
-	for _, cr := range crs.Items {
-		for _, r := range cr.Rules {
-			kubevela := containsStr(r.APIGroups, "*") || containsStr(r.APIGroups, roles.GroupCore) || containsStr(r.APIGroups, roles.GroupCluster) || containsStr(r.APIGroups, roles.GroupCue)
-			if kubevela && (containsStr(r.Verbs, "*") || containsStr(r.Verbs, access.VerbUse)) && len(r.ResourceNames) == 0 {
-				wild[cr.Name] = true
-			}
-		}
 	}
 	out := map[string][]string{}
-	var crbs rbacv1.ClusterRoleBindingList
-	if err := c.List(ctx, &crbs); err != nil {
-		return nil, err
-	}
-	for _, b := range crbs.Items {
-		if wild[b.RoleRef.Name] {
-			for _, s := range b.Subjects {
-				out[b.RoleRef.Name] = append(out[b.RoleRef.Name], fmt.Sprintf("%s %s (cluster-wide)", strings.ToLower(s.Kind), subjectName(s)))
-			}
-		}
-	}
-	var rbs rbacv1.RoleBindingList
-	if err := c.List(ctx, &rbs); err != nil {
-		return nil, err
-	}
-	for _, b := range rbs.Items {
-		if b.RoleRef.Kind == "ClusterRole" && wild[b.RoleRef.Name] {
-			for _, s := range b.Subjects {
-				out[b.RoleRef.Name] = append(out[b.RoleRef.Name], fmt.Sprintf("%s %s (in %s)", strings.ToLower(s.Kind), subjectName(s), b.Namespace))
-			}
-		}
+	for _, w := range ws {
+		out[w.Role] = w.Holders
 	}
 	return out, nil
 }
