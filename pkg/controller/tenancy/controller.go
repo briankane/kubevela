@@ -477,6 +477,10 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 		}
 	}
 
+	// Make before break: a member moving to sessions has their AccessRole before their standing role goes.
+	if err := r.applyAccessRoles(ctx, plan.AccessRoles, sel, false); err != nil {
+		return err
+	}
 	wantRB := map[string]rbacv1.RoleBinding{}
 	for _, b := range plan.RoleBindings {
 		wantRB[b.Namespace+"/"+b.Name] = b
@@ -519,11 +523,12 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 			return err
 		}
 	}
-	return r.applyAccessRoles(ctx, plan.AccessRoles, sel)
+	return r.applyAccessRoles(ctx, plan.AccessRoles, sel, true)
 }
 
-// applyAccessRoles writes the roles members assume under standingGrants: false; vela-access does the rest.
-func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1.AccessRole, sel client.MatchingLabels) error {
+// applyAccessRoles writes the roles members assume under standingGrants: false, and with prune removes the ones
+// the plan no longer has; vela-access does the rest.
+func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1.AccessRole, sel client.MatchingLabels, prune bool) error {
 	byKey := map[string]accessv1alpha1.AccessRole{}
 	for _, w := range want {
 		byKey[w.Namespace+"/"+w.Name] = w
@@ -538,6 +543,9 @@ func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1
 		w, ok := byKey[key]
 		delete(byKey, key)
 		if !ok {
+			if !prune {
+				continue
+			}
 			if err := r.Client.Delete(ctx, cur); client.IgnoreNotFound(err) != nil {
 				return err
 			}
