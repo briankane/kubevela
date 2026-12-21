@@ -66,7 +66,14 @@ func TestFromVelaUX(t *testing.T) {
 		"the hub's own namespace is implicit; other targets are pins")
 	require.Equal(t, []v1alpha1.TargetSelector{{Cluster: "eu", Envs: []string{"shop-prod"}}}, byName["shop-prod"].Spec.Targets)
 	require.Equal(t, "shop", byName["shop-prod"].Spec.Tenant, "a namespace two projects claim stays with the first")
-	require.Equal(t, "Production", byName["shop-prod"].Annotations["tenant.oam.dev/alias"])
+	require.Equal(t, "Production", byName["shop-prod"].Annotations[AnnotationAlias])
+	require.Equal(t, "prod", byName["shop-prod"].Annotations[AnnotationVelaUXEnv])
+	require.JSONEq(t, `["eu-prod","gone"]`, byName["shop-prod"].Annotations[AnnotationVelaUXEnvTargets])
+	require.Equal(t, "ann", shop.Annotations[AnnotationVelaUXOwner])
+	require.JSONEq(t, `{"hub-dev":{"cluster":"local","namespace":"shop-dev"},"eu-dev":{"cluster":"eu","namespace":"shop"},"eu-prod":{"cluster":"eu"}}`,
+		shop.Annotations[AnnotationVelaUXTargets], "named targets stay readable from the Tenant")
+	_, hasHome := byName["shop"].Annotations[AnnotationVelaUXEnv]
+	require.False(t, hasHome, "the Config namespace is no env")
 
 	all := strings.Join(m.Report, "\n")
 	for _, want := range []string{

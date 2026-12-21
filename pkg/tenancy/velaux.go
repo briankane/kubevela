@@ -17,6 +17,7 @@ limitations under the License.
 package tenancy
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -28,8 +29,33 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
 
-// AnnotationMigratedFrom marks a Tenant or Project written from VelaUX's datastore, with the record it came from.
-const AnnotationMigratedFrom = "tenant.oam.dev/migrated-from"
+// What VelaUX keeps on Tenants and Projects that their specs do not hold: names, aliases and descriptions as people
+// know them, and its named targets.
+const (
+	// AnnotationMigratedFrom marks a Tenant or Project written from VelaUX's datastore, with the record it came from.
+	AnnotationMigratedFrom = "tenant.oam.dev/migrated-from"
+	// AnnotationAlias and AnnotationDescription are a Tenant's or Project's display name and description.
+	AnnotationAlias       = "tenant.oam.dev/alias"
+	AnnotationDescription = "tenant.oam.dev/description"
+	// AnnotationVelaUXOwner is the VelaUX project's owner, on its Tenant.
+	AnnotationVelaUXOwner = "velaux.oam.dev/owner"
+	// AnnotationVelaUXTargets are the VelaUX project's named targets, as JSON by name, on its Tenant. They are not
+	// the Tenant's targets: those would reach every project below, where each env reaches only its own as pins.
+	AnnotationVelaUXTargets = "velaux.oam.dev/targets"
+	// AnnotationVelaUXEnv is the VelaUX env a Project is, by name.
+	AnnotationVelaUXEnv = "velaux.oam.dev/env"
+	// AnnotationVelaUXEnvTargets are the env's target names, as a JSON list, on its Project.
+	AnnotationVelaUXEnvTargets = "velaux.oam.dev/env-targets"
+)
+
+// VelaUXTargetInfo is a named target as AnnotationVelaUXTargets holds it.
+type VelaUXTargetInfo struct {
+	Alias       string                 `json:"alias,omitempty"`
+	Description string                 `json:"description,omitempty"`
+	Cluster     string                 `json:"cluster"`
+	Namespace   string                 `json:"namespace,omitempty"`
+	Variable    map[string]interface{} `json:"variable,omitempty"`
+}
 
 // VelaUXData is what VelaUX's datastore holds about projects and people, whichever driver stores it. VelaUX fills
 // it from its models; vela access migrate from the kubeapi driver's ConfigMaps.
@@ -53,13 +79,14 @@ type VelaUXProject struct {
 
 // VelaUXEnv is a VelaUX env: it becomes a project of its project's Tenant, on its existing namespace.
 type VelaUXEnv struct {
-	Name, Alias, Project, Namespace string
-	Targets                         []string
+	Name, Alias, Description, Project, Namespace string
+	Targets                                      []string
 }
 
 // VelaUXTarget is a delivery target: a cluster and a namespace, pinned on its env's project.
 type VelaUXTarget struct {
-	Name, Project, Cluster, Namespace string
+	Name, Alias, Description, Project, Cluster, Namespace string
+	Variable                                              map[string]interface{}
 }
 
 // VelaUXMember is a user's roles in a VelaUX project.
@@ -89,8 +116,13 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 	var out VelaUXMigration
 	report := func(format string, args ...interface{}) { out.Report = append(out.Report, fmt.Sprintf(format, args...)) }
 	targets := map[string]VelaUXTarget{}
+	named := map[string]map[string]VelaUXTargetInfo{}
 	for _, t := range d.Targets {
 		targets[t.Project+"/"+t.Name] = t
+		if named[t.Project] == nil {
+			named[t.Project] = map[string]VelaUXTargetInfo{}
+		}
+		named[t.Project][t.Name] = VelaUXTargetInfo{Alias: t.Alias, Description: t.Description, Cluster: t.Cluster, Namespace: t.Namespace, Variable: t.Variable}
 	}
 	byProject := map[string][]v1alpha1.Member{}
 	for _, m := range d.Members {
@@ -135,8 +167,12 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 		t := v1alpha1.Tenant{TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: "Tenant"},
 			ObjectMeta: metav1.ObjectMeta{Name: up.Name, Annotations: map[string]string{AnnotationMigratedFrom: "velaux project " + up.Name}},
 			Spec:       v1alpha1.TenantSpec{Members: members, Home: home}}
-		if up.Alias != "" {
-			t.Annotations["tenant.oam.dev/alias"] = up.Alias
+		setNonEmpty(t.Annotations, AnnotationAlias, up.Alias)
+		setNonEmpty(t.Annotations, AnnotationDescription, up.Description)
+		setNonEmpty(t.Annotations, AnnotationVelaUXOwner, up.Owner)
+		if len(named[up.Name]) > 0 {
+			b, _ := json.Marshal(named[up.Name])
+			t.Annotations[AnnotationVelaUXTargets] = string(b)
 		}
 		out.Tenants = append(out.Tenants, t)
 		project(home, up.Name, "velaux project "+up.Name+" (its Configs)")
@@ -146,8 +182,12 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 		if p == nil {
 			continue
 		}
-		if e.Alias != "" {
-			p.Annotations["tenant.oam.dev/alias"] = e.Alias
+		p.Annotations[AnnotationVelaUXEnv] = e.Name
+		setNonEmpty(p.Annotations, AnnotationAlias, e.Alias)
+		setNonEmpty(p.Annotations, AnnotationDescription, e.Description)
+		if len(e.Targets) > 0 {
+			b, _ := json.Marshal(e.Targets)
+			p.Annotations[AnnotationVelaUXEnvTargets] = string(b)
 		}
 		for _, name := range e.Targets {
 			t, ok := targets[e.Project+"/"+name]
@@ -155,15 +195,12 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 				report("env %s names target %s, which VelaUX project %s does not have: skipped", e.Name, name, e.Project)
 				continue
 			}
-			ns := t.Namespace
-			if ns == "" {
-				ns = e.Namespace
-				report("target %s names no namespace: pinned as %s/%s, the env's namespace", t.Name, t.Cluster, ns)
+			if t.Namespace == "" {
+				report("target %s names no namespace: pinned as %s/%s, the env's namespace", t.Name, t.Cluster, e.Namespace)
 			}
-			if t.Cluster == multicluster.ClusterLocalName && ns == e.Namespace {
-				continue // the project's own namespace on the hub
+			if pin, ok := VelaUXPin(VelaUXTargetInfo{Cluster: t.Cluster, Namespace: t.Namespace}, e.Namespace); ok {
+				p.Spec.Targets = append(p.Spec.Targets, pin)
 			}
-			p.Spec.Targets = append(p.Spec.Targets, v1alpha1.TargetSelector{Cluster: t.Cluster, Envs: []string{ns}})
 		}
 	}
 	for _, ns := range sortedKeys(projects) {
@@ -179,4 +216,23 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 			u, strings.Join(d.PlatformRoles[u], ", "))
 	}
 	return out
+}
+
+// VelaUXPin is the pin a VelaUX target is on the env whose namespace is ns. A target naming no namespace deploys to
+// the env's; the env's own namespace on the hub needs no pin.
+func VelaUXPin(t VelaUXTargetInfo, ns string) (v1alpha1.TargetSelector, bool) {
+	env := t.Namespace
+	if env == "" {
+		env = ns
+	}
+	if t.Cluster == multicluster.ClusterLocalName && env == ns {
+		return v1alpha1.TargetSelector{}, false
+	}
+	return v1alpha1.TargetSelector{Cluster: t.Cluster, Envs: []string{env}}, true
+}
+
+func setNonEmpty(m map[string]string, k, v string) {
+	if v != "" {
+		m[k] = v
+	}
 }

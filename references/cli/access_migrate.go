@@ -218,19 +218,21 @@ func loadVelaUX(ctx context.Context, c client.Client, ns string) (*tenancy.VelaU
 			}
 		case "vela_env":
 			var r struct {
-				Name, Alias, Project, Namespace string
-				Targets                         []string
+				Name, Alias, Description, Project, Namespace string
+				Targets                                      []string
 			}
 			if err = json.Unmarshal(data, &r); err == nil {
-				d.Envs = append(d.Envs, tenancy.VelaUXEnv{Name: r.Name, Alias: r.Alias, Project: r.Project, Namespace: r.Namespace, Targets: r.Targets})
+				d.Envs = append(d.Envs, tenancy.VelaUXEnv{Name: r.Name, Alias: r.Alias, Description: r.Description, Project: r.Project, Namespace: r.Namespace, Targets: r.Targets})
 			}
 		case "vela_target":
 			var r struct {
-				Name, Project string
-				Cluster       *struct{ ClusterName, Namespace string }
+				Name, Alias, Description, Project string
+				Cluster                           *struct{ ClusterName, Namespace string }
+				Variable                          map[string]interface{}
 			}
 			if err = json.Unmarshal(data, &r); err == nil && r.Cluster != nil {
-				d.Targets = append(d.Targets, tenancy.VelaUXTarget{Name: r.Name, Project: r.Project, Cluster: r.Cluster.ClusterName, Namespace: r.Cluster.Namespace})
+				d.Targets = append(d.Targets, tenancy.VelaUXTarget{Name: r.Name, Alias: r.Alias, Description: r.Description, Project: r.Project,
+					Cluster: r.Cluster.ClusterName, Namespace: r.Cluster.Namespace, Variable: r.Variable})
 			}
 		case "vela_project_user":
 			var r struct {
