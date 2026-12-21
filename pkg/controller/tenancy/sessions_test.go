@@ -289,7 +289,7 @@ func TestAssumedRoles(t *testing.T) {
 			t.Fatalf("second: %s %s", s.Status.Phase, s.Status.Message)
 		}
 		s, _ := open(t, "ann-lim-3", "limited", "ann", []string{"api-devs"}, 15*time.Minute, "")
-		if s.Status.Phase != accessv1alpha1.SessionDenied || !strings.Contains(s.Status.Message, "2 sessions of limited in 24h0m0s") {
+		if s.Status.Phase != accessv1alpha1.SessionDenied || !strings.Contains(s.Status.Message, "2 sessions of limited in 24h, the limit") {
 			t.Errorf("third: %s %q", s.Status.Phase, s.Status.Message)
 		}
 		if s, tok := open(t, "cal-lim-1", "limited", "cal", []string{"api-devs"}, 15*time.Minute, ""); tok == "" {
@@ -358,7 +358,7 @@ func TestAssumedRoles(t *testing.T) {
 
 		open(t, "ann-gated-3", "gated", "ann", []string{"api-devs"}, 15*time.Minute, "")
 		now = now.Add(2 * time.Hour)
-		if got := reconcileSession(t, "ann-gated-3"); got.Status.Phase != accessv1alpha1.SessionExpired || !strings.Contains(got.Status.Message, "not approved within") {
+		if got := reconcileSession(t, "ann-gated-3"); got.Status.Phase != accessv1alpha1.SessionExpired || !strings.Contains(got.Status.Message, "not approved within 1h") {
 			t.Errorf("unanswered: %s %q", got.Status.Phase, got.Status.Message)
 		}
 	})

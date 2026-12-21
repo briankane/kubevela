@@ -222,7 +222,7 @@ func (s *Sessions) approval(ctx context.Context, sess *accessv1alpha1.AccessSess
 	}
 	until := sess.CreationTimestamp.Add(lapse)
 	if !now.Before(until) {
-		return 0, fmt.Sprintf("not approved within %s", lapse), nil
+		return 0, fmt.Sprintf("not approved within %s", short(lapse)), nil
 	}
 	what := "approval"
 	if sess.Spec.Exemption {
@@ -307,11 +307,11 @@ func (s *Sessions) overLimit(ctx context.Context, sess *accessv1alpha1.AccessSes
 			if l.Scope == accessv1alpha1.LimitRole {
 				who = "there have been"
 			}
-			what := "sessions of " + role.Name
+			what := plural(n, "session") + " of " + role.Name
 			if l.Scope == accessv1alpha1.LimitPerson {
-				what = "sessions"
+				what = plural(n, "session")
 			}
-			return fmt.Sprintf("%s %d %s in %s, the limit", who, n, what, l.Per.Duration), nil
+			return fmt.Sprintf("%s %d %s in %s, the limit", who, n, what, short(l.Per.Duration)), nil
 		}
 	}
 	return "", nil
@@ -426,4 +426,23 @@ func (s *Sessions) SetupWithManager(mgr ctrl.Manager) error {
 			return []reconcile.Request{{NamespacedName: client.ObjectKey{Namespace: a.Namespace, Name: a.Spec.Session}}}
 		})).
 		Complete(s)
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
+}
+
+// short writes a duration as people do: 24h, 1h30m, 15m.
+func short(d time.Duration) string {
+	out := d.String()
+	if strings.HasSuffix(out, "m0s") {
+		out = strings.TrimSuffix(out, "0s")
+	}
+	if strings.HasSuffix(out, "h0m") {
+		out = strings.TrimSuffix(out, "0m")
+	}
+	return out
 }
