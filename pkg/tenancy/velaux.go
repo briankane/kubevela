@@ -43,6 +43,8 @@ const (
 	// AnnotationVelaUXTargets are the VelaUX project's named targets, as JSON by name, on its Tenant. They are not
 	// the Tenant's targets: those would reach every project below, where each env reaches only its own as pins.
 	AnnotationVelaUXTargets = "velaux.oam.dev/targets"
+	// AnnotationVelaUXNamespace on a Tenant is its VelaUX project's own namespace, which its home Project holds.
+	AnnotationVelaUXNamespace = "velaux.oam.dev/namespace"
 	// AnnotationVelaUXEnv is the VelaUX env a Project is, by name.
 	AnnotationVelaUXEnv = "velaux.oam.dev/env"
 	// AnnotationVelaUXEnvTargets are the env's target names, as a JSON list, on its Project.
@@ -162,14 +164,8 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 			}
 			return p
 		}
-		// The namespace keeps its name: the Project adopts it, named for it without the Tenant's prefix.
-		name := strings.TrimPrefix(ns, tenant+"-")
-		if name == "" {
-			name = ns
-		}
-		p := &v1alpha1.Project{TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: "Project"},
-			ObjectMeta: metav1.ObjectMeta{Namespace: TenantNamespace(tenant), Name: name, Annotations: map[string]string{AnnotationMigratedFrom: from}},
-			Spec:       v1alpha1.ProjectSpec{Namespace: ns}}
+		p := AdoptingProject(ns, tenant)
+		p.Annotations[AnnotationMigratedFrom] = from
 		projects[ns] = p
 		return p
 	}
@@ -186,6 +182,7 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 		setNonEmpty(t.Annotations, AnnotationAlias, up.Alias)
 		setNonEmpty(t.Annotations, AnnotationDescription, up.Description)
 		setNonEmpty(t.Annotations, AnnotationVelaUXOwner, up.Owner)
+		t.Annotations[AnnotationVelaUXNamespace] = home
 		if len(custom[up.Name]) > 0 {
 			b, _ := json.Marshal(custom[up.Name])
 			t.Annotations[AnnotationVelaUXMemberRoles] = string(b)
@@ -287,4 +284,16 @@ func allows(rules []authorizationv1.ResourceRule, verb, group, resource string) 
 		}
 	}
 	return false
+}
+
+// AdoptingProject is the Project of tenant that adopts the VelaUX namespace ns, named for it without the Tenant's
+// prefix, so the namespace keeps its name.
+func AdoptingProject(ns, tenant string) *v1alpha1.Project {
+	name := strings.TrimPrefix(ns, tenant+"-")
+	if name == "" {
+		name = ns
+	}
+	return &v1alpha1.Project{TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: "Project"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: TenantNamespace(tenant), Name: name, Annotations: map[string]string{}},
+		Spec:       v1alpha1.ProjectSpec{Namespace: ns}}
 }
