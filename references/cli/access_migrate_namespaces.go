@@ -195,7 +195,7 @@ func planNamespaces(in migrationInput, newTenants map[string]*v1alpha1.Tenant, n
 		p.Annotations[tenancy.AnnotationMigratedFrom] = "namespace " + n.ns.Name
 		p.Spec.AllowedDestinations = n.reach()
 		if in.writeLabels {
-			p.Spec.Adoption = &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{tenancy.LabelTenant}}}
+			p.Spec.Adoption = &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{"tenant.oam.dev/*", tenancy.LabelProjectPrefix + "*"}}}
 		}
 		if t, ok := in.tenants[tenant]; ok && len(p.Spec.AllowedDestinations) > 0 {
 			reportDisallowed(t, p, report)

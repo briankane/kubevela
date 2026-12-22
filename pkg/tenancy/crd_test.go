@@ -95,6 +95,16 @@ func TestCRDValidation(t *testing.T) {
 			Environments: []v1alpha1.ProjectEnvironment{{Namespace: "web"}}}}, false},
 		{"environment not a DNS label", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "label"}, Spec: v1alpha1.ProjectSpec{
 			Environments: []v1alpha1.ProjectEnvironment{{Name: "a.b"}}}}, false},
+		{"adoption by wildcard", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "wild"}, Spec: v1alpha1.ProjectSpec{
+			Adoption: &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{"tenant.oam.dev/*", "project.tenant.oam.dev/*"}}}}}, true},
+		{"adoption by one key", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "onekey"}, Spec: v1alpha1.ProjectSpec{
+			Adoption: &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{"project.tenant.oam.dev/shop-web"}}}}}, true},
+		{"adoption of everything", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "every"}, Spec: v1alpha1.ProjectSpec{
+			Adoption: &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{"*"}}}}}, false},
+		{"adoption of someone else's keys", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "theirs"}, Spec: v1alpha1.ProjectSpec{
+			Adoption: &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{"app.kubernetes.io/*"}}}}}, false},
+		{"a wildcard in the middle", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "middle"}, Spec: v1alpha1.ProjectSpec{
+			Adoption: &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{"tenant.oam.dev/*/x"}}}}}, false},
 		{"project without tenant", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "orphan"}}, false},
 		{"project not a DNS label", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-t", Name: "a.b"}, Spec: v1alpha1.ProjectSpec{Namespace: "a.b"}}, false},
 		{"blueprint bad version", &v1alpha1.TenantBlueprint{ObjectMeta: metav1.ObjectMeta{Name: "bp", Namespace: "default"},

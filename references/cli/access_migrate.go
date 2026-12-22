@@ -88,7 +88,7 @@ func newAccessMigrateCommand(f clientFactory, streams util.IOStreams) *cobra.Com
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Print the manifests and the report; change nothing.")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print {manifests, report} as JSON.")
-	cmd.Flags().BoolVar(&writeLabels, "write-labels", false, "Let KubeVela label each adopted namespace with its Tenant ("+tenancy.LabelTenant+"); without it the namespaces are never written.")
+	cmd.Flags().BoolVar(&writeLabels, "write-labels", false, "Let KubeVela label each adopted namespace with its Tenant and projects (tenant.oam.dev/*, "+tenancy.LabelProjectPrefix+"*); without it the namespaces are never written.")
 	cmd.Flags().StringVar(&uxNamespace, "velaux-namespace", "kubevela", "The namespace VelaUX's kubeapi datastore keeps its records in (its --datastore-database).")
 	return cmd
 }

@@ -127,13 +127,14 @@ type Adoption struct {
 }
 
 // AdoptionWrite lists KubeVela's own keys the controller may set on an adopted namespace; it writes none
-// unless listed, so a tool that owns the namespace can be told to ignore exactly these.
+// unless listed, so a tool that owns the namespace can be told to ignore exactly these. A key may end in *:
+// tenant.oam.dev/* and project.tenant.oam.dev/* are all of them.
 type AdoptionWrite struct {
 	// +optional
-	// +kubebuilder:validation:items:Pattern=`^tenant\.oam\.dev/`
+	// +kubebuilder:validation:items:Pattern=`^(project\.)?tenant\.oam\.dev/[-A-Za-z0-9_.]*\*?$`
 	Labels []string `json:"labels,omitempty"`
 	// +optional
-	// +kubebuilder:validation:items:Pattern=`^tenant\.oam\.dev/`
+	// +kubebuilder:validation:items:Pattern=`^(project\.)?tenant\.oam\.dev/[-A-Za-z0-9_.]*\*?$`
 	Annotations []string `json:"annotations,omitempty"`
 }
 

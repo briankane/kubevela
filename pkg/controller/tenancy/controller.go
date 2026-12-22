@@ -530,20 +530,28 @@ func (r *Reconciler) holdOnTenant(ctx context.Context, st *loaded, tenant, names
 	return r.Client.Status().Update(ctx, t)
 }
 
+// listed reports whether key is among keys, one of which may end in * for a prefix.
+func listed(keys []string, key string) bool {
+	return slices.ContainsFunc(keys, func(k string) bool {
+		prefix, wild := strings.CutSuffix(k, "*")
+		return k == key || wild && strings.HasPrefix(key, prefix)
+	})
+}
+
 // mayLabel reports whether the controller may write key on ns for p: every key on a namespace it made, only
 // those adoption.write lists on one it adopted.
 func mayLabel(ns *corev1.Namespace, p *v1alpha1.Project, key string) bool {
 	if ns.Labels[tenancy.LabelManaged] == "true" {
 		return true
 	}
-	return p.Spec.Adoption != nil && slices.Contains(p.Spec.Adoption.Write.Labels, key)
+	return p.Spec.Adoption != nil && listed(p.Spec.Adoption.Write.Labels, key)
 }
 
 func mayAnnotate(ns *corev1.Namespace, p *v1alpha1.Project, key string) bool {
 	if ns.Labels[tenancy.LabelManaged] == "true" {
 		return true
 	}
-	return p.Spec.Adoption != nil && slices.Contains(p.Spec.Adoption.Write.Annotations, key)
+	return p.Spec.Adoption != nil && listed(p.Spec.Adoption.Write.Annotations, key)
 }
 
 // label keeps the Tenant and retired labels on ns in step with p, writing only the keys it may.
@@ -591,7 +599,7 @@ func (r *Reconciler) namespace(ctx context.Context, p *v1alpha1.Project, st *loa
 			return "", "", nil, err
 		}
 		// Mid-move the namespace still carries the old Tenant's labels, until both Tenants' people are bound.
-		if ns.Labels[tenancy.LabelTenant] == tenancy.ProjectTenant(p) {
+		if l := ns.Labels[tenancy.LabelTenant]; l == "" || l == tenancy.ProjectTenant(p) {
 			if err := r.label(ctx, &ns, p, ns.Labels[tenancy.LabelRetired] == "true"); err != nil {
 				return "", "", nil, err
 			}

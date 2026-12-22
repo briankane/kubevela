@@ -161,7 +161,7 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 	t.Run("nothing is written on the namespace unless asked", func(t *testing.T) {
 		require.NotContains(t, spec(got["Project vela-tenant-migrated/shop-prod-eu"]), "adoption")
 		_, with := plan(true)
-		require.Contains(t, spec(with["Project vela-tenant-migrated/shop-prod-eu"]), `"adoption":{"write":{"labels":["tenant.oam.dev/name"]}}`)
+		require.Contains(t, spec(with["Project vela-tenant-migrated/shop-prod-eu"]), `"adoption":{"write":{"labels":["tenant.oam.dev/*","project.tenant.oam.dev/*"]}}`)
 	})
 }
 

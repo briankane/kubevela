@@ -217,3 +217,22 @@ func TestATenantKeepsItsSharedObjectsInAnExistingNamespace(t *testing.T) {
 		}
 	})
 }
+
+func TestAdoptionWriteTakesWildcards(t *testing.T) {
+	ns := &corev1.Namespace{}
+	may := func(key string, write ...string) bool {
+		return mayLabel(ns, &v1alpha1.Project{Spec: v1alpha1.ProjectSpec{Adoption: &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: write}}}}, key)
+	}
+	shared := tenancy.LabelProjectPrefix + "shop-web"
+	for name, ok := range map[string]bool{
+		"each prefix covers its own keys":     may(tenancy.LabelTenant, "tenant.oam.dev/*") && may(shared, "project.tenant.oam.dev/*"),
+		"one prefix does not cover the other": !may(shared, "tenant.oam.dev/*") && !may(tenancy.LabelTenant, "project.tenant.oam.dev/*"),
+		"an exact key covers itself":          may(tenancy.LabelTenant, tenancy.LabelTenant) && !may(tenancy.LabelProject, tenancy.LabelTenant),
+		"nothing listed is nothing written":   !may(tenancy.LabelTenant),
+		"part of a name may be fixed as well": may(shared, "project.tenant.oam.dev/shop-*") && !may(shared, "project.tenant.oam.dev/risk-*"),
+	} {
+		if !ok {
+			t.Error(name)
+		}
+	}
+}
