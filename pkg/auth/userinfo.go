@@ -66,7 +66,7 @@ func CarryIdentity(from, to *metav1.ObjectMeta) {
 	}
 }
 
-// ProjectIdentity, when set, is the identity an Application in a project namespace acts as (KEP-2.37, Acting as the
+// ProjectIdentity is, when set, the identity an Application in a project namespace acts as (KEP-2.37, Acting as the
 // project): the project's ServiceAccount with its tenant groups. It reports false outside a project, where the
 // Application's own identity applies.
 var ProjectIdentity func(ctx context.Context, namespace string) (user.Info, bool)
