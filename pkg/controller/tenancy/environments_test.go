@@ -86,13 +86,15 @@ func TestProjectEnvironments(t *testing.T) {
 	is("shop/web", "dev", "dev", v1alpha1.NamespaceReady)
 	is("shop/web", "admin", "shop-web-admin", v1alpha1.NamespaceReady)
 
+	e.deploy("shop/web", "local", "shop-web-admin")
+
 	// shop/web's environment admin and the project shop/web-admin would share a namespace: the first keeps it.
 	e.create(inShop("web-admin", v1alpha1.ProjectSpec{}))
 	e.reconcile()
 	if p := e.project("shop/web-admin"); p.Status.Phase != v1alpha1.NamespaceConflict {
 		t.Errorf("web-admin is %s, want Conflict", p.Status.Phase)
 	}
-	if l := e.namespace("shop-web-admin").Labels; l[tenancy.LabelProject] != "shop-web" {
+	if l := e.namespace("shop-web-admin").Labels; l[tenancy.LabelProject] != "web" {
 		t.Errorf("the namespace is still the environment's: %v", l)
 	}
 
@@ -155,9 +157,50 @@ func TestEnvironmentNamespaces(t *testing.T) {
 			t.Errorf("a %s with no spec: %v", kind, err)
 		}
 	}
-	if l := e.namespace("shop-web-prod").Labels; l[tenancy.LabelTenant] != "shop" || l[tenancy.LabelProject] != "shop-web" || l[tenancy.LabelEnvironment] != "prod" {
-		t.Errorf("an environment's namespace is made and labelled: %v", l)
+	if err := e.admin.Get(ctx, client.ObjectKey{Name: "shop-web-prod"}, &corev1.Namespace{}); err == nil {
+		t.Error("nothing is deployed to prod yet, so it has no namespace")
 	}
+	deploy := func(cluster, ns string) error {
+		return tenancy.MakeDestination(ctx, e.admin, tenancy.Membership{Project: e.project("shop/web")}, cluster, ns)
+	}
+	for i := 0; i < 2; i++ {
+		if err := deploy("local", "shop-web-prod"); err != nil {
+			t.Fatalf("deploy %d: %v", i, err)
+		}
+	}
+	if err := deploy("local", "never-granted"); err != nil || e.admin.Get(ctx, client.ObjectKey{Name: "never-granted"}, &corev1.Namespace{}) == nil {
+		t.Errorf("a namespace that is no destination was made: %v", err)
+	}
+	if _, ok := e.bindings("shop-web-prod")[tenancy.DestinationBinding("shop-web")]; !ok {
+		t.Error("the project is let in with the namespace")
+	}
+	e.reconcile()
+	is := func(ns string, want map[string]string) {
+		t.Helper()
+		got := e.namespace(ns).Labels
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s label %s: got %q, want %q in %v", ns, k, got[k], v, got)
+			}
+		}
+	}
+	is("shop-web-prod", map[string]string{tenancy.LabelTenant: "shop", tenancy.LabelProject: "web", tenancy.LabelEnvironment: "prod", tenancy.LabelProjectPrefix + "shop-web": "shop"})
+	is("shop-web", map[string]string{tenancy.LabelTenant: "shop", tenancy.LabelProject: "web", tenancy.LabelEnvironment: "default", tenancy.LabelProjectPrefix + "shop-web": "shop"})
+
+	// Shared with a project of another Tenant: its label comes with the grant and goes with it.
+	shared := []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"shop-web-prod"}}}
+	e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{AllowedDestinations: shared}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "scan"}, Spec: v1alpha1.ProjectSpec{AllowedDestinations: shared}})
+	e.reconcile()
+	is("shop-web-prod", map[string]string{tenancy.LabelTenant: "shop", tenancy.LabelProject: "web", tenancy.LabelProjectPrefix + "shop-web": "shop", tenancy.LabelProjectPrefix + "risk-scan": "risk"})
+	scan := e.project("risk/scan")
+	scan.Spec.AllowedDestinations = nil
+	if err := e.admin.Update(ctx, scan); err != nil {
+		t.Fatal(err)
+	}
+	e.reconcile()
+	is("shop-web-prod", map[string]string{tenancy.LabelProject: "web", tenancy.LabelProjectPrefix + "risk-scan": ""})
+
 	for ns, bound := range map[string]bool{"shop-web-prod": true, "elsewhere": true, "shop-web-old": false} {
 		if _, ok := e.bindings(ns)[tenancy.DestinationBinding("shop-web")]; ok != bound {
 			t.Errorf("deploy binding in %s: got %v, want %v", ns, ok, bound)
@@ -191,15 +234,25 @@ func TestEnvironmentNamespaces(t *testing.T) {
 		return e.as("hub", "system:masters").Update(ctx, ns)
 	})
 
-	// The same on any cluster: one namespace is made, the one already there refused.
-	plan := tenancy.Plan{Projects: map[string]*tenancy.ProjectResult{"shop-web": {Owned: map[string]string{"spoke/shop-web-qa": "qa", "spoke/shop-web-old": "old", "other/shop-web-x": "x"}}}}
-	no, err := (&Reconciler{Client: mergingClient{e.admin}}).ownOn(ctx, "spoke", &loaded{projects: map[string]*v1alpha1.Project{"shop-web": p}}, plan)
+	// The same on any cluster, read as the multicluster client reads another: what is there is refused, what is not is
+	// left for the first deploy, and one made since the last look is refused then.
+	plan := tenancy.Plan{Projects: map[string]*tenancy.ProjectResult{"shop-web": {Destinations: []string{"spoke/shop-web-qa", "spoke/shop-web-old", "other/shop-web-x"},
+		EnvironmentDestinations: map[string][]string{"qa": {"spoke/shop-web-qa"}, "old": {"spoke/shop-web-old"}, "x": {"other/shop-web-x"}}}}}
+	no, absent, err := (&Reconciler{Client: mergingClient{e.admin}}).ownOn(ctx, "spoke", &loaded{projects: map[string]*v1alpha1.Project{"shop-web": p}}, plan)
 	if err != nil || len(no) != 1 || no[0].namespace != "shop-web-old" || !strings.Contains(no[0].why, "cluster spoke") {
 		t.Errorf("refused %+v, %v", no, err)
 	}
-	e.namespace("shop-web-qa")
-	if err := e.admin.Get(ctx, client.ObjectKey{Name: "shop-web-x"}, &corev1.Namespace{}); err == nil {
-		t.Error("another cluster's namespace was made here")
+	if len(absent) != 1 || !absent["shop-web-qa"] {
+		t.Errorf("absent %v", absent)
+	}
+	p = e.project("shop/web")
+	p.Status.Destinations = append(p.Status.Destinations, "local/shop-web-old")
+	p.Status.Environments = append(p.Status.Environments, v1alpha1.EnvironmentStatus{Name: "late", Namespace: "shop-web-old", Phase: v1alpha1.NamespaceReady, Destinations: []string{"local/shop-web-old"}})
+	if err := e.admin.Status().Update(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := deploy("local", "shop-web-old"); err == nil || !strings.Contains(err.Error(), "a hub admin adopts it") {
+		t.Errorf("deploying into someone else's namespace: %v", err)
 	}
 }
 

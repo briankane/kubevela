@@ -86,9 +86,6 @@ type Plan struct {
 type ProjectResult struct {
 	// Destinations are the allowed pairs as cluster/env.
 	Destinations []string
-	// Owned are the destinations that are the project's own environments, by environment name, whose namespaces no one
-	// else's may stand in for.
-	Owned map[string]string
 	// EnvironmentDestinations are where each environment is, one <cluster>/<env> a cluster, in the clusters' order.
 	EnvironmentDestinations map[string][]string
 	Targets                 []v1alpha1.TargetStatus

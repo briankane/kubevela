@@ -168,7 +168,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	environments := st.claimEnvironments(shared)
 	state.Environments = byNamespace(st.projects, environments)
 	plan := tenancy.Compute(state)
-	refused, err := r.ownOnHub(ctx, st, plan)
+	refused, _, err := r.ownOn(ctx, multicluster.ClusterLocalName, st, plan)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
@@ -552,8 +552,11 @@ func (r *Reconciler) label(ctx context.Context, ns *corev1.Namespace, p *v1alpha
 		ns.Labels = map[string]string{}
 	}
 	before := fmt.Sprint(ns.Labels)
-	if mayLabel(ns, p, tenancy.LabelTenant) {
-		ns.Labels[tenancy.LabelTenant] = tenancy.ProjectTenant(p)
+	for k, v := range map[string]string{tenancy.LabelTenant: tenancy.ProjectTenant(p), tenancy.LabelProject: p.Name, tenancy.LabelEnvironment: v1alpha1.DefaultEnvironment,
+		tenancy.LabelProjectPrefix + ns.Name: tenancy.ProjectTenant(p)} {
+		if mayLabel(ns, p, k) {
+			ns.Labels[k] = v
+		}
 	}
 	if mayLabel(ns, p, tenancy.LabelRetired) {
 		if retired {
@@ -587,6 +590,12 @@ func (r *Reconciler) namespace(ctx context.Context, p *v1alpha1.Project, st *loa
 		if err := r.Client.Get(ctx, client.ObjectKey{Name: tenancy.ProjectNamespace(p)}, &ns); err != nil {
 			return "", "", nil, err
 		}
+		// Mid-move the namespace still carries the old Tenant's labels, until both Tenants' people are bound.
+		if ns.Labels[tenancy.LabelTenant] == tenancy.ProjectTenant(p) {
+			if err := r.label(ctx, &ns, p, ns.Labels[tenancy.LabelRetired] == "true"); err != nil {
+				return "", "", nil, err
+			}
+		}
 		if err := r.annotate(ctx, &ns, p, tenancy.NamespaceAnnotations(p, st.tenants)); err != nil {
 			return "", "", nil, err
 		}
@@ -606,7 +615,8 @@ func (r *Reconciler) ensureNamespace(ctx context.Context, p *v1alpha1.Project, s
 	err := r.Client.Get(ctx, client.ObjectKey{Name: name}, &ns)
 	switch {
 	case apierrors.IsNotFound(err):
-		ns = corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{tenancy.LabelTenant: tenant, tenancy.LabelManaged: "true"}}}
+		ns = corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{tenancy.LabelTenant: tenant, tenancy.LabelManaged: "true",
+			tenancy.LabelProject: p.Name, tenancy.LabelEnvironment: v1alpha1.DefaultEnvironment, tenancy.LabelProjectPrefix + name: tenant}}}
 		if err := r.Client.Create(ctx, &ns); err != nil {
 			return "", "", err
 		}
@@ -798,13 +808,6 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 	wantRB := map[string]rbacv1.RoleBinding{}
 	for _, b := range plan.RoleBindings {
 		wantRB[b.Namespace+"/"+b.Name] = b
-		// A local env is a hub namespace the project deploys to, created as a spoke's env is.
-		if b.Labels[tenancy.LabelEnvBinding] == "true" {
-			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: b.Namespace}}
-			if err := r.Client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
-				return err
-			}
-		}
 	}
 	var haveRB rbacv1.RoleBindingList
 	if err := r.Client.List(ctx, &haveRB, sel); err != nil {

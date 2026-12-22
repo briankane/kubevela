@@ -191,6 +191,15 @@ func (e *env) project(ref string) *v1alpha1.Project {
 	return &p
 }
 
+// deploy makes a project's destination as an Application's first dispatch there does, and reconciles.
+func (e *env) deploy(ref, cluster, ns string) {
+	e.t.Helper()
+	if err := tenancy.MakeDestination(context.Background(), e.admin, tenancy.Membership{Project: e.project(ref)}, cluster, ns); err != nil {
+		e.t.Fatalf("deploying %s to %s/%s: %v", ref, cluster, ns, err)
+	}
+	e.reconcile()
+}
+
 func (e *env) namespace(name string) *corev1.Namespace {
 	var ns corev1.Namespace
 	if err := e.admin.Get(context.Background(), client.ObjectKey{Name: name}, &ns); err != nil {
@@ -262,6 +271,7 @@ func TestTenantController(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.reconcile()
+		e.deploy("payments/api", "local", "payments-api-dev")
 		e.namespace("payments-api-dev")
 		if got := e.bindings("payments-api-dev")[tenancy.DestinationBinding("payments-api")]; got != "vela-project" {
 			t.Errorf("deployer binding in payments-api-dev: %q", got)

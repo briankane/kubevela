@@ -25,15 +25,12 @@ import (
 
 	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
-	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
-	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -41,7 +38,7 @@ import (
 // spokeRetry is how soon a cluster that could not be brought in step is tried again.
 const spokeRetry = 30 * time.Second
 
-// syncSpokes writes, on every joined cluster, the namespace and env binding of each destination the plan allows there,
+// syncSpokes writes, on every joined cluster, the env binding of each destination the plan allows there that exists,
 // and removes the env bindings it no longer wants. It returns a problem per cluster it could not bring in step, and
 // whether it withheld an environment whose namespace there is not the project's, taking it off the plan's destinations.
 func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Plan) (map[string]string, bool) {
@@ -52,7 +49,7 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 			continue
 		}
 		cctx := multicluster.ContextWithClusterName(ctx, c.Name)
-		refused, err := r.ownOn(cctx, c.Name, st, plan)
+		refused, absent, err := r.ownOn(cctx, c.Name, st, plan)
 		if err != nil {
 			problems[c.Name] = fmt.Sprintf("cluster %s: %v", c.Name, err)
 			klog.ErrorS(err, "Tenant controller: making environments' namespaces", "cluster", c.Name)
@@ -69,7 +66,7 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 				delete(want[c.Name], f.namespace)
 			}
 		}
-		if err := r.syncSpoke(cctx, c.Name, want[c.Name], plan.EnvBindings[c.Name]); err != nil {
+		if err := r.syncSpoke(cctx, c.Name, want[c.Name], absent, plan.EnvBindings[c.Name]); err != nil {
 			problems[c.Name] = err.Error()
 			klog.ErrorS(err, "Tenant controller: bringing a spoke's env bindings in step", "cluster", c.Name)
 		}
@@ -77,7 +74,7 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 	return problems, withheld
 }
 
-func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[string][]string, members []rbacv1.RoleBinding) error {
+func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[string][]string, absent map[string]bool, members []rbacv1.RoleBinding) error {
 	if len(envs) > 0 {
 		if tenancy.SpokeEnforcement == tenancy.SpokeEnforce {
 			ok, err := r.canImpersonate(ctx)
@@ -105,19 +102,13 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 	}
 	keep := map[string]bool{}
 	for _, env := range keys(envs) {
-		ns := corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: env}}
-		if err := r.Client.Create(ctx, &ns); err != nil && !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("cluster %s: namespace %s: %w", cluster, env, err)
+		if absent[env] {
+			continue
 		}
 		for _, project := range envs[env] {
-			want := rbacv1.RoleBinding{
-				ObjectMeta: metav1.ObjectMeta{Namespace: env, Name: tenancy.DestinationBinding(project),
-					Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelEnvBinding: "true", tenancy.LabelProject: project}},
-				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: tenancy.RoleDeployer},
-				Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: project, Name: access.ProjectServiceAccount}},
-			}
+			want := tenancy.DeployerBinding(env, project)
 			keep[env+"/"+want.Name] = true
-			if err := r.ensureBinding(ctx, &want); err != nil {
+			if err := r.ensureBinding(ctx, want); err != nil {
 				return fmt.Errorf("cluster %s: %s/%s: %w", cluster, env, want.Name, err)
 			}
 		}
@@ -125,7 +116,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 	// Members reach their envs as themselves through the gateway, to read and debug what runs there.
 	for i := range members {
 		b := members[i].DeepCopy()
-		if _, ok := envs[b.Namespace]; !ok {
+		if _, ok := envs[b.Namespace]; !ok || absent[b.Namespace] {
 			continue
 		}
 		keep[b.Namespace+"/"+b.Name] = true

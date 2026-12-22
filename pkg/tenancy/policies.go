@@ -110,9 +110,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			name:  "vela-tenancy-namespace-label",
 			rules: []admissionv1.NamedRuleWithOperations{rule("", "namespaces", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "label-changed",
-				Expression: changed(LabelTenant) + " || " + changed(LabelRetired) + " || " + changed(LabelManaged) + " || " + changed(LabelEnvironment) + " || " + strings.Join(annotationsChanged(namespaceAnnotationKeys), " || ")}},
+				Expression: changed(LabelTenant) + " || " + changed(LabelRetired) + " || " + changed(LabelManaged) + " || " + changed(LabelProject) + " || " + changed(LabelEnvironment) + " || " + strings.Join(annotationsChanged(namespaceAnnotationKeys), " || ")}},
 			validations: []admissionv1.Validation{{Expression: isController,
-				Message: "the " + LabelTenant + ", " + LabelRetired + ", " + LabelManaged + " and " + LabelEnvironment + " labels are the Tenant controller's, and so are the namespace's tenant.oam.dev annotations: change the Project instead"}},
+				Message: "the " + LabelTenant + ", " + LabelRetired + ", " + LabelManaged + ", " + LabelProject + " and " + LabelEnvironment + " labels are the Tenant controller's, and so are the namespace's tenant.oam.dev annotations: change the Project instead"}},
 		},
 		{
 			name: "vela-tenancy-managed-rbac",

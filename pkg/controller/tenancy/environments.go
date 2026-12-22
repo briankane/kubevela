@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -179,43 +179,77 @@ func markRefused(statuses map[string][]v1alpha1.EnvironmentStatus, refused []ref
 	}
 }
 
-func (r *Reconciler) ownOnHub(ctx context.Context, st *loaded, plan tenancy.Plan) ([]refusedEnvironment, error) {
-	return r.ownOn(ctx, multicluster.ClusterLocalName, st, plan)
+// places are where the plan's projects deploy on a cluster.
+func places(st *loaded, plan tenancy.Plan, cluster string) map[string]*tenancy.Place {
+	var projects []*v1alpha1.Project
+	for _, ns := range keys(plan.Projects) {
+		p, res := st.projects[ns], plan.Projects[ns]
+		if p == nil {
+			continue
+		}
+		p = p.DeepCopy()
+		p.Status.Destinations = res.Destinations
+		p.Status.Environments = nil
+		for _, name := range keys(res.EnvironmentDestinations) {
+			p.Status.Environments = append(p.Status.Environments, v1alpha1.EnvironmentStatus{Name: name, Destinations: res.EnvironmentDestinations[name]})
+		}
+		projects = append(projects, p)
+	}
+	return tenancy.Places(projects, cluster)
 }
 
-// ownOn makes the namespaces of projects' own environments on the cluster ctx names, labelled as theirs, and returns
-// the ones it refuses: a namespace already there without those labels is never taken over, whatever its name.
-func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan tenancy.Plan) ([]refusedEnvironment, error) {
+// ownOn looks at the namespaces projects deploy to on the cluster ctx names. It keeps the labels of those KubeVela
+// made in step, and returns the environments it refuses, since a namespace already there is never taken over, and
+// the namespaces that do not exist yet: a project's first deploy makes them, except where a blueprint sets them up
+// beforehand.
+func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan tenancy.Plan) ([]refusedEnvironment, map[string]bool, error) {
 	var refused []refusedEnvironment
-	for _, project := range keys(plan.Projects) {
-		for _, key := range keys(plan.Projects[project].Owned) {
-			on, name, _ := strings.Cut(key, "/")
-			if on != cluster {
+	absent := map[string]bool{}
+	all := places(st, plan, cluster)
+	for _, name := range keys(all) {
+		place := all[name]
+		if p := st.projects[name]; cluster == multicluster.ClusterLocalName && p != nil {
+			// A project's own hub namespace is made and labelled with it.
+			continue
+		}
+		var ns corev1.Namespace
+		err := r.Client.Get(ctx, client.ObjectKey{Name: name}, &ns)
+		switch {
+		case apierrors.IsNotFound(err):
+			if !st.stamped(place) {
+				absent[name] = true
 				continue
 			}
-			environment := plan.Projects[project].Owned[key]
-			want := map[string]string{tenancy.LabelTenant: tenancy.ProjectTenant(st.projects[project]), tenancy.LabelProject: project, tenancy.LabelEnvironment: environment}
-			err := r.Client.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: want}})
-			if err == nil {
-				continue
+			if err := r.Client.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: place.Labels()}}); err != nil && !apierrors.IsAlreadyExists(err) {
+				return nil, nil, fmt.Errorf("namespace %s: %w", name, err)
 			}
-			if !apierrors.IsAlreadyExists(err) {
-				return nil, fmt.Errorf("namespace %s: %w", name, err)
-			}
-			var ns corev1.Namespace
-			if err := r.Client.Get(ctx, client.ObjectKey{Name: name}, &ns); err != nil {
-				return nil, fmt.Errorf("namespace %s: %w", name, err)
-			}
-			for k, v := range want {
-				if ns.Labels[k] != v {
-					refused = append(refused, refusedEnvironment{project, environment, name,
-						fmt.Sprintf("namespace %s already exists on cluster %s and is not this project's: a hub admin adopts it, by naming it on the environment", name, cluster)})
-					break
-				}
+			continue
+		case err != nil:
+			return nil, nil, fmt.Errorf("namespace %s: %w", name, err)
+		}
+		if why := place.Refuse(&ns, cluster); why != "" {
+			refused = append(refused, refusedEnvironment{tenancy.ProjectNamespace(place.Owner), place.Environment, name, why})
+			continue
+		}
+		if place.Relabel(&ns) {
+			if err := r.Client.Update(ctx, &ns); err != nil {
+				return nil, nil, fmt.Errorf("namespace %s: %w", name, err)
 			}
 		}
 	}
-	return refused, nil
+	return refused, absent, nil
+}
+
+// stamped reports whether a blueprint of a Tenant above any project deploying to place may set it up.
+func (l *loaded) stamped(place *tenancy.Place) bool {
+	for _, tenant := range place.Projects {
+		for _, t := range roles.Chain(tenant, l.tenants) {
+			if len(t.Spec.Blueprints) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // withhold takes a refused destination out of the environments and targets that point there. A target loses every

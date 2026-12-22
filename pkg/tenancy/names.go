@@ -37,8 +37,15 @@ const (
 	LabelMigrateTenant  = "migrate.oam.dev/tenant"
 	LabelMigrateProject = "migrate.oam.dev/project"
 	LabelProject        = "tenant.oam.dev/project"
-	// LabelEnvironment names the environment a namespace is, beside LabelTenant and LabelProject.
+	// LabelEnvironment names the environment a namespace is, beside LabelTenant and LabelProject, which on a
+	// namespace are its owner's names.
 	LabelEnvironment = "tenant.oam.dev/environment"
+	// LabelProjectPrefix starts a label for each project that may deploy to a namespace, named by its hub namespace,
+	// valued by its Tenant. It describes, and grants nothing.
+	LabelProjectPrefix = "project.tenant.oam.dev/"
+	// AnnotationDeployed, on a Project, is the last <cluster>/<env> made for it at a first deploy; writing it has the
+	// Tenant controller bind its people there.
+	AnnotationDeployed = "tenant.oam.dev/deployed"
 	// AnnotationMovedFrom, on a Project written into a new Tenant with spec.namespace, names the Tenant it moves
 	// from; the controller completes the move only if that Tenant holds the namespace.
 	AnnotationMovedFrom = "tenant.oam.dev/moved-from"

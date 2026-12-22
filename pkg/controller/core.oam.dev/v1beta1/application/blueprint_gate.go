@@ -65,6 +65,7 @@ func (g *blueprintGates) note(m *map[string]string, key, msg string) {
 }
 
 // blueprintWaiting returns why a placement may not be dispatched yet: a stamp for it that has never been healthy.
+// One it may be, it makes the namespace first where there is none yet.
 // The project's own namespace on the hub waits on its project stamps, an env on its destination stamps.
 func (h *AppHandler) blueprintWaiting(ctx context.Context, cluster, namespace string) string {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
@@ -109,6 +110,10 @@ func (h *AppHandler) blueprintWaiting(ctx context.Context, cluster, namespace st
 		h.blueprintGates.note(&h.blueprintGates.degraded, key, fmt.Sprintf("%s: blueprint %s has degraded; its stamp is reconciling it", key, strings.Join(degraded, ", ")))
 	}
 	if len(waiting) == 0 {
+		if err := tenancy.MakeDestination(ctx, h.Client, m, cluster, namespace); err != nil {
+			klog.ErrorS(err, "making the namespace a project first deploys to", "app", klog.KObj(h.app), "cluster", cluster, "namespace", namespace)
+			return fmt.Sprintf("%s is not ready to deploy to: %v", key, err)
+		}
 		return ""
 	}
 	msg := fmt.Sprintf("waiting for blueprint %s to set up %s first", strings.Join(waiting, ", "), key)

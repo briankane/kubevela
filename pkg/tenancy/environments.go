@@ -53,17 +53,15 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 	destinations map[string]bool, lbl map[string]string, problem func(kind, name, reason string)) {
 	ns := ProjectNamespace(p)
 	base := pl.environmentClusters(p, chain, granted)
-	res.Owned = map[string]string{}
 	res.EnvironmentDestinations = map[string][]string{}
-	allow := func(cluster, env string) bool {
+	allow := func(cluster, env string) {
 		key := cluster + "/" + env
 		if destinations[key] {
-			return false
+			return
 		}
 		destinations[key] = true
 		role := roles.DestinationRole(cluster, env)
 		pl.bind(ns, role, role, lbl, saSubject(ns))
-		return true
 	}
 	for _, e := range access.ProjectEnvironments(p) {
 		held := slices.ContainsFunc(pl.s.Environments[ns], func(s v1alpha1.EnvironmentStatus) bool {
@@ -114,10 +112,7 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 			if c.Name == multicluster.ClusterLocalName && env == ns {
 				continue
 			}
-			// One granted, or adopted by a hub admin, needs no mark of the project's.
-			if allow(c.Name, env) && e.Namespace == "" {
-				res.Owned[c.Name+"/"+env] = e.Name
-			}
+			allow(c.Name, env)
 		}
 	}
 }
