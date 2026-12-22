@@ -112,6 +112,9 @@ var Required = []CRD{
 // rather than omitted so that adding a CRD to the chart forces a decision about
 // it: TestEveryChartCRDIsClassified fails on anything in neither list.
 var Optional = []CRD{
+	// Watched only with the EnableOperations gate on.
+	core("operations", "Operation", "v2alpha1"),
+	core("operationtemplates", "OperationTemplate", "v2alpha1"),
 	// Both callers of LoadExternalPackages sit behind a flag and log-and-continue
 	// on failure, so a missing CRD costs the cuex external package feature and
 	// nothing else.

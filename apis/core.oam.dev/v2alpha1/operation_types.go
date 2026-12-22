@@ -26,62 +26,99 @@ import (
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 )
 
-// OperationSource identifies what an Operation's workflow steps read
-// through `context` -- the same target a healthPolicy already evaluates
-// against. A Component never exists apart from its owning Application, so
-// it's expressed as App+Component rather than as a peer "kind" of App
-// alone: App alone sources from the Application; App+Component sources
-// from the Component within it. None scope is expressed by
-// OperationSpec.Source being nil.
-type OperationSource struct {
-	// App is the name of the source Application.
-	// +kubebuilder:validation:MinLength=1
-	App string `json:"app"`
+// OperationTargetKind is the kind of thing an Operation runs against.
+// +kubebuilder:validation:Enum=Component;Application
+type OperationTargetKind string
 
-	// Component is the name of the source Component within App. Omit to
-	// source from the Application as a whole; an explicit empty string is
-	// rejected at admission rather than silently treated as omitted.
+const (
+	// OperationTargetComponent is one component of an Application.
+	OperationTargetComponent OperationTargetKind = "Component"
+	// OperationTargetApplication is an Application as a whole.
+	OperationTargetApplication OperationTargetKind = "Application"
+)
+
+// OperationTarget names what an Operation runs against, in the Operation's own namespace.
+// +kubebuilder:validation:XValidation:rule="self.kind != 'Component' || has(self.application)",message="application is required when kind is Component"
+// +kubebuilder:validation:XValidation:rule="self.kind != 'Application' || !has(self.application)",message="application must be omitted when kind is Application: name is the Application"
+// +kubebuilder:validation:XValidation:rule="!has(self.cluster)",message="cluster is reserved; use spec.clusters to choose where the Operation runs"
+type OperationTarget struct {
+	// Kind must match the template's attach.scope.
+	Kind OperationTargetKind `json:"kind"`
+
+	// Name of the Component or Application.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+
+	// Application the Component belongs to, since a component's name is unique only within one.
 	// +optional
 	// +kubebuilder:validation:MinLength=1
-	Component *string `json:"component,omitempty"`
+	Application string `json:"application,omitempty"`
+
+	// Cluster is reserved for targets that belong to a cluster, and refused.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Cluster string `json:"cluster,omitempty"`
 }
 
-// OperationSpec is the spec of Operation.
+// ApplicationName is the Application the target is, or belongs to.
+func (t *OperationTarget) ApplicationName() string {
+	if t.Kind == OperationTargetApplication {
+		return t.Name
+	}
+	return t.Application
+}
+
+// OperationFailureRetention is what the TTL does to an Operation that did not succeed.
+// +kubebuilder:validation:Enum=Retain;Delete
+type OperationFailureRetention string
+
+const (
+	// OperationFailureRetain keeps a Failed or Cancelled Operation past its TTL.
+	OperationFailureRetain OperationFailureRetention = "Retain"
+	// OperationFailureDelete collects it as a Succeeded one is.
+	OperationFailureDelete OperationFailureRetention = "Delete"
+)
+
+// OperationRetention is how long the record of a finished Operation is kept. It says nothing about the
+// resources the Operation created.
+type OperationRetention struct {
+	// TTLSecondsAfterFinished is how long after finishing the Operation is deleted. Unset uses the cluster
+	// default (--default-operation-ttl-seconds); 0 keeps it.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	TTLSecondsAfterFinished *int32 `json:"ttlSecondsAfterFinished,omitempty"`
+
+	// OnFailure is whether a Failed or Cancelled Operation is kept past its TTL.
+	// +optional
+	// +kubebuilder:default=Retain
+	OnFailure OperationFailureRetention `json:"onFailure,omitempty"`
+}
+
+// OperationSpec is the spec of Operation. It is immutable: an Operation records one invocation.
+// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec is immutable; create another Operation instead"
 type OperationSpec struct {
-	// Template is the name of the OperationTemplate to invoke. Resolved in
-	// the Operation's own namespace first, then "vela-system".
+	// Template is the name of the OperationTemplate to invoke, resolved in the Operation's own namespace
+	// first, then vela-system.
 	// +kubebuilder:validation:MinLength=1
 	Template string `json:"template"`
 
-	// Source is what the workflow steps read through `context`. Required
-	// for every attach.scope except None, which must omit it.
+	// Target is what the Operation runs against. Required for every attach.scope except None, which must
+	// omit it.
 	// +optional
-	Source *OperationSource `json:"source,omitempty"`
+	Target *OperationTarget `json:"target,omitempty"`
 
-	// Clusters is reserved for multi-cluster dispatch (KEP 2.15). Only a
-	// single (local) cluster is resolved so far; a non-empty value beyond
-	// that is rejected at reconcile time rather than silently ignored, so
-	// the field can be adopted later without a behavior change for
-	// existing single-cluster Operations.
+	// Clusters restricts the clusters the Operation runs in. Only "local" is supported so far.
 	// +optional
 	Clusters []string `json:"clusters,omitempty"`
 
-	// Parameters are literal values merged into `context.operationParams`.
-	// TODO(KEP 2.15): no schema validation/defaulting is performed yet --
-	// this is the raw JSON the caller sent, unified against the
-	// OperationTemplate's parameter schema once admission lands.
+	// Parameters are the values for the template's parameter schema.
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +optional
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 
-	// TTLSecondsAfterFinished bounds how long a terminal Operation is kept
-	// before the controller deletes it. Unset uses the cluster default
-	// (--default-operation-ttl-seconds); explicit 0 disables TTL for this
-	// Operation. Negative values are rejected -- 0 is the only way to
-	// disable it.
+	// Retention is how long the finished Operation is kept.
 	// +optional
-	// +kubebuilder:validation:Minimum=0
-	TTLSecondsAfterFinished *int32 `json:"ttlSecondsAfterFinished,omitempty"`
+	Retention *OperationRetention `json:"retention,omitempty"`
 }
 
 // OperationPhase is the terminal/non-terminal phase of an Operation run.
@@ -244,13 +281,23 @@ type OperationWorkflowStatus struct {
 	StepAttempts map[string][]OperationStepAttempt `json:"stepAttempts,omitempty"`
 }
 
+// OperationTemplateSnapshot is a template as an Operation found it, and where.
+type OperationTemplateSnapshot struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	// Generation of the template when it was read.
+	// +optional
+	Generation int64                 `json:"generation,omitempty"`
+	Spec       OperationTemplateSpec `json:"spec"`
+}
+
 // OperationStatus is the status of Operation.
 type OperationStatus struct {
 	// Phase is the terminal/non-terminal phase of this Operation.
 	Phase OperationPhase `json:"phase,omitempty"`
 
 	// Message carries a human-readable explanation, mainly used when Phase
-	// is Failed before a workflow could even start (e.g. template/source
+	// is Failed before a workflow could even start (e.g. template/target
 	// resolution failure).
 	// +optional
 	Message string `json:"message,omitempty"`
@@ -263,11 +310,9 @@ type OperationStatus struct {
 	// +optional
 	CompletionTime *metav1.Time `json:"completionTime,omitempty"`
 
-	// Template is a snapshot of the resolved OperationTemplateSpec at the
-	// time this Operation started, so a later edit to the template doesn't
-	// change what an already-running (or completed) Operation did.
+	// Template is the template as it was when the Operation started. Every reconcile and restart runs from it.
 	// +optional
-	Template *OperationTemplateSpec `json:"template,omitempty"`
+	Template *OperationTemplateSnapshot `json:"template,omitempty"`
 
 	// Workflows holds one entry per cluster the Operation's workflow ran
 	// against. Only a single cluster is resolved so far.
@@ -283,17 +328,13 @@ type OperationStatus struct {
 // +kubebuilder:object:root=true
 
 // Operation is the Schema for the Operation API: one run-to-completion
-// invocation of an OperationTemplate against a source.
-//
-// KEP 2.15 permission model: not implemented yet. Any RBAC principal able
-// to create an Operation can invoke any OperationTemplate against any
-// source in its namespace. Do not release or promote this code path
-// until the permission model lands.
+// invocation of an OperationTemplate against a target.
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:categories={oam},shortName={op,vop}
 // +kubebuilder:printcolumn:name="TEMPLATE",type=string,JSONPath=`.spec.template`
-// +kubebuilder:printcolumn:name="SOURCE-APP",type=string,JSONPath=`.spec.source.app`
-// +kubebuilder:printcolumn:name="SOURCE-COMPONENT",type=string,JSONPath=`.spec.source.component`
+// +kubebuilder:printcolumn:name="KIND",type=string,JSONPath=`.spec.target.kind`
+// +kubebuilder:printcolumn:name="TARGET",type=string,JSONPath=`.spec.target.name`
+// +kubebuilder:printcolumn:name="APPLICATION",type=string,JSONPath=`.spec.target.application`,priority=1
 // +kubebuilder:printcolumn:name="PHASE",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
 // +genclient

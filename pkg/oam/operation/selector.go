@@ -22,39 +22,34 @@ package operation
 
 import (
 	"fmt"
+	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 )
 
-// MatchesApplicationSelector reports a non-nil error naming why app doesn't
-// match sel, or nil if it matches. RequiredComponentTypes is checked
-// against app.Spec.Components directly rather than a parsed appfile, so the
-// check doesn't depend on any prior resolution having happened.
-func MatchesApplicationSelector(app *v1beta1.Application, sel *v2alpha1.OperationApplicationSelector) error {
-	labelSelector := &metav1.LabelSelector{
-		MatchLabels:      sel.MatchLabels,
-		MatchExpressions: sel.MatchExpressions,
-	}
-	selector, err := metav1.LabelSelectorAsSelector(labelSelector)
-	if err != nil {
-		return fmt.Errorf("invalid operation template selector: %w", err)
-	}
-	if !selector.Matches(labels.Set(app.Labels)) {
-		return fmt.Errorf("application %q does not match operation template's selector", app.Name)
-	}
-	for _, want := range sel.RequiredComponentTypes {
-		found := false
-		for _, c := range app.Spec.Components {
-			if c.Type == want {
-				found = true
-				break
-			}
+// MatchesApplication names why app is not one an Application-scoped template attaches to, or returns nil.
+func MatchesApplication(app *v1beta1.Application, attach *v2alpha1.OperationAttach) error {
+	if attach.Selector != nil {
+		selector, err := metav1.LabelSelectorAsSelector(attach.Selector)
+		if err != nil {
+			return fmt.Errorf("invalid operation template selector: %w", err)
 		}
-		if !found {
+		if !selector.Matches(labels.Set(app.Labels)) {
+			return fmt.Errorf("application %q does not match operation template's selector", app.Name)
+		}
+	}
+	for k, want := range attach.Annotations {
+		if got, ok := app.Annotations[k]; !ok || got != want {
+			return fmt.Errorf("application %q does not have annotation %s=%q the operation template asks for", app.Name, k, want)
+		}
+	}
+	for _, want := range attach.RequiredComponentTypes {
+		if !slices.ContainsFunc(app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Type == want }) {
 			return fmt.Errorf("application %q is missing required component type %q", app.Name, want)
 		}
 	}
