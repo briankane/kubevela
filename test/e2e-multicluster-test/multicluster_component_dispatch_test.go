@@ -18,6 +18,7 @@ package e2e_multicluster_test
 
 import (
 	"context"
+	"os"
 	"strings"
 	"time"
 
@@ -307,6 +308,9 @@ spec:
 	})
 
 	It("hands an in-process component to vela-agent and back, keeping every resource", func() {
+		if os.Getenv("E2E_DISPATCH_ONLY") == "true" {
+			Skip("an in-process component needs write access the hub has no credential for on a dispatch-only cluster")
+		}
 		app := create(`
 metadata: {name: dispatch-handover}
 spec:
