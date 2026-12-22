@@ -73,6 +73,19 @@ spec:
                 items:
                   type: string
                 type: array
+              invoker:
+                description: Invoker is who created the Operation. The webhook writes
+                  it from the request, and refuses any other value.
+                properties:
+                  groups:
+                    items:
+                      type: string
+                    type: array
+                  user:
+                    type: string
+                required:
+                - user
+                type: object
               parameters:
                 description: Parameters are the values for the template's parameter
                   schema.

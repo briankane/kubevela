@@ -76,8 +76,8 @@ import (
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
-	oamv2alpha1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
+	oamv2alpha1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v2alpha1"
 	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
@@ -156,6 +156,10 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 	workerShard := sharding.EnableSharding && !sharding.IsMaster()
 	if err := checkAuthentication(utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateApplication),
 		workerShard, coreOptions.Webhook); err != nil {
+		klog.ErrorS(err, "Refusing to start")
+		return err
+	}
+	if err := checkOperations(utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), workerShard, coreOptions.Webhook); err != nil {
 		klog.ErrorS(err, "Refusing to start")
 		return err
 	}
@@ -508,6 +512,24 @@ func checkAuthentication(authenticate, workerShard bool, webhook *config.Webhook
 			". Set the failure policy to Fail (admissionWebhooks.failurePolicy in the chart) or turn the gate off (authentication.enabled)")
 	}
 	return auth.CheckGroupPattern()
+}
+
+// checkOperations refuses to run with EnableOperations on where an Operation could be created without the webhook being
+// asked: it is the webhook alone that checks who may run one. A worker shard serves no webhook, since the master shard
+// does for every shard.
+func checkOperations(enabled, workerShard bool, webhook *config.WebhookConfig) error {
+	const why = ": the webhook is what checks who may run an Operation, and against what"
+	switch {
+	case !enabled || workerShard:
+		return nil
+	case !webhook.UseWebhook:
+		return errors.New("the EnableOperations feature gate needs --use-webhook" + why +
+			". Turn the webhook on (admissionWebhooks.enabled in the chart) or the gate off (operations.enabled)")
+	case webhook.FailurePolicy == string(admissionregistrationv1.Ignore):
+		return errors.New("the EnableOperations feature gate does not go with --webhook-failure-policy=Ignore" + why +
+			". Set the failure policy to Fail (admissionWebhooks.failurePolicy in the chart) or turn the gate off (operations.enabled)")
+	}
+	return nil
 }
 
 // identityVerifyTimeout bounds reading the published keys when a signature names one this

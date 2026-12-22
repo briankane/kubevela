@@ -1,0 +1,200 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package operation
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	admissionv1 "k8s.io/api/admission/v1"
+	authnv1 "k8s.io/api/authentication/v1"
+	authzv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/features"
+)
+
+func step(name, typ string, sub ...string) oamv1alpha1.WorkflowStep {
+	s := oamv1alpha1.WorkflowStep{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: name, Type: typ}}
+	for _, t := range sub {
+		s.SubSteps = append(s.SubSteps, oamv1alpha1.WorkflowStepBase{Name: name + "-" + t, Type: t})
+	}
+	return s
+}
+
+func newTemplate(ns string, steps ...oamv1alpha1.WorkflowStep) *v2alpha1.OperationTemplate {
+	return &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "backup"},
+		Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeApplication},
+			Workflow: v2alpha1.OperationWorkflow{WorkflowSpec: oamv1alpha1.WorkflowSpec{Steps: steps}}}}
+}
+
+func templateRequest(t *testing.T, tmpl, old *v2alpha1.OperationTemplate) admission.Request {
+	t.Helper()
+	raw, err := json.Marshal(tmpl)
+	require.NoError(t, err)
+	req := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{Operation: admissionv1.Create, Namespace: tmpl.Namespace, Name: tmpl.Name,
+		UserInfo: authnv1.UserInfo{Username: "ann"}, Object: runtime.RawExtension{Raw: raw}}}
+	if old != nil {
+		req.Operation = admissionv1.Update
+		req.OldObject.Raw, err = json.Marshal(old)
+		require.NoError(t, err)
+	}
+	return req
+}
+
+func stepDefinition(ns, name string, labels map[string]string) *v1beta1.WorkflowStepDefinition {
+	return &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: labels}}
+}
+
+// authorClient answers a SubjectAccessReview from may, as "<verb> <resource>/<name> in <namespace>".
+func authorClient(t *testing.T, may map[string]bool, objs ...client.Object) client.Client {
+	t.Helper()
+	s := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, rbacv1.AddToScheme, authzv1.AddToScheme, v1alpha1.AddToScheme, v1beta1.AddToScheme, v2alpha1.AddToScheme} {
+		require.NoError(t, add(s))
+	}
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if r, ok := obj.(*authzv1.SubjectAccessReview); ok {
+				a := r.Spec.ResourceAttributes
+				r.Status.Allowed = r.Spec.User == "ann" && may[a.Verb+" "+a.Resource+"/"+a.Name+" in "+a.Namespace]
+				return nil
+			}
+			return c.Create(ctx, obj, opts...)
+		}}).Build()
+}
+
+func TestATemplateIsCheckedAsItsAuthor(t *testing.T) {
+	defs := []client.Object{
+		stepDefinition("vela-system", "snapshot", nil), stepDefinition("vela-system", "wipe", nil), stepDefinition("team", "own", nil),
+		stepDefinition("vela-system", "deploy", map[string]string{"scope": "Application"}),
+		stepDefinition("vela-system", "write-status", map[string]string{"scope.oam.dev/operation": "true"}),
+		stepDefinition("vela-system", "either", map[string]string{"scope.oam.dev/application": "true", "scope.oam.dev/operation": "true"}),
+	}
+	may := map[string]bool{"get workflowstepdefinitions/snapshot in vela-system": true, "get workflowstepdefinitions/own in team": true,
+		"get workflowstepdefinitions/deploy in vela-system": true, "get workflowstepdefinitions/write-status in vela-system": true,
+		"get workflowstepdefinitions/either in vela-system": true}
+	with := func(change func(*v2alpha1.OperationTemplate)) *v2alpha1.OperationTemplate {
+		tmpl := newTemplate("team", step("a", "snapshot"))
+		change(tmpl)
+		return tmpl
+	}
+	for name, tc := range map[string]struct {
+		tmpl            *v2alpha1.OperationTemplate
+		refused, warned string
+	}{
+		"steps the author may use, the hub's and their own": {tmpl: newTemplate("team", step("a", "snapshot"), step("b", "own"))},
+		"built-in steps have no definition to check":        {tmpl: newTemplate("team", step("a", "suspend"), step("b", "step-group", "snapshot"))},
+		"a step the author may not use":                     {tmpl: newTemplate("team", step("a", "snapshot"), step("b", "wipe")), refused: "spec.workflow.steps[1].type: Forbidden: ann may not use WorkflowStepDefinition wipe"},
+		"nor in a sub-step":                                 {tmpl: newTemplate("team", step("a", "step-group", "snapshot", "wipe")), refused: "spec.workflow.steps[0].subSteps[1].type: Forbidden"},
+		"a step that delivers Applications":                 {tmpl: newTemplate("team", step("a", "deploy")), refused: "WorkflowStepDefinition deploy runs in Applications only"},
+		"a step for operations":                             {tmpl: newTemplate("team", step("a", "write-status"), step("b", "either"))},
+		"a definition not installed yet is a warning":       {tmpl: newTemplate("team", step("a", "coming-soon")), warned: "no WorkflowStepDefinition coming-soon"},
+		"parameters that do not compile": {tmpl: with(func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: "parameter: {a: strin}"}
+		}), refused: "spec.parameters.cue: Invalid value: parameters.cue does not compile"},
+		"a selector no label can match": {tmpl: with(func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.Selector = &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "a", Operator: "Near"}}}
+		}), refused: "spec.attach.selector: Invalid value"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := (&TemplateValidator{Client: authorClient(t, may, defs...)}).Handle(context.Background(), templateRequest(t, tc.tmpl, nil))
+			if tc.refused != "" {
+				require.False(t, resp.Allowed)
+				require.Contains(t, resp.Result.Message, tc.refused)
+				return
+			}
+			require.True(t, resp.Allowed, resp.Result)
+			if tc.warned != "" {
+				require.Len(t, resp.Warnings, 1)
+				require.Contains(t, resp.Warnings[0], tc.warned)
+			} else {
+				require.Empty(t, resp.Warnings)
+			}
+		})
+	}
+
+	t.Run("whoever changes the steps answers for them, whoever labels it does not", func(t *testing.T) {
+		v := &TemplateValidator{Client: authorClient(t, nil, defs...)}
+		old := newTemplate("team", step("a", "snapshot"))
+		labelled := old.DeepCopy()
+		labelled.Labels = map[string]string{"a": "b"}
+		require.True(t, v.Handle(context.Background(), templateRequest(t, labelled, old)).Allowed)
+		require.False(t, v.Handle(context.Background(), templateRequest(t, newTemplate("team", step("b", "snapshot")), old)).Allowed)
+	})
+}
+
+func TestAProjectsTemplateIsCheckedAsTheProject(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, true)
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	access.AccessMode = access.ModeEnforce
+	c := authorClient(t, map[string]bool{"get workflowstepdefinitions/snapshot in vela-system": true}, stepDefinition("vela-system", "snapshot", nil),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-prod"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "prod"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-prod", Phase: v1alpha1.NamespaceReady}})
+	resp := (&TemplateValidator{Client: c}).Handle(context.Background(), templateRequest(t, newTemplate("payments-prod", step("a", "snapshot")), nil))
+	require.False(t, resp.Allowed, "the author may, but the project it runs as holds no grant")
+	require.Contains(t, resp.Result.Message, "may not use WorkflowStepDefinition vela-system/snapshot")
+}
+
+func TestATemplateCarriesItsScopeAsALabel(t *testing.T) {
+	labelled := func(scope v2alpha1.OperationAttachScope, label string) *v2alpha1.OperationTemplate {
+		tmpl := newTemplate("team")
+		tmpl.Spec.Attach.Scope = scope
+		if label != "" {
+			tmpl.Labels = map[string]string{v2alpha1.LabelOperationScope: label}
+		}
+		return tmpl
+	}
+	const component, application = v2alpha1.OperationAttachScopeComponent, v2alpha1.OperationAttachScopeApplication
+	for name, tc := range map[string]struct {
+		tmpl, old *v2alpha1.OperationTemplate
+		patched   bool
+		refused   bool
+	}{
+		"none written":                          {tmpl: labelled(application, ""), patched: true},
+		"the right one written":                 {tmpl: labelled(application, "Application")},
+		"another one written":                   {tmpl: labelled(application, "Component"), refused: true},
+		"the scope changes and the label stays": {tmpl: labelled(application, "Component"), old: labelled(component, "Component"), patched: true},
+		"the label is changed on its own":       {tmpl: labelled(component, "Application"), old: labelled(component, "Component"), refused: true},
+		"the label is removed":                  {tmpl: labelled(component, ""), old: labelled(component, "Component"), patched: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := ScopeLabeller{}.Handle(context.Background(), templateRequest(t, tc.tmpl, tc.old))
+			require.Equal(t, !tc.refused, resp.Allowed)
+			require.Equal(t, tc.patched, len(resp.Patches) > 0)
+		})
+	}
+}

@@ -483,6 +483,14 @@ spec:
             - "--feature-gates=GzipResourceTracker={{- .Values.featureGates.gzipResourceTracker | toString -}}"
             - "--feature-gates=AuthenticateApplication={{- .Values.authentication.enabled | toString -}}"
             - "--feature-gates=EnableTenants={{- .Values.tenancy.enabled | toString -}}"
+            {{- if (.Values.operations | default dict).enabled }}
+            {{- if not .Values.admissionWebhooks.enabled }}
+            {{- fail "operations.enabled needs admissionWebhooks.enabled: the webhook is what checks who may run an Operation, and against what" }}
+            {{- end }}
+            {{- if and (include "kubevela.webhookRuntimeCerts" .) (eq (toString .Values.admissionWebhooks.failurePolicy) "Ignore") }}
+            {{- fail "operations.enabled does not go with admissionWebhooks.failurePolicy=Ignore: an Operation is then admitted unchecked whenever the webhook cannot be reached. Set admissionWebhooks.failurePolicy to Fail" }}
+            {{- end }}
+            {{- end }}
             - "--feature-gates=EnableOperations={{- (.Values.operations | default dict).enabled | default false | toString -}}"
             - "--feature-gates=ZstdResourceTracker={{- .Values.featureGates.zstdResourceTracker | toString -}}"
             - "--feature-gates=ApplyOnce={{- .Values.featureGates.applyOnce | toString -}}"

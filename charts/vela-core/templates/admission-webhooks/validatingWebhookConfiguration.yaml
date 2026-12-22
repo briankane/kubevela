@@ -295,14 +295,16 @@ webhooks:
         resources:
           - sourcedefinitions
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
-{{- if .Values.tenancy.enabled }}
+{{- if or .Values.tenancy.enabled (.Values.operations | default dict).enabled }}
+{{- /* Fail from the start, whatever the other webhooks do while vela-core makes its serving cert: an Operation is
+never admitted unchecked, and the chart creates none. */}}
   - clientConfig:
       {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v2alpha1.operations") | nindent 6 }}
       service:
         name: {{ template "kubevela.name" . }}-webhook
         namespace: {{ .Release.Namespace }}
         path: /validating-core-oam-dev-v2alpha1-operations
-    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v2alpha1.operations" "policy" "Fail") | nindent 4 }}
+    failurePolicy: Fail
     name: validating.core.oam.dev.v2alpha1.operations
     sideEffects: None
     admissionReviewVersions:
@@ -318,6 +320,29 @@ webhooks:
           - UPDATE
         resources:
           - operations
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v2alpha1.operationtemplates") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v2alpha1-operationtemplates
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v2alpha1.operationtemplates
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v2alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - operationtemplates
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
 {{- end }}
 {{- end -}}
