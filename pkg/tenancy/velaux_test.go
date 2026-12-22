@@ -63,9 +63,9 @@ func TestFromVelaUX(t *testing.T) {
 		require.Equal(t, TenantNamespace(ProjectTenant(&p)), p.Namespace)
 	}
 	require.ElementsMatch(t, []string{"shop", "shop-dev", "shop-prod", "ops"}, keysOf(byName))
-	require.Equal(t, []v1alpha1.PlacementSelector{{Cluster: "eu", Envs: []string{"shop"}}}, byName["shop-dev"].Spec.AllowedPlacements,
+	require.Equal(t, []v1alpha1.DestinationSelector{{Cluster: "eu", Envs: []string{"shop"}}}, byName["shop-dev"].Spec.AllowedDestinations,
 		"the hub's own namespace is implicit; other targets are pins")
-	require.Equal(t, []v1alpha1.PlacementSelector{{Cluster: "eu", Envs: []string{"shop-prod"}}}, byName["shop-prod"].Spec.AllowedPlacements)
+	require.Equal(t, []v1alpha1.DestinationSelector{{Cluster: "eu", Envs: []string{"shop-prod"}}}, byName["shop-prod"].Spec.AllowedDestinations)
 	require.Equal(t, "shop", ProjectTenant(&[]v1alpha1.Project{byName["shop-prod"]}[0]), "a namespace two projects claim stays with the first")
 	require.Equal(t, "prod", byName["shop-prod"].Name, "named in its Tenant without the Tenant's prefix")
 	require.Equal(t, "Production", byName["shop-prod"].Annotations[AnnotationAlias])
@@ -156,7 +156,7 @@ func TestFromVelaUXLeavesOutWhatVelaUXSynced(t *testing.T) {
 	for _, p := range m.Projects {
 		held = append(held, p.Spec.Namespace)
 		if p.Spec.Namespace == "mine" {
-			require.Equal(t, []v1alpha1.PlacementSelector{{Cluster: "eu", Envs: []string{"used"}}}, p.Spec.AllowedPlacements, "a synced target an env of VelaUX's uses stays")
+			require.Equal(t, []v1alpha1.DestinationSelector{{Cluster: "eu", Envs: []string{"used"}}}, p.Spec.AllowedDestinations, "a synced target an env of VelaUX's uses stays")
 		}
 	}
 	require.ElementsMatch(t, []string{"default", "mine"}, held)

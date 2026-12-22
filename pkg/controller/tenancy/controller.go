@@ -937,9 +937,9 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		switch {
 		case phase[name] != v1alpha1.NamespaceReady:
 			cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, "NamespacePending", why[name]
-			next.Placements = nil
+			next.Destinations = nil
 		case res != nil:
-			next.Placements = res.Placements
+			next.Destinations = res.Destinations
 			if len(res.Problems) > 0 {
 				outside.Status, outside.Reason, outside.Message = metav1.ConditionTrue, "Withheld", problems(res.Problems)
 			}
@@ -947,7 +947,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		meta.SetStatusCondition(&next.Conditions, cond)
 		meta.SetStatusCondition(&next.Conditions, outside)
 		if res != nil && phase[name] == v1alpha1.NamespaceReady {
-			meta.SetStatusCondition(&next.Conditions, placementsCondition(res.Placements, spokes, p.Generation))
+			meta.SetStatusCondition(&next.Conditions, destinationsCondition(res.Destinations, spokes, p.Generation))
 		}
 		if left, ok := bp.leftByMove[name]; ok {
 			next.LeftByMove = left
@@ -964,7 +964,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 			continue
 		}
 		next := p.Status.DeepCopy()
-		next.ObservedGeneration, next.Phase, next.Placements, next.Namespace = p.Generation, v1alpha1.NamespaceConflict, nil, ""
+		next.ObservedGeneration, next.Phase, next.Destinations, next.Namespace = p.Generation, v1alpha1.NamespaceConflict, nil, ""
 		meta.SetStatusCondition(&next.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: "NamespaceTaken",
 			Message: fmt.Sprintf("namespace %s is %s's", tenancy.ProjectNamespace(p), holder), ObservedGeneration: p.Generation})
 		if !reflect.DeepEqual(&p.Status, next) {
@@ -1031,12 +1031,12 @@ func blueprintsCondition(health []v1alpha1.BlueprintStatus, problems []string, g
 	return c
 }
 
-// placementsCondition says whether every cluster the project has a placement on holds its env bindings.
-func placementsCondition(placements []string, spokes map[string]string, gen int64) metav1.Condition {
-	c := metav1.Condition{Type: "PlacementsBound", Status: metav1.ConditionTrue, Reason: "Bound", ObservedGeneration: gen}
+// destinationsCondition says whether every cluster the project has a destination on holds its env bindings.
+func destinationsCondition(destinations []string, spokes map[string]string, gen int64) metav1.Condition {
+	c := metav1.Condition{Type: "DestinationsBound", Status: metav1.ConditionTrue, Reason: "Bound", ObservedGeneration: gen}
 	seen := map[string]bool{}
 	var msgs []string
-	for _, t := range placements {
+	for _, t := range destinations {
 		cluster, _, _ := strings.Cut(t, "/")
 		if msg, ok := spokes[cluster]; ok && !seen[cluster] {
 			seen[cluster] = true
@@ -1044,7 +1044,7 @@ func placementsCondition(placements []string, spokes map[string]string, gen int6
 		}
 	}
 	if len(msgs) > 0 {
-		c.Status, c.Reason, c.Message = metav1.ConditionFalse, "PlacementNotBound", strings.Join(msgs, "; ")
+		c.Status, c.Reason, c.Message = metav1.ConditionFalse, "DestinationNotBound", strings.Join(msgs, "; ")
 	}
 	return c
 }
@@ -1112,7 +1112,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&rbacv1.ClusterRoleBinding{}, all, ours).
 		Watches(&rbacv1.ClusterRole{}, all).
 		Watches(&v1alpha1.TenantBlueprint{}, all).
-		// Every AccessRole: a hand-written one gets its project role's operations and placement access.
+		// Every AccessRole: a hand-written one gets its project role's operations and destination access.
 		Watches(&accessv1alpha1.AccessRole{}, all).
 		Watches(&configv1alpha1.Config{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			cfg, ok := o.(*configv1alpha1.Config)

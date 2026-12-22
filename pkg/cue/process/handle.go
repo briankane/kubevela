@@ -179,7 +179,7 @@ func NewContext(data ContextData) process.Context {
 	whose := tenancyctx.From(data.Ctx)
 	ctx.PushData(ContextTenant, map[string]interface{}{"name": whose.Tenant.Name, "path": whose.Tenant.Path, "attributes": whose.Tenant.Attributes})
 	ctx.PushData(ContextProject, map[string]interface{}{"name": whose.Project.Name, "attributes": whose.Project.Attributes})
-	ctx.PushData(ContextPlacement, map[string]interface{}{"cluster": whose.Placement.Cluster, "env": whose.Placement.Env})
+	ctx.PushData(ContextDestination, map[string]interface{}{"cluster": whose.Destination.Cluster, "env": whose.Destination.Env})
 	ctx.PushData(ContextAppNamespace, appNamespace)
 	ctx.PushData(ContextAppRevision, data.AppRevisionName)
 	ctx.PushData(ContextCompRevisionName, data.CompRevision)

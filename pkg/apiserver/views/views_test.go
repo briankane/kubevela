@@ -65,7 +65,7 @@ func hub() client.Client {
 	return fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{LocalDefinitions: []v1alpha1.LocalDefinitionKind{"component"}}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{},
-			Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady, Placements: []string{"spoke/payments-api-prod"}}},
+			Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady, Destinations: []string{"spoke/payments-api-prod"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{tenancy.LabelTenant: "payments"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "spoke", Annotations: map[string]string{"cluster.core.oam.dev/cluster-alias": "Spoke one"}}},
@@ -77,9 +77,9 @@ func hub() client.Client {
 }
 
 type (
-	struct2   = api.Definition
-	fn        = api.Function
-	placement = api.Placement
+	struct2     = api.Definition
+	fn          = api.Function
+	destination = api.Destination
 )
 
 func pkgs(context.Context) ([]roles.Package, error) {
@@ -139,13 +139,13 @@ func TestViewsAnswerForTheNamespacesProject(t *testing.T) {
 		require.Equal(t, "webservice here", defs[1].Spec.Description)
 	})
 
-	t.Run("placements are the namespace on the hub and the project's resolved placements, with aliases", func(t *testing.T) {
-		ts, err := v.Placements(ctx, "payments-api")
+	t.Run("destinations are the namespace on the hub and the project's resolved destinations, with aliases", func(t *testing.T) {
+		ts, err := v.Destinations(ctx, "payments-api")
 		require.NoError(t, err)
-		require.Equal(t, []string{"local.payments-api", "spoke.payments-api-prod"}, names(ts, func(t placement) string { return t.Name }))
+		require.Equal(t, []string{"local.payments-api", "spoke.payments-api-prod"}, names(ts, func(t destination) string { return t.Name }))
 		require.Equal(t, "Spoke one", ts[1].Spec.Alias)
-		ts, err = v.Placements(ctx, "plain")
+		ts, err = v.Destinations(ctx, "plain")
 		require.NoError(t, err)
-		require.Equal(t, []string{"local.plain"}, names(ts, func(t placement) string { return t.Name }))
+		require.Equal(t, []string{"local.plain"}, names(ts, func(t destination) string { return t.Name }))
 	})
 }

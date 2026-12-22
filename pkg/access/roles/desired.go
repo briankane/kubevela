@@ -297,8 +297,8 @@ func TenantClusterSetRole(tenant, set string) string {
 // EnvRole names the role for an env on any granted cluster.
 func EnvRole(env string) string { return "vela:envs:" + env }
 
-// PlacementRole names the role for one pinned cluster and env.
-func PlacementRole(cluster, env string) string { return "vela:placements:" + cluster + "." + env }
+// DestinationRole names the role for one pinned cluster and env.
+func DestinationRole(cluster, env string) string { return "vela:destinations:" + cluster + "." + env }
 
 // ProjectRole names the role to read or use a project: verb is read or use.
 func ProjectRole(project, verb string) string { return "vela:projects:" + project + ":" + verb }
@@ -319,7 +319,7 @@ func (b *builder) clusters() {
 		t := &b.in.Tenants[i]
 		chain := Chain(t.Name, byName)
 		for _, s := range t.Spec.Sets {
-			members := b.match(s.Selector, func(c Cluster) bool { return WithinPlacementCeiling(chain, c) })
+			members := b.match(s.Selector, func(c Cluster) bool { return WithinDestinationCeiling(chain, c) })
 			b.add(TenantClusterSetRole(t.Name, s.Name), []rbacv1.PolicyRule{rule(use, GroupCluster, "virtualclusters", members...)}, nil)
 		}
 	}
@@ -365,14 +365,14 @@ func Chain(name string, tenants map[string]*v1alpha1.Tenant) []*v1alpha1.Tenant 
 	return out
 }
 
-// WithinPlacementCeiling reports whether every tenant in chain that writes a placement ceiling lets a cluster in.
-func WithinPlacementCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
+// WithinDestinationCeiling reports whether every tenant in chain that writes a destination ceiling lets a cluster in.
+func WithinDestinationCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
 	for _, t := range chain {
-		if len(t.Spec.AllowedPlacements) == 0 {
+		if len(t.Spec.AllowedDestinations) == 0 {
 			continue
 		}
 		in := false
-		for _, ts := range t.Spec.AllowedPlacements {
+		for _, ts := range t.Spec.AllowedDestinations {
 			if SelectsCluster(ts, c) {
 				in = true
 				break
@@ -385,8 +385,8 @@ func WithinPlacementCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
 	return true
 }
 
-// SelectsCluster reports whether a placement selector names a cluster.
-func SelectsCluster(ts v1alpha1.PlacementSelector, c Cluster) bool {
+// SelectsCluster reports whether a destination selector names a cluster.
+func SelectsCluster(ts v1alpha1.DestinationSelector, c Cluster) bool {
 	if ts.Cluster != "" {
 		return ts.Cluster == c.Name
 	}
@@ -406,22 +406,22 @@ func (b *builder) projects() {
 		for _, e := range p.Spec.Envs {
 			b.add(EnvRole(e), []rbacv1.PolicyRule{rule(use, GroupAccess, "envs", e)}, nil)
 		}
-		if !b.in.Config.PerThing.Placements {
+		if !b.in.Config.PerThing.Destinations {
 			continue
 		}
 		// Its environments, as the Tenant controller resolved them; a pair from envs keeps the env's own role.
-		for _, pair := range p.Status.Placements {
+		for _, pair := range p.Status.Destinations {
 			if c, e, _ := strings.Cut(pair, "/"); !slices.Contains(p.Spec.Envs, e) {
-				b.add(PlacementRole(c, e), []rbacv1.PolicyRule{rule(use, GroupAccess, "placements", c+"."+e)}, nil)
+				b.add(DestinationRole(c, e), []rbacv1.PolicyRule{rule(use, GroupAccess, "destinations", c+"."+e)}, nil)
 			}
 		}
-		for _, ts := range p.Spec.AllowedPlacements {
+		for _, ts := range p.Spec.AllowedDestinations {
 			for _, c := range b.in.Clusters {
 				if !SelectsCluster(ts, c) {
 					continue
 				}
 				for _, e := range ts.Envs {
-					b.add(PlacementRole(c.Name, e), []rbacv1.PolicyRule{rule(use, GroupAccess, "placements", c.Name+"."+e)}, nil)
+					b.add(DestinationRole(c.Name, e), []rbacv1.PolicyRule{rule(use, GroupAccess, "destinations", c.Name+"."+e)}, nil)
 				}
 			}
 		}

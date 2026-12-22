@@ -55,7 +55,7 @@ type State struct {
 	// SharedNamespaces are the namespaces holding each Tenant's shared objects where that is not its own.
 	SharedNamespaces map[string]string
 	// AccessRoles are the AccessRoles in each project namespace, hand-written ones included: whoever assumes one
-	// gets its project role's operations and placement access as well as the role itself.
+	// gets its project role's operations and destination access as well as the role itself.
 	AccessRoles map[string][]accessv1alpha1.AccessRole
 	// NamespaceLabels are each project namespace's labels, which selector grants match.
 	NamespaceLabels map[string]map[string]string
@@ -84,9 +84,9 @@ type Plan struct {
 
 // ProjectResult is a project's status as the plan resolves it.
 type ProjectResult struct {
-	// Placements are the allowed pairs as cluster/env.
-	Placements []string
-	// Owned are the placements that are the project's own environments, by environment name, whose namespaces no one
+	// Destinations are the allowed pairs as cluster/env.
+	Destinations []string
+	// Owned are the destinations that are the project's own environments, by environment name, whose namespaces no one
 	// else's may stand in for.
 	Owned    map[string]string
 	Problems []v1alpha1.ObjectProblem
@@ -444,12 +444,12 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	for _, c := range clusters {
 		pl.bind(ns, c.role, c.role, lbl, sa)
 	}
-	placements := map[string]bool{}
+	destinations := map[string]bool{}
 	for _, e := range p.Spec.Envs {
 		ok := true
 		for _, c := range clusters {
 			for _, m := range c.members {
-				if msg := PlacementWithinCeiling(chain, m, e); msg != "" {
+				if msg := DestinationWithinCeiling(chain, m, e); msg != "" {
 					problem("Env", e, msg)
 					ok = false
 				}
@@ -462,36 +462,36 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		for _, c := range clusters {
 			for _, m := range c.members {
 				if m.Name == multicluster.ClusterLocalName && e != ns && pl.s.Projects[e] != nil {
-					problem("Placement", m.Name+"/"+e, e+" is project "+e+"'s namespace")
+					problem("Destination", m.Name+"/"+e, e+" is project "+e+"'s namespace")
 					continue
 				}
-				placements[m.Name+"/"+e] = true
+				destinations[m.Name+"/"+e] = true
 			}
 		}
 	}
-	for _, ts := range p.Spec.AllowedPlacements {
+	for _, ts := range p.Spec.AllowedDestinations {
 		for _, c := range pl.s.Clusters {
 			if !roles.SelectsCluster(ts, c) {
 				continue
 			}
 			for _, e := range ts.Envs {
-				if msg := PlacementWithinCeiling(chain, c, e); msg != "" {
-					problem("Placement", c.Name+"/"+e, msg)
+				if msg := DestinationWithinCeiling(chain, c, e); msg != "" {
+					problem("Destination", c.Name+"/"+e, msg)
 					continue
 				}
 				if c.Name == multicluster.ClusterLocalName && e != ns && pl.s.Projects[e] != nil {
-					problem("Placement", c.Name+"/"+e, e+" is project "+e+"'s namespace")
+					problem("Destination", c.Name+"/"+e, e+" is project "+e+"'s namespace")
 					continue
 				}
-				role := roles.PlacementRole(c.Name, e)
+				role := roles.DestinationRole(c.Name, e)
 				// A pin is allowed alone. Binding its cluster too would let every env in envs onto it.
 				pl.bind(ns, role, role, lbl, sa)
-				placements[c.Name+"/"+e] = true
+				destinations[c.Name+"/"+e] = true
 			}
 		}
 	}
-	pl.environments(p, chain, clusters, res, placements, lbl, problem)
-	res.Placements = sortedKeys(placements)
+	pl.environments(p, chain, clusters, res, destinations, lbl, problem)
+	res.Destinations = sortedKeys(destinations)
 
 	// Operations go to each role's people: its standing members, and its ServiceAccount when members assume it.
 	operating := map[v1alpha1.ProjectRole][]rbacv1.Subject{}
@@ -524,15 +524,15 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 			}
 		}
 	}
-	pl.operations(p, chain, operating, res.Placements, lbl, problem)
-	pl.placementAccess(p, chain, operating, res.Placements)
+	pl.operations(p, chain, operating, res.Destinations, lbl, problem)
+	pl.destinationAccess(p, chain, operating, res.Destinations)
 	// The identity writes in its own namespace, and in each env it may deploy to on the hub; spokes get theirs
-	// through the gateway (RemotePlacements).
+	// through the gateway (RemoteDestinations).
 	pl.bind(ns, RoleDeployer, RoleDeployer, lbl, sa)
-	for _, t := range res.Placements {
+	for _, t := range res.Destinations {
 		cluster, env, _ := strings.Cut(t, "/")
 		if cluster == multicluster.ClusterLocalName && env != ns {
-			pl.bind(env, PlacementBinding(ns), RoleDeployer, map[string]string{LabelProject: ns, LabelEnvBinding: "true"}, sa)
+			pl.bind(env, DestinationBinding(ns), RoleDeployer, map[string]string{LabelProject: ns, LabelEnvBinding: "true"}, sa)
 		}
 	}
 
@@ -556,11 +556,11 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	}
 }
 
-// proxies lets each project through the hub's cluster proxy to every cluster it has a placement on.
+// proxies lets each project through the hub's cluster proxy to every cluster it has a destination on.
 func (pl *planner) proxies() {
 	byCluster := map[string][]rbacv1.Subject{}
 	for _, name := range sortedKeys(pl.p.Projects) {
-		for _, t := range pl.p.Projects[name].Placements {
+		for _, t := range pl.p.Projects[name].Destinations {
 			cluster, _, _ := strings.Cut(t, "/")
 			if cluster != multicluster.ClusterLocalName {
 				byCluster[cluster] = append(byCluster[cluster], saSubject(name))
@@ -577,11 +577,11 @@ func (pl *planner) proxies() {
 	}
 }
 
-// RemotePlacements are the env bindings to write on each spoke: cluster, then env, then the projects deploying there.
-func (p Plan) RemotePlacements() map[string]map[string][]string {
+// RemoteDestinations are the env bindings to write on each spoke: cluster, then env, then the projects deploying there.
+func (p Plan) RemoteDestinations() map[string]map[string][]string {
 	out := map[string]map[string][]string{}
 	for _, name := range sortedKeys(p.Projects) {
-		for _, t := range p.Projects[name].Placements {
+		for _, t := range p.Projects[name].Destinations {
 			cluster, env, _ := strings.Cut(t, "/")
 			if cluster == multicluster.ClusterLocalName {
 				continue
@@ -672,7 +672,7 @@ func (pl *planner) members(sel metav1.LabelSelector, chain []*v1alpha1.Tenant) [
 	}
 	var out []roles.Cluster
 	for _, c := range pl.s.Clusters {
-		if s.Matches(labelSet(c.Labels)) && roles.WithinPlacementCeiling(chain, c) {
+		if s.Matches(labelSet(c.Labels)) && roles.WithinDestinationCeiling(chain, c) {
 			out = append(out, c)
 		}
 	}

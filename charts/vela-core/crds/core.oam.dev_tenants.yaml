@@ -191,12 +191,12 @@ spec:
                   - subject
                   type: object
                 type: array
-              allowedPlacements:
-                description: AllowedPlacements is the placement ceiling; envs may
-                  end in *.
+              allowedDestinations:
+                description: AllowedDestinations is the destination ceiling; envs
+                  may end in *.
                 items:
-                  description: PlacementSelector names envs on a cluster, or on every
-                    cluster a selector matches.
+                  description: DestinationSelector names envs on a cluster, or on
+                    every cluster a selector matches.
                   properties:
                     cluster:
                       type: string
@@ -402,6 +402,16 @@ spec:
                   description: ProjectRoleSettings is what a project role carries
                     beyond its fixed core.
                   properties:
+                    destinationAccess:
+                      items:
+                        description: DestinationAccess is direct access to a destination's
+                          env.
+                        enum:
+                        - logs
+                        - port-forward
+                        - exec
+                        type: string
+                      type: array
                     operationImpact:
                       items:
                         description: OperationImpact is an operation template's declared
@@ -410,16 +420,6 @@ spec:
                         - safe
                         - disruptive
                         - irreversible
-                        type: string
-                      type: array
-                    placementAccess:
-                      items:
-                        description: PlacementAccess is direct access to a placement's
-                          env.
-                        enum:
-                        - logs
-                        - port-forward
-                        - exec
                         type: string
                       type: array
                     sessions:

@@ -65,7 +65,7 @@ func (g *blueprintGates) note(m *map[string]string, key, msg string) {
 }
 
 // blueprintWaiting returns why a placement may not be dispatched yet: a stamp for it that has never been healthy.
-// The project's own namespace on the hub waits on its project stamps, an env on its placement stamps.
+// The project's own namespace on the hub waits on its project stamps, an env on its destination stamps.
 func (h *AppHandler) blueprintWaiting(ctx context.Context, cluster, namespace string) string {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		return ""
@@ -80,7 +80,7 @@ func (h *AppHandler) blueprintWaiting(ctx context.Context, cluster, namespace st
 	if namespace == "" {
 		namespace = h.app.Namespace
 	}
-	selector := client.MatchingLabels{tenancy.LabelProject: tenancy.ProjectNamespace(m.Project), tenancy.LabelScope: "placement", tenancy.LabelPlacement: cluster + "." + namespace}
+	selector := client.MatchingLabels{tenancy.LabelProject: tenancy.ProjectNamespace(m.Project), tenancy.LabelScope: "destination", tenancy.LabelDestination: cluster + "." + namespace}
 	if cluster == multicluster.ClusterLocalName && namespace == tenancy.ProjectNamespace(m.Project) {
 		selector = client.MatchingLabels{tenancy.LabelProject: tenancy.ProjectNamespace(m.Project), tenancy.LabelScope: "project"}
 	}

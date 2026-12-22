@@ -107,7 +107,7 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 		require.Contains(t, got, "Tenant migrated")
 		p := got["Project vela-tenant-migrated/shop-prod-eu"]
 		require.NotNil(t, p, "projects: %v", keysOf(got))
-		require.JSONEq(t, `{"namespace":"shop-prod-eu","allowedPlacements":[{"cluster":"eu-1","envs":["shop-cache","shop-prod-eu"]},{"cluster":"eu-2","envs":["shop-prod-eu"]}]}`, spec(p))
+		require.JSONEq(t, `{"namespace":"shop-prod-eu","allowedDestinations":[{"cluster":"eu-1","envs":["shop-cache","shop-prod-eu"]},{"cluster":"eu-2","envs":["shop-prod-eu"]}]}`, spec(p))
 	})
 	t.Run("steering labels choose the Tenant and the name; a missing Tenant is written top-level and reported", func(t *testing.T) {
 		require.Contains(t, got, "Tenant payments")

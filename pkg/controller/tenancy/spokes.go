@@ -41,12 +41,12 @@ import (
 // spokeRetry is how soon a cluster that could not be brought in step is tried again.
 const spokeRetry = 30 * time.Second
 
-// syncSpokes writes, on every joined cluster, the namespace and env binding of each placement the plan allows there,
+// syncSpokes writes, on every joined cluster, the namespace and env binding of each destination the plan allows there,
 // and removes the env bindings it no longer wants. It returns a problem per cluster it could not bring in step, and
-// whether it withheld an environment whose namespace there is not the project's, taking it off the plan's placements.
+// whether it withheld an environment whose namespace there is not the project's, taking it off the plan's destinations.
 func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Plan) (map[string]string, bool) {
 	problems := map[string]string{}
-	want, withheld := plan.RemotePlacements(), false
+	want, withheld := plan.RemoteDestinations(), false
 	for _, c := range st.clusters {
 		if c.Name == multicluster.ClusterLocalName {
 			continue
@@ -61,7 +61,7 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 		for _, f := range refused {
 			withheld = true
 			res := plan.Projects[f.project]
-			res.Placements = slices.DeleteFunc(res.Placements, func(p string) bool { return p == c.Name+"/"+f.namespace })
+			res.Destinations = slices.DeleteFunc(res.Destinations, func(p string) bool { return p == c.Name+"/"+f.namespace })
 			res.Problems = append(res.Problems, v1alpha1.ObjectProblem{Kind: "Environment", Name: f.environment, Reason: f.why})
 			want[c.Name][f.namespace] = slices.DeleteFunc(want[c.Name][f.namespace], func(p string) bool { return p == f.project })
 			if len(want[c.Name][f.namespace]) == 0 {
@@ -84,10 +84,10 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 				return fmt.Errorf("cluster %s: checking its credential: %w", cluster, err)
 			}
 			if !ok {
-				return fmt.Errorf("cluster %s: the hub's credential cannot impersonate there, so the cluster cannot hold a project to its placements (--spoke-enforcement=enforce)", cluster)
+				return fmt.Errorf("cluster %s: the hub's credential cannot impersonate there, so the cluster cannot hold a project to its destinations (--spoke-enforcement=enforce)", cluster)
 			}
 		}
-		for _, role := range append([]rbacv1.ClusterRole{tenancy.DeployerRole()}, tenancy.PlacementAccessRoles()...) {
+		for _, role := range append([]rbacv1.ClusterRole{tenancy.DeployerRole()}, tenancy.DestinationAccessRoles()...) {
 			if err := r.ensureRole(ctx, role); err != nil {
 				return fmt.Errorf("cluster %s: %w", cluster, err)
 			}
@@ -110,7 +110,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 		}
 		for _, project := range envs[env] {
 			want := rbacv1.RoleBinding{
-				ObjectMeta: metav1.ObjectMeta{Namespace: env, Name: tenancy.PlacementBinding(project),
+				ObjectMeta: metav1.ObjectMeta{Namespace: env, Name: tenancy.DestinationBinding(project),
 					Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelEnvBinding: "true", tenancy.LabelProject: project}},
 				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: tenancy.RoleDeployer},
 				Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: project, Name: access.ProjectServiceAccount}},

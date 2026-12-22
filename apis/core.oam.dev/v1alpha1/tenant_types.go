@@ -47,9 +47,9 @@ type Member struct {
 	Assume []ProjectRole `json:"assume,omitempty"`
 }
 
-// PlacementSelector names envs on a cluster, or on every cluster a selector matches.
+// DestinationSelector names envs on a cluster, or on every cluster a selector matches.
 // +kubebuilder:validation:XValidation:rule="has(self.cluster) != has(self.clusterSelector)",message="exactly one of cluster and clusterSelector"
-type PlacementSelector struct {
+type DestinationSelector struct {
 	// +optional
 	Cluster string `json:"cluster,omitempty"`
 	// +optional
@@ -184,16 +184,16 @@ type ProjectRoleSettings struct {
 	// +optional
 	OperationImpact []OperationImpact `json:"operationImpact,omitempty"`
 	// +optional
-	PlacementAccess []PlacementAccess `json:"placementAccess,omitempty"`
+	DestinationAccess []DestinationAccess `json:"destinationAccess,omitempty"`
 }
 
 // OperationImpact is an operation template's declared impact.
 // +kubebuilder:validation:Enum=safe;disruptive;irreversible
 type OperationImpact string
 
-// PlacementAccess is direct access to a placement's env.
+// DestinationAccess is direct access to a destination's env.
 // +kubebuilder:validation:Enum=logs;port-forward;exec
-type PlacementAccess string
+type DestinationAccess string
 
 // LocalDefinitionKind is a kind of definition a project may author in its own namespace.
 // +kubebuilder:validation:Enum=component;trait;policy;workflowstep;source;operation
@@ -237,9 +237,9 @@ type TenantSpec struct {
 	// ProjectNames are the patterns its Projects' names must match.
 	// +optional
 	ProjectNames []string `json:"projectNames,omitempty"`
-	// AllowedPlacements is the placement ceiling; envs may end in *.
+	// AllowedDestinations is the destination ceiling; envs may end in *.
 	// +optional
-	AllowedPlacements []PlacementSelector `json:"allowedPlacements,omitempty"`
+	AllowedDestinations []DestinationSelector `json:"allowedDestinations,omitempty"`
 	// Ceiling is the most anything below may be granted, as role names. Never bound.
 	// +optional
 	Ceiling []string `json:"ceiling,omitempty"`

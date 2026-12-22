@@ -27,64 +27,64 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
 
-// The building blocks of members' direct access to their placements (KEP-2.37, The CLI): reads and debugging, never
+// The building blocks of members' direct access to their destinations (KEP-2.37, The CLI): reads and debugging, never
 // writes, since a person changes what runs only by writing the Application.
 const (
-	RolePlacementLogs        = "vela-placement-logs"
-	RolePlacementPortForward = "vela-placement-port-forward"
-	RolePlacementExec        = "vela-placement-exec"
+	RoleDestinationLogs        = "vela-destination-logs"
+	RoleDestinationPortForward = "vela-destination-port-forward"
+	RoleDestinationExec        = "vela-destination-exec"
 )
 
-var placementAccessRole = map[v1alpha1.PlacementAccess]string{
-	"logs": RolePlacementLogs, "port-forward": RolePlacementPortForward, "exec": RolePlacementExec,
+var destinationAccessRole = map[v1alpha1.DestinationAccess]string{
+	"logs": RoleDestinationLogs, "port-forward": RoleDestinationPortForward, "exec": RoleDestinationExec,
 }
 
-// DefaultPlacementAccess is what each project role reaches on its placements unless a Tenant or the Config says otherwise.
-var DefaultPlacementAccess = map[v1alpha1.ProjectRole][]v1alpha1.PlacementAccess{
+// DefaultDestinationAccess is what each project role reaches on its destinations unless a Tenant or the Config says otherwise.
+var DefaultDestinationAccess = map[v1alpha1.ProjectRole][]v1alpha1.DestinationAccess{
 	v1alpha1.ProjectRoleViewer:    {"logs"},
 	v1alpha1.ProjectRoleOperator:  {"logs"},
 	v1alpha1.ProjectRoleDeveloper: {"logs", "port-forward", "exec"},
 	v1alpha1.ProjectRoleAdmin:     {"logs", "port-forward", "exec"},
 }
 
-// PlacementAccessRoles are the building blocks, written on the hub and on every spoke a project deploys to.
-func PlacementAccessRoles() []rbacv1.ClusterRole {
+// DestinationAccessRoles are the building blocks, written on the hub and on every spoke a project deploys to.
+func DestinationAccessRoles() []rbacv1.ClusterRole {
 	pods := r([]string{"get"}, []string{""}, "pods")
 	return []rbacv1.ClusterRole{
-		shipped(RolePlacementLogs,
+		shipped(RoleDestinationLogs,
 			r(read, []string{""}, "pods", "pods/log", "services", "endpoints", "events", "configmaps", "persistentvolumeclaims"),
 			r(read, []string{"apps"}, "deployments", "replicasets", "statefulsets", "daemonsets"),
 			r(read, []string{"batch"}, "jobs", "cronjobs"),
 			r(read, []string{"events.k8s.io"}, "events")),
-		shipped(RolePlacementPortForward, pods, r([]string{"create", "get"}, []string{""}, "pods/portforward")),
-		shipped(RolePlacementExec, pods, r([]string{"create", "get"}, []string{""}, "pods/exec", "pods/attach")),
+		shipped(RoleDestinationPortForward, pods, r([]string{"create", "get"}, []string{""}, "pods/portforward")),
+		shipped(RoleDestinationExec, pods, r([]string{"create", "get"}, []string{""}, "pods/exec", "pods/attach")),
 	}
 }
 
-// RolePlacementAccess is what a project role reaches on its placements under chain: the nearest Tenant that sets it,
+// RoleDestinationAccess is what a project role reaches on its destinations under chain: the nearest Tenant that sets it,
 // else the hub's Config, else the default.
-func RolePlacementAccess(role v1alpha1.ProjectRole, chain []*v1alpha1.Tenant, cfg roles.Config) []v1alpha1.PlacementAccess {
+func RoleDestinationAccess(role v1alpha1.ProjectRole, chain []*v1alpha1.Tenant, cfg roles.Config) []v1alpha1.DestinationAccess {
 	for i := len(chain) - 1; i >= 0; i-- {
-		if s, ok := chain[i].Spec.ProjectRoles[role]; ok && s.PlacementAccess != nil {
-			return s.PlacementAccess
+		if s, ok := chain[i].Spec.ProjectRoles[role]; ok && s.DestinationAccess != nil {
+			return s.DestinationAccess
 		}
 	}
-	if s, ok := cfg.ProjectRoles[role]; ok && s.PlacementAccess != nil {
-		return s.PlacementAccess
+	if s, ok := cfg.ProjectRoles[role]; ok && s.DestinationAccess != nil {
+		return s.DestinationAccess
 	}
-	return DefaultPlacementAccess[role]
+	return DefaultDestinationAccess[role]
 }
 
-// PlacementAccessBinding names the binding of one project role to one building block in an env.
-func PlacementAccessBinding(project string, role v1alpha1.ProjectRole, access v1alpha1.PlacementAccess) string {
-	return "vela-placement:" + project + ":" + string(role) + ":" + string(access)
+// DestinationAccessBinding names the binding of one project role to one building block in an env.
+func DestinationAccessBinding(project string, role v1alpha1.ProjectRole, access v1alpha1.DestinationAccess) string {
+	return "vela-destination:" + project + ":" + string(role) + ":" + string(access)
 }
 
-// placementAccess binds each role's people to the building blocks it carries, in every env the project deploys to
+// destinationAccess binds each role's people to the building blocks it carries, in every env the project deploys to
 // other than its own namespace, and lets them through the gateway to the clusters those envs are on.
-func (pl *planner) placementAccess(p *v1alpha1.Project, chain []*v1alpha1.Tenant, subjects map[v1alpha1.ProjectRole][]rbacv1.Subject, placements []string) {
+func (pl *planner) destinationAccess(p *v1alpha1.Project, chain []*v1alpha1.Tenant, subjects map[v1alpha1.ProjectRole][]rbacv1.Subject, destinations []string) {
 	lbl := map[string]string{LabelProject: ProjectNamespace(p), LabelEnvBinding: "true"}
-	for _, t := range placements {
+	for _, t := range destinations {
 		cluster, env, _ := strings.Cut(t, "/")
 		if cluster == multicluster.ClusterLocalName && env == ProjectNamespace(p) {
 			continue
@@ -94,13 +94,13 @@ func (pl *planner) placementAccess(p *v1alpha1.Project, chain []*v1alpha1.Tenant
 			if len(who) == 0 {
 				continue
 			}
-			for _, a := range RolePlacementAccess(role, chain, pl.s.Config) {
-				name := PlacementAccessBinding(ProjectNamespace(p), role, a)
+			for _, a := range RoleDestinationAccess(role, chain, pl.s.Config) {
+				name := DestinationAccessBinding(ProjectNamespace(p), role, a)
 				if cluster == multicluster.ClusterLocalName {
-					pl.bind(env, name, placementAccessRole[a], lbl, who...)
+					pl.bind(env, name, destinationAccessRole[a], lbl, who...)
 					continue
 				}
-				pl.bindEnv(cluster, env, name, placementAccessRole[a], lbl, who...)
+				pl.bindEnv(cluster, env, name, destinationAccessRole[a], lbl, who...)
 				pl.bindCluster(ProxyRole(cluster), ProxyRole(cluster), nil, who...)
 			}
 		}

@@ -60,7 +60,7 @@ spec:
     project:
       components:
         - {name: limits, type: e2e-limits}
-    placement:
+    destination:
       components:
         - {name: quota, type: e2e-quota, properties: {cpu: "$(parameter.quotaCpu)"}}
 ---
@@ -87,7 +87,7 @@ spec:
   ceiling: [vela:definitions:standard, vela:definitions:category:database, vela:clusters:all, vela:packages:all]
   grants: [vela:definitions:standard]
   localDefinitions: [workflowstep]
-  allowedPlacements: [{cluster: local, envs: ["e2e-*"]}, {clusterSelector: {matchLabels: {region: eu}}, envs: ["e2e-*"]}]
+  allowedDestinations: [{cluster: local, envs: ["e2e-*"]}, {clusterSelector: {matchLabels: {region: eu}}, envs: ["e2e-*"]}]
   sets: [{name: e2e-eu, kind: clusters, selector: {matchLabels: {team: payments}}}]
   blueprints: [{name: vela-system.e2e-team, properties: {quotaCpu: "2"}}]
 ---
@@ -98,7 +98,7 @@ spec:
   parent: e2e-acme
   deletionPolicy: Delete
   ceiling: [vela:definitions:standard]
-  allowedPlacements: [{cluster: local, envs: ["e2e-risk-*"]}]
+  allowedDestinations: [{cluster: local, envs: ["e2e-risk-*"]}]
 ---
 apiVersion: core.oam.dev/v1alpha1
 kind: Project
@@ -112,7 +112,7 @@ spec:
   grants: [vela:definitions:category:database]
   clusters: [set:e2e-eu]
   envs: [e2e-web]
-  allowedPlacements: [{cluster: local, envs: [e2e-web-dev]}]
+  allowedDestinations: [{cluster: local, envs: [e2e-web-dev]}]
 ---
 apiVersion: core.oam.dev/v1alpha1
 kind: Project

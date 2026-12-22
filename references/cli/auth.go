@@ -74,7 +74,7 @@ func withSpokeRBACGrant(access *cobra.Command, f velacmd.Factory, streams util.I
 	grant.Use = "grant --spoke-rbac"
 	grant.Short = "Write a person's Kubernetes RBAC into clusters, as vela auth grant-privileges did."
 	grant.Long = "Write a person's Kubernetes RBAC into clusters, as vela auth grant-privileges did. These bindings belong to " +
-		"no project: membership of a project, written on the Tenant or the Project, is what reaches its placements."
+		"no project: membership of a project, written on the Tenant or the Project, is what reaches its destinations."
 	grant.Example = strings.ReplaceAll(grant.Example, "vela auth grant-privileges", "vela access grant --spoke-rbac")
 	var spokeRBAC bool
 	grant.Flags().BoolVar(&spokeRBAC, "spoke-rbac", false, "Required: say that this writes RBAC into clusters, outside any project.")
@@ -604,7 +604,7 @@ var (
 
 		Set --readonly to match the readonly privileges granted by vela auth grant-privileges
 		--readonly. This must match how the privileges were originally granted, otherwise the
-		wrong RoleBinding/ClusterRoleBinding will be placemented.
+		wrong RoleBinding/ClusterRoleBinding will be destinationed.
 
 		If multiple identity information are set, all the identity information will be
 		unbound from the intended privileges respectively.

@@ -34,29 +34,29 @@ import (
 	velaerrors "github.com/oam-dev/kubevela/pkg/utils/errors"
 )
 
-// placementAllowedCondition is False when a cluster refused a dispatch made as the Application's project (KEP-2.36,
+// destinationAllowedCondition is False when a cluster refused a dispatch made as the Application's project (KEP-2.36,
 // the dispatch check): the cluster holds the project to its own env bindings, whatever the hub admitted.
-const placementAllowedCondition = "PlacementAllowed"
+const destinationAllowedCondition = "DestinationAllowed"
 
-// reasonPlacementNotAllowed is the reason of a False placementAllowedCondition.
-const reasonPlacementNotAllowed condition.ConditionReason = "PlacementNotAllowed"
+// reasonDestinationNotAllowed is the reason of a False destinationAllowedCondition.
+const reasonDestinationNotAllowed condition.ConditionReason = "DestinationNotAllowed"
 
-// placementRefusals are the clusters that refused a dispatch as the project in this reconcile, and why. Dispatches run
+// destinationRefusals are the clusters that refused a dispatch as the project in this reconcile, and why. Dispatches run
 // from parallel workflow steps, so they are kept under a lock and reported on the reconcile's goroutine.
-type placementRefusals struct {
+type destinationRefusals struct {
 	mu         sync.Mutex
 	dispatched bool
 	msgs       map[string]string
 }
 
-// keepPlacementRefusal keeps a refusal by cluster when the Application acts as its project, and returns err.
-func (h *AppHandler) keepPlacementRefusal(ctx context.Context, cluster string, err error) error {
+// keepDestinationRefusal keeps a refusal by cluster when the Application acts as its project, and returns err.
+func (h *AppHandler) keepDestinationRefusal(ctx context.Context, cluster string, err error) error {
 	if auth.ProjectIdentity == nil {
 		return err
 	}
-	h.placementRefusals.mu.Lock()
-	h.placementRefusals.dispatched = true
-	h.placementRefusals.mu.Unlock()
+	h.destinationRefusals.mu.Lock()
+	h.destinationRefusals.dispatched = true
+	h.destinationRefusals.mu.Unlock()
 	if err == nil {
 		return nil
 	}
@@ -70,39 +70,39 @@ func (h *AppHandler) keepPlacementRefusal(ctx context.Context, cluster string, e
 	if cluster == "" {
 		cluster = "local"
 	}
-	h.placementRefusals.mu.Lock()
-	defer h.placementRefusals.mu.Unlock()
-	if h.placementRefusals.msgs == nil {
-		h.placementRefusals.msgs = map[string]string{}
+	h.destinationRefusals.mu.Lock()
+	defer h.destinationRefusals.mu.Unlock()
+	if h.destinationRefusals.msgs == nil {
+		h.destinationRefusals.msgs = map[string]string{}
 	}
-	h.placementRefusals.msgs[cluster] = forbidden.Error()
+	h.destinationRefusals.msgs[cluster] = forbidden.Error()
 	return err
 }
 
-// reportPlacementRefusals sets placementAllowedCondition once the workflow's steps have returned: False naming each
+// reportDestinationRefusals sets destinationAllowedCondition once the workflow's steps have returned: False naming each
 // refusing cluster, or back to True on a run that dispatched and was refused nowhere.
-func (h *AppHandler) reportPlacementRefusals(status *common.AppStatus) {
-	h.placementRefusals.mu.Lock()
-	defer h.placementRefusals.mu.Unlock()
-	if len(h.placementRefusals.msgs) == 0 {
-		if h.placementRefusals.dispatched && status.GetCondition(placementAllowedCondition).Status == corev1.ConditionFalse {
-			status.SetConditions(condition.Condition{Type: placementAllowedCondition, Status: corev1.ConditionTrue,
+func (h *AppHandler) reportDestinationRefusals(status *common.AppStatus) {
+	h.destinationRefusals.mu.Lock()
+	defer h.destinationRefusals.mu.Unlock()
+	if len(h.destinationRefusals.msgs) == 0 {
+		if h.destinationRefusals.dispatched && status.GetCondition(destinationAllowedCondition).Status == corev1.ConditionFalse {
+			status.SetConditions(condition.Condition{Type: destinationAllowedCondition, Status: corev1.ConditionTrue,
 				LastTransitionTime: metav1.NewTime(time.Now()), Reason: "Allowed"})
 		}
 		return
 	}
 	var msg string
-	for _, c := range sortedClusters(h.placementRefusals.msgs) {
+	for _, c := range sortedClusters(h.destinationRefusals.msgs) {
 		if msg != "" {
 			msg += "; "
 		}
-		msg += fmt.Sprintf("cluster %s refused project %s: %s", c, h.app.Namespace, h.placementRefusals.msgs[c])
+		msg += fmt.Sprintf("cluster %s refused project %s: %s", c, h.app.Namespace, h.destinationRefusals.msgs[c])
 	}
 	status.SetConditions(condition.Condition{
-		Type:               placementAllowedCondition,
+		Type:               destinationAllowedCondition,
 		Status:             corev1.ConditionFalse,
 		LastTransitionTime: metav1.NewTime(time.Now()),
-		Reason:             reasonPlacementNotAllowed,
+		Reason:             reasonDestinationNotAllowed,
 		Message:            msg,
 	})
 }

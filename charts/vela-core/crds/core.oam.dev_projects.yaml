@@ -75,12 +75,12 @@ spec:
                         type: array
                     type: object
                 type: object
-              allowedPlacements:
-                description: 'AllowedPlacements pin an env to clusters: a pinned env
-                  is allowed on those clusters only.'
+              allowedDestinations:
+                description: 'AllowedDestinations pin an env to clusters: a pinned
+                  env is allowed on those clusters only.'
                 items:
-                  description: PlacementSelector names envs on a cluster, or on every
-                    cluster a selector matches.
+                  description: DestinationSelector names envs on a cluster, or on
+                    every cluster a selector matches.
                   properties:
                     cluster:
                       type: string
@@ -172,13 +172,13 @@ spec:
                   description: ProjectEnvironment is a namespace a project may deploy
                     to without a grant, on one cluster or several.
                   properties:
-                    allowedPlacements:
+                    allowedDestinations:
                       description: |-
-                        AllowedPlacements are where Applications in an adopted hub namespace run, when not in Namespace itself; a hub admin
+                        AllowedDestinations are where Applications in an adopted hub namespace run, when not in Namespace itself; a hub admin
                         sets them.
                       items:
-                        description: PlacementSelector names envs on a cluster, or
-                          on every cluster a selector matches.
+                        description: DestinationSelector names envs on a cluster,
+                          or on every cluster a selector matches.
                         properties:
                           cluster:
                             type: string
@@ -514,6 +514,12 @@ spec:
                   - type
                   type: object
                 type: array
+              destinations:
+                description: Destinations are <cluster>/<env> pairs the grants allow
+                  now, selectors resolved.
+                items:
+                  type: string
+                type: array
               environments:
                 items:
                   description: EnvironmentStatus is the namespace one of a project's
@@ -568,12 +574,6 @@ spec:
               phase:
                 description: NamespacePhase is the state of a project's hub namespace.
                 type: string
-              placements:
-                description: Placements are <cluster>/<env> pairs the grants allow
-                  now, selectors resolved.
-                items:
-                  type: string
-                type: array
             type: object
         type: object
         x-kubernetes-validations:

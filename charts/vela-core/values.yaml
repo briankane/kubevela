@@ -679,7 +679,7 @@ kubeClient:
 ## @param authentication.verifyIdentity Act as an Application's identity only if the webhook's signature verifies, else as defaultUser. See "Application identity signatures"
 ## @param authentication.protectIdentityKeys Add a policy so only vela-core's ServiceAccount writes the identity keys ConfigMap. Only the policy needs Kubernetes 1.30+, older clusters skip it
 ## @param tenancy.enabled Tenants, Projects and the access model (KEP-2.36, KEP-2.37): turns on the EnableTenants gate, the session minter and the cluster-gateway exchanger rule for vela-core
-## @param tenancy.projectMode Placement checks: off, enforce-where-defined (project namespaces held to their placements) or required (Applications only in project namespaces)
+## @param tenancy.projectMode Placement checks: off, enforce-where-defined (project namespaces held to their destinations) or required (Applications only in project namespaces)
 ## @param tenancy.accessMode Access checks: off, audit (warned and logged) or enforce (refused, and KubeVela acts as the project)
 ## @param tenancy.spokeEnforcement With accessMode enforce: enforce (a spoke whose credential cannot impersonate gets no env bindings) or hub-only
 ## @param tenancy.maxSessionDuration The longest AccessSession on this hub

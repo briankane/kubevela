@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 // Package views answers, for a namespace's project, what it may use (KEP-2.38): definitions, package functions
-// and placements, asked through KEP-2.37's checker. Outside a project, or with --access-mode=off, it answers by the
+// and destinations, asked through KEP-2.37's checker. Outside a project, or with --access-mode=off, it answers by the
 // rules before tenants: everything in vela-system and the namespace.
 package views
 
@@ -218,25 +218,25 @@ func (v *Views) PackageViews(ctx context.Context, ns string) ([]views.Package, e
 	return out, nil
 }
 
-// Placements are where the project in ns may deploy: its own namespace on the hub, and the placements its grants
+// Destinations are where the project in ns may deploy: its own namespace on the hub, and the destinations its grants
 // resolve to. A namespace that is no project's has only itself.
-func (v *Views) Placements(ctx context.Context, ns string) ([]views.Placement, error) {
+func (v *Views) Destinations(ctx context.Context, ns string) ([]views.Destination, error) {
 	pairs := []string{multicluster.ClusterLocalName + "/" + ns}
 	if m, err := tenancy.Lookup(hub(ctx), v.Client, ns); err == nil && m.Project != nil {
-		pairs = append(pairs, m.Project.Status.Placements...)
+		pairs = append(pairs, m.Project.Status.Destinations...)
 	}
 	aliases := v.aliases(ctx)
 	seen := map[string]bool{}
-	var out []views.Placement
+	var out []views.Destination
 	for _, t := range pairs {
 		if seen[t] {
 			continue
 		}
 		seen[t] = true
 		cluster, env, _ := strings.Cut(t, "/")
-		out = append(out, views.Placement{TypeMeta: metav1.TypeMeta{APIVersion: views.SchemeGroupVersion.String(), Kind: "Placement"},
+		out = append(out, views.Destination{TypeMeta: metav1.TypeMeta{APIVersion: views.SchemeGroupVersion.String(), Kind: "Destination"},
 			ObjectMeta: metav1.ObjectMeta{Name: cluster + "." + env, Namespace: ns},
-			Spec:       views.PlacementSpec{Cluster: cluster, Env: env, Alias: aliases[cluster]}})
+			Spec:       views.DestinationSpec{Cluster: cluster, Env: env, Alias: aliases[cluster]}})
 	}
 	return out, nil
 }

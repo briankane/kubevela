@@ -67,7 +67,7 @@ func AddAdmissionFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&sessions.Minter, "session-minter", sessions.Minter, "KEP-2.37: the username vela-access-sessions mints role tokens as, the only one admission lets mint them.")
 	fs.Var(&tenancy.SpokeEnforcement, "spoke-enforcement", "KEP-2.37, with --access-mode=enforce: enforce (a cluster whose credential cannot impersonate gets no env bindings, and is reported) or hub-only (the hub check alone).")
 	fs.Var(&tenancy.PlatformAdmins, "platform-admin-member", "KEP-2.36: a subject the Platform Tenant starts with, group:<name> or user:<name>; repeat for more. Read only when KubeVela first writes the Platform: viewer, may assume operator, developer and admin.")
-	fs.Var(&tenancy.Mode, "project-mode", "KEP-2.36 placement checks with the EnableTenants gate: off, enforce-where-defined (project namespaces held to their placements) or required (Applications only in project namespaces).")
+	fs.Var(&tenancy.Mode, "project-mode", "KEP-2.36 placement checks with the EnableTenants gate: off, enforce-where-defined (project namespaces held to their destinations) or required (Applications only in project namespaces).")
 	fs.BoolVar(&scopeconfine.EnableDefinitionGrants, "enable-definition-cluster-scoped-types", false,
 		"If set to true, a ComponentDefinition or TraitDefinition in the system definition namespace may list in its definition.oam.dev/allowed-cluster-scoped-types annotation the cluster-scoped kinds it renders for Applications in any namespace.")
 	fs.StringVar(&component.RefObjectsAvailableScope, "ref-objects-available-scope", component.RefObjectsAvailableScopeGlobal, "The available scope for ref-objects component to refer objects. Should be one of `namespace`, `cluster`, `global`")

@@ -28,9 +28,9 @@ type BlueprintScopeName string
 
 // The blueprint scopes.
 const (
-	BlueprintScopeTenant    BlueprintScopeName = "tenant"
-	BlueprintScopeProject   BlueprintScopeName = "project"
-	BlueprintScopePlacement BlueprintScopeName = "placement"
+	BlueprintScopeTenant      BlueprintScopeName = "tenant"
+	BlueprintScopeProject     BlueprintScopeName = "project"
+	BlueprintScopeDestination BlueprintScopeName = "destination"
 )
 
 // BlueprintPolicy is an Application policy in a blueprint scope.
@@ -60,7 +60,7 @@ type BlueprintScopes struct {
 	// +optional
 	Project *BlueprintScope `json:"project,omitempty"`
 	// +optional
-	Placement *BlueprintScope `json:"placement,omitempty"`
+	Destination *BlueprintScope `json:"destination,omitempty"`
 }
 
 // TenantBlueprintSpec is what a tenant gets set up for it.

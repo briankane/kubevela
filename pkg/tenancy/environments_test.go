@@ -35,10 +35,10 @@ func TestEnvironmentsAreDeployableWithoutAGrant(t *testing.T) {
 	env := func(name string, clusters ...string) v1alpha1.ProjectEnvironment {
 		return v1alpha1.ProjectEnvironment{Name: name, Clusters: clusters}
 	}
-	prodOnly := []v1alpha1.PlacementSelector{{Cluster: "local", Envs: []string{"x"}}, {ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "prod"}}, Envs: []string{"x"}}}
+	prodOnly := []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"x"}}, {ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "prod"}}, Envs: []string{"x"}}}
 	for _, tc := range []struct {
 		name     string
-		ceiling  []v1alpha1.PlacementSelector
+		ceiling  []v1alpha1.DestinationSelector
 		spec     v1alpha1.ProjectSpec
 		conflict string
 		want     []string
@@ -62,9 +62,9 @@ func TestEnvironmentsAreDeployableWithoutAGrant(t *testing.T) {
 			problem: "environment prod may not use cluster prod-us"},
 		{name: "one whose namespace another holds reaches nothing", spec: v1alpha1.ProjectSpec{Environments: []v1alpha1.ProjectEnvironment{env("prod")}},
 			conflict: "prod"},
-		{name: "an adopted one runs where a hub admin says", ceiling: []v1alpha1.PlacementSelector{{Cluster: "prod-eu", Envs: []string{"checkout-*"}}},
+		{name: "an adopted one runs where a hub admin says", ceiling: []v1alpha1.DestinationSelector{{Cluster: "prod-eu", Envs: []string{"checkout-*"}}},
 			spec: v1alpha1.ProjectSpec{Clusters: []string{"prod-eu"}, Environments: []v1alpha1.ProjectEnvironment{{Name: "dev", Namespace: "dev",
-				AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "prod-eu", Envs: []string{"checkout-dev"}}}}}},
+				AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "prod-eu", Envs: []string{"checkout-dev"}}}}}},
 			want: []string{"prod-eu/checkout-dev", "prod-eu/shop-web"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -77,12 +77,12 @@ func TestEnvironmentsAreDeployableWithoutAGrant(t *testing.T) {
 				}
 				held = append(held, s)
 			}
-			plan := Compute(State{Tenants: map[string]*v1alpha1.Tenant{"shop": {ObjectMeta: metav1.ObjectMeta{Name: "shop"}, Spec: v1alpha1.TenantSpec{AllowedPlacements: tc.ceiling}}},
+			plan := Compute(State{Tenants: map[string]*v1alpha1.Tenant{"shop": {ObjectMeta: metav1.ObjectMeta{Name: "shop"}, Spec: v1alpha1.TenantSpec{AllowedDestinations: tc.ceiling}}},
 				Projects: map[string]*v1alpha1.Project{"shop-web": p}, Clusters: []roles.Cluster{{Name: "local"}, eu, us, other},
 				Bound: map[string][]string{"shop-web": {"shop"}}, Environments: map[string][]v1alpha1.EnvironmentStatus{"shop-web": held},
 				Roles: func(string) (rbacv1.ClusterRole, bool) { return rbacv1.ClusterRole{}, false }})
 			res := plan.Projects["shop-web"]
-			require.ElementsMatch(t, tc.want, res.Placements)
+			require.ElementsMatch(t, tc.want, res.Destinations)
 			var problems []string
 			for _, x := range res.Problems {
 				problems = append(problems, x.Reason)
@@ -93,7 +93,7 @@ func TestEnvironmentsAreDeployableWithoutAGrant(t *testing.T) {
 				require.Contains(t, strings.Join(problems, "; "), tc.problem)
 			}
 			for _, pair := range tc.want {
-				require.Contains(t, bindingsIn(plan, "shop-web"), "vela:placements:"+strings.Replace(pair, "/", ".", 1))
+				require.Contains(t, bindingsIn(plan, "shop-web"), "vela:destinations:"+strings.Replace(pair, "/", ".", 1))
 			}
 		})
 	}

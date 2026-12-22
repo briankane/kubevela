@@ -38,9 +38,9 @@ func blueprint(name string, spec v1alpha1.TenantBlueprintSpec) *v1alpha1.TenantB
 func TestStamps(t *testing.T) {
 	standard := blueprint("standard-team", v1alpha1.TenantBlueprintSpec{Version: "1.2.0", Parameter: `{quotaCpu: *"20" | string}`,
 		Scopes: v1alpha1.BlueprintScopes{
-			Tenant:    &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{{Name: "dashboards", Type: "cm", Properties: props(`{"folder":"$(context.tenant.name)"}`)}}},
-			Project:   &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{{Name: "limits", Type: "cm", Properties: props(`{"path":"$(context.tenant.path)","who":"$(context.project.name) of $(context.tenant.name)"}`)}}},
-			Placement: &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{{Name: "quota", Type: "cm", Properties: props(`{"cpu":"$(parameter.quotaCpu)","env":"$(context.placement.env)"}`)}}},
+			Tenant:      &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{{Name: "dashboards", Type: "cm", Properties: props(`{"folder":"$(context.tenant.name)"}`)}}},
+			Project:     &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{{Name: "limits", Type: "cm", Properties: props(`{"path":"$(context.tenant.path)","who":"$(context.project.name) of $(context.tenant.name)"}`)}}},
+			Destination: &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{{Name: "quota", Type: "cm", Properties: props(`{"cpu":"$(parameter.quotaCpu)","env":"$(context.destination.env)"}`)}}},
 		}})
 	extra := blueprint("payments-extra", v1alpha1.TenantBlueprintSpec{Version: "0.1.0",
 		Scopes: v1alpha1.BlueprintScopes{Tenant: &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{{Name: "index", Type: "cm"}}}}})
@@ -55,12 +55,12 @@ func TestStamps(t *testing.T) {
 		"search-ui":    {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-search", Name: "ui"}, Spec: v1alpha1.ProjectSpec{}},
 		"not-ready":    {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "not-ready"}, Spec: v1alpha1.ProjectSpec{Namespace: "not-ready"}},
 	}
-	placements := map[string][]string{"payments-api": {"spoke/payments-api", "local/payments-api-dev"}, "search-ui": {"spoke/search-ui"}}
-	stamps, problems := Stamps(tenants, projects, placements, bs)
+	destinations := map[string][]string{"payments-api": {"spoke/payments-api", "local/payments-api-dev"}, "search-ui": {"spoke/search-ui"}}
+	stamps, problems := Stamps(tenants, projects, destinations, bs)
 
-	got := map[string]map[string]any{} // scope|tenant|project|placement -> first component's properties
+	got := map[string]map[string]any{} // scope|tenant|project|destination -> first component's properties
 	for _, s := range stamps {
-		key := strings.Join([]string{s.Labels[LabelScope], s.Labels[LabelBlueprint], s.Labels[LabelTenant], s.Labels[LabelProject], s.Labels[LabelPlacement]}, "|")
+		key := strings.Join([]string{s.Labels[LabelScope], s.Labels[LabelBlueprint], s.Labels[LabelTenant], s.Labels[LabelProject], s.Labels[LabelDestination]}, "|")
 		p := map[string]any{}
 		if raw := s.Spec.Components[0].Properties; raw != nil {
 			_ = json.Unmarshal(raw.Raw, &p)
@@ -71,14 +71,14 @@ func TestStamps(t *testing.T) {
 		}
 	}
 	want := map[string]map[string]any{
-		"tenant|vela-system.standard-team|acme||":                                      {"folder": "acme"},
-		"tenant|vela-system.payments-extra|payments||":                                 {},
-		"project|vela-system.standard-team|acme|payments-api|":                         {"path": []any{"acme", "payments"}, "who": "api of payments"},
-		"placement|vela-system.standard-team|acme|payments-api|spoke.payments-api":     {"cpu": "40", "env": "payments-api"},
-		"placement|vela-system.standard-team|acme|payments-api|local.payments-api-dev": {"cpu": "40", "env": "payments-api-dev"},
-		"tenant|vela-system.standard-team|search||":                                    {"folder": "search"},
-		"project|vela-system.standard-team|search|search-ui|":                          {"path": []any{"search"}, "who": "ui of search"},
-		"placement|vela-system.standard-team|search|search-ui|spoke.search-ui":         {"cpu": "20", "env": "search-ui"},
+		"tenant|vela-system.standard-team|acme||":                                        {"folder": "acme"},
+		"tenant|vela-system.payments-extra|payments||":                                   {},
+		"project|vela-system.standard-team|acme|payments-api|":                           {"path": []any{"acme", "payments"}, "who": "api of payments"},
+		"destination|vela-system.standard-team|acme|payments-api|spoke.payments-api":     {"cpu": "40", "env": "payments-api"},
+		"destination|vela-system.standard-team|acme|payments-api|local.payments-api-dev": {"cpu": "40", "env": "payments-api-dev"},
+		"tenant|vela-system.standard-team|search||":                                      {"folder": "search"},
+		"project|vela-system.standard-team|search|search-ui|":                            {"path": []any{"search"}, "who": "ui of search"},
+		"destination|vela-system.standard-team|search|search-ui|spoke.search-ui":         {"cpu": "20", "env": "search-ui"},
 	}
 	for k, w := range want {
 		g, ok := got[k]
@@ -101,7 +101,7 @@ func TestStamps(t *testing.T) {
 		t.Errorf("problems %+v", problems)
 	}
 	for _, s := range stamps {
-		if s.Labels[LabelPlacement] == "spoke.payments-api" {
+		if s.Labels[LabelDestination] == "spoke.payments-api" {
 			var place map[string]any
 			for _, p := range s.Spec.Policies {
 				if p.Type == "topology" {
@@ -109,7 +109,7 @@ func TestStamps(t *testing.T) {
 				}
 			}
 			if b, _ := json.Marshal(place); string(b) != `{"clusters":["spoke"],"namespace":"payments-api"}` {
-				t.Errorf("placement stamp placement %s", b)
+				t.Errorf("destination stamp destination %s", b)
 			}
 		}
 	}

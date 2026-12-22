@@ -54,7 +54,7 @@ func TestProjectEnvironments(t *testing.T) {
 	}
 	prod := v1alpha1.ProjectEnvironment{Name: "prod"}
 	adopted := v1alpha1.ProjectEnvironment{Name: "dev", Namespace: "dev"}
-	elsewhere := v1alpha1.ProjectEnvironment{Name: "qa", AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "local", Envs: []string{"other"}}}}
+	elsewhere := v1alpha1.ProjectEnvironment{Name: "qa", AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"other"}}}}
 
 	eventually(t, "a project admin adds an environment under the project's name", change(pat, envs(prod)))
 	refused(t, "a project admin still may not grant", "only Tenant shop's admins", change(pat, func(s *v1alpha1.ProjectSpec) { s.Clusters = []string{"prod-eu"} }))
@@ -158,7 +158,7 @@ func TestEnvironmentNamespaces(t *testing.T) {
 		t.Errorf("an environment's namespace is made and labelled: %v", l)
 	}
 	for ns, bound := range map[string]bool{"shop-web-prod": true, "elsewhere": true, "shop-web-old": false} {
-		if _, ok := e.bindings(ns)[tenancy.PlacementBinding("shop-web")]; ok != bound {
+		if _, ok := e.bindings(ns)[tenancy.DestinationBinding("shop-web")]; ok != bound {
 			t.Errorf("deploy binding in %s: got %v, want %v", ns, ok, bound)
 		}
 	}
@@ -169,8 +169,8 @@ func TestEnvironmentNamespaces(t *testing.T) {
 		t.Errorf("an adopted one is left alone: %v", e.namespace("elsewhere").Labels)
 	}
 	p := e.project("shop/web")
-	if got := strings.Join(p.Status.Placements, ","); got != "local/elsewhere,local/shop-web-prod" {
-		t.Errorf("placements %s", got)
+	if got := strings.Join(p.Status.Destinations, ","); got != "local/elsewhere,local/shop-web-prod" {
+		t.Errorf("destinations %s", got)
 	}
 	for _, s := range p.Status.Environments {
 		if s.Name == "old" && (s.Phase != v1alpha1.NamespaceConflict || !strings.Contains(s.Message, "a hub admin adopts it")) {

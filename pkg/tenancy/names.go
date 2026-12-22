@@ -67,10 +67,10 @@ const (
 	LabelEnvBinding = "tenant.oam.dev/env-binding"
 	// LabelBlueprint marks a stamped Application and everything it makes: the blueprint as <home>.<name>.
 	LabelBlueprint = "tenant.oam.dev/blueprint"
-	// LabelScope is a stamp's blueprint scope: tenant, project or placement.
+	// LabelScope is a stamp's blueprint scope: tenant, project or destination.
 	LabelScope = "tenant.oam.dev/scope"
-	// LabelPlacement is a placement stamp's <cluster>.<env>.
-	LabelPlacement = "tenant.oam.dev/placement"
+	// LabelDestination is a destination stamp's <cluster>.<env>.
+	LabelDestination = "tenant.oam.dev/destination"
 	// AnnotationRevision is the blueprint version a stamp was rendered from.
 	AnnotationRevision = "tenant.oam.dev/blueprint-revision"
 	// AnnotationFirstHealthy is set on a stamp the first time it is healthy; dispatch waits for it.
@@ -82,8 +82,8 @@ const (
 // ProxyRole names the role that lets a project through the hub's cluster proxy to a cluster.
 func ProxyRole(cluster string) string { return "vela:clusters:" + cluster + ":proxy" }
 
-// PlacementBinding names an env binding on a cluster.
-func PlacementBinding(project string) string { return RoleDeployer + ":" + project }
+// DestinationBinding names an env binding on a cluster.
+func DestinationBinding(project string) string { return RoleDeployer + ":" + project }
 
 // DeployerRole is the ClusterRole an env binding names, written on the hub and on every spoke.
 func DeployerRole() rbacv1.ClusterRole {
@@ -150,7 +150,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		r(read, []string{"apps"}, "deployments", "replicasets", "statefulsets", "daemonsets"),
 		r(read, []string{"core.oam.dev"}, "operations", "operationtemplates"),
 		// KEP-2.38's views: what the project may use, rather than raw reads in vela-system.
-		r([]string{"get", "list"}, []string{"vela.oam.dev"}, "definitions", "packages", "placements"),
+		r([]string{"get", "list"}, []string{"vela.oam.dev"}, "definitions", "packages", "destinations"),
 	}
 	// An Operation is one invocation: started and cancelled, never edited. Admission checks what it may run.
 	invoke := r([]string{"get", "list", "watch", "create", "delete"}, []string{"core.oam.dev"}, "operations")
@@ -198,7 +198,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 	for _, k := range AllLocalDefinitionKinds {
 		out = append(out, shipped(RoleAuthorPrefix+string(k), r(write, []string{"core.oam.dev"}, definitionResources[k])))
 	}
-	out = append(out, PlacementAccessRoles()...)
+	out = append(out, DestinationAccessRoles()...)
 	return out
 }
 

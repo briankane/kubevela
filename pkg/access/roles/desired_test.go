@@ -59,13 +59,13 @@ func paymentsInputs(cfg Config) Inputs {
 		Tenants: []v1alpha1.Tenant{
 			{ObjectMeta: metav1.ObjectMeta{Name: "acme"}},
 			{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
-				AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "dev", Envs: []string{"payments-*"}},
+				AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "dev", Envs: []string{"payments-*"}},
 					{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}, Envs: []string{"payments-*"}}},
 				Sets: []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}}}}},
 		},
 		Projects: []v1alpha1.Project{{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
-			AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}}}}},
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}}}}},
 		Blueprints: []string{"vela-system.standard-team"},
 	}
 }
@@ -78,7 +78,7 @@ func TestDesiredFreshInstall(t *testing.T) {
 		"vela:definitions:components:vela-system.aws-rds", "vela:definitions:components:payments-api.checkout",
 		"vela:definitions:module:aws", "vela:definitions:components:module:aws", "vela:definitions:category:database",
 		"vela:clusters:prod-eu", "vela:tenant:payments:clusters:set:payments-eu",
-		"vela:envs:payments-api", "vela:placements:dev.payments-api-dev",
+		"vela:envs:payments-api", "vela:destinations:dev.payments-api-dev",
 		"vela:projects:payments-api:read", "vela:projects:payments-api:use", "vela:blueprints:vela-system.standard-team",
 	} {
 		if _, ok := roles[want]; !ok {

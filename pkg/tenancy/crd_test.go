@@ -75,10 +75,10 @@ func TestCRDValidation(t *testing.T) {
 		ok   bool
 	}{
 		{"tenant", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
-			AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "dev", Envs: []string{"payments-*"}}}}}, true},
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "dev", Envs: []string{"payments-*"}}}}}, true},
 		{"tenant is its own parent", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "loop"}, Spec: v1alpha1.TenantSpec{Parent: "loop"}}, false},
-		{"placement with cluster and selector", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "both"}, Spec: v1alpha1.TenantSpec{
-			AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "dev", ClusterSelector: &metav1.LabelSelector{}, Envs: []string{"x"}}}}}, false},
+		{"destination with cluster and selector", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "both"}, Spec: v1alpha1.TenantSpec{
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "dev", ClusterSelector: &metav1.LabelSelector{}, Envs: []string{"x"}}}}}, false},
 		{"unknown role", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "role"}, Spec: v1alpha1.TenantSpec{
 			Members: []v1alpha1.Member{{Subject: group, Role: "owner"}}}}, false},
 		{"project", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{

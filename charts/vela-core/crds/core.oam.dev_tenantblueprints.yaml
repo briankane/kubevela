@@ -56,7 +56,7 @@ spec:
                 description: 'BlueprintScopes are a blueprint''s three scopes: once
                   for the tenant naming it, per project and per env below.'
                 properties:
-                  placement:
+                  destination:
                     description: BlueprintScope is the Application stamped for one
                       scope.
                     properties:
@@ -467,7 +467,7 @@ spec:
                             once for the tenant naming it, per project and per env
                             below.'
                           properties:
-                            placement:
+                            destination:
                               description: BlueprintScope is the Application stamped
                                 for one scope.
                               properties:

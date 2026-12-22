@@ -26,13 +26,13 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
 
-// environmentClusters are the clusters a project's environments may use: those its Tenants' allowed placements
+// environmentClusters are the clusters a project's environments may use: those its Tenants' allowed destinations
 // select, or the hub alone where no Tenant in chain writes any, narrowed by the project's own clusters.
 func (pl *planner) environmentClusters(p *v1alpha1.Project, chain []*v1alpha1.Tenant, granted []resolvedCluster) []roles.Cluster {
-	limited := slices.ContainsFunc(chain, func(t *v1alpha1.Tenant) bool { return len(t.Spec.AllowedPlacements) > 0 })
+	limited := slices.ContainsFunc(chain, func(t *v1alpha1.Tenant) bool { return len(t.Spec.AllowedDestinations) > 0 })
 	var out []roles.Cluster
 	for _, c := range pl.s.Clusters {
-		if limited && !roles.WithinPlacementCeiling(chain, c) || !limited && c.Name != multicluster.ClusterLocalName {
+		if limited && !roles.WithinDestinationCeiling(chain, c) || !limited && c.Name != multicluster.ClusterLocalName {
 			continue
 		}
 		if len(p.Spec.Clusters) == 0 || slices.ContainsFunc(granted, func(g resolvedCluster) bool { return hasCluster(g.members, c.Name) }) {
@@ -49,17 +49,17 @@ func hasCluster(list []roles.Cluster, name string) bool {
 // environments binds the project's own environments, each as pins on the clusters it may use, with no grant. One
 // whose namespace another project holds reaches nothing.
 func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, granted []resolvedCluster, res *ProjectResult,
-	placements map[string]bool, lbl map[string]string, problem func(kind, name, reason string)) {
+	destinations map[string]bool, lbl map[string]string, problem func(kind, name, reason string)) {
 	ns := ProjectNamespace(p)
 	base := pl.environmentClusters(p, chain, granted)
 	res.Owned = map[string]string{}
 	allow := func(cluster, env string) bool {
 		key := cluster + "/" + env
-		if placements[key] {
+		if destinations[key] {
 			return false
 		}
-		placements[key] = true
-		role := roles.PlacementRole(cluster, env)
+		destinations[key] = true
+		role := roles.DestinationRole(cluster, env)
 		pl.bind(ns, role, role, lbl, saSubject(ns))
 		return true
 	}
@@ -70,14 +70,14 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 		if !held {
 			continue
 		}
-		if len(e.AllowedPlacements) > 0 {
-			for _, s := range e.AllowedPlacements {
+		if len(e.AllowedDestinations) > 0 {
+			for _, s := range e.AllowedDestinations {
 				for _, c := range pl.s.Clusters {
 					if !roles.SelectsCluster(s, c) {
 						continue
 					}
 					for _, env := range s.Envs {
-						if msg := PlacementWithinCeiling(chain, c, env); msg != "" {
+						if msg := DestinationWithinCeiling(chain, c, env); msg != "" {
 							problem("Environment", e.Name, msg)
 							continue
 						}
