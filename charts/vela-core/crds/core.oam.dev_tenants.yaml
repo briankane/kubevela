@@ -854,7 +854,8 @@ spec:
         type: object
         x-kubernetes-validations:
         - message: a tenant cannot be its own parent
-          rule: '!has(self.spec.parent) || self.spec.parent != self.metadata.name'
+          rule: '!has(self.spec) || !has(self.spec.parent) || self.spec.parent !=
+            self.metadata.name'
     served: true
     storage: true
     subresources:

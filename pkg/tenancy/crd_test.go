@@ -25,6 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -100,6 +101,10 @@ func TestCRDValidation(t *testing.T) {
 			Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", AssumableBy: []rbacv1.Subject{group}}}, true},
 		{"access role with role and grants", &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Name: "both", Namespace: "default"},
 			Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", Grants: []string{"vela:all"}, AssumableBy: []rbacv1.Subject{group}}}, false},
+	}
+	bare := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v1alpha1", "kind": "Tenant", "metadata": map[string]interface{}{"name": "bare"}}}
+	if err := c.Create(ctx, bare); err != nil {
+		t.Errorf("a Tenant with no spec: %v", err)
 	}
 	for _, ns := range []string{"vela-tenant-payments", "vela-tenant-t"} {
 		if err := c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {
