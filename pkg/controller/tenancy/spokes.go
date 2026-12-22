@@ -62,6 +62,7 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 			withheld = true
 			res := plan.Projects[f.project]
 			res.Destinations = slices.DeleteFunc(res.Destinations, func(p string) bool { return p == c.Name+"/"+f.namespace })
+			withhold(res, c.Name+"/"+f.namespace, f.why)
 			res.Problems = append(res.Problems, v1alpha1.ObjectProblem{Kind: "Environment", Name: f.environment, Reason: f.why})
 			want[c.Name][f.namespace] = slices.DeleteFunc(want[c.Name][f.namespace], func(p string) bool { return p == f.project })
 			if len(want[c.Name][f.namespace]) == 0 {

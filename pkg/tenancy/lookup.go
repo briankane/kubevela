@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -134,6 +135,22 @@ func (m Membership) Info() tenancyctx.Info {
 	}
 	info.Project.Name = m.Project.Name
 	info.Project.Attributes = m.Project.Spec.Attributes
+	info.Project.Environments = map[string]tenancyctx.Environment{}
+	for _, e := range m.Project.Status.Environments {
+		if e.Phase != v1alpha1.NamespaceReady {
+			continue
+		}
+		at := tenancyctx.Environment{Namespace: e.Namespace, Clusters: []string{}}
+		for i, d := range e.Destinations {
+			cluster, ns, _ := strings.Cut(d, "/")
+			// An adopted environment runs in the namespace its destinations name, not its hub one.
+			if i == 0 {
+				at.Namespace = ns
+			}
+			at.Clusters = append(at.Clusters, cluster)
+		}
+		info.Project.Environments[e.Name] = at
+	}
 	return info
 }
 

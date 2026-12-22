@@ -78,6 +78,16 @@ func GetPlacementsFromTopologyPolicies(ctx context.Context, cli client.Client, a
 			}
 			clusterLabelSelector := GetClusterLabelSelectorInTopology(topologySpec)
 			switch {
+			case topologySpec.Environment != "" || topologySpec.Targets != nil:
+				named, err := namedPlacements(ctx, cli, appNs, topologySpec, clusterLabelSelector)
+				if err != nil {
+					return nil, errors.Wrapf(err, "topology policy %s", policy.Name)
+				}
+				for _, p := range named {
+					if err := addCluster(p.Cluster, p.Namespace, false); err != nil {
+						return nil, err
+					}
+				}
 			case topologySpec.Clusters != nil:
 				for _, cluster := range topologySpec.Clusters {
 					if err := addCluster(cluster, topologySpec.Namespace, true); err != nil {

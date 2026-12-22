@@ -30,6 +30,14 @@ type Tenant struct {
 type Project struct {
 	Name       string            `json:"name"`
 	Attributes map[string]string `json:"attributes"`
+	// Environments are the project's own, by name.
+	Environments map[string]Environment `json:"environments"`
+}
+
+// Environment is where one of the project's environments is.
+type Environment struct {
+	Namespace string   `json:"namespace"`
+	Clusters  []string `json:"clusters"`
 }
 
 // Destination is context.destination: the cluster and env a blueprint's destination stamp is for.
@@ -71,6 +79,9 @@ func (info Info) Filled() Info {
 	}
 	if info.Project.Attributes == nil {
 		info.Project.Attributes = map[string]string{}
+	}
+	if info.Project.Environments == nil {
+		info.Project.Environments = map[string]Environment{}
 	}
 	return info
 }

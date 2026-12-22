@@ -31,7 +31,7 @@ const (
 	ContextAppRevision = "appRevision"
 	// ContextTenant is the tenant the render is for (KEP-2.36): name, path and attributes.
 	ContextTenant = "tenant"
-	// ContextProject is the project the render is for: name and attributes.
+	// ContextProject is the project the render is for: name, attributes and environments.
 	ContextProject = "project"
 	// ContextDestination is the cluster and env a blueprint's destination stamp is for, empty elsewhere.
 	ContextDestination = "destination"

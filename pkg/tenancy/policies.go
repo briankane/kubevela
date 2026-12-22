@@ -361,7 +361,7 @@ var aboveFields = func() []string {
 	t := reflect.TypeOf(v1alpha1.TenantSpec{})
 	for i := 0; i < t.NumField(); i++ {
 		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-		if name != "" && name != "admins" && name != "members" && name != "parent" && name != "blueprints" && name != "sharingRules" {
+		if name != "" && name != "admins" && name != "members" && name != "parent" && name != "blueprints" && name != "sharingRules" && name != "targets" {
 			out = append(out, name)
 		}
 	}

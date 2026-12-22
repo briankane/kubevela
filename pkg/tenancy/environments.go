@@ -54,6 +54,7 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 	ns := ProjectNamespace(p)
 	base := pl.environmentClusters(p, chain, granted)
 	res.Owned = map[string]string{}
+	res.EnvironmentDestinations = map[string][]string{}
 	allow := func(cluster, env string) bool {
 		key := cluster + "/" + env
 		if destinations[key] {
@@ -72,8 +73,9 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 			continue
 		}
 		if len(e.AllowedDestinations) > 0 {
-			for _, s := range e.AllowedDestinations {
-				for _, c := range pl.s.Clusters {
+			for _, c := range pl.s.Clusters {
+				found := false
+				for _, s := range e.AllowedDestinations {
 					if !roles.SelectsCluster(s, c) {
 						continue
 					}
@@ -83,6 +85,11 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 							continue
 						}
 						allow(c.Name, env)
+						// The first on a cluster is what the environment means there; the others are only allowed.
+						if !found {
+							found = true
+							res.EnvironmentDestinations[e.Name] = append(res.EnvironmentDestinations[e.Name], c.Name+"/"+env)
+						}
 					}
 				}
 			}
@@ -92,7 +99,9 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 		clusters := base
 		if len(e.Clusters) > 0 {
 			clusters = nil
-			for _, want := range pl.namedClusters(e, chain, problem) {
+			for _, want := range pl.namedClusters(e.Clusters, chain, func(reason string) {
+				problem("Environment", e.Name, fmt.Sprintf("environment %s: %s", e.Name, reason))
+			}) {
 				if !hasCluster(base, want.Name) {
 					problem("Environment", e.Name, fmt.Sprintf("environment %s may not use cluster %s: its project or Tenant does not allow it", e.Name, want.Name))
 					continue
@@ -101,6 +110,7 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 			}
 		}
 		for _, c := range clusters {
+			res.EnvironmentDestinations[e.Name] = append(res.EnvironmentDestinations[e.Name], c.Name+"/"+env)
 			if c.Name == multicluster.ClusterLocalName && env == ns {
 				continue
 			}
@@ -112,16 +122,18 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 	}
 }
 
-// namedClusters resolves an environment's clusters, by name or as set:<name>.
-func (pl *planner) namedClusters(e v1alpha1.ProjectEnvironment, chain []*v1alpha1.Tenant, problem func(kind, name, reason string)) []roles.Cluster {
-	var out []roles.Cluster
-	for _, rc := range pl.resolveClusters(e.Clusters, nil, chain, func(_, _, reason string) {
-		problem("Environment", e.Name, fmt.Sprintf("environment %s: %s", e.Name, reason))
-	}) {
+// namedClusters resolves clusters by name or as set:<name>, in the hub's order.
+func (pl *planner) namedClusters(entries []string, chain []*v1alpha1.Tenant, problem func(reason string)) []roles.Cluster {
+	named := map[string]bool{}
+	for _, rc := range pl.resolveClusters(entries, nil, chain, func(_, _, reason string) { problem(reason) }) {
 		for _, c := range rc.members {
-			if !hasCluster(out, c.Name) {
-				out = append(out, c)
-			}
+			named[c.Name] = true
+		}
+	}
+	var out []roles.Cluster
+	for _, c := range pl.s.Clusters {
+		if named[c.Name] {
+			out = append(out, c)
 		}
 	}
 	return out

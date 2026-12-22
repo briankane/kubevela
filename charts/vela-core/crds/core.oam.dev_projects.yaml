@@ -458,6 +458,86 @@ spec:
                   - with
                   type: object
                 type: array
+              targets:
+                description: Targets are the project's reusable choices for topology,
+                  beside those of the Tenants above. They grant nothing.
+                items:
+                  description: Target is a named choice of an environment and some
+                    of its clusters, for topology to use. It grants nothing.
+                  properties:
+                    clusterSelector:
+                      description: |-
+                        A label selector is a label query over a set of resources. The result of matchLabels and
+                        matchExpressions are ANDed. An empty label selector matches all objects. A null
+                        label selector matches no objects.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    clusters:
+                      description: |-
+                        Clusters are cluster names, or set:<name>. With ClusterSelector, either takes a cluster in; with neither, it is
+                        every cluster of the environment.
+                      items:
+                        type: string
+                      type: array
+                    environment:
+                      description: |-
+                        Environment is one of the project's own, or <tenant>/<project>/<name> for another's it is granted. Absent, it is
+                        default. On a Tenant it is that of each project using the target.
+                      type: string
+                    name:
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 128
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               uses:
                 items:
                   type: string
@@ -534,6 +614,12 @@ spec:
                   description: EnvironmentStatus is the namespace one of a project's
                     environments holds.
                   properties:
+                    destinations:
+                      description: Destinations are the <cluster>/<env> pairs it is
+                        now, one per cluster.
+                      items:
+                        type: string
+                      type: array
                     message:
                       type: string
                     name:
@@ -583,6 +669,33 @@ spec:
               phase:
                 description: NamespacePhase is the state of a project's hub namespace.
                 type: string
+              targets:
+                items:
+                  description: TargetStatus is where a target the project may name
+                    points now.
+                  properties:
+                    destinations:
+                      items:
+                        type: string
+                      type: array
+                    environment:
+                      type: string
+                    message:
+                      description: Message says why it cannot be used.
+                      type: string
+                    name:
+                      type: string
+                    tenant:
+                      description: Tenant is the Tenant it is shared by; empty for
+                        the project's own.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
             type: object
         type: object
         x-kubernetes-validations:

@@ -19,6 +19,7 @@ package tenancy
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -215,4 +216,18 @@ func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan
 		}
 	}
 	return refused, nil
+}
+
+// withhold takes a refused destination out of the environments and targets that point there. A target loses every
+// destination, since using part of what it names would be a surprise.
+func withhold(res *tenancy.ProjectResult, destination, why string) {
+	is := func(d string) bool { return d == destination }
+	for name, at := range res.EnvironmentDestinations {
+		res.EnvironmentDestinations[name] = slices.DeleteFunc(slices.Clone(at), is)
+	}
+	for i := range res.Targets {
+		if slices.ContainsFunc(res.Targets[i].Destinations, is) {
+			res.Targets[i].Destinations, res.Targets[i].Message = nil, why
+		}
+	}
 }

@@ -241,6 +241,12 @@ type TenantSpec struct {
 	// ProjectNames are the patterns its Projects' names must match.
 	// +optional
 	ProjectNames []string `json:"projectNames,omitempty"`
+	// Targets are reusable choices for topology that every project below can name.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=128
+	Targets []Target `json:"targets,omitempty"`
 	// AllowedDestinations is the destination ceiling; envs may end in *.
 	// +optional
 	AllowedDestinations []DestinationSelector `json:"allowedDestinations,omitempty"`

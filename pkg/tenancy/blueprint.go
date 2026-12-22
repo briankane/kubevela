@@ -227,7 +227,7 @@ var expr = regexp.MustCompile(`\$\(((?:context|parameter)(?:\.[A-Za-z0-9_-]+)+)\
 func stamp(sc *v1alpha1.BlueprintScope, info tenancyctx.Info, params map[string]any, place *v1beta1.AppPolicy, blueprint string) (Stamp, error) {
 	vars := map[string]any{"parameter": params, "context": map[string]any{
 		"tenant":      map[string]any{"name": info.Tenant.Name, "path": info.Tenant.Path, "attributes": info.Tenant.Attributes},
-		"project":     map[string]any{"name": info.Project.Name, "attributes": info.Project.Attributes},
+		"project":     map[string]any{"name": info.Project.Name, "attributes": info.Project.Attributes, "environments": info.Project.Environments},
 		"destination": map[string]any{"cluster": info.Destination.Cluster, "env": info.Destination.Env},
 	}}
 	raw, err := json.Marshal(struct {

@@ -517,6 +517,10 @@ func placementOf(app *v1beta1.Application) placement {
 				continue
 			}
 		}
+		if spec.Environment != "" || spec.Targets != nil {
+			p.unknown = append(p.unknown, fmt.Sprintf("topology policy %s names an environment or targets, which its project resolves on the hub", pol.Name))
+			continue
+		}
 		// The controller reads clusters first, then clusterLabelSelector, and
 		// a null value is the same as an absent key.
 		modern := spec.Clusters != nil || spec.ClusterLabelSelector != nil

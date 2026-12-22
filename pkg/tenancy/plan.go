@@ -88,8 +88,11 @@ type ProjectResult struct {
 	Destinations []string
 	// Owned are the destinations that are the project's own environments, by environment name, whose namespaces no one
 	// else's may stand in for.
-	Owned    map[string]string
-	Problems []v1alpha1.ObjectProblem
+	Owned map[string]string
+	// EnvironmentDestinations are where each environment is, one <cluster>/<env> a cluster, in the clusters' order.
+	EnvironmentDestinations map[string][]string
+	Targets                 []v1alpha1.TargetStatus
+	Problems                []v1alpha1.ObjectProblem
 }
 
 // TenantResult is a tenant's status as the plan resolves it.
@@ -492,6 +495,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	}
 	pl.environments(p, chain, clusters, res, destinations, lbl, problem)
 	res.Destinations = sortedKeys(destinations)
+	pl.targets(p, chain, res, destinations, problem)
 
 	// Operations go to each role's people: its standing members, and its ServiceAccount when members assume it.
 	operating := map[v1alpha1.ProjectRole][]rbacv1.Subject{}

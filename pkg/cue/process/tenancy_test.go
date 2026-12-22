@@ -43,13 +43,14 @@ func contextJSON(t *testing.T, ctx context.Context, path string) string {
 
 func TestTenantAndProjectInContext(t *testing.T) {
 	ctx := tenancyctx.With(context.Background(), tenancyctx.Info{
-		Tenant:  tenancyctx.Tenant{Name: "payments", Path: []string{"acme", "payments"}, Attributes: map[string]string{"costCentre": "4410"}},
-		Project: tenancyctx.Project{Name: "payments-api", Attributes: map[string]string{"logIndex": "payments-api"}},
+		Tenant: tenancyctx.Tenant{Name: "payments", Path: []string{"acme", "payments"}, Attributes: map[string]string{"costCentre": "4410"}},
+		Project: tenancyctx.Project{Name: "payments-api", Attributes: map[string]string{"logIndex": "payments-api"},
+			Environments: map[string]tenancyctx.Environment{"prod": {Namespace: "payments-api-prod", Clusters: []string{"eu"}}}},
 	})
 	if got := contextJSON(t, ctx, ContextTenant); got != `{"attributes":{"costCentre":"4410"},"name":"payments","path":["acme","payments"]}` {
 		t.Errorf("context.tenant %s", got)
 	}
-	if got := contextJSON(t, ctx, ContextProject); got != `{"attributes":{"logIndex":"payments-api"},"name":"payments-api"}` {
+	if got := contextJSON(t, ctx, ContextProject); got != `{"attributes":{"logIndex":"payments-api"},"environments":{"prod":{"namespace":"payments-api-prod","clusters":["eu"]}},"name":"payments-api"}` {
 		t.Errorf("context.project %s", got)
 	}
 }
@@ -58,7 +59,7 @@ func TestTenantAndProjectAlwaysSet(t *testing.T) {
 	if got := contextJSON(t, context.Background(), ContextTenant); got != `{"attributes":{},"name":"","path":[]}` {
 		t.Errorf("context.tenant outside a project %s", got)
 	}
-	if got := contextJSON(t, context.Background(), ContextProject); got != `{"attributes":{},"name":""}` {
+	if got := contextJSON(t, context.Background(), ContextProject); got != `{"attributes":{},"environments":{},"name":""}` {
 		t.Errorf("context.project outside a project %s", got)
 	}
 }

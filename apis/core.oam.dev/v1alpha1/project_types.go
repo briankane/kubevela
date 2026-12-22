@@ -64,6 +64,12 @@ type ProjectSpec struct {
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=64
 	Environments []ProjectEnvironment `json:"environments,omitempty"`
+	// Targets are the project's reusable choices for topology, beside those of the Tenants above. They grant nothing.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=128
+	Targets []Target `json:"targets,omitempty"`
 	// Attributes become context.project.attributes.
 	// +optional
 	// +kubebuilder:validation:MaxProperties=32
@@ -144,8 +150,43 @@ type ObjectRef struct {
 type EnvironmentStatus struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
+	// Destinations are the <cluster>/<env> pairs it is now, one per cluster.
+	// +optional
+	Destinations []string `json:"destinations,omitempty"`
 	// Phase is Ready, or Conflict when another project or Tenant holds the namespace.
 	Phase NamespacePhase `json:"phase"`
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// Target is a named choice of an environment and some of its clusters, for topology to use. It grants nothing.
+type Target struct {
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+	// Environment is one of the project's own, or <tenant>/<project>/<name> for another's it is granted. Absent, it is
+	// default. On a Tenant it is that of each project using the target.
+	// +optional
+	Environment string `json:"environment,omitempty"`
+	// Clusters are cluster names, or set:<name>. With ClusterSelector, either takes a cluster in; with neither, it is
+	// every cluster of the environment.
+	// +optional
+	Clusters []string `json:"clusters,omitempty"`
+	// +optional
+	ClusterSelector *metav1.LabelSelector `json:"clusterSelector,omitempty"`
+}
+
+// TargetStatus is where a target the project may name points now.
+type TargetStatus struct {
+	Name string `json:"name"`
+	// Tenant is the Tenant it is shared by; empty for the project's own.
+	// +optional
+	Tenant string `json:"tenant,omitempty"`
+	// +optional
+	Environment string `json:"environment,omitempty"`
+	// +optional
+	Destinations []string `json:"destinations,omitempty"`
+	// Message says why it cannot be used.
 	// +optional
 	Message string `json:"message,omitempty"`
 }
@@ -161,6 +202,10 @@ type ProjectStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	Environments []EnvironmentStatus `json:"environments,omitempty"`
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Targets []TargetStatus `json:"targets,omitempty"`
 	// Destinations are <cluster>/<env> pairs the grants allow now, selectors resolved.
 	// +optional
 	Destinations []string `json:"destinations,omitempty"`

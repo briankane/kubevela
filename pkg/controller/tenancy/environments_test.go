@@ -141,7 +141,8 @@ func TestEnvironmentNamespaces(t *testing.T) {
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-web-old"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere"}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-shop", Name: "web"}, Spec: v1alpha1.ProjectSpec{Environments: []v1alpha1.ProjectEnvironment{
-			{Name: "prod"}, {Name: "old"}, {Name: "moved-in", Namespace: "elsewhere"}}}})
+			{Name: "prod"}, {Name: "old"}, {Name: "moved-in", Namespace: "elsewhere"}},
+			Targets: []v1alpha1.Target{{Name: "live", Environment: "prod"}}}})
 	e.reconcile()
 
 	hub := e.as("hub", "system:masters")
@@ -171,6 +172,13 @@ func TestEnvironmentNamespaces(t *testing.T) {
 	p := e.project("shop/web")
 	if got := strings.Join(p.Status.Destinations, ","); got != "local/elsewhere,local/shop-web-prod" {
 		t.Errorf("destinations %s", got)
+	}
+	if info := (tenancy.Membership{Project: p, Chain: []*v1alpha1.Tenant{{ObjectMeta: metav1.ObjectMeta{Name: "shop"}}}}).Info().Project.Environments; info["prod"].Namespace != "shop-web-prod" ||
+		strings.Join(info["prod"].Clusters, ",") != "local" || info["old"].Namespace != "" {
+		t.Errorf("what a render is told of its environments: %+v", info)
+	}
+	if len(p.Status.Targets) != 1 || strings.Join(p.Status.Targets[0].Destinations, ",") != "local/shop-web-prod" {
+		t.Errorf("targets %+v", p.Status.Targets)
 	}
 	for _, s := range p.Status.Environments {
 		if s.Name == "old" && (s.Phase != v1alpha1.NamespaceConflict || !strings.Contains(s.Message, "a hub admin adopts it")) {

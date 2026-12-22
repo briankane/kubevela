@@ -931,6 +931,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 			next.Namespace = name
 		}
 		next.Environments = environments[tenancy.ProjectRef(p)]
+		next.Targets = nil
 		res := plan.Projects[name]
 		cond := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Bound", ObservedGeneration: p.Generation}
 		outside := metav1.Condition{Type: "OutsideCeiling", Status: metav1.ConditionFalse, Reason: "WithinCeiling", ObservedGeneration: p.Generation}
@@ -940,6 +941,10 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 			next.Destinations = nil
 		case res != nil:
 			next.Destinations = res.Destinations
+			next.Targets = res.Targets
+			for i := range next.Environments {
+				next.Environments[i].Destinations = res.EnvironmentDestinations[next.Environments[i].Name]
+			}
 			if len(res.Problems) > 0 {
 				outside.Status, outside.Reason, outside.Message = metav1.ConditionTrue, "Withheld", problems(res.Problems)
 			}
