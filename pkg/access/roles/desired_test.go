@@ -230,3 +230,26 @@ func TestADestinationTakesClustersByNameAndByLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestAFunctionHasARoleOnceSomeoneNamesIt(t *testing.T) {
+	in := paymentsInputs(FreshInstall())
+	in.Packages = []Package{{Path: "vela/kube", Functions: []Function{{Name: "#Apply", Effect: "write"}, {Name: "#Delete", Effect: "write"}, {Name: "#Get", Effect: "read"}}}}
+	apply, del, get := FunctionRole("vela/kube", "#Apply"), FunctionRole("vela/kube", "#Delete"), FunctionRole("vela/kube", "#Get")
+	has := func(name string) bool { _, ok := index(Desired(in))[name]; return ok }
+	if has(apply) || has(del) || has(get) {
+		t.Fatal("none until it is named: a hub has hundreds")
+	}
+	in.Tenants[0].Spec.Ceiling = []string{apply, FunctionRole("vela/kube", "#Gone")}
+	in.Tenants[1].Spec.SelectorGrants = []v1alpha1.SelectorGrant{{Grants: []string{get}}}
+	in.Projects[0].Spec.Grants = []string{del}
+	if !has(apply) || !has(del) || !has(get) {
+		t.Error("a ceiling, a selector grant and a project's grant each name one")
+	}
+	if has(FunctionRole("vela/kube", "#Gone")) {
+		t.Error("a function the package does not have gets no role")
+	}
+	r := index(Desired(in))[apply]
+	if len(r.Rules) != 1 || len(r.Rules[0].ResourceNames) != 1 || r.Rules[0].ResourceNames[0] != "vela/kube.#Apply" || r.Annotations[AnnotationName] != "vela/kube.#Apply" {
+		t.Errorf("%+v", r)
+	}
+}

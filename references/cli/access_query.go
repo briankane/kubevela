@@ -552,7 +552,7 @@ func newAccessRolesCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 				switch {
 				case module != "" && cr.Labels[roles.LabelModule] != module && cr.Labels[roles.LabelOperationModule] != module && !strings.Contains(n, ":module:"+module):
 					continue
-				case pkg != "" && n != "vela:packages:"+strings.ReplaceAll(pkg, "/", "."):
+				case pkg != "" && !strings.HasPrefix(n, "vela:packages:"+roles.PackageRoleSegment(pkg)+":"):
 					continue
 				case set != "" && !strings.Contains(n, "set:"+set):
 					continue
@@ -566,9 +566,24 @@ func newAccessRolesCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 					holds = "level: " + strings.Join(sel, " | ")
 				}
 				rows = append(rows, []string{n, holds})
+				// A function's own role is written once something names it, so it is listed from the package's.
+				if pkg != "" && n == "vela:packages:"+roles.PackageRoleSegment(pkg)+":all" {
+					for _, r := range cr.Rules {
+						for _, fn := range r.ResourceNames {
+							if name, ok := strings.CutPrefix(fn, pkg+"."); ok {
+								rows = append(rows, []string{roles.FunctionRole(pkg, name), "use " + fn})
+							}
+						}
+					}
+				}
 			}
 			sort.Slice(rows, func(i, j int) bool { return rows[i][0] < rows[j][0] })
+			last := ""
 			for _, r := range rows {
+				if r[0] == last {
+					continue
+				}
+				last = r[0]
 				streams.Infof("%-60s %s\n", r[0], r[1])
 			}
 			return nil

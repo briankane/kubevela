@@ -26,14 +26,17 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
+	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
 func TestParseThing(t *testing.T) {
@@ -123,4 +126,25 @@ func TestOnlyAnotherPersonAnswersAWaitingSession(t *testing.T) {
 	require.NoError(t, answerable("ann", s))
 	s.Status.Phase = accessv1alpha1.SessionOpen
 	require.ErrorContains(t, answerable("ann", s), "is Open, not waiting for approval")
+}
+
+type fixedClient struct{ c client.Client }
+
+func (f fixedClient) Client() client.Client { return f.c }
+
+func TestRolesOfAPackageNameItsFunctions(t *testing.T) {
+	var objs []client.Object
+	for _, r := range roles.Desired(roles.Inputs{Config: roles.Parity(), Packages: []roles.Package{
+		{Path: "vela/kube", Functions: []roles.Function{{Name: "#Apply", Effect: "write"}, {Name: "#Get", Effect: "read"}}},
+		{Path: "vela/kubernetes", Functions: []roles.Function{{Name: "#Other", Effect: "read"}}}}}).Roles {
+		objs = append(objs, r.DeepCopy())
+	}
+	streams, out := util.NewTestIOStreams()
+	cmd := newAccessRolesCommand(fixedClient{fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objs...).Build()}, streams)
+	cmd.SetArgs([]string{"--package", "vela/kube"})
+	require.NoError(t, cmd.Execute())
+	for _, want := range []string{"kube-5a8b8be1:all", "kube-5a8b8be1:write", "kube-5a8b8be1:functions:Apply", "use vela/kube.#Apply"} {
+		require.Contains(t, out.String(), want)
+	}
+	require.NotContains(t, out.String(), "#Other")
 }
