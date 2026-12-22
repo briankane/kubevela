@@ -28,6 +28,7 @@ import (
 	"github.com/pkg/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
@@ -139,7 +140,7 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 		Compiler:       providers.DefaultCompiler.Get(),
 		ProcessCtx:     pCtx,
 		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(appRev, h.Client.RESTMapper()),
-		StepConvertor:  workflowStepConvertors(app),
+		StepConvertor:  workflowStepConvertors(app, tenancyctx.From(scoped).Project),
 	})
 	if err != nil {
 		return nil, nil, err
@@ -226,10 +227,10 @@ func generateWorkflowInstance(af *appfile.Appfile, app *v1beta1.Application, ste
 // it names. A step written as builtin-apply-component, the type apply-component becomes once
 // converted, is built the same way, so the component a step applies is always one the
 // Application declares, never one written into the step.
-func workflowStepConvertors(app *v1beta1.Application) map[string]func(step wfTypesv1alpha1.WorkflowStep) (wfTypesv1alpha1.WorkflowStep, error) {
+func workflowStepConvertors(app *v1beta1.Application, environments tenancyctx.Project) map[string]func(step wfTypesv1alpha1.WorkflowStep) (wfTypesv1alpha1.WorkflowStep, error) {
 	convert := func(lstep wfTypesv1alpha1.WorkflowStep) (wfTypesv1alpha1.WorkflowStep, error) {
 		copierStep := lstep.DeepCopy()
-		if err := convertStepProperties(copierStep, app); err != nil {
+		if err := convertStepProperties(copierStep, app, environments); err != nil {
 			return lstep, errors.WithMessagef(err, "convert [%s]", lstep.Type)
 		}
 		copierStep.Type = wfTypes.WorkflowStepTypeBuiltinApplyComponent
@@ -241,11 +242,13 @@ func workflowStepConvertors(app *v1beta1.Application) map[string]func(step wfTyp
 	}
 }
 
-func convertStepProperties(step *wfTypesv1alpha1.WorkflowStep, app *v1beta1.Application) error {
+func convertStepProperties(step *wfTypesv1alpha1.WorkflowStep, app *v1beta1.Application, environments tenancyctx.Project) error {
 	o := struct {
 		Component string `json:"component"`
 		Cluster   string `json:"cluster"`
 		Namespace string `json:"namespace"`
+		// Environment stands for a namespace and its cluster.
+		Environment string `json:"environment"`
 	}{}
 	js, err := common.RawExtensionPointer{RawExtension: step.Properties}.MarshalJSON()
 	if err != nil {
@@ -254,6 +257,15 @@ func convertStepProperties(step *wfTypesv1alpha1.WorkflowStep, app *v1beta1.Appl
 	// A step with no properties names no component.
 	if len(js) > 0 {
 		if err := json.Unmarshal(js, &o); err != nil {
+			return err
+		}
+	}
+
+	if o.Environment != "" {
+		if o.Namespace != "" {
+			return errors.Errorf("name an environment or a namespace, not both")
+		}
+		if o.Cluster, o.Namespace, err = environments.Place(o.Environment, o.Cluster); err != nil {
 			return err
 		}
 	}
@@ -722,5 +734,37 @@ func (h *AppHandler) withRenderScope(ctx context.Context, af *appfile.Appfile) c
 		klog.V(4).InfoS("no topology placements recorded for the render scope", "app", klog.KObj(h.app), "err", err)
 		return ctx
 	}
-	return renderscope.WithPlacements(ctx, pkgpolicy.PlacementNamespaces(placements, h.app.Namespace))
+	return withStepEnvironments(renderscope.WithPlacements(ctx, pkgpolicy.PlacementNamespaces(placements, h.app.Namespace)), af)
+}
+
+// withStepEnvironments adds the project's environments its steps name, which are the Application's own as the ones its
+// topology names are.
+func withStepEnvironments(ctx context.Context, af *appfile.Appfile) context.Context {
+	project := tenancyctx.From(ctx).Project
+	if af == nil || len(project.Environments) == 0 {
+		return ctx
+	}
+	at := map[string][]string{}
+	add := func(properties *runtime.RawExtension) {
+		var o struct {
+			Environment string `json:"environment"`
+		}
+		if properties == nil || json.Unmarshal(properties.Raw, &o) != nil {
+			return
+		}
+		env, ok := project.Environments[o.Environment]
+		if !ok {
+			return
+		}
+		for _, c := range env.Clusters {
+			at[c] = append(at[c], env.Namespace)
+		}
+	}
+	for _, s := range af.WorkflowSteps {
+		add(s.Properties)
+		for _, sub := range s.SubSteps {
+			add(sub.Properties)
+		}
+	}
+	return renderscope.WithEnvironments(ctx, at)
 }

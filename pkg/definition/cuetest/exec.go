@@ -118,7 +118,7 @@ func runStep(cl *TestCluster, ns string, s Subject, in Input, objs []map[string]
 	}
 	app := application(c)
 	app.Namespace = ns
-	goCtx := cl.runtimeContext(context.Background())
+	goCtx := c.withTenancy(cl.runtimeContext(context.Background()))
 	if c.Custom != nil {
 		goCtx = context.WithValue(goCtx, oam.PolicyAdditionalContextKey, c.Custom)
 	}

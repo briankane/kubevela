@@ -17,7 +17,11 @@ limitations under the License.
 // Package tenancyctx carries the tenant and project a render is for, as context.tenant and context.project.
 package tenancyctx
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"slices"
+)
 
 // Tenant is context.tenant.
 type Tenant struct {
@@ -38,6 +42,23 @@ type Project struct {
 type Environment struct {
 	Namespace string   `json:"namespace"`
 	Clusters  []string `json:"clusters"`
+}
+
+// Place is the cluster and namespace an environment means to something done in one place: cluster, where one is named,
+// or the environment's only one.
+func (p Project) Place(environment, cluster string) (string, string, error) {
+	e, ok := p.Environments[environment]
+	switch {
+	case !ok:
+		return "", "", fmt.Errorf("the project has no environment %s", environment)
+	case cluster == "" && len(e.Clusters) == 1:
+		return e.Clusters[0], e.Namespace, nil
+	case cluster == "":
+		return "", "", fmt.Errorf("environment %s is on several clusters: set cluster", environment)
+	case !slices.Contains(e.Clusters, cluster):
+		return "", "", fmt.Errorf("environment %s is not on cluster %s", environment, cluster)
+	}
+	return cluster, e.Namespace, nil
 }
 
 // Destination is context.destination: the cluster and env a blueprint's destination stamp is for.

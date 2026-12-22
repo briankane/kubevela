@@ -26,6 +26,9 @@ template: {
 			if parameter.namespace != _|_ {
 				namespace: parameter.namespace
 			}
+			if parameter.environment != _|_ {
+				namespace: _environment.namespace
+			}
 		}
 		if parameter.kind == "ConfigMap" {
 			data: parameter.data
@@ -35,6 +38,12 @@ template: {
 		}
 	}
 
+	_environment: [
+		if parameter.environment == _|_ {namespace: "", clusters: []},
+		if context.project.environments[parameter.environment] != _|_ {context.project.environments[parameter.environment]},
+		error("the project has no environment \(parameter.environment)"),
+	][0]
+
 	getPlacements: op.#GetPlacementsFromTopologyPolicies & {
 		policies: *[] | [...string]
 		if parameter.topology != _|_ {
@@ -42,12 +51,18 @@ template: {
 		}
 	}
 
+	// Every cluster of the environment, or those of the topology.
+	_clusters: [
+		if parameter.environment != _|_ {_environment.clusters},
+		[for p in getPlacements.placements {p.cluster}],
+	][0]
+
 	apply: {
-		for p in getPlacements.placements {
-			(p.cluster): kube.#Apply & {
+		for c in _clusters {
+			(c): kube.#Apply & {
 				$params: {
 					value:   object
-					cluster: p.cluster
+					cluster: c
 				}
 			}
 		}
@@ -56,6 +71,8 @@ template: {
 	parameter: {
 		// +usage=Specify the name of the export destination
 		name?: string
+		// +usage=The project's environment to export to, on all its clusters, in place of a namespace and topology
+		environment?: string
 		// +usage=Specify the namespace of the export destination
 		namespace?: string
 		// +usage=Specify the kind of the export destination

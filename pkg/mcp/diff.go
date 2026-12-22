@@ -573,11 +573,16 @@ func placementOf(app *v1beta1.Application) placement {
 		case "apply-component", "builtin-apply-component":
 			// These steps place one component like a topology does.
 			var props struct {
-				Cluster   string `json:"cluster"`
-				Namespace string `json:"namespace"`
+				Cluster     string `json:"cluster"`
+				Namespace   string `json:"namespace"`
+				Environment string `json:"environment"`
 			}
 			if err := json.Unmarshal(s.Properties.Raw, &props); err != nil {
 				p.unknown = append(p.unknown, fmt.Sprintf("workflow step %s has properties that do not parse", s.Name))
+				continue
+			}
+			if props.Environment != "" {
+				p.unknown = append(p.unknown, fmt.Sprintf("workflow step %s names an environment, which its project resolves on the hub", s.Name))
 				continue
 			}
 			if props.Cluster != "" && props.Cluster != "local" {

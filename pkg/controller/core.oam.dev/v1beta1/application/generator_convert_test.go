@@ -28,13 +28,14 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 )
 
 func TestBuiltinApplyComponentIsBuiltFromTheApplication(t *testing.T) {
 	app := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{
 		Name: "web", Type: "webservice", Properties: &runtime.RawExtension{Raw: []byte(`{"image":"nginx"}`)},
 	}}}}
-	convertors := workflowStepConvertors(app)
+	convertors := workflowStepConvertors(app, tenancyctx.Project{})
 
 	for _, typ := range []string{wfTypes.WorkflowStepTypeApplyComponent, wfTypes.WorkflowStepTypeBuiltinApplyComponent} {
 		t.Run(typ, func(t *testing.T) {

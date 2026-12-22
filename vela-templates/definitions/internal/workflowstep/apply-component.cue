@@ -12,6 +12,8 @@ template: {
 	parameter: {
 		// +usage=Specify the component name to apply
 		component: string
+		// +usage=The project's environment to use, in place of a namespace
+		environment?: string
 		// +usage=Specify the cluster
 		cluster: *"" | string
 		// +usage=Specify the namespace

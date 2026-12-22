@@ -25,15 +25,19 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -110,7 +114,7 @@ func (h *AppHandler) blueprintWaiting(ctx context.Context, cluster, namespace st
 		h.blueprintGates.note(&h.blueprintGates.degraded, key, fmt.Sprintf("%s: blueprint %s has degraded; its stamp is reconciling it", key, strings.Join(degraded, ", ")))
 	}
 	if len(waiting) == 0 {
-		if err := tenancy.MakeDestination(ctx, h.Client, m, cluster, namespace); err != nil {
+		if err := h.makeDestination(ctx, m, cluster, namespace); err != nil {
 			klog.ErrorS(err, "making the namespace a project first deploys to", "app", klog.KObj(h.app), "cluster", cluster, "namespace", namespace)
 			return fmt.Sprintf("%s is not ready to deploy to: %v", key, err)
 		}
@@ -119,6 +123,51 @@ func (h *AppHandler) blueprintWaiting(ctx context.Context, cluster, namespace st
 	msg := fmt.Sprintf("waiting for blueprint %s to set up %s first", strings.Join(waiting, ", "), key)
 	h.blueprintGates.note(&h.blueprintGates.waiting, key, msg)
 	return msg
+}
+
+// makeDestination makes, once a reconcile, the namespace a project deploys to where there is none yet.
+func (h *AppHandler) makeDestination(ctx context.Context, m tenancy.Membership, cluster, namespace string) error {
+	key := cluster + "/" + namespace
+	if _, done := h.madeDestinations.Load(key); done {
+		return nil
+	}
+	if err := tenancy.MakeDestination(ctx, h.Client, m, cluster, namespace); err != nil {
+		return err
+	}
+	h.madeDestinations.Store(key, true)
+	return nil
+}
+
+// makeDestinations does so for everything a dispatch writes, since a workflow step may write to an environment before
+// any component does.
+func (h *AppHandler) makeDestinations(ctx context.Context, manifests []*unstructured.Unstructured) error {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		return nil
+	}
+	var m *tenancy.Membership
+	for _, mf := range manifests {
+		if mf == nil || mf.GetNamespace() == "" || mf.GetNamespace() == h.app.Namespace && pkgmulticluster.IsLocal(oam.GetCluster(mf)) {
+			continue
+		}
+		if m == nil {
+			found, err := tenancy.LookupOnHub(ctx, h.Client, h.app.Namespace)
+			if err != nil {
+				return err
+			}
+			m = &found
+		}
+		if !m.IsProject() {
+			return nil
+		}
+		cluster := oam.GetCluster(mf)
+		if cluster == "" {
+			cluster = multicluster.ClusterLocalName
+		}
+		if err := h.makeDestination(ctx, *m, cluster, mf.GetNamespace()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // reportBlueprintGates sets blueprintsCondition once the workflow's steps have returned: waiting first, then

@@ -93,6 +93,8 @@ type AppHandler struct {
 	// blueprintGates are the placements waiting for, or beside a degraded, blueprint stamp (blueprintWaiting),
 	// reported as blueprintsCondition.
 	blueprintGates blueprintGates
+	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).
+	madeDestinations sync.Map
 	// lastReportedSources is what the Application arrived with, captured before
 	// this reconcile reports anything over it.
 	lastReportedSources []common.ApplicationSourceStatus
@@ -176,6 +178,9 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 // Dispatch apply manifests into k8s.
 func (h *AppHandler) Dispatch(ctx context.Context, _ client.Client, cluster string, owner string, manifests ...*unstructured.Unstructured) error {
 	manifests = multicluster.ResourcesWithClusterName(cluster, manifests...)
+	if err := h.makeDestinations(ctx, manifests); err != nil {
+		return err
+	}
 	if err := h.keepDestinationRefusal(ctx, cluster, h.resourceKeeper.Dispatch(ctx, manifests, nil)); err != nil {
 		return h.keepRecordRefusal(err)
 	}
