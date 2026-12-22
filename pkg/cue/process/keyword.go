@@ -116,10 +116,12 @@ const (
 	ContextOperationParams = "operationParams"
 	// ContextOperationScope is the attach.scope of the OperationTemplate the
 	// currently executing Operation invoked (e.g. "Component").
-	ContextOperationScope = "scope"
+	ContextOperationScope = "operationScope"
 	// ContextStartTime is the start time of the currently executing
 	// Operation, RFC3339-formatted.
 	ContextStartTime = "startTime"
+	// ContextComponentParams is the properties of an Operation's target component.
+	ContextComponentParams = "componentParams"
 	// ContextStatus is the health status of an Operation's target,
 	// evaluated the same way a healthPolicy evaluates a component's status.
 	ContextStatus = "status"

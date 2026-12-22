@@ -152,6 +152,28 @@ spec:
                 required:
                 - cue
                 type: object
+              runAs:
+                description: RunAs is the identity the steps run as.
+                properties:
+                  mode:
+                    default: Platform
+                    description: Mode is whose permissions the steps run with. Invoker
+                      needs the AuthenticateOperation feature gate.
+                    enum:
+                    - Platform
+                    - Invoker
+                    type: string
+                  serviceAccountName:
+                    description: |-
+                      ServiceAccountName is the account in the template's own namespace the steps run as. Whoever writes the
+                      template must hold the use verb on it. Unset runs them as the template's project, or else as the account
+                      --default-operation-service-account names in the template's namespace.
+                    minLength: 1
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: serviceAccountName does not go with mode Invoker
+                  rule: self.mode != 'Invoker' || !has(self.serviceAccountName)
               workflow:
                 description: Workflow is the set of steps run when this template is
                   invoked.

@@ -92,6 +92,34 @@ type OperationTemplateParameters struct {
 	CUE string `json:"cue"`
 }
 
+// OperationRunAsMode is whose permissions an operation's steps run with.
+// +kubebuilder:validation:Enum=Platform;Invoker
+type OperationRunAsMode string
+
+const (
+	// OperationRunAsPlatform runs steps as a ServiceAccount, so whoever invokes the template needs no access to what it
+	// changes.
+	OperationRunAsPlatform OperationRunAsMode = "Platform"
+	// OperationRunAsInvoker runs steps as whoever created the Operation.
+	OperationRunAsInvoker OperationRunAsMode = "Invoker"
+)
+
+// OperationRunAs is the identity an operation's steps run as.
+// +kubebuilder:validation:XValidation:rule="self.mode != 'Invoker' || !has(self.serviceAccountName)",message="serviceAccountName does not go with mode Invoker"
+type OperationRunAs struct {
+	// Mode is whose permissions the steps run with. Invoker needs the AuthenticateOperation feature gate.
+	// +optional
+	// +kubebuilder:default=Platform
+	Mode OperationRunAsMode `json:"mode,omitempty"`
+
+	// ServiceAccountName is the account in the template's own namespace the steps run as. Whoever writes the
+	// template must hold the use verb on it. Unset runs them as the template's project, or else as the account
+	// --default-operation-service-account names in the template's namespace.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	ServiceAccountName string `json:"serviceAccountName,omitempty"`
+}
+
 // OperationTemplateSpec is the spec of OperationTemplate.
 type OperationTemplateSpec struct {
 	// Description is a human-readable summary shown by `vela operation list`.
@@ -104,6 +132,10 @@ type OperationTemplateSpec struct {
 	// Parameters declares the parameters accepted by this template.
 	// +optional
 	Parameters *OperationTemplateParameters `json:"parameters,omitempty"`
+
+	// RunAs is the identity the steps run as.
+	// +optional
+	RunAs *OperationRunAs `json:"runAs,omitempty"`
 
 	// Workflow is the set of steps run when this template is invoked.
 	Workflow OperationWorkflow `json:"workflow"`

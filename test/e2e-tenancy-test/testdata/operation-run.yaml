@@ -1,0 +1,34 @@
+# One step of the hub's, run by a template in the project it is granted to and by one on the hub. Neither names an account.
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-note, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec:
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+        apply: kube.#Apply & {$params: value: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: {name: "noted-\(context.name)", namespace: context.namespace}
+          data: scope: context.operationScope
+        }}
+        parameter: {}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-note, namespace: e2e-pay-web}
+spec:
+  attach: {scope: None}
+  workflow:
+    steps:
+      - {name: note, type: e2e-note}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-hub-note, namespace: vela-system}
+spec:
+  attach: {scope: None}
+  workflow:
+    steps:
+      - {name: note, type: e2e-note}

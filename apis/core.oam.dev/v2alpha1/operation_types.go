@@ -300,6 +300,28 @@ type OperationTemplateSnapshot struct {
 	// +optional
 	Generation int64                 `json:"generation,omitempty"`
 	Spec       OperationTemplateSpec `json:"spec"`
+
+	// StepDefinitions are the revisions the steps' types stood for when the Operation started.
+	// +optional
+	StepDefinitions []OperationStepDefinition `json:"stepDefinitions,omitempty"`
+}
+
+// OperationStepDefinition is the DefinitionRevision a step type stands for throughout an Operation.
+type OperationStepDefinition struct {
+	// Type as the template's steps write it.
+	Type string `json:"type"`
+	// Namespace of the DefinitionRevision.
+	Namespace string `json:"namespace"`
+	// Revision is the DefinitionRevision's name.
+	Revision string `json:"revision"`
+}
+
+// OperationResolved is what an Operation settled when it started.
+type OperationResolved struct {
+	// Parameters are spec.parameters with the template's defaults, as context.operationParams gives them.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +optional
+	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 }
 
 // OperationStatus is the status of Operation.
@@ -324,6 +346,10 @@ type OperationStatus struct {
 	// Template is the template as it was when the Operation started. Every reconcile and restart runs from it.
 	// +optional
 	Template *OperationTemplateSnapshot `json:"template,omitempty"`
+
+	// Resolved is what was settled when the Operation started. A restart does not settle it again.
+	// +optional
+	Resolved *OperationResolved `json:"resolved,omitempty"`
 
 	// Workflows holds one entry per cluster the Operation's workflow ran
 	// against. Only a single cluster is resolved so far.

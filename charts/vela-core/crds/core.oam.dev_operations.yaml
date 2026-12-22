@@ -183,6 +183,16 @@ spec:
               phase:
                 description: Phase is the terminal/non-terminal phase of this Operation.
                 type: string
+              resolved:
+                description: Resolved is what was settled when the Operation started.
+                  A restart does not settle it again.
+                properties:
+                  parameters:
+                    description: Parameters are spec.parameters with the template's
+                      defaults, as context.operationParams gives them.
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+                type: object
               startTime:
                 description: StartTime is when the Operation began running.
                 format: date-time
@@ -307,6 +317,28 @@ spec:
                         required:
                         - cue
                         type: object
+                      runAs:
+                        description: RunAs is the identity the steps run as.
+                        properties:
+                          mode:
+                            default: Platform
+                            description: Mode is whose permissions the steps run with.
+                              Invoker needs the AuthenticateOperation feature gate.
+                            enum:
+                            - Platform
+                            - Invoker
+                            type: string
+                          serviceAccountName:
+                            description: |-
+                              ServiceAccountName is the account in the template's own namespace the steps run as. Whoever writes the
+                              template must hold the use verb on it. Unset runs them as the template's project, or else as the account
+                              --default-operation-service-account names in the template's namespace.
+                            minLength: 1
+                            type: string
+                        type: object
+                        x-kubernetes-validations:
+                        - message: serviceAccountName does not go with mode Invoker
+                          rule: self.mode != 'Invoker' || !has(self.serviceAccountName)
                       workflow:
                         description: Workflow is the set of steps run when this template
                           is invoked.
@@ -534,6 +566,28 @@ spec:
                     - attach
                     - workflow
                     type: object
+                  stepDefinitions:
+                    description: StepDefinitions are the revisions the steps' types
+                      stood for when the Operation started.
+                    items:
+                      description: OperationStepDefinition is the DefinitionRevision
+                        a step type stands for throughout an Operation.
+                      properties:
+                        namespace:
+                          description: Namespace of the DefinitionRevision.
+                          type: string
+                        revision:
+                          description: Revision is the DefinitionRevision's name.
+                          type: string
+                        type:
+                          description: Type as the template's steps write it.
+                          type: string
+                      required:
+                      - namespace
+                      - revision
+                      - type
+                      type: object
+                    type: array
                 required:
                 - name
                 - namespace

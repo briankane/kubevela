@@ -9,6 +9,8 @@ spec:
     scope: Component
     # restart-webservice assumes context.output is a Deployment.
     allowedComponentTypes: [webservice]
+  runAs:
+    serviceAccountName: restart-webservice
   parameters:
     cue: |
       parameter: {

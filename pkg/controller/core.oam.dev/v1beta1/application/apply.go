@@ -94,6 +94,8 @@ type AppHandler struct {
 	blueprintGates blueprintGates
 	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).
 	madeDestinations sync.Map
+	// statusDetails are each component's status details as CUE typed them (StatusDetails).
+	statusDetails sync.Map
 	// lastReportedSources is what the Application arrived with, captured before
 	// this reconcile reports anything over it.
 	lastReportedSources []common.ApplicationSourceStatus
@@ -397,6 +399,9 @@ func (h *AppHandler) collectWorkloadHealthStatus(ctx context.Context, comp *appf
 			}
 			if statusResult.Details != nil {
 				status.Details = statusResult.Details
+			}
+			if evaluated, ok := templateContext["status"].(map[string]interface{}); ok {
+				h.statusDetails.Store(comp.Name, evaluated["details"])
 			}
 		} else {
 			status.Healthy = false

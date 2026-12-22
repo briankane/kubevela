@@ -25,6 +25,7 @@ import (
 
 	admissionv1 "k8s.io/api/admission/v1"
 	authnv1 "k8s.io/api/authentication/v1"
+	authzv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -38,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
@@ -59,8 +61,8 @@ const (
 
 // TemplateValidator admits an OperationTemplate only if its parameters and selector can be read, each step runs in
 // operations, and its author may use each step: the invoker is asked about the template alone. In a project's
-// namespace it is the project that must be allowed the steps, as for an Application. A project under a ceiling is not
-// told of a step it may not use, so there a step with no definition is refused too, in the same words.
+// namespace it is the project that must be allowed the steps, as for an Application. A step with no definition is
+// refused: nobody would have been asked about it by the time it had one.
 type TemplateValidator struct {
 	Client client.Client
 }
@@ -95,6 +97,11 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 			errs = append(errs, field.Invalid(spec.Child("attach", "selector"), field.OmitValueType{}, err.Error()))
 		}
 	}
+	runAsErrs, err := v.runAs(ctx, req.UserInfo, tmpl)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	errs = append(errs, runAsErrs...)
 	stepErrs, warnings, err := v.steps(ctx, req.UserInfo, tmpl)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
@@ -105,8 +112,33 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 	return admission.Allowed("").WithWarnings(warnings...)
 }
 
+// runAs checks that tmpl's steps have someone to run as, and that whoever writes it may use the account it names. No
+// Kubernetes permission says who may act as a ServiceAccount short of impersonating it, so the author is asked for use
+// on it, which nothing else reads and which gives no access of its own.
+func (v *TemplateValidator) runAs(ctx context.Context, author authnv1.UserInfo, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+	at := field.NewPath("spec", "runAs")
+	if _, err := oamoperation.RunsAs(ctx, tmpl.Namespace, tmpl.Spec.RunAs, &v2alpha1.OperationInvoker{User: author.Username}); err != nil {
+		return field.ErrorList{field.Forbidden(at, err.Error())}, nil
+	}
+	if tmpl.Spec.RunAs == nil || tmpl.Spec.RunAs.ServiceAccountName == "" {
+		return nil, nil
+	}
+	name := tmpl.Spec.RunAs.ServiceAccountName
+	ok, err := auth.UserCan(ctx, v.Client, author, authzv1.ResourceAttributes{
+		Verb: "use", Version: "v1", Resource: "serviceaccounts", Namespace: tmpl.Namespace, Name: name,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return field.ErrorList{field.Forbidden(at.Child("serviceAccountName"),
+			fmt.Sprintf("%s may not use ServiceAccount %s/%s: no role they hold grants use on it", author.Username, tmpl.Namespace, name))}, nil
+	}
+	return nil, nil
+}
+
 func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, []string, error) {
-	asProject, limited, err := v.checkedAsProject(ctx, tmpl.Namespace)
+	asProject, err := v.checkedAsProject(ctx, tmpl.Namespace)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -133,12 +165,8 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 			if !apierrors.IsNotFound(err) {
 				return err
 			}
-			switch {
-			case wfstep.IsBuiltinWorkflowStepType(typ):
-			case limited:
+			if !wfstep.IsBuiltinWorkflowStepType(typ) {
 				errs = append(errs, field.NotFound(at, typ))
-			default:
-				warnings = append(warnings, fmt.Sprintf("%s: no WorkflowStepDefinition %s in %s or vela-system yet", at, typ, tmpl.Namespace))
 			}
 			return nil
 		}
@@ -171,14 +199,13 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 	return refuse(errs), warnings, nil
 }
 
-// checkedAsProject reports whether the access model decides what a template in namespace may use, and whether it does
-// so under a ceiling, where what is refused is not told of.
-func (v *TemplateValidator) checkedAsProject(ctx context.Context, namespace string) (asProject, limited bool, err error) {
+// checkedAsProject reports whether the access model decides what a template in namespace may use.
+func (v *TemplateValidator) checkedAsProject(ctx context.Context, namespace string) (bool, error) {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) || access.AccessMode == access.ModeOff {
-		return false, false, nil
+		return false, nil
 	}
 	m, err := tenancy.Lookup(ctx, v.Client, namespace)
-	return m.IsProject() || m.Retired, access.AccessMode == access.ModeEnforce && tenancy.Limited(m.Chain), err
+	return m.IsProject() || m.Retired, err
 }
 
 // runsInOperations reads the scope labels of a WorkflowStepDefinition.

@@ -389,6 +389,22 @@ func (h *AppHandler) CheckComponentHealth(appParser *appfile.Parser, af *appfile
 	return h.checkComponentHealth(appParser, af)
 }
 
+// ContextWithRenderScope is ctx confined as the Application's own renders are: to its namespace, tenant, project and
+// placements.
+func (h *AppHandler) ContextWithRenderScope(ctx context.Context, af *appfile.Appfile) context.Context {
+	return h.withRenderScope(ctx, af)
+}
+
+// CurrentAppRevision is the revision the handler renders from.
+func (h *AppHandler) CurrentAppRevision() *v1beta1.ApplicationRevision { return h.currentAppRev }
+
+// StatusDetails are the details the named component's status was last evaluated to, as the types CUE gave them.
+func (h *AppHandler) StatusDetails(component string) map[string]interface{} {
+	v, _ := h.statusDetails.Load(component)
+	details, _ := v.(map[string]interface{})
+	return details
+}
+
 func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentApply {
 	return func(baseCtx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (*unstructured.Unstructured, []*unstructured.Unstructured, bool, string, error) {
 		t := time.Now()

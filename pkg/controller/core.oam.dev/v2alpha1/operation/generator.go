@@ -18,6 +18,7 @@ package operation
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/pkg/errors"
@@ -26,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+	wfContext "github.com/kubevela/workflow/pkg/context"
 	process "github.com/kubevela/workflow/pkg/cue/process"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
@@ -122,100 +124,125 @@ func (r *Reconciler) resolveTemplate(ctx context.Context, op *v2alpha1.Operation
 	return tmpl, errors.Wrapf(err, "resolve operation template %q", op.Spec.Template)
 }
 
-// snapshotTemplate is what status.template records of tmpl.
-func snapshotTemplate(tmpl *v2alpha1.OperationTemplate) *v2alpha1.OperationTemplateSnapshot {
-	return &v2alpha1.OperationTemplateSnapshot{
-		Name: tmpl.Name, Namespace: tmpl.Namespace, Generation: tmpl.Generation, Spec: *tmpl.Spec.DeepCopy(),
-	}
-}
-
-// buildProcessContext populates a process.Context for op's resolved target
-// -- Option 1 from the KEP: a static workflow whose steps read `context`
-// themselves, no `$()` expressions or deferred provider calls. target is
-// nil under None scope: no OAM target, so only the target-independent
-// fields (operationName, operationParams, ...) are populated. Under
-// Application scope, target.component is nil: there is no
-// single component to evaluate health for, so output/outputs/status stay
-// unset -- a step referencing context.output under Application scope fails
-// CUE evaluation with "field not found", which is how that absence is
-// enforced (no admission-time rejection).
+// buildProcessContext is the context the steps of op read: about the Operation itself, and about target when there is
+// one. Under scope Application there is no one component to read output, outputs, status and the component's own fields
+// from, so they are absent.
 func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget) (process.Context, error) {
-	var (
-		outputObj                 interface{}
-		outputsMap                map[string]interface{}
-		status                    *common.ApplicationComponentStatus
-		appName, compName         string
-		appLabels, appAnnotations map[string]string
-		components                []common.ApplicationComponent
-	)
-
-	if target != nil {
-		appName = target.app.Name
-		appLabels = target.app.Labels
-		appAnnotations = target.app.Annotations
-		components = target.appFile.Components
-
-		if target.component == nil {
-			// context.name is "the thing this workflow is about" --
-			// established behavior: the Application controller's own
-			// workflow sets it identically (generateContextDataFromApp).
-			compName = target.app.Name
-			// Deliberately NOT set: Output, Outputs, Status.
-		} else {
-			compName = target.component.Name
-			healthCheck := target.handler.CheckComponentHealth(target.appParser, target.appFile)
-			isHealthy, s, output, outputs, err := healthCheck(ctx, *target.component, nil, "", "")
-			if err != nil {
-				return nil, errors.Wrap(err, "check target component health")
-			}
-			if s == nil {
-				s = &common.ApplicationComponentStatus{Name: target.component.Name, Healthy: isHealthy}
-			}
-			status = s
-			if output != nil {
-				outputObj = output.Object
-			}
-			// oam.TraitResource carries each output's original name
-			// regardless of whether it came from the component's own
-			// template or a trait (see getResourceFromObj in
-			// pkg/cue/definition/template.go).
-			outputsMap = make(map[string]interface{}, len(outputs))
-			for _, o := range outputs {
-				if o == nil {
-					continue
-				}
-				key := o.GetLabels()[oam.TraitResource]
-				if key == "" {
-					key = o.GetName()
-				}
-				outputsMap[key] = o.Object
-			}
+	params := map[string]interface{}{}
+	if r := op.Status.Resolved; r != nil && r.Parameters != nil {
+		if err := json.Unmarshal(r.Parameters.Raw, &params); err != nil {
+			return nil, errors.Wrap(err, "read status.resolved.parameters")
 		}
 	}
-
-	params, err := opoperation.ResolveParameters(op.Status.Template.Spec.Parameters, op.Spec.Parameters)
-	if err != nil {
-		return nil, err
-	}
-
 	data := velaprocess.ContextData{
+		Ctx:             ctx,
 		Namespace:       op.Namespace,
 		Cluster:         localCluster,
-		AppName:         appName,
-		CompName:        compName,
-		AppLabels:       appLabels,
-		AppAnnotations:  appAnnotations,
-		Ctx:             ctx,
-		Output:          outputObj,
-		Outputs:         outputsMap,
-		Status:          status,
+		CompName:        op.Name,
 		OperationName:   op.Name,
 		OperationScope:  string(opoperation.Scope(&op.Status.Template.Spec.Attach)),
 		OperationParams: params,
 		StartTime:       op.Status.StartTime.Format(time.RFC3339),
-		Components:      components,
 	}
-	return velaprocess.NewContext(data), nil
+	if target != nil {
+		data.AppName = target.app.Name
+		data.AppLabels = target.app.Labels
+		data.AppAnnotations = target.app.Annotations
+		data.AppRevisionName = target.handler.CurrentAppRevision().Name
+		data.Components = target.appFile.Components
+		if target.component != nil {
+			data.ReplicaKey = target.component.ReplicaKey
+		}
+	}
+	pCtx := velaprocess.NewContext(data)
+	return pCtx, target.fill(ctx, pCtx)
+}
+
+// fill writes what is read of the target component's live objects into pCtx, replacing what an earlier fill wrote.
+func (t *resolvedTarget) fill(ctx context.Context, pCtx process.Context) error {
+	if t == nil || t.component == nil {
+		return nil
+	}
+	healthy, status, output, outputs, err := t.handler.CheckComponentHealth(t.appParser, t.appFile)(ctx, *t.component, nil, "", "")
+	if err != nil {
+		return errors.Wrapf(err, "read component %s", t.component.Name)
+	}
+	if status == nil {
+		status = &common.ApplicationComponentStatus{Healthy: healthy}
+	}
+	details := t.handler.StatusDetails(t.component.Name)
+	if details == nil {
+		details = map[string]interface{}{}
+	}
+	params := map[string]interface{}{}
+	for _, c := range t.appFile.ParsedComponents {
+		if c.Name == t.component.Name && c.Params != nil {
+			params = c.Params
+		}
+	}
+	fields := map[string]interface{}{
+		velaprocess.ContextComponentName:   t.component.Name,
+		velaprocess.ContextComponentType:   t.component.Type,
+		velaprocess.ContextComponentParams: params,
+		velaprocess.ContextStatus: map[string]interface{}{
+			"healthy": status.Healthy, "message": status.Message, "details": details,
+		},
+	}
+	if output != nil && output.Object != nil {
+		fields[velaprocess.OutputFieldName] = output.Object
+		fields[velaprocess.ContextCompRevisionName] = output.GetLabels()[oam.LabelAppComponentRevision]
+	}
+	// Each output keeps the name its template or trait gave it.
+	named := make(map[string]interface{}, len(outputs))
+	for _, o := range outputs {
+		if o == nil {
+			continue
+		}
+		key := o.GetLabels()[oam.TraitResource]
+		if key == "" {
+			key = o.GetName()
+		}
+		named[key] = o.Object
+	}
+	if len(named) > 0 {
+		fields[velaprocess.OutputsFieldName] = named
+	}
+	for _, key := range []string{velaprocess.OutputFieldName, velaprocess.OutputsFieldName} {
+		if _, ok := fields[key]; !ok {
+			pCtx.RemoveData(key)
+		}
+	}
+	for key, value := range fields {
+		pCtx.PushData(key, value)
+	}
+	return nil
+}
+
+// freshRunner reads the target again before its step runs, when another step ran since it was last read: a step that
+// follows a promotion sees the promoted component.
+type freshRunner struct {
+	wfTypes.TaskRunner
+	ran     *bool
+	refresh func() error
+}
+
+// Run implements wfTypes.TaskRunner.
+func (r freshRunner) Run(ctx wfContext.Context, options *wfTypes.TaskRunOptions) (workflowv1alpha1.StepStatus, *wfTypes.Operation, error) {
+	if *r.ran {
+		if err := r.refresh(); err != nil {
+			return workflowv1alpha1.StepStatus{}, nil, err
+		}
+	}
+	*r.ran = true
+	return r.TaskRunner.Run(ctx, options)
+}
+
+func withFreshTarget(runners []wfTypes.TaskRunner, refresh func() error) []wfTypes.TaskRunner {
+	ran, out := false, make([]wfTypes.TaskRunner, len(runners))
+	for i, r := range runners {
+		out[i] = freshRunner{TaskRunner: r, ran: &ran, refresh: refresh}
+	}
+	return out
 }
 
 // buildWorkflowInstance builds the WorkflowInstance to run from the

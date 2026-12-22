@@ -1,0 +1,241 @@
+/*
+ Copyright 2026. The KubeVela Authors.
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+*/
+
+package operation
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	"github.com/kubevela/pkg/cue/cuex"
+	"github.com/kubevela/pkg/util/singleton"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+	wfContext "github.com/kubevela/workflow/pkg/context"
+	wfTypes "github.com/kubevela/workflow/pkg/types"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
+)
+
+// installed is a WorkflowStepDefinition as its controller leaves it: with a revision holding its template.
+func installed(ns, name, cue string) []client.Object {
+	def := v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+	def.Spec.Schematic = &common.Schematic{CUE: &common.CUE{Template: cue}}
+	rev := &v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name + "-v1"}}
+	rev.Spec.DefinitionType = common.WorkflowStepType
+	rev.Spec.WorkflowStepDefinition = def
+	live := def.DeepCopy()
+	live.Status.LatestRevision = &common.Revision{Name: rev.Name, Revision: 1}
+	return []client.Object{live, rev}
+}
+
+func hubTemplate(types ...string) *v2alpha1.OperationTemplate {
+	tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: oam.SystemDefinitionNamespace, Name: "run"}}
+	tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeNone
+	for i, typ := range types {
+		tmpl.Spec.Workflow.Steps = append(tmpl.Spec.Workflow.Steps, wfv1alpha1.WorkflowStep{
+			WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "step" + string(rune('a'+i)), Type: typ}})
+	}
+	return tmpl
+}
+
+type request struct{ who, what string }
+
+// hub is a cluster that notes who each write was made as.
+type hub struct {
+	client.Client
+	sync.Mutex
+	writes []request
+}
+
+func newHub(t *testing.T, objs ...client.Object) *hub {
+	t.Helper()
+	s := newTestScheme(t)
+	require.NoError(t, corev1.AddToScheme(s))
+	require.NoError(t, v1beta1.AddToScheme(s))
+	h := &hub{}
+	note := func(ctx context.Context, obj client.Object) {
+		who := "KubeVela"
+		if u, ok := auth.NamedUserFrom(ctx); ok {
+			who = u.GetName()
+		}
+		h.Lock()
+		defer h.Unlock()
+		h.writes = append(h.writes, request{who, obj.GetNamespace() + "/" + obj.GetName()})
+	}
+	h.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&v2alpha1.Operation{}).WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			note(ctx, obj)
+			return c.Create(ctx, obj, opts...)
+		},
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			note(ctx, obj)
+			return c.Update(ctx, obj, opts...)
+		},
+	}).Build()
+	return h
+}
+
+// run reconciles an Operation of the hub's template "run" in namespace team until it is over.
+func (h *hub) run(t *testing.T, params string) *v2alpha1.Operation {
+	t.Helper()
+	external, watched, was := cuex.EnableExternalPackageForDefaultCompiler, cuex.EnableExternalPackageWatchForDefaultCompiler, opoperation.DefaultServiceAccount
+	cuex.EnableExternalPackageForDefaultCompiler, cuex.EnableExternalPackageWatchForDefaultCompiler = false, false
+	opoperation.DefaultServiceAccount = "vela-operations"
+	singleton.KubeClient.Set(h.Client)
+	t.Cleanup(func() {
+		cuex.EnableExternalPackageForDefaultCompiler, cuex.EnableExternalPackageWatchForDefaultCompiler, opoperation.DefaultServiceAccount = external, watched, was
+	})
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "run-1", UID: "u"},
+		Spec: v2alpha1.OperationSpec{Template: "run", Invoker: &v2alpha1.OperationInvoker{User: "ann"}}}
+	if params != "" {
+		op.Spec.Parameters = &runtime.RawExtension{Raw: []byte(params)}
+	}
+	require.NoError(t, h.Client.Create(context.Background(), op))
+	r := &Reconciler{Client: h.Client, APIReader: h.Client, StepClient: h.Client, Recorder: event.NewNopRecorder()}
+	key := client.ObjectKeyFromObject(op)
+	for i := 0; i < 10 && !op.IsTerminal(); i++ {
+		_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
+		require.NoError(t, err)
+		require.NoError(t, h.Client.Get(context.Background(), key, op))
+	}
+	return op
+}
+
+const recordStep = `
+import "vela/kube"
+apply: kube.#Apply & {$params: value: {
+	apiVersion: "v1"
+	kind: "ConfigMap"
+	metadata: {name: "record-\(context.stepName)", namespace: context.namespace}
+	data: {
+		name: context.name
+		operationScope: context.operationScope
+		size: "\(context.operationParams.size)"
+	}
+}}
+parameter: {}
+`
+
+func TestStepsActAsTheTemplatesIdentity(t *testing.T) {
+	tmpl := hubTemplate("record")
+	tmpl.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: "parameter: {size: *3 | int}"}
+	h := newHub(t, append(installed(oam.SystemDefinitionNamespace, "record", recordStep), tmpl)...)
+	op := h.run(t, "")
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %+v", op.Status.Message, op.Status.Workflows)
+	require.JSONEq(t, `{"size":3}`, string(op.Status.Resolved.Parameters.Raw))
+
+	cm := &corev1.ConfigMap{}
+	require.NoError(t, h.Get(context.Background(), client.ObjectKey{Namespace: "team", Name: "record-stepa"}, cm))
+	require.Equal(t, map[string]string{"name": "run-1", "operationScope": "None", "size": "3"}, cm.Data)
+	var kept bool
+	for _, w := range h.writes {
+		if w.what == "team/record-stepa" {
+			require.Equal(t, "system:serviceaccount:vela-system:vela-operations", w.who)
+			continue
+		}
+		require.Equal(t, "KubeVela", w.who, "the workflow's own record of %s", w.what)
+		kept = kept || strings.Contains(w.what, "workflow-run-1-context")
+	}
+	require.True(t, kept, "%v", h.writes)
+}
+
+func TestAStepIsTheTemplatesNotTheOperationsNamespaces(t *testing.T) {
+	fails := `
+import "vela/builtin"
+fail: builtin.#Fail & {$params: message: "the project's own step ran as the hub"}
+`
+	objs := append(installed(oam.SystemDefinitionNamespace, "record", "parameter: {}"), installed("team", "record", fails)...)
+	op := newHub(t, append(objs, hubTemplate("record"))...).run(t, "")
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%+v", op.Status.Workflows)
+	require.Equal(t, []v2alpha1.OperationStepDefinition{{Type: "record", Namespace: oam.SystemDefinitionNamespace, Revision: "record-v1"}}, op.Status.Template.StepDefinitions)
+}
+
+func TestAStepMayNotActAsKubeVela(t *testing.T) {
+	for name, tc := range map[string]struct{ cue, says string }{
+		"by delivering a component": {`
+import "vela/oam"
+load: oam.#LoadComponets & {}
+`, "runs in an Application's workflow only"},
+		"by rendering a chart, whose credentials KubeVela reads": {`
+import "vela/helm"
+render: helm.#Render & {$params: {chart: {source: "https://example.com/a.tgz"}, release: {name: "a"}}}
+`, "does not run in an Operation"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			op := newHub(t, append(installed(oam.SystemDefinitionNamespace, "bad", tc.cue), hubTemplate("bad"))...).run(t, "")
+			raw, err := json.Marshal(op.Status)
+			require.NoError(t, err)
+			require.NotEqual(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, string(raw))
+			require.Contains(t, string(raw), tc.says)
+		})
+	}
+}
+
+func TestPinStepDefinitions(t *testing.T) {
+	tmpl := hubTemplate("suspend", "known", "known")
+	tmpl.Spec.Workflow.Steps[0].SubSteps = []wfv1alpha1.WorkflowStepBase{{Name: "sub", Type: "sub"}}
+	objs := append(installed(oam.SystemDefinitionNamespace, "known", ""), installed(oam.SystemDefinitionNamespace, "sub", "")...)
+	pins, err := (&Reconciler{Client: newHub(t, objs...)}).pinStepDefinitions(context.Background(), tmpl)
+	require.NoError(t, err)
+	require.Len(t, pins, 2, "one for each distinct type, and none for a built-in")
+
+	_, err = (&Reconciler{Client: newHub(t)}).pinStepDefinitions(context.Background(), hubTemplate("gone"))
+	require.ErrorContains(t, err, "step type gone")
+
+	fresh := installed(oam.SystemDefinitionNamespace, "fresh", "")[0].(*v1beta1.WorkflowStepDefinition)
+	fresh.Status.LatestRevision = nil
+	_, err = (&Reconciler{Client: newHub(t, fresh)}).pinStepDefinitions(context.Background(), hubTemplate("fresh"))
+	require.ErrorIs(t, err, oamutil.ErrDefinitionNotRecorded, "a definition its controller has not reached is waited for")
+
+	_, err = (&Reconciler{Client: newHub(t)}).stepDefinitions(context.Background(), []v2alpha1.OperationStepDefinition{{Type: "a", Namespace: "vela-system", Revision: "a-v1"}})
+	require.ErrorContains(t, err, "DefinitionRevision vela-system/a-v1, which the Operation started with, is gone")
+}
+
+type countingRunner struct{ wfTypes.TaskRunner }
+
+func (countingRunner) Run(wfContext.Context, *wfTypes.TaskRunOptions) (workflowv1alpha1.StepStatus, *wfTypes.Operation, error) {
+	return workflowv1alpha1.StepStatus{}, nil, nil
+}
+
+func TestTheTargetIsReadAgainAfterAStep(t *testing.T) {
+	reads := 0
+	runners := withFreshTarget([]wfTypes.TaskRunner{countingRunner{}, countingRunner{}, countingRunner{}}, func() error { reads++; return nil })
+	for i, want := range []int{0, 1, 2} {
+		_, _, err := runners[i].Run(nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, want, reads, "after step %d", i+1)
+	}
+}
