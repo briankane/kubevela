@@ -642,6 +642,33 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(func() bool { return allowed(careful, devNS, "create", "", "pods/exec", "") }, time.Minute).Should(BeTrue(), "and its destination access")
 	})
 
+	It("runs a project's own template as the project, and the hub's as the hub", func() {
+		applyFile("testdata/operation-run.yaml")
+		run := func(name, template string) *unstructured.Unstructured {
+			u := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
+				"metadata": map[string]interface{}{"namespace": webNS, "name": name}, "spec": map[string]interface{}{"template": template}}}
+			Eventually(func() error { return hub.Create(ctx, u.DeepCopy()) }, time.Minute).Should(Succeed())
+			return u
+		}
+		said := func(u *unstructured.Unstructured) func() string {
+			return func() string {
+				if err := hub.Get(ctx, client.ObjectKeyFromObject(u), u); err != nil {
+					return err.Error()
+				}
+				status, _, _ := unstructured.NestedMap(u.Object, "status")
+				delete(status, "template")
+				raw, _ := json.Marshal(status)
+				return string(raw)
+			}
+		}
+		Eventually(said(run("own", "e2e-note")), time.Minute).Should(ContainSubstring(`"phase":"Succeeded"`))
+		Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "noted-own"}, &corev1.ConfigMap{})).Should(Succeed())
+
+		Eventually(said(run("hubs", "e2e-hub-note")), time.Minute).Should(And(ContainSubstring("forbidden"),
+			ContainSubstring("system:serviceaccount:vela-system:vela-project")), "nothing in the project binds the hub's account")
+		Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "noted-hubs"}, &corev1.ConfigMap{}))).Should(BeTrue())
+	})
+
 	It("sets up the Tenant's blueprint with no Application, and guards what it made", func() {
 		Eventually(func() error {
 			return hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "limits"}, &corev1.LimitRange{})

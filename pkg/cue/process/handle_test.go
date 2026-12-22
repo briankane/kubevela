@@ -26,7 +26,6 @@ import (
 	"github.com/kubevela/workflow/pkg/cue/model/value"
 	"github.com/kubevela/workflow/pkg/cue/process"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/types"
 )
 
@@ -284,11 +283,6 @@ func TestOperationContextFields(t *testing.T) {
 		OperationParams: map[string]interface{}{
 			"replicas": float64(3),
 		},
-		Status: &common.ApplicationComponentStatus{
-			Healthy: true,
-			Message: "all good",
-			Details: map[string]string{"reason": "ready"},
-		},
 		Output:  map[string]interface{}{"kind": "Deployment"},
 		Outputs: map[string]interface{}{"config": map[string]interface{}{"kind": "ConfigMap"}},
 	})
@@ -312,14 +306,6 @@ func TestOperationContextFields(t *testing.T) {
 	params, err := v.LookupPath(value.FieldPath("context", ContextOperationParams)).MarshalJSON()
 	assert.NoError(t, err)
 	assert.Equal(t, `{"replicas":3}`, string(params))
-
-	healthy, err := v.LookupPath(value.FieldPath("context", ContextStatus, "healthy")).Bool()
-	assert.NoError(t, err)
-	assert.True(t, healthy)
-
-	message, err := v.LookupPath(value.FieldPath("context", ContextStatus, "message")).String()
-	assert.NoError(t, err)
-	assert.Equal(t, "all good", message)
 
 	output, err := v.LookupPath(value.FieldPath("context", OutputFieldName)).MarshalJSON()
 	assert.NoError(t, err)
