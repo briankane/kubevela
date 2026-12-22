@@ -46,6 +46,12 @@ const (
 	DispatchServiceAccount = "vela-dispatch"
 	// LabelDispatchOnly marks the hub's credential for a cluster joined with --dispatch-only.
 	LabelDispatchOnly = "cluster.core.oam.dev/dispatch-only"
+	// AnnotationAgentStatusKey records, on the hub's credential for a cluster joined
+	// --dispatch-only, the public key its vela-agent signs Component statuses with: <ID>:<base64>.
+	AnnotationAgentStatusKey = "cluster.core.oam.dev/agent-status-key"
+
+	// agentStatusKey is componentdispatch.AgentKeyConfigMap.
+	agentStatusKey = "vela-agent-status-key"
 
 	dispatchTokenSecret = DispatchServiceAccount + "-token"
 	// dispatchTrustSecret is the trust Secret the hub keeps pushed (componentdispatch.TrustSecret);
@@ -221,6 +227,14 @@ func (clusterConfig *KubeClusterConfig) provisionDispatchCredential(ctx context.
 	if err := PinTrustRoot(ctx, hub, cli); err != nil {
 		return err
 	}
+	published := &corev1.ConfigMap{}
+	if err := cli.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: agentStatusKey}, published); err != nil {
+		if kerrors.IsNotFound(err) {
+			return fmt.Errorf("vela-agent on cluster %s has published no status key (%s/%s): install it, with the EnableComponentDispatch gate, before joining", clusterConfig.ClusterName, types.DefaultKubeVelaNS, agentStatusKey)
+		}
+		return err
+	}
+	clusterConfig.agentStatusKey = published.Data["key.id"] + ":" + published.Data["key.pub"]
 	// The dispatch credential reads no namespaces, so the namespace is made here, not after.
 	if ns := clusterConfig.CreateNamespace; ns != "" {
 		if err := cli.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil && !kerrors.IsAlreadyExists(err) {

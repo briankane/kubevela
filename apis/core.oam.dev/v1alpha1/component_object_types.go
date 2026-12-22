@@ -312,6 +312,11 @@ type ComponentStatus struct {
 	// here, since the hub may not be able to reach that cluster's ResourceTrackers.
 	// +optional
 	Resources []ComponentAppliedResource `json:"resources,omitempty"`
+	// Signature is vela-agent's signature over the rest of the status and the Component's UID,
+	// with the key a cluster joined --dispatch-only published at join. The hub ignores a status
+	// from such a cluster that it does not verify.
+	// +optional
+	Signature *ComponentSignature `json:"signature,omitempty"`
 }
 
 // ComponentAppliedResource identifies one resource vela-agent applied.

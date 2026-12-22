@@ -418,6 +418,7 @@ func (h *AppHandler) liveComponent(ctx context.Context, target componentTarget) 
 	if err != nil {
 		return nil, errors.WithMessagef(err, "reading component %s on cluster %s", key, target.cluster)
 	}
+	h.trustStatus(ctx, target.cluster, live)
 	for k, v := range target.labels() {
 		if live.Labels[k] != v {
 			return nil, fmt.Errorf("component %s on cluster %s belongs to something else (%s=%q, not %q)", key, target.cluster, k, live.Labels[k], v)
@@ -675,6 +676,53 @@ func (h *AppHandler) ownObject(ctx context.Context, obj *unstructured.Unstructur
 	return false
 }
 
+// trustStatus empties the status of a Component on a cluster joined --dispatch-only unless that
+// cluster's vela-agent signed it: anyone who can write Components there, cluster-gateway included,
+// can write a status too. An empty status reads as not yet applied, so the hub waits.
+func (h *AppHandler) trustStatus(ctx context.Context, cluster string, comp *v1alpha1.Component) {
+	cluster = normaliseCluster(cluster)
+	if cluster == multicluster.ClusterLocalName {
+		return
+	}
+	key, err := h.agentStatusKey(ctx, cluster)
+	if err == nil && key == nil {
+		return
+	}
+	if err == nil {
+		err = componentdispatch.VerifyStatus(*key, comp)
+	}
+	if err != nil {
+		if h.recorder != nil {
+			h.recorder.Event(h.app, event.Warning("UnverifiedComponentStatus",
+				fmt.Errorf("ignoring the status of Component %s/%s on cluster %s: %w", comp.Namespace, comp.Name, cluster, err)))
+		}
+		comp.Status = v1alpha1.ComponentStatus{}
+	}
+}
+
+// agentStatusKey is the status key recorded for cluster at a --dispatch-only join, nil for a
+// cluster joined otherwise. Each cluster's is read once per reconcile.
+func (h *AppHandler) agentStatusKey(ctx context.Context, cluster string) (*componentdispatch.AgentPublicKey, error) {
+	if v, ok := h.agentKeys.Load(cluster); ok {
+		return v.(*componentdispatch.AgentPublicKey), nil
+	}
+	secret := &corev1.Secret{}
+	err := h.reader().Get(multicluster.ContextWithClusterName(asHub(ctx), multicluster.ClusterLocalName),
+		client.ObjectKey{Namespace: multicluster.ClusterGatewaySecretNamespace, Name: cluster}, secret)
+	var key *componentdispatch.AgentPublicKey
+	switch {
+	case kerrors.IsNotFound(err):
+	case err != nil:
+		return nil, fmt.Errorf("reading the credential of cluster %s: %w", cluster, err)
+	case secret.Labels[multicluster.LabelDispatchOnly] == "true":
+		if key, err = componentdispatch.ParseAgentKey(secret.Annotations[multicluster.AnnotationAgentStatusKey]); err != nil {
+			return nil, err
+		}
+	}
+	h.agentKeys.Store(cluster, key)
+	return key, nil
+}
+
 // asHub is ctx acting as the hub itself, for what dispatch reads and writes of its own: its
 // signing keys, and its Components and their payloads wherever they are delivered. The
 // requester needs no access to them.
@@ -711,6 +759,7 @@ func (h *AppHandler) tombstoneFirst(ctx context.Context, obj *unstructured.Unstr
 		}
 		return false, err
 	}
+	h.trustStatus(ctx, multicluster.ClusterNameInContext(ctx), live)
 	if live.Spec.Delete && live.Status.ObservedRevision >= live.Spec.Revision {
 		return true, nil
 	}
@@ -755,6 +804,7 @@ func (h *AppHandler) observedObjects(ctx context.Context, component, cluster, ns
 			return errors.WithMessagef(err, "listing the Components of %q on cluster %s", component, onCluster)
 		}
 		for _, c := range l.Items {
+			h.trustStatus(ctx, onCluster, &c)
 			if (c.Labels[oam.LabelControlPlaneFor] != "") == controlPlane {
 				comps = append(comps, c)
 			}
@@ -1015,6 +1065,7 @@ func (h *AppHandler) liveComponents(ctx context.Context, dispatched []v1beta1.Ma
 		if err != nil {
 			return nil, errors.WithMessagef(err, "reading component %s on cluster %s", mr.NamespacedName(), mr.Cluster)
 		}
+		h.trustStatus(ctx, mr.Cluster, live)
 		out = append(out, live)
 	}
 	return out, nil

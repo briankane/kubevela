@@ -64,6 +64,8 @@ type KubeClusterConfig struct {
 	DispatchOnly bool
 	// spokeConfig reaches the cluster over the join kubeconfig, for a dispatch-only join.
 	spokeConfig *rest.Config
+	// agentStatusKey is vela-agent's status key, read at a dispatch-only join.
+	agentStatusKey string
 	*clientcmdapi.Config
 	*clientcmdapi.Cluster
 	*clientcmdapi.AuthInfo
@@ -164,8 +166,10 @@ func (clusterConfig *KubeClusterConfig) createOrUpdateClusterSecret(ctx context.
 	_ = k8s.AddLabel(secret, clustercommon.LabelKeyClusterCredentialType, string(credentialType))
 	if clusterConfig.DispatchOnly {
 		_ = k8s.AddLabel(secret, LabelDispatchOnly, "true")
+		_ = k8s.AddAnnotation(secret, AnnotationAgentStatusKey, clusterConfig.agentStatusKey)
 	} else {
 		_ = k8s.DeleteLabel(secret, LabelDispatchOnly)
+		_ = k8s.DeleteAnnotation(secret, AnnotationAgentStatusKey)
 	}
 	secret.Data = data
 	if secret.ResourceVersion == "" {

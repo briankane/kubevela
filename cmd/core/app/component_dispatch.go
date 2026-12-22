@@ -22,8 +22,10 @@ import (
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
+	ctrlmanager "sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/oam-dev/kubevela/cmd/core/app/options"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1alpha1/component"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	componentwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1alpha1/component"
@@ -42,7 +44,21 @@ func setupAgent(manager ctrl.Manager, coreOptions *options.CoreOptions) error {
 		componentwebhook.RegisterValidatingHandler(manager, producers)
 	}
 	namespace := resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace)
+	statusKey := &componentdispatch.LazyAgentKey{
+		Client:    componentdispatch.ReadThrough{Client: manager.GetClient(), Reader: manager.GetAPIReader()},
+		Namespace: namespace,
+	}
+	// Published at start, so a --dispatch-only join finds it before any Component arrives.
+	if err := manager.Add(ctrlmanager.RunnableFunc(func(ctx context.Context) error {
+		if _, err := statusKey.Get(ctx); err != nil {
+			klog.ErrorS(err, "Failed to publish vela-agent's status key")
+		}
+		return nil
+	})); err != nil {
+		return err
+	}
 	reconciler := &component.Reconciler{
+		StatusKey:      statusKey,
 		Client:         manager.GetClient(),
 		Keys:           component.SecretKeySource{Reader: manager.GetAPIReader(), Writer: manager.GetClient(), Namespace: namespace},
 		TrustNamespace: namespace,

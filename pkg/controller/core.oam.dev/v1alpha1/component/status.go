@@ -26,6 +26,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 )
 
 // stages are the stage conditions in the order a revision passes them.
@@ -53,9 +54,19 @@ const (
 	ReasonDeleting         = "Deleting"
 )
 
-// writeStatus summarises the stages, then writes the status.
+// writeStatus summarises the stages, signs the status, then writes it.
 func (r *Reconciler) writeStatus(ctx context.Context, comp *v1alpha1.Component) error {
 	summarise(comp)
+	comp.Status.Signature = nil
+	if r.StatusKey != nil {
+		key, err := r.StatusKey.Get(ctx)
+		if err != nil {
+			return fmt.Errorf("loading vela-agent's status key: %w", err)
+		}
+		if err := componentdispatch.SignStatus(key, comp); err != nil {
+			return err
+		}
+	}
 	return r.Status().Update(ctx, comp)
 }
 
