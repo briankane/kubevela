@@ -47,6 +47,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access/calls"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // AnnotationCategory is the category a definition declares.
@@ -102,7 +103,8 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 		}
 		for _, o := range items {
 			in.Definitions = append(in.Definitions, roles.Definition{Kind: l.kind, Namespace: o.GetNamespace(), Name: o.GetName(),
-				Module: o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory]})
+				Deprecated: oam.LifecycleOf(o.GetLabels(), o.GetAnnotations()).Deprecated,
+				Module:     o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory]})
 		}
 	}
 	in.Clusters = append(in.Clusters, roles.Cluster{Name: multicluster.ClusterLocalName})

@@ -92,6 +92,12 @@ func TenantSubject(tenant string, above []string) Subject {
 	return Subject{User: ServiceAccountUser(TenantNamespace(tenant), TenantDefinitionAccount), Groups: groups}
 }
 
+// LimitedTenantSubject is a Tenant's definitions' identity where it or a Tenant above writes a ceiling: with no group,
+// which would carry what the ceiling leaves out.
+func LimitedTenantSubject(tenant string) Subject {
+	return Subject{User: ServiceAccountUser(TenantNamespace(tenant), TenantDefinitionAccount), Groups: []string{"system:authenticated"}}
+}
+
 // TenantGroup is the group KubeVela asserts for every project under a tenant.
 func TenantGroup(tenant string) string { return "vela:tenant:" + tenant }
 

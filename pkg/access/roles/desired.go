@@ -42,6 +42,8 @@ const (
 	LabelCategory   = "access.oam.dev/category"
 	LabelPrivileged = "access.oam.dev/privileged"
 	AnnotationName  = "access.oam.dev/name"
+	// AnnotationDeprecated marks the role of a deprecated definition or package: "true", or what to use instead.
+	AnnotationDeprecated = "access.oam.dev/deprecated"
 )
 
 // The fixed role names.
@@ -104,6 +106,8 @@ type Definition struct {
 	// and its declared category.
 	Module   string
 	Category string
+	// Deprecated is set for one its author marked so, or that nothing ships any more.
+	Deprecated bool
 }
 
 // Cluster is a joined cluster and its labels.
@@ -227,7 +231,7 @@ func LabelValue(s string) string {
 
 // DefinitionRole names the per-thing role for a definition.
 func DefinitionRole(k DefinitionKind, namespace, name string) string {
-	return "vela:definitions:" + k.Segment + ":" + access.QualifiedName(namespace, name)
+	return definitionsPrefix + k.Segment + ":" + access.QualifiedName(namespace, name)
 }
 
 func (b *builder) definitions() {
@@ -235,8 +239,6 @@ func (b *builder) definitions() {
 	for _, p := range append(append([]string{}, ShippedPrivileged...), b.in.Config.Privileged...) {
 		privileged[p] = true
 	}
-	modules, categories := map[string]map[string]bool{}, map[string]bool{}
-	moduleCategories := map[string]map[string]bool{}
 	for _, d := range b.in.Definitions {
 		q := access.QualifiedName(d.Namespace, d.Name)
 		lbls := map[string]string{}
@@ -249,59 +251,64 @@ func (b *builder) definitions() {
 			}
 			if m := LabelValue(d.Module); m != "" {
 				lbls[LabelModule] = m
-				if modules[m] == nil {
-					modules[m] = map[string]bool{}
-				}
-				modules[m][d.Kind.Label] = true
 			}
 			if c := LabelValue(d.Category); c != "" {
 				lbls[LabelCategory] = c
-				categories[c] = true
-				if m := lbls[LabelModule]; m != "" {
-					if moduleCategories[m] == nil {
-						moduleCategories[m] = map[string]bool{}
-					}
-					moduleCategories[m][c] = true
-				}
 			}
+			b.levels(d.Kind, lbls)
 		}
 		r := b.add(DefinitionRole(d.Kind, d.Namespace, d.Name), []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCore, d.Kind.Resource, q)}, lbls)
 		r.Annotations = map[string]string{AnnotationName: d.Namespace + "/" + d.Name}
+		if d.Deprecated {
+			r.Annotations[AnnotationDeprecated] = "true"
+		}
 	}
 	var kinds []string
 	for _, k := range DefinitionKinds {
 		kinds = append(kinds, k.Label)
 	}
-	b.aggregate(RoleDefinitionsStandard, metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
-		{Key: LabelKind, Operator: metav1.LabelSelectorOpIn, Values: kinds},
-		{Key: LabelPrivileged, Operator: metav1.LabelSelectorOpDoesNotExist},
-	}})
-	b.aggregate(RoleDefinitionsPrivileged, metav1.LabelSelector{MatchLabels: map[string]string{LabelPrivileged: "true"},
-		MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelKind, Operator: metav1.LabelSelectorOpIn, Values: kinds}}})
-	if b.in.Config.Levels.Modules && b.in.Config.Levels.Categories {
-		for m, cs := range moduleCategories {
-			for c := range cs {
-				b.aggregate("vela:definitions:module:"+m+":category:"+c, metav1.LabelSelector{MatchLabels: map[string]string{LabelModule: m, LabelCategory: c}})
-			}
-		}
+	anyKind := metav1.LabelSelectorRequirement{Key: LabelKind, Operator: metav1.LabelSelectorOpIn, Values: kinds}
+	b.aggregate(RoleDefinitionsStandard, metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{anyKind, notPrivileged}})
+	b.aggregate(RoleDefinitionsPrivileged, metav1.LabelSelector{MatchLabels: map[string]string{LabelPrivileged: "true"}, MatchExpressions: []metav1.LabelSelectorRequirement{anyKind}})
+}
+
+var notPrivileged = metav1.LabelSelectorRequirement{Key: LabelPrivileged, Operator: metav1.LabelSelectorOpDoesNotExist}
+
+// levels writes the levels a catalogue definition with these labels is in: its module, its category and where the two
+// meet, each across the types and for its own; and its type's standard or privileged definitions.
+func (b *builder) levels(kind DefinitionKind, lbls map[string]string) {
+	module, category := lbls[LabelModule], lbls[LabelCategory]
+	if !b.in.Config.Levels.Modules {
+		module = ""
 	}
-	if b.in.Config.Levels.Modules {
-		for m, kinds := range modules {
-			b.aggregate("vela:definitions:module:"+m, metav1.LabelSelector{MatchLabels: map[string]string{LabelModule: m}})
-			for _, k := range DefinitionKinds {
-				if !kinds[k.Label] {
-					continue
-				}
-				b.aggregate("vela:definitions:"+k.Segment+":module:"+m, metav1.LabelSelector{MatchLabels: map[string]string{LabelModule: m, LabelKind: k.Label}})
-			}
-		}
+	if !b.in.Config.Levels.Categories {
+		category = ""
 	}
-	if b.in.Config.Levels.Categories {
-		for c := range categories {
-			b.aggregate("vela:definitions:category:"+c, metav1.LabelSelector{MatchLabels: map[string]string{LabelCategory: c}})
+	of := func(suffix string, selected map[string]string) {
+		b.aggregate(definitionsPrefix+suffix, metav1.LabelSelector{MatchLabels: selected})
+		byKind := map[string]string{LabelKind: kind.Label}
+		for k, v := range selected {
+			byKind[k] = v
 		}
+		b.aggregate(definitionsPrefix+kind.Segment+":"+suffix, metav1.LabelSelector{MatchLabels: byKind})
+	}
+	if module != "" {
+		of("module:"+module, map[string]string{LabelModule: module})
+	}
+	if category != "" {
+		of("category:"+category, map[string]string{LabelCategory: category})
+	}
+	if module != "" && category != "" {
+		of("module:"+module+":category:"+category, map[string]string{LabelModule: module, LabelCategory: category})
+	}
+	if lbls[LabelPrivileged] == "true" {
+		b.aggregate(definitionsPrefix+kind.Segment+":privileged", metav1.LabelSelector{MatchLabels: map[string]string{LabelKind: kind.Label, LabelPrivileged: "true"}})
+	} else {
+		b.aggregate(definitionsPrefix+kind.Segment+":standard", metav1.LabelSelector{MatchLabels: map[string]string{LabelKind: kind.Label}, MatchExpressions: []metav1.LabelSelectorRequirement{notPrivileged}})
 	}
 }
+
+const definitionsPrefix = "vela:definitions:"
 
 // ClusterRole names the per-cluster role.
 func ClusterRole(cluster string) string { return "vela:clusters:" + cluster }

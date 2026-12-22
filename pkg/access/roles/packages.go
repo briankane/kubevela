@@ -37,8 +37,10 @@ type Package struct {
 	Path string
 	// Catalog is set for KubeVela's own and those in the system namespace. Only they join the levels across packages: any
 	// other says for itself what its functions do.
-	Catalog   bool
-	Functions []Function
+	Catalog bool
+	// Deprecated says what to use instead, where the package is deprecated.
+	Deprecated string
+	Functions  []Function
 }
 
 // Function is one of a package's functions: the definition declaring it, its #effect and its #groups.
@@ -125,6 +127,9 @@ func (b *builder) packages() {
 			}
 			r := b.add(prefix+suffix, rules, nil)
 			r.Annotations = map[string]string{AnnotationName: p.Path}
+			if p.Deprecated != "" {
+				r.Annotations[AnnotationDeprecated] = p.Deprecated
+			}
 		}
 	}
 	for role, names := range across {

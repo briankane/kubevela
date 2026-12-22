@@ -270,7 +270,7 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 	}
 	group := rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: access.TenantGroup(t.Name)}
 	for _, g := range t.Spec.Grants {
-		if msg := WithinCeiling(g, chain, pl.s.Roles); msg != "" {
+		if _, msg := pl.whatIsLeft(g, chain); msg != "" {
 			res.Problems = append(res.Problems, "grant withheld: "+msg)
 			if t.Spec.Parent != "" {
 				if parent, ok := pl.p.Tenants[t.Spec.Parent]; ok {
@@ -281,8 +281,9 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 		}
 		pl.bindCluster(TenantGrantBinding(t.Name, g), g, map[string]string{LabelTenant: t.Name}, group)
 	}
-	pl.defaultWithin(TenantNamespace(t.Name), chain, map[string]string{LabelTenant: t.Name},
-		rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: TenantNamespace(t.Name), Name: access.TenantDefinitionAccount})
+	account := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: TenantNamespace(t.Name), Name: access.TenantDefinitionAccount}
+	pl.inherited(TenantNamespace(t.Name), chain, map[string]string{LabelTenant: t.Name}, account)
+	pl.defaultWithin(TenantNamespace(t.Name), chain, map[string]string{LabelTenant: t.Name}, account)
 }
 
 // descendants returns a tenant and every tenant below it, sorted.
@@ -428,15 +429,14 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	}
 
 	grant := func(role string) {
-		if msg := WithinCeiling(role, chain, pl.s.Roles); msg != "" {
+		if msg := pl.grantWithin(ns, role, chain, lbl, sa); msg != "" {
 			problem("Grant", role, msg)
-			return
 		}
-		pl.bind(ns, role, role, lbl, sa)
 	}
 	for _, g := range p.Spec.Grants {
 		grant(g)
 	}
+	pl.inherited(ns, chain, lbl, sa)
 	pl.defaultWithin(ns, chain, lbl, sa)
 	// The project is one identity, so what a selector gives any hub namespace it holds, it has.
 	held := []string{ns}

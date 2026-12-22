@@ -109,14 +109,16 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 	p := Compute(kepState())
 	got := bindingsIn(p, "payments-api")
 	want := map[string][]string{
-		"vela-project-admin":                            {"acme-platform", "payments-leads"},
-		"vela-project-developer":                        {"payments-api-devs"},
-		"vela-project-viewer":                           {"payments-oncall"},
-		"vela-project-operator":                         {"acme-sre"},
-		"vela-project-author":                           {"payments-api-authors"},
-		"vela-project-author:trait":                     {"payments-api-authors"},
-		"vela-project-author:policy":                    {"payments-api-authors"},
-		"vela:definitions:category:database":            {"payments-api/vela-project"},
+		"vela-project-admin":                 {"acme-platform", "payments-leads"},
+		"vela-project-developer":             {"payments-api-devs"},
+		"vela-project-viewer":                {"payments-oncall"},
+		"vela-project-operator":              {"acme-sre"},
+		"vela-project-author":                {"payments-api-authors"},
+		"vela-project-author:trait":          {"payments-api-authors"},
+		"vela-project-author:policy":         {"payments-api-authors"},
+		"vela:definitions:category:database": {"payments-api/vela-project"},
+		// payments writes a ceiling, so its own grant is bound here rather than carried by its group.
+		"vela:definitions:standard":                     {"payments-api/vela-project"},
 		"vela:tenant:payments:clusters:set:payments-eu": {"payments-api/vela-project"},
 		"vela:envs:payments-api":                        {"payments-api/vela-project"},
 		"vela:destinations:dev.payments-api-dev":        {"payments-api/vela-project"},
@@ -656,5 +658,73 @@ func TestOnlyAProjectNoTenantLimitsHasTheDefaultGroup(t *testing.T) {
 	}
 	if slices.Contains(Membership{Project: p, Chain: []*v1alpha1.Tenant{limited, open}}.Subject().Groups, access.DefaultGroup) {
 		t.Error("a limit anywhere above takes the project out of it")
+	}
+}
+
+// usable are the names the Roles and ClusterRoles bound in ns let account use.
+func usable(st State, p Plan, ns string) []string {
+	var out []string
+	add := func(rules []rbacv1.PolicyRule) {
+		for _, r := range rules {
+			out = append(out, r.ResourceNames...)
+		}
+	}
+	for _, b := range p.RoleBindings {
+		if b.Namespace != ns || !slices.ContainsFunc(b.Subjects, func(s rbacv1.Subject) bool { return s.Name == access.ProjectServiceAccount && s.Namespace == ns }) {
+			continue
+		}
+		if b.RoleRef.Kind == "ClusterRole" {
+			if r, ok := st.Roles(b.RoleRef.Name); ok {
+				add(r.Rules)
+			}
+			continue
+		}
+		for _, r := range p.Roles {
+			if r.Namespace == ns && r.Name == b.RoleRef.Name {
+				add(r.Rules)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func TestALimitHoldsWhatALevelAboveGives(t *testing.T) {
+	st := kepState()
+	st.Tenants["acme"].Spec.Grants = []string{"vela:definitions:privileged", "vela:definitions:category:database"}
+	p := Compute(st)
+	if got := usable(st, p, "payments-batch"); slices.Contains(got, "vela-system.k8s-objects") || !slices.Contains(got, "vela-system.aws-rds") {
+		t.Errorf("payments does not allow privileged, whatever acme gives: %v", got)
+	}
+	batch := Membership{Project: st.Projects["payments-batch"], Chain: []*v1alpha1.Tenant{st.Tenants["acme"], st.Tenants["payments"]}}
+	if slices.ContainsFunc(batch.Subject().Groups, func(g string) bool { return strings.HasPrefix(g, "vela:") }) {
+		t.Errorf("a group would carry what the limit leaves out: %v", batch.Subject().Groups)
+	}
+	if len(p.Projects["payments-batch"].Problems) != 0 {
+		t.Errorf("and the project is not told of what it may not have: %v", p.Projects["payments-batch"].Problems)
+	}
+	scoring := Membership{Project: st.Projects["scoring"], Chain: []*v1alpha1.Tenant{st.Tenants["acme"], st.Tenants["risk"]}}
+	if !slices.Contains(scoring.Subject().Groups, access.TenantGroup("acme")) {
+		t.Error("with no limit above it, a project has its Tenants' grants by group")
+	}
+}
+
+func TestALevelGivesWhatOfItIsAllowed(t *testing.T) {
+	st := kepState()
+	base := st.Roles
+	st.Roles = func(n string) (rbacv1.ClusterRole, bool) {
+		if n == "vela:definitions:module:aws" {
+			return rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: n}, Rules: []rbacv1.PolicyRule{{Verbs: []string{"use"}, APIGroups: []string{"core.oam.dev"},
+				Resources: []string{"componentdefinitions"}, ResourceNames: []string{"vela-system.aws-rds", "vela-system.aws-admin"}}}}, true
+		}
+		return base(n)
+	}
+	st.Projects["payments-batch"].Spec.Grants = []string{"vela:definitions:module:aws"}
+	p := Compute(st)
+	if got := usable(st, p, "payments-batch"); !slices.Contains(got, "vela-system.aws-rds") || slices.Contains(got, "vela-system.aws-admin") {
+		t.Errorf("a module under a limit is what of it is allowed: %v", got)
+	}
+	if len(p.Projects["payments-batch"].Problems) != 0 {
+		t.Errorf("which is no problem to report: %v", p.Projects["payments-batch"].Problems)
 	}
 }

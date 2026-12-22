@@ -17,6 +17,7 @@ limitations under the License.
 package roles
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -296,5 +297,60 @@ func TestLevelsAcrossPackages(t *testing.T) {
 	}
 	if seg := PackageRoleSegment("read"); seg == "read" || !strings.HasPrefix(seg, "read-") {
 		t.Errorf("a package named as a level is written in its short form: %s", seg)
+	}
+}
+
+func TestWhatIsDeprecatedSaysSo(t *testing.T) {
+	in := paymentsInputs(FreshInstall())
+	in.Definitions[0].Deprecated = true
+	in.Packages = []Package{{Path: "vela/op", Catalog: true, Deprecated: "Use vela/kube", Functions: []Function{{Name: "#Read", Effect: "read"}}}}
+	out := index(Desired(in))
+	d := in.Definitions[0]
+	if got := out[DefinitionRole(d.Kind, d.Namespace, d.Name)].Annotations[AnnotationDeprecated]; got != "true" {
+		t.Errorf("definition: %q", got)
+	}
+	d = in.Definitions[1]
+	if _, ok := out[DefinitionRole(d.Kind, d.Namespace, d.Name)].Annotations[AnnotationDeprecated]; ok {
+		t.Error("and only that one")
+	}
+	p := "vela:packages:" + PackageRoleSegment("vela/op")
+	for _, r := range []string{p + ":all", p + ":read"} {
+		if got := out[r].Annotations[AnnotationDeprecated]; got != "Use vela/kube" {
+			t.Errorf("%s: %q", r, got)
+		}
+	}
+}
+
+func TestEachTypeHasTheSameLevels(t *testing.T) {
+	out := index(Desired(paymentsInputs(FreshInstall())))
+	for role, want := range map[string]map[string]string{
+		"vela:definitions:components:module:aws":                   {LabelKind: "componentdefinition", LabelModule: "aws"},
+		"vela:definitions:components:category:database":            {LabelKind: "componentdefinition", LabelCategory: "database"},
+		"vela:definitions:components:module:aws:category:database": {LabelKind: "componentdefinition", LabelModule: "aws", LabelCategory: "database"},
+		"vela:definitions:components:privileged":                   {LabelKind: "componentdefinition", LabelPrivileged: "true"},
+		"vela:definitions:components:standard":                     {LabelKind: "componentdefinition"},
+	} {
+		r, ok := out[role]
+		if !ok {
+			t.Errorf("no role %s", role)
+			continue
+		}
+		sel := r.AggregationRule.ClusterRoleSelectors[0]
+		if !maps.Equal(sel.MatchLabels, want) {
+			t.Errorf("%s selects %v, want %v", role, sel.MatchLabels, want)
+		}
+		if standard := role == "vela:definitions:components:standard"; standard != (len(sel.MatchExpressions) == 1) {
+			t.Errorf("%s: only the standard set leaves the privileged out: %v", role, sel.MatchExpressions)
+		}
+	}
+	if _, ok := out["vela:definitions:traits:category:database"]; ok {
+		t.Error("a level with nothing in it is not written")
+	}
+	cfg := FreshInstall()
+	cfg.Levels.Categories = false
+	for role := range index(Desired(paymentsInputs(cfg))) {
+		if strings.Contains(role, "definitions") && strings.Contains(role, "category:") {
+			t.Errorf("%s: categories are turned off", role)
+		}
 	}
 }

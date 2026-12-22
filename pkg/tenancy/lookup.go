@@ -134,15 +134,15 @@ func (m Membership) Reach(ns string) []string {
 
 // Subject is the identity the project acts and is checked as.
 func (m Membership) Subject() access.Subject {
+	// Under a limit it holds no group: a group would carry what the limit leaves out.
+	if Limited(m.Chain) {
+		return access.ProjectSubject(ProjectNamespace(m.Project), nil)
+	}
 	var names []string
 	for _, t := range m.Chain {
 		names = append(names, t.Name)
 	}
-	s := access.ProjectSubject(ProjectNamespace(m.Project), names)
-	if Limited(m.Chain) {
-		return s
-	}
-	return s.WithDefault()
+	return access.ProjectSubject(ProjectNamespace(m.Project), names).WithDefault()
 }
 
 // Info is the render context for the namespace.

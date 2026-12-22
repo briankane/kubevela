@@ -47,11 +47,17 @@ func Builtins() []roles.Package {
 	out := make([]roles.Package, 0, len(byPath))
 	for path, fns := range byPath {
 		p := rolePackage(path, fns)
-		p.Catalog = true
+		p.Catalog, p.Deprecated = true, deprecatedPackages[path]
 		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
+}
+
+// deprecatedPackages are the built-in packages kept for the definitions that import them, and what replaces each.
+var deprecatedPackages = map[string]string{
+	"vela/op": "Use the package each function came from, such as vela/kube or vela/http",
+	"vela/ql": "Use vela/query",
 }
 
 // FromPackage is a Package object's functions, or false when its templates do not build.

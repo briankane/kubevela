@@ -63,6 +63,75 @@ func WithHubDefault(ctx context.Context, r client.Reader, ns string, s access.Su
 	return s.WithDefault(), nil
 }
 
+// whatIsLeft is what of role every ceiling of chain allows: nil for all of it, or why there is nothing. Only what is
+// used in rendering is given in part.
+func (pl *planner) whatIsLeft(role string, chain []*v1alpha1.Tenant) ([]rbacv1.PolicyRule, string) {
+	msg := WithinCeiling(role, chain, pl.s.Roles)
+	if msg == "" {
+		return nil, ""
+	}
+	r, ok := pl.s.Roles(role)
+	if !ok {
+		return nil, msg
+	}
+	left := pl.underCeilings(intersect(r.Rules, rendering), chain)
+	if len(left) == 0 {
+		return nil, msg
+	}
+	return left, ""
+}
+
+// rendering is what definitions and packages are used by.
+var rendering = []rbacv1.PolicyRule{{Verbs: []string{access.VerbUse}, APIGroups: []string{roles.GroupCore, roles.GroupCue}, Resources: []string{rbacv1.ResourceAll}}}
+
+// underCeilings is what of rules every ceiling of chain allows.
+func (pl *planner) underCeilings(rules []rbacv1.PolicyRule, chain []*v1alpha1.Tenant) []rbacv1.PolicyRule {
+	for _, t := range chain {
+		if len(t.Spec.Ceiling) == 0 {
+			continue
+		}
+		var most []rbacv1.PolicyRule
+		for _, c := range t.Spec.Ceiling {
+			if r, ok := pl.s.Roles(c); ok {
+				most = append(most, r.Rules...)
+			}
+		}
+		rules = intersect(rules, most)
+	}
+	return rules
+}
+
+// grantWithin binds account to role in ns, or where the ceilings allow only part of it, to a Role of the same name
+// holding that part. It says why where nothing is left.
+func (pl *planner) grantWithin(ns, role string, chain []*v1alpha1.Tenant, lbls map[string]string, account rbacv1.Subject) string {
+	left, msg := pl.whatIsLeft(role, chain)
+	switch {
+	case msg != "":
+		return msg
+	case left == nil:
+		pl.bind(ns, role, role, lbls, account)
+		return ""
+	}
+	if !slices.ContainsFunc(pl.p.Roles, func(r rbacv1.Role) bool { return r.Namespace == ns && r.Name == role }) {
+		pl.p.Roles = append(pl.p.Roles, rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: role, Labels: managed(lbls)}, Rules: left})
+	}
+	pl.bindRole(ns, role, role, lbls, account)
+	return ""
+}
+
+// inherited binds account to what the Tenants of chain give all their projects. A project no Tenant limits has it by
+// their groups; one under a limit is given what is left of each grant instead, and is not told what is not.
+func (pl *planner) inherited(ns string, chain []*v1alpha1.Tenant, lbls map[string]string, account rbacv1.Subject) {
+	if !Limited(chain) {
+		return
+	}
+	for _, t := range chain {
+		for _, g := range t.Spec.Grants {
+			_ = pl.grantWithin(ns, g, chain, lbls, account)
+		}
+	}
+}
+
 // defaultWithin writes what is left of the hub's default under chain's ceilings, for account in ns.
 func (pl *planner) defaultWithin(ns string, chain []*v1alpha1.Tenant, lbls map[string]string, account rbacv1.Subject) {
 	g := pl.s.Config.DefaultGrant
@@ -74,19 +143,7 @@ func (pl *planner) defaultWithin(ns string, chain []*v1alpha1.Tenant, lbls map[s
 		return
 	}
 	// A default never reaches a cluster, an environment or a project, so only what is used in rendering is left.
-	left := intersect(d.Rules, []rbacv1.PolicyRule{{Verbs: []string{access.VerbUse}, APIGroups: []string{roles.GroupCore, roles.GroupCue}, Resources: []string{rbacv1.ResourceAll}}})
-	for _, t := range chain {
-		if len(t.Spec.Ceiling) == 0 {
-			continue
-		}
-		var most []rbacv1.PolicyRule
-		for _, c := range t.Spec.Ceiling {
-			if r, ok := pl.s.Roles(c); ok {
-				most = append(most, r.Rules...)
-			}
-		}
-		left = intersect(left, most)
-	}
+	left := pl.underCeilings(intersect(d.Rules, rendering), chain)
 	if len(left) == 0 {
 		return
 	}
