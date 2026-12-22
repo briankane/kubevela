@@ -690,6 +690,10 @@ tenancy:
   accessMode: audit
   spokeEnforcement: enforce
   maxSessionDuration: 8h
+  # Writes the access-roles Config on install: projects may use the standard definitions until someone grants more.
+  # Without one, every project may use everything. Set false where the chart is rendered rather than installed (Argo CD,
+  # helm template) for a hub that already runs KubeVela: every render there counts as an install.
+  installAccessRoles: true
   platform:
     adminMembers: []
   # vela-core apiserver, serving vela.oam.dev (KEP-2.38).

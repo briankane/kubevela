@@ -18,6 +18,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/yaml"
@@ -93,6 +94,15 @@ func TestMigrate(t *testing.T) {
 	require.Contains(t, out, "name: platform\n  namespace: vela-tenant-data")
 	require.Contains(t, out, "- vela:crates:x\n  - vela:definitions:components:vela-system.aws-rds")
 	require.NotContains(t, out, "vela-system.open")
+	for _, m := range res.Manifests {
+		if m.Object["kind"] == "Config" {
+			raw, err := json.Marshal(m.Object["spec"].(map[string]interface{})["properties"])
+			require.NoError(t, err)
+			cfg, err := roles.ParseConfig(raw)
+			require.NoError(t, err, "the hub acts on it")
+			require.Equal(t, roles.Parity(), cfg)
+		}
+	}
 	require.Contains(t, out, "defaultGrant: vela:all")
 	require.Contains(t, out, "# merge into Tenant data: the selector grants")
 	require.Contains(t, out, "namespaces:\n    - tenant-*")

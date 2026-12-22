@@ -512,7 +512,7 @@ func planMigration(in migrationInput) migrationResult {
 	out.add("parity: the ValidateDefinitionPermissions gate is off by default, so every project keeps using everything",
 		map[string]interface{}{"apiVersion": "config.oam.dev/v1alpha1", "kind": "Config",
 			"metadata": map[string]interface{}{"name": roles.ConfigName, "namespace": oam.SystemDefinitionNamespace},
-			"spec":     map[string]interface{}{"properties": map[string]interface{}{"defaultGrant": roles.RoleAll}}})
+			"spec":     map[string]interface{}{"properties": parityProperties()}})
 
 	for _, b := range in.spoke {
 		where := "cluster-wide"
@@ -541,4 +541,14 @@ func (r *migrationResult) add(comment string, obj interface{}) {
 		}
 	}
 	r.Manifests = append(r.Manifests, migrationManifest{Comment: comment, Object: m})
+}
+
+// parityProperties is the access-roles Config a hub without one behaves as, written in full: what a Config leaves out
+// takes the stricter defaults of a new install.
+func parityProperties() map[string]interface{} {
+	out := map[string]interface{}{}
+	if raw, err := json.Marshal(roles.Parity()); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	return out
 }

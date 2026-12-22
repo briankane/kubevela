@@ -23,10 +23,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 )
 
 func comp(ns, name, module, category string) Definition {
@@ -118,8 +120,8 @@ func TestDesiredParity(t *testing.T) {
 	if _, ok := index(out)[RoleAll]; !ok {
 		t.Error("parity keeps vela:all")
 	}
-	if out.Bindings[0].RoleRef.Name != RoleAll {
-		t.Errorf("parity grants vela:all by default, got %s", out.Bindings[0].RoleRef.Name)
+	if out.Bindings[0].RoleRef.Name != RoleAllUse {
+		t.Errorf("parity gives use of everything by default, got %s", out.Bindings[0].RoleRef.Name)
 	}
 }
 
@@ -356,4 +358,20 @@ func TestEachTypeHasTheSameLevels(t *testing.T) {
 			t.Errorf("%s: categories are turned off", role)
 		}
 	}
+}
+
+// Operations are given by defaultOperations and by role, never by the default everyone holds.
+func TestTheDefaultGrantRunsNoOperation(t *testing.T) {
+	out := Desired(Inputs{Config: Parity(), SystemNamespace: "vela-system"})
+	verbs := func(role string) []string {
+		var v []string
+		for _, r := range index(out)[role].Rules {
+			v = append(v, r.Verbs...)
+		}
+		return v
+	}
+	require.Len(t, out.Bindings, 1)
+	require.Equal(t, RoleAllUse, out.Bindings[0].RoleRef.Name)
+	require.Equal(t, []string{access.VerbUse, access.VerbRead}, verbs(RoleAllUse))
+	require.Equal(t, kubevelaVerbs, verbs(RoleAll), "vela:all, granted on purpose or as a ceiling, is still everything")
 }

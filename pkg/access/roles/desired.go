@@ -50,7 +50,9 @@ const (
 
 // The fixed role names.
 const (
-	RoleAll                 = "vela:all"
+	RoleAll = "vela:all"
+	// RoleAllUse is vela:all without running Operations: what a defaultGrant of vela:all binds.
+	RoleAllUse              = "vela:all:use"
 	RoleSystem              = "vela:system"
 	RoleDefinitionsAll      = "vela:definitions:all"
 	RoleDefinitionsStandard = "vela:definitions:standard"
@@ -204,6 +206,7 @@ func (b *builder) wildcards() {
 	b.add(RoleSystem, all, nil)
 	if c.Wildcards.All {
 		b.add(RoleAll, all, nil)
+		b.add(RoleAllUse, []rbacv1.PolicyRule{{Verbs: []string{access.VerbUse, access.VerbRead}, APIGroups: all[0].APIGroups, Resources: all[0].Resources}}, nil)
 	}
 	if c.Wildcards.Definitions {
 		var res []string
@@ -481,6 +484,10 @@ func (b *builder) defaultGrant() {
 	if _, ok := b.roles[g]; !ok {
 		b.out.Problems = append(b.out.Problems, "defaultGrant "+g+" names no role vela-access writes")
 		return
+	}
+	if g == RoleAll {
+		// Operations are given by defaultOperations and a person's role, never to everyone.
+		g = RoleAllUse
 	}
 	b.out.Bindings = append(b.out.Bindings, rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: DefaultGrantBinding, Labels: map[string]string{LabelManaged: "true"}},
