@@ -1,0 +1,111 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v2alpha1_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	"sigs.k8s.io/yaml"
+)
+
+func object(t *testing.T, kind, name, spec string) *unstructured.Unstructured {
+	t.Helper()
+	body := map[string]interface{}{}
+	require.NoError(t, yaml.Unmarshal([]byte(spec), &body))
+	return &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "core.oam.dev/v2alpha1", "kind": kind,
+		"metadata": map[string]interface{}{"namespace": "default", "name": name}, "spec": body}}
+}
+
+func TestOperationCRDs(t *testing.T) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		t.Skip("KUBEBUILDER_ASSETS not set")
+	}
+	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
+	env := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{ErrorIfPathMissing: true, Paths: []string{
+		filepath.Join(crds, "core.oam.dev_operations.yaml"), filepath.Join(crds, "core.oam.dev_operationtemplates.yaml")}}}
+	cfg, err := env.Start()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = env.Stop() })
+	c, err := client.New(cfg, client.Options{Scheme: runtime.NewScheme()})
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	steps := "\nworkflow: {steps: [{name: a, type: suspend}]}"
+	for name, tc := range map[string]struct{ kind, spec, refused string }{
+		"component target":                {"Operation", `{template: t, target: {kind: Component, application: shop, name: web}}`, ""},
+		"application target":              {"Operation", `{template: t, target: {kind: Application, name: shop}}`, ""},
+		"no target":                       {"Operation", `{template: t}`, ""},
+		"component without application":   {"Operation", `{template: t, target: {kind: Component, name: web}}`, "application is required"},
+		"application with application":    {"Operation", `{template: t, target: {kind: Application, application: shop, name: shop}}`, "must be omitted"},
+		"target cluster":                  {"Operation", `{template: t, target: {kind: Application, name: shop, cluster: eu}}`, "cluster is reserved"},
+		"kind cluster":                    {"Operation", `{template: t, target: {kind: Cluster, name: eu}}`, "Unsupported value"},
+		"unknown onfailure":               {"Operation", `{template: t, retention: {onFailure: Keep}}`, "Unsupported value"},
+		"component template":              {"OperationTemplate", "attach: {allowedComponentTypes: [webservice]}" + steps, ""},
+		"application template":            {"OperationTemplate", "attach: {scope: Application, selector: {matchLabels: {a: b}}, annotations: {c: d}, requiredComponentTypes: [x]}" + steps, ""},
+		"component template selector":     {"OperationTemplate", "attach: {scope: Component, selector: {matchLabels: {a: b}}}" + steps, "apply to scope Application only"},
+		"component template annotations":  {"OperationTemplate", "attach: {scope: Component, annotations: {a: b}}" + steps, "apply to scope Application only"},
+		"application template with types": {"OperationTemplate", "attach: {scope: Application, allowedComponentTypes: [x]}" + steps, "applies to scope Component only"},
+		"none template with types":        {"OperationTemplate", "attach: {scope: None, allowedComponentTypes: [x]}" + steps, "applies to scope Component only"},
+		"openapi parameters":              {"OperationTemplate", "attach: {scope: None}\nparameters: {openAPIV3: {type: object}}" + steps, "parameters.cue"},
+		"unknown impact":                  {"OperationTemplate", "attach: {scope: None}\nworkflow: {steps: [{name: a, type: suspend, meta: {impact: High}}]}", "Unsupported value"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := c.Create(ctx, object(t, tc.kind, "x", tc.spec), client.DryRunAll)
+			if tc.refused == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.refused)
+		})
+	}
+
+	t.Run("a step keeps its impact, description and the workflow its mode", func(t *testing.T) {
+		u := object(t, "OperationTemplate", "kept", "attach: {scope: None}\nworkflow: {mode: {steps: DAG}, steps: [{name: a, type: step-group, subSteps: [{name: b, type: suspend, meta: {impact: Irreversible, description: wipes}}]}]}")
+		require.NoError(t, c.Create(ctx, u))
+		mode, _, _ := unstructured.NestedString(u.Object, "spec", "workflow", "mode", "steps")
+		require.Equal(t, "DAG", mode)
+		got, _, _ := unstructured.NestedSlice(u.Object, "spec", "workflow", "steps")
+		sub := got[0].(map[string]interface{})["subSteps"].([]interface{})[0].(map[string]interface{})
+		require.Equal(t, map[string]interface{}{"impact": "Irreversible", "description": "wipes"}, sub["meta"])
+	})
+
+	op := object(t, "Operation", "once", `{template: t, target: {kind: Application, name: shop}, parameters: {days: 3, nested: {a: 1}}}`)
+	require.NoError(t, c.Create(ctx, op))
+	for name, path := range map[string][]string{
+		"template": {"spec", "template"}, "target": {"spec", "target", "name"},
+		"parameter": {"spec", "parameters", "days"}, "nested parameter": {"spec", "parameters", "nested", "a"},
+		"new parameter": {"spec", "parameters", "extra"},
+	} {
+		t.Run("immutable "+name, func(t *testing.T) {
+			edited := op.DeepCopy()
+			require.NoError(t, unstructured.SetNestedField(edited.Object, "changed", path...))
+			require.ErrorContains(t, c.Update(ctx, edited), "spec is immutable")
+		})
+	}
+	labelled := op.DeepCopy()
+	labelled.SetLabels(map[string]string{"a": "b"})
+	require.NoError(t, c.Update(ctx, labelled), "metadata stays editable")
+}

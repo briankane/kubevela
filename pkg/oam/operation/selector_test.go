@@ -27,7 +27,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 )
 
-func TestMatchesApplicationSelector(t *testing.T) {
+func TestMatchesApplication(t *testing.T) {
 	app := &v1beta1.Application{
 		ObjectMeta: metav1.ObjectMeta{Name: "myapp", Labels: map[string]string{"env": "prod"}},
 		Spec: v1beta1.ApplicationSpec{
@@ -35,18 +35,23 @@ func TestMatchesApplicationSelector(t *testing.T) {
 		},
 	}
 
-	assert.NoError(t, MatchesApplicationSelector(app, &v2alpha1.OperationApplicationSelector{}))
-	assert.NoError(t, MatchesApplicationSelector(app, &v2alpha1.OperationApplicationSelector{MatchLabels: map[string]string{"env": "prod"}}))
-	assert.Error(t, MatchesApplicationSelector(app, &v2alpha1.OperationApplicationSelector{MatchLabels: map[string]string{"env": "staging"}}))
-	assert.NoError(t, MatchesApplicationSelector(app, &v2alpha1.OperationApplicationSelector{RequiredComponentTypes: []string{"webservice"}}))
-	assert.Error(t, MatchesApplicationSelector(app, &v2alpha1.OperationApplicationSelector{RequiredComponentTypes: []string{"worker"}}))
-	assert.Error(t, MatchesApplicationSelector(app, &v2alpha1.OperationApplicationSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+	assert.NoError(t, MatchesApplication(app, &v2alpha1.OperationAttach{}))
+	assert.NoError(t, MatchesApplication(app, &v2alpha1.OperationAttach{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"env": "prod"}}}))
+	assert.Error(t, MatchesApplication(app, &v2alpha1.OperationAttach{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"env": "staging"}}}))
+	assert.NoError(t, MatchesApplication(app, &v2alpha1.OperationAttach{RequiredComponentTypes: []string{"webservice"}}))
+	assert.Error(t, MatchesApplication(app, &v2alpha1.OperationAttach{RequiredComponentTypes: []string{"worker"}}))
+	assert.Error(t, MatchesApplication(app, &v2alpha1.OperationAttach{Selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
 		{Key: "bogus", Operator: metav1.LabelSelectorOpExists},
-	}}))
-	assert.NoError(t, MatchesApplicationSelector(app, &v2alpha1.OperationApplicationSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+	}}}))
+	assert.NoError(t, MatchesApplication(app, &v2alpha1.OperationAttach{Selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
 		{Key: "env", Operator: metav1.LabelSelectorOpIn, Values: []string{"prod"}},
-	}}))
-	assert.Error(t, MatchesApplicationSelector(app, &v2alpha1.OperationApplicationSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+	}}}))
+	assert.Error(t, MatchesApplication(app, &v2alpha1.OperationAttach{Selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
 		{Key: "env", Operator: metav1.LabelSelectorOpIn, Values: []string{"staging"}},
-	}}))
+	}}}))
+
+	app.Annotations = map[string]string{"dr.oam.dev/tier": "gold"}
+	assert.NoError(t, MatchesApplication(app, &v2alpha1.OperationAttach{Annotations: map[string]string{"dr.oam.dev/tier": "gold"}}))
+	assert.ErrorContains(t, MatchesApplication(app, &v2alpha1.OperationAttach{Annotations: map[string]string{"dr.oam.dev/tier": "silver"}}), "dr.oam.dev/tier")
+	assert.Error(t, MatchesApplication(app, &v2alpha1.OperationAttach{Annotations: map[string]string{"absent": ""}}))
 }

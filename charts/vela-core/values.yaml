@@ -669,6 +669,10 @@ kubeClient:
   qps: 400
   burst: 600
 
+## @param operations.enabled Operations (KEP-2.15): turns on the EnableOperations gate, which runs OperationTemplates against Applications and their components
+operations:
+  enabled: false
+
 ## @param authentication.enabled Enable authentication framework for applications
 ## SECURITY NOTE: When enabled WITH authentication.withUser=true, KubeVela impersonates the requesting user
 ## when deploying resources, ensuring that users cannot deploy resources beyond their RBAC permissions.

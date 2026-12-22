@@ -3,7 +3,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.16.5
+    controller-gen.kubebuilder.io/version: v0.22.0
   name: operationtemplates.core.oam.dev
 spec:
   group: core.oam.dev
@@ -29,13 +29,7 @@ spec:
     name: v2alpha1
     schema:
       openAPIV3Schema:
-        description: |-
-          OperationTemplate is the Schema for the OperationTemplate API.
-
-          KEP 2.15 permission model: not implemented yet. Any RBAC principal able
-          to create an Operation can invoke any OperationTemplate against any
-          source in its namespace. Do not release or promote this code path
-          until the permission model lands.
+        description: OperationTemplate is the Schema for the OperationTemplate API.
         properties:
           apiVersion:
             description: |-
@@ -62,15 +56,27 @@ spec:
                 properties:
                   allowedComponentTypes:
                     description: |-
-                      AllowedComponentTypes restricts which ComponentDefinition types this
-                      template may be invoked against. Component scope only. Empty means
-                      any type is allowed.
+                      AllowedComponentTypes are the component types this template may be invoked against. Component scope
+                      only; empty allows any.
+                    items:
+                      type: string
+                    minItems: 1
+                    type: array
+                  annotations:
+                    additionalProperties:
+                      type: string
+                    description: Annotations the target Application must carry, with
+                      these values. Application scope only.
+                    type: object
+                  requiredComponentTypes:
+                    description: RequiredComponentTypes must each be among the target
+                      Application's components. Application scope only.
                     items:
                       type: string
                     type: array
                   scope:
                     default: Component
-                    description: Scope is the kind of source this template attaches
+                    description: Scope is the kind of target this template attaches
                       to.
                     enum:
                     - Component
@@ -78,14 +84,12 @@ spec:
                     - None
                     type: string
                   selector:
-                    description: |-
-                      Selector restricts which Applications this template may be invoked
-                      against. Application scope only.
+                    description: Selector is matched against the target Application's
+                      labels. Application scope only.
                     properties:
                       matchExpressions:
-                        description: |-
-                          CEL rule enforces valid operator values at admission (the vendored
-                          LabelSelectorRequirement type has no such constraint of its own).
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
                         items:
                           description: |-
                             A label selector requirement is a selector that contains values, a key, and an operator that
@@ -115,22 +119,25 @@ spec:
                           - operator
                           type: object
                         type: array
-                        x-kubernetes-validations:
-                        - message: operator must be one of In, NotIn, Exists, DoesNotExist
-                          rule: self.all(e, e.operator in ['In','NotIn','Exists','DoesNotExist'])
+                        x-kubernetes-list-type: atomic
                       matchLabels:
                         additionalProperties:
                           type: string
-                        type: object
-                      requiredComponentTypes:
                         description: |-
-                          RequiredComponentTypes: every listed ComponentDefinition type must be
-                          present among the Application's components for a match.
-                        items:
-                          type: string
-                        type: array
+                          matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                          map is equivalent to an element of matchExpressions, whose key field is "key", the
+                          operator is "In", and the values array contains only "value". The requirements are ANDed.
+                        type: object
                     type: object
+                    x-kubernetes-map-type: atomic
                 type: object
+                x-kubernetes-validations:
+                - message: allowedComponentTypes applies to scope Component only
+                  rule: self.scope == 'Component' || !has(self.allowedComponentTypes)
+                - message: selector, annotations and requiredComponentTypes apply
+                    to scope Application only
+                  rule: self.scope == 'Application' || (!has(self.selector) && !has(self.annotations)
+                    && !has(self.requiredComponentTypes))
               description:
                 description: Description is a human-readable summary shown by `vela
                   operation list`.
@@ -140,12 +147,26 @@ spec:
                 properties:
                   cue:
                     description: 'CUE is a `parameter: {...}` definition.'
+                    minLength: 1
                     type: string
+                required:
+                - cue
                 type: object
               workflow:
                 description: Workflow is the set of steps run when this template is
                   invoked.
                 properties:
+                  mode:
+                    description: Mode of execution. Unset runs steps in order and
+                      sub-steps together.
+                    properties:
+                      steps:
+                        description: Steps is the mode of workflow steps execution
+                        type: string
+                      subSteps:
+                        description: SubSteps is the mode of workflow sub steps execution
+                        type: string
+                    type: object
                   steps:
                     items:
                       description: WorkflowStep defines how to execute a workflow
@@ -156,6 +177,40 @@ spec:
                           items:
                             type: string
                           type: array
+                        forEach:
+                          description: |-
+                            ForEach runs the step once per item. On a step-group, the whole group runs once
+                            per item.
+                          properties:
+                            from:
+                              description: |-
+                                From reads the list from a workflow variable, with the same path syntax as
+                                inputs[].from.
+                              type: string
+                            items:
+                              description: |-
+                                Items is the list itself. It is any JSON value rather than a list so that a
+                                KubeVela Application can give a single $( ) expression, resolved to the list
+                                before the workflow runs.
+                              x-kubernetes-preserve-unknown-fields: true
+                            key:
+                              description: |-
+                                Key names each item's steps by its value instead of its index: paths into the
+                                item whose values, joined with "-", replace the index in the step names. Each
+                                value must be a string or an integer, and the joined keys unique in the list.
+                              items:
+                                type: string
+                              maxItems: 8
+                              minItems: 1
+                              type: array
+                            mode:
+                              description: 'Mode is StepByStep (the default: one item
+                                at a time) or DAG (every item at once).'
+                              enum:
+                              - StepByStep
+                              - DAG
+                              type: string
+                          type: object
                         if:
                           description: If is the if condition of the step
                           type: string
@@ -177,8 +232,13 @@ spec:
                           properties:
                             alias:
                               type: string
+                            description:
+                              description: Description says what the step is for,
+                                to people reading a run.
+                              type: string
                             impact:
-                              description: Impact is what the step does to what it acts on (KEP-2.15); the template's highest decides who may invoke it.
+                              description: Impact is what the step does to what it
+                                acts on. Unset reads as Safe.
                               enum:
                               - Safe
                               - Disruptive
@@ -245,8 +305,13 @@ spec:
                                 properties:
                                   alias:
                                     type: string
+                                  description:
+                                    description: Description says what the step is
+                                      for, to people reading a run.
+                                    type: string
                                   impact:
-                                    description: Impact is what the step does to what it acts on (KEP-2.15); the template's highest decides who may invoke it.
+                                    description: Impact is what the step does to what
+                                      it acts on. Unset reads as Safe.
                                     enum:
                                     - Safe
                                     - Disruptive

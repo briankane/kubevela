@@ -27,8 +27,9 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 )
 
-// sweepTTL deletes op once its TTL (spec.ttlSecondsAfterFinished if set,
-// else r.DefaultOperationTTL) has elapsed since CompletionTime. Called both
+// sweepTTL deletes op once its TTL (spec.retention.ttlSecondsAfterFinished if
+// set, else r.DefaultOperationTTL) has elapsed since CompletionTime. A Failed
+// or Cancelled Operation is kept unless spec.retention.onFailure is Delete. Called both
 // right after an Operation reaches a terminal phase and on every subsequent
 // Reconcile of an already-terminal Operation (the RequeueAfter below is
 // what causes that second call).
@@ -41,8 +42,17 @@ func (r *Reconciler) sweepTTL(ctx context.Context, op *v2alpha1.Operation) (ctrl
 		return ctrl.Result{}, nil
 	}
 	ttl := r.DefaultOperationTTL
-	if op.Spec.TTLSecondsAfterFinished != nil {
-		ttl = time.Duration(*op.Spec.TTLSecondsAfterFinished) * time.Second
+	onFailure := v2alpha1.OperationFailureRetain
+	if ret := op.Spec.Retention; ret != nil {
+		if ret.TTLSecondsAfterFinished != nil {
+			ttl = time.Duration(*ret.TTLSecondsAfterFinished) * time.Second
+		}
+		if ret.OnFailure != "" {
+			onFailure = ret.OnFailure
+		}
+	}
+	if op.Status.Phase != v2alpha1.OperationPhaseSucceeded && onFailure == v2alpha1.OperationFailureRetain {
+		return ctrl.Result{}, nil
 	}
 	if ttl <= 0 {
 		return ctrl.Result{}, nil

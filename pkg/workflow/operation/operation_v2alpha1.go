@@ -372,7 +372,7 @@ func (wo operationWorkflowOperator) restartFromStep(ctx context.Context, ws *v2a
 		ws.EndTime = metav1.Time{}
 	}
 
-	steps := op.Status.Template.Workflow.Steps
+	steps := op.Status.Template.Spec.Workflow.Steps
 
 	stepStatus, affected, dependency, err := cleanOperationStatusFromStep(steps, ws.Steps, ws.Mode, stepName)
 	if err != nil {

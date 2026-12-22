@@ -57,7 +57,7 @@ func TestSweepTTL(t *testing.T) {
 		"no ttl at all: never deleted, never requeued": {
 			op: &v2alpha1.Operation{
 				ObjectMeta: metav1.ObjectMeta{Name: "no-ttl", Namespace: "default"},
-				Status:     v2alpha1.OperationStatus{CompletionTime: &past},
+				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSucceeded, CompletionTime: &past},
 			},
 		},
 		"not yet terminal: ignored regardless of ttl": {
@@ -70,7 +70,7 @@ func TestSweepTTL(t *testing.T) {
 		"cluster default, not yet expired: requeues at the remaining window": {
 			op: &v2alpha1.Operation{
 				ObjectMeta: metav1.ObjectMeta{Name: "not-expired", Namespace: "default"},
-				Status:     v2alpha1.OperationStatus{CompletionTime: &now},
+				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSucceeded, CompletionTime: &now},
 			},
 			defaultOperationTTL: time.Hour,
 			expectRequeue:       true,
@@ -78,7 +78,7 @@ func TestSweepTTL(t *testing.T) {
 		"cluster default, expired: deleted": {
 			op: &v2alpha1.Operation{
 				ObjectMeta: metav1.ObjectMeta{Name: "expired-default", Namespace: "default"},
-				Status:     v2alpha1.OperationStatus{CompletionTime: &past},
+				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSucceeded, CompletionTime: &past},
 			},
 			defaultOperationTTL: time.Minute,
 			expectDeleted:       true,
@@ -86,17 +86,41 @@ func TestSweepTTL(t *testing.T) {
 		"per-operation override wins over cluster default: expired": {
 			op: &v2alpha1.Operation{
 				ObjectMeta: metav1.ObjectMeta{Name: "expired-override", Namespace: "default"},
-				Spec:       v2alpha1.OperationSpec{TTLSecondsAfterFinished: ptr.To(int32(30))},
-				Status:     v2alpha1.OperationStatus{CompletionTime: &past},
+				Spec:       v2alpha1.OperationSpec{Retention: &v2alpha1.OperationRetention{TTLSecondsAfterFinished: ptr.To(int32(30))}},
+				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSucceeded, CompletionTime: &past},
 			},
 			defaultOperationTTL: 24 * time.Hour, // would NOT be expired under the cluster default
+			expectDeleted:       true,
+		},
+		"a failed operation is kept past its ttl by default": {
+			op: &v2alpha1.Operation{
+				ObjectMeta: metav1.ObjectMeta{Name: "failed-kept", Namespace: "default"},
+				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, CompletionTime: &past},
+			},
+			defaultOperationTTL: time.Minute,
+		},
+		"a cancelled operation is kept as a failed one is": {
+			op: &v2alpha1.Operation{
+				ObjectMeta: metav1.ObjectMeta{Name: "cancelled-kept", Namespace: "default"},
+				Spec:       v2alpha1.OperationSpec{Retention: &v2alpha1.OperationRetention{OnFailure: v2alpha1.OperationFailureRetain}},
+				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseCancelled, CompletionTime: &past},
+			},
+			defaultOperationTTL: time.Minute,
+		},
+		"onFailure Delete collects a failed operation": {
+			op: &v2alpha1.Operation{
+				ObjectMeta: metav1.ObjectMeta{Name: "failed-deleted", Namespace: "default"},
+				Spec:       v2alpha1.OperationSpec{Retention: &v2alpha1.OperationRetention{OnFailure: v2alpha1.OperationFailureDelete}},
+				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, CompletionTime: &past},
+			},
+			defaultOperationTTL: time.Minute,
 			expectDeleted:       true,
 		},
 		"explicit zero override disables ttl even with a cluster default": {
 			op: &v2alpha1.Operation{
 				ObjectMeta: metav1.ObjectMeta{Name: "explicit-zero", Namespace: "default"},
-				Spec:       v2alpha1.OperationSpec{TTLSecondsAfterFinished: ptr.To(int32(0))},
-				Status:     v2alpha1.OperationStatus{CompletionTime: &past},
+				Spec:       v2alpha1.OperationSpec{Retention: &v2alpha1.OperationRetention{TTLSecondsAfterFinished: ptr.To(int32(0))}},
+				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSucceeded, CompletionTime: &past},
 			},
 			defaultOperationTTL: time.Minute,
 		},
@@ -134,7 +158,7 @@ func TestSweepTTLDoesNotDeleteARacedRestart(t *testing.T) {
 
 	op := &v2alpha1.Operation{
 		ObjectMeta: metav1.ObjectMeta{Name: "raced-restart", Namespace: "default"},
-		Status:     v2alpha1.OperationStatus{CompletionTime: &past},
+		Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSucceeded, CompletionTime: &past},
 	}
 	cli := ttlTestClient(t, op)
 

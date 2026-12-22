@@ -14,19 +14,19 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package operation checks a KEP-2.15 Operation as the person invoking it (KEP-2.37, Operations). It reads
-// Operations and OperationTemplates as unstructured objects, since their types live on KEP-2.15's branch.
+// Package operation checks a KEP-2.15 Operation as the person invoking it (KEP-2.37, Operations).
 package operation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
-	"reflect"
 
 	admissionv1 "k8s.io/api/admission/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -67,13 +68,13 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if req.Operation != admissionv1.Create && req.Operation != admissionv1.Update {
 		return admission.Allowed("")
 	}
-	op := &unstructured.Unstructured{}
-	if err := op.UnmarshalJSON(req.Object.Raw); err != nil {
+	op := &v2alpha1.Operation{}
+	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
 	if req.Operation == admissionv1.Update {
-		old := &unstructured.Unstructured{}
-		if err := old.UnmarshalJSON(req.OldObject.Raw); err == nil && equalSpec(old, op) {
+		old := &v2alpha1.Operation{}
+		if err := json.Unmarshal(req.OldObject.Raw, old); err == nil && equality.Semantic.DeepEqual(old.Spec, op.Spec) {
 			return admission.Allowed("")
 		}
 	}
@@ -94,7 +95,7 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	return admission.Denied(refusals.ToAggregate().Error())
 }
 
-func (v *Validator) refusals(ctx context.Context, req admission.Request, op *unstructured.Unstructured) (field.ErrorList, error) {
+func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation) (field.ErrorList, error) {
 	ns := req.Namespace
 	who, err := tenancy.WithHubDefault(ctx, v.Client, ns, access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups})
 	if err != nil {
@@ -102,7 +103,7 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *uns
 	}
 	spec := field.NewPath("spec")
 	var errs field.ErrorList
-	name, _, _ := unstructured.NestedString(op.Object, "spec", "template")
+	name := op.Spec.Template
 	tmpl, err := v.template(ctx, ns, name)
 	if err != nil {
 		return nil, err
@@ -123,9 +124,13 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *uns
 		errs = append(errs, field.Forbidden(spec.Child("template"), fmt.Sprintf("%s may not invoke OperationTemplate %s/%s: no role they hold grants invoke on operationtemplates %s in %s",
 			who.User, tmpl.GetNamespace(), tmpl.GetName(), qualified, ns)))
 	}
-	if app, _, _ := unstructured.NestedString(op.Object, "spec", "source", "app"); app != "" {
-		verb := access.VerbOperate
-		if velaaccess.TemplateImpact(tmpl.Object) == v1alpha1.OperationImpact("irreversible") {
+	if op.Spec.Target != nil {
+		app, verb := op.Spec.Target.ApplicationName(), access.VerbOperate
+		obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(tmpl)
+		if err != nil {
+			return nil, err
+		}
+		if velaaccess.TemplateImpact(obj) == v1alpha1.OperationImpact("irreversible") {
 			verb = access.VerbOperateIrreversible
 		}
 		ok, err := ask(verb, "applications", app)
@@ -133,11 +138,10 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *uns
 			return nil, err
 		}
 		if !ok {
-			errs = append(errs, field.Forbidden(spec.Child("source", "app"), fmt.Sprintf("%s may not %s on Application %s in %s", who.User, verb, app, ns)))
+			errs = append(errs, field.Forbidden(spec.Child("target"), fmt.Sprintf("%s may not %s on Application %s in %s", who.User, verb, app, ns)))
 		}
 	}
-	clusters, _, _ := unstructured.NestedStringSlice(op.Object, "spec", "clusters")
-	for i, c := range clusters {
+	for i, c := range op.Spec.Clusters {
 		ok, err := ask(access.VerbOperate, "virtualclusters", c)
 		if err != nil {
 			return nil, err
@@ -150,10 +154,9 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *uns
 }
 
 // template resolves name as KEP-2.15 does: the Operation's namespace first, then vela-system.
-func (v *Validator) template(ctx context.Context, ns, name string) (*unstructured.Unstructured, error) {
+func (v *Validator) template(ctx context.Context, ns, name string) (*v2alpha1.OperationTemplate, error) {
 	for _, in := range []string{ns, oam.SystemDefinitionNamespace} {
-		t := &unstructured.Unstructured{}
-		t.SetGroupVersionKind(velaaccess.OperationTemplateGVK)
+		t := &v2alpha1.OperationTemplate{}
 		err := v.Client.Get(ctx, client.ObjectKey{Namespace: in, Name: name}, t)
 		if err == nil {
 			return t, nil
@@ -170,10 +173,4 @@ func groupOf(resource string) string {
 		return "cluster.core.oam.dev"
 	}
 	return "core.oam.dev"
-}
-
-func equalSpec(a, b *unstructured.Unstructured) bool {
-	x, _, _ := unstructured.NestedFieldNoCopy(a.Object, "spec")
-	y, _, _ := unstructured.NestedFieldNoCopy(b.Object, "spec")
-	return reflect.DeepEqual(x, y)
 }

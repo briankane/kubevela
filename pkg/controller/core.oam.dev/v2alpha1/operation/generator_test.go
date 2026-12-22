@@ -87,20 +87,6 @@ func TestResolveTemplateNotFound(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestResolveTemplateRejectsUnsupportedScope(t *testing.T) {
-	scheme := newTestScheme(t)
-	tmpl := &v2alpha1.OperationTemplate{
-		ObjectMeta: metav1.ObjectMeta{Name: "restart", Namespace: "myns"},
-		Spec:       v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: "Bogus"}},
-	}
-	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tmpl).Build()
-	r := &Reconciler{Client: cli}
-
-	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "restart"}}
-	_, err := r.resolveTemplate(context.Background(), op)
-	assert.ErrorContains(t, err, "unsupported attach.scope")
-}
-
 func TestResolveTemplateAllowsApplicationAndNoneScope(t *testing.T) {
 	scheme := newTestScheme(t)
 	appTmpl := &v2alpha1.OperationTemplate{
@@ -120,96 +106,49 @@ func TestResolveTemplateAllowsApplicationAndNoneScope(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func TestResolveTemplateNoneScopeRejectsComponentFields(t *testing.T) {
-	scheme := newTestScheme(t)
-	tmpl := &v2alpha1.OperationTemplate{
-		ObjectMeta: metav1.ObjectMeta{Name: "none-scoped", Namespace: "myns"},
-		Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{
-			Scope:                 v2alpha1.OperationAttachScopeNone,
-			AllowedComponentTypes: []string{"webservice"},
-		}},
-	}
-	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tmpl).Build()
-	r := &Reconciler{Client: cli}
-
-	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "none-scoped"}}
-	_, err := r.resolveTemplate(context.Background(), op)
-	assert.ErrorContains(t, err, "allowedComponentTypes is not valid")
-}
-
-func TestResolveTemplateRejectsFieldsWrongForScope(t *testing.T) {
-	scheme := newTestScheme(t)
-	componentWithSelector := &v2alpha1.OperationTemplate{
-		ObjectMeta: metav1.ObjectMeta{Name: "component-with-selector", Namespace: "myns"},
-		Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{
-			Scope:    v2alpha1.OperationAttachScopeComponent,
-			Selector: &v2alpha1.OperationApplicationSelector{MatchLabels: map[string]string{"env": "prod"}},
-		}},
-	}
-	applicationWithAllowedTypes := &v2alpha1.OperationTemplate{
-		ObjectMeta: metav1.ObjectMeta{Name: "application-with-allowed-types", Namespace: "myns"},
-		Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{
-			Scope:                 v2alpha1.OperationAttachScopeApplication,
-			AllowedComponentTypes: []string{"webservice"},
-		}},
-	}
-	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(componentWithSelector, applicationWithAllowedTypes).Build()
-	r := &Reconciler{Client: cli}
-
-	_, err := r.resolveTemplate(context.Background(), &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "component-with-selector"}})
-	assert.ErrorContains(t, err, "selector is not valid")
-
-	_, err = r.resolveTemplate(context.Background(), &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "application-with-allowed-types"}})
-	assert.ErrorContains(t, err, "allowedComponentTypes is not valid")
-}
-
-func TestResolveSourceNoneScope(t *testing.T) {
+func TestResolveTargetNoneScope(t *testing.T) {
 	r := &Reconciler{}
 	tmpl := &v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeNone}}
 
-	source, err := r.resolveSource(context.Background(), &v2alpha1.Operation{}, tmpl)
+	target, err := r.resolveTarget(context.Background(), &v2alpha1.Operation{}, tmpl)
 	require.NoError(t, err)
-	assert.Nil(t, source)
+	assert.Nil(t, target)
 
-	compName := "web"
-	opWithSource := &v2alpha1.Operation{Spec: v2alpha1.OperationSpec{Source: &v2alpha1.OperationSource{App: "app", Component: &compName}}}
-	_, err = r.resolveSource(context.Background(), opWithSource, tmpl)
+	op := &v2alpha1.Operation{Spec: v2alpha1.OperationSpec{Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "app"}}}
+	_, err = r.resolveTarget(context.Background(), op, tmpl)
 	assert.ErrorContains(t, err, "must be omitted")
 }
 
-func TestResolveSourceRequiresSourceUnlessNone(t *testing.T) {
+func TestResolveTargetMustFitTheScope(t *testing.T) {
 	r := &Reconciler{}
-	for _, scope := range []v2alpha1.OperationAttachScope{v2alpha1.OperationAttachScopeComponent, v2alpha1.OperationAttachScopeApplication} {
+	targets := map[v2alpha1.OperationAttachScope]*v2alpha1.OperationTarget{
+		v2alpha1.OperationAttachScopeComponent:   {Kind: v2alpha1.OperationTargetComponent, Application: "app", Name: "web"},
+		v2alpha1.OperationAttachScopeApplication: {Kind: v2alpha1.OperationTargetApplication, Name: "app"},
+	}
+	for scope, other := range map[v2alpha1.OperationAttachScope]v2alpha1.OperationAttachScope{
+		v2alpha1.OperationAttachScopeComponent:   v2alpha1.OperationAttachScopeApplication,
+		v2alpha1.OperationAttachScopeApplication: v2alpha1.OperationAttachScopeComponent,
+	} {
 		tmpl := &v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: scope}}
-		_, err := r.resolveSource(context.Background(), &v2alpha1.Operation{}, tmpl)
-		assert.ErrorContains(t, err, "spec.source is required")
+		_, err := r.resolveTarget(context.Background(), &v2alpha1.Operation{}, tmpl)
+		assert.ErrorContains(t, err, "spec.target is required")
+		_, err = r.resolveTarget(context.Background(), &v2alpha1.Operation{Spec: v2alpha1.OperationSpec{Target: targets[other]}}, tmpl)
+		assert.ErrorContains(t, err, "cannot be invoked against a target of kind")
 	}
 }
 
-func TestResolveSourceScopeMismatch(t *testing.T) {
-	r := &Reconciler{}
-	compName := "web"
-
-	componentTmpl := &v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent}}
-	appSourceOp := &v2alpha1.Operation{Spec: v2alpha1.OperationSpec{Source: &v2alpha1.OperationSource{App: "app"}}}
-	_, err := r.resolveSource(context.Background(), appSourceOp, componentTmpl)
-	assert.ErrorContains(t, err, "cannot be invoked against an Application source")
-
-	appTmpl := &v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeApplication}}
-	compSourceOp := &v2alpha1.Operation{Spec: v2alpha1.OperationSpec{Source: &v2alpha1.OperationSource{App: "app", Component: &compName}}}
-	_, err = r.resolveSource(context.Background(), compSourceOp, appTmpl)
-	assert.ErrorContains(t, err, "cannot be invoked against a Component source")
+func TestBuildWorkflowInstancePassesTheTemplatesMode(t *testing.T) {
+	mode := &wfv1alpha1.WorkflowExecuteMode{Steps: "DAG"}
+	op := &v2alpha1.Operation{Status: v2alpha1.OperationStatus{Template: &v2alpha1.OperationTemplateSnapshot{
+		Spec: v2alpha1.OperationTemplateSpec{Workflow: v2alpha1.OperationWorkflow{Mode: mode}}}}}
+	assert.Equal(t, mode, buildWorkflowInstance(op).Mode)
 }
 
 func TestBuildWorkflowInstanceCarriesForwardPreviousStatus(t *testing.T) {
 	op := &v2alpha1.Operation{
 		ObjectMeta: metav1.ObjectMeta{Name: "restart-1", Namespace: "myns", UID: "uid-1"},
 		Status: v2alpha1.OperationStatus{
-			Template: &v2alpha1.OperationTemplateSpec{
-				Workflow: wfv1alpha1.WorkflowSpec{
-					Steps: []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "step1", Type: "suspend"}}},
-				},
-			},
+			Template: templateSnapshot([]wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "step1", Type: "suspend"}}}),
 			Workflows: []v2alpha1.OperationWorkflowStatus{{
 				Cluster: localCluster,
 				Phase:   workflowv1alpha1.WorkflowStateExecuting,
@@ -420,7 +359,7 @@ func TestStepRestartAttemptHistoryRoundTrip(t *testing.T) {
 	op := &v2alpha1.Operation{
 		ObjectMeta: metav1.ObjectMeta{Name: "flaky-step-abc", Namespace: "default"},
 		Status: v2alpha1.OperationStatus{
-			Template: &v2alpha1.OperationTemplateSpec{Workflow: wfv1alpha1.WorkflowSpec{Steps: steps}},
+			Template: templateSnapshot(steps),
 		},
 	}
 	r.NoError(cli.Create(ctx, op))
@@ -540,4 +479,9 @@ func TestResolveOperationParams(t *testing.T) {
 		_, err := resolveOperationParams(tmplParams, &runtime.RawExtension{Raw: []byte(`not-json`)})
 		assert.Error(t, err)
 	})
+}
+
+func templateSnapshot(steps []wfv1alpha1.WorkflowStep) *v2alpha1.OperationTemplateSnapshot {
+	return &v2alpha1.OperationTemplateSnapshot{Spec: v2alpha1.OperationTemplateSpec{
+		Workflow: v2alpha1.OperationWorkflow{WorkflowSpec: wfv1alpha1.WorkflowSpec{Steps: steps}}}}
 }
