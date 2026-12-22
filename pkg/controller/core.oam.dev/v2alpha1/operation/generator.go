@@ -18,18 +18,10 @@ package operation
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"slices"
-	"strings"
 	"time"
 
-	"cuelang.org/go/cue"
-	"cuelang.org/go/cue/cuecontext"
 	"github.com/pkg/errors"
-	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -47,11 +39,6 @@ import (
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
-// systemDefinitionNamespace mirrors the "vela-system" fallback namespace
-// used for ComponentDefinition/TraitDefinition/WorkflowStepDefinition
-// resolution (two-tier: own namespace, then vela-system).
-const systemDefinitionNamespace = "vela-system"
-
 // localCluster is the only cluster resolved so far (multi-cluster dispatch
 // is KEP 2.15, not yet implemented). It's always populated in status/context
 // so a later multi-cluster Operation doesn't need a shape migration.
@@ -67,34 +54,14 @@ type resolvedTarget struct {
 	component *common.ApplicationComponent
 }
 
-// effectiveScope normalizes an OperationTemplate's attach.scope, defaulting
-// the zero value to Component the same way the CRD's own
-// +kubebuilder:default does at admission time -- needed because unit tests
-// and any other caller that builds an OperationTemplateSpec by hand won't
-// go through API server defaulting.
-func effectiveScope(scope v2alpha1.OperationAttachScope) v2alpha1.OperationAttachScope {
-	if scope == "" {
-		return v2alpha1.OperationAttachScopeComponent
-	}
-	return scope
-}
-
 // resolveTarget finds what op runs against and checks that the template attaches to it. It is nil under scope None.
 func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplateSpec) (*resolvedTarget, error) {
-	scope := effectiveScope(tmpl.Attach.Scope)
-	target := op.Spec.Target
-
-	if scope == v2alpha1.OperationAttachScopeNone {
-		if target != nil {
-			return nil, fmt.Errorf("spec.target must be omitted for attach.scope %q", scope)
-		}
-		return nil, nil
+	scope, target := opoperation.Scope(&tmpl.Attach), op.Spec.Target
+	if err := opoperation.CheckTargetKind(scope, target); err != nil {
+		return nil, err
 	}
 	if target == nil {
-		return nil, fmt.Errorf("spec.target is required for attach.scope %q", scope)
-	}
-	if string(target.Kind) != string(scope) {
-		return nil, fmt.Errorf("operation template is %q-scoped, cannot be invoked against a target of kind %q", scope, target.Kind)
+		return nil, nil
 	}
 
 	app, appParser, af, err := r.getAndParseApplication(ctx, op.Namespace, target.ApplicationName())
@@ -107,15 +74,8 @@ func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, 
 		if err := opoperation.MatchesApplication(app, &tmpl.Attach); err != nil {
 			return nil, err
 		}
-	} else {
-		i := slices.IndexFunc(af.Components, func(c common.ApplicationComponent) bool { return c.Name == target.Name })
-		if i < 0 {
-			return nil, fmt.Errorf("component %q not found in application %q", target.Name, app.Name)
-		}
-		resolved.component = &af.Components[i]
-		if allowed := tmpl.Attach.AllowedComponentTypes; len(allowed) > 0 && !slices.Contains(allowed, resolved.component.Type) {
-			return nil, fmt.Errorf("operation template does not allow component type %q (allowed: %v)", resolved.component.Type, allowed)
-		}
+	} else if resolved.component, err = opoperation.MatchComponent(app.Name, af.Components, target.Name, &tmpl.Attach); err != nil {
+		return nil, err
 	}
 
 	if resolved.handler, err = r.newAppHandler(ctx, app, af); err != nil {
@@ -156,18 +116,10 @@ func (r *Reconciler) newAppHandler(ctx context.Context, app *v1beta1.Application
 	return handler, nil
 }
 
-// resolveTemplate finds spec.template in the Operation's own namespace, then vela-system. The CRD's validation keeps
-// fields that do not fit attach.scope out of a stored template.
+// resolveTemplate reads the template op invokes.
 func (r *Reconciler) resolveTemplate(ctx context.Context, op *v2alpha1.Operation) (*v2alpha1.OperationTemplate, error) {
-	tmpl := &v2alpha1.OperationTemplate{}
-	err := r.Get(ctx, client.ObjectKey{Namespace: op.Namespace, Name: op.Spec.Template}, tmpl)
-	if kerrors.IsNotFound(err) {
-		err = r.Get(ctx, client.ObjectKey{Namespace: systemDefinitionNamespace, Name: op.Spec.Template}, tmpl)
-	}
-	if err != nil {
-		return nil, errors.Wrapf(err, "resolve operation template %q", op.Spec.Template)
-	}
-	return tmpl, nil
+	tmpl, err := opoperation.FindTemplate(ctx, r.Client, op.Namespace, op.Spec.Template)
+	return tmpl, errors.Wrapf(err, "resolve operation template %q", op.Spec.Template)
 }
 
 // snapshotTemplate is what status.template records of tmpl.
@@ -241,7 +193,7 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, target *re
 		}
 	}
 
-	params, err := resolveOperationParams(op.Status.Template.Spec.Parameters, op.Spec.Parameters)
+	params, err := opoperation.ResolveParameters(op.Status.Template.Spec.Parameters, op.Spec.Parameters)
 	if err != nil {
 		return nil, err
 	}
@@ -258,60 +210,12 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, target *re
 		Outputs:         outputsMap,
 		Status:          status,
 		OperationName:   op.Name,
-		OperationScope:  string(effectiveScope(op.Status.Template.Spec.Attach.Scope)),
+		OperationScope:  string(opoperation.Scope(&op.Status.Template.Spec.Attach)),
 		OperationParams: params,
 		StartTime:       op.Status.StartTime.Format(time.RFC3339),
 		Components:      components,
 	}
 	return velaprocess.NewContext(data), nil
-}
-
-// resolveOperationParams unifies the caller-supplied Operation.spec.parameters
-// against tmplParams's declared `parameter: {...}` CUE schema, so declared
-// defaults actually apply instead of leaving the field missing from
-// context.operationParams. Uses a bare cuecontext.New(), not
-// velacuex.WorkloadCompiler, to avoid that compiler's live-cluster package
-// lookups (the template schema is self-contained, no imports).
-// tmplParams == nil keeps the old behavior: raw values pass through
-// unvalidated.
-func resolveOperationParams(tmplParams *v2alpha1.OperationTemplateParameters, raw *runtime.RawExtension) (map[string]interface{}, error) {
-	var userParams interface{}
-	if raw != nil && len(raw.Raw) > 0 {
-		if err := json.Unmarshal(raw.Raw, &userParams); err != nil {
-			return nil, errors.Wrap(err, "unmarshal spec.parameters")
-		}
-	}
-
-	if tmplParams == nil || tmplParams.CUE == "" {
-		params, _ := userParams.(map[string]interface{})
-		return params, nil
-	}
-
-	paramFile := velaprocess.ParameterFieldName + ": {}"
-	if userParams != nil {
-		bt, err := json.Marshal(userParams)
-		if err != nil {
-			return nil, errors.Wrap(err, "marshal spec.parameters")
-		}
-		paramFile = fmt.Sprintf("%s: %s", velaprocess.ParameterFieldName, string(bt))
-	}
-
-	val := cuecontext.New().CompileString(strings.Join([]string{tmplParams.CUE, paramFile}, "\n"))
-	if val.Err() != nil {
-		return nil, errors.Wrap(val.Err(), "compile operation template parameters")
-	}
-
-	paramVal := val.LookupPath(cue.ParsePath(velaprocess.ParameterFieldName))
-	// Decode alone won't catch a required (no-default) parameter left unset.
-	if err := paramVal.Validate(cue.Concrete(true)); err != nil {
-		return nil, errors.Wrap(err, "invalid operation parameters")
-	}
-
-	var params map[string]interface{}
-	if err := paramVal.Decode(&params); err != nil {
-		return nil, errors.Wrap(err, "decode operation parameters")
-	}
-	return params, nil
 }
 
 // buildWorkflowInstance builds the WorkflowInstance to run from the

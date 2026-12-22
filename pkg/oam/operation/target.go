@@ -1,0 +1,80 @@
+/*
+ Copyright 2026. The KubeVela Authors.
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+*/
+
+package operation
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/oam"
+)
+
+// FindTemplate reads the OperationTemplate name an Operation in namespace invokes: the namespace's own first, then
+// vela-system's. The error is NotFound when neither has it.
+func FindTemplate(ctx context.Context, c client.Reader, namespace, name string) (*v2alpha1.OperationTemplate, error) {
+	tmpl := &v2alpha1.OperationTemplate{}
+	err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, tmpl)
+	if apierrors.IsNotFound(err) {
+		err = c.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: name}, tmpl)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return tmpl, nil
+}
+
+// Scope is attach's scope, with the CRD's default for an object no API server has defaulted.
+func Scope(attach *v2alpha1.OperationAttach) v2alpha1.OperationAttachScope {
+	if attach.Scope == "" {
+		return v2alpha1.OperationAttachScopeComponent
+	}
+	return attach.Scope
+}
+
+// CheckTargetKind says why target is not one a template of scope runs against, or returns nil.
+func CheckTargetKind(scope v2alpha1.OperationAttachScope, target *v2alpha1.OperationTarget) error {
+	switch {
+	case scope == v2alpha1.OperationAttachScopeNone && target != nil:
+		return fmt.Errorf("spec.target must be omitted for attach.scope %q", scope)
+	case scope == v2alpha1.OperationAttachScopeNone:
+		return nil
+	case target == nil:
+		return fmt.Errorf("spec.target is required for attach.scope %q", scope)
+	case string(target.Kind) != string(scope):
+		return fmt.Errorf("operation template is %q-scoped, cannot be invoked against a target of kind %q", scope, target.Kind)
+	}
+	return nil
+}
+
+// MatchComponent finds the component name of Application app among components, if a Component-scoped template
+// attaches to it.
+func MatchComponent(app string, components []common.ApplicationComponent, name string, attach *v2alpha1.OperationAttach) (*common.ApplicationComponent, error) {
+	i := slices.IndexFunc(components, func(c common.ApplicationComponent) bool { return c.Name == name })
+	if i < 0 {
+		return nil, fmt.Errorf("component %q not found in application %q", name, app)
+	}
+	if allowed := attach.AllowedComponentTypes; len(allowed) > 0 && !slices.Contains(allowed, components[i].Type) {
+		return nil, fmt.Errorf("operation template does not allow component type %q (allowed: %v)", components[i].Type, allowed)
+	}
+	return &components[i], nil
+}

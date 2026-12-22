@@ -68,6 +68,13 @@ func (t *OperationTarget) ApplicationName() string {
 	return t.Application
 }
 
+// OperationInvoker is who asked for an Operation, as the API server authenticated them.
+type OperationInvoker struct {
+	User string `json:"user"`
+	// +optional
+	Groups []string `json:"groups,omitempty"`
+}
+
 // OperationFailureRetention is what the TTL does to an Operation that did not succeed.
 // +kubebuilder:validation:Enum=Retain;Delete
 type OperationFailureRetention string
@@ -106,6 +113,10 @@ type OperationSpec struct {
 	// omit it.
 	// +optional
 	Target *OperationTarget `json:"target,omitempty"`
+
+	// Invoker is who created the Operation. The webhook writes it from the request, and refuses any other value.
+	// +optional
+	Invoker *OperationInvoker `json:"invoker,omitempty"`
 
 	// Clusters restricts the clusters the Operation runs in. Only "local" is supported so far.
 	// +optional

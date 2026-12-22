@@ -35,26 +35,31 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
 // Path is where the API server sends Operations.
 const Path = "/validating-core-oam-dev-v2alpha1-operations"
 
-// RegisterValidatingHandler serves Path, deciding by SubjectAccessReview so every authorizer the hub runs answers.
+// RegisterValidatingHandler serves Path and TemplatePath, deciding by SubjectAccessReview so every authorizer the
+// hub runs answers.
 func RegisterValidatingHandler(mgr manager.Manager) {
 	mgr.GetWebhookServer().Register(Path, &webhook.Admission{Handler: &Validator{
 		Client: mgr.GetClient(), Decider: access.Logged(access.Review{Client: mgr.GetClient()})}})
+	mgr.GetWebhookServer().Register(TemplatePath, &webhook.Admission{Handler: &TemplateValidator{Client: mgr.GetClient()}})
 }
 
 // Validator admits an Operation only if its invoker may invoke the template, operate on the Application it
 // acts on (operate-irreversible when a step is Irreversible) and operate on each cluster it names, all asked in
-// the Operation's namespace. Under --access-mode=audit the refusals are warnings.
+// the Operation's namespace; and only if its target and parameters fit the template. The invoker is checked whether
+// or not the hub has Tenants, and under --access-mode=off too: only audit turns those refusals into warnings.
 type Validator struct {
 	Client  client.Reader
 	Decider access.Decider
@@ -62,9 +67,6 @@ type Validator struct {
 
 // Handle implements admission.Handler.
 func (v *Validator) Handle(ctx context.Context, req admission.Request) admission.Response {
-	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) || access.AccessMode == access.ModeOff {
-		return admission.Allowed("")
-	}
 	if req.Operation != admissionv1.Create && req.Operation != admissionv1.Update {
 		return admission.Allowed("")
 	}
@@ -74,43 +76,95 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	}
 	if req.Operation == admissionv1.Update {
 		old := &v2alpha1.Operation{}
-		if err := json.Unmarshal(req.OldObject.Raw, old); err == nil && equality.Semantic.DeepEqual(old.Spec, op.Spec) {
-			return admission.Allowed("")
+		if err := json.Unmarshal(req.OldObject.Raw, old); err != nil {
+			return admission.Errored(http.StatusBadRequest, err)
 		}
+		// The CRD says so too, but Helm never updates a CRD it has installed.
+		if !equality.Semantic.DeepEqual(old.Spec, op.Spec) {
+			return admission.Denied("spec is immutable; create another Operation instead")
+		}
+		return admission.Allowed("")
 	}
-	refusals, err := v.refusals(ctx, req, op)
+	if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
+		return resp
+	}
+	tmpl, err := oamoperation.FindTemplate(ctx, v.Client, req.Namespace, op.Spec.Template)
+	if apierrors.IsNotFound(err) {
+		return admission.Denied(field.NotFound(field.NewPath("spec", "template"),
+			fmt.Sprintf("no OperationTemplate %s in %s or %s", op.Spec.Template, req.Namespace, oam.SystemDefinitionNamespace)).Error())
+	}
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if len(refusals) == 0 {
-		return admission.Allowed("")
+	refusals, err := v.refusals(ctx, req, op, tmpl)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
 	}
+	var warnings []string
 	if access.AccessMode == access.ModeAudit {
-		resp := admission.Allowed("")
 		for _, r := range refusals {
-			resp.Warnings = append(resp.Warnings, "--access-mode=enforce would refuse "+r.Error())
+			warnings = append(warnings, "--access-mode=enforce would refuse "+r.Error())
 		}
-		return resp
+		refusals = nil
 	}
-	return admission.Denied(refusals.ToAggregate().Error())
+	// Someone who may not run it learns nothing about the target.
+	if len(refusals) == 0 {
+		if refusals, err = v.misfits(ctx, req.Namespace, op, tmpl); err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+	}
+	if len(refusals) > 0 {
+		return admission.Denied(refusals.ToAggregate().Error()).WithWarnings(warnings...)
+	}
+	return admission.Allowed("").WithWarnings(warnings...)
 }
 
-func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation) (field.ErrorList, error) {
-	ns := req.Namespace
-	who, err := tenancy.WithHubDefault(ctx, v.Client, ns, access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups})
-	if err != nil {
+// misfits are the ways op does not fit tmpl.
+func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+	spec := field.NewPath("spec")
+	var errs field.ErrorList
+	if _, err := oamoperation.ResolveParameters(tmpl.Spec.Parameters, op.Spec.Parameters); err != nil {
+		errs = append(errs, field.Invalid(spec.Child("parameters"), field.OmitValueType{}, err.Error()))
+	}
+	target, attach := op.Spec.Target, &tmpl.Spec.Attach
+	if err := oamoperation.CheckTargetKind(oamoperation.Scope(attach), target); err != nil {
+		return append(errs, field.Forbidden(spec.Child("target"), err.Error())), nil
+	}
+	if target == nil {
+		return errs, nil
+	}
+	app := &v1beta1.Application{}
+	if err := v.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: target.ApplicationName()}, app); err != nil {
+		if apierrors.IsNotFound(err) {
+			return append(errs, field.NotFound(spec.Child("target"), fmt.Sprintf("no Application %s in %s", target.ApplicationName(), ns))), nil
+		}
 		return nil, err
+	}
+	var err error
+	if target.Kind == v2alpha1.OperationTargetComponent {
+		_, err = oamoperation.MatchComponent(app.Name, app.Spec.Components, target.Name, attach)
+	} else {
+		err = oamoperation.MatchesApplication(app, attach)
+	}
+	if err != nil {
+		errs = append(errs, field.Forbidden(spec.Child("target"), err.Error()))
+	}
+	return errs, nil
+}
+
+// refusals are the checks of KEP-2.37 the invoker fails.
+func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+	ns := req.Namespace
+	who := access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups}
+	// Without the gate the hub need not serve the CRDs the default grant is read through.
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		var err error
+		if who, err = tenancy.WithHubDefault(ctx, v.Client, ns, who); err != nil {
+			return nil, err
+		}
 	}
 	spec := field.NewPath("spec")
 	var errs field.ErrorList
-	name := op.Spec.Template
-	tmpl, err := v.template(ctx, ns, name)
-	if err != nil {
-		return nil, err
-	}
-	if tmpl == nil {
-		return field.ErrorList{field.NotFound(spec.Child("template"), fmt.Sprintf("no OperationTemplate %s in %s or %s", name, ns, oam.SystemDefinitionNamespace))}, nil
-	}
 	ask := func(verb, resource, name string) (bool, error) {
 		d, err := v.Decider.Decide(ctx, access.Request{Subject: who, Verb: verb, Group: groupOf(resource), Resource: resource, Name: name, Namespace: ns})
 		return d.Allowed, err
@@ -151,21 +205,6 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 		}
 	}
 	return errs, nil
-}
-
-// template resolves name as KEP-2.15 does: the Operation's namespace first, then vela-system.
-func (v *Validator) template(ctx context.Context, ns, name string) (*v2alpha1.OperationTemplate, error) {
-	for _, in := range []string{ns, oam.SystemDefinitionNamespace} {
-		t := &v2alpha1.OperationTemplate{}
-		err := v.Client.Get(ctx, client.ObjectKey{Namespace: in, Name: name}, t)
-		if err == nil {
-			return t, nil
-		}
-		if !apierrors.IsNotFound(err) {
-			return nil, err
-		}
-	}
-	return nil, nil
 }
 
 func groupOf(resource string) string {
