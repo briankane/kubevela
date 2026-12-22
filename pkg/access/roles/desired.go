@@ -50,10 +50,12 @@ const (
 	RoleSystem              = "vela:system"
 	RoleDefinitionsAll      = "vela:definitions:all"
 	RoleDefinitionsStandard = "vela:definitions:standard"
-	RolePackagesAll         = "vela:packages:all"
-	RoleBlueprintsAll       = "vela:blueprints:all"
-	RoleClustersAll         = "vela:clusters:all"
-	DefaultGrantBinding     = "vela:default-grant"
+	// RoleDefinitionsPrivileged is what RoleDefinitionsStandard leaves out.
+	RoleDefinitionsPrivileged = "vela:definitions:privileged"
+	RolePackagesAll           = "vela:packages:all"
+	RoleBlueprintsAll         = "vela:blueprints:all"
+	RoleClustersAll           = "vela:clusters:all"
+	DefaultGrantBinding       = "vela:default-grant"
 )
 
 // API groups the checks name.
@@ -234,6 +236,7 @@ func (b *builder) definitions() {
 		privileged[p] = true
 	}
 	modules, categories := map[string]map[string]bool{}, map[string]bool{}
+	moduleCategories := map[string]map[string]bool{}
 	for _, d := range b.in.Definitions {
 		q := access.QualifiedName(d.Namespace, d.Name)
 		lbls := map[string]string{}
@@ -254,6 +257,12 @@ func (b *builder) definitions() {
 			if c := LabelValue(d.Category); c != "" {
 				lbls[LabelCategory] = c
 				categories[c] = true
+				if m := lbls[LabelModule]; m != "" {
+					if moduleCategories[m] == nil {
+						moduleCategories[m] = map[string]bool{}
+					}
+					moduleCategories[m][c] = true
+				}
 			}
 		}
 		r := b.add(DefinitionRole(d.Kind, d.Namespace, d.Name), []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCore, d.Kind.Resource, q)}, lbls)
@@ -267,6 +276,15 @@ func (b *builder) definitions() {
 		{Key: LabelKind, Operator: metav1.LabelSelectorOpIn, Values: kinds},
 		{Key: LabelPrivileged, Operator: metav1.LabelSelectorOpDoesNotExist},
 	}})
+	b.aggregate(RoleDefinitionsPrivileged, metav1.LabelSelector{MatchLabels: map[string]string{LabelPrivileged: "true"},
+		MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelKind, Operator: metav1.LabelSelectorOpIn, Values: kinds}}})
+	if b.in.Config.Levels.Modules && b.in.Config.Levels.Categories {
+		for m, cs := range moduleCategories {
+			for c := range cs {
+				b.aggregate("vela:definitions:module:"+m+":category:"+c, metav1.LabelSelector{MatchLabels: map[string]string{LabelModule: m, LabelCategory: c}})
+			}
+		}
+	}
 	if b.in.Config.Levels.Modules {
 		for m, kinds := range modules {
 			b.aggregate("vela:definitions:module:"+m, metav1.LabelSelector{MatchLabels: map[string]string{LabelModule: m}})

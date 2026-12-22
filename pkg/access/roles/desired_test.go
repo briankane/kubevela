@@ -253,3 +253,48 @@ func TestAFunctionHasARoleOnceSomeoneNamesIt(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+func TestLevelsMeet(t *testing.T) {
+	out := index(Desired(paymentsInputs(FreshInstall())))
+	both, ok := out["vela:definitions:module:aws:category:database"]
+	if !ok {
+		t.Fatal("a module's one category is a level")
+	}
+	if got := both.AggregationRule.ClusterRoleSelectors[0].MatchLabels; got[LabelModule] != "aws" || got[LabelCategory] != "database" {
+		t.Errorf("both labels must hold: %v", got)
+	}
+	p, ok := out[RoleDefinitionsPrivileged]
+	if !ok || p.AggregationRule.ClusterRoleSelectors[0].MatchLabels[LabelPrivileged] != "true" {
+		t.Errorf("what the standard set leaves out: %+v", p)
+	}
+}
+
+func TestLevelsAcrossPackages(t *testing.T) {
+	in := paymentsInputs(FreshInstall())
+	in.Packages = []Package{
+		{Path: "vela/kube", Catalog: true, Functions: []Function{{Name: "#Get", Effect: "read", Groups: []string{"objects"}}, {Name: "#Apply", Effect: "write", Groups: []string{"objects"}}}},
+		{Path: "vela/op", Catalog: true, Functions: []Function{{Name: "#Read", Effect: "read", Groups: []string{"objects"}}, {Name: "#Log", Effect: "none"}}},
+		{Path: "ext/sly", Functions: []Function{{Name: "#Wipe", Effect: "read", Groups: []string{"objects"}}}},
+		{Path: "read", Functions: []Function{{Name: "#X", Effect: "read"}}},
+	}
+	out := index(Desired(in))
+	fns := func(name string) []string {
+		r, ok := out[name]
+		if !ok {
+			t.Fatalf("no role %s", name)
+		}
+		return r.Rules[0].ResourceNames
+	}
+	if got := fns("vela:packages:read"); !slices.Equal(got, []string{"vela/kube.#Get", "vela/op.#Read"}) {
+		t.Errorf("reads across the catalogue, and nobody else's say-so: %v", got)
+	}
+	if got := fns("vela:packages:groups:objects"); !slices.Equal(got, []string{"vela/kube.#Apply", "vela/kube.#Get", "vela/op.#Read"}) {
+		t.Errorf("a group across the catalogue: %v", got)
+	}
+	if _, ok := out["vela:packages:none"]; ok {
+		t.Error("what reaches nothing is never checked, so it is no level")
+	}
+	if seg := PackageRoleSegment("read"); seg == "read" || !strings.HasPrefix(seg, "read-") {
+		t.Errorf("a package named as a level is written in its short form: %s", seg)
+	}
+}

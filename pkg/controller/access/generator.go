@@ -138,6 +138,7 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 		}
 		for i := range pkgs.Items {
 			if p, ok := calls.FromPackage(&pkgs.Items[i]); ok {
+				p.Catalog = pkgs.Items[i].Namespace == g.SystemNamespace
 				in.Packages = append(in.Packages, p)
 			}
 		}

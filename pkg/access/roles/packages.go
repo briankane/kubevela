@@ -34,7 +34,10 @@ const ResourceFunctions = "packages/functions"
 // Package is a CueX package and the functions it declares (KEP-2.37, Package functions).
 type Package struct {
 	// Path is the import path, as vela/kube.
-	Path      string
+	Path string
+	// Catalog is set for KubeVela's own and those in the system namespace. Only they join the levels across packages: any
+	// other says for itself what its functions do.
+	Catalog   bool
 	Functions []Function
 }
 
@@ -45,10 +48,16 @@ type Function struct {
 	Groups []string
 }
 
+// packageLevels are the names of levels across packages, which no package's roles may take.
+var packageLevels = map[string]bool{"all": true, "read": true, "list": true, "write": true, "none": true, "groups": true}
+
+// PackageGroupRole names a group's role across packages.
+func PackageGroupRole(group string) string { return "vela:packages:groups:" + group }
+
 // PackageRoleSegment is how a package's path appears in a role name: as it is, unless it holds a character RBAC
 // refuses in a name, then its last element and the first 8 hex of its SHA-256.
 func PackageRoleSegment(p string) string {
-	if !strings.ContainsAny(p, "/%") {
+	if !strings.ContainsAny(p, "/%") && !packageLevels[p] {
 		return p
 	}
 	sum := sha256.Sum256([]byte(p))
@@ -83,9 +92,9 @@ func (b *builder) namedRoles() map[string]bool {
 }
 
 // packages writes each package's function roles: all, by effect, by group and by group and effect, each only
-// where it has functions. A single function has one where it is named.
+// where it has functions, and the levels across packages. A single function has one where it is named.
 func (b *builder) packages() {
-	named := b.namedRoles()
+	named, across := b.namedRoles(), map[string][]string{}
 	for _, p := range b.in.Packages {
 		prefix := "vela:packages:" + PackageRoleSegment(p.Path) + ":"
 		sets := map[string][]string{}
@@ -97,6 +106,12 @@ func (b *builder) packages() {
 				r.Annotations = map[string]string{AnnotationName: name}
 			}
 			sets[fn.Effect] = append(sets[fn.Effect], name)
+			if p.Catalog && fn.Effect != "none" {
+				across["vela:packages:"+fn.Effect] = append(across["vela:packages:"+fn.Effect], name)
+				for _, g := range fn.Groups {
+					across[PackageGroupRole(g)] = append(across[PackageGroupRole(g)], name)
+				}
+			}
 			for _, g := range fn.Groups {
 				sets["group:"+g] = append(sets["group:"+g], name)
 				sets["group:"+g+":"+fn.Effect] = append(sets["group:"+g+":"+fn.Effect], name)
@@ -111,5 +126,9 @@ func (b *builder) packages() {
 			r := b.add(prefix+suffix, rules, nil)
 			r.Annotations = map[string]string{AnnotationName: p.Path}
 		}
+	}
+	for role, names := range across {
+		sort.Strings(names)
+		b.add(role, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCue, ResourceFunctions, names...)}, nil)
 	}
 }

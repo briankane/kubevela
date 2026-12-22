@@ -78,5 +78,30 @@ func declared(path string, fn cuexruntime.Function) cuexruntime.Function {
 	if e, ok := BuiltinEffects[path][fn.Name]; ok {
 		fn.Effect = e
 	}
+	if g := builtinGroup(path, fn.Name); g != "" {
+		fn.Groups = []string{g}
+	}
 	return fn
+}
+
+// groupsByFunction are what the built-in packages' functions work with, by name, since vela/op repeats the others'.
+var groupsByFunction = map[string]string{
+	"#Get": "objects", "#Read": "objects", "#List": "objects", "#Apply": "objects", "#ApplyInParallel": "objects", "#Patch": "objects", "#Delete": "objects",
+	"#ReadConfig": "configs", "#ListConfig": "configs", "#CreateConfig": "configs", "#DeleteConfig": "configs",
+	"#Do": "network", "#HTTPDo": "network", "#SendEmail": "notifications",
+	"#ApplyComponent": "applications", "#RenderComponent": "applications", "#LoadComponets": "applications", "#LoadComponetsInOrder": "applications",
+	"#LoadPolicies": "applications", "#PatchApplication": "applications", "#GetApplicationTree": "applications", "#ListResourcesInApp": "applications",
+	"#CollectServices": "applications", "#CollectServiceEndpoints": "applications",
+	"#CollectLogsInPod": "observability", "#SearchEvents": "observability", "#PromCheck": "observability",
+	"#Deploy": "clusters", "#ListClusters": "clusters", "#GetPlacementsFromTopologyPolicies": "clusters", "#MakePlacementDecisions": "clusters",
+	"#GetConnectionStatus": "terraform", "#LoadTerraformComponents": "terraform",
+	"#Render": "registries", "#ReadFile": "registries",
+}
+
+// builtinGroup is the group of a built-in function, or "" for one that reaches nothing.
+func builtinGroup(path, name string) string {
+	if path == "vela/velaconfig" {
+		return "configs"
+	}
+	return groupsByFunction[name]
 }

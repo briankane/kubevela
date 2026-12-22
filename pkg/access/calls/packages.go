@@ -46,7 +46,9 @@ func Builtins() []roles.Package {
 	}
 	out := make([]roles.Package, 0, len(byPath))
 	for path, fns := range byPath {
-		out = append(out, rolePackage(path, fns))
+		p := rolePackage(path, fns)
+		p.Catalog = true
+		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
