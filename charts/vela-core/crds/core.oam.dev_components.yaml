@@ -977,6 +977,20 @@ spec:
                   SealedWith is the hub key ID whose sealing key the sealed values are sealed to: the key
                   that signed the spec they were observed for.
                 type: string
+              signature:
+                description: |-
+                  Signature is vela-agent's signature over the rest of the status and the Component's UID,
+                  with the key a cluster joined --dispatch-only published at join. The hub ignores a status
+                  from such a cluster that it does not verify.
+                properties:
+                  keyID:
+                    type: string
+                  value:
+                    type: string
+                required:
+                - keyID
+                - value
+                type: object
             type: object
         required:
         - spec

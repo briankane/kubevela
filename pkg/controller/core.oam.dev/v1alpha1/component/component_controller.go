@@ -141,6 +141,9 @@ type Reconciler struct {
 	// revision is checked against the payload written just before it. Unset, Client reads them.
 	Reader client.Reader
 	Keys   KeySource
+	// StatusKey signs every status this vela-agent writes, so a hub that recorded its public half
+	// at a --dispatch-only join can tell it from one written by whoever else can write Components.
+	StatusKey *componentdispatch.LazyAgentKey
 	// TrustNamespace holds the trust Secret. When set, a change to it re-checks every Component
 	// this cluster has not verified, so one refused for an unknown key goes ahead once the hub's
 	// push lands.

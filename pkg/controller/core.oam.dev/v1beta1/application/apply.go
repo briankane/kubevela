@@ -95,6 +95,8 @@ type AppHandler struct {
 	tombstoneWaits []string
 	// writing holds the payload Secrets this reconcile is delivering, by cluster/namespace/name,
 	// which the hub writes as itself before the Component that names them exists.
+	// agentKeys holds each cluster's vela-agent status key, read once per reconcile.
+	agentKeys sync.Map
 	writingMu sync.Mutex
 	writing   map[string]bool
 
