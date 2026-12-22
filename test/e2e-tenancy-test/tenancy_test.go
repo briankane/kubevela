@@ -66,7 +66,8 @@ const (
 )
 
 var (
-	web    = access.ProjectSubject(webNS, []string{"e2e-pay", "e2e-acme"})
+	// e2e-pay writes a ceiling, so its projects hold no Tenant group.
+	web    = access.ProjectSubject(webNS, nil)
 	webKey = client.ObjectKey{Namespace: access.TenantNamespace("e2e-pay"), Name: "web"}
 )
 
@@ -204,6 +205,21 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		err := hub.Create(ctx, app(webNS, "privileged", "k8s-objects"))
 		Expect(err).Should(HaveOccurred())
 		Expect(err.Error()).Should(ContainSubstring("k8s-objects"))
+	})
+
+	It("holds a project to its Tenant's ceiling, whatever a Tenant above gives", func() {
+		acme := &v1alpha1.Tenant{}
+		key := client.ObjectKey{Name: "e2e-acme"}
+		edit(acme, key, func() {
+			acme.Spec.Grants = []string{"vela:definitions:components:vela-system.k8s-objects", "vela:definitions:components:vela-system.e2e-limits"}
+		})
+		DeferCleanup(func() { edit(acme, key, func() { acme.Spec.Grants = nil }) })
+		Eventually(func() error {
+			return hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "vela:definitions:components:vela-system.e2e-limits"}, &rbacv1.RoleBinding{})
+		}, time.Minute).Should(Succeed(), "what e2e-acme gives and e2e-pay allows is bound to the project")
+		err := hub.Create(ctx, app(webNS, "from-above", "k8s-objects"), client.DryRunAll)
+		Expect(err).Should(HaveOccurred())
+		Expect(err.Error()).Should(ContainSubstring("may not use ComponentDefinition vela-system/k8s-objects"))
 	})
 
 	It("refuses a destination outside the project", func() {
@@ -524,7 +540,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(out).Should(ContainSubstring("no: not in vela:definitions:standard (privileged)"))
 		out, err = vela("access", "why", "use", "componentdefinitions/vela-system.e2e-db", "--project", "e2e-pay/web")
 		Expect(err).Should(Succeed())
-		Expect(out).Should(ContainSubstring("yes: ClusterRoleBinding vela:tenant:e2e-pay:grant:vela:definitions:standard binds vela:definitions:standard"))
+		Expect(out).Should(ContainSubstring("yes: RoleBinding e2e-pay-web/vela:definitions:category:database binds vela:definitions:category:database"))
 	})
 
 	It("previews a move with the controller's own planner", func() {
