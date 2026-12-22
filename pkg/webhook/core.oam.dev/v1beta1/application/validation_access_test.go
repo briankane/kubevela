@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,6 +33,7 @@ import (
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -242,7 +244,8 @@ func TestValidateAccess(t *testing.T) {
 				pm = tenancy.ProjectModeOff
 			}
 			modes(t, am, pm)
-			errs, warnings := h.ValidateAccess(ctx, c.app)
+			a := h.ValidateAccess(ctx, c.app)
+			errs, warnings := a.Errs, a.Warnings
 			if len(c.refused) == 0 && len(errs) > 0 {
 				t.Fatalf("refused: %v", errs.ToAggregate())
 			}
@@ -258,4 +261,55 @@ func TestValidateAccess(t *testing.T) {
 			}
 		})
 	}
+}
+
+// limitedHub is accessHub whose Tenant payments has a ceiling.
+func limitedHub(t *testing.T) client.Client {
+	t.Helper()
+	c := accessHub(t)
+	tenant := &v1alpha1.Tenant{}
+	require.NoError(t, c.Get(context.Background(), client.ObjectKey{Name: "payments"}, tenant))
+	tenant.Spec.Ceiling = []string{roles.RoleDefinitionsStandard}
+	require.NoError(t, c.Update(context.Background(), tenant))
+	return c
+}
+
+func TestALimitedProjectIsAnsweredAsIfTheDefinitionWereNotThere(t *testing.T) {
+	modes(t, access.ModeEnforce, tenancy.ProjectModeEnforceWhereDefined)
+	ctx := context.Background()
+	h := &ValidatingHandler{Client: limitedHub(t)}
+	stored := accessApp("payments-api", []string{"webservice"}, nil)
+	for name, app := range map[string]func(string) *v1beta1.Application{
+		"alone": func(typ string) *v1beta1.Application { return accessApp("payments-api", []string{typ}, nil) },
+		"beside one it may": func(typ string) *v1beta1.Application {
+			return accessApp("payments-api", []string{"webservice", typ}, nil)
+		},
+		"pinned to version": func(typ string) *v1beta1.Application { return accessApp("payments-api", []string{typ + "@v1"}, nil) },
+		"somewhere it can't": func(typ string) *v1beta1.Application {
+			return accessApp("payments-api", []string{typ}, nil, topology("us", "payments-api", "prod-us"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hidden, _ := h.ValidateCreate(ctx, app("k8s-objects"), admission.Request{})
+			missing, _ := h.ValidateCreate(ctx, app("no-objects"), admission.Request{})
+			require.NotEmpty(t, hidden)
+			require.Equal(t, strings.ReplaceAll(missing.ToAggregate().Error(), "no-objects", "k8s-objects"), hidden.ToAggregate().Error())
+			require.NotContains(t, hidden.ToAggregate().Error(), "may not use")
+
+			hidden, _ = h.ValidateUpdate(ctx, app("k8s-objects"), stored, admission.Request{})
+			missing, _ = h.ValidateUpdate(ctx, app("no-objects"), stored, admission.Request{})
+			require.NotEmpty(t, hidden)
+			require.Equal(t, strings.ReplaceAll(missing.ToAggregate().Error(), "no-objects", "k8s-objects"), hidden.ToAggregate().Error())
+		})
+	}
+}
+
+func TestAHiddenDefinitionIsRefusedThoughNothingElseIsWrong(t *testing.T) {
+	modes(t, access.ModeEnforce, tenancy.ProjectModeOff)
+	a := (&ValidatingHandler{Client: limitedHub(t)}).ValidateAccess(context.Background(), accessApp("payments-api", []string{"k8s-objects"}, nil))
+	require.Empty(t, a.Errs)
+	errs := a.Refuse(nil)
+	require.Len(t, errs, 1)
+	require.Equal(t, "spec.components[0].type", errs[0].Field)
+	require.NotContains(t, errs[0].Error(), "may not")
 }

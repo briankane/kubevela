@@ -74,52 +74,111 @@ func pathsBy[L any](m map[string]L, paths func(L) []*field.Path) map[string][]*f
 	return out
 }
 
+// Access is what an Application's project makes of it.
+type Access struct {
+	Errs     field.ErrorList
+	Warnings []string
+	// As validates the Application as its project is to be answered: reading no definition the project is not told of.
+	As *ValidatingHandler
+	// unsaid refuses for those definitions, where nothing else has.
+	unsaid field.ErrorList
+}
+
+// Refuse is errs, what As went on to find, or where that is nothing, a refusal for what the project is not told of.
+func (a Access) Refuse(errs field.ErrorList) field.ErrorList {
+	if len(errs) > 0 {
+		return errs
+	}
+	return a.unsaid
+}
+
+// Client reads as As does.
+func (a Access) Client() client.Client { return a.As.Client }
+
 // ValidateAccess checks an Application as its project (KEP-2.36, KEP-2.37): the namespace is a project where the
 // hub requires one and is not retired; under --access-mode, every definition it names is one the project may use;
 // under --project-mode, every destination its topology resolves to is one of the project's destinations. Under
 // --access-mode=audit the definition refusals are warnings.
-func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.Application) (field.ErrorList, []string) {
+//
+// A project under a ceiling is not told of a definition it may not use: that refusal is logged, and the caller goes on
+// with As, for which the definition is missing.
+func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.Application) Access {
+	a := Access{As: h}
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
-		return nil, nil
+		return a
 	}
+	refuse := func(e *field.Error) Access { return Access{As: h, Errs: field.ErrorList{e}} }
 	m, err := tenancy.Lookup(ctx, h.Client, app.Namespace)
 	nsPath := field.NewPath("metadata", "namespace")
 	if err != nil {
-		return field.ErrorList{field.InternalError(nsPath, fmt.Errorf("reading the namespace's project: %w", err))}, nil
+		return refuse(field.InternalError(nsPath, fmt.Errorf("reading the namespace's project: %w", err)))
 	}
 	if m.Retired {
-		return field.ErrorList{field.Forbidden(nsPath, fmt.Sprintf(
-			"namespace %s is retired: its project was removed, and nothing is placed from it until a hub admin adopts or releases it", app.Namespace))}, nil
+		return refuse(field.Forbidden(nsPath, fmt.Sprintf(
+			"namespace %s is retired: its project was removed, and nothing is placed from it until a hub admin adopts or releases it", app.Namespace)))
 	}
 	if !m.IsProject() {
 		if tenancy.Mode == tenancy.ProjectModeRequired {
-			return field.ErrorList{field.Forbidden(nsPath, fmt.Sprintf(
-				"namespace %s belongs to no tenant, and this hub admits Applications only in project namespaces", app.Namespace))}, nil
+			return refuse(field.Forbidden(nsPath, fmt.Sprintf(
+				"namespace %s belongs to no tenant, and this hub admits Applications only in project namespaces", app.Namespace)))
 		}
-		return nil, nil
+		return a
 	}
 	checker := access.Checker{Decider: access.Logged(access.Local{Reader: h.Client})}
-	var errs field.ErrorList
-	var warnings []string
 	if access.AccessMode != access.ModeOff {
-		refusals := h.definitionRefusals(ctx, app, m, checker)
+		refusals, hidden := h.definitionRefusals(ctx, app, m, checker)
 		if access.AccessMode == access.ModeEnforce {
-			errs = append(errs, refusals...)
+			if tenancy.Limited(m.Chain) && len(hidden) > 0 {
+				a.As = h.without(hidden)
+				refusals = a.leaveUnsaid(app, refusals)
+			}
+			for _, r := range refusals {
+				a.Errs = append(a.Errs, r.err)
+			}
 		} else {
 			for _, r := range refusals {
-				warnings = append(warnings, "--access-mode=enforce would refuse "+r.Error())
+				a.Warnings = append(a.Warnings, "--access-mode=enforce would refuse "+r.err.Error())
 			}
 		}
 	}
 	// Addons install from the Platform's project to whichever clusters they are given.
 	if tenancy.Mode != tenancy.ProjectModeOff && tenancy.ProjectTenant(m.Project) != tenancy.PlatformTenant() {
-		errs = append(errs, h.destinationRefusals(ctx, app, m)...)
+		a.Errs = append(a.Errs, h.destinationRefusals(ctx, app, m)...)
 	}
-	return errs, warnings
+	return a
 }
 
-func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership, checker access.Checker) field.ErrorList {
-	var errs field.ErrorList
+// accessRefusal refuses a definition; typ is set where it is one the project holds no role for, as the Application names it.
+type accessRefusal struct {
+	err *field.Error
+	typ string
+}
+
+// leaveUnsaid keeps, of refusals, those a project under a ceiling is told, and logs the rest.
+func (a *Access) leaveUnsaid(app *v1beta1.Application, refusals []accessRefusal) []accessRefusal {
+	var told []accessRefusal
+	for _, r := range refusals {
+		if r.typ == "" {
+			told = append(told, r)
+			continue
+		}
+		klog.InfoS("definition refused, answered as not found", "app", klog.KObj(app), "field", r.err.Field, "reason", r.err.Detail)
+		a.unsaid = append(a.unsaid, field.NotFound(field.NewPath(r.err.Field), r.typ))
+	}
+	return told
+}
+
+// without is h reading as if hidden were not there.
+func (h *ValidatingHandler) without(hidden map[hiddenDefinition]bool) *ValidatingHandler {
+	c := *h
+	c.Client = hiding(h.Client, hidden)
+	c.Live = hiding(h.Live, hidden)
+	return &c
+}
+
+func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership, checker access.Checker) ([]accessRefusal, map[hiddenDefinition]bool) {
+	var errs []accessRefusal
+	hidden := map[hiddenDefinition]bool{}
 	usage := collectDefinitionUsage(app)
 	s := m.Subject()
 	authorable := map[v1alpha1.LocalDefinitionKind]bool{}
@@ -139,18 +198,18 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 			home, privileged, found, err := h.definitionHome(ctx, kind.typ, app.Namespace, name)
 			if err != nil {
 				for _, p := range paths {
-					errs = append(errs, field.InternalError(p, err))
+					errs = append(errs, accessRefusal{err: field.InternalError(p, err)})
 				}
 				continue
 			}
 			if !found {
 				continue // built-in policy and step types, and missing definitions, which the content checks report
 			}
-			var why string
+			var why, unheld string
 			tenant, err := access.TenantOf(ctx, h.Client, home)
 			if err != nil {
 				for _, p := range paths {
-					errs = append(errs, field.InternalError(p, err))
+					errs = append(errs, accessRefusal{err: field.InternalError(p, err)})
 				}
 				continue
 			}
@@ -166,23 +225,25 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 				msg, err := checker.Use(ctx, s, tenancy.ProjectNamespace(m.Project), "core.oam.dev", info.GVR.Resource, access.QualifiedName(home, name))
 				if err != nil {
 					for _, p := range paths {
-						errs = append(errs, field.InternalError(p, err))
+						errs = append(errs, accessRefusal{err: field.InternalError(p, err)})
 					}
 					continue
 				}
 				if msg != "" {
 					why = fmt.Sprintf("project %s may not use %s %s/%s: %s (vela access why use %s/%s --project %s)",
 						tenancy.ProjectRef(m.Project), info.Kind, home, name, msg, info.GVR.Resource, access.QualifiedName(home, name), tenancy.ProjectRef(m.Project))
+					unheld = typ
+					hidden[hiddenDefinition{info.Kind, home, name}] = true
 				}
 			}
 			if why != "" {
 				for _, p := range paths {
-					errs = append(errs, field.Forbidden(p, why))
+					errs = append(errs, accessRefusal{field.Forbidden(p, why), unheld})
 				}
 			}
 		}
 	}
-	return errs
+	return errs, hidden
 }
 
 // definitionHome finds where a definition resolves: the Application's namespace, each Tenant namespace above it,

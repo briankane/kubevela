@@ -24,6 +24,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -204,7 +205,12 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 	It("refuses a definition the project may not use", func() {
 		err := hub.Create(ctx, app(webNS, "privileged", "k8s-objects"))
 		Expect(err).Should(HaveOccurred())
-		Expect(err.Error()).Should(ContainSubstring("k8s-objects"))
+		missing := hub.Create(ctx, app(webNS, "privileged", "no-objects"))
+		Expect(missing).Should(HaveOccurred())
+		said := func(err error, typ string) string {
+			return regexp.MustCompile(`\(requestUID=[^)]*\)`).ReplaceAllString(strings.ReplaceAll(err.Error(), typ, "TYPE"), "")
+		}
+		Expect(said(err, "k8s-objects")).Should(Equal(said(missing, "no-objects")), "under a ceiling, one it may not use is one that does not exist")
 	})
 
 	It("holds a project to its Tenant's ceiling, whatever a Tenant above gives", func() {
@@ -219,7 +225,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}, time.Minute).Should(Succeed(), "what e2e-acme gives and e2e-pay allows is bound to the project")
 		err := hub.Create(ctx, app(webNS, "from-above", "k8s-objects"), client.DryRunAll)
 		Expect(err).Should(HaveOccurred())
-		Expect(err.Error()).Should(ContainSubstring("may not use ComponentDefinition vela-system/k8s-objects"))
+		Expect(err.Error()).Should(ContainSubstring("not found"))
 	})
 
 	It("refuses a destination outside the project", func() {
@@ -376,7 +382,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}
 
 		_, err = render(dev, "k8s-objects")
-		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%v", err)
+		Expect(apierrors.IsBadRequest(err)).Should(BeTrue(), "%v", err)
 		Expect(err.Error()).Should(ContainSubstring("k8s-objects"))
 
 		_, err = render(viewer, "e2e-db")
@@ -513,7 +519,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(func() bool {
 			return allowed(careful, webNS, access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-restart")
 		}, time.Minute).Should(BeTrue())
-		Expect(allowed(careful, devNS, "create", "", "pods/exec", "")).Should(BeTrue(), "and its destination access")
+		Eventually(func() bool { return allowed(careful, devNS, "create", "", "pods/exec", "") }, time.Minute).Should(BeTrue(), "and its destination access")
 	})
 
 	It("stamps the tenant's blueprint, and guards what it made", func() {

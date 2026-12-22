@@ -62,27 +62,30 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 		app.Name = "render"
 	}
 	h := &appwebhook.ValidatingHandler{Client: rr.Client, APIReader: rr.Client, Live: rr.Client}
-	errs, warnings := h.ValidateAccess(hub(ctx), app)
-	if len(errs) > 0 {
-		return nil, apierrors.NewForbidden(renderResource, app.Name, errs.ToAggregate())
+	as := h.ValidateAccess(hub(ctx), app)
+	if len(as.Errs) > 0 {
+		return nil, apierrors.NewForbidden(renderResource, app.Name, as.Errs.ToAggregate())
 	}
 	rctx := renderscope.WithAppNamespace(hub(ctx), ns)
 	if m, err := tenancy.Lookup(rctx, rr.Client, ns); err == nil && m.IsProject() {
 		rctx = tenancyctx.With(rctx, m.Info())
 	}
 	rctx = calls.ReadOnly(rctx)
-	comps, policies, err := dryrun.NewDryRunOption(rr.Client, rr.Config, nil, false).ExecuteDryRun(rctx, app)
+	comps, policies, err := dryrun.NewDryRunOption(as.Client(), rr.Config, nil, false).ExecuteDryRun(rctx, app)
 	if err != nil {
 		if strings.Contains(err.Error(), "may not") || strings.Contains(err.Error(), "writes nothing") {
 			return nil, apierrors.NewForbidden(renderResource, app.Name, err)
 		}
 		return nil, apierrors.NewBadRequest("render: " + err.Error())
 	}
+	if errs := as.Refuse(nil); len(errs) > 0 {
+		return nil, apierrors.NewBadRequest("render: " + errs.ToAggregate().Error())
+	}
 	out := r.DeepCopyObject().(*views.Render)
 	out.Namespace = ns
 	out.Name = app.Name
 	out.APIVersion, out.Kind = views.SchemeGroupVersion.String(), "Render"
-	out.Status = views.RenderStatus{Warnings: warnings}
+	out.Status = views.RenderStatus{Warnings: as.Warnings}
 	add := func(component, from string, u *unstructured.Unstructured) {
 		if u != nil {
 			out.Status.Objects = append(out.Status.Objects, views.RenderedObject{Component: component, From: from, Object: runtime.RawExtension{Object: u}})
