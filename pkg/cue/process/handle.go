@@ -86,9 +86,6 @@ type ContextData struct {
 	OperationScope string
 	// StartTime is the Operation's start time, RFC3339-formatted.
 	StartTime string
-	// Status is the health status of the Operation's target, evaluated the
-	// same way a healthPolicy evaluates a component's status.
-	Status *common.ApplicationComponentStatus
 }
 
 // SourceCacheWriteMeta carries identity and lifetime metadata stamped onto a
@@ -278,13 +275,6 @@ func NewContext(data ContextData) process.Context {
 	}
 	if data.StartTime != "" {
 		ctx.PushData(ContextStartTime, data.StartTime)
-	}
-	if data.Status != nil {
-		ctx.PushData(ContextStatus, map[string]interface{}{
-			"healthy": data.Status.Healthy,
-			"message": data.Status.Message,
-			"details": data.Status.Details,
-		})
 	}
 	return ctx
 }

@@ -39,9 +39,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfContext "github.com/kubevela/workflow/pkg/context"
 
+	commontypes "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
@@ -58,13 +60,19 @@ func applyRestartWebserviceWorkflowStepDefinition(ctx context.Context) {
 	Expect(k8sClient.Create(ctx, &def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
 }
 
+// createTemplate creates tmpl, waiting for the webhook to have seen the step definitions it was applied just after.
+func createTemplate(ctx context.Context, tmpl *v2alpha1.OperationTemplate) {
+	Eventually(func() error { return k8sClient.Create(ctx, tmpl.DeepCopy()) }, 30*time.Second, time.Second).
+		Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+}
+
 // applyOperationTemplate installs the restart-webservice OperationTemplate
 // fixture into vela-system, exercising the same two-tier resolution used
 // for ComponentDefinition. Torn down in AfterAll.
 func applyOperationTemplate(ctx context.Context) {
 	var tmpl v2alpha1.OperationTemplate
 	Expect(common.ReadYamlToObject(testDataPath("operation/vela-system/operationtemplate.yaml"), &tmpl)).Should(BeNil())
-	Expect(k8sClient.Create(ctx, &tmpl)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+	createTemplate(ctx, &tmpl)
 }
 
 // applyOperationRBAC installs the restart Job's identity from the same
@@ -104,19 +112,19 @@ func applyFlakyStepWorkflowStepDefinition(ctx context.Context) {
 func applyRetryOperationTemplate(ctx context.Context) {
 	var tmpl v2alpha1.OperationTemplate
 	Expect(common.ReadYamlToObject(testDataPath("operation/vela-system/operationtemplate-retry.yaml"), &tmpl)).Should(BeNil())
-	Expect(k8sClient.Create(ctx, &tmpl)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+	createTemplate(ctx, &tmpl)
 }
 
 func applySuspendOperationTemplate(ctx context.Context) {
 	var tmpl v2alpha1.OperationTemplate
 	Expect(common.ReadYamlToObject(testDataPath("operation/vela-system/operationtemplate-suspend.yaml"), &tmpl)).Should(BeNil())
-	Expect(k8sClient.Create(ctx, &tmpl)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+	createTemplate(ctx, &tmpl)
 }
 
 func applyIOOperationTemplate(ctx context.Context) {
 	var tmpl v2alpha1.OperationTemplate
 	Expect(common.ReadYamlToObject(testDataPath("operation/vela-system/operationtemplate-io.yaml"), &tmpl)).Should(BeNil())
-	Expect(k8sClient.Create(ctx, &tmpl)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+	createTemplate(ctx, &tmpl)
 }
 
 // applyAppScopeCheckWorkflowStepDefinition, applyApplicationScopeOperationTemplate,
@@ -131,13 +139,13 @@ func applyAppScopeCheckWorkflowStepDefinition(ctx context.Context) {
 func applyApplicationScopeOperationTemplate(ctx context.Context) {
 	var tmpl v2alpha1.OperationTemplate
 	Expect(common.ReadYamlToObject(testDataPath("operation/vela-system/operationtemplate-application-scope.yaml"), &tmpl)).Should(BeNil())
-	Expect(k8sClient.Create(ctx, &tmpl)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+	createTemplate(ctx, &tmpl)
 }
 
 func applyNoneScopeOperationTemplate(ctx context.Context) {
 	var tmpl v2alpha1.OperationTemplate
 	Expect(common.ReadYamlToObject(testDataPath("operation/vela-system/operationtemplate-none-scope.yaml"), &tmpl)).Should(BeNil())
-	Expect(k8sClient.Create(ctx, &tmpl)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+	createTemplate(ctx, &tmpl)
 }
 
 // applyOperationTargetApp installs the shared target Application into
@@ -298,7 +306,7 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 		By("verifying the step read the Deployment's status via context.output")
 		pods := &corev1.PodList{}
 		Expect(k8sClient.List(ctx, pods, client.InNamespace("vela-system"),
-			client.MatchingLabels{"workflow.oam.dev/step-name": "webservice-restart"})).Should(BeNil())
+			client.MatchingLabels{"workflow.oam.dev/step-name": "restart-op-restart"})).Should(BeNil())
 		Expect(pods.Items).NotTo(BeEmpty())
 		for _, pod := range pods.Items {
 			Expect(pod.Spec.Containers[0].Env).To(ContainElement(
@@ -563,8 +571,64 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
 	})
 
+	It("runs its steps as the account its template names, and no more than that account may", func() {
+		applyOperationTargetApp(ctx, namespaceName)
+		By("a step of the namespace's own, which records what it is told of the target")
+		def := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "record"}}
+		def.Spec.Schematic = &commontypes.Schematic{CUE: &commontypes.CUE{Template: `
+import "vela/kube"
+apply: kube.#Apply & {$params: value: {
+	apiVersion: "v1"
+	kind:       "ConfigMap"
+	metadata: {name: "record", namespace: context.namespace}
+	data: {
+		name:      context.name
+		app:       context.appName
+		component: context.componentName
+		type:      context.componentType
+		image:     context.componentParams.image
+		live:      context.output.metadata.name
+		healthy:   "\(context.status.healthy)"
+		scope:     context.operationScope
+	}
+}}
+parameter: {}
+`}}
+		Expect(k8sClient.Create(ctx, def)).Should(Succeed())
+		Expect(k8sClient.Create(ctx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "recorder"}})).Should(Succeed())
+		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "record"}}
+		tmpl.Spec.RunAs = &v2alpha1.OperationRunAs{ServiceAccountName: "recorder"}
+		tmpl.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "record", Type: "record"}}}
+		createTemplate(ctx, tmpl)
+
+		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "record-1"}, Spec: v2alpha1.OperationSpec{Template: "record",
+			Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "operation-app", Name: "webservice"}}}
+		Eventually(func() error { return k8sClient.Create(ctx, op.DeepCopy()) }, 30*time.Second).Should(Succeed())
+		who := "system:serviceaccount:" + namespaceName + ":recorder"
+		Eventually(func(g Gomega) string {
+			g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+			g.Expect(op.Status.Workflows).ShouldNot(BeEmpty(), op.Status.Message)
+			g.Expect(op.Status.Workflows[0].Steps).ShouldNot(BeEmpty())
+			return op.Status.Workflows[0].Steps[0].Message
+		}, time.Minute, time.Second).Should(And(ContainSubstring("forbidden"), ContainSubstring(who)))
+
+		By("the account being allowed what the step does")
+		Expect(k8sClient.Create(ctx, &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "recorder"},
+			Rules: []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"configmaps"}, Verbs: []string{"get", "create", "patch"}}}})).Should(Succeed())
+		Expect(k8sClient.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "recorder"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "recorder"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: namespaceName, Name: "recorder"}}})).Should(Succeed())
+		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
+		cm := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespaceName, Name: "record"}, cm)).Should(Succeed())
+		Expect(cm.Data).Should(And(HaveKeyWithValue("name", "record-1"), HaveKeyWithValue("app", "operation-app"), HaveKeyWithValue("component", "webservice"),
+			HaveKeyWithValue("type", "webservice"), HaveKeyWithValue("live", "webservice"), HaveKeyWithValue("healthy", "true"), HaveKeyWithValue("scope", "Component")))
+		Expect(op.Status.Template.StepDefinitions).Should(ConsistOf(v2alpha1.OperationStepDefinition{Type: "record", Namespace: namespaceName, Revision: "record-v1"}))
+	})
+
 	It("refuses at apply what its invoker may not run, and what does not fit the template", func() {
 		applyRestartWebserviceWorkflowStepDefinition(ctx)
+		applyAppScopeCheckWorkflowStepDefinition(ctx)
 		applyOperationTemplate(ctx)
 		applyApplicationScopeOperationTemplate(ctx)
 		var app v1beta1.Application

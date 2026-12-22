@@ -88,6 +88,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/monitor/watcher"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -158,6 +159,7 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 		klog.ErrorS(err, "Refusing to start")
 		return err
 	}
+	oamoperation.DefaultServiceAccount = coreOptions.Controller.DefaultOperationServiceAccount
 	if err := checkOperations(utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), workerShard, coreOptions.Webhook); err != nil {
 		klog.ErrorS(err, "Refusing to start")
 		return err
@@ -517,6 +519,11 @@ func checkAuthentication(authenticate, workerShard bool, webhook *config.Webhook
 // asked: it is the webhook alone that checks who may run one. A worker shard serves no webhook, since the master shard
 // does for every shard.
 func checkOperations(enabled, workerShard bool, webhook *config.WebhookConfig) error {
+	if enabled {
+		if err := checkOperationIdentity(); err != nil {
+			return err
+		}
+	}
 	const why = ": the webhook is what checks who may run an Operation, and against what"
 	switch {
 	case !enabled || workerShard:
@@ -527,6 +534,19 @@ func checkOperations(enabled, workerShard bool, webhook *config.WebhookConfig) e
 	case webhook.FailurePolicy == string(admissionregistrationv1.Ignore):
 		return errors.New("the EnableOperations feature gate does not go with --webhook-failure-policy=Ignore" + why +
 			". Set the failure policy to Fail (admissionWebhooks.failurePolicy in the chart) or turn the gate off (operations.enabled)")
+	}
+	return nil
+}
+
+// checkOperationIdentity refuses to run where an Operation's steps could have nobody to run as but the controller.
+func checkOperationIdentity() error {
+	authenticate := utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateOperation)
+	switch {
+	case utilfeature.DefaultMutableFeatureGate.Enabled(features.OperationsRunAsInvoker) && !authenticate:
+		return errors.New("the OperationsRunAsInvoker feature gate needs AuthenticateOperation, which is what lets an Operation run as its invoker")
+	case oamoperation.DefaultServiceAccount == "" && !authenticate && !oamoperation.ProjectsRunSteps():
+		return errors.New("the EnableOperations feature gate needs --default-operation-service-account (operations.defaultServiceAccount in the chart): " +
+			"the account steps run as when their template names none")
 	}
 	return nil
 }

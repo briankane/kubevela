@@ -19,6 +19,7 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -44,7 +45,14 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/features"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
+
+// TestMain sets the account the chart configures, without which a template must name one.
+func TestMain(m *testing.M) {
+	oamoperation.DefaultServiceAccount = "vela-operations"
+	os.Exit(m.Run())
+}
 
 func step(name, typ string, sub ...string) oamv1alpha1.WorkflowStep {
 	s := oamv1alpha1.WorkflowStep{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: name, Type: typ}}
@@ -112,8 +120,8 @@ func TestATemplateIsCheckedAsItsAuthor(t *testing.T) {
 		return tmpl
 	}
 	for name, tc := range map[string]struct {
-		tmpl            *v2alpha1.OperationTemplate
-		refused, warned string
+		tmpl    *v2alpha1.OperationTemplate
+		refused string
 	}{
 		"steps the author may use, the hub's and their own": {tmpl: newTemplate("team", step("a", "snapshot"), step("b", "own"))},
 		"built-in steps have no definition to check":        {tmpl: newTemplate("team", step("a", "suspend"), step("b", "step-group", "snapshot"))},
@@ -121,7 +129,7 @@ func TestATemplateIsCheckedAsItsAuthor(t *testing.T) {
 		"nor in a sub-step":                                 {tmpl: newTemplate("team", step("a", "step-group", "snapshot", "wipe")), refused: "spec.workflow.steps[0].subSteps[1].type: Forbidden"},
 		"a step that delivers Applications":                 {tmpl: newTemplate("team", step("a", "deploy")), refused: "WorkflowStepDefinition deploy runs in Applications only"},
 		"a step for operations":                             {tmpl: newTemplate("team", step("a", "write-status"), step("b", "either"))},
-		"a definition not installed yet is a warning":       {tmpl: newTemplate("team", step("a", "coming-soon")), warned: "no WorkflowStepDefinition coming-soon"},
+		"a step with no definition":                         {tmpl: newTemplate("team", step("a", "coming-soon")), refused: `spec.workflow.steps[0].type: Not found: "coming-soon"`},
 		"parameters that do not compile": {tmpl: with(func(o *v2alpha1.OperationTemplate) {
 			o.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: "parameter: {a: strin}"}
 		}), refused: "spec.parameters.cue: Invalid value: parameters.cue does not compile"},
@@ -137,12 +145,7 @@ func TestATemplateIsCheckedAsItsAuthor(t *testing.T) {
 				return
 			}
 			require.True(t, resp.Allowed, resp.Result)
-			if tc.warned != "" {
-				require.Len(t, resp.Warnings, 1)
-				require.Contains(t, resp.Warnings[0], tc.warned)
-			} else {
-				require.Empty(t, resp.Warnings)
-			}
+			require.Empty(t, resp.Warnings)
 		})
 	}
 
@@ -153,6 +156,40 @@ func TestATemplateIsCheckedAsItsAuthor(t *testing.T) {
 		labelled.Labels = map[string]string{"a": "b"}
 		require.True(t, v.Handle(context.Background(), templateRequest(t, labelled, old)).Allowed)
 		require.False(t, v.Handle(context.Background(), templateRequest(t, newTemplate("team", step("b", "snapshot")), old)).Allowed)
+	})
+}
+
+func TestATemplatesRunAsIsCheckedAsItsAuthor(t *testing.T) {
+	ask := func(t *testing.T, may map[string]bool, runAs *v2alpha1.OperationRunAs) admission.Response {
+		tmpl := newTemplate("team", step("a", "suspend"))
+		tmpl.Spec.RunAs = runAs
+		return (&TemplateValidator{Client: authorClient(t, may)}).Handle(context.Background(), templateRequest(t, tmpl, nil))
+	}
+	named := &v2alpha1.OperationRunAs{ServiceAccountName: "backup"}
+	t.Run("an account the author may use", func(t *testing.T) {
+		require.True(t, ask(t, map[string]bool{"use serviceaccounts/backup in team": true}, named).Allowed)
+	})
+	t.Run("one they may only read, or use elsewhere", func(t *testing.T) {
+		resp := ask(t, map[string]bool{"get serviceaccounts/backup in team": true, "use serviceaccounts/backup in vela-system": true}, named)
+		require.False(t, resp.Allowed)
+		require.Contains(t, resp.Result.Message, "spec.runAs.serviceAccountName: Forbidden: ann may not use ServiceAccount team/backup")
+	})
+	invoker := &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsInvoker}
+	t.Run("the invoker, with the gate off", func(t *testing.T) {
+		resp := ask(t, nil, invoker)
+		require.False(t, resp.Allowed)
+		require.Contains(t, resp.Result.Message, "needs the AuthenticateOperation feature gate")
+	})
+	t.Run("the invoker, with it on", func(t *testing.T) {
+		featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateOperation, true)
+		require.True(t, ask(t, nil, invoker).Allowed)
+	})
+	t.Run("nobody, with no default configured", func(t *testing.T) {
+		defer func(was string) { oamoperation.DefaultServiceAccount = was }(oamoperation.DefaultServiceAccount)
+		oamoperation.DefaultServiceAccount = ""
+		resp := ask(t, nil, nil)
+		require.False(t, resp.Allowed)
+		require.Contains(t, resp.Result.Message, "--default-operation-service-account")
 	})
 }
 

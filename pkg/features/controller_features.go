@@ -159,6 +159,13 @@ const (
 	// nothing (KEP-2.15).
 	EnableOperations featuregate.Feature = "EnableOperations"
 
+	// AuthenticateOperation allows OperationTemplates that run as their invoker (runAs.mode Invoker), and lets one that
+	// names no account be refused at admission where no default is configured, rather than at controller start.
+	AuthenticateOperation featuregate.Feature = "AuthenticateOperation"
+
+	// OperationsRunAsInvoker runs every Operation as its invoker, whatever its template says. Needs AuthenticateOperation.
+	OperationsRunAsInvoker featuregate.Feature = "OperationsRunAsInvoker"
+
 	// ValidateUndeclaredParameters enables validation that rejects parameters not declared in the
 	// CUE definition schema. When enabled, any parameter field not present in the template's
 	// parameter stanza will cause a validation error at admission time.
@@ -260,6 +267,8 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	EnableSourceAutoUpdate:                        {Default: false, PreRelease: featuregate.Alpha},
 	EnableTenants:                                 {Default: false, PreRelease: featuregate.Alpha},
 	EnableOperations:                              {Default: false, PreRelease: featuregate.Alpha},
+	AuthenticateOperation:                         {Default: false, PreRelease: featuregate.Alpha},
+	OperationsRunAsInvoker:                        {Default: false, PreRelease: featuregate.Alpha},
 	EnableCelExpressions:                          {Default: false, PreRelease: featuregate.Alpha},
 	RequireCelExpressionOptIn:                     {Default: true, PreRelease: featuregate.Alpha},
 	EnableDefinitionInheritance:                   {Default: false, PreRelease: featuregate.Alpha},

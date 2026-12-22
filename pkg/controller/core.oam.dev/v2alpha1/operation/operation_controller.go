@@ -22,25 +22,29 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	monitorContext "github.com/kubevela/pkg/monitor/context"
+	"github.com/kubevela/pkg/multicluster"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	"github.com/kubevela/workflow/pkg/executor"
 	wfgenerator "github.com/kubevela/workflow/pkg/generator"
-	"github.com/kubevela/workflow/pkg/providers"
-	"github.com/kubevela/workflow/pkg/tasks/template"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers"
+	"github.com/oam-dev/kubevela/pkg/workflow/template"
 )
 
 // Reconciler reconciles an Operation object.
@@ -51,6 +55,10 @@ type Reconciler struct {
 	APIReader client.Reader
 	Scheme    *runtime.Scheme
 	Recorder  event.Recorder
+	// StepClient and StepConfig are what steps reach clusters with. The client reads past the cache, so that every
+	// request is made, and authorized, as the identity the steps run as.
+	StepClient client.Client
+	StepConfig *rest.Config
 	// DefaultOperationTTL is how long a terminal Operation is kept before
 	// being deleted, when the Operation itself sets no
 	// spec.ttlSecondsAfterFinished. Zero disables the default (no automatic
@@ -93,25 +101,38 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if op.Spec.Invoker == nil {
 			return r.fail(logCtx, op, errors.New("the Operation names no invoker, so it was created while KubeVela's webhook was not asked, and nobody checked it"))
 		}
-		tmpl, err := r.resolveTemplate(logCtx, op)
-		if err != nil {
-			return r.fail(logCtx, op, err)
+		if err := r.settle(logCtx, op); err != nil {
+			if errors.Is(err, oamutil.ErrDefinitionNotRecorded) {
+				return r.wait(logCtx, op, err)
+			}
+			return r.failOrRetry(logCtx, op, err)
 		}
 		// Persisted below, with Workflows/Phase, in a single write.
-		op.Status.Template = snapshotTemplate(tmpl)
 		op.Status.Phase = v2alpha1.OperationPhaseRunning
+		op.Status.Message = ""
 		op.Status.StartTime = metav1.Now()
 		op.Status.Attempts = 1
 	}
 
-	target, err := r.resolveTarget(logCtx, op, &op.Status.Template.Spec)
+	defs, err := r.stepDefinitions(logCtx, op.Status.Template.StepDefinitions)
 	if err != nil {
-		return r.fail(logCtx, op, err)
+		return r.failOrRetry(logCtx, op, err)
 	}
 
-	pCtx, err := buildProcessContext(logCtx, op, target)
+	target, err := r.resolveTarget(logCtx, op, &op.Status.Template.Spec)
 	if err != nil {
-		return r.fail(logCtx, op, err)
+		return r.failOrRetry(logCtx, op, err)
+	}
+
+	stepCtx, err := r.stepContext(logCtx.GetContext(), op, target, defs)
+	if err != nil {
+		return r.failOrRetry(logCtx, op, err)
+	}
+	logCtx.SetContext(stepCtx)
+
+	pCtx, err := buildProcessContext(stepCtx, op, target)
+	if err != nil {
+		return r.failOrRetry(logCtx, op, err)
 	}
 
 	instance := buildWorkflowInstance(op)
@@ -120,11 +141,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	runners, err := wfgenerator.GenerateRunners(logCtx, instance, wfTypes.StepGeneratorOptions{
 		Compiler:       providers.DefaultCompiler.Get(),
 		ProcessCtx:     pCtx,
-		TemplateLoader: template.NewWorkflowStepTemplateLoader(),
+		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(pinnedDefinitions(op, defs), r.Client.RESTMapper()),
 	})
 	if err != nil {
 		return r.fail(logCtx, op, err)
 	}
+
+	runners = withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx) })
 
 	phase, execErr := executor.New(instance).ExecuteRunners(logCtx, runners)
 	if execErr != nil {
@@ -205,6 +228,33 @@ func (r *Reconciler) fail(ctx context.Context, op *v2alpha1.Operation, cause err
 	return r.finish(ctx, op)
 }
 
+// failOrRetry fails op for a cause that trying again will not mend, and hands the rest back to be retried.
+func (r *Reconciler) failOrRetry(ctx context.Context, op *v2alpha1.Operation, cause error) (ctrl.Result, error) {
+	if passing(cause) {
+		return ctrl.Result{}, cause
+	}
+	return r.fail(ctx, op, cause)
+}
+
+// passing reports whether err is about reaching the API server rather than about what was asked of it.
+func passing(err error) bool {
+	var network net.Error
+	return errors.As(err, &network) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		kerrors.IsServerTimeout(err) || kerrors.IsTimeout(err) || kerrors.IsTooManyRequests(err) ||
+		kerrors.IsServiceUnavailable(err) || kerrors.IsInternalError(err)
+}
+
+// wait leaves op Pending on why, to be looked at again shortly.
+func (r *Reconciler) wait(ctx context.Context, op *v2alpha1.Operation, why error) (ctrl.Result, error) {
+	if op.Status.Phase != v2alpha1.OperationPhasePending || op.Status.Message != why.Error() {
+		op.Status.Phase, op.Status.Message = v2alpha1.OperationPhasePending, why.Error()
+		if err := r.Status().Update(ctx, op); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+}
+
 // SetupWithManager sets up the controller with the Manager.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
@@ -217,7 +267,13 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 	if args.DefaultOperationTTLSeconds < 0 {
 		return fmt.Errorf("--default-operation-ttl-seconds must be >= 0, got %d", args.DefaultOperationTTLSeconds)
 	}
+	stepClient, err := multicluster.NewDefaultClient(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme(), Mapper: mgr.GetRESTMapper()})
+	if err != nil {
+		return fmt.Errorf("make the client that Operations' steps act through: %w", err)
+	}
 	r := Reconciler{
+		StepClient:          stepClient,
+		StepConfig:          mgr.GetConfig(),
 		Client:              mgr.GetClient(),
 		APIReader:           mgr.GetAPIReader(),
 		Scheme:              mgr.GetScheme(),
