@@ -181,3 +181,54 @@ var _ = Describe("Authentication needs the webhook that stamps identities", func
 		})
 	})
 })
+
+var _ = Describe("Operations need the webhook that checks them", func() {
+	DescribeTable("at controller start",
+		func(enabled, workerShard, useWebhook bool, policy, refusal string) {
+			err := checkOperations(enabled, workerShard, &config.WebhookConfig{UseWebhook: useWebhook, FailurePolicy: policy})
+			if refusal == "" {
+				Expect(err).NotTo(HaveOccurred())
+				return
+			}
+			Expect(err).To(MatchError(ContainSubstring(refusal)))
+			Expect(err).To(MatchError(ContainSubstring("EnableOperations")))
+		},
+		Entry("operations on, as the chart deploys it", true, false, true, "Fail", ""),
+		Entry("operations on, webhook off", true, false, false, "Fail", "--use-webhook"),
+		Entry("operations on, the webhook letting them in when it cannot be reached", true, false, true, "Ignore", "--webhook-failure-policy=Ignore"),
+		Entry("operations on, webhook off, in a worker shard, which serves none", true, true, false, "Ignore", ""),
+		Entry("operations off, webhook off", false, false, false, "Ignore", ""),
+	)
+
+	Describe("in the chart", func() {
+		on := map[string]interface{}{"enabled": true}
+		It("refuses operations without admission webhooks, or with ones that let requests in", func() {
+			Expect(renderChart(map[string]interface{}{"operations": on, "admissionWebhooks": map[string]interface{}{"enabled": false}})).
+				To(MatchError(ContainSubstring("operations.enabled needs admissionWebhooks.enabled")))
+			Expect(renderChart(map[string]interface{}{"operations": on, "admissionWebhooks": map[string]interface{}{"failurePolicy": "Ignore"}})).
+				To(MatchError(ContainSubstring("operations.enabled does not go with admissionWebhooks.failurePolicy=Ignore")))
+		})
+
+		It("sends Operations and their templates to the webhook with either operations or tenancy on, failing closed from the start", func() {
+			for _, values := range []map[string]interface{}{{"operations": on}, {"tenancy": on}} {
+				rendered, err := render(values)
+				Expect(err).NotTo(HaveOccurred())
+				validating := &admissionregistrationv1.ValidatingWebhookConfiguration{}
+				Expect(yaml.Unmarshal([]byte(rendered["vela-core/templates/admission-webhooks/validatingWebhookConfiguration.yaml"]), validating)).To(Succeed())
+				policies := map[string]string{}
+				for _, hook := range validating.Webhooks {
+					policies[hook.Name] = string(*hook.FailurePolicy)
+				}
+				Expect(policies).To(HaveKeyWithValue("validating.core.oam.dev.v2alpha1.operations", "Fail"))
+				Expect(policies).To(HaveKeyWithValue("validating.core.oam.dev.v2alpha1.operationtemplates", "Fail"))
+				policies, err = applicationWebhookPolicies(values)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(policies).To(HaveKeyWithValue("mutating.core.oam.dev.v2alpha1.operations", "Fail"))
+				Expect(policies).To(HaveKeyWithValue("mutating.core.oam.dev.v2alpha1.operationtemplates", "Fail"))
+			}
+			policies, err := applicationWebhookPolicies(nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(policies).NotTo(HaveKey("mutating.core.oam.dev.v2alpha1.operations"))
+		})
+	})
+})
