@@ -105,7 +105,11 @@ func (sf *subjectFlags) request(ctx context.Context, c client.Client, verb, thin
 			req.Namespace = sf.project
 		}
 	case sf.as != "":
-		req.Subject = access.Subject{User: sf.as, Groups: append(sf.asGroups, "system:authenticated")}
+		who, err := tenancy.WithHubDefault(ctx, c, req.Namespace, access.Subject{User: sf.as, Groups: append(sf.asGroups, "system:authenticated")})
+		if err != nil {
+			return nil, err
+		}
+		req.Subject = who
 	}
 	return req, nil
 }
@@ -417,10 +421,10 @@ func listProject(ctx context.Context, c client.Client, project string) (map[stri
 	}
 	for _, b := range crbs.Items {
 		for _, s := range b.Subjects {
-			if s.Kind == rbacv1.GroupKind && containsStr(subj.Groups, s.Name) && s.Name != "system:authenticated" {
+			if s.Kind == rbacv1.GroupKind && containsStr(subj.Groups, s.Name) && s.Name != "system:authenticated" && s.Name != access.DefaultGroup {
 				add(tierOf(b.RoleRef.Name), b.RoleRef.Name+" (from "+strings.TrimPrefix(s.Name, "vela:tenant:")+")")
 			}
-			if s.Kind == rbacv1.GroupKind && s.Name == "system:authenticated" && strings.HasPrefix(b.RoleRef.Name, "vela:") {
+			if s.Kind == rbacv1.GroupKind && s.Name == access.DefaultGroup && containsStr(subj.Groups, s.Name) {
 				add(tierOf(b.RoleRef.Name), b.RoleRef.Name+" (hub default)")
 			}
 		}

@@ -65,6 +65,16 @@ func ProjectSubject(project string, tenants []string) Subject {
 	return Subject{User: ServiceAccountUser(project, ProjectServiceAccount), Groups: groups}
 }
 
+// DefaultGroup holds the hub's default grant. KubeVela asserts it when it asks, for all but a project whose Tenants
+// limit it, since RBAC cannot take from one what everyone signed in is given.
+const DefaultGroup = "vela:default-grant"
+
+// WithDefault is s with the hub's default grant.
+func (s Subject) WithDefault() Subject {
+	s.Groups = append(append([]string{}, s.Groups...), DefaultGroup)
+	return s
+}
+
 // ProjectServiceAccount is the ServiceAccount a project acts as.
 const ProjectServiceAccount = "vela-project"
 

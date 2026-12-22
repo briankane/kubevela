@@ -39,6 +39,7 @@ import (
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
 // Path is where the API server sends Operations.
@@ -95,7 +96,10 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 
 func (v *Validator) refusals(ctx context.Context, req admission.Request, op *unstructured.Unstructured) (field.ErrorList, error) {
 	ns := req.Namespace
-	who := access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups}
+	who, err := tenancy.WithHubDefault(ctx, v.Client, ns, access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups})
+	if err != nil {
+		return nil, err
+	}
 	spec := field.NewPath("spec")
 	var errs field.ErrorList
 	name, _, _ := unstructured.NestedString(op.Object, "spec", "template")

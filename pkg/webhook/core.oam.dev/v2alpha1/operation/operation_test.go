@@ -25,6 +25,8 @@ import (
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admission/v1"
 	authnv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -33,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/features"
 )
@@ -41,11 +44,13 @@ import (
 type grants struct {
 	allow map[string]bool
 	asked []string
+	// subject is the last to ask.
+	subject access.Subject
 }
 
 func (g *grants) Decide(_ context.Context, r access.Request) (access.Decision, error) {
 	k := r.Verb + " " + r.Resource + "/" + r.Name + " in " + r.Namespace
-	g.asked = append(g.asked, r.Subject.User+": "+k)
+	g.asked, g.subject = append(g.asked, r.Subject.User+": "+k), r.Subject
 	return access.Decision{Allowed: g.allow[k]}, nil
 }
 
@@ -76,6 +81,8 @@ func TestOperationIsCheckedAsItsInvoker(t *testing.T) {
 	prev := access.AccessMode
 	t.Cleanup(func() { access.AccessMode = prev })
 	s := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(s))
+	require.NoError(t, v1alpha1.AddToScheme(s))
 	for _, k := range []string{"OperationTemplate", "OperationTemplateList"} {
 		s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "core.oam.dev", Version: "v2alpha1", Kind: k}, &unstructured.Unstructured{})
 	}
@@ -136,4 +143,28 @@ func TestOperationIsCheckedAsItsInvoker(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAnInvokerHasTheHubsDefaultUnlessATenantLimitsIt(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, true)
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	access.AccessMode = access.ModeEnforce
+	s := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(s))
+	require.NoError(t, v1alpha1.AddToScheme(s))
+	s.AddKnownTypeWithName(schema.GroupVersionKind{Group: "core.oam.dev", Version: "v2alpha1", Kind: "OperationTemplate"}, &unstructured.Unstructured{})
+	pay := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(template("vela-system", "s3-backup", "Safe"), pay,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-prod"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "prod"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-prod", Phase: v1alpha1.NamespaceReady}}).Build()
+	groups := func() []string {
+		g := &grants{}
+		(&Validator{Client: c, Decider: g}).Handle(context.Background(), request(map[string]interface{}{"template": "s3-backup"}))
+		return g.subject.Groups
+	}
+	require.Equal(t, []string{"payments-oncall", access.DefaultGroup}, groups())
+	pay.Spec.Ceiling = []string{"vela:definitions:standard"}
+	require.NoError(t, c.Update(context.Background(), pay))
+	require.Equal(t, []string{"payments-oncall"}, groups())
 }

@@ -138,7 +138,11 @@ func (m Membership) Subject() access.Subject {
 	for _, t := range m.Chain {
 		names = append(names, t.Name)
 	}
-	return access.ProjectSubject(ProjectNamespace(m.Project), names)
+	s := access.ProjectSubject(ProjectNamespace(m.Project), names)
+	if Limited(m.Chain) {
+		return s
+	}
+	return s.WithDefault()
 }
 
 // Info is the render context for the namespace.

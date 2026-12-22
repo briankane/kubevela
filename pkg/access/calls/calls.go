@@ -116,7 +116,12 @@ func (c *Check) homeSubject(ctx context.Context, ns string) (access.Subject, str
 		for _, a := range above {
 			names = append(names, a.Tenant)
 		}
-		return access.TenantSubject(tenant, names), ns, true, nil
+		s := access.TenantSubject(tenant, names)
+		limited, err := tenancy.TenantLimited(ctx, c.Reader, append([]string{tenant}, names...))
+		if err != nil || limited {
+			return s, ns, err == nil, err
+		}
+		return s.WithDefault(), ns, true, nil
 	}
 	m, err := tenancy.Lookup(ctx, c.Reader, ns)
 	if err != nil || !m.IsProject() {

@@ -281,6 +281,8 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 		}
 		pl.bindCluster(TenantGrantBinding(t.Name, g), g, map[string]string{LabelTenant: t.Name}, group)
 	}
+	pl.defaultWithin(TenantNamespace(t.Name), chain, map[string]string{LabelTenant: t.Name},
+		rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: TenantNamespace(t.Name), Name: access.TenantDefinitionAccount})
 }
 
 // descendants returns a tenant and every tenant below it, sorted.
@@ -435,6 +437,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	for _, g := range p.Spec.Grants {
 		grant(g)
 	}
+	pl.defaultWithin(ns, chain, lbl, sa)
 	// The project is one identity, so what a selector gives any hub namespace it holds, it has.
 	held := []string{ns}
 	for _, e := range p.Spec.Environments {

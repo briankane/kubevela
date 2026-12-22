@@ -453,6 +453,6 @@ func (b *builder) defaultGrant() {
 	b.out.Bindings = append(b.out.Bindings, rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: DefaultGrantBinding, Labels: map[string]string{LabelManaged: "true"}},
 		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: g},
-		Subjects:   []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "system:authenticated"}},
+		Subjects:   []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: access.DefaultGroup}},
 	})
 }

@@ -575,3 +575,86 @@ func TestSessionLimitsApprovalsAndExemptionsReachTheAccessRole(t *testing.T) {
 		t.Error("a peer never grants an exemption")
 	}
 }
+
+// RBAC only adds, so what a ceiling leaves of the hub's default is written out for each project under it.
+func TestATenantsLimitBeatsTheHubsDefault(t *testing.T) {
+	core, cue := "core.oam.dev", "cue.oam.dev"
+	st := kepState()
+	st.Config.DefaultGrant = roles.RoleAll
+	base := st.Roles
+	extra := map[string]rbacv1.ClusterRole{
+		roles.RoleAll:         {Rules: []rbacv1.PolicyRule{{Verbs: []string{"use", "read", "invoke", "operate"}, APIGroups: []string{core, "cluster.core.oam.dev", "access.oam.dev", cue}, Resources: []string{"*"}}}},
+		roles.RoleClustersAll: {Rules: []rbacv1.PolicyRule{{Verbs: []string{"use"}, APIGroups: []string{"cluster.core.oam.dev"}, Resources: []string{"virtualclusters"}}}},
+		"some":                {Rules: []rbacv1.PolicyRule{{Verbs: []string{"use"}, APIGroups: []string{core}, Resources: []string{"componentdefinitions", "traitdefinitions"}, ResourceNames: []string{"vela-system.aws-rds", "vela-system.k8s-objects"}}}},
+	}
+	st.Roles = func(n string) (rbacv1.ClusterRole, bool) {
+		if r, ok := extra[n]; ok {
+			r.Name = n
+			return r, true
+		}
+		return base(n)
+	}
+	st.Tenants["payments"].Spec.Ceiling = append(st.Tenants["payments"].Spec.Ceiling, roles.RoleClustersAll)
+	may := func(p Plan, ns, group, resource, name string) bool {
+		for _, r := range p.Roles {
+			if r.Namespace != ns || r.Name != RoleDefaultWithin {
+				continue
+			}
+			for _, rule := range r.Rules {
+				if access.RuleAllows(rule, access.Request{Verb: "use", Group: group, Resource: resource, Name: name}) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	p := Compute(st)
+	for _, c := range []struct {
+		group, resource, name string
+		want                  bool
+	}{
+		{core, "componentdefinitions", "vela-system.webservice", true},
+		{core, "componentdefinitions", "vela-system.aws-rds", true},
+		{core, "componentdefinitions", "vela-system.k8s-objects", false},
+		{core, "traitdefinitions", "vela-system.scaler", false},
+		{cue, "packages/functions", "vela/kube.#Apply", false},
+		{"cluster.core.oam.dev", "virtualclusters", "prod-eu", false}, // a default never reaches a cluster
+	} {
+		if got := may(p, "payments-api", c.group, c.resource, c.name); got != c.want {
+			t.Errorf("%s/%s: %v, want %v", c.resource, c.name, got, c.want)
+		}
+	}
+	if got := bindingsIn(p, "payments-api")[RoleDefaultWithin]; !slices.Equal(got, []string{"payments-api/" + access.ProjectServiceAccount}) {
+		t.Errorf("bound to the project alone: %v", got)
+	}
+	if got := bindingsIn(p, "vela-tenant-payments")[RoleDefaultWithin]; !slices.Equal(got, []string{"vela-tenant-payments/" + access.TenantDefinitionAccount}) {
+		t.Errorf("and to the Tenant's own definitions: %v", got)
+	}
+	if len(bindingsIn(p, "scoring")[RoleDefaultWithin]) != 0 {
+		t.Error("a project no Tenant limits has the hub's own binding")
+	}
+
+	st.Tenants["acme"].Spec.Ceiling = []string{"some"}
+	p = Compute(st)
+	if may(p, "payments-api", core, "componentdefinitions", "vela-system.webservice") || !may(p, "payments-api", core, "componentdefinitions", "vela-system.aws-rds") {
+		t.Error("every ceiling above holds")
+	}
+	if !may(p, "scoring", core, "componentdefinitions", "vela-system.k8s-objects") {
+		t.Error("a project under one ceiling has all it leaves")
+	}
+	st.Config.DefaultGrant = "none"
+	if len(bindingsIn(Compute(st), "payments-api")[RoleDefaultWithin]) != 0 {
+		t.Error("no default leaves nothing to share")
+	}
+}
+
+func TestOnlyAProjectNoTenantLimitsHasTheDefaultGroup(t *testing.T) {
+	p := &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-pay", Name: "web"}}
+	open, limited := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "pay"}}, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{Ceiling: []string{"x"}}}
+	if !slices.Contains(Membership{Project: p, Chain: []*v1alpha1.Tenant{open}}.Subject().Groups, access.DefaultGroup) {
+		t.Error("nothing set means the hub's default")
+	}
+	if slices.Contains(Membership{Project: p, Chain: []*v1alpha1.Tenant{limited, open}}.Subject().Groups, access.DefaultGroup) {
+		t.Error("a limit anywhere above takes the project out of it")
+	}
+}
