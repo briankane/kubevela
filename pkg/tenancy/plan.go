@@ -57,7 +57,7 @@ type State struct {
 	// AccessRoles are the AccessRoles in each project namespace, hand-written ones included: whoever assumes one
 	// gets its project role's operations and destination access as well as the role itself.
 	AccessRoles map[string][]accessv1alpha1.AccessRole
-	// NamespaceLabels are each project namespace's labels, which selector grants match.
+	// NamespaceLabels are the labels of each hub namespace a project holds, which selector grants match.
 	NamespaceLabels map[string]map[string]string
 	// Connections are the Platform's, from the namespace-access Configs in vela-system.
 	Connections []accessrules.Connection
@@ -435,8 +435,21 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	for _, g := range p.Spec.Grants {
 		grant(g)
 	}
-	for _, g := range SelectorGrants(chain, ns, pl.s.NamespaceLabels[ns]) {
-		grant(g)
+	// The project is one identity, so what a selector gives any hub namespace it holds, it has.
+	held := []string{ns}
+	for _, e := range p.Spec.Environments {
+		if e.Namespace != "" && pl.holds(ns, e.Name) {
+			held = append(held, e.Namespace)
+		}
+	}
+	selected := map[string]bool{}
+	for _, at := range held {
+		for _, g := range SelectorGrants(chain, at, pl.s.NamespaceLabels[at]) {
+			if !selected[g] {
+				selected[g] = true
+				grant(g)
+			}
+		}
 	}
 
 	// Clusters and envs are granted independently; a pin grants one pair.

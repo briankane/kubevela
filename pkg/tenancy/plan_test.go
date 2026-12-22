@@ -454,6 +454,16 @@ func TestSelectorGrantsFollowNamespaceLabels(t *testing.T) {
 	}
 
 	st.NamespaceLabels["payments-shared"] = map[string]string{"tier": "silver"}
+	st.NamespaceLabels["old-batch"] = map[string]string{"tier": "gold"}
+	batch := st.Projects["payments-batch"]
+	batch.Spec.Environments = append(batch.Spec.Environments, v1alpha1.ProjectEnvironment{Name: "old", Namespace: "old-batch"})
+	if _, ok := bindingsIn(Compute(st), "payments-batch")["vela:definitions:category:database"]; ok {
+		t.Error("an environment refused its namespace brings nothing with it")
+	}
+	st.Environments = map[string][]v1alpha1.EnvironmentStatus{"payments-batch": {{Name: "default", Namespace: "payments-batch", Phase: v1alpha1.NamespaceReady}, {Name: "old", Namespace: "old-batch", Phase: v1alpha1.NamespaceReady}}}
+	if _, ok := bindingsIn(Compute(st), "payments-batch")["vela:definitions:category:database"]; !ok {
+		t.Error("a project is one identity, so a namespace its environment holds brings its grants to the project")
+	}
 	if _, ok := bindingsIn(Compute(st), "payments-shared")["vela:definitions:category:database"]; ok {
 		t.Error("relabelled out of the selector, the grant goes")
 	}

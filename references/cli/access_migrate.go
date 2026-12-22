@@ -461,12 +461,27 @@ func planMigration(in migrationInput) migrationResult {
 			continue
 		}
 		grants := map[string]bool{}
+		if len(access.ProjectEnvironments(p)) > 1 {
+			widened := map[string]bool{}
+			for ns := range projectGrants {
+				widened[ns] = projects.holds[ns] == p
+			}
+			bySelector := []*v1alpha1.Tenant{{Spec: v1alpha1.TenantSpec{SelectorGrants: selectorGrants}}}
+			for i := range in.allNamespaces {
+				n := &in.allNamespaces[i]
+				if projects.holds[n.Name] == p && len(tenancy.SelectorGrants(bySelector, n.Name, n.Labels)) > 0 {
+					widened[n.Name] = true
+				}
+			}
+			for _, ns := range sortedSet(widened) {
+				if widened[ns] {
+					report("definitions restricted to namespace %s are granted to the whole of project %s, which holds other namespaces too", ns, tenancy.ProjectRef(p))
+				}
+			}
+		}
 		for _, ns := range sortedSetKeys(projectGrants) {
 			if projects.holds[ns] != p {
 				continue
-			}
-			if len(access.ProjectEnvironments(p)) > 1 {
-				report("definitions restricted to namespace %s are granted to the whole of project %s, which holds other namespaces too", ns, tenancy.ProjectRef(p))
 			}
 			for g := range projectGrants[ns] {
 				grants[g] = true

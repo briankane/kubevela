@@ -115,6 +115,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 			return reconcile.Result{}, err
 		}
 		nsLabels[name] = lbls
+		for _, e := range p.Spec.Environments {
+			if e.Namespace == "" {
+				continue
+			}
+			ns := &corev1.Namespace{}
+			if err := r.Client.Get(ctx, client.ObjectKey{Name: e.Namespace}, ns); client.IgnoreNotFound(err) != nil {
+				return reconcile.Result{}, err
+			}
+			nsLabels[e.Namespace] = ns.Labels
+		}
 		phase[name], why[name] = ph, msg
 		if ph != v1alpha1.NamespaceReady {
 			continue
@@ -1113,8 +1123,12 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&v1alpha1.Tenant{}).
 		Watches(&v1alpha1.Project{}, all).
 		Watches(&corev1.Namespace{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
-			_, ok := o.GetLabels()[tenancy.LabelTenant]
-			return ok
+			if _, ok := o.GetLabels()[tenancy.LabelTenant]; ok {
+				return true
+			}
+			// One adopted without its labels written is a project's all the same, and selector grants follow its labels.
+			p, err := access.HolderOf(context.Background(), mgr.GetClient(), o.GetName())
+			return p != nil || err != nil
 		}))).
 		Watches(&rbacv1.RoleBinding{}, all, ours).
 		Watches(&rbacv1.ClusterRoleBinding{}, all, ours).
