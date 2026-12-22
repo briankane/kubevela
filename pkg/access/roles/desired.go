@@ -385,10 +385,10 @@ func WithinDestinationCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
 	return true
 }
 
-// SelectsCluster reports whether a destination selector names a cluster.
+// SelectsCluster reports whether a destination selector takes a cluster in, by name or by label.
 func SelectsCluster(ts v1alpha1.DestinationSelector, c Cluster) bool {
-	if ts.Cluster != "" {
-		return ts.Cluster == c.Name
+	if slices.Contains(ts.Clusters, c.Name) {
+		return true
 	}
 	if ts.ClusterSelector == nil {
 		return false

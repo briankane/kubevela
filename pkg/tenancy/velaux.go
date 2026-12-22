@@ -291,7 +291,7 @@ func VelaUXPin(t VelaUXTargetInfo, ns string) (v1alpha1.DestinationSelector, boo
 	if t.Cluster == multicluster.ClusterLocalName && env == ns {
 		return v1alpha1.DestinationSelector{}, false
 	}
-	return v1alpha1.DestinationSelector{Cluster: t.Cluster, Envs: []string{env}}, true
+	return v1alpha1.DestinationSelector{Clusters: []string{t.Cluster}, Envs: []string{env}}, true
 }
 
 // reservedNamespace reports whether ns is KubeVela's or Kubernetes' own, which no Tenant or Project adopts.

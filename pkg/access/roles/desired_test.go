@@ -59,13 +59,13 @@ func paymentsInputs(cfg Config) Inputs {
 		Tenants: []v1alpha1.Tenant{
 			{ObjectMeta: metav1.ObjectMeta{Name: "acme"}},
 			{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
-				AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "dev", Envs: []string{"payments-*"}},
+				AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"dev"}, Envs: []string{"payments-*"}},
 					{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}, Envs: []string{"payments-*"}}},
 				Sets: []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}}}}},
 		},
 		Projects: []v1alpha1.Project{{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
-			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}}}}},
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"dev"}, Envs: []string{"payments-api-dev"}}}}}},
 		Blueprints: []string{"vela-system.standard-team"},
 	}
 }
@@ -203,5 +203,30 @@ func TestPackageFunctionRoles(t *testing.T) {
 	all := roles[RolePackagesAll]
 	if len(all.Rules) != 1 || !slices.Contains(all.Rules[0].Resources, "packages/functions") || len(all.Rules[0].ResourceNames) != 0 {
 		t.Errorf("vela:packages:all covers every function: %v", all.Rules)
+	}
+}
+
+func TestADestinationTakesClustersByNameAndByLabel(t *testing.T) {
+	eu, dev, lab := Cluster{Name: "eu", Labels: map[string]string{"tier": "prod"}}, Cluster{Name: "dev"}, Cluster{Name: "lab", Labels: map[string]string{"tier": "lab"}}
+	prod := &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "prod"}}
+	for name, tc := range map[string]struct {
+		sel  v1alpha1.DestinationSelector
+		want []string
+	}{
+		"names":               {v1alpha1.DestinationSelector{Clusters: []string{"dev", "lab"}}, []string{"dev", "lab"}},
+		"labels":              {v1alpha1.DestinationSelector{ClusterSelector: prod}, []string{"eu"}},
+		"either, given both":  {v1alpha1.DestinationSelector{Clusters: []string{"dev"}, ClusterSelector: prod}, []string{"eu", "dev"}},
+		"an empty selector":   {v1alpha1.DestinationSelector{ClusterSelector: &metav1.LabelSelector{}}, []string{"eu", "dev", "lab"}},
+		"nothing is no place": {v1alpha1.DestinationSelector{}, nil},
+	} {
+		var got []string
+		for _, c := range []Cluster{eu, dev, lab} {
+			if SelectsCluster(tc.sel, c) {
+				got = append(got, c.Name)
+			}
+		}
+		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
 	}
 }

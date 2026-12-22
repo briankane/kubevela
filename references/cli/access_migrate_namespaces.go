@@ -130,7 +130,7 @@ func (n appNamespace) reach() []v1alpha1.DestinationSelector {
 	}
 	var out []v1alpha1.DestinationSelector
 	for _, c := range sortedSetKeys(envs) {
-		out = append(out, v1alpha1.DestinationSelector{Cluster: c, Envs: sortedSet(envs[c])})
+		out = append(out, v1alpha1.DestinationSelector{Clusters: []string{c}, Envs: sortedSet(envs[c])})
 	}
 	return out
 }

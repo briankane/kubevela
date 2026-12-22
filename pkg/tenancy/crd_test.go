@@ -75,10 +75,12 @@ func TestCRDValidation(t *testing.T) {
 		ok   bool
 	}{
 		{"tenant", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
-			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "dev", Envs: []string{"payments-*"}}}}}, true},
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"dev"}, Envs: []string{"payments-*"}}}}}, true},
 		{"tenant is its own parent", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "loop"}, Spec: v1alpha1.TenantSpec{Parent: "loop"}}, false},
-		{"destination with cluster and selector", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "both"}, Spec: v1alpha1.TenantSpec{
-			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "dev", ClusterSelector: &metav1.LabelSelector{}, Envs: []string{"x"}}}}}, false},
+		{"destination by name and by label", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "both"}, Spec: v1alpha1.TenantSpec{
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"dev"}, ClusterSelector: &metav1.LabelSelector{}, Envs: []string{"x"}}}}}, true},
+		{"destination naming no cluster", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "none"}, Spec: v1alpha1.TenantSpec{
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{}, Envs: []string{"x"}}}}}, false},
 		{"unknown role", &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "role"}, Spec: v1alpha1.TenantSpec{
 			Members: []v1alpha1.Member{{Subject: group, Role: "owner"}}}}, false},
 		{"project", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{

@@ -47,13 +47,17 @@ type Member struct {
 	Assume []ProjectRole `json:"assume,omitempty"`
 }
 
-// DestinationSelector names envs on a cluster, or on every cluster a selector matches.
-// +kubebuilder:validation:XValidation:rule="has(self.cluster) != has(self.clusterSelector)",message="exactly one of cluster and clusterSelector"
+// DestinationSelector names envs on clusters: those it lists, and those its selector matches, now or when they join.
+// +kubebuilder:validation:XValidation:rule="(has(self.clusters) && size(self.clusters) > 0) || has(self.clusterSelector)",message="name clusters or a clusterSelector"
 type DestinationSelector struct {
+	// Clusters are cluster names, local being the hub.
 	// +optional
-	Cluster string `json:"cluster,omitempty"`
+	// +kubebuilder:validation:items:MinLength=1
+	Clusters []string `json:"clusters,omitempty"`
+	// ClusterSelector selects clusters by label; {} is every cluster.
 	// +optional
 	ClusterSelector *metav1.LabelSelector `json:"clusterSelector,omitempty"`
+	// Envs are namespaces there.
 	// +kubebuilder:validation:MinItems=1
 	Envs []string `json:"envs"`
 }

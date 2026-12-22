@@ -53,13 +53,13 @@ func accessHub(t *testing.T) client.Client {
 	tenant := v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{
 		Grants:           []string{roles.RoleDefinitionsStandard},
 		LocalDefinitions: []v1alpha1.LocalDefinitionKind{"policy"},
-		AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"payments-*"}},
+		AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"payments-*"}},
 			{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}, Envs: []string{"payments-*"}}},
 		Sets: []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}}}}}
 	project := v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"},
 		Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady}, Spec: v1alpha1.ProjectSpec{
 			Grants: []string{"vela:definitions:category:database"}, Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
-			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}}}
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"payments-api-dev"}}}}}
 	cluster := func(name string, l map[string]string) *corev1.Secret {
 		l[clustercommon.LabelKeyClusterCredentialType] = "X509Certificate"
 		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: multicluster.ClusterGatewaySecretNamespace, Labels: l},

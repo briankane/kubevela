@@ -195,16 +195,12 @@ spec:
                 description: AllowedDestinations is the destination ceiling; envs
                   may end in *.
                 items:
-                  description: DestinationSelector names envs on a cluster, or on
-                    every cluster a selector matches.
+                  description: 'DestinationSelector names envs on clusters: those
+                    it lists, and those its selector matches, now or when they join.'
                   properties:
-                    cluster:
-                      type: string
                     clusterSelector:
-                      description: |-
-                        A label selector is a label query over a set of resources. The result of matchLabels and
-                        matchExpressions are ANDed. An empty label selector matches all objects. A null
-                        label selector matches no objects.
+                      description: ClusterSelector selects clusters by label; {} is
+                        every cluster.
                       properties:
                         matchExpressions:
                           description: matchExpressions is a list of label selector
@@ -249,7 +245,14 @@ spec:
                           type: object
                       type: object
                       x-kubernetes-map-type: atomic
+                    clusters:
+                      description: Clusters are cluster names, local being the hub.
+                      items:
+                        minLength: 1
+                        type: string
+                      type: array
                     envs:
+                      description: Envs are namespaces there.
                       items:
                         type: string
                       minItems: 1
@@ -258,8 +261,8 @@ spec:
                   - envs
                   type: object
                   x-kubernetes-validations:
-                  - message: exactly one of cluster and clusterSelector
-                    rule: has(self.cluster) != has(self.clusterSelector)
+                  - message: name clusters or a clusterSelector
+                    rule: (has(self.clusters) && size(self.clusters) > 0) || has(self.clusterSelector)
                 type: array
               attributes:
                 additionalProperties:

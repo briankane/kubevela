@@ -71,16 +71,16 @@ func TestBlueprints(t *testing.T) {
 		}}}
 	e.create(standard, extra,
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{
-			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"*"}}},
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"*"}}},
 			Blueprints:          []v1alpha1.BlueprintRef{{Name: "vela-system.standard-team", Properties: raw(`{"quotaCpu":"40"}`)}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
 			Admins:              []v1alpha1.TenantAdmin{{Subject: group("payments-leads")}},
-			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"payments-*"}}},
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"payments-*"}}},
 			Blueprints:          []v1alpha1.BlueprintRef{{Name: "vela-system.payments-extra"}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
-			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"payments-*"}}}}},
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"payments-*"}}}}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
-			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}}},
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"payments-api-dev"}}}}},
 	)
 	e.reconcile()
 

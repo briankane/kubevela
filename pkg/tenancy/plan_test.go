@@ -49,7 +49,7 @@ func kepState() State {
 			Grants:  []string{roles.RoleDefinitionsStandard},
 			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleViewer}},
 			AllowedDestinations: []v1alpha1.DestinationSelector{{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}, Envs: []string{"payments-*"}},
-				{Cluster: "dev", Envs: []string{"payments-*"}}},
+				{Clusters: []string{"dev"}, Envs: []string{"payments-*"}}},
 			Sets:             []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments", "region": "eu"}}}},
 			LocalDefinitions: []v1alpha1.LocalDefinitionKind{"trait", "policy"},
 			ProjectNames:     []string{"api", "batch", "shared"}}},
@@ -59,7 +59,7 @@ func kepState() State {
 			Members:  []v1alpha1.Member{{Subject: group("payments-api-devs"), Role: v1alpha1.ProjectRoleDeveloper}, {Subject: group("payments-api-authors"), Role: v1alpha1.ProjectRoleAuthor}},
 			Grants:   []string{"vela:definitions:category:database"},
 			Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
-			AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}},
+			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"dev"}, Envs: []string{"payments-api-dev"}}},
 			Reads:               []string{"batch"}}},
 		"payments-batch":  {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "batch"}, Spec: v1alpha1.ProjectSpec{}},
 		"payments-shared": {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "shared"}, Spec: v1alpha1.ProjectSpec{}},
@@ -182,7 +182,7 @@ func TestOutsideCeilingIsWithheldAndReported(t *testing.T) {
 	api.Spec.Grants = append(api.Spec.Grants, "vela:definitions:privileged")
 	api.Spec.Clusters = append(api.Spec.Clusters, "shared-eu")
 	api.Spec.Reads = append(api.Spec.Reads, "scoring")
-	api.Spec.AllowedDestinations = append(api.Spec.AllowedDestinations, v1alpha1.DestinationSelector{Cluster: "dev", Envs: []string{"risk-dev"}})
+	api.Spec.AllowedDestinations = append(api.Spec.AllowedDestinations, v1alpha1.DestinationSelector{Clusters: []string{"dev"}, Envs: []string{"risk-dev"}})
 	p := Compute(s)
 	got := bindingsIn(p, "payments-api")
 	for _, absent := range []string{"vela:definitions:privileged", "vela:clusters:shared-eu", "vela:projects:scoring:read", "vela:destinations:dev.risk-dev"} {
@@ -201,9 +201,9 @@ func TestOutsideCeilingIsWithheldAndReported(t *testing.T) {
 func TestLocalEnvMayNotBeAnotherProject(t *testing.T) {
 	s := kepState()
 	s.Clusters = append(s.Clusters, roles.Cluster{Name: "local"})
-	s.Tenants["payments"].Spec.AllowedDestinations = append(s.Tenants["payments"].Spec.AllowedDestinations, v1alpha1.DestinationSelector{Cluster: "local", Envs: []string{"payments-*"}})
+	s.Tenants["payments"].Spec.AllowedDestinations = append(s.Tenants["payments"].Spec.AllowedDestinations, v1alpha1.DestinationSelector{Clusters: []string{"local"}, Envs: []string{"payments-*"}})
 	s.Projects["payments-api"].Spec.AllowedDestinations = append(s.Projects["payments-api"].Spec.AllowedDestinations,
-		v1alpha1.DestinationSelector{Cluster: "local", Envs: []string{"payments-api-local", "payments-batch"}})
+		v1alpha1.DestinationSelector{Clusters: []string{"local"}, Envs: []string{"payments-api-local", "payments-batch"}})
 	p := Compute(s)
 	destinations := p.Projects["payments-api"].Destinations
 	if !contains(destinations, "local/payments-api-local") || contains(destinations, "local/payments-batch") {

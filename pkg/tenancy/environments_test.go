@@ -35,7 +35,7 @@ func TestEnvironmentsAreDeployableWithoutAGrant(t *testing.T) {
 	env := func(name string, clusters ...string) v1alpha1.ProjectEnvironment {
 		return v1alpha1.ProjectEnvironment{Name: name, Clusters: clusters}
 	}
-	prodOnly := []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"x"}}, {ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "prod"}}, Envs: []string{"x"}}}
+	prodOnly := []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"x"}}, {ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "prod"}}, Envs: []string{"x"}}}
 	for _, tc := range []struct {
 		name     string
 		ceiling  []v1alpha1.DestinationSelector
@@ -62,9 +62,9 @@ func TestEnvironmentsAreDeployableWithoutAGrant(t *testing.T) {
 			problem: "environment prod may not use cluster prod-us"},
 		{name: "one whose namespace another holds reaches nothing", spec: v1alpha1.ProjectSpec{Environments: []v1alpha1.ProjectEnvironment{env("prod")}},
 			conflict: "prod"},
-		{name: "an adopted one runs where a hub admin says", ceiling: []v1alpha1.DestinationSelector{{Cluster: "prod-eu", Envs: []string{"checkout-*"}}},
+		{name: "an adopted one runs where a hub admin says", ceiling: []v1alpha1.DestinationSelector{{Clusters: []string{"prod-eu"}, Envs: []string{"checkout-*"}}},
 			spec: v1alpha1.ProjectSpec{Clusters: []string{"prod-eu"}, Environments: []v1alpha1.ProjectEnvironment{{Name: "dev", Namespace: "dev",
-				AllowedDestinations: []v1alpha1.DestinationSelector{{Cluster: "prod-eu", Envs: []string{"checkout-dev"}}}}}},
+				AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"prod-eu"}, Envs: []string{"checkout-dev"}}}}}},
 			want: []string{"prod-eu/checkout-dev", "prod-eu/shop-web"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

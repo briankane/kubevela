@@ -252,12 +252,12 @@ func TestTenantController(t *testing.T) {
 		if err := e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, tn); err != nil {
 			t.Fatal(err)
 		}
-		tn.Spec.AllowedDestinations = []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"payments-*"}}}
+		tn.Spec.AllowedDestinations = []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"payments-*"}}}
 		if err := e.admin.Update(ctx, tn); err != nil {
 			t.Fatal(err)
 		}
 		p := e.project("payments/api")
-		p.Spec.AllowedDestinations = []v1alpha1.DestinationSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}
+		p.Spec.AllowedDestinations = []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"payments-api-dev"}}}
 		if err := e.admin.Update(ctx, p); err != nil {
 			t.Fatal(err)
 		}
