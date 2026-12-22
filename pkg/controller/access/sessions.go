@@ -46,6 +46,14 @@ const minTokenSeconds = 600
 // minKeep is the least time a finished session is kept, as the record of who held what.
 const minKeep = 24 * time.Hour
 
+// settling is how long a new session waits for its role, the requester's binding to assume it and its ServiceAccount,
+// which the Tenant controller may still be writing, before it is denied for want of them.
+const settling, settlingRetry = 10 * time.Second, 2 * time.Second
+
+func isSettling(sess *accessv1alpha1.AccessSession, now time.Time) bool {
+	return now.Sub(sess.CreationTimestamp.Time) < settling
+}
+
 // Sessions is vela-access-sessions: it opens an AccessSession by checking assume and the role's conditions (reason,
 // limits, approval), then mints a token for the role's ServiceAccount, bound to a Secret of the session's, and seals
 // it to the requester. A finished session is kept until no limit's window reaches it, then removed.
@@ -91,6 +99,9 @@ func (s *Sessions) Reconcile(ctx context.Context, req reconcile.Request) (reconc
 		return reconcile.Result{}, err
 	}
 	if msg != "" {
+		if role == nil && sess.Annotations[sessions.AnnotationUser] != "" && isSettling(&sess, now) {
+			return reconcile.Result{RequeueAfter: settlingRetry}, nil
+		}
 		return reconcile.Result{Requeue: true}, s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionDenied, Message: msg})
 	}
 	if a := approvalFor(&sess, role); a != nil {
@@ -317,7 +328,8 @@ func (s *Sessions) overLimit(ctx context.Context, sess *accessv1alpha1.AccessSes
 	return "", nil
 }
 
-// check returns why a session cannot open, or "" when it can.
+// check returns why a session cannot open, or "" when it can. The role is nil where it, or the right to assume it, is
+// missing.
 func (s *Sessions) check(ctx context.Context, sess *accessv1alpha1.AccessSession, now time.Time) (*accessv1alpha1.AccessRole, string, error) {
 	user := sess.Annotations[sessions.AnnotationUser]
 	if user == "" {
@@ -340,7 +352,7 @@ func (s *Sessions) check(ctx context.Context, sess *accessv1alpha1.AccessSession
 	}
 	switch {
 	case !allowed:
-		return &role, fmt.Sprintf("%s may not assume %s: it needs assume on roles.access.oam.dev/%s", user, role.Name, role.Name), nil
+		return nil, fmt.Sprintf("%s may not assume %s: it needs assume on roles.access.oam.dev/%s", user, role.Name, role.Name), nil
 	case sess.Spec.Duration.Duration > limit:
 		return &role, fmt.Sprintf("%s is longer than %s allows (%s)", sess.Spec.Duration.Duration, role.Name, limit), nil
 	case sess.Spec.Duration.Duration < minTokenSeconds*time.Second:
@@ -383,6 +395,9 @@ func (s *Sessions) open(ctx context.Context, sess *accessv1alpha1.AccessSession,
 		BoundObjectRef:    &authnv1.BoundObjectReference{APIVersion: "v1", Kind: "Secret", Name: secret.Name, UID: secret.UID}}}
 	if err := s.Writer.SubResource("token").Create(ctx, sa, tr); err != nil {
 		_ = s.Writer.Delete(ctx, secret)
+		if isSettling(sess, now) {
+			return reconcile.Result{RequeueAfter: settlingRetry}, nil
+		}
 		return reconcile.Result{}, s.setStatus(ctx, sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionDenied,
 			Message: "minting the token failed: " + err.Error()})
 	}

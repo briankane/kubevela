@@ -54,12 +54,21 @@ import (
 )
 
 const (
-	defs     = "core.oam.dev"
-	clusters = "cluster.core.oam.dev"
-	accessG  = "access.oam.dev"
+	defs    = "core.oam.dev"
+	accessG = "access.oam.dev"
 )
 
-var web = access.ProjectSubject("e2e-web", []string{"e2e-pay", "e2e-acme"})
+// The namespaces the Tenant controller gives the projects web and batch of e2e-pay, and web's dev environment.
+const (
+	webNS   = "e2e-pay-web"
+	batchNS = "e2e-pay-batch"
+	devNS   = "e2e-pay-web-dev"
+)
+
+var (
+	web    = access.ProjectSubject(webNS, []string{"e2e-pay", "e2e-acme"})
+	webKey = client.ObjectKey{Namespace: access.TenantNamespace("e2e-pay"), Name: "web"}
+)
 
 func app(namespace, name, compType string, policies ...v1beta1.AppPolicy) *v1beta1.Application {
 	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
@@ -68,6 +77,12 @@ func app(namespace, name, compType string, policies ...v1beta1.AppPolicy) *v1bet
 
 func topology(cluster, namespace string) v1beta1.AppPolicy {
 	b, _ := json.Marshal(map[string]interface{}{"clusters": []string{cluster}, "namespace": namespace})
+	return v1beta1.AppPolicy{Name: "where", Type: "topology", Properties: &runtime.RawExtension{Raw: b}}
+}
+
+// named is a topology naming one of the project's environments or targets.
+func named(key string, value interface{}) v1beta1.AppPolicy {
+	b, _ := json.Marshal(map[string]interface{}{key: value})
 	return v1beta1.AppPolicy{Name: "where", Type: "topology", Properties: &runtime.RawExtension{Raw: b}}
 }
 
@@ -82,18 +97,18 @@ func condition(obj client.Object, conds func() []metav1.Condition, t string) fun
 
 // removeFixtures deletes what a run leaves, the stamps and namespaces with it, so every run starts from nothing.
 func removeFixtures() {
-	for _, f := range []string{"testdata/base.yaml", "testdata/operations.yaml"} {
+	for _, f := range []string{"testdata/projects.yaml", "testdata/operations.yaml", "testdata/base.yaml"} {
 		for _, obj := range readFile(f) {
 			_ = hub.Delete(ctx, obj)
 		}
 	}
-	// An env namespace outlives its project, on the hub as on a spoke.
-	_ = hub.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-web-dev"}})
+	// An environment's namespace outlives its project, on the hub as on a spoke.
+	_ = hub.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: devNS}})
 	Eventually(func(g Gomega) {
 		var apps v1beta1.ApplicationList
 		g.Expect(hub.List(ctx, &apps, client.InNamespace("vela-system"), client.HasLabels{"tenant.oam.dev/blueprint"})).Should(Succeed())
 		g.Expect(apps.Items).Should(BeEmpty(), "blueprint stamps")
-		for _, ns := range []string{"e2e-web", "e2e-batch", "e2e-web-dev"} {
+		for _, ns := range []string{webNS, batchNS, devNS} {
 			g.Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}))).Should(BeTrue(), ns)
 		}
 	}, 3*time.Minute).Should(Succeed())
@@ -102,11 +117,11 @@ func removeFixtures() {
 
 // clearSpoke removes the projects' namespaces from the spoke, which deleting them on the hub does not.
 func clearSpoke() {
-	for _, ns := range []string{"e2e-web", "e2e-batch"} {
+	for _, ns := range []string{webNS, batchNS} {
 		_ = spoke.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})
 	}
 	Eventually(func(g Gomega) {
-		for _, ns := range []string{"e2e-web", "e2e-batch"} {
+		for _, ns := range []string{webNS, batchNS} {
 			g.Expect(apierrors.IsNotFound(spoke.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}))).Should(BeTrue(), ns)
 		}
 	}, 3*time.Minute).Should(Succeed())
@@ -116,22 +131,23 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 	BeforeAll(func() {
 		removeFixtures()
 		applyFile("testdata/base.yaml")
-		for _, p := range []string{"e2e-web", "e2e-batch"} {
-			pr := &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: p}}
+		applyFile("testdata/projects.yaml")
+		for _, p := range []string{"web", "batch"} {
+			pr := &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: webKey.Namespace, Name: p}}
 			Eventually(condition(pr, func() []metav1.Condition { return pr.Status.Conditions }, "Ready"), time.Minute).Should(Equal(metav1.ConditionTrue))
 		}
 	})
 
 	AfterAll(func() {
 		var apps v1beta1.ApplicationList
-		for _, ns := range []string{"e2e-web", "e2e-batch"} {
+		for _, ns := range []string{webNS, batchNS} {
 			Expect(hub.List(ctx, &apps, client.InNamespace(ns))).Should(Succeed())
 			for i := range apps.Items {
 				_ = hub.Delete(ctx, &apps.Items[i])
 			}
 		}
 		Eventually(func(g Gomega) {
-			for _, ns := range []string{"e2e-web", "e2e-batch"} {
+			for _, ns := range []string{webNS, batchNS} {
 				g.Expect(hub.List(ctx, &apps, client.InNamespace(ns))).Should(Succeed())
 				g.Expect(apps.Items).Should(BeEmpty())
 			}
@@ -157,58 +173,56 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 				{access.VerbUse, defs, "componentdefinitions", "vela-system.webservice", true},   // tenant grant
 				{access.VerbUse, defs, "componentdefinitions", "vela-system.e2e-db", true},       // project grant
 				{access.VerbUse, defs, "componentdefinitions", "vela-system.k8s-objects", false}, // privileged
-				{access.VerbUse, clusters, "virtualclusters", spokeName, true},                   // set
-				{access.VerbUse, clusters, "virtualclusters", "local", false},                    // only through its pin
-				{access.VerbUse, accessG, "envs", "e2e-web", true},
-				{access.VerbUse, accessG, "envs", "e2e-batch", false},
-				{access.VerbUse, accessG, "destinations", "local.e2e-web-dev", true}, // pin
+				{access.VerbUse, accessG, "destinations", spokeName + "." + webNS, true},         // its default environment
+				{access.VerbUse, accessG, "destinations", "local." + devNS, true},                // and dev
+				{access.VerbUse, accessG, "destinations", spokeName + "." + batchNS, false},      // another project's
 			} {
-				g.Expect(allowed(web, "e2e-web", c.verb, c.group, c.resource, c.name)).Should(Equal(c.want), fmt.Sprintf("%s %s/%s", c.verb, c.resource, c.name))
+				g.Expect(allowed(web, webNS, c.verb, c.group, c.resource, c.name)).Should(Equal(c.want), fmt.Sprintf("%s %s/%s", c.verb, c.resource, c.name))
 			}
 		}, time.Minute).Should(Succeed())
 	})
 
 	It("withholds a grant outside the tenant's ceiling, and says why", func() {
 		p := &v1alpha1.Project{}
-		edit(p, "e2e-web", func() { p.Spec.Grants = append(p.Spec.Grants, "vela:definitions:components:vela-system.k8s-objects") })
+		edit(p, webKey, func() { p.Spec.Grants = append(p.Spec.Grants, "vela:definitions:components:vela-system.k8s-objects") })
 		Eventually(condition(p, func() []metav1.Condition { return p.Status.Conditions }, "OutsideCeiling"), time.Minute).Should(Equal(metav1.ConditionTrue))
-		Expect(allowed(web, "e2e-web", access.VerbUse, defs, "componentdefinitions", "vela-system.k8s-objects")).Should(BeFalse())
-		edit(p, "e2e-web", func() { p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1] })
+		Expect(allowed(web, webNS, access.VerbUse, defs, "componentdefinitions", "vela-system.k8s-objects")).Should(BeFalse())
+		edit(p, webKey, func() { p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1] })
 		Eventually(condition(p, func() []metav1.Condition { return p.Status.Conditions }, "OutsideCeiling"), time.Minute).Should(Equal(metav1.ConditionFalse))
 	})
 
 	It("renders with the tenant's and the project's context", func() {
-		Expect(hub.Create(ctx, app("e2e-web", "ctx", "e2e-context"))).Should(Succeed())
+		Expect(hub.Create(ctx, app(webNS, "ctx", "e2e-context"))).Should(Succeed())
 		Eventually(func(g Gomega) map[string]string {
 			cm := &corev1.ConfigMap{}
-			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "ctx"}, cm)).Should(Succeed())
+			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "ctx"}, cm)).Should(Succeed())
 			return cm.Data
-		}, 2*time.Minute).Should(Equal(map[string]string{"tenant": "e2e-pay", "path": "e2e-acme/e2e-pay", "costCentre": "4410", "project": "e2e-web", "logIndex": "e2e-web"}))
+		}, 2*time.Minute).Should(Equal(map[string]string{"tenant": "e2e-pay", "path": "e2e-acme/e2e-pay", "costCentre": "4410", "project": "web", "logIndex": "e2e-web"}))
 	})
 
 	It("refuses a definition the project may not use", func() {
-		err := hub.Create(ctx, app("e2e-web", "privileged", "k8s-objects"))
+		err := hub.Create(ctx, app(webNS, "privileged", "k8s-objects"))
 		Expect(err).Should(HaveOccurred())
 		Expect(err.Error()).Should(ContainSubstring("k8s-objects"))
 	})
 
 	It("refuses a destination outside the project", func() {
-		err := hub.Create(ctx, app("e2e-web", "elsewhere", "e2e-db", topology(spokeName, "e2e-batch")))
+		err := hub.Create(ctx, app(webNS, "elsewhere", "e2e-db", topology(spokeName, batchNS)))
 		Expect(err).Should(HaveOccurred())
-		Expect(err.Error()).Should(ContainSubstring("e2e-batch"))
+		Expect(err.Error()).Should(ContainSubstring(batchNS))
 	})
 
 	It("dispatches to the spoke as the project", func() {
-		Expect(hub.Create(ctx, app("e2e-web", "remote", "e2e-db", topology(spokeName, "e2e-web")))).Should(Succeed())
+		Expect(hub.Create(ctx, app(webNS, "remote", "e2e-db", topology(spokeName, webNS)))).Should(Succeed())
 		Eventually(func() error {
-			return spoke.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "remote"}, &corev1.ConfigMap{})
+			return spoke.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "remote"}, &corev1.ConfigMap{})
 		}, 2*time.Minute).Should(Succeed())
 		rbs := &rbacv1.RoleBindingList{}
-		Expect(spoke.List(ctx, rbs, client.InNamespace("e2e-web"))).Should(Succeed())
+		Expect(spoke.List(ctx, rbs, client.InNamespace(webNS))).Should(Succeed())
 		var toProject bool
 		for _, b := range rbs.Items {
 			for _, s := range b.Subjects {
-				toProject = toProject || (s.Kind == rbacv1.ServiceAccountKind && s.Namespace == "e2e-web" && s.Name == access.ProjectServiceAccount)
+				toProject = toProject || (s.Kind == rbacv1.ServiceAccountKind && s.Namespace == webNS && s.Name == access.ProjectServiceAccount)
 			}
 		}
 		Expect(toProject).Should(BeTrue(), "the spoke binds the hub's project ServiceAccount")
@@ -225,31 +239,44 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		dev := asThroughGateway("e2e-dev", "e2e-devs", "system:authenticated")
 		viewer := asThroughGateway("e2e-viewer", "e2e-watch", "system:authenticated")
 		Eventually(func(g Gomega) {
-			g.Expect(may(dev, "e2e-web", "create", "pods", "exec")).Should(BeTrue(), "developer exec")
-			g.Expect(may(viewer, "e2e-web", "get", "pods", "log")).Should(BeTrue(), "viewer logs")
+			g.Expect(may(dev, webNS, "create", "pods", "exec")).Should(BeTrue(), "developer exec")
+			g.Expect(may(viewer, webNS, "get", "pods", "log")).Should(BeTrue(), "viewer logs")
 		}, time.Minute).Should(Succeed())
-		Expect(may(viewer, "e2e-web", "create", "pods", "exec")).Should(BeFalse(), "viewer exec")
-		Expect(may(dev, "e2e-web", "get", "secrets", "")).Should(BeFalse(), "secrets")
-		Expect(may(dev, "e2e-web", "update", "configmaps", "")).Should(BeFalse(), "writes")
+		Expect(may(viewer, webNS, "create", "pods", "exec")).Should(BeFalse(), "viewer exec")
+		Expect(may(dev, webNS, "get", "secrets", "")).Should(BeFalse(), "secrets")
+		Expect(may(dev, webNS, "update", "configmaps", "")).Should(BeFalse(), "writes")
 		Expect(may(dev, "kube-system", "get", "pods", "log")).Should(BeFalse(), "another namespace")
-		Expect(may(viewer, "e2e-batch", "get", "pods", "log")).Should(BeFalse(), "another project's env")
+		Expect(may(viewer, batchNS, "get", "pods", "log")).Should(BeFalse(), "another project's env")
 		stranger := asThroughGateway("e2e-stranger", "system:authenticated")
 		err := stranger.Create(onSpoke, &authzv1.SelfSubjectAccessReview{Spec: authzv1.SelfSubjectAccessReviewSpec{
-			ResourceAttributes: &authzv1.ResourceAttributes{Namespace: "e2e-web", Verb: "get", Resource: "pods"}}})
+			ResourceAttributes: &authzv1.ResourceAttributes{Namespace: webNS, Verb: "get", Resource: "pods"}}})
 		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "the hub refuses the proxy to a stranger: %v", err)
 	})
 
-	It("deploys to its pinned env on the hub", func() {
-		Expect(hub.Create(ctx, app("e2e-web", "pinned", "e2e-db", topology("local", "e2e-web-dev")))).Should(Succeed())
+	It("deploys to an environment by its name, whose namespace the first deploy makes", func() {
+		Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: devNS}, &corev1.Namespace{}))).Should(BeFalse(), "a blueprint has it made beforehand")
+		Expect(hub.Create(ctx, app(webNS, "pinned", "e2e-db", named("environment", "dev")))).Should(Succeed())
 		Eventually(func() error {
-			return hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web-dev", Name: "pinned"}, &corev1.ConfigMap{})
+			return hub.Get(ctx, client.ObjectKey{Namespace: devNS, Name: "pinned"}, &corev1.ConfigMap{})
 		}, 2*time.Minute).Should(Succeed())
+		ns := &corev1.Namespace{}
+		Expect(hub.Get(ctx, client.ObjectKey{Name: devNS}, ns)).Should(Succeed())
+		Expect(ns.Labels).Should(And(HaveKeyWithValue("tenant.oam.dev/name", "e2e-pay"), HaveKeyWithValue("tenant.oam.dev/project", "web"),
+			HaveKeyWithValue("tenant.oam.dev/environment", "dev")))
+	})
+
+	It("deploys to a target, an environment and some of its clusters", func() {
+		Expect(hub.Create(ctx, app(webNS, "aimed", "e2e-db", named("targets", []string{"eu"})))).Should(Succeed())
+		Eventually(func() error {
+			return spoke.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "aimed"}, &corev1.ConfigMap{})
+		}, 2*time.Minute).Should(Succeed())
+		Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "aimed"}, &corev1.ConfigMap{}))).Should(BeTrue(), "the target is the spoke alone")
 	})
 
 	It("checks a project's own step's calls as the project, and gives it the tenant and project", func() {
 		applyFile("testdata/touch.yaml")
 		touch := func(name string) *v1beta1.Application {
-			a := app("e2e-web", name, "e2e-db")
+			a := app(webNS, name, "e2e-db")
 			props, _ := json.Marshal(map[string]string{"name": name + "-out"})
 			a.Spec.Workflow = &v1beta1.Workflow{Steps: []workflowv1alpha1.WorkflowStep{{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{
 				Name: "touch", Type: "e2e-touch", Properties: &runtime.RawExtension{Raw: props}}}}}
@@ -262,22 +289,22 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			b, _ := json.Marshal(refused.Status.Workflow)
 			return string(b)
 		}, 2*time.Minute).Should(ContainSubstring("may not call vela/kube.#Apply"))
-		Expect(hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "touch-refused-out"}, &corev1.ConfigMap{})).ShouldNot(Succeed())
+		Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "touch-refused-out"}, &corev1.ConfigMap{})).ShouldNot(Succeed())
 
 		write := "vela:packages:" + roles.PackageRoleSegment("vela/kube") + ":write"
 		p := &v1alpha1.Project{}
-		edit(p, "e2e-web", func() { p.Spec.Grants = append(p.Spec.Grants, write) })
+		edit(p, webKey, func() { p.Spec.Grants = append(p.Spec.Grants, write) })
 		Eventually(func() bool {
-			return allowed(web, "e2e-web", access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Apply")
+			return allowed(web, webNS, access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Apply")
 		}, time.Minute).Should(BeTrue())
 		Expect(hub.Create(ctx, touch("touch"))).Should(Succeed())
 		Eventually(func(g Gomega) map[string]string {
 			cm := &corev1.ConfigMap{}
-			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "touch-out"}, cm)).Should(Succeed())
+			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "touch-out"}, cm)).Should(Succeed())
 			return cm.Data
-		}, 2*time.Minute).Should(Equal(map[string]string{"by": "e2e-touch", "tenant": "e2e-pay", "project": "e2e-web"}), "a step renders with the tenant and the project too")
+		}, 2*time.Minute).Should(Equal(map[string]string{"by": "e2e-touch", "tenant": "e2e-pay", "project": "web"}), "a step renders with the tenant and the project too")
 
-		edit(p, "e2e-web", func() { p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1] })
+		edit(p, webKey, func() { p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1] })
 	})
 
 	It("serves what the project may use, and renders as the project (KEP-2.38)", func() {
@@ -292,7 +319,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		dev := views("e2e-dev", "e2e-devs", "system:authenticated")
 		viewer := views("e2e-viewer", "e2e-watch", "system:authenticated")
 		names := func(d dynamic.Interface, resource string) []string {
-			list, err := d.Resource(gv.WithResource(resource)).Namespace("e2e-web").List(ctx, metav1.ListOptions{})
+			list, err := d.Resource(gv.WithResource(resource)).Namespace(webNS).List(ctx, metav1.ListOptions{})
 			Expect(err).Should(Succeed())
 			var out []string
 			for _, u := range list.Items {
@@ -301,22 +328,22 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			return out
 		}
 		Eventually(func() error {
-			_, err := viewer.Resource(gv.WithResource("definitions")).Namespace("e2e-web").List(ctx, metav1.ListOptions{})
+			_, err := viewer.Resource(gv.WithResource("definitions")).Namespace(webNS).List(ctx, metav1.ListOptions{})
 			return err
 		}, 2*time.Minute).Should(Succeed(), "vela-core-apiserver answers through the hub")
 
 		defs := names(viewer, "definitions")
 		Expect(defs).Should(ContainElements("vela-system.webservice", "vela-system.e2e-db"), "the tenant's grant and the project's")
 		Expect(defs).ShouldNot(ContainElement("vela-system.k8s-objects"), "privileged, granted to neither")
-		Expect(names(viewer, "destinations")).Should(ContainElements("local.e2e-web", "local.e2e-web-dev"))
+		Expect(names(viewer, "destinations")).Should(ContainElements("local."+webNS, "local."+devNS))
 
-		got, err := viewer.Resource(gv.WithResource("definitions")).Namespace("e2e-web").Get(ctx, "vela-system.webservice", metav1.GetOptions{})
+		got, err := viewer.Resource(gv.WithResource("definitions")).Namespace(webNS).Get(ctx, "vela-system.webservice", metav1.GetOptions{})
 		Expect(err).Should(Succeed())
 		_, hasSchema, _ := unstructured.NestedMap(got.Object, "spec", "schema")
 		Expect(hasSchema).Should(BeTrue(), "a get carries the parameter schema")
 
 		render := func(d dynamic.Interface, typ string) (*unstructured.Unstructured, error) {
-			return d.Resource(gv.WithResource("renders")).Namespace("e2e-web").Create(ctx, &unstructured.Unstructured{Object: map[string]interface{}{
+			return d.Resource(gv.WithResource("renders")).Namespace(webNS).Create(ctx, &unstructured.Unstructured{Object: map[string]interface{}{
 				"apiVersion": gv.String(), "kind": "Render", "metadata": map[string]interface{}{"name": "look"},
 				"spec": map[string]interface{}{"components": []interface{}{map[string]interface{}{"name": "db", "type": typ}}},
 			}}, metav1.CreateOptions{})
@@ -327,7 +354,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(objects).Should(HaveLen(1))
 		Expect(objects[0]).Should(HaveKeyWithValue("component", "db"))
 		var cms corev1.ConfigMapList
-		Expect(hub.List(ctx, &cms, client.InNamespace("e2e-web"))).Should(Succeed())
+		Expect(hub.List(ctx, &cms, client.InNamespace(webNS))).Should(Succeed())
 		for _, cm := range cms.Items {
 			Expect(cm.Name).ShouldNot(Equal("db"), "a render writes nothing")
 		}
@@ -340,14 +367,14 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "RBAC: a viewer reads, a developer renders: %v", err)
 
 		By("vela dry-run renders through the hub, vela project shows the views")
-		Expect(os.WriteFile("/tmp/e2e-render-app.yaml", []byte("apiVersion: core.oam.dev/v1beta1\nkind: Application\nmetadata: {name: look, namespace: e2e-web}\nspec:\n  components: [{name: db, type: e2e-db}]\n"), 0o600)).Should(Succeed())
-		text, err := vela("dry-run", "-f", "/tmp/e2e-render-app.yaml", "-n", "e2e-web")
+		Expect(os.WriteFile("/tmp/e2e-render-app.yaml", []byte("apiVersion: core.oam.dev/v1beta1\nkind: Application\nmetadata: {name: look, namespace: e2e-pay-web}\nspec:\n  components: [{name: db, type: e2e-db}]\n"), 0o600)).Should(Succeed())
+		text, err := vela("dry-run", "-f", "/tmp/e2e-render-app.yaml", "-n", webNS)
 		Expect(err).Should(Succeed(), text)
 		Expect(text).Should(ContainSubstring("# Application(look) -- Component(db)"))
 		Expect(text).ShouldNot(ContainSubstring("rendering here"))
-		text, err = vela("project", "destinations", "-n", "e2e-web")
+		text, err = vela("project", "destinations", "-n", webNS)
 		Expect(err).Should(Succeed(), text)
-		Expect(text).Should(ContainSubstring("local.e2e-web-dev"))
+		Expect(text).Should(ContainSubstring("local." + devNS))
 	})
 
 	It("migrates VelaUX's datastore, selector restrictions and spoke privileges (KEP-2.37, Migration)", func() {
@@ -357,15 +384,15 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "e2e-carol"}}}
 		Expect(client.IgnoreAlreadyExists(spoke.Create(ctx, reader))).Should(Succeed())
 		var merged []string
+		var created []client.Object
 		DeferCleanup(func() {
 			_ = spoke.Delete(ctx, reader)
 			for _, t := range merged {
 				_ = hub.Patch(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: t}}, client.RawPatch(types.MergePatchType, []byte(`{"spec":{"selectorGrants":null}}`)))
 			}
-			for _, n := range []string{"e2e-ux", "e2e-ux-dev"} {
-				_ = hub.Delete(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: n}})
+			for _, o := range created {
+				_ = hub.Delete(ctx, o)
 			}
-			_ = hub.Delete(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "e2e-ux"}})
 			for _, obj := range readFile("testdata/migrate.yaml") {
 				_ = hub.Delete(ctx, obj)
 			}
@@ -386,6 +413,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(json.Unmarshal([]byte(text), &res)).Should(Succeed(), text)
 		report := strings.Join(res.Report, "\n")
 		Expect(report).Should(ContainSubstring("cluster " + spokeName + ": User e2e-carol hold kubevela:reader cluster-wide"))
+		Expect(report).Should(ContainSubstring("definitions restricted to namespace e2e-ux-dev are granted to the whole of project migrated/e2e-ux"))
 
 		By("applying what it prints: new objects created, the rest merged")
 		for _, m := range res.Manifests {
@@ -401,7 +429,8 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 					merged = append(merged, u.GetName())
 				}
 			default:
-				Expect(hub.Create(ctx, u)).Should(Succeed(), m.Comment)
+				Eventually(func() error { return client.IgnoreAlreadyExists(hub.Create(ctx, u.DeepCopy())) }, time.Minute).Should(Succeed(), m.Comment)
+				created = append([]client.Object{u}, created...)
 			}
 		}
 		Expect(merged).ShouldNot(BeEmpty(), "the selector restriction lands on the root tenants")
@@ -412,16 +441,16 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}
 		Eventually(func(g Gomega) {
 			var p v1alpha1.Project
-			g.Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-ux-dev"}, &p)).Should(Succeed())
-			g.Expect(p.Status.Namespace).Should(Equal(v1alpha1.NamespaceReady), "the env's namespace is adopted where it is")
-			g.Expect(allowed(ann, "e2e-ux-dev", "create", "core.oam.dev", "applications", "")).Should(BeTrue(), "VelaUX's project admin is the Tenant's admin member")
-			g.Expect(bound("e2e-ux-dev", gold)).Should(BeTrue(), "the label restriction is a selector grant")
+			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-migrated", Name: "e2e-ux"}, &p)).Should(Succeed())
+			g.Expect(access.HubNamespaces(&p)).Should(ConsistOf("e2e-ux", "e2e-ux-dev"), "the project's namespace and its env's are adopted where they are")
+			g.Expect(allowed(ann, "e2e-ux-dev", "create", "core.oam.dev", "applications", "")).Should(BeTrue(), "VelaUX's project admin is the project's")
+			g.Expect(bound("e2e-ux", gold)).Should(BeTrue(), "the label on an environment's namespace is a selector grant to its project")
 		}, 2*time.Minute).Should(Succeed())
 
 		By("the selector grant follows the namespace's labels")
 		Expect(hub.Patch(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-ux-dev"}},
 			client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"tier":"silver"}}}`)))).Should(Succeed())
-		Eventually(func() bool { return bound("e2e-ux-dev", gold) }, time.Minute).Should(BeFalse())
+		Eventually(func() bool { return bound("e2e-ux", gold) }, time.Minute).Should(BeFalse())
 
 		By("vela access grant --spoke-rbac is grant-privileges, and says what it is")
 		_, err = vela("access", "grant", "--user", "e2e-carol", "--for-cluster", spokeName)
@@ -432,7 +461,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		applyFile("testdata/operations.yaml")
 		operation := func(name, template string, clusters ...string) *unstructured.Unstructured {
 			u := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
-				"metadata": map[string]interface{}{"namespace": "e2e-web", "name": name},
+				"metadata": map[string]interface{}{"namespace": webNS, "name": name},
 				"spec":     map[string]interface{}{"template": template, "source": map[string]interface{}{"app": "ctx"}}}}
 			if len(clusters) > 0 {
 				_ = unstructured.SetNestedStringSlice(u.Object, clusters, "spec", "clusters")
@@ -443,7 +472,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		viewer := as("e2e-viewer", "e2e-watch", "system:authenticated")
 		devs := access.Subject{User: "e2e-dev", Groups: []string{"e2e-devs", "system:authenticated"}}
 		Eventually(func() bool {
-			return allowed(devs, "e2e-web", access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-restart")
+			return allowed(devs, webNS, access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-restart")
 		}, time.Minute).Should(BeTrue(), "the roles for the new template are written and bound")
 		Expect(dev.Create(ctx, operation("restart", "e2e-restart", spokeName))).Should(Succeed())
 
@@ -461,49 +490,49 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "RBAC refuses a viewer before admission: %v", err)
 
 		By("a hand-written AccessRole gets its role's operations")
-		Expect(hub.Create(ctx, &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: "e2e-web", Name: "careful"},
+		Expect(hub.Create(ctx, &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "careful"},
 			Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", AssumableBy: []rbacv1.Subject{{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "e2e-devs"}}}})).Should(Succeed())
-		careful := access.Subject{User: access.ServiceAccountUser("e2e-web", "vela-role-careful"),
+		careful := access.Subject{User: access.ServiceAccountUser(webNS, "vela-role-careful"),
 			Groups: []string{"system:serviceaccounts", "system:serviceaccounts:e2e-web", "system:authenticated"}}
 		Eventually(func() bool {
-			return allowed(careful, "e2e-web", access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-restart")
+			return allowed(careful, webNS, access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-restart")
 		}, time.Minute).Should(BeTrue())
-		Expect(allowed(careful, "e2e-web-dev", "create", "", "pods/exec", "")).Should(BeTrue(), "and its destination access")
+		Expect(allowed(careful, devNS, "create", "", "pods/exec", "")).Should(BeTrue(), "and its destination access")
 	})
 
 	It("stamps the tenant's blueprint, and guards what it made", func() {
 		Eventually(func() error {
-			return hub.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "limits"}, &corev1.LimitRange{})
+			return hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "limits"}, &corev1.LimitRange{})
 		}, 3*time.Minute).Should(Succeed())
 		Eventually(func(g Gomega) string {
 			q := &corev1.ResourceQuota{}
-			g.Expect(spoke.Get(ctx, client.ObjectKey{Namespace: "e2e-web", Name: "quota"}, q)).Should(Succeed())
+			g.Expect(spoke.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "quota"}, q)).Should(Succeed())
 			v := q.Spec.Hard[corev1.ResourceLimitsCPU]
 			return v.String()
 		}, 3*time.Minute).Should(Equal("2"))
 		lead := as("e2e-lee", "e2e-leads", "system:authenticated")
-		err := lead.Delete(ctx, &corev1.LimitRange{ObjectMeta: metav1.ObjectMeta{Namespace: "e2e-web", Name: "limits"}})
+		err := lead.Delete(ctx, &corev1.LimitRange{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "limits"}})
 		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%v", err)
 	})
 
 	It("answers can-i and why from the CLI", func() {
-		out, err := vela("access", "can-i", "use", "componentdefinitions/vela-system.webservice", "--project", "e2e-web")
+		out, err := vela("access", "can-i", "use", "componentdefinitions/vela-system.webservice", "--project", "e2e-pay/web")
 		Expect(err).Should(Succeed())
 		Expect(out).Should(ContainSubstring("yes"))
-		out, err = vela("access", "can-i", "use", "componentdefinitions/vela-system.k8s-objects", "--project", "e2e-web")
+		out, err = vela("access", "can-i", "use", "componentdefinitions/vela-system.k8s-objects", "--project", "e2e-pay/web")
 		Expect(err).Should(MatchError(cli.ErrAccessRefused))
 		Expect(out).Should(ContainSubstring("no: not in vela:definitions:standard (privileged)"))
-		out, err = vela("access", "why", "use", "componentdefinitions/vela-system.e2e-db", "--project", "e2e-web")
+		out, err = vela("access", "why", "use", "componentdefinitions/vela-system.e2e-db", "--project", "e2e-pay/web")
 		Expect(err).Should(Succeed())
 		Expect(out).Should(ContainSubstring("yes: ClusterRoleBinding vela:tenant:e2e-pay:grant:vela:definitions:standard binds vela:definitions:standard"))
 	})
 
 	It("previews a move with the controller's own planner", func() {
-		out, err := vela("project", "move", "e2e-web", "--to", "e2e-risk", "--dry-run")
+		out, err := vela("project", "move", "e2e-pay/web", "--to", "e2e-risk", "--dry-run")
 		Expect(err).Should(Succeed())
 		Expect(out).Should(ContainSubstring("Does not fit:"))
-		Expect(out).Should(ContainSubstring("Cluster set:e2e-eu: no set e2e-eu in the tenant or the hub"))
-		Expect(out).Should(ContainSubstring("Destinations it would lose: local/e2e-web-dev, spoke/e2e-web"))
+		Expect(out).Should(ContainSubstring("environment default: no set e2e-eu in the tenant or the hub"))
+		Expect(out).Should(ContainSubstring("Destinations it would lose: spoke/e2e-pay-web\n"))
 		p := &v1alpha1.Project{}
 		Expect(hub.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-e2e-pay", Name: "web"}, p)).Should(Succeed(), "the project is still in its Tenant")
 	})
@@ -511,10 +540,10 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 	It("holds members to sessions under standingGrants false, in their project only", func() {
 		t := &v1alpha1.Tenant{}
 		off := false
-		edit(t, "e2e-pay", func() { t.Spec.StandingGrants = &off })
+		edit(t, client.ObjectKey{Name: "e2e-pay"}, func() { t.Spec.StandingGrants = &off })
 		ann := as("e2e-ann", "e2e-devs", "system:authenticated")
 		Eventually(func() error {
-			return ann.Create(ctx, app("e2e-web", "standing", "e2e-db"), client.DryRunAll)
+			return ann.Create(ctx, app(webNS, "standing", "e2e-db"), client.DryRunAll)
 		}, time.Minute).Should(Satisfy(apierrors.IsForbidden), "no standing role")
 
 		who := &authnv1.SelfSubjectReview{}
@@ -522,22 +551,23 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		public, private, err := sessions.NewKey()
 		Expect(err).Should(Succeed())
 		s := &accessv1alpha1.AccessSession{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "e2e-web", GenerateName: "developer-", Annotations: map[string]string{
+			ObjectMeta: metav1.ObjectMeta{Namespace: webNS, GenerateName: "developer-", Annotations: map[string]string{
 				sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
 			Spec: accessv1alpha1.AccessSessionSpec{Role: "developer", Duration: metav1.Duration{Duration: 15 * time.Minute}, PublicKey: public}}
 		Eventually(func() error { return ann.Create(ctx, s) }, time.Minute).Should(Succeed())
 		Eventually(func(g Gomega) accessv1alpha1.SessionPhase {
 			g.Expect(ann.Get(ctx, client.ObjectKeyFromObject(s), s)).Should(Succeed())
 			return s.Status.Phase
-		}, time.Minute).Should(Equal(accessv1alpha1.SessionOpen), "%s", s.Status.Message)
+		}, time.Minute).Should(Equal(accessv1alpha1.SessionOpen), func() string { return s.Status.Message })
 		token, err := sessions.Open(public, private, s.Status.SealedToken)
 		Expect(err).Should(Succeed())
 
 		role := withToken(token)
-		Expect(role.Create(ctx, app("e2e-web", "assumed", "e2e-db"), client.DryRunAll)).Should(Succeed())
-		Expect(apierrors.IsForbidden(role.Create(ctx, app("e2e-batch", "assumed", "e2e-db"), client.DryRunAll))).Should(BeTrue())
+		Expect(role.Create(ctx, app(webNS, "assumed", "e2e-db"), client.DryRunAll)).Should(Succeed())
+		Expect(apierrors.IsForbidden(role.Create(ctx, app(batchNS, "assumed", "e2e-db"), client.DryRunAll))).Should(BeTrue())
 
-		Expect(ann.Delete(ctx, s)).Should(Succeed())
+		Expect(ann.Delete(ctx, s)).Should(MatchError(ContainSubstring("a session is ended, not deleted")))
+		Expect(ann.Patch(ctx, s, client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+accessv1alpha1.AnnotationEnd+`":"`+who.Status.UserInfo.Username+`"}}}`)))).Should(Succeed())
 		Eventually(func() bool {
 			return apierrors.IsUnauthorized(role.Create(ctx, &authnv1.SelfSubjectReview{}))
 		}, 30*time.Second, time.Second).Should(BeTrue(), "the token stops working once the session ends")

@@ -25,6 +25,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -117,10 +118,10 @@ func allowed(s access.Subject, namespace, verb, group, resource, name string) bo
 	return sar.Status.Allowed
 }
 
-// edit reads obj by name, changes it and writes it back, again on a conflict with the controller's writes.
-func edit(obj client.Object, name string, change func()) {
+// edit reads obj by key, changes it and writes it back, again on a conflict with the controller's writes.
+func edit(obj client.Object, key client.ObjectKey, change func()) {
 	Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		if err := hub.Get(ctx, client.ObjectKey{Name: name}, obj); err != nil {
+		if err := hub.Get(ctx, key, obj); err != nil {
 			return err
 		}
 		change()
@@ -128,10 +129,12 @@ func edit(obj client.Object, name string, change func()) {
 	})).Should(Succeed())
 }
 
-// applyFile server-side applies every document in a YAML file.
+// applyFile server-side applies every document in a YAML file, waiting for the namespace a Tenant is still being given.
 func applyFile(path string) {
 	for _, obj := range readFile(path) {
-		Expect(hub.Patch(ctx, obj, client.Apply, client.FieldOwner("e2e-tenancy"), client.ForceOwnership)).Should(Succeed(), obj.GetName())
+		Eventually(func() error {
+			return hub.Patch(ctx, obj.DeepCopy(), client.Apply, client.FieldOwner("e2e-tenancy"), client.ForceOwnership)
+		}, time.Minute, time.Second).Should(Succeed(), obj.GetName())
 	}
 }
 

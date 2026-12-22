@@ -1,7 +1,7 @@
 # A workflow step the project authors in its own namespace, writing a ConfigMap through vela/kube.
 apiVersion: core.oam.dev/v1beta1
 kind: WorkflowStepDefinition
-metadata: {name: e2e-touch, namespace: e2e-web}
+metadata: {name: e2e-touch, namespace: e2e-pay-web}
 spec:
   schematic:
     cue:

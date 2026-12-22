@@ -121,12 +121,16 @@ func TestAssumedRoles(t *testing.T) {
 		eventually(t, "creating "+name, func() error { return e.as(user, groups...).Create(ctx, s) })
 		key := client.ObjectKeyFromObject(s)
 		// Until it settles: once open, the test's clock may already be past its end.
-		for i := 0; i < 3 && (i == 0 || s.Status.Phase == ""); i++ {
-			if _, err := sess.Reconcile(ctx, reconcile.Request{NamespacedName: key}); err != nil {
+		clock := now
+		for i := 0; i < 60 && (i == 0 || s.Status.Phase == ""); i++ {
+			res, err := sess.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+			if err != nil {
 				t.Fatalf("reconcile %s: %v", name, err)
 			}
 			_ = e.admin.Get(ctx, key, s)
+			now = now.Add(res.RequeueAfter)
 		}
+		now = clock
 		if s.Status.Phase != accessv1alpha1.SessionOpen {
 			return s, ""
 		}

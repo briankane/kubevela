@@ -1,4 +1,4 @@
-# Two tenants under e2e-acme, a project with a set, an env and a pin, and the definitions the checks name.
+# Two Tenants under e2e-acme and the definitions the checks name. Their projects are in projects.yaml.
 apiVersion: core.oam.dev/v1beta1
 kind: ComponentDefinition
 metadata: {name: e2e-db, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
@@ -83,7 +83,7 @@ metadata: {name: e2e-pay}
 spec:
   parent: e2e-acme
   deletionPolicy: Delete
-  admins: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-leads}]
+  admins: [{subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-leads}}]
   ceiling: [vela:definitions:standard, vela:definitions:category:database, vela:clusters:all, vela:packages:all]
   grants: [vela:definitions:standard]
   localDefinitions: [workflowstep]
@@ -99,26 +99,3 @@ spec:
   deletionPolicy: Delete
   ceiling: [vela:definitions:standard]
   allowedDestinations: [{clusters: [local], envs: ["e2e-risk-*"]}]
----
-apiVersion: core.oam.dev/v1alpha1
-kind: Project
-metadata: {name: e2e-web}
-spec:
-  tenant: e2e-pay
-  attributes: {logIndex: e2e-web}
-  members:
-    - {subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-devs}, role: developer}
-    - {subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-watch}, role: viewer}
-  grants: [vela:definitions:category:database]
-  clusters: [set:e2e-eu]
-  envs: [e2e-web]
-  allowedDestinations: [{clusters: [local], envs: [e2e-web-dev]}]
----
-apiVersion: core.oam.dev/v1alpha1
-kind: Project
-metadata: {name: e2e-batch}
-spec:
-  tenant: e2e-pay
-  members: [{subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-devs}, role: developer}]
-  clusters: [set:e2e-eu]
-  envs: [e2e-batch]
