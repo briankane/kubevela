@@ -66,10 +66,10 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	annotation := func(obj, key string) string {
 		return obj + ".metadata.?annotations[?'" + key + "'].orValue('')"
 	}
-	field := func(obj, f string) string { return obj + ".spec.?" + f + ".orValue(null)" }
+	field := func(obj, f string) string { return obj + ".?spec.?" + f + ".orValue(null)" }
 	// reaching are a Project's environments that go outside its own name.
 	reaching := func(obj string) string {
-		return obj + ".spec.?environments.orValue([]).filter(e, has(e.namespace) || has(e.allowedPlacements))"
+		return obj + ".?spec.?environments.orValue([]).filter(e, has(e.namespace) || has(e.allowedPlacements))"
 	}
 	platform := "'" + PlatformTenant() + "'"
 	// A Project's Tenant is the namespace it lives in.
@@ -149,9 +149,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					Message: "the " + AnnotationMovedFrom + " annotation goes when the move finishes: only a hub admin takes it off sooner"},
 				{Expression: "!" + inTenantNS + " || " + reaching("object") + " == (request.operation == 'UPDATE' ? " + reaching("oldObject") + " : []) || " + hubAdmin + " || " + isMove,
 					Message: "an environment's namespace and placements reach outside the project's name: a hub admin sets them, or a move (vela project move) by an admin of both Tenants"},
-				{Expression: "!" + inTenantNS + " || object.spec.?environments.orValue([]).all(e, !has(e.namespace) || !(e.namespace.startsWith('vela-') || e.namespace.startsWith('kube-')))",
+				{Expression: "!" + inTenantNS + " || object.?spec.?environments.orValue([]).all(e, !has(e.namespace) || !(e.namespace.startsWith('vela-') || e.namespace.startsWith('kube-')))",
 					Message: "namespaces starting vela- and kube- are reserved: an environment adopts another"},
-				{Expression: "!" + inTenantNS + " || object.spec.?environments.orValue([]).all(e, has(e.namespace) || e.name == 'default' || size(" + tenantOf + ") + size(object.metadata.name) + size(e.name) + 2 <= 63)",
+				{Expression: "!" + inTenantNS + " || object.?spec.?environments.orValue([]).all(e, has(e.namespace) || e.name == 'default' || size(" + tenantOf + ") + size(object.metadata.name) + size(e.name) + 2 <= 63)",
 					MessageExpression: "'an environment namespace, ' + " + tenantOf + " + '-' + object.metadata.name + '-<environment>, is longer than 63 characters'"},
 				{Expression: "!" + inTenantNS + " || " + field("object", "adoption") + " == (request.operation == 'UPDATE' ? " + field("oldObject", "adoption") + " : null) || " + hubAdmin,
 					Message: "spec.adoption says what KubeVela may write on a namespace something else owns: a hub admin sets it"},
@@ -187,7 +187,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				Expression:        "(" + strings.Join(aboveUnchanged, " && ") + ") || (" + field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
 				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its admins, members and blueprints\""}, {
 				// An assume-only admin stays one until the level above says otherwise.
-				Expression: "oldObject.spec.?admins.orValue([]).filter(o, o.?assume.orValue(false)).all(o, !object.spec.?admins.orValue([]).exists(a, a.subject == o.subject && !a.?assume.orValue(false))) || (" +
+				Expression: "oldObject.?spec.?admins.orValue([]).filter(o, o.?assume.orValue(false)).all(o, !object.?spec.?admins.orValue([]).exists(a, a.subject == o.subject && !a.?assume.orValue(false))) || (" +
 					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
 				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin' : oldObject.spec.parent + \"'s admins\") + ' make an assume-only admin of Tenant ' + object.metadata.name + ' a standing one'"}},
 		},
@@ -207,7 +207,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "request.operation != 'UPDATE' || !" + isTenants + " || object.metadata.name != " + platform + " || (" +
 					field("object", "admins") + " == " + field("oldObject", "admins") + " && " + field("object", "members") + " == " + field("oldObject", "members") + ") || " + hubAdmin,
 					Message: "only a hub admin chooses who holds roles in the Platform Tenant: write access to " + PlatformTenant() + " is close to cluster-admin"},
-				{Expression: "request.operation == 'DELETE' || !" + isTenants + " || object.metadata.name != " + platform + " || object.spec.?grants.orValue([]).exists(g, g == '" + roles.RoleSystem + "')",
+				{Expression: "request.operation == 'DELETE' || !" + isTenants + " || object.metadata.name != " + platform + " || object.?spec.?grants.orValue([]).exists(g, g == '" + roles.RoleSystem + "')",
 					Message: roles.RoleSystem + " stays in the Platform Tenant's grants: addons in " + PlatformTenant() + " render and deploy through it"},
 				{Expression: "request.operation != 'CREATE' || !" + isTenants + " || object.metadata.name == " + platform + " || !(object.metadata.name == 'vela' || object.metadata.name.startsWith('vela-'))",
 					Message: "Tenant names vela and vela-* are reserved: a project's namespace is <tenant>-<project>, and vela- names KubeVela's own"},
@@ -221,7 +221,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
 			validations: []admissionv1.Validation{{
-				Expression: "object.spec.?blueprints.orValue([]).all(b, (oldObject != null && oldObject.spec.?blueprints.orValue([]).exists(o, o.name == b.name)) || " +
+				Expression: "object.?spec.?blueprints.orValue([]).all(b, (oldObject != null && oldObject.?spec.?blueprints.orValue([]).exists(o, o.name == b.name)) || " +
 					"authorizer.group('core.oam.dev').resource('tenantblueprints').name(b.name).check('use').allowed())",
 				Message: "naming a blueprint needs use on tenantblueprints/<home>.<name>"}},
 		},
@@ -284,7 +284,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					Message: "a role's tokens come from an AccessSession: vela access assume"},
 				{Expression: "request.name.startsWith('" + sessions.RolePrefix + "')",
 					Message: "vela-access-sessions mints tokens for " + sessions.RolePrefix + "* ServiceAccounts only"},
-				{Expression: "object.spec.?expirationSeconds.orValue(3600) <= " + fmt.Sprint(int64(sessions.MaxDuration.Seconds())),
+				{Expression: "object.?spec.?expirationSeconds.orValue(3600) <= " + fmt.Sprint(int64(sessions.MaxDuration.Seconds())),
 					Message: "longer than the hub's session limit"},
 			},
 		},
@@ -304,7 +304,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			validations: []admissionv1.Validation{
 				{Expression: "!(" + label("object", LabelManaged) + " == 'true' || " + label("oldObject", LabelManaged) + " == 'true')",
 					Message: "this AccessRole is the Tenant controller's, from standingGrants: false: change the Tenant's members instead"},
-				{Expression: "object == null || object.spec.?role.orValue('') != '" + RoleTenantAdminName + "'",
+				{Expression: "object == null || object.?spec.?role.orValue('') != '" + RoleTenantAdminName + "'",
 					Message: "tenant-admin is the Tenant controller's, from the Tenant's assume-only admins and adminSessions"},
 				{Expression: "(" + ownerTenant + " != '' ? " + canUpdate(ownerTenant) + " : " + hubAdmin + ")",
 					MessageExpression: "(" + ownerTenant + " != '' ? 'only Tenant ' + " + ownerTenant +

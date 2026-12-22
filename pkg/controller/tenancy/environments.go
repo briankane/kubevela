@@ -194,14 +194,14 @@ func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan
 			}
 			environment := plan.Projects[project].Owned[key]
 			want := map[string]string{tenancy.LabelTenant: tenancy.ProjectTenant(st.projects[project]), tenancy.LabelProject: project, tenancy.LabelEnvironment: environment}
-			ns := corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: want}}
-			err := r.Client.Create(ctx, &ns)
+			err := r.Client.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: want}})
 			if err == nil {
 				continue
 			}
 			if !apierrors.IsAlreadyExists(err) {
 				return nil, fmt.Errorf("namespace %s: %w", name, err)
 			}
+			var ns corev1.Namespace
 			if err := r.Client.Get(ctx, client.ObjectKey{Name: name}, &ns); err != nil {
 				return nil, fmt.Errorf("namespace %s: %w", name, err)
 			}

@@ -23,6 +23,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -111,6 +112,27 @@ func TestProjectEnvironments(t *testing.T) {
 
 }
 
+// mergingClient reads as the multicluster client does from another cluster: into the object as it stands, so labels
+// already on it stay beside those read.
+type mergingClient struct{ client.Client }
+
+func (c mergingClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	before := obj.GetLabels()
+	if err := c.Client.Get(ctx, key, obj, opts...); err != nil {
+		return err
+	}
+	read := obj.GetLabels()
+	for k, v := range read {
+		if before != nil {
+			before[k] = v
+		}
+	}
+	if before != nil {
+		obj.SetLabels(before)
+	}
+	return nil
+}
+
 func TestEnvironmentNamespaces(t *testing.T) {
 	e := start(t)
 	ctx := context.Background()
@@ -122,6 +144,16 @@ func TestEnvironmentNamespaces(t *testing.T) {
 			{Name: "prod"}, {Name: "old"}, {Name: "moved-in", Namespace: "elsewhere"}}}})
 	e.reconcile()
 
+	hub := e.as("hub", "system:masters")
+	for kind, ns := range map[string]string{"Tenant": "", "Project": "vela-tenant-shop"} {
+		bare := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v1alpha1", "kind": kind, "metadata": map[string]interface{}{"name": "bare", "namespace": ns}}}
+		if ns == "" {
+			bare.SetNamespace("")
+		}
+		if err := hub.Create(ctx, bare); err != nil {
+			t.Errorf("a %s with no spec: %v", kind, err)
+		}
+	}
 	if l := e.namespace("shop-web-prod").Labels; l[tenancy.LabelTenant] != "shop" || l[tenancy.LabelProject] != "shop-web" || l[tenancy.LabelEnvironment] != "prod" {
 		t.Errorf("an environment's namespace is made and labelled: %v", l)
 	}
@@ -153,7 +185,7 @@ func TestEnvironmentNamespaces(t *testing.T) {
 
 	// The same on any cluster: one namespace is made, the one already there refused.
 	plan := tenancy.Plan{Projects: map[string]*tenancy.ProjectResult{"shop-web": {Owned: map[string]string{"spoke/shop-web-qa": "qa", "spoke/shop-web-old": "old", "other/shop-web-x": "x"}}}}
-	no, err := e.r.ownOn(ctx, "spoke", &loaded{projects: map[string]*v1alpha1.Project{"shop-web": p}}, plan)
+	no, err := (&Reconciler{Client: mergingClient{e.admin}}).ownOn(ctx, "spoke", &loaded{projects: map[string]*v1alpha1.Project{"shop-web": p}}, plan)
 	if err != nil || len(no) != 1 || no[0].namespace != "shop-web-old" || !strings.Contains(no[0].why, "cluster spoke") {
 		t.Errorf("refused %+v, %v", no, err)
 	}
