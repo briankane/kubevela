@@ -20,7 +20,9 @@ import (
 	"encoding/json"
 	"fmt"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -278,7 +280,7 @@ func velauxMembers(d VelaUXData, report func(string, ...interface{})) (map[strin
 func VelaUXEnvironments(p *v1alpha1.Project, envs []VelaUXEnv, targets map[string]VelaUXTarget, report func(string, ...interface{})) {
 	about, aboutTargets := map[string]VelaUXInfo{}, map[string]VelaUXInfo{}
 	hub := []string{multicluster.ClusterLocalName}
-	own := v1alpha1.ProjectEnvironment{Name: v1alpha1.DefaultEnvironment, Clusters: hub}
+	project := v1alpha1.ProjectEnvironment{Name: v1alpha1.DefaultEnvironment, Clusters: hub}
 	var list []v1alpha1.ProjectEnvironment
 	names := map[string]bool{v1alpha1.DefaultEnvironment: true}
 	unique := func(name string) string {
@@ -342,11 +344,14 @@ func VelaUXEnvironments(p *v1alpha1.Project, envs []VelaUXEnv, targets map[strin
 			}
 			p.Spec.Targets = append(p.Spec.Targets, target)
 		}
-		if len(env.AllowedDestinations) == 0 {
-			env.Clusters = hub
+		// Its own namespace on the hub needs no more than the cluster's name, which project admins may change. On another
+		// cluster the namespace is there already, so the destination names it.
+		own := v1alpha1.DestinationSelector{Clusters: hub, Envs: []string{e.Namespace}}
+		if !slices.ContainsFunc(env.AllowedDestinations, func(d v1alpha1.DestinationSelector) bool { return !reflect.DeepEqual(d, own) }) {
+			env.AllowedDestinations, env.Clusters = nil, hub
 		}
 		if env.Name == v1alpha1.DefaultEnvironment {
-			own = env
+			project = env
 		} else {
 			list = append(list, env)
 		}
@@ -359,7 +364,7 @@ func VelaUXEnvironments(p *v1alpha1.Project, envs []VelaUXEnv, targets map[strin
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	sort.SliceStable(p.Spec.Targets, func(i, j int) bool { return p.Spec.Targets[i].Name < p.Spec.Targets[j].Name })
-	p.Spec.Environments = append([]v1alpha1.ProjectEnvironment{own}, list...)
+	p.Spec.Environments = append([]v1alpha1.ProjectEnvironment{project}, list...)
 	for key, infos := range map[string]map[string]VelaUXInfo{AnnotationVelaUXEnvironments: about, AnnotationVelaUXTargets: aboutTargets} {
 		if len(infos) > 0 {
 			b, _ := json.Marshal(infos)
