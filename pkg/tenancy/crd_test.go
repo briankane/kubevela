@@ -82,6 +82,16 @@ func TestCRDValidation(t *testing.T) {
 			Members: []v1alpha1.Member{{Subject: group, Role: "owner"}}}}, false},
 		{"project", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Clusters: []string{"dev", "set:payments-eu"}, Envs: []string{"payments-api"}}}, true},
+		{"environments", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "envs"}, Spec: v1alpha1.ProjectSpec{
+			Environments: []v1alpha1.ProjectEnvironment{{Clusters: []string{"dev"}}, {Name: "prod"}}}}, true},
+		{"two unnamed environments", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "twice"}, Spec: v1alpha1.ProjectSpec{
+			Environments: []v1alpha1.ProjectEnvironment{{}, {Clusters: []string{"dev"}}}}}, false},
+		{"unnamed and default", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "same"}, Spec: v1alpha1.ProjectSpec{
+			Environments: []v1alpha1.ProjectEnvironment{{}, {Name: "default"}}}}, false},
+		{"default with a namespace", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "defns"}, Spec: v1alpha1.ProjectSpec{
+			Environments: []v1alpha1.ProjectEnvironment{{Namespace: "web"}}}}, false},
+		{"environment not a DNS label", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "label"}, Spec: v1alpha1.ProjectSpec{
+			Environments: []v1alpha1.ProjectEnvironment{{Name: "a.b"}}}}, false},
 		{"project without tenant", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Name: "orphan"}}, false},
 		{"project not a DNS label", &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-t", Name: "a.b"}, Spec: v1alpha1.ProjectSpec{Namespace: "a.b"}}, false},
 		{"blueprint bad version", &v1alpha1.TenantBlueprint{ObjectMeta: metav1.ObjectMeta{Name: "bp", Namespace: "default"},

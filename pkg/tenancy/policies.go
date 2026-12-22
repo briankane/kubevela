@@ -67,11 +67,17 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		return obj + ".metadata.?annotations[?'" + key + "'].orValue('')"
 	}
 	field := func(obj, f string) string { return obj + ".spec.?" + f + ".orValue(null)" }
+	// reaching are a Project's environments that go outside its own name.
+	reaching := func(obj string) string {
+		return obj + ".spec.?environments.orValue([]).filter(e, has(e.namespace) || has(e.targets))"
+	}
 	platform := "'" + PlatformTenant() + "'"
 	// A Project's Tenant is the namespace it lives in.
 	inTenantNS := "(request.namespace == " + platform + " || (request.namespace.startsWith('" + TenantNamespacePrefix + "') && size(request.namespace) > " + fmt.Sprint(len(TenantNamespacePrefix)) + "))"
 	tenantOf := "(request.namespace == " + platform + " ? " + platform + " : request.namespace.substring(" + fmt.Sprint(len(TenantNamespacePrefix)) + "))"
 	movedFrom := annotation("object", AnnotationMovedFrom)
+	// A move is a Project's creation; the controller gives it only what the old one held.
+	isMove := "(request.operation == 'CREATE' && " + movedFrom + " != '' && " + canUpdate(movedFrom) + " && " + canUpdate(tenantOf) + ")"
 	newNS := field("object", "namespace")
 	isTenants := "(request.resource.resource == 'tenants')"
 
@@ -136,10 +142,17 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "!" + inTenantNS + " || request.operation != 'CREATE' || " + canUpdate(tenantOf),
 					MessageExpression: "'creating a Project in Tenant ' + " + tenantOf + " + ' needs update on tenants/' + " + tenantOf},
 				{Expression: "!" + inTenantNS + " || request.operation != 'UPDATE' || (" + strings.Join(fieldsUnchanged, " && ") + ") || " + canUpdate(tenantOf),
-					MessageExpression: "'only Tenant ' + " + tenantOf + " + \"'s admins change a Project's " + strings.Join(tenantOwnedFields, ", ") + "; project admins change description and members\""},
-				{Expression: "!" + inTenantNS + " || " + newNS + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || " + hubAdmin + " || (" +
-					movedFrom + " != '' && " + canUpdate(movedFrom) + " && " + canUpdate(tenantOf) + ")",
+					MessageExpression: "'only Tenant ' + " + tenantOf + " + \"'s admins change a Project's " + strings.Join(tenantOwnedFields, ", ") + "; project admins change description, members and the environments under its name\""},
+				{Expression: "!" + inTenantNS + " || " + newNS + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || " + hubAdmin + " || " + isMove,
 					Message: "spec.namespace adopts an existing namespace, which hands the Tenant whatever runs there: a hub admin sets it, or a move (vela project move) by an admin of both Tenants"},
+				{Expression: "request.operation != 'UPDATE' || " + annotation("oldObject", AnnotationMovedFrom) + " == '' || " + movedFrom + " == " + annotation("oldObject", AnnotationMovedFrom) + " || " + hubAdmin,
+					Message: "the " + AnnotationMovedFrom + " annotation goes when the move finishes: only a hub admin takes it off sooner"},
+				{Expression: "!" + inTenantNS + " || " + reaching("object") + " == (request.operation == 'UPDATE' ? " + reaching("oldObject") + " : []) || " + hubAdmin + " || " + isMove,
+					Message: "an environment's namespace and targets reach outside the project's name: a hub admin sets them, or a move (vela project move) by an admin of both Tenants"},
+				{Expression: "!" + inTenantNS + " || object.spec.?environments.orValue([]).all(e, !has(e.namespace) || !(e.namespace.startsWith('vela-') || e.namespace.startsWith('kube-')))",
+					Message: "namespaces starting vela- and kube- are reserved: an environment adopts another"},
+				{Expression: "!" + inTenantNS + " || object.spec.?environments.orValue([]).all(e, has(e.namespace) || e.name == 'default' || size(" + tenantOf + ") + size(object.metadata.name) + size(e.name) + 2 <= 63)",
+					MessageExpression: "'an environment namespace, ' + " + tenantOf + " + '-' + object.metadata.name + '-<environment>, is longer than 63 characters'"},
 				{Expression: "!" + inTenantNS + " || " + field("object", "adoption") + " == (request.operation == 'UPDATE' ? " + field("oldObject", "adoption") + " : null) || " + hubAdmin,
 					Message: "spec.adoption says what KubeVela may write on a namespace something else owns: a hub admin sets it"},
 				{Expression: "!" + inTenantNS + " || " + newNS + " != null || size(" + tenantOf + ") + 1 + size(object.metadata.name) <= 63",

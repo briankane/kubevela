@@ -34,6 +34,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -250,6 +251,12 @@ func movedProject(p *v1alpha1.Project, to, as string) *v1alpha1.Project {
 		Spec: func() v1alpha1.ProjectSpec {
 			s := *p.Spec.DeepCopy()
 			s.Namespace = tenancy.ProjectNamespace(p)
+			// Its environments keep their namespaces too, whatever the new Tenant is called.
+			for i, e := range s.Environments {
+				if e.Name != "" && e.Name != v1alpha1.DefaultEnvironment {
+					s.Environments[i].Namespace = access.EnvironmentNamespace(p, e)
+				}
+			}
 			return s
 		}(),
 	}

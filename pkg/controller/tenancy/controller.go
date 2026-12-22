@@ -157,12 +157,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 			if err := r.retire(ctx, st.projects[name], tenancy.ProjectRef(in)); err != nil {
 				return reconcile.Result{}, err
 			}
+			st.handOver(st.projects[name], in)
 			st.projects[name] = in
 			phase[name] = v1alpha1.NamespaceReady
 			delete(st.moves, name)
 		}
 		state.Bound = final
 	}
+	environments := st.claimEnvironments(shared)
 	plan := tenancy.Compute(state)
 	if err := r.apply(ctx, plan); err != nil {
 		return reconcile.Result{}, err
@@ -175,7 +177,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	if err := r.status(ctx, st, plan, phase, why, spokes, bp, shared, unclaimed); err != nil {
+	if err := r.status(ctx, st, plan, phase, why, spokes, bp, shared, unclaimed, environments); err != nil {
 		return reconcile.Result{}, err
 	}
 	if len(spokes) > 0 {
@@ -195,7 +197,10 @@ type loaded struct {
 	// (clashes, the holder's <tenant>/<project> by the newcomer's).
 	moves   map[string]*v1alpha1.Project
 	clashes map[*v1alpha1.Project]string
-	// leaving are Projects a finished move replaced, still finalizing.
+	// envs are the namespaces projects' environments hold, the default ones aside.
+	envs map[string]envHolder
+	// arrived are the Projects a move has given their namespace; leaving are those they replaced, still finalizing.
+	arrived map[*v1alpha1.Project]bool
 	leaving []*v1alpha1.Project
 }
 
@@ -206,7 +211,7 @@ func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
 
 func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	st := &loaded{tenants: map[string]*v1alpha1.Tenant{}, projects: map[string]*v1alpha1.Project{}, roles: map[string]rbacv1.ClusterRole{},
-		accessRoles: map[string][]accessv1alpha1.AccessRole{}, moves: map[string]*v1alpha1.Project{}, clashes: map[*v1alpha1.Project]string{}}
+		accessRoles: map[string][]accessv1alpha1.AccessRole{}, moves: map[string]*v1alpha1.Project{}, clashes: map[*v1alpha1.Project]string{}, arrived: map[*v1alpha1.Project]bool{}}
 	var arl accessv1alpha1.AccessRoleList
 	if err := r.Client.List(ctx, &arl); err != nil {
 		return nil, err
@@ -229,9 +234,14 @@ func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	sort.SliceStable(pl.Items, func(i, j int) bool {
 		return pl.Items[i].CreationTimestamp.Before(&pl.Items[j].CreationTimestamp)
 	})
+	st.envs = recordedEnvironments(pl.Items)
 	for i := range pl.Items {
 		p := &pl.Items[i]
 		key := tenancy.ProjectNamespace(p)
+		if by, ok := st.envs[key]; ok && by.project != tenancy.ProjectRef(p) && p.Status.Namespace != key {
+			st.clashes[p] = by.String()
+			continue
+		}
 		held, taken := st.projects[key]
 		switch {
 		case !taken:
@@ -245,6 +255,8 @@ func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	for key, in := range st.moves {
 		if held := st.projects[key]; held.DeletionTimestamp != nil && held.Annotations[tenancy.AnnotationMovedTo] != "" {
 			st.leaving = append(st.leaving, held)
+			st.arrived[in] = true
+			st.handOver(held, in)
 			st.projects[key] = in
 			delete(st.moves, key)
 		}
@@ -342,6 +354,15 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 				return err
 			}
 		}
+		if p.Annotations[tenancy.AnnotationMovedTo] != "" {
+			settled, err := r.settle(ctx, st.projects[tenancy.ProjectNamespace(p)])
+			if err != nil {
+				return err
+			}
+			if !settled {
+				continue
+			}
+		}
 		if controllerutil.RemoveFinalizer(p, tenancy.Finalizer) {
 			if err := r.Client.Update(ctx, p); client.IgnoreNotFound(err) != nil {
 				return err
@@ -432,6 +453,22 @@ func sharedConditions(t *v1alpha1.Tenant, conds *[]metav1.Condition, shared, why
 	meta.SetStatusCondition(conds, metav1.Condition{Type: "SharedWithProject", Status: metav1.ConditionTrue, Reason: "OneNamespace",
 		Message: fmt.Sprintf("%s is project %s's too: its project roles can write the Configs every project of the Tenant reads, and definitions that act as the Tenant",
 			shared, tenancy.ProjectRef(holder)), ObservedGeneration: t.Generation})
+}
+
+// settle takes the move's mark off the Project a move wrote, once its status records the namespace. The old Project
+// stays until then, as the proof of what was held.
+func (r *Reconciler) settle(ctx context.Context, in *v1alpha1.Project) (bool, error) {
+	if in == nil || in.DeletionTimestamp != nil {
+		return true, nil
+	}
+	if in.Status.Phase != v1alpha1.NamespaceReady || in.Status.Namespace != tenancy.ProjectNamespace(in) {
+		return false, nil
+	}
+	if _, marked := in.Annotations[tenancy.AnnotationMovedFrom]; !marked {
+		return true, nil
+	}
+	delete(in.Annotations, tenancy.AnnotationMovedFrom)
+	return true, r.Client.Update(ctx, in)
 }
 
 // retire deletes the Project a move replaced, marked so that ending it leaves the namespace alone.
@@ -575,6 +612,8 @@ func (r *Reconciler) ensureNamespace(ctx context.Context, p *v1alpha1.Project, s
 		case made && !retired && owner == tenant:
 		case made && !retired && owner != "" && owner == p.Annotations[tenancy.AnnotationMovedFrom]:
 			// Mid-move: the label moves once both Tenants' people are bound.
+		case p.Annotations[tenancy.AnnotationMovedFrom] != "" && !st.arrived[p]:
+			return v1alpha1.NamespacePending, notMoved(p, name), nil
 		case p.Spec.Namespace == name:
 			if err := r.label(ctx, &ns, p, false); err != nil {
 				return "", "", err
@@ -869,7 +908,7 @@ func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1
 	return nil
 }
 
-func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string, spokes map[string]string, bp *blueprintReport, shared, unclaimed map[string]string) error {
+func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string, spokes map[string]string, bp *blueprintReport, shared, unclaimed map[string]string, environments map[string][]v1alpha1.EnvironmentStatus) error {
 	for _, name := range keys(st.projects) {
 		p := st.projects[name]
 		if p.DeletionTimestamp != nil {
@@ -881,6 +920,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		if phase[name] == v1alpha1.NamespaceReady {
 			next.Namespace = name
 		}
+		next.Environments = environments[tenancy.ProjectRef(p)]
 		res := plan.Projects[name]
 		cond := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Bound", ObservedGeneration: p.Generation}
 		outside := metav1.Condition{Type: "OutsideCeiling", Status: metav1.ConditionFalse, Reason: "WithinCeiling", ObservedGeneration: p.Generation}

@@ -20,8 +20,33 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// ProjectSpec is one hub namespace's people and grants. Everything but Description and Members is written by
-// its Tenant's admins; Namespace by hub admins and moves.
+// DefaultEnvironment is the environment every project has: its own namespace.
+const DefaultEnvironment = "default"
+
+// ProjectEnvironment is a namespace a project may deploy to without a grant, on one cluster or several.
+// +kubebuilder:validation:XValidation:rule="self.name != 'default' || !has(self.__namespace__)",message="the default environment is the project's own namespace: spec.namespace adopts an existing one"
+type ProjectEnvironment struct {
+	// Name is unique in the project. Absent, it is default: the project's own namespace.
+	// +optional
+	// +kubebuilder:default=default
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name,omitempty"`
+	// Clusters narrow it: a cluster name, or set:<name>. Absent, it is every cluster the project may use.
+	// +optional
+	Clusters []string `json:"clusters,omitempty"`
+	// Namespace is an existing namespace it adopts; a hub admin sets it. Absent, it is <tenant>-<project>-<name>.
+	// +optional
+	// +kubebuilder:validation:MaxLength=63
+	Namespace string `json:"namespace,omitempty"`
+	// Targets are where Applications in an adopted hub namespace run, when not in Namespace itself; a hub admin
+	// sets them.
+	// +optional
+	Targets []TargetSelector `json:"targets,omitempty"`
+}
+
+// ProjectSpec is a project's people, environments and grants. Description, Members and the Environments under its
+// own name are its project admins' to write, Namespace a hub admin's or a move's, and the rest its Tenant admins'.
 type ProjectSpec struct {
 	// Namespace is an existing hub namespace the project adopts. Absent, it is <tenant>-<project>.
 	// +optional
@@ -33,6 +58,12 @@ type ProjectSpec struct {
 	Description string `json:"description,omitempty"`
 	// +optional
 	Members []Member `json:"members,omitempty"`
+	// Environments are the project's own, deployable without a grant. The default one exists even when unlisted.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=64
+	Environments []ProjectEnvironment `json:"environments,omitempty"`
 	// Attributes become context.project.attributes.
 	// +optional
 	// +kubebuilder:validation:MaxProperties=32
@@ -109,6 +140,16 @@ type ObjectRef struct {
 	Name       string `json:"name"`
 }
 
+// EnvironmentStatus is the namespace one of a project's environments holds.
+type EnvironmentStatus struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	// Phase is Ready, or Conflict when another project or Tenant holds the namespace.
+	Phase NamespacePhase `json:"phase"`
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
 // ProjectStatus is what the Tenant controller observed for a project.
 type ProjectStatus struct {
 	// Namespace is the project's hub namespace, fixed when it is first made.
@@ -116,6 +157,10 @@ type ProjectStatus struct {
 	Namespace string `json:"namespace,omitempty"`
 	// +optional
 	Phase NamespacePhase `json:"phase,omitempty"`
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Environments []EnvironmentStatus `json:"environments,omitempty"`
 	// Targets are <cluster>/<env> pairs the grants allow now, selectors resolved.
 	// +optional
 	Targets []string `json:"targets,omitempty"`

@@ -63,5 +63,36 @@ func ProjectNamespace(p *v1alpha1.Project) string {
 	return ProjectTenant(p) + "-" + p.Name
 }
 
+// ProjectEnvironments are a Project's environments, the default one first whether or not it is listed.
+func ProjectEnvironments(p *v1alpha1.Project) []v1alpha1.ProjectEnvironment {
+	out := []v1alpha1.ProjectEnvironment{{Name: v1alpha1.DefaultEnvironment}}
+	for _, e := range p.Spec.Environments {
+		if e.Name == "" || e.Name == v1alpha1.DefaultEnvironment {
+			e.Name = v1alpha1.DefaultEnvironment
+			out[0] = e
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// EnvironmentNamespace is the namespace of one of p's environments: the project's own for the default one, else the
+// adopted one, else the one recorded when it was first held, else <tenant>-<project>-<name>.
+func EnvironmentNamespace(p *v1alpha1.Project, e v1alpha1.ProjectEnvironment) string {
+	if e.Name == "" || e.Name == v1alpha1.DefaultEnvironment {
+		return ProjectNamespace(p)
+	}
+	if e.Namespace != "" {
+		return e.Namespace
+	}
+	for _, s := range p.Status.Environments {
+		if s.Name == e.Name && s.Phase != v1alpha1.NamespaceConflict {
+			return s.Namespace
+		}
+	}
+	return ProjectTenant(p) + "-" + p.Name + "-" + e.Name
+}
+
 // ProjectRef names a Project outside its Tenant: <tenant>/<project>.
 func ProjectRef(p *v1alpha1.Project) string { return ProjectTenant(p) + "/" + p.Name }

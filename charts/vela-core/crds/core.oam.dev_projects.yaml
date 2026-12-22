@@ -51,8 +51,8 @@ spec:
             type: object
           spec:
             description: |-
-              ProjectSpec is one hub namespace's people and grants. Everything but Description and Members is written by
-              its Tenant's admins; Namespace by hub admins and moves.
+              ProjectSpec is a project's people, environments and grants. Description, Members and the Environments under its
+              own name are its project admins' to write, Namespace a hub admin's or a move's, and the rest its Tenant admins'.
             properties:
               adoption:
                 description: Adoption is what the controller may write on an adopted
@@ -95,6 +95,112 @@ spec:
                 type: array
               description:
                 type: string
+              environments:
+                description: Environments are the project's own, deployable without
+                  a grant. The default one exists even when unlisted.
+                items:
+                  description: ProjectEnvironment is a namespace a project may deploy
+                    to without a grant, on one cluster or several.
+                  properties:
+                    clusters:
+                      description: 'Clusters narrow it: a cluster name, or set:<name>.
+                        Absent, it is every cluster the project may use.'
+                      items:
+                        type: string
+                      type: array
+                    name:
+                      default: default
+                      description: 'Name is unique in the project. Absent, it is default:
+                        the project''s own namespace.'
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    namespace:
+                      description: Namespace is an existing namespace it adopts; a
+                        hub admin sets it. Absent, it is <tenant>-<project>-<name>.
+                      maxLength: 63
+                      type: string
+                    targets:
+                      description: |-
+                        Targets are where Applications in an adopted hub namespace run, when not in Namespace itself; a hub admin
+                        sets them.
+                      items:
+                        description: TargetSelector names envs on a cluster, or on
+                          every cluster a selector matches.
+                        properties:
+                          cluster:
+                            type: string
+                          clusterSelector:
+                            description: |-
+                              A label selector is a label query over a set of resources. The result of matchLabels and
+                              matchExpressions are ANDed. An empty label selector matches all objects. A null
+                              label selector matches no objects.
+                            properties:
+                              matchExpressions:
+                                description: matchExpressions is a list of label selector
+                                  requirements. The requirements are ANDed.
+                                items:
+                                  description: |-
+                                    A label selector requirement is a selector that contains values, a key, and an operator that
+                                    relates the key and values.
+                                  properties:
+                                    key:
+                                      description: key is the label key that the selector
+                                        applies to.
+                                      type: string
+                                    operator:
+                                      description: |-
+                                        operator represents a key's relationship to a set of values.
+                                        Valid operators are In, NotIn, Exists and DoesNotExist.
+                                      type: string
+                                    values:
+                                      description: |-
+                                        values is an array of string values. If the operator is In or NotIn,
+                                        the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                        the values array must be empty. This array is replaced during a strategic
+                                        merge patch.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  required:
+                                  - key
+                                  - operator
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              matchLabels:
+                                additionalProperties:
+                                  type: string
+                                description: |-
+                                  matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                  map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                  operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                type: object
+                            type: object
+                            x-kubernetes-map-type: atomic
+                          envs:
+                            items:
+                              type: string
+                            minItems: 1
+                            type: array
+                        required:
+                        - envs
+                        type: object
+                        x-kubernetes-validations:
+                        - message: exactly one of cluster and clusterSelector
+                          rule: has(self.cluster) != has(self.clusterSelector)
+                      type: array
+                  type: object
+                  x-kubernetes-validations:
+                  - message: 'the default environment is the project''s own namespace:
+                      spec.namespace adopts an existing one'
+                    rule: self.name != 'default' || !has(self.__namespace__)
+                maxItems: 64
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               envs:
                 description: Envs granted on any of its clusters.
                 items:
@@ -408,6 +514,30 @@ spec:
                   - type
                   type: object
                 type: array
+              environments:
+                items:
+                  description: EnvironmentStatus is the namespace one of a project's
+                    environments holds.
+                  properties:
+                    message:
+                      type: string
+                    name:
+                      type: string
+                    namespace:
+                      type: string
+                    phase:
+                      description: Phase is Ready, or Conflict when another project
+                        or Tenant holds the namespace.
+                      type: string
+                  required:
+                  - name
+                  - namespace
+                  - phase
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               leftByMove:
                 items:
                   description: ObjectRef names an object on a cluster.
