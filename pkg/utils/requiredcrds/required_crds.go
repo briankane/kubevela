@@ -71,6 +71,13 @@ func config(plural, kind, version string) CRD {
 	}
 }
 
+func access(plural, kind string) CRD {
+	return CRD{
+		Plural:           plural,
+		GroupVersionKind: schema.GroupVersionKind{Group: "access.oam.dev", Version: "v1alpha1", Kind: kind},
+	}
+}
+
 func core(plural, kind, version string) CRD {
 	return CRD{
 		Plural:           plural,
@@ -112,6 +119,13 @@ var Optional = []CRD{
 		Plural:           "packages",
 		GroupVersionKind: schema.GroupVersionKind{Group: "cue.oam.dev", Version: "v1alpha1", Kind: "Package"},
 	},
+	// Watched only with the EnableTenants feature gate on.
+	core("tenants", "Tenant", "v1alpha1"),
+	core("projects", "Project", "v1alpha1"),
+	core("tenantblueprints", "TenantBlueprint", "v1alpha1"),
+	access("accessroles", "AccessRole"),
+	access("accesssessions", "AccessSession"),
+	access("accessapprovals", "AccessApproval"),
 }
 
 // Verify reports every required CRD the cluster does not serve.
