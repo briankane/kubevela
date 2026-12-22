@@ -1043,10 +1043,11 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		klog.ErrorS(err, "Unable to setup the OAM controller")
 		return err
 	}
-	// core.oam.dev/v2alpha1 Operation/OperationTemplate (KEP 2.15).
-	if err := oamv2alpha1.Setup(manager, coreOptions.Controller.Args); err != nil {
-		klog.ErrorS(err, "Unable to setup the OAM v2alpha1 (Operation) controller")
-		return err
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		if err := oamv2alpha1.Setup(manager, coreOptions.Controller.Args); err != nil {
+			klog.ErrorS(err, "Unable to setup the Operation controller")
+			return err
+		}
 	}
 	klog.InfoS("OAM controllers setup completed successfully")
 

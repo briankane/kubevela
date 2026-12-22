@@ -631,7 +631,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		operation := func(name, template string, clusters ...string) *unstructured.Unstructured {
 			u := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
 				"metadata": map[string]interface{}{"namespace": webNS, "name": name},
-				"spec":     map[string]interface{}{"template": template, "source": map[string]interface{}{"app": "ctx"}}}}
+				"spec":     map[string]interface{}{"template": template, "target": map[string]interface{}{"kind": "Application", "name": "ctx"}}}}
 			if len(clusters) > 0 {
 				_ = unstructured.SetNestedStringSlice(u.Object, clusters, "spec", "clusters")
 			}

@@ -22,7 +22,7 @@ import (
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 )
 
-// OperationAttachScope is the kind of source an OperationTemplate can be
+// OperationAttachScope is the kind of target an OperationTemplate can be
 // invoked against.
 type OperationAttachScope string
 
@@ -33,45 +33,47 @@ const (
 	// OperationAttachScopeApplication means the template is invoked against
 	// an Application as a whole, selected by label.
 	OperationAttachScopeApplication OperationAttachScope = "Application"
-	// OperationAttachScopeNone means the template carries no OAM source at
+	// OperationAttachScopeNone means the template has no OAM target at
 	// all -- no placement resolution, no OAM context. Parity with
 	// WorkflowRun inside the Operation primitive.
 	OperationAttachScopeNone OperationAttachScope = "None"
 )
 
-// OperationApplicationSelector restricts which Applications an
-// Application-scoped OperationTemplate may be invoked against.
-type OperationApplicationSelector struct {
-	// +optional
-	MatchLabels map[string]string `json:"matchLabels,omitempty"`
-	// CEL rule enforces valid operator values at admission (the vendored
-	// LabelSelectorRequirement type has no such constraint of its own).
-	// +optional
-	// +kubebuilder:validation:XValidation:rule="self.all(e, e.operator in ['In','NotIn','Exists','DoesNotExist'])",message="operator must be one of In, NotIn, Exists, DoesNotExist"
-	MatchExpressions []metav1.LabelSelectorRequirement `json:"matchExpressions,omitempty"`
-	// RequiredComponentTypes: every listed ComponentDefinition type must be
-	// present among the Application's components for a match.
-	// +optional
-	RequiredComponentTypes []string `json:"requiredComponentTypes,omitempty"`
-}
-
 // OperationAttach describes what an OperationTemplate can be invoked against.
+// +kubebuilder:validation:XValidation:rule="self.scope == 'Component' || !has(self.allowedComponentTypes)",message="allowedComponentTypes applies to scope Component only"
+// +kubebuilder:validation:XValidation:rule="self.scope == 'Application' || (!has(self.selector) && !has(self.annotations) && !has(self.requiredComponentTypes))",message="selector, annotations and requiredComponentTypes apply to scope Application only"
 type OperationAttach struct {
-	// Scope is the kind of source this template attaches to.
+	// Scope is the kind of target this template attaches to.
 	// +kubebuilder:validation:Enum=Component;Application;None
 	// +kubebuilder:default=Component
 	Scope OperationAttachScope `json:"scope,omitempty"`
 
-	// AllowedComponentTypes restricts which ComponentDefinition types this
-	// template may be invoked against. Component scope only. Empty means
-	// any type is allowed.
+	// AllowedComponentTypes are the component types this template may be invoked against. Component scope
+	// only; empty allows any.
 	// +optional
+	// +kubebuilder:validation:MinItems=1
 	AllowedComponentTypes []string `json:"allowedComponentTypes,omitempty"`
 
-	// Selector restricts which Applications this template may be invoked
-	// against. Application scope only.
+	// Selector is matched against the target Application's labels. Application scope only.
 	// +optional
-	Selector *OperationApplicationSelector `json:"selector,omitempty"`
+	Selector *metav1.LabelSelector `json:"selector,omitempty"`
+
+	// Annotations the target Application must carry, with these values. Application scope only.
+	// +optional
+	Annotations map[string]string `json:"annotations,omitempty"`
+
+	// RequiredComponentTypes must each be among the target Application's components. Application scope only.
+	// +optional
+	RequiredComponentTypes []string `json:"requiredComponentTypes,omitempty"`
+}
+
+// OperationWorkflow is the workflow a template runs: a workflow's steps, and how they execute.
+type OperationWorkflow struct {
+	// Mode of execution. Unset runs steps in order and sub-steps together.
+	// +optional
+	Mode *wfv1alpha1.WorkflowExecuteMode `json:"mode,omitempty"`
+
+	wfv1alpha1.WorkflowSpec `json:",inline"`
 }
 
 // OperationTemplateParameters declares the input parameters an Operation may
@@ -82,7 +84,8 @@ type OperationAttach struct {
 // schema format to author.
 type OperationTemplateParameters struct {
 	// CUE is a `parameter: {...}` definition.
-	CUE string `json:"cue,omitempty"`
+	// +kubebuilder:validation:MinLength=1
+	CUE string `json:"cue"`
 }
 
 // OperationTemplateSpec is the spec of OperationTemplate.
@@ -99,17 +102,12 @@ type OperationTemplateSpec struct {
 	Parameters *OperationTemplateParameters `json:"parameters,omitempty"`
 
 	// Workflow is the set of steps run when this template is invoked.
-	Workflow wfv1alpha1.WorkflowSpec `json:"workflow"`
+	Workflow OperationWorkflow `json:"workflow"`
 }
 
 // +kubebuilder:object:root=true
 
 // OperationTemplate is the Schema for the OperationTemplate API.
-//
-// KEP 2.15 permission model: not implemented yet. Any RBAC principal able
-// to create an Operation can invoke any OperationTemplate against any
-// source in its namespace. Do not release or promote this code path
-// until the permission model lands.
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:categories={oam},shortName={opt,optemplate}
 // +kubebuilder:printcolumn:name="SCOPE",type=string,JSONPath=`.spec.attach.scope`

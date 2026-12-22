@@ -373,7 +373,7 @@ func TestOperationRestartWholeWorkflow(t *testing.T) {
 			Phase:          v2alpha1.OperationPhaseFailed,
 			Message:        "boom",
 			Attempts:       1,
-			Template:       &v2alpha1.OperationTemplateSpec{},
+			Template:       &v2alpha1.OperationTemplateSnapshot{},
 			CompletionTime: &metav1.Time{},
 			Workflows: []v2alpha1.OperationWorkflowStatus{{
 				Cluster:        "local",
@@ -452,7 +452,7 @@ func TestOperationRestartFromStep(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
 			Status: v2alpha1.OperationStatus{
 				Phase:    v2alpha1.OperationPhaseFailed,
-				Template: &v2alpha1.OperationTemplateSpec{Workflow: oamv1alpha1.WorkflowSpec{Steps: steps}},
+				Template: &v2alpha1.OperationTemplateSnapshot{Spec: v2alpha1.OperationTemplateSpec{Workflow: v2alpha1.OperationWorkflow{WorkflowSpec: oamv1alpha1.WorkflowSpec{Steps: steps}}}},
 				Workflows: []v2alpha1.OperationWorkflowStatus{{
 					ContextBackend: &corev1.ObjectReference{Name: name + "-context", Namespace: "default"},
 					// A real terminal run leaves these set -- a --step

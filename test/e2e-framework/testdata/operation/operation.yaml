@@ -4,8 +4,9 @@ metadata:
   name: restart-op
 spec:
   template: restart-webservice
-  source:
-    app: operation-app
-    component: webservice
+  target:
+    kind: Component
+    application: operation-app
+    name: webservice
   parameters:
     reason: e2e-test-restart
