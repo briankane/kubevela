@@ -392,7 +392,7 @@ func TrustedKeysFromSecret(secret *corev1.Secret) (TrustedKeys, error) {
 	keys := make(TrustedKeys, len(secret.Data))
 	var bad []string
 	for id, raw := range secret.Data {
-		if strings.HasSuffix(id, sealingSuffix) {
+		if strings.HasSuffix(id, sealingSuffix) || strings.HasPrefix(id, TrustListPrefix) {
 			continue
 		}
 		if len(raw) != ed25519.PublicKeySize {

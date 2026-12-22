@@ -21,6 +21,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +59,7 @@ func newPusher(ns string, events record.EventRecorder) *TrustPusher {
 
 func TestPushedKeysAreWhatTheAgentTrusts(t *testing.T) {
 	ctx, ns := context.Background(), trustNamespace(t)
-	source := SecretKeySource{Reader: testClient, Namespace: ns}
+	source := SecretKeySource{Reader: testClient, Writer: testClient, Namespace: ns}
 	keys, err := source.TrustedKeys(ctx)
 	require.NoError(t, err)
 	require.Empty(t, keys, "nothing pushed yet: nothing trusted")
@@ -122,7 +123,7 @@ func TestRotatesTheSigningKeyWhenAsked(t *testing.T) {
 	require.Contains(t, after.Keys, before.Active, "the old key stays trusted while Components carry it")
 	require.NoError(t, testClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: componentdispatch.SigningKeysSecret}, signing))
 	require.NotContains(t, signing.Annotations, componentdispatch.AnnotationRotateSigningKey, "one request, one rotation")
-	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
+	keys, err := SecretKeySource{Reader: testClient, Writer: testClient, Namespace: ns}.TrustedKeys(ctx)
 	require.NoError(t, err)
 	require.Len(t, keys, 2)
 }
@@ -165,7 +166,7 @@ func TestRetiresAKeyNoComponentCarries(t *testing.T) {
 	current, err = componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
 	require.NoError(t, err)
 	require.NotContains(t, current.Keys, old.Active, "retired")
-	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
+	keys, err := SecretKeySource{Reader: testClient, Writer: testClient, Namespace: ns}.TrustedKeys(ctx)
 	require.NoError(t, err)
 	require.NotContains(t, keys, old.Active, "and no longer trusted")
 	close(events.Events)
@@ -222,7 +223,7 @@ func TestRevokesAKeyAtOnce(t *testing.T) {
 	require.NoError(t, testClient.Update(ctx, signing))
 	require.NoError(t, pusher.Push(ctx))
 
-	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
+	keys, err := SecretKeySource{Reader: testClient, Writer: testClient, Namespace: ns}.TrustedKeys(ctx)
 	require.NoError(t, err)
 	require.NotContains(t, keys, old.Active, "no longer trusted, though a Component carries it")
 	close(events.Events)
@@ -247,7 +248,7 @@ func TestAKeyAnEarlierLeaderRemovedIsNotForeign(t *testing.T) {
 
 	events := record.NewFakeRecorder(10)
 	require.NoError(t, newPusher(ns, events).Push(ctx))
-	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
+	keys, err := SecretKeySource{Reader: testClient, Writer: testClient, Namespace: ns}.TrustedKeys(ctx)
 	require.NoError(t, err)
 	require.NotContains(t, keys, old.Active)
 	close(events.Events)
@@ -301,4 +302,111 @@ func TestReportsKeysPilingUp(t *testing.T) {
 	require.Contains(t, warning, first.Active)
 	require.Contains(t, warning, second.Active)
 	require.Contains(t, warning, "backend", "names the Component holding it")
+}
+
+// trustSecret reads the trust Secret the hub wrote to ns.
+func trustSecret(t *testing.T, ns string) *corev1.Secret {
+	t.Helper()
+	trust := &corev1.Secret{}
+	require.NoError(t, testClient.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: componentdispatch.TrustSecret}, trust))
+	return trust
+}
+
+// With a trust root pinned, vela-agent trusts only a list the root signed: a key added to the
+// trust Secret by whoever else can write it is not trusted, even before the hub reverts it.
+func TestTrustsOnlyAListThePinnedRootSigned(t *testing.T) {
+	ctx, ns := context.Background(), trustNamespace(t)
+	require.NoError(t, newPusher(ns, record.NewFakeRecorder(10)).Push(ctx))
+	source := SecretKeySource{Reader: testClient, Writer: testClient, Namespace: ns}
+	trusted, err := source.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.Len(t, trusted, 1)
+
+	trust := trustSecret(t, ns)
+	intruder, _, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	trust.Data["hub-intruder"] = intruder
+	require.NoError(t, testClient.Update(ctx, trust))
+	keys, err := source.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.Equal(t, trusted, keys, "a key the root did not sign is not trusted")
+
+	// Signed by another root, at a higher version.
+	require.NoError(t, testClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns + "-other"}}))
+	other, err := componentdispatch.EnsureTrustRoot(ctx, testClient, ns+"-other")
+	require.NoError(t, err)
+	forged, err := componentdispatch.SignTrustList(ctx, testClient, ns+"-other", other, map[string][]byte{"hub-intruder": intruder})
+	require.NoError(t, err)
+	trust = trustSecret(t, ns)
+	trust.Data = forged
+	require.NoError(t, testClient.Update(ctx, trust))
+	keys, err = source.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.Equal(t, trusted, keys, "a list another root signed is not trusted")
+	sealing, err := source.SealingKeys(ctx)
+	require.NoError(t, err)
+	require.Len(t, sealing, 1, "sealing keys come from the accepted list too")
+}
+
+// A list the root signed earlier, played back after a rotation, is refused.
+func TestRefusesAnOlderTrustList(t *testing.T) {
+	ctx, ns := context.Background(), trustNamespace(t)
+	pusher := newPusher(ns, record.NewFakeRecorder(10))
+	require.NoError(t, pusher.Push(ctx))
+	source := SecretKeySource{Reader: testClient, Writer: testClient, Namespace: ns}
+	_, err := source.TrustedKeys(ctx)
+	require.NoError(t, err)
+	old := trustSecret(t, ns).Data
+
+	_, err = componentdispatch.RotateSigningKey(ctx, testClient, ns)
+	require.NoError(t, err)
+	require.NoError(t, pusher.Push(ctx))
+	ring, err := componentdispatch.EnsureSigningKeys(ctx, testClient, ns)
+	require.NoError(t, err)
+	retired := ""
+	for id := range ring.Keys {
+		if id != ring.Active {
+			retired = id
+		}
+	}
+	require.NoError(t, componentdispatch.RetireSigningKey(ctx, testClient, ns, retired))
+	require.NoError(t, pusher.Push(ctx))
+	keys, err := source.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{ring.Active}, keyIDs(keys))
+
+	trust := trustSecret(t, ns)
+	trust.Data = old
+	require.NoError(t, testClient.Update(ctx, trust))
+	keys, err = source.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{ring.Active}, keyIDs(keys), "the retired key stays untrusted")
+}
+
+// Without a pinned root, vela-agent trusts the trust Secret as the hub wrote it.
+func TestTrustsTheTrustSecretWithoutAPinnedRoot(t *testing.T) {
+	ctx, ns := context.Background(), trustNamespace(t)
+	require.NoError(t, newPusher(ns, record.NewFakeRecorder(10)).Push(ctx))
+	require.NoError(t, testClient.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: componentdispatch.TrustRootConfigMap}}))
+	trust := trustSecret(t, ns)
+	trust.Data["hub-other"] = trust.Data[keyIDs(mustKeys(t, trust))[0]]
+	require.NoError(t, testClient.Update(ctx, trust))
+	keys, err := SecretKeySource{Reader: testClient, Namespace: ns}.TrustedKeys(ctx)
+	require.NoError(t, err)
+	require.Len(t, keys, 2)
+}
+
+func mustKeys(t *testing.T, s *corev1.Secret) componentdispatch.TrustedKeys {
+	keys, err := componentdispatch.TrustedKeysFromSecret(s)
+	require.NoError(t, err)
+	return keys
+}
+
+func keyIDs(keys componentdispatch.TrustedKeys) []string {
+	out := make([]string, 0, len(keys))
+	for id := range keys {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
 }

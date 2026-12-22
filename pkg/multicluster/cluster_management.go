@@ -457,7 +457,7 @@ func JoinClusterByKubeConfig(ctx context.Context, cli client.Client, kubeconfigP
 	switch args.engine {
 	case ClusterGateWayEngine:
 		if args.dispatchOnly {
-			if err = clusterConfig.provisionDispatchCredential(ctx); err != nil {
+			if err = clusterConfig.provisionDispatchCredential(ctx, cli); err != nil {
 				return nil, err
 			}
 		}
