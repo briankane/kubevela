@@ -57,6 +57,9 @@ type scope struct {
 	m         tenancy.Membership
 	checked   bool
 	authorize map[string]bool // local definition kinds, by DefinitionKind.Label without "definition"
+	// nothing is a project's namespace the project does not hold: not yet, or no longer.
+	nothing bool
+	decider access.Decider
 }
 
 func (v *Views) scope(ctx context.Context, ns string) (scope, error) {
@@ -64,8 +67,20 @@ func (v *Views) scope(ctx context.Context, ns string) (scope, error) {
 	if err != nil {
 		return scope{}, err
 	}
-	s := scope{ns: ns, m: m, checked: m.IsProject() && access.AccessMode != access.ModeOff}
+	s := scope{ns: ns, m: m, decider: v.Decider, checked: m.IsProject() && access.AccessMode != access.ModeOff}
 	// What a Tenant lets its projects author is checked where use is: under --access-mode.
+	if !m.IsProject() && access.AccessMode != access.ModeOff {
+		var n corev1.Namespace
+		if err := v.Client.Get(hub(ctx), client.ObjectKey{Name: ns}, &n); err != nil {
+			return scope{}, err
+		}
+		s.nothing = m.Retired || n.Labels[tenancy.LabelProject] != ""
+	}
+	if l, ok := v.Decider.(access.Local); ok && s.checked {
+		if s.decider, err = l.Holding(hub(ctx), m.Subject(), tenancy.ProjectNamespace(m.Project)); err != nil {
+			return scope{}, err
+		}
+	}
 	if s.checked {
 		s.authorize = map[string]bool{}
 		for _, k := range tenancy.LocalDefinitionKinds(m.Chain, m.Project) {
@@ -79,7 +94,7 @@ func (v *Views) may(ctx context.Context, s scope, group, resource, name string) 
 	if !s.checked {
 		return true, "", nil
 	}
-	d, err := v.Decider.Decide(hub(ctx), access.Request{Subject: s.m.Subject(), Verb: access.VerbUse, Group: group, Resource: resource, Name: name,
+	d, err := s.decider.Decide(hub(ctx), access.Request{Subject: s.m.Subject(), Verb: access.VerbUse, Group: group, Resource: resource, Name: name,
 		Namespace: tenancy.ProjectNamespace(s.m.Project)})
 	if err != nil || !d.Allowed {
 		return false, "", err
@@ -106,7 +121,7 @@ var definitionLists = []func() client.ObjectList{
 // its Tenant lets it author.
 func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition, error) {
 	s, err := v.scope(ctx, ns)
-	if err != nil {
+	if err != nil || s.nothing {
 		return nil, err
 	}
 	homes := []string{oam.SystemDefinitionNamespace}
@@ -187,7 +202,7 @@ func (v *Views) Schema(ctx context.Context, kind, home, name string) *runtime.Ra
 // computation needs no grant.
 func (v *Views) PackageViews(ctx context.Context, ns string) ([]views.Package, error) {
 	s, err := v.scope(ctx, ns)
-	if err != nil {
+	if err != nil || s.nothing {
 		return nil, err
 	}
 	pkgs, err := v.Packages(ctx)

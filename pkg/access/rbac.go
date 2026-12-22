@@ -21,7 +21,6 @@ import (
 	"fmt"
 
 	rbacv1 "k8s.io/api/rbac/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -35,75 +34,119 @@ type Local struct {
 
 // Decide implements Decider.
 func (l Local) Decide(ctx context.Context, req Request) (Decision, error) {
+	d := refused
+	err := l.each(ctx, req.Subject, req.Namespace, func(g grant) bool {
+		ok := g.allows(req)
+		if ok {
+			d = g.decision()
+		}
+		return !ok
+	})
+	if err != nil {
+		return Decision{}, err
+	}
+	return d, nil
+}
+
+// Holding reads what s holds, across the cluster and in namespace, once, for many questions about the two together.
+func (l Local) Holding(ctx context.Context, s Subject, namespace string) (Decider, error) {
+	h := held{}
+	err := l.each(ctx, s, namespace, func(g grant) bool {
+		h = append(h, g)
+		return true
+	})
+	return h, err
+}
+
+var refused = Decision{Allowed: false, Reason: "no binding grants it", Decider: "local"}
+
+// grant is a role bound to a subject.
+type grant struct {
+	binding, role string
+	rules         []rbacv1.PolicyRule
+}
+
+func (g grant) allows(req Request) bool {
+	for i := range g.rules {
+		if RuleAllows(g.rules[i], req) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g grant) decision() Decision {
+	return Decision{Allowed: true, Binding: g.binding, Role: g.role, Decider: "local"}
+}
+
+// held decides for the subject and namespace it was read for.
+type held []grant
+
+// Decide implements Decider.
+func (h held) Decide(_ context.Context, req Request) (Decision, error) {
+	for _, g := range h {
+		if g.allows(req) {
+			return g.decision(), nil
+		}
+	}
+	return refused, nil
+}
+
+// each gives fn the roles bound to s across the cluster, then in namespace, until it returns false.
+func (l Local) each(ctx context.Context, s Subject, namespace string, fn func(grant) bool) error {
 	var crbs rbacv1.ClusterRoleBindingList
 	if err := l.Reader.List(ctx, &crbs); err != nil {
-		return Decision{}, err
+		return err
 	}
 	for i := range crbs.Items {
 		b := &crbs.Items[i]
-		if !subjectsMatch(b.Subjects, req.Subject, "") {
+		if !subjectsMatch(b.Subjects, s, "") {
 			continue
 		}
-		ok, err := l.roleAllows(ctx, b.RoleRef, "", req)
+		rules, err := l.rules(ctx, b.RoleRef, "")
 		if err != nil {
-			return Decision{}, err
+			return err
 		}
-		if ok {
-			return Decision{Allowed: true, Binding: "ClusterRoleBinding " + b.Name, Role: b.RoleRef.Name, Decider: "local"}, nil
-		}
-	}
-	if req.Namespace != "" {
-		var rbs rbacv1.RoleBindingList
-		if err := l.Reader.List(ctx, &rbs, client.InNamespace(req.Namespace)); err != nil {
-			return Decision{}, err
-		}
-		for i := range rbs.Items {
-			b := &rbs.Items[i]
-			if !subjectsMatch(b.Subjects, req.Subject, b.Namespace) {
-				continue
-			}
-			ok, err := l.roleAllows(ctx, b.RoleRef, b.Namespace, req)
-			if err != nil {
-				return Decision{}, err
-			}
-			if ok {
-				return Decision{Allowed: true, Binding: fmt.Sprintf("RoleBinding %s/%s", b.Namespace, b.Name), Role: b.RoleRef.Name, Decider: "local"}, nil
-			}
+		if !fn(grant{"ClusterRoleBinding " + b.Name, b.RoleRef.Name, rules}) {
+			return nil
 		}
 	}
-	return Decision{Allowed: false, Reason: "no binding grants it", Decider: "local"}, nil
+	if namespace == "" {
+		return nil
+	}
+	var rbs rbacv1.RoleBindingList
+	if err := l.Reader.List(ctx, &rbs, client.InNamespace(namespace)); err != nil {
+		return err
+	}
+	for i := range rbs.Items {
+		b := &rbs.Items[i]
+		if !subjectsMatch(b.Subjects, s, b.Namespace) {
+			continue
+		}
+		rules, err := l.rules(ctx, b.RoleRef, b.Namespace)
+		if err != nil {
+			return err
+		}
+		if !fn(grant{fmt.Sprintf("RoleBinding %s/%s", b.Namespace, b.Name), b.RoleRef.Name, rules}) {
+			return nil
+		}
+	}
+	return nil
 }
 
-func (l Local) roleAllows(ctx context.Context, ref rbacv1.RoleRef, namespace string, req Request) (bool, error) {
-	var rules []rbacv1.PolicyRule
+// rules are a bound role's; a binding to a missing role grants nothing.
+func (l Local) rules(ctx context.Context, ref rbacv1.RoleRef, namespace string) ([]rbacv1.PolicyRule, error) {
 	switch ref.Kind {
 	case "ClusterRole":
 		var cr rbacv1.ClusterRole
-		if err := l.Reader.Get(ctx, client.ObjectKey{Name: ref.Name}, &cr); err != nil {
-			if apierrors.IsNotFound(err) {
-				return false, nil // a binding to a missing role grants nothing
-			}
-			return false, err
-		}
-		rules = cr.Rules
+		err := l.Reader.Get(ctx, client.ObjectKey{Name: ref.Name}, &cr)
+		return cr.Rules, client.IgnoreNotFound(err)
 	case "Role":
 		var r rbacv1.Role
-		if err := l.Reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ref.Name}, &r); err != nil {
-			if apierrors.IsNotFound(err) {
-				return false, nil
-			}
-			return false, err
-		}
-		rules = r.Rules
-	default:
-		return false, nil
+		err := l.Reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ref.Name}, &r)
+		return r.Rules, client.IgnoreNotFound(err)
 	}
-	for i := range rules {
-		if RuleAllows(rules[i], req) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return nil, nil
 }
 
 // subjectsMatch reports whether any of subjects is s. A ServiceAccount subject's empty namespace means
