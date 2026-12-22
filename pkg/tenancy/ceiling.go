@@ -98,8 +98,12 @@ func ceilingCovers(ceiling []string, want rbacv1.ClusterRole, lookup RoleLookup)
 }
 
 // DestinationWithinCeiling reports why env on cluster is outside chain's destinations, or "" when it is inside. Each
-// tenant that writes destinations must hold one selecting the cluster with an env pattern matching env.
+// tenant that writes destinations must hold one selecting the cluster with an env pattern matching env; where none
+// does, a project has its own environments on the hub and nothing it is granted.
 func DestinationWithinCeiling(chain []*v1alpha1.Tenant, c roles.Cluster, env string) string {
+	if roles.NothingAllowed(chain) {
+		return nothingAllowed(chain)
+	}
 	for _, t := range chain {
 		if len(t.Spec.AllowedDestinations) == 0 {
 			continue
@@ -123,7 +127,14 @@ func ClusterWithinCeiling(chain []*v1alpha1.Tenant, c roles.Cluster) string {
 	if roles.WithinDestinationCeiling(chain, c) {
 		return ""
 	}
+	if roles.NothingAllowed(chain) {
+		return nothingAllowed(chain)
+	}
 	return fmt.Sprintf("cluster %s is outside the tenant's destinations", c.Name)
+}
+
+func nothingAllowed(chain []*v1alpha1.Tenant) string {
+	return fmt.Sprintf("the Platform allows Tenant %s no destinations, so its projects have the hub alone: a hub admin sets allowedDestinations on it", chain[0].Name)
 }
 
 func envMatches(patterns []string, env string) bool {

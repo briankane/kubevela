@@ -20,7 +20,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -30,6 +32,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -194,6 +197,31 @@ func planNamespaces(in migrationInput, newTenants map[string]*v1alpha1.Tenant, n
 		if in.writeLabels {
 			p.Spec.Adoption = &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{tenancy.LabelTenant}}}
 		}
+		if t, ok := in.tenants[tenant]; ok && len(p.Spec.AllowedDestinations) > 0 {
+			reportDisallowed(t, p, report)
+		}
 		newProjects[n.ns.Name] = p
+	}
+	for _, t := range newTenants {
+		tenancy.AllowWhatProjectsReach(t, newProjects)
+	}
+}
+
+// reportDisallowed names what p reaches now that Tenant t, which exists already, does not name among its allowed
+// destinations: the migration never widens a Tenant.
+func reportDisallowed(t v1alpha1.Tenant, p *v1alpha1.Project, report func(string, ...interface{})) {
+	for _, d := range p.Spec.AllowedDestinations {
+		for _, env := range d.Envs {
+			named := slices.ContainsFunc(t.Spec.AllowedDestinations, func(a v1alpha1.DestinationSelector) bool {
+				return roles.SelectsCluster(a, roles.Cluster{Name: d.Clusters[0]}) && slices.ContainsFunc(a.Envs, func(pattern string) bool {
+					ok, _ := path.Match(pattern, env)
+					return ok
+				})
+			})
+			if !named {
+				report("namespace %s deploys to %s/%s, which Tenant %s's allowedDestinations do not name: a hub admin allows it there first, or its Applications are refused",
+					p.Spec.Namespace, d.Clusters[0], env, t.Name)
+			}
+		}
 	}
 }

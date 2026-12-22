@@ -30,6 +30,8 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // Labels and annotations vela-access writes on its roles, and only it.
@@ -365,20 +367,25 @@ func Chain(name string, tenants map[string]*v1alpha1.Tenant) []*v1alpha1.Tenant 
 	return out
 }
 
-// WithinDestinationCeiling reports whether every tenant in chain that writes a destination ceiling lets a cluster in.
-func WithinDestinationCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
+// NothingAllowed reports whether the Platform has allowed the Tenants of chain no destinations: their projects then
+// have the hub alone. The Platform itself, and an empty chain, stand above such limits.
+func NothingAllowed(chain []*v1alpha1.Tenant) bool {
 	for _, t := range chain {
-		if len(t.Spec.AllowedDestinations) == 0 {
-			continue
+		if len(t.Spec.AllowedDestinations) > 0 || t.Name == oam.SystemDefinitionNamespace {
+			return false
 		}
-		in := false
-		for _, ts := range t.Spec.AllowedDestinations {
-			if SelectsCluster(ts, c) {
-				in = true
-				break
-			}
-		}
-		if !in {
+	}
+	return len(chain) > 0
+}
+
+// WithinDestinationCeiling reports whether every tenant in chain that writes a destination ceiling lets a cluster in,
+// the hub alone where none does.
+func WithinDestinationCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
+	if NothingAllowed(chain) {
+		return c.Name == multicluster.ClusterLocalName
+	}
+	for _, t := range chain {
+		if len(t.Spec.AllowedDestinations) > 0 && !slices.ContainsFunc(t.Spec.AllowedDestinations, func(d v1alpha1.DestinationSelector) bool { return SelectsCluster(d, c) }) {
 			return false
 		}
 	}

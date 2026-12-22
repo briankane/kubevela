@@ -98,3 +98,30 @@ func TestEnvironmentsAreDeployableWithoutAGrant(t *testing.T) {
 		})
 	}
 }
+
+func TestNothingAllowedIsTheHubAlone(t *testing.T) {
+	clusters := []roles.Cluster{{Name: "local"}, {Name: "eu"}}
+	compute := func(tenant, ns string, tn v1alpha1.TenantSpec, spec v1alpha1.ProjectSpec) *ProjectResult {
+		return Compute(State{Tenants: map[string]*v1alpha1.Tenant{tenant: {ObjectMeta: metav1.ObjectMeta{Name: tenant}, Spec: tn}},
+			Projects: map[string]*v1alpha1.Project{ns: {ObjectMeta: metav1.ObjectMeta{Namespace: TenantNamespace(tenant), Name: "web"}, Spec: spec}},
+			Clusters: clusters, Bound: map[string][]string{ns: {tenant}},
+			Roles: func(string) (rbacv1.ClusterRole, bool) { return rbacv1.ClusterRole{}, false }}).Projects[ns]
+	}
+	for name, spec := range map[string]v1alpha1.ProjectSpec{
+		"a remote cluster":             {AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"eu"}, Envs: []string{"tools"}}}},
+		"a remote cluster by label":    {AllowedDestinations: []v1alpha1.DestinationSelector{{ClusterSelector: &metav1.LabelSelector{}, Envs: []string{"tools"}}}},
+		"a cluster and an env":         {Clusters: []string{"eu"}, Envs: []string{"tools"}},
+		"someone's namespace, the hub": {AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"kube-system"}}}},
+	} {
+		res := compute("shop", "shop-web", v1alpha1.TenantSpec{}, spec)
+		require.Empty(t, res.Destinations, name)
+		require.NotEmpty(t, res.Problems, name)
+		require.Contains(t, res.Problems[0].Reason, "allows Tenant shop no", name)
+	}
+	allowed := v1alpha1.TenantSpec{AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"eu"}, Envs: []string{"tools"}}}}
+	require.Equal(t, []string{"eu/tools"}, compute("shop", "shop-web", allowed,
+		v1alpha1.ProjectSpec{AllowedDestinations: allowed.AllowedDestinations}).Destinations)
+
+	require.True(t, roles.WithinDestinationCeiling(nil, clusters[1]), "no Tenant above is the Platform's own choice")
+	require.True(t, roles.WithinDestinationCeiling([]*v1alpha1.Tenant{{ObjectMeta: metav1.ObjectMeta{Name: PlatformTenant()}}}, clusters[1]))
+}

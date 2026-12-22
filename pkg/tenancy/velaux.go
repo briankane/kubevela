@@ -269,6 +269,9 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 	for _, ns := range sortedKeys(projects) {
 		out.Projects = append(out.Projects, *projects[ns])
 	}
+	for i := range out.Tenants {
+		AllowWhatProjectsReach(&out.Tenants[i], projects)
+	}
 	users := make([]string, 0, len(d.PlatformRoles))
 	for u := range d.PlatformRoles {
 		users = append(users, u)
@@ -279,6 +282,31 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 			u, strings.Join(d.PlatformRoles[u], ", "))
 	}
 	return out
+}
+
+// AllowWhatProjectsReach sets a migrated Tenant's allowed destinations to what its Projects are pinned to, so that
+// migrating takes no cluster from them.
+func AllowWhatProjectsReach(t *v1alpha1.Tenant, projects map[string]*v1alpha1.Project) {
+	envs := map[string]map[string]bool{}
+	for _, p := range projects {
+		if ProjectTenant(p) != t.Name {
+			continue
+		}
+		for _, d := range p.Spec.AllowedDestinations {
+			for _, c := range d.Clusters {
+				if envs[c] == nil {
+					envs[c] = map[string]bool{}
+				}
+				for _, e := range d.Envs {
+					envs[c][e] = true
+				}
+			}
+		}
+	}
+	t.Spec.AllowedDestinations = nil
+	for _, c := range sortedKeys(envs) {
+		t.Spec.AllowedDestinations = append(t.Spec.AllowedDestinations, v1alpha1.DestinationSelector{Clusters: []string{c}, Envs: sortedKeys(envs[c])})
+	}
 }
 
 // VelaUXPin is the pin a VelaUX target is on the env whose namespace is ns. A target naming no namespace deploys to

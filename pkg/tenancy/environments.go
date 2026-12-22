@@ -29,10 +29,11 @@ import (
 // environmentClusters are the clusters a project's environments may use: those its Tenants' allowed destinations
 // select, or the hub alone where no Tenant in chain writes any, narrowed by the project's own clusters.
 func (pl *planner) environmentClusters(p *v1alpha1.Project, chain []*v1alpha1.Tenant, granted []resolvedCluster) []roles.Cluster {
-	limited := slices.ContainsFunc(chain, func(t *v1alpha1.Tenant) bool { return len(t.Spec.AllowedDestinations) > 0 })
+	platform := ProjectTenant(p) == PlatformTenant()
 	var out []roles.Cluster
 	for _, c := range pl.s.Clusters {
-		if limited && !roles.WithinDestinationCeiling(chain, c) || !limited && c.Name != multicluster.ClusterLocalName {
+		// The Platform deploys anywhere, but its namespace is no environment to make on other clusters.
+		if platform && c.Name != multicluster.ClusterLocalName || !roles.WithinDestinationCeiling(chain, c) {
 			continue
 		}
 		if len(p.Spec.Clusters) == 0 || slices.ContainsFunc(granted, func(g resolvedCluster) bool { return hasCluster(g.members, c.Name) }) {

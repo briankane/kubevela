@@ -111,7 +111,10 @@ func accessHub(t *testing.T) client.Client {
 	_ = clientgoscheme.AddToScheme(s)
 	_ = v1beta1.AddToScheme(s)
 	_ = v1alpha1.AddToScheme(s)
-	objs = append(objs, &tenant, &project,
+	platform, own := tenancy.PlatformObjects()
+	own.Status = v1alpha1.ProjectStatus{Namespace: "vela-system", Phase: v1alpha1.NamespaceReady}
+	objs = append(objs, &tenant, &project, platform, own,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "vela-system"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{tenancy.LabelTenant: "payments"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "old-team", Labels: map[string]string{tenancy.LabelTenant: "payments", tenancy.LabelRetired: "true"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere"}},
@@ -206,6 +209,8 @@ func TestValidateAccess(t *testing.T) {
 		{name: "a topology that does not resolve is refused, not skipped", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("ghost", "payments-api", "nowhere")),
 			refused: []string{"cannot check topology ghost"}},
+		{name: "the Platform, on any cluster", pm: tenancy.ProjectModeEnforceWhereDefined,
+			app: accessApp("vela-system", []string{"webservice"}, nil, topology("all", "monitoring", "prod-us"))},
 		{name: "a retired namespace", pm: tenancy.ProjectModeOff,
 			app:     accessApp("old-team", []string{"webservice"}, nil),
 			refused: []string{"namespace old-team is retired"}},

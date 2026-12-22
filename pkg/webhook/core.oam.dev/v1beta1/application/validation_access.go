@@ -111,7 +111,8 @@ func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.App
 			}
 		}
 	}
-	if tenancy.Mode != tenancy.ProjectModeOff {
+	// Addons install from the Platform's project to whichever clusters they are given.
+	if tenancy.Mode != tenancy.ProjectModeOff && tenancy.ProjectTenant(m.Project) != tenancy.PlatformTenant() {
 		errs = append(errs, h.destinationRefusals(ctx, app, m)...)
 	}
 	return errs, warnings
