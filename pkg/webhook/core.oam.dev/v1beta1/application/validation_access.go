@@ -163,7 +163,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 					why = fmt.Sprintf("project %s may not author %s definitions, so its own %s is not used", tenancy.ProjectRef(m.Project), kind.local, name)
 				}
 			default:
-				msg, err := checker.Use(ctx, s, app.Namespace, "core.oam.dev", info.GVR.Resource, access.QualifiedName(home, name))
+				msg, err := checker.Use(ctx, s, tenancy.ProjectNamespace(m.Project), "core.oam.dev", info.GVR.Resource, access.QualifiedName(home, name))
 				if err != nil {
 					for _, p := range paths {
 						errs = append(errs, field.InternalError(p, err))
@@ -207,6 +207,7 @@ func (h *ValidatingHandler) definitionHome(ctx context.Context, typ reflect.Type
 
 func (h *ValidatingHandler) destinationRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership) field.ErrorList {
 	var errs field.ErrorList
+	reach := m.Reach(app.Namespace)
 	for i, p := range app.Spec.Policies {
 		if p.Type != v1alpha1.TopologyPolicyType {
 			continue
@@ -228,9 +229,9 @@ func (h *ValidatingHandler) destinationRefusals(ctx context.Context, app *v1beta
 				continue
 			}
 			// The controller's list, not the project's role bindings: a hub-wide default grant names no place.
-			if !slices.Contains(m.Project.Status.Destinations, pl.Cluster+"/"+env) {
+			if !slices.Contains(reach, pl.Cluster+"/"+env) {
 				klog.InfoS("destination refused", "app", klog.KObj(app), "cluster", pl.Cluster, "env", env)
-				allowed := append([]string{multicluster.ClusterLocalName + "/" + app.Namespace}, m.Project.Status.Destinations...)
+				allowed := append([]string{multicluster.ClusterLocalName + "/" + app.Namespace}, reach...)
 				errs = append(errs, field.Forbidden(path, fmt.Sprintf(
 					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to (allowed: %s)",
 					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), strings.Join(allowed, ", "))))

@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"slices"
 
+	rbacv1 "k8s.io/api/rbac/v1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
@@ -64,10 +66,7 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 		pl.bind(ns, role, role, lbl, saSubject(ns))
 	}
 	for _, e := range access.ProjectEnvironments(p) {
-		held := slices.ContainsFunc(pl.s.Environments[ns], func(s v1alpha1.EnvironmentStatus) bool {
-			return s.Name == e.Name && s.Phase == v1alpha1.NamespaceReady
-		})
-		if !held {
+		if !pl.holds(ns, e.Name) {
 			continue
 		}
 		if len(e.AllowedDestinations) > 0 {
@@ -132,4 +131,33 @@ func (pl *planner) namedClusters(entries []string, chain []*v1alpha1.Tenant, pro
 		}
 	}
 	return out
+}
+
+// hubEnvironments lets the project's people and identity into the hub namespaces its environments adopted, where its
+// Applications may be written as in its own.
+func (pl *planner) hubEnvironments(p *v1alpha1.Project, people map[v1alpha1.ProjectRole][]rbacv1.Subject, authors []rbacv1.Subject, chain []*v1alpha1.Tenant, lbl map[string]string) {
+	ns := ProjectNamespace(p)
+	for _, e := range p.Spec.Environments {
+		if e.Namespace == "" || e.Namespace == ns || !pl.holds(ns, e.Name) {
+			continue
+		}
+		for role := range people {
+			if len(people[role]) > 0 {
+				pl.bind(e.Namespace, ProjectRoleName(role), ProjectRoleName(role), lbl, people[role]...)
+			}
+		}
+		if len(authors) > 0 {
+			for _, k := range LocalDefinitionKinds(chain, p) {
+				pl.bind(e.Namespace, RoleAuthorPrefix+string(k), RoleAuthorPrefix+string(k), lbl, authors...)
+			}
+		}
+		pl.bind(e.Namespace, RoleDeployer, RoleDeployer, lbl, saSubject(ns))
+	}
+}
+
+// holds reports whether the project in ns has the namespace of the environment named.
+func (pl *planner) holds(ns, environment string) bool {
+	return slices.ContainsFunc(pl.s.Environments[ns], func(s v1alpha1.EnvironmentStatus) bool {
+		return s.Name == environment && s.Phase == v1alpha1.NamespaceReady
+	})
 }

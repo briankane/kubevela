@@ -57,6 +57,13 @@ func TestTenantNamespacesAbove(t *testing.T) {
 		ns("stale", map[string]string{LabelTenant: "payments"}),
 		ns("old", map[string]string{LabelTenant: "payments", LabelRetired: "true"}),
 		ns("plain", nil),
+		// A project whose environments adopted hub namespaces: dev is its, taken is an older project's.
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "checkout"},
+			Spec: v1alpha1.ProjectSpec{Environments: []v1alpha1.ProjectEnvironment{{Name: "dev", Namespace: "dev"}, {Name: "taken", Namespace: "taken"}, {Name: "prod"}}},
+			Status: v1alpha1.ProjectStatus{Namespace: "payments-checkout", Phase: v1alpha1.NamespaceReady, Environments: []v1alpha1.EnvironmentStatus{
+				{Name: "dev", Namespace: "dev", Phase: v1alpha1.NamespaceReady}, {Name: "taken", Namespace: "taken", Phase: v1alpha1.NamespaceConflict},
+				{Name: "prod", Namespace: "payments-checkout-prod", Phase: v1alpha1.NamespaceReady}}}},
+		ns("dev", nil), ns("taken", nil), ns("payments-checkout-prod", nil),
 	).Build()
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -65,8 +72,11 @@ func TestTenantNamespacesAbove(t *testing.T) {
 	}{
 		{"payments-api", []string{"vela-tenant-payments", "vela-tenant-acme"}},
 		{"shop-prod-eu", []string{"vela-tenant-payments", "vela-tenant-acme"}}, // adopted, unlabelled; the older Project holds it
-		{"risk-x", nil}, // a Project the controller has not claimed the namespace for
-		{"stale", nil},  // a label with no Project holding it
+		{"dev", []string{"vela-tenant-payments", "vela-tenant-acme"}},          // adopted by a project's environment
+		{"taken", nil},                  // named by one that does not hold it
+		{"payments-checkout-prod", nil}, // where an environment runs, not where Applications are written
+		{"risk-x", nil},                 // a Project the controller has not claimed the namespace for
+		{"stale", nil},                  // a label with no Project holding it
 		{"vela-tenant-payments", []string{"vela-tenant-acme"}},
 		{"vela-tenant-acme", nil},
 		{"old", nil},

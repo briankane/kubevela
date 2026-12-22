@@ -101,7 +101,10 @@ func accessHub(t *testing.T) client.Client {
 	if p := plan.Projects["payments-api"].Problems; len(p) > 0 {
 		t.Fatalf("fixture outside its ceiling: %v", p)
 	}
-	project.Status.Destinations = plan.Projects["payments-api"].Destinations
+	project.Status.Destinations = append(plan.Projects["payments-api"].Destinations, "prod-us/checkout-live")
+	// An environment that adopted the hub namespace live, whose Applications run in checkout-live.
+	project.Spec.Environments = []v1alpha1.ProjectEnvironment{{Name: "live", Namespace: "live", AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"prod-us"}, Envs: []string{"checkout-live"}}}}}
+	project.Status.Environments = []v1alpha1.EnvironmentStatus{{Name: "live", Namespace: "live", Phase: v1alpha1.NamespaceReady}}
 	// An upgraded hub grants everyone everything by default, which must not decide where a project deploys.
 	objs := []client.Object{&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "wildcard"}, Rules: []rbacv1.PolicyRule{{Verbs: []string{access.VerbUse},
 		APIGroups: []string{"access.oam.dev", "cluster.core.oam.dev"}, Resources: []string{"*"}}}},
@@ -118,6 +121,7 @@ func accessHub(t *testing.T) client.Client {
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{tenancy.LabelTenant: "payments"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "old-team", Labels: map[string]string{tenancy.LabelTenant: "payments", tenancy.LabelRetired: "true"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "live"}},
 		cluster("prod-eu", map[string]string{"team": "payments", "region": "eu"}), cluster("prod-us", map[string]string{"team": "payments", "region": "us"}),
 		&v1beta1.TraitDefinition{ObjectMeta: metav1.ObjectMeta{Name: "my-trait", Namespace: "payments-api"}},
 		&v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "ledger", Namespace: "vela-tenant-payments"}},
@@ -200,7 +204,7 @@ func TestValidateAccess(t *testing.T) {
 			app: accessApp("payments-api", []string{"webservice"}, nil, topology("eu", "payments-api", "prod-eu"))},
 		{name: "the env on a cluster outside the set", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("us", "payments-api", "prod-us")),
-			refused: []string{"namespace payments-api on cluster prod-us", "allowed: local/payments-api, local/payments-api-dev, prod-eu/payments-api"}},
+			refused: []string{"namespace payments-api on cluster prod-us", "allowed: local/payments-api, local/payments-api-dev, prod-eu/payments-api, prod-us/checkout-live"}},
 		{name: "the pin", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app: accessApp("payments-api", []string{"webservice"}, nil, topology("dev", "payments-api-dev", "local"))},
 		{name: "the pinned env on another cluster", pm: tenancy.ProjectModeEnforceWhereDefined,
@@ -209,6 +213,14 @@ func TestValidateAccess(t *testing.T) {
 		{name: "a topology that does not resolve is refused, not skipped", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("ghost", "payments-api", "nowhere")),
 			refused: []string{"cannot check topology ghost"}},
+		{name: "in an environment's own hub namespace, with the project's grants", am: access.ModeEnforce, pm: tenancy.ProjectModeEnforceWhereDefined,
+			app: accessApp("live", []string{"aws-rds"}, nil, topology("live", "checkout-live", "prod-us"))},
+		{name: "which reaches that environment alone", pm: tenancy.ProjectModeEnforceWhereDefined,
+			app:     accessApp("live", []string{"webservice"}, nil, topology("eu", "payments-api", "prod-eu")),
+			refused: []string{"may not deploy to (allowed: local/live, prod-us/checkout-live)"}},
+		{name: "and not what the project was never granted", am: access.ModeEnforce,
+			app:     accessApp("live", []string{"k8s-objects"}, nil),
+			refused: []string{"may not use ComponentDefinition vela-system/k8s-objects"}},
 		{name: "the Platform, on any cluster", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app: accessApp("vela-system", []string{"webservice"}, nil, topology("all", "monitoring", "prod-us"))},
 		{name: "a retired namespace", pm: tenancy.ProjectModeOff,

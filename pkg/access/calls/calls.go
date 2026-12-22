@@ -74,7 +74,7 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 		return nil
 	}
 	hub := multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
-	subject, ok, err := c.homeSubject(hub, def.Namespace)
+	subject, home, ok, err := c.homeSubject(hub, def.Namespace)
 	if err != nil {
 		return fmt.Errorf("reading the project of %s: %w", describe(def), err)
 	}
@@ -83,7 +83,7 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 	}
 	name := FunctionName(pkg, fn)
 	d, err := c.Decider.Decide(hub, access.Request{Subject: subject, Verb: access.VerbUse, Group: roles.GroupCue,
-		Resource: ResourceFunctions, Name: name, Namespace: def.Namespace})
+		Resource: ResourceFunctions, Name: name, Namespace: home})
 	if err != nil {
 		return fmt.Errorf("checking %s's call to %s: %w", describe(def), name, err)
 	}
@@ -100,28 +100,29 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 }
 
 // homeSubject is who a definition in ns is checked as: a Tenant's definitions as the Tenant, a project's as the
-// project, and those in a namespace the two share as the Tenant, which the Tenant reports (SharedWithProject). ok is false for a namespace that is neither.
-func (c *Check) homeSubject(ctx context.Context, ns string) (access.Subject, bool, error) {
+// project, and those in a namespace the two share as the Tenant, which the Tenant reports (SharedWithProject).
+// home is where its roles are bound. ok is false for a namespace that is neither.
+func (c *Check) homeSubject(ctx context.Context, ns string) (access.Subject, string, bool, error) {
 	tenant, err := access.TenantOf(ctx, c.Reader, ns)
 	if err != nil {
-		return access.Subject{}, false, err
+		return access.Subject{}, "", false, err
 	}
 	if tenant != "" {
 		above, err := access.TenantsAbove(ctx, c.Reader, access.TenantNamespace(tenant))
 		if err != nil {
-			return access.Subject{}, false, err
+			return access.Subject{}, "", false, err
 		}
 		var names []string
 		for _, a := range above {
 			names = append(names, a.Tenant)
 		}
-		return access.TenantSubject(tenant, names), true, nil
+		return access.TenantSubject(tenant, names), ns, true, nil
 	}
 	m, err := tenancy.Lookup(ctx, c.Reader, ns)
 	if err != nil || !m.IsProject() {
-		return access.Subject{}, false, err
+		return access.Subject{}, "", false, err
 	}
-	return m.Subject(), true, nil
+	return m.Subject(), tenancy.ProjectNamespace(m.Project), true, nil
 }
 
 type readOnlyKey struct{}

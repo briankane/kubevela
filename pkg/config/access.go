@@ -155,7 +155,8 @@ func AllowConfigAccess(ctx context.Context, cli client.Client, verb, namespace, 
 }
 
 // SharedDown reports whether namespace shares its Configs and ConfigTemplates with fromNamespace: it is vela-system
-// or a Tenant namespace above fromNamespace, and fromNamespace is in a Tenant. Each object may still be private.
+// or a Tenant namespace above fromNamespace, and fromNamespace is in a Tenant; or the project's own, for the hub
+// namespaces its environments adopted. Each object may still be private.
 func SharedDown(ctx context.Context, cli client.Reader, namespace, fromNamespace string) (bool, error) {
 	above, err := access.TenantNamespacesAbove(ctx, cli, fromNamespace)
 	if err != nil || len(above) == 0 {
@@ -169,7 +170,8 @@ func SharedDown(ctx context.Context, cli client.Reader, namespace, fromNamespace
 			return true, nil
 		}
 	}
-	return false, nil
+	p, err := access.HolderOf(ctx, cli, fromNamespace)
+	return err == nil && p != nil && access.ProjectNamespace(p) == namespace && fromNamespace != namespace, err
 }
 
 // sharedConfig reports whether the config name in namespace is shared with the project in fromNamespace: down its
@@ -183,7 +185,13 @@ func sharedConfig(ctx context.Context, cli client.Client, namespace, name, fromN
 	for _, l := range above {
 		tenants = append(tenants, l.Tenant)
 	}
-	d, err := access.Local{Reader: cli}.Decide(ctx, access.Request{Subject: access.ProjectSubject(fromNamespace, tenants),
+	project := fromNamespace
+	if p, err := access.HolderOf(ctx, cli, fromNamespace); err != nil {
+		return false, err
+	} else if p != nil {
+		project = access.ProjectNamespace(p)
+	}
+	d, err := access.Local{Reader: cli}.Decide(ctx, access.Request{Subject: access.ProjectSubject(project, tenants),
 		Verb: "get", Group: configv1alpha1.Group, Resource: "configs", Name: name, Namespace: namespace})
 	if err != nil || d.Allowed {
 		return d.Allowed, err

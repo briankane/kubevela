@@ -142,8 +142,10 @@ func TestEnvironmentNamespaces(t *testing.T) {
 	e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "shop"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-web-old"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere"}},
-		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-shop", Name: "web"}, Spec: v1alpha1.ProjectSpec{Environments: []v1alpha1.ProjectEnvironment{
-			{Name: "prod"}, {Name: "old"}, {Name: "moved-in", Namespace: "elsewhere"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-shop", Name: "web"}, Spec: v1alpha1.ProjectSpec{
+			Members: []v1alpha1.Member{{Subject: group("web-devs"), Role: v1alpha1.ProjectRoleDeveloper}},
+			Environments: []v1alpha1.ProjectEnvironment{
+				{Name: "prod"}, {Name: "old"}, {Name: "moved-in", Namespace: "elsewhere"}},
 			Targets: []v1alpha1.Target{{Name: "live", Environment: "prod"}}}})
 	e.reconcile()
 
@@ -227,6 +229,12 @@ func TestEnvironmentNamespaces(t *testing.T) {
 		if s.Name == "old" && (s.Phase != v1alpha1.NamespaceConflict || !strings.Contains(s.Message, "a hub admin adopts it")) {
 			t.Errorf("the refusal says what to do: %+v", s)
 		}
+	}
+	if got := e.bindings("elsewhere"); got[tenancy.ProjectRoleName(v1alpha1.ProjectRoleDeveloper)] != "web-devs" || got[tenancy.RoleDeployer] != "vela-project" {
+		t.Errorf("the project's people and identity work in a hub namespace its environment adopted: %v", got)
+	}
+	if m, err := tenancy.Lookup(ctx, e.admin, "elsewhere"); err != nil || !m.IsProject() || m.Project.Name != "web" || m.Subject().User != "system:serviceaccount:shop-web:vela-project" {
+		t.Errorf("elsewhere is %+v, %v", m.Project, err)
 	}
 	refused(t, "someone labels a namespace into an environment", "labels are the Tenant controller's", func() error {
 		ns := e.namespace("shop-web-old")

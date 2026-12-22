@@ -18,6 +18,7 @@ package access
 
 import (
 	"context"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -39,19 +40,51 @@ const (
 // rather than shared with every project below.
 const LabelPrivate = "access.oam.dev/private"
 
-// ProjectNamespaceIndex indexes Projects by the hub namespace the Tenant controller claimed for them.
+// ProjectNamespaceIndex indexes Projects by the hub namespaces the Tenant controller claimed for them.
 const ProjectNamespaceIndex = "status.namespace"
 
 // ProjectNamespaceIndexValue is ProjectNamespaceIndex's value for a Project.
 func ProjectNamespaceIndexValue(obj client.Object) []string {
-	if p, ok := obj.(*v1alpha1.Project); ok && p.Status.Namespace != "" {
-		return []string{p.Status.Namespace}
+	if p, ok := obj.(*v1alpha1.Project); ok {
+		return HubNamespaces(p)
 	}
 	return nil
 }
 
+// HubNamespaces are the hub namespaces the Tenant controller claimed for p, where its Applications may be written: its
+// own, and those of the environments that adopted one.
+func HubNamespaces(p *v1alpha1.Project) []string {
+	var out []string
+	if p.Status.Namespace != "" {
+		out = append(out, p.Status.Namespace)
+	}
+	for _, e := range p.Spec.Environments {
+		if e.Namespace != "" && environmentHolds(p, e.Name, e.Namespace) {
+			out = append(out, e.Namespace)
+		}
+	}
+	return out
+}
+
+func environmentHolds(p *v1alpha1.Project, name, ns string) bool {
+	return slices.ContainsFunc(p.Status.Environments, func(s v1alpha1.EnvironmentStatus) bool {
+		return s.Name == name && s.Namespace == ns && s.Phase == v1alpha1.NamespaceReady
+	})
+}
+
+// HubEnvironment is p's environment that adopted the hub namespace ns, or "": ns is then the project's own, or not
+// its at all.
+func HubEnvironment(p *v1alpha1.Project, ns string) string {
+	for _, e := range p.Spec.Environments {
+		if ns != p.Status.Namespace && e.Namespace == ns && environmentHolds(p, e.Name, ns) {
+			return e.Name
+		}
+	}
+	return ""
+}
+
 // HolderOf is the Project holding the hub namespace ns, or nil: the oldest Project the Tenant controller has
-// claimed it for (status.namespace, phase Ready). Status is the controller's alone, so naming a namespace in a
+// claimed it for (status.namespace, or an environment's on status.environments, phase Ready). Status is the controller's alone, so naming a namespace in a
 // Project, or labelling the namespace, claims nothing.
 func HolderOf(ctx context.Context, r client.Reader, ns string) (*v1alpha1.Project, error) {
 	var pl v1alpha1.ProjectList
@@ -68,7 +101,7 @@ func HolderOf(ctx context.Context, r client.Reader, ns string) (*v1alpha1.Projec
 	var holder *v1alpha1.Project
 	for i := range pl.Items {
 		p := &pl.Items[i]
-		if p.Status.Namespace != ns || p.Status.Phase != v1alpha1.NamespaceReady {
+		if p.Status.Phase != v1alpha1.NamespaceReady || !slices.Contains(HubNamespaces(p), ns) {
 			continue
 		}
 		if holder == nil || p.CreationTimestamp.Before(&holder.CreationTimestamp) ||

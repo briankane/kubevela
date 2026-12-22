@@ -530,6 +530,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	// The identity writes in its own namespace, and in each env it may deploy to on the hub; spokes get theirs
 	// through the gateway (RemoteDestinations).
 	pl.bind(ns, RoleDeployer, RoleDeployer, lbl, sa)
+	pl.hubEnvironments(p, operating, people[v1alpha1.ProjectRoleAuthor], chain, lbl)
 	for _, t := range res.Destinations {
 		cluster, env, _ := strings.Cut(t, "/")
 		if cluster == multicluster.ClusterLocalName && env != ns {

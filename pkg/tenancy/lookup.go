@@ -108,6 +108,30 @@ type Membership struct {
 // IsProject reports whether the namespace is a live project's.
 func (m Membership) IsProject() bool { return m.Project != nil }
 
+// Reach are the destinations an Application written in the project's hub namespace ns may use: the project's, or in one
+// an environment adopted, that environment's alone, so that joining environments in a project widens none of them.
+func (m Membership) Reach(ns string) []string {
+	name := access.HubEnvironment(m.Project, ns)
+	if name == "" {
+		return m.Project.Status.Destinations
+	}
+	var out []string
+	for _, e := range m.Project.Spec.Environments {
+		if e.Name != name {
+			continue
+		}
+		for _, d := range m.Project.Status.Destinations {
+			cluster, env, _ := strings.Cut(d, "/")
+			if len(e.AllowedDestinations) == 0 && env == ns || slices.ContainsFunc(e.AllowedDestinations, func(a v1alpha1.DestinationSelector) bool {
+				return slices.Contains(a.Envs, env) && (a.ClusterSelector != nil || slices.Contains(a.Clusters, cluster))
+			}) {
+				out = append(out, d)
+			}
+		}
+	}
+	return out
+}
+
 // Subject is the identity the project acts and is checked as.
 func (m Membership) Subject() access.Subject {
 	var names []string

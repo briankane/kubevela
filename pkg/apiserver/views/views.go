@@ -79,7 +79,8 @@ func (v *Views) may(ctx context.Context, s scope, group, resource, name string) 
 	if !s.checked {
 		return true, "", nil
 	}
-	d, err := v.Decider.Decide(hub(ctx), access.Request{Subject: s.m.Subject(), Verb: access.VerbUse, Group: group, Resource: resource, Name: name, Namespace: s.ns})
+	d, err := v.Decider.Decide(hub(ctx), access.Request{Subject: s.m.Subject(), Verb: access.VerbUse, Group: group, Resource: resource, Name: name,
+		Namespace: tenancy.ProjectNamespace(s.m.Project)})
 	if err != nil || !d.Allowed {
 		return false, "", err
 	}
@@ -223,7 +224,7 @@ func (v *Views) PackageViews(ctx context.Context, ns string) ([]views.Package, e
 func (v *Views) Destinations(ctx context.Context, ns string) ([]views.Destination, error) {
 	pairs := []string{multicluster.ClusterLocalName + "/" + ns}
 	if m, err := tenancy.Lookup(hub(ctx), v.Client, ns); err == nil && m.Project != nil {
-		pairs = append(pairs, m.Project.Status.Destinations...)
+		pairs = append(pairs, m.Reach(ns)...)
 	}
 	aliases := v.aliases(ctx)
 	seen := map[string]bool{}
