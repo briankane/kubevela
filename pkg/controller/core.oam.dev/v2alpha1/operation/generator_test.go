@@ -25,6 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -33,6 +34,7 @@ import (
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
 
@@ -46,7 +48,7 @@ func newTestScheme(t *testing.T) *runtime.Scheme {
 func TestResolveTemplateNamespaceFallback(t *testing.T) {
 	scheme := newTestScheme(t)
 	systemTmpl := &v2alpha1.OperationTemplate{
-		ObjectMeta: metav1.ObjectMeta{Name: "restart", Namespace: systemDefinitionNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: "restart", Namespace: oam.SystemDefinitionNamespace},
 		Spec:       v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent}},
 	}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(systemTmpl).Build()
@@ -55,7 +57,7 @@ func TestResolveTemplateNamespaceFallback(t *testing.T) {
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "restart"}}
 	tmpl, err := r.resolveTemplate(context.Background(), op)
 	require.NoError(t, err)
-	assert.Equal(t, systemDefinitionNamespace, tmpl.Namespace)
+	assert.Equal(t, oam.SystemDefinitionNamespace, tmpl.Namespace)
 }
 
 func TestResolveTemplatePrefersOwnNamespace(t *testing.T) {
@@ -65,7 +67,7 @@ func TestResolveTemplatePrefersOwnNamespace(t *testing.T) {
 		Spec:       v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent}},
 	}
 	systemTmpl := &v2alpha1.OperationTemplate{
-		ObjectMeta: metav1.ObjectMeta{Name: "restart", Namespace: systemDefinitionNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: "restart", Namespace: oam.SystemDefinitionNamespace},
 		Spec:       v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent}},
 	}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(ownTmpl, systemTmpl).Build()
@@ -419,69 +421,20 @@ func TestStepRestartAttemptHistoryRoundTrip(t *testing.T) {
 	assert.EqualValues(t, 2, finalStep3.Attempts[1].AttemptNumber)
 }
 
-// TestResolveOperationParams covers CUE schema unification against
-// Operation.spec.parameters, including defaulting and required-field checks.
-func TestResolveOperationParams(t *testing.T) {
-	t.Run("no declared schema: caller's raw values pass through unvalidated", func(t *testing.T) {
-		params, err := resolveOperationParams(nil, &runtime.RawExtension{Raw: []byte(`{"shouldFail":"true"}`)})
-		require.NoError(t, err)
-		assert.Equal(t, map[string]interface{}{"shouldFail": "true"}, params)
-	})
-
-	t.Run("no declared schema, no caller value: nil params, not an error", func(t *testing.T) {
-		params, err := resolveOperationParams(nil, nil)
-		require.NoError(t, err)
-		assert.Nil(t, params)
-	})
-
-	tmplParams := &v2alpha1.OperationTemplateParameters{
-		CUE: `parameter: {
-	shouldFail: *"false" | string
-}`,
-	}
-
-	t.Run("declared default applies when the caller omits the parameter", func(t *testing.T) {
-		params, err := resolveOperationParams(tmplParams, nil)
-		require.NoError(t, err)
-		assert.Equal(t, map[string]interface{}{"shouldFail": "false"}, params)
-	})
-
-	t.Run("declared default applies when the caller sends an empty object", func(t *testing.T) {
-		params, err := resolveOperationParams(tmplParams, &runtime.RawExtension{Raw: []byte(`{}`)})
-		require.NoError(t, err)
-		assert.Equal(t, map[string]interface{}{"shouldFail": "false"}, params)
-	})
-
-	t.Run("caller-supplied value overrides the declared default", func(t *testing.T) {
-		params, err := resolveOperationParams(tmplParams, &runtime.RawExtension{Raw: []byte(`{"shouldFail":"true"}`)})
-		require.NoError(t, err)
-		assert.Equal(t, map[string]interface{}{"shouldFail": "true"}, params)
-	})
-
-	requiredParams := &v2alpha1.OperationTemplateParameters{
-		CUE: `parameter: {
-	reason: string
-}`,
-	}
-
-	t.Run("a required parameter (no default) left unset is an error, not a silently-missing field", func(t *testing.T) {
-		_, err := resolveOperationParams(requiredParams, nil)
-		assert.Error(t, err)
-	})
-
-	t.Run("a required parameter satisfied by the caller is passed through", func(t *testing.T) {
-		params, err := resolveOperationParams(requiredParams, &runtime.RawExtension{Raw: []byte(`{"reason":"e2e-test-restart"}`)})
-		require.NoError(t, err)
-		assert.Equal(t, map[string]interface{}{"reason": "e2e-test-restart"}, params)
-	})
-
-	t.Run("malformed spec.parameters JSON is an error", func(t *testing.T) {
-		_, err := resolveOperationParams(tmplParams, &runtime.RawExtension{Raw: []byte(`not-json`)})
-		assert.Error(t, err)
-	})
-}
-
 func templateSnapshot(steps []wfv1alpha1.WorkflowStep) *v2alpha1.OperationTemplateSnapshot {
 	return &v2alpha1.OperationTemplateSnapshot{Spec: v2alpha1.OperationTemplateSpec{
 		Workflow: v2alpha1.OperationWorkflow{WorkflowSpec: wfv1alpha1.WorkflowSpec{Steps: steps}}}}
+}
+
+func TestAnOperationNobodyAdmittedDoesNotRun(t *testing.T) {
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns", Name: "run"}, Spec: v2alpha1.OperationSpec{Template: "report"}}
+	tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "myns", Name: "report"},
+		Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeNone}}}
+	cli := fake.NewClientBuilder().WithScheme(newTestScheme(t)).WithObjects(op, tmpl).WithStatusSubresource(op).Build()
+	r := &Reconciler{Client: cli, APIReader: cli}
+	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(op)})
+	require.NoError(t, err)
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(op), op))
+	assert.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase)
+	assert.Contains(t, op.Status.Message, "names no invoker")
 }

@@ -39,6 +39,10 @@ const (
 	OperationAttachScopeNone OperationAttachScope = "None"
 )
 
+// LabelOperationScope carries an OperationTemplate's attach.scope, so that templates can be listed by it. The webhook
+// writes it.
+const LabelOperationScope = "operation.oam.dev/scope"
+
 // OperationAttach describes what an OperationTemplate can be invoked against.
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Component' || !has(self.allowedComponentTypes)",message="allowedComponentTypes applies to scope Component only"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Application' || (!has(self.selector) && !has(self.annotations) && !has(self.requiredComponentTypes))",message="selector, annotations and requiredComponentTypes apply to scope Application only"

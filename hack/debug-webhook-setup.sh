@@ -319,6 +319,18 @@ webhooks:
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail
+- name: operationtemplates.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v2alpha1-operationtemplates
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v2alpha1"]
+    resources: ["operationtemplates"]
+    operations: ["CREATE", "UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
 - name: configtemplate.config.oam.dev
   clientConfig:
     url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-config-oam-dev-v1alpha1-configtemplates
@@ -403,8 +415,7 @@ EOF
 }
 
 # Function to create mutating webhook configuration
-# Mirrors charts/vela-core/templates/admission-webhooks/mutatingWebhookConfiguration.yaml,
-# which only covers applications and componentdefinitions.
+# Mirrors charts/vela-core/templates/admission-webhooks/mutatingWebhookConfiguration.yaml.
 create_mutating_webhook_config() {
     echo -e "${YELLOW}Creating mutating webhook configuration...${NC}"
 
@@ -444,6 +455,30 @@ webhooks:
     operations: ["CREATE", "UPDATE"]
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: NoneOnDryRun
+  failurePolicy: Fail
+- name: mutating.core.oam.dev.v2alpha1.operations
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/mutating-core-oam-dev-v2alpha1-operations
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v2alpha1"]
+    resources: ["operations"]
+    operations: ["CREATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: mutating.core.oam.dev.v2alpha1.operationtemplates
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/mutating-core-oam-dev-v2alpha1-operationtemplates
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v2alpha1"]
+    resources: ["operationtemplates"]
+    operations: ["CREATE", "UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
   failurePolicy: Fail
 EOF
 

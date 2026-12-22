@@ -43,6 +43,7 @@ func Register(mgr manager.Manager, args controller.Args) {
 	sourcedefinition.RegisterValidatingHandler(mgr)
 	applicationrevision.RegisterValidatingHandler(mgr)
 	operation.RegisterValidatingHandler(mgr)
+	operation.RegisterMutatingHandler(mgr)
 	server := mgr.GetWebhookServer()
 	server.Register("/convert", conversion.NewWebhookHandler(mgr.GetScheme(), conversion.NewRegistry()))
 }

@@ -35,7 +35,9 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/config"
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfContext "github.com/kubevela/workflow/pkg/context"
@@ -545,12 +547,12 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 	})
 
 	// TODO: move to envtest -- e2e should stay a slim smoke test.
-	It("runs a None-scope Operation with no source at all", func() {
+	It("runs a None-scope Operation with no target at all", func() {
 		By("applying the ok-step WorkflowStepDefinition and the none-scope OperationTemplate (vela-system)")
 		applyOkStepWorkflowStepDefinition(ctx)
 		applyNoneScopeOperationTemplate(ctx)
 
-		By("creating a None-scope Operation, no spec.source")
+		By("creating a None-scope Operation, no spec.target")
 		op := &v2alpha1.Operation{
 			ObjectMeta: metav1.ObjectMeta{GenerateName: "none-scope-", Namespace: namespaceName},
 			Spec:       v2alpha1.OperationSpec{Template: "none-scope"},
@@ -559,5 +561,77 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 
 		By("waiting for it to succeed")
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
+	})
+
+	It("refuses at apply what its invoker may not run, and what does not fit the template", func() {
+		applyRestartWebserviceWorkflowStepDefinition(ctx)
+		applyOperationTemplate(ctx)
+		applyApplicationScopeOperationTemplate(ctx)
+		var app v1beta1.Application
+		Expect(common.ReadYamlToObject(testDataPath("operation/app.yaml"), &app)).Should(BeNil())
+		app.Namespace = namespaceName
+		Expect(k8sClient.Create(ctx, &app)).Should(BeNil())
+
+		By("two people who may create Operations here, only one of whom may invoke this template on this Application")
+		grant := func(user string, rules ...rbacv1.PolicyRule) {
+			rules = append(rules, rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations"}, Verbs: []string{"create"}})
+			Expect(k8sClient.Create(ctx, &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: user}, Rules: rules})).Should(Succeed())
+			Expect(k8sClient.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: user},
+				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: user},
+				Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: user}}})).Should(Succeed())
+		}
+		grant("e2e-ann",
+			rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"}, ResourceNames: []string{"vela-system.restart-webservice"}, Verbs: []string{"invoke"}},
+			rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications"}, ResourceNames: []string{"operation-app"}, Verbs: []string{"operate"}})
+		grant("e2e-bob")
+		as := func(user string) client.Client {
+			cfg := config.GetConfigOrDie()
+			cfg.Impersonate = rest.ImpersonationConfig{UserName: user, Groups: []string{"system:authenticated", "e2e-oncall"}}
+			c, err := client.New(cfg, client.Options{Scheme: common.Scheme})
+			Expect(err).Should(BeNil())
+			return c
+		}
+		ann, bob := as("e2e-ann"), as("e2e-bob")
+		operation := func(change func(*v2alpha1.OperationSpec)) *v2alpha1.Operation {
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "admission", Namespace: namespaceName}, Spec: v2alpha1.OperationSpec{
+				Template:   "restart-webservice",
+				Target:     &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "operation-app", Name: "webservice"},
+				Parameters: operationParams(map[string]string{"reason": "e2e"})}}
+			if change != nil {
+				change(&op.Spec)
+			}
+			return op
+		}
+
+		By("one who may is admitted, and recorded as the invoker")
+		op := operation(nil)
+		Eventually(func() error { return ann.Create(ctx, op, client.DryRunAll) }, 30*time.Second).Should(Succeed())
+		Expect(op.Spec.Invoker).Should(Equal(&v2alpha1.OperationInvoker{User: "e2e-ann", Groups: []string{"system:authenticated", "e2e-oncall"}}))
+
+		By("one who may not is refused, for the template and for the Application")
+		err := bob.Create(ctx, operation(nil), client.DryRunAll)
+		Expect(err).Should(MatchError(ContainSubstring("e2e-bob may not invoke OperationTemplate vela-system/restart-webservice")))
+		Expect(err).Should(MatchError(ContainSubstring("e2e-bob may not operate on Application operation-app")))
+
+		By("an Operation that does not fit is refused")
+		for refusal, change := range map[string]func(*v2alpha1.OperationSpec){
+			"reasn: field not allowed":                 func(s *v2alpha1.OperationSpec) { s.Parameters = operationParams(map[string]string{"reasn": "e2e"}) },
+			"spec.parameters: Invalid value: reason: ": func(s *v2alpha1.OperationSpec) { s.Parameters = nil },
+			"component \"nope\" not found":             func(s *v2alpha1.OperationSpec) { s.Target.Name = "nope" },
+			"spec.target is required":                  func(s *v2alpha1.OperationSpec) { s.Target = nil },
+			"KubeVela writes it from the request":      func(s *v2alpha1.OperationSpec) { s.Invoker = &v2alpha1.OperationInvoker{User: "e2e-bob"} },
+		} {
+			Expect(ann.Create(ctx, operation(change), client.DryRunAll)).Should(MatchError(ContainSubstring(refusal)))
+		}
+
+		By("a template is refused for a schema that does not compile, and labelled with its scope")
+		tmpl := &v2alpha1.OperationTemplate{}
+		Expect(common.ReadYamlToObject(testDataPath("operation/vela-system/operationtemplate.yaml"), tmpl)).Should(BeNil())
+		tmpl.Namespace, tmpl.Name = namespaceName, "bad"
+		tmpl.Spec.Parameters.CUE = "parameter: {reason: strin}"
+		Expect(k8sClient.Create(ctx, tmpl)).Should(MatchError(ContainSubstring("parameters.cue does not compile")))
+		var scoped v2alpha1.OperationTemplateList
+		Expect(k8sClient.List(ctx, &scoped, client.InNamespace("vela-system"), client.MatchingLabels{v2alpha1.LabelOperationScope: "Application"})).Should(Succeed())
+		Expect(scoped.Items).Should(ContainElement(HaveField("Name", "app-scope")))
 	})
 })

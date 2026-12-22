@@ -14,18 +14,13 @@
  limitations under the License.
 */
 
-// Package operation reconciles core.oam.dev/v2alpha1 Operation, part of the
-// Operations KEP implementation (KEP 2.15).
-//
-// TODO(KEP 2.15): this controller performs no admission checks yet. Any
-// RBAC principal able to create an Operation can invoke any
-// OperationTemplate against any target in its namespace -- the
-// two SubjectAccessReviews the KEP requires are not implemented. Do not
-// run outside a disposable namespace against non-destructive templates.
+// Package operation runs Operations (KEP-2.15). Who may run one, against what and with which parameters is settled at
+// admission, in pkg/webhook/core.oam.dev/v2alpha1/operation.
 package operation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -95,6 +90,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 	// The template comes first: its scope decides whether a target is required at all.
 	if op.Status.Template == nil {
+		if op.Spec.Invoker == nil {
+			return r.fail(logCtx, op, errors.New("the Operation names no invoker, so it was created while KubeVela's webhook was not asked, and nobody checked it"))
+		}
 		tmpl, err := r.resolveTemplate(logCtx, op)
 		if err != nil {
 			return r.fail(logCtx, op, err)

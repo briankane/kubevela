@@ -19,6 +19,7 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
@@ -34,7 +35,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -58,7 +61,7 @@ func template(ns, name, impact string) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "core.oam.dev/v2alpha1", "kind": "OperationTemplate",
 		"metadata": map[string]interface{}{"namespace": ns, "name": name},
-		"spec": map[string]interface{}{"workflow": map[string]interface{}{"steps": []interface{}{
+		"spec": map[string]interface{}{"attach": map[string]interface{}{"scope": "Component"}, "workflow": map[string]interface{}{"steps": []interface{}{
 			map[string]interface{}{"name": "a", "type": "noop", "meta": map[string]interface{}{"impact": "Safe"}},
 			map[string]interface{}{"name": "b", "type": "noop", "subSteps": []interface{}{
 				map[string]interface{}{"name": "c", "type": "noop", "meta": map[string]interface{}{"impact": impact}}}},
@@ -67,7 +70,10 @@ func template(ns, name, impact string) *unstructured.Unstructured {
 	return u
 }
 
+// request is alice creating an Operation with op as its spec, as the mutating webhook leaves it.
 func request(op map[string]interface{}) admission.Request {
+	op = maps.Clone(op)
+	op["invoker"] = map[string]interface{}{"user": "alice", "groups": []interface{}{"payments-oncall"}}
 	raw, _ := json.Marshal(map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
 		"metadata": map[string]interface{}{"namespace": "payments-prod", "name": "run"}, "spec": op})
 	return admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{
@@ -83,12 +89,14 @@ func TestOperationIsCheckedAsItsInvoker(t *testing.T) {
 	s := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(s))
 	require.NoError(t, v1alpha1.AddToScheme(s))
+	require.NoError(t, v1beta1.AddToScheme(s))
 	require.NoError(t, v2alpha1.AddToScheme(s))
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(
 		template("vela-system", "s3-backup", "Safe"),
 		template("vela-system", "restore", "Irreversible"),
 		template("vela-system", "wipe", "Irreversible"),
 		template("payments-prod", "restore", "Disruptive"),
+		payments(),
 	).Build()
 	backup := map[string]interface{}{"template": "s3-backup", "target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "db"}, "clusters": []interface{}{"prod-eu"}}
 	all := map[string]bool{
@@ -103,6 +111,8 @@ func TestOperationIsCheckedAsItsInvoker(t *testing.T) {
 		mode    access.Mode
 		refused []string
 		asked   []string
+		// noTenants turns the EnableTenants gate off.
+		noTenants bool
 	}{
 		{name: "the three checks, as the person, in the Operation's namespace", spec: backup, allow: all, mode: access.ModeEnforce,
 			asked: []string{"alice: invoke operationtemplates/vela-system.s3-backup in payments-prod",
@@ -118,10 +128,17 @@ func TestOperationIsCheckedAsItsInvoker(t *testing.T) {
 			asked: []string{"alice: invoke operationtemplates/vela-system.wipe in payments-prod", "alice: operate-irreversible applications/payments in payments-prod"}},
 		{name: "a missing template is refused", spec: map[string]interface{}{"template": "nope"}, mode: access.ModeEnforce, refused: []string{"no OperationTemplate nope in payments-prod or vela-system"}},
 		{name: "audit warns and admits", spec: backup, allow: map[string]bool{}, mode: access.ModeAudit},
-		{name: "off asks nothing", spec: backup, mode: access.ModeOff, asked: []string{}},
+		{name: "off refuses as enforce does", spec: backup, allow: map[string]bool{}, mode: access.ModeOff,
+			refused: []string{"may not invoke OperationTemplate vela-system/s3-backup"}},
+		{name: "a hub without Tenants asks the same", spec: backup, allow: all, mode: access.ModeOff, noTenants: true,
+			asked: []string{"alice: invoke operationtemplates/vela-system.s3-backup in payments-prod",
+				"alice: operate applications/payments in payments-prod", "alice: operate virtualclusters/prod-eu in payments-prod"}},
+		{name: "a hub without Tenants refuses", spec: backup, allow: map[string]bool{}, mode: access.ModeOff, noTenants: true,
+			refused: []string{"may not invoke OperationTemplate vela-system/s3-backup"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			access.AccessMode = tc.mode
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, !tc.noTenants)
 			g := &grants{allow: tc.allow}
 			resp := (&Validator{Client: c, Decider: g}).Handle(context.Background(), request(tc.spec))
 			if len(tc.refused) > 0 {
@@ -165,4 +182,134 @@ func TestAnInvokerHasTheHubsDefaultUnlessATenantLimitsIt(t *testing.T) {
 	pay.Spec.Ceiling = []string{"vela:definitions:standard"}
 	require.NoError(t, c.Update(context.Background(), pay))
 	require.Equal(t, []string{"payments-oncall"}, groups())
+}
+
+// payments is the Application the Operations here run against.
+func payments() *v1beta1.Application {
+	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: "payments", Labels: map[string]string{"tier": "gold"}},
+		Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{Name: "db", Type: "postgres"}, {Name: "web", Type: "webservice"}}}}
+}
+
+// everything allows whatever is asked.
+type everything struct{}
+
+func (everything) Decide(context.Context, access.Request) (access.Decision, error) {
+	return access.Decision{Allowed: true}, nil
+}
+
+func TestAnOperationMustFitItsTemplate(t *testing.T) {
+	s := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
+	tmpl := func(name string, attach v2alpha1.OperationAttach, cue string) *v2alpha1.OperationTemplate {
+		out := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}, Spec: v2alpha1.OperationTemplateSpec{Attach: attach}}
+		if cue != "" {
+			out.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: cue}
+		}
+		return out
+	}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(payments(),
+		tmpl("backup", v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent, AllowedComponentTypes: []string{"postgres"}}, "parameter: {days: *30 | int}"),
+		tmpl("failover", v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeApplication,
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "gold"}}, RequiredComponentTypes: []string{"postgres"}}, ""),
+		tmpl("silver", v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeApplication,
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "silver"}}}, ""),
+		tmpl("report", v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeNone}, ""),
+	).Build()
+	db := map[string]interface{}{"kind": "Component", "application": "payments", "name": "db"}
+	app := map[string]interface{}{"kind": "Application", "name": "payments"}
+	for name, tc := range map[string]struct {
+		spec    map[string]interface{}
+		refused string
+	}{
+		"a component of an allowed type":       {spec: map[string]interface{}{"template": "backup", "target": db}},
+		"parameters that fit":                  {spec: map[string]interface{}{"template": "backup", "target": db, "parameters": map[string]interface{}{"days": 7}}},
+		"an Application that matches":          {spec: map[string]interface{}{"template": "failover", "target": app}},
+		"no target under scope None":           {spec: map[string]interface{}{"template": "report"}},
+		"a component of another type":          {spec: map[string]interface{}{"template": "backup", "target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "web"}}, refused: `spec.target: Forbidden: operation template does not allow component type "webservice"`},
+		"a component that is not there":        {spec: map[string]interface{}{"template": "backup", "target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "cache"}}, refused: `component "cache" not found in application "payments"`},
+		"an Application that is not there":     {spec: map[string]interface{}{"template": "failover", "target": map[string]interface{}{"kind": "Application", "name": "billing"}}, refused: "no Application billing in payments-prod"},
+		"an Application that does not match":   {spec: map[string]interface{}{"template": "silver", "target": app}, refused: "does not match operation template's selector"},
+		"a target of another kind":             {spec: map[string]interface{}{"template": "backup", "target": app}, refused: "cannot be invoked against a target of kind"},
+		"a target left out":                    {spec: map[string]interface{}{"template": "backup"}, refused: "spec.target is required"},
+		"a target under scope None":            {spec: map[string]interface{}{"template": "report", "target": app}, refused: "must be omitted"},
+		"a parameter of the wrong type":        {spec: map[string]interface{}{"template": "backup", "target": db, "parameters": map[string]interface{}{"days": "seven"}}, refused: "spec.parameters: Invalid value: days: "},
+		"a parameter nobody declared":          {spec: map[string]interface{}{"template": "backup", "target": db, "parameters": map[string]interface{}{"dayz": 7}}, refused: "spec.parameters: Invalid value: dayz: field not allowed"},
+		"parameters for a template with none":  {spec: map[string]interface{}{"template": "report", "parameters": map[string]interface{}{"days": 7}}, refused: "the template takes no parameters"},
+		"every fault is reported in one reply": {spec: map[string]interface{}{"template": "backup", "parameters": map[string]interface{}{"dayz": 7}}, refused: "spec.target is required"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := (&Validator{Client: c, Decider: everything{}}).Handle(context.Background(), request(tc.spec))
+			if tc.refused == "" {
+				require.True(t, resp.Allowed, resp.Result)
+				return
+			}
+			require.False(t, resp.Allowed)
+			require.Contains(t, resp.Result.Message, tc.refused)
+		})
+	}
+
+	t.Run("someone who may not run it is told only that", func(t *testing.T) {
+		resp := (&Validator{Client: c, Decider: &grants{}}).Handle(context.Background(), request(map[string]interface{}{"template": "failover", "target": map[string]interface{}{"kind": "Application", "name": "billing"}}))
+		require.False(t, resp.Allowed)
+		require.NotContains(t, resp.Result.Message, "no Application billing")
+	})
+	t.Run("audit lets a refused person through, but not a bad Operation", func(t *testing.T) {
+		featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, false)
+		prev := access.AccessMode
+		t.Cleanup(func() { access.AccessMode = prev })
+		access.AccessMode = access.ModeAudit
+		resp := (&Validator{Client: c, Decider: &grants{}}).Handle(context.Background(), request(map[string]interface{}{"template": "backup"}))
+		require.False(t, resp.Allowed)
+		require.Contains(t, resp.Result.Message, "spec.target is required")
+	})
+}
+
+func TestTheInvokerIsWhoeverAsked(t *testing.T) {
+	raw := func(spec map[string]interface{}) admission.Request {
+		req := request(spec)
+		o := map[string]interface{}{}
+		require.NoError(t, json.Unmarshal(req.Object.Raw, &o))
+		if inv, given := spec["invoker"]; given {
+			o["spec"].(map[string]interface{})["invoker"] = inv
+		} else {
+			delete(o["spec"].(map[string]interface{}), "invoker")
+		}
+		req.Object.Raw, _ = json.Marshal(o)
+		return req
+	}
+	stamped := map[string]interface{}{"user": "alice", "groups": []interface{}{"payments-oncall"}}
+
+	resp := InvokerStamper{}.Handle(context.Background(), raw(map[string]interface{}{"template": "report"}))
+	require.True(t, resp.Allowed)
+	require.Len(t, resp.Patches, 1)
+	require.Equal(t, "/spec/invoker", resp.Patches[0].Path)
+	require.Equal(t, stamped, resp.Patches[0].Value)
+
+	resp = InvokerStamper{}.Handle(context.Background(), raw(map[string]interface{}{"template": "report", "invoker": stamped}))
+	require.True(t, resp.Allowed, "called again on what it stamped")
+	require.Empty(t, resp.Patches)
+
+	for _, forged := range []map[string]interface{}{{"user": "bob"}, {"user": "alice", "groups": []interface{}{"system:masters"}}, {"user": "alice"}, {}} {
+		resp = InvokerStamper{}.Handle(context.Background(), raw(map[string]interface{}{"template": "report", "invoker": forged}))
+		require.False(t, resp.Allowed, forged)
+		require.Contains(t, resp.Result.Message, "spec.invoker")
+	}
+
+	v := &Validator{Client: fake.NewClientBuilder().Build(), Decider: everything{}}
+	resp = v.Handle(context.Background(), raw(map[string]interface{}{"template": "report"}))
+	require.False(t, resp.Allowed, "an Operation the mutating webhook never saw")
+	require.Contains(t, resp.Result.Message, "spec.invoker")
+}
+
+func TestAnAdmittedOperationKeepsItsSpec(t *testing.T) {
+	v := &Validator{Client: fake.NewClientBuilder().Build(), Decider: &grants{}}
+	req := request(map[string]interface{}{"template": "report"})
+	req.Operation, req.OldObject = admissionv1.Update, req.Object
+	req.UserInfo = authnv1.UserInfo{Username: "the-controller"}
+	require.True(t, v.Handle(context.Background(), req).Allowed)
+	req.Object = request(map[string]interface{}{"template": "wipe"}).Object
+	resp := v.Handle(context.Background(), req)
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "spec is immutable")
 }
