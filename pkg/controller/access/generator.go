@@ -46,6 +46,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/calls"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
@@ -103,8 +104,8 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 		}
 		for _, o := range items {
 			in.Definitions = append(in.Definitions, roles.Definition{Kind: l.kind, Namespace: o.GetNamespace(), Name: o.GetName(),
-				Deprecated: oam.LifecycleOf(o.GetLabels(), o.GetAnnotations()).Deprecated,
-				Module:     o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory]})
+				Deprecated: oam.LifecycleOf(o.GetLabels(), o.GetAnnotations()).Deprecated, Type: writtenAs(o.GetLabels()),
+				Module: o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory]})
 		}
 	}
 	in.Clusters = append(in.Clusters, roles.Cluster{Name: multicluster.ClusterLocalName})
@@ -153,6 +154,15 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 		in.OperationTemplates = ops
 	}
 	return in, nil
+}
+
+// writtenAs is a crate's definition as Applications write it, or "".
+func writtenAs(labels map[string]string) string {
+	crate, line, name := labels[naming.LabelCrateKey], labels[naming.LabelAPIVersionKey], labels[naming.LabelNameKey]
+	if crate == "" || line == "" || name == "" {
+		return ""
+	}
+	return crate + "/" + line + "/" + name
 }
 
 // OperationTemplateGVK is KEP-2.15's template, read unstructured until its types are on master.

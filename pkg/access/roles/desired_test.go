@@ -302,12 +302,15 @@ func TestLevelsAcrossPackages(t *testing.T) {
 
 func TestWhatIsDeprecatedSaysSo(t *testing.T) {
 	in := paymentsInputs(FreshInstall())
-	in.Definitions[0].Deprecated = true
+	in.Definitions[0].Deprecated, in.Definitions[0].Type = true, "aws/v1/rds"
 	in.Packages = []Package{{Path: "vela/op", Catalog: true, Deprecated: "Use vela/kube", Functions: []Function{{Name: "#Read", Effect: "read"}}}}
 	out := index(Desired(in))
 	d := in.Definitions[0]
 	if got := out[DefinitionRole(d.Kind, d.Namespace, d.Name)].Annotations[AnnotationDeprecated]; got != "true" {
 		t.Errorf("definition: %q", got)
+	}
+	if got := out[DefinitionRole(d.Kind, d.Namespace, d.Name)].Annotations[AnnotationType]; got != "aws/v1/rds" {
+		t.Errorf("a crate's definition is known by what Applications write: %q", got)
 	}
 	d = in.Definitions[1]
 	if _, ok := out[DefinitionRole(d.Kind, d.Namespace, d.Name)].Annotations[AnnotationDeprecated]; ok {

@@ -44,6 +44,8 @@ const (
 	AnnotationName  = "access.oam.dev/name"
 	// AnnotationDeprecated marks the role of a deprecated definition or package: "true", or what to use instead.
 	AnnotationDeprecated = "access.oam.dev/deprecated"
+	// AnnotationType is what Applications write for it, where that is not the definition's own name.
+	AnnotationType = "access.oam.dev/type"
 )
 
 // The fixed role names.
@@ -108,6 +110,8 @@ type Definition struct {
 	Category string
 	// Deprecated is set for one its author marked so, or that nothing ships any more.
 	Deprecated bool
+	// Type is what Applications write for a crate's definition, <crate>/<line>/<name>.
+	Type string
 }
 
 // Cluster is a joined cluster and its labels.
@@ -261,6 +265,9 @@ func (b *builder) definitions() {
 		r.Annotations = map[string]string{AnnotationName: d.Namespace + "/" + d.Name}
 		if d.Deprecated {
 			r.Annotations[AnnotationDeprecated] = "true"
+		}
+		if d.Type != "" {
+			r.Annotations[AnnotationType] = d.Type
 		}
 	}
 	var kinds []string
