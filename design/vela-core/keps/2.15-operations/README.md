@@ -275,6 +275,9 @@ metadata:
   name: s3-backup
   namespace: payments-prod
 spec:
+  # shown by `vela op list` and VelaUX
+  description: Back up bucket contents to the archive
+
   # ── what this operation may attach to ──
   attach:
     scope: Component
@@ -316,8 +319,24 @@ spec:
         type: clean-jobs
         properties:
           labelSelector:
-            operation.oam.dev/name: context.operationName
+            operation.oam.dev/name: '$(context.operationName)'
+
+  # ── how it runs. Both values are the defaults. ──
+  onClusterFailure: continue    # or failFast
+  concurrency: Wait             # or Allow
 ```
+
+The fields beyond `attach`, `parameters`, `sources` and `workflow`:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `description` | none | What the operation does, for [discovery](#cli). |
+| `onClusterFailure` | `continue` | What a failure in one cluster does to the others: `continue` or `failFast`. See [Cluster Targeting](#cluster-targeting). |
+| `concurrency` | `Wait` | Whether an `Operation` waits for another on the same target and cluster: `Wait` or `Allow`. See [Concurrency](#concurrency). |
+| `approval` | none | `{count, groups}`: raises the number of approvers a risky step needs, and says which groups they come from. See [Approval before a risky step](#approval-before-a-risky-step). |
+| `runAs` | the platform's account | The identity the steps run under. See [Choosing the identity](#choosing-the-identity-per-template). |
+| `requireDirectGrant` | `false` | Refuses to be dispatched on a parent's grant alone. See [Requiring a direct grant](#requiring-a-direct-grant-instead). |
+| `suspendTargetReconciliation` | `false` | Pauses drift correction on the target while the operation runs. See [Drift Correction](#drift-correction-during-an-operation). |
 
 The step definitions read the target Component's live state directly, the same way that component's own `healthPolicy` would. That is not a figure of speech: it is the same context map, built by the same call.
 
@@ -358,7 +377,7 @@ template: {
 }
 ```
 
-Everything here works against the feature set that exists today. The `OperationTemplate` is plain YAML with no expression language; step properties are literal; `if:` is the engine's own CUE, evaluated at step time with `context` in scope; and step templates read `context` exactly as component and trait templates already do. Nothing in this baseline depends on [KEP-2.16](../2.16-source-definition/README.md) or on any change to it.
+Almost everything here works against the feature set that exists today. The one expression is the `$( )` in the `cleanup` step, which is [Option 3](#option-3-in-detail-expression-based-inputs); every other step property is a literal. `if:` is the engine's own CUE, evaluated at step time with `context` in scope; and step templates read `context` exactly as component and trait templates already do. Apart from that one expression, nothing in this example depends on [KEP-2.16](../2.16-source-definition/README.md) or on any change to it.
 
 > **This example uses [Option 1](#option-1-static-template-context-read-by-the-step-definition).** Under [Option 3](#option-3-in-detail-expression-based-inputs) the `backup` step would name a generic step and receive `SRC_BUCKET` as a property, so there would be no `s3-backup-job.cue` at all. The `attach` and `parameters` blocks, and everything from [`Operation`](#operation) onward, are identical under both.
 
@@ -377,7 +396,7 @@ parameters:
     }
 ```
 
-The controller resolves it when the `Operation` is admitted. The supplied values are unified with the block, defaults are filled in, and anything that does not fit is refused with CUE's own error text, before the operation runs. The result is written once to `status.resolved.parameters` and never re-read from the spec. Steps read it as `context.operationParams`, and template properties as `$(context.operationParams.x)`, where `x` is a field of the `parameter` block.
+The controller resolves it when the `Operation` is admitted. The supplied values are unified with the block, defaults are filled in, and anything that does not fit is refused with CUE's own error text, before the operation runs. A key the block does not declare is refused too, by name, so a typo never passes as a default. The result is written once to `status.resolved.parameters` and never re-read from the spec. Steps read it as `context.operationParams`, and template properties as `$(context.operationParams.x)`, where `x` is a field of the `parameter` block.
 
 **OpenAPI is derived, as it is for every definition.** On reconcile, the definition controllers call `StoreOpenAPISchema` (`pkg/controller/utils/capability.go`), which compiles the CUE `parameter{}` block and writes an OpenAPI v3 schema into a companion ConfigMap. Templates take the same path, so `vela op list` shows parameters, and VelaUX draws the parameter form, from a derived schema, exactly as they do for a `ComponentDefinition`. The derived schema is a lossy view of the CUE, as it already is for every definition: constraints CUE can state and OpenAPI cannot are checked at admission and simply absent from the form.
 
@@ -413,8 +432,12 @@ attach:
       dr.oam.dev/enabled: "true"
     matchExpressions:
       - {key: env, operator: In, values: [prod, staging]}
-    requiredComponentTypes: [postgres]     # all listed types must be present
+  annotations:
+    dr.oam.dev/runbook: "reviewed"         # exact key and value
+  requiredComponentTypes: [postgres]       # all listed types must be present
 ```
+
+`selector` is a standard `metav1.LabelSelector` and holds nothing else. `annotations` and `requiredComponentTypes` sit beside it, and an Application must satisfy all three.
 
 **Either scope may also constrain clusters.** `allowedComponentTypes` and `selector` say what the template understands on the target axis; `clusterSelector` says the same on the cluster axis, and it is optional in both scopes:
 
@@ -429,17 +452,17 @@ attach:
 
 It is evaluated by listing clusters and matching their labels, which works today: a `VirtualCluster` carries `Labels`, and `FindVirtualClustersByLabels` (`pkg/multicluster/virtual_cluster.go`) is the existing lookup. Nothing about it requires cluster metadata in the CUE context, which is a separate question owned by [KEP-2.20 Design 04](../2.20-module-versioning/design/04-cluster-context.md) and still open. `clusterSelector` is meaningful under `None` too, in the narrower sense of restricting which clusters the operator may pass in `spec.clusters`; see [below](#scope-none-the-unattached-case).
 
-**A cluster excluded by `clusterSelector` is refused, not skipped.** That is a deliberate difference from the [operator's own selector](#running-across-clusters), where a cluster matching `--clusters region=eu` but not running the component is skipped and reported. The operator's net was wide and being in an EU cluster without the component is not an error. `clusterSelector` is the author saying the procedure does not work there, so naming such a cluster explicitly fails at admission rather than quietly dropping it. Skip when the operator's net was wide; fail when the author's constraint was crossed.
+**A cluster excluded by `clusterSelector` is refused, not skipped.** That is a deliberate difference from the [operator's own selector](#running-across-clusters), where a cluster matching `--clusters region=eu` but not running the component is skipped and reported. The operator's net was wide and being in an EU cluster without the component is not an error. `clusterSelector` is the author saying the procedure does not work there, so naming such a cluster explicitly fails at admission rather than quietly dropping it. Skip when the operator's net was wide; fail when the author's constraint was crossed. A `clusterSelector` that excludes every cluster the target is on is refused the same way, naming the selector, since there would be nothing to run.
 
 `scope` defaults to `Component`. An Application-scoped operation exists to coordinate: its workflow dispatches [child operations](#composition-and-fan-out) against the components underneath, and it is the level at which "fail this application over" is a single reviewable thing rather than a script.
 
-**Coordinating does not mean running centrally.** The `Application` object lives on the hub, but an Application-scoped operation still [fans out to a workflow per cluster](#cluster-targeting) like any other, and those workflows run in the target clusters rather than on the hub. The [failover example](#worked-example-dr-failover-with-a-human-gate) leans on this: `spec.clusters` names only the surviving region, so the coordinating workflow runs *there*, which is the point when the region being abandoned might have taken the hub with it. Scope decides what a workflow does once it is running, dispatch children or act directly; it does not decide where it runs.
+**Every workflow runs on the hub, whatever its scope.** An Application-scoped operation [fans out to a workflow per cluster](#cluster-targeting) like any other, and each of those workflows acts on its cluster through cluster-gateway. The [failover example](#worked-example-dr-failover-with-a-human-gate) names only the surviving region in `spec.clusters`, so there is one workflow, for that region, and its steps reach the other region by naming it. Scope decides what a workflow does once it is running, dispatch children or act directly; it does not decide where it runs. Running workflows on the spoke is a non-goal of this KEP, so an operation needs the hub to be up: a platform that expects to lose its hub with a region needs its hub somewhere else.
 
 **One kind with a scope field, not three kinds.** All three share parameters, workflow, sources, permissions, `runAs`, retention and status; what differs is `attach`, part of the context, and which steps make sense. That is a mode rather than a different artifact, so splitting them would duplicate a schema to express one field. It also keeps RBAC, discovery and the webhook path singular, and means a future fourth scope is a value rather than another CRD. `None` in particular earns its keep only because it is a value here rather than a second controller with its own schema, RBAC and CLI verb; see [Execution Model](#execution-model) for what that convergence is worth.
 
-**One kind does make discovery harder**: `spec.attach.scope` is a spec field, and the API server cannot select on it, so finding the templates for an Application would mean fetching every template and reading its spec. `OperationTemplate` avoids that by **mirroring `scope` into a label**, for the same reason [step scope](#workflowstepdefinition-scope) belongs in labels: they are server-side selectable. Discovery then filters with a selector rather than fetching and inspecting, and nobody has to build an index to answer "which of these apply to an Application" (or, for `None`, "which of these need no target at all").
+**One kind does make discovery harder**: `spec.attach.scope` is a spec field, and the API server cannot select on it, so finding the templates for an Application would mean fetching every template and reading its spec. `OperationTemplate` avoids that by **mirroring `scope` into a label**, `operation.oam.dev/scope`, for the same reason [step scope](#workflowstepdefinition-scope) belongs in labels: they are server-side selectable. Discovery then filters with a selector rather than fetching and inspecting, and nobody has to build an index to answer "which of these apply to an Application" (or, for `None`, "which of these need no target at all"). The mutating webhook sets the label from `attach.scope` and refuses a change to it, so discovery can trust it. Authors never write it.
 
-Fields that are only meaningful in one scope, `selector` under Application and `allowedComponentTypes` under Component, are rejected in the wrong one at admission; under `None` both are rejected. `clusterSelector` is the exception, being meaningful in every scope, `None` included. That is the same validation obligation as the [parameters union](#parameters), and the same two ways of discharging it.
+Fields that are only meaningful in one scope, `selector`, `annotations` and `requiredComponentTypes` under Application and `allowedComponentTypes` under Component, are rejected in the wrong one at admission; under `None` all of them are rejected. `clusterSelector` is the exception, being meaningful in every scope, `None` included. That is the same validation obligation as the [parameters union](#parameters), and the same two ways of discharging it.
 
 Two enforcement points, serving the two requirements attachment exists for:
 
@@ -491,6 +514,11 @@ spec:
   # None there is no target to dispatch from, so clusters names them directly.
   clusters: [eu-west-1, eu-central-1]
 
+  # Who asked. Stamped by the webhook from the request; a value set by the
+  # client is refused. A child copies its parent's.
+  invoker:
+    user: aoife@acme.example
+    groups: [payments-sre]
 
   # Flags only. Nothing here describes the bucket: the steps read that from
   # the target's own context. With the optional expression layer, these values
@@ -503,12 +531,15 @@ spec:
   retention:
     ttlSecondsAfterFinished: 3600
     onFailure: Retain     # the default; or Delete
-
 ```
+
+**The spec is immutable once created.** An `Operation` is a record, so changing its parameters or target after admission would make the record describe something that never ran. A CEL rule on the CRD (`self == oldSelf`) enforces it with no webhook involved. To run something different, create another `Operation`.
+
+**`spec.invoker` says who asked, and nothing else.** The identity the steps run under is [`runAs`](#choosing-the-identity-per-template)'s business and is recorded separately, so the two are never confused.
 
 ## Execution Model
 
-The operation-controller executes the workflow using the **embedded workflow engine**, the Go library described in [KEP-2.7](../2.7-workflowrun/README.md), which is "always present on the spoke" wherever a component-controller runs.
+The operation-controller executes the workflow using the **embedded workflow engine**, the Go library described in [KEP-2.7](../2.7-workflowrun/README.md), which is there wherever a component-controller runs. The workflows run on the hub, in the operation-controller, and reach member clusters through cluster-gateway.
 
 It deliberately does **not** create a `WorkflowRun`. KEP-2.7 makes the standalone WorkflowRun controller *optional* (bundled by default, disableable). An `Operation` that depended on it would silently fail to run wherever it had been switched off. The embedded engine has no such failure mode, and the component-controller already embeds it for Component lifecycle workflows, so this follows an established pattern rather than introducing one.
 
@@ -533,7 +564,8 @@ flowchart TB
     START([Operation admitted]) --> SNAP["Snapshot Template (.status.template)"]
     SNAP --> PARAMS["Record Parameters (.status.resolved)"]
     PARAMS --> CL["Resolve target clusters"]
-    CL --> FAN{"how many?"}
+    CL --> LEASE["Take each target's lease,<br/>Pending while another holds it"]
+    LEASE --> FAN{"how many?"}
 
     FAN -->|one| W1["workflow"]
     FAN -->|many| WN["one workflow per cluster,<br/>isolated from each other"]
@@ -546,6 +578,8 @@ flowchart TB
         CTX["Build CUE context for the target"] --> RUN["Execute workflow steps"]
         RUN --> STEP{"step type"}
         STEP -->|ordinary| DONE["step completes"]
+        STEP -->|"first risky step"| GATE["hold for approval"]
+        GATE --> DONE
         STEP -->|suspend| WAIT["hold until resumed"]
         STEP -->|dispatch-operations| KIDS["create child Operations,<br/>wait on their status"]
         WAIT --> DONE
@@ -563,11 +597,11 @@ flowchart TB
 
 Three things in that flow are the ones worth arguing with, and each is stated elsewhere in this KEP rather than only in the picture.
 
-**Parameters and the template are fixed at creation; nothing else is.** `spec.parameters` evaluate once and are recorded, and the template is snapshotted, so a `restart` runs the same procedure with the same arguments. `context` and sources deliberately are *not* fixed: both resolve when a step executes, so a re-run observes the world as it is now. See [Stability across steps](#resolution-timing-by-root), where freezing sources was considered and rejected.
+**Parameters and the template are fixed at creation; nothing else is.** `spec.parameters` evaluate once and are recorded, and the template is snapshotted along with every template it can dispatch, so a `restart` runs the same procedure with the same arguments. `context` and sources deliberately are *not* fixed: both resolve when a step executes, so a re-run observes the world as it is now. See [Stability across steps](#resolution-timing-by-root), where freezing sources was considered and rejected.
 
 **Clusters fan out, children do not.** One `Operation` becomes N workflows because it is one procedure applied in several places. Dispatched children are separate `Operation` objects because they are *different* procedures against different targets. Those two multiplicities are easy to conflate and behave differently under failure.
 
-**A child is an ordinary `Operation`.** It is created by the controller, admitted like any other, and finalized like any other, which is why the parent cannot go until its children have. What child admission does *not* do is re-litigate the invoker's grants: those were settled when the parent was applied, [`requireDirectGrant`](#requiring-a-direct-grant-instead) included, so a permission refusal never surfaces mid-run. What can still fail at dispatch is anything that depends on the state at that moment, a target that no longer matches `attach` or a [lease](#concurrency) held by someone else.
+**A child is an ordinary `Operation`.** It is created by the controller, admitted like any other, and finalized like any other, which is why the parent cannot go until its children have. What child admission does *not* do is re-litigate the invoker's grants: those were settled when the parent was applied, [`requireDirectGrant`](#requiring-a-direct-grant-instead) included, so a permission refusal never surfaces mid-run. What can still fail at dispatch is anything that depends on the state at that moment, a target that no longer matches `attach`. A [lease](#concurrency) held by someone else is not a failure: the child waits, `Pending`, up to the dispatch step's `timeout`.
 
 ### Type reuse
 
@@ -579,8 +613,10 @@ Neither CRD introduces a type that already exists. The novel surface is small an
 | `spec.workflow.steps[]` | `WorkflowStep` | same |
 | `spec.sources[]` | source binding | the type [KEP-2.16](../2.16-source-definition/README.md) introduces for `Application.spec.sources[]` |
 | `spec.parameters.cue` | CUE `parameter: {}` block | the block every X-Definition declares; `StoreOpenAPISchema` derives its OpenAPI as for every Definition |
-| `status.workflows[].` (phase, steps, contextBackend) | `WorkflowRunStatus` | `github.com/kubevela/workflow`, the same status an Application stores |
+| `status.workflows[].` (status, steps, contextBackend) | `WorkflowRunStatus` | `github.com/kubevela/workflow`, the same status an Application stores, with its own spellings: the phase is under `status`, and step phases are lowercase |
 | **`spec.attach`** | new | the only genuinely new concept |
+| **`spec.onClusterFailure`, `spec.concurrency`, `spec.approval`** | new | how a run behaves across clusters, beside others, and before a risky step |
+| **`spec.invoker`** | new | who asked, stamped by the webhook |
 | **`spec.retention`, `attempts[]`, `children[]`** | new | run-to-completion lifecycle and composition |
 
 An `Operation` is close to *`Application` minus `components`, `policies` and `traits`, plus `attach`*. Where the two overlap they are the same types, so a change to `WorkflowStep` reaches both without a porting step.
@@ -662,7 +698,7 @@ runners, err := generator.GenerateRunners(ctx, instance, wfTypes.StepGeneratorOp
 state, err := executor.New(instance).ExecuteRunners(authCtx, runners)
 ```
 
-Four points where an Operation differs:
+Five points where an Operation differs:
 
 **The process context is built from the target, not the app.** `generateContextDataFromOperation` is the analogue of `generateContextDataFromApp`, and it is the single place the OAM context the KEP is built on gets assembled: target output and outputs from the health-assessment routine, the operation's parameters, cluster metadata. Sources are not in it. They only exist at all under [Option 3](#option-3-in-detail-expression-based-inputs), and there they resolve per step as their expressions are evaluated rather than being assembled into the context up front.
 
@@ -670,7 +706,9 @@ Four points where an Operation differs:
 
 **The execution identity is explicit.** The application-controller wraps its context with `auth.ContextWithUserInfo` before applying (`generator.go`), sourced from annotations on the Application. An Operation resolves the same annotations, but the value comes from [`runAs`](#choosing-the-identity-per-template) on the template rather than from the target: a named service account, the invoker, or the invoker regardless if the cluster gate demands it.
 
-**Terminal handling differs, and only here.** The Application maps `WorkflowStateSucceeded` back to `ApplicationRunning` and keeps reconciling. The Operation maps it to `Succeeded`, records `completionTime`, stops, and lets `spec.retention` govern the record. This is the entire behavioural difference between the two controllers.
+**A controller restart never re-runs an unsafe step.** Each step is recorded as started before it runs. When a restarted controller finds a step that started and never finished, it runs it again only if its definition says [`idempotent: true`](#idempotency-is-not-assumed). Otherwise the `Operation` goes `Suspended` with a message naming the step, because nobody can tell from here whether the replica was promoted. A person looks, then continues it with `vela op resume` or `vela op restart --force`.
+
+**Terminal handling differs.** The Application maps `WorkflowStateSucceeded` back to `ApplicationRunning` and keeps reconciling. The Operation maps it to `Succeeded`, records `completionTime`, stops, and lets `spec.retention` govern the record. This and the restart rule above are the behavioural differences between the two controllers.
 
 ### Observability additions go in `meta`
 
@@ -691,7 +729,7 @@ Where Operations do need more than an Application, the extension point is `Workf
 |---|---|
 | `alias` | existing, short label |
 | `description` | what the step does and why, rendered by `vela operation status`. A runbook read during an incident is read by someone who did not write it. |
-| `impact` | `Safe` / `Disruptive` / `Irreversible`. Renders in `status`, and gates re-execution alongside the step definition's `idempotent` declaration. |
+| `impact` | `Safe` / `Disruptive` / `Irreversible`. Renders in `status`. `Irreversible` asks the invoker for [`operate-irreversible`](#may-the-invoker-act-on-the-target) and puts an [approval](#approval-before-a-risky-step) before the step. |
 
 `impact` is the one with teeth. `vela operation status` showing which steps have already had irreversible effects is the difference between an operator who can reason about a half-failed failover and one who is guessing. It is deliberately author-declared rather than inferred, the engine cannot know, and a wrong inference here is worse than none.
 
@@ -711,7 +749,7 @@ These are additive optional fields on a shared type, so an `Application` gains t
 
 `Details` is explicitly **not** required by this KEP. [Child status](#child-status-and-lifecycle) is aggregated by the controller from objects it owns rather than reported by the step, which is the more durable path anyway. `Details` is worth having for steps with nothing to aggregate from, batch and parallel ones especially, but nothing here is blocked on it, and it is the largest of the three changes.
 
-**`Retries` and `attempts[]` are different things** and should not be conflated. `Retries` counts the engine's own retries *within a single execution*; `attempts[]` records operator-triggered re-runs *across executions*, each with its own trigger and timestamps. An operation can legitimately show `attempts: 2` where the second attempt itself has `retries: 3`.
+**`Retries` and `attempts[]` are different things** and should not be conflated. `Retries` counts the engine's own retries *within a single execution*; `attempts[]` records operator-triggered re-runs *across executions*, each with its own trigger and timestamps. A step can legitimately show two attempts where the second itself has `retries: 3`.
 
 These are types in `github.com/kubevela/workflow`, a separate repository on its own release cycle, and consumed here through a pinned version rather than a local replace, so the change lands upstream first and arrives later. And status fields are API surface: additive and optional is cheap, removal is not. That argues for taking the three with clear precedent and leaving speculative ones (execution attribution, structured outputs) until something concrete needs them.
 
@@ -728,7 +766,7 @@ Resources created by workflow steps are **not tracked**. There is no ResourceTra
   type: clean-jobs
   properties:
     labelSelector:
-      operation.oam.dev/name: context.operationName
+      operation.oam.dev/name: '$(context.operationName)'
 ```
 
 The failure polarity of this choice is the reason for it. If an author forgets to think about lifecycle, the failure is a leaked Job, visible in `kubectl get jobs` and cleanable. The alternative model, in which the operation owns its resources and collects them on completion, fails the other way: a forgotten retention marker means a successful restore silently reverts itself. See [Design 01](./design/01-application-wrapper.md) for how that model addresses it and what it costs.
@@ -771,7 +809,7 @@ Sources behave exactly as [KEP-2.16](../2.16-source-definition/README.md) specif
 
 Laziness is not incidental and should not be optimised away. A step guarded by `if: false` never renders, so its sources are never resolved and their `template:` blocks, which perform real I/O, never run. An operation-controller that eagerly resolved every declared binding at creation would execute network calls for sources no executed step ever reads, and could fail an operation on a source irrelevant to the path it actually took.
 
-What each source resolution observed is recorded in `Operation.status.resolved.sources` for audit, so the run stays reconstructible without changing when resolution happens.
+What each source resolution observed is recorded for audit, per cluster, in `status.workflows[].resolved.sources`: each cluster's workflow resolves on its own and may see a different value. A hub-only `Operation` records it in `status.resolved.sources`. Either way the run stays reconstructible without changing when resolution happens.
 
 ### The template is snapshotted, not referenced
 
@@ -791,7 +829,9 @@ This follows the established rule rather than inventing one: KEP-2.9 specifies t
 
 **Inline the render rather than pinning a revision.** Both would be correct; inlining suits this object better. An `Operation` is short-lived with a TTL, so the storage cost is bounded and temporary, and inlining makes the record self-contained, readable without chasing a revision that may itself have been garbage-collected, which KEP-2.9 notes is an active concern for template revisions. It also avoids making `OperationTemplate` grow its own revision and GC machinery before anything needs it.
 
-Template identity and a content hash are recorded alongside for provenance, so two operations can be compared without diffing their full templates.
+The template's `name`, `namespace` and `generation` are recorded alongside its spec. The namespace says which tier it [resolved from](#templates-resolve-two-tier-identity-does-not), and the generation says which version of it ran.
+
+**The snapshot covers what the template can dispatch.** Every child template the workflow can name is resolved at admission and copied with it, and a child runs from the copy its parent hands it. Without that, the coordinating template would be frozen while the `promote-replica` underneath it moved. Step definitions are pinned by revision at the same moment.
 
 **Editing a template does not affect operations already running, by design.** To run a changed template, create a new `Operation`, `restart` replays what this run was, which is the only thing that makes its attempt history meaningful.
 
@@ -1086,15 +1126,15 @@ This is also why the Operation controller retains `WorkloadRender` and `Componen
 
 A component dispatched to several clusters has several live instances, and they are not interchangeable. `context.output` is the target's live workload, read under `multicluster.ContextWithClusterName` (`generator.go`), so a component in three clusters has three different `context.output` values. A bucket name or endpoint read in one cluster is simply wrong in another.
 
-**So one `Operation` runs one workflow per target cluster.** Same template, same parameters, a different context each time. `spec.clusters` names them, and omitting it means every cluster the target is dispatched to.
+**So one `Operation` runs one workflow per target cluster.** Same template, same parameters, a different context each time. `spec.clusters` names them, and omitting it means every cluster the target is dispatched to. All of them run on the hub and act on their cluster through cluster-gateway, which works today without a controller on the spoke.
 
 This is a multiplicity within one operation rather than several operations, because it is one thing the operator asked for happening in several places. There is one record to watch, one thing to restart, and one place the failures are visible together. `status.workflows[]` is where they live, keyed by cluster.
 
 ```yaml
 status:
   workflows:
-    - {cluster: eu-west-1,    phase: succeeded}
-    - {cluster: eu-central-1, phase: failed, message: "AccessDenied: bucket policy"}
+    - {cluster: eu-west-1,    status: succeeded}
+    - {cluster: eu-central-1, status: failed, message: "AccessDenied: bucket policy"}
 ```
 
 **Steps therefore run once per cluster, and template authors must expect that.** An operation that calls an external API will call it once per cluster. Usually right, since each instance genuinely needs the work done. Where it is not, the operation names a single cluster.
@@ -1125,14 +1165,14 @@ None of this is new machinery, and none of it is checkable by admission: a missi
 
 Which clusters an operator gets is a CLI concern rather than a template one, and `--clusters` takes either explicit names or a label selector: see [Running across clusters](#running-across-clusters) and, for recovering from a single cluster's failure, [Restarting a single cluster](#restarting-a-single-cluster).
 
-**Partial failure across clusters needs a policy**, and its default is genuinely unsettled:
+**Partial failure across clusters needs a policy**, and the template states it in `spec.onClusterFailure`:
 
 | `onClusterFailure` | Behaviour |
 |---|---|
-| `continue` | Run every cluster and report the failures. Right for a backup, where two of three succeeding is worth having. |
+| `continue` (default) | Run every cluster and report the failures. Right for a backup, where two of three succeeding is worth having. |
 | `failFast` | Stop dispatching on the first failure. Right where clusters are not independent and a half-applied change is worse than none. |
 
-Neither is safe as a blanket default and this KEP does not pick one, so a template states its own. What it does commit to is isolation: a failure in one cluster does not corrupt another's record, and `restart --cluster` re-runs one without touching the others.
+`continue` is the default because it is right for the common case, a backup, and because stopping halfway is itself a decision an author should make on purpose. A template whose clusters depend on each other sets `failFast`. Isolation holds either way: a failure in one cluster does not corrupt another's record, and `restart --cluster` re-runs one without touching the others.
 
 `context.cluster` is populated per workflow, so a step may branch on where it is running. The useful comparison is usually against `local`, the hub's name (`multicluster.Local`, `types.ClusterLocalName`), because that is the line between acting centrally and acting alongside the workload:
 
@@ -1142,7 +1182,7 @@ Neither is safe as a blanket default and this KEP does not pick one, so a templa
   if: context.cluster == "local"
   type: write-platform-record
 
-# spoke side: act on the workload where it actually lives
+# on a member cluster: act on the workload where it actually lives
 - name: pause-writes
   if: context.cluster != "local"
   type: pause-writes
@@ -1169,6 +1209,16 @@ Neither collapses into the other. Child CRs per cluster would misrepresent one a
 
 `dispatch-operations` takes a selector and a template, creates one child `Operation` per matching component, and waits. It may also name a `cluster`, which is what makes an asymmetric operation expressible: a failover pauses writes in one region and promotes in another, so the children of a single workflow can target different clusters. Omitted, a child inherits the cluster of the workflow that dispatched it.
 
+| Property | Meaning |
+|---|---|
+| `selector` | the components to dispatch to, by component type and labels |
+| `template` | the template each child runs |
+| `cluster` | the cluster the children act on; the workflow's own when omitted |
+| `parameters`, `inheritParameters` | values for the children, given here or copied from the parent |
+| `onChildFailure` | [what a failed child does](#partial-failure) to the step |
+| `onMissing` | `Fail` or `Skip`, when the selector matches no component |
+| `retention` | the children's own retention; the parent's when omitted |
+
 ```yaml
 apiVersion: core.oam.dev/v2alpha1
 kind: OperationTemplate
@@ -1180,7 +1230,7 @@ spec:
     selector:
       matchLabels:
         dr.oam.dev/enabled: "true"
-      requiredComponentTypes: [postgres]
+    requiredComponentTypes: [postgres]
 
   parameters:
     cue: |
@@ -1252,11 +1302,15 @@ The loop, with no polling anywhere:
 3. The controller lists children by label and rebuilds `status.workflows[].children[]`.
 4. The workflow re-executes; the `dispatch-operations` step lists the same children and either calls `Action.Wait` again or completes.
 
-**Child creation must be idempotent.** The step re-executes on every reconcile while waiting, so child names are derived deterministically from the parent, the component and the cluster, and a create on the second pass is a no-op rather than a duplicate.
+**Child creation must be idempotent.** The step re-executes on every reconcile while waiting, so a child is named `<parent>-<component>-<cluster>`, cut to 63 characters with a short hash when it is longer, and a create on the second pass is a no-op rather than a duplicate. The parent's name is what makes it unique to the run: tomorrow's backup never meets a child today's one kept.
 
-**Terminal children are snapshotted, not just referenced.** Children have their own `retention.ttlSecondsAfterFinished`, so a parent that only re-derived from a live list would watch its own record hollow out as children are collected. Once a child is terminal its name, template, component, cluster, phase and message are written into the parent's status and kept; only non-terminal children are re-read live.
+**A busy component is waited for.** A child whose [lease](#concurrency) somebody else holds stays `Pending`, naming the holder, up to the dispatch step's `timeout`, and then fails.
 
-**Recursion must be bounded.** A template that dispatches itself, directly or through a cycle, spawns without limit. Admission catches static self-reference, but `template:` may come from a parameter, so enforcement is a depth counter carried on the child's labels alongside its parent reference, with a configurable cap. The child fails; the parent does not.
+**The webhook being down is not a failed child.** A create refused because the webhook is unavailable is retried with backoff. The step stays running with a message saying so, and fails only at its `timeout`.
+
+**Terminal children are snapshotted, not just referenced.** A child copies its parent's `retention` unless the dispatch step sets one, and either way it can be collected before its parent, so a parent that only re-derived from a live list would watch its own record hollow out as children are collected. Once a child is terminal its name, template, component, cluster, phase and message are written into the parent's status and kept; only non-terminal children are re-read live.
+
+**Recursion must be bounded.** A template that dispatches itself, directly or through a cycle, spawns without limit. Admission catches static self-reference, but `template:` may come from a parameter, so enforcement is a depth counter: the webhook sets the label `operation.oam.dev/depth` to the parent's plus one, and `--operation-max-depth` (default 3) caps it. The child fails; the parent does not.
 
 ### Partial failure
 
@@ -1270,7 +1324,7 @@ When a `dispatch-operations` step fans out to twelve children and three fail, th
 | Failover | Stop, and ideally undo. A half-promoted set is worse than a clean failure. |
 | Credential rotation | Ambiguous: depends on whether consumers tolerate mixed credentials. |
 
-So the step carries an explicit policy rather than a default:
+So the step carries an explicit policy:
 
 | `onChildFailure` | Behaviour |
 |---|---|
@@ -1292,15 +1346,16 @@ kind: OperationTemplate
 metadata:
   name: payments-backup
   namespace: payments-prod
-  labels:
-    operation.oam.dev/scope: Application     # mirrors spec.attach.scope, for discovery
 spec:
   attach:
     scope: Application
     selector:
       matchLabels:
         backup.oam.dev/enabled: "true"
-      requiredComponentTypes: [postgres, aws-s3-bucket]
+    requiredComponentTypes: [postgres, aws-s3-bucket]
+
+  # two of three regions backed up is worth having
+  onClusterFailure: continue
 
   parameters:
     cue: |
@@ -1349,8 +1404,6 @@ apiVersion: core.oam.dev/v2alpha1
 kind: OperationTemplate
 metadata:
   name: pg-dump
-  labels:
-    operation.oam.dev/scope: Component
 spec:
   attach:
     scope: Component
@@ -1393,8 +1446,6 @@ apiVersion: core.oam.dev/v2alpha1
 kind: OperationTemplate
 metadata:
   name: s3-snapshot
-  labels:
-    operation.oam.dev/scope: Component
 spec:
   attach:
     scope: Component
@@ -1430,12 +1481,7 @@ Each knows exactly one component type's status shape, and neither knows anything
 
 ### Invoking it
 
-```
-$ vela op run payments-backup -a payments --clusters eu-west-1,eu-central-1 --param retentionDays=90
-created operation payments-backup-20260806-a3f9
-  eu-west-1     pending
-  eu-central-1  pending
-```
+A nightly CronJob creates this:
 
 ```yaml
 apiVersion: core.oam.dev/v2alpha1
@@ -1456,18 +1502,27 @@ spec:
     onFailure: Retain
 ```
 
+By hand, the CLI creates the same thing under a [generated name](#generated-names):
+
+```
+$ vela op run payments-backup -a payments --clusters eu-west-1,eu-central-1 --param retentionDays=90 --ttl 24h
+created operation payments-backup-payments-20260806-7d20
+  eu-west-1     pending
+  eu-central-1  pending
+```
+
 ### What exists at runtime
 
 ```
 Operation payments-backup-20260806-a3f9        (1 record, the thing you watch)
 ├── workflow  eu-west-1
 │   ├── notify-start
-│   ├── back-up-databases  → Operation pg-dump-payments-db-eu-west-1
-│   └── back-up-buckets    → Operation s3-snapshot-payments-assets-eu-west-1
+│   ├── back-up-databases  → Operation payments-backup-20260806-a3f9-payments-db-eu-west-1
+│   └── back-up-buckets    → Operation payments-backup-20260806-a3f9-payments-assets-eu-west-1
 └── workflow  eu-central-1
     ├── notify-start
-    ├── back-up-databases  → Operation pg-dump-payments-db-eu-central-1
-    └── back-up-buckets    → Operation s3-snapshot-payments-assets-eu-central-1
+    ├── back-up-databases  → Operation payments-backup-20260806-a3f9-payments-db-eu-central-1
+    └── back-up-buckets    → Operation payments-backup-20260806-a3f9-payments-assets-eu-central-1
 ```
 
 One `Operation` the operator created, two workflows because the application spans two clusters, four child `Operation`s because two component types are dispatched in each. Both multiplicities are visible, and they arise for different reasons: the workflows are the same procedure in different places, the children are different procedures.
@@ -1478,7 +1533,7 @@ One `Operation` the operator created, two workflows because the application span
 $ vela op status payments-backup-20260806-a3f9
 CLUSTER       PHASE      CHILDREN                 MESSAGE
 eu-west-1     Succeeded  2/2 succeeded            -
-eu-central-1  Failed     1/2 succeeded            child s3-snapshot-payments-assets-eu-central-1 failed
+eu-central-1  Failed     1/2 succeeded            child payments-backup-20260806-a3f9-payments-assets-eu-central-1 failed
 
 $ vela op status payments-backup-20260806-a3f9 --cluster eu-central-1
 STEP                PHASE      MESSAGE
@@ -1489,7 +1544,7 @@ back-up-buckets     failed     AccessDenied: archive bucket policy
 $ vela op restart payments-backup-20260806-a3f9 --cluster eu-central-1 --failed-only
 ```
 
-The three succeeded children are untouched, the failed one re-runs, and the record still describes a single thing the operator asked for.
+The three succeeded children are untouched, the failed one is restarted in place, with a second attempt on its own record, and the record still describes a single thing the operator asked for.
 
 ## Worked Example: DR Failover With a Human Gate
 
@@ -1502,14 +1557,15 @@ apiVersion: core.oam.dev/v2alpha1
 kind: OperationTemplate
 metadata:
   name: dr-failover
-  labels:
-    operation.oam.dev/scope: Application
 spec:
   attach:
     scope: Application
     selector:
       matchLabels: {dr.oam.dev/enabled: "true"}
-      requiredComponentTypes: [postgres]
+    requiredComponentTypes: [postgres]
+
+  # one workflow, for the surviving region, so there is nothing to continue to
+  onClusterFailure: failFast
 
   parameters:
     cue: |
@@ -1603,7 +1659,9 @@ dr-failover-payments-20260806-c41d           Application/payments        Suspend
       Wait for the primary region to recover
 ```
 
-`spec.clusters` names only `eu-central-1`, so there is one workflow: the surviving region coordinates. The children reach into `eu-west-1` because their steps say so.
+`spec.clusters` names only `eu-central-1`, so there is one workflow, for the surviving region. It runs on the hub, and the children reach into `eu-west-1` because their steps say so.
+
+**Someone else approved the promotion.** `promote-standby` is marked `Irreversible`, so the operation held for an [approval](#approval-before-a-risky-step) before it, at the latest, and the person who ran the failover could not give that approval themselves.
 
 The operation now sits suspended, for as long as it takes. When the primary is back:
 
@@ -1615,7 +1673,11 @@ $ vela op resume dr-failover-payments-20260806-c41d
 
 **The record stays open, and retention does not touch it.** `retention.ttlSecondsAfterFinished` applies to finished operations. A suspended one has not finished, so nothing collects it, however long it waits, and `vela op list` shows an operation mid-flight rather than an absence.
 
-**Editing the template changes nothing.** `status.template` was [snapshotted at creation](#the-template-is-snapshotted-not-referenced), so a week of ordinary work on `dr-failover` does not alter the run that is waiting. The failback that executes is the failback that was reviewed when the failover started.
+**Editing the template changes nothing.** `status.template` was [snapshotted at creation](#the-template-is-snapshotted-not-referenced), so a week of ordinary work on `dr-failover` does not alter the run that is waiting. Neither does work on `rebuild-replica`: the templates it dispatches were copied at the same moment. The failback that executes is the failback that was reviewed when the failover started.
+
+**It keeps its lease.** No other operation on the `payments` Application runs for that region while the failover waits, a second failover included. Bounding the wait is the `timeout` on the suspend step, which this template leaves out on purpose.
+
+**It notices if its target goes.** Deleting `payments` while the operation waits ends it as `Failed` with reason `TargetDeleted`, so nobody resumes a failback against nothing.
 
 **Post-resume steps see the world as it is now.** `context` is read [per step](#resolution-timing-by-root), so `resync-primary` observes the recovered primary rather than the wreckage that was there when the operation began. For a failback that is not a nicety, it is the entire point.
 
@@ -1625,7 +1687,7 @@ $ vela op resume dr-failover-payments-20260806-c41d
 
 Resuming is an act of the same weight as invoking: it releases `promote-replica` and a routing change. It is therefore permission-checked the same way, against the [template](#may-the-invoker-use-the-template) and the [target](#may-the-invoker-act-on-the-target), and not merely against whoever can edit the `Operation`.
 
-The resumer is often not the person who started it, which is the point of an approval gate. The operation continues to run under the identity resolved at creation, so the change of hands is recorded in the attempt history rather than silently changing what the workflow can do. Whether resuming should instead re-resolve `runAs` from the resumer is a real question and is left open; the safer default is the one that does not quietly widen an operation's reach midway through.
+The resumer is often not the person who started it, which is the point of an approval gate. The operation continues to run under the identity resolved at creation, so the change of hands is recorded, in `by` on the [attempt](#attempts), rather than silently changing what the workflow can do. A resumer never changes the identity, which would quietly widen or narrow an operation's reach midway through.
 
 ## Stretch Goal: Crate Line Migrations
 
@@ -1802,36 +1864,48 @@ The `Operation` CR is the durable record of the run.
 
 ```yaml
 status:
-  phase: Succeeded            # Pending | Running | Succeeded | Failed | Cancelled
+  phase: Failed               # Pending | Running | Suspended | Succeeded | Failed | Cancelled
+  message: "eu-central-1: AccessDenied: bucket policy"   # the line the CLI and VelaUX show
+  conditions:
+    - {type: Admitted,  status: "True"}
+    - {type: LeaseHeld, status: "False"}   # released when the operation finished
+    - {type: Ready,     status: "False"}
   startTime: "2026-08-04T02:00:00Z"
   completionTime: "2026-08-04T02:04:11Z"
 
   # the template as copied at creation, expressions intact
   template:
     name: s3-backup
-    hash: sha256:a3f9c21b7e4d…
+    namespace: payments-prod  # the tier it resolved from
+    generation: 7
     spec: {...}
 
-  # parameters are fixed on the CR; sources are recorded as observed, not frozen
+  # fixed for the life of the Operation. A hub-only Operation records its
+  # sources here too, as resolved.sources
   resolved:
     parameters:
       verify: true
       retentionDays: 30
-    # only present under Option 3, where spec.sources[] exists
-    sources:
-      backup-archive:
-        resolvedAt: "2026-08-04T02:00:14Z"   # when a step first read it
-        readBySteps: [notify-start, backup, verify]
-        phase: Resolved
+
+  # one entry per restart, resume, suspend and terminate: see Attempts
+  attempts: []
 
   # one workflow execution per target cluster. Each carries the engine's
   # WorkflowRunStatus verbatim, plus the cluster it ran against and any
   # child Operations its steps dispatched.
   workflows:
     - cluster: eu-west-1
-      phase: succeeded
+      status: succeeded
       finished: true
       contextBackend: {name: op-backup-payments-db-eu-west-1-context, kind: ConfigMap}
+      # what this cluster's workflow observed, recorded and never frozen. Only
+      # present under Option 3, where spec.sources[] exists
+      resolved:
+        sources:
+          backup-archive:
+            resolvedAt: "2026-08-04T02:00:14Z"   # when a step first read it
+            readBySteps: [notify-start, backup, verify]
+            phase: Resolved
       steps:
         - {name: backup,  type: s3-backup-job,    phase: succeeded, meta: {impact: Disruptive}}
         - {name: verify,  type: s3-verify-backup, phase: skipped, message: 'if: false'}
@@ -1841,20 +1915,20 @@ status:
       # may differ from the workflow that dispatched it: a failover run in one
       # region legitimately promotes a replica in another.
       children:
-        - {name: pause-writes-payments-db-eu-west-1, template: pause-writes,
+        - {name: backup-payments-db-20260804-payments-db-eu-west-1, template: pause-writes,
            component: payments-db, cluster: eu-west-1, phase: Succeeded}
 
     - cluster: eu-central-1
-      phase: failed
+      status: failed
       message: "AccessDenied: bucket policy"
       steps: [...]
 ```
 
 Every `Operation` has `workflows[]` with one or more entries, so a single-cluster backup is one entry rather than a different shape. `vela op status` collapses it for display when there is only one.
 
-The list is named for what it holds. Each entry has a phase, steps and children, which is a workflow execution; the cluster is one of its attributes. Naming it `clusters[]` would name the discriminator instead of the object, and would then have to explain why a cluster has steps.
+The list is named for what it holds. Each entry has a status, steps and children, which is a workflow execution; the cluster is one of its attributes. Naming it `clusters[]` would name the discriminator instead of the object, and would then have to explain why a cluster has steps.
 
-`spec.retention` governs this record, not the resources the operation created. `ttlSecondsAfterFinished` deletes it that many seconds after it finishes, an integer in the same unit as a Job's; an `Operation` that sets none gets the cluster default, which a controller flag sets. `onFailure` says what the TTL does to a failed run: `Retain`, the default, keeps it past the TTL so a failure is always available for diagnosis, and `Delete` lets the TTL collect it like any other. A suspended operation has not finished, so neither applies and it is never collected.
+`spec.retention` governs this record, not the resources the operation created. `ttlSecondsAfterFinished` deletes it that many seconds after it finishes, an integer in the same unit as a Job's; an `Operation` that sets none gets the cluster default, which a controller flag sets. `onFailure` says what the TTL does to a run that ended `Failed` or `Cancelled`: `Retain`, the default, keeps it past the TTL so a failure is always available for diagnosis, and `Delete` lets the TTL collect it like any other. A suspended operation has not finished, so neither applies and it is never collected.
 
 ## CLI
 
@@ -1863,8 +1937,9 @@ The list is named for what it holds. Each entry has a phase, steps and children,
 It is aliased to **`vela op`**, following the convention the CLI already uses for its longer nouns (`vela components` is aliased `comp`, `vela config-template` is `ct`). Operations are typed most often during an incident, by someone who wants the shortest thing that works.
 
 ```
-vela op run <template> -a|--app <app> [-C|--component <comp>] [--clusters <names|selector>]
+vela op run <template> [-a|--app <app> [-C|--component <comp>]] [--clusters <names|selector>]
             [--param <key=value> ...] [-f params.yaml]
+            [--ttl <duration>] [--on-failure Retain|Delete]
 vela op list           [-a|--app <app>] [-C|--component <comp>]
 vela op status  <name> [--step <step>] [--cluster <c>] [-t, --tree]
 vela op logs    <name> [--step <step>]
@@ -1872,10 +1947,14 @@ vela op suspend <name>
 vela op resume  <name> [--step <step>]
 vela op restart <name> [--cluster <c>] [--step <step>] [--only] [--failed-only] [--refresh-inputs]
 vela op terminate <name>
-vela op render  <template> -a|--app <app> [-C|--component <comp>]   # dry run
+vela op render  <template> [-a|--app <app> [-C|--component <comp>]]   # dry run
 ```
 
 The target is named by flags, `-a|--app` and `-C|--component`, with the component's name alone, since `--app` already says which Application it belongs to. `--app` takes `-a` rather than `-A`, because `-A` means `--all-namespaces` across the vela CLI, as it does in kubectl.
+
+**The flags follow the template's scope**: `-a` for an Application, `-a` with `-C` for a Component, and neither for `None`. A mismatch is refused, saying which the template wants.
+
+`--ttl` and `--on-failure` set `spec.retention`. `--ttl` takes a duration such as `24h` and writes seconds.
 
 **Step scoping is a flag, not a sub-noun.** `vela operation status --step backup` rather than `vela operation step status`. This is not a preference: operators already know the `vela workflow --step` form, and a second convention for the same concept in an adjacent command is a papercut that never gets fixed.
 
@@ -1907,6 +1986,10 @@ Values are checked against the template's schema at admission, not in the CLI. A
 
 `vela op render` accepts parameters identically and produces the `Operation` without creating it, which is the dry run for "what would this actually do".
 
+### Generated names
+
+An `Operation` made by `vela op run` or VelaUX is named `<template>-<target or op>-<yyyymmdd>-<4 hex>`, for example `s3-backup-payments-db-20260806-8f2a`, with `op` standing in where there is no target. One rule means a name says what ran, on what and when, wherever it was started from. Dispatched children follow [their own rule](#child-status-and-lifecycle), because theirs must come out the same every time.
+
 ### Running across clusters
 
 An `Operation` runs [one workflow per target cluster](#cluster-targeting), so operating across clusters is one object, not many. `--clusters` maps straight onto `spec.clusters` and accepts either form:
@@ -1923,14 +2006,14 @@ Resolving a selector client-side is deliberate: the `Operation` always records t
 
 ```
 $ vela op run s3-backup -a payments -C payments-db --clusters region=eu --param retentionDays=90
-created operation s3-backup-payments-db-8f2a
+created operation s3-backup-payments-db-20260806-8f2a
   eu-west-1     pending
   eu-central-1  pending
 skipped
-  us-east-1     component not dispatched there
+  eu-north-1    component not dispatched there
 ```
 
-A cluster matching the selector but not running the component is skipped and reported rather than treated as an error. The operator asked for "the EU clusters", and being told which of them were not applicable is more useful than a refusal. Naming a cluster explicitly that the component is not in is an error, because there the operator asserted something untrue rather than described a set.
+A cluster matching the selector but not running the component is skipped and reported rather than treated as an error. The operator asked for "the EU clusters", and being told which of them were not applicable is more useful than a refusal. Naming a cluster explicitly that the component is not in is an error, because there the operator asserted something untrue rather than described a set. A selector that leaves no cluster at all is an error too, naming the selector, since an operation that ran nowhere should never report success.
 
 ### Seeing the whole thing at once
 
@@ -1942,19 +2025,19 @@ payments-backup-20260806-a3f9                    Application/payments         Fa
 ├─ eu-west-1                                                                  Succeeded
 │  ├─ notify-start         notification                                       succeeded
 │  ├─ back-up-databases    dispatch-operations                     1/1        succeeded
-│  │  └─ pg-dump-payments-db-eu-west-1           Component/payments-db        Succeeded
+│  │  └─ …-payments-db-eu-west-1                 Component/payments-db        Succeeded
 │  └─ back-up-buckets      dispatch-operations                     1/1        succeeded
-│     └─ s3-snapshot-payments-assets-eu-west-1   Component/payments-assets    Succeeded
+│     └─ …-payments-assets-eu-west-1             Component/payments-assets    Succeeded
 └─ eu-central-1                                                               Failed
    ├─ notify-start         notification                                       succeeded
    ├─ back-up-databases    dispatch-operations                     1/1        succeeded
-   │  └─ pg-dump-payments-db-eu-central-1        Component/payments-db        Succeeded
+   │  └─ …-payments-db-eu-central-1              Component/payments-db        Succeeded
    └─ back-up-buckets      dispatch-operations                     0/1        failed
-      └─ s3-snapshot-payments-assets-eu-central-1 Component/payments-assets   Failed
+      └─ …-payments-assets-eu-central-1          Component/payments-assets    Failed
          AccessDenied: archive bucket policy
 ```
 
-Three levels, each of which is a real object or execution rather than a rendering conceit: the `Operation`, its per-cluster workflows, and the child `Operation`s its steps dispatched. Because a child is itself an `Operation`, the tree recurses, bounded by the same [depth cap](#child-status-and-lifecycle) that bounds dispatch.
+A child is shown as `…` and the rest of its name, since every child starts with its parent's. Three levels, each of which is a real object or execution rather than a rendering conceit: the `Operation`, its per-cluster workflows, and the child `Operation`s its steps dispatched. Because a child is itself an `Operation`, the tree recurses, bounded by the same [depth cap](#child-status-and-lifecycle) that bounds dispatch.
 
 **It renders from status, not from live objects.** Children are [snapshotted when they reach a terminal phase](#child-status-and-lifecycle), so the tree still draws correctly after their own TTL has collected them. A post-mortem an hour later shows what happened rather than an increasingly empty tree, which is the failure mode a purely live view would have.
 
@@ -1965,12 +2048,12 @@ Three levels, each of which is a real object or execution rather than a renderin
 Because each cluster is its own workflow, failure and recovery are per cluster:
 
 ```
-$ vela op status s3-backup-payments-db-8f2a
+$ vela op status s3-backup-payments-db-20260806-8f2a
 CLUSTER       PHASE      STEP     MESSAGE
 eu-west-1     Succeeded  -        -
 eu-central-1  Failed     backup   AccessDenied: bucket policy
 
-$ vela op restart s3-backup-payments-db-8f2a --cluster eu-central-1
+$ vela op restart s3-backup-payments-db-20260806-8f2a --cluster eu-central-1
 ```
 
 That re-runs one workflow and leaves the succeeded one alone, which is the behaviour that makes a multi-cluster operation recoverable rather than all-or-nothing. `--cluster` combines with `--step` to re-run a single step in a single cluster.
@@ -1981,20 +2064,32 @@ An `Operation` is a record of one execution, but not necessarily of one *attempt
 
 ### Attempts
 
-Each step in `status.workflows[].steps[]` gains an attempt history. The `Operation` remains a single record; what changes is that a step's result is the latest of several, with the earlier ones retained:
+Attempts are kept at two levels, because they answer two questions. The `Operation` records who did what to the run. Each step records how it went each time it ran, its result being the latest of several with the earlier ones retained:
 
 ```yaml
 status:
   phase: Succeeded
-  attempts: 2
-  steps:
-    - name: backup
-      type: s3-backup-job
-      phase: succeeded
-      attempts:
-        - {n: 1, phase: failed,    startTime: "...", message: "AccessDenied: bucket policy"}
-        - {n: 2, phase: succeeded, startTime: "...", triggeredBy: "vela op restart --step backup"}
+  # what people did to the run
+  attempts:
+    - action: restart             # restart | resume | suspend | terminate
+      by: niamh@acme.example      # stamped by the webhook
+      startTime: "2026-08-04T03:10:00Z"
+      endTime: "2026-08-04T03:14:20Z"
+      step: backup                # where it started from
+  workflows:
+    - cluster: eu-west-1
+      status: succeeded
+      steps:
+        - name: backup
+          type: s3-backup-job
+          phase: succeeded
+          # how the step went each time
+          attempts:
+            - {n: 1, phase: failed,    startTime: "...", message: "AccessDenied: bucket policy"}
+            - {n: 2, phase: succeeded, startTime: "..."}
 ```
+
+The Operation's list holds the last 50, with a count of those dropped. `by` comes from the request and a client cannot set it. Progress also goes out as Kubernetes Events, and the API server's audit log stays the system of record.
 
 Retaining failed attempts is the point. An operation that succeeded on the third try is a materially different fact from one that succeeded first time, and the record should say so.
 
@@ -2013,10 +2108,12 @@ Re-running `notify-start` is harmless. Re-running `promote-replica` promotes twi
 ```yaml
 # WorkflowStepDefinition
 spec:
-  idempotent: false     # default when unset for Operation-scoped steps
+  idempotent: true      # safe to run again. Unset means it is not
 ```
 
-Re-running a step declared non-idempotent requires `--force` and an interactive confirmation naming the step. This is deliberately more friction than `vela workflow restart --step`, because an Application workflow step re-runs against a convergent desired state, whereas an operation step re-runs against whatever the world looks like now.
+**Only `idempotent: true` is safe.** A step that says nothing is treated as unsafe, so a forgotten declaration costs a confirmation and never a second promotion. The declaration decides three things: whether a re-run needs `--force`, whether a [restarted controller](#executing-the-workflow) may run the step again on its own, and where the [approval](#approval-before-a-risky-step) goes. Every built-in step definition declares it explicitly, `true` or `false`, each backed by a test.
+
+Re-running any other step requires `--force` and an interactive confirmation naming the step. This is deliberately more friction than `vela workflow restart --step`, because an Application workflow step re-runs against a convergent desired state, whereas an operation step re-runs against whatever the world looks like now.
 
 ### Scope of a re-run
 
@@ -2026,7 +2123,7 @@ Re-running a step declared non-idempotent requires `--force` and an interactive 
 | `restart <name> --step <s>` | Re-runs from `<s>` onward. Downstream steps re-execute. |
 | `restart <name> --step <s> --only` | Re-runs `<s>` alone; downstream steps keep their prior results. |
 | `restart <name> --cluster <c>` | Re-runs one cluster's workflow, leaving the others as they are. |
-| `restart <name> --failed-only` | For a `dispatch-operations` step, re-runs only the children that failed. |
+| `restart <name> --failed-only` | For a `dispatch-operations` step, restarts only the children that failed, each in place with a new attempt. |
 
 `--only` exists for the case where a step failed on something external and downstream steps already succeeded against a partial result, but it can leave the record internally inconsistent, so it is not the default.
 
@@ -2040,19 +2137,25 @@ Re-running a step declared non-idempotent requires `--force` and an interactive 
 | `Succeeded` | `--force` only | n/a |
 | `Cancelled` | yes | n/a |
 
-`Suspended` arises from the `suspend` step type, which gives an operation a human approval gate, a natural fit for failover, where the decision to promote is often a person's rather than a controller's.
+`Suspended` arises from the `suspend` step type, which gives an operation a human approval gate, a natural fit for failover, where the decision to promote is often a person's rather than a controller's. It also arises from an [approval](#approval-before-a-risky-step), and from a [controller restart](#executing-the-workflow) that found an unsafe step half done.
+
+**Terminate is sticky.** Once a terminate is requested, a resume made at the same moment or later is refused with a message saying so.
+
+**A restart reopens the record.** It clears `completionTime` and resets the TTL clock, so a restarted operation is never collected mid-run. The earlier completion stays in its attempt's `endTime`.
 
 ## Concurrency
 
-**At most one operation runs against a given component instance at a time.** Two backups racing is untidy; a backup racing a failover is a corrupt restore. The unit is the component *in a cluster*, since the same component in two regions is two independent things.
+**By default, at most one operation runs against a given target in a given cluster at a time, and the next one waits.** Two backups racing is untidy; a backup racing a failover is a corrupt restore. The unit is the target *in a cluster*, since the same component in two regions is two independent things.
+
+**A template may opt out.** `spec.concurrency` is `Wait` unless the template says `Allow`, and an operation from an `Allow` template takes no lease and waits for none. The author decides, because only the author knows the procedure is safe beside others: a read-only report is, a restore is not. The default is the safe one, so two failovers never overlap because nobody thought of it.
 
 Admission alone cannot enforce this. Two `Operation`s created at the same moment both pass a "is anything else running against this target" check, because admission is not serialised. Something atomic is required, and Kubernetes already provides it: creating an object with a specific name either succeeds or fails with `AlreadyExists`.
 
 So there are two layers, doing different jobs:
 
-**A `Lease` is the lock.** `coordination.k8s.io/v1`, named deterministically from the target, for example `op-<namespace>-<component>-<cluster>`. The controller acquires it before the first step executes and renews it while the operation runs, exactly as controller-runtime's own leader election does (`cmd/core/app/server.go`). Renewal matters: a controller that dies mid-operation lets the lease expire rather than blocking the target forever, and a *suspended* operation keeps renewing, which is correct. A week-long failover gate should block a nightly backup on the same database.
+**A `Lease` is the lock.** `coordination.k8s.io/v1`, named `op-<short hash>`, the hash covering the namespace, scope, target and cluster, with those same four as labels so a person can find it. Hashing keeps long names within limits and stops two different targets ever joining up into one name. There is one lease per target per cluster, whatever the template. The controller acquires it before the first step executes and holds it for the whole operation, renewing it as it goes, exactly as controller-runtime's own leader election does (`cmd/core/app/server.go`). Renewal matters: a controller that dies mid-operation lets the lease expire rather than blocking the target forever, and a *suspended* operation keeps renewing, which is correct. A week-long failover gate should block a second failover of the same Application.
 
-**Admission is the courtesy.** It lists non-terminal `Operation`s on the same target and rejects with a message naming the one already running. It catches every case a human will actually hit, and it fails at `kubectl apply` rather than leaving an object that never runs. The lease is what makes it correct; admission is what makes it pleasant.
+**Admission is the courtesy.** It lists non-terminal `Operation`s on the same target and admits with a warning naming the one already running, so whoever applied it knows straight away that it will wait. The lease is what makes it correct; admission is what makes it pleasant.
 
 An `Operation` that cannot acquire its lease goes `Pending` with the holder named, rather than failing. Automation colliding with an incident should wait or be cancelled by a person, not disappear.
 
@@ -2221,13 +2324,13 @@ Declaring it on the template lets the controller own the lifecycle: acquired bef
 
 Deleting an `Operation` deletes what it created *as records*, and does not undo what it did.
 
-**A finalizer orders the teardown.** `operation.oam.dev/finalizer` on the `Operation` holds deletion until, in order: running workflows are terminated, child `Operation`s are deleted and confirmed gone, and the lease is released. Children have the same finalizer, so a tree tears down depth-first without the parent's record vanishing while its children are still running.
+**A finalizer orders the teardown.** `operation.oam.dev/finalizer` on the `Operation` holds deletion until, in order: running workflows are terminated, child `Operation`s are deleted and confirmed gone, the lease is released, and any [reconciliation suspension](#drift-correction-during-an-operation) is lifted. Children have the same finalizer, so a tree tears down depth-first without the parent's record vanishing while its children are still running.
 
 Owner references alone would not be enough. They give cascade deletion, but in the default background propagation the parent disappears immediately and the children are collected whenever the garbage collector gets to them. For an operation that is mid-promotion, "the record is gone but the work is still happening" is the worst available state.
 
 **Deletion is not rollback.** Resources a step created are [untracked](#resource-ownership-and-cleanup), so they persist. Deleting a failover does not fail back, and deleting a restore does not un-restore. This is the same property that makes an operation's effects durable, seen from the other side, and it belongs in author-facing documentation because "delete the Operation" is exactly what someone will try when a run goes wrong.
 
-**The record outlives its target.** An `Operation` references its Application, it is not owned by it, so deleting the Application does not delete the history of what was done to it. An operation whose target disappears mid-run terminates with a message saying so rather than failing obscurely on a context it can no longer build.
+**The record outlives its target.** An `Operation` references its Application, it is not owned by it, so deleting the Application does not delete the history of what was done to it. An operation whose target is deleted mid-run fails its running step with reason `TargetDeleted` and ends `Failed`, rather than failing obscurely on a context it can no longer build, and `onFailure` decides how long it is kept. A `Suspended` operation watches its target too and ends the same way.
 
 ## Status Writeback
 
@@ -2240,11 +2343,11 @@ The `write-status` `WorkflowStepDefinition` is provided by the operation-control
     patch:
       lastBackup:
         status: success
-        time: context.startTime
-        operation: context.operationName
+        time: '$(context.startTime)'
+        operation: '$(context.operationName)'
 ```
 
-The target is implicit: `write-status` always writes to the operation's target. An earlier draft made it an explicit parameter, which allowed an operation to write status onto an object it had no relationship with.
+The target is implicit: `write-status` always writes to the operation's target. An earlier draft made it an explicit parameter, which allowed an operation to write status onto an object it had no relationship with. It patches as the operation's [`runAs`](#choosing-the-identity-per-template) identity, like every other step.
 
 ## WorkflowStepDefinition Scope
 
@@ -2282,7 +2385,11 @@ with the legacy bare `scope: X` read as `scope.oam.dev/<x>: "true"`, so the eigh
 
 ## Permissions
 
-Three separate questions, answered with existing mechanisms rather than new ones. The first two are both checked at admission and both must pass.
+Three separate questions, answered with existing mechanisms rather than new ones. The first two are both checked at admission and both must pass. A fourth, who else has to agree, applies only to [risky steps](#approval-before-a-risky-step).
+
+**The webhook fails closed.** Its `failurePolicy` is `Fail` and is not configurable, so no `Operation` is ever admitted unchecked. The checks here also run whether or not [`AuthenticateOperation`](#two-settings-not-one) is on: that setting decides who executes, not who may ask.
+
+**The webhook says who asked.** It stamps `spec.invoker` from the request on create, and `by` on every [attempt](#attempts), and refuses either from a client. A child copies its parent's `invoker`.
 
 This mirrors what creating an `Application` requires when a platform has opted in: RBAC on the `Application` resource itself, *and* a `SubjectAccessReview` against every X-Definition it references. An `Operation` is the same shape, with the target in place of the Application and the template in place of the definitions. Note the Application check is gated on `authorization.definitionValidationEnabled`, which defaults to `false`, so wherever this document says Applications already do something, it means they can be configured to.
 
@@ -2316,7 +2423,7 @@ graph LR
     B4 -->|yes| B5{"does the target match<br/>the template's attach?"}
     B5 -->|no| BR
     B5 -->|yes| BOK["admitted"]
-    BOK --> B6{"lease free for<br/>this component and cluster?"}
+    BOK --> B6{"concurrency: Allow, or lease free<br/>for this target and cluster?"}
     B6 -->|no| BP["Pending, holder named"]
     B6 -->|yes| BRUN["runs, as the runAs identity"]
 ```
@@ -2331,7 +2438,7 @@ An `Operation` names a target and then changes it. Permission to run backups in 
 
 The verb is `operate`, its own verb for the same reason `invoke` is: `update` on an `Application` means permission to edit its spec, which is a different capability. Conflating them would mean an SRE cannot fail over an application unless they can also rewrite it, and that anyone who can rewrite it can fail it over.
 
-Severity is expressed by naming distinct verbs rather than by reusing the read/write pair, so the KEP's [`meta.impact`](#observability-additions-go-in-meta) vocabulary carries through: a template whose steps are all `Safe` asks for `operate`, and one carrying anything `Irreversible` asks for `operate-irreversible`. A role can then permit routine procedures against an application while withholding the destructive ones, which naming `get` and `update` cannot express at all.
+Severity is expressed by naming distinct verbs rather than by reusing the read/write pair, so the KEP's [`meta.impact`](#observability-additions-go-in-meta) vocabulary carries through: a template whose steps are all `Safe` asks for `operate`, and one carrying anything `Irreversible` asks for `operate-irreversible`. A role can then permit routine procedures against an application while withholding the destructive ones, which naming `get` and `update` cannot express at all. That settles who may *start* an irreversible operation. [Approval](#approval-before-a-risky-step) comes on top and settles who has to agree before it does the irreversible part.
 
 ```yaml
 kind: Role
@@ -2373,6 +2480,28 @@ rules:
 `None` drops the first gate rather than collapsing it: there is no target object to check the invoker against, only the template grant and, if `spec.clusters` names any, the cluster grant. Cluster scope is a different collapse, where the first and third gates ask the same question about the same object. Neither needs permission machinery beyond what Component and Application scope already require.
 
 **A platform that does not want the distinction pays nothing for it.** Granting `operate` on `virtualclusters` with no `resourceNames` covers every cluster, so the check passes always and the gate costs one rule per role. The verbosity only arrives when a platform actually wants to draw the line, which is the right way round.
+
+### Approval before a risky step
+
+Some steps should not run on one person's word. Before the first step that is not marked [`idempotent: true`](#idempotency-is-not-assumed), or is marked `impact: Irreversible`, the engine holds the operation for an approval. The steps before it run as normal, so the approver sees how far the run has got.
+
+```yaml
+kind: Role
+rules:
+  - apiGroups: ["core.oam.dev"]
+    resources: ["operations"]
+    verbs: ["approve"]
+```
+
+An approver holds `approve` on `operations` in the namespace and is not the invoker: the webhook compares the request against `spec.invoker`. A child carries its parent's invoker, so nobody approves their own work one level down.
+
+| Setting | Default | Means |
+|---|---|---|
+| `--operation-approvals` | `1` | How many approvals a risky step needs, across the cluster. |
+| `spec.approval.count` on the template | the cluster's | Raises the number for this template. A lower one is ignored. |
+| `spec.approval.groups` on the template | anyone holding `approve` | The groups an approver must belong to. |
+
+An operation nobody attends, a nightly backup say, therefore wants steps that are marked `idempotent: true`, or it holds overnight for somebody to approve it.
 
 ### May the invoker use the template
 
@@ -2451,7 +2580,7 @@ spec:
 
 Any parent dispatching it then requires the invoker to hold `promote-replica` as well as the parent. This belongs on the child because that is where the knowledge is: the author of a destructive procedure knows it is destructive, and does not need to anticipate which parents might wrap it.
 
-**A cluster can require it of everything**, alongside the [`OperationsRunAsInvoker`](#two-settings-not-one), for platforms that want no transitive grants at all. The cost is verbosity rather than impossibility: a parent dispatches a handful of children, so granting an on-call role a failover becomes five RBAC rules instead of one.
+**A cluster can require it of everything**, with `--operation-require-direct-grant` (Helm `operations.requireDirectGrant`, off by default), for platforms that want no transitive grants at all. The cost is verbosity rather than impossibility: a parent dispatches a handful of children, so granting an on-call role a failover becomes five RBAC rules instead of one.
 
 The default stays inheritance because the alternative makes the common case worse for the common platform, and because a parent template is itself a reviewed artifact whose author was [checked against every child it names](#dispatched-children-inherit-the-grant). Requiring a direct grant is the answer when that review is not trusted to be enough, which is a real position for some operations and some organisations, and the wrong one to impose on everybody.
 
@@ -2530,7 +2659,7 @@ graph TB
     A -->|yes| B["the invoker<br/>any serviceAccountName is rejected"]
     A -->|no| C{"template runAs.mode"}
 
-    C -->|Invoker| D["the invoker"]
+    C -->|Invoker| D["the invoker, with AuthenticateOperation on<br/>refused at admission with it off"]
     C -->|"Platform, the default"| E{"does the template name<br/>a service account?"}
 
     E -->|yes| F["that account<br/>its author held use on it"]
@@ -2539,11 +2668,11 @@ graph TB
     G -->|yes| H["the platform default account"]
     G -->|no| I{"AuthenticateOperation"}
 
-    I -->|"true, the default"| J["refused at admission<br/>error names the setting"]
-    I -->|false| K["the controller identity<br/>as an Application does today"]
+    I -->|true| J["refused at admission<br/>error names the setting"]
+    I -->|"false, the default"| K["cannot happen: the controller<br/>does not start without one"]
 ```
 
-Four outcomes, and which one you get is a platform decision at every branch except the second. A template chooses only between running as its invoker and running as a platform account; everything about *which* platform account, and what happens when it names none, belongs to whoever installed KubeVela.
+An operation never runs as the controller itself. Which outcome you get is a platform decision at every branch except the second. A template chooses only between running as its invoker and running as a platform account; everything about *which* platform account, and what happens when it names none, belongs to whoever installed KubeVela.
 
 **A template that names nothing uses a platform default, configured once:**
 
@@ -2551,18 +2680,16 @@ Four outcomes, and which one you get is a platform decision at every branch exce
 --default-operation-service-account=vela-operations
 ```
 
-The platform administrator provisions that account in the namespaces operations run in and binds whatever operations legitimately need. It is a deliberate, reviewable grant, and it means the common template carries no `serviceAccountName` at all.
+The platform administrator provisions that account in the namespaces operations run in and binds whatever operations legitimately need. It is a deliberate, reviewable grant, and it means the common template carries no `serviceAccountName` at all. The Helm chart creates a narrowly scoped one, so an install works before anybody has thought about it.
 
 **What happens when it is not configured is what `AuthenticateOperation` actually decides.**
 
 | `AuthenticateOperation` | A template naming no account |
 |---|---|
-| `true` (default) | Refused at admission, with an error naming the setting to configure |
-| `false` | Falls back to the controller's identity, exactly as an Application does today |
+| `false` (default) | Cannot arise: the controller refuses to start without `--default-operation-service-account` |
+| `true` | Refused at admission, with an error naming the setting to configure |
 
-The permissive row is not a wart. With `authentication.enabled` off, which is the default, an `Application` already deploys using the controller's identity, so anyone who can create one effectively borrows it. Operations behaving the same way is consistent rather than novel, and a platform that has made that choice for its deployments has no reason to be blocked from making it for its operations.
-
-The default is the other row because the flag would otherwise achieve nothing. If naming an account requires a `use` grant while naming none silently yields something broader, the cheap path is the privileged one and the check is decoration. Refusing keeps the incentive pointing the right way: the easy thing is to use the account the platform provisioned.
+Neither row falls back to the controller's own identity, which is where Operations part from Applications. With `authentication.enabled` off, an `Application` deploys as the controller, so anyone who can create one effectively borrows it. If naming an account required a `use` grant while naming none silently yielded something broader, the cheap path would be the privileged one and the check would be decoration. The easy thing should be to use the account the platform provisioned.
 
 The namespace's `default` account appears in neither row deliberately. It is safe only while it is powerless, and the moment a platform grants it enough for operations to work, every Pod in that namespace without an explicit account inherits those permissions, which is a well-known anti-pattern rather than a configuration mistake.
 
@@ -2668,14 +2795,23 @@ An operator in `sre-tools` therefore gets the template's provisioned identity, w
 
 ### Two settings, not one
 
-`AuthenticateApplication` conflates two decisions: *resolve a real identity* and *force the submitter's identity*. Applications separate the second into `authentication.withUser`; Operations name both. That is why it defaults to `false` (`pkg/features/controller_features.go`), because turning it on to get the first also imposes the second. Operations are greenfield and can separate them:
+`AuthenticateApplication` conflates two decisions: *resolve a real identity* and *force the submitter's identity*. Applications separate the second into `authentication.withUser`; Operations name both. That is why it defaults to `false` (`pkg/features/controller_features.go`), because turning it on to get the first also imposes the second. Operations separate them:
 
 | Setting | Default | Means |
 |---|---|---|
-| `AuthenticateOperation` | **true** | Every operation resolves to an explicit identity, and naming a service account requires the `use` grant above. No falling back to the controller's own identity. `mode: Platform` still works. |
+| `AuthenticateOperation` | `false` | Whether the operation's identity is carried all the way to member clusters, and `mode: Invoker` is available. |
 | `OperationsRunAsInvoker` | `false` | The strict posture: every operation runs as its invoker and `serviceAccountName` is rejected, whatever the template asked for. |
 
-**`AuthenticateOperation` defaults on because it can afford to.** There is no installed base to break, and it does not disable the primary design: a template may still run as a platform account, it just has to have been granted one. That is the difference between a permission model and a permission model nobody switched on.
+| | `AuthenticateOperation` off | `AuthenticateOperation` on |
+|---|---|---|
+| a template naming no account | runs as `--default-operation-service-account`, without which the controller does not start | runs as the default if there is one, refused at admission if not |
+| a `mode: Invoker` template | refused at admission, with a message saying to turn the setting on | runs as the invoker |
+| member clusters see | cluster-gateway's own identity | the `runAs` identity, impersonated |
+| the [admission checks](#permissions) | all run | all run |
+
+**`AuthenticateOperation` defaults off because of what it asks of member clusters.** Impersonating the `runAs` identity there means somebody binding roles for it in every one of them, and abstracting member permissions away is KubeVela's job. It is also how Applications behave by default. Off does not mean open: `invoke`, `operate`, the cluster check, `use` on a named account, `runAs.requires` and the approval all still apply, and nothing runs as the controller.
+
+**VelaUX always acts as the person signed in.** It creates, resumes and terminates Operations by impersonating them, whatever this setting says, so its own role holds `impersonate` and not `create` on `operations`. Otherwise `spec.invoker` would name VelaUX every time, and the approval check would compare an approver against the wrong user.
 
 `OperationsRunAsInvoker` stays off by default, because forcing every operation to run as its invoker means a developer needs `create` on Jobs and `get` on Secrets before they can trigger a backup, which is the low-level access [requirement 3](#what-this-requires) exists to remove. A template may be stricter than the platform default, never looser.
 
