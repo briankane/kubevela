@@ -2,8 +2,8 @@
 
 # KEP-2.34: Addon and Definition Interfaces: References, Capabilities, Markers and Lifecycle
 
-**Status:** Drafting; decisions D1 to D23 taken 2026-12-19, no open questions (see [Decisions](#decisions))
-**Target:** KubeVela 1.14 (phases 1 to 3, markers and `inUse` first); `+perCluster` and abstract definitions later. Nothing in 1.13. Phase 0 is catalog only and works on 1.12
+**Status:** Drafting; decisions D1 to D23 taken 2026-12-19, D24 to D28 (requirements and injection, reopening D14) on 2026-12-22, six open questions (see [Decisions](#decisions))
+**Target:** KubeVela 1.14 (phases 1 to 3, markers and `inUse` first); `+require` and `+inject` for addons next (phase 4); ordinary Applications, `+perCluster` and abstract definitions later. Nothing in 1.13. Phase 0 is catalog only and works on 1.12
 **Parent:** [vNext Roadmap](../README.md)
 **Absorbs:** KEP-2.42's addon dependency and dependent checks. This KEP was first drafted as "Addon Capabilities"; see [Changes from the first draft](#changes-from-the-first-draft)
 **Builds on:** KEP-2.33 (addon `metadata.cue`, scenarios), KEP-2.30 (opt-in kstatus health), Config and ConfigTemplate
@@ -30,6 +30,8 @@ their lifecycle, declared as data that KubeVela enforces.
 | --- | --- | --- |
 | **A typed reference** | `// +ref=<target>` on a parameter | lists real candidates in VelaUX, refuses a dangling or wrong-type name, waits until the target is healthy, passes the target's connection details in |
 | **A capability** | `provides` and `dependencies` entries; a contract ConfigTemplate | lets any provider (an addon, a definition's component, a hand-written Config) meet a consumer that asks for the kind of thing |
+| **A requirement** | `// +require` on a contract-typed field in an addon's template | finds or creates one (a bucket, a database) with whichever provider the platform has, and fills its details in |
+| **An injection** | `// +inject=<scope>:<name>` on the same kind of field | looks up the one the platform mapped to that name and fills its details in; creates nothing |
 | **A dependency** | `dependencies` in `metadata.cue`, by addon or by capability | resolves across registries by version range, per scenario, waits on health, refuses a disable or upgrade that breaks a dependent |
 | **A compiler marker** | `+sensitive`, `+secretRef`, `+immutable`, `+confirm`, `+platformOnly`, `+perCluster` on fields; `clusterOutputs` on definitions | refused at admission or render, not just drawn differently in VelaUX |
 | **A lifecycle declaration** | `lifecycle` in `metadata.cue`: `inUse`, `retention`, `existing` | refuses a disable while in use, says what's kept, adopts or refuses an existing install |
@@ -105,7 +107,7 @@ two addons are now coupled.
 | kserve | knative | a docs note: "Knative mode needs the knative addon" | nothing refuses the mode without it |
 | datadog-operator, gitea, kargo | a credentials Secret in the tool's namespace | a copy Job that may create any Secret there | a Job with broad Secret access per addon, for what is a reference |
 | loki, velero, harbor, cloudnative-pg | an object store | four parameter shapes for the same four facts (the first draft's table) | a platform team types SeaweedFS's endpoint four times |
-| every addon with a dependency | another addon | `dependencies: [{name, version}]` | the first registry that has the name wins whatever its version (official grafana 0.4.4 over a local 1.0.0); a local-dir enable can't resolve from registries; no registry can be named |
+| every addon with a dependency | another addon | `dependencies: [{name, version}]` | before 1.12 the first registry with the name won whatever its version (official grafana 0.4.4 over a local 1.0.0); 1.12.0 picks registry and version together, the addon's own registry first (kubevela#7927); still, no registry can be named, and nothing waits for the dependency's health |
 
 What's missing is a **typed reference**: "an object of kind X", "a Config of template Y", "something that provides
 capability Z". With the type known, KubeVela can do four things it can't do with a string:
@@ -176,15 +178,19 @@ whatever health those give the target. It adds no health rules of its own.
    the per-addon guard Jobs, marker ConfigMaps and admission policies go.
 6. **Nothing secret is rendered**: references only, checked, so no Secret value reaches the Application, its
    revisions or the ResourceTracker through an interface.
-7. Small pieces ship alone: `+sensitive`, `+secretRef`, `+immutable` and `inUse` are each useful in 1.14's first phase without
+7. An addon can **ask for the kind of thing it needs** without knowing who supplies it or whether one exists: KubeVela
+   uses the platform's choice, creates it as a visible component, and fills in its details.
+8. Small pieces ship alone: `+sensitive`, `+secretRef`, `+immutable` and `inUse` are each useful in 1.14's first phase without
    the rest.
 
 ## Non-Goals
 
 - **Health rules.** KEP-2.30 and the kstatus kind rules own them.
-- **Creating what is referenced on demand.** A capability hands over a location and credentials. A bucket claimed
-  per consumer is a provider's own definition (rook-ceph's `bucket`) or a later abstract definition.
-- **Choosing a provider automatically.** A consumer names one; there is no default per capability (D14).
+- **Creating anything from a reference.** `+ref` and `+inject` only connect to what exists. Creating is `+require`'s,
+  and always shows as a component (D25).
+- **Guessing between providers.** With several and no platform default, enabling stops and asks (D24).
+- **Installing a provider unasked.** With none installed, enabling stops and lists the addons that could supply it.
+- **Moving data.** Changing provider on a running addon is refused; copying a bucket or database is the operator's job.
 - **Trait to component matching.** KEP-2.35 owns it; this KEP uses its matching rule for contracts.
 - **The definition schema as an object.** KEP-2.41 owns it; the markers here join its closed vocabulary.
 - **Lifecycle hooks on definitions.** KEP-2.40's `#apply` / `#delete` cover them.
@@ -201,6 +207,8 @@ whatever health those give the target. It adds no health rules of its own.
 | Name | On | Value | Enforced at | VelaUX |
 | --- | --- | --- | --- | --- |
 | `+ref=<target>` | a parameter | `{name, namespace?}` of the target | render (refuse wrong type, wait on missing), admission (warn) | picker of candidates in scope |
+| `+require` | a contract-typed field in an addon's template | the contract, plus a `request` | enable (choice and plan), render (waits until healthy) | a choice of provider, and what will be created |
+| `+inject=<scope>:<name>` | a contract-typed field in a template | the contract | render (mapped, allowed, healthy) | shown on the addon or definition page |
 | `+secretRef[=<keys>]` | a parameter | `{name, key?}` or a name | admission (shape), render (exists, keys present) | Secret picker in the namespace it's read from |
 | `+sensitive[=<ref field>]` | a parameter or ConfigTemplate property | refused as a literal | admission | masked; never echoed |
 | `+immutable` | a parameter or ConfigTemplate property | refused when changed | admission, addon upgrade | locked on edit |
@@ -245,7 +253,7 @@ consumer's own or `vela-system` needs KEP-2.37's `read` grant ([Security](#secur
 are the only ones resolved, and another is refused at admission naming the grant it would need.
 
 The marker checks the shape: lint refuses a `+ref` on a string field, and a `namespace` on a cluster-scoped
-target. There is still no default provider per capability: a consumer that wants one names it.
+target. A `+ref` has no default: a consumer that wants a provider chosen for it uses [`+require`](#requirements-and-injection).
 
 Options narrow a target, separated by `;`, as `+ui:optionsFrom` options are today:
 
@@ -366,6 +374,8 @@ Every contract carries the same envelope, so tools, VelaUX and multi-cluster dis
 	credentials?: {
 		// +secretRef
 		secret: string
+		// +usage=Which key of the Secret holds what, e.g. {username: "user", password: "pass", ca: "ca.crt"}
+		keys?: [string]: string
 	} | {
 		// +usage=No keys: consumers get access from their workload identity
 		identity: true
@@ -373,10 +383,21 @@ Every contract carries the same envelope, so tools, VelaUX and multi-cluster dis
 }
 ```
 
+Each contract fixes the names allowed in `keys`. Without them a consumer can't use a provider it wasn't written for:
+none of the six `connection` sources in the catalog today (cloudnative-pg, mysql, valkey, clickhouse, mongodb,
+rabbitmq-operator) says which key of its Secret holds the password.
+
+A contract names a protocol, not a product, so valkey provides `redis`. It has no broader form: a general `database` or
+`queue` would have to drop the details an app connects with.
+
 | Capability | Contract fields beyond the envelope | Providers in the catalog | Consumers |
 | --- | --- | --- | --- |
 | `object-store` | region, pathStyle, insecure, key names | seaweedfs, minio, rook-ceph `object-store`, a cloud account | loki, velero, harbor, cloudnative-pg, clickstack |
 | `postgres` | database, sslMode, CA Secret | cloudnative-pg `cluster` | spire, gitea, kargo, backstage |
+| `mysql` | database, sslMode, CA Secret | mysql, vitess | applications |
+| `redis` | TLS, cluster mode | valkey | dragonfly, argocd |
+| `telemetry` | OTLP protocol, header names | opentelemetry, alloy, clickstack | anything sending traces, metrics or logs |
+| `oidc` | issuer URL, client ID | dex, a company's own sign-in | velaux, grafana, argocd, backstage |
 | `certificate-issuer` | issuer name, `Issuer` / `ClusterIssuer`, publicly trusted | cert-manager, Vault PKI | spire, harbor, envoy-gateway, argo-rollouts |
 | `secret-store` | store name, `SecretStore` / `ClusterSecretStore` | external-secrets, openbao | gitea, kargo, harbor, grafana |
 | `clickhouse`, `mongodb` | database, protocol | clickhouse 2.0.0, mongodb | clickstack, vector |
@@ -451,9 +472,194 @@ if parameter.objectStore != _|_ {
 Each consumer keeps its released parameters, with the capability as the new way in, winning when both are set
 (the first draft's D4).
 
+### Requirements and injection
+
+`+ref` covers a consumer whose user knows which provider to name. An addon that needs an object store often can't know
+that: not what's installed, nor whether a store exists yet. It says what it needs, and KubeVela does both halves, the
+creating and the connecting:
+
+```cue
+// thanos template.cue
+// +require
+store: intf.#ObjectStore & {request: {bucket: "thanos", secretNamespace: "thanos"}}
+
+// +inject=platform:signing-key
+signing: intf.#Secret
+```
+
+| Marker | Means | Creates |
+| --- | --- | --- |
+| `+ref=capability:` | the user names one | nothing |
+| `+inject=<scope>:<name>` | the author names one, and the platform decides what the name means | nothing |
+| `+require` | the author needs one, whoever supplies it | a component, unless the user points at an existing one |
+
+`intf.#<Contract>` is the CUE type of a contract, from a `vela/intf` package registered with both compilers. The rest of
+the template reads `store.endpoint`, `store.bucket` and `store.credentials`. As with `+ref` (D7), a `+require` needs its
+entry in `dependencies`, `{capability: "object-store", version: "v1alpha1", require: "store"}`, and lint refuses either
+alone.
+
+#### Choosing the provider
+
+KubeVela generates one parameter per `+require` field, named after it, so every addon asks the same way. It takes one
+of two forms:
+
+```yaml
+store: {from: seaweedfs}              # create one with this offering
+store: {use: "platform:shared-logs"}  # use this existing one, create nothing
+```
+
+The first of these that applies decides, on enable:
+
+| Order | Source | |
+| --- | --- | --- |
+| 1 | what's recorded for this addon | a running addon never moves because another provider was installed or the default changed |
+| 2 | the parameter | refused if it isn't an offering this addon may use; refused if it differs from what's recorded |
+| 3 | the platform's default offering | |
+| 4 | the only offering there is | |
+| 5 | none of these | stop: with several, list the values `from` takes; with none, list the addons that could supply it, with VelaUX offering to enable one |
+
+An **offering** is a named way to meet a requirement. An installed addon whose provider can create inside something that
+already exists is an offering under the addon's name. The platform adds its own as Configs in `vela-system`, as
+StorageClasses are to volumes:
+
+```yaml
+apiVersion: config.oam.dev/v1alpha1
+kind: Config
+metadata: {name: archive, namespace: vela-system}
+spec:
+  templateRef: {name: capability-offering}
+  properties:
+    capability: object-store
+    component: seaweedfs/v1alpha1/bucket
+    parameters: {storageClass: cold}
+    default: false
+    allow: {addons: [thanos, loki]}         # unset: any addon
+```
+
+**Installed is not the same as running**: a database addon may be only an operator, with no server behind it. So a
+provider says which it does, and maps a request onto its own parameters:
+
+```cue
+attributes: provides: [{
+	capability: "object-store"
+	version:    "v1alpha1"
+	creates:    "within"          // "within" something that exists, or "whole": a new server or store
+	request: {name: request.bucket, secretNamespace: request.secretNamespace}
+	from: {...}                   // as in Providers
+}]
+```
+
+`whole` is only offered through a platform offering, since size and storage class are the platform's to choose.
+
+#### Where it's created
+
+In **the addon's own Application**. The provider's addon isn't changed: it supplies the operator and the component type.
+
+```yaml
+kind: Application
+metadata: {name: addon-thanos, namespace: vela-system}
+spec:
+  components:
+    - name: store                       # added by KubeVela, from +require
+      type: seaweedfs/v1alpha1/bucket
+      properties: {name: thanos, secretNamespace: thanos}
+    - name: thanos                      # the author's
+      type: helmchart
+      dependsOn: [store]                # added by KubeVela
+      properties: {...}                 # store's details filled in once it's healthy
+```
+
+```mermaid
+sequenceDiagram
+  participant U as enable
+  participant K as KubeVela
+  participant P as provider's operator
+  U->>K: thanos, store.from=seaweedfs
+  K->>U: plan: creates bucket thanos with seaweedfs
+  K->>K: write addon-thanos with component store
+  K->>P: apply store
+  P->>P: bucket, and its Secret in thanos's namespace
+  P-->>K: healthy
+  K->>K: write store's connection Config (D5), fill thanos's properties
+  K->>K: apply thanos
+```
+
+- **The plan shows it first.** The enable form, the CLI and a dry run name what will be created, and with what.
+- **It's an ordinary component**, with its own health, status and garbage collection. No claim CRD, no new controller.
+- **The credentials Secret lands in the consumer's namespace**, `request.secretNamespace`, since a pod can't read one from
+  another. A provider whose operator can't write there is refused as an offering, naming the namespace.
+- **With `use`, no component is added.** Only the filling in happens.
+- **Data is kept on disable by default**, as a generated `lifecycle.retention` entry; wiping needs `--acknowledge`. A
+  provider's addon can't be disabled while a component it supplies exists.
+- **Choosing reads the cluster**, so it runs after KEP-2.33's plan, as reference resolution does, and the plan stays
+  free of discovery.
+
+#### Values that arrive late
+
+An addon's template is rendered on enable, before the store exists. So a field of a `+require` or `+inject` is a handle
+there: it renders as a generated expression in the stored Application (`$(refs.store.endpoint)`), which the controller
+resolves from `context.refs` when it renders the component. It can be passed on or put inside a longer string. It can't
+be compared, measured, encoded or used in an `if`, and lint refuses that. The generated parameter is known on enable, so
+a template may branch on `parameter.store.from` or `.use`.
+
+#### Secrets
+
+`intf.#Secret` is lookup only, and the credentials of every other contract have the same two forms:
+
+| Form | Gives | Where it may go |
+| --- | --- | --- |
+| `secret.ref` | `{name, key}` of a Secret in the consumer's namespace | anywhere a chart or pod takes a reference |
+| `secret.value` | a placeholder, swapped for the value as the object is applied | the data of a Secret; elsewhere it's refused, naming `ref` |
+
+The value never enters CUE, the Application, its revisions or the ResourceTracker: the swap comes after
+`resourceKeeper.Dispatch` has recorded the object, and `StateKeep`, which re-applies from the record, makes the same swap.
+The last-applied annotation and the render hash are taken from the placeholder copy, the hash with the provider's version
+of the secret added, so a rotation is applied.
+
+Helm charts depend on the installer:
+
+| Installer | `ref` | `value` |
+| --- | --- | --- |
+| Flux, vela | yes | yes, through a generated values Secret and `valuesFrom` |
+| Argo CD | yes | refused on enable: its Application has no `valuesFrom`, so the value would be readable there |
+
+On the vela installer `value` waits for a fix: a Secret the chart itself renders is recorded in the ResourceTracker in
+full unless apply-once is on (from reading the source, not yet reproduced).
+
+#### Names and scopes
+
+Addons **register** by being enabled, through `provides`; the platform **maps** a name to something real; a template
+**uses** the name. Registering alone hands nothing out.
+
+| Scope | Whose map | Available |
+| --- | --- | --- |
+| `platform:` | the platform's, in `vela-system` | phase 4 |
+| `tenant:`, `project:` | those of the Application using the definition, not of its author | with KEP-2.36 |
+
+- **The scope is always written, and nothing falls back.** A missing `project:signing-key` fails rather than becoming the
+  Tenant's or the platform's.
+- **The environment stays in the map**, not in the name: each entry says what it means per environment.
+- **A definition asks only at its own level or below.** One a project wrote can't ask for `platform:` or `tenant:`.
+- **A platform or Tenant entry lists who may receive it** (`allow`). Unset means Applications in `vela-system` only,
+  because whatever is injected can be read by anyone who can read Secrets in the namespace it lands in.
+
+| Decision Q1 | |
+| --- | --- |
+| **Decided (D24 to D27)** | `+require` finds or creates, as a component in the consumer's Application; `+inject` and `+ref` only connect; the platform names offerings and a default |
+| Rejected: no default provider (D14 as first taken) | every addon would have to name a product, or make its user know what's installed |
+| Rejected: depending on a named addon (`seaweedfs`) | ties each consumer to one product, and an enabled operator doesn't mean a store exists |
+| Rejected: a claim CRD and controller | the component already has ordering, health, status and garbage collection |
+| Rejected: creating silently from `+inject` | hides a cost, and data that goes when the Application does |
+
+#### Ordinary Applications
+
+The same markers on a definition used in a developer's Application come after addons (D28). KubeVela writes an addon's
+Application, so it can add the component to the spec; one kept in git would be reverted. There the component is added
+at render only, recorded in the revision and shown in status.
+
 ### Dependencies
 
-KEP-2.33's `dependencies` entries gain three fields. The entry stays one list, so there's no `requires` beside
+KEP-2.33's `dependencies` entries gain five fields. The entry stays one list, so there's no `requires` beside
 `requirements` to confuse:
 
 | Field | Meaning | New |
@@ -462,7 +668,8 @@ KEP-2.33's `dependencies` entries gain three fields. The entry stays one list, s
 | `scenario` | the scenarios it applies in | no (KEP-2.33) |
 | `capability`, `version` | a contract and its version, in place of `name` | yes |
 | `parameter` | the `+ref` parameter that names the provider; the entry applies when it's set | yes |
-| `registry` | the registry to take the addon from; unset, every registry, highest version in range | yes |
+| `require` | the `+require` field the entry covers, in place of `parameter` | yes |
+| `registry` | the registry to take the addon from; unset, as 1.12 resolves it (kubevela#7927): the addon's own registry if it has the dependency, else the others | yes |
 | `optional` | listed and offered, never installed or refused on | yes |
 
 ```cue
@@ -501,12 +708,13 @@ it, for an addon that provides through its definitions rather than its own insta
 
 | Entry | On enable | On upgrade | On disable of the target |
 | --- | --- | --- | --- |
-| addon, applies | installed first, from `registry` or the highest version in range across registries; its own parameters passed down where the parent shares them (the shared install's) | installed if newly applying; left if no longer applying (KEP-2.33) | refused while this addon is enabled, naming it |
+| addon, applies | installed first, from `registry` or as 1.12 resolves it; its own parameters passed down where the parent shares them (the shared install's) | installed if newly applying; left if no longer applying (KEP-2.33) | refused while this addon is enabled, naming it |
 | addon, `optional` | listed | listed | not refused |
 | capability, applies | the named provider must resolve (Bound or Pending); none: refused, listing the addons that provide it and `vela config create --template` | the same | the provider's disable is refused while this addon names it |
+| capability with `require` | an offering must be [chosen](#choosing-the-provider); none: refused, listing the addons that could supply it | the recorded choice stands | refused while a component it supplies exists |
 
-Enable never installs a provider for a capability on its own (the first draft's D5): which store to run is the platform's
-choice.
+Enable never installs a provider's addon on its own (the first draft's D5): which store to run is the platform's
+choice. What `+require` creates is a component of a provider already installed.
 
 #### Health wait and the dependents check (from KEP-2.42)
 
@@ -868,6 +1076,8 @@ PVs on its drivers) and stops. Moving loki to S3 later is `vela config create aw
 | Piece | Render | Admission (webhook) | Controller | VelaUX | CLI | `vela def test` / lint |
 | --- | --- | --- | --- | --- | --- | --- |
 | `+ref` | resolve to `context.refs`; Missing waits, WrongType fails | WrongType refused, Missing warned | `dependsOn` edge for siblings; re-resolves each reconcile | picker by scope | `vela addon enable` checks it | a case sets `refs` as fixture input; lint refuses an unknown target |
+| `+require` | waits for the component, then fills its details in | a changed choice refused | | the choice, and what will be created | `<field>.from=`, `<field>.use=`; the plan | lint: dependency entry present, handle never branched on |
+| `+inject` | mapped, allowed and healthy, else waits or fails as `+ref` does | scope above the definition's own refused | swaps `value` as it applies | | | a case sets the handle as fixture input |
 | `+secretRef` | Secret exists, keys present | shape | | Secret picker | | lint: never read as a value |
 | `+sensitive` | | literal refused | | masked | refused | lint: a sensitive field reaching a non-Secret output fails |
 | `+immutable` | | Application, Config | | locked | addon upgrade refuses | case for the refusal |
@@ -885,6 +1095,10 @@ PVs on its drivers) and stops. Moving loki to S3 later is `vela config create aw
 - **References carry names, never values.** A contract has nowhere to put a value, `+secretRef` is a name, and
   `context.refs` holds the contract's properties with credentials by reference. Nothing new reaches the
   ResourceTracker or a revision.
+- **An injected value exists in one place.** `secret.value` is swapped in as the object is applied, into Secrets only.
+  vela-core holds it in memory while it does, and redacts API server errors that could quote the object. A placeholder a
+  user types into a parameter is refused at admission.
+- **Injecting shows a secret to a namespace.** Hence `allow` on platform and Tenant entries, closed by default.
 - **A literal secret is refused at the door.** `+sensitive` refuses it in the Application, the addon's parameters
   and a Config's ordinary properties, which are the three places KubeVela stores what people type.
 - **Who may reference what is KEP-2.37's.** A reference crossing a boundary needs the grant that crossing needs:
@@ -917,6 +1131,7 @@ PVs on its drivers) and stops. Moving loki to S3 later is `vela config create aw
 | --- | --- |
 | References | resolved on the hub, where Configs and Applications live. A reference to an object of a kind reads the cluster the component is placed on when it's placed on one cluster; with several, the object must exist on each (each is a separate resolution, and the component waits per cluster) |
 | Capability Configs | on the hub; their Secret distributed to the consumer's namespace on each spoke by config distribution, as today. A provider with `reach: cluster` warns when a consumer is placed on another cluster |
+| Requirements | the created component follows the consumer's placement, so its provider must be installed on that cluster; several clusters are an open question |
 | Dependencies | the addon graph is the hub's; an addon placed on spokes (`clusters`) checks dependency health per placed cluster, through the addon's own status (KEP-2.42's open question, answered by reading where it lands) |
 | `inUse` | listed on every cluster the addon is placed on, in parallel through the cluster gateway, each with a timeout; an unreachable cluster blocks the disable unless `--force` |
 | `+perCluster` | the reason it exists |
@@ -980,11 +1195,19 @@ definitions; capabilities are one of them.
 | **Dropped:** `hack/addon-check`'s secret-value scan as the only guard | `+sensitive` and the contract's shape; the scan stays as lint |
 | **Added:** typed references to kinds and Configs, dependencies across registries, the field markers, `clusterOutputs`, `lifecycle` | the rest of this KEP |
 
+## Changes on 2026-12-22
+
+| Was | Now |
+| --- | --- |
+| No default provider per capability (D14), creating on demand a non-goal | `+require`, with platform offerings and a default (D24, D25) |
+| Contracts gave a Secret's name | they also say which key holds what |
+| "The first registry that has the name wins" | corrected: 1.12.0 resolves version and registry together (kubevela#7927) |
+
 ## Relationship to other KEPs
 
 | KEP | Absorbed | Kept there | Dropped |
 | --- | --- | --- | --- |
-| **2.33** conditional addons | Nothing taken out | `metadata.cue`, scenarios, entries naming scenarios, upgrade rules; this KEP adds `provides`, `lifecycle`, and three `dependencies` fields. Its `breaking` + `--acknowledge` is reused for `+confirm`. Its "no discovery" rule stands: planning never reads the cluster; reference resolution is a separate step after the plan | |
+| **2.33** conditional addons | Nothing taken out | `metadata.cue`, scenarios, entries naming scenarios, upgrade rules; this KEP adds `provides`, `lifecycle`, and five `dependencies` fields. Its `breaking` + `--acknowledge` is reused for `+confirm`. Its "no discovery" rule stands: planning never reads the cluster; reference resolution is a separate step after the plan | |
 | **2.42** promotion primitives | The addon dependency check (wait) and dependent check (fail), the addon-graph provider, admission on addon Applications | The git write step, and the checks as steps for a promotion pipeline (the same functions) | |
 | **2.35** schema-attached traits | Its matching rule (unify; fits, does not fit, unknown; render is the authority), used to check a provider's `from` against a contract | Trait to component attachment, `appliesToSchema` | |
 | **2.40** compositions | | Compositions; their `outputs` are a provider's source, so a composition can `provides` a capability like any component; its sensitive-value boundary rule, which `+sensitive` names | |
@@ -1004,7 +1227,8 @@ Nothing ships in 1.13 (D17). The order inside 1.14 keeps the small, standalone p
 | 1 | 1.14 | `+sensitive`, `+secretRef` (admission shape, render existence check), `+immutable` on addon parameters and Config properties; `lifecycle.inUse` with both guards; `dependencies[].registry` and cross-registry resolution by range | `pkg/schema` markers, the Application webhook and controller, `pkg/addon`, addon Application admission, VelaUX masks and locks |
 | 2 | 1.14 | `+ref` with `{name, namespace}` and `context.refs`, its states and the picker; `provides` and capability `dependencies`; the contracts in the vela-core chart; `+confirm`; field `+platformOnly` | the render path, VelaUX's picker, `pkg/addon` |
 | 3 | 1.14 if it fits, else the release after | `attributes.provides` with vela-core writing the Config; `clusterOutputs`; `check-dependencies` and the dependents check; `lifecycle.retention` and `existing`; cross-project references through KEP-2.37 | the definition CRDs, the resource keeper, the addon graph |
-| 4 | later | `+perCluster` (`clusters: [{name, parameters}]`); abstract definitions per contract (the first draft's phase 3) | |
+| 4 | the release after phase 3 | [Requirements and injection](#requirements-and-injection) for addons: `+require` with offerings and the generated parameter, `+inject=platform:`, `secret.ref`; first contracts `object-store`, `postgres` and `secret` | `vela/intf` in both compilers, `pkg/addon`, the render path, VelaUX's enable form |
+| 5 | later | `secret.value`; `+require` and `+inject` in ordinary Applications; `tenant:` and `project:` (KEP-2.36); `+perCluster` (`clusters: [{name, parameters}]`); abstract definitions per contract (the first draft's phase 3) | |
 
 Phase 1 stands alone: it removes the VAPs from four addons and SPIRE's trust domain check, and stops a secret being
 typed into an Application, with no reference machinery at all.
@@ -1020,6 +1244,11 @@ typed into an Application, with no reference machinery at all.
   contract; lint both ways for `+ref=capability:` and its dependency entry.
 - E2E (simulated clusters): an Application whose component references a Config that arrives later (Missing then
   Bound); a wrong type failing; a sibling provider ordering.
+- Unit: the order a provider is chosen in, each row; a recorded choice surviving a new default and a second provider;
+  a changed `from` refused; `value` outside a Secret refused, and absent from the ResourceTracker and revisions.
+- Acceptance (k3d): thanos with `+require` on seaweedfs, then the same addon on rook-ceph, unchanged; two providers and no
+  default stopping with both named; none stopping with the addons that could; `use` creating nothing; disable keeping the
+  bucket and the next enable adopting it.
 - Acceptance (k3d): rook-ceph with `inUse` refusing a disable while a PVC exists, and passing once gone, through
   `vela addon disable` and `kubectl delete application addon-rook-ceph`; the same delete with the webhook scaled to
   zero, held by the finalizer with one `InUse` condition and one Event, then released by `--force`; an addon enabled
@@ -1040,7 +1269,7 @@ typed into an Application, with no reference machinery at all.
 
 ## Decisions
 
-Taken 2026-12-19 (D21 to D23 the same day, from the last open questions). The rejected alternatives sit beside each in the text.
+Taken 2026-12-19 (D21 to D23 the same day, from the last open questions), D24 to D28 on 2026-12-22. The rejected alternatives sit beside each in the text.
 
 | # | Decision | Decided | Rejected |
 | --- | --- | --- | --- |
@@ -1057,7 +1286,7 @@ Taken 2026-12-19 (D21 to D23 the same day, from the last open questions). The re
 | D11 | `+confirm` | reuse 2.33's `--acknowledge`; an annotation per path for Applications | a new flag |
 | D12 | Who may reference across boundaries | KEP-2.37's `read`; shared providers in `vela-system` readable by all | a per-Config allow-list |
 | D13 | The first draft's place | rewritten in place as KEP-2.34, its history in [Changes from the first draft](#changes-from-the-first-draft) | a new KEP superseding it |
-| D14 | `+ref` value | `{name, namespace?}` from the start; no default provider per capability | a string now, an object later |
+| D14 | `+ref` value | `{name, namespace?}` from the start; no default provider per capability (**the second half reopened by D24**; it still holds for `+ref`) | a string now, an object later |
 | D15 | Contracts in phase 0 | a catalog `capabilities` addon owns them | each shipped by its first provider |
 | D16 | `+perCluster` shape | `clusters: [{name, parameters}]`, parameters overlaid per cluster, the same shape in YAML, the CLI and VelaUX | `name@cluster=value`; a map keyed by cluster |
 | D17 | Phasing | nothing in 1.13; phases 1 to 3 in 1.14 in that order, phase 3 spilling to the release after if it must | phase 1 in 1.13 |
@@ -1067,7 +1296,19 @@ Taken 2026-12-19 (D21 to D23 the same day, from the last open questions). The re
 | D21 | Contract scope | platform only: cluster-wide contracts from the `capabilities` addon or `vela-system`; project-scoped contracts are future work | `scope: project` contracts now |
 | D22 | The finalizer on addons enabled before 1.14 | the controller adds `in-use-guard` on its first reconcile after the upgrade, to every addon Application with `inUse` entries | only on the next enable or upgrade |
 | D23 | `--force` on a held delete | the #7835 webhook admits adding `addons.oam.dev/force-disable` to a terminating addon Application, and nothing else | a subresource for the release; no release of a held delete |
+| D24 | Who picks the provider for a requirement | the recorded choice, then the generated parameter, the platform's default, the only one; otherwise stop and ask | no defaults (D14); guessing; installing a provider unasked |
+| D25 | Creating against connecting | only `+require` creates, always as a visible component; `+ref` and `+inject` connect | creating silently from `+inject` |
+| D26 | Where a required thing lives | a component in the consumer addon's own Application | the provider's Application; a claim CRD |
+| D27 | Named injection | addons register, the platform maps names, scope always written (`platform:`, `tenant:`, `project:`), no fallback | unprefixed names; searching upwards |
+| D28 | Order | addons first, ordinary Applications after | both at once |
 
 ## Open questions
 
-None: the last three became D21 to D23.
+| # | Question | Leaning |
+| --- | --- | --- |
+| 1 | May a platform name a provider addon to install when none is? | not at first; stopping with a list is enough |
+| 2 | Is `allow` on an offering enough, or does choosing one need a KEP-2.37 grant? | `allow` until 2.37 lands |
+| 3 | An addon placed on several clusters: one store per cluster, or one shared? | one per cluster, unless `use` names one with `reach: network` |
+| 4 | Can abstract definitions and `extends` carry the provider mapping, rather than `request` on `provides`? | to be checked before phase 4 is built |
+| 5 | What does a map entry (`platform:signing-key`) look like, and is it a Config like an offering? | a Config in `vela-system`: provider, path per environment, `allow` |
+| 6 | Which release does phase 4 land in? D17 covers phases 1 to 3 only | after phase 3 |
