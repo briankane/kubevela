@@ -216,6 +216,10 @@ func LookupOnHub(ctx context.Context, c client.Reader, namespace string) (Member
 	return Lookup(multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName), c, namespace)
 }
 
+// UnreadProject is who an Application acts as while its namespace's project cannot be read: a user nothing is bound
+// to, so what it writes is refused and tried again.
+const UnreadProject = "vela:project-not-read"
+
 // ProjectIdentity returns the identity an Application in a namespace acts as: the project's ServiceAccount and
 // its tenant groups, or false outside a live project. The Platform's own project is KubeVela itself: addons install
 // cluster-scoped objects from it to any cluster, and only those near cluster-admin write there.
@@ -223,8 +227,8 @@ func ProjectIdentity(c client.Reader) func(ctx context.Context, namespace string
 	return func(ctx context.Context, namespace string) (user.Info, bool) {
 		m, err := LookupOnHub(ctx, c, namespace)
 		if err != nil {
-			klog.ErrorS(err, "reading the namespace's project; acting with the Application's own identity", "namespace", namespace)
-			return nil, false
+			klog.ErrorS(err, "reading the namespace's project; its Applications write nothing until it can be read", "namespace", namespace)
+			return &user.DefaultInfo{Name: UnreadProject}, true
 		}
 		if !m.IsProject() || ProjectTenant(m.Project) == PlatformTenant() {
 			return nil, false

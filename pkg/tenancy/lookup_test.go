@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -112,5 +113,20 @@ func TestThePlatformActsAsKubeVela(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(platform, own, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: PlatformTenant()}}).Build()
 	if u, ok := ProjectIdentity(c)(context.Background(), PlatformTenant()); ok {
 		t.Errorf("an addon is held to a project's identity, %s, which reaches no other cluster and nothing cluster-scoped", u.GetName())
+	}
+}
+
+func TestAnUnreadableProjectActsAsNobody(t *testing.T) {
+	s := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(s)
+	_ = v1alpha1.AddToScheme(s)
+	broken := interceptor.NewClient(fake.NewClientBuilder().WithScheme(s).Build(), interceptor.Funcs{
+		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return errors.New("the API server is away")
+		},
+	})
+	u, ok := ProjectIdentity(broken)(context.Background(), "payments-web")
+	if !ok || u.GetName() != UnreadProject || len(u.GetGroups()) != 0 {
+		t.Fatalf("without its project, an Application acted as %v %v: false is KubeVela's own rights", u, ok)
 	}
 }
