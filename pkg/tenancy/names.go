@@ -37,6 +37,8 @@ const (
 	LabelMigrateTenant  = "migrate.oam.dev/tenant"
 	LabelMigrateProject = "migrate.oam.dev/project"
 	LabelProject        = "tenant.oam.dev/project"
+	// LabelEnvironment names the environment a namespace is, beside LabelTenant and LabelProject.
+	LabelEnvironment = "tenant.oam.dev/environment"
 	// AnnotationMovedFrom, on a Project written into a new Tenant with spec.namespace, names the Tenant it moves
 	// from; the controller completes the move only if that Tenant holds the namespace.
 	AnnotationMovedFrom = "tenant.oam.dev/moved-from"

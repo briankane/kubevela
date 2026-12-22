@@ -49,6 +49,9 @@ type State struct {
 	// old and the new. A project not listed (being retired, or its namespace not yet the controller's) gets
 	// nothing.
 	Bound map[string][]string
+	// Environments are each project's environments and whether each holds its namespace, by project namespace. One
+	// not listed Ready reaches nothing.
+	Environments map[string][]v1alpha1.EnvironmentStatus
 	// SharedNamespaces are the namespaces holding each Tenant's shared objects where that is not its own.
 	SharedNamespaces map[string]string
 	// AccessRoles are the AccessRoles in each project namespace, hand-written ones included: whoever assumes one
@@ -83,7 +86,10 @@ type Plan struct {
 type ProjectResult struct {
 	// Placements are the allowed pairs as cluster/env.
 	Placements []string
-	Problems   []v1alpha1.ObjectProblem
+	// Owned are the placements that are the project's own environments, by environment name, whose namespaces no one
+	// else's may stand in for.
+	Owned    map[string]string
+	Problems []v1alpha1.ObjectProblem
 }
 
 // TenantResult is a tenant's status as the plan resolves it.
@@ -434,7 +440,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	}
 
 	// Clusters and envs are granted independently; a pin grants one pair.
-	clusters := pl.resolveClusters(p, chain, problem)
+	clusters := pl.resolveClusters(p.Spec.Clusters, chain, chain, problem)
 	for _, c := range clusters {
 		pl.bind(ns, c.role, c.role, lbl, sa)
 	}
@@ -484,6 +490,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 			}
 		}
 	}
+	pl.environments(p, chain, clusters, res, placements, lbl, problem)
 	res.Placements = sortedKeys(placements)
 
 	// Operations go to each role's people: its standing members, and its ServiceAccount when members assume it.
@@ -593,13 +600,15 @@ type resolvedCluster struct {
 	members []roles.Cluster
 }
 
-func (pl *planner) resolveClusters(p *v1alpha1.Project, chain []*v1alpha1.Tenant, problem func(kind, name, reason string)) []resolvedCluster {
+// resolveClusters finds the clusters entries name, each a cluster or set:<name>, leaving out those outside ceiling.
+// Sets are looked up along chain.
+func (pl *planner) resolveClusters(entries []string, ceiling, chain []*v1alpha1.Tenant, problem func(kind, name, reason string)) []resolvedCluster {
 	byName := map[string]roles.Cluster{}
 	for _, c := range pl.s.Clusters {
 		byName[c.Name] = c
 	}
 	var out []resolvedCluster
-	for _, entry := range p.Spec.Clusters {
+	for _, entry := range entries {
 		if set, ok := strings.CutPrefix(entry, "set:"); ok {
 			rc, found := pl.resolveSet(set, chain)
 			if !found {
@@ -608,7 +617,7 @@ func (pl *planner) resolveClusters(p *v1alpha1.Project, chain []*v1alpha1.Tenant
 			}
 			bad := false
 			for _, m := range rc.members {
-				if msg := ClusterWithinCeiling(chain, m); msg != "" {
+				if msg := ClusterWithinCeiling(ceiling, m); msg != "" {
 					problem("Cluster", entry, msg)
 					bad = true
 				}
@@ -623,7 +632,7 @@ func (pl *planner) resolveClusters(p *v1alpha1.Project, chain []*v1alpha1.Tenant
 			problem("Cluster", entry, fmt.Sprintf("cluster %s is not joined", entry))
 			continue
 		}
-		if msg := ClusterWithinCeiling(chain, c); msg != "" {
+		if msg := ClusterWithinCeiling(ceiling, c); msg != "" {
 			problem("Cluster", entry, msg)
 			continue
 		}

@@ -20,7 +20,9 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
@@ -110,7 +112,7 @@ func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.App
 		}
 	}
 	if tenancy.Mode != tenancy.ProjectModeOff {
-		errs = append(errs, h.placementRefusals(ctx, app, m, checker)...)
+		errs = append(errs, h.placementRefusals(ctx, app, m)...)
 	}
 	return errs, warnings
 }
@@ -202,9 +204,8 @@ func (h *ValidatingHandler) definitionHome(ctx context.Context, typ reflect.Type
 	return "", false, false, nil
 }
 
-func (h *ValidatingHandler) placementRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership, checker access.Checker) field.ErrorList {
+func (h *ValidatingHandler) placementRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership) field.ErrorList {
 	var errs field.ErrorList
-	s := m.Subject()
 	for i, p := range app.Spec.Policies {
 		if p.Type != v1alpha1.TopologyPolicyType {
 			continue
@@ -225,16 +226,13 @@ func (h *ValidatingHandler) placementRefusals(ctx context.Context, app *v1beta1.
 			if pl.Cluster == multicluster.ClusterLocalName && env == app.Namespace {
 				continue
 			}
-			msg, err := checker.Placement(ctx, s, app.Namespace, pl.Cluster, env)
-			if err != nil {
-				errs = append(errs, field.InternalError(path, err))
-				continue
-			}
-			if msg != "" {
+			// The controller's list, not the project's role bindings: a hub-wide default grant names no place.
+			if !slices.Contains(m.Project.Status.Placements, pl.Cluster+"/"+env) {
 				klog.InfoS("placement refused", "app", klog.KObj(app), "cluster", pl.Cluster, "env", env)
+				allowed := append([]string{multicluster.ClusterLocalName + "/" + app.Namespace}, m.Project.Status.Placements...)
 				errs = append(errs, field.Forbidden(path, fmt.Sprintf(
-					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to: %s",
-					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), msg)))
+					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to (allowed: %s)",
+					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), strings.Join(allowed, ", "))))
 			}
 		}
 	}

@@ -20,6 +20,7 @@ package roles
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -407,6 +408,12 @@ func (b *builder) projects() {
 		}
 		if !b.in.Config.PerThing.Placements {
 			continue
+		}
+		// Its environments, as the Tenant controller resolved them; a pair from envs keeps the env's own role.
+		for _, pair := range p.Status.Placements {
+			if c, e, _ := strings.Cut(pair, "/"); !slices.Contains(p.Spec.Envs, e) {
+				b.add(PlacementRole(c, e), []rbacv1.PolicyRule{rule(use, GroupAccess, "placements", c+"."+e)}, nil)
+			}
 		}
 		for _, ts := range p.Spec.AllowedPlacements {
 			for _, c := range b.in.Clusters {

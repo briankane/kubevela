@@ -146,6 +146,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, PlatformRules: platformRules, Names: r.names(ctx)}
 	if len(moving) > 0 {
 		// Make before break: both Tenants' people are bound, then the label moves, then the old Project goes.
+		state.Environments = st.movingEnvironments()
 		if err := r.apply(ctx, tenancy.Compute(state)); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -165,13 +166,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 		state.Bound = final
 	}
 	environments := st.claimEnvironments(shared)
+	state.Environments = byNamespace(st.projects, environments)
 	plan := tenancy.Compute(state)
+	refused, err := r.ownOnHub(ctx, st, plan)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if len(refused) > 0 {
+		markRefused(state.Environments, refused)
+		plan = tenancy.Compute(state)
+	}
 	if err := r.apply(ctx, plan); err != nil {
 		return reconcile.Result{}, err
 	}
-	spokes := map[string]string{}
+	spokes, withheld := map[string]string{}, false
 	if r.Spokes {
-		spokes = r.syncSpokes(ctx, st, plan)
+		spokes, withheld = r.syncSpokes(ctx, st, plan)
 	}
 	bp, err := r.syncBlueprints(ctx, st, plan)
 	if err != nil {
@@ -180,7 +190,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err := r.status(ctx, st, plan, phase, why, spokes, bp, shared, unclaimed, environments); err != nil {
 		return reconcile.Result{}, err
 	}
-	if len(spokes) > 0 {
+	if len(spokes) > 0 || withheld {
 		return reconcile.Result{RequeueAfter: spokeRetry}, nil
 	}
 	return reconcile.Result{}, nil

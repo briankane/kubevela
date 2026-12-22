@@ -17,11 +17,19 @@ limitations under the License.
 package tenancy
 
 import (
+	"context"
 	"fmt"
 	"sort"
+	"strings"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -126,4 +134,85 @@ func (l *loaded) environmentTaken(ns, project, environment, tenant string, owner
 		return "Tenant " + t
 	}
 	return ""
+}
+
+// movingEnvironments are every project's environments mid-move, by project namespace: what each held already, so a
+// move keeps what the old Project reached.
+func (l *loaded) movingEnvironments() map[string][]v1alpha1.EnvironmentStatus {
+	out := map[string][]v1alpha1.EnvironmentStatus{}
+	for ns, p := range l.projects {
+		held, reads := tenancy.ProjectRef(p), p
+		if in, ok := l.moves[ns]; ok {
+			reads = in
+		}
+		for _, e := range access.ProjectEnvironments(reads) {
+			st := v1alpha1.EnvironmentStatus{Name: e.Name, Namespace: access.EnvironmentNamespace(reads, e), Phase: v1alpha1.NamespaceConflict}
+			if e.Name == v1alpha1.DefaultEnvironment || l.envs[st.Namespace].project == held {
+				st.Phase = v1alpha1.NamespaceReady
+			}
+			out[ns] = append(out[ns], st)
+		}
+	}
+	return out
+}
+
+// byNamespace keys statuses, held by <tenant>/<project>, by project namespace. The lists are shared.
+func byNamespace(projects map[string]*v1alpha1.Project, statuses map[string][]v1alpha1.EnvironmentStatus) map[string][]v1alpha1.EnvironmentStatus {
+	out := map[string][]v1alpha1.EnvironmentStatus{}
+	for ns, p := range projects {
+		out[ns] = statuses[tenancy.ProjectRef(p)]
+	}
+	return out
+}
+
+// refusedEnvironment is an environment whose namespace exists on a cluster and is not the project's.
+type refusedEnvironment struct{ project, environment, namespace, why string }
+
+func markRefused(statuses map[string][]v1alpha1.EnvironmentStatus, refused []refusedEnvironment) {
+	for _, f := range refused {
+		for i := range statuses[f.project] {
+			if s := &statuses[f.project][i]; s.Name == f.environment {
+				s.Phase, s.Message = v1alpha1.NamespaceConflict, f.why
+			}
+		}
+	}
+}
+
+func (r *Reconciler) ownOnHub(ctx context.Context, st *loaded, plan tenancy.Plan) ([]refusedEnvironment, error) {
+	return r.ownOn(ctx, multicluster.ClusterLocalName, st, plan)
+}
+
+// ownOn makes the namespaces of projects' own environments on the cluster ctx names, labelled as theirs, and returns
+// the ones it refuses: a namespace already there without those labels is never taken over, whatever its name.
+func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan tenancy.Plan) ([]refusedEnvironment, error) {
+	var refused []refusedEnvironment
+	for _, project := range keys(plan.Projects) {
+		for _, key := range keys(plan.Projects[project].Owned) {
+			on, name, _ := strings.Cut(key, "/")
+			if on != cluster {
+				continue
+			}
+			environment := plan.Projects[project].Owned[key]
+			want := map[string]string{tenancy.LabelTenant: tenancy.ProjectTenant(st.projects[project]), tenancy.LabelProject: project, tenancy.LabelEnvironment: environment}
+			ns := corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: want}}
+			err := r.Client.Create(ctx, &ns)
+			if err == nil {
+				continue
+			}
+			if !apierrors.IsAlreadyExists(err) {
+				return nil, fmt.Errorf("namespace %s: %w", name, err)
+			}
+			if err := r.Client.Get(ctx, client.ObjectKey{Name: name}, &ns); err != nil {
+				return nil, fmt.Errorf("namespace %s: %w", name, err)
+			}
+			for k, v := range want {
+				if ns.Labels[k] != v {
+					refused = append(refused, refusedEnvironment{project, environment, name,
+						fmt.Sprintf("namespace %s already exists on cluster %s and is not this project's: a hub admin adopts it, by naming it on the environment", name, cluster)})
+					break
+				}
+			}
+		}
+	}
+	return refused, nil
 }

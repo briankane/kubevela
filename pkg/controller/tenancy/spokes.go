@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	authnv1 "k8s.io/api/authentication/v1"
@@ -31,6 +32,7 @@ import (
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -40,21 +42,38 @@ import (
 const spokeRetry = 30 * time.Second
 
 // syncSpokes writes, on every joined cluster, the namespace and env binding of each placement the plan allows there,
-// and removes the env bindings it no longer wants. It returns a problem per cluster it could not bring in step.
-func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Plan) map[string]string {
+// and removes the env bindings it no longer wants. It returns a problem per cluster it could not bring in step, and
+// whether it withheld an environment whose namespace there is not the project's, taking it off the plan's placements.
+func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Plan) (map[string]string, bool) {
 	problems := map[string]string{}
-	want := plan.RemotePlacements()
+	want, withheld := plan.RemotePlacements(), false
 	for _, c := range st.clusters {
 		if c.Name == multicluster.ClusterLocalName {
 			continue
 		}
 		cctx := multicluster.ContextWithClusterName(ctx, c.Name)
+		refused, err := r.ownOn(cctx, c.Name, st, plan)
+		if err != nil {
+			problems[c.Name] = fmt.Sprintf("cluster %s: %v", c.Name, err)
+			klog.ErrorS(err, "Tenant controller: making environments' namespaces", "cluster", c.Name)
+			continue
+		}
+		for _, f := range refused {
+			withheld = true
+			res := plan.Projects[f.project]
+			res.Placements = slices.DeleteFunc(res.Placements, func(p string) bool { return p == c.Name+"/"+f.namespace })
+			res.Problems = append(res.Problems, v1alpha1.ObjectProblem{Kind: "Environment", Name: f.environment, Reason: f.why})
+			want[c.Name][f.namespace] = slices.DeleteFunc(want[c.Name][f.namespace], func(p string) bool { return p == f.project })
+			if len(want[c.Name][f.namespace]) == 0 {
+				delete(want[c.Name], f.namespace)
+			}
+		}
 		if err := r.syncSpoke(cctx, c.Name, want[c.Name], plan.EnvBindings[c.Name]); err != nil {
 			problems[c.Name] = err.Error()
 			klog.ErrorS(err, "Tenant controller: bringing a spoke's env bindings in step", "cluster", c.Name)
 		}
 	}
-	return problems
+	return problems, withheld
 }
 
 func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[string][]string, members []rbacv1.RoleBinding) error {

@@ -18,7 +18,7 @@ package tenancy
 
 import (
 	"context"
-	"errors"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -91,9 +91,10 @@ func TestProjectEnvironments(t *testing.T) {
 	if p := e.project("shop/web-admin"); p.Status.Phase != v1alpha1.NamespaceConflict {
 		t.Errorf("web-admin is %s, want Conflict", p.Status.Phase)
 	}
-	if err := e.admin.Get(ctx, client.ObjectKey{Name: "shop-web-admin"}, &corev1.Namespace{}); client.IgnoreNotFound(err) != nil || err == nil {
-		t.Errorf("the refused project's namespace was made: %v", errors.Join(err))
+	if l := e.namespace("shop-web-admin").Labels; l[tenancy.LabelProject] != "shop-web" {
+		t.Errorf("the namespace is still the environment's: %v", l)
 	}
+
 	// The other way about: an older Project does not take a newer one's namespace by adding an environment.
 	e.create(inShop("web-qa", v1alpha1.ProjectSpec{}))
 	e.reconcile()
@@ -103,9 +104,62 @@ func TestProjectEnvironments(t *testing.T) {
 	if p := e.project("shop/web-qa"); p.Status.Phase != v1alpha1.NamespaceReady {
 		t.Errorf("web-qa is %s, want Ready", p.Status.Phase)
 	}
-	// Taking admin out of web let the waiting project have the name.
-	if p := e.project("shop/web-admin"); p.Status.Phase != v1alpha1.NamespaceReady {
-		t.Errorf("web-admin is %s after the name was freed, want Ready", p.Status.Phase)
+	// Taking admin out of web leaves its namespace, and what runs there, for a hub admin to hand on.
+	if p := e.project("shop/web-admin"); p.Status.Phase != v1alpha1.NamespacePending || len(e.bindings("shop-web-admin")) != 0 {
+		t.Errorf("web-admin is %s with %v after the environment went, want Pending and nothing bound", p.Status.Phase, e.bindings("shop-web-admin"))
+	}
+
+}
+
+func TestEnvironmentNamespaces(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	e.reconcile()
+	e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "shop"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-web-old"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-shop", Name: "web"}, Spec: v1alpha1.ProjectSpec{Environments: []v1alpha1.ProjectEnvironment{
+			{Name: "prod"}, {Name: "old"}, {Name: "moved-in", Namespace: "elsewhere"}}}})
+	e.reconcile()
+
+	if l := e.namespace("shop-web-prod").Labels; l[tenancy.LabelTenant] != "shop" || l[tenancy.LabelProject] != "shop-web" || l[tenancy.LabelEnvironment] != "prod" {
+		t.Errorf("an environment's namespace is made and labelled: %v", l)
+	}
+	for ns, bound := range map[string]bool{"shop-web-prod": true, "elsewhere": true, "shop-web-old": false} {
+		if _, ok := e.bindings(ns)[tenancy.PlacementBinding("shop-web")]; ok != bound {
+			t.Errorf("deploy binding in %s: got %v, want %v", ns, ok, bound)
+		}
+	}
+	if len(e.namespace("shop-web-old").Labels) > 1 {
+		t.Errorf("a namespace that was there is left alone: %v", e.namespace("shop-web-old").Labels)
+	}
+	if len(e.namespace("elsewhere").Labels) > 1 {
+		t.Errorf("an adopted one is left alone: %v", e.namespace("elsewhere").Labels)
+	}
+	p := e.project("shop/web")
+	if got := strings.Join(p.Status.Placements, ","); got != "local/elsewhere,local/shop-web-prod" {
+		t.Errorf("placements %s", got)
+	}
+	for _, s := range p.Status.Environments {
+		if s.Name == "old" && (s.Phase != v1alpha1.NamespaceConflict || !strings.Contains(s.Message, "a hub admin adopts it")) {
+			t.Errorf("the refusal says what to do: %+v", s)
+		}
+	}
+	refused(t, "someone labels a namespace into an environment", "labels are the Tenant controller's", func() error {
+		ns := e.namespace("shop-web-old")
+		ns.Labels = map[string]string{tenancy.LabelEnvironment: "old"}
+		return e.as("hub", "system:masters").Update(ctx, ns)
+	})
+
+	// The same on any cluster: one namespace is made, the one already there refused.
+	plan := tenancy.Plan{Projects: map[string]*tenancy.ProjectResult{"shop-web": {Owned: map[string]string{"spoke/shop-web-qa": "qa", "spoke/shop-web-old": "old", "other/shop-web-x": "x"}}}}
+	no, err := e.r.ownOn(ctx, "spoke", &loaded{projects: map[string]*v1alpha1.Project{"shop-web": p}}, plan)
+	if err != nil || len(no) != 1 || no[0].namespace != "shop-web-old" || !strings.Contains(no[0].why, "cluster spoke") {
+		t.Errorf("refused %+v, %v", no, err)
+	}
+	e.namespace("shop-web-qa")
+	if err := e.admin.Get(ctx, client.ObjectKey{Name: "shop-web-x"}, &corev1.Namespace{}); err == nil {
+		t.Error("another cluster's namespace was made here")
 	}
 }
 

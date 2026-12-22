@@ -302,7 +302,7 @@ func minus(a, b []string) []string {
 // loadTenancyState reads what the Tenant controller plans from, as the caller sees it.
 func loadTenancyState(ctx context.Context, c client.Client) (tenancy.State, error) {
 	st := tenancy.State{Tenants: map[string]*v1alpha1.Tenant{}, Projects: map[string]*v1alpha1.Project{}, Bound: map[string][]string{},
-		SharedNamespaces: map[string]string{}}
+		SharedNamespaces: map[string]string{}, Environments: map[string][]v1alpha1.EnvironmentStatus{}}
 	var tl v1alpha1.TenantList
 	if err := c.List(ctx, &tl); err != nil {
 		return st, err
@@ -319,6 +319,7 @@ func loadTenancyState(ctx context.Context, c client.Client) (tenancy.State, erro
 		p := &pl.Items[i]
 		st.Projects[tenancy.ProjectNamespace(p)] = p
 		st.Bound[tenancy.ProjectNamespace(p)] = []string{tenancy.ProjectTenant(p)}
+		st.Environments[tenancy.ProjectNamespace(p)] = p.Status.Environments
 	}
 	st.Clusters = []roles.Cluster{{Name: multicluster.ClusterLocalName}}
 	var secrets corev1.SecretList

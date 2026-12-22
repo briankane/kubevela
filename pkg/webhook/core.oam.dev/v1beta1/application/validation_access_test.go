@@ -101,11 +101,17 @@ func accessHub(t *testing.T) client.Client {
 	if p := plan.Projects["payments-api"].Problems; len(p) > 0 {
 		t.Fatalf("fixture outside its ceiling: %v", p)
 	}
+	project.Status.Placements = plan.Projects["payments-api"].Placements
+	// An upgraded hub grants everyone everything by default, which must not decide where a project deploys.
+	objs := []client.Object{&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "wildcard"}, Rules: []rbacv1.PolicyRule{{Verbs: []string{access.VerbUse},
+		APIGroups: []string{"access.oam.dev", "cluster.core.oam.dev"}, Resources: []string{"*"}}}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "wildcard"}, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "wildcard"},
+			Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "system:authenticated"}}}}
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
 	_ = v1beta1.AddToScheme(s)
 	_ = v1alpha1.AddToScheme(s)
-	objs := []client.Object{&tenant, &project,
+	objs = append(objs, &tenant, &project,
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{tenancy.LabelTenant: "payments"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "old-team", Labels: map[string]string{tenancy.LabelTenant: "payments", tenancy.LabelRetired: "true"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere"}},
@@ -114,7 +120,7 @@ func accessHub(t *testing.T) client.Client {
 		&v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "ledger", Namespace: "vela-tenant-payments"}},
 		&v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "raw", Namespace: "vela-tenant-payments", Labels: map[string]string{roles.LabelPrivileged: "true"}}},
 		&v1beta1.PolicyDefinition{ObjectMeta: metav1.ObjectMeta{Name: "my-policy", Namespace: "payments-api"}},
-	}
+	)
 	for _, d := range defs {
 		objs = append(objs, &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: d.Name, Namespace: d.Namespace}})
 	}
@@ -191,12 +197,12 @@ func TestValidateAccess(t *testing.T) {
 			app: accessApp("payments-api", []string{"webservice"}, nil, topology("eu", "payments-api", "prod-eu"))},
 		{name: "the env on a cluster outside the set", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("us", "payments-api", "prod-us")),
-			refused: []string{"namespace payments-api on cluster prod-us", "granted env payments-api but not cluster prod-us"}},
+			refused: []string{"namespace payments-api on cluster prod-us", "allowed: local/payments-api, local/payments-api-dev, prod-eu/payments-api"}},
 		{name: "the pin", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app: accessApp("payments-api", []string{"webservice"}, nil, topology("dev", "payments-api-dev", "local"))},
 		{name: "the pinned env on another cluster", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("dev-eu", "payments-api-dev", "prod-eu")),
-			refused: []string{"granted cluster prod-eu but not env payments-api-dev"}},
+			refused: []string{"namespace payments-api-dev on cluster prod-eu"}},
 		{name: "a topology that does not resolve is refused, not skipped", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("ghost", "payments-api", "nowhere")),
 			refused: []string{"cannot check topology ghost"}},

@@ -63,34 +63,3 @@ func (c Checker) Use(ctx context.Context, s Subject, namespace, group, resource,
 	}
 	return fmt.Sprintf("no role it holds grants use of %s %s", resource, name), nil
 }
-
-// Placement reports whether subject may deploy to env on cluster: "" when it may, otherwise why not. A placement is
-// allowed by a pin on the pair, or by the cluster and the env granted independently.
-func (c Checker) Placement(ctx context.Context, s Subject, namespace, cluster, env string) (string, error) {
-	ask := func(group, resource, name string) (bool, error) {
-		d, err := c.Decider.Decide(ctx, Request{Subject: s, Verb: VerbUse, Group: group, Resource: resource, Name: name, Namespace: namespace})
-		return d.Allowed, err
-	}
-	pin, err := ask("access.oam.dev", "placements", cluster+"."+env)
-	if err != nil || pin {
-		return "", err
-	}
-	onCluster, err := ask("cluster.core.oam.dev", "virtualclusters", cluster)
-	if err != nil {
-		return "", err
-	}
-	onEnv, err := ask("access.oam.dev", "envs", env)
-	if err != nil {
-		return "", err
-	}
-	switch {
-	case onCluster && onEnv:
-		return "", nil
-	case onCluster:
-		return fmt.Sprintf("it is granted cluster %s but not env %s", cluster, env), nil
-	case onEnv:
-		return fmt.Sprintf("it is granted env %s but not cluster %s", env, cluster), nil
-	default:
-		return fmt.Sprintf("it is granted neither cluster %s nor env %s", cluster, env), nil
-	}
-}
