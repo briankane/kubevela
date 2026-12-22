@@ -101,9 +101,9 @@ func accessHub(t *testing.T) client.Client {
 	if p := plan.Projects["payments-api"].Problems; len(p) > 0 {
 		t.Fatalf("fixture outside its ceiling: %v", p)
 	}
-	project.Status.Destinations = append(plan.Projects["payments-api"].Destinations, "prod-us/checkout-live")
+	project.Status.Destinations = append(plan.Projects["payments-api"].Destinations, "local/live", "prod-us/checkout-live")
 	// An environment that adopted the hub namespace live, whose Applications run in checkout-live.
-	project.Spec.Environments = []v1alpha1.ProjectEnvironment{{Name: "live", Namespace: "live", AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"prod-us"}, Envs: []string{"checkout-live"}}}}}
+	project.Spec.Environments = []v1alpha1.ProjectEnvironment{{Name: "live", Namespace: "live", AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"live"}}, {Clusters: []string{"prod-us"}, Envs: []string{"checkout-live"}}}}}
 	project.Status.Environments = []v1alpha1.EnvironmentStatus{{Name: "live", Namespace: "live", Phase: v1alpha1.NamespaceReady}}
 	// An upgraded hub grants everyone everything by default, which must not decide where a project deploys.
 	objs := []client.Object{&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "wildcard"}, Rules: []rbacv1.PolicyRule{{Verbs: []string{access.VerbUse},
@@ -204,7 +204,7 @@ func TestValidateAccess(t *testing.T) {
 			app: accessApp("payments-api", []string{"webservice"}, nil, topology("eu", "payments-api", "prod-eu"))},
 		{name: "the env on a cluster outside the set", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app:     accessApp("payments-api", []string{"webservice"}, nil, topology("us", "payments-api", "prod-us")),
-			refused: []string{"namespace payments-api on cluster prod-us", "allowed: local/payments-api, local/payments-api-dev, prod-eu/payments-api, prod-us/checkout-live"}},
+			refused: []string{"namespace payments-api on cluster prod-us", "allowed: local/payments-api, local/payments-api-dev, prod-eu/payments-api, local/live, prod-us/checkout-live"}},
 		{name: "the pin", pm: tenancy.ProjectModeEnforceWhereDefined,
 			app: accessApp("payments-api", []string{"webservice"}, nil, topology("dev", "payments-api-dev", "local"))},
 		{name: "the pinned env on another cluster", pm: tenancy.ProjectModeEnforceWhereDefined,

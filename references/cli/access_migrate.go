@@ -487,6 +487,9 @@ func planMigration(in migrationInput) migrationResult {
 				next = append(next, g)
 			}
 		}
+		if len(next) == len(p.Spec.Grants) {
+			continue
+		}
 		out.add("merge into Project "+ns+": the grants its definitions' restrictions named",
 			map[string]interface{}{"apiVersion": v1alpha1.SchemeGroupVersion.String(), "kind": "Project", "metadata": map[string]interface{}{"name": p.Name, "namespace": p.Namespace},
 				"spec": map[string]interface{}{"grants": next}})

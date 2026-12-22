@@ -231,7 +231,8 @@ func (h *ValidatingHandler) destinationRefusals(ctx context.Context, app *v1beta
 			// The controller's list, not the project's role bindings: a hub-wide default grant names no place.
 			if !slices.Contains(reach, pl.Cluster+"/"+env) {
 				klog.InfoS("destination refused", "app", klog.KObj(app), "cluster", pl.Cluster, "env", env)
-				allowed := append([]string{multicluster.ClusterLocalName + "/" + app.Namespace}, reach...)
+				own := multicluster.ClusterLocalName + "/" + app.Namespace
+				allowed := append([]string{own}, slices.DeleteFunc(slices.Clone(reach), func(d string) bool { return d == own })...)
 				errs = append(errs, field.Forbidden(path, fmt.Sprintf(
 					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to (allowed: %s)",
 					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), strings.Join(allowed, ", "))))
