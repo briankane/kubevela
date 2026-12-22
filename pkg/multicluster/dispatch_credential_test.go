@@ -134,6 +134,21 @@ var _ = Describe("Dispatch credential", Ordered, func() {
 		refused(as.Delete(ctx, theirs), "deleting another Secret")
 	})
 
+	It("pins the trust root the hub publishes", func() {
+		spoke := "dispatch-spoke"
+		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spoke}})).To(Succeed())
+		Expect(PinTrustRoot(ctx, k8sClient, k8sClient)).To(MatchError(ContainSubstring("has published no component trust root")))
+		Expect(k8sClient.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: types.DefaultKubeVelaNS, Name: dispatchTrustRoot},
+			Data: map[string]string{"root.id": "root-1", "root.pub": "a2V5"}})).To(Succeed())
+		Expect(PinTrustRoot(ctx, k8sClient, k8sClient)).To(Succeed())
+		refused(as.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: types.DefaultKubeVelaNS, Name: "pinned"}}), "the dispatch credential writing a ConfigMap in vela-system")
+		cm := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: dispatchTrustRoot}, cm)).To(Succeed())
+		cm.Data["root.pub"] = "b3RoZXI="
+		refused(as.Update(ctx, cm), "the dispatch credential changing the pinned root")
+		refused(as.Create(ctx, payload(types.DefaultKubeVelaNS, "vela-component-trust-accepted", false, "")), "the dispatch credential writing the accepted trust list")
+	})
+
 	It("writes nothing else", func() {
 		refused(as.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: ns}}), "a ConfigMap")
 		refused(as.Create(ctx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: ns}}), "a ServiceAccount")

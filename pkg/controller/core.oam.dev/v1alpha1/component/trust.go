@@ -42,9 +42,13 @@ import (
 
 const defaultTrustInterval = time.Minute
 
-// SecretKeySource reads the keys this cluster trusts from the trust Secret.
+// SecretKeySource reads the keys this cluster trusts. With a trust root pinned
+// (componentdispatch.TrustRootConfigMap), that is the last trust list the root signed, recorded in
+// componentdispatch.AcceptedTrustSecret; without one, the trust Secret as the hub wrote it.
 type SecretKeySource struct {
-	Reader    client.Reader
+	Reader client.Reader
+	// Writer records the accepted trust list.
+	Writer    client.Client
 	Namespace string
 }
 
@@ -66,10 +70,63 @@ func (s SecretKeySource) SealingKeys(ctx context.Context) (componentdispatch.Sea
 	return componentdispatch.SealingKeysFromSecret(secret)
 }
 
-// secret is the trust Secret, nil if there is none yet.
+// secret is the trust list this cluster trusts, nil if there is none yet.
 func (s SecretKeySource) secret(ctx context.Context) (*corev1.Secret, error) {
+	root, err := componentdispatch.ReadPinnedRoot(ctx, s.Reader, s.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	proposed, err := s.get(ctx, componentdispatch.TrustSecret)
+	if root == nil || err != nil {
+		return proposed, err
+	}
+	return s.accept(ctx, *root, proposed)
+}
+
+// accept returns the trust list to trust under root: the proposed one when root signed it and it
+// is newer than the one accepted before, which it records, else the one accepted before.
+func (s SecretKeySource) accept(ctx context.Context, root componentdispatch.PinnedRoot, proposed *corev1.Secret) (*corev1.Secret, error) {
+	accepted, err := s.get(ctx, componentdispatch.AcceptedTrustSecret)
+	if err != nil {
+		return nil, err
+	}
+	var have int64
+	if accepted != nil {
+		if have, err = componentdispatch.VerifyTrustList(root, accepted.Data); err != nil {
+			klog.InfoS("Dropping the accepted trust list: it is not the pinned root's", "err", err)
+			accepted, have = nil, 0
+		}
+	}
+	if proposed == nil {
+		return accepted, nil
+	}
+	version, err := componentdispatch.VerifyTrustList(root, proposed.Data)
+	switch {
+	case err != nil:
+		klog.ErrorS(err, "Refusing the trust list the hub wrote", "secret", componentdispatch.TrustSecret)
+		return accepted, nil
+	case accepted != nil && version < have:
+		klog.ErrorS(nil, "Refusing an older trust list", "version", version, "accepted", have)
+		return accepted, nil
+	case accepted != nil && version == have:
+		return accepted, nil
+	}
+	if accepted == nil {
+		accepted = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: s.Namespace, Name: componentdispatch.AcceptedTrustSecret}, Data: proposed.Data}
+		err = s.Writer.Create(ctx, accepted)
+	} else {
+		accepted.Data = proposed.Data
+		err = s.Writer.Update(ctx, accepted)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("recording the accepted trust list: %w", err)
+	}
+	return accepted, nil
+}
+
+func (s SecretKeySource) get(ctx context.Context, name string) (*corev1.Secret, error) {
 	secret := &corev1.Secret{}
-	err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: componentdispatch.TrustSecret}, secret)
+	err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: name}, secret)
 	if kerrors.IsNotFound(err) {
 		return nil, nil
 	}
@@ -176,7 +233,14 @@ func (p *TrustPusher) Push(ctx context.Context) error {
 	} else {
 		metrics.ComponentSigningKeyAge.Set(time.Since(ring.ActiveSince).Seconds())
 	}
-	want := componentdispatch.TrustSecretData(ring)
+	root, err := componentdispatch.EnsureTrustRoot(ctx, keys, p.Namespace)
+	if err != nil {
+		return err
+	}
+	want, err := componentdispatch.SignTrustList(ctx, keys, p.Namespace, root, componentdispatch.TrustSecretData(ring))
+	if err != nil {
+		return err
+	}
 	pushed := true
 	for _, cluster := range all {
 		if err := p.pushTo(multicluster.ContextWithClusterName(ctx, cluster), cluster, want, ring.Removed); err != nil {
@@ -312,6 +376,9 @@ func sameData(a, b map[string][]byte) bool {
 func foreignKeys(have, want map[string][]byte, removed map[string]bool) []string {
 	var out []string
 	for k, v := range have {
+		if strings.HasPrefix(k, componentdispatch.TrustListPrefix) {
+			continue
+		}
 		w, ok := want[k]
 		if !ok && removed[componentdispatch.TrustEntryKeyID(k)] {
 			continue

@@ -44,7 +44,7 @@ func setupAgent(manager ctrl.Manager, coreOptions *options.CoreOptions) error {
 	namespace := resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace)
 	reconciler := &component.Reconciler{
 		Client:         manager.GetClient(),
-		Keys:           component.SecretKeySource{Reader: manager.GetAPIReader(), Namespace: namespace},
+		Keys:           component.SecretKeySource{Reader: manager.GetAPIReader(), Writer: manager.GetClient(), Namespace: namespace},
 		TrustNamespace: namespace,
 		Cluster:        coreOptions.Agent.ClusterName,
 	}

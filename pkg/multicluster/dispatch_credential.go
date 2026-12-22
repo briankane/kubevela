@@ -47,7 +47,9 @@ const (
 	dispatchTokenSecret = DispatchServiceAccount + "-token"
 	// dispatchTrustSecret is the trust Secret the hub keeps pushed (componentdispatch.TrustSecret);
 	// named here because componentdispatch imports this package.
-	dispatchTrustSecret   = "vela-component-trust"
+	dispatchTrustSecret = "vela-component-trust"
+	// dispatchTrustRoot is componentdispatch.TrustRootConfigMap.
+	dispatchTrustRoot     = "vela-component-trust-root"
 	dispatchPayloadSuffix = "-payload"
 )
 
@@ -180,15 +182,40 @@ func mergeLabels(have, want map[string]string) map[string]string {
 	return have
 }
 
-// provisionDispatchCredential provisions over the operator's kubeconfig, never through the hub,
-// and swaps the credential the hub will hold for the dispatch credential's token.
-func (clusterConfig *KubeClusterConfig) provisionDispatchCredential(ctx context.Context) error {
+// PinTrustRoot copies the trust root the hub publishes onto the cluster spoke writes to, so that
+// vela-agent there trusts only the trust lists that root signed.
+func PinTrustRoot(ctx context.Context, hub, spoke client.Client) error {
+	published := &corev1.ConfigMap{}
+	if err := hub.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: dispatchTrustRoot}, published); err != nil {
+		if kerrors.IsNotFound(err) {
+			return fmt.Errorf("the hub has published no component trust root (%s/%s): is the EnableComponentDispatch gate on and vela-core running?", types.DefaultKubeVelaNS, dispatchTrustRoot)
+		}
+		return fmt.Errorf("reading the hub's component trust root: %w", err)
+	}
+	pinned := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: types.DefaultKubeVelaNS, Name: dispatchTrustRoot}}
+	_, err := controllerutil.CreateOrUpdate(ctx, spoke, pinned, func() error {
+		pinned.Data = published.Data
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("pinning the hub's component trust root: %w", err)
+	}
+	return nil
+}
+
+// provisionDispatchCredential provisions over the operator's kubeconfig, never through the hub:
+// it pins the hub's trust root, and swaps the credential the hub will hold for the dispatch
+// credential's token.
+func (clusterConfig *KubeClusterConfig) provisionDispatchCredential(ctx context.Context, hub client.Client) error {
 	restConfig, err := clientcmd.NewDefaultClientConfig(*clusterConfig.Config, &clientcmd.ConfigOverrides{}).ClientConfig()
 	if err != nil {
 		return fmt.Errorf("reading the kubeconfig of cluster %s: %w", clusterConfig.ClusterName, err)
 	}
 	cli, err := client.New(restConfig, client.Options{Scheme: common.Scheme})
 	if err != nil {
+		return err
+	}
+	if err := PinTrustRoot(ctx, hub, cli); err != nil {
 		return err
 	}
 	token, err := ProvisionDispatchCredential(ctx, cli, 2*time.Minute)

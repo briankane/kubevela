@@ -624,7 +624,7 @@ func TestAppliesOnceTheHubsKeyIsTrusted(t *testing.T) {
 		Controller:             config.Controller{SkipNameValidation: ptr.To(true)},
 	})
 	require.NoError(t, err)
-	r := &Reconciler{Client: mgr.GetClient(), Keys: SecretKeySource{Reader: mgr.GetAPIReader(), Namespace: h.ns},
+	r := &Reconciler{Client: mgr.GetClient(), Keys: SecretKeySource{Reader: mgr.GetAPIReader(), Writer: mgr.GetClient(), Namespace: h.ns},
 		TrustNamespace: h.ns, Cluster: "local", Recorder: h.events, Resync: time.Hour}
 	require.NoError(t, r.SetupWithManager(mgr))
 	ctx, cancel := context.WithCancel(context.Background())
