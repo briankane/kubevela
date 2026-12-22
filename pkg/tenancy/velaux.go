@@ -58,6 +58,8 @@ const MigratedTenant = "migrated"
 
 // VelaUXInfo is what VelaUX keeps of an environment or target that a Project's spec does not hold.
 type VelaUXInfo struct {
+	// Name is what VelaUX called it before it was the Project's, where VelaUX's names were unique across the hub.
+	Name        string                 `json:"name,omitempty"`
 	Alias       string                 `json:"alias,omitempty"`
 	Description string                 `json:"description,omitempty"`
 	Variable    map[string]interface{} `json:"variable,omitempty"`
@@ -94,7 +96,9 @@ type VelaUXEnv struct {
 // VelaUXTarget is a delivery target: it becomes a target of its Project.
 type VelaUXTarget struct {
 	Name, Alias, Description, Project, Cluster, Namespace string
-	Variable                                              map[string]interface{}
+	// Known is VelaUX's own name for it, kept on the Project.
+	Known    string
+	Variable map[string]interface{}
 }
 
 // VelaUXMember is a user's roles in a VelaUX project.
@@ -173,6 +177,7 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 		if targets[t.Project] == nil {
 			targets[t.Project] = map[string]VelaUXTarget{}
 		}
+		t.Known = t.Name
 		targets[t.Project][t.Name] = t
 	}
 	held := map[string]string{}
@@ -225,7 +230,7 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 				mine = append(mine, e)
 			}
 		}
-		velauxEnvironments(p, mine, targets[up.Name], report)
+		VelaUXEnvironments(p, mine, targets[up.Name], report)
 		out.Projects = append(out.Projects, *p)
 	}
 	for _, name := range sortedKeys(tenants) {
@@ -269,8 +274,8 @@ func velauxMembers(d VelaUXData, report func(string, ...interface{})) (map[strin
 	return members, custom
 }
 
-// velauxEnvironments writes a VelaUX project's envs and their targets on its Project p.
-func velauxEnvironments(p *v1alpha1.Project, envs []VelaUXEnv, targets map[string]VelaUXTarget, report func(string, ...interface{})) {
+// VelaUXEnvironments writes a VelaUX project's envs and their targets on its Project p.
+func VelaUXEnvironments(p *v1alpha1.Project, envs []VelaUXEnv, targets map[string]VelaUXTarget, report func(string, ...interface{})) {
 	about, aboutTargets := map[string]VelaUXInfo{}, map[string]VelaUXInfo{}
 	hub := []string{multicluster.ClusterLocalName}
 	own := v1alpha1.ProjectEnvironment{Name: v1alpha1.DefaultEnvironment, Clusters: hub}
@@ -332,8 +337,8 @@ func velauxEnvironments(p *v1alpha1.Project, envs []VelaUXEnv, targets map[strin
 			if target.Name != name {
 				report("target %s becomes target %s", name, target.Name)
 			}
-			if t.Alias != "" || t.Description != "" || len(t.Variable) > 0 {
-				aboutTargets[target.Name] = VelaUXInfo{Alias: t.Alias, Description: t.Description, Variable: t.Variable}
+			if t.Known != "" || t.Alias != "" || t.Description != "" || len(t.Variable) > 0 {
+				aboutTargets[target.Name] = VelaUXInfo{Name: t.Known, Alias: t.Alias, Description: t.Description, Variable: t.Variable}
 			}
 			p.Spec.Targets = append(p.Spec.Targets, target)
 		}

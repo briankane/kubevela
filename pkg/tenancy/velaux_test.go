@@ -83,7 +83,8 @@ func TestFromVelaUX(t *testing.T) {
 	require.Equal(t, "Shop", shop.Annotations[AnnotationAlias])
 	require.JSONEq(t, `{"bob":["deployer"]}`, shop.Annotations[AnnotationVelaUXMemberRoles], "VelaUX keeps checking custom roles")
 	require.JSONEq(t, `{"prod":{"alias":"Production"}}`, shop.Annotations[AnnotationVelaUXEnvironments])
-	require.JSONEq(t, `{"eu-dev":{"alias":"Europe, dev"}}`, shop.Annotations[AnnotationVelaUXTargets])
+	require.JSONEq(t, `{"eu-dev":{"name":"eu-dev","alias":"Europe, dev"},"eu-prod":{"name":"eu-prod"},"eu-qa":{"name":"eu-qa"},"hub-dev":{"name":"hub-dev"}}`,
+		shop.Annotations[AnnotationVelaUXTargets], "and VelaUX's name for it")
 
 	solo := byName["media/solo"]
 	require.Equal(t, "solo", solo.Spec.Namespace)
