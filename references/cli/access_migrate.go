@@ -429,8 +429,13 @@ func planMigration(in migrationInput) migrationResult {
 			map[string]interface{}{"apiVersion": v1alpha1.SchemeGroupVersion.String(), "kind": "Tenant", "metadata": map[string]interface{}{"name": n},
 				"spec": map[string]interface{}{"selectorGrants": merged}})
 	}
+	made := map[string]bool{}
 	for _, n := range sortedKeysOf(newProjects) {
 		p := newProjects[n]
+		if t := tenancy.ProjectTenant(p); !made[t] {
+			made[t] = true
+			out.add("where Tenant "+t+"'s Projects live, which its controller keeps", tenancy.TenantNamespaceObject(t))
+		}
 		for _, g := range sortedSet(projectGrants[n]) {
 			p.Spec.Grants = append(p.Spec.Grants, g)
 		}

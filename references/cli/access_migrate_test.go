@@ -68,6 +68,16 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "lakes"}, Status: v1alpha1.TenantStatus{Namespace: "lake"}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-data", Name: "held"}, Spec: v1alpha1.ProjectSpec{Namespace: "held"}},
 	}
+	record := func(table, name, data string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "kubevela", Name: name, Labels: map[string]string{"table": table}},
+			BinaryData: map[string][]byte{"data": []byte(data)}}
+	}
+	// VelaUX synced payments-live and shop-prod-eu into its default project from the Applications there.
+	objs = append(objs,
+		record("vela_project", "project-default", `{"name":"default","namespace":"default"}`),
+		record("vela_env", "env-syc-1", `{"name":"syc-payments-live","project":"default","namespace":"payments-live","description":"`+tenancy.VelaUXSyncedDescription+`","targets":["syc-x"]}`),
+		record("vela_env", "env-syc-2", `{"name":"syc-shop-prod-eu","project":"default","namespace":"shop-prod-eu","description":"`+tenancy.VelaUXSyncedDescription+`"}`),
+		record("vela_target", "tg-syc", `{"name":"syc-x","project":"default","cluster":{"clusterName":"eu","namespace":"x"}}`))
 	plan := func(writeLabels bool) (migrationResult, map[string]map[string]interface{}) {
 		c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objs...).Build()
 		in, err := loadMigration(context.Background(), c, "kubevela")
@@ -109,6 +119,20 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 	})
 	t.Run("a namespace holding a Tenant's shared objects becomes that Tenant's Project", func(t *testing.T) {
 		require.Contains(t, got, "Project vela-tenant-lakes/lake")
+	})
+	t.Run("each Tenant namespace comes before the Projects in it, which the hub may not have made yet", func(t *testing.T) {
+		seen := map[string]bool{}
+		for _, m := range res.Manifests {
+			md := m.Object["metadata"].(map[string]interface{})
+			switch m.Object["kind"] {
+			case "Namespace":
+				seen[md["name"].(string)] = true
+				labels, _ := md["labels"].(map[string]interface{})
+				require.Equal(t, md["name"], "vela-tenant-"+labels[tenancy.LabelTenantNamespace].(string))
+			case "Project":
+				require.True(t, seen[md["namespace"].(string)], "%v", md)
+			}
+		}
 	})
 	t.Run("a name taken in the Tenant gets a suffix, reported", func(t *testing.T) {
 		require.Contains(t, got, "Project vela-tenant-migrated/orders")

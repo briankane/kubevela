@@ -139,3 +139,27 @@ func TestFromVelaUXLeavesKubeVelasNamespacesToThePlatform(t *testing.T) {
 	require.Equal(t, "tools", m.Projects[0].Spec.Namespace)
 	require.Contains(t, m.Report, "namespace vela-system, of VelaUX project system, is KubeVela's own: the Platform Tenant holds it, so add its people there")
 }
+
+func TestFromVelaUXLeavesOutWhatVelaUXSynced(t *testing.T) {
+	m := FromVelaUX(VelaUXData{
+		Projects: []VelaUXProject{{Name: "default", Namespace: "default"}},
+		Envs: []VelaUXEnv{
+			{Name: "syc-orders", Project: "default", Namespace: "orders", Description: VelaUXSyncedDescription, Targets: []string{"syc-eu-orders"}},
+			{Name: "mine", Project: "default", Namespace: "mine", Targets: []string{"syc-eu-used"}},
+		},
+		Targets: []VelaUXTarget{
+			{Name: "syc-eu-orders", Project: "default", Cluster: "eu", Namespace: "orders"},
+			{Name: "syc-eu-used", Project: "default", Cluster: "eu", Namespace: "used"},
+		},
+	})
+	var held []string
+	for _, p := range m.Projects {
+		held = append(held, p.Spec.Namespace)
+		if p.Spec.Namespace == "mine" {
+			require.Equal(t, []v1alpha1.TargetSelector{{Cluster: "eu", Envs: []string{"used"}}}, p.Spec.Targets, "a synced target an env of VelaUX's uses stays")
+		}
+	}
+	require.ElementsMatch(t, []string{"default", "mine"}, held)
+	require.Len(t, m.Synced, 2)
+	require.Empty(t, m.Report)
+}

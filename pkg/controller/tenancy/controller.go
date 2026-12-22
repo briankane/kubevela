@@ -358,8 +358,7 @@ func (r *Reconciler) tenantNamespaces(ctx context.Context, st *loaded) error {
 		if st.tenants[name].DeletionTimestamp != nil || name == tenancy.PlatformTenant() {
 			continue
 		}
-		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenancy.TenantNamespace(name),
-			Labels: map[string]string{tenancy.LabelTenantNamespace: name}}}
+		ns := tenancy.TenantNamespaceObject(name)
 		if err := r.Client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
 			return err
 		}

@@ -112,12 +112,50 @@ type VelaUXMigration struct {
 	Tenants  []v1alpha1.Tenant
 	Projects []v1alpha1.Project
 	Report   []string
+	// Synced says which envs and targets were left out, having been synced from Applications rather than made in
+	// VelaUX: vela access migrate reads their namespaces themselves.
+	Synced []string
+}
+
+// VelaUXSyncedDescription is the description VelaUX gives a record it syncs from an Application, and
+// velauxSyncedTarget the prefix of the targets it makes for one, which carry no description.
+const (
+	VelaUXSyncedDescription = "Automatically converted from KubeVela Application in Kubernetes."
+	velauxSyncedTarget      = "syc-"
+)
+
+// madeInVelaUX is d without the envs VelaUX synced, and the targets it synced that no other env uses.
+func madeInVelaUX(d VelaUXData) (VelaUXData, []string) {
+	var synced []string
+	var envs []VelaUXEnv
+	used := map[string]bool{}
+	for _, e := range d.Envs {
+		if e.Description == VelaUXSyncedDescription {
+			synced = append(synced, fmt.Sprintf("env %s (namespace %s) was synced from its Applications, not made in VelaUX: run vela access migrate for it", e.Name, e.Namespace))
+			continue
+		}
+		envs = append(envs, e)
+		for _, t := range e.Targets {
+			used[e.Project+"/"+t] = true
+		}
+	}
+	var targets []VelaUXTarget
+	for _, t := range d.Targets {
+		if strings.HasPrefix(t.Name, velauxSyncedTarget) && !used[t.Project+"/"+t.Name] {
+			synced = append(synced, fmt.Sprintf("target %s was synced from Applications, not made in VelaUX: run vela access migrate for it", t.Name))
+			continue
+		}
+		targets = append(targets, t)
+	}
+	d.Envs, d.Targets = envs, targets
+	return d, synced
 }
 
 // FromVelaUX maps VelaUX's projects, envs, targets and members onto Tenants and Projects (KEP-2.36, VelaUX; KEP-2.37,
 // Migration). Members are the users VelaUX impersonates, by username. A custom role is reported, never guessed.
 func FromVelaUX(d VelaUXData) VelaUXMigration {
 	var out VelaUXMigration
+	d, out.Synced = madeInVelaUX(d)
 	report := func(format string, args ...interface{}) {
 		out.Report = append(out.Report, fmt.Sprintf(format, args...))
 	}

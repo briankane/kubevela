@@ -19,6 +19,7 @@ limitations under the License.
 package tenancy
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -212,3 +213,10 @@ var (
 	ProjectNamespace  = access.ProjectNamespace
 	ProjectRef        = access.ProjectRef
 )
+
+// TenantNamespaceObject is tenant's own namespace as the Tenant controller makes it. Whoever writes a Project
+// beside a new Tenant makes it first, as the controller may not have yet.
+func TenantNamespaceObject(tenant string) *corev1.Namespace {
+	return &corev1.Namespace{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
+		ObjectMeta: metav1.ObjectMeta{Name: TenantNamespace(tenant), Labels: map[string]string{LabelTenantNamespace: tenant}}}
+}
