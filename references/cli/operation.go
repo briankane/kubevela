@@ -62,7 +62,7 @@ const (
 	// until multi-cluster dispatch lands, only "local" (or unset) is valid --
 	// matches OperationSpec.Clusters' current single-cluster restriction.
 	FlagCluster = "cluster"
-	// FlagApplication specifies an Application-scoped source directly by
+	// FlagApplication specifies an Application target directly by
 	// name, alongside --component.
 	FlagApplication = "application"
 )
@@ -140,12 +140,12 @@ func validateOperationClusterFlag(cluster string) error {
 	return nil
 }
 
-// validateOperationSourceFlags rejects an explicitly-empty --component or
+// validateOperationTargetFlags rejects an explicitly-empty --component or
 // --application (e.g. `--application=""`), which cobra makes
 // indistinguishable from an omitted flag once read as a plain string --
 // without this check, `list`/`run` would silently take the None-scope path
 // instead of erroring on what was clearly meant as a value.
-func validateOperationSourceFlags(cmd *cobra.Command, componentRef, appRef string) error {
+func validateOperationTargetFlags(cmd *cobra.Command, componentRef, appRef string) error {
 	if cmd.Flags().Changed(FlagComponent) && componentRef == "" {
 		return fmt.Errorf("--component must not be empty")
 	}
@@ -388,7 +388,7 @@ func resolveComponentType(ctx context.Context, k8sClient client.Client, ns, appN
 	return "", fmt.Errorf("component %q not found in application %q", compName, appName)
 }
 
-// operationListMode is which kind of source `vela operation list` is
+// operationListMode is which kind of target `vela operation list` is
 // discovering templates for -- exactly one of --component/--application, or
 // neither (None-scope discovery).
 type operationListMode int
@@ -439,11 +439,6 @@ func listAllowedOperationTemplates(ctx context.Context, k8sClient client.Client,
 				if scope != v2alpha1.OperationAttachScopeComponent {
 					continue
 				}
-				// A Component-scoped template carrying a selector is
-				// invalid and the controller rejects it at resolveTemplate.
-				if tmpl.Spec.Attach.Selector != nil {
-					continue
-				}
 				if allowed := tmpl.Spec.Attach.AllowedComponentTypes; len(allowed) > 0 {
 					matched := false
 					for _, t := range allowed {
@@ -460,25 +455,11 @@ func listAllowedOperationTemplates(ctx context.Context, k8sClient client.Client,
 				if scope != v2alpha1.OperationAttachScopeApplication {
 					continue
 				}
-				// An Application-scoped template carrying
-				// allowedComponentTypes is invalid and the controller
-				// rejects it at resolveTemplate.
-				if len(tmpl.Spec.Attach.AllowedComponentTypes) > 0 {
+				if err := opoperation.MatchesApplication(app, &tmpl.Spec.Attach); err != nil {
 					continue
-				}
-				if sel := tmpl.Spec.Attach.Selector; sel != nil {
-					if err := opoperation.MatchesApplicationSelector(app, sel); err != nil {
-						continue
-					}
 				}
 			default: // operationListModeNone
 				if scope != v2alpha1.OperationAttachScopeNone {
-					continue
-				}
-				// A None-scoped template carrying either field is invalid
-				// and the controller rejects it at resolveTemplate -- don't
-				// offer it as if it were runnable.
-				if len(tmpl.Spec.Attach.AllowedComponentTypes) > 0 || tmpl.Spec.Attach.Selector != nil {
 					continue
 				}
 			}
@@ -492,10 +473,10 @@ func listAllowedOperationTemplates(ctx context.Context, k8sClient client.Client,
 func NewOperationListCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List OperationTemplates allowed against a source.",
+		Short: "List OperationTemplates allowed against a target.",
 		Long: "List OperationTemplates in the target namespace and vela-system that can be invoked against a " +
-			"given source: a Component (--component), an Application (--application), or -- with neither -- " +
-			"None-scoped templates, which take no source at all.",
+			"given target: a Component (--component), an Application (--application), or -- with neither -- " +
+			"None-scoped templates, which take no target at all.",
 		Example: "vela operation list --component myapp/myserver\nvela operation list --application myapp\nvela operation list",
 		Args:    cobra.ExactArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -508,7 +489,7 @@ func NewOperationListCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.
 			if err != nil {
 				return err
 			}
-			if err := validateOperationSourceFlags(cmd, componentRef, appRef); err != nil {
+			if err := validateOperationTargetFlags(cmd, componentRef, appRef); err != nil {
 				return err
 			}
 			ns, err := GetFlagNamespace(cmd, c)
@@ -573,8 +554,8 @@ func NewOperationListCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.
 			return nil
 		},
 	}
-	cmd.Flags().StringP(FlagComponent, "c", "", "the source component, as <app>/<name>")
-	cmd.Flags().String(FlagApplication, "", "the source application, by name")
+	cmd.Flags().StringP(FlagComponent, "c", "", "the target component, as <app>/<name>")
+	cmd.Flags().String(FlagApplication, "", "the target application, by name")
 	cmd.MarkFlagsMutuallyExclusive(FlagComponent, FlagApplication)
 	addNamespaceAndEnvArg(cmd)
 	return cmd
@@ -584,9 +565,9 @@ func NewOperationListCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.
 func NewOperationRunCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run <template>",
-		Short: "Invoke an OperationTemplate against a source.",
-		Long: "Create an Operation from the given OperationTemplate against a source: a Component " +
-			"(--component), an Application (--application), or -- with neither -- no source at all, " +
+		Short: "Invoke an OperationTemplate against a target.",
+		Long: "Create an Operation from the given OperationTemplate against a target: a Component " +
+			"(--component), an Application (--application), or -- with neither -- no target at all, " +
 			"for a None-scoped template. Then wait for it to finish.",
 		Example: "vela operation run restart --component myapp/myserver --param force=true",
 		Args:    cobra.ExactArgs(1),
@@ -614,22 +595,22 @@ func NewOperationRunCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.C
 				return err
 			}
 
-			if err := validateOperationSourceFlags(cmd, componentRef, appRef); err != nil {
+			if err := validateOperationTargetFlags(cmd, componentRef, appRef); err != nil {
 				return err
 			}
 
-			var source *v2alpha1.OperationSource
+			var target *v2alpha1.OperationTarget
 			switch {
 			case componentRef != "":
 				appName, compName, err := splitComponentRef(componentRef)
 				if err != nil {
 					return err
 				}
-				source = &v2alpha1.OperationSource{App: appName, Component: &compName}
+				target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: appName, Name: compName}
 			case appRef != "":
-				source = &v2alpha1.OperationSource{App: appRef}
+				target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: appRef}
 			}
-			// Neither given: source stays nil, valid only for a None-scoped
+			// Neither given: target stays nil, valid only for a None-scoped
 			// template -- enforced by the controller, surfaced via
 			// op.Status.Message like any other resolution failure.
 
@@ -645,7 +626,7 @@ func NewOperationRunCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.C
 				},
 				Spec: v2alpha1.OperationSpec{
 					Template: templateName,
-					Source:   source,
+					Target:   target,
 				},
 			}
 			if len(params) > 0 {
@@ -662,8 +643,8 @@ func NewOperationRunCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.C
 			return pollOperationUntilTerminal(ctx, cmd, k8sClient, op)
 		},
 	}
-	cmd.Flags().StringP(FlagComponent, "c", "", "the source component, as <app>/<name>")
-	cmd.Flags().String(FlagApplication, "", "the source application, by name")
+	cmd.Flags().StringP(FlagComponent, "c", "", "the target component, as <app>/<name>")
+	cmd.Flags().String(FlagApplication, "", "the target application, by name")
 	cmd.MarkFlagsMutuallyExclusive(FlagComponent, FlagApplication)
 	cmd.Flags().StringArrayP(FlagParam, "p", nil, "a key=value parameter, may be repeated")
 	addNamespaceAndEnvArg(cmd)
@@ -704,11 +685,11 @@ func NewOperationStatusCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobr
 // output and `status`'s one-shot fetch, so "watch it finish" and "check on
 // it later" render identically.
 func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
-	if op.Spec.Source != nil {
-		if op.Spec.Source.Component != nil {
-			cmd.Printf("Source: Component %s/%s\n", op.Spec.Source.App, *op.Spec.Source.Component)
+	if t := op.Spec.Target; t != nil {
+		if t.Kind == v2alpha1.OperationTargetComponent {
+			cmd.Printf("Target: Component %s/%s\n", t.Application, t.Name)
 		} else {
-			cmd.Printf("Source: Application %s\n", op.Spec.Source.App)
+			cmd.Printf("Target: Application %s\n", t.Name)
 		}
 	}
 	cmd.Printf("Phase: %s\n", op.Status.Phase)

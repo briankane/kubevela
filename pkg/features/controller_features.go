@@ -155,6 +155,10 @@ const (
 	// controllers and their admission checks (KEP-2.36, KEP-2.37).
 	EnableTenants featuregate.Feature = "EnableTenants"
 
+	// EnableOperations runs Operations: OperationTemplates invoked against a Component, an Application or
+	// nothing (KEP-2.15).
+	EnableOperations featuregate.Feature = "EnableOperations"
+
 	// ValidateUndeclaredParameters enables validation that rejects parameters not declared in the
 	// CUE definition schema. When enabled, any parameter field not present in the template's
 	// parameter stanza will cause a validation error at admission time.
@@ -255,6 +259,7 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	EnableAddonComponent:                          {Default: false, PreRelease: featuregate.Alpha},
 	EnableSourceAutoUpdate:                        {Default: false, PreRelease: featuregate.Alpha},
 	EnableTenants:                                 {Default: false, PreRelease: featuregate.Alpha},
+	EnableOperations:                              {Default: false, PreRelease: featuregate.Alpha},
 	EnableCelExpressions:                          {Default: false, PreRelease: featuregate.Alpha},
 	RequireCelExpressionOptIn:                     {Default: true, PreRelease: featuregate.Alpha},
 	EnableDefinitionInheritance:                   {Default: false, PreRelease: featuregate.Alpha},

@@ -349,6 +349,18 @@ spec:
                                   properties:
                                     alias:
                                       type: string
+                                    description:
+                                      description: Description says what the step
+                                        is for, to people reading a run.
+                                      type: string
+                                    impact:
+                                      description: Impact is what the step does to
+                                        what it acts on. Unset reads as Safe.
+                                      enum:
+                                      - Safe
+                                      - Disruptive
+                                      - Irreversible
+                                      type: string
                                   type: object
                                 mode:
                                   description: Mode is only valid for sub steps, it
@@ -413,6 +425,18 @@ spec:
                                           workflow step.
                                         properties:
                                           alias:
+                                            type: string
+                                          description:
+                                            description: Description says what the
+                                              step is for, to people reading a run.
+                                            type: string
+                                          impact:
+                                            description: Impact is what the step does
+                                              to what it acts on. Unset reads as Safe.
+                                            enum:
+                                            - Safe
+                                            - Disruptive
+                                            - Irreversible
                                             type: string
                                         type: object
                                       name:
@@ -3293,6 +3317,18 @@ spec:
                           properties:
                             alias:
                               type: string
+                            description:
+                              description: Description says what the step is for,
+                                to people reading a run.
+                              type: string
+                            impact:
+                              description: Impact is what the step does to what it
+                                acts on. Unset reads as Safe.
+                              enum:
+                              - Safe
+                              - Disruptive
+                              - Irreversible
+                              type: string
                           type: object
                         mode:
                           description: Mode is only valid for sub steps, it defines
@@ -3353,6 +3389,18 @@ spec:
                                   step.
                                 properties:
                                   alias:
+                                    type: string
+                                  description:
+                                    description: Description says what the step is
+                                      for, to people reading a run.
+                                    type: string
+                                  impact:
+                                    description: Impact is what the step does to what
+                                      it acts on. Unset reads as Safe.
+                                    enum:
+                                    - Safe
+                                    - Disruptive
+                                    - Irreversible
                                     type: string
                                 type: object
                               name:
