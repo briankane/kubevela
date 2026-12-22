@@ -42,6 +42,8 @@ type Place struct {
 	// Named is set when someone allowed to named the namespace, on the environment or as a grant, so it need not carry
 	// the owner's marks.
 	Named bool
+	// Adoption is what KubeVela may write on the namespace where it did not make it.
+	Adoption *v1alpha1.Adoption
 	// Projects are those that may deploy there: Tenant by hub namespace.
 	Projects map[string]string
 }
@@ -66,12 +68,32 @@ func Places(projects []*v1alpha1.Project, cluster string) map[string]*Place {
 				if c, ns, _ := strings.Cut(d, "/"); c == cluster {
 					pl := at(ns)
 					pl.Owner, pl.Environment = p, e.Name
-					pl.Named = named(p, e.Name, ns)
+					pl.Named, pl.Adoption = named(p, e.Name, ns), adoption(p, e.Name)
 				}
 			}
 		}
 	}
 	return out
+}
+
+func adoption(p *v1alpha1.Project, environment string) *v1alpha1.Adoption {
+	if environment == v1alpha1.DefaultEnvironment {
+		return p.Spec.Adoption
+	}
+	for _, e := range p.Spec.Environments {
+		if e.Name == environment {
+			return e.Adoption
+		}
+	}
+	return nil
+}
+
+// Listed reports whether key is among keys, one of which may end in * for a prefix.
+func Listed(keys []string, key string) bool {
+	return slices.ContainsFunc(keys, func(k string) bool {
+		prefix, wild := strings.CutSuffix(k, "*")
+		return k == key || wild && strings.HasPrefix(key, prefix)
+	})
 }
 
 // named reports whether p's spec names ns outright, rather than ns coming from the project's name.
@@ -114,22 +136,27 @@ func (p *Place) Refuse(found *corev1.Namespace, cluster string) string {
 	return ""
 }
 
-// Relabel brings the labels of a namespace KubeVela made in step, and reports whether it changed them. Any other
-// namespace is left as it is.
+// Relabel brings a namespace's labels in step, and reports whether it changed them: every one on a namespace KubeVela
+// made, those its adoption lists on any other.
 func (p *Place) Relabel(ns *corev1.Namespace) bool {
-	if ns.Labels[LabelEnvironment] == "" && ns.Labels[LabelManaged] != "true" {
-		return false
-	}
+	made := ns.Labels[LabelEnvironment] != "" && (p.Adoption == nil || !p.Named) || ns.Labels[LabelManaged] == "true"
+	may := func(key string) bool { return made || p.Adoption != nil && Listed(p.Adoption.Write.Labels, key) }
 	changed := false
 	want := p.Labels()
+	if !made {
+		delete(want, LabelManaged)
+	}
 	for k := range ns.Labels {
-		if _, keep := want[k]; !keep && strings.HasPrefix(k, LabelProjectPrefix) {
+		if _, keep := want[k]; !keep && strings.HasPrefix(k, LabelProjectPrefix) && may(k) {
 			delete(ns.Labels, k)
 			changed = true
 		}
 	}
 	for k, v := range want {
-		if ns.Labels[k] != v {
+		if ns.Labels[k] != v && may(k) {
+			if ns.Labels == nil {
+				ns.Labels = map[string]string{}
+			}
 			ns.Labels[k] = v
 			changed = true
 		}

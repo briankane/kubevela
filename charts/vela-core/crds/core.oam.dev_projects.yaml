@@ -176,6 +176,28 @@ spec:
                   description: ProjectEnvironment is a namespace a project may deploy
                     to without a grant, on one cluster or several.
                   properties:
+                    adoption:
+                      description: Adoption is what the controller may write on Namespace,
+                        on each cluster; a hub admin sets it.
+                      properties:
+                        write:
+                          description: |-
+                            AdoptionWrite lists KubeVela's own keys the controller may set on an adopted namespace; it writes none
+                            unless listed, so a tool that owns the namespace can be told to ignore exactly these. A key may end in *:
+                            tenant.oam.dev/* and project.tenant.oam.dev/* are all of them.
+                          properties:
+                            annotations:
+                              items:
+                                pattern: ^(project\.)?tenant\.oam\.dev/[-A-Za-z0-9_.]*\*?$
+                                type: string
+                              type: array
+                            labels:
+                              items:
+                                pattern: ^(project\.)?tenant\.oam\.dev/[-A-Za-z0-9_.]*\*?$
+                                type: string
+                              type: array
+                          type: object
+                      type: object
                     allowedDestinations:
                       description: |-
                         AllowedDestinations are where Applications in an adopted hub namespace run, when not in Namespace itself; a hub admin

@@ -69,7 +69,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	field := func(obj, f string) string { return obj + ".?spec.?" + f + ".orValue(null)" }
 	// reaching are a Project's environments that go outside its own name.
 	reaching := func(obj string) string {
-		return obj + ".?spec.?environments.orValue([]).filter(e, has(e.namespace) || has(e.allowedDestinations))"
+		return obj + ".?spec.?environments.orValue([]).filter(e, has(e.namespace) || has(e.allowedDestinations) || has(e.adoption))"
 	}
 	platform := "'" + PlatformTenant() + "'"
 	// A Project's Tenant is the namespace it lives in.
@@ -148,7 +148,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "request.operation != 'UPDATE' || " + annotation("oldObject", AnnotationMovedFrom) + " == '' || " + movedFrom + " == " + annotation("oldObject", AnnotationMovedFrom) + " || " + hubAdmin,
 					Message: "the " + AnnotationMovedFrom + " annotation goes when the move finishes: only a hub admin takes it off sooner"},
 				{Expression: "!" + inTenantNS + " || " + reaching("object") + " == (request.operation == 'UPDATE' ? " + reaching("oldObject") + " : []) || " + hubAdmin + " || " + isMove,
-					Message: "an environment's namespace and destinations reach outside the project's name: a hub admin sets them, or a move (vela project move) by an admin of both Tenants"},
+					Message: "an environment's namespace, allowedDestinations and adoption reach outside the project's name: a hub admin sets them, or a move (vela project move) by an admin of both Tenants"},
 				{Expression: "!" + inTenantNS + " || object.?spec.?environments.orValue([]).all(e, !has(e.namespace) || !(e.namespace.startsWith('vela-') || e.namespace.startsWith('kube-')))",
 					Message: "namespaces starting vela- and kube- are reserved: an environment adopts another"},
 				{Expression: "!" + inTenantNS + " || object.?spec.?environments.orValue([]).all(e, has(e.namespace) || e.name == 'default' || size(" + tenantOf + ") + size(object.metadata.name) + size(e.name) + 2 <= 63)",

@@ -93,19 +93,22 @@ func TestMigrate(t *testing.T) {
 	require.Contains(t, out, "defaultGrant: vela:all")
 	require.Contains(t, out, "# merge into Tenant data: the selector grants")
 	require.Contains(t, out, "namespaces:\n    - tenant-*")
-	require.Contains(t, out, "# new Tenant from velaux project shop")
-	require.Contains(t, out, "# new Project from velaux env dev, adopting its namespace")
-	require.Contains(t, out, "clusters:\n    - eu")
-	require.Contains(t, out, "name: dev\n  namespace: vela-tenant-shop\nspec:\n  allowedDestinations:\n  - clusters:\n    - eu\n    envs:\n    - shop-dev\n  grants:\n  - vela:definitions:components:vela-system.aws-rds\n  namespace: shop-dev")
+	require.Contains(t, out, "# new Tenant from VelaUX's projects")
+	require.Contains(t, out, "# new Project from velaux project shop, adopting its namespaces")
+	require.Contains(t, out, "name: shop\n  namespace: vela-tenant-migrated")
+	require.Contains(t, out, "- allowedDestinations:\n    - clusters:\n      - eu\n      envs:\n      - shop-dev\n    name: dev\n    namespace: shop-dev")
+	require.Contains(t, out, "targets:\n  - clusters:\n    - eu\n    environment: dev\n    name: eu-dev")
 	joined := strings.Join(res.Report, "\n")
 	require.Contains(t, joined, "namespace legacy, which is not a project")
 	require.NotContains(t, joined, "namespace shop-dev, which is not a project", "a namespace VelaUX's migration makes a project gets its grant")
 	require.Contains(t, joined, "cluster local: User alice hold kubevela:writer cluster-wide")
 	require.Contains(t, joined, "user root holds VelaUX platform roles admin")
 
+	require.Contains(t, joined, "definitions restricted to namespace shop-dev are granted to the whole of project migrated/shop")
+
 	var shopDev map[string]interface{}
 	for _, m := range res.Manifests {
-		if spec, _ := m.Object["spec"].(map[string]interface{}); m.Object["kind"] == "Project" && spec["namespace"] == "shop-dev" {
+		if spec, _ := m.Object["spec"].(map[string]interface{}); m.Object["kind"] == "Project" && spec["namespace"] == "shop" {
 			shopDev = m.Object
 		}
 	}

@@ -43,6 +43,9 @@ type ProjectEnvironment struct {
 	// sets them.
 	// +optional
 	AllowedDestinations []DestinationSelector `json:"allowedDestinations,omitempty"`
+	// Adoption is what the controller may write on Namespace, on each cluster; a hub admin sets it.
+	// +optional
+	Adoption *Adoption `json:"adoption,omitempty"`
 }
 
 // ProjectSpec is a project's people, environments and grants. Description, Members and the Environments under its

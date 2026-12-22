@@ -230,6 +230,21 @@ func TestEnvironmentNamespaces(t *testing.T) {
 			t.Errorf("the refusal says what to do: %+v", s)
 		}
 	}
+	if len(e.namespace("elsewhere").Labels) > 1 {
+		t.Errorf("an adopted namespace is written only when asked: %v", e.namespace("elsewhere").Labels)
+	}
+	p = e.project("shop/web")
+	for i := range p.Spec.Environments {
+		if p.Spec.Environments[i].Name == "moved-in" {
+			p.Spec.Environments[i].Adoption = &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{"tenant.oam.dev/*"}}}
+		}
+	}
+	if err := e.admin.Update(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	e.reconcile()
+	is("elsewhere", map[string]string{tenancy.LabelTenant: "shop", tenancy.LabelProject: "web", tenancy.LabelEnvironment: "moved-in", tenancy.LabelProjectPrefix + "shop-web": "", tenancy.LabelManaged: ""})
+	p = e.project("shop/web")
 	if got := e.bindings("elsewhere"); got[tenancy.ProjectRoleName(v1alpha1.ProjectRoleDeveloper)] != "web-devs" || got[tenancy.RoleDeployer] != "vela-project" {
 		t.Errorf("the project's people and identity work in a hub namespace its environment adopted: %v", got)
 	}

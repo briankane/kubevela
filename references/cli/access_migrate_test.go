@@ -55,7 +55,9 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 		ns("payments-live", map[string]string{tenancy.LabelMigrateTenant: "payments", tenancy.LabelMigrateProject: "live"}),
 		app("payments-live", "api", nil),
 		ns("orders-a", map[string]string{tenancy.LabelMigrateProject: "orders"}), app("orders-a", "x", nil),
-		ns("orders-b", map[string]string{tenancy.LabelMigrateProject: "orders"}), app("orders-b", "x", nil),
+		ns("orders-b", map[string]string{tenancy.LabelMigrateProject: "orders", tenancy.LabelMigrateEnvironment: "live"}), app("orders-b", "x", nil),
+		ns("migrated-orders", nil), app("migrated-orders", "x", nil),
+		ns("held-too", map[string]string{tenancy.LabelMigrateTenant: "data", tenancy.LabelMigrateProject: "held"}), app("held-too", "x", nil),
 		ns("checkout", map[string]string{oam.LabelProject: "shop", oam.LabelNamespaceOfEnvName: "staging"}), app("checkout", "x", nil),
 		ns("Odd_Name", nil), app("Odd_Name", "x", nil),
 		ns("kube-public", nil), app("kube-public", "x", nil),
@@ -107,18 +109,19 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 		require.Contains(t, got, "Tenant migrated")
 		p := got["Project vela-tenant-migrated/shop-prod-eu"]
 		require.NotNil(t, p, "projects: %v", keysOf(got))
-		require.JSONEq(t, `{"namespace":"shop-prod-eu","allowedDestinations":[{"clusters":["eu-1"],"envs":["shop-cache","shop-prod-eu"]},{"clusters":["eu-2"],"envs":["shop-prod-eu"]}]}`, spec(p))
+		require.JSONEq(t, `{"namespace":"shop-prod-eu","environments":[{"name":"default","allowedDestinations":[
+			{"clusters":["eu-1"],"envs":["shop-prod-eu","shop-cache"]},{"clusters":["eu-2"],"envs":["shop-prod-eu"]},{"clusters":["local"],"envs":["shop-prod-eu"]}]}]}`, spec(p))
 	})
 	t.Run("a new Tenant is allowed what its Projects reach, and an existing one is only reported", func(t *testing.T) {
-		require.Contains(t, spec(got["Tenant migrated"]), `"allowedDestinations":[{"clusters":["eu-1"],"envs":["shop-cache","shop-prod-eu"]},{"clusters":["eu-2"],"envs":["shop-prod-eu"]}`)
+		require.Contains(t, spec(got["Tenant migrated"]), `{"clusters":["eu-1"],"envs":["shop-cache","shop-prod-eu"]},{"clusters":["eu-2"],"envs":["shop-prod-eu"]}`)
 	})
 	t.Run("steering labels choose the Tenant and the name; a missing Tenant is written top-level and reported", func(t *testing.T) {
 		require.Contains(t, got, "Tenant payments")
 		require.Contains(t, got, "Project vela-tenant-payments/live")
 		require.Contains(t, report, "Tenant payments")
 	})
-	t.Run("VelaUX's labels choose its project's Tenant and the env's name", func(t *testing.T) {
-		require.Contains(t, got, "Project vela-tenant-shop/staging")
+	t.Run("a namespace VelaUX labelled is an environment of its project", func(t *testing.T) {
+		require.JSONEq(t, `{"namespace":"checkout","environments":[{"name":"default","clusters":["local"]}]}`, spec(got["Project vela-tenant-migrated/shop"]), "alone, it is the project's own")
 	})
 	t.Run("a namespace holding a Tenant's shared objects becomes that Tenant's Project", func(t *testing.T) {
 		require.Contains(t, got, "Project vela-tenant-lakes/lake")
@@ -137,16 +140,20 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 			}
 		}
 	})
+	t.Run("namespaces labelled for one project are its environments", func(t *testing.T) {
+		require.JSONEq(t, `{"environments":[{"name":"default","clusters":["local"]},{"name":"a","namespace":"orders-a","clusters":["local"]},{"name":"live","namespace":"orders-b","clusters":["local"]}]}`,
+			spec(got["Project vela-tenant-migrated/orders"]))
+	})
+	t.Run("a project already on the hub is given the namespace its label brings", func(t *testing.T) {
+		require.JSONEq(t, `{"environments":[{"name":"too","namespace":"held-too","clusters":["local"]}]}`, spec(got["Project vela-tenant-data/held"]))
+	})
 	t.Run("a name taken in the Tenant gets a suffix, reported", func(t *testing.T) {
-		require.Contains(t, got, "Project vela-tenant-migrated/orders")
-		var suffixed string
-		for k := range got {
-			if strings.HasPrefix(k, "Project vela-tenant-migrated/orders-") {
-				suffixed = k
-			}
-		}
-		require.NotEmpty(t, suffixed)
-		require.Contains(t, report, "orders-b")
+		require.Contains(t, report, "namespace migrated-orders: Project name orders is taken in Tenant migrated")
+	})
+	t.Run("the tool keeping a namespace is named before KubeVela labels it", func(t *testing.T) {
+		require.NotContains(t, report, "looks to be")
+		with, _ := plan(true)
+		require.Contains(t, strings.Join(with.Report, "\n"), "namespace shop-prod-eu looks to be Terraform's, and KubeVela will label it: on its kubernetes provider, first set ignore_labels")
 	})
 	t.Run("a namespace name that is no DNS label still gets one", func(t *testing.T) {
 		require.Contains(t, got, "Project vela-tenant-migrated/odd-name")
@@ -154,7 +161,7 @@ func TestMigrateNamespacesWithApplications(t *testing.T) {
 	t.Run("system, addon-only, empty and already-held namespaces are left out", func(t *testing.T) {
 		for _, n := range []string{"kube-public", "vela-system", "addons-only", "empty", "held"} {
 			for k := range got {
-				require.NotContains(t, k, "/"+n, "%s was migrated", n)
+				require.False(t, strings.HasSuffix(k, "/"+n) && n != "held", "%s was migrated", n)
 			}
 		}
 	})

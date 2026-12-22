@@ -36,7 +36,9 @@ const (
 	// Tenant and Project name it migrates to.
 	LabelMigrateTenant  = "migrate.oam.dev/tenant"
 	LabelMigrateProject = "migrate.oam.dev/project"
-	LabelProject        = "tenant.oam.dev/project"
+	// LabelMigrateEnvironment names the environment a namespace becomes where several go to one Project.
+	LabelMigrateEnvironment = "migrate.oam.dev/environment"
+	LabelProject            = "tenant.oam.dev/project"
 	// LabelEnvironment names the environment a namespace is, beside LabelTenant and LabelProject, which on a
 	// namespace are its owner's names.
 	LabelEnvironment = "tenant.oam.dev/environment"

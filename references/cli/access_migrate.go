@@ -33,6 +33,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/definition/nsrestrict"
@@ -52,7 +53,7 @@ func newAccessMigrateCommand(f clientFactory, streams util.IOStreams) *cobra.Com
 			"Application and the RBAC vela auth grant-privileges wrote into clusters, and prints the Tenants, Projects and " +
 			"grants they become, with a report. Each namespace is adopted as it is, under its own name: label it " +
 			tenancy.LabelMigrateTenant + " and " + tenancy.LabelMigrateProject + " first to choose where it goes, or it joins " +
-			"the shared Tenant " + MigratedTenant + ". Namespaces a Project already holds are skipped, so it can run again. " +
+			"the shared Tenant " + tenancy.MigratedTenant + ". Namespaces a Project already holds are skipped, so it can run again. " +
 			"Apply the manifests, run --access-mode=audit, and move to enforce once audit is quiet.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !dryRun {
@@ -113,6 +114,8 @@ type migrationInput struct {
 	velaux      *tenancy.VelaUXData
 	spoke       []spokeBinding
 	namespaces  []appNamespace
+	// allNamespaces are every hub namespace, whose labels steer VelaUX's projects.
+	allNamespaces []corev1.Namespace
 	// writeLabels lets the controller label each adopted namespace with its Tenant.
 	writeLabels bool
 	notes       []string
@@ -158,6 +161,9 @@ func loadMigration(ctx context.Context, c client.Client, uxNamespace string) (mi
 	}
 	for _, p := range pl.Items {
 		in.projects[tenancy.ProjectNamespace(&p)] = p
+		for _, ns := range access.HubNamespaces(&p) {
+			in.projects[ns] = p
+		}
 	}
 	ux, note, err := loadVelaUX(ctx, c, uxNamespace)
 	if err != nil {
@@ -167,7 +173,7 @@ func loadMigration(ctx context.Context, c client.Client, uxNamespace string) (mi
 	if note != "" {
 		in.notes = append(in.notes, note)
 	}
-	if in.namespaces, err = loadAppNamespaces(ctx, c); err != nil {
+	if in.namespaces, in.allNamespaces, err = loadAppNamespaces(ctx, c); err != nil {
 		return in, err
 	}
 	spoke, notes := loadSpokePrivileges(ctx, c)
@@ -342,38 +348,48 @@ func planMigration(in migrationInput) migrationResult {
 		out.Report = append(out.Report, fmt.Sprintf(format, args...))
 	}
 
-	// VelaUX's projects become Tenants and its env namespaces Projects, beside any already on the hub.
+	// VelaUX's projects become Projects, its envs their environments, beside any already on the hub.
 	newTenants := map[string]*v1alpha1.Tenant{}
-	newProjects := map[string]*v1alpha1.Project{}
+	projects := &migratedProjects{holds: map[string]*v1alpha1.Project{}}
+	refs := map[string]bool{}
+	for _, p := range in.projects {
+		refs[tenancy.ProjectRef(&p)] = true
+	}
 	if in.velaux != nil {
+		in.velaux.Labels = map[string]map[string]string{}
+		for _, n := range in.allNamespaces {
+			in.velaux.Labels[n.Name] = n.Labels
+		}
 		m := tenancy.FromVelaUX(*in.velaux)
 		for i := range m.Tenants {
-			t := m.Tenants[i]
-			if _, ok := in.tenants[t.Name]; ok {
-				report("Tenant %s already exists: VelaUX project %s is not written over it; compare the two by hand", t.Name, t.Name)
-				continue
+			if t := &m.Tenants[i]; in.tenants[t.Name].Name == "" {
+				newTenants[t.Name] = t
 			}
-			newTenants[t.Name] = &t
 		}
 		for i := range m.Projects {
-			p := m.Projects[i]
-			ns := tenancy.ProjectNamespace(&p)
-			if _, ok := in.projects[ns]; ok {
-				report("Project %s already exists: left as it is", ns)
+			p := &m.Projects[i]
+			if refs[tenancy.ProjectRef(p)] {
+				report("Project %s already exists: left as it is", tenancy.ProjectRef(p))
 				continue
 			}
-			if _, ok := newTenants[tenancy.ProjectTenant(&p)]; !ok {
-				if _, exists := in.tenants[tenancy.ProjectTenant(&p)]; !exists {
-					continue
+			for j := range p.Spec.Environments {
+				if e := &p.Spec.Environments[j]; e.Namespace != "" {
+					e.Adoption = in.adoption()
 				}
 			}
-			newProjects[ns] = &p
+			if p.Spec.Namespace != "" {
+				p.Spec.Adoption = in.adoption()
+			}
+			projects.add(p)
+			if t, ok := in.tenants[tenancy.ProjectTenant(p)]; ok {
+				reportDisallowed(t, p, report)
+			}
 		}
 		out.Report = append(out.Report, m.Report...)
 	}
 	// Then every other namespace with Applications, so the restrictions below see them as projects.
-	planNamespaces(in, newTenants, newProjects, report)
-	isProject := func(ns string) bool { _, a := in.projects[ns]; _, b := newProjects[ns]; return a || b }
+	planNamespaces(in, newTenants, projects, report)
+	isProject := func(ns string) bool { _, a := in.projects[ns]; return a || projects.holds[ns] != nil }
 
 	// Restrictions: a project named outright gets a grant; globs and selectors become selector grants on every root
 	// tenant, matched as the restriction was.
@@ -430,20 +446,41 @@ func planMigration(in migrationInput) migrationResult {
 				"spec": map[string]interface{}{"selectorGrants": merged}})
 	}
 	made := map[string]bool{}
-	for _, n := range sortedKeysOf(newProjects) {
-		p := newProjects[n]
+	sort.SliceStable(projects.list, func(i, j int) bool {
+		return tenancy.ProjectRef(projects.list[i]) < tenancy.ProjectRef(projects.list[j])
+	})
+	for _, p := range projects.list {
 		if t := tenancy.ProjectTenant(p); !made[t] {
 			made[t] = true
 			out.add("where Tenant "+t+"'s Projects live, which its controller keeps", tenancy.TenantNamespaceObject(t))
 		}
-		for _, g := range sortedSet(projectGrants[n]) {
-			p.Spec.Grants = append(p.Spec.Grants, g)
+		if p.Annotations[annotationMerge] != "" {
+			out.add("merge into Project "+tenancy.ProjectRef(p)+": the namespaces its label brings in, as environments (kubectl apply --server-side)",
+				map[string]interface{}{"apiVersion": v1alpha1.SchemeGroupVersion.String(), "kind": "Project", "metadata": map[string]interface{}{"name": p.Name, "namespace": p.Namespace},
+					"spec": map[string]interface{}{"environments": p.Spec.Environments}})
+			continue
 		}
-		delete(projectGrants, n)
-		out.add("new Project from "+p.Annotations[tenancy.AnnotationMigratedFrom]+", adopting its namespace", p)
+		grants := map[string]bool{}
+		for _, ns := range sortedSetKeys(projectGrants) {
+			if projects.holds[ns] != p {
+				continue
+			}
+			if len(access.ProjectEnvironments(p)) > 1 {
+				report("definitions restricted to namespace %s are granted to the whole of project %s, which holds other namespaces too", ns, tenancy.ProjectRef(p))
+			}
+			for g := range projectGrants[ns] {
+				grants[g] = true
+			}
+			delete(projectGrants, ns)
+		}
+		p.Spec.Grants = append(p.Spec.Grants, sortedSet(grants)...)
+		out.add("new Project from "+p.Annotations[tenancy.AnnotationMigratedFrom]+", adopting its namespaces", p)
 	}
 	for _, ns := range sortedSetKeys(projectGrants) {
-		p := in.projects[ns]
+		p, ok := in.projects[ns]
+		if !ok {
+			continue
+		}
 		next := append([]string{}, p.Spec.Grants...)
 		for _, g := range sortedSet(projectGrants[ns]) {
 			if !containsStr(next, g) {
