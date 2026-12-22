@@ -64,7 +64,7 @@ func OperateBinding(role v1alpha1.ProjectRole, cluster string) string {
 // operations binds the project's operation levels and its clusters' operate roles to each role's people, so the
 // grant and the impact meet in one role and the cluster check is asked in the project.
 func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, subjects map[v1alpha1.ProjectRole][]rbacv1.Subject,
-	targets []string, lbl map[string]string, problem func(kind, name, reason string)) {
+	placements []string, lbl map[string]string, problem func(kind, name, reason string)) {
 	ns := ProjectNamespace(p)
 	var levels []string
 	for _, l := range p.Spec.Operations {
@@ -93,9 +93,9 @@ func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, sub
 		}
 	}
 
-	// Each target cluster, for every operating role unless operateClusters narrows that cluster to some.
+	// Each placement cluster, for every operating role unless operateClusters narrows that cluster to some.
 	clusters := map[string]bool{}
-	for _, t := range targets {
+	for _, t := range placements {
 		c, _, _ := strings.Cut(t, "/")
 		clusters[c] = true
 	}
@@ -103,7 +103,7 @@ func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, sub
 	for role, cs := range p.Spec.OperateClusters {
 		for _, c := range cs {
 			if !clusters[c] {
-				problem("OperateCluster", c, "operateClusters names "+c+", which is not one of the project's target clusters")
+				problem("OperateCluster", c, "operateClusters names "+c+", which is not one of the project's placement clusters")
 				continue
 			}
 			if narrowed[c] == nil {

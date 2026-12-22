@@ -104,7 +104,7 @@ func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1be
 	return nil
 }
 
-// newProjectViewCommands are `vela project definitions|packages|targets`: what the current project may use.
+// newProjectViewCommands are `vela project definitions|packages|placements`: what the current project may use.
 func newProjectViewCommands(c common.Args, streams util.IOStreams) []*cobra.Command {
 	view := func(use, short, resource string, columns func(u unstructured.Unstructured) []string, headers ...string) *cobra.Command {
 		cmd := &cobra.Command{Use: use, Short: short,
@@ -159,7 +159,7 @@ func newProjectViewCommands(c common.Args, streams util.IOStreams) []*cobra.Comm
 				}
 				return []string{str(u, "spec", "path"), strings.Join(names, ", ")}
 			}, "PATH", "FUNCTIONS"),
-		view("targets", "Show where the project may deploy: <cluster>.<env>.", "targets",
+		view("placements", "Show where the project may deploy: <cluster>.<env>.", "placements",
 			func(u unstructured.Unstructured) []string {
 				return []string{str(u, "spec", "cluster"), str(u, "spec", "env"), str(u, "spec", "alias")}
 			}, "CLUSTER", "ENV", "ALIAS"),

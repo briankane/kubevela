@@ -39,10 +39,10 @@ type ProjectEnvironment struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=63
 	Namespace string `json:"namespace,omitempty"`
-	// Targets are where Applications in an adopted hub namespace run, when not in Namespace itself; a hub admin
+	// AllowedPlacements are where Applications in an adopted hub namespace run, when not in Namespace itself; a hub admin
 	// sets them.
 	// +optional
-	Targets []TargetSelector `json:"targets,omitempty"`
+	AllowedPlacements []PlacementSelector `json:"allowedPlacements,omitempty"`
 }
 
 // ProjectSpec is a project's people, environments and grants. Description, Members and the Environments under its
@@ -76,9 +76,9 @@ type ProjectSpec struct {
 	// Envs granted on any of its clusters.
 	// +optional
 	Envs []string `json:"envs,omitempty"`
-	// Targets pin an env to clusters: a pinned env is allowed on those clusters only.
+	// AllowedPlacements pin an env to clusters: a pinned env is allowed on those clusters only.
 	// +optional
-	Targets []TargetSelector `json:"targets,omitempty"`
+	AllowedPlacements []PlacementSelector `json:"allowedPlacements,omitempty"`
 	// +optional
 	Grants []string `json:"grants,omitempty"`
 	// Reads and Uses reach projects of the same Tenant, by name.
@@ -161,9 +161,9 @@ type ProjectStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	Environments []EnvironmentStatus `json:"environments,omitempty"`
-	// Targets are <cluster>/<env> pairs the grants allow now, selectors resolved.
+	// Placements are <cluster>/<env> pairs the grants allow now, selectors resolved.
 	// +optional
-	Targets []string `json:"targets,omitempty"`
+	Placements []string `json:"placements,omitempty"`
 	// +optional
 	LeftByMove []ObjectRef `json:"leftByMove,omitempty"`
 	// +optional

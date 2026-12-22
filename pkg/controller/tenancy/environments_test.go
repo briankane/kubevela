@@ -53,7 +53,7 @@ func TestProjectEnvironments(t *testing.T) {
 	}
 	prod := v1alpha1.ProjectEnvironment{Name: "prod"}
 	adopted := v1alpha1.ProjectEnvironment{Name: "dev", Namespace: "dev"}
-	elsewhere := v1alpha1.ProjectEnvironment{Name: "qa", Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"other"}}}}
+	elsewhere := v1alpha1.ProjectEnvironment{Name: "qa", AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "local", Envs: []string{"other"}}}}
 
 	eventually(t, "a project admin adds an environment under the project's name", change(pat, envs(prod)))
 	refused(t, "a project admin still may not grant", "only Tenant shop's admins", change(pat, func(s *v1alpha1.ProjectSpec) { s.Clusters = []string{"prod-eu"} }))

@@ -48,7 +48,7 @@ func kepState() State {
 			Ceiling: []string{roles.RoleDefinitionsStandard, "vela:definitions:category:database"},
 			Grants:  []string{roles.RoleDefinitionsStandard},
 			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleViewer}},
-			Targets: []v1alpha1.TargetSelector{{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}, Envs: []string{"payments-*"}},
+			AllowedPlacements: []v1alpha1.PlacementSelector{{ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments"}}, Envs: []string{"payments-*"}},
 				{Cluster: "dev", Envs: []string{"payments-*"}}},
 			Sets:             []v1alpha1.NamedSet{{Name: "payments-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "payments", "region": "eu"}}}},
 			LocalDefinitions: []v1alpha1.LocalDefinitionKind{"trait", "policy"},
@@ -59,8 +59,8 @@ func kepState() State {
 			Members:  []v1alpha1.Member{{Subject: group("payments-api-devs"), Role: v1alpha1.ProjectRoleDeveloper}, {Subject: group("payments-api-authors"), Role: v1alpha1.ProjectRoleAuthor}},
 			Grants:   []string{"vela:definitions:category:database"},
 			Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
-			Targets: []v1alpha1.TargetSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}},
-			Reads:   []string{"batch"}}},
+			AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "dev", Envs: []string{"payments-api-dev"}}},
+			Reads:             []string{"batch"}}},
 		"payments-batch":  {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "batch"}, Spec: v1alpha1.ProjectSpec{}},
 		"payments-shared": {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "shared"}, Spec: v1alpha1.ProjectSpec{}},
 		"scoring":         {ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "scoring"}, Spec: v1alpha1.ProjectSpec{Namespace: "scoring"}},
@@ -119,10 +119,10 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 		"vela:definitions:category:database":            {"payments-api/vela-project"},
 		"vela:tenant:payments:clusters:set:payments-eu": {"payments-api/vela-project"},
 		"vela:envs:payments-api":                        {"payments-api/vela-project"},
-		"vela:targets:dev.payments-api-dev":             {"payments-api/vela-project"},
+		"vela:placements:dev.payments-api-dev":          {"payments-api/vela-project"},
 		"vela:projects:payments-batch:read":             {"payments-api/vela-project"},
 		"vela-deployer":                                 {"payments-api/vela-project"},
-		// Operators and up operate on each target cluster, asked in the project.
+		// Operators and up operate on each placement cluster, asked in the project.
 		"vela-operate:operator:dev":      {"acme-sre"},
 		"vela-operate:operator:prod-eu":  {"acme-sre"},
 		"vela-operate:developer:dev":     {"payments-api-devs"},
@@ -147,8 +147,8 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 	if b := bindingsIn(p, "payments-batch")["vela-share:payments-api:read"]; len(b) != 1 {
 		t.Errorf("reach binding in payments-batch: %v", b)
 	}
-	if got := strings.Join(p.Projects["payments-api"].Targets, ","); got != "dev/payments-api-dev,prod-eu/payments-api" {
-		t.Errorf("targets %s", got)
+	if got := strings.Join(p.Projects["payments-api"].Placements, ","); got != "dev/payments-api-dev,prod-eu/payments-api" {
+		t.Errorf("placements %s", got)
 	}
 	crb := map[string][]rbacv1.Subject{}
 	for _, b := range p.ClusterRoleBindings {
@@ -160,11 +160,11 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 	if s := crb["vela:tenant:payments:admin"]; len(s) != 1 || s[0].Name != "payments-leads" {
 		t.Errorf("tenant admin binding %v", s)
 	}
-	// The project dispatches through the proxy; its members reach their envs through it too (TestPlanTargetAccess).
+	// The project dispatches through the proxy; its members reach their envs through it too (TestPlanPlacementAccess).
 	if s := crb["vela:clusters:prod-eu:proxy"]; len(s) != 6 || s[5].Name != "vela-project" || s[5].Namespace != "payments-api" {
 		t.Errorf("proxy binding for prod-eu %v", s)
 	}
-	remote := p.RemoteTargets()
+	remote := p.RemotePlacements()
 	if got := remote["prod-eu"]["payments-api"]; len(got) != 1 || got[0] != "payments-api" {
 		t.Errorf("payments-api env on prod-eu: %v", remote)
 	}
@@ -182,10 +182,10 @@ func TestOutsideCeilingIsWithheldAndReported(t *testing.T) {
 	api.Spec.Grants = append(api.Spec.Grants, "vela:definitions:privileged")
 	api.Spec.Clusters = append(api.Spec.Clusters, "shared-eu")
 	api.Spec.Reads = append(api.Spec.Reads, "scoring")
-	api.Spec.Targets = append(api.Spec.Targets, v1alpha1.TargetSelector{Cluster: "dev", Envs: []string{"risk-dev"}})
+	api.Spec.AllowedPlacements = append(api.Spec.AllowedPlacements, v1alpha1.PlacementSelector{Cluster: "dev", Envs: []string{"risk-dev"}})
 	p := Compute(s)
 	got := bindingsIn(p, "payments-api")
-	for _, absent := range []string{"vela:definitions:privileged", "vela:clusters:shared-eu", "vela:projects:scoring:read", "vela:targets:dev.risk-dev"} {
+	for _, absent := range []string{"vela:definitions:privileged", "vela:clusters:shared-eu", "vela:projects:scoring:read", "vela:placements:dev.risk-dev"} {
 		if _, ok := got[absent]; ok {
 			t.Errorf("%s is outside the ceiling and must be withheld", absent)
 		}
@@ -201,15 +201,15 @@ func TestOutsideCeilingIsWithheldAndReported(t *testing.T) {
 func TestLocalEnvMayNotBeAnotherProject(t *testing.T) {
 	s := kepState()
 	s.Clusters = append(s.Clusters, roles.Cluster{Name: "local"})
-	s.Tenants["payments"].Spec.Targets = append(s.Tenants["payments"].Spec.Targets, v1alpha1.TargetSelector{Cluster: "local", Envs: []string{"payments-*"}})
-	s.Projects["payments-api"].Spec.Targets = append(s.Projects["payments-api"].Spec.Targets,
-		v1alpha1.TargetSelector{Cluster: "local", Envs: []string{"payments-api-local", "payments-batch"}})
+	s.Tenants["payments"].Spec.AllowedPlacements = append(s.Tenants["payments"].Spec.AllowedPlacements, v1alpha1.PlacementSelector{Cluster: "local", Envs: []string{"payments-*"}})
+	s.Projects["payments-api"].Spec.AllowedPlacements = append(s.Projects["payments-api"].Spec.AllowedPlacements,
+		v1alpha1.PlacementSelector{Cluster: "local", Envs: []string{"payments-api-local", "payments-batch"}})
 	p := Compute(s)
-	targets := p.Projects["payments-api"].Targets
-	if !contains(targets, "local/payments-api-local") || contains(targets, "local/payments-batch") {
-		t.Errorf("targets %v", targets)
+	placements := p.Projects["payments-api"].Placements
+	if !contains(placements, "local/payments-api-local") || contains(placements, "local/payments-batch") {
+		t.Errorf("placements %v", placements)
 	}
-	if _, ok := bindingsIn(p, "payments-batch")[TargetBinding("payments-api")]; ok {
+	if _, ok := bindingsIn(p, "payments-batch")[PlacementBinding("payments-api")]; ok {
 		t.Error("no binding into another project's namespace")
 	}
 	if !strings.Contains(fmt.Sprint(p.Projects["payments-api"].Problems), "payments-batch is project payments-batch's namespace") {
@@ -307,7 +307,7 @@ func TestPlanOperations(t *testing.T) {
 		problems = append(problems, pr.Kind+" "+pr.Name)
 	}
 	if strings.Join(problems, ";") != "Operation vela:operations:module:kafka;OperateCluster prod-us" {
-		t.Errorf("problems %v: kafka is outside the ceiling, prod-us is not a target cluster", problems)
+		t.Errorf("problems %v: kafka is outside the ceiling, prod-us is not a placement cluster", problems)
 	}
 	for _, b := range p.RoleBindings {
 		if b.Namespace == "payments-api" && strings.HasPrefix(b.Name, "vela-operate:") && b.RoleRef.Name != roles.ClusterOperateRole(roles.ClusterRole(strings.SplitN(b.Name, ":", 3)[2])) {
@@ -316,7 +316,7 @@ func TestPlanOperations(t *testing.T) {
 	}
 }
 
-func TestPlanTargetAccess(t *testing.T) {
+func TestPlanPlacementAccess(t *testing.T) {
 	envBindings := func(p Plan, cluster, ns string) map[string][]string {
 		out := map[string][]string{}
 		for _, b := range p.EnvBindings[cluster] {
@@ -333,19 +333,19 @@ func TestPlanTargetAccess(t *testing.T) {
 	p := Compute(s)
 	got := envBindings(p, "prod-eu", "payments-api")
 	want := map[string]string{
-		TargetAccessBinding("payments-api", "viewer", "logs") + " " + RoleTargetLogs:                   "payments-oncall",
-		TargetAccessBinding("payments-api", "operator", "logs") + " " + RoleTargetLogs:                 "acme-sre",
-		TargetAccessBinding("payments-api", "developer", "logs") + " " + RoleTargetLogs:                "payments-api-devs",
-		TargetAccessBinding("payments-api", "developer", "port-forward") + " " + RoleTargetPortForward: "payments-api-devs",
-		TargetAccessBinding("payments-api", "developer", "exec") + " " + RoleTargetExec:                "payments-api-devs",
-		TargetAccessBinding("payments-api", "admin", "exec") + " " + RoleTargetExec:                    "acme-platform,payments-leads",
+		PlacementAccessBinding("payments-api", "viewer", "logs") + " " + RolePlacementLogs:                   "payments-oncall",
+		PlacementAccessBinding("payments-api", "operator", "logs") + " " + RolePlacementLogs:                 "acme-sre",
+		PlacementAccessBinding("payments-api", "developer", "logs") + " " + RolePlacementLogs:                "payments-api-devs",
+		PlacementAccessBinding("payments-api", "developer", "port-forward") + " " + RolePlacementPortForward: "payments-api-devs",
+		PlacementAccessBinding("payments-api", "developer", "exec") + " " + RolePlacementExec:                "payments-api-devs",
+		PlacementAccessBinding("payments-api", "admin", "exec") + " " + RolePlacementExec:                    "acme-platform,payments-leads",
 	}
 	for k, w := range want {
 		if strings.Join(got[k], ",") != w {
 			t.Errorf("%s: got %v, want %s", k, got[k], w)
 		}
 	}
-	if _, ok := got[TargetAccessBinding("payments-api", "operator", "exec")+" "+RoleTargetExec]; ok {
+	if _, ok := got[PlacementAccessBinding("payments-api", "operator", "exec")+" "+RolePlacementExec]; ok {
 		t.Error("operator has no exec by default")
 	}
 	if len(envBindings(p, "dev", "payments-api-dev")) == 0 {
@@ -368,9 +368,9 @@ func TestPlanTargetAccess(t *testing.T) {
 	t.Run("a tenant gives on-call a shell", func(t *testing.T) {
 		s := kepState()
 		s.Tenants["payments"].Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{
-			v1alpha1.ProjectRoleOperator: {TargetAccess: []v1alpha1.TargetAccess{"logs", "exec"}}}
+			v1alpha1.ProjectRoleOperator: {PlacementAccess: []v1alpha1.PlacementAccess{"logs", "exec"}}}
 		got := envBindings(Compute(s), "prod-eu", "payments-api")
-		if strings.Join(got[TargetAccessBinding("payments-api", "operator", "exec")+" "+RoleTargetExec], ",") != "acme-sre" {
+		if strings.Join(got[PlacementAccessBinding("payments-api", "operator", "exec")+" "+RolePlacementExec], ",") != "acme-sre" {
 			t.Errorf("operator exec: %v", got)
 		}
 	})
@@ -380,7 +380,7 @@ func TestPlanTargetAccess(t *testing.T) {
 		off := false
 		s.Tenants["payments"].Spec.StandingGrants = &off
 		got := envBindings(Compute(s), "prod-eu", "payments-api")
-		if strings.Join(got[TargetAccessBinding("payments-api", "developer", "exec")+" "+RoleTargetExec], ",") != "vela-role-developer" {
+		if strings.Join(got[PlacementAccessBinding("payments-api", "developer", "exec")+" "+RolePlacementExec], ",") != "vela-role-developer" {
 			t.Errorf("developer exec under sessions: %v", got)
 		}
 	})
@@ -415,14 +415,14 @@ func TestHandWrittenAccessRolesGetTheirRolesOperations(t *testing.T) {
 	}
 	var reaches bool
 	for _, b := range p.EnvBindings["prod-eu"] {
-		if b.Name == TargetAccessBinding("payments-api", "developer", "exec") {
+		if b.Name == PlacementAccessBinding("payments-api", "developer", "exec") {
 			for _, s := range b.Subjects {
 				reaches = reaches || s.Name == "vela-role-careful"
 			}
 		}
 	}
 	if !reaches {
-		t.Error("and developer's access to its targets")
+		t.Error("and developer's access to its placements")
 	}
 	for name, who := range got {
 		if slices.Contains(who, "payments-api/vela-role-no-role") {

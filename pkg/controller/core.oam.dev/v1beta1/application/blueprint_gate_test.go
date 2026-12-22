@@ -42,11 +42,11 @@ func TestBlueprintWaiting(t *testing.T) {
 	_ = clientgoscheme.AddToScheme(s)
 	_ = v1alpha1.AddToScheme(s)
 	_ = v1beta1.AddToScheme(s)
-	stamp := func(name, scope, target string, firstHealthy, healthy bool) *v1beta1.Application {
+	stamp := func(name, scope, placement string, firstHealthy, healthy bool) *v1beta1.Application {
 		a := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "vela-system", Annotations: map[string]string{},
 			Labels: map[string]string{tenancy.LabelBlueprint: "vela-system." + name, tenancy.LabelProject: "payments-api", tenancy.LabelScope: scope}}}
-		if target != "" {
-			a.Labels[tenancy.LabelTarget] = target
+		if placement != "" {
+			a.Labels[tenancy.LabelPlacement] = placement
 		}
 		if firstHealthy {
 			a.Annotations[tenancy.AnnotationFirstHealthy] = "2026-12-20T00:00:00Z"
@@ -61,8 +61,8 @@ func TestBlueprintWaiting(t *testing.T) {
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{}, Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{tenancy.LabelTenant: "payments"}}},
 		stamp("limits", "project", "", true, true),
-		stamp("quota", "target", "spoke.payments-api", false, false),
-		stamp("isolation", "target", "spoke.payments-api-dev", true, false),
+		stamp("quota", "placement", "spoke.payments-api", false, false),
+		stamp("isolation", "placement", "spoke.payments-api-dev", true, false),
 	).WithStatusSubresource(&v1beta1.Application{}).Build()
 	h := &AppHandler{Client: c, app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "payments-api"}}}
 	ctx := context.Background()

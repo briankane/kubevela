@@ -47,9 +47,9 @@ type Member struct {
 	Assume []ProjectRole `json:"assume,omitempty"`
 }
 
-// TargetSelector names envs on a cluster, or on every cluster a selector matches.
+// PlacementSelector names envs on a cluster, or on every cluster a selector matches.
 // +kubebuilder:validation:XValidation:rule="has(self.cluster) != has(self.clusterSelector)",message="exactly one of cluster and clusterSelector"
-type TargetSelector struct {
+type PlacementSelector struct {
 	// +optional
 	Cluster string `json:"cluster,omitempty"`
 	// +optional
@@ -184,16 +184,16 @@ type ProjectRoleSettings struct {
 	// +optional
 	OperationImpact []OperationImpact `json:"operationImpact,omitempty"`
 	// +optional
-	TargetAccess []TargetAccess `json:"targetAccess,omitempty"`
+	PlacementAccess []PlacementAccess `json:"placementAccess,omitempty"`
 }
 
 // OperationImpact is an operation template's declared impact.
 // +kubebuilder:validation:Enum=safe;disruptive;irreversible
 type OperationImpact string
 
-// TargetAccess is direct access to a target's env.
+// PlacementAccess is direct access to a placement's env.
 // +kubebuilder:validation:Enum=logs;port-forward;exec
-type TargetAccess string
+type PlacementAccess string
 
 // LocalDefinitionKind is a kind of definition a project may author in its own namespace.
 // +kubebuilder:validation:Enum=component;trait;policy;workflowstep;source;operation
@@ -237,9 +237,9 @@ type TenantSpec struct {
 	// ProjectNames are the patterns its Projects' names must match.
 	// +optional
 	ProjectNames []string `json:"projectNames,omitempty"`
-	// Targets is the target ceiling; envs may end in *.
+	// AllowedPlacements is the placement ceiling; envs may end in *.
 	// +optional
-	Targets []TargetSelector `json:"targets,omitempty"`
+	AllowedPlacements []PlacementSelector `json:"allowedPlacements,omitempty"`
 	// Ceiling is the most anything below may be granted, as role names. Never bound.
 	// +optional
 	Ceiling []string `json:"ceiling,omitempty"`

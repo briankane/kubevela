@@ -93,11 +93,11 @@ func (r *Reconciler) syncBlueprints(ctx context.Context, st *loaded, plan tenanc
 	if err != nil {
 		return nil, err
 	}
-	targets := map[string][]string{}
+	placements := map[string][]string{}
 	for name, res := range plan.Projects {
-		targets[name] = res.Targets
+		placements[name] = res.Placements
 	}
-	desired, problems := tenancy.Stamps(st.tenants, st.projects, targets, bs)
+	desired, problems := tenancy.Stamps(st.tenants, st.projects, placements, bs)
 	// A blueprint that cannot be stamped right now keeps what it stamped before.
 	held := map[string]bool{}
 	for _, p := range problems {

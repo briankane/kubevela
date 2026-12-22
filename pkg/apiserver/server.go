@@ -185,10 +185,10 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer) map[string]rest.Storage {
 				{Name: "Path", Cell: func(o runtime.Object) interface{} { return o.(*views.Package).Spec.Path }},
 				{Name: "Functions", Cell: func(o runtime.Object) interface{} { return len(o.(*views.Package).Spec.Functions) }},
 			}},
-		"targets": &registry.View{Resource: "targets", Kind: "Target",
-			Empty: func() runtime.Object { return &views.Target{} }, EmptyList: func() runtime.Object { return &views.TargetList{} },
+		"placements": &registry.View{Resource: "placements", Kind: "Placement",
+			Empty: func() runtime.Object { return &views.Placement{} }, EmptyList: func() runtime.Object { return &views.PlacementList{} },
 			Items: func(ctx context.Context, ns string) ([]runtime.Object, error) {
-				ts, err := v.Targets(ctx, ns)
+				ts, err := v.Placements(ctx, ns)
 				out := make([]runtime.Object, 0, len(ts))
 				for i := range ts {
 					out = append(out, &ts[i])
@@ -196,9 +196,9 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer) map[string]rest.Storage {
 				return out, err
 			},
 			Columns: []registry.Column{
-				{Name: "Cluster", Cell: func(o runtime.Object) interface{} { return o.(*views.Target).Spec.Cluster }},
-				{Name: "Env", Cell: func(o runtime.Object) interface{} { return o.(*views.Target).Spec.Env }},
-				{Name: "Alias", Cell: func(o runtime.Object) interface{} { return o.(*views.Target).Spec.Alias }},
+				{Name: "Cluster", Cell: func(o runtime.Object) interface{} { return o.(*views.Placement).Spec.Cluster }},
+				{Name: "Env", Cell: func(o runtime.Object) interface{} { return o.(*views.Placement).Spec.Env }},
+				{Name: "Alias", Cell: func(o runtime.Object) interface{} { return o.(*views.Placement).Spec.Alias }},
 			}},
 		"renders": &registry.Renders{Render: r.Render},
 	}

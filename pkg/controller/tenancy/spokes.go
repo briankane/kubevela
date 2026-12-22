@@ -39,11 +39,11 @@ import (
 // spokeRetry is how soon a cluster that could not be brought in step is tried again.
 const spokeRetry = 30 * time.Second
 
-// syncSpokes writes, on every joined cluster, the namespace and env binding of each target the plan allows there,
+// syncSpokes writes, on every joined cluster, the namespace and env binding of each placement the plan allows there,
 // and removes the env bindings it no longer wants. It returns a problem per cluster it could not bring in step.
 func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Plan) map[string]string {
 	problems := map[string]string{}
-	want := plan.RemoteTargets()
+	want := plan.RemotePlacements()
 	for _, c := range st.clusters {
 		if c.Name == multicluster.ClusterLocalName {
 			continue
@@ -65,10 +65,10 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 				return fmt.Errorf("cluster %s: checking its credential: %w", cluster, err)
 			}
 			if !ok {
-				return fmt.Errorf("cluster %s: the hub's credential cannot impersonate there, so the cluster cannot hold a project to its targets (--spoke-enforcement=enforce)", cluster)
+				return fmt.Errorf("cluster %s: the hub's credential cannot impersonate there, so the cluster cannot hold a project to its placements (--spoke-enforcement=enforce)", cluster)
 			}
 		}
-		for _, role := range append([]rbacv1.ClusterRole{tenancy.DeployerRole()}, tenancy.TargetAccessRoles()...) {
+		for _, role := range append([]rbacv1.ClusterRole{tenancy.DeployerRole()}, tenancy.PlacementAccessRoles()...) {
 			if err := r.ensureRole(ctx, role); err != nil {
 				return fmt.Errorf("cluster %s: %w", cluster, err)
 			}
@@ -91,7 +91,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 		}
 		for _, project := range envs[env] {
 			want := rbacv1.RoleBinding{
-				ObjectMeta: metav1.ObjectMeta{Namespace: env, Name: tenancy.TargetBinding(project),
+				ObjectMeta: metav1.ObjectMeta{Namespace: env, Name: tenancy.PlacementBinding(project),
 					Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelEnvBinding: "true", tenancy.LabelProject: project}},
 				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: tenancy.RoleDeployer},
 				Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: project, Name: access.ProjectServiceAccount}},

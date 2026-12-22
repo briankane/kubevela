@@ -33,8 +33,8 @@ const (
 	ContextTenant = "tenant"
 	// ContextProject is the project the render is for: name and attributes.
 	ContextProject = "project"
-	// ContextTarget is the cluster and env a blueprint's target stamp is for, empty elsewhere.
-	ContextTarget = "target"
+	// ContextPlacement is the cluster and env a blueprint's placement stamp is for, empty elsewhere.
+	ContextPlacement = "placement"
 	// ContextAppRevisionNum is the revision num of app of context
 	ContextAppRevisionNum = "appRevisionNum"
 	// ContextAppLabels is the labels of app of context

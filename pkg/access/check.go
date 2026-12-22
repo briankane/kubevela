@@ -64,14 +64,14 @@ func (c Checker) Use(ctx context.Context, s Subject, namespace, group, resource,
 	return fmt.Sprintf("no role it holds grants use of %s %s", resource, name), nil
 }
 
-// Target reports whether subject may deploy to env on cluster: "" when it may, otherwise why not. A target is
+// Placement reports whether subject may deploy to env on cluster: "" when it may, otherwise why not. A placement is
 // allowed by a pin on the pair, or by the cluster and the env granted independently.
-func (c Checker) Target(ctx context.Context, s Subject, namespace, cluster, env string) (string, error) {
+func (c Checker) Placement(ctx context.Context, s Subject, namespace, cluster, env string) (string, error) {
 	ask := func(group, resource, name string) (bool, error) {
 		d, err := c.Decider.Decide(ctx, Request{Subject: s, Verb: VerbUse, Group: group, Resource: resource, Name: name, Namespace: namespace})
 		return d.Allowed, err
 	}
-	pin, err := ask("access.oam.dev", "targets", cluster+"."+env)
+	pin, err := ask("access.oam.dev", "placements", cluster+"."+env)
 	if err != nil || pin {
 		return "", err
 	}

@@ -87,9 +87,9 @@ type AppHandler struct {
 	// recordRefusal is a dispatch's refusal at the tracker decode ceiling in this reconcile
 	// (keepRecordRefusal), reported as resourcesRecordedCondition.
 	recordRefusal atomic.Pointer[resourcetracker.RecordRefusedError]
-	// targetRefusals are the clusters that refused a dispatch as the project (keepTargetRefusal), reported as
-	// targetAllowedCondition.
-	targetRefusals targetRefusals
+	// placementRefusals are the clusters that refused a dispatch as the project (keepPlacementRefusal), reported as
+	// placementAllowedCondition.
+	placementRefusals placementRefusals
 	// blueprintGates are the placements waiting for, or beside a degraded, blueprint stamp (blueprintWaiting),
 	// reported as blueprintsCondition.
 	blueprintGates blueprintGates
@@ -176,7 +176,7 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 // Dispatch apply manifests into k8s.
 func (h *AppHandler) Dispatch(ctx context.Context, _ client.Client, cluster string, owner string, manifests ...*unstructured.Unstructured) error {
 	manifests = multicluster.ResourcesWithClusterName(cluster, manifests...)
-	if err := h.keepTargetRefusal(ctx, cluster, h.resourceKeeper.Dispatch(ctx, manifests, nil)); err != nil {
+	if err := h.keepPlacementRefusal(ctx, cluster, h.resourceKeeper.Dispatch(ctx, manifests, nil)); err != nil {
 		return h.keepRecordRefusal(err)
 	}
 	for _, mf := range manifests {

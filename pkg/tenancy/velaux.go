@@ -262,7 +262,7 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 				report("target %s names no namespace: pinned as %s/%s, the env's namespace", t.Name, t.Cluster, e.Namespace)
 			}
 			if pin, ok := VelaUXPin(VelaUXTargetInfo{Cluster: t.Cluster, Namespace: t.Namespace}, e.Namespace); ok {
-				p.Spec.Targets = append(p.Spec.Targets, pin)
+				p.Spec.AllowedPlacements = append(p.Spec.AllowedPlacements, pin)
 			}
 		}
 	}
@@ -283,15 +283,15 @@ func FromVelaUX(d VelaUXData) VelaUXMigration {
 
 // VelaUXPin is the pin a VelaUX target is on the env whose namespace is ns. A target naming no namespace deploys to
 // the env's; the env's own namespace on the hub needs no pin.
-func VelaUXPin(t VelaUXTargetInfo, ns string) (v1alpha1.TargetSelector, bool) {
+func VelaUXPin(t VelaUXTargetInfo, ns string) (v1alpha1.PlacementSelector, bool) {
 	env := t.Namespace
 	if env == "" {
 		env = ns
 	}
 	if t.Cluster == multicluster.ClusterLocalName && env == ns {
-		return v1alpha1.TargetSelector{}, false
+		return v1alpha1.PlacementSelector{}, false
 	}
-	return v1alpha1.TargetSelector{Cluster: t.Cluster, Envs: []string{env}}, true
+	return v1alpha1.PlacementSelector{Cluster: t.Cluster, Envs: []string{env}}, true
 }
 
 // reservedNamespace reports whether ns is KubeVela's or Kubernetes' own, which no Tenant or Project adopts.

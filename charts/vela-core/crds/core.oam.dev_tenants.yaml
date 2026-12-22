@@ -191,6 +191,76 @@ spec:
                   - subject
                   type: object
                 type: array
+              allowedPlacements:
+                description: AllowedPlacements is the placement ceiling; envs may
+                  end in *.
+                items:
+                  description: PlacementSelector names envs on a cluster, or on every
+                    cluster a selector matches.
+                  properties:
+                    cluster:
+                      type: string
+                    clusterSelector:
+                      description: |-
+                        A label selector is a label query over a set of resources. The result of matchLabels and
+                        matchExpressions are ANDed. An empty label selector matches all objects. A null
+                        label selector matches no objects.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    envs:
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                  required:
+                  - envs
+                  type: object
+                  x-kubernetes-validations:
+                  - message: exactly one of cluster and clusterSelector
+                    rule: has(self.cluster) != has(self.clusterSelector)
+                type: array
               attributes:
                 additionalProperties:
                   type: string
@@ -342,6 +412,16 @@ spec:
                         - irreversible
                         type: string
                       type: array
+                    placementAccess:
+                      items:
+                        description: PlacementAccess is direct access to a placement's
+                          env.
+                        enum:
+                        - logs
+                        - port-forward
+                        - exec
+                        type: string
+                      type: array
                     sessions:
                       description: Sessions limit a session assuming the role.
                       properties:
@@ -444,15 +524,6 @@ spec:
                             no reason.
                           type: boolean
                       type: object
-                    targetAccess:
-                      items:
-                        description: TargetAccess is direct access to a target's env.
-                        enum:
-                        - logs
-                        - port-forward
-                        - exec
-                        type: string
-                      type: array
                   type: object
                 type: object
               selectorGrants:
@@ -665,75 +736,6 @@ spec:
                 description: StandingGrants false gives members assume on their role
                   instead of the role.
                 type: boolean
-              targets:
-                description: Targets is the target ceiling; envs may end in *.
-                items:
-                  description: TargetSelector names envs on a cluster, or on every
-                    cluster a selector matches.
-                  properties:
-                    cluster:
-                      type: string
-                    clusterSelector:
-                      description: |-
-                        A label selector is a label query over a set of resources. The result of matchLabels and
-                        matchExpressions are ANDed. An empty label selector matches all objects. A null
-                        label selector matches no objects.
-                      properties:
-                        matchExpressions:
-                          description: matchExpressions is a list of label selector
-                            requirements. The requirements are ANDed.
-                          items:
-                            description: |-
-                              A label selector requirement is a selector that contains values, a key, and an operator that
-                              relates the key and values.
-                            properties:
-                              key:
-                                description: key is the label key that the selector
-                                  applies to.
-                                type: string
-                              operator:
-                                description: |-
-                                  operator represents a key's relationship to a set of values.
-                                  Valid operators are In, NotIn, Exists and DoesNotExist.
-                                type: string
-                              values:
-                                description: |-
-                                  values is an array of string values. If the operator is In or NotIn,
-                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
-                                  the values array must be empty. This array is replaced during a strategic
-                                  merge patch.
-                                items:
-                                  type: string
-                                type: array
-                                x-kubernetes-list-type: atomic
-                            required:
-                            - key
-                            - operator
-                            type: object
-                          type: array
-                          x-kubernetes-list-type: atomic
-                        matchLabels:
-                          additionalProperties:
-                            type: string
-                          description: |-
-                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
-                            map is equivalent to an element of matchExpressions, whose key field is "key", the
-                            operator is "In", and the values array contains only "value". The requirements are ANDed.
-                          type: object
-                      type: object
-                      x-kubernetes-map-type: atomic
-                    envs:
-                      items:
-                        type: string
-                      minItems: 1
-                      type: array
-                  required:
-                  - envs
-                  type: object
-                  x-kubernetes-validations:
-                  - message: exactly one of cluster and clusterSelector
-                    rule: has(self.cluster) != has(self.clusterSelector)
-                type: array
             type: object
           status:
             description: TenantStatus is what the Tenant controller observed.

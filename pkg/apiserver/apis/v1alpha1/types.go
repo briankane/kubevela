@@ -80,25 +80,25 @@ type PackageList struct {
 	Items           []Package `json:"items"`
 }
 
-// Target is a place the project may deploy to, named <cluster>.<env>.
-type Target struct {
+// Placement is a place the project may deploy to, named <cluster>.<env>.
+type Placement struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              TargetSpec `json:"spec"`
+	Spec              PlacementSpec `json:"spec"`
 }
 
-// TargetSpec is the cluster and the env, and the cluster's alias.
-type TargetSpec struct {
+// PlacementSpec is the cluster and the env, and the cluster's alias.
+type PlacementSpec struct {
 	Cluster string `json:"cluster"`
 	Env     string `json:"env"`
 	Alias   string `json:"alias,omitempty"`
 }
 
-// TargetList is a list of Targets.
-type TargetList struct {
+// PlacementList is a list of Placements.
+type PlacementList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Target `json:"items"`
+	Items           []Placement `json:"items"`
 }
 
 // Render is an Application rendered as the project: what the controller would apply, nothing written. Its
@@ -154,10 +154,10 @@ func (in *Package) DeepCopyObject() runtime.Object { return deepCopy(in) }
 func (in *PackageList) DeepCopyObject() runtime.Object { return deepCopy(in) }
 
 // DeepCopyObject implements runtime.Object.
-func (in *Target) DeepCopyObject() runtime.Object { return deepCopy(in) }
+func (in *Placement) DeepCopyObject() runtime.Object { return deepCopy(in) }
 
 // DeepCopyObject implements runtime.Object.
-func (in *TargetList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+func (in *PlacementList) DeepCopyObject() runtime.Object { return deepCopy(in) }
 
 // DeepCopyObject implements runtime.Object.
 func (in *Render) DeepCopyObject() runtime.Object { return deepCopy(in) }

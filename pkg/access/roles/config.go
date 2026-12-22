@@ -57,7 +57,7 @@ type Levels struct {
 
 // PerThing turns per-thing roles on or off where they multiply.
 type PerThing struct {
-	Targets bool `json:"targets"`
+	Placements bool `json:"placements"`
 }
 
 // Limits bounds what a generated role may hold.
@@ -69,7 +69,7 @@ type Limits struct {
 func Parity() Config {
 	return Config{DefaultGrant: RoleAll, DefaultOperations: "vela:operations:all",
 		Wildcards: Wildcards{All: true, Definitions: true, Packages: true, Clusters: true},
-		Levels:    Levels{Modules: true, Categories: true}, PerThing: PerThing{Targets: true},
+		Levels:    Levels{Modules: true, Categories: true}, PerThing: PerThing{Placements: true},
 		Limits: Limits{MaxRulesPerRole: 2000}}
 }
 
@@ -77,7 +77,7 @@ func Parity() Config {
 func FreshInstall() Config {
 	return Config{DefaultGrant: RoleDefinitionsStandard, DefaultOperations: "vela:operations:module:workflow",
 		Wildcards: Wildcards{Definitions: true, Clusters: true},
-		Levels:    Levels{Modules: true, Categories: true}, PerThing: PerThing{Targets: true},
+		Levels:    Levels{Modules: true, Categories: true}, PerThing: PerThing{Placements: true},
 		Limits: Limits{MaxRulesPerRole: 2000}}
 }
 

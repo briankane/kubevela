@@ -50,7 +50,7 @@ func (e *env) stamps(selector client.MatchingLabels) map[string]*v1beta1.Applica
 	out := map[string]*v1beta1.Application{}
 	for i := range list.Items {
 		a := &list.Items[i]
-		out[a.Labels[tenancy.LabelBlueprint]+"|"+a.Labels[tenancy.LabelScope]+"|"+a.Labels[tenancy.LabelProject]+"|"+a.Labels[tenancy.LabelTarget]] = a
+		out[a.Labels[tenancy.LabelBlueprint]+"|"+a.Labels[tenancy.LabelScope]+"|"+a.Labels[tenancy.LabelProject]+"|"+a.Labels[tenancy.LabelPlacement]] = a
 	}
 	return out
 }
@@ -61,8 +61,8 @@ func TestBlueprints(t *testing.T) {
 	e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "vela-system"}})
 	standard := &v1alpha1.TenantBlueprint{ObjectMeta: metav1.ObjectMeta{Name: "standard-team", Namespace: "vela-system"},
 		Spec: v1alpha1.TenantBlueprintSpec{Version: "1.0.0", Parameter: `{quotaCpu: *"20" | string}`, Scopes: v1alpha1.BlueprintScopes{
-			Project: &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{cm("limits", `{"tenant":"$(context.tenant.name)"}`)}},
-			Target:  &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{cm("quota", `{"cpu":"$(parameter.quotaCpu)"}`)}},
+			Project:   &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{cm("limits", `{"tenant":"$(context.tenant.name)"}`)}},
+			Placement: &v1alpha1.BlueprintScope{Components: []common.ApplicationComponent{cm("quota", `{"cpu":"$(parameter.quotaCpu)"}`)}},
 		}}}
 	extra := &v1alpha1.TenantBlueprint{ObjectMeta: metav1.ObjectMeta{Name: "payments-extra", Namespace: "vela-system"},
 		Spec: v1alpha1.TenantBlueprintSpec{Version: "0.1.0", Scopes: v1alpha1.BlueprintScopes{
@@ -71,16 +71,16 @@ func TestBlueprints(t *testing.T) {
 		}}}
 	e.create(standard, extra,
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{
-			Targets:    []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"*"}}},
-			Blueprints: []v1alpha1.BlueprintRef{{Name: "vela-system.standard-team", Properties: raw(`{"quotaCpu":"40"}`)}}}},
+			AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "local", Envs: []string{"*"}}},
+			Blueprints:        []v1alpha1.BlueprintRef{{Name: "vela-system.standard-team", Properties: raw(`{"quotaCpu":"40"}`)}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
-			Admins:     []v1alpha1.TenantAdmin{{Subject: group("payments-leads")}},
-			Targets:    []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-*"}}},
-			Blueprints: []v1alpha1.BlueprintRef{{Name: "vela-system.payments-extra"}}}},
+			Admins:            []v1alpha1.TenantAdmin{{Subject: group("payments-leads")}},
+			AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "local", Envs: []string{"payments-*"}}},
+			Blueprints:        []v1alpha1.BlueprintRef{{Name: "vela-system.payments-extra"}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
-			Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-*"}}}}},
+			AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "local", Envs: []string{"payments-*"}}}}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
-			Targets: []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}}},
+			AllowedPlacements: []v1alpha1.PlacementSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}}},
 	)
 	e.reconcile()
 
@@ -93,7 +93,7 @@ func TestBlueprints(t *testing.T) {
 		got := e.stamps(nil)
 		for _, k := range []string{
 			"vela-system.standard-team|project|payments-api|",
-			"vela-system.standard-team|target|payments-api|local.payments-api-dev",
+			"vela-system.standard-team|placement|payments-api|local.payments-api-dev",
 			"vela-system.payments-extra|tenant||",
 			"vela-system.payments-extra|project|payments-api|",
 		} {
@@ -104,7 +104,7 @@ func TestBlueprints(t *testing.T) {
 		if len(got) != 4 {
 			t.Errorf("stamps %v", keys(got))
 		}
-		q := got["vela-system.standard-team|target|payments-api|local.payments-api-dev"]
+		q := got["vela-system.standard-team|placement|payments-api|local.payments-api-dev"]
 		if q != nil {
 			if p := string(q.Spec.Components[0].Properties.Raw); p != `{"cpu":"40"}` {
 				t.Errorf("acme's properties reach payments' project: %s", p)
@@ -118,7 +118,7 @@ func TestBlueprints(t *testing.T) {
 	t.Run("a published version does not change", func(t *testing.T) {
 		var b v1alpha1.TenantBlueprint
 		_ = e.admin.Get(ctx, client.ObjectKeyFromObject(standard), &b)
-		b.Spec.Scopes.Target.Components[0] = cm("quota", `{"cpu":"1"}`)
+		b.Spec.Scopes.Placement.Components[0] = cm("quota", `{"cpu":"1"}`)
 		if err := e.admin.Update(ctx, &b); err != nil {
 			t.Fatal(err)
 		}
@@ -127,7 +127,7 @@ func TestBlueprints(t *testing.T) {
 		if c := findCondition(b.Status.Conditions, "Published"); c == nil || c.Reason != "VersionChanged" {
 			t.Errorf("Published %+v", c)
 		}
-		q := e.stamps(client.MatchingLabels{tenancy.LabelScope: "target"})["vela-system.standard-team|target|payments-api|local.payments-api-dev"]
+		q := e.stamps(client.MatchingLabels{tenancy.LabelScope: "placement"})["vela-system.standard-team|placement|payments-api|local.payments-api-dev"]
 		if p := string(q.Spec.Components[0].Properties.Raw); p != `{"cpu":"40"}` {
 			t.Errorf("the stamp keeps the published spec: %s", p)
 		}

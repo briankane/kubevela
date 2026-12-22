@@ -97,11 +97,11 @@ func SpecHash(spec v1alpha1.TenantBlueprintSpec) string {
 	return hex.EncodeToString(sum[:])[:16]
 }
 
-// Stamps works out every stamp the tenants' blueprints want. targets are each planned project's allowed targets
+// Stamps works out every stamp the tenants' blueprints want. placements are each planned project's allowed placements
 // as cluster/env; a project not in it (namespace not ready, being retired) gets no stamps. A blueprint's tenant
-// scope is stamped for the tenant naming it; its project and target scopes for every project at or below it, with
+// scope is stamped for the tenant naming it; its project and placement scopes for every project at or below it, with
 // the naming tenant's properties, so a child cannot change a parent's.
-func Stamps(tenants map[string]*v1alpha1.Tenant, projects map[string]*v1alpha1.Project, targets map[string][]string, bs Blueprints) ([]Stamp, []BlueprintProblem) {
+func Stamps(tenants map[string]*v1alpha1.Tenant, projects map[string]*v1alpha1.Project, placements map[string][]string, bs Blueprints) ([]Stamp, []BlueprintProblem) {
 	var out []Stamp
 	var problems []BlueprintProblem
 	for _, tn := range sortedKeys(tenants) {
@@ -146,19 +146,19 @@ func Stamps(tenants map[string]*v1alpha1.Tenant, projects map[string]*v1alpha1.P
 			add(v1alpha1.BlueprintScopeTenant, rev.Spec.Scopes.Tenant, chainInfo(chain, nil), tn, nil, nil)
 			for _, pn := range sortedKeys(projects) {
 				p := projects[pn]
-				ts, planned := targets[pn]
+				ts, planned := placements[pn]
 				if !planned || p.DeletionTimestamp != nil || !inChain(roles.Chain(ProjectTenant(p), tenants), tn) {
 					continue
 				}
 				info := chainInfo(roles.Chain(ProjectTenant(p), tenants), p)
 				add(v1alpha1.BlueprintScopeProject, rev.Spec.Scopes.Project, info, pn, map[string]string{LabelProject: pn},
 					topology(multicluster.ClusterLocalName, pn))
-				for _, target := range ts {
-					cluster, env, _ := strings.Cut(target, "/")
+				for _, placement := range ts {
+					cluster, env, _ := strings.Cut(placement, "/")
 					tinfo := info
-					tinfo.Target = tenancyctx.Target{Cluster: cluster, Env: env}
-					add(v1alpha1.BlueprintScopeTarget, rev.Spec.Scopes.Target, tinfo, pn+"/"+target,
-						map[string]string{LabelProject: pn, LabelTarget: cluster + "." + env}, topology(cluster, env))
+					tinfo.Placement = tenancyctx.Placement{Cluster: cluster, Env: env}
+					add(v1alpha1.BlueprintScopePlacement, rev.Spec.Scopes.Placement, tinfo, pn+"/"+placement,
+						map[string]string{LabelProject: pn, LabelPlacement: cluster + "." + env}, topology(cluster, env))
 				}
 			}
 		}
@@ -226,9 +226,9 @@ var expr = regexp.MustCompile(`\$\(((?:context|parameter)(?:\.[A-Za-z0-9_-]+)+)\
 // that is one expression takes the value as it is, one with text around it the value as a string.
 func stamp(sc *v1alpha1.BlueprintScope, info tenancyctx.Info, params map[string]any, place *v1beta1.AppPolicy, blueprint string) (Stamp, error) {
 	vars := map[string]any{"parameter": params, "context": map[string]any{
-		"tenant":  map[string]any{"name": info.Tenant.Name, "path": info.Tenant.Path, "attributes": info.Tenant.Attributes},
-		"project": map[string]any{"name": info.Project.Name, "attributes": info.Project.Attributes},
-		"target":  map[string]any{"cluster": info.Target.Cluster, "env": info.Target.Env},
+		"tenant":    map[string]any{"name": info.Tenant.Name, "path": info.Tenant.Path, "attributes": info.Tenant.Attributes},
+		"project":   map[string]any{"name": info.Project.Name, "attributes": info.Project.Attributes},
+		"placement": map[string]any{"cluster": info.Placement.Cluster, "env": info.Placement.Env},
 	}}
 	raw, err := json.Marshal(struct {
 		Components []common.ApplicationComponent `json:"components"`
@@ -351,7 +351,7 @@ func StampHealthy(app *v1beta1.Application) bool {
 }
 
 // StampInfo is the render context of a stamped Application: its project's (or, for a tenant stamp, its naming
-// tenant's) and its target. It reports false for anything else, and for a stamp outside its blueprint's home,
+// tenant's) and its placement. It reports false for anything else, and for a stamp outside its blueprint's home,
 // which only the hub's admins can write.
 func StampInfo(ctx context.Context, c client.Reader, app *v1beta1.Application) (tenancyctx.Info, bool) {
 	bp := app.Labels[LabelBlueprint]
@@ -377,9 +377,9 @@ func StampInfo(ctx context.Context, c client.Reader, app *v1beta1.Application) (
 		}
 		info = chainInfo(roles.Chain(app.Labels[LabelTenant], tenants), nil)
 	}
-	if t := app.Labels[LabelTarget]; t != "" {
+	if t := app.Labels[LabelPlacement]; t != "" {
 		if i := strings.LastIndex(t, "."); i > 0 {
-			info.Target = tenancyctx.Target{Cluster: t[:i], Env: t[i+1:]}
+			info.Placement = tenancyctx.Placement{Cluster: t[:i], Env: t[i+1:]}
 		}
 	}
 	return info.Filled(), true

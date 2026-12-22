@@ -32,17 +32,17 @@ type Project struct {
 	Attributes map[string]string `json:"attributes"`
 }
 
-// Target is context.target: the cluster and env a blueprint's target stamp is for.
-type Target struct {
+// Placement is context.placement: the cluster and env a blueprint's placement stamp is for.
+type Placement struct {
 	Cluster string `json:"cluster"`
 	Env     string `json:"env"`
 }
 
 // Info is what a render is told about whose it is. The zero value is outside any project.
 type Info struct {
-	Tenant  Tenant
-	Project Project
-	Target  Target
+	Tenant    Tenant
+	Project   Project
+	Placement Placement
 }
 
 type key struct{}

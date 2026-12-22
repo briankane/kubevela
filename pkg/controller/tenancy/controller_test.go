@@ -252,18 +252,18 @@ func TestTenantController(t *testing.T) {
 		if err := e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, tn); err != nil {
 			t.Fatal(err)
 		}
-		tn.Spec.Targets = []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-*"}}}
+		tn.Spec.AllowedPlacements = []v1alpha1.PlacementSelector{{Cluster: "local", Envs: []string{"payments-*"}}}
 		if err := e.admin.Update(ctx, tn); err != nil {
 			t.Fatal(err)
 		}
 		p := e.project("payments/api")
-		p.Spec.Targets = []v1alpha1.TargetSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}
+		p.Spec.AllowedPlacements = []v1alpha1.PlacementSelector{{Cluster: "local", Envs: []string{"payments-api-dev"}}}
 		if err := e.admin.Update(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 		e.reconcile()
 		e.namespace("payments-api-dev")
-		if got := e.bindings("payments-api-dev")[tenancy.TargetBinding("payments-api")]; got != "vela-project" {
+		if got := e.bindings("payments-api-dev")[tenancy.PlacementBinding("payments-api")]; got != "vela-project" {
 			t.Errorf("deployer binding in payments-api-dev: %q", got)
 		}
 	})

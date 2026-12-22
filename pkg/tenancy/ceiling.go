@@ -97,33 +97,33 @@ func ceilingCovers(ceiling []string, want rbacv1.ClusterRole, lookup RoleLookup)
 	return true
 }
 
-// TargetWithinCeiling reports why env on cluster is outside chain's targets, or "" when it is inside. Each
-// tenant that writes targets must hold one selecting the cluster with an env pattern matching env.
-func TargetWithinCeiling(chain []*v1alpha1.Tenant, c roles.Cluster, env string) string {
+// PlacementWithinCeiling reports why env on cluster is outside chain's placements, or "" when it is inside. Each
+// tenant that writes placements must hold one selecting the cluster with an env pattern matching env.
+func PlacementWithinCeiling(chain []*v1alpha1.Tenant, c roles.Cluster, env string) string {
 	for _, t := range chain {
-		if len(t.Spec.Targets) == 0 {
+		if len(t.Spec.AllowedPlacements) == 0 {
 			continue
 		}
 		in := false
-		for _, ts := range t.Spec.Targets {
+		for _, ts := range t.Spec.AllowedPlacements {
 			if roles.SelectsCluster(ts, c) && envMatches(ts.Envs, env) {
 				in = true
 				break
 			}
 		}
 		if !in {
-			return fmt.Sprintf("env %s on cluster %s is outside tenant %s's targets", env, c.Name, t.Name)
+			return fmt.Sprintf("env %s on cluster %s is outside tenant %s's placements", env, c.Name, t.Name)
 		}
 	}
 	return ""
 }
 
-// ClusterWithinCeiling reports why a cluster is outside chain's targets, or "" when some target selects it.
+// ClusterWithinCeiling reports why a cluster is outside chain's placements, or "" when some placement selects it.
 func ClusterWithinCeiling(chain []*v1alpha1.Tenant, c roles.Cluster) string {
-	if roles.WithinTargetCeiling(chain, c) {
+	if roles.WithinPlacementCeiling(chain, c) {
 		return ""
 	}
-	return fmt.Sprintf("cluster %s is outside the tenant's targets", c.Name)
+	return fmt.Sprintf("cluster %s is outside the tenant's placements", c.Name)
 }
 
 func envMatches(patterns []string, env string) bool {

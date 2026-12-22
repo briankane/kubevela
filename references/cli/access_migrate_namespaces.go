@@ -111,7 +111,7 @@ func (n appNamespace) tenantAndName(sharedBy string) (tenant, name, why string) 
 }
 
 // reach is the clusters and namespaces n's Applications have applied to, beyond its own namespace on the hub.
-func (n appNamespace) reach() []v1alpha1.TargetSelector {
+func (n appNamespace) reach() []v1alpha1.PlacementSelector {
 	envs := map[string]map[string]bool{}
 	for _, a := range n.apps {
 		for _, r := range a.Status.AppliedResources {
@@ -128,9 +128,9 @@ func (n appNamespace) reach() []v1alpha1.TargetSelector {
 			envs[cluster][r.Namespace] = true
 		}
 	}
-	var out []v1alpha1.TargetSelector
+	var out []v1alpha1.PlacementSelector
 	for _, c := range sortedSetKeys(envs) {
-		out = append(out, v1alpha1.TargetSelector{Cluster: c, Envs: sortedSet(envs[c])})
+		out = append(out, v1alpha1.PlacementSelector{Cluster: c, Envs: sortedSet(envs[c])})
 	}
 	return out
 }
@@ -190,7 +190,7 @@ func planNamespaces(in migrationInput, newTenants map[string]*v1alpha1.Tenant, n
 		p := tenancy.AdoptingProject(n.ns.Name, tenant)
 		p.Name = name
 		p.Annotations[tenancy.AnnotationMigratedFrom] = "namespace " + n.ns.Name
-		p.Spec.Targets = n.reach()
+		p.Spec.AllowedPlacements = n.reach()
 		if in.writeLabels {
 			p.Spec.Adoption = &v1alpha1.Adoption{Write: v1alpha1.AdoptionWrite{Labels: []string{tenancy.LabelTenant}}}
 		}

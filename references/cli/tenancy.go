@@ -110,14 +110,14 @@ func ProjectCommandGroup(f clientFactory, c common.Args, order string, streams u
 		Annotations: map[string]string{types.TagCommandType: types.TypePlatform, types.TagCommandOrder: order}}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
-		Short: "Show projects with their tenant and targets.",
+		Short: "Show projects with their tenant and placements.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var pl v1alpha1.ProjectList
 			if err := f.Client().List(cmd.Context(), &pl); err != nil {
 				return err
 			}
 			cur, _ := env.GetCurrentEnv()
-			streams.Infof("  %-24s %-20s %-10s %s\n", "PROJECT", "NAMESPACE", "STATUS", "TARGETS")
+			streams.Infof("  %-24s %-20s %-10s %s\n", "PROJECT", "NAMESPACE", "STATUS", "PLACEMENTS")
 			for i := range pl.Items {
 				p := &pl.Items[i]
 				mark, ready := " ", "Ready"
@@ -127,7 +127,7 @@ func ProjectCommandGroup(f clientFactory, c common.Args, order string, streams u
 				if c := meta.FindStatusCondition(p.Status.Conditions, "Ready"); c != nil && c.Status != metav1.ConditionTrue {
 					ready = c.Reason
 				}
-				streams.Infof("%s %-24s %-20s %-10s %s\n", mark, tenancy.ProjectRef(p), tenancy.ProjectNamespace(p), ready, strings.Join(p.Status.Targets, ", "))
+				streams.Infof("%s %-24s %-20s %-10s %s\n", mark, tenancy.ProjectRef(p), tenancy.ProjectNamespace(p), ready, strings.Join(p.Status.Placements, ", "))
 			}
 			return nil
 		},
@@ -197,7 +197,7 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 					problems = append(problems, "you may not update tenant "+t+": a move is decided by an admin of both, or a hub admin")
 				}
 			}
-			lost := minus(before.Projects[ns].Targets, after.Projects[ns].Targets)
+			lost := minus(before.Projects[ns].Placements, after.Projects[ns].Placements)
 			var apps v1beta1.ApplicationList
 			if err := c.List(ctx, &apps, client.InNamespace(ns)); err != nil {
 				return err
@@ -212,7 +212,7 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 				}
 			}
 			if len(lost) > 0 {
-				streams.Infof("Targets it would lose: %s\n", strings.Join(lost, ", "))
+				streams.Infof("Placements it would lose: %s\n", strings.Join(lost, ", "))
 			}
 			streams.Infof("Applications that would re-render (context.tenant changes): %d\n", len(apps.Items))
 			for _, a := range apps.Items {

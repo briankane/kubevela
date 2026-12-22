@@ -161,7 +161,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 				{access.VerbUse, clusters, "virtualclusters", "local", false},                    // only through its pin
 				{access.VerbUse, accessG, "envs", "e2e-web", true},
 				{access.VerbUse, accessG, "envs", "e2e-batch", false},
-				{access.VerbUse, accessG, "targets", "local.e2e-web-dev", true}, // pin
+				{access.VerbUse, accessG, "placements", "local.e2e-web-dev", true}, // pin
 			} {
 				g.Expect(allowed(web, "e2e-web", c.verb, c.group, c.resource, c.name)).Should(Equal(c.want), fmt.Sprintf("%s %s/%s", c.verb, c.resource, c.name))
 			}
@@ -192,7 +192,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(err.Error()).Should(ContainSubstring("k8s-objects"))
 	})
 
-	It("refuses a target outside the project", func() {
+	It("refuses a placement outside the project", func() {
 		err := hub.Create(ctx, app("e2e-web", "elsewhere", "e2e-db", topology(spokeName, "e2e-batch")))
 		Expect(err).Should(HaveOccurred())
 		Expect(err.Error()).Should(ContainSubstring("e2e-batch"))
@@ -214,7 +214,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(toProject).Should(BeTrue(), "the spoke binds the hub's project ServiceAccount")
 	})
 
-	It("lets members read and debug their targets as themselves, and nowhere else", func() {
+	It("lets members read and debug their placements as themselves, and nowhere else", func() {
 		onSpoke := multicluster.ContextWithClusterName(ctx, spokeName)
 		may := func(c client.Client, namespace, verb, resource, sub string) bool {
 			r := &authzv1.SelfSubjectAccessReview{Spec: authzv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authzv1.ResourceAttributes{
@@ -308,7 +308,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		defs := names(viewer, "definitions")
 		Expect(defs).Should(ContainElements("vela-system.webservice", "vela-system.e2e-db"), "the tenant's grant and the project's")
 		Expect(defs).ShouldNot(ContainElement("vela-system.k8s-objects"), "privileged, granted to neither")
-		Expect(names(viewer, "targets")).Should(ContainElements("local.e2e-web", "local.e2e-web-dev"))
+		Expect(names(viewer, "placements")).Should(ContainElements("local.e2e-web", "local.e2e-web-dev"))
 
 		got, err := viewer.Resource(gv.WithResource("definitions")).Namespace("e2e-web").Get(ctx, "vela-system.webservice", metav1.GetOptions{})
 		Expect(err).Should(Succeed())
@@ -345,7 +345,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(err).Should(Succeed(), text)
 		Expect(text).Should(ContainSubstring("# Application(look) -- Component(db)"))
 		Expect(text).ShouldNot(ContainSubstring("rendering here"))
-		text, err = vela("project", "targets", "-n", "e2e-web")
+		text, err = vela("project", "placements", "-n", "e2e-web")
 		Expect(err).Should(Succeed(), text)
 		Expect(text).Should(ContainSubstring("local.e2e-web-dev"))
 	})
@@ -468,7 +468,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(func() bool {
 			return allowed(careful, "e2e-web", access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-restart")
 		}, time.Minute).Should(BeTrue())
-		Expect(allowed(careful, "e2e-web-dev", "create", "", "pods/exec", "")).Should(BeTrue(), "and its target access")
+		Expect(allowed(careful, "e2e-web-dev", "create", "", "pods/exec", "")).Should(BeTrue(), "and its placement access")
 	})
 
 	It("stamps the tenant's blueprint, and guards what it made", func() {
@@ -503,10 +503,9 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(err).Should(Succeed())
 		Expect(out).Should(ContainSubstring("Does not fit:"))
 		Expect(out).Should(ContainSubstring("Cluster set:e2e-eu: no set e2e-eu in the tenant or the hub"))
-		Expect(out).Should(ContainSubstring("Targets it would lose: local/e2e-web-dev, spoke/e2e-web"))
+		Expect(out).Should(ContainSubstring("Placements it would lose: local/e2e-web-dev, spoke/e2e-web"))
 		p := &v1alpha1.Project{}
-		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-web"}, p)).Should(Succeed())
-		Expect(p.Spec.Tenant).Should(Equal("e2e-pay"))
+		Expect(hub.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-e2e-pay", Name: "web"}, p)).Should(Succeed(), "the project is still in its Tenant")
 	})
 
 	It("holds members to sessions under standingGrants false, in their project only", func() {

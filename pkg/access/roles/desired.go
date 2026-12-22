@@ -296,8 +296,8 @@ func TenantClusterSetRole(tenant, set string) string {
 // EnvRole names the role for an env on any granted cluster.
 func EnvRole(env string) string { return "vela:envs:" + env }
 
-// TargetRole names the role for one pinned cluster and env.
-func TargetRole(cluster, env string) string { return "vela:targets:" + cluster + "." + env }
+// PlacementRole names the role for one pinned cluster and env.
+func PlacementRole(cluster, env string) string { return "vela:placements:" + cluster + "." + env }
 
 // ProjectRole names the role to read or use a project: verb is read or use.
 func ProjectRole(project, verb string) string { return "vela:projects:" + project + ":" + verb }
@@ -318,7 +318,7 @@ func (b *builder) clusters() {
 		t := &b.in.Tenants[i]
 		chain := Chain(t.Name, byName)
 		for _, s := range t.Spec.Sets {
-			members := b.match(s.Selector, func(c Cluster) bool { return WithinTargetCeiling(chain, c) })
+			members := b.match(s.Selector, func(c Cluster) bool { return WithinPlacementCeiling(chain, c) })
 			b.add(TenantClusterSetRole(t.Name, s.Name), []rbacv1.PolicyRule{rule(use, GroupCluster, "virtualclusters", members...)}, nil)
 		}
 	}
@@ -364,14 +364,14 @@ func Chain(name string, tenants map[string]*v1alpha1.Tenant) []*v1alpha1.Tenant 
 	return out
 }
 
-// WithinTargetCeiling reports whether every tenant in chain that writes a target ceiling lets a cluster in.
-func WithinTargetCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
+// WithinPlacementCeiling reports whether every tenant in chain that writes a placement ceiling lets a cluster in.
+func WithinPlacementCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
 	for _, t := range chain {
-		if len(t.Spec.Targets) == 0 {
+		if len(t.Spec.AllowedPlacements) == 0 {
 			continue
 		}
 		in := false
-		for _, ts := range t.Spec.Targets {
+		for _, ts := range t.Spec.AllowedPlacements {
 			if SelectsCluster(ts, c) {
 				in = true
 				break
@@ -384,8 +384,8 @@ func WithinTargetCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
 	return true
 }
 
-// SelectsCluster reports whether a target selector names a cluster.
-func SelectsCluster(ts v1alpha1.TargetSelector, c Cluster) bool {
+// SelectsCluster reports whether a placement selector names a cluster.
+func SelectsCluster(ts v1alpha1.PlacementSelector, c Cluster) bool {
 	if ts.Cluster != "" {
 		return ts.Cluster == c.Name
 	}
@@ -405,16 +405,16 @@ func (b *builder) projects() {
 		for _, e := range p.Spec.Envs {
 			b.add(EnvRole(e), []rbacv1.PolicyRule{rule(use, GroupAccess, "envs", e)}, nil)
 		}
-		if !b.in.Config.PerThing.Targets {
+		if !b.in.Config.PerThing.Placements {
 			continue
 		}
-		for _, ts := range p.Spec.Targets {
+		for _, ts := range p.Spec.AllowedPlacements {
 			for _, c := range b.in.Clusters {
 				if !SelectsCluster(ts, c) {
 					continue
 				}
 				for _, e := range ts.Envs {
-					b.add(TargetRole(c.Name, e), []rbacv1.PolicyRule{rule(use, GroupAccess, "targets", c.Name+"."+e)}, nil)
+					b.add(PlacementRole(c.Name, e), []rbacv1.PolicyRule{rule(use, GroupAccess, "placements", c.Name+"."+e)}, nil)
 				}
 			}
 		}

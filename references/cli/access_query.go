@@ -48,7 +48,7 @@ var thingGroups = map[string]string{
 	"componentdefinitions": roles.GroupCore, "traitdefinitions": roles.GroupCore, "policydefinitions": roles.GroupCore,
 	"workflowstepdefinitions": roles.GroupCore, "sourcedefinitions": roles.GroupCore, "operationtemplates": roles.GroupCore,
 	"tenantblueprints": roles.GroupCore, "projects": roles.GroupCore, "applications": roles.GroupCore, "crates": roles.GroupCore,
-	"virtualclusters": roles.GroupCluster, "envs": roles.GroupAccess, "targets": roles.GroupAccess, "roles": roles.GroupAccess,
+	"virtualclusters": roles.GroupCluster, "envs": roles.GroupAccess, "placements": roles.GroupAccess, "roles": roles.GroupAccess,
 	"packages": roles.GroupCue,
 }
 
@@ -284,7 +284,7 @@ func tierOf(role string) string {
 	for _, t := range []struct{ prefix, tier string }{
 		{"vela:definitions:", "definitions"}, {"vela:packages:", "packages"}, {"vela:crates:", "crates"},
 		{"vela:operations:", "operations"}, {"vela:clusters:", "clusters"}, {"vela:tenant:", "clusters"},
-		{"vela:envs:", "envs"}, {"vela:targets:", "targets"}, {"vela:projects:", "projects"}, {"vela:blueprints:", "blueprints"},
+		{"vela:envs:", "envs"}, {"vela:placements:", "placements"}, {"vela:projects:", "projects"}, {"vela:blueprints:", "blueprints"},
 		{"vela-project-", "people"},
 	} {
 		if strings.HasPrefix(role, t.prefix) {
@@ -342,7 +342,7 @@ func newAccessListCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&project, "project", "", "A project's grants, people and targets.")
+	cmd.Flags().StringVar(&project, "project", "", "A project's grants, people and placements.")
 	cmd.Flags().StringVar(&user, "user", "", "A person's project roles.")
 	cmd.Flags().StringVar(&group, "group", "", "A group's project roles.")
 	cmd.Flags().StringVar(&sa, "serviceaccount", "", "A ServiceAccount's project roles, <namespace>/<name>.")
@@ -429,8 +429,8 @@ func listProject(ctx context.Context, c client.Client, project string) (map[stri
 		add("people", who+": "+strings.Join(foldImpacts(rs), ", "))
 	}
 	sort.Strings(out["people"])
-	for _, t := range m.Project.Status.Targets {
-		add("targets now", t)
+	for _, t := range m.Project.Status.Placements {
+		add("placements now", t)
 	}
 	return out, nil
 }

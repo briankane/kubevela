@@ -74,7 +74,7 @@ func pathsBy[L any](m map[string]L, paths func(L) []*field.Path) map[string][]*f
 
 // ValidateAccess checks an Application as its project (KEP-2.36, KEP-2.37): the namespace is a project where the
 // hub requires one and is not retired; under --access-mode, every definition it names is one the project may use;
-// under --project-mode, every placement its topology resolves to is one of the project's targets. Under
+// under --project-mode, every placement its topology resolves to is one of the project's placements. Under
 // --access-mode=audit the definition refusals are warnings.
 func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.Application) (field.ErrorList, []string) {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
@@ -110,7 +110,7 @@ func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.App
 		}
 	}
 	if tenancy.Mode != tenancy.ProjectModeOff {
-		errs = append(errs, h.targetRefusals(ctx, app, m, checker)...)
+		errs = append(errs, h.placementRefusals(ctx, app, m, checker)...)
 	}
 	return errs, warnings
 }
@@ -202,7 +202,7 @@ func (h *ValidatingHandler) definitionHome(ctx context.Context, typ reflect.Type
 	return "", false, false, nil
 }
 
-func (h *ValidatingHandler) targetRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership, checker access.Checker) field.ErrorList {
+func (h *ValidatingHandler) placementRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership, checker access.Checker) field.ErrorList {
 	var errs field.ErrorList
 	s := m.Subject()
 	for i, p := range app.Spec.Policies {
@@ -212,8 +212,8 @@ func (h *ValidatingHandler) targetRefusals(ctx context.Context, app *v1beta1.App
 		path := field.NewPath("spec", "policies").Index(i)
 		placements, err := pkgpolicy.GetPlacementsFromTopologyPolicies(ctx, h.Client, app.Namespace, []v1beta1.AppPolicy{p}, true)
 		if err != nil {
-			// Unresolved placements are refused: a target nobody could check is not one the project was granted.
-			errs = append(errs, field.Forbidden(path, fmt.Sprintf("cannot check topology %s against project %s's targets: %v", p.Name, tenancy.ProjectRef(m.Project), err)))
+			// Unresolved placements are refused: a placement nobody could check is not one the project was granted.
+			errs = append(errs, field.Forbidden(path, fmt.Sprintf("cannot check topology %s against project %s's placements: %v", p.Name, tenancy.ProjectRef(m.Project), err)))
 			continue
 		}
 		for _, pl := range placements {
@@ -225,13 +225,13 @@ func (h *ValidatingHandler) targetRefusals(ctx context.Context, app *v1beta1.App
 			if pl.Cluster == multicluster.ClusterLocalName && env == app.Namespace {
 				continue
 			}
-			msg, err := checker.Target(ctx, s, app.Namespace, pl.Cluster, env)
+			msg, err := checker.Placement(ctx, s, app.Namespace, pl.Cluster, env)
 			if err != nil {
 				errs = append(errs, field.InternalError(path, err))
 				continue
 			}
 			if msg != "" {
-				klog.InfoS("target refused", "app", klog.KObj(app), "cluster", pl.Cluster, "env", env)
+				klog.InfoS("placement refused", "app", klog.KObj(app), "cluster", pl.Cluster, "env", env)
 				errs = append(errs, field.Forbidden(path, fmt.Sprintf(
 					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to: %s",
 					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), msg)))
