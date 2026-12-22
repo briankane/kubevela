@@ -18,6 +18,7 @@ package multicluster
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -27,6 +28,8 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"k8s.io/utils/ptr"
@@ -218,6 +221,13 @@ func (clusterConfig *KubeClusterConfig) provisionDispatchCredential(ctx context.
 	if err := PinTrustRoot(ctx, hub, cli); err != nil {
 		return err
 	}
+	// The dispatch credential reads no namespaces, so the namespace is made here, not after.
+	if ns := clusterConfig.CreateNamespace; ns != "" {
+		if err := cli.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil && !kerrors.IsAlreadyExists(err) {
+			return fmt.Errorf("creating namespace %s on cluster %s: %w", ns, clusterConfig.ClusterName, err)
+		}
+		clusterConfig.CreateNamespace = ""
+	}
 	token, err := ProvisionDispatchCredential(ctx, cli, 2*time.Minute)
 	if err != nil {
 		if kerrors.IsForbidden(err) {
@@ -227,5 +237,37 @@ func (clusterConfig *KubeClusterConfig) provisionDispatchCredential(ctx context.
 	}
 	clusterConfig.AuthInfo = &clientcmdapi.AuthInfo{Token: string(token)}
 	clusterConfig.DispatchOnly = true
+	clusterConfig.spokeConfig = restConfig
 	return nil
+}
+
+// setVersionFromSpoke records the cluster's version, read over the join kubeconfig, on its
+// virtual cluster on the hub.
+func (clusterConfig *KubeClusterConfig) setVersionFromSpoke(ctx context.Context, hubConfig *rest.Config) error {
+	dc, err := discovery.NewDiscoveryClientForConfig(clusterConfig.spokeConfig)
+	if err != nil {
+		return err
+	}
+	info, err := dc.ServerVersion()
+	if err != nil {
+		return fmt.Errorf("reading the version of cluster %s: %w", clusterConfig.ClusterName, err)
+	}
+	var cv types.ClusterVersion
+	raw, err := json.Marshal(info)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, &cv); err != nil {
+		return err
+	}
+	cli, err := client.New(hubConfig, client.Options{Scheme: common.Scheme})
+	if err != nil {
+		return err
+	}
+	vc, err := GetVirtualCluster(ctx, cli, clusterConfig.ClusterName)
+	if err != nil {
+		return fmt.Errorf("get virtual cluster: %w", err)
+	}
+	setClusterVersion(vc.Object, cv)
+	return cli.Update(ctx, vc.Object)
 }

@@ -62,6 +62,8 @@ type KubeClusterConfig struct {
 	CreateNamespace string
 	// DispatchOnly is set once the hub's credential is the dispatch credential (--dispatch-only).
 	DispatchOnly bool
+	// spokeConfig reaches the cluster over the join kubeconfig, for a dispatch-only join.
+	spokeConfig *rest.Config
 	*clientcmdapi.Config
 	*clientcmdapi.Cluster
 	*clientcmdapi.AuthInfo
@@ -473,7 +475,11 @@ func JoinClusterByKubeConfig(ctx context.Context, cli client.Client, kubeconfigP
 			return clusterConfig, err
 		}
 	}
-	if cfg, ok := ctx.Value(KubeConfigContext).(*rest.Config); ok {
+	if cfg, ok := ctx.Value(KubeConfigContext).(*rest.Config); ok && clusterConfig.DispatchOnly {
+		if err = clusterConfig.setVersionFromSpoke(ctx, cfg); err != nil {
+			return nil, err
+		}
+	} else if ok {
 		if err = SetClusterVersionInfo(ctx, cfg, clusterConfig.ClusterName); err != nil {
 			return nil, err
 		}
