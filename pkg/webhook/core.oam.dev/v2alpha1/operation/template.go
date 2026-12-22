@@ -59,7 +59,8 @@ const (
 
 // TemplateValidator admits an OperationTemplate only if its parameters and selector can be read, each step runs in
 // operations, and its author may use each step: the invoker is asked about the template alone. In a project's
-// namespace it is the project that must be allowed the steps, as for an Application.
+// namespace it is the project that must be allowed the steps, as for an Application. A project under a ceiling is not
+// told of a step it may not use, so there a step with no definition is refused too, in the same words.
 type TemplateValidator struct {
 	Client client.Client
 }
@@ -105,31 +106,38 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 }
 
 func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, []string, error) {
-	asProject, err := v.checkedAsProject(ctx, tmpl.Namespace)
+	asProject, limited, err := v.checkedAsProject(ctx, tmpl.Namespace)
 	if err != nil {
 		return nil, nil, err
 	}
 	var errs field.ErrorList
 	var warnings []string
+	reader, refuse := v.Client, func(errs field.ErrorList) field.ErrorList { return errs }
 	if asProject {
 		// Its steps sit at the same path in an Application, so the errors name them as the author wrote them.
 		app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: tmpl.Namespace, Name: tmpl.Name},
 			Spec: v1beta1.ApplicationSpec{Workflow: &v1beta1.Workflow{Steps: tmpl.Spec.Workflow.Steps}}}
-		errs, warnings = (&application.ValidatingHandler{Client: v.Client}).ValidateAccess(ctx, app)
+		a := (&application.ValidatingHandler{Client: v.Client}).ValidateAccess(ctx, app)
+		errs, warnings = a.Errs, a.Warnings
+		reader, refuse = a.Client(), a.Refuse
 	}
 	ctx = oamutil.SetNamespaceInCtx(ctx, tmpl.Namespace)
 	check := func(typ string, at *field.Path) error {
-		resolved, err := appfile.ResolveType(ctx, v.Client, typ, types.TypeWorkflowStep)
+		resolved, err := appfile.ResolveType(ctx, reader, typ, types.TypeWorkflowStep)
 		if err != nil {
 			errs = append(errs, field.Invalid(at, typ, err.Error()))
 			return nil
 		}
 		def := &v1beta1.WorkflowStepDefinition{}
-		if err := oamutil.GetCapabilityDefinition(ctx, v.Client, def, resolved.Name, tmpl.Annotations); err != nil {
+		if err := oamutil.GetCapabilityDefinition(ctx, reader, def, resolved.Name, tmpl.Annotations); err != nil {
 			if !apierrors.IsNotFound(err) {
 				return err
 			}
-			if !wfstep.IsBuiltinWorkflowStepType(typ) {
+			switch {
+			case wfstep.IsBuiltinWorkflowStepType(typ):
+			case limited:
+				errs = append(errs, field.NotFound(at, typ))
+			default:
 				warnings = append(warnings, fmt.Sprintf("%s: no WorkflowStepDefinition %s in %s or vela-system yet", at, typ, tmpl.Namespace))
 			}
 			return nil
@@ -160,16 +168,17 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 			}
 		}
 	}
-	return errs, warnings, nil
+	return refuse(errs), warnings, nil
 }
 
-// checkedAsProject reports whether the access model decides what a template in namespace may use.
-func (v *TemplateValidator) checkedAsProject(ctx context.Context, namespace string) (bool, error) {
+// checkedAsProject reports whether the access model decides what a template in namespace may use, and whether it does
+// so under a ceiling, where what is refused is not told of.
+func (v *TemplateValidator) checkedAsProject(ctx context.Context, namespace string) (asProject, limited bool, err error) {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) || access.AccessMode == access.ModeOff {
-		return false, nil
+		return false, false, nil
 	}
 	m, err := tenancy.Lookup(ctx, v.Client, namespace)
-	return m.IsProject() || m.Retired, err
+	return m.IsProject() || m.Retired, access.AccessMode == access.ModeEnforce && tenancy.Limited(m.Chain), err
 }
 
 // runsInOperations reads the scope labels of a WorkflowStepDefinition.

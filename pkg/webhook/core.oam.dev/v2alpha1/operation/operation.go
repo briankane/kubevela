@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
@@ -90,8 +91,7 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	}
 	tmpl, err := oamoperation.FindTemplate(ctx, v.Client, req.Namespace, op.Spec.Template)
 	if apierrors.IsNotFound(err) {
-		return admission.Denied(field.NotFound(field.NewPath("spec", "template"),
-			fmt.Sprintf("no OperationTemplate %s in %s or %s", op.Spec.Template, req.Namespace, oam.SystemDefinitionNamespace)).Error())
+		return admission.Denied(noTemplate(req.Namespace, op).Error())
 	}
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
@@ -117,6 +117,11 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		return admission.Denied(refusals.ToAggregate().Error()).WithWarnings(warnings...)
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
+}
+
+func noTemplate(ns string, op *v2alpha1.Operation) *field.Error {
+	return field.NotFound(field.NewPath("spec", "template"),
+		fmt.Sprintf("no OperationTemplate %s in %s or %s", op.Spec.Template, ns, oam.SystemDefinitionNamespace))
 }
 
 // misfits are the ways op does not fit tmpl.
@@ -152,7 +157,8 @@ func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operati
 	return errs, nil
 }
 
-// refusals are the checks of KEP-2.37 the invoker fails.
+// refusals are the checks of KEP-2.37 the invoker fails. In a project under a ceiling, a template from outside it that
+// they may not invoke is answered as one that is not there, and the reason logged.
 func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
 	ns := req.Namespace
 	who := access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups}
@@ -175,8 +181,17 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 		return nil, err
 	}
 	if !ok {
-		errs = append(errs, field.Forbidden(spec.Child("template"), fmt.Sprintf("%s may not invoke OperationTemplate %s/%s: no role they hold grants invoke on operationtemplates %s in %s",
-			who.User, tmpl.GetNamespace(), tmpl.GetName(), qualified, ns)))
+		refusal := field.Forbidden(spec.Child("template"), fmt.Sprintf("%s may not invoke OperationTemplate %s/%s: no role they hold grants invoke on operationtemplates %s in %s",
+			who.User, tmpl.GetNamespace(), tmpl.GetName(), qualified, ns))
+		untold, err := v.untold(ctx, ns, tmpl)
+		if err != nil {
+			return nil, err
+		}
+		if untold {
+			klog.InfoS("OperationTemplate refused, answered as not found", "operation", klog.KRef(ns, req.Name), "reason", refusal.Detail)
+			return field.ErrorList{noTemplate(ns, op)}, nil
+		}
+		errs = append(errs, refusal)
 	}
 	if op.Spec.Target != nil {
 		app, verb := op.Spec.Target.ApplicationName(), access.VerbOperate
@@ -205,6 +220,15 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 		}
 	}
 	return errs, nil
+}
+
+// untold reports whether those in ns are not told of tmpl: a ceiling limits them, and it is not their project's own.
+func (v *Validator) untold(ctx context.Context, ns string, tmpl *v2alpha1.OperationTemplate) (bool, error) {
+	if tmpl.Namespace == ns || access.AccessMode == access.ModeAudit || !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		return false, nil
+	}
+	m, err := tenancy.Lookup(ctx, v.Client, ns)
+	return tenancy.Limited(m.Chain), err
 }
 
 func groupOf(resource string) string {

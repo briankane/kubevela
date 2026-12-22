@@ -19,6 +19,7 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -167,6 +168,47 @@ func TestAProjectsTemplateIsCheckedAsTheProject(t *testing.T) {
 	resp := (&TemplateValidator{Client: c}).Handle(context.Background(), templateRequest(t, newTemplate("payments-prod", step("a", "snapshot")), nil))
 	require.False(t, resp.Allowed, "the author may, but the project it runs as holds no grant")
 	require.Contains(t, resp.Result.Message, "may not use WorkflowStepDefinition vela-system/snapshot")
+}
+
+func TestALimitedProjectsTemplateIsNotToldOfAStep(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, true)
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	c := authorClient(t, nil, stepDefinition("vela-system", "snapshot", nil),
+		stepDefinition("vela-system", "deploy", map[string]string{"scope": "Application"}),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Ceiling: []string{"vela:definitions:standard"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-prod"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "prod"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-prod", Phase: v1alpha1.NamespaceReady}})
+	ask := func(steps ...oamv1alpha1.WorkflowStep) admission.Response {
+		return (&TemplateValidator{Client: c}).Handle(context.Background(), templateRequest(t, newTemplate("payments-prod", steps...), nil))
+	}
+	access.AccessMode = access.ModeEnforce
+	for name, steps := range map[string]func(string) []oamv1alpha1.WorkflowStep{
+		"alone": func(typ string) []oamv1alpha1.WorkflowStep { return []oamv1alpha1.WorkflowStep{step("a", typ)} },
+		"in a sub-step": func(typ string) []oamv1alpha1.WorkflowStep {
+			return []oamv1alpha1.WorkflowStep{step("a", "step-group", typ)}
+		},
+		"pinned to version": func(typ string) []oamv1alpha1.WorkflowStep { return []oamv1alpha1.WorkflowStep{step("a", typ+"@v1")} },
+	} {
+		for _, hidden := range []string{"snapshot", "deploy"} {
+			t.Run(hidden+" "+name, func(t *testing.T) {
+				got, missing := ask(steps(hidden)...), ask(steps("nothing")...)
+				require.False(t, got.Allowed)
+				require.False(t, missing.Allowed, "admitting a missing step would tell it from a hidden one")
+				require.Equal(t, strings.ReplaceAll(missing.Result.Message, "nothing", hidden), got.Result.Message)
+				require.Empty(t, got.Warnings)
+			})
+		}
+	}
+	t.Run("built-in steps still need no definition", func(t *testing.T) {
+		require.True(t, ask(step("a", "suspend")).Allowed)
+	})
+	t.Run("audit warns and admits", func(t *testing.T) {
+		access.AccessMode = access.ModeAudit
+		got := ask(step("a", "snapshot"))
+		require.True(t, got.Allowed, got.Result)
+		require.Len(t, got.Warnings, 1)
+	})
 }
 
 func TestATemplateCarriesItsScopeAsALabel(t *testing.T) {

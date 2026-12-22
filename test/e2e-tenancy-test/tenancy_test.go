@@ -608,8 +608,10 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 
 		err := dev.Create(ctx, operation("wipe", "e2e-wipe"))
 		Expect(err).Should(HaveOccurred())
-		Expect(err.Error()).Should(ContainSubstring("may not invoke OperationTemplate vela-system/e2e-wipe"))
-		Expect(err.Error()).Should(ContainSubstring("may not operate-irreversible on Application ctx"))
+		missing := dev.Create(ctx, operation("wipe", "e2e-nothing"))
+		Expect(missing).Should(HaveOccurred())
+		Expect(err.Error()).Should(Equal(strings.ReplaceAll(missing.Error(), "e2e-nothing", "e2e-wipe")), "under a ceiling, one they may not invoke is one that does not exist")
+		Expect(allowed(devs, webNS, access.VerbOperateIrreversible, "core.oam.dev", "applications", "ctx")).Should(BeFalse())
 
 		err = dev.Create(ctx, operation("elsewhere", "e2e-restart", "e2e-nowhere"))
 		Expect(err).Should(HaveOccurred())
