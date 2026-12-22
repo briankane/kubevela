@@ -155,6 +155,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 	viewer := []rbacv1.PolicyRule{
 		r(read, []string{"core.oam.dev"}, velaApps...),
 		r(read, []string{"config.oam.dev"}, velaConfigs...),
+		r(read, []string{"config.oam.dev"}, "configtemplates"),
 		r(read, []string{""}, "configmaps", "pods", "pods/log", "services", "events"),
 		r(read, []string{"apps"}, "deployments", "replicasets", "statefulsets", "daemonsets"),
 		r(read, []string{"core.oam.dev"}, "operations", "operationtemplates"),

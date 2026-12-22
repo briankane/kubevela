@@ -17,14 +17,16 @@ limitations under the License.
 package tenancy
 
 import (
-	authorizationv1 "k8s.io/api/authorization/v1"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 )
 
 func TestFromVelaUX(t *testing.T) {
@@ -183,4 +185,19 @@ func TestFromVelaUXLeavesOutWhatVelaUXSynced(t *testing.T) {
 		"a synced target an env of VelaUX's uses stays")
 	require.Len(t, m.Synced, 2)
 	require.Empty(t, m.Report)
+}
+
+func TestEveryMemberReadsTheProjectsConfigTemplates(t *testing.T) {
+	roles := map[string]rbacv1.ClusterRole{}
+	for _, cr := range ShippedRoles() {
+		roles[cr.Name] = cr
+	}
+	allows := func(role v1alpha1.ProjectRole, verb string) bool {
+		req := access.Request{Verb: verb, Group: "config.oam.dev", Resource: "configtemplates"}
+		return slices.ContainsFunc(roles[ProjectRoleName(role)].Rules, func(r rbacv1.PolicyRule) bool { return access.RuleAllows(r, req) })
+	}
+	for _, role := range []v1alpha1.ProjectRole{v1alpha1.ProjectRoleViewer, v1alpha1.ProjectRoleDeveloper, v1alpha1.ProjectRoleOperator, v1alpha1.ProjectRoleAdmin, v1alpha1.ProjectRoleAuthor} {
+		require.True(t, allows(role, "list"), role)
+		require.False(t, allows(role, "create"), role)
+	}
 }
