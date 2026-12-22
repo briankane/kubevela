@@ -184,6 +184,44 @@ func TestAnInvokerHasTheHubsDefaultUnlessATenantLimitsIt(t *testing.T) {
 	require.Equal(t, []string{"payments-oncall"}, groups())
 }
 
+func TestALimitedInvokerIsNotToldOfATemplate(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, true)
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	s := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(s))
+	require.NoError(t, v1alpha1.AddToScheme(s))
+	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
+	pay := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Ceiling: []string{"vela:definitions:standard"}}}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(pay, payments(),
+		template("vela-system", "wipe", "Irreversible"), template("payments-prod", "restore", "Safe"),
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-prod"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "prod"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-prod", Phase: v1alpha1.NamespaceReady}}).Build()
+	ask := func(tmpl string) admission.Response {
+		return (&Validator{Client: c, Decider: &grants{}}).Handle(context.Background(), request(map[string]interface{}{"template": tmpl,
+			"target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "db"}, "clusters": []interface{}{"prod-eu"}}))
+	}
+	for _, mode := range []access.Mode{access.ModeEnforce, access.ModeOff} {
+		t.Run("the hub's template reads as missing under "+string(mode), func(t *testing.T) {
+			access.AccessMode = mode
+			hidden, missing := ask("wipe"), ask("nothing")
+			require.False(t, hidden.Allowed)
+			require.Equal(t, strings.ReplaceAll(missing.Result.Message, "nothing", "wipe"), hidden.Result.Message)
+			require.Equal(t, missing.Warnings, hidden.Warnings)
+		})
+	}
+	access.AccessMode = access.ModeEnforce
+	t.Run("the project's own is no secret in it", func(t *testing.T) {
+		require.Contains(t, ask("restore").Result.Message, "may not invoke OperationTemplate payments-prod/restore")
+	})
+	t.Run("without a ceiling they are told", func(t *testing.T) {
+		pay.Spec.Ceiling = nil
+		require.NoError(t, c.Update(context.Background(), pay))
+		require.Contains(t, ask("wipe").Result.Message, "may not invoke OperationTemplate vela-system/wipe")
+	})
+}
+
 // payments is the Application the Operations here run against.
 func payments() *v1beta1.Application {
 	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: "payments", Labels: map[string]string{"tier": "gold"}},
