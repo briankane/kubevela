@@ -217,7 +217,8 @@ func LookupOnHub(ctx context.Context, c client.Reader, namespace string) (Member
 }
 
 // ProjectIdentity returns the identity an Application in a namespace acts as: the project's ServiceAccount and
-// its tenant groups, or false outside a live project.
+// its tenant groups, or false outside a live project. The Platform's own project is KubeVela itself: addons install
+// cluster-scoped objects from it to any cluster, and only those near cluster-admin write there.
 func ProjectIdentity(c client.Reader) func(ctx context.Context, namespace string) (user.Info, bool) {
 	return func(ctx context.Context, namespace string) (user.Info, bool) {
 		m, err := LookupOnHub(ctx, c, namespace)
@@ -225,7 +226,7 @@ func ProjectIdentity(c client.Reader) func(ctx context.Context, namespace string
 			klog.ErrorS(err, "reading the namespace's project; acting with the Application's own identity", "namespace", namespace)
 			return nil, false
 		}
-		if !m.IsProject() {
+		if !m.IsProject() || ProjectTenant(m.Project) == PlatformTenant() {
 			return nil, false
 		}
 		s := m.Subject()

@@ -102,3 +102,15 @@ func TestLookupOnAHubWithoutTenancy(t *testing.T) {
 		t.Errorf("a hub with no Tenant or Project kinds has plain namespaces: %+v, %v", m, err)
 	}
 }
+
+func TestThePlatformActsAsKubeVela(t *testing.T) {
+	platform, own := PlatformObjects()
+	own.Status = v1alpha1.ProjectStatus{Namespace: PlatformTenant(), Phase: v1alpha1.NamespaceReady}
+	s := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(s)
+	_ = v1alpha1.AddToScheme(s)
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(platform, own, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: PlatformTenant()}}).Build()
+	if u, ok := ProjectIdentity(c)(context.Background(), PlatformTenant()); ok {
+		t.Errorf("an addon is held to a project's identity, %s, which reaches no other cluster and nothing cluster-scoped", u.GetName())
+	}
+}
