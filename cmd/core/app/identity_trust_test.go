@@ -25,8 +25,12 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	"sigs.k8s.io/yaml"
 
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+
 	"github.com/oam-dev/kubevela/cmd/core/app/config"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/features"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // render renders the vela-core chart with values, as a tool without access to the cluster
@@ -191,6 +195,8 @@ var _ = Describe("Authentication needs the webhook that stamps identities", func
 var _ = Describe("Operations need the webhook that checks them", func() {
 	DescribeTable("at controller start",
 		func(enabled, workerShard, useWebhook bool, policy, refusal string) {
+			DeferCleanup(func(was string) { oamoperation.DefaultServiceAccount = was }, oamoperation.DefaultServiceAccount)
+			oamoperation.DefaultServiceAccount = "vela-operations"
 			err := checkOperations(enabled, workerShard, &config.WebhookConfig{UseWebhook: useWebhook, FailurePolicy: policy})
 			if refusal == "" {
 				Expect(err).NotTo(HaveOccurred())
@@ -204,6 +210,30 @@ var _ = Describe("Operations need the webhook that checks them", func() {
 		Entry("operations on, the webhook letting them in when it cannot be reached", true, false, true, "Ignore", "--webhook-failure-policy=Ignore"),
 		Entry("operations on, webhook off, in a worker shard, which serves none", true, true, false, "Ignore", ""),
 		Entry("operations off, webhook off", false, false, false, "Ignore", ""),
+	)
+
+	DescribeTable("and somebody for their steps to run as",
+		func(account string, authenticate, asInvoker bool, refusal string) {
+			DeferCleanup(func(was string) { oamoperation.DefaultServiceAccount = was }, oamoperation.DefaultServiceAccount)
+			oamoperation.DefaultServiceAccount = account
+			gates := func(a, i bool) {
+				Expect(utilfeature.DefaultMutableFeatureGate.SetFromMap(map[string]bool{
+					string(features.AuthenticateOperation): a, string(features.OperationsRunAsInvoker): i})).To(Succeed())
+			}
+			DeferCleanup(gates, false, false)
+			gates(authenticate, asInvoker)
+			err := checkOperations(true, false, &config.WebhookConfig{UseWebhook: true, FailurePolicy: "Fail"})
+			if refusal == "" {
+				Expect(err).NotTo(HaveOccurred())
+				return
+			}
+			Expect(err).To(MatchError(ContainSubstring(refusal)))
+		},
+		Entry("a default account", "vela-operations", false, false, ""),
+		Entry("none", "", false, false, "--default-operation-service-account"),
+		Entry("none, where such a template is refused at admission", "", true, false, ""),
+		Entry("the invoker, with authentication off", "vela-operations", false, true, "needs AuthenticateOperation"),
+		Entry("the invoker", "", true, true, ""),
 	)
 
 	Describe("in the chart", func() {

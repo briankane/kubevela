@@ -1,0 +1,86 @@
+/*
+ Copyright 2026. The KubeVela Authors.
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+*/
+
+package operation
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"k8s.io/apiserver/pkg/authentication/user"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/features"
+)
+
+func TestRunsAs(t *testing.T) {
+	account := func(ns, name string) string { return "system:serviceaccount:" + ns + ":" + name }
+	named := &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsPlatform, ServiceAccountName: "backup"}
+	invoker := &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsInvoker}
+	for name, tc := range map[string]struct {
+		namespace                    string
+		runAs                        *v2alpha1.OperationRunAs
+		noDefault                    bool
+		authenticate, forced, tenant bool
+		want, refused                string
+	}{
+		"the account the template names, where the template is": {namespace: "vela-system", runAs: named, want: account("vela-system", "backup")},
+		"the default account":                            {namespace: "vela-system", want: account("vela-system", "vela-operations")},
+		"the default, for a mode with no account":        {namespace: "team", runAs: &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsPlatform}, want: account("team", "vela-operations")},
+		"never KubeVela, with no default":                {namespace: "team", noDefault: true, refused: "--default-operation-service-account"},
+		"the invoker, with the gate off":                 {namespace: "team", runAs: invoker, refused: "AuthenticateOperation"},
+		"the invoker":                                    {namespace: "team", runAs: invoker, authenticate: true, want: "ann"},
+		"the invoker, whatever the template says":        {namespace: "team", authenticate: true, forced: true, want: "ann"},
+		"a named account where all run as their invoker": {namespace: "team", runAs: named, authenticate: true, forced: true, refused: "OperationsRunAsInvoker"},
+		"the hub's own project":                          {namespace: "vela-system", tenant: true, noDefault: true, want: account("vela-system", "vela-project")},
+		"the template's project":                         {namespace: "payments", tenant: true, noDefault: true, want: account("payments", "vela-project")},
+		"the default, in a namespace of no project":      {namespace: "team", tenant: true, want: account("team", "vela-operations")},
+		"a named account in a project":                   {namespace: "payments", runAs: named, tenant: true, want: account("payments", "backup")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			account, mode, project := DefaultServiceAccount, access.AccessMode, auth.ProjectIdentity
+			t.Cleanup(func() { DefaultServiceAccount, access.AccessMode, auth.ProjectIdentity = account, mode, project })
+			DefaultServiceAccount = "vela-operations"
+			if tc.noDefault {
+				DefaultServiceAccount = ""
+			}
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateOperation, tc.authenticate)
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.OperationsRunAsInvoker, tc.forced)
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, tc.tenant)
+			if tc.tenant {
+				access.AccessMode = access.ModeEnforce
+				auth.ProjectIdentity = func(_ context.Context, ns string) (user.Info, bool) {
+					return &user.DefaultInfo{Name: "system:serviceaccount:" + ns + ":vela-project"}, ns == "payments"
+				}
+			}
+			got, err := RunsAs(context.Background(), tc.namespace, tc.runAs, &v2alpha1.OperationInvoker{User: "ann", Groups: []string{"devs"}})
+			if tc.refused != "" {
+				require.ErrorContains(t, err, tc.refused)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got.GetName())
+			if tc.want == "ann" {
+				require.Equal(t, []string{"devs"}, got.GetGroups())
+			}
+		})
+	}
+}

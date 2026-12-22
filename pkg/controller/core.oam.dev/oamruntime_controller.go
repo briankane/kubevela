@@ -49,6 +49,10 @@ type Args struct {
 	// (no automatic deletion).
 	DefaultOperationTTLSeconds int
 
+	// DefaultOperationServiceAccount is the ServiceAccount an Operation's steps run as when its template names none
+	// (--default-operation-service-account).
+	DefaultOperationServiceAccount string
+
 	// UseWebhook mirrors --use-webhook: the admission webhooks are registered and the
 	// manager's webhook server will start. Controllers that want to wait for that
 	// server (through mgr.GetWebhookServer) must check this first: in controller-runtime

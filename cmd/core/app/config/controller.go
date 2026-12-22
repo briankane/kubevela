@@ -67,4 +67,6 @@ func (c *ControllerConfig) AddFlags(fs *pflag.FlagSet) {
 		"If true, trait/component/workflowstep definition controller will not process the definition without 'definition.oam.dev/controller-version-require' annotation")
 	fs.IntVar(&c.DefaultOperationTTLSeconds, "default-operation-ttl-seconds", c.DefaultOperationTTLSeconds,
 		"default-operation-ttl-seconds is how long a terminal core.oam.dev/v2alpha1 Operation is kept before being deleted, when the Operation itself sets no spec.ttlSecondsAfterFinished. 0 (default) disables automatic deletion.")
+	fs.StringVar(&c.DefaultOperationServiceAccount, "default-operation-service-account", c.DefaultOperationServiceAccount,
+		"default-operation-service-account is the ServiceAccount, in the OperationTemplate's namespace, that an Operation's steps run as when its template names none and is in no project. Required with the EnableOperations feature gate, unless AuthenticateOperation is on or --access-mode=enforce is set.")
 }
