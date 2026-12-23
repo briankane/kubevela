@@ -35,6 +35,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 const aws, gcp, web = "aws/v1/bucket", "gcp/v1/bucket", "webservice"
@@ -447,4 +448,87 @@ func over(op *v2alpha1.Operation) *v2alpha1.Operation {
 	out := op.DeepCopy()
 	out.Status.Phase = v2alpha1.OperationPhaseSucceeded
 	return out
+}
+
+func TestWhatIsLeftOver(t *testing.T) {
+	type entry struct {
+		component, cluster, rev string
+		// after is whether its tracker is newer than the Operation.
+		after bool
+	}
+	left := entry{component: "files", cluster: "", rev: "v1"}
+	for name, tc := range map[string]struct {
+		change func(*v2alpha1.Operation, *shop)
+		entry  entry
+		keeps  bool
+	}{
+		"kept":                        {entry: left, keeps: true},
+		"of a revision that is gone":  {entry: entry{"files", "local", "v0", false}, keeps: true},
+		"another component":           {entry: entry{"web", "", "v0", false}},
+		"no component":                {entry: entry{"", "", "v1", false}},
+		"another cluster":             {entry: entry{"files", "eu", "v1", false}},
+		"of the new type":             {entry: entry{"files", "", "v2", false}},
+		"not said for which revision": {entry: entry{"files", "", "", false}},
+		"of the old type, but since":  {entry: entry{"files", "", "v1", true}},
+		"the template deletes them": {entry: left, change: func(op *v2alpha1.Operation, _ *shop) {
+			op.Status.Template.Spec.Attach.Migration.Leftovers = v2alpha1.OperationLeftoversDelete
+		}},
+		"one that ran no template":      {entry: left, change: func(op *v2alpha1.Operation, _ *shop) { op.Status.Template = nil }},
+		"the migration did not succeed": {entry: left, change: func(op *v2alpha1.Operation, _ *shop) { op.Status.Phase = v2alpha1.OperationPhaseFailed }},
+		"the component is of that type again": {entry: left, change: func(_ *v2alpha1.Operation, s *shop) {
+			s.app.Spec.Components = []common.ApplicationComponent{{Name: "files", Type: aws + "@v2"}}
+		}},
+		"another component is of the old type": {entry: left, keeps: true, change: func(_ *v2alpha1.Operation, s *shop) {
+			s.app.Spec.Components = []common.ApplicationComponent{{Name: "more", Type: aws}}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := moving(t)
+			cli := s.hub()
+			s.find(cli).run(s.files(), "")
+			op := operationsIn(t, cli)[0]
+			op.CreationTimestamp = metav1.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
+			require.NoError(t, cli.Update(context.Background(), &op))
+			op.Status.Phase = v2alpha1.OperationPhaseSucceeded
+			op.Status.Template = &v2alpha1.OperationTemplateSnapshot{}
+			op.Status.Template.Spec.Attach.Migration = &v2alpha1.OperationMigration{From: aws, To: gcp, Leftovers: v2alpha1.OperationLeftoversKeep}
+			if tc.change != nil {
+				tc.change(&op, s)
+			}
+			require.NoError(t, cli.Status().Update(context.Background(), &op))
+
+			rt := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: op.CreationTimestamp}}
+			if tc.entry.after {
+				rt.CreationTimestamp = metav1.NewTime(op.CreationTimestamp.Add(time.Minute))
+			}
+			obj := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{oam.LabelAppRevision: tc.entry.rev}}}
+			keep := (&AppHandler{Client: cli, app: s.app}).leftovers(context.Background())
+			got, err := keep(rt, inTracker(tc.entry.component, tc.entry.cluster), obj)
+			require.NoError(t, err)
+			require.Equal(t, tc.keeps, got)
+			if tc.entry.after {
+				rt.Spec.Type = v1beta1.ResourceTrackerTypeRoot
+				got, err = keep(rt, inTracker(tc.entry.component, tc.entry.cluster), obj)
+				require.NoError(t, err)
+				require.True(t, got, "the root tracker is as old as the Application, whatever it records")
+			}
+		})
+	}
+}
+
+func TestLeftoversAreCollectedWhereOperationsAreOff(t *testing.T) {
+	s := newShop(t)
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, false)
+	require.Nil(t, (&AppHandler{Client: s.hub(), app: s.app}).leftovers(context.Background()))
+}
+
+func TestAStepThatStartsOrEndsWakesTheRollout(t *testing.T) {
+	was := &v2alpha1.Operation{Spec: v2alpha1.OperationSpec{Migration: &v2alpha1.OperationMove{}}}
+	is := was.DeepCopy()
+	is.Status.Workflows = []v2alpha1.OperationWorkflowStatus{{Steps: []v2alpha1.OperationWorkflowStepStatus{{}}}}
+	step := &is.Status.Workflows[0].Steps[0].StepStatus
+	step.ID, step.Type, step.Phase = "one", operation.MigrateStepType, "running"
+	require.True(t, migrationMoved(ctrlEvent.UpdateEvent{ObjectOld: was, ObjectNew: is}))
+	step.Type = "note"
+	require.False(t, migrationMoved(ctrlEvent.UpdateEvent{ObjectOld: was, ObjectNew: is}))
 }

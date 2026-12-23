@@ -66,9 +66,14 @@ type ControlWorkflow func(ctx context.Context, action, step string) (Outcome, er
 // the cluster it runs in. An error may pass; Outcome says what will not.
 type WriteStatus func(patch []byte) (Outcome, error)
 
-// Outcome is what KubeVela did for a step, or why it could not.
+// MigrateComponent says how the component stands that the running Operation migrates, for the run of the step with ID
+// session.
+type MigrateComponent func(session string) Outcome
+
+// Outcome is what KubeVela did for a step, or why it could not, or what the step waits for.
 type Outcome struct {
 	Failed  bool
+	Waiting bool
 	Message string
 }
 
@@ -87,6 +92,7 @@ const (
 	dispatchOperationsKey   providertypes.ContextKey = "dispatchOperations"
 	controlWorkflowKey      providertypes.ContextKey = "controlWorkflow"
 	writeStatusKey          providertypes.ContextKey = "writeStatus"
+	migrateComponentKey     providertypes.ContextKey = "migrateComponent"
 )
 
 // RuntimeParams is the params for runtime
@@ -104,10 +110,11 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
-	// DispatchOperations, ControlWorkflow and WriteStatus are there in a step of an Operation only.
+	// DispatchOperations, ControlWorkflow, WriteStatus and MigrateComponent are there in a step of an Operation only.
 	DispatchOperations DispatchOperations
 	ControlWorkflow    ControlWorkflow
 	WriteStatus        WriteStatus
+	MigrateComponent   MigrateComponent
 }
 
 // OAMParams is the legacy oam input parameters of a provider.
@@ -217,7 +224,12 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = context.WithValue(ctx, kubeconfigKey, params.KubeConfig)
 
 	ctx = WithControlWorkflow(WithDispatchOperations(ctx, params.DispatchOperations), params.ControlWorkflow)
-	return WithWriteStatus(ctx, params.WriteStatus)
+	return WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
+}
+
+// WithMigrateComponent returns a copy of parent whose steps migrate the Operation's component with migrate.
+func WithMigrateComponent(parent context.Context, migrate MigrateComponent) context.Context {
+	return context.WithValue(parent, migrateComponentKey, migrate)
 }
 
 // WithWriteStatus returns a copy of parent whose steps record on the Operation's target with write.
@@ -281,6 +293,9 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	}
 	if write, ok := ctx.Value(writeStatusKey).(WriteStatus); ok {
 		params.WriteStatus = write
+	}
+	if migrate, ok := ctx.Value(migrateComponentKey).(MigrateComponent); ok {
+		params.MigrateComponent = migrate
 	}
 	if kubeConfig, ok := ctx.Value(kubeconfigKey).(*rest.Config); ok {
 		params.KubeConfig = kubeConfig
