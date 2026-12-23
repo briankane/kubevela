@@ -97,6 +97,11 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 			errs = append(errs, field.Invalid(spec.Child("attach", "selector"), field.OmitValueType{}, err.Error()))
 		}
 	}
+	if s := tmpl.Spec.Attach.ClusterSelector; s != nil {
+		if _, err := metav1.LabelSelectorAsSelector(s); err != nil {
+			errs = append(errs, field.Invalid(spec.Child("attach", "clusterSelector"), field.OmitValueType{}, err.Error()))
+		}
+	}
 	runAsErrs, err := v.runAs(ctx, req.UserInfo, tmpl)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
