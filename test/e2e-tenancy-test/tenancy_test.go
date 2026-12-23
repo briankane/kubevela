@@ -547,6 +547,16 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(err).Should(HaveOccurred())
 		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "RBAC refuses a viewer before admission: %v", err)
 
+		By("the workflow controls' account writes an Application's status in a project that may use them, and nothing else")
+		controls := access.Subject{User: access.ServiceAccountUser("vela-system", "vela-workflow-controls"),
+			Groups: []string{"system:serviceaccounts", "system:serviceaccounts:vela-system", "system:authenticated"}}
+		Expect(hub.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: "vela-workflow-controls"}, &corev1.ServiceAccount{})).Should(Succeed())
+		Eventually(func() bool { return allowed(controls, webNS, "patch", "core.oam.dev", "applications/status", "ctx") }, time.Minute).Should(BeTrue())
+		Expect(allowed(controls, webNS, "patch", "core.oam.dev", "applications", "ctx")).Should(BeFalse())
+		Expect(allowed(controls, webNS, "get", "", "configmaps", "")).Should(BeFalse())
+		Expect(allowed(controls, webNS, "get", "", "secrets", "")).Should(BeFalse())
+		Expect(allowed(controls, "default", "patch", "core.oam.dev", "applications/status", "ctx")).Should(BeFalse(), "no project's namespace")
+
 		By("a hand-written AccessRole gets its role's operations")
 		Expect(hub.Create(ctx, &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "careful"},
 			Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", AssumableBy: []rbacv1.Subject{{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "e2e-devs"}}}})).Should(Succeed())

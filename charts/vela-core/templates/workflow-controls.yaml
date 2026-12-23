@@ -1,0 +1,10 @@
+{{- if .Values.tenancy.enabled }}
+# vela-workflow-controls (KEP-2.37): the account the workflow controls' OperationTemplates run as. It holds nothing here:
+# the Tenant controller binds it in each project that may use the controls. KubeVela impersonates it, so it needs no token.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vela-workflow-controls
+  namespace: {{ include "systemDefinitionNamespace" . }}
+automountServiceAccountToken: false
+{{- end }}

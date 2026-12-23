@@ -75,6 +75,9 @@ const (
 	RoleOperationApprover = "vela-operation-approver"
 	// RoleDeployer is what a project's identity holds in its own namespace and in each env it may deploy to.
 	RoleDeployer = "vela-deployer"
+	// RoleWorkflowControls is what the hub account of that name holds in a project that may use the workflow controls
+	// it runs, and the name of its binding there.
+	RoleWorkflowControls = "vela-workflow-controls"
 	// LabelEnvBinding marks an env binding the controller writes for a project, on the hub or a spoke.
 	LabelEnvBinding = "tenant.oam.dev/env-binding"
 	// LabelBlueprint marks a stamped Application and everything it makes: the blueprint as <home>.<name>.
@@ -212,6 +215,9 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		shipped(RoleSessionRequester, r([]string{"get", "list", "watch", "create", "update", "patch", "delete"}, []string{"access.oam.dev"}, "accesssessions"),
 			r([]string{"get", "list", "watch", "create"}, []string{"access.oam.dev"}, "accessapprovals"),
 			r(read, []string{"access.oam.dev"}, "accessroles")),
+		// It writes any of an Application's status, so only the hub's own templates may run as the account.
+		shipped(RoleWorkflowControls, r([]string{"get"}, []string{"core.oam.dev"}, "applications"),
+			r([]string{"get", "patch", "update"}, []string{"core.oam.dev"}, "applications/status")),
 		shipped(RoleOperationApprover, r([]string{"get"}, []string{"core.oam.dev"}, "operations"),
 			r([]string{"patch"}, []string{"core.oam.dev"}, "operations/status")),
 	}

@@ -27,6 +27,7 @@ import (
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 )
 
@@ -124,4 +125,65 @@ func TestTheOperationApproverOnlyOpensAndAnswers(t *testing.T) {
 		{Verbs: []string{"get"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations"}},
 		{Verbs: []string{"patch"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations/status"}},
 	}, rules)
+}
+
+func TestTheWorkflowControlsAccountReachesOnlyProjectsThatMayUseThem(t *testing.T) {
+	invoke := func(name string, templates ...string) rbacv1.ClusterRole {
+		return rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{roles.LabelImpact: "safe"}},
+			Rules: []rbacv1.PolicyRule{{Verbs: []string{"invoke"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"}, ResourceNames: templates}}}
+	}
+	module := "vela:operations:module:workflow"
+	safe := roles.ImpactRole(module, "safe")
+	bound := func(defaults string, granted []string, impacts []v1alpha1.OperationImpact, written ...rbacv1.ClusterRole) []string {
+		st := kepState()
+		st.Config = roles.Config{DefaultOperations: defaults}
+		if impacts != nil {
+			st.Config.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{}
+			for _, r := range operatingRoles {
+				st.Config.ProjectRoles[r] = v1alpha1.ProjectRoleSettings{OperationImpact: impacts}
+			}
+		}
+		st.Tenants["payments"].Spec.Ceiling = append(st.Tenants["payments"].Spec.Ceiling, granted...)
+		st.Projects["payments-api"].Spec.Operations = granted
+		inner := st.Roles
+		st.Roles = func(n string) (rbacv1.ClusterRole, bool) {
+			for _, r := range written {
+				if r.Name == n {
+					return r, true
+				}
+			}
+			return inner(n)
+		}
+		var in []string
+		for _, b := range Compute(st).RoleBindings {
+			if b.Name != RoleWorkflowControls {
+				continue
+			}
+			require.Equal(t, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: RoleWorkflowControls}, b.RoleRef)
+			require.Equal(t, []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "vela-system", Name: "vela-workflow-controls"}}, b.Subjects)
+			in = append(in, b.Namespace)
+		}
+		return in
+	}
+	controls := invoke(safe, "vela-system.workflow-resume", "vela-system.workflow-suspend")
+	require.Contains(t, bound(module, nil, nil, controls), "payments-api", "the hub's default")
+	require.Empty(t, bound("none", nil, nil, controls), "no project was given them")
+	require.Empty(t, bound(module, nil, nil, invoke(safe, "vela-system.other")), "none is installed")
+	require.Empty(t, bound(module, nil, []v1alpha1.OperationImpact{"irreversible"}, controls), "nobody's impacts allow one")
+	one := "vela:operations:vela-system.workflow-suspend"
+	require.Equal(t, []string{"payments-api"}, bound("none", []string{one}, nil, invoke(one, "vela-system.workflow-suspend")), "one template, one project")
+	// A template of that name elsewhere, or one KubeVela's controller carries out, is no reason to let the account in.
+	other := "vela:operations:payments-api.workflow-suspend"
+	require.Empty(t, bound("none", []string{other}, nil, invoke(other, "payments-api.workflow-suspend")))
+	rollback := "vela:operations:vela-system.workflow-rollback"
+	require.Empty(t, bound("none", []string{rollback}, nil, invoke(rollback, "vela-system.workflow-rollback")))
+}
+
+func TestTheWorkflowControlsRoleWritesOnlyAnApplicationsStatus(t *testing.T) {
+	i := slices.IndexFunc(ShippedRoles(), func(r rbacv1.ClusterRole) bool { return r.Name == RoleWorkflowControls })
+	require.GreaterOrEqual(t, i, 0)
+	require.Equal(t, []rbacv1.PolicyRule{
+		{Verbs: []string{"get"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications"}},
+		{Verbs: []string{"get", "patch", "update"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications/status"}},
+	}, ShippedRoles()[i].Rules)
 }

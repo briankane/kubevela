@@ -17,13 +17,16 @@ limitations under the License.
 package tenancy
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // DefaultImpacts are the impacts each project role invokes when neither the access-roles Config nor a Tenant
@@ -77,6 +80,7 @@ func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, sub
 	if d := pl.s.Config.DefaultOperations; d != "" && d != "none" {
 		levels = append(levels, d)
 	}
+	controls := false
 	for _, role := range operatingRoles {
 		who := subjects[role]
 		if len(who) == 0 {
@@ -89,8 +93,13 @@ func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, sub
 		for _, l := range levels {
 			for _, combined := range pl.combined(l, allowed, problem) {
 				pl.bind(ns, OperationBinding(role, combined), combined, lbl, who...)
+				controls = controls || pl.invokesControls(combined)
 			}
 		}
+	}
+	if controls {
+		pl.bind(ns, RoleWorkflowControls, RoleWorkflowControls, lbl,
+			rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: oam.SystemDefinitionNamespace, Name: RoleWorkflowControls})
 	}
 
 	// Each destination cluster, for every operating role unless operateClusters narrows that cluster to some.
@@ -126,6 +135,20 @@ func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, sub
 			pl.bind(ns, OperateBinding(role, c), op, lbl, subjects[role]...)
 		}
 	}
+}
+
+// workflowControls are the templates in vela-system that run as the RoleWorkflowControls account. KubeVela's controller
+// carries out a rollback itself.
+var workflowControls = []string{"workflow-suspend", "workflow-resume", "workflow-restart", "workflow-terminate"}
+
+// invokesControls reports whether an operation role invokes any of the workflow controls.
+func (pl *planner) invokesControls(role string) bool {
+	r, _ := pl.s.Roles(role)
+	return slices.ContainsFunc(workflowControls, func(name string) bool {
+		req := access.Request{Verb: access.VerbInvoke, Group: "core.oam.dev", Resource: "operationtemplates",
+			Name: access.QualifiedName(oam.SystemDefinitionNamespace, name)}
+		return slices.ContainsFunc(r.Rules, func(rule rbacv1.PolicyRule) bool { return access.RuleAllows(rule, req) })
+	})
 }
 
 // combined returns the roles a level becomes at the impacts allowed: the plain impact roles for every template,
