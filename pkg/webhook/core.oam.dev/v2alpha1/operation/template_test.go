@@ -272,6 +272,13 @@ func TestAMigrationIsCheckedWhenItIsWritten(t *testing.T) {
 	unsaid.Spec.Attach.Migration.Leftovers = ""
 	require.Contains(t, ask(unsaid).Result.Message, "spec.attach.migration.leftovers")
 	require.Contains(t, ask(migration("again"), migration("up")).Result.Message, "OperationTemplate up migrates the same type to the same one")
+
+	reads := migration("up")
+	reads.Spec.Workflow.Steps[0].If = "$(context.migration.from == 'aws/v1/bucket')"
+	resp = ask(reads)
+	require.True(t, resp.Allowed, "%+v", resp.Result)
+	reads.Spec.Workflow.Steps[0].If = "$(context.migration.why == 'cost')"
+	require.Contains(t, ask(reads).Result.Message, "why")
 }
 
 func TestALimitedProjectsTemplateIsNotToldOfAStep(t *testing.T) {

@@ -368,6 +368,9 @@ func (v *Validator) approverRefusals(ctx context.Context, req admission.Request,
 
 // refusals are the checks of KEP-2.37 the invoker fails, for op and for all it may dispatch, which reached is. Whoever is
 // told a template is not there is told nothing else.
+//
+// Of a migration only the Application and the clusters are asked about: its template is granted to nobody, and whoever may
+// change the component's type sets off as much.
 func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
 	ns, who, spec := req.Namespace, req.UserInfo.Username, field.NewPath("spec")
 	ask, err := v.asker(ctx, req)
@@ -375,21 +378,24 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 		return nil, err
 	}
 	var errs field.ErrorList
-	refusal, err := v.mayUse(ctx, req, ask, access.VerbInvoke, op, tmpl)
-	switch {
-	case err != nil:
-		return nil, err
-	case refusal != nil && refusal.Type == field.ErrorTypeNotFound:
-		return field.ErrorList{refusal}, nil
-	case refusal != nil:
-		errs = append(errs, refusal)
+	migrates := op.Spec.Migration != nil
+	if !migrates {
+		refusal, err := v.mayUse(ctx, req, ask, access.VerbInvoke, op, tmpl)
+		switch {
+		case err != nil:
+			return nil, err
+		case refusal != nil && refusal.Type == field.ErrorTypeNotFound:
+			return field.ErrorList{refusal}, nil
+		case refusal != nil:
+			errs = append(errs, refusal)
+		}
 	}
 	if op.Spec.Target != nil {
 		app, verb := op.Spec.Target.ApplicationName(), access.VerbOperate
 		for _, t := range append([]*v2alpha1.OperationTemplate{tmpl}, reached...) {
 			if worst, err := irreversible(t); err != nil {
 				return nil, err
-			} else if worst {
+			} else if worst && !migrates {
 				verb = access.VerbOperateIrreversible
 			}
 		}
@@ -426,6 +432,9 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 					who, c, op.Spec.Target.ApplicationName(), ns)))
 			}
 		}
+	}
+	if migrates {
+		return errs, nil
 	}
 	below, err := childRefusals(ask, ns, who, op, tmpl, reached)
 	return append(errs, below...), err

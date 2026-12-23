@@ -54,6 +54,7 @@ import (
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application/assemble"
 	ctrlutil "github.com/oam-dev/kubevela/pkg/controller/utils"
+	"github.com/oam-dev/kubevela/pkg/cue/definition"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/monitor/metrics"
@@ -342,6 +343,11 @@ func (h *AppHandler) renderComponentFunc(appParser *appfile.Parser, af *appfile.
 }
 
 func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
+	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources)
+}
+
+// checkHealthOf checks the health of a component whose resources dispatched accepts; any other has none yet.
+func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfile, dispatched func(resourcekeeper.ResourceKeeper, []*unstructured.Unstructured) bool) oamprovidertypes.ComponentHealthCheck {
 	return func(baseCtx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 		ctx := multicluster.ContextWithClusterName(h.withRenderScope(baseCtx, af), clusterName)
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
@@ -370,7 +376,7 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 		if !wl.SkipApplyWorkload {
 			dispatchResources = append([]*unstructured.Unstructured{readyWorkload}, readyTraits...)
 		}
-		if !h.resourceKeeper.ContainsResources(dispatchResources) {
+		if !dispatched(h.resourceKeeper, dispatchResources) {
 			return false, nil, nil, nil, err
 		}
 
@@ -383,13 +389,19 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 	}
 }
 
-// CheckComponentHealth exposes checkComponentHealth so the
-// core.oam.dev/v2alpha1 Operation controller can reuse the same
-// health-evaluation path an Application's healthPolicy already uses,
-// instead of re-implementing component status/output collection (see
-// the Operations KEP, KEP 2.15).
+// CheckComponentHealth is the health check for an Operation, which reads a component as it is in the cluster: one an earlier
+// revision applied is read too, since the current revision may not have come to it yet. A component with an object gone is
+// not healthy, and the rest of it is read, since a step may have taken that object away.
 func (h *AppHandler) CheckComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
-	return h.checkComponentHealth(appParser, af)
+	check := h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.RecordsResources)
+	return func(ctx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
+		var gone definition.Gone
+		healthy, status, output, outputs, err := check(definition.ContextWithGone(ctx, &gone), comp, patcher, clusterName, overrideNamespace)
+		if err == nil && status != nil && len(gone) > 0 {
+			healthy, status.Healthy, status.Message = false, false, gone.String()
+		}
+		return healthy, status, output, outputs, err
+	}
 }
 
 // ContextWithRenderScope is ctx confined as the Application's own renders are: to its namespace, tenant, project and

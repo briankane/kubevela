@@ -278,3 +278,41 @@ func TestAuditOnlyWarnsOfAMissingApproveGrant(t *testing.T) {
 	forged.Approval.Approvals = []v2alpha1.OperationApprovalGiven{{By: "bob"}}
 	require.False(t, v.Handle(context.Background(), statusWrite("bob", held, forged)).Allowed)
 }
+
+func TestAFailedMigrationIsRestartedByWhoeverOperatesTheApplication(t *testing.T) {
+	enforced(t)
+	mover := scoped("to-postgres", v2alpha1.OperationAttachScopeComponent, dispatches("backup", ""))
+	mover.Spec.Workflow.Steps[0].Meta = &oamv1alpha1.WorkflowStepMeta{Impact: oamv1alpha1.StepImpactIrreversible}
+	guarded := scoped("backup", v2alpha1.OperationAttachScopeComponent)
+	guarded.Spec.RequireDirectGrant = true
+	was := above("move")
+	was.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "payments", Name: "db"}
+	was.Status = v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Template: taken(mover), ChildTemplates: []v2alpha1.OperationTemplateSnapshot{*taken(guarded)}}
+	hub := childHub(t)
+	ask := func(migrates bool, may ...string) string {
+		was := was.DeepCopy()
+		if migrates {
+			was.Spec.Migration = &v2alpha1.OperationMove{From: "mysql", To: "postgres", Revision: "payments-v1", ChangedBy: "ann"}
+		}
+		is, now := was.DeepCopy(), metav1.Now().Rfc3339Copy()
+		is.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "ann", Time: &now, Force: true}
+		req := created("ann", is)
+		req.Operation, req.SubResource, req.OldObject = admissionv1.Update, "status", created("ann", was).Object
+		allow := map[string]bool{}
+		for _, m := range may {
+			allow[m+" in payments-prod"] = true
+		}
+		resp := (&Validator{Client: hub, Live: hub, Decider: &grants{allow: allow}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+		if resp.Allowed {
+			return ""
+		}
+		return resp.Result.Message
+	}
+	const app, cluster = "operate applications/payments", "operate virtualclusters/local"
+	require.Empty(t, ask(true, app, cluster))
+	require.Contains(t, ask(true, cluster), "ann may not operate on Application payments")
+	require.Contains(t, ask(true, app), "ann may not operate on cluster local")
+	require.Contains(t, ask(false, app, cluster), "ann may not invoke OperationTemplate")
+	require.Contains(t, ask(false, app, cluster, "invoke operationtemplates/vela-system.to-postgres"), "may not operate-irreversible")
+	require.Contains(t, ask(false, app, cluster, "invoke operationtemplates/vela-system.to-postgres", "operate-irreversible applications/payments"), "takes a grant of its own")
+}

@@ -18,6 +18,7 @@ package operation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -26,6 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
@@ -65,7 +67,8 @@ func bucket(name, object string) *v1beta1.ComponentDefinition {
 	def := &v1beta1.ComponentDefinition{TypeMeta: metav1.TypeMeta{APIVersion: "core.oam.dev/v1beta1", Kind: "ComponentDefinition"}, ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}}
 	def.Spec.Workload = common.WorkloadTypeDescriptor{Definition: common.WorkloadGVK{APIVersion: "v1", Kind: "ConfigMap"}}
 	def.Spec.Schematic = &common.Schematic{CUE: &common.CUE{Template: fmt.Sprintf(`output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: %q}
-parameter: {}`, object)}}
+outputs: extra: {apiVersion: "v1", kind: "ConfigMap", metadata: name: %q}
+parameter: {}`, object, object+"-extra")}}
 	return def
 }
 
@@ -92,6 +95,7 @@ func newMove(t *testing.T) *move {
 		rev.Spec.ComponentDefinitions = map[string]*v1beta1.ComponentDefinition{typ: bucket(typ, "on-"+typ)}
 		objs = append(objs, rev)
 		if typ == "gcs" {
+			app.Generation = 2
 			app.Status.LatestRevision = &common.Revision{Name: rev.Name, Revision: 2}
 			objs = append(objs, app)
 		}
@@ -107,23 +111,29 @@ func newMove(t *testing.T) *move {
 	return m
 }
 
-// has makes the objects called names, and a tracker of store that has them as media's.
+// has makes the objects called names, each recorded as media's by the rollout of store that applied it: what s3 made by the
+// first, what gcs made by the second, which is the one going on.
 func (m *move) has(t *testing.T, names ...string) {
 	t.Helper()
 	ctx := context.Background()
-	tracked := appkeeper.NewAppResourceTracker(&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "store"}})
-	rt, err := tracked.NewTracker(v1beta1.ResourceTrackerTypeRoot)
-	require.NoError(t, err)
-	rt.SetLabels(tracked.TrackerLabels())
-	require.NoError(t, client.IgnoreNotFound(m.Client.Delete(ctx, rt.DeepCopy())))
 	for _, name := range names {
-		live := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: name}}
-		require.NoError(t, client.IgnoreAlreadyExists(m.Client.Create(ctx, live)))
-		mr := v1beta1.ManagedResource{OAMObjectReference: common.OAMObjectReference{Component: "media"}}
-		mr.APIVersion, mr.Kind, mr.Namespace, mr.Name, mr.Cluster = "v1", "ConfigMap", "team", name, localCluster
-		rt.Spec.ManagedResources = append(rt.Spec.ManagedResources, mr)
+		app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "store", Generation: 1}}
+		if name == "on-gcs" {
+			app.Generation = 2
+		}
+		tracked := appkeeper.NewAppResourceTracker(app)
+		rt, err := tracked.NewTracker(v1beta1.ResourceTrackerTypeVersioned)
+		require.NoError(t, err)
+		rt.SetLabels(tracked.TrackerLabels())
+		for _, made := range []string{name, name + "-extra"} {
+			live := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: made}}
+			require.NoError(t, client.IgnoreAlreadyExists(m.Client.Create(ctx, live)))
+			mr := v1beta1.ManagedResource{OAMObjectReference: common.OAMObjectReference{Component: "media"}}
+			mr.APIVersion, mr.Kind, mr.Namespace, mr.Name, mr.Cluster = "v1", "ConfigMap", "team", made, localCluster
+			rt.Spec.ManagedResources = append(rt.Spec.ManagedResources, mr)
+		}
+		require.NoError(t, client.IgnoreAlreadyExists(m.Client.Create(ctx, rt)))
 	}
-	require.NoError(t, m.Client.Create(ctx, rt))
 }
 
 // said is what the step called name recorded, or nil.
@@ -173,6 +183,50 @@ func TestAMigrationReadsTheOldTypeAndThenTheNew(t *testing.T) {
 	m.look(t, m.op, 1)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, m.op.Status.Phase, m.op.Status.Message)
 	require.Empty(t, opoperation.Migrating(m.op))
+}
+
+// A step may take away what the component made; the rest of it is still read.
+func TestWhatAStepTookAwayIsNotReadAnyMore(t *testing.T) {
+	m, ctx := newMove(t), context.Background()
+	gone := func(name string) {
+		t.Helper()
+		require.NoError(t, m.Client.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: name}}))
+	}
+	read := func(c client.Client) (map[string]interface{}, error) {
+		t.Helper()
+		r := &Reconciler{Client: c, APIReader: c}
+		target, err := r.resolveTarget(ctx, m.op, &m.op.Status.Template.Spec)
+		require.NoError(t, err)
+		pCtx, err := buildProcessContext(ctx, m.op, &m.op.Status.Workflows[0], target)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{"output": pCtx.GetData("output"), "outputs": pCtx.GetData("outputs"), "status": pCtx.GetData("status")}, nil
+	}
+
+	gone("on-s3-extra")
+	m.look(t, m.op, 3)
+	require.Equal(t, v2alpha1.OperationPhaseRunning, m.op.Status.Phase, m.op.Status.Message)
+	require.Equal(t, onS3, m.said(t, "before"))
+	got, err := read(m.Client)
+	require.NoError(t, err)
+	require.NotNil(t, got["output"])
+	require.Empty(t, got["outputs"])
+	require.Equal(t, map[string]interface{}{"healthy": false, "message": "ConfigMap on-s3-extra is gone", "details": map[string]interface{}{}}, got["status"])
+
+	gone("on-s3")
+	got, err = read(m.Client)
+	require.NoError(t, err)
+	require.Nil(t, got["output"])
+	require.Equal(t, "ConfigMap on-s3 is gone, ConfigMap on-s3-extra is gone", got["status"].(map[string]interface{})["message"])
+
+	_, err = read(interceptor.NewClient(m.Client.(client.WithWatch), interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+		if key.Name == "on-s3" {
+			return errors.New("no answer")
+		}
+		return c.Get(ctx, key, obj, opts...)
+	}}))
+	require.ErrorContains(t, err, "no answer", "which says nothing of whether it is there")
 }
 
 func TestWhatIsSaidOfAnEarlierRunOfTheStepDoesNotCount(t *testing.T) {
