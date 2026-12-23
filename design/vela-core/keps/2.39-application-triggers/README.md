@@ -18,7 +18,7 @@ kube-trigger `feat/engine`, both on the fork):
 
 | | First draft | Now |
 |---|---|---|
-| Action | an Operation only | seven built-in workflow actions, plus `TriggerDefinition` actions run as the Application's identity in its namespace; `operation` added once the Operation API (#7610) merges |
+| Action | an Operation only | a `TriggerDefinition`, run as the Application's identity in its namespace; KubeVela installs nine that act on the Application through `vela/application`; `operation` added once the Operation API (#7610) merges |
 | Sources | `cron`, `resource-watcher`, `application`, `source-changed` | `cronjob`, `resource-watcher`, `application`, plus `helm-repository`, `oci` and `git` polled through registries |
 | What a trigger found | not readable | `$(triggers.<name>.<field>)` on every surface |
 | Trigger properties | literal | may read `$(source...)` and `$(context...)` |
@@ -117,18 +117,25 @@ spec:
 
 ### Actions
 
+Every `action.type` names an action `TriggerDefinition` in `vela-system`, and `action.properties` are its
+parameters. KubeVela's chart installs these nine, each one call of the `vela/application` CueX package:
+
 | `action.type` | Does | Takes |
 |---|---|---|
 | `restart-workflow` | runs the workflow again on the current revision, by `status.workflowRestartScheduledAt`, so metadata and GitOps see no drift | |
-| `update-revision` | sets `app.oam.dev/publishVersion`, making a new revision; nothing is written when it renders to the current one | `version`, which may read the event: `$(context.data.data.release)`; unset, an integer goes up by one |
-| `suspend`, `resume` | the running workflow, or one step | `step` |
+| `update-revision` | sets `app.oam.dev/publishVersion`, making a new revision; nothing is written when it renders to the current one | `properties.version`, which may read the event: `$(context.data.data.release)`; unset, an integer goes up by one |
+| `suspend`, `resume` | the running workflow, or one step | `properties.step` |
 | `terminate` | stops a running workflow until the next revision | |
-| `restart-step` | runs one step again, and the steps after it | `step`, required |
+| `restart-step` | runs one step again, and the steps after it | `properties.step`, required |
 | `rollback` | goes back to the last revision that succeeded | runs one at a time (`Forbid`) with a 10m cooldown by default |
 | `pause-reconciliation`, `resume-reconciliation` | sets or clears `controller.core.oam.dev/pause`, the label `vela` and VelaUX's Pause use | |
 
 `update-revision` and `rollback` need `app.oam.dev/publishVersion` set, and admission says so. A named `step`
-must exist in the workflow.
+must exist in the workflow. Each definition's `parameter` is closed, so a property a type does not take is refused.
+
+`vela/application` acts on the Application whose trigger fired, and takes no Application to act on. It acts as the
+controller, as `vela workflow` does, since a rollback writes revisions and trackers the Application's identity may not
+reach. A platform team can change one of the nine, or write its own that calls them, like any other action.
 
 A paused Application's triggers keep firing, so a pair of schedules can freeze changes for a weekend and let
 them through on Monday. While it is paused the controller writes no status, so a firing shows as an Event
@@ -136,14 +143,15 @@ them through on Monday. While it is paused the controller writes no status, so a
 
 These act as `vela workflow` does, through the same operator, as the controller. **They become Operations once
 the Operation API (#7610, KEP-2.15) merges,** in a follow-up: a trigger then creates an `Operation` with
-`spec.trigger` naming it, and everything below comes from KEP-2.15. The built-in types stay as shorthand for the
-matching built-in templates.
+`spec.trigger` naming it, and everything below comes from KEP-2.15. The nine stay as shorthand for the matching
+built-in templates.
 
-**Any other `type` names a `TriggerDefinition` of type `action`** in `vela-system`, the same templates the standalone
-controller runs. A built-in name always wins. Its CUE runs as the Application's identity, not the controller's, and is
-held to the Application's own namespace on the hub, whatever that identity could otherwise do, so it is bounded even
+**A `TriggerDefinition` action** is the same kind of template the standalone controller runs. Its CUE runs as the
+Application's identity, not the controller's, and is held to the Application's own namespace on the hub, whatever that identity could otherwise do, so it is bounded even
 with authentication off. It gets its own `vela/kube` (`#Apply` is server-side apply), since core's default one is
-read-only and uses the controller's client, and no external CueX packages. The definition is read at each firing, so a
+read-only and uses the controller's client, plus `vela/application` and the `Package`s in `vela-system`, loaded as the
+workflow compiler loads them. A `Package`'s provider is called by vela-core, so the namespace bound holds for `vela/kube`
+only; which Packages exist is the platform team's choice. The definition is read at each firing, so a
 changed template applies from the next event.
 
 | Concern | Comes from |
@@ -316,8 +324,8 @@ controller would not fire.
 ```
 
 `expect` takes `fires`, `skipped` (why the event never reached the filter), `context`, `reads` (what
-`triggers.<name>` gives after a poll), `action` (type, step, and for `update-revision` the `publishVersion` it would
-set), or `error` (admission's refusal). Nothing is written. Debounce, cooldown, concurrency, shared watches and
+`triggers.<name>` gives after a poll), `action` (type, properties, and for `update-revision` the `publishVersion` it
+would set), or `error` (admission's refusal). Nothing is written. Debounce, cooldown, concurrency, shared watches and
 registry grants depend on time or the cluster, and are e2e's. Cases for a `TriggerDefinition`'s own CUE follow
 milestone 5.
 
