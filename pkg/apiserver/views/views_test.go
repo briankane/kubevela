@@ -74,7 +74,8 @@ func hub() client.Client {
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-new", Labels: map[string]string{tenancy.LabelTenant: "payments", tenancy.LabelProject: "new"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-old", Labels: map[string]string{tenancy.LabelRetired: "true"}}},
-		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "spoke", Annotations: map[string]string{"cluster.core.oam.dev/cluster-alias": "Spoke one"}}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "spoke", Annotations: map[string]string{"cluster.core.oam.dev/cluster-alias": "Spoke one"},
+			Labels: map[string]string{"region": "eu", "cluster.core.oam.dev/cluster-credential-type": "X509Certificate"}}},
 		comp("vela-system", "webservice"), comp("vela-system", "aws-rds"), comp("payments-api", "checkout"),
 		&v1beta1.TraitDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "sidecar"}},
 		use("web", "componentdefinitions", "vela-system.webservice"), bind("payments-api", "web"),
@@ -150,6 +151,7 @@ func TestViewsAnswerForTheNamespacesProject(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"local.payments-api", "spoke.payments-api-prod"}, names(ts, func(t destination) string { return t.Name }))
 		require.Equal(t, "Spoke one", ts[1].Spec.Alias)
+		require.Equal(t, map[string]string{"region": "eu"}, ts[1].Spec.Labels)
 		ts, err = v.Destinations(ctx, "plain")
 		require.NoError(t, err)
 		require.Equal(t, []string{"local.plain"}, names(ts, func(t destination) string { return t.Name }))
