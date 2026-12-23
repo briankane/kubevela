@@ -138,7 +138,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return r.failOrRetry(logCtx, read, op, err)
 		}
 	}
+	return r.run(logCtx, read, op)
+}
 
+// run takes op's target and does what it can of op's steps, which are settled.
+func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
 	defs, err := r.stepDefinitions(logCtx, op.Status.Template.StepDefinitions)
 	if err != nil {
 		return r.failOrRetry(logCtx, read, op, err)
@@ -209,7 +213,26 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		operationWorkflowStatusFromEngine(localCluster, instance.Status, previousWorkflow),
 	}
 
-	switch phase {
+	conclude(op, phase, execErr)
+	if phase != workflowv1alpha1.WorkflowStateSuspending {
+		gate.record(op)
+	}
+
+	if op.IsTerminal() {
+		return r.finish(logCtx, read, op)
+	}
+	if err := r.record(logCtx, read, op); err != nil {
+		return ctrl.Result{}, err
+	}
+	if op.Status.Phase == v2alpha1.OperationPhaseSuspended {
+		return ctrl.Result{RequeueAfter: untilLapse(op, suspendedRequeueInterval)}, nil
+	}
+	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+}
+
+// conclude gives op the phase its workflow's state comes to.
+func conclude(op *v2alpha1.Operation, state workflowv1alpha1.WorkflowRunPhase, execErr error) {
+	switch state {
 	case workflowv1alpha1.WorkflowStateSucceeded:
 		op.Status.Phase = v2alpha1.OperationPhaseSucceeded
 		now := metav1.Now()
@@ -226,20 +249,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	default:
 		op.Status.Phase = v2alpha1.OperationPhaseRunning
 	}
-	if phase != workflowv1alpha1.WorkflowStateSuspending {
-		gate.record(op)
-	}
-
-	if op.IsTerminal() {
-		return r.finish(logCtx, read, op)
-	}
-	if err := r.record(logCtx, read, op); err != nil {
-		return ctrl.Result{}, err
-	}
-	if op.Status.Phase == v2alpha1.OperationPhaseSuspended {
-		return ctrl.Result{RequeueAfter: untilLapse(op, suspendedRequeueInterval)}, nil
-	}
-	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 }
 
 // begin marks op Running on its target, and reports whether it was not before.

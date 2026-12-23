@@ -671,7 +671,7 @@ kubeClient:
 
 ## @param operations.enabled Operations (KEP-2.15): turns on the EnableOperations gate, which runs OperationTemplates against Applications and their components
 ## @param operations.defaultServiceAccount The ServiceAccount, in an OperationTemplate's namespace, that its steps run as when it names none and the Operation is in no project. The chart creates it in the release's namespace; in any other, create it and bind what operations there need
-## @param operations.defaultServiceAccountRules What the created account may do, in every namespace. Keep it to what the hub's templates need: whoever may invoke one needs none of it themselves
+## @param operations.defaultServiceAccountRules [array] What the created account may do, in every namespace. Keep it to what the hub's templates need: whoever may invoke one needs none of it themselves
 ## @param operations.approvals How many people, other than whoever created it, must approve an Operation before its first step that is Irreversible or not declared idempotent. A template can ask for more, never fewer. 0 leaves it to the templates
 ## @param operations.authenticate Allows templates that run as whoever invokes them (runAs.mode Invoker)
 ## @param operations.runAsInvoker Runs every Operation as its invoker, whatever its template says. Needs operations.authenticate
