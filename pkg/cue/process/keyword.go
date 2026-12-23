@@ -53,6 +53,8 @@ const (
 	ContextAppSourceTypes = "appSourceTypes"
 	// ContextAppSourceTemplates maps source definition type to CUE template.
 	ContextAppSourceTemplates = "appSourceTemplates"
+	// ContextAppSourceNamespaces maps source definition type to the namespace it is installed in.
+	ContextAppSourceNamespaces = "appSourceNamespaces"
 	// ContextAppSourceSensitivePaths maps source definition type to platform-sensitive paths.
 	ContextAppSourceSensitivePaths = "appSourceSensitivePaths"
 	// ContextAppSourceCacheStore stores the source cache store used for source cache access.

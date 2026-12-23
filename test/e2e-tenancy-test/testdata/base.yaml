@@ -4,6 +4,26 @@ kind: ComponentDefinition
 metadata: {name: e2e-db, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
 spec: {workload: {definition: {apiVersion: v1, kind: ConfigMap}}, schematic: {cue: {template: "output: {apiVersion: \"v1\", kind: \"ConfigMap\", metadata: name: context.name}\nparameter: {}"}}}
 ---
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-echo, namespace: vela-system}
+spec: {workload: {definition: {apiVersion: v1, kind: ConfigMap}}, schematic: {cue: {template: "output: {apiVersion: \"v1\", kind: \"ConfigMap\", metadata: name: context.name, data: value: parameter.value}\nparameter: value: string"}}}
+---
+# A source of the Platform's that reads the hub, for a project whose own roles open no function that does.
+apiVersion: core.oam.dev/v1beta1
+kind: SourceDefinition
+metadata: {name: e2e-shared-region, namespace: vela-system}
+spec:
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+        schema: {region: string}
+        $internal: {key: "e2e-shared-region-\(context.namespace)", keyInputs: ["namespace"]}
+        parameter: {}
+        _ns: kube.#Get & {$params: resource: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "e2e-region", namespace: context.namespace}}}
+        output: region: _ns.$returns.data.region
+---
 # A cluster-scoped object of the component's name: only a rule of the Platform's lets a project write it.
 apiVersion: core.oam.dev/v1beta1
 kind: ComponentDefinition

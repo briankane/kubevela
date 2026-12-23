@@ -54,6 +54,8 @@ type ContextData struct {
 	Sources         map[string]map[string]interface{}
 	SourceTypes     map[string]string
 	SourceTemplates map[string]string
+	// SourceNamespaces maps source definition type to the namespace it is installed in.
+	SourceNamespaces map[string]string
 	// SourceSensitivePaths maps source definition type to non-overridable sensitive field paths.
 	SourceSensitivePaths map[string][]string
 	// SourceCacheStore is used for persistent source cache read/write operations.
@@ -209,6 +211,9 @@ func NewContext(data ContextData) process.Context {
 		data.SourceTemplates = map[string]string{}
 	}
 	ctx.PushData(ContextAppSourceTemplates, data.SourceTemplates)
+	if data.SourceNamespaces != nil {
+		ctx.PushData(ContextAppSourceNamespaces, data.SourceNamespaces)
+	}
 	if data.SourceSensitivePaths == nil {
 		data.SourceSensitivePaths = map[string][]string{}
 	}

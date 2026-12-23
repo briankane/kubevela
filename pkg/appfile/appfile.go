@@ -1170,6 +1170,7 @@ func GenerateContextDataFromAppFile(appfile *Appfile, wlName string) velaprocess
 		Sources:              map[string]map[string]interface{}{},
 		SourceTypes:          map[string]string{},
 		SourceTemplates:      map[string]string{},
+		SourceNamespaces:     map[string]string{},
 		SourceSensitivePaths: map[string][]string{},
 		SourceCacheStore:     appfile.SourceCacheStore,
 	}
@@ -1198,6 +1199,7 @@ func GenerateContextDataFromAppFile(appfile *Appfile, wlName string) velaprocess
 	for sourceType, def := range appfile.RelatedSourceDefinitions {
 		if def != nil && def.Spec.Schematic != nil && def.Spec.Schematic.CUE != nil {
 			data.SourceTemplates[sourceType] = def.Spec.Schematic.CUE.Template
+			data.SourceNamespaces[sourceType] = def.Namespace
 			data.SourceSensitivePaths[sourceType] = sources.ExtractSensitiveOutputPaths(def.Spec.Schematic.CUE.Template)
 		}
 	}
