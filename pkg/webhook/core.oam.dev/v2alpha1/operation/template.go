@@ -260,6 +260,9 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 	// Its steps sit at the same path in an Application, so the errors name them as the author wrote them.
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: tmpl.Namespace, Name: tmpl.Name, Annotations: tmpl.Annotations},
 		Spec: v1beta1.ApplicationSpec{Workflow: &v1beta1.Workflow{Mode: tmpl.Spec.Workflow.Mode, Steps: tmpl.Spec.Workflow.Steps}}}
+	for _, s := range tmpl.Spec.Sources {
+		app.Spec.Sources = append(app.Spec.Sources, v1beta1.ApplicationSource{Name: s.Name, Type: s.Type, Properties: s.Properties})
+	}
 	if asProject {
 		a := (&application.ValidatingHandler{Client: v.Client}).ValidateAccess(ctx, app)
 		errs, warnings = a.Errs, a.Warnings
@@ -308,8 +311,44 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 			}
 		}
 	}
+	sourceErrs, err := v.sources(ctx, reader, author, tmpl, asProject)
+	if err != nil {
+		return nil, nil, err
+	}
+	errs = append(errs, sourceErrs...)
 	errs = append(errs, (&application.ValidatingHandler{Client: reader}).ValidateOperationSteps(ctx, app, oamoperation.StepContext(&tmpl.Spec))...)
 	return refuse(errs), warnings, nil
+}
+
+// sources checks that each source of tmpl has a SourceDefinition, which its author may use.
+func (v *TemplateValidator) sources(ctx context.Context, reader client.Client, author authnv1.UserInfo, tmpl *v2alpha1.OperationTemplate, asProject bool) (field.ErrorList, error) {
+	var errs field.ErrorList
+	for i, s := range tmpl.Spec.Sources {
+		at := field.NewPath("spec", "sources").Index(i).Child("type")
+		resolved, err := appfile.ResolveType(ctx, reader, s.Type, types.TypeSource)
+		if err != nil {
+			errs = append(errs, field.Invalid(at, s.Type, err.Error()))
+			continue
+		}
+		if err := oamutil.GetCapabilityDefinition(ctx, reader, &v1beta1.SourceDefinition{}, resolved.Name, tmpl.Annotations); err != nil {
+			if !apierrors.IsNotFound(err) {
+				return nil, err
+			}
+			errs = append(errs, field.NotFound(at, s.Type))
+			continue
+		}
+		if asProject {
+			continue
+		}
+		ok, err := appfile.UserCanGetDefinition(ctx, v.Client, author, "sourcedefinitions", resolved.Name, tmpl.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			errs = append(errs, field.Forbidden(at, fmt.Sprintf("%s may not use SourceDefinition %s: they cannot get it", author.Username, s.Type)))
+		}
+	}
+	return errs, nil
 }
 
 // checkedAsProject reports whether the access model decides what a template in namespace may use.

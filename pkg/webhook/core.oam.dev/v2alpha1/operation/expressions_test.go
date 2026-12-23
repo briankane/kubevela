@@ -58,7 +58,7 @@ parameter: {bucket: string, days?: int, args?: [...string], any?: {...}}`}}
 		"the same, for an optional one": {parameters: `{n?: int}`, properties: `{"bucket":"b","days":"$(context.operationParams.n)"}`},
 		"the Application":               {properties: `{"bucket":"$(context.appName)"}`},
 		"an Application, under scope None": {scope: v2alpha1.OperationAttachScopeNone, properties: `{"bucket":"$(context.appName)"}`,
-			refused: "appName"},
+			refused: "context.appName is not there in a step of an Operation with no target"},
 		"a component, under scope Application": {properties: `{"bucket":"$(context.componentName)"}`, refused: "componentName"},
 		"the live object, under scope Component": {scope: v2alpha1.OperationAttachScopeComponent,
 			properties: `{"bucket":"b","any":{"image":"$(context.output.spec.template.spec.containers[0].image)"}}`},

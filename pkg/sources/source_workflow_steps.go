@@ -73,13 +73,14 @@ type SensitivePins interface {
 // expressions, which the workflow resolves when the step runs: context and
 // source, read as the step's own render would. stepContext is the render
 // context of the step named, to which its name and type are added, and record
-// is given what each step's sources resolved to.
+// is given what each step's sources resolved to. surface is what the steps run
+// on, which decides the context fields there are to read.
 //
 // A source holds for the whole run: each is resolved the first time a step reads
 // it, and every later step reads that value, typed again against its schema. Its
 // sensitive fields are pinned in vault; with no vault a source that has any is not
 // pinned, and each step resolves it.
-func StepExpressions(stepContext func(step, stepType string) process.Context,
+func StepExpressions(surface string, stepContext func(step, stepType string) process.Context,
 	record func(step, stepType string, statuses map[string]SourceResolutionStatus), vault SensitivePins) wftypes.ExpressionOptions {
 	resolverFor := func(ctx context.Context) (*sourceResolver, expressions.RunScope, error) {
 		scope, ok := expressions.RunFrom(ctx)
@@ -90,11 +91,12 @@ func StepExpressions(stepContext func(step, stepType string) process.Context,
 		pCtx.PushData(velaprocess.ContextStepName, scope.Step)
 		pCtx.PushData(velaprocess.ContextStepType, scope.StepType)
 		// The workflow knows a run by when it started, to the second. A revision
-		// is always a new run, so pins are kept under both.
-		if rev, _ := pCtx.GetData(velaprocess.ContextAppRevision).(string); rev != "" {
+		// is always a new run of the Application's own workflow, so pins are kept
+		// under both. An Operation goes on whatever becomes of its target.
+		if rev, _ := pCtx.GetData(velaprocess.ContextAppRevision).(string); rev != "" && !IsOperationStep(surface) {
 			scope.Run += "@" + rev
 		}
-		return newSourceResolver(ctx, contextValuesFor(pCtx), SurfaceWorkflowStep, sourceInputsFromContext(pCtx)), scope, nil
+		return newSourceResolver(ctx, contextValuesFor(pCtx), surface, sourceInputsFromContext(pCtx)), scope, nil
 	}
 	return wftypes.ExpressionOptions{
 		Roots: []celengine.Root{rootNamed(propexpr.ContextIdent), rootNamed(propexpr.SourceIdent)},

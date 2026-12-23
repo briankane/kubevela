@@ -116,6 +116,20 @@ func (h *ValidatingHandler) validateSources(ctx context.Context, app, oldApp *v1
 	errs = append(errs, h.validatePostDispatchReads(ctx, app)...)
 	errs = append(errs, h.validateReadClusters(ctx, app)...)
 
+	return append(errs, h.validateBindings(ctx, app, blobs, nil, map[string]bool{},
+		func() map[string]schema.Produced { return h.producedSchemas(ctx, app) })...)
+}
+
+// validateBindings checks app's sources, every read of them in blobs, and what
+// each expression comes to against the parameter it feeds. offers is the context
+// their consumers have, where that is not the registry's for the surface.
+//
+// reported are the field paths the source and context rules have settled. The
+// type pass reaches the same properties and must not restate an undeclared
+// source, an unknown schema path or an unavailable context field in its own words.
+func (h *ValidatingHandler) validateBindings(ctx context.Context, app *v1beta1.Application, blobs []blobPlan, offers *propexpr.ContextSchema,
+	reported map[string]bool, produced func() map[string]schema.Produced) field.ErrorList {
+	var errs field.ErrorList
 	sourceNameToType := map[string]string{}
 	sourceNameToIndex := map[string]int{}
 	for i, src := range app.Spec.Sources {
@@ -143,10 +157,6 @@ func (h *ValidatingHandler) validateSources(ctx context.Context, app, oldApp *v1
 	rules := &sourceRules{h: h, ctx: ctx, app: app, nameToType: sourceNameToType, nameToIndex: sourceNameToIndex,
 		effective: effective, schemaValidators: schemaValidators,
 		consumableFrom: map[string][]string{}, requiredContext: map[string][]string{}}
-	// Field paths the source and context rules have settled. The type pass
-	// reaches the same properties and must not restate an undeclared source, an
-	// unknown schema path or an unavailable context field in its own words.
-	reported := map[string]bool{}
 	var ruleFaults faultCap
 	for _, bp := range blobs {
 		if bp.plan == nil {
@@ -165,7 +175,8 @@ func (h *ValidatingHandler) validateSources(ctx context.Context, app, oldApp *v1
 	// Input contract: each source's properties against that SourceDefinition's
 	// parameter: block (unknown fields and type compatibility).
 	t := newTyping(ctx, h.sourceSchemaTexts(ctx, app.GetAnnotations(), app.Namespace, sourceNameToType, schemaValidators),
-		func() map[string]schema.Produced { return h.producedSchemas(ctx, app) })
+		produced)
+	t.offers = offers
 	errs = append(errs, h.validateSourceInputs(ctx, app, blobs, t, effective, reported)...)
 
 	// Target contract: each expression's result against the parameter it feeds.
@@ -220,7 +231,7 @@ func (h *ValidatingHandler) sourceInputFaults(ctx context.Context, app *v1beta1.
 	// binding.
 	faults := map[string]celengine.CheckError{}
 	var envErr error
-	for _, ctxSchema := range consumerContexts(effective[bp.binding]) {
+	for _, ctxSchema := range t.consumerContexts(effective[bp.binding]) {
 		fs, err := t.faults(bp, ctxSchema, pv)
 		if err != nil {
 			envErr = err
@@ -249,6 +260,9 @@ func (h *ValidatingHandler) refusedSurface(ctx context.Context, app *v1beta1.App
 	}
 	for _, surface := range consumedAt {
 		if !sourcedefinition.SurfaceAllowed(surfaces, surface) {
+			if sources.IsOperationStep(surface) {
+				surface = propexpr.ContextFor(surface).Surface
+			}
 			return surface, surfaces, nil
 		}
 	}

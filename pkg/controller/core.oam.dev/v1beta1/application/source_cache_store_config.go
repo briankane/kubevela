@@ -68,6 +68,13 @@ func newConfigAPISourceCacheStore(cli client.Client, templateBySource map[string
 	}
 }
 
+// NewSourceCacheStore is the cache that every read of a source shares, for a reader in namespace of the sources in defs,
+// by the types it writes them as. What it adds to the cache counts against the namespace's quota.
+func NewSourceCacheStore(ctx context.Context, cli client.Client, namespace string, defs map[string]*v1beta1.SourceDefinition) velaprocess.SourceCacheStore {
+	reader := &appfile.Appfile{Namespace: namespace, RelatedSourceDefinitions: defs}
+	return sources.NewLRUSourceCacheStore(newConfigAPISourceCacheStore(cli, sourceTemplateRefsByType(ctx, cli, reader)).forConsumer(namespace))
+}
+
 // sourceTemplateRefsByType maps each referenced SourceDefinition type to its
 // versioned ConfigTemplate name. The appfile's RelatedSourceDefinitions have
 // their Status wiped during parsing (consistent with Component/TraitDefinition,

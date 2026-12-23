@@ -137,6 +137,9 @@ func (c ContextSchema) WithField(name string, v cue.Value) ContextSchema {
 	return c
 }
 
+// Key is the registry's name for this surface.
+func (c ContextSchema) Key() string { return c.key }
+
 // ID tells apart two contexts that type an expression differently.
 func (c ContextSchema) ID() string { return c.Surface + c.id }
 
