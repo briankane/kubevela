@@ -467,7 +467,7 @@ func holdPolicyData(app *v1beta1.Application, results []RenderedPolicyResult, ap
 		// The record is read from a ConfigMap in the app's namespace: what it says a policy applied
 		// gets no identity annotation through either.
 		annotations := maps.Clone(prev.Annotations)
-		dropIdentityAnnotations(annotations)
+		dropWebhookAnnotations(annotations)
 		output.Labels, output.Annotations, output.Ctx = prev.Labels, annotations, prev.Context
 		held.Transforms = output
 		held.DataPending = true

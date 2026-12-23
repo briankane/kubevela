@@ -97,6 +97,10 @@ spec:
                   Migration is the change of type the Operation migrates its target Component through. Only KubeVela writes it, and
                   the template is then one of vela-system.
                 properties:
+                  changedBy:
+                    description: ChangedBy is who changed it, who may not approve
+                      the Operation. It is empty where nobody is on record.
+                    type: string
                   from:
                     description: From is the type the Component had.
                     minLength: 1

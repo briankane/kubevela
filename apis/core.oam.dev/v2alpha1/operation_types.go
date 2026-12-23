@@ -150,6 +150,9 @@ type OperationMove struct {
 	// Revision is the ApplicationRevision that had it as From.
 	// +kubebuilder:validation:MinLength=1
 	Revision string `json:"revision"`
+	// ChangedBy is who changed it, who may not approve the Operation. It is empty where nobody is on record.
+	// +optional
+	ChangedBy string `json:"changedBy,omitempty"`
 }
 
 // OperationMigrationStatus is how the Component stands as the type it moves to. The Application's rollout writes it, for the
