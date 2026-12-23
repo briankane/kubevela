@@ -2705,7 +2705,7 @@ graph TB
     I -->|"false, the default"| K["cannot happen: the controller<br/>does not start without one"]
 ```
 
-An operation never runs as the controller itself. Which outcome you get is a platform decision at every branch except the second. A template chooses only between running as its invoker and running as a platform account; everything about *which* platform account, and what happens when it names none, belongs to whoever installed KubeVela.
+On the hub, an operation never runs as the controller itself. Which outcome you get is a platform decision at every branch except the second. A template chooses only between running as its invoker and running as a platform account; everything about *which* platform account, and what happens when it names none, belongs to whoever installed KubeVela.
 
 **A template that names nothing uses a platform default, configured once:**
 
@@ -2715,7 +2715,7 @@ An operation never runs as the controller itself. Which outcome you get is a pla
 
 The platform administrator provisions that account in the namespaces operations run in and binds whatever operations legitimately need. It is a deliberate, reviewable grant, and it means the common template carries no `serviceAccountName` at all. The Helm chart creates a narrowly scoped one, so an install works before anybody has thought about it.
 
-**With `AuthenticateOperation` on, that covers the hub only.** On a member cluster the account can do nothing until roles there are bound to it, and on the hub it needs `clustergateways/proxy` for that cluster. Until then a step there fails, naming what it was refused.
+**On a member cluster nobody grants that account anything.** A step there has KubeVela's own access, the same as an Application's components: reaching clusters is what KubeVela abstracts, for an operation as much as for a Deployment. The account limits what a step may do on the hub, and `operate` on the cluster limits who may start an operation there. [`AuthenticateOperation`](#two-settings-not-one) changes that for a platform that wants the account checked on each cluster too.
 
 **What happens when it is not configured is what `AuthenticateOperation` actually decides.**
 
@@ -2841,10 +2841,10 @@ An operator in `sre-tools` therefore gets the template's provisioned identity, w
 |---|---|---|
 | a template naming no account | runs as `--default-operation-service-account`, without which the controller does not start | runs as the default if there is one, refused at admission if not |
 | a `mode: Invoker` template | refused at admission, with a message saying to turn the setting on | runs as the invoker |
-| member clusters see | cluster-gateway's own identity | the `runAs` identity, impersonated |
+| member clusters see | what they see for an Application's components: KubeVela's own access, or the project in a project | the `runAs` identity, impersonated |
 | the [admission checks](#permissions) | all run | all run |
 
-**`AuthenticateOperation` defaults off because of what it asks of member clusters.** Impersonating the `runAs` identity there means somebody binding roles for it in every one of them, and abstracting member permissions away is KubeVela's job. It is also how Applications behave by default. Off does not mean open: `invoke`, `operate`, the cluster check, `use` on a named account, `runAs.requires` and the approval all still apply, and nothing runs as the controller.
+**`AuthenticateOperation` defaults off because of what it asks of member clusters.** Impersonating the `runAs` identity there means somebody binding roles for it in every one of them, and abstracting member permissions away is KubeVela's job. It is also how Applications behave by default, and an Operation follows them: with `AuthenticateApplication` on, its identity is carried as well, and in a project (KEP-2.37) it is the project's, which KubeVela grants on each cluster itself. An account a template names keeps its own identity in a project, so it can't do on a cluster what the project never allowed it. Off does not mean open: `invoke`, `operate`, the cluster check, `use` on a named account, `runAs.requires` and the approval all still apply, and nothing on the hub runs as the controller.
 
 **VelaUX always acts as the person signed in.** It creates, resumes and terminates Operations by impersonating them, whatever this setting says, so its own role holds `impersonate` and not `create` on `operations`. Otherwise `spec.invoker` would name VelaUX every time, and the approval check would compare an approver against the wrong user.
 
