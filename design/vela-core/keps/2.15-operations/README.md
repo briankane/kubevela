@@ -1744,13 +1744,13 @@ The resumer is often not the person who started it, which is the point of an app
 
 ## Stretch Goal: Crate Line Migrations
 
-A crate moves a consumer between major lines with one explicit edit: `type: object-store/v1/bucket` becomes `type: object-store/v2/bucket`. The crate and the definition name are locked; only the API line may change. Today that edit is a re-render. v1's resources are collected and v2's are created, which is fine when v2 is v1 with a new field, and data loss when v1 was an S3 bucket and v2 is a GCS bucket.
+A crate moves a consumer between major lines with one explicit edit: `type: object-store/v1/bucket` becomes `type: object-store/v2/bucket`. The crate and the definition name are locked; only the API line may change. Today that edit is a re-render: v2's resources are applied and whatever only v1 had is collected. That is fine when v2 is v1 with a new field, data loss when v1 was an S3 bucket and v2 is a GCS bucket, and an outage when v2 wants the same object in a shape the old one can't be patched into.
 
-**The crate author who wrote v2 is the only person who knows how to get from v1 to it.** That is the same encapsulation argument this KEP makes for day 2 procedures, and a migration is one: a declarative procedure, attached to the thing it acts on, versioned with it, and recorded when it runs. So the crate ships it as an `OperationTemplate` attached to the transition, and the platform runs it when a component crosses it.
+**The crate author who wrote v2 is the only person who knows how to get from v1 to it.** That is the same encapsulation argument this KEP makes for day 2 procedures, and a migration is one: a declarative procedure, attached to the thing it acts on, versioned with it, and recorded when it runs. So the crate ships it as an `OperationTemplate` attached to the line change, and the platform runs it when a component makes it.
 
-This is a stretch goal. Nothing in v1 of this KEP depends on it, and it depends on KEP-2.20's lock being in place.
+This is a stretch goal. Nothing in v1 of this KEP depends on it. It compares the line a component names with the one in the Application's last revision that finished rolling out, so it doesn't wait on KEP-2.20's lock.
 
-### Attaching to a transition
+### Attaching to a line change
 
 A template attaches to one line change of one definition:
 
@@ -1763,14 +1763,14 @@ metadata:
 spec:
   attach:
     scope: Component
-    transition:
+    migration:
       crate: object-store
       definition: bucket
       from: v1
       to: v2
+      leftovers: Delete               # or Keep: what only v1 had, once this succeeds
 
   runAs:
-    mode: Platform
     serviceAccountName: object-store-migrator
 
   workflow:
@@ -1791,13 +1791,22 @@ spec:
             parameterKey: source
 ```
 
-`transition` replaces `allowedComponentTypes`, since it names the definition itself, and the two are rejected together. Admission also refuses a transition whose `from` and `to` are not lines of the same crate and definition, mirroring KEP-2.20's rule that only the API line may change.
+`migration` replaces `allowedComponentTypes`, since it names the definition itself, and the two are rejected together. Admission also refuses a migration whose `from` and `to` are not lines of the same crate and definition, mirroring KEP-2.20's rule that only the API line may change.
 
 ### One template, a migrate step
 
 **Before and after are positions in one workflow, not two templates.** Steps ahead of `migrate-component` run against v1; steps after it run against v2. The backup location found before the migration reaches the restore after it through ordinary step `outputs` and `inputs`, with nothing to hand between two Operations.
 
 It falls out of rules this KEP already has. Context is [rebuilt per step](#resolution-timing-by-root), so `context.output` is the S3 bucket while `export` runs and the GCS bucket while `import` runs, with no special casing. `context.migration` adds `{crate, definition, from, to}` for a step that wants to say which way it is going.
+
+**It covers a change in place and a total move alike.** What differs is what the steps do, not how the platform treats them:
+
+| | v2 takes over v1's objects | v2 is somewhere else |
+|---|---|---|
+| Before `migrate-component` | back up, reshape or remove what v2 can't patch | export the data |
+| `migrate-component` | the same objects are updated | v2's objects are created beside v1's |
+| After it | verify | import the data, verify it |
+| Leftovers | none, or the few v2 dropped | all of v1's |
 
 A one-sided migration is the same shape with nothing on one side: a template that only snapshots before the change ends with `migrate-component`, and one that only seeds the new line starts with it. A template with no `migrate-component` step is rejected at admission, since the migration would never happen.
 
@@ -1812,58 +1821,74 @@ sequenceDiagram
   U->>A: type: object-store/v2/bucket
   A->>A: KEP-2.20 lock check, may U use v2?
   A-->>U: admitted
-  C->>C: line changed, transition template found
-  C->>O: create, hold the component on v1
+  C->>C: line changed, migration template found
+  C->>O: create, hands off the component
   O->>O: export (v1 live)
   O->>C: migrate-component
-  C->>C: apply v2 alongside v1, wait healthy
+  C->>C: apply v2, wait healthy
   O->>O: import (v2 live)
   O-->>C: Succeeded
-  C->>C: collect v1's resources, release the hold
+  C->>C: leftovers deleted or kept, drift corrected again
 ```
 
-1. The author changes the type string. Admission runs KEP-2.20's lock check and whatever governs who may use the v2 definition. That is the author's only gate.
-2. The Application controller sees a component whose locked line differs from the line it last applied, and finds a transition template for it. It creates the `Operation` against that component, owned by the Application, and **holds the component on v1**: it keeps applying v1's manifests and does not apply v2's.
-3. The steps before `migrate-component` run with v1 live.
-4. `migrate-component` releases the hold. The controller applies v2 **alongside v1**, keeps v1's resources in the ResourceTracker as retained, and the step waits for v2 to be healthy, exactly as `apply-component` waits today.
+1. The author changes the type string. Admission checks that they may use the v2 definition. That is the author's only gate.
+2. The Application controller sees a component whose line differs from the one last rolled out, and finds a migration template for it. It creates the `Operation` against that component, owned by the Application, and **takes its hands off the component**: it doesn't apply v2, and it stops correcting drift on v1's objects.
+3. The steps before `migrate-component` run with v1 live, and are free to change it.
+4. `migrate-component` lets the Application's rollout apply v2, and waits for it to be healthy, exactly as `apply-component` waits today.
 5. The steps after it run with v2 live.
-6. When the Operation succeeds, the controller collects v1's resources and the component reports v2.
+6. When the Operation succeeds, the rollout goes on, v1's leftovers go or stay as the template says, and drift is corrected again, against v2 alone.
 
-With no transition template for a line change, nothing changes: the component re-renders on v2 as KEP-2.20 describes.
+With no migration template for a line change, nothing changes: the component re-renders on v2.
 
-### v1 stays until the Operation succeeds
+### A handover, not a replacement
 
-v1's resources are collected only when the whole Operation succeeds, not at the migrate step. A restore that fails halfway leaves its source in place to retry from, rather than leaving the backup as the only copy.
+**KubeVela makes no assumption about what the migration does to v1's objects.** It may move them, reshape them or remove them, so putting them back as v1 rendered them would undo the work half way through. From the type change until the Operation is over, nothing of that component is reconciled but what `migrate-component` applies. Every other component of the Application is corrected as usual whenever the Application itself would do so.
 
-The cost is that v1 and v2 must be able to coexist. Two lines rendering resources with the same names collide at step 4, and admission cannot see that coming. A crate whose lines would collide has to name v2's resources differently; that is documented as part of what a major line means for a crate author.
+**What v2 applies is recorded for the new revision, and that record is what counts from then on.** v1's objects fall into three kinds:
+
+| v1's object | What becomes of it |
+|---|---|
+| also rendered by v2 | updated in place, and never collected: the newer record holds it |
+| removed by the migration | nothing: there is nothing left to collect |
+| only v1's, and still there | `leftovers` decides: `Delete` collects it, `Keep` lets go of it and leaves it running |
+
+**`leftovers` is required and has no default.** Deleting by default could lose data, and keeping by default would leave a bucket nobody knows about. Only the crate's author knows which is right, so they say.
+
+**`Delete` acts only once the whole Operation has succeeded**, not at `migrate-component`. An import that fails half way still has its source to retry from.
+
+v1 and v2 may render an object of the same name. Where the old one can't be patched into the new one, an immutable field for instance, the migration removes it before `migrate-component`, having saved what it needs.
+
+The Application's rollout is running for as long as the migration is, and steps or components that depend on the migrated one wait for it.
 
 ### Failure
 
 | Fails | Component | Operation | Way out |
 |---|---|---|---|
-| Before `migrate-component` | stays on v1, hold kept | `Failed`, retained | restart it, or revert the type string |
-| At `migrate-component` (v2 unhealthy) | v1 and v2 both live | `Failed`, retained | restart from the step, or revert |
-| After `migrate-component` | v1 and v2 both live | `Failed`, retained | restart from the failed step, or revert |
+| Before `migrate-component` | v1, as the migration left it; v2 not applied | `Failed`, retained | restart it, or revert the type string |
+| At `migrate-component` (v2 unhealthy) | v2 applied, v1's leftovers still there | `Failed`, retained | restart from the step, or revert |
+| After `migrate-component` | v2 applied, v1's leftovers still there | `Failed`, retained | restart from the failed step, or revert |
+
+**Drift stays uncorrected after a failure too.** v1 may be half moved, and putting it back is a decision for a person.
 
 There is no automatic rollback, for the reason [Partial failure](#partial-failure) gives: whether undoing is safe is a property of the procedure. The Application reports the component as `Migrating` while the Operation runs and `MigrationFailed` after, naming the Operation, so `vela status` points at it.
 
-Reverting the type string to v1 cancels the Operation, collects v2's resources if any were created, and releases the hold. A crate that needs work done on the way back ships a `v2` to `v1` transition, which runs like any other.
+Reverting the type string to v1 terminates the Operation, applies v1 again as it is rendered, and collects what only v2 had. **It puts back v1's objects, not its data**: whatever the migration changed in a database or a bucket stays changed. A crate that needs work done on the way back ships a `v2` to `v1` migration, which runs like any other.
 
 ### A platform act, not an operator's
 
-**The author asked for v2, not for a migration.** Consuming v2 is what the author is permitted or not; moving the data is something the platform must do to honour that, the same way it renders the new line's resources without asking the author whether they may create a GCS bucket. So none of the [invoker checks](#permissions) apply: there is no invoker.
+**The author asked for v2, not for a migration.** Consuming v2 is what the author is permitted or not; moving the data is something the platform must do to honour that, the same way it renders the new line's resources without asking the author whether they may create a GCS bucket. So none of the [invoker checks](#permissions) apply: there is no invoker. A step marked `Irreversible` still waits for an [approval](#approval-before-a-risky-step), and whoever changed the type can't be the one to give it.
 
 That puts the weight on the template, and three rules keep it there:
 
-- **Only `runAs.mode: Platform`.** `Invoker` is rejected on a transition template, since there is nobody to impersonate. The service account is the one the template names, under the [`use` grant](#choosing-the-identity-per-template) checked against whoever applied the template.
-- **Only crate-shipped templates in `vela-system`.** A transition template is resolved in `vela-system` alone, and only when the crate installed it. The [two-tier lookup](#templates-resolve-two-tier-identity-does-not) does not apply, so a namespace cannot shadow the platform's migration with its own.
-- **Only the Application controller creates them.** An `Operation` naming a transition template is admitted only from the application-controller's identity, and transition templates never appear in `vela op list` or `vela op run`. Offering a migration to a person would be actively wrong.
+- **The account is decided as for any template.** It is the project the component is in, or the one the template names, under the [`use` grant](#choosing-the-identity-per-template) checked against whoever applied the template.
+- **Only crate-shipped templates in `vela-system`.** A migration template is resolved in `vela-system` alone, and only when the crate installed it. The [two-tier lookup](#templates-resolve-two-tier-identity-does-not) does not apply, so a namespace cannot shadow the platform's migration with its own.
+- **Only the Application controller creates them.** An `Operation` naming a migration template is admitted only from the application-controller's identity, and migration templates never appear in `vela op list` or `vela op run`. Offering a migration to a person would be actively wrong.
 
 That is also the answer to [System-Invoked Operations](#system-invoked-operations): what differs is what the template attaches to, not what kind of thing it is, so `attach` grows a field and no `type` discriminator is needed.
 
 ### Across clusters
 
-The component may be dispatched to several clusters, and the Operation [fans out](#cluster-targeting) as any other does: one workflow per cluster, each migrating that cluster's instance, with `migrate-component` releasing the hold in its own cluster only. v1 is collected in every cluster once the Operation as a whole succeeds.
+The component may be dispatched to several clusters, and the Operation [fans out](#cluster-targeting) as any other does: one workflow per cluster, each migrating that cluster's instance, with `migrate-component` applying v2 in its own cluster only. Leftovers are dealt with in every cluster once the Operation as a whole succeeds.
 
 ## Deferred
 
@@ -2956,4 +2981,4 @@ The existing `skipUsers` list on the handler covers controller and system identi
 
 2. **Whether reconciliation pausing needs finer granularity than an Application.** See [Drift Correction During an Operation](#drift-correction-during-an-operation). Pausing is an Application-level concern today, so `suspendTargetReconciliation` on an operation against one component also stops drift correction for every other component in that Application. A pause scoped to the target component would be the right granularity and does not exist. The question is whether that granularity is worth building, and whether it belongs here or in the Application controller, since nothing about the need is specific to Operations.
 
-3. **How a [crate line migration](#stretch-goal-crate-line-migrations) behaves when only some clusters succeed.** As written, v1 is collected nowhere until every cluster's workflow succeeds, so a migration that fails in one region leaves both lines live in all of them. Collecting per cluster as each succeeds frees resources sooner but leaves the component on different lines in different places, which the Application's status has no way to show today.
+3. **How a [crate line migration](#stretch-goal-crate-line-migrations) behaves when only some clusters succeed.** As written, leftovers are collected nowhere until every cluster's workflow succeeds, so a migration that fails in one region leaves v1's leftovers in all of them. Collecting per cluster as each succeeds frees resources sooner but leaves the component on different lines in different places, which the Application's status has no way to show today.
