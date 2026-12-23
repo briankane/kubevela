@@ -266,7 +266,7 @@ Most of this KEP. Attachment, the `Operation` CR, execution through the workflow
 
 ## OperationTemplate
 
-`OperationTemplate` is a namespaced CRD in the `core.oam.dev/v2alpha1` API version.
+`OperationTemplate` is a namespaced CRD in the `core.oam.dev/v2alpha1` API version. Operations are alpha: the `EnableOperations` feature gate turns them on, `operations.enabled` in the chart, and it is off by default.
 
 ```yaml
 apiVersion: core.oam.dev/v2alpha1
@@ -473,6 +473,32 @@ Two enforcement points, serving the two requirements attachment exists for:
 
 Attachment is therefore doing two jobs that look similar and are not: describing what an operation *understands* (which component types expose the status shape it reads), and controlling what it is *offered for*. Both are expressed here because they coincide in the common case, but a template that understands a type it should not be routinely offered on, a destructive repair procedure, say, is a real case, and one the selector should be able to express without widening what admission permits.
 
+### Running once for the whole Application
+
+An Application-scoped operation gets [a workflow per cluster](#cluster-targeting), which is wrong for something the Application has only one of. Its own workflow is the case in point: restarting it from two clusters restarts it twice.
+
+```yaml
+attach:
+  scope: Application
+  runOnce: true
+```
+
+`runOnce` gives the operation one workflow, on the hub, whichever clusters the Application is in, and before it is in any. It is refused outside Application scope and alongside `clusterSelector`, and an `Operation` from such a template that names clusters is refused as well.
+
+**The invoker still needs `operate` on every cluster the Application is in.** One workflow says how the work is done, not how far it reaches: rolling an Application back changes it everywhere.
+
+Under `concurrency: Wait`, a run-once operation waits for other operations on the hub only.
+
+### The workflow controls
+
+`vela workflow suspend`, `resume`, `restart`, `terminate` and `rollback` are the first Day 2 operations KubeVela had, and with Operations on the chart installs each as a template in `vela-system`: `workflow-suspend`, `workflow-resume`, `workflow-restart` (from the start, or from the `step` it is given), `workflow-terminate` and `workflow-rollback`. So who may roll `payments` back is a [grant on a template](#may-the-invoker-use-the-template), and who did is on record.
+
+Each has one step, `application-workflow`, which takes an `action` and the `step` to restart from. They are run-once, `concurrency: Allow` so that a stuck failover cannot hold up a suspend, and safe to run again. `workflow-suspend` is `Safe` and the others are `Disruptive`, `resume` included, since it may carry an Application past a manual gate.
+
+**They run as `vela-workflow-controls`, which may read Applications and write their status, and nothing else.** That is enough to suspend, resume, restart or terminate a workflow. A rollback, a restart from one step and pausing the rollouts take more: revisions, trackers, the workflow's context. KubeVela does those itself, with its own access, but only for a template in `vela-system`. In any other template the same step can do what its [`runAs`](#choosing-the-identity-per-template) account can, since otherwise whoever may write a template would have KubeVela's access through it.
+
+With Tenants on (KEP-2.36 and KEP-2.37), the account is bound in each project and nowhere else. Without them it is bound across the hub.
+
 ### Scope: None, the unattached case
 
 `scope: None` is what makes `Operation` capable of everything `WorkflowRun` does today, inside the same primitive rather than a neighboring one:
@@ -523,8 +549,7 @@ spec:
     groups: [payments-sre]
 
   # Flags only. Nothing here describes the bucket: the steps read that from
-  # the target's own context. With the optional expression layer, these values
-  # may themselves be expressions; in the baseline they are literals.
+  # the target's own context. Values are literals, never expressions.
   parameters:
     retentionDays: 90
     verify: true
@@ -613,7 +638,7 @@ Neither CRD introduces a type that already exists. The novel surface is small an
 |---|---|---|
 | `spec.workflow` | `WorkflowSpec` | `github.com/kubevela/pkg`, `apis/oam/v1alpha1/workflow_types.go` |
 | `spec.workflow.steps[]` | `WorkflowStep` | same |
-| `spec.sources[]` | source binding | the type [KEP-2.16](../2.16-source-definition/README.md) introduces for `Application.spec.sources[]` |
+| `spec.sources[]` | source binding | `name`, `type` and `properties`, as in [KEP-2.16](../2.16-source-definition/README.md)'s `Application.spec.sources[]` |
 | `spec.parameters.cue` | CUE `parameter: {}` block | the block every X-Definition declares; `StoreOpenAPISchema` derives its OpenAPI as for every Definition |
 | `status.workflows[].` (status, steps, contextBackend) | `WorkflowRunStatus` | `github.com/kubevela/workflow`, the same status an Application stores, with its own spellings: the phase is under `status`, and step phases are lowercase |
 | **`spec.attach`** | new | the only genuinely new concept |
@@ -777,7 +802,7 @@ The failure polarity of this choice is the reason for it. If an author forgets t
 
 ## Option 3 in Detail: Expression-Based Inputs
 
-Adopting [Option 3](#option-3-expressions-carry-context-into-generic-steps) means step properties may carry KEP-2.16's bounded expressions, and `spec.sources[]` bindings become available on both the `OperationTemplate` and the `Operation`. It is adopted alongside Option 1. Expressions use the grammar and context registry KEP-2.16 shipped (`pkg/definition/propexpr`).
+Adopting [Option 3](#option-3-expressions-carry-context-into-generic-steps) means step properties may carry KEP-2.16's bounded expressions, and the `OperationTemplate` gains `spec.sources[]` bindings. It is adopted alongside Option 1. Expressions use the grammar and context registry KEP-2.16 shipped (`pkg/definition/propexpr`).
 
 **What it solves.** Under Option 1 alone, a step needing target or platform data must read it itself, which means a purpose-built `WorkflowStepDefinition` per data shape. That is right when the step ships alongside the component it understands, and wrong when the step is generic. There is no way to hand `apply-object` a bucket name without writing an `s3-apply-object`.
 
@@ -803,17 +828,23 @@ spec:
 
 The gain is that data flow becomes visible at the call site and checkable at admission, and generic steps become usable where a bespoke one would otherwise be required.
 
-**What it costs.** One dependency Option 1 does not carry: the operation surfaces in KEP-2.16's context registry, `context.operationParams` among them, and registration of `Operation.spec.parameters` as a consuming surface. And, alongside Option 1, a second way to do one job, which is the drift KEP-2.16 itself warns about; the [rule for choosing](#open-questions) answers it.
+**What it costs.** One dependency Option 1 does not carry: the operation surfaces in KEP-2.16's context registry, `context.operationParams` among them. And, alongside Option 1, a second way to do one job, which is the drift KEP-2.16 itself warns about; the [rule for choosing](#open-questions) answers it.
+
+**It is on wherever Operations are.** An Application needs the `EnableCelExpressions` gate and the `app.oam.dev/cel-expressions` annotation, because Applications already existed with `$(VAR)` in them for Kubernetes to expand. No `OperationTemplate` predates expressions, and the whole feature is alpha, so there is nothing to protect and neither is asked for.
 
 The remainder of this section specifies its behaviour.
 
 ### Source resolution
 
-Sources behave exactly as [KEP-2.16](../2.16-source-definition/README.md) specifies, with no operation-specific resolution mode. Resolution is **lazy and just-in-time**: a source is processed when a surface referencing it is rendered, here, when a workflow step that carries the expression executes, checking the cache first and executing the `SourceDefinition`'s `template:` only on a miss or expiry.
+Sources behave as [KEP-2.16](../2.16-source-definition/README.md) specifies. A step of an Operation is a workflow step, so `consumableFrom: [workflowstep]` on a `SourceDefinition` covers it. Resolution is **lazy and just-in-time**: a source is processed when a surface referencing it is rendered, here, when a workflow step that carries the expression executes, checking the cache first and executing the `SourceDefinition`'s `template:` only on a miss or expiry.
 
 Laziness is not incidental and should not be optimised away. A step guarded by `if: false` never renders, so its sources are never resolved and their `template:` blocks, which perform real I/O, never run. An operation-controller that eagerly resolved every declared binding at creation would execute network calls for sources no executed step ever reads, and could fail an operation on a source irrelevant to the path it actually took.
 
-What each source resolution observed is recorded for audit, per cluster, in `status.workflows[].resolved.sources`: each cluster's workflow resolves on its own and may see a different value. A hub-only `Operation` records it in `status.resolved.sources`. Either way the run stays reconstructible without changing when resolution happens.
+**Once read, a source stays as it was read for the rest of the run**, in that cluster. Two steps of one failover must not be given two answers, and an Application's workflow already works this way. What KEP-2.16 pins until the Application's next revision, an Operation pins until it is over: its target may well be updated half way through, and that must not change what the run sees. Restarting the whole workflow reads its sources anew; restarting from one step keeps what was read.
+
+**KubeVela reads a source with its own access, confined to the Operation's namespace**, as it does for an Application, and never as the account the steps run as. What a source reads goes to a cache that every Application shares, so a read made with a privileged account would leak through it. The template's author must be allowed to use each `SourceDefinition` it names.
+
+What was read is recorded per cluster in `status.workflows[].sources[]`: whether it resolved, when, and which steps read it. It never holds a value. Fields a `SourceDefinition` marks as sensitive are kept for the run in a `Secret` the Operation owns.
 
 ### The template is snapshotted, not referenced
 
@@ -835,7 +866,7 @@ This follows the established rule rather than inventing one: KEP-2.9 specifies t
 
 The template's `name`, `namespace` and `generation` are recorded alongside its spec. The namespace says which tier it [resolved from](#templates-resolve-two-tier-identity-does-not), and the generation says which version of it ran.
 
-**The snapshot covers what the template can dispatch.** Every child template the workflow can name is resolved at admission and copied with it, and a child runs from the copy its parent hands it. Without that, the coordinating template would be frozen while the `promote-replica` underneath it moved. Step definitions are pinned by revision at the same moment.
+**The snapshot covers what the template can dispatch.** Every child template the workflow can name is resolved at admission and copied with it, and a child runs from the copy its parent hands it. Without that, the coordinating template would be frozen while the `promote-replica` underneath it moved. Step definitions are pinned by revision at the same moment, and so are the `SourceDefinition`s the template names.
 
 **Editing a template does not affect operations already running, by design.** To run a changed template, create a new `Operation`, `restart` replays what this run was, which is the only thing that makes its attempt history meaningful.
 
@@ -846,7 +877,7 @@ The template's `name`, `namespace` and `generation` are recorded alongside its s
 | Root | Where the value comes from at step time |
 |---|---|
 | `context.operationParams.*` | the `Operation` CR (`status.resolved.parameters`), fixed for the life of the object |
-| `source.*` | KEP-2.16 resolution: cache hit within `storageTTL`, otherwise the `SourceDefinition` executes |
+| `source.*` | the first step to read it: KEP-2.16 resolution, a cache hit within `storageTTL` or the `SourceDefinition` executing. Every later step: [what that one read](#source-resolution) |
 | other `context.*` | a live read of the target |
 
 So an expression mixing roots poses no question at all:
@@ -857,37 +888,27 @@ target: '$(source["backup-archive"].bucket + "/" + context.componentName)'
 
 One evaluation, when the step runs. This is the main reason not to resolve roots at different times: a two-pass scheme would make this expression ill-defined *and* would mean rewriting the template snapshot mid-run, destroying the property that makes it worth keeping.
 
-The one surface that differs is `Operation.spec.parameters` on the CR. Those expressions evaluate at creation, before any step exists, so every root there, `context` included, is creation-time. That is a property of the surface, not an exception: there is no step to defer to.
-
-**Stability across steps comes from the cache, not from a freeze.** Two steps reading the same source within its `storageTTL` get the same value, served from the same `Config` entry. that is what the cache key and TTL are *for*. What the cache does not promise is stability across a TTL boundary, so a long or suspended operation can legitimately see a source change between steps.
-
-Where a value must be identical across steps regardless, the mechanism already exists and is explicit: read it in an early step and carry it forward through step `outputs`/`inputs`. That puts the pinning in the workflow where a reader can see it, rather than in a resolution rule they have to know about.
-
-An earlier draft of this KEP froze all sources at creation to guarantee that stability. It was the wrong trade: it broke laziness, diverged from KEP-2.16 for the one consumer least able to justify a bespoke mode, and hid a decision that `outputs`/`inputs` express perfectly well in the open.
+**A source is steady for the run and the target is not.** The two are different things: a source is what the platform told this run, and the target is what the run is changing.
 
 The case that forces live `context` is concrete: a failover promotes a replica at step 3, then at step 5 wants the new primary's endpoint. Determined at start, `context.output` describes the world as it was *before the operation ran*, and step 5 silently uses a pre-promotion endpoint. Reading it at each step is the correct behaviour, not a convenience, and it costs nothing structurally, since each step's CUE template is already evaluated at execution time by the engine.
 
 The early-failure property this KEP cares about is preserved by admission, not by resolution timing. Every expression's path, type and surface are checked at `kubectl apply` (KEP-2.16's admission rules, unchanged), so configuration errors are rejected before an `Operation` is ever created: an undeclared binding, a mistyped parameter, a path not in a source's schema. What remains at run time is failure of the *external system*: a source that cannot be reached, or a path absent because the world is not yet in the expected shape. Neither is knowable in advance under any resolution scheme.
 
-**Suspend is the sharp edge.** An operation held overnight for approval and resumed at 09:00 re-reads everything: `context` against a world that has moved on, which is usually right since the approver is approving what happens *now*; and any source whose `storageTTL` has since expired. A template that needs the value the operation started with must have captured it in a step output before suspending. This is worth calling out in author-facing documentation, because "it was fine in testing, where the whole thing took ninety seconds" is exactly how this class of bug reaches production.
+**Suspend is the sharp edge.** An operation held overnight for approval and resumed at 09:00 reads its target again, against a world that has moved on, which is usually right since the approver is approving what happens *now*. A source it had already read stays as it was the evening before; one it had not is read at 09:00. A template that needs what the *target* was when the run started must have captured it in a step output before suspending. This is worth calling out in author-facing documentation, because "it was fine in testing, where the whole thing took ninety seconds" is exactly how this class of bug reaches production.
 
 `read-object` remains available and is still the right tool for reading something that is *not* the target, a related resource, a lease, another component's state. `context` covers the target; steps cover everything else.
 
-### Two sets of bindings
+### Sources belong to the template
 
-| | `OperationTemplate.spec.sources[]` | `Operation.spec.sources[]` |
-|---|---|---|
-| Author | Platform / component author | Operator |
-| Consumable from | Workflow step properties | `Operation.spec.parameters` |
-| Trust | High, published with the template | Low, supplied per invocation |
+`spec.sources[]` is on the `OperationTemplate` only, published and reviewed with it, and each binding has a `name`, a `type` and `properties`. KEP-2.16's ordering rules apply unchanged: declaration order, forward references only. An Application's `autoUpdate` and `statusPolicy` are absent, since a run reads once and its status never holds a value.
 
-They are separate namespaces. Neither can reference the other's bindings; values cross the boundary only through `parameters`. Within each set, KEP-2.16's ordering rules apply unchanged, declaration order, forward references only.
+An `Operation` has neither sources nor expressions. Whoever runs one writes the values, and nothing yet needs a parameter worked out from somewhere else. Adding them later would not change what a template means.
 
 As in KEP-2.16, an expression naming a binding that is not declared is rejected at admission. A template that consumes `$(source["platform-endpoints"].slackWebhook)` must declare `platform-endpoints` in its own `spec.sources[]`.
 
 ### Expressions
 
-Consumption uses KEP-2.16's `$( )` expressions, unchanged in grammar and type-checking.
+Consumption uses KEP-2.16's `$( )` expressions, unchanged in grammar and type-checking. They are read in a step's `properties`, its `if` and its `forEach.items`.
 
 **Parameters are a context surface, not a new root.** Template expressions read the operation's parameters as `$(context.operationParams.x)`, the same name a step definition reads. The operation surfaces in KEP-2.16's context registry carry `operationParams`, typed per template from its own parameter schema: sentinels are materialised from the schema and the result kind is compared against the consuming step parameter exactly as it is for source fields today. No `parameter` root is added; a general one, and the KEP-2.9 `fromParameter` / KEP-2.16 disagreement behind it, stays with those KEPs.
 
@@ -898,6 +919,8 @@ It buys admission-time detection of the errors that would otherwise surface mid-
 | `days: '$(context.operationParams.retentionDayz)'` | *not declared in the template's parameter schema* |
 | `replicas: '$(context.operationParams.secondaryRegion)'` | *is string but step "scale" parameter expects int* |
 | `region: '$(context.operationParams.optionalRegion)'` | *may be absent and feeds required … supply a default with `*… \| <fallback>`* |
+
+**A dispatch step's `cluster` is worked out at admission** when it reads nothing but `context.operationParams`, as the [failover's](#worked-example-dr-failover-with-a-human-gate) does. The invoker is asked for `operate` on that cluster before anything runs, rather than being refused half way. One that reads anything else is checked when the child is created.
 
 **What expressions deliberately cannot do.** KEP-2.16's grammar admits "no conditionals, no comparisons, no function calls, and exactly one disjunction", the restriction that makes the result type a function of operand types, and therefore makes admission-time checking sound. So an expression can substitute a value into a step; it cannot decide whether a step exists, or emit one step per item in a list.
 
@@ -973,7 +996,7 @@ Resolution timing is identical either way: a step's CUE template is evaluated wh
 
 Operations apply Pod specs far more often than Applications do, so a collision that is theoretical elsewhere is routine here: **Kubernetes expands `$(VAR)` in container `args` and `env` itself**, using the same delimiter as KEP-2.16 expressions and the same `$$(` escape.
 
-An unescaped `$(SRC_BUCKET)` in a container's args is read as an expression, fails to name a declared root, and is rejected at admission, loudly, which is the good case. The rule is:
+An unescaped `$(SRC_BUCKET)` in a container's args is read as an expression, fails to name a declared root, and is rejected at admission with "write `$$(SRC_BUCKET)`", which is the good case. The rule is:
 
 | Written | Resolved by |
 |---|---|
@@ -1010,7 +1033,7 @@ The solid path is the only part that does any work: the target is rendered and i
 | `context.name` | the `Operation`'s name, the thing this execution is about | all three | existing (`CompName`) |
 | `context.operationName` | `Operation` CR name | all three | **new** |
 | `context.operationParams` | the `Operation`'s resolved parameters, validated against the template's schema | all three | **new** |
-| `context.operationScope` | `Component`, `Application` or `Cluster`, from `attach.scope` | all three | **new** |
+| `context.operationScope` | `Component`, `Application` or `None`, from `attach.scope` | all three | **new** |
 | `context.startTime` | ISO8601 timestamp when the Operation was triggered | all three | **new** |
 | `context.stepName` | the name of the step currently executing | all three | existing |
 | `context.appName` | owning Application name | Component, Application | existing |
@@ -1038,14 +1061,16 @@ The table above should not be restated in Go. [KEP-2.16](../2.16-source-definiti
 Operations are two more surfaces in that model, not a parallel mechanism:
 
 ```cue
-#OperationIdentity: {operationName: string, operationParams: {...}, operationScope: string, startTime: string}
+#OperationIdentity: {operationName: string, operationScope: string, operationParams: {...}, startTime: string, namespace: string}
 
 surfaces: {
-    operationComponent:   {#AppIdentity, #ClusterIdentity, #ComponentIdentity, #StepIdentity, #OperationIdentity, name: string}
-    operationApplication: {#AppIdentity, #ClusterIdentity, #StepIdentity, #OperationIdentity, name: string}
-    operationCluster:     {#ClusterIdentity, #StepIdentity, #OperationIdentity, name: string}
+    operationCluster:     {#OperationIdentity, #TenancyIdentity, #ClusterIdentity}      // attach.scope: None
+    operationApplication: {surfaces.operationCluster, #AppIdentity}
+    operationComponent:   {surfaces.operationApplication, #OperationTarget}
 }
 ```
+
+`operationParams` is an open struct in the registry and takes its type from each template's own parameter schema. An expression is offered a little less than a step definition: `context.name`, `stepName` and `clusterVersion` are not on these surfaces, so a template naming one is refused. A test runs a real step that reads every field a surface offers, so none can be declared and then missing. `context.outputs` is there, and empty, for a component with no other objects.
 
 Each scope is a surface, and they nest: Application scope is Component scope minus `#ComponentIdentity`, and [Cluster scope](./design/04-cluster-scope.md) is that minus `#AppIdentity` again. The Scope column is therefore the context set itself, and admission validates against it exactly as it does for Applications.
 
@@ -1902,8 +1927,7 @@ status:
     generation: 7
     spec: {...}
 
-  # fixed for the life of the Operation. A hub-only Operation records its
-  # sources here too, as resolved.sources
+  # fixed for the life of the Operation
   resolved:
     parameters:
       verify: true
@@ -1926,14 +1950,12 @@ status:
       status: succeeded
       finished: true
       contextBackend: {name: op-backup-payments-db-eu-west-1-context, kind: ConfigMap}
-      # what this cluster's workflow observed, recorded and never frozen. Only
-      # present under Option 3, where spec.sources[] exists
-      resolved:
-        sources:
-          backup-archive:
-            resolvedAt: "2026-08-04T02:00:14Z"   # when a step first read it
-            readBySteps: [notify-start, backup, verify]
-            phase: Resolved
+      # the sources this cluster's workflow read, and never what they held
+      sources:
+        - name: backup-archive
+          phase: Resolved
+          resolvedAt: "2026-08-04T02:00:14Z"   # when a step first read it
+          readBySteps: [notify-start, backup, verify]
       steps:
         - {name: backup,  type: s3-backup-job,    phase: succeeded, meta: {impact: Disruptive}}
         - {name: verify,  type: s3-verify-backup, phase: skipped, message: 'if: false'}
@@ -1956,7 +1978,7 @@ Every `Operation` has `workflows[]` with one or more entries, so a single-cluste
 
 The list is named for what it holds. Each entry has a status, steps and children, which is a workflow execution; the cluster is one of its attributes. Naming it `clusters[]` would name the discriminator instead of the object, and would then have to explain why a cluster has steps.
 
-`spec.retention` governs this record, not the resources the operation created. `ttlSecondsAfterFinished` deletes it that many seconds after it finishes, an integer in the same unit as a Job's; an `Operation` that sets none gets the cluster default, which a controller flag sets. `onFailure` says what the TTL does to a run that ended `Failed` or `Cancelled`: `Retain`, the default, keeps it past the TTL so a failure is always available for diagnosis, and `Delete` lets the TTL collect it like any other. A suspended operation has not finished, so neither applies and it is never collected.
+`spec.retention` governs this record, not the resources the operation created. `ttlSecondsAfterFinished` deletes it that many seconds after it finishes, an integer in the same unit as a Job's; an `Operation` that sets none gets the cluster default, which a controller flag sets, and `0` keeps the record. (A Job's `0` deletes it at once. For a record of what was done, keeping it is the safer reading.) `onFailure` says what the TTL does to a run that ended `Failed` or `Cancelled`: `Retain`, the default, keeps it past the TTL so a failure is always available for diagnosis, and `Delete` lets the TTL collect it like any other. A suspended operation has not finished, so neither applies and it is never collected.
 
 ## CLI
 
@@ -2373,7 +2395,7 @@ Owner references alone would not be enough. They give cascade deletion, but in t
 
 ## Status Writeback
 
-The `write-status` `WorkflowStepDefinition` is provided by the operation-controller runtime. It accepts a `patch` (a partial status object) and applies it as a strategic merge patch to `status.operationStatus` on the target Component or Application. This lets component authors surface operational state, last backup time, last restore result, credential rotation timestamp, directly on the target without a custom controller.
+`write-status` is a step that records something about the operation's target on its Application, where people already look: when a component was last backed up, how the last restore went, when a credential was rotated. No custom controller is needed.
 
 ```yaml
 - name: record
@@ -2386,7 +2408,25 @@ The `write-status` `WorkflowStepDefinition` is provided by the operation-control
         operation: '$(context.operationName)'
 ```
 
-The target is implicit: `write-status` always writes to the operation's target. An earlier draft made it an explicit parameter, which allowed an operation to write status onto an object it had no relationship with. It patches as the operation's [`runAs`](#choosing-the-identity-per-template) identity, like every other step.
+```yaml
+# the Application
+status:
+  operationStatus:
+    - component: payments-db         # empty for an Application-scoped operation
+      cluster: eu-west-1             # empty for a run-once one
+      operation: s3-backup-payments-db-20260806-8f2a
+      time: "2026-08-06T02:04:11Z"
+      values:
+        lastBackup: {status: success, time: "2026-08-06T02:00:00Z", operation: s3-backup-payments-db-20260806-8f2a}
+```
+
+**It is a list, with an entry for each component in each cluster.** One backup runs in two clusters at once, and a single object would leave whichever finished last. `patch` is merged into the entry's `values` as a JSON merge patch: a field set to `null` goes, a list replaces the one before it, and what other operations recorded stays. `operation` and `time` say who wrote it last, and when.
+
+**The target is implicit.** `write-status` always writes to the operation's target, in the cluster the step runs in. An explicit parameter would let an operation write status onto an object it has no relationship with. An operation with [no target](#scope-none-the-unattached-case) has nowhere to write, and the step fails and says so.
+
+**KubeVela writes it, not the [`runAs`](#choosing-the-identity-per-template) account.** This is the one step where that is so for every template. Kubernetes has no permission for one field of a status, so an account that could write this could write all of the Application's status, its workflow included. As the step has no say in where it writes, there is nothing more for it to be lent.
+
+**The Application keeps it.** The Application controller never writes `operationStatus`, isn't woken by a change to it, and takes it as it finds it when the two write at once, so recording a backup cannot cost a running workflow the record of a step it ran. A rollback keeps it too: the backup was still taken. All of an Application's entries may take 64 KiB between them, since a status too large to store would stop its controller, and a step that would go past that fails. Anybody who can read the Application can read what is recorded, so it is no place for a credential.
 
 ## WorkflowStepDefinition Scope
 
@@ -2407,7 +2447,7 @@ is present on the object, queryable, and stable across `vela def get` / `apply`.
 
 Enforcement belongs at admission, where the cost of being wrong is a rejected apply rather than a runbook that fails halfway. An `Application` or `OperationTemplate` whose workflow names a step the scope excludes is refused, in the same webhook that already checks the definitions an Application references.
 
-The step generator is the backstop. `GenerateRunners` loads templates through a `TemplateLoader`, the single point every step passes through, so anything that reaches execution without having been admitted still fails to load with a named error rather than running where it does not belong. Between them, this keeps `write-status` out of application delivery workflows and `apply-component` out of Operations.
+The step generator is the backstop. `GenerateRunners` loads templates through a `TemplateLoader`, the single point every step passes through, so anything that reaches execution without having been admitted still fails to load with a named error rather than running where it does not belong. Between them, this keeps `write-status` and `application-workflow` out of application delivery workflows and `apply-component` out of Operations.
 
 **Multi-scope needs one key per scope.** A label value holds a single token, Kubernetes label values are alphanumeric plus `-_.`, so a delimited list is not available, and plenty of steps (`notification`, `request`, `suspend`, `read-object`) are legitimately valid everywhere. The shape that stays in labels and stays selectable is one key per permitted context:
 
