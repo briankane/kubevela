@@ -152,8 +152,7 @@ func runAgain(op *v2alpha1.Operation, step string, repeatable map[string]bool) [
 	}
 	held := unstarted(op)
 	add := func(s workflowv1alpha1.StepStatus) {
-		switch s.Phase {
-		case "", workflowv1alpha1.WorkflowStepPhasePending, workflowv1alpha1.WorkflowStepPhaseSkipped:
+		if s.Phase == "" || s.Phase == workflowv1alpha1.WorkflowStepPhasePending || s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped {
 			return
 		}
 		if !repeatable[typeOf[s.Name]] && !slices.Contains(again, s.Name) {

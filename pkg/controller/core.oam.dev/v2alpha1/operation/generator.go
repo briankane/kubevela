@@ -317,6 +317,8 @@ func toEngineStatus(ws v2alpha1.OperationWorkflowStatus) workflowv1alpha1.Workfl
 // StepAttempts (see that field's doc on OperationWorkflowStatus) -- and
 // recording this step's own completion into Attempts if it just reached a
 // terminal phase (see recordStepCompletion).
+//
+//nolint:unparam // the other clusters come with multi-cluster dispatch
 func operationWorkflowStatusFromEngine(cluster string, engineStatus workflowv1alpha1.WorkflowRunStatus, previous v2alpha1.OperationWorkflowStatus) v2alpha1.OperationWorkflowStatus {
 	attemptsByName := make(map[string][]v2alpha1.OperationStepAttempt, len(previous.Steps)+len(previous.StepAttempts))
 	for _, s := range previous.Steps {
