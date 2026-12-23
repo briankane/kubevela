@@ -49,6 +49,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplate":              schema_pkg_apiserver_apis_v1alpha1_OperationTemplate(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplateList":          schema_pkg_apiserver_apis_v1alpha1_OperationTemplateList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplateSpec":          schema_pkg_apiserver_apis_v1alpha1_OperationTemplateSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplateStep":          schema_pkg_apiserver_apis_v1alpha1_OperationTemplateStep(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Package":                        schema_pkg_apiserver_apis_v1alpha1_Package(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageList":                    schema_pkg_apiserver_apis_v1alpha1_PackageList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageSpec":                    schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref),
@@ -802,7 +803,7 @@ func schema_pkg_apiserver_apis_v1alpha1_DestinationSpec(ref common.ReferenceCall
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "DestinationSpec is the cluster and the env, and the cluster's alias.",
+				Description: "DestinationSpec is the cluster and the env, and the cluster's alias and labels.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"cluster": {
@@ -823,6 +824,21 @@ func schema_pkg_apiserver_apis_v1alpha1_DestinationSpec(ref common.ReferenceCall
 						SchemaProps: spec.SchemaProps{
 							Type:   []string{"string"},
 							Format: "",
+						},
+					},
+					"labels": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Labels are those people gave the cluster, for choosing clusters by them.",
+							Type:        []string{"object"},
+							AdditionalProperties: &spec.SchemaOrBool{
+								Allows: true,
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
 						},
 					},
 				},
@@ -1059,12 +1075,141 @@ func schema_pkg_apiserver_apis_v1alpha1_OperationTemplateSpec(ref common.Referen
 							},
 						},
 					},
+					"approval": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Approval is the template's own spec.approval: how many people must approve a run, when, and before which step.",
+							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
+						},
+					},
+					"startSuspended": {
+						SchemaProps: spec.SchemaProps{
+							Description: "StartSuspended is whether a run waits to be resumed before its first step.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"startDelay": {
+						SchemaProps: spec.SchemaProps{
+							Description: "StartDelay is how long a run waits before its first step, such as 30s.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"schema": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Schema is the parameter schema as OpenAPI v3 JSON, on get only.",
+							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
+						},
+					},
+					"steps": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Steps are what a run does, on get only.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplateStep"),
+									},
+								},
+							},
+						},
+					},
 				},
 				Required: []string{"home", "name"},
 			},
 		},
 		Dependencies: []string{
-			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationParameter", runtime.RawExtension{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationParameter", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplateStep", runtime.RawExtension{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_OperationTemplateStep(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "OperationTemplateStep is one of a template's steps, without the properties it is given.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"alias": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"description": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"impact": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Impact is safe, disruptive or irreversible.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"if": {
+						SchemaProps: spec.SchemaProps{
+							Description: "If is the condition it runs on.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"loop": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Loop is whether it runs once for each item of a list.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"dependsOn": {
+						SchemaProps: spec.SchemaProps{
+							Description: "DependsOn are the steps it waits for, where the steps run in parallel.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"steps": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Steps are those of a group.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplateStep"),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"name", "type"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplateStep"},
 	}
 }
 

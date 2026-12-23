@@ -19,16 +19,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
+	"cuelang.org/go/cue/cuecontext"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	genericrequest "k8s.io/apiserver/pkg/endpoints/request"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/schema"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -88,10 +95,67 @@ func OperationTemplate(t *v2alpha1.OperationTemplate, ns string) (*views.Operati
 		Spec: views.OperationTemplateSpec{Home: t.Namespace, Name: t.Name, Description: t.Spec.Description,
 			Attach: &runtime.RawExtension{Raw: attach}, Impact: string(velaaccess.TemplateImpact(raw))},
 	}
+	if t.Spec.Approval != nil {
+		approval, err := json.Marshal(t.Spec.Approval)
+		if err != nil {
+			return nil, err
+		}
+		out.Spec.Approval = &runtime.RawExtension{Raw: approval}
+	}
+	if out.Spec.StartSuspended = t.Spec.StartSuspended; t.Spec.StartDelay != nil {
+		out.Spec.StartDelay = t.Spec.StartDelay.Duration.String()
+	}
 	// Admission refuses a schema that can't be read, so one that is there anyway is told of without its parameters.
 	params, _ := oamoperation.DescribeParameters(t.Spec.Parameters)
 	for _, p := range params {
 		out.Spec.Parameters = append(out.Spec.Parameters, views.OperationParameter(p))
 	}
 	return out, nil
+}
+
+// OperationTemplateNamed is the one of OperationTemplates called name, with its parameters' schema and its steps.
+func (v *Views) OperationTemplateNamed(ctx context.Context, ns, name string) (*views.OperationTemplate, error) {
+	ts, err := v.OperationTemplates(ctx, ns)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ts {
+		if ts[i].Name == name {
+			return v.described(ctx, &ts[i])
+		}
+	}
+	return nil, apierrors.NewNotFound(views.SchemeGroupVersion.WithResource("operationtemplates").GroupResource(), name)
+}
+
+func (v *Views) described(ctx context.Context, t *views.OperationTemplate) (*views.OperationTemplate, error) {
+	is := &v2alpha1.OperationTemplate{}
+	if err := v.Client.Get(hub(ctx), client.ObjectKey{Namespace: t.Spec.Home, Name: t.Spec.Name}, is); err != nil {
+		return nil, err
+	}
+	if p := is.Spec.Parameters; p != nil {
+		if s, err := schema.ParseValueToSchema(cuecontext.New().CompileString(p.CUE)); err == nil {
+			raw, err := s.MarshalJSON()
+			if err != nil {
+				return nil, err
+			}
+			t.Spec.Schema = &runtime.RawExtension{Raw: raw}
+		}
+	}
+	for _, s := range is.Spec.Workflow.Steps {
+		step := templateStep(s.WorkflowStepBase)
+		step.Loop = s.ForEach != nil
+		for _, sub := range s.SubSteps {
+			step.Steps = append(step.Steps, templateStep(sub))
+		}
+		t.Spec.Steps = append(t.Spec.Steps, step)
+	}
+	return t, nil
+}
+
+func templateStep(s oamv1alpha1.WorkflowStepBase) views.OperationTemplateStep {
+	out := views.OperationTemplateStep{Name: s.Name, Type: s.Type, If: s.If, DependsOn: s.DependsOn}
+	if s.Meta != nil {
+		out.Alias, out.Description, out.Impact = s.Meta.Alias, s.Meta.Description, strings.ToLower(string(s.Meta.Impact))
+	}
+	return out
 }

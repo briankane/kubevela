@@ -251,6 +251,9 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) 
 			}},
 		"operationtemplates": &registry.View{Resource: "operationtemplates", Kind: "OperationTemplate",
 			Empty: func() runtime.Object { return &views.OperationTemplate{} }, EmptyList: func() runtime.Object { return &views.OperationTemplateList{} },
+			One: func(ctx context.Context, ns, name string) (runtime.Object, error) {
+				return v.OperationTemplateNamed(ctx, ns, name)
+			},
 			Items: func(ctx context.Context, ns string) ([]runtime.Object, error) {
 				ts, err := v.OperationTemplates(ctx, ns)
 				out := make([]runtime.Object, 0, len(ts))
