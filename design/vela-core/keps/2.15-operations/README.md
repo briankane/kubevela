@@ -1810,7 +1810,9 @@ The properties change along with the type, in the same edit. The new type's are 
 
 **Before and after are positions in one workflow, not two templates.** Steps ahead of `migrate-component` run against v1; steps after it run against v2. The backup location found before the migration reaches the restore after it through ordinary step `outputs` and `inputs`, with nothing to hand between two Operations.
 
-It falls out of rules this KEP already has. Context is [rebuilt per step](#resolution-timing-by-root), so `context.output` is the S3 bucket while `export` runs and the GCS bucket while `import` runs, with no special casing. `context.migration` adds `{from, to}` for a step that wants to say which way it is going.
+It falls out of rules this KEP already has. Context is [rebuilt per step](#resolution-timing-by-root), so `context.output` is the S3 bucket while `export` runs and the GCS bucket while `import` runs, with no special casing. `context.migration` adds `{from, to}` for a step that wants to say which way it is going. Only a migration template can read it, and `from` is the type the component had, never the template's pattern.
+
+Before the step everything the steps read of the Application, its properties and its revision included, is as the old revision has it. A restart from a step before `migrate-component` reads v1 again, and one from a step after it reads v2.
 
 **It covers a change in place and a total move alike.** What differs is what the steps do, not how the platform treats them:
 
@@ -1847,7 +1849,7 @@ sequenceDiagram
 1. The author changes the type string. Admission checks that they may use the v2 definition. That is the author's only gate.
 2. The Application's rollout gets to the component in a cluster, sees that its type differs from the one it had there, and finds a migration template for it. It creates an `Operation` against that component in that cluster, owned by the Application, and **takes its hands off the component**: it doesn't apply v2, and it stops correcting drift on v1's objects. Until the rollout gets there v1 is reconciled as before.
 3. The steps before `migrate-component` run with v1 live, and are free to change it.
-4. `migrate-component` lets the Application's rollout apply v2, and waits for it to be healthy, exactly as `apply-component` waits today.
+4. `migrate-component` lets the Application's rollout apply v2, and waits for it to be healthy, exactly as `apply-component` waits today. The step says why while it isn't, or why v2 can't be applied.
 5. The steps after it run with v2 live.
 6. When the Operation succeeds the rollout goes on, and drift is corrected again, against v2 alone. v1's leftovers go or stay as the template says when the rollout finishes, which is when an Application collects anything.
 
@@ -1899,7 +1901,11 @@ A type that an override policy gives a component in some clusters is not a chang
 
 **`leftovers` is required and has no default.** Deleting by default could lose data, and keeping by default would leave a bucket nobody knows about. Only the template's author knows which is right, so they say.
 
-**`Delete` acts only once the whole Operation has succeeded**, not at `migrate-component`. An import that fails half way still has its source to retry from.
+**`Delete` acts only once the whole Operation has succeeded**, not at `migrate-component`. An import that fails half way still has its source to retry from. The Application's `garbage-collect` policy still counts: what it says to keep is kept under `Delete` too.
+
+What `Keep` lets go of is nobody's from then on. It loses KubeVela's labels, and deleting the Application doesn't delete it.
+
+**v2 is applied only while `migrate-component` runs.** An edit to its properties before that is what gets applied. One made while later steps run waits until the Operation is over, so that KubeVela doesn't change v2 under an import. After a failure it waits for a restart of the step, which applies the component as it is by then: that is how to fix a v2 that was given the wrong properties.
 
 v1 and v2 may render an object of the same name. Where the old one can't be patched into the new one, an immutable field for instance, the migration removes it before `migrate-component`, having saved what it needs.
 
@@ -1914,6 +1920,8 @@ The Application's rollout is running for as long as the migration is, and steps 
 | After `migrate-component` | v2 applied, v1's leftovers still there | `Failed`, retained | restart from the failed step, or revert |
 
 **Drift stays uncorrected after a failure too.** v1 may be half moved, and putting it back is a decision for a person.
+
+A restart checks first that the Application still asks for v2, and runs nothing if it doesn't.
 
 There is no automatic rollback, for the reason [Partial failure](#partial-failure) gives: whether undoing is safe is a property of the procedure. The Application reports the component as `Migrating` while the Operation runs and `MigrationFailed` after, naming the Operation, so `vela status` points at it.
 
@@ -2024,6 +2032,10 @@ status:
 
   # unsafe steps being run at this moment, each as {cluster, step}: see Executing the workflow
   starting: []
+
+  # a component migration only: how v2 stands for the migrate-component step that waits for it.
+  # The Application's rollout writes it
+  migration: {stepSession: x7vsmh9ucj, healthy: false, message: "waiting for the bucket"}
 
   # what a person asks for, the one field of the status they may write
   request: {action: restart, cluster: eu-central-1, step: backup, force: true}
