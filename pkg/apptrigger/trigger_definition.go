@@ -24,6 +24,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"cuelang.org/go/cue"
@@ -291,6 +292,12 @@ func count(bs ...bool) int {
 // templateRun runs one trigger's TriggerDefinition template, read again each
 // time so a changed definition applies from the next event.
 type templateRun struct {
+	// built is the template compiled with its parameters, which each event's
+	// context is filled into; guarded by mu, since a cue.Value is not safe to
+	// share between goroutines.
+	mu    sync.Mutex
+	built *builtTemplate
+
 	client    client.Client
 	typ       string
 	namespace string
@@ -303,20 +310,72 @@ type templateRun struct {
 
 var _ engine.Shaper = &templateRun{}
 
+// rebuildEvery is how many events a built template serves before it is built
+// again, since its CUE context keeps every field name it has seen.
+const rebuildEvery = 1000
+
+type builtTemplate struct {
+	template string
+	value    cue.Value
+	// calls is whether the template imports a vela package, whose calls are
+	// resolved for each event.
+	calls bool
+	used  int
+}
+
+// withEvent fills the template with an event's context c and hands it to
+// read, which runs under mu since it reads the shared value.
+func (r *templateRun) withEvent(ctx context.Context, c map[string]interface{}, read func(cue.Value) error) error {
+	template, err := LoadTrigger(ctx, r.client, r.typ)
+	if err != nil {
+		return err
+	}
+	ctx = r.scope(ctx)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b := r.built; b == nil || b.template != template || b.used >= rebuildEvery {
+		v, err := TriggerCompiler.Get().CompileStringWithOptions(ctx, template+"\nparameter: _\ncontext: _\n",
+			cuex.WithData("parameter", r.params), cuex.DisableResolveProviderFunctions{})
+		if err != nil {
+			return err
+		}
+		r.built = &builtTemplate{template: template, value: v, calls: strings.Contains(template, `"vela/`)}
+	}
+	r.built.used++
+	v := r.built.value.FillPath(cue.ParsePath("context"), c)
+	if r.built.calls {
+		if v, err = TriggerCompiler.Get().Resolve(ctx, v); err != nil {
+			return err
+		}
+	}
+	if err := v.Err(); err != nil {
+		return err
+	}
+	return read(v)
+}
+
+// scope is ctx as the template's provider calls are made in: the Application's
+// namespace and, under authentication, its user.
+func (r *templateRun) scope(ctx context.Context) context.Context {
+	ctx = cuexregistry.WithNamespace(ctx, r.namespace)
+	ctx = velaconfig.WithConsumerNamespace(ctx, r.namespace)
+	if r.user != nil {
+		ctx = velaconfig.WithConsumerUser(ctx, r.user)
+	}
+	return withActionScope(ctx, actionScope{client: r.client, namespace: r.namespace})
+}
+
 // eval runs the template with c as its context.
 func (r *templateRun) eval(ctx context.Context, c map[string]interface{}) (cue.Value, error) {
 	template, err := LoadTrigger(ctx, r.client, r.typ)
 	if err != nil {
 		return cue.Value{}, err
 	}
-	ctx = cuexregistry.WithNamespace(ctx, r.namespace)
-	ctx = velaconfig.WithConsumerNamespace(ctx, r.namespace)
-	if r.user != nil {
-		ctx = velaconfig.WithConsumerUser(ctx, r.user)
-	}
-	ctx = withActionScope(ctx, actionScope{client: r.client, namespace: r.namespace})
-	v, err := TriggerCompiler.Get().CompileStringWithOptions(ctx, template,
-		cuex.WithExtraData("parameter", r.params), cuex.WithExtraData("context", c))
+	ctx = r.scope(ctx)
+	// Declared, so both are filled into the built value rather than exported
+	// to CUE text and parsed back.
+	v, err := TriggerCompiler.Get().CompileStringWithOptions(ctx, template+"\nparameter: _\ncontext: _\n",
+		cuex.WithData("parameter", r.params), cuex.WithData("context", c))
 	if err != nil {
 		return cue.Value{}, err
 	}
@@ -331,18 +390,21 @@ func (r *templateRun) Shape(ctx context.Context, c map[string]interface{}) (engi
 		in[k] = v
 	}
 	in["appName"], in["namespace"] = r.app, r.namespace
-	v, err := r.eval(ctx, in)
+	s := engine.Shaped{Fire: true}
+	err := r.withEvent(ctx, in, func(v cue.Value) error {
+		var err error
+		if f := v.LookupPath(cue.ParsePath("fire")); f.Exists() {
+			if s.Fire, err = f.Bool(); err != nil {
+				return fmt.Errorf("fire: %w", err)
+			}
+		}
+		s.Output, err = output(v)
+		return err
+	})
 	if err != nil {
 		return engine.Shaped{}, err
 	}
-	s := engine.Shaped{Fire: true}
-	if f := v.LookupPath(cue.ParsePath("fire")); f.Exists() {
-		if s.Fire, err = f.Bool(); err != nil {
-			return engine.Shaped{}, fmt.Errorf("fire: %w", err)
-		}
-	}
-	s.Output, err = output(v)
-	return s, err
+	return s, nil
 }
 
 func output(v cue.Value) (map[string]interface{}, error) {
