@@ -105,11 +105,13 @@ type Destination struct {
 	Spec              DestinationSpec `json:"spec"`
 }
 
-// DestinationSpec is the cluster and the env, and the cluster's alias.
+// DestinationSpec is the cluster and the env, and the cluster's alias and labels.
 type DestinationSpec struct {
 	Cluster string `json:"cluster"`
 	Env     string `json:"env"`
 	Alias   string `json:"alias,omitempty"`
+	// Labels are those people gave the cluster, for choosing clusters by them.
+	Labels map[string]string `json:"labels,omitempty"`
 }
 
 // DestinationList is a list of Destinations.
@@ -191,6 +193,44 @@ type ConfigTemplateList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []ConfigTemplate `json:"items"`
+}
+
+// OperationTemplate is a template whoever asks may invoke in the namespace, named <home>.<name>, without its steps.
+type OperationTemplate struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              OperationTemplateSpec `json:"spec"`
+}
+
+// OperationTemplateSpec says what the template is for and what an Operation gives it.
+type OperationTemplateSpec struct {
+	// Home is the namespace it is in: the one asked about, or vela-system.
+	Home string `json:"home"`
+	// Name is what an Operation in the namespace calls it.
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	// Attach is the template's own spec.attach.
+	Attach *runtime.RawExtension `json:"attach,omitempty"`
+	// Impact is the highest impact among its steps: safe, disruptive or irreversible.
+	Impact     string               `json:"impact,omitempty"`
+	Parameters []OperationParameter `json:"parameters,omitempty"`
+}
+
+// OperationParameter is one of a template's parameters.
+type OperationParameter struct {
+	Name string `json:"name"`
+	// Type is CUE's name for its kind, such as string, int or struct.
+	Type        string `json:"type"`
+	Description string `json:"description,omitempty"`
+	// Required is whether an Operation without it is refused.
+	Required bool `json:"required,omitempty"`
+}
+
+// OperationTemplateList is a list of OperationTemplates.
+type OperationTemplateList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []OperationTemplate `json:"items"`
 }
 
 // Config asks the hub for a Config made from a sensitive template: it keeps the properties in a Secret and writes the
@@ -328,3 +368,9 @@ func (in *ApplicationResourceTrackerList) DeepCopyObject() runtime.Object { retu
 
 // DeepCopyObject implements runtime.Object.
 func (in *Config) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *OperationTemplate) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *OperationTemplateList) DeepCopyObject() runtime.Object { return deepCopy(in) }
