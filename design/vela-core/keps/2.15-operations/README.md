@@ -452,7 +452,9 @@ attach:
 
 It is evaluated by listing clusters and matching their labels, which works today: a `VirtualCluster` carries `Labels`, and `FindVirtualClustersByLabels` (`pkg/multicluster/virtual_cluster.go`) is the existing lookup. Nothing about it requires cluster metadata in the CUE context, which is a separate question owned by [KEP-2.20 Design 04](../2.20-module-versioning/design/04-cluster-context.md) and still open. `clusterSelector` is meaningful under `None` too, in the narrower sense of restricting which clusters the operator may pass in `spec.clusters`; see [below](#scope-none-the-unattached-case).
 
-**A cluster excluded by `clusterSelector` is refused, not skipped.** That is a deliberate difference from the [operator's own selector](#running-across-clusters), where a cluster matching `--clusters region=eu` but not running the component is skipped and reported. The operator's net was wide and being in an EU cluster without the component is not an error. `clusterSelector` is the author saying the procedure does not work there, so naming such a cluster explicitly fails at admission rather than quietly dropping it. Skip when the operator's net was wide; fail when the author's constraint was crossed. A `clusterSelector` that excludes every cluster the target is on is refused the same way, naming the selector, since there would be nothing to run.
+**A cluster excluded by `clusterSelector` is refused, not skipped.** That is a deliberate difference from the [operator's own selector](#running-across-clusters), where a cluster matching `--clusters region=eu` but not running the component is skipped and reported. The operator's net was wide and being in an EU cluster without the component is not an error. `clusterSelector` is the author saying the procedure does not work there, so naming such a cluster explicitly fails at admission rather than quietly dropping it. Skip when the operator's net was wide; fail when the author's constraint was crossed. Leaving `spec.clusters` out asserts nothing about any one cluster, so there the run takes the clusters the selector allows and the reply carries a warning naming the ones it left out. A `clusterSelector` that excludes every cluster the target is on is refused, naming the selector, since there would be nothing to run.
+
+**The hub has no labels to match.** `local` isn't a joined cluster, so a selector asking for a label never picks it, and one that only rules labels out (`region!=eu`) does.
 
 `scope` defaults to `Component`. An Application-scoped operation exists to coordinate: its workflow dispatches [child operations](#composition-and-fan-out) against the components underneath, and it is the level at which "fail this application over" is a single reviewable thing rather than a script.
 
@@ -1128,7 +1130,7 @@ This is also why the Operation controller retains `WorkloadRender` and `Componen
 
 A component dispatched to several clusters has several live instances, and they are not interchangeable. `context.output` is the target's live workload, read under `multicluster.ContextWithClusterName` (`generator.go`), so a component in three clusters has three different `context.output` values. A bucket name or endpoint read in one cluster is simply wrong in another.
 
-**So one `Operation` runs one workflow per target cluster.** Same template, same parameters, a different context each time. `spec.clusters` names them, and omitting it means every cluster the target is dispatched to. All of them run on the hub and act on their cluster through cluster-gateway, which works today without a controller on the spoke.
+**So one `Operation` runs one workflow per target cluster.** Same template, same parameters, a different context each time. `spec.clusters` names them, and omitting it means every cluster the target is dispatched to, or the hub for a template with no target. All of them run on the hub and act on their cluster through cluster-gateway, which works today without a controller on the spoke.
 
 This is a multiplicity within one operation rather than several operations, because it is one thing the operator asked for happening in several places. There is one record to watch, one thing to restart, and one place the failures are visible together. `status.workflows[]` is where they live, keyed by cluster.
 
@@ -1138,6 +1140,12 @@ status:
     - {cluster: eu-west-1,    status: succeeded}
     - {cluster: eu-central-1, status: failed, message: "AccessDenied: bucket policy"}
 ```
+
+**KubeVela writes the list in when it is left out.** The mutating webhook resolves it from what the Application has dispatched and puts the names in `spec.clusters`, so the clusters the invoker is [checked for](#may-the-invoker-act-on-the-target-there) are exactly the ones it runs in, and the record says where it ran without anybody working it out later. A component dispatched somewhere new after that is not picked up by a run already created.
+
+**A component in two namespaces of one cluster is refused**, with a message naming both. An Operation has one workflow a cluster, and choosing a namespace silently could back up the wrong database.
+
+**A cluster KubeVela can't reach holds up only itself.** Its workflow waits, says why in its `message`, and carries on when the cluster is back; the others don't wait for it.
 
 **Steps therefore run once per cluster, and template authors must expect that.** An operation that calls an external API will call it once per cluster. Usually right, since each instance genuinely needs the work done. Where it is not, the operation names a single cluster.
 
@@ -1171,8 +1179,10 @@ Which clusters an operator gets is a CLI concern rather than a template one, and
 
 | `onClusterFailure` | Behaviour |
 |---|---|
-| `continue` (default) | Run every cluster and report the failures. Right for a backup, where two of three succeeding is worth having. |
-| `failFast` | Stop dispatching on the first failure. Right where clusters are not independent and a half-applied change is worse than none. |
+| `continue` (default) | Run every cluster side by side and report the failures. Right for a backup, where two of three succeeding is worth having. |
+| `failFast` | Run one cluster at a time, in the order `spec.clusters` gives, and start no more once one fails. Right where clusters are not independent and a half-applied change is worse than none. |
+
+`failFast` goes one at a time because stopping at the first failure saves nothing when every cluster has already started. The price is a longer run. It also means a cluster KubeVela can't reach holds up those after it.
 
 `continue` is the default because it is right for the common case, a backup, and because stopping halfway is itself a decision an author should make on purpose. A template whose clusters depend on each other sets `failFast`. Isolation holds either way: a failure in one cluster does not corrupt another's record, and `restart --cluster` re-runs one without touching the others.
 
@@ -1889,11 +1899,11 @@ status:
       verify: true
       retentionDays: 30
 
-  # unsafe steps being run at this moment: see Executing the workflow
+  # unsafe steps being run at this moment, each as {cluster, step}: see Executing the workflow
   starting: []
 
   # what a person asks for, the one field of the status they may write
-  request: {action: restart, step: backup, force: true}
+  request: {action: restart, cluster: eu-central-1, step: backup, force: true}
 
   # one entry per request answered: see Attempts
   attempts: []
@@ -2064,7 +2074,11 @@ eu-central-1  Failed     backup   AccessDenied: bucket policy
 $ vela op restart s3-backup-payments-db-20260806-8f2a --cluster eu-central-1
 ```
 
-That re-runs one workflow and leaves the succeeded one alone, which is the behaviour that makes a multi-cluster operation recoverable rather than all-or-nothing. `--cluster` combines with `--step` to re-run a single step in a single cluster.
+That re-runs one workflow and leaves the succeeded one alone, which is the behaviour that makes a multi-cluster operation recoverable rather than all-or-nothing. `--cluster` combines with `--step` to re-run a single step in a single cluster. Whoever asks needs `operate` on that cluster only.
+
+**It waits until the whole run is over.** Restarting one cluster while another is still going would ask for a [new approval](#approval-before-a-risky-step) and close the gate on a step the other is in the middle of.
+
+**Restarting everything after a partial failure needs `--force`**, as it runs again what already succeeded somewhere. Naming the failed cluster needs it only for the usual reason, a step that isn't [`idempotent`](#idempotency-is-not-assumed).
 
 ## Re-execution
 
@@ -2083,6 +2097,7 @@ status:
       by: niamh@acme.example      # stamped by the webhook
       startTime: "2026-08-04T03:10:00Z"
       endTime: "2026-08-04T03:14:20Z"
+      cluster: eu-west-1          # left out for the whole run
       step: backup                # where it started from
   workflows:
     - cluster: eu-west-1
@@ -2097,7 +2112,7 @@ status:
             - {n: 2, phase: succeeded, startTime: "..."}
 ```
 
-**A person asks through one field.** `vela op restart` and the rest write `status.request`, with the action, the step and `force`. The webhook refuses one the run's state doesn't allow, or from someone who may not invoke the template (for an approval, may not `approve` it), and refuses any other write to the status that isn't KubeVela's. The controller answers the request before it runs anything, clears it, and records it in `attempts[]`. One that no longer fits by then is recorded with `refused` and the reason.
+**A person asks through one field.** `vela op restart` and the rest write `status.request`, with the action, the cluster, the step and `force`. The webhook refuses one the run's state doesn't allow, or from someone who may not invoke the template (for an approval, may not `approve` it), and refuses any other write to the status that isn't KubeVela's. The controller answers the request before it runs anything, clears it, and records it in `attempts[]`. One that no longer fits by then is recorded with `refused` and the reason.
 
 The Operation's list holds the last 50, with `droppedAttempts` counting the rest. `by` comes from the request and a client cannot set it. Progress also goes out as Kubernetes Events, and the API server's audit log stays the system of record.
 
@@ -2163,7 +2178,7 @@ Admission alone cannot enforce this. Two `Operation`s created at the same moment
 
 So there are two layers, doing different jobs:
 
-**A `Lease` is the lock.** `coordination.k8s.io/v1`, named `op-<short hash>`, the hash covering the namespace, scope, target and cluster, with those same four as labels so a person can find it. Hashing keeps long names within limits and stops two different targets ever joining up into one name. There is one lease per target per cluster, whatever the template. The controller acquires it before the first step executes, and gives it up when the operation is over or deleted.
+**A `Lease` is the lock.** `coordination.k8s.io/v1`, named `op-<short hash>`, the hash covering the namespace, scope, target and cluster, with those same four as labels so a person can find it. Hashing keeps long names within limits and stops two different targets ever joining up into one name. There is one lease per target per cluster, whatever the template. The controller acquires them all before the first step executes, in order of cluster name so two operations never each hold what the other waits for, and gives it up when the operation is over or deleted.
 
 **The lease goes by its holder, not by the clock.** It names the `Operation` that has it, and it is held for as long as that `Operation` exists and isn't over. Leader election renews a lease because nobody can see whether the holder is still alive; here anybody can read the holder. An expiry would do harm as well: after KubeVela had been down for an hour, whichever operation was looked at first would take the target from a half-done failover. Nothing blocks a target for good either, since a terminated or deleted operation lets go. A *suspended* operation keeps its target, which is correct: a week-long failover gate should block a second failover of the same Application.
 
@@ -2491,6 +2506,8 @@ rules:
 
 `None` drops the first gate rather than collapsing it: there is no target object to check the invoker against, only the template grant and, if `spec.clusters` names any, the cluster grant. Cluster scope is a different collapse, where the first and third gates ask the same question about the same object. Neither needs permission machinery beyond what Component and Application scope already require.
 
+**The hub counts as a cluster.** An operation in `local` needs `operate` on `virtualclusters/local`, so a role that names its clusters lists the hub too if its people work there. Nobody is told which clusters a target is in unless they may operate on the target.
+
 **A platform that does not want the distinction pays nothing for it.** Granting `operate` on `virtualclusters` with no `resourceNames` covers every cluster, so the check passes always and the gate costs one rule per role. The verbosity only arrives when a platform actually wants to draw the line, which is the right way round.
 
 ### Approval before a risky step
@@ -2697,6 +2714,8 @@ An operation never runs as the controller itself. Which outcome you get is a pla
 ```
 
 The platform administrator provisions that account in the namespaces operations run in and binds whatever operations legitimately need. It is a deliberate, reviewable grant, and it means the common template carries no `serviceAccountName` at all. The Helm chart creates a narrowly scoped one, so an install works before anybody has thought about it.
+
+**With `AuthenticateOperation` on, that covers the hub only.** On a member cluster the account can do nothing until roles there are bound to it, and on the hub it needs `clustergateways/proxy` for that cluster. Until then a step there fails, naming what it was refused.
 
 **What happens when it is not configured is what `AuthenticateOperation` actually decides.**
 
