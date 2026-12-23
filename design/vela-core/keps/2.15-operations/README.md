@@ -1795,9 +1795,14 @@ The same three fields cover every move:
 |---|---|
 | `object-store/v1/bucket` | `object-store/v2/bucket`: a new line of the same crate |
 | `aws-storage/v1/bucket` | `gcp-storage/v1/bucket`: another crate |
+| `aws-storage/v[1-2]/bucket` | `gcp-storage/v1/bucket`: from either of two lines |
 | `webservice` | `apps/v1/web`: a definition of no crate, into one |
 
-`migration` replaces `allowedComponentTypes`, since it names the type itself, and the two are rejected together. A type is written without a version, and stands for all of them: a new revision of the same definition is not a migration. Two templates for the same change are refused, and every parameter needs a default, since nobody is there to give it.
+**The line in `from` may be a pattern** of `*`, `?` and `[ ]`, matched as a file name is. `v[1-2]` is `v1` and `v2`, and neither `v10` nor `v1beta1`. The steps can tell which it was from `context.migration.from`. A template that writes the type out goes before one whose pattern matches it, so a line that needs a procedure of its own can have it. Two patterns with a line in common are refused at admission.
+
+Only the line may be a pattern, and only in `from`. `to` is written out, because the steps are written for what they move to. `v*` deserves care for the same reason: it also matches lines that don't exist yet, whose data nobody has seen, and for a move within one crate, newer lines than `to`. `v[1-2]` says what was tested.
+
+`migration` replaces `allowedComponentTypes`, since it names the type itself, and the two are rejected together. A type is written without a version, and stands for all of them: a new revision of the same definition is not a migration. Every parameter needs a default, since nobody is there to give it.
 
 The properties change along with the type, in the same edit. The new type's are checked as any component's are, and the steps read the new ones once `migrate-component` has run. The rest of this section says v1 and v2 for the old type and the new one, whichever crates they are from.
 
