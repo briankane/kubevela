@@ -105,6 +105,7 @@ The signed bytes are canonical JSON as the API server hands an object back (keys
 | Delete a Component to garbage-collect what it manages | Resources are collected only on a signed tombstone ([KEP-2.2](../2.2-spoke-controller/README.md#deletion)) |
 | Use dispatch to write what the requester may not on the target cluster | `spec.requester` is signed, and vela-agent applies as it |
 | Dispatch what the Application may not write (`vela-system`, a cluster-scoped kind nobody granted) | The hub runs its admission checks on every resource before it signs ([KEP-2.3](../2.3-hub-controller/README.md#dispatching-component-crs)). PostDispatch outputs rendered on the spoke are not checked until the spoke's apply policy exists |
+| Compromise cluster-gateway | On a cluster joined `--dispatch-only`: the gateway holds a credential for Components and their payloads only, cannot change what vela-agent trusts, and cannot forge a Component's status ([below](#a-compromised-cluster-gateway)). On any other cluster, not defended |
 
 **What signing does not cover.** A compromised hub or signing key. And anyone who may legitimately create Applications on the hub: they get whatever they render that the hub's admission checks admit and, with authentication on, that the target cluster lets them write, correctly signed. Spoke-side guardrails ([KEP-2.3](../2.3-hub-controller/README.md)) are what bound that. The signature proves *where* a request came from, not that it is *allowed*.
 
@@ -120,13 +121,34 @@ Each signing key has a sibling X25519 **sealing key**, derived from the signing 
 
 vela-agent seals each sensitive value to the sealing key of the key that signed the Component (`spec.signature.keyID`), as an anonymous NaCl box, and records that key ID in `status.sealedWith`. Only the hub can open it. A key is retired only once no Component carries its ID, so the hub can always open what was sealed to it.
 
-Sealing gives confidentiality, not authenticity: vela-agent has no key of its own, so the hub cannot prove which agent wrote a value, as for every other status field.
+Sealing gives confidentiality, not authenticity. On a cluster joined `--dispatch-only`, vela-agent signs the whole status with a key of its own ([below](#a-compromised-cluster-gateway)); on any other, the hub cannot prove which agent wrote a value, as for every other status field.
 
 ### Trust: the hub keeps it pushed
 
 Each vela-agent trusts a list of hub public keys (and their sealing keys), held in the Secret `vela-component-trust` in `vela-system` in its own cluster. The hub **continuously reconciles** that list onto every joined cluster: it writes the current keys, reads them back each pass, and reverts any drift, raising an event and a condition on the cluster when it finds a key it did not issue.
 
 Trust therefore rests on write access to `vela-system` in the target cluster. Anyone with that access can already change vela-agent itself, so the list is no weaker than what it protects. Under pull delivery, where the hub cannot write to the spoke, the list travels the same way Components do.
+
+### A compromised cluster-gateway
+
+Everything above holds for a compromised hub's peers, not for a compromised cluster-gateway. The trust list travels through the gateway, and the gateway's credential on each spoke is whatever the join gave it, usually admin: it can write its own key into the list, or skip Components altogether, and it proxies every status read the hub makes. Fixing one without the others buys nothing, so a cluster is hardened as a whole, by joining it with `vela cluster join --dispatch-only`. A cluster joined otherwise behaves as described above.
+
+| | What the join and vela-agent do |
+|---|---|
+| R1: trust is rooted at the join | The hub holds a **trust-root** Ed25519 key in `vela-component-trust-root` in `vela-system`, publishing its public half in a ConfigMap of the same name. The join copies that ConfigMap to the spoke over the operator's kubeconfig, never through the gateway |
+| R2: the root signs every trust list | Each list the hub pushes carries `trust.version`, `trust.root` and `trust.signature`, over the sorted keys and the version, which goes up whenever the keys change. With a root pinned, vela-agent takes signing and sealing keys only from the last list the root signed, kept in `vela-component-trust-accepted`, and refuses an unsigned list, one from another root, or one older than it holds |
+| R3: the gateway's credential is narrow | The hub holds a token for the `vela-system/vela-dispatch` ServiceAccount in place of the join kubeconfig. Its RBAC covers Components and Secrets; a ValidatingAdmissionPolicy holds it to Components outside `vela-system`, to Opaque `<name>-payload` Secrets carrying `component.oam.dev/cluster` before and after each write, and to the trust Secret. It cannot write the pinned root, the accepted list, RBAC, webhooks or vela-agent |
+| R4: status is signed | vela-agent signs each status it writes with its own Ed25519 key (`vela-agent-status-key`), over the Component's UID and the status as canonical JSON, into `status.signature`. The join records the public half on the hub's cluster Secret; the hub empties any status from that cluster that does not verify, so it reads as not yet applied, and records an `UnverifiedComponentStatus` event |
+
+Only the root signs trust lists, so a leaked signing key cannot sign itself back in; a leaked root needs the cluster joined again. The root never signs Components, so it can move offline later. RBAC cannot tell Secret types apart, which is why R3 is an admission policy: a `kubernetes.io/service-account-token` Secret the credential could create and read back would yield a token for any ServiceAccount in its namespace.
+
+What it costs: the dispatch credential serves dispatched Applications only. In-process Applications and live reads (logs, exec, raw VelaQL) need another credential, and a dispatch-only cluster's namespaces are made by its own operator. vela-agent must list `system:serviceaccount:vela-system:vela-dispatch` among its producers.
+
+Still open:
+
+- The dispatch credential can read every Secret on the spoke: the resource keeper reads before it patches, and RBAC cannot narrow a read by label.
+- The dispatch token is a long-lived ServiceAccount token, outside the rotation below.
+- Retirement reads which keys are in use (`spec.signature.keyID`, `status.sealedWith`) through the gateway without checking the status signature, so a forged answer could make the hub hold a key longer or retire it early: availability, not secrecy.
 
 ### Rotation
 
