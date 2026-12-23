@@ -225,6 +225,9 @@ func printAppStatus(_ context.Context, c client.Client, ioStreams cmdutil.IOStre
 	if ready := readyConditionText(app); ready != "" {
 		table.AddRow("  Ready:", cmdutil.SanitizeTerminalLine(ready))
 	}
+	if lost := app.Status.GetCondition("AccessWithdrawn"); lost.Status == corev1.ConditionTrue {
+		table.AddRow("  Access:", cmdutil.SanitizeTerminalLine(lost.Message))
+	}
 	cmd.Printf("%s\n\n", table.String())
 	if err := printWorkflowStatus(c, ioStreams, appName, namespace, detail); err != nil {
 		return err

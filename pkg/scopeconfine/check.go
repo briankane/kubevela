@@ -471,6 +471,13 @@ func (c *Checker) granted(ctx context.Context, owner, cluster string, gk schema.
 	return errors.New("neither its Namespace nor an access rule allows the kind")
 }
 
+// KindGranted reports whether owner's Namespace lists gk among the cluster-scoped kinds its Applications may write.
+func (c *Checker) KindGranted(ctx context.Context, owner string, gk schema.GroupKind) (bool, error) {
+	e := c.lookup(ctx, owner)
+	_, ok := e.kinds[renderscope.GroupKindKey(gk.Group, gk.Kind)]
+	return ok && e.err == nil, e.err
+}
+
 // readGrant reads the hub Namespace namespace through r and parses its grant.
 func readGrant(ctx context.Context, r client.Reader, namespace string) grantEntry {
 	if r == nil {

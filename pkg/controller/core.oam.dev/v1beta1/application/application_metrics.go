@@ -83,6 +83,7 @@ func deleteApplicationMetrics(name, namespace string) {
 	metrics.ApplicationHealthStatus.DeleteLabelValues(name, namespace)
 	metrics.ApplicationPhase.DeleteLabelValues(name, namespace)
 	metrics.WorkflowPhase.DeleteLabelValues(name, namespace)
+	metrics.ApplicationAccessWithdrawn.DeleteLabelValues(name, namespace)
 }
 
 // updateHealthMetric updates the application health status metric

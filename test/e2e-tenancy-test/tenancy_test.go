@@ -308,6 +308,24 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "aimed"}, &corev1.ConfigMap{}))).Should(BeTrue(), "the target is the spoke alone")
 	})
 
+	It("reads the Platform's source as the Platform, though the project may call nothing it calls", func() {
+		Expect(allowed(web, webNS, access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Get")).Should(BeFalse())
+		region := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "e2e-region"}, Data: map[string]string{"region": "eu"}}
+		Expect(client.IgnoreAlreadyExists(hub.Create(ctx, region))).Should(Succeed())
+		a := app(webNS, "e2e-sourced", "e2e-echo")
+		a.Annotations = map[string]string{"app.oam.dev/cel-expressions": "true"}
+		a.Spec.Sources = []v1beta1.ApplicationSource{{Name: "where", Type: "e2e-shared-region"}}
+		a.Spec.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"value":"$(source.where.region)"}`)}
+		Expect(hub.Create(ctx, a)).Should(Succeed())
+		Eventually(func(g Gomega) string {
+			cm := &corev1.ConfigMap{}
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(a), a)).Should(Succeed())
+			b, _ := json.Marshal(a.Status)
+			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "e2e-sourced"}, cm)).Should(Succeed(), string(b))
+			return cm.Data["value"]
+		}, time.Minute).Should(Equal("eu"))
+	})
+
 	It("checks a project's own step's calls as the project, and gives it the tenant and project", func() {
 		applyFile("testdata/touch.yaml")
 		touch := func(name string) *v1beta1.Application {
@@ -763,6 +781,34 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(func() bool {
 			return apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: "vela-cluster-scoped:" + webNS}, &rbacv1.ClusterRole{}))
 		}, time.Minute).Should(BeTrue())
+
+		By("an Application still using a rule withdrawn says so, until it is given back")
+		withdrawn := func() string {
+			a := &v1beta1.Application{}
+			if hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "e2e-pay-fast"}, a) != nil {
+				return ""
+			}
+			c := a.Status.GetCondition("AccessWithdrawn")
+			return string(c.Status) + " " + c.Message
+		}
+		// touch has the Application reconciled now rather than at its resync.
+		touch := func(why string) {
+			Expect(hub.Patch(ctx, app(webNS, "e2e-pay-fast", "e2e-storage"), client.RawPatch(types.MergePatchType,
+				[]byte(`{"metadata":{"annotations":{"e2e.oam.dev/touch":"`+why+`"}}}`)))).Should(Succeed())
+		}
+		touch("withdrawn")
+		Eventually(withdrawn, time.Minute).Should(Equal("True Its project may no longer use: StorageClass e2e-pay-fast on cluster local"), status("e2e-pay-fast"))
+		Expect(written(hub, "e2e-pay-fast")()).Should(Succeed(), "reported, not removed")
+		edit(tenant, key, func() { tenant.Spec.ClusterScopedRules = []string{"e2e-storage"} })
+		Eventually(func(g Gomega) string {
+			ns := &corev1.Namespace{}
+			g.Expect(hub.Get(ctx, client.ObjectKey{Name: webNS}, ns)).Should(Succeed())
+			return ns.Annotations["tenant.oam.dev/cluster-scoped-rules"]
+		}, time.Minute).Should(Equal("e2e-storage"))
+		touch("given-back")
+		Eventually(withdrawn, time.Minute).Should(HavePrefix("False"))
+		edit(tenant, key, func() { tenant.Spec.ClusterScopedRules = nil })
+
 		Expect(hub.Delete(ctx, app(webNS, "e2e-pay-fast", "e2e-storage"))).Should(Succeed())
 		Eventually(gone(hub, "e2e-pay-fast"), 2*time.Minute).Should(BeTrue(), status("e2e-pay-fast"))
 		Expect(apierrors.IsForbidden(lead.Create(ctx, rules("mine", "cluster-scoped-access", `{"rules":[]}`)))).Should(BeTrue(), "the rules are the Platform's to write")

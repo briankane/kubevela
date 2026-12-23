@@ -324,6 +324,16 @@ func (s *Store) ClusterScopedRequest(ctx context.Context, app renderscope.Namesp
 	return s.Rules(ctx).ClusterScopedRequest(s.clock(), s.describe(ctx, app), cluster, gk, name)
 }
 
+// Opens reports whether a live rule lets an Application in app write gk name on cluster: a cluster-scoped object, or
+// with a namespace, one in a namespace the Platform holds. It asks for no access, so it is not reported as a use.
+func (s *Store) Opens(ctx context.Context, app renderscope.Namespace, cluster string, gk schema.GroupKind, namespace, name string) bool {
+	app = s.describe(ctx, app)
+	if namespace == "" {
+		return s.Rules(ctx).ClusterScopedObject(s.clock(), app, cluster, gk, name) != nil
+	}
+	return s.Rules(ctx).CrossNamespace(s.clock(), renderscope.Write, app, s.describe(ctx, renderscope.Namespace{Name: namespace}), gk) != nil
+}
+
 // TenantOf is the Tenant of the project holding a hub namespace, or "" where none does.
 func (s *Store) TenantOf(ctx context.Context, namespace string) string {
 	return ownTenant(s.describe(ctx, renderscope.Namespace{Name: namespace}))

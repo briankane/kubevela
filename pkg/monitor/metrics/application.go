@@ -67,6 +67,12 @@ var (
 		Help: "workflow step phase number",
 	}, []string{"step_type", "phase"})
 
+	// ApplicationAccessWithdrawn is, for an Application using things its project may no longer, how many
+	ApplicationAccessWithdrawn = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "kubevela_application_access_withdrawn",
+		Help: "Things an Application uses that its project may no longer; no series where there are none",
+	}, []string{"app_name", "namespace"})
+
 	// ApplicationHealthStatus reports the overall health status of each application
 	ApplicationHealthStatus = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "kubevela_application_health_status",

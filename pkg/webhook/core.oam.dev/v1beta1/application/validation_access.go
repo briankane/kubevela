@@ -66,6 +66,10 @@ var definitionKinds = []struct {
 	}},
 }
 
+// kindNames are the kinds as people write them.
+var kindNames = map[v1alpha1.LocalDefinitionKind]string{"component": "component", "trait": "trait", "policy": "policy",
+	"workflowstep": "workflow step", "source": "source"}
+
 func pathsBy[L any](m map[string]L, paths func(L) []*field.Path) map[string][]*field.Path {
 	out := make(map[string][]*field.Path, len(m))
 	for k, v := range m {
@@ -152,6 +156,10 @@ func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.App
 type accessRefusal struct {
 	err *field.Error
 	typ string
+	// kind and uses are the definition as the Application names it, told or not; failed is set where nothing could
+	// be read to judge it by.
+	kind, uses string
+	failed     bool
 }
 
 // leaveUnsaid keeps, of refusals, those a project under a ceiling is told, and logs the rest.
@@ -176,10 +184,28 @@ func (h *ValidatingHandler) without(hidden map[hiddenDefinition]bool) *Validatin
 	return &c
 }
 
+// definitionsUsed is every definition type app uses, by kind, with where: named in it, set by an override or env-binding
+// policy, or brought in by the Workflow or Policy objects it refers to. What could not be read is returned apart.
+func (h *ValidatingHandler) definitionsUsed(ctx context.Context, app *v1beta1.Application) (map[reflect.Type]map[string][]*field.Path, []unreadableReference) {
+	usage, out := collectDefinitionUsage(app), map[reflect.Type]map[string][]*field.Path{}
+	for _, kind := range definitionKinds {
+		out[kind.typ] = kind.used(usage)
+	}
+	r := indirectReach(ctx, h.Client, app)
+	for _, u := range r.uses {
+		typ := reflect.TypeOf(u.newDef()).Elem()
+		out[typ][u.defType] = append(out[typ][u.defType], u.path)
+	}
+	return out, r.unreadable
+}
+
 func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership, checker access.Checker) ([]accessRefusal, map[hiddenDefinition]bool) {
 	var errs []accessRefusal
 	hidden := map[hiddenDefinition]bool{}
-	usage := collectDefinitionUsage(app)
+	uses, unreadable := h.definitionsUsed(ctx, app)
+	for _, u := range unreadable {
+		errs = append(errs, accessRefusal{err: field.InternalError(u.path, u.err), failed: true})
+	}
 	s := m.Subject()
 	authorable := map[v1alpha1.LocalDefinitionKind]bool{}
 	for _, k := range tenancy.LocalDefinitionKinds(m.Chain, m.Project) {
@@ -188,8 +214,8 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 	ctx = oamutil.SetNamespaceInCtx(ctx, app.Namespace)
 	for _, kind := range definitionKinds {
 		info := v1beta1.DefinitionTypeMap[kind.typ]
-		for _, typ := range sortedTypes(kind.used(usage)) {
-			paths := kind.used(usage)[typ]
+		for _, typ := range sortedTypes(uses[kind.typ]) {
+			paths := uses[kind.typ][typ]
 			resolution, err := appfile.ResolveType(ctx, h.Client, typ, capTypeFromDefinitionType(kind.typ))
 			if err != nil {
 				continue // the content checks report a type that does not resolve
@@ -198,7 +224,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 			home, privileged, found, err := h.definitionHome(ctx, kind.typ, app.Namespace, name)
 			if err != nil {
 				for _, p := range paths {
-					errs = append(errs, accessRefusal{err: field.InternalError(p, err)})
+					errs = append(errs, accessRefusal{err: field.InternalError(p, err), failed: true})
 				}
 				continue
 			}
@@ -209,7 +235,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 			tenant, err := access.TenantOf(ctx, h.Client, home)
 			if err != nil {
 				for _, p := range paths {
-					errs = append(errs, accessRefusal{err: field.InternalError(p, err)})
+					errs = append(errs, accessRefusal{err: field.InternalError(p, err), failed: true})
 				}
 				continue
 			}
@@ -225,7 +251,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 				msg, err := checker.Use(ctx, s, tenancy.ProjectNamespace(m.Project), "core.oam.dev", info.GVR.Resource, access.QualifiedName(home, name))
 				if err != nil {
 					for _, p := range paths {
-						errs = append(errs, accessRefusal{err: field.InternalError(p, err)})
+						errs = append(errs, accessRefusal{err: field.InternalError(p, err), failed: true})
 					}
 					continue
 				}
@@ -238,7 +264,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 			}
 			if why != "" {
 				for _, p := range paths {
-					errs = append(errs, accessRefusal{field.Forbidden(p, why), unheld})
+					errs = append(errs, accessRefusal{err: field.Forbidden(p, why), typ: unheld, kind: kindNames[kind.local], uses: typ})
 				}
 			}
 		}
