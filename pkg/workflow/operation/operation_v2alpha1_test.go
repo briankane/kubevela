@@ -649,6 +649,7 @@ func TestWhatMayBeAskedOfARun(t *testing.T) {
 		{v2alpha1.OperationRequest{Action: "terminate", Step: "a"}, nil},
 		{v2alpha1.OperationRequest{Action: "resume", Force: true}, nil},
 		{v2alpha1.OperationRequest{Action: "resume", Step: "b"}, nil},
+		{v2alpha1.OperationRequest{Action: "approve", By: "bob"}, nil},
 		{v2alpha1.OperationRequest{Action: "delete"}, nil},
 	} {
 		var allowed []v2alpha1.OperationPhase
@@ -668,7 +669,7 @@ func TestARunThatNeverStartedStartsOver(t *testing.T) {
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "early"}, Status: v2alpha1.OperationStatus{
 		Phase: v2alpha1.OperationPhaseFailed, Message: "no template", CompletionTime: &metav1.Time{Time: time.Now()}}}
 	require.NoError(t, Apply(context.Background(), cli, cli, op, &v2alpha1.OperationRequest{Action: "restart"}))
-	require.Equal(t, v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhasePending}, op.Status)
+	require.Equal(t, v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhasePending, Approval: &v2alpha1.OperationApprovalStatus{}}, op.Status)
 }
 
 func TestAskingReplacesTheWholeRequest(t *testing.T) {

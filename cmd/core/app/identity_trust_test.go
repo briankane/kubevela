@@ -130,6 +130,16 @@ var _ = Describe("Authentication needs the webhook that stamps identities", func
 		})
 	})
 
+	It("and approvals that count", func() {
+		DeferCleanup(func(account string, was int32) {
+			oamoperation.DefaultServiceAccount, oamoperation.Approvals = account, was
+		},
+			oamoperation.DefaultServiceAccount, oamoperation.Approvals)
+		oamoperation.DefaultServiceAccount, oamoperation.Approvals = "vela-operations", -1
+		Expect(checkOperations(true, false, &config.WebhookConfig{UseWebhook: true, FailurePolicy: "Fail"})).
+			To(MatchError(ContainSubstring("--operation-approvals must be >= 0")))
+	})
+
 	Describe("in the chart", func() {
 		It("refuses authentication without admission webhooks", func() {
 			err := renderChart(map[string]interface{}{

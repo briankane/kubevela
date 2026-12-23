@@ -365,6 +365,10 @@ type OperationStatus struct {
 	// +optional
 	Request *OperationRequest `json:"request,omitempty"`
 
+	// Approval is what the run waits, or waited, for somebody to approve. A restart asks for it again.
+	// +optional
+	Approval *OperationApprovalStatus `json:"approval,omitempty"`
+
 	// Attempts are what people did to the run, the latest last. Only the last 50 are kept.
 	// +optional
 	Attempts []OperationAttempt `json:"attempts,omitempty"`
@@ -375,7 +379,7 @@ type OperationStatus struct {
 }
 
 // OperationAction is something a person may do to a run.
-// +kubebuilder:validation:Enum=restart;resume;suspend;terminate
+// +kubebuilder:validation:Enum=restart;resume;suspend;terminate;approve
 type OperationAction string
 
 const (
@@ -387,6 +391,8 @@ const (
 	OperationActionSuspend OperationAction = "suspend"
 	// OperationActionTerminate ends the run as Cancelled.
 	OperationActionTerminate OperationAction = "terminate"
+	// OperationActionApprove lets a run go on past the steps it waits for approval of.
+	OperationActionApprove OperationAction = "approve"
 )
 
 // OperationRequest asks for an action on the run.
@@ -408,6 +414,39 @@ type OperationRequest struct {
 	// Time of the request, written by the webhook.
 	// +optional
 	Time *metav1.Time `json:"time,omitempty"`
+}
+
+// OperationApprovalStatus is how the approval of a run stands.
+type OperationApprovalStatus struct {
+	// WaitingFor are the steps the run waits to be let into. Empty once it is approved.
+	// +optional
+	WaitingFor []string `json:"waitingFor,omitempty"`
+
+	// Needed is how many people must approve.
+	// +optional
+	Needed int32 `json:"needed,omitempty"`
+
+	// Since is when the run began to wait.
+	// +optional
+	Since *metav1.Time `json:"since,omitempty"`
+
+	// ExpiresAt is when the run is Cancelled if it still waits.
+	// +optional
+	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
+
+	// Approvals given so far, one a person.
+	// +optional
+	Approvals []OperationApprovalGiven `json:"approvals,omitempty"`
+
+	// RestartedBy is who asked for the restart this approval is for. They may not approve it, nor may the invoker.
+	// +optional
+	RestartedBy string `json:"restartedBy,omitempty"`
+}
+
+// OperationApprovalGiven is one person's approval.
+type OperationApprovalGiven struct {
+	By   string      `json:"by"`
+	Time metav1.Time `json:"time"`
 }
 
 // OperationAttempt records one request and what came of it.
@@ -465,6 +504,11 @@ type OperationList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []Operation `json:"items"`
+}
+
+// AwaitsApproval reports whether the run is held until somebody approves it.
+func (o *Operation) AwaitsApproval() bool {
+	return !o.IsTerminal() && o.Status.Approval != nil && len(o.Status.Approval.WaitingFor) > 0
 }
 
 // IsTerminal reports whether the Operation has reached a phase from which

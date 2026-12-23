@@ -50,7 +50,7 @@ func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
 		case v2alpha1.OperationActionTerminate:
 			endAttempts(op)
 			attempt.EndTime = &now
-		case v2alpha1.OperationActionSuspend:
+		case v2alpha1.OperationActionSuspend, v2alpha1.OperationActionApprove:
 			attempt.EndTime = &now
 		case v2alpha1.OperationActionRestart:
 			endAttempts(op)

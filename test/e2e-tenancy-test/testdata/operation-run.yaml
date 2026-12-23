@@ -3,6 +3,7 @@ apiVersion: core.oam.dev/v1beta1
 kind: WorkflowStepDefinition
 metadata: {name: e2e-note, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
 spec:
+  idempotent: true
   schematic:
     cue:
       template: |
