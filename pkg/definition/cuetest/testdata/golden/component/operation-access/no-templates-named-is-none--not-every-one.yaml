@@ -1,0 +1,64 @@
+calls: {}
+output:
+  apiVersion: rbac.authorization.k8s.io/v1
+  kind: Role
+  metadata:
+    annotations: {}
+    labels:
+      app.oam.dev/appRevision: test-app-v1
+      app.oam.dev/component: payments-oncall
+      app.oam.dev/name: test-app
+      app.oam.dev/namespace: vela-system
+      app.oam.dev/resourceType: WORKLOAD
+      workload.oam.dev/type: operation-access
+    name: operations-payments-oncall
+    namespace: payments
+  rules:
+  - apiGroups:
+    - core.oam.dev
+    resources:
+    - operations
+    verbs:
+    - get
+    - list
+    - watch
+  - apiGroups:
+    - core.oam.dev
+    resources:
+    - operations/status
+    verbs:
+    - patch
+    - update
+  - apiGroups:
+    - vela.oam.dev
+    resources:
+    - operationtemplates
+    - destinations
+    verbs:
+    - get
+    - list
+outputs:
+  binding:
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      annotations: {}
+      labels:
+        app.oam.dev/appRevision: test-app-v1
+        app.oam.dev/component: payments-oncall
+        app.oam.dev/name: test-app
+        app.oam.dev/namespace: vela-system
+        app.oam.dev/resourceType: TRAIT
+        trait.oam.dev/resource: binding
+        trait.oam.dev/type: AuxiliaryWorkload
+      name: operations-payments-oncall
+      namespace: payments
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: operations-payments-oncall
+    subjects:
+    - apiGroup: rbac.authorization.k8s.io
+      kind: Group
+      name: oncall
+traits: {}
