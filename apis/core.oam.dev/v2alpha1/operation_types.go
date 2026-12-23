@@ -129,9 +129,27 @@ type OperationSpec struct {
 	// +optional
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 
+	// Migration is the change of type the Operation migrates its target Component through. Only KubeVela writes it, and
+	// the template is then one of vela-system.
+	// +optional
+	Migration *OperationMove `json:"migration,omitempty"`
+
 	// Retention is how long the finished Operation is kept.
 	// +optional
 	Retention *OperationRetention `json:"retention,omitempty"`
+}
+
+// OperationMove is a Component's change from one type to another.
+type OperationMove struct {
+	// From is the type the Component had.
+	// +kubebuilder:validation:MinLength=1
+	From string `json:"from"`
+	// To is the type it changes to.
+	// +kubebuilder:validation:MinLength=1
+	To string `json:"to"`
+	// Revision is the ApplicationRevision that had it as From.
+	// +kubebuilder:validation:MinLength=1
+	Revision string `json:"revision"`
 }
 
 // OperationPhase is the terminal/non-terminal phase of an Operation run.

@@ -842,3 +842,15 @@ func TestAChildItsParentRestartsIsNotApprovedAgain(t *testing.T) {
 	require.NoError(t, Apply(context.Background(), cli, cli, op, &v2alpha1.OperationRequest{Action: "restart", By: "ann", StepSession: "s2"}))
 	require.Equal(t, "ann", op.Status.Approval.RestartedBy)
 }
+
+func TestAMigrationThatSucceededIsNotRunAgain(t *testing.T) {
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "move"}}
+	op.Spec.Migration = &v2alpha1.OperationMove{From: "aws/v1/bucket", To: "gcp/v1/bucket", Revision: "shop-v1"}
+	force := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Force: true}
+	op.Status.Phase = v2alpha1.OperationPhaseSucceeded
+	require.ErrorContains(t, Check(op, force, nil), "has migrated the component to gcp/v1/bucket")
+	op.Status.Phase = v2alpha1.OperationPhaseFailed
+	if err := Check(op, force, nil); err != nil {
+		require.NotContains(t, err.Error(), "has migrated")
+	}
+}

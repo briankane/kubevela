@@ -183,7 +183,7 @@ func (v *Validator) templatesOf(ctx context.Context, ns string, op *v2alpha1.Ope
 		below = parent.Status.ChildTemplates
 	}
 	if taken == nil {
-		tmpl, err := oamoperation.FindTemplate(ctx, v.Client, ns, op.Spec.Template)
+		tmpl, err := oamoperation.TemplateOf(ctx, v.Client, ns, op)
 		if err != nil {
 			return nil, nil, err
 		}

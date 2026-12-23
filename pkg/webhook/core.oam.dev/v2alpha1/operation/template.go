@@ -75,6 +75,8 @@ const (
 type TemplateValidator struct {
 	Client  client.Client
 	Decider access.Decider
+	// NoRevisions is whether the hub keeps no ApplicationRevisions.
+	NoRevisions bool
 }
 
 // Handle implements admission.Handler.
@@ -121,6 +123,9 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 		}
 	}
 	errs = append(errs, oamoperation.CheckMigration(tmpl)...)
+	if tmpl.Spec.Attach.Migration != nil && v.NoRevisions {
+		errs = append(errs, field.Forbidden(spec.Child("attach", "migration"), "this hub keeps no ApplicationRevisions (--optimize-disable-application-revision), which say what type a component had"))
+	}
 	if other, err := oamoperation.MigratesAlso(ctx, v.Client, tmpl); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	} else if other != "" {

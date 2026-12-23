@@ -43,6 +43,15 @@ func FindTemplate(ctx context.Context, c client.Reader, namespace, name string) 
 	return tmpl, nil
 }
 
+// TemplateOf reads the OperationTemplate op, in namespace, runs. A migration's is vela-system's, whatever the namespace has
+// of that name.
+func TemplateOf(ctx context.Context, c client.Reader, namespace string, op *v2alpha1.Operation) (*v2alpha1.OperationTemplate, error) {
+	if op.Spec.Migration != nil {
+		namespace = oam.SystemDefinitionNamespace
+	}
+	return FindTemplate(ctx, c, namespace, op.Spec.Template)
+}
+
 // Scope is attach's scope, with the CRD's default for an object no API server has defaulted.
 func Scope(attach *v2alpha1.OperationAttach) v2alpha1.OperationAttachScope {
 	if attach.Scope == "" {

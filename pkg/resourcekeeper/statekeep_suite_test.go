@@ -171,6 +171,38 @@ var _ = Describe("Test ResourceKeeper StateKeep", func() {
 		Expect(err.Error()).Should(ContainSubstring("failed to re-apply"))
 	})
 
+	It("Test StateKeep leaves alone what it is told to", func() {
+		app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "app-except", Namespace: "default"}}
+		h := &resourceKeeper{
+			Client: testClient, owner: newAppOwner(app), applicator: apply.NewAPIApplicator(testClient), cache: newResourceCache(testClient, newAppOwner(app)),
+			_currentRT: &v1beta1.ResourceTracker{}, _rootRT: &v1beta1.ResourceTracker{},
+		}
+		for name, rt := range map[string]*v1beta1.ResourceTracker{"except-current": h._currentRT, "except-root": h._rootRT, "except-kept": h._rootRT} {
+			cm := createConfigMap(name, "value")
+			cm.SetLabels(map[string]string{oam.LabelAppName: "app-except", oam.LabelAppNamespace: "default", oam.LabelAppComponent: name})
+			raw, err := json.Marshal(cm)
+			Expect(err).Should(Succeed())
+			rt.Spec.ManagedResources = append(rt.Spec.ManagedResources, v1beta1.ManagedResource{ClusterObjectReference: createConfigMapClusterObjectReference(name),
+				OAMObjectReference: common.NewOAMObjectReferenceFromObject(cm), Data: &runtime.RawExtension{Raw: raw}})
+		}
+		there := func(name string) bool {
+			err := testClient.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: name}, &corev1.ConfigMap{})
+			Expect(client.IgnoreNotFound(err)).Should(Succeed())
+			return err == nil
+		}
+
+		Expect(h.StateKeep(context.Background(), func(mr v1beta1.ManagedResource) bool { return mr.Component != "except-kept" })).Should(Succeed())
+		Expect(there("except-kept")).Should(BeTrue())
+		Expect(there("except-current")).Should(BeFalse())
+		Expect(there("except-root")).Should(BeFalse())
+		Expect(h.StateKeep(context.Background())).Should(Succeed())
+		Expect(there("except-current")).Should(BeTrue())
+		Expect(there("except-root")).Should(BeTrue())
+		for _, name := range []string{"except-kept", "except-current", "except-root"} {
+			Expect(testClient.Delete(context.Background(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: name}})).Should(Succeed())
+		}
+	})
+
 	It("Test StateKeep apply-once does not re-create externally deleted resource and cleans up stale RT entry", func() {
 		cli := testClient
 

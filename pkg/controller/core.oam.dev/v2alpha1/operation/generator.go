@@ -142,7 +142,7 @@ func (r *Reconciler) newAppHandler(ctx context.Context, app *v1beta1.Application
 // its parent took.
 func (r *Reconciler) takeTemplates(ctx context.Context, op *v2alpha1.Operation) (*v2alpha1.OperationTemplateSnapshot, []v2alpha1.OperationTemplateSnapshot, error) {
 	if !opoperation.IsChild(op) {
-		tmpl, err := opoperation.FindTemplate(ctx, r.Client, op.Namespace, op.Spec.Template)
+		tmpl, err := opoperation.TemplateOf(ctx, r.Client, op.Namespace, op)
 		if err != nil {
 			return nil, nil, errors.Wrapf(err, "resolve operation template %q", op.Spec.Template)
 		}
