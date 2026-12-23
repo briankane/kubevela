@@ -38,7 +38,7 @@ type impersonatingRoundTripper struct {
 }
 
 // NewImpersonatingRoundTripper will add an ImpersonateUser header to a request
-// if the context has a specific user whom to act-as.
+// if the context has a specific user whom to act-as, there (WithHubStepUser).
 func NewImpersonatingRoundTripper(rt http.RoundTripper) http.RoundTripper {
 	return &impersonatingRoundTripper{
 		rt: rt,
@@ -50,7 +50,7 @@ func (rt *impersonatingRoundTripper) RoundTrip(req *http.Request) (*http.Respons
 	req = req.Clone(ctx)
 	userInfo, named := NamedUserFrom(ctx)
 	klog.V(7).Infof("impersonation request log. path: %s method: %s user info: %+v", req.URL.String(), req.Method, userInfo)
-	if named {
+	if named && !asKubeVela(ctx, req.URL.Path) {
 		req.Header.Set(transport.ImpersonateUserHeader, userInfo.GetName())
 		for _, group := range userInfo.GetGroups() {
 			req.Header.Add(transport.ImpersonateGroupHeader, group)

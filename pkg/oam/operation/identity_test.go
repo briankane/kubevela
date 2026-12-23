@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
 func TestRunsAs(t *testing.T) {
@@ -87,6 +88,45 @@ func TestRunsAs(t *testing.T) {
 			if tc.want == "ann" {
 				require.Equal(t, []string{"devs"}, got.GetGroups())
 			}
+		})
+	}
+}
+
+func TestActsAwayAs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in                       string
+		operations, apps, tenant bool
+		want                     bool
+		refused                  string
+	}{
+		"as KubeVela, as components do":               {in: "payments"},
+		"as the run, with Operations authenticated":   {in: "payments", operations: true, want: true},
+		"as the run, with Applications authenticated": {in: "payments", apps: true, want: true},
+		"as the run, in a project":                    {in: "payments", tenant: true, want: true},
+		"as KubeVela, outside every project":          {in: "team", tenant: true},
+		"as nobody, with the project unread":          {in: "unread", tenant: true, refused: ErrProjectNotRead.Error()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := auth.ProjectIdentity
+			t.Cleanup(func() { auth.ProjectIdentity = project })
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateOperation, tc.operations)
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateApplication, tc.apps)
+			auth.ProjectIdentity = nil
+			if tc.tenant {
+				auth.ProjectIdentity = func(_ context.Context, ns string) (user.Info, bool) {
+					if ns == "unread" {
+						return &user.DefaultInfo{Name: tenancy.UnreadProject}, true
+					}
+					return &user.DefaultInfo{Name: "system:serviceaccount:" + ns + ":vela-project"}, ns == "payments"
+				}
+			}
+			got, err := ActsAwayAs(context.Background(), tc.in)
+			if tc.refused != "" {
+				require.ErrorContains(t, err, tc.refused)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }

@@ -159,7 +159,8 @@ const (
 	// nothing (KEP-2.15).
 	EnableOperations featuregate.Feature = "EnableOperations"
 
-	// AuthenticateOperation allows OperationTemplates that run as their invoker (runAs.mode Invoker), and lets one that
+	// AuthenticateOperation has Operations act as the account they run as in joined clusters too, which must be granted
+	// what they need there. It also allows OperationTemplates that run as their invoker (runAs.mode Invoker), and lets one that
 	// names no account be refused at admission where no default is configured, rather than at controller start.
 	AuthenticateOperation featuregate.Feature = "AuthenticateOperation"
 
