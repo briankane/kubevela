@@ -446,7 +446,7 @@ func (w *WorkflowArgs) generateWorkflowInstance(ctx context.Context, cli client.
 		if w.App.Spec.Workflow != nil {
 			w.WorkflowInstance.Steps = w.App.Spec.Workflow.Steps
 		}
-		w.Operator = operation.NewApplicationWorkflowOperator(cli, w.Writer, w.App)
+		w.Operator = operation.NewApplicationWorkflowOperator(newRevisionReader(w.Args, cli), w.Writer, w.App)
 		w.StepOperator = operation.NewApplicationWorkflowStepOperator(cli, w.Writer, w.App)
 		w.ControllerLabels = map[string]string{"app.kubernetes.io/name": "vela-core"}
 	case instanceTypeWorkflowRun:

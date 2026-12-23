@@ -18,9 +18,15 @@ package cli
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
+	openapiv2 "github.com/google/gnostic-models/openapiv2"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -28,12 +34,16 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/rest"
 	clienttesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	oamcommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -213,4 +223,103 @@ func TestAnAuthorKeepsTheHubsOwnDefinitions(t *testing.T) {
 	require.Regexp(t, `webservice\s+ComponentDefinition\s+vela-system\s+yes`, out)
 	require.Regexp(t, `k8s-objects\s+ComponentDefinition\s+vela-system\s+no`, out)
 	require.NotRegexp(t, `jobs.batch.*(yes|no)`, out, "an Application names no workload definition, so nothing decides it")
+}
+
+// Reading a project's revisions as a member goes by the view, and what comes back is what the commands read.
+func TestAMemberReadsRevisionsWithoutTheirCode(t *testing.T) {
+	app := map[string]interface{}{"apiVersion": "core.oam.dev/v1beta1", "kind": "Application", "metadata": map[string]interface{}{"name": "shop"},
+		"spec": map[string]interface{}{"components": []interface{}{map[string]interface{}{"name": "web", "type": "webservice"}}}}
+	rev := func(name string, spec map[string]interface{}) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": viewsGroupVersion.String(), "kind": "Revision",
+			"spec": spec, "status": map[string]interface{}{"succeeded": true, "workflow": map[string]interface{}{"finished": true}}}}
+		u.SetName(name)
+		u.SetNamespace("payments-api")
+		u.SetLabels(map[string]string{"app.oam.dev/name": "shop"})
+		return u
+	}
+	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{viewsGroupVersion.WithResource("revisions"): "RevisionList"},
+		rev("shop-v1", map[string]interface{}{"application": app, "definitions": []interface{}{map[string]interface{}{"kind": "component", "name": "webservice"}}}),
+		rev("shop-v2", map[string]interface{}{"application": map[string]interface{}{"spec": map[string]interface{}{"components": []interface{}{}}}, "undecoded": "corrupt"}))
+	args := asMember(t, "payments-api")
+	openViews = func(common.Args) (dynamic.Interface, error) { return dc, nil }
+	raw, err := args.GetClient()
+	require.NoError(t, err)
+	cli := &revisionReader{Client: raw, args: args}
+	ctx := context.Background()
+
+	var one v1beta1.ApplicationRevision
+	require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: "payments-api", Name: "shop-v1"}, &one))
+	require.Equal(t, "webservice", one.Spec.Application.Spec.Components[0].Type)
+	require.True(t, one.Status.Workflow.Finished)
+	require.True(t, cli.withoutCode)
+
+	revs, err := application.GetSortedAppRevisions(ctx, cli, "shop", "payments-api")
+	require.NoError(t, err)
+	require.Len(t, revs, 2)
+	require.NoError(t, revs[0].Spec.DecodeError())
+	require.ErrorContains(t, revs[1].Spec.DecodeError(), "corrupt")
+
+	require.True(t, apierrors.IsNotFound(cli.Get(ctx, client.ObjectKey{Namespace: "payments-api", Name: "shop-v9"}, &one)))
+	require.True(t, apierrors.IsForbidden(cli.Get(ctx, client.ObjectKey{Namespace: "payments-api", Name: "x"}, &v1beta1.ComponentDefinition{})))
+
+	out := &bytes.Buffer{}
+	require.NoError(t, getRevision(ctx, args, "", out, "shop-v1", "payments-api", ""))
+	require.Contains(t, out.String(), "shop-v1")
+	require.ErrorContains(t, getRevision(ctx, args, "", out, "shop-v1", "payments-api", "webservice"), "code")
+}
+
+func TestAMembersLiveDiffComparesTheApplications(t *testing.T) {
+	app := func(image string) *v1beta1.Application {
+		return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "shop"}, Spec: v1beta1.ApplicationSpec{
+			Components: []oamcommon.ApplicationComponent{{Name: "web", Type: "webservice", Properties: &runtime.RawExtension{Raw: []byte(`{"image":"` + image + `"}`)}}}}}
+	}
+	rev := &v1beta1.ApplicationRevision{}
+	rev.Spec.Application = *app("one")
+	o := &LiveDiffCmdOptions{Context: -1}
+	out, err := o.applicationDiff(dryrun.NewLiveDiffOption(fake.NewClientBuilder().WithScheme(common.Scheme).Build(), nil, nil),
+		dryrun.LiveDiffObject{Application: app("two")}, dryrun.LiveDiffObject{ApplicationRevision: rev})
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "image: one")
+	require.Contains(t, out.String(), "image: two")
+	require.NotContains(t, out.String(), "Error")
+}
+
+// A member reads neither Namespaces nor vela-core's settings, and the hub that renders needs neither from them.
+func TestAMembersDryRunIsTheirProjects(t *testing.T) {
+	args := asMember(t, "payments-api")
+	dc := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	var renderedIn, validatedIn string
+	dc.PrependReactor("create", "renders", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		renderedIn = a.GetNamespace()
+		return true, &unstructured.Unstructured{Object: map[string]interface{}{"status": map[string]interface{}{"objects": []interface{}{
+			map[string]interface{}{"component": "web", "from": "output", "object": map[string]interface{}{"kind": "Deployment"}}}}}}, nil
+	})
+	openViews = func(common.Args) (dynamic.Interface, error) { return dc, nil }
+	raw, err := args.GetClient()
+	require.NoError(t, err)
+	args.SetClient(interceptor.NewClient(raw.(client.WithWatch), interceptor.Funcs{
+		Create: func(_ context.Context, _ client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			validatedIn = obj.GetNamespace()
+			require.Contains(t, opts, client.DryRunAll)
+			return nil
+		}}))
+	// The file is checked against the hub's schema, which anyone signed in reads.
+	doc, err := openapiv2.ParseDocument([]byte(`{"swagger":"2.0","info":{"title":"hub","version":"1"},"paths":{}}`))
+	require.NoError(t, err)
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		b, _ := proto.Marshal(doc)
+		_, _ = w.Write(b)
+	}))
+	defer hub.Close()
+	require.NoError(t, args.SetConfig(&rest.Config{Host: hub.URL}))
+	file := filepath.Join(t.TempDir(), "app.yaml")
+	require.NoError(t, os.WriteFile(file, []byte("apiVersion: core.oam.dev/v1beta1\nkind: Application\nmetadata: {name: shop}\nspec: {components: [{name: web, type: webservice}]}\n"), 0600))
+	o := &DryRunCmdOptions{ApplicationFiles: []string{file}}
+	out, err := DryRunApplication(o, args, "", "payments-api")
+	require.NoError(t, err)
+	require.Contains(t, out.String(), "kind: Deployment")
+	require.Equal(t, "payments-api", renderedIn)
+	require.Equal(t, "payments-api", validatedIn)
+	require.True(t, o.rendersOnHub(args), "so no settings are read")
 }

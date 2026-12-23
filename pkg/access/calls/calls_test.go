@@ -152,3 +152,62 @@ func TestCallsAreCheckedAsTheDefinitionsHome(t *testing.T) {
 		})
 	}
 }
+
+// An ApplicationRevision holds the code of the definitions its Application used, which a project's people may not read
+// (KEP-2.38, revisions). A step that reads one would hand it to them.
+func TestAProjectsRenderReadsNoApplicationRevision(t *testing.T) {
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	c := hub()
+	made := 0
+	fn := cuexruntime.GenericProviderFn[map[string]any, map[string]any](func(_ context.Context, p *map[string]any) (*map[string]any, error) {
+		made++
+		return p, nil
+	})
+	pkg, err := cuexruntime.NewInternalPackage("objects", `
+package objects
+
+#Get: {
+	#do:       "get"
+	#provider: "objects"
+	#effect:   "read"
+	...
+}`, map[string]cuexruntime.ProviderFn{"get": fn})
+	require.NoError(t, err)
+	compiler := cuex.NewCompilerWithInternalPackages(pkg)
+	compiler.CallCheck = (&calls.Check{Reader: c, Decider: access.Local{Reader: c}}).Call
+	in := func(ns string) context.Context {
+		return renderscope.WithDefinition(renderscope.WithAppNamespace(context.Background(), ns), renderscope.DefinitionRef{Kind: "WorkflowStepDefinition", Name: "read-object", Namespace: "vela-system"})
+	}
+	rev := `{apiVersion: "core.oam.dev/v1beta1", kind: "ApplicationRevision", metadata: name: "shop-v1"}`
+	for _, tc := range []struct {
+		name, call string
+		ns         string
+		mode       access.Mode
+		refused    bool
+	}{
+		{name: "read", call: "$params: value: " + rev, ns: "payments-api", mode: access.ModeEnforce, refused: true},
+		{name: "get", call: "$params: resource: " + rev, ns: "payments-api", mode: access.ModeEnforce, refused: true},
+		{name: "the older form", call: "value: " + rev, ns: "payments-api", mode: access.ModeEnforce, refused: true},
+		{name: "a list, by its list kind", call: `$params: resource: {apiVersion: "core.oam.dev/v1beta1", kind: "ApplicationRevisionList"}`, ns: "payments-api", mode: access.ModeEnforce, refused: true},
+		{name: "one of several", call: "$params: value: [" + rev + "]", ns: "payments-api", mode: access.ModeEnforce, refused: true},
+		{name: "another kind", call: `$params: value: {apiVersion: "core.oam.dev/v1beta1", kind: "Application"}`, ns: "payments-api", mode: access.ModeEnforce},
+		{name: "another group's", call: `$params: value: {apiVersion: "example.com/v1", kind: "ApplicationRevision"}`, ns: "payments-api", mode: access.ModeEnforce},
+		{name: "the Platform's own", call: "$params: value: " + rev, ns: "vela-system", mode: access.ModeEnforce},
+		{name: "no project's", call: "$params: value: " + rev, ns: "plain", mode: access.ModeEnforce},
+		{name: "audit runs it", call: "$params: value: " + rev, ns: "payments-api", mode: access.ModeAudit},
+		{name: "off", call: "$params: value: " + rev, ns: "payments-api", mode: access.ModeOff},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			access.AccessMode, made = tc.mode, 0
+			_, err := compiler.CompileString(in(tc.ns), "import \"vela/objects\"\nout: objects.#Get & {"+tc.call+"}\n")
+			if tc.refused {
+				require.ErrorContains(t, err, "ApplicationRevision")
+				require.Zero(t, made)
+				return
+			}
+			require.NoError(t, err)
+			require.NotZero(t, made)
+		})
+	}
+}

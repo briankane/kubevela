@@ -22,6 +22,7 @@ package calls
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"cuelang.org/go/cue"
@@ -31,6 +32,7 @@ import (
 
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -57,7 +59,7 @@ type Check struct {
 // computation, and only when the definition making it is a project's or a Tenant's: vela-system holds vela:system,
 // and a definition in a namespace that is neither keeps the hub's rules from before tenants. Under audit a refusal
 // is logged and the call runs.
-func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do string, _ cue.Value) error {
+func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do string, call cue.Value) error {
 	pkg, ok := provider.(cuexruntime.CUETemplater)
 	if !ok {
 		return nil
@@ -68,6 +70,12 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 	}
 	if access.AccessMode == access.ModeOff || fn.Effect == cuexruntime.EffectNone {
 		return nil
+	}
+	if err := c.holdsNoCode(ctx, call); err != nil {
+		if access.AccessMode != access.ModeAudit {
+			return err
+		}
+		klog.InfoS("--access-mode=enforce would refuse a call", "reason", err.Error())
 	}
 	def, ok := Home(ctx)
 	if !ok || def.Namespace == oam.SystemDefinitionNamespace {
@@ -97,6 +105,52 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 		return nil
 	}
 	return refusal
+}
+
+// calledObjects are where a call says which object it is for: kube.#Get, #List and #Patch, then #Read and #Apply, and
+// the forms before $params.
+var calledObjects = []cue.Path{cue.ParsePath("$params.resource"), cue.ParsePath("$params.value"), cue.ParsePath("resource"), cue.ParsePath("value")}
+
+// holdsNoCode refuses a call for an ApplicationRevision in a project's render, whoever wrote the definition making it.
+// The revision holds the code of every definition its Application used, which the project's people may not read, and
+// what a render reads can end up where they do.
+func (c *Check) holdsNoCode(ctx context.Context, call cue.Value) error {
+	named := false
+	for _, p := range calledObjects {
+		v := call.LookupPath(p)
+		if !v.Exists() {
+			continue
+		}
+		if items, err := v.List(); err == nil {
+			for items.Next() {
+				named = named || isApplicationRevision(items.Value())
+			}
+			continue
+		}
+		named = named || isApplicationRevision(v)
+	}
+	s, ok := renderscope.From(ctx)
+	if !named || !ok || s.AppNamespace == "" || s.AppNamespace == oam.SystemDefinitionNamespace {
+		return nil
+	}
+	hub := multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
+	m, err := tenancy.Lookup(hub, c.Reader, s.AppNamespace)
+	if err != nil {
+		return fmt.Errorf("reading the project of %s: %w", s.AppNamespace, err)
+	}
+	if !m.IsProject() {
+		return nil
+	}
+	return fmt.Errorf("an Application in %s may not read an ApplicationRevision: it holds the code of the definitions it was rendered from", s.AppNamespace)
+}
+
+func isApplicationRevision(v cue.Value) bool {
+	apiVersion, err := v.LookupPath(cue.ParsePath("apiVersion")).String()
+	if err != nil {
+		return false
+	}
+	kind, err := v.LookupPath(cue.ParsePath("kind")).String()
+	return err == nil && strings.HasPrefix(apiVersion, "core.oam.dev/") && strings.TrimSuffix(kind, "List") == v1beta1.ApplicationRevisionKind
 }
 
 // homeSubject is who a definition in ns is checked as: a Tenant's definitions as the Tenant, a project's as the

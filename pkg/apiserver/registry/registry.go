@@ -49,6 +49,10 @@ type View struct {
 	EmptyList func() runtime.Object
 	// Items gives the items for a namespace, already filtered to what its project may use.
 	Items func(ctx context.Context, ns string) ([]runtime.Object, error)
+	// Selected and One replace Items where reading every item to answer for a few costs too much. One reports a
+	// name that is not there as NotFound.
+	Selected func(ctx context.Context, ns string, sel labels.Selector) ([]runtime.Object, error)
+	One      func(ctx context.Context, ns, name string) (runtime.Object, error)
 	// Detail fills in what only a get returns, such as a definition's schema.
 	Detail  func(ctx context.Context, obj runtime.Object) runtime.Object
 	Columns []Column
@@ -96,6 +100,16 @@ func (v *View) Get(ctx context.Context, name string, _ *metav1.GetOptions) (runt
 	if err != nil {
 		return nil, err
 	}
+	if v.One != nil {
+		o, err := v.One(ctx, ns, name)
+		switch {
+		case err == nil:
+			return o, nil
+		case apierrors.IsNotFound(err):
+			return nil, apierrors.NewNotFound(schema.GroupResource{Group: views.GroupName, Resource: v.Resource}, name)
+		}
+		return nil, apierrors.NewInternalError(err)
+	}
 	items, err := v.Items(ctx, ns)
 	if err != nil {
 		return nil, apierrors.NewInternalError(err)
@@ -117,13 +131,18 @@ func (v *View) List(ctx context.Context, opts *metainternalversion.ListOptions) 
 	if err != nil {
 		return nil, err
 	}
-	items, err := v.Items(ctx, ns)
-	if err != nil {
-		return nil, apierrors.NewInternalError(err)
-	}
 	sel := labels.Everything()
 	if opts != nil && opts.LabelSelector != nil {
 		sel = opts.LabelSelector
+	}
+	var items []runtime.Object
+	if v.Selected != nil {
+		items, err = v.Selected(ctx, ns, sel)
+	} else {
+		items, err = v.Items(ctx, ns)
+	}
+	if err != nil {
+		return nil, apierrors.NewInternalError(err)
 	}
 	var kept []runtime.Object
 	for _, o := range items {

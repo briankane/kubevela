@@ -201,3 +201,25 @@ func TestEveryMemberReadsTheProjectsConfigTemplates(t *testing.T) {
 		require.False(t, allows(role, "create"), role)
 	}
 }
+
+// An ApplicationRevision holds the code of every definition its Application used.
+func TestNoProjectRoleReadsAnApplicationRevisionItself(t *testing.T) {
+	for _, cr := range ShippedRoles() {
+		// Placing resources in a project is any resource, by nature of the grant.
+		if cr.Name == RoleDeployer || cr.Name == RoleProjectUser {
+			continue
+		}
+		for _, verb := range []string{"get", "list", "watch"} {
+			for _, resource := range []string{"applicationrevisions", "definitionrevisions"} {
+				req := access.Request{Verb: verb, Group: "core.oam.dev", Resource: resource}
+				require.False(t, slices.ContainsFunc(cr.Rules, func(r rbacv1.PolicyRule) bool { return access.RuleAllows(r, req) }), "%s may %s %s", cr.Name, verb, resource)
+			}
+		}
+	}
+	viewer := access.Request{Verb: "list", Group: "vela.oam.dev", Resource: "revisions"}
+	for _, cr := range ShippedRoles() {
+		if cr.Name == ProjectRoleName(v1alpha1.ProjectRoleViewer) {
+			require.True(t, slices.ContainsFunc(cr.Rules, func(r rbacv1.PolicyRule) bool { return access.RuleAllows(r, viewer) }))
+		}
+	}
+}

@@ -119,6 +119,48 @@ type DestinationList struct {
 	Items           []Destination `json:"items"`
 }
 
+// Revision is an ApplicationRevision without the code of the definitions it was rendered from.
+type Revision struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              RevisionSpec   `json:"spec"`
+	Status            RevisionStatus `json:"status,omitempty"`
+}
+
+// RevisionSpec is what was deployed.
+type RevisionSpec struct {
+	// Application is the Application as it was.
+	Application runtime.RawExtension `json:"application"`
+	// Policies are the Policy objects it used, by name.
+	Policies map[string]runtime.RawExtension `json:"policies,omitempty"`
+	// Workflow is the Workflow object it used.
+	Workflow *runtime.RawExtension `json:"workflow,omitempty"`
+	// Undecoded is why the stored revision could not be read, when it could not: the rest of the spec is then empty.
+	Undecoded string `json:"undecoded,omitempty"`
+	// Definitions are the definitions it used.
+	Definitions []UsedDefinition `json:"definitions,omitempty"`
+}
+
+// UsedDefinition names a definition a revision was rendered from.
+type UsedDefinition struct {
+	// Kind is component, trait, policy, workflowstep or source.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// RevisionStatus is how the revision's workflow went.
+type RevisionStatus struct {
+	Succeeded bool                  `json:"succeeded"`
+	Workflow  *runtime.RawExtension `json:"workflow,omitempty"`
+}
+
+// RevisionList is a list of Revisions.
+type RevisionList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Revision `json:"items"`
+}
+
 // Render is an Application rendered as the project: what the controller would apply, nothing written. Its
 // metadata names the Application and carries its labels and annotations.
 type Render struct {
@@ -176,6 +218,12 @@ func (in *Destination) DeepCopyObject() runtime.Object { return deepCopy(in) }
 
 // DeepCopyObject implements runtime.Object.
 func (in *DestinationList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *Revision) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *RevisionList) DeepCopyObject() runtime.Object { return deepCopy(in) }
 
 // DeepCopyObject implements runtime.Object.
 func (in *Render) DeepCopyObject() runtime.Object { return deepCopy(in) }

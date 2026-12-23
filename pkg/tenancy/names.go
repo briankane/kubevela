@@ -145,7 +145,7 @@ func r(verbs []string, groups []string, resources ...string) rbacv1.PolicyRule {
 }
 
 var (
-	velaApps    = []string{"applications", "applicationrevisions", "workflows", "policies", "resourcetrackers"}
+	velaApps    = []string{"applications", "workflows", "policies", "resourcetrackers"}
 	velaConfigs = []string{"configs"}
 )
 
@@ -159,8 +159,9 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		r(read, []string{""}, "configmaps", "pods", "pods/log", "services", "events"),
 		r(read, []string{"apps"}, "deployments", "replicasets", "statefulsets", "daemonsets"),
 		r(read, []string{"core.oam.dev"}, "operations", "operationtemplates"),
-		// KEP-2.38's views: what the project may use, rather than raw reads in vela-system.
-		r([]string{"get", "list"}, []string{"vela.oam.dev"}, "definitions", "packages", "destinations"),
+		// KEP-2.38's views: what the project may use, rather than raw reads in vela-system, and its revisions without
+		// the definitions' code an ApplicationRevision holds.
+		r([]string{"get", "list"}, []string{"vela.oam.dev"}, "definitions", "packages", "destinations", "revisions"),
 	}
 	// An Operation is one invocation: started and cancelled, never edited. Admission checks what it may run.
 	invoke := r([]string{"get", "list", "watch", "create", "delete"}, []string{"core.oam.dev"}, "operations")
@@ -194,7 +195,10 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		shipped(ProjectRoleName(v1alpha1.ProjectRoleAdmin), admin...),
 		shipped(ProjectRoleName(v1alpha1.ProjectRoleAuthor), author...),
 		// The Kubernetes half of reaching another project: reading its objects, or placing resources in its namespace.
-		shipped(RoleProjectReader, r(read, []string{"", "core.oam.dev", "config.oam.dev"}, "*")),
+		shipped(RoleProjectReader, r(read, []string{"", "config.oam.dev"}, "*"),
+			// Not ApplicationRevisions or definitions, which hold code.
+			r(read, []string{"core.oam.dev"}, append([]string{"operations", "operationtemplates"}, velaApps...)...),
+			r([]string{"get", "list"}, []string{"vela.oam.dev"}, "revisions")),
 		shipped(RoleProjectUser, r(write, []string{"*"}, "*")),
 		DeployerRole(),
 		shipped(RoleTenantAdmin, r(write, []string{"core.oam.dev"}, "projects"), r(write, []string{"config.oam.dev"}, velaConfigs...),

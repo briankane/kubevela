@@ -25,8 +25,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/pflag"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	openapinamer "k8s.io/apiserver/pkg/endpoints/openapi"
 	"k8s.io/apiserver/pkg/registry/rest"
@@ -48,6 +50,7 @@ import (
 	viewspkg "github.com/oam-dev/kubevela/pkg/apiserver/views"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 
 	cuev1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
@@ -199,6 +202,24 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer) map[string]rest.Storage {
 				{Name: "Cluster", Cell: func(o runtime.Object) interface{} { return o.(*views.Destination).Spec.Cluster }},
 				{Name: "Env", Cell: func(o runtime.Object) interface{} { return o.(*views.Destination).Spec.Env }},
 				{Name: "Alias", Cell: func(o runtime.Object) interface{} { return o.(*views.Destination).Spec.Alias }},
+			}},
+		"revisions": &registry.View{Resource: "revisions", Kind: "Revision",
+			Empty: func() runtime.Object { return &views.Revision{} }, EmptyList: func() runtime.Object { return &views.RevisionList{} },
+			One: func(ctx context.Context, ns, name string) (runtime.Object, error) { return v.Revision(ctx, ns, name) },
+			Selected: func(ctx context.Context, ns string, sel labels.Selector) ([]runtime.Object, error) {
+				revs, err := v.Revisions(ctx, ns, sel)
+				out := make([]runtime.Object, 0, len(revs))
+				for i := range revs {
+					out = append(out, &revs[i])
+				}
+				return out, err
+			},
+			Columns: []registry.Column{
+				{Name: "Application", Cell: func(o runtime.Object) interface{} { return o.(*views.Revision).Labels[oam.LabelAppName] }},
+				{Name: "Succeeded", Cell: func(o runtime.Object) interface{} { return o.(*views.Revision).Status.Succeeded }},
+				{Name: "Created", Cell: func(o runtime.Object) interface{} {
+					return o.(*views.Revision).CreationTimestamp.UTC().Format(time.RFC3339)
+				}},
 			}},
 		"renders": &registry.Renders{Render: r.Render},
 	}

@@ -117,7 +117,7 @@ vela dry-run -f app.yaml -f policy.yaml -f workflow.yaml
 				}
 			}
 
-			if !o.OfflineMode {
+			if !o.OfflineMode && !o.rendersOnHub(c) {
 				// A vela-core with another system namespace keeps its definitions, and publishes its settings, there.
 				if err := syncControllerSettings(cmd.Context(), c, o.DefinitionNamespace, cmd.Flags()); err != nil {
 					o.Errorf("Warning: %v; dry-run uses its flags' defaults\n", err)
@@ -147,6 +147,20 @@ vela dry-run -f app.yaml -f policy.yaml -f workflow.yaml
 	addNamespaceAndEnvArg(cmd)
 	cmd.SetOut(ioStreams.Out)
 	return cmd
+}
+
+// mayRenderOnHub is whether the options leave the render to the hub: nothing local goes into it.
+func (o *DryRunCmdOptions) mayRenderOnHub() bool {
+	return !o.OfflineMode && !o.LocalMode && o.DefinitionFile == ""
+}
+
+// rendersOnHub is whether the hub will render: the options leave it to, and it can.
+func (o *DryRunCmdOptions) rendersOnHub(c common.Args) bool {
+	if !o.mayRenderOnHub() {
+		return false
+	}
+	_, err := openViews(c)
+	return err == nil
 }
 
 // DryRunApplication will dry-run an application and return the render result
@@ -189,6 +203,20 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 	ctx := oamutil.SetNamespaceInCtx(context.Background(), namespace)
 	ctx = oamutil.SetXDefinitionNamespaceInCtx(ctx, cmdOption.DefinitionNamespace)
 
+	onHub := cmdOption.rendersOnHub(c)
+	if onHub {
+		// The project, and not Namespaces, is what someone rendering there need be able to read.
+		in := namespace
+		if in == "" {
+			first, err := readApplicationFromFile(cmdOption.ApplicationFiles[0])
+			if err == nil && first.Namespace != "" {
+				in = first.Namespace
+			} else {
+				in = namespaceEnv
+			}
+		}
+		ctx = oamutil.SetNamespaceInCtx(ctx, in)
+	}
 	// Perform validation only if not in offline mode
 	if !cmdOption.OfflineMode {
 		for _, applicationFile := range cmdOption.ApplicationFiles {
@@ -220,8 +248,8 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 		ctx = oamutil.SetNamespaceInCtx(ctx, app.Namespace)
 	}
 
-	if !cmdOption.OfflineMode && !cmdOption.LocalMode && cmdOption.DefinitionFile == "" {
-		dc, err := viewsClient(config)
+	if cmdOption.mayRenderOnHub() {
+		dc, err := openViews(c)
 		switch {
 		case err == nil:
 			return buff, renderOnHub(ctx, dc, oamutil.GetDefinitionNamespaceWithCtx(ctx), app, &buff)

@@ -229,7 +229,7 @@ func printAppStatus(_ context.Context, c client.Client, ioStreams cmdutil.IOStre
 	if err := printWorkflowStatus(c, ioStreams, appName, namespace, detail); err != nil {
 		return err
 	}
-	if err := loopCheckStatus(c, ioStreams, appName, namespace); err != nil {
+	if err := loopCheckStatus(newRevisionReader(velaC, c), ioStreams, appName, namespace); err != nil {
 		return err
 	}
 	// After Services: a source feeds components, so it reads as context for what
