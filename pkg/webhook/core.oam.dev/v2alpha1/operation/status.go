@@ -77,13 +77,16 @@ func stampRequest(req admission.Request) admission.Response {
 		return admission.Denied(fmt.Sprintf("status.request.by: Forbidden: KubeVela writes it from the request, which is %s's; leave it out", req.UserInfo.Username))
 	}
 	stamped := map[string]interface{}{"action": string(asked.Action), "by": req.UserInfo.Username, "time": time.Now().UTC().Format(time.RFC3339)}
+	if asked.Cluster != "" {
+		stamped["cluster"] = asked.Cluster
+	}
 	if asked.Step != "" {
 		stamped["step"] = asked.Step
 	}
 	if asked.Force {
 		stamped["force"] = true
 	}
-	return patched(req, stamped, "status", "request")
+	return patched(req, edit{stamped, []string{"status", "request"}})
 }
 
 func versions(req admission.Request) (op, old *v2alpha1.Operation, err error) {
@@ -127,11 +130,16 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	check := v.refusals
+	check, asks := v.refusals, op
 	if asked.Action == v2alpha1.OperationActionApprove {
 		check = v.approverRefusals
 	}
-	refusals, err := check(ctx, req, op, tmpl)
+	if asked.Cluster != "" {
+		// Whoever may operate on one cluster may restart it alone.
+		asks = op.DeepCopy()
+		asks.Spec.Clusters = []string{asked.Cluster}
+	}
+	refusals, err := check(ctx, req, asks, tmpl)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}

@@ -27,15 +27,21 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	clusterv1 "open-cluster-management.io/api/cluster/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	velaargs "github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -62,11 +68,76 @@ func TestOperationCommandsRegisterEnvFlag(t *testing.T) {
 	}
 }
 
-func TestValidateOperationClusterFlag(t *testing.T) {
-	assert.NoError(t, validateOperationClusterFlag(""))
-	assert.NoError(t, validateOperationClusterFlag("local"))
-	err := validateOperationClusterFlag("remote")
-	assert.ErrorContains(t, err, `only supports "local" so far, got "remote"`)
+func TestWhichClustersToRunIn(t *testing.T) {
+	ctx, scheme := context.Background(), newOperationTestScheme(t)
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, clusterv1.Install(scheme))
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "myapp"}}
+	tracked := appkeeper.NewAppResourceTracker(app)
+	rt, err := tracked.NewTracker(v1beta1.ResourceTrackerTypeRoot)
+	require.NoError(t, err)
+	rt.SetLabels(tracked.TrackerLabels())
+	for _, c := range []string{"eu-west", "us-east"} {
+		mr := v1beta1.ManagedResource{OAMObjectReference: common.OAMObjectReference{Component: "db"}}
+		mr.APIVersion, mr.Kind, mr.Namespace, mr.Name, mr.Cluster = "v1", "ConfigMap", "default", "db", c
+		rt.Spec.ManagedResources = append(rt.Spec.ManagedResources, mr)
+	}
+	objs := []client.Object{app, rt}
+	for name, region := range map[string]string{"eu-west": "eu", "eu-north": "eu", "us-east": "us", "ap-south": "ap"} {
+		objs = append(objs, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name, Labels: map[string]string{
+			clustercommon.LabelKeyClusterCredentialType: "X509Certificate", "region": region}}})
+	}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+	db := &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "myapp", Name: "db"}
+	for _, tc := range []struct {
+		given             string
+		target            *v2alpha1.OperationTarget
+		clusters, skipped []string
+		err               string
+	}{
+		{given: "", target: db},
+		{given: "us-east, nowhere,us-east", target: db, clusters: []string{"us-east", "nowhere"}},
+		{given: "region=eu", target: db, clusters: []string{"eu-west"}, skipped: []string{"eu-north"}},
+		{given: "region!=eu", target: db, clusters: []string{"us-east"}, skipped: []string{"ap-south", "local"}},
+		{given: "region=eu", clusters: []string{"eu-north", "eu-west"}},
+		{given: "region=ap", target: db, err: "Component db is in none of the clusters --clusters region=ap matches (ap-south)"},
+		{given: "region=sa", target: db, err: "no cluster matches --clusters region=sa"},
+		{given: "a,,b", err: "names split by commas"},
+		{given: "=", err: "--clusters"},
+	} {
+		clusters, skipped, err := resolveOperationClusters(ctx, cli, "default", tc.given, tc.target)
+		if tc.err != "" {
+			require.ErrorContains(t, err, tc.err)
+			continue
+		}
+		require.NoError(t, err, tc.given)
+		require.Equal(t, tc.clusters, clusters, tc.given)
+		require.Equal(t, tc.skipped, skipped, tc.given)
+	}
+}
+
+func TestAnOperationsStatusIsToldByCluster(t *testing.T) {
+	step := func(name string, phase workflowv1alpha1.WorkflowStepPhase, message string) v2alpha1.OperationWorkflowStepStatus {
+		return v2alpha1.OperationWorkflowStepStatus{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{Name: name, Phase: phase, Message: message}}}
+	}
+	op := &v2alpha1.Operation{Status: v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseRunning, Workflows: []v2alpha1.OperationWorkflowStatus{
+		{Cluster: "eu-west", Phase: "succeeded", Steps: []v2alpha1.OperationWorkflowStepStatus{step("snapshot", "succeeded", "")}},
+		{Cluster: "eu-north", Phase: "failed", Steps: []v2alpha1.OperationWorkflowStepStatus{step("snapshot", "succeeded", ""), step("upload", "failed", "AccessDenied"), step("tidy", "running", "")}},
+		{Cluster: "us-east"},
+	}}}
+	shown := func() []string {
+		out, cmd := &bytes.Buffer{}, &cobra.Command{}
+		cmd.SetOut(out)
+		printOperationStatus(cmd, op)
+		var lines []string
+		for _, l := range strings.Split(out.String(), "\n") {
+			lines = append(lines, strings.Join(strings.Fields(l), " "))
+		}
+		return lines
+	}
+	require.Subset(t, shown(), []string{"CLUSTER PHASE STEP MESSAGE", "eu-west Succeeded", "eu-north Failed upload AccessDenied", "us-east Pending"})
+	op.Status.Workflows = op.Status.Workflows[1:2]
+	require.Subset(t, shown(), []string{"STEP PHASE MESSAGE", "snapshot succeeded", "upload failed AccessDenied"})
 }
 
 func TestGetOperationByName(t *testing.T) {
@@ -323,7 +394,7 @@ func TestAskOperationReportsARefusal(t *testing.T) {
 				return nil
 			}}).Build()
 		require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(op), op))
-		return askOperation(ctx, cli, op, asked.Action, "", false)
+		return askOperation(ctx, cli, op, *asked)
 	}
 	require.NoError(t, ask(v2alpha1.OperationAttempt{Action: asked.Action, By: "ann", StartTime: &at}))
 	require.ErrorContains(t, ask(v2alpha1.OperationAttempt{Action: asked.Action, By: "ann", StartTime: &at, Refused: "it is Running"}), "it is Running")
@@ -352,13 +423,14 @@ func TestAForcedRestartIsConfirmedWithKubeVelasReason(t *testing.T) {
 					require.Equal(t, []string{metav1.DryRunAll}, o.DryRun, "confirming asks for nothing")
 					raw, err := patch.Data(obj)
 					require.NoError(t, err)
+					require.Contains(t, string(raw), `"cluster":"eu-west"`)
 					if strings.Contains(string(raw), `"force":true`) {
 						return tc.forced
 					}
 					return tc.unforced
 				}}).Build()
 			out := &bytes.Buffer{}
-			sure, err := confirmForcedRestart(ctx, cli, op, "", &UserInput{Writer: out, Reader: bufio.NewReader(strings.NewReader(tc.answer))}, tc.yes)
+			sure, err := confirmForcedRestart(ctx, cli, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: "eu-west"}, &UserInput{Writer: out, Reader: bufio.NewReader(strings.NewReader(tc.answer))}, tc.yes)
 			require.Equal(t, tc.forced, err)
 			require.Equal(t, tc.sure, sure)
 			require.Equal(t, tc.asked, strings.Contains(out.String(), "promote"))

@@ -52,10 +52,12 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	"github.com/oam-dev/kubevela/references/cli"
 	"k8s.io/client-go/discovery"
 )
@@ -605,7 +607,8 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(func() bool {
 			return allowed(devs, webNS, access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-restart")
 		}, time.Minute).Should(BeTrue(), "the roles for the new template are written and bound")
-		Expect(dev.Create(ctx, operation("restart", "e2e-restart", spokeName))).Should(Succeed())
+		Expect(dev.Create(ctx, operation("restart", "e2e-restart"))).Should(Succeed())
+		Expect(dev.Create(ctx, operation("away", "e2e-restart", spokeName))).Should(MatchError(ContainSubstring("Application ctx is not in cluster " + spokeName + ", only in local")))
 
 		err := dev.Create(ctx, operation("wipe", "e2e-wipe"))
 		Expect(err).Should(HaveOccurred())
@@ -698,6 +701,74 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(said(admins), time.Minute).Should(ContainSubstring(`"phase":"Succeeded"`))
 		as, _, _ = unstructured.NestedString(admins.Object, "status", "resolved", "runAs")
 		Expect(as).Should(Equal("system:serviceaccount:vela-system:note-admin"))
+	})
+
+	It("runs an Operation in each cluster its target is in, and again in the one where it failed", func() {
+		applyFile("testdata/operation-clusters.yaml")
+		DeferCleanup(func() {
+			for _, obj := range readFile("testdata/operation-clusters.yaml") {
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+			}
+		})
+		Expect(hub.Create(ctx, app(webNS, "ledger", "e2e-db", named("environment", "default")))).Should(Succeed())
+		clusters := map[string]client.Client{"local": hub, spokeName: spoke}
+		uid := map[string]string{}
+		for name, c := range clusters {
+			cm := &corev1.ConfigMap{}
+			Eventually(func() error { return c.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "ledger"}, cm) }, 2*time.Minute).Should(Succeed(), name)
+			uid[name] = string(cm.UID)
+		}
+		Expect(uid["local"]).ShouldNot(Equal(uid[spokeName]))
+
+		dev := as("e2e-dev", "e2e-devs", "system:authenticated")
+		run := func(name, template string) *v2alpha1.Operation {
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Spec: v2alpha1.OperationSpec{Template: template,
+				Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "ledger", Name: "ledger"}}}
+			Eventually(func() error { return dev.Create(ctx, op) }, time.Minute).Should(Succeed())
+			return op
+		}
+		over := func(op *v2alpha1.Operation, phase v2alpha1.OperationPhase) {
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+				raw, _ := json.Marshal(op.Status.Workflows)
+				g.Expect(op.Status.Phase).Should(Equal(phase), "%s %s", op.Status.Message, raw)
+			}, 2*time.Minute).Should(Succeed())
+		}
+		backedUp := func(name string) map[string]string {
+			cm := &corev1.ConfigMap{}
+			if err := clusters[name].Get(ctx, client.ObjectKey{Namespace: webNS, Name: "backup-ledger"}, cm); err != nil {
+				return map[string]string{"error": string(apierrors.ReasonForError(err))}
+			}
+			return cm.Data
+		}
+
+		hold := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "hold-backup"}}
+		Expect(spoke.Create(ctx, hold)).Should(Succeed())
+		op := run("backup", "e2e-backup")
+		Expect(op.Spec.Clusters).Should(Equal([]string{"local", spokeName}), "KubeVela says where it runs")
+		over(op, v2alpha1.OperationPhaseFailed)
+		Expect(op.Status.Message).Should(Equal("failed in "+spokeName+"; succeeded in local"), func() string { raw, _ := json.Marshal(op.Status.Workflows); return string(raw) })
+		Expect(op.Status.Resolved.RunAs).Should(Equal("system:serviceaccount:" + webNS + ":vela-project"))
+		Expect(backedUp("local")).Should(Equal(map[string]string{"of": uid["local"], "cluster": "local"}))
+		Expect(backedUp(spokeName)).Should(HaveKeyWithValue("error", "NotFound"))
+
+		By("a restart of the one that failed")
+		Expect(spoke.Delete(ctx, hold)).Should(Succeed())
+		ranLocal := op.Status.Workflows[0].DeepCopy()
+		Expect(veloperation.Ask(ctx, dev, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart})).
+			Should(MatchError(ContainSubstring("it has Succeeded in local")))
+		Expect(veloperation.Ask(ctx, dev, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: spokeName})).Should(Succeed())
+		over(op, v2alpha1.OperationPhaseSucceeded)
+		Expect(backedUp(spokeName)).Should(Equal(map[string]string{"of": uid[spokeName], "cluster": spokeName}), "of the component in that cluster")
+		Expect(op.Status.Workflows[0]).Should(Equal(*ranLocal))
+
+		By("a template that runs in some clusters only")
+		eu := run("backup-eu", "e2e-backup-eu")
+		Expect(eu.Spec.Clusters).Should(Equal([]string{spokeName}))
+		over(eu, v2alpha1.OperationPhaseSucceeded)
+		eu = &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "backup-hub"}, Spec: *eu.Spec.DeepCopy()}
+		eu.Spec.Invoker, eu.Spec.Clusters = nil, []string{"local"}
+		Expect(dev.Create(ctx, eu)).Should(MatchError(ContainSubstring("does not run in cluster local: its clusterSelector is region=eu")))
 	})
 
 	It("sets up the Tenant's blueprint with no Application, and guards what it made", func() {

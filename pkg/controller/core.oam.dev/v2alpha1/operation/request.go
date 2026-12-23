@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -38,6 +37,7 @@ import (
 	"github.com/kubevela/workflow/pkg/executor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
 
@@ -48,7 +48,7 @@ const maxAttempts = 50
 // a conflict with a newer request costs only another look.
 func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
 	request, asked, wasOver := op.Status.Request, op.DeepCopy(), op.IsTerminal()
-	attempt := v2alpha1.OperationAttempt{Action: request.Action, By: request.By, Step: request.Step, StartTime: request.Time}
+	attempt := v2alpha1.OperationAttempt{Action: request.Action, By: request.By, Cluster: request.Cluster, Step: request.Step, StartTime: request.Time}
 	now := metav1.Now()
 	if err := workflowoperation.Apply(ctx, r.APIReader, r.Client, op, request); err != nil {
 		if passing(err) || kerrors.ReasonForError(err) != metav1.StatusReasonUnknown {
@@ -67,7 +67,7 @@ func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
 			// Over when the run is.
 		case v2alpha1.OperationActionRestart:
 			endAttempts(op)
-			forgetRun(op)
+			forgetRun(op, request.Cluster)
 			if wasOver && meta.FindStatusCondition(op.Status.Conditions, v2alpha1.OperationConditionLeaseHeld) != nil {
 				// Another Operation may have the target since.
 				setCondition(op, v2alpha1.OperationConditionLeaseHeld, false, "Restarted", "")
@@ -98,12 +98,17 @@ func endAttempts(op *v2alpha1.Operation) {
 	}
 }
 
-// forgetRun drops what the engine holds in memory of the run op restarts. It takes fewer steps than it last counted as a
-// stale read, and runs nothing until that count expires.
-func forgetRun(op *v2alpha1.Operation) {
+// forgetRun drops what the engine holds in memory of the run op restarts in cluster, or in all of them when it is "". It
+// takes fewer steps than it last counted as a stale read, and runs nothing until that count expires.
+func forgetRun(op *v2alpha1.Operation, cluster string) {
 	executor.InitStepStatusCache(context.Background())
-	executor.StepStatusCache.Delete(executor.StepStatusCacheKey(op.Name, op.Namespace))
-	wfContext.CleanupMemoryStore(op.Name, op.Namespace)
+	for _, c := range op.Spec.Clusters {
+		if cluster == "" || c == cluster {
+			name := instanceName(op, c)
+			executor.StepStatusCache.Delete(executor.StepStatusCacheKey(name, op.Namespace))
+			wfContext.CleanupMemoryStore(name, op.Namespace)
+		}
+	}
 }
 
 // record writes how op's status differs from read, whatever else was written since: a request made while the steps ran
@@ -124,11 +129,11 @@ const recordTimeout = 20 * time.Second
 
 var recordBackoff = wait.Backoff{Duration: 200 * time.Millisecond, Factor: 2, Steps: 6}
 
-// starting writes that step is about to run, beside any others of this reconcile, and into read, so that the record of
+// starting writes that step is about to run in cluster, beside any others of this reconcile, and into read, so that the record of
 // what they did clears it.
-func (r *Reconciler) starting(ctx context.Context, read *v2alpha1.Operation, step string) error {
-	if !slices.Contains(read.Status.Starting, step) {
-		read.Status.Starting = append(read.Status.Starting, step)
+func (r *Reconciler) starting(ctx context.Context, read *v2alpha1.Operation, cluster, step string) error {
+	if ref := (v2alpha1.OperationStepRef{Cluster: cluster, Step: step}); !slices.Contains(read.Status.Starting, ref) {
+		read.Status.Starting = append(read.Status.Starting, ref)
 	}
 	raw, err := json.Marshal(map[string]interface{}{"status": map[string]interface{}{"starting": read.Status.Starting}})
 	if err != nil {
@@ -141,7 +146,7 @@ func (r *Reconciler) starting(ctx context.Context, read *v2alpha1.Operation, ste
 func (r *Reconciler) cutShort(ctx context.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
 	op.Status.Phase = v2alpha1.OperationPhaseSuspended
 	op.Status.Message = fmt.Sprintf("KubeVela stopped while %s ran, and cannot tell whether it finished: look, then resume to run it again, or terminate",
-		strings.Join(op.Status.Starting, ", "))
+		opoperation.StepNames(op, op.Status.Starting))
 	if equality.Semantic.DeepEqual(read, op) {
 		return ctrl.Result{}, nil
 	}

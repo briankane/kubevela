@@ -66,10 +66,26 @@ type OperationAttach struct {
 	// +optional
 	Annotations map[string]string `json:"annotations,omitempty"`
 
+	// ClusterSelector is matched against the labels of the clusters an Operation runs in. One it names that does not match
+	// is refused. The hub, "local", has no labels.
+	// +optional
+	ClusterSelector *metav1.LabelSelector `json:"clusterSelector,omitempty"`
+
 	// RequiredComponentTypes must each be among the target Application's components. Application scope only.
 	// +optional
 	RequiredComponentTypes []string `json:"requiredComponentTypes,omitempty"`
 }
+
+// OperationClusterFailure is what a failure in one cluster does to the others.
+// +kubebuilder:validation:Enum=continue;failFast
+type OperationClusterFailure string
+
+const (
+	// OperationClusterFailureContinue runs in every cluster, and reports those that failed.
+	OperationClusterFailureContinue OperationClusterFailure = "continue"
+	// OperationClusterFailureFailFast runs in one cluster at a time, and in no more once one fails.
+	OperationClusterFailureFailFast OperationClusterFailure = "failFast"
+)
 
 // OperationWorkflow is the workflow a template runs: a workflow's steps, and how they execute.
 type OperationWorkflow struct {
@@ -197,6 +213,12 @@ type OperationTemplateSpec struct {
 	// +optional
 	// +kubebuilder:default=Wait
 	Concurrency OperationConcurrency `json:"concurrency,omitempty"`
+
+	// OnClusterFailure is what a failure in one cluster does to the others: continue runs in every cluster whatever
+	// happens in the rest; failFast runs in one at a time, and in no more once one fails.
+	// +optional
+	// +kubebuilder:default=continue
+	OnClusterFailure OperationClusterFailure `json:"onClusterFailure,omitempty"`
 
 	// Workflow is the set of steps run when this template is invoked.
 	Workflow OperationWorkflow `json:"workflow"`

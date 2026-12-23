@@ -18,6 +18,7 @@ package operation
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
@@ -36,13 +37,32 @@ func holder(op *v2alpha1.Operation) string {
 	return op.Name + "_" + string(op.UID)
 }
 
-// acquire takes the Lease on op's target, or names the Operation that has it. The Lease is held for as long as its holder
-// is there and not over, and never by the clock: after KubeVela was down, a run cut short still has its target.
-func (r *Reconciler) acquire(ctx context.Context, op *v2alpha1.Operation) (heldBy string, err error) {
+// acquire takes the Lease on op's target in each cluster op has yet to finish in, or names the Operation that has one of
+// them, and where. They are taken by the cluster's name, so that no two Operations hold what the other waits for.
+func (r *Reconciler) acquire(ctx context.Context, op *v2alpha1.Operation) (heldBy, cluster string, err error) {
 	if !opoperation.Exclusive(op, &op.Status.Template.Spec) {
-		return "", nil
+		return "", "", nil
 	}
-	key := client.ObjectKey{Namespace: op.Namespace, Name: opoperation.LeaseName(op, localCluster)}
+	clusters := slices.Clone(op.Spec.Clusters)
+	for i := range op.Status.Workflows {
+		if ws := &op.Status.Workflows[i]; opoperation.WorkflowOver(ws) {
+			clusters = slices.DeleteFunc(clusters, func(c string) bool { return c == ws.Cluster })
+		}
+	}
+	slices.Sort(clusters)
+	for _, c := range clusters {
+		if heldBy, err := r.acquireIn(ctx, op, c); err != nil || heldBy != "" {
+			return heldBy, c, err
+		}
+	}
+	return "", "", nil
+}
+
+// acquireIn takes the Lease on op's target in cluster, or names the Operation that has it. The Lease is held for as long
+// as its holder is there and not over, and never by the clock: after KubeVela was down, a run cut short still has its
+// target.
+func (r *Reconciler) acquireIn(ctx context.Context, op *v2alpha1.Operation, cluster string) (heldBy string, err error) {
+	key := client.ObjectKey{Namespace: op.Namespace, Name: opoperation.LeaseName(op, cluster)}
 	now := metav1.NowMicro()
 	lease := &coordinationv1.Lease{}
 	err = r.APIReader.Get(ctx, key, lease)
@@ -62,7 +82,7 @@ func (r *Reconciler) acquire(ctx context.Context, op *v2alpha1.Operation) (heldB
 			}
 		}
 	}
-	lease.Namespace, lease.Name, lease.Labels = key.Namespace, key.Name, opoperation.LeaseLabels(op, localCluster)
+	lease.Namespace, lease.Name, lease.Labels = key.Namespace, key.Name, opoperation.LeaseLabels(op, cluster)
 	lease.OwnerReferences = []metav1.OwnerReference{{APIVersion: v2alpha1.SchemeGroupVersion.String(), Kind: v2alpha1.OperationKind, Name: op.Name, UID: op.UID}}
 	lease.Spec = coordinationv1.LeaseSpec{HolderIdentity: ptr.To(holder(op)), AcquireTime: &now, RenewTime: &now}
 	// Either write fails if another Operation got there first, and the next look finds out which.
@@ -87,13 +107,22 @@ func (r *Reconciler) holds(ctx context.Context, namespace, who string) (string, 
 	return name, string(other.UID) == uid && !other.IsTerminal(), nil
 }
 
-// release gives up the Lease op holds, if it does.
+// release gives up the Leases op holds, if it does.
 func (r *Reconciler) release(ctx context.Context, op *v2alpha1.Operation) error {
 	if op.Spec.Target == nil {
 		return nil
 	}
+	for _, cluster := range op.Spec.Clusters {
+		if err := r.releaseIn(ctx, op, cluster); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Reconciler) releaseIn(ctx context.Context, op *v2alpha1.Operation, cluster string) error {
 	lease := &coordinationv1.Lease{}
-	key := client.ObjectKey{Namespace: op.Namespace, Name: opoperation.LeaseName(op, localCluster)}
+	key := client.ObjectKey{Namespace: op.Namespace, Name: opoperation.LeaseName(op, cluster)}
 	if err := r.APIReader.Get(ctx, key, lease); err != nil {
 		return client.IgnoreNotFound(err)
 	}
@@ -109,16 +138,21 @@ func (r *Reconciler) release(ctx context.Context, op *v2alpha1.Operation) error 
 
 // letGo releases the target of op, which is over, and says so.
 func (r *Reconciler) letGo(ctx context.Context, op *v2alpha1.Operation) error {
-	if !meta.IsStatusConditionTrue(op.Status.Conditions, v2alpha1.OperationConditionLeaseHeld) {
+	held := meta.FindStatusCondition(op.Status.Conditions, v2alpha1.OperationConditionLeaseHeld)
+	if held == nil || (held.Status == metav1.ConditionFalse && held.Reason == leaseReleased) {
 		return nil
 	}
 	if err := r.release(ctx, op); err != nil {
 		return fmt.Errorf("release the target: %w", err)
 	}
 	read := op.DeepCopy()
-	setCondition(op, v2alpha1.OperationConditionLeaseHeld, false, "Released", "")
+	setCondition(op, v2alpha1.OperationConditionLeaseHeld, false, leaseReleased, "")
 	return r.record(ctx, read, op)
 }
+
+// leaseReleased is the reason of a LeaseHeld condition whose Leases are all given up. False for any other reason, some may
+// still be held: an Operation waiting for one has those before it.
+const leaseReleased = "Released"
 
 func setCondition(op *v2alpha1.Operation, kind string, is bool, reason, message string) {
 	status := metav1.ConditionFalse
