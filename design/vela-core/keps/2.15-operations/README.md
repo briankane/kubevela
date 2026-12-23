@@ -842,7 +842,7 @@ Sources behave as [KEP-2.16](../2.16-source-definition/README.md) specifies. A s
 
 Laziness is not incidental and should not be optimised away. A step guarded by `if: false` never renders, so its sources are never resolved and their `template:` blocks, which perform real I/O, never run. An operation-controller that eagerly resolved every declared binding at creation would execute network calls for sources no executed step ever reads, and could fail an operation on a source irrelevant to the path it actually took.
 
-**Once read, a source stays as it was read for the rest of the run**, in that cluster. Two steps of one failover must not be given two answers, and an Application's workflow already works this way. What KEP-2.16 pins until the Application's next revision, an Operation pins until it is over: its target may well be updated half way through, and that must not change what the run sees. Restarting the whole workflow reads its sources anew; restarting from one step keeps what was read.
+**Once read, a source stays as it was read for the rest of the run**, in that cluster. Two steps of one failover must not be given two answers, and an Application's workflow already works this way. What KEP-2.16 pins until the Application's next revision, an Operation pins until it is over: its target may well be updated half way through, and that must not change what the run sees. Restarting the whole workflow reads its sources anew; restarting from one step keeps what was read, unless it is asked to [refresh them](#parameters-are-reused-not-re-resolved).
 
 **KubeVela reads a source with its own access, confined to the Operation's namespace**, as it does for an Application, and never as the account the steps run as. What a source reads goes to a cache that every Application shares, so a read made with a privileged account would leak through it. The template's author must be allowed to use each `SourceDefinition` it names. With the access model on, a definition calls packages with the grants of the namespace it is installed in, not those of the project the Operation runs in (KEP-2.37), so a source from `vela-system` works in every project that may use it.
 
@@ -2124,7 +2124,8 @@ vela op suspend <name>
 vela op resume  <name> [--step <step>]
 vela op restart <name> [--cluster <c>] [--step <step>] [--only] [--failed-only] [--refresh-inputs]
 vela op terminate <name>
-vela op render  <template> [-a|--app <app> [-C|--component <comp>]]   # dry run
+vela op approve <name>
+vela op render  <template> [the flags of run]                          # dry run
 ```
 
 The target is named by flags, `-a|--app` and `-C|--component`, with the component's name alone, since `--app` already says which Application it belongs to. `--app` takes `-a` rather than `-A`, because `-A` means `--all-namespaces` across the vela CLI, as it does in kubectl.
@@ -2135,15 +2136,19 @@ The target is named by flags, `-a|--app` and `-C|--component`, with the componen
 
 **Step scoping is a flag, not a sub-noun.** `vela operation status --step backup` rather than `vela operation step status`. This is not a preference: operators already know the `vela workflow --step` form, and a second convention for the same concept in an adjacent command is a papercut that never gets fixed.
 
-`vela operation list` is [requirement 2](#what-this-requires) made concrete: it filters by what `attach` admits, so it answers *what can I do to this component* for someone who does not already know the answer. It is the command a consumer runs first, and the one VelaUX renders as a list of offered actions. Its output should therefore carry each template's description and the parameters it needs, enough to choose between operations without opening any of them:
+`vela operation list` is [requirement 2](#what-this-requires) made concrete: it filters by what `attach` admits, so it answers *what can I do to this component* for someone who does not already know the answer. It is the command a consumer runs first, and the one VelaUX renders as a list of offered actions. Its output carries each template's description and its parameters, marking those that must be given, enough to choose between operations without opening any of them:
 
 ```
 $ vela op list -a payments -C payments-db
 NAME              DESCRIPTION                                  PARAMETERS
-s3-backup         Back up bucket contents to the archive         verify, retentionDays
+s3-backup         Back up bucket contents to the archive         bucket (required), retentionDays
 promote-replica   Promote a read replica to primary            (none)
 rotate-creds      Rotate the instance's generated credentials  notifyChannel
 ```
+
+**It lists what the person asking may invoke**, not what their project may. The answer comes from `operationtemplates.vela.oam.dev`, a view beside those of KEP-2.38, which gives each template's name, home, description, `attach`, impact and parameters. A plain access review can't give it, as it misses what the hub grants everybody by default. The view answers under every access mode, as admission does. A template of the namespace hides the one of the same name in `vela-system`, and migration templates are left out, since only KubeVela runs those. Where the view isn't served, the CLI reads the templates and asks the API server about each one.
+
+**`run` waits until the run is over, or until it needs somebody.** It exits zero only when the run Succeeded. At an approval, or a suspension with no end of its own, it stops, says which command goes on with it, and exits non-zero, so a pipeline never takes a run that is waiting for one that is done. A `startDelay`, or a suspend step with a duration, is waited out.
 
 ### Supplying parameters
 
@@ -2161,7 +2166,7 @@ vela op run s3-backup -a payments -C payments-db -f dr-params.yaml
 
 Values are checked against the template's schema at admission, not in the CLI. A wrong type or a missing required parameter is refused by the same check whether the `Operation` came from `vela op run`, `kubectl apply`, a CronJob or VelaUX, so there is one answer rather than one per entry point. The CLI's job is to render that error legibly and to have said what was needed beforehand, which is what the `PARAMETERS` column of `vela op list` is for.
 
-`vela op render` accepts parameters identically and produces the `Operation` without creating it, which is the dry run for "what would this actually do".
+`vela op render` takes the flags of `run` and prints the `Operation` as the API server would have stored it, without creating it. It goes through admission, so it is refused for whatever `run` would be.
 
 ### Generated names
 
@@ -2178,6 +2183,8 @@ An `Operation` runs [one workflow per target cluster](#cluster-targeting), so op
 | *(omitted)* | every cluster the target is dispatched to |
 
 The two are told apart by the `=`, which a cluster name cannot contain. Parameters always sit behind `--param`, so a selector is never mistaken for one.
+
+Someone who may not list the hub's clusters has the selector matched against those their project deploys to, whose labels the `destinations` view carries.
 
 Resolving a selector client-side is deliberate: the `Operation` always records the concrete list it targeted. Reading the record in six months tells you which clusters were operated on, rather than a selector that would resolve differently now.
 
@@ -2271,7 +2278,7 @@ status:
             - {n: 2, phase: succeeded, startTime: "..."}
 ```
 
-**A person asks through one field.** `vela op restart` and the rest write `status.request`, with the action, the cluster, the step and `force`. The webhook refuses one the run's state doesn't allow, or from someone who may not invoke the template (for an approval, may not `approve` it), and refuses any other write to the status that isn't KubeVela's. The controller answers the request before it runs anything, clears it, and records it in `attempts[]`. One that no longer fits by then is recorded with `refused` and the reason.
+**A person asks through one field.** `vela op restart` and the rest write `status.request`, with the action, the cluster, the step, `force`, `failedOnly`, `only` and `refreshInputs`. The webhook refuses one the run's state doesn't allow, or from someone who may not invoke the template (for an approval, may not `approve` it), and refuses any other write to the status that isn't KubeVela's. The controller answers the request before it runs anything, clears it, and records it in `attempts[]`. One that no longer fits by then is recorded with `refused` and the reason.
 
 The Operation's list holds the last 50, with `droppedAttempts` counting the rest. `by` comes from the request and a client cannot set it. Progress also goes out as Kubernetes Events, and the API server's audit log stays the system of record.
 
@@ -2281,9 +2288,17 @@ Retaining failed attempts is the point. An operation that succeeded on the third
 
 Because parameters are evaluated once at creation, a re-run uses the values already recorded in `status.resolved` by default. A step re-executed an hour later writes to the same bucket, with the same prefix, as the step it replaces, which is the entire reason for fixing them.
 
-This applies to `parameter` values and to the template snapshot, and to nothing else. It does **not** apply to `context` or `source`: both resolve when the step executes ([Resolution timing](#resolution-timing-by-root)), so a re-run necessarily observes the world as it is now. That is the point, the reason to re-run a step is usually that something about the world was fixed.
+This applies to `parameter` values and to the template snapshot. `context` resolves when the step runs ([Resolution timing](#resolution-timing-by-root)), so a re-run sees the world as it is now. That is usually why it is run again: something about the world was fixed.
 
-`--refresh-inputs` therefore does not un-freeze anything; it invalidates the cached `Config` entries backing this operation's sources, so the next step to read one re-executes its `SourceDefinition` rather than serving a value still inside its TTL. It is the CLI form of KEP-2.16's documented refresh, delete the cache entry and let the controller re-execute, scoped to one operation.
+A `source` sits between the two. The run [keeps what it read](#resolution-timing-by-root), so by default a restart from a step hands that step the same values as before.
+
+| Restart | What its steps read from a source |
+|---|---|
+| from a step | What the run read before |
+| of the whole workflow | Whatever KubeVela's shared cache holds, or the source itself once that has expired |
+| either, with `--refresh-inputs` | The source itself |
+
+**`--refresh-inputs` drops what the run kept, and does not believe the shared cache about anything it read before the request.** The next step to read a source runs its `SourceDefinition`, the run keeps the new value, and so does the cache, for everybody. No cache entry is deleted: `status.workflows[].sourcesRefreshedAt` holds the time, and an older entry counts as not there. So an old value never stands in when the source fails, whatever its `onStaleFailure` says.
 
 ### Idempotency is not assumed
 
@@ -2305,13 +2320,21 @@ Re-running any other step requires `--force` and an interactive confirmation nam
 |---|---|
 | `restart <name>` | Re-runs the whole workflow from the first step. |
 | `restart <name> --step <s>` | Re-runs from `<s>` onward. Downstream steps re-execute. |
-| `restart <name> --step <s> --only` | Re-runs `<s>` alone; downstream steps keep their prior results. |
+| `restart <name> --step <s> --only` | Re-runs `<s>` alone; every other step keeps its result. |
 | `restart <name> --cluster <c>` | Re-runs one cluster's workflow, leaving the others as they are. |
 | `restart <name> --failed-only` | Goes back to the first `dispatch-operations` step with a child that did not succeed, and restarts only those children, each in place with a new attempt. |
 
 Any other restart of a `dispatch-operations` step restarts all its children in place. A child that would now be given other parameters is replaced, since a spec is immutable. `--force` is needed when a child would run something unsafe again, as if the parent ran it itself.
 
-`--only` exists for the case where a step failed on something external and downstream steps already succeeded against a partial result, but it can leave the record internally inconsistent, so it is not the default.
+**`--only` is for a step that failed on something external while the steps after it went ahead**, or one whose effect was lost since. The rest of the record then describes a run that differs from what happened, so it is never the default. It is refused, with or without `--force`, where running one step would not be the whole story:
+
+| Another step | Why not |
+|---|---|
+| has not finished | The workflow would go on into it |
+| comes after it and failed | It would stay failed. Restart from the step instead |
+| comes after it and was skipped because it failed | The run would be called Succeeded without it |
+
+One skipped by its own `if`, or a failure before the step, is no obstacle. `--only` takes a step, and does not combine with `--failed-only`. A step that isn't idempotent still needs `--force`.
 
 ### Permitted states
 
