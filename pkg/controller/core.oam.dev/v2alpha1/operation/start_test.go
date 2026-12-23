@@ -44,6 +44,7 @@ import (
 	wfContext "github.com/kubevela/workflow/pkg/context"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -97,6 +98,7 @@ func newHub(t *testing.T, objs ...client.Object) *hub {
 	require.NoError(t, corev1.AddToScheme(s))
 	require.NoError(t, v1beta1.AddToScheme(s))
 	require.NoError(t, coordinationv1.AddToScheme(s))
+	require.NoError(t, configv1alpha1.AddToScheme(s))
 	h := &hub{}
 	note := func(ctx context.Context, obj client.Object) {
 		who := "KubeVela"

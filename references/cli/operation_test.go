@@ -134,18 +134,11 @@ func TestPollOperationUntilSuspendedAlreadyDone(t *testing.T) {
 	})
 }
 
-func TestValidateOperationRestartOnlyFlag(t *testing.T) {
-	assert.NoError(t, validateOperationRestartOnlyFlag("", false), "no flags at all: fine")
-	assert.NoError(t, validateOperationRestartOnlyFlag("step1", false), "--step without --only: fine")
-
-	err := validateOperationRestartOnlyFlag("", true)
-	assert.ErrorContains(t, err, "--only requires --step")
-
-	// --only is rejected outright, not silently downgraded to a full
-	// cascading restart -- see validateOperationRestartOnlyFlag's own doc.
-	err = validateOperationRestartOnlyFlag("step1", true)
-	assert.ErrorContains(t, err, "not implemented")
-	assert.ErrorContains(t, err, "step1")
+func TestRestartingOnlyTakesAStep(t *testing.T) {
+	cmd := NewOperationRestartCommand(velaargs.Args{}, util.IOStreams{})
+	cmd.SetArgs([]string{"run", "--only", "-n", "team"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	require.EqualError(t, cmd.Execute(), "--only needs --step, the one step to run again")
 }
 
 func newOperationTestScheme(t *testing.T) *runtime.Scheme {

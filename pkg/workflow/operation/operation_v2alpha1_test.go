@@ -55,7 +55,7 @@ func engineShape(ws v2alpha1.OperationWorkflowStatus) workflowv1alpha1.WorkflowR
 	return workflowv1alpha1.WorkflowRunStatus{Suspend: ws.Suspend, Steps: unwrapSteps(ws.Steps)}
 }
 
-func operationTestClient(t *testing.T) client.Client {
+func operationTestClient(t *testing.T, objects ...client.Object) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, v2alpha1.AddToScheme(scheme))
@@ -63,6 +63,7 @@ func operationTestClient(t *testing.T) client.Client {
 	return fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithStatusSubresource(&v2alpha1.Operation{}).
+		WithObjects(objects...).
 		Build()
 }
 

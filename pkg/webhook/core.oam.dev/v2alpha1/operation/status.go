@@ -90,6 +90,12 @@ func stampRequest(req admission.Request) admission.Response {
 	if asked.FailedOnly {
 		stamped["failedOnly"] = true
 	}
+	if asked.Only {
+		stamped["only"] = true
+	}
+	if asked.RefreshInputs {
+		stamped["refreshInputs"] = true
+	}
 	return patched(req, edit{stamped, []string{"status", "request"}})
 }
 
