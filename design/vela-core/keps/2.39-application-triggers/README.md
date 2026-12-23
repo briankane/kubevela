@@ -19,10 +19,10 @@ kube-trigger `feat/engine`, both on the fork):
 | | First draft | Now |
 |---|---|---|
 | Action | an Operation only | an `ActionDefinition`, run as the Application's identity in its namespace; KubeVela installs nine that act on the Application through `vela/application`; `operation` added once the Operation API (#7610) merges |
-| Sources | `cron`, `resource-watcher`, `application`, `source-changed` | `cronjob`, `resource-watcher`, `application`, plus any `TriggerDefinition`, a CUE template that declares a watch, poll or schedule and decides each event; KubeVela installs `helm-repository`, `oci`, `git`, `http` and `config` |
+| Sources | `cron`, `resource-watcher`, `application`, `source-changed` | `cronjob`, `resource-watcher`, `application`, plus any `TriggerDefinition`, a CUE template that declares a watch, poll or schedule and decides each event; KubeVela installs twelve: registries, URLs, Configs, Secrets, other Applications, Jobs, Certificates and Prometheus queries |
 | What a trigger found | not readable | a `TriggerDefinition`'s `output`, checked against its `schema`, read as `$(triggers.<name>.<field>)` on every surface |
 | Trigger properties | literal | may read `$(source...)` and `$(context...)` |
-| Allowlist | the controller's config, Secret, ConfigMap, Deployment, StatefulSet | the `vela-core-trigger-kinds` ConfigTemplate; Secret, ConfigMap and Config by default; a namespace may narrow it |
+| Allowlist | the controller's config, Secret, ConfigMap, Deployment, StatefulSet | the `vela-core-trigger-kinds` ConfigTemplate; Secret, ConfigMap, Config and Application by default; a namespace may narrow it |
 | Spokes | milestone 3 | deferred to 1.13 with the agent-dispatch work; rules [below](#spokes) |
 | Concurrency | `Allow`, `Forbid`, `Replace` | `Allow`, `Forbid`, and unset runs one after another; plus `cooldown` |
 | Standalone | `TriggerService` on the engine | that, and the `kubetrigger` binary on the engine too |
@@ -174,7 +174,8 @@ a poll more often than once a minute, so a trigger does not sit there waiting to
 ### Sources
 
 `source.type` is one of three built into the engine, or the name of a `TriggerDefinition` in `vela-system`, whose
-`parameter` the properties are.
+`parameter` the properties are. The built-in names win, so a `TriggerDefinition` named `cronjob`, `resource-watcher` or
+`application` is never read.
 
 | Source | Properties | Notes |
 |---|---|---|
@@ -183,9 +184,16 @@ a poll more often than once a minute, so a trigger does not sit there waiting to
 | `application` | `phases` | built in; the Application's own phase changes, such as `workflowFailed` or `unhealthy` |
 | `helm-repository` | `registry`, `chart`, `version` (a semver range), `interval` | installed; the highest chart version in range |
 | `oci` | `registry`, `repository`, `version` or `tag`, `interval` | installed; the highest tag in range, or one tag's digest |
-| `git` | `registry`, `ref` or a `version` range over tags, `interval` | installed; a branch's commit, or the highest tag in range |
+| `git` | `registry`, `ref` or a `version` range over tags, `path`, `interval` | installed; a branch's commit, or the highest tag in range; with `path`, the newest of the branch's last 100 commits that changed it, so only a change there fires |
 | `http` | `url`, `field`, `interval` | installed; a URL's body, or one JSON field of it, through guarded `vela/http` |
 | `config` | `name` | installed; a change to a `Config`'s spec in the Application's namespace, never its properties |
+| `secret` | `name` | installed; a change to a Secret's data, recorded as a digest of the watch's hashes, never a value |
+| `application-deployed` | `name` | installed; another Application in the namespace reaching `running`, or running a new revision, so one follows another's deploys; never itself |
+| `crate` | `registry`, `crate`, `version`, `interval` | installed; a crate's highest published version in range |
+| `addon` | `registry`, `addon`, `version`, `interval` | installed; an addon's highest version in range, in a Helm repository or OCI addon registry |
+| `job` | `name` or `matchingLabels` | installed; a Job succeeding or failing; Jobs must be allowed in the [kinds](#which-kinds), and vela-core given list and watch on them |
+| `certificate` | `name` | installed; a cert-manager Certificate issued again and ready; allowed and granted as `job` is |
+| `metric` | `config`, `query`, `above` or `below`, `interval` | installed; an instant Prometheus query, `state` moving between `ok`, `firing` and `none` as it crosses the threshold; filter on `context.data.state` for one direction |
 | `webhook` | | **not in core**: it needs an endpoint reachable from outside the cluster; it stays in the standalone controller |
 | `source-changed` | | **dropped**: `$(triggers...)` and `autoUpdate` on a source (KEP-2.16) cover it |
 
@@ -220,15 +228,23 @@ controller, held to the Application's namespace, with the packages a source need
 | Package | What a source gets |
 |---|---|
 | `vela/kube` | `#Get` and `#List` only, in the Application's namespace |
-| `vela/registry` | `#ChartVersions`, `#Tags`, `#Digest`, `#Refs`, over a registry the namespace is granted, with its stored credentials |
-| `vela/semver` | `#Highest`, `#Satisfies` (kubevela/pkg) |
+| `vela/registry` | `#ChartVersions`, `#Tags`, `#Digest`, `#Refs`, `#PathCommit`, `#CrateVersions`, `#AddonVersions`, over a registry the namespace is granted, with its stored credentials |
+| `vela/semver` | `#Highest`, `#Satisfies` (kubevela/pkg); with no range, releases only |
+| `vela/prometheus` | `#Query`, an instant query against a Prometheus whose URL is a Config in `vela-system`, so the platform team says which endpoints exist |
 | `vela/config` | Configs the namespace may consume |
 | `vela/http` | guarded: no loopback or cluster-internal addresses |
 | `base64`, `ext`, `util` | as everywhere |
 
 At admission the template is compiled with no provider called: the declaration, the closed `parameter` and the
-interval are checked, and nothing reaches a registry. Only the `Package`s in `vela-system` beyond these are not
-loaded, so which a source may call is KubeVela's choice, not each template author's.
+interval are checked, and nothing reaches a registry. The `Package`s in `vela-system` are loaded too, as for an
+action, so which a source may call beyond these is the platform team's choice.
+
+Under authentication a template reads Configs as the Application's user, so a Config outside its namespace (the
+`metric` source's Prometheus) needs that user granted `get` on it. A shared poll is keyed by type, properties,
+namespace and that user, since what a template may read depends on all four.
+
+A watch vela-core is refused, such as a kind allowed in the kinds ConfigTemplate that its RBAC does not cover, is
+the trigger's `message` until a list or watch succeeds.
 
 **Registry sources** name a registry KubeVela already knows, from the addon registry list (`vela addon registry
 add`) or the crate registry list, and use its stored credentials. So that a private registry's token is not
@@ -250,15 +266,21 @@ would resolve.
 A `TriggerDefinition`'s last `output` is recorded in `status.triggers[].observed`, each field as a string, and
 every expression surface may read it as `$(triggers.<name>.<field>)`: components and traits, source properties,
 workflow steps, and every kind of policy. Its `schema` says which fields there are, as a `SourceDefinition`'s does;
-it is optional, but without one admission can only check that the trigger exists. The installed five declare:
+it is optional, but without one admission can only check that the trigger exists. Among the installed ones:
 
 | Source | Fields |
 |---|---|
 | `helm-repository` | `registry`, `chart`, `version` |
 | `oci` | `registry`, `repository`, `tag`, `digest`, `version` (with a range) |
-| `git` | `registry`, `ref` or `tag` and `version`, `commit` |
+| `git` | `registry`, `ref` or `tag` and `version`, `commit`, and with `path`, `path` and `tree` |
 | `http` | `url`, `statusCode`, `digest` |
 | `config` | `name`, `generation` |
+| `secret` | `name`, `digest` |
+| `application-deployed` | `name`, `revision`, `phase` |
+| `crate`, `addon` | `registry`, `crate` or `addon`, `version` |
+| `job` | `name`, `result`, `completedAt` |
+| `certificate` | `name`, `revision`, `notAfter` |
+| `metric` | `query`, `state`; the value itself is not recorded, or every change in it would fire |
 
 So a new tag can re-render a component and restart its workflow without anyone writing the tag into the spec,
 which is what keeps GitOps sane: the spec names the range, the trigger finds the version.
