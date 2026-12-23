@@ -4,6 +4,7 @@ import (
 
 "deploy-cloud-resource": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Application Delivery"
 	}

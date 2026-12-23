@@ -5,6 +5,7 @@ import (
 
 "restart-workflow": {
 	type: "workflow-step"
+	attributes: idempotent: false
 	annotations: {
 		"category": "Workflow Control"
 	}

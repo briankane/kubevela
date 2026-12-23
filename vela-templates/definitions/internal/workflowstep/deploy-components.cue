@@ -7,6 +7,7 @@ import (
 
 "deploy-components": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Application Delivery"
 	}

@@ -134,7 +134,11 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	refusals, warnings := underMode(refusals)
 	// Someone who may not run it learns nothing of how it stands.
 	if len(refusals) == 0 {
-		if err := workflowoperation.Check(op, asked); err != nil {
+		repeatable, err := oamoperation.Repeatable(ctx, v.Client, op.Status.Template)
+		if err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+		if err := workflowoperation.Check(op, asked, repeatable); err != nil {
 			refusals = field.ErrorList{field.Forbidden(at, err.Error())}
 		}
 	}
