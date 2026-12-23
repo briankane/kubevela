@@ -1041,6 +1041,23 @@ spec:
                   is Failed before a workflow could even start (e.g. template/target
                   resolution failure).
                 type: string
+              migration:
+                description: Migration is what came of applying the Component as the
+                  type it moves to.
+                properties:
+                  healthy:
+                    description: Healthy is whether it has been healthy since.
+                    type: boolean
+                  message:
+                    description: Message is why it is not.
+                    type: string
+                  stepSession:
+                    description: StepSession is the ID of the run of the step it was
+                      applied for.
+                    type: string
+                required:
+                - stepSession
+                type: object
               phase:
                 description: Phase is the terminal/non-terminal phase of this Operation.
                 type: string

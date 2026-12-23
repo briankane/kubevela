@@ -50,6 +50,15 @@
 	}
 }
 
+// Has the component this Operation migrates applied as its new type, and waits for it to be healthy. In a step of an
+// Operation whose template has attach.migration only. The Application's rollout applies it, as it would without a migration.
+#MigrateComponent: {
+	#provider: "operation"
+	#do:       "migrate"
+
+	$params: {}
+}
+
 // Records something on the target of this Operation: in status.operationStatus of its Application, in the entry for this
 // component and cluster. In a step of an Operation only. KubeVela writes it, whoever the steps run as, and nowhere else.
 #WriteStatus: {

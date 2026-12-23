@@ -524,17 +524,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 
 	r.stateKeep(logCtx, handler, app)
 
-	opts := []resourcekeeper.GCOption{
-		resourcekeeper.RevisionLimitGCOption(r.appRevisionLimit),
-	}
-	if DisableAllApplicationRevision {
-		opts = append(opts, resourcekeeper.DisableRevisionGCOption{})
-	}
-	if DisableAllComponentRevision {
-		opts = append(opts, resourcekeeper.DisableGCComponentRevisionOption{})
-	}
-
-	if _, _, err := handler.resourceKeeper.GarbageCollect(logCtx, opts...); err != nil {
+	if _, _, err := handler.resourceKeeper.GarbageCollect(logCtx, r.gcOptions(logCtx, handler)...); err != nil {
 		logCtx.Error(err, "Failed to run garbage collection")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
@@ -878,6 +868,23 @@ func (r *Reconciler) stateKeep(logCtx monitorContext.Context, handler *AppHandle
 	}
 }
 
+// gcOptions are how any collection of what handler's Application no longer renders goes.
+func (r *Reconciler) gcOptions(ctx context.Context, handler *AppHandler) []resourcekeeper.GCOption {
+	options := []resourcekeeper.GCOption{
+		resourcekeeper.RevisionLimitGCOption(r.appRevisionLimit),
+	}
+	if keep := handler.leftovers(ctx); keep != nil {
+		options = append(options, keep)
+	}
+	if DisableAllApplicationRevision {
+		options = append(options, resourcekeeper.DisableRevisionGCOption{})
+	}
+	if DisableAllComponentRevision {
+		options = append(options, resourcekeeper.DisableGCComponentRevisionOption{})
+	}
+	return options
+}
+
 func (r *Reconciler) gcResourceTrackers(logCtx monitorContext.Context, handler *AppHandler, phase common.ApplicationPhase, gcOutdated bool, isUpdate bool) (ctrl.Result, error) {
 	subCtx := logCtx.Fork("gc_resourceTrackers", monitorContext.DurationMetric(func(v float64) {
 		metrics.AppReconcileStageDurationHistogram.WithLabelValues("gc-rt").Observe(v)
@@ -892,15 +899,7 @@ func (r *Reconciler) gcResourceTrackers(logCtx monitorContext.Context, handler *
 	// Ready follows the phase. A deletion still in progress overrides it below.
 	handler.app.Status.SetConditions(readyCondition(&handler.app.Status, phase))
 
-	options := []resourcekeeper.GCOption{
-		resourcekeeper.RevisionLimitGCOption(r.appRevisionLimit),
-	}
-	if DisableAllApplicationRevision {
-		options = append(options, resourcekeeper.DisableRevisionGCOption{})
-	}
-	if DisableAllComponentRevision {
-		options = append(options, resourcekeeper.DisableGCComponentRevisionOption{})
-	}
+	options := r.gcOptions(logCtx, handler)
 	if !gcOutdated {
 		options = append(options,
 			resourcekeeper.DisableMarkStageGCOption{},

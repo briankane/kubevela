@@ -82,7 +82,7 @@ func ResolveParameters(declared *v2alpha1.OperationTemplateParameters, given *ru
 }
 
 // StepContext is what a step of a template with spec reads as context in an expression, its operationParams typed as spec
-// declares them.
+// declares them, and migration there in a migration only.
 func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 	var offers propexpr.ContextSchema
 	switch Scope(&spec.Attach) {
@@ -102,7 +102,11 @@ func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 		}
 		schema = declared
 	}
-	return offers.WithField(velaprocess.ContextOperationParams, schema)
+	offers = offers.WithField(velaprocess.ContextOperationParams, schema)
+	if spec.Attach.Migration != nil {
+		offers = offers.WithField(velaprocess.ContextMigration, cuecontext.New().CompileString("close({from: string, to: string})"))
+	}
+	return offers
 }
 
 // parameterSchema compiles with a bare CUE context: a schema imports nothing from the cluster.
