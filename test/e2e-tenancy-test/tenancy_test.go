@@ -877,12 +877,12 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 	})
 
 	It("fails over from one cluster to another once two people approve, and back once somebody says so", func() {
-		applyFile("testdata/operation-failover.yaml")
 		DeferCleanup(func() {
 			for _, obj := range readFile("testdata/operation-failover.yaml") {
 				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
 			}
 		})
+		applyFile("testdata/operation-failover.yaml")
 		configMap := func(name string, data map[string]string) *corev1.ConfigMap {
 			return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Data: data}
 		}
