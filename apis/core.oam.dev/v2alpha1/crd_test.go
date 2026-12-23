@@ -105,6 +105,26 @@ func TestOperationCRDs(t *testing.T) {
 			require.ErrorContains(t, c.Update(ctx, edited), "spec is immutable")
 		})
 	}
+	for name, tc := range map[string]struct{ request, refused string }{
+		"a restart from a step": {"{action: restart, step: a, force: true, by: ann, time: \"2026-01-01T00:00:00Z\"}", ""},
+		"an unknown action":     {"{action: delete}", "Unsupported value"},
+		"no action":             {"{step: a}", "Required value"},
+	} {
+		t.Run("a request for "+name, func(t *testing.T) {
+			asked, request := op.DeepCopy(), map[string]interface{}{}
+			require.NoError(t, yaml.Unmarshal([]byte(tc.request), &request))
+			require.NoError(t, unstructured.SetNestedMap(asked.Object, request, "status", "request"))
+			err := c.Status().Update(ctx, asked, client.DryRunAll)
+			if tc.refused != "" {
+				require.ErrorContains(t, err, tc.refused)
+				return
+			}
+			require.NoError(t, err)
+			kept, _, _ := unstructured.NestedMap(asked.Object, "status", "request")
+			require.Equal(t, request, kept)
+		})
+	}
+
 	labelled := op.DeepCopy()
 	labelled.SetLabels(map[string]string{"a": "b"})
 	require.NoError(t, c.Update(ctx, labelled), "metadata stays editable")

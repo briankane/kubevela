@@ -26,6 +26,7 @@ import (
 	"github.com/gosuri/uitable"
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/api/equality"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -100,6 +101,7 @@ func NewOperationCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 		NewOperationRestartCommand(c, ioStreams),
 		NewOperationResumeCommand(c, ioStreams),
 		NewOperationSuspendCommand(c, ioStreams),
+		NewOperationTerminateCommand(c, ioStreams),
 	)
 	return cmd
 }
@@ -211,18 +213,71 @@ func pollOperationUntilSuspended(ctx context.Context, cmd *cobra.Command, k8sCli
 	return nil
 }
 
+// askOperation asks KubeVela for action on op and waits until it is done, or refused.
+func askOperation(ctx context.Context, k8sClient client.Client, op *v2alpha1.Operation, action v2alpha1.OperationAction, step string, force bool) error {
+	if err := veloperation.Ask(ctx, k8sClient, op, action, step, force); err != nil {
+		return err
+	}
+	asked := op.Status.Request
+	for asked != nil && equality.Semantic.DeepEqual(op.Status.Request, asked) {
+		time.Sleep(operationPollInterval)
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op); err != nil {
+			return errors.Wrap(err, "get operation")
+		}
+	}
+	for i := len(op.Status.Attempts) - 1; asked != nil && i >= 0; i-- {
+		done := op.Status.Attempts[i]
+		if done.Action != asked.Action || done.By != asked.By || done.Step != asked.Step || !done.StartTime.Equal(asked.Time) {
+			continue
+		}
+		if done.Refused != "" {
+			return errors.New(done.Refused)
+		}
+		return nil
+	}
+	return fmt.Errorf("another request took its place, see `vela operation status %s`", op.Name)
+}
+
+// NewOperationTerminateCommand creates the `vela operation terminate` command.
+func NewOperationTerminateCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "terminate <name>",
+		Short:   "End an Operation's run.",
+		Long:    "End an Operation's run where it stands. The Operation is Cancelled, and what its steps have done stays done.",
+		Example: "vela operation terminate restart-abc123",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := context.Background()
+			ns, err := operationNamespace(cmd, c)
+			if err != nil {
+				return err
+			}
+			k8sClient, err := c.GetClient()
+			if err != nil {
+				return errors.Wrap(err, "failed to get k8s client")
+			}
+			op, err := getOperationByName(ctx, k8sClient, ns, args[0])
+			if err != nil {
+				return err
+			}
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionTerminate, "", false); err != nil {
+				return errors.Wrap(err, "terminate operation")
+			}
+			printOperationStatus(cmd, op)
+			return nil
+		},
+	}
+	addNamespaceAndEnvArg(cmd)
+	return cmd
+}
+
 // NewOperationRestartCommand creates the `vela operation restart` command.
-//
-// No idempotency check is performed and no phase precondition is enforced
-// on the target step. The operator is trusted to know whether a restart is
-// safe.
 func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "restart <name>",
 		Short: "Restart an Operation's workflow.",
 		Long: "Restart an Operation's workflow, either from the beginning or from a specific step " +
-			"with --step. No idempotency check is performed and the target step's current phase " +
-			"isn't checked -- the operator is trusted to know whether a restart is safe.",
+			"with --step. An Operation that Succeeded is only run again with --force.",
 		Example: "vela operation restart restart-abc123\nvela operation restart restart-abc123 --step backup",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -236,6 +291,10 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 				return err
 			}
 			only, err := cmd.Flags().GetBool(FlagOnly)
+			if err != nil {
+				return err
+			}
+			force, err := cmd.Flags().GetBool("force")
 			if err != nil {
 				return err
 			}
@@ -257,19 +316,14 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err != nil {
 				return err
 			}
-			if step == "" {
-				if err := veloperation.NewOperationWorkflowOperator(k8sClient, cmd.OutOrStdout(), op).Restart(ctx); err != nil {
-					return errors.Wrap(err, "restart operation")
-				}
-			} else {
-				if err := veloperation.NewOperationWorkflowStepOperator(k8sClient, cmd.OutOrStdout(), op).Restart(ctx, step); err != nil {
-					return errors.Wrap(err, "restart operation")
-				}
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionRestart, step, force); err != nil {
+				return errors.Wrap(err, "restart operation")
 			}
 			return pollOperationUntilTerminal(ctx, cmd, k8sClient, op)
 		},
 	}
 	cmd.Flags().StringP(FlagStep, "s", "", "restart from this step onward, instead of the whole workflow")
+	cmd.Flags().Bool("force", false, "restart an Operation that Succeeded")
 	cmd.Flags().Bool(FlagOnly, false, "restart only the named step (requires --step), without cascading to downstream steps")
 	cmd.Flags().String(FlagCluster, "", "the cluster to restart against (only \"local\" is supported so far)")
 	addNamespaceAndEnvArg(cmd)
@@ -302,14 +356,8 @@ func NewOperationResumeCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobr
 			if err != nil {
 				return err
 			}
-			if step == "" {
-				if err := veloperation.NewOperationWorkflowOperator(k8sClient, cmd.OutOrStdout(), op).Resume(ctx); err != nil {
-					return errors.Wrap(err, "resume operation")
-				}
-			} else {
-				if err := veloperation.NewOperationWorkflowStepOperator(k8sClient, cmd.OutOrStdout(), op).Resume(ctx, step); err != nil {
-					return errors.Wrap(err, "resume operation")
-				}
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionResume, step, false); err != nil {
+				return errors.Wrap(err, "resume operation")
 			}
 			return pollOperationUntilTerminal(ctx, cmd, k8sClient, op)
 		},
@@ -345,14 +393,8 @@ func NewOperationSuspendCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err != nil {
 				return err
 			}
-			if step == "" {
-				if err := veloperation.NewOperationWorkflowOperator(k8sClient, cmd.OutOrStdout(), op).Suspend(ctx); err != nil {
-					return errors.Wrap(err, "suspend operation")
-				}
-			} else {
-				if err := veloperation.NewOperationWorkflowStepOperator(k8sClient, cmd.OutOrStdout(), op).Suspend(ctx, step); err != nil {
-					return errors.Wrap(err, "suspend operation")
-				}
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionSuspend, step, false); err != nil {
+				return errors.Wrap(err, "suspend operation")
 			}
 			return pollOperationUntilSuspended(ctx, cmd, k8sClient, op)
 		},
@@ -693,14 +735,23 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 		}
 	}
 	cmd.Printf("Phase: %s\n", op.Status.Phase)
-	if op.Status.Attempts > 0 {
-		cmd.Printf("Attempts: %d\n", op.Status.Attempts)
-	}
 	if op.Status.Message != "" {
 		cmd.Printf("Message: %s\n", op.Status.Message)
 	}
 	if op.Status.CompletionTime != nil {
 		cmd.Printf("Completed: %s\n", op.Status.CompletionTime.Format(time.RFC3339))
+	}
+	if len(op.Status.Attempts) > 0 {
+		asked := newUITable()
+		asked.AddRow("ACTION", "BY", "STEP", "ASKED", "REFUSED")
+		for _, a := range op.Status.Attempts {
+			at := ""
+			if a.StartTime != nil {
+				at = a.StartTime.Format(time.RFC3339)
+			}
+			asked.AddRow(a.Action, a.By, a.Step, at, a.Refused)
+		}
+		cmd.Println(asked)
 	}
 	if len(op.Status.Workflows) == 0 || len(op.Status.Workflows[0].Steps) == 0 {
 		return

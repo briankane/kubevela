@@ -360,10 +360,79 @@ type OperationStatus struct {
 	// +optional
 	Workflows []OperationWorkflowStatus `json:"workflows,omitempty"`
 
-	// Attempts is how many times this Operation's workflow has been
-	// (re)started, including the original run (starts at 1).
+	// Request is what somebody asks KubeVela to do to the run. It is the one part of the status a person may write;
+	// KubeVela clears it once done and records it in Attempts.
 	// +optional
-	Attempts int64 `json:"attempts,omitempty"`
+	Request *OperationRequest `json:"request,omitempty"`
+
+	// Attempts are what people did to the run, the latest last. Only the last 50 are kept.
+	// +optional
+	Attempts []OperationAttempt `json:"attempts,omitempty"`
+
+	// DroppedAttempts is how many earlier attempts are no longer in Attempts.
+	// +optional
+	DroppedAttempts int64 `json:"droppedAttempts,omitempty"`
+}
+
+// OperationAction is something a person may do to a run.
+// +kubebuilder:validation:Enum=restart;resume;suspend;terminate
+type OperationAction string
+
+const (
+	// OperationActionRestart runs the workflow again, from its first step or a named one.
+	OperationActionRestart OperationAction = "restart"
+	// OperationActionResume lets a Suspended run go on.
+	OperationActionResume OperationAction = "resume"
+	// OperationActionSuspend holds a Running run.
+	OperationActionSuspend OperationAction = "suspend"
+	// OperationActionTerminate ends the run as Cancelled.
+	OperationActionTerminate OperationAction = "terminate"
+)
+
+// OperationRequest asks for an action on the run.
+type OperationRequest struct {
+	Action OperationAction `json:"action"`
+
+	// Step to act on, or to restart from. Unset acts on the whole workflow.
+	// +optional
+	Step string `json:"step,omitempty"`
+
+	// Force restarts an Operation that Succeeded.
+	// +optional
+	Force bool `json:"force,omitempty"`
+
+	// By is who asked. The webhook writes it from the request, and refuses any other value.
+	// +optional
+	By string `json:"by,omitempty"`
+
+	// Time of the request, written by the webhook.
+	// +optional
+	Time *metav1.Time `json:"time,omitempty"`
+}
+
+// OperationAttempt records one request and what came of it.
+type OperationAttempt struct {
+	Action OperationAction `json:"action"`
+
+	// By is who asked.
+	// +optional
+	By string `json:"by,omitempty"`
+
+	// Step the request named.
+	// +optional
+	Step string `json:"step,omitempty"`
+
+	// StartTime is when it was asked for.
+	// +optional
+	StartTime *metav1.Time `json:"startTime,omitempty"`
+
+	// EndTime is when it was over: for a restart or a resume, when the run next finished.
+	// +optional
+	EndTime *metav1.Time `json:"endTime,omitempty"`
+
+	// Refused is why KubeVela did not do it.
+	// +optional
+	Refused string `json:"refused,omitempty"`
 }
 
 // +kubebuilder:object:root=true

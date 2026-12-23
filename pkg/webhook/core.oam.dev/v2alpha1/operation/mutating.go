@@ -42,15 +42,24 @@ const (
 
 // RegisterMutatingHandler serves MutatingPath and MutatingTemplatePath.
 func RegisterMutatingHandler(mgr manager.Manager) {
-	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: InvokerStamper{}})
+	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: InvokerStamper{Self: &Self{Client: mgr.GetClient()}}})
 	mgr.GetWebhookServer().Register(MutatingTemplatePath, &webhook.Admission{Handler: ScopeLabeller{}})
 }
 
-// InvokerStamper records who asked for an Operation in spec.invoker.
-type InvokerStamper struct{}
+// InvokerStamper records who asked for an Operation in spec.invoker, and who asked something of one in
+// status.request.by.
+type InvokerStamper struct{ Self *Self }
 
 // Handle implements admission.Handler.
-func (InvokerStamper) Handle(_ context.Context, req admission.Request) admission.Response {
+func (h InvokerStamper) Handle(ctx context.Context, req admission.Request) admission.Response {
+	if req.Operation == admissionv1.Update && req.SubResource == statusSubresource {
+		if self, err := h.Self.Is(ctx, req.UserInfo); err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		} else if self {
+			return admission.Allowed("")
+		}
+		return stampRequest(req)
+	}
 	if req.Operation != admissionv1.Create {
 		return admission.Allowed("")
 	}

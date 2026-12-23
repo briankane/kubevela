@@ -18,8 +18,8 @@ package operation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 
@@ -30,6 +30,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
@@ -42,40 +43,102 @@ import (
 	v2alpha1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 )
 
-// NewOperationWorkflowOperator gets a workflow operator with k8sClient,
-// ioWriter (optional, useful for cli) and an Operation.
-func NewOperationWorkflowOperator(cli client.Client, w io.Writer, op *v2alpha1.Operation) wfUtils.WorkflowOperator {
-	return operationWorkflowOperator{
-		cli:          cli,
-		outputWriter: w,
-		operation:    op,
+// Ask requests an action on op, for KubeVela to do once its webhook has checked that whoever cli acts as may.
+func Ask(ctx context.Context, cli client.Client, op *v2alpha1.Operation, action v2alpha1.OperationAction, step string, force bool) error {
+	// A merge patch keeps what it does not name, so what the request leaves out is cleared by name.
+	request := map[string]interface{}{"action": action, "step": nil, "force": nil, "by": nil, "time": nil}
+	if step != "" {
+		request["step"] = step
+	}
+	if force {
+		request["force"] = true
+	}
+	raw, err := json.Marshal(map[string]interface{}{"status": map[string]interface{}{"request": request}})
+	if err != nil {
+		return err
+	}
+	return cli.Status().Patch(ctx, op, client.RawPatch(types.MergePatchType, raw))
+}
+
+// Check is why request cannot be done to op as it stands, or nil.
+func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) error {
+	phase := op.Status.Phase
+	if phase == "" {
+		phase = v2alpha1.OperationPhasePending
+	}
+	if request.Force && request.Action != v2alpha1.OperationActionRestart {
+		return fmt.Errorf("force applies to a restart only")
+	}
+	switch request.Action {
+	case v2alpha1.OperationActionTerminate:
+		if op.IsTerminal() {
+			return fmt.Errorf("operation %s is already %s", op.Name, phase)
+		}
+		if request.Step != "" {
+			return fmt.Errorf("a terminate ends the whole run, so it names no step")
+		}
+		return nil
+	case v2alpha1.OperationActionSuspend:
+		if phase != v2alpha1.OperationPhaseRunning {
+			return fmt.Errorf("operation %s is %s, and only a Running one can be suspended", op.Name, phase)
+		}
+	case v2alpha1.OperationActionResume:
+		if phase != v2alpha1.OperationPhaseSuspended {
+			return fmt.Errorf("operation %s is %s, and only a Suspended one can be resumed", op.Name, phase)
+		}
+	case v2alpha1.OperationActionRestart:
+		switch phase {
+		case v2alpha1.OperationPhaseSucceeded:
+			if !request.Force {
+				return fmt.Errorf("operation %s Succeeded, so running it again needs force", op.Name)
+			}
+		case v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled, v2alpha1.OperationPhaseSuspended:
+		default:
+			return fmt.Errorf("operation %s is %s: terminate or suspend it before restarting it", op.Name, phase)
+		}
+	default:
+		return fmt.Errorf("unknown action %q", request.Action)
+	}
+	if request.Step != "" && !hasStep(op, request.Step) {
+		return fmt.Errorf("operation %s has run no step %s", op.Name, request.Step)
+	}
+	return nil
+}
+
+// hasStep reports whether step, or a sub-step of that name, has a status in op.
+func hasStep(op *v2alpha1.Operation, step string) bool {
+	if len(op.Status.Workflows) == 0 {
+		return false
+	}
+	return slices.ContainsFunc(op.Status.Workflows[0].Steps, func(s v2alpha1.OperationWorkflowStepStatus) bool {
+		return s.Name == step || slices.ContainsFunc(s.SubStepsStatus, func(sub workflowv1alpha1.StepStatus) bool { return sub.Name == step })
+	})
+}
+
+// Apply does request to op's status, for the caller to write. A restart also clears, through cli, what the steps to run
+// again recorded; live reads that record past any cache. Doing it twice is the same as doing it once.
+func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alpha1.Operation, request *v2alpha1.OperationRequest) error {
+	if err := Check(op, request); err != nil {
+		return err
+	}
+	o := operator{live: live, cli: cli, operation: op}
+	switch request.Action {
+	case v2alpha1.OperationActionSuspend:
+		return o.suspend(request.Step)
+	case v2alpha1.OperationActionResume:
+		return o.resume(request.Step)
+	case v2alpha1.OperationActionTerminate:
+		o.terminate()
+		return nil
+	default:
+		return o.restartFrom(ctx, request.Step)
 	}
 }
 
-// NewOperationWorkflowStepOperator gets a workflow step operator with
-// k8sClient, ioWriter (optional, useful for cli) and an Operation.
-func NewOperationWorkflowStepOperator(cli client.Client, w io.Writer, op *v2alpha1.Operation) wfUtils.WorkflowStepOperator {
-	return operationWorkflowStepOperator{
-		cli:          cli,
-		outputWriter: w,
-		operation:    op,
-	}
-}
-
-type operationWorkflowOperator struct {
-	cli          client.Client
-	outputWriter io.Writer
-	operation    *v2alpha1.Operation
-}
-
-type operationWorkflowStepOperator struct {
-	cli          client.Client
-	outputWriter io.Writer
-	operation    *v2alpha1.Operation
-}
-
-func (wo operationWorkflowStepOperator) asOperator() operationWorkflowOperator {
-	return operationWorkflowOperator{cli: wo.cli, outputWriter: wo.outputWriter, operation: wo.operation}
+type operator struct {
+	live      client.Reader
+	cli       client.Client
+	operation *v2alpha1.Operation
 }
 
 // unwrapSteps copies out the plain engine-shaped status wfUtils.OperateSteps
@@ -105,7 +168,7 @@ func rewrapSteps(ws []v2alpha1.OperationWorkflowStepStatus, engineSteps []workfl
 // workflowStatus returns the single (local-cluster) workflow status entry --
 // multi-cluster dispatch isn't implemented yet, so index 0 is always the
 // right (and only) entry once a workflow has started.
-func (wo operationWorkflowOperator) workflowStatus() (*v2alpha1.OperationWorkflowStatus, error) {
+func (wo operator) workflowStatus() (*v2alpha1.OperationWorkflowStatus, error) {
 	op := wo.operation
 	if len(op.Status.Workflows) == 0 {
 		return nil, fmt.Errorf("operation %q has not started a workflow yet", op.Name)
@@ -113,24 +176,7 @@ func (wo operationWorkflowOperator) workflowStatus() (*v2alpha1.OperationWorkflo
 	return &op.Status.Workflows[0], nil
 }
 
-// Suspend suspends the whole workflow.
-func (wo operationWorkflowOperator) Suspend(ctx context.Context) error {
-	return wo.suspend(ctx, "")
-}
-
-// Suspend suspends the workflow from a specific step.
-func (wo operationWorkflowStepOperator) Suspend(ctx context.Context, step string) error {
-	if step == "" {
-		return fmt.Errorf("step can not be empty")
-	}
-	return wo.asOperator().suspend(ctx, step)
-}
-
-func (wo operationWorkflowOperator) suspend(ctx context.Context, step string) error {
-	op := wo.operation
-	if op.IsTerminal() {
-		return fmt.Errorf("can not suspend a terminated operation")
-	}
+func (wo operator) suspend(step string) error {
 	ws, err := wo.workflowStatus()
 	if err != nil {
 		return err
@@ -165,50 +211,19 @@ func (wo operationWorkflowOperator) suspend(ctx context.Context, step string) er
 		}
 	}
 	if !found {
-		return fmt.Errorf("can not find step %s", step)
+		return fmt.Errorf("step %s is not running", step)
 	}
 	rewrapSteps(ws.Steps, steps)
 
-	if err := wo.cli.Status().Update(ctx, op); err != nil {
-		return err
-	}
-	if step == "" {
-		return writeOutputF(wo.outputWriter, "Successfully suspend operation: %s\n", op.Name)
-	}
-	return writeOutputF(wo.outputWriter, "Successfully suspend operation %s from step %s\n", op.Name, step)
+	wo.operation.Status.Phase = v2alpha1.OperationPhaseSuspended
+	return nil
 }
 
-// Resume resumes a suspended workflow.
-func (wo operationWorkflowOperator) Resume(ctx context.Context) error {
-	return wo.resume(ctx, "")
-}
-
-// Resume resumes a suspended workflow from a specific step.
-func (wo operationWorkflowStepOperator) Resume(ctx context.Context, step string) error {
-	if step == "" {
-		return fmt.Errorf("step can not be empty")
-	}
-	return wo.asOperator().resume(ctx, step)
-}
-
-func (wo operationWorkflowOperator) resume(ctx context.Context, step string) error {
-	op := wo.operation
-	if op.IsTerminal() {
-		return fmt.Errorf("can not resume a terminated operation")
-	}
+func (wo operator) resume(step string) error {
 	ws, err := wo.workflowStatus()
 	if err != nil {
 		return err
 	}
-	if !ws.Suspend {
-		// A hard error here (rather than a printed message and a nil
-		// return) matters because the CLI unconditionally polls to
-		// terminal after Resume returns nil -- silently no-op'ing would
-		// let that poll observe and report some unrelated later
-		// completion as if this resume caused it.
-		return fmt.Errorf("operation %s is not suspended", op.Name)
-	}
-
 	ws.Suspend = false
 	steps := unwrapSteps(ws.Steps)
 	found := step == ""
@@ -238,45 +253,24 @@ func (wo operationWorkflowOperator) resume(ctx context.Context, step string) err
 		}
 	}
 	if !found {
-		return fmt.Errorf("can not find step %s", step)
+		return fmt.Errorf("step %s is not suspended", step)
 	}
 	rewrapSteps(ws.Steps, steps)
 
-	if err := wo.cli.Status().Update(ctx, op); err != nil {
-		return err
-	}
-	if step == "" {
-		return writeOutputF(wo.outputWriter, "Successfully resume operation: %s\n", op.Name)
-	}
-	return writeOutputF(wo.outputWriter, "Successfully resume operation %s from step %s\n", op.Name, step)
+	wo.operation.Status.Phase = v2alpha1.OperationPhaseRunning
+	wo.operation.Status.Message = ""
+	return nil
 }
 
-// Rollback is not supported for Operation.
-func (wo operationWorkflowOperator) Rollback(_ context.Context) error {
-	return fmt.Errorf("cannot rollback an Operation")
-}
-
-// Restart restarts the whole workflow.
-//
-// Unlike CleanStatusFromStep/RestartFromStep upstream, restarting is not
-// gated on the operation's (or, for --step, the target step's) current
-// phase being Failed. The operator is trusted to know what it's doing.
-func (wo operationWorkflowOperator) Restart(ctx context.Context) error {
-	return wo.restartFrom(ctx, "")
-}
-
-// Restart restarts the workflow from a specific step.
-func (wo operationWorkflowStepOperator) Restart(ctx context.Context, step string) error {
-	if step == "" {
-		return fmt.Errorf("step can not be empty")
-	}
-	return wo.asOperator().restartFrom(ctx, step)
-}
-
-func (wo operationWorkflowOperator) restartFrom(ctx context.Context, step string) error {
+// restartFrom resets step and what follows it, or the whole workflow when step is empty.
+func (wo operator) restartFrom(ctx context.Context, step string) error {
 	op := wo.operation
-	if op.Status.Phase == v2alpha1.OperationPhaseRunning {
-		return fmt.Errorf("cannot restart a running operation")
+	op.Status.CompletionTime = nil
+	op.Status.Message = ""
+	if len(op.Status.Workflows) == 0 {
+		// It failed before its first step, so it starts over.
+		op.Status.Phase = v2alpha1.OperationPhasePending
+		return nil
 	}
 	ws, err := wo.workflowStatus()
 	if err != nil {
@@ -295,10 +289,10 @@ func (wo operationWorkflowOperator) restartFrom(ctx context.Context, step string
 		// it, so leaving the object behind would just leak it.
 		if ws.ContextBackend != nil {
 			cm := &corev1.ConfigMap{}
-			err := wo.cli.Get(ctx, client.ObjectKey{Namespace: op.Namespace, Name: ws.ContextBackend.Name}, cm)
+			err := wo.live.Get(ctx, client.ObjectKey{Namespace: op.Namespace, Name: ws.ContextBackend.Name}, cm)
 			switch {
 			case err == nil:
-				if err := wo.cli.Delete(ctx, cm); err != nil {
+				if err := client.IgnoreNotFound(wo.cli.Delete(ctx, cm)); err != nil {
 					return err
 				}
 			case !kerrors.IsNotFound(err):
@@ -320,17 +314,7 @@ func (wo operationWorkflowOperator) restartFrom(ctx context.Context, step string
 	}
 
 	op.Status.Phase = v2alpha1.OperationPhaseRunning
-	op.Status.CompletionTime = nil
-	op.Status.Message = ""
-	op.Status.Attempts++
-
-	if err := wo.cli.Status().Update(ctx, op); err != nil {
-		return err
-	}
-	if step == "" {
-		return writeOutputF(wo.outputWriter, "Successfully restart operation: %s\n", op.Name)
-	}
-	return writeOutputF(wo.outputWriter, "Successfully restart operation %s from step %s\n", op.Name, step)
+	return nil
 }
 
 // restartFromStep is the --step counterpart to the whole-workflow wipe in
@@ -340,7 +324,7 @@ func (wo operationWorkflowOperator) restartFrom(ctx context.Context, step string
 // context-backend ConfigMap so a step before the restart point still hands
 // its already-recorded output to a restarted step reading it via
 // `inputs: [{from: ...}]`.
-func (wo operationWorkflowOperator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, stepName string) error {
+func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, stepName string) error {
 	op := wo.operation
 	if op.Status.Template == nil {
 		return fmt.Errorf("operation %q has not resolved a template yet", op.Name)
@@ -382,7 +366,7 @@ func (wo operationWorkflowOperator) restartFromStep(ctx context.Context, ws *v2a
 	var cm *corev1.ConfigMap
 	if ws.ContextBackend != nil {
 		cm = &corev1.ConfigMap{}
-		err := wo.cli.Get(ctx, client.ObjectKey{Namespace: op.Namespace, Name: ws.ContextBackend.Name}, cm)
+		err := wo.live.Get(ctx, client.ObjectKey{Namespace: op.Namespace, Name: ws.ContextBackend.Name}, cm)
 		switch {
 		case err == nil:
 		case kerrors.IsNotFound(err):
@@ -411,10 +395,11 @@ func (wo operationWorkflowOperator) restartFromStep(ctx context.Context, ws *v2a
 	return nil
 }
 
-// Terminate terminates a running operation.
-func (wo operationWorkflowOperator) Terminate(ctx context.Context) error {
+// terminate ends the run where it stands.
+func (wo operator) terminate() {
 	op := wo.operation
-	op.Status.Phase = v2alpha1.OperationPhaseFailed
+	op.Status.Phase = v2alpha1.OperationPhaseCancelled
+	op.Status.Message = ""
 	now := metav1.Now()
 	op.Status.CompletionTime = &now
 	workflows := op.Status.Workflows
@@ -424,10 +409,6 @@ func (wo operationWorkflowOperator) Terminate(ctx context.Context) error {
 		ws.Suspend = false
 		terminateActiveSteps(ws)
 	}
-	if err := wo.cli.Status().Update(ctx, op); err != nil {
-		return err
-	}
-	return writeOutputF(wo.outputWriter, "Successfully terminate operation: %s\n", op.Name)
 }
 
 // terminateActiveSteps flips any step or sub-step still Running/Suspending
@@ -440,6 +421,8 @@ func terminateActiveSteps(ws *v2alpha1.OperationWorkflowStatus) {
 		if step.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || step.Phase == workflowv1alpha1.WorkflowStepPhaseSuspending {
 			step.Phase = workflowv1alpha1.WorkflowStepPhaseFailed
 			step.Reason = wfTypes.StatusReasonTerminate
+			step.Attempts = append(step.Attempts, v2alpha1.OperationStepAttempt{AttemptNumber: int64(len(step.Attempts) + 1),
+				ID: step.ID, Phase: step.Phase, Message: step.Message, Reason: step.Reason, StartTime: step.FirstExecuteTime})
 		}
 		for j := range step.SubStepsStatus {
 			sub := &step.SubStepsStatus[j]

@@ -35,6 +35,7 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
@@ -148,6 +149,13 @@ func applyNoneScopeOperationTemplate(ctx context.Context) {
 	createTemplate(ctx, &tmpl)
 }
 
+// mendOperationTarget puts right what flaky-step fails on.
+func mendOperationTarget(ctx context.Context, namespaceName string) {
+	deployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "webservice"}}
+	Expect(k8sClient.Patch(ctx, deployment, client.RawPatch(types.MergePatchType,
+		[]byte(`{"metadata":{"annotations":{"e2e.oam.dev/mended":"true"}}}`)))).Should(BeNil())
+}
+
 // applyOperationTargetApp installs the shared target Application into
 // namespaceName and waits for its webservice Deployment to be ready, so an
 // Operation's `target` immediately resolves to a healthy Component.
@@ -197,6 +205,16 @@ func waitForOperationPhase(ctx context.Context, op *v2alpha1.Operation, phase v2
 		}
 		return op.Status.Phase
 	}, 2*time.Minute, 2*time.Second).Should(Equal(phase))
+}
+
+// askOperation asks for action and waits until KubeVela has answered.
+func askOperation(ctx context.Context, op *v2alpha1.Operation, action v2alpha1.OperationAction, step string, force bool) {
+	Expect(veloperation.Ask(ctx, k8sClient, op, action, step, force)).Should(BeNil())
+	Eventually(func(g Gomega) {
+		g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(BeNil())
+		g.Expect(op.Status.Request).To(BeNil())
+	}, time.Minute, time.Second).Should(Succeed())
+	Expect(op.Status.Attempts[len(op.Status.Attempts)-1].Refused).To(BeEmpty())
 }
 
 // deleteOperationTargetNamespaceJob removes this run's restart Job and its
@@ -314,9 +332,8 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 		}
 	})
 
-	// TODO: retry feature needs to be fixed -- disabled pending a fix, see handoff notes.
 	// TODO: move to envtest -- e2e should stay a slim smoke test.
-	PIt("restarts a failed step with its attempt history preserved, and also allows restarting an already-succeeded step", func() {
+	It("restarts a failed step with its attempt history preserved, and also allows restarting an already-succeeded step", func() {
 		By("applying the ok-step/flaky-step WorkflowStepDefinitions and the retry-flaky OperationTemplate (vela-system)")
 		applyOkStepWorkflowStepDefinition(ctx)
 		applyFlakyStepWorkflowStepDefinition(ctx)
@@ -347,10 +364,9 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 		Expect(stepThree.Attempts[0].Phase).To(Equal(workflowv1alpha1.WorkflowStepPhaseFailed))
 		firstAttemptID := stepThree.Attempts[0].ID
 
-		By("fixing the parameter and restarting just step-three")
-		op.Spec.Parameters = operationParams(map[string]string{"shouldFail": "false"})
-		Expect(k8sClient.Update(ctx, op)).Should(BeNil())
-		Expect(veloperation.NewOperationWorkflowStepOperator(k8sClient, GinkgoWriter, op).Restart(ctx, "step-three")).Should(BeNil())
+		By("mending the target and restarting just step-three")
+		mendOperationTarget(ctx, namespaceName)
+		askOperation(ctx, op, v2alpha1.OperationActionRestart, "step-three", true)
 
 		By("waiting for the Operation to succeed")
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
@@ -367,14 +383,20 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 
 		By("restarting step-one, already Succeeded -- allowed, and cascades to reset step-two/step-three too")
 		stepOneIDBefore := op.Status.Workflows[0].Steps[0].ID
-		Expect(veloperation.NewOperationWorkflowStepOperator(k8sClient, GinkgoWriter, op).Restart(ctx, "step-one")).Should(BeNil())
+		askOperation(ctx, op, v2alpha1.OperationActionRestart, "step-one", true)
 
 		By("waiting for the whole workflow to succeed again")
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
 
 		Expect(op.Status.Workflows[0].Steps).To(HaveLen(3))
 		Expect(op.Status.Workflows[0].Steps[0].ID).NotTo(Equal(stepOneIDBefore), "step-one should have actually re-run, not merely been left alone")
-		Expect(op.Status.Attempts).To(Equal(int64(3)), "the original run plus two restarts")
+		Expect(op.Status.Attempts).To(HaveLen(2))
+		for i, step := range []string{"step-three", "step-one"} {
+			Expect(op.Status.Attempts[i].Action).To(Equal(v2alpha1.OperationActionRestart))
+			Expect(op.Status.Attempts[i].Step).To(Equal(step))
+			Expect(op.Status.Attempts[i].By).NotTo(BeEmpty())
+			Expect(op.Status.Attempts[i].EndTime).NotTo(BeNil())
+		}
 	})
 
 	// TODO: move to envtest -- e2e should stay a slim smoke test.
@@ -401,16 +423,30 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 		Expect(op.Status.Workflows[0].Terminated).To(BeFalse())
 		Expect(op.Status.Workflows[0].Finished).To(BeFalse())
 
+		By("refusing a status nobody but KubeVela may write, and a request the phase does not allow")
+		forged := op.DeepCopy()
+		forged.Status.Phase = v2alpha1.OperationPhaseSucceeded
+		Expect(k8sClient.Status().Patch(ctx, forged, client.MergeFrom(op))).Should(MatchError(ContainSubstring("KubeVela writes it")))
+		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionSuspend, "", false)).Should(MatchError(ContainSubstring("only a Running one can be suspended")))
+
+		By("terminating it, then starting it over")
+		askOperation(ctx, op, v2alpha1.OperationActionTerminate, "", false)
+		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseCancelled)
+		Expect(op.Status.CompletionTime).NotTo(BeNil())
+		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionResume, "", false)).Should(MatchError(ContainSubstring("only a Suspended one can be resumed")))
+		askOperation(ctx, op, v2alpha1.OperationActionRestart, "", false)
+		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSuspended)
+		Expect(op.Status.CompletionTime).To(BeNil())
+
 		By("resuming it")
-		Expect(veloperation.NewOperationWorkflowOperator(k8sClient, GinkgoWriter, op).Resume(ctx)).Should(BeNil())
+		askOperation(ctx, op, v2alpha1.OperationActionResume, "", false)
 
 		By("waiting for it to complete")
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
 	})
 
-	// TODO: retry feature needs to be fixed -- disabled pending a fix, see handoff notes.
 	// TODO: move to envtest -- e2e should stay a slim smoke test.
-	PIt("a --step restart re-reads a prior step's original output, not a recomputed one", func() {
+	It("a --step restart re-reads a prior step's original output, not a recomputed one", func() {
 		By("applying the ok-step/flaky-step WorkflowStepDefinitions and the io-flaky OperationTemplate (vela-system)")
 		applyOkStepWorkflowStepDefinition(ctx)
 		applyFlakyStepWorkflowStepDefinition(ctx)
@@ -446,10 +482,9 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 		}, cm)).Should(BeNil())
 		Expect(lookupContextVar(cm, "upstream")).To(Equal(emitID))
 
-		By("fixing the parameter and restarting just the consume step")
-		op.Spec.Parameters = operationParams(map[string]string{"shouldFail": "false"})
-		Expect(k8sClient.Update(ctx, op)).Should(BeNil())
-		Expect(veloperation.NewOperationWorkflowStepOperator(k8sClient, GinkgoWriter, op).Restart(ctx, "consume")).Should(BeNil())
+		By("mending the target and restarting just the consume step")
+		mendOperationTarget(ctx, namespaceName)
+		askOperation(ctx, op, v2alpha1.OperationActionRestart, "consume", true)
 
 		By("waiting for it to succeed")
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
@@ -520,11 +555,7 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 		}, 22*time.Second, 2*time.Second).Should(BeNil())
 
 		By("resuming it, then confirming the resume actually took effect")
-		// Re-Get first: Resume's Status().Update() needs a current
-		// ResourceVersion, and the controller keeps re-persisting status on
-		// a Suspended Operation, so a stale copy can lose with a 409.
-		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(suspendOp), suspendOp)).Should(BeNil())
-		Expect(veloperation.NewOperationWorkflowOperator(k8sClient, GinkgoWriter, suspendOp).Resume(ctx)).Should(BeNil())
+		askOperation(ctx, suspendOp, v2alpha1.OperationActionResume, "", false)
 		waitForOperationPhase(ctx, suspendOp, v2alpha1.OperationPhaseSucceeded)
 		Eventually(func() bool {
 			return kerrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(suspendOp), &v2alpha1.Operation{}))

@@ -55,7 +55,7 @@ const Path = "/validating-core-oam-dev-v2alpha1-operations"
 // hub runs answers.
 func RegisterValidatingHandler(mgr manager.Manager) {
 	mgr.GetWebhookServer().Register(Path, &webhook.Admission{Handler: &Validator{
-		Client: mgr.GetClient(), Decider: access.Logged(access.Review{Client: mgr.GetClient()})}})
+		Client: mgr.GetClient(), Self: &Self{Client: mgr.GetClient()}, Decider: access.Logged(access.Review{Client: mgr.GetClient()})}})
 	mgr.GetWebhookServer().Register(TemplatePath, &webhook.Admission{Handler: &TemplateValidator{Client: mgr.GetClient()}})
 }
 
@@ -67,6 +67,7 @@ func RegisterValidatingHandler(mgr manager.Manager) {
 type Validator struct {
 	Client  client.Client
 	Decider access.Decider
+	Self    *Self
 }
 
 // Handle implements admission.Handler.
@@ -74,20 +75,23 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if req.Operation != admissionv1.Create && req.Operation != admissionv1.Update {
 		return admission.Allowed("")
 	}
-	op := &v2alpha1.Operation{}
-	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
-		return admission.Errored(http.StatusBadRequest, err)
-	}
 	if req.Operation == admissionv1.Update {
-		old := &v2alpha1.Operation{}
-		if err := json.Unmarshal(req.OldObject.Raw, old); err != nil {
+		op, old, err := versions(req)
+		if err != nil {
 			return admission.Errored(http.StatusBadRequest, err)
+		}
+		if req.SubResource == statusSubresource {
+			return v.status(ctx, req, op, old)
 		}
 		// The CRD says so too, but Helm never updates a CRD it has installed.
 		if !equality.Semantic.DeepEqual(old.Spec, op.Spec) {
 			return admission.Denied("spec is immutable; create another Operation instead")
 		}
 		return admission.Allowed("")
+	}
+	op := &v2alpha1.Operation{}
+	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
 	}
 	if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
 		return resp
@@ -103,13 +107,7 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	var warnings []string
-	if access.AccessMode == access.ModeAudit {
-		for _, r := range refusals {
-			warnings = append(warnings, "--access-mode=enforce would refuse "+r.Error())
-		}
-		refusals = nil
-	}
+	refusals, warnings := underMode(refusals)
 	if len(refusals) == 0 {
 		if refusals, err = v.identity(ctx, req.Namespace, op, tmpl); err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
@@ -125,6 +123,18 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		return admission.Denied(refusals.ToAggregate().Error()).WithWarnings(warnings...)
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
+}
+
+// underMode is what is left of refusals under --access-mode, and the warnings audit makes of the rest.
+func underMode(refusals field.ErrorList) (field.ErrorList, []string) {
+	if access.AccessMode != access.ModeAudit {
+		return refusals, nil
+	}
+	var warnings []string
+	for _, r := range refusals {
+		warnings = append(warnings, "--access-mode=enforce would refuse "+r.Error())
+	}
+	return nil, warnings
 }
 
 func noTemplate(ns string, op *v2alpha1.Operation) *field.Error {

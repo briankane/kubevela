@@ -314,7 +314,7 @@ webhooks:
   rules:
   - apiGroups: ["core.oam.dev"]
     apiVersions: ["v2alpha1"]
-    resources: ["operations"]
+    resources: ["operations", "operations/status"]
     operations: ["CREATE", "UPDATE"]
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
@@ -465,6 +465,10 @@ webhooks:
     apiVersions: ["v2alpha1"]
     resources: ["operations"]
     operations: ["CREATE"]
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v2alpha1"]
+    resources: ["operations/status"]
+    operations: ["UPDATE"]
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail
