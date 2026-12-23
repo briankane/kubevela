@@ -697,6 +697,18 @@ parameter: {}
 		carol := as("e2e-carol")
 		Eventually(func() error { return approve(carol) }, 30*time.Second, time.Second).Should(MatchError(ContainSubstring("e2e-carol may not approve OperationTemplate")))
 
+		By("nothing but a request being taken from her, whatever she writes to the status")
+		for _, forged := range []string{
+			`{"approval":{"approvals":[{"by":"e2e-carol","time":"2026-01-01T00:00:00Z"}]}}`,
+			`{"approval":{"approvals":[{"by":"e2e-dan","time":"2026-01-01T00:00:00Z"}]}}`,
+			`{"approval":{"needed":0}}`, `{"approval":null}`, `{"phase":"Succeeded"}`, `{"resolved":{"runAs":"system:admin"}}`,
+		} {
+			Expect(carol.Status().Patch(ctx, op.DeepCopy(), client.RawPatch(types.MergePatchType, []byte(`{"status":`+forged+`}`)))).
+				Should(MatchError(ContainSubstring("status: Forbidden: KubeVela writes it")), forged)
+		}
+		Expect(carol.Status().Patch(ctx, op.DeepCopy(), client.RawPatch(types.MergePatchType, []byte(`{"status":{"request":{"action":"approve","by":"e2e-dan"}}}`)))).
+			Should(MatchError(ContainSubstring("KubeVela writes it from the request")))
+
 		By("one who does letting it go on")
 		role.Rules = append(role.Rules, rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"},
 			ResourceNames: []string{namespaceName + ".guarded"}, Verbs: []string{"approve"}})
