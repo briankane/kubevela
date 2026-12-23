@@ -23,10 +23,6 @@ import (
 	"slices"
 	"strings"
 
-	"cuelang.org/go/cue"
-	"cuelang.org/go/cue/ast"
-	"cuelang.org/go/cue/cuecontext"
-	"cuelang.org/go/cue/format"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -36,11 +32,13 @@ import (
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfContext "github.com/kubevela/workflow/pkg/context"
-	"github.com/kubevela/workflow/pkg/cue/model/sets"
+	wfexpressions "github.com/kubevela/workflow/pkg/expressions"
+	wfBuiltin "github.com/kubevela/workflow/pkg/tasks/builtin"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 	wfUtils "github.com/kubevela/workflow/pkg/utils"
 
 	v2alpha1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/sources"
 )
@@ -204,46 +202,53 @@ func checkSteps(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, step
 // too, and one after it that failed, or was skipped because it did, which would stay so.
 func notAlone(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, step string) []string {
 	written := op.Status.Template.Spec.Workflow.Steps
-	ran, group, order := map[string]workflowv1alpha1.StepStatus{}, "", []string(nil)
+	_, follow, _, err := resetSteps(written, ws, loopKeys(written, ws), step, false)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	after, ran, holder := map[string]bool{}, map[string]workflowv1alpha1.StepStatus{}, workflowv1alpha1.WorkflowStepStatus{}
+	for _, s := range follow {
+		after[s.Name] = true
+		for _, sub := range s.SubStepsStatus {
+			after[sub.Name] = true
+		}
+	}
 	for _, s := range ws.Steps {
 		ran[s.Name] = s.StepStatus
 		for _, sub := range s.SubStepsStatus {
 			ran[sub.Name] = sub
-		}
-	}
-	for _, s := range written {
-		order = append(order, s.Name)
-		for _, sub := range s.SubSteps {
 			if sub.Name == step {
-				group = s.Name
+				holder = s.WorkflowStepStatus
 			}
 		}
 	}
-	after := operationStepDependency(written, step, ws.Mode.Steps == workflowv1alpha1.WorkflowModeDAG)
-	if group != "" {
-		after = operationStepDependency(written, step, ws.Mode.SubSteps == workflowv1alpha1.WorkflowModeDAG)
-		after = append(after, operationStepDependency(written, group, ws.Mode.Steps == workflowv1alpha1.WorkflowModeDAG)...)
-		order = nil
-		for _, s := range written {
-			if s.Name != group {
-				order = append(order, s.Name)
-				continue
-			}
+	var why, others []string
+	for _, s := range written {
+		switch {
+		case s.Name != holder.Name:
+			others = append(others, s.Name)
+		case s.ForEach == nil:
 			for _, sub := range s.SubSteps {
-				order = append(order, sub.Name)
+				others = append(others, sub.Name)
+			}
+		default:
+			if holder.Reason == wfTypes.StatusReasonTerminate {
+				why = append(why, s.Name+" has not finished")
+			}
+			for _, pass := range holder.SubStepsStatus {
+				others = append(others, pass.Name)
 			}
 		}
 	}
-	var why []string
-	for _, name := range order {
-		s, follows := ran[name], slices.Contains(after, name)
+	for _, name := range others {
+		s := ran[name]
 		switch {
 		case name == step:
 		case !wfTypes.IsStepFinish(s.Phase, s.Reason):
 			why = append(why, name+" has not finished")
-		case follows && s.Phase == workflowv1alpha1.WorkflowStepPhaseFailed:
+		case after[name] && s.Phase == workflowv1alpha1.WorkflowStepPhaseFailed:
 			why = append(why, name+" failed")
-		case follows && s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped && ran[step].Phase == workflowv1alpha1.WorkflowStepPhaseFailed:
+		case after[name] && s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped && ran[step].Phase == workflowv1alpha1.WorkflowStepPhaseFailed:
 			why = append(why, name+" was skipped when it failed")
 		}
 	}
@@ -342,28 +347,22 @@ func runAgain(op *v2alpha1.Operation, workflows []startingPoint, request *v2alph
 		return again
 	}
 	written := op.Status.Template.Spec.Workflow.Steps
-	typeOf := map[string]string{}
-	for _, s := range written {
-		typeOf[s.Name] = s.Type
-		for _, sub := range s.SubSteps {
-			typeOf[sub.Name] = sub.Type
-		}
-	}
 	for _, w := range workflows {
-		ws := w.DeepCopy()
+		ws := w.OperationWorkflowStatus
+		keys := loopKeys(written, ws)
 		reset := ws.Steps
 		if w.step != "" {
 			var err error
-			if _, reset, _, err = cleanOperationStatusFromStep(written, ws.Steps, ws.Mode, w.step, request.Only); err != nil {
+			if _, reset, _, err = resetSteps(written, ws, keys, w.step, request.Only); err != nil {
 				continue
 			}
 		}
 		held := unstarted(op, ws.Cluster)
-		add := func(s workflowv1alpha1.StepStatus) {
-			if s.Phase == "" || s.Phase == workflowv1alpha1.WorkflowStepPhasePending || s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped {
+		add := func(name string, phase workflowv1alpha1.WorkflowStepPhase, is oamv1alpha1.WorkflowStepBase) {
+			if phase == "" || phase == workflowv1alpha1.WorkflowStepPhasePending || phase == workflowv1alpha1.WorkflowStepPhaseSkipped {
 				return
 			}
-			if ref := (v2alpha1.OperationStepRef{Cluster: ws.Cluster, Step: s.Name}); !steps.SafeAgain(s.Name, typeOf[s.Name]) && !slices.Contains(again, ref) {
+			if ref := (v2alpha1.OperationStepRef{Cluster: ws.Cluster, Step: name}); !steps.SafeAgain(is.Name, is.Type) && !slices.Contains(again, ref) {
 				again = append(again, ref)
 			}
 		}
@@ -371,9 +370,16 @@ func runAgain(op *v2alpha1.Operation, workflows []startingPoint, request *v2alph
 			if held[s.Name] {
 				continue
 			}
-			add(s.StepStatus)
+			is, _ := writtenAs(written, ws, keys, s.Name)
+			add(s.Name, s.Phase, is)
 			for _, sub := range s.SubStepsStatus {
-				add(sub)
+				is, pass := writtenAs(written, ws, keys, sub.Name)
+				name := sub.Name
+				if pass {
+					// The loop runs again as a whole.
+					name = is.Name
+				}
+				add(name, sub.Phase, is)
 			}
 		}
 	}
@@ -657,35 +663,15 @@ func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkfl
 	return nil
 }
 
-// restartFromStep is the --step counterpart to the whole-workflow wipe in
-// restartFrom: it resets only the target step and its dependency set (in
-// Operations' default sequential mode, that's every step positioned after
-// it), and strips the same step+dependency set's recorded outputs from the
-// context-backend ConfigMap so a step before the restart point still hands
-// its already-recorded output to a restarted step reading it via
-// `inputs: [{from: ...}]`.
+// restartFromStep resets step of ws and, unless request is for it only, what follows it. What earlier steps wrote to the
+// workflow's context stays, for the steps that read it.
 func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, stepName string, request *v2alpha1.OperationRequest) error {
 	op := wo.operation
 	if op.Status.Template == nil {
 		return fmt.Errorf("operation %q has not resolved a template yet", op.Name)
 	}
 
-	// Mirrors RestartFromStep exactly: a step-scoped restart still has to
-	// clear the whole-run flags a prior terminal run left behind, not just
-	// the target step's own status. Missing this left Terminated (or
-	// Suspend/Finished) stuck at true from the original run, so the engine
-	// reported the workflow terminated/failed again on the very next
-	// reconcile regardless of how the restarted step itself turned out.
-	//
-	// Phase/Message/SuspendState are also cleared here, purely so a status
-	// read in the brief window before the next reconcile overwrites them
-	// doesn't show a stale terminal phase/message from the run being
-	// restarted -- the embedded engine itself never reads these back as
-	// input (only Terminated gates re-execution, per
-	// checkWorkflowTerminated), so this is cosmetic, not a correctness fix.
-	// Mode is deliberately left alone: it's the workflow's configured
-	// DAG/sequential execution mode, not run state, and zeroing it would
-	// silently revert a DAG-mode template back to sequential.
+	// The engine does nothing in a workflow still marked as over. Its mode is how it is configured, and stays.
 	ws.Terminated = false
 	ws.Suspend = false
 	ws.Finished = false
@@ -694,13 +680,6 @@ func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWo
 	ws.SuspendState = ""
 	if !ws.EndTime.IsZero() {
 		ws.EndTime = metav1.Time{}
-	}
-
-	steps := op.Status.Template.Spec.Workflow.Steps
-
-	stepStatus, affected, dependency, err := cleanOperationStatusFromStep(steps, ws.Steps, ws.Mode, stepName, request.Only)
-	if err != nil {
-		return err
 	}
 
 	var cm *corev1.ConfigMap
@@ -719,6 +698,10 @@ func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWo
 		}
 	}
 
+	stepStatus, affected, cm, err := resetSteps(op.Status.Template.Spec.Workflow.Steps, ws, cm, stepName, request.Only)
+	if err != nil {
+		return err
+	}
 	snapshotAttempts(ws, affected)
 	ws.Steps = stepStatus
 	keep := ""
@@ -727,20 +710,13 @@ func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWo
 	}
 	forgetChildren(ws, affected, keep)
 
-	if cm != nil && cm.Data != nil {
-		s, err := clearOperationContextVars(steps, cm.Data[wfContext.ConfigMapKeyVars], stepName, dependency)
-		if err != nil {
-			return err
-		}
-		cm.Data[wfContext.ConfigMapKeyVars] = s
-		if request.RefreshInputs {
-			delete(cm.Data, sources.PinnedSourcesKey)
-		}
-		if err := wo.cli.Update(ctx, cm); err != nil {
-			return err
-		}
+	if cm == nil {
+		return nil
 	}
-	return nil
+	if request.RefreshInputs {
+		delete(cm.Data, sources.PinnedSourcesKey)
+	}
+	return wo.cli.Update(ctx, cm)
 }
 
 // forgetChildren has the steps in affected choose and start their children afresh. The one called keep starts again only
@@ -853,226 +829,128 @@ func recordAttempt(ws *v2alpha1.OperationWorkflowStatus, name string, s workflow
 	})
 }
 
-// cleanOperationStatusFromStep resets stepName (and, in Operations' default
-// sequential mode, every step positioned after it) so it re-executes.
-// Mirrors github.com/kubevela/workflow/pkg/utils.CleanStatusFromStep, minus
-// the "can not restart from a non-failed step" precondition. Returns the
-// reset step status, the affected status entries (so the caller can
-// snapshot them before they're gone), and the dependency set by name (so
-// the caller can clear the same steps' recorded outputs from the
-// context-backend ConfigMap).
-func cleanOperationStatusFromStep(steps []oamv1alpha1.WorkflowStep, stepStatus []v2alpha1.OperationWorkflowStepStatus, mode oamv1alpha1.WorkflowExecuteMode, stepName string, only bool) ([]v2alpha1.OperationWorkflowStepStatus, []v2alpha1.OperationWorkflowStepStatus, []string, error) {
-	dependents := func(name string, dag bool) []string {
-		if only {
-			return nil
-		}
-		return operationStepDependency(steps, name, dag)
+// resetSteps takes step out of the status of ws, to run again, with every step that follows it unless only is given. It
+// returns the status left, what was taken out, and kept, the workflow's context, without what those steps wrote to it. ws is
+// not changed. step may be a sub-step, or a pass of a loop.
+func resetSteps(steps []oamv1alpha1.WorkflowStep, ws *v2alpha1.OperationWorkflowStatus, kept *corev1.ConfigMap, step string, only bool) (left, taken []v2alpha1.OperationWorkflowStepStatus, _ *corev1.ConfigMap, err error) {
+	mode := ws.Mode
+	if only {
+		steps, mode = independent(steps)
+	} else {
+		steps = wfexpressions.StepsWithReadDependencies(steps, &mode, celexpr.Roots...)
 	}
-	found := false
-	var affected []v2alpha1.OperationWorkflowStepStatus
-	dependency := make([]string, 0)
-
-	for i, step := range stepStatus {
-		if step.Name == stepName {
-			dependency = dependents(stepName, mode.Steps == workflowv1alpha1.WorkflowModeDAG)
-			affected = selectStepStatus(dependency, stepStatus, stepName, false)
-			stepStatus = deleteOperationStepStatus(dependency, stepStatus, stepName, false)
-			found = true
-			break
+	was, found := make([]workflowv1alpha1.WorkflowStepStatus, len(ws.Steps)), false
+	restart := func(s *workflowv1alpha1.StepStatus) {
+		if s.Name == step {
+			// The engine restarts a workflow from a failed step only. An Operation may from any.
+			s.Phase, found = workflowv1alpha1.WorkflowStepPhaseFailed, true
 		}
-		for _, sub := range step.SubStepsStatus {
-			if sub.Name == stepName {
-				subDependency := dependents(stepName, mode.SubSteps == workflowv1alpha1.WorkflowModeDAG)
-				affected = []v2alpha1.OperationWorkflowStepStatus{{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: sub}}}
-				for _, s := range step.SubStepsStatus {
-					if slices.Contains(subDependency, s.Name) {
-						affected = append(affected, v2alpha1.OperationWorkflowStepStatus{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: s}})
-					}
-				}
-				stepStatus[i].SubStepsStatus = deleteOperationSubStepStatus(subDependency, step.SubStepsStatus, stepName)
-				stepStatus[i].Phase = workflowv1alpha1.WorkflowStepPhaseRunning
-				stepStatus[i].Reason = ""
-				stepDependency := dependents(step.Name, mode.Steps == workflowv1alpha1.WorkflowModeDAG)
-				affected = append(affected, selectStepStatus(stepDependency, stepStatus, stepName, true)...)
-				stepStatus = deleteOperationStepStatus(stepDependency, stepStatus, stepName, true)
-				dependency = mergeUniqueStrings(subDependency, stepDependency)
-				found = true
-				break
-			}
-		}
-		if found {
-			break
+	}
+	for i := range ws.Steps {
+		was[i] = *ws.Steps[i].WorkflowStepStatus.DeepCopy()
+		restart(&was[i].StepStatus)
+		for j := range was[i].SubStepsStatus {
+			restart(&was[i].SubStepsStatus[j])
 		}
 	}
 	if !found {
-		return nil, nil, nil, fmt.Errorf("step %s not found", stepName)
+		return nil, nil, nil, fmt.Errorf("step %s not found", step)
 	}
-	return stepStatus, affected, dependency, nil
-}
-
-// selectStepStatus returns the status entries that deleteOperationStepStatus
-// would remove -- i.e. the ones being reset -- so the caller can snapshot
-// them first.
-func selectStepStatus(dependency []string, steps []v2alpha1.OperationWorkflowStepStatus, stepName string, group bool) []v2alpha1.OperationWorkflowStepStatus {
-	var selected []v2alpha1.OperationWorkflowStepStatus
-	for _, step := range steps {
-		if group && slices.Contains(dependency, step.Name) {
-			selected = append(selected, step)
-			continue
-		}
-		if !group && (slices.Contains(dependency, step.Name) || step.Name == stepName) {
-			selected = append(selected, step)
-		}
-	}
-	return selected
-}
-
-func deleteOperationStepStatus(dependency []string, steps []v2alpha1.OperationWorkflowStepStatus, stepName string, group bool) []v2alpha1.OperationWorkflowStepStatus {
-	status := make([]v2alpha1.OperationWorkflowStepStatus, 0, len(steps))
-	for _, step := range steps {
-		if group && !slices.Contains(dependency, step.Name) {
-			status = append(status, step)
-			continue
-		}
-		if !group && !slices.Contains(dependency, step.Name) && step.Name != stepName {
-			status = append(status, step)
-		}
-	}
-	return status
-}
-
-func deleteOperationSubStepStatus(dependency []string, subSteps []workflowv1alpha1.StepStatus, stepName string) []workflowv1alpha1.StepStatus {
-	status := make([]workflowv1alpha1.StepStatus, 0, len(subSteps))
-	for _, step := range subSteps {
-		if !slices.Contains(dependency, step.Name) && step.Name != stepName {
-			status = append(status, step)
-		}
-	}
-	return status
-}
-
-// operationStepDependency mirrors the unexported getStepDependency helper in
-// github.com/kubevela/workflow/pkg/utils -- reimplemented here because that
-// helper isn't exported and the exported free functions around it (
-// RestartWorkflow, RestartFromStep) operate on a *WorkflowRun, not an
-// Operation.
-func operationStepDependency(steps []oamv1alpha1.WorkflowStep, stepName string, dag bool) []string {
-	if !dag {
-		dependency := make([]string, 0)
-		for i, step := range steps {
-			if step.Name == stepName {
-				for index := i + 1; index < len(steps); index++ {
-					dependency = append(dependency, steps[index].Name)
-				}
-				return dependency
-			}
-			for j, sub := range step.SubSteps {
-				if sub.Name == stepName {
-					for index := j + 1; index < len(step.SubSteps); index++ {
-						dependency = append(dependency, step.SubSteps[index].Name)
-					}
-					return dependency
-				}
-			}
-		}
-		return dependency
-	}
-
-	dependsOn := make(map[string][]string)
-	stepOutputs := make(map[string]string)
-	for _, step := range steps {
-		for _, output := range step.Outputs {
-			stepOutputs[output.Name] = step.Name
-		}
-		dependsOn[step.Name] = step.DependsOn
-		for _, sub := range step.SubSteps {
-			for _, output := range sub.Outputs {
-				stepOutputs[output.Name] = sub.Name
-			}
-			dependsOn[sub.Name] = sub.DependsOn
-		}
-	}
-	for _, step := range steps {
-		for _, input := range step.Inputs {
-			if name, ok := stepOutputs[input.From]; ok && !slices.Contains(dependsOn[step.Name], name) {
-				dependsOn[step.Name] = append(dependsOn[step.Name], name)
-			}
-		}
-		for _, sub := range step.SubSteps {
-			for _, input := range sub.Inputs {
-				if name, ok := stepOutputs[input.From]; ok && !slices.Contains(dependsOn[sub.Name], name) {
-					dependsOn[sub.Name] = append(dependsOn[sub.Name], name)
-				}
-			}
-		}
-	}
-	return findStepDependents(stepName, dependsOn)
-}
-
-func findStepDependents(stepName string, dependsOn map[string][]string) []string {
-	dependency := make([]string, 0)
-	for step, deps := range dependsOn {
-		for _, dep := range deps {
-			if dep == stepName {
-				dependency = append(dependency, step)
-				dependency = append(dependency, findStepDependents(step, dependsOn)...)
-			}
-		}
-	}
-	return dependency
-}
-
-func mergeUniqueStrings(a, b []string) []string {
-	for _, item := range b {
-		if !slices.Contains(a, item) {
-			a = append(a, item)
-		}
-	}
-	return a
-}
-
-// clearOperationContextVars strips the recorded outputs of stepName and its
-// dependency set from the context-backend ConfigMap's CUE vars document.
-// Mirrors the unexported clearContextVars helper in
-// github.com/kubevela/workflow/pkg/utils, for the same reason
-// operationStepDependency does.
-// nolint:staticcheck
-func clearOperationContextVars(steps []oamv1alpha1.WorkflowStep, varsCUE string, stepName string, dependency []string) (string, error) {
-	outputs := make([]string, 0)
-	for _, step := range steps {
-		if step.Name == stepName || slices.Contains(dependency, step.Name) {
-			for _, output := range step.Outputs {
-				outputs = append(outputs, output.Name)
-			}
-		}
-		for _, sub := range step.SubSteps {
-			if sub.Name == stepName || slices.Contains(dependency, sub.Name) {
-				for _, output := range sub.Outputs {
-					outputs = append(outputs, output.Name)
-				}
-			}
-		}
-	}
-
-	v := cuecontext.New().CompileString(varsCUE)
-	node := v.Syntax(cue.ResolveReferences(true))
-	x, ok := node.(*ast.StructLit)
-	if !ok {
-		return "", fmt.Errorf("value is not a struct lit")
-	}
-	element := make([]ast.Decl, 0)
-	for i := range x.Elts {
-		if field, ok := x.Elts[i].(*ast.Field); ok {
-			label := strings.Trim(sets.LabelStr(field.Label), `"`)
-			if !slices.Contains(outputs, label) {
-				element = append(element, field)
-			}
-		}
-	}
-	x.Elts = element
-	b, err := format.Node(x)
+	is, kept, err := wfUtils.CleanStatusFromStep(steps, was, mode, kept, step)
 	if err != nil {
-		return "", err
+		return nil, nil, nil, err
 	}
-	return string(b), nil
+	for _, s := range ws.Steps {
+		i := slices.IndexFunc(is, func(l workflowv1alpha1.WorkflowStepStatus) bool { return l.Name == s.Name })
+		if i < 0 {
+			taken = append(taken, s)
+			continue
+		}
+		left = append(left, v2alpha1.OperationWorkflowStepStatus{WorkflowStepStatus: is[i], Attempts: s.Attempts})
+		for _, sub := range s.SubStepsStatus {
+			if !slices.ContainsFunc(is[i].SubStepsStatus, func(l workflowv1alpha1.StepStatus) bool { return l.Name == sub.Name }) {
+				taken = append(taken, v2alpha1.OperationWorkflowStepStatus{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: sub}})
+			}
+		}
+	}
+	return left, taken, kept, nil
+}
+
+// independent is steps with nothing waiting on anything, so that resetting one resets no other.
+func independent(steps []oamv1alpha1.WorkflowStep) ([]oamv1alpha1.WorkflowStep, oamv1alpha1.WorkflowExecuteMode) {
+	out := make([]oamv1alpha1.WorkflowStep, len(steps))
+	for i := range steps {
+		s := steps[i].DeepCopy()
+		s.Mode, s.DependsOn, s.Inputs = workflowv1alpha1.WorkflowModeDAG, nil, nil
+		if s.ForEach != nil {
+			s.ForEach.Mode = workflowv1alpha1.WorkflowModeDAG
+		}
+		for j := range s.SubSteps {
+			s.SubSteps[j].DependsOn, s.SubSteps[j].Inputs = nil, nil
+		}
+		out[i] = *s
+	}
+	return out, oamv1alpha1.WorkflowExecuteMode{Steps: workflowv1alpha1.WorkflowModeDAG, SubSteps: workflowv1alpha1.WorkflowModeDAG}
+}
+
+// loopKeys is a workflow context holding only the keys that the loops of ws name their items by, read from their passes'
+// names: enough to tell which pass is which without the workflow's own.
+func loopKeys(steps []oamv1alpha1.WorkflowStep, ws *v2alpha1.OperationWorkflowStatus) *corev1.ConfigMap {
+	cm := &corev1.ConfigMap{Data: map[string]string{wfContext.ConfigMapKeyVars: "{}"}}
+	for _, s := range steps {
+		if s.ForEach == nil || len(s.ForEach.Key) == 0 {
+			continue
+		}
+		i := slices.IndexFunc(ws.Steps, func(st v2alpha1.OperationWorkflowStepStatus) bool { return st.Name == s.Name })
+		if i < 0 {
+			continue
+		}
+		var keys []string
+		for _, pass := range ws.Steps[i].SubStepsStatus {
+			key, sub := strings.TrimPrefix(pass.Name, s.Name+"-"), ""
+			for _, b := range s.SubSteps {
+				// The longest, since one sub-step's name may end in another's.
+				if strings.HasSuffix(key, "-"+b.Name) && len(b.Name) > len(sub) {
+					sub = b.Name
+				}
+			}
+			if sub != "" {
+				key = strings.TrimSuffix(key, "-"+sub)
+			}
+			if !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
+		}
+		if raw, err := json.Marshal(keys); err == nil {
+			cm.Data[wfBuiltin.ItemLabelsKey(ws.Steps[i].ID)] = string(raw)
+		}
+	}
+	return cm
+}
+
+// writtenAs is the step that the one called name in ws runs, and whether that is as a pass of a loop.
+func writtenAs(steps []oamv1alpha1.WorkflowStep, ws *v2alpha1.OperationWorkflowStatus, keys *corev1.ConfigMap, name string) (is oamv1alpha1.WorkflowStepBase, pass bool) {
+	for _, s := range steps {
+		if s.Name == name {
+			return s.WorkflowStepBase, false
+		}
+		for _, sub := range s.SubSteps {
+			if sub.Name == name {
+				return sub, false
+			}
+		}
+		if s.ForEach == nil {
+			continue
+		}
+		for _, st := range ws.Steps {
+			if st.Name != s.Name {
+				continue
+			}
+			labels := wfBuiltin.ItemLabels(func(paths ...string) string { return keys.Data[strings.Join(paths, ".")] }, st.ID)
+			if is, ok := wfBuiltin.IterationTemplate(s, labels, name); ok {
+				return is, true
+			}
+		}
+	}
+	return oamv1alpha1.WorkflowStepBase{}, false
 }

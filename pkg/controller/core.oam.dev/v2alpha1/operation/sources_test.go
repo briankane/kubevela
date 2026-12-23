@@ -26,6 +26,7 @@ import (
 	"github.com/kubevela/pkg/util/singleton"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -337,6 +338,45 @@ func TestAStepRestartedAloneIsTheOnlyOneToRun(t *testing.T) {
 				require.Equal(t, n == step, err == nil, "%s: %v", n, err)
 			}
 			require.Len(t, op.Status.Workflows[0].Steps, 3)
+		})
+	}
+}
+
+func TestAPassOfALoopRunsAgain(t *testing.T) {
+	names := []string{"each-0", "each-1", "each-2", "each-eu", "each-us", "last"}
+	for name, tc := range map[string]struct {
+		mode  wfv1alpha1.WorkflowMode
+		key   []string
+		items string
+		ask   v2alpha1.OperationRequest
+		again []string
+	}{
+		"alone":                       {items: `["a","b","c"]`, ask: v2alpha1.OperationRequest{Step: "each-1", Only: true}, again: []string{"each-1"}},
+		"with those after it":         {items: `["a","b","c"]`, ask: v2alpha1.OperationRequest{Step: "each-1"}, again: []string{"each-1", "each-2", "last"}},
+		"without them where parallel": {mode: "DAG", items: `["a","b","c"]`, ask: v2alpha1.OperationRequest{Step: "each-1"}, again: []string{"each-1", "last"}},
+		"by its item's key":           {key: []string{"at"}, items: `[{"at":"eu"},{"at":"us"}]`, ask: v2alpha1.OperationRequest{Step: "each-eu", Only: true}, again: []string{"each-eu"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			each := dumping("each", map[string]interface{}{"n": 1})
+			each.ForEach = &wfv1alpha1.ForEach{Mode: tc.mode, Key: tc.key, Items: &apiextensionsv1.JSON{Raw: []byte(tc.items)}}
+			s := dumpingStore(t, v2alpha1.OperationAttachScopeApplication, each, dumping("last", map[string]interface{}{"n": 1}))
+			op := s.runOn(t, onStore, `{"to":"where"}`)
+			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+			dump := func(n string) *corev1.ConfigMap {
+				return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "dump-" + n}}
+			}
+			for _, n := range names {
+				require.NoError(t, client.IgnoreNotFound(s.Client.Delete(context.Background(), dump(n))))
+			}
+			s.restarts(t, op, tc.ask)
+			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %v", op.Status.Message, op.Status.Attempts)
+			var again []string
+			for _, n := range names {
+				if s.Client.Get(context.Background(), client.ObjectKeyFromObject(dump(n)), &corev1.ConfigMap{}) == nil {
+					again = append(again, n)
+				}
+			}
+			require.Equal(t, tc.again, again)
 		})
 	}
 }
