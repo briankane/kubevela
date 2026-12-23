@@ -497,6 +497,11 @@ func (w *WorkflowArgs) printStepLogs(ctx context.Context, cli client.Client, ioS
 	if err != nil {
 		return errors.WithMessage(err, fmt.Sprintf("step [%s]", w.StepName))
 	}
+	return w.printLogs(ctx, cli, ioStreams, logConfig, []string{fmt.Sprintf(`stepSessionID="%s"`, w.StepID), fmt.Sprintf("%s/%s", w.WorkflowInstance.Namespace, w.WorkflowInstance.Name), "cue logs"})
+}
+
+// printLogs prints what logConfig points at. filters pick out the step's lines where they are in the controller's own logs.
+func (w *WorkflowArgs) printLogs(ctx context.Context, cli client.Client, ioStreams cmdutil.IOStreams, logConfig *wfTypes.LogConfig, filters []string) error {
 	if err := selectStepLogSource(logConfig); err != nil {
 		return err
 	}
@@ -505,7 +510,7 @@ func (w *WorkflowArgs) printStepLogs(ctx context.Context, cli client.Client, ioS
 		return w.printResourceLogs(ctx, cli, ioStreams, []wfTypes.Resource{{
 			Namespace:     types.DefaultKubeVelaNS,
 			LabelSelector: w.ControllerLabels,
-		}}, []string{fmt.Sprintf(`stepSessionID="%s"`, w.StepID), fmt.Sprintf("%s/%s", w.WorkflowInstance.Namespace, w.WorkflowInstance.Name), "cue logs"})
+		}}, filters)
 	case logConfig.Source != nil:
 		if len(logConfig.Source.Resources) > 0 {
 			return w.printResourceLogs(ctx, cli, ioStreams, logConfig.Source.Resources, nil)
