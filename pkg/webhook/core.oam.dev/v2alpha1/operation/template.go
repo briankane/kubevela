@@ -124,7 +124,7 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 	if other, err := oamoperation.MigratesAlso(ctx, v.Client, tmpl); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	} else if other != "" {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "migration"), fmt.Sprintf("OperationTemplate %s makes the same change", other)))
+		errs = append(errs, field.Forbidden(spec.Child("attach", "migration"), fmt.Sprintf("OperationTemplate %s migrates the same type to the same one", other)))
 	}
 	runAsErrs, err := v.runAs(ctx, req.UserInfo, tmpl)
 	if err != nil {

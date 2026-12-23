@@ -271,7 +271,7 @@ func TestAMigrationIsCheckedWhenItIsWritten(t *testing.T) {
 	unsaid := migration("up")
 	unsaid.Spec.Attach.Migration.Leftovers = ""
 	require.Contains(t, ask(unsaid).Result.Message, "spec.attach.migration.leftovers")
-	require.Contains(t, ask(migration("again"), migration("up")).Result.Message, "OperationTemplate up makes the same change")
+	require.Contains(t, ask(migration("again"), migration("up")).Result.Message, "OperationTemplate up migrates the same type to the same one")
 }
 
 func TestALimitedProjectsTemplateIsNotToldOfAStep(t *testing.T) {
