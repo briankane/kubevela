@@ -69,6 +69,7 @@ func TestApproveHeldPlan(t *testing.T) {
 	t.Run("refuses a plan that changed since it was read", func(t *testing.T) {
 		cli := heldPlanClient(t, "local=old", HeldPlan{Component: "orders", Cluster: "local", Planned: "new"})
 		_, err := ApproveHeldPlan(ctx, cli, key, "orders", "local", "older")
+		require.ErrorIs(t, err, ErrPlanChanged)
 		require.ErrorContains(t, err, "the plan held for orders at local is now new, not older")
 		require.Equal(t, "local=old", pin(t, cli))
 	})
@@ -80,6 +81,7 @@ func TestApproveHeldPlan(t *testing.T) {
 	t.Run("says when nothing is held", func(t *testing.T) {
 		cli := heldPlanClient(t, "")
 		_, err := ApproveHeldPlan(ctx, cli, key, "orders", "", "")
+		require.ErrorIs(t, err, ErrPlanNotHeld)
 		require.ErrorContains(t, err, "no plan is held for orders")
 	})
 }

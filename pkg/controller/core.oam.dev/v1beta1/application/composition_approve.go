@@ -32,6 +32,14 @@ import (
 	"github.com/oam-dev/kubevela/pkg/composition"
 )
 
+// ErrPlanNotHeld is returned by ApproveHeldPlan where no plan is held for
+// the component, or at the cluster named.
+var ErrPlanNotHeld = errors.New("no plan is held")
+
+// ErrPlanChanged is returned by ApproveHeldPlan where the held plan's hash is
+// no longer the one given.
+var ErrPlanChanged = errors.New("the held plan has changed")
+
 // HeldPlans are the plans the controller holds for the application key, as
 // its plan Secret keeps them, by component then cluster; none when none are.
 func HeldPlans(ctx context.Context, cli client.Client, key types.NamespacedName) ([]HeldPlan, error) {
@@ -76,9 +84,9 @@ func ApproveHeldPlan(ctx context.Context, cli client.Client, key types.Namespace
 	}
 	switch {
 	case len(held) == 0 && cluster == "":
-		return nil, fmt.Errorf("no plan is held for %s", component)
+		return nil, fmt.Errorf("%w for %s", ErrPlanNotHeld, component)
 	case len(held) == 0:
-		return nil, fmt.Errorf("no plan is held for %s at %s", component, cluster)
+		return nil, fmt.Errorf("%w for %s at %s", ErrPlanNotHeld, component, cluster)
 	case len(held) > 1:
 		clusters := make([]string, 0, len(held))
 		for _, p := range held {
@@ -88,7 +96,7 @@ func ApproveHeldPlan(ctx context.Context, cli client.Client, key types.Namespace
 	}
 	p := held[0]
 	if planned != "" && planned != p.Planned {
-		return nil, fmt.Errorf("the plan held for %s at %s is now %s, not %s: read it again before approving", component, p.Cluster, p.Planned, planned)
+		return nil, fmt.Errorf("%w: the plan held for %s at %s is now %s, not %s: read it again before approving", ErrPlanChanged, component, p.Cluster, p.Planned, planned)
 	}
 	app := &v1beta1.Application{}
 	if err := cli.Get(ctx, key, app); err != nil {
