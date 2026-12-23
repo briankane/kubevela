@@ -96,6 +96,9 @@ const (
 	AnnotationReleased = "tenant.oam.dev/released"
 )
 
+// TenantPartRole names the role holding what of role the ceilings down to tenant's allow.
+func TenantPartRole(tenant, role string) string { return "vela:tenant:" + tenant + ":within:" + role }
+
 // ProxyRole names the role that lets a project through the hub's cluster proxy to a cluster.
 func ProxyRole(cluster string) string { return "vela:clusters:" + cluster + ":proxy" }
 

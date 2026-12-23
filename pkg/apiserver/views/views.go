@@ -140,7 +140,7 @@ func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition,
 		short := strings.TrimSuffix(kind.Label, "definition")
 		for _, home := range homes {
 			list := definitionLists[i]()
-			if err := v.Client.List(hub(ctx), list, client.InNamespace(home)); err != nil {
+			if err := v.Client.List(hub(ctx), list, client.InNamespace(home), client.UnsafeDisableDeepCopy); err != nil {
 				return nil, err
 			}
 			items, err := metaItems(list)

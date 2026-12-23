@@ -25,7 +25,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
@@ -206,16 +205,26 @@ func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan
 	var refused []refusedEnvironment
 	absent := map[string]bool{}
 	all := places(st, plan, cluster)
+	if len(all) == 0 {
+		return nil, absent, nil
+	}
+	// One list, not a read of each: thousands of projects may deploy to one cluster.
+	var have corev1.NamespaceList
+	if err := r.Client.List(ctx, &have); err != nil {
+		return nil, nil, fmt.Errorf("listing namespaces: %w", err)
+	}
+	there := make(map[string]*corev1.Namespace, len(have.Items))
+	for i := range have.Items {
+		there[have.Items[i].Name] = &have.Items[i]
+	}
 	for _, name := range keys(all) {
 		place := all[name]
 		if p := st.projects[name]; cluster == multicluster.ClusterLocalName && p != nil {
 			// A project's own hub namespace is made and labelled with it.
 			continue
 		}
-		var ns corev1.Namespace
-		err := r.Client.Get(ctx, client.ObjectKey{Name: name}, &ns)
-		switch {
-		case apierrors.IsNotFound(err):
+		ns := there[name]
+		if ns == nil {
 			if !st.stamped(place) {
 				absent[name] = true
 				continue
@@ -224,15 +233,13 @@ func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan
 				return nil, nil, fmt.Errorf("namespace %s: %w", name, err)
 			}
 			continue
-		case err != nil:
-			return nil, nil, fmt.Errorf("namespace %s: %w", name, err)
 		}
-		if why := place.Refuse(&ns, cluster); why != "" {
+		if why := place.Refuse(ns, cluster); why != "" {
 			refused = append(refused, refusedEnvironment{tenancy.ProjectNamespace(place.Owner), place.Environment, name, why})
 			continue
 		}
-		if place.Relabel(&ns) {
-			if err := r.Client.Update(ctx, &ns); err != nil {
+		if place.Relabel(ns) {
+			if err := r.Client.Update(ctx, ns); err != nil {
 				return nil, nil, fmt.Errorf("namespace %s: %w", name, err)
 			}
 		}

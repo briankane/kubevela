@@ -156,8 +156,14 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 		t.Errorf("destinations %s", got)
 	}
 	crb := map[string][]rbacv1.Subject{}
+	var proxied []string
 	for _, b := range p.ClusterRoleBindings {
 		crb[b.Name] = b.Subjects
+		if b.RoleRef.Name == ProxyRole("prod-eu") {
+			for _, s := range b.Subjects {
+				proxied = append(proxied, strings.TrimPrefix(s.Namespace+"/"+s.Name, "/"))
+			}
+		}
 	}
 	if s := crb["vela:tenant:payments:grant:vela:definitions:standard"]; len(s) != 1 || s[0].Name != "vela:tenant:payments" {
 		t.Errorf("tenant grant binding %v", s)
@@ -166,8 +172,8 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 		t.Errorf("tenant admin binding %v", s)
 	}
 	// The project dispatches through the proxy; its members reach their envs through it too (TestPlanDestinationAccess).
-	if s := crb["vela:clusters:prod-eu:proxy"]; len(s) != 6 || s[5].Name != "vela-project" || s[5].Namespace != "payments-api" {
-		t.Errorf("proxy binding for prod-eu %v", s)
+	if len(proxied) != 6 || !slices.Contains(proxied, "payments-api/vela-project") {
+		t.Errorf("proxy bindings for prod-eu %v", proxied)
 	}
 	remote := p.RemoteDestinations()
 	if got := remote["prod-eu"]["payments-api"]; len(got) != 1 || got[0] != "payments-api" {
@@ -358,7 +364,7 @@ func TestPlanDestinationAccess(t *testing.T) {
 	}
 	proxy := map[string]bool{}
 	for _, b := range p.ClusterRoleBindings {
-		if b.Name == ProxyRole("prod-eu") {
+		if b.RoleRef.Name == ProxyRole("prod-eu") {
 			for _, s := range b.Subjects {
 				proxy[s.Name] = true
 			}
@@ -601,9 +607,13 @@ func TestATenantsLimitBeatsTheHubsDefault(t *testing.T) {
 	}
 	st.Tenants["payments"].Spec.Ceiling = append(st.Tenants["payments"].Spec.Ceiling, roles.RoleClustersAll)
 	may := func(p Plan, ns, group, resource, name string) bool {
-		for _, r := range p.Roles {
-			if r.Namespace != ns || r.Name != RoleDefaultWithin {
+		for _, b := range p.RoleBindings {
+			if b.Namespace != ns || b.Name != DefaultWithinBinding {
 				continue
+			}
+			r, ok := bound(st, p, b.RoleRef.Name)
+			if !ok {
+				t.Fatalf("%s is bound and not written", b.RoleRef.Name)
 			}
 			for _, rule := range r.Rules {
 				if access.RuleAllows(rule, access.Request{Verb: "use", Group: group, Resource: resource, Name: name}) {
@@ -629,13 +639,13 @@ func TestATenantsLimitBeatsTheHubsDefault(t *testing.T) {
 			t.Errorf("%s/%s: %v, want %v", c.resource, c.name, got, c.want)
 		}
 	}
-	if got := bindingsIn(p, "payments-api")[RoleDefaultWithin]; !slices.Equal(got, []string{"payments-api/" + access.ProjectServiceAccount}) {
+	if got := bindingsIn(p, "payments-api")[DefaultWithinBinding]; !slices.Equal(got, []string{"payments-api/" + access.ProjectServiceAccount}) {
 		t.Errorf("bound to the project alone: %v", got)
 	}
-	if got := bindingsIn(p, "vela-tenant-payments")[RoleDefaultWithin]; !slices.Equal(got, []string{"vela-tenant-payments/" + access.TenantDefinitionAccount}) {
+	if got := bindingsIn(p, "vela-tenant-payments")[DefaultWithinBinding]; !slices.Equal(got, []string{"vela-tenant-payments/" + access.TenantDefinitionAccount}) {
 		t.Errorf("and to the Tenant's own definitions: %v", got)
 	}
-	if len(bindingsIn(p, "scoring")[RoleDefaultWithin]) != 0 {
+	if len(bindingsIn(p, "scoring")[DefaultWithinBinding]) != 0 {
 		t.Error("a project no Tenant limits has the hub's own binding")
 	}
 
@@ -648,7 +658,7 @@ func TestATenantsLimitBeatsTheHubsDefault(t *testing.T) {
 		t.Error("a project under one ceiling has all it leaves")
 	}
 	st.Config.DefaultGrant = "none"
-	if len(bindingsIn(Compute(st), "payments-api")[RoleDefaultWithin]) != 0 {
+	if len(bindingsIn(Compute(st), "payments-api")[DefaultWithinBinding]) != 0 {
 		t.Error("no default leaves nothing to share")
 	}
 }
@@ -664,6 +674,16 @@ func TestOnlyAProjectNoTenantLimitsHasTheDefaultGroup(t *testing.T) {
 	}
 }
 
+// bound is a ClusterRole there is, or that p writes.
+func bound(st State, p Plan, name string) (rbacv1.ClusterRole, bool) {
+	for _, r := range p.ClusterRoles {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return st.Roles(name)
+}
+
 // usable are the names the Roles and ClusterRoles bound in ns let account use.
 func usable(st State, p Plan, ns string) []string {
 	var out []string
@@ -677,7 +697,7 @@ func usable(st State, p Plan, ns string) []string {
 			continue
 		}
 		if b.RoleRef.Kind == "ClusterRole" {
-			if r, ok := st.Roles(b.RoleRef.Name); ok {
+			if r, ok := bound(st, p, b.RoleRef.Name); ok {
 				add(r.Rules)
 			}
 			continue
@@ -729,5 +749,43 @@ func TestALevelGivesWhatOfItIsAllowed(t *testing.T) {
 	}
 	if len(p.Projects["payments-batch"].Problems) != 0 {
 		t.Errorf("which is no problem to report: %v", p.Projects["payments-batch"].Problems)
+	}
+}
+
+// What a limit leaves of a role names each definition, so it is written once for a Tenant and not for each project.
+func TestALimitIsNotCopiedToEachProject(t *testing.T) {
+	st := scaled(6, 120, 2, 400)
+	base := st.Roles
+	// The API server fills aggregated roles; do it here for the two used.
+	st.Roles = func(n string) (rbacv1.ClusterRole, bool) {
+		r, ok := base(n)
+		if every := map[string]int{roles.RoleDefinitionsStandard: 1, "vela:definitions:module:m1": 4}[n]; every > 0 {
+			for i := 0; i < 400; i += every {
+				r.Rules = append(r.Rules, rbacv1.PolicyRule{Verbs: []string{"use"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"componentdefinitions"}, ResourceNames: []string{fmt.Sprintf("vela-system.d%d", i)}})
+			}
+		}
+		return r, ok
+	}
+	st.Config.DefaultGrant = roles.RoleDefinitionsStandard
+	parts := func(ceiling ...string) (n int) {
+		st.Tenants["t0"].Spec.Ceiling = ceiling
+		p := Compute(st)
+		for _, r := range p.Roles {
+			if len(r.Rules) > 20 {
+				t.Errorf("%s/%s holds %d rules of its own", r.Namespace, r.Name, len(r.Rules))
+			}
+		}
+		for _, r := range p.ClusterRoles {
+			if strings.Contains(r.Name, ":within:") {
+				n++
+			}
+		}
+		return n
+	}
+	if n := parts(roles.RoleDefinitionsStandard); n != 0 {
+		t.Errorf("a ceiling naming the default needs no other role: %d", n)
+	}
+	if n := parts("vela:definitions:module:m1"); n == 0 || n > 2 {
+		t.Errorf("one for each role narrowed, whatever the projects: %d", n)
 	}
 }

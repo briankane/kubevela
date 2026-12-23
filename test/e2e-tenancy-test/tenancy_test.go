@@ -658,13 +658,19 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			`{"rules":[{"name":"e2e-shared","title":"Shared","tenants":["e2e-pay"],"namespaces":["e2e-shared"],"configMaps":true}]}`)
 		Expect(client.IgnoreAlreadyExists(hub.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}}))).Should(Succeed())
 		Expect(client.IgnoreAlreadyExists(spoke.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}}))).Should(Succeed())
+		for _, left := range []*configv1alpha1.Config{clusterScoped, platform} { // by a run that stopped short
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, left.DeepCopy()))).Should(Succeed())
+		}
 		Expect(hub.Create(ctx, clusterScoped)).Should(Succeed(), "the chart's template takes a rule for a Tenant")
 		Expect(hub.Create(ctx, platform)).Should(Succeed())
 		tenant, key := &v1alpha1.Tenant{}, client.ObjectKey{Name: "e2e-pay"}
 		DeferCleanup(func() {
-			edit(tenant, key, func() { tenant.Spec.ClusterScopedRules, tenant.Spec.PlatformNamespaceRules = nil, nil })
+			// The Configs first: the Tenant may be gone already where the run failed.
 			_ = hub.Delete(ctx, clusterScoped)
 			_ = hub.Delete(ctx, platform)
+			if hub.Get(ctx, key, tenant) == nil {
+				edit(tenant, key, func() { tenant.Spec.ClusterScopedRules, tenant.Spec.PlatformNamespaceRules = nil, nil })
+			}
 			_ = hub.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}})
 			_ = spoke.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}})
 		})
@@ -727,7 +733,8 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 				return string(b)
 			}
 		}
-		Expect(hub.Create(ctx, app(webNS, "e2e-pay-fast", "e2e-storage"))).Should(Succeed())
+		// vela-core reads the rules again every 10 seconds at most.
+		Eventually(func() error { return hub.Create(ctx, app(webNS, "e2e-pay-fast", "e2e-storage")) }, 30*time.Second, time.Second).Should(Succeed())
 		Eventually(written(hub, "e2e-pay-fast"), 2*time.Minute).Should(Succeed(), status("e2e-pay-fast"))
 		Expect(hub.Create(ctx, app(webNS, "e2e-pay-far", "e2e-storage", topology("spoke", webNS)))).Should(Succeed())
 		Eventually(written(spoke, "e2e-pay-far"), 2*time.Minute).Should(Succeed(), status("e2e-pay-far"))

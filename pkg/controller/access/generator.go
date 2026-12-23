@@ -35,7 +35,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -346,11 +345,9 @@ func roleEqual(cur, want *rbacv1.ClusterRole) bool {
 
 // SetupWithManager watches everything roles are computed from.
 func (g *Generator) SetupWithManager(mgr ctrl.Manager) error {
-	all := handler.EnqueueRequestsFromMapFunc(func(context.Context, client.Object) []reconcile.Request {
-		return []reconcile.Request{everything}
-	})
+	all := OnePass(everything)
 	b := ctrl.NewControllerManagedBy(mgr).Named("vela-access").
-		For(&rbacv1.ClusterRole{}, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
+		Watches(&rbacv1.ClusterRole{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			return o.GetLabels()[roles.LabelManaged] == "true"
 		}))).
 		Watches(&v1beta1.ComponentDefinition{}, all).

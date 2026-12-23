@@ -113,11 +113,11 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 	for i := range have.Items {
 		there[have.Items[i].Namespace+"/"+have.Items[i].Name] = &have.Items[i]
 	}
-	ensure := func(want *rbacv1.RoleBinding) error {
-		if cur := there[want.Namespace+"/"+want.Name]; cur != nil && sameBinding(cur, want) {
-			return nil
+	var missing []*rbacv1.RoleBinding
+	ensure := func(want *rbacv1.RoleBinding) {
+		if cur := there[want.Namespace+"/"+want.Name]; cur == nil || !sameBinding(cur, want) {
+			missing = append(missing, want)
 		}
-		return r.ensureBinding(ctx, want)
 	}
 	keep := map[string]bool{}
 	for _, env := range keys(envs) {
@@ -127,9 +127,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 		for _, project := range envs[env] {
 			want := tenancy.DeployerBinding(env, project)
 			keep[env+"/"+want.Name] = true
-			if err := ensure(want); err != nil {
-				return fmt.Errorf("cluster %s: %s/%s: %w", cluster, env, want.Name, err)
-			}
+			ensure(want)
 		}
 	}
 	// Members reach their envs as themselves through the gateway, to read and debug what runs there.
@@ -139,9 +137,15 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 			continue
 		}
 		keep[b.Namespace+"/"+b.Name] = true
-		if err := ensure(b); err != nil {
-			return fmt.Errorf("cluster %s: %s/%s: %w", cluster, b.Namespace, b.Name, err)
+		ensure(b)
+	}
+	if err := each(ctx, missing, func(ctx context.Context, want *rbacv1.RoleBinding) error {
+		if err := r.ensureBinding(ctx, want); err != nil {
+			return fmt.Errorf("cluster %s: %s/%s: %w", cluster, want.Namespace, want.Name, err)
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	for i := range have.Items {
 		b := &have.Items[i]

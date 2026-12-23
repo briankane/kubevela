@@ -101,7 +101,7 @@ func (pl *planner) destinationAccess(p *v1alpha1.Project, chain []*v1alpha1.Tena
 					continue
 				}
 				pl.bindEnv(cluster, env, name, destinationAccessRole[a], lbl, who...)
-				pl.bindCluster(ProxyRole(cluster), ProxyRole(cluster), nil, who...)
+				pl.bindProxy(cluster, who)
 			}
 		}
 	}

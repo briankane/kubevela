@@ -17,6 +17,7 @@ limitations under the License.
 package tenancy
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -105,4 +106,23 @@ func BenchmarkCompute(b *testing.B) {
 			b.ReportMetric(float64(env), "spoke-bindings")
 		})
 	}
+}
+
+// etcd refuses an object over 1.5MiB.
+func TestNoBindingOutgrowsAnObject(t *testing.T) {
+	p := Compute(scaled(20, 4000, 5, 50))
+	largest, name := 0, ""
+	for i := range p.ClusterRoleBindings {
+		raw, err := json.Marshal(p.ClusterRoleBindings[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(raw) > largest {
+			largest, name = len(raw), p.ClusterRoleBindings[i].Name
+		}
+	}
+	if largest > 256<<10 {
+		t.Errorf("%s is %d KiB with 4,000 projects on 5 clusters", name, largest>>10)
+	}
+	t.Logf("largest: %s, %d KiB", name, largest>>10)
 }

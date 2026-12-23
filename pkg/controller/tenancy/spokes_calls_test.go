@@ -19,6 +19,7 @@ package tenancy
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -31,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -38,18 +40,18 @@ import (
 // A cluster in step costs a few calls a pass however many projects deploy to it.
 func TestAClusterInStepIsReadInAFewCalls(t *testing.T) {
 	calls := func(n int) (first, again int) {
-		count := 0
+		var count atomic.Int32
 		c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "monitoring"}}).WithInterceptorFuncs(interceptor.Funcs{
 			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
-				count++
+				count.Add(1)
 				return c.Get(ctx, key, o, opts...)
 			},
 			List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
-				count++
+				count.Add(1)
 				return c.List(ctx, l, opts...)
 			},
 			Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
-				count++
+				count.Add(1)
 				switch r := o.(type) {
 				case *authorizationv1.SelfSubjectAccessReview:
 					r.Status.Allowed = true
@@ -60,11 +62,11 @@ func TestAClusterInStepIsReadInAFewCalls(t *testing.T) {
 				return c.Create(ctx, o, opts...)
 			},
 			Update: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.UpdateOption) error {
-				count++
+				count.Add(1)
 				return c.Update(ctx, o, opts...)
 			},
 			Delete: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.DeleteOption) error {
-				count++
+				count.Add(1)
 				return c.Delete(ctx, o, opts...)
 			},
 		}).Build()
@@ -81,10 +83,10 @@ func TestAClusterInStepIsReadInAFewCalls(t *testing.T) {
 			g.RoleBindings = append(g.RoleBindings, rbacv1.RoleBinding{ObjectMeta: meta})
 		}
 		pass := func() int {
-			count = 0
+			count.Store(0)
 			require.NoError(t, r.syncSpoke(context.Background(), "dev", envs, nil, members))
 			require.NoError(t, r.syncGrants(context.Background(), g))
-			return count
+			return int(count.Load())
 		}
 		return pass(), pass()
 	}
@@ -93,4 +95,37 @@ func TestAClusterInStepIsReadInAFewCalls(t *testing.T) {
 	require.Greater(t, first, 800, "the first pass writes them")
 	require.Equal(t, few, many, "a pass with nothing to change")
 	require.Less(t, many, 40)
+}
+
+// Nor does looking for the projects' places there.
+func TestPlacesAreFoundInAFewCalls(t *testing.T) {
+	calls := func(n int) int {
+		count, builder := 0, fake.NewClientBuilder().WithScheme(common.Scheme)
+		st := &loaded{tenants: map[string]*v1alpha1.Tenant{"t": {ObjectMeta: metav1.ObjectMeta{Name: "t"}}}, projects: map[string]*v1alpha1.Project{}}
+		plan := tenancy.Plan{Projects: map[string]*tenancy.ProjectResult{}}
+		for i := 0; i < n; i++ {
+			ns := fmt.Sprintf("t-p%d", i)
+			st.projects[ns] = &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-t", Name: fmt.Sprintf("p%d", i)}, Status: v1alpha1.ProjectStatus{Namespace: ns}}
+			plan.Projects[ns] = &tenancy.ProjectResult{Destinations: []string{"dev/" + ns}, EnvironmentDestinations: map[string][]string{v1alpha1.DefaultEnvironment: {"dev/" + ns}}}
+			if i%2 == 0 {
+				builder.WithObjects(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})
+			}
+		}
+		r := &Reconciler{Client: builder.WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+				count++
+				return c.Get(ctx, key, o, opts...)
+			},
+			List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
+				count++
+				return c.List(ctx, l, opts...)
+			},
+			Update: func(context.Context, client.WithWatch, client.Object, ...client.UpdateOption) error { return nil },
+		}).Build()}
+		_, absent, err := r.ownOn(context.Background(), "dev", st, plan)
+		require.NoError(t, err)
+		require.Len(t, absent, n/2)
+		return count
+	}
+	require.Equal(t, calls(2), calls(200))
 }

@@ -51,12 +51,12 @@ func (l Local) Decide(ctx context.Context, req Request) (Decision, error) {
 
 // Holding reads what s holds, across the cluster and in namespace, once, for many questions about the two together.
 func (l Local) Holding(ctx context.Context, s Subject, namespace string) (Decider, error) {
-	h := held{}
+	var grants []grant
 	err := l.each(ctx, s, namespace, func(g grant) bool {
-		h = append(h, g)
+		grants = append(grants, g)
 		return true
 	})
-	return h, err
+	return newHeld(grants), err
 }
 
 var refused = Decision{Allowed: false, Reason: "no binding grants it", Decider: "local"}
@@ -80,17 +80,72 @@ func (g grant) decision() Decision {
 	return Decision{Allowed: true, Binding: g.binding, Role: g.role, Decider: "local"}
 }
 
-// held decides for the subject and namespace it was read for.
-type held []grant
+// held decides for the subject and namespace it was read for. A level's role has a rule for each thing in it, so what
+// names a thing is found by the name rather than by reading every rule.
+type held struct {
+	grants []grant
+	// named is the first grant with a rule for exactly this; wide are the rules that need matching.
+	named map[thing]int
+	wide  []wideRule
+}
+
+type thing struct{ verb, group, resource, name string }
+
+type wideRule struct {
+	grant int
+	rule  rbacv1.PolicyRule
+}
+
+func newHeld(grants []grant) held {
+	h := held{grants: grants, named: map[thing]int{}}
+	for i, g := range grants {
+		for _, r := range g.rules {
+			if len(r.ResourceNames) == 0 || hasWildcard(r.Verbs) || hasWildcard(r.APIGroups) || hasWildcard(r.Resources) {
+				h.wide = append(h.wide, wideRule{i, r})
+				continue
+			}
+			for _, verb := range r.Verbs {
+				for _, group := range r.APIGroups {
+					for _, resource := range r.Resources {
+						for _, name := range r.ResourceNames {
+							t := thing{verb, group, resource, name}
+							if _, ok := h.named[t]; !ok {
+								h.named[t] = i
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return h
+}
+
+func hasWildcard(list []string) bool {
+	for _, x := range list {
+		if strings.Contains(x, "*") {
+			return true
+		}
+	}
+	return false
+}
 
 // Decide implements Decider.
 func (h held) Decide(_ context.Context, req Request) (Decision, error) {
-	for _, g := range h {
-		if g.allows(req) {
-			return g.decision(), nil
+	first, ok := h.named[thing{req.Verb, req.Group, req.Resource, req.Name}]
+	for _, w := range h.wide {
+		if ok && w.grant >= first {
+			break
+		}
+		if RuleAllows(w.rule, req) {
+			first, ok = w.grant, true
+			break
 		}
 	}
-	return refused, nil
+	if !ok {
+		return refused, nil
+	}
+	return h.grants[first].decision(), nil
 }
 
 // each gives fn the roles bound to s across the cluster, then in namespace, until it returns false.
@@ -141,7 +196,7 @@ func (l Local) rules(ctx context.Context, ref rbacv1.RoleRef, namespace string) 
 	switch ref.Kind {
 	case "ClusterRole":
 		var cr rbacv1.ClusterRole
-		err := l.Reader.Get(ctx, client.ObjectKey{Name: ref.Name}, &cr)
+		err := l.Reader.Get(ctx, client.ObjectKey{Name: ref.Name}, &cr, client.UnsafeDisableDeepCopy)
 		return cr.Rules, client.IgnoreNotFound(err)
 	case "Role":
 		var r rbacv1.Role

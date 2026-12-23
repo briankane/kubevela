@@ -113,10 +113,16 @@ func Run(ctx context.Context, o *Options) error {
 		return err
 	}
 	restCfg.UserAgent = "vela-core-apiserver"
-	cli, err := client.New(restCfg, client.Options{Scheme: common.Scheme})
+	live, err := client.New(restCfg, client.Options{Scheme: common.Scheme})
 	if err != nil {
 		return err
 	}
+	// Nothing is served until the cache is filled, so a new replica takes no request it would answer from half of it.
+	held, err := startCache(ctx, restCfg)
+	if err != nil {
+		return err
+	}
+	cli := newCaching(live, held)
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		// A render's provider calls are checked as the home of the definition making them, as on a reconcile.
 		check := &calls.Check{Reader: cli, Decider: access.Logged(access.Local{Reader: cli})}

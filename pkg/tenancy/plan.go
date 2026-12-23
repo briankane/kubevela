@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"fmt"
+	"hash/fnv"
 	"slices"
 	"sort"
 	"strings"
@@ -112,11 +113,15 @@ type planner struct {
 	crb map[string]*rbacv1.ClusterRoleBinding
 	rb  map[string]*rbacv1.RoleBinding
 	env map[string]map[string]*rbacv1.RoleBinding
+	// parts are the roles holding part of another under a Tenant's ceilings, by name, false where nothing is left.
+	parts map[string]bool
+	// within is why each is outside those ceilings, or "" for one they allow whole.
+	within map[string]string
 }
 
 // Compute works out the plan for s.
 func Compute(s State) Plan {
-	pl := &planner{s: s, crb: map[string]*rbacv1.ClusterRoleBinding{}, rb: map[string]*rbacv1.RoleBinding{}, env: map[string]map[string]*rbacv1.RoleBinding{},
+	pl := &planner{s: s, crb: map[string]*rbacv1.ClusterRoleBinding{}, rb: map[string]*rbacv1.RoleBinding{}, env: map[string]map[string]*rbacv1.RoleBinding{}, parts: map[string]bool{}, within: map[string]string{},
 		p: Plan{EnvBindings: map[string][]rbacv1.RoleBinding{}, Projects: map[string]*ProjectResult{}, Tenants: map[string]*TenantResult{}}}
 	for _, name := range sortedKeys(s.Tenants) {
 		pl.p.Tenants[name] = &TenantResult{}
@@ -602,7 +607,20 @@ func (pl *planner) proxies() {
 			// Every verb: the gateway authorises the proxied request's own verb, on this one cluster.
 			Rules: []rbacv1.PolicyRule{{Verbs: []string{rbacv1.VerbAll}, APIGroups: []string{"cluster.core.oam.dev"},
 				Resources: []string{"clustergateways/proxy"}, ResourceNames: []string{c}}}})
-		pl.bindCluster(ProxyRole(c), ProxyRole(c), nil, byCluster[c]...)
+		pl.bindProxy(c, byCluster[c])
+	}
+}
+
+// proxyShards is how many bindings hold those who may go through the gateway to one cluster. In one, everyone of
+// every project deploying there would outgrow what etcd stores, and be written again for each who joins.
+const proxyShards = 16
+
+// bindProxy lets subjects through the gateway to cluster, each in a binding that is the same however many others there are.
+func (pl *planner) bindProxy(cluster string, subjects []rbacv1.Subject) {
+	for _, s := range subjects {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(s.Kind + "/" + s.Namespace + "/" + s.Name))
+		pl.bindCluster(fmt.Sprintf("%s:%d", ProxyRole(cluster), h.Sum32()%proxyShards), ProxyRole(cluster), nil, s)
 	}
 }
 

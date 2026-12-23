@@ -43,7 +43,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
-	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -223,6 +222,8 @@ type loaded struct {
 	projects map[string]*v1alpha1.Project
 	clusters []roles.Cluster
 	roles    map[string]rbacv1.ClusterRole
+	// accounts are the ServiceAccounts there already, of those Tenants and projects act as, by namespace and name.
+	accounts map[client.ObjectKey]bool
 	// accessRoles are every AccessRole, by namespace.
 	accessRoles map[string][]accessv1alpha1.AccessRole
 	// projects are keyed by hub namespace. A second Project claiming one is a move into it (moves), or a clash
@@ -244,6 +245,14 @@ func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
 func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	st := &loaded{tenants: map[string]*v1alpha1.Tenant{}, projects: map[string]*v1alpha1.Project{}, roles: map[string]rbacv1.ClusterRole{},
 		accessRoles: map[string][]accessv1alpha1.AccessRole{}, moves: map[string]*v1alpha1.Project{}, clashes: map[*v1alpha1.Project]string{}, arrived: map[*v1alpha1.Project]bool{}}
+	st.accounts = map[client.ObjectKey]bool{}
+	var accounts corev1.ServiceAccountList
+	if err := r.Client.List(ctx, &accounts, client.MatchingLabels{tenancy.LabelManaged: "true"}); err != nil {
+		return nil, err
+	}
+	for i := range accounts.Items {
+		st.accounts[client.ObjectKeyFromObject(&accounts.Items[i])] = true
+	}
 	var arl accessv1alpha1.AccessRoleList
 	if err := r.Client.List(ctx, &arl); err != nil {
 		return nil, err
@@ -412,12 +421,17 @@ func (r *Reconciler) tenantNamespaces(ctx context.Context, st *loaded) error {
 			continue
 		}
 		ns := tenancy.TenantNamespaceObject(name)
-		if err := r.Client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
+		switch err := r.Client.Get(ctx, client.ObjectKeyFromObject(ns), &corev1.Namespace{}); {
+		case apierrors.IsNotFound(err):
+			if err := r.Client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
+				return err
+			}
+		case err != nil:
 			return err
 		}
 		sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: ns.Name, Name: access.TenantDefinitionAccount,
 			Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelTenant: name}}}
-		if err := r.Client.Create(ctx, sa); err != nil && !apierrors.IsAlreadyExists(err) {
+		if err := r.account(ctx, st, sa); err != nil {
 			return err
 		}
 	}
@@ -666,10 +680,21 @@ func (r *Reconciler) ensureNamespace(ctx context.Context, p *v1alpha1.Project, s
 	}
 	sa := corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: name, Name: access.ProjectServiceAccount,
 		Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelProject: name}}}
-	if err := r.Client.Create(ctx, &sa); err != nil && !apierrors.IsAlreadyExists(err) {
+	if err := r.account(ctx, st, &sa); err != nil {
 		return "", "", err
 	}
 	return v1alpha1.NamespaceReady, "", nil
+}
+
+// account makes sa where it is not there yet.
+func (r *Reconciler) account(ctx context.Context, st *loaded, sa *corev1.ServiceAccount) error {
+	if st.accounts[client.ObjectKeyFromObject(sa)] {
+		return nil
+	}
+	if err := r.Client.Create(ctx, sa); err != nil && !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	return nil
 }
 
 func (r *Reconciler) ensureShipped(ctx context.Context) error {
@@ -821,11 +846,14 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 			wantCRB[w.Name] = w
 		}
 	}
-	for _, name := range keys(wantCRB) {
+	if err := each(ctx, keys(wantCRB), func(ctx context.Context, name string) error {
 		w := wantCRB[name]
 		if err := r.Client.Create(ctx, &w); err != nil && !apierrors.IsAlreadyExists(err) {
 			return err
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 
 	// Make before break: a member moving to sessions has their AccessRole before their standing role goes.
@@ -861,11 +889,14 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 			wantRB[key] = w
 		}
 	}
-	for _, key := range keys(wantRB) {
+	if err := each(ctx, keys(wantRB), func(ctx context.Context, key string) error {
 		w := wantRB[key]
 		if err := r.Client.Create(ctx, &w); err != nil && !apierrors.IsAlreadyExists(err) && !apierrors.IsNotFound(err) {
 			return err
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	return r.applyAccessRoles(ctx, plan.AccessRoles, sel, true)
 }
@@ -898,13 +929,13 @@ func (r *Reconciler) applyRoles(ctx context.Context, want []rbacv1.Role, sel cli
 			}
 		}
 	}
-	for _, key := range keys(byKey) {
+	return each(ctx, keys(byKey), func(ctx context.Context, key string) error {
 		w := byKey[key]
 		if err := r.Client.Create(ctx, &w); err != nil && !apierrors.IsAlreadyExists(err) && !apierrors.IsNotFound(err) {
 			return err
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // applyAccessRoles writes the roles members assume under standingGrants: false, and with prune removes the ones
@@ -949,6 +980,7 @@ func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1
 }
 
 func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string, spokes map[string]string, bp *blueprintReport, shared, unclaimed map[string]string, environments map[string][]v1alpha1.EnvironmentStatus) error {
+	var changed []*v1alpha1.Project
 	for _, name := range keys(st.projects) {
 		p := st.projects[name]
 		if p.DeletionTimestamp != nil {
@@ -989,10 +1021,13 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		}
 		if !reflect.DeepEqual(&p.Status, next) {
 			p.Status = *next
-			if err := r.Client.Status().Update(ctx, p); client.IgnoreNotFound(err) != nil {
-				return err
-			}
+			changed = append(changed, p)
 		}
+	}
+	if err := each(ctx, changed, func(ctx context.Context, p *v1alpha1.Project) error {
+		return client.IgnoreNotFound(r.Client.Status().Update(ctx, p))
+	}); err != nil {
+		return err
 	}
 	for p, holder := range st.clashes {
 		if p.DeletionTimestamp != nil {
@@ -1130,14 +1165,12 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		klog.InfoS("Tenant controller", "username", me)
 		r.Exempt = append([]string{me}, tenancy.SystemControllers...)
 	}
-	all := handler.EnqueueRequestsFromMapFunc(func(context.Context, client.Object) []reconcile.Request {
-		return []reconcile.Request{everything}
-	})
+	all := velaaccess.OnePass(everything)
 	ours := builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 		return o.GetLabels()[tenancy.LabelManaged] == "true"
 	}))
 	return ctrl.NewControllerManagedBy(mgr).Named("tenancy").
-		For(&v1alpha1.Tenant{}).
+		Watches(&v1alpha1.Tenant{}, all).
 		Watches(&v1alpha1.Project{}, all).
 		Watches(&corev1.Namespace{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			if _, ok := o.GetLabels()[tenancy.LabelTenant]; ok {
