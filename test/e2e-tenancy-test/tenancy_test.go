@@ -194,12 +194,19 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 	})
 
 	It("renders with the tenant's and the project's context", func() {
-		Expect(hub.Create(ctx, app(webNS, "ctx", "e2e-context"))).Should(Succeed())
+		whose := app(webNS, "ctx", "e2e-context")
+		whose.Spec.Policies = []v1beta1.AppPolicy{{Name: "ctx-whose", Type: "e2e-whose", Properties: &runtime.RawExtension{Raw: []byte(`{}`)}}}
+		Expect(hub.Create(ctx, whose)).Should(Succeed())
 		Eventually(func(g Gomega) map[string]string {
 			cm := &corev1.ConfigMap{}
 			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "ctx"}, cm)).Should(Succeed())
 			return cm.Data
 		}, 2*time.Minute).Should(Equal(map[string]string{"tenant": "e2e-pay", "path": "e2e-acme/e2e-pay", "costCentre": "4410", "project": "web", "logIndex": "e2e-web"}))
+		Eventually(func(g Gomega) map[string]string {
+			cm := &corev1.ConfigMap{}
+			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "ctx-whose"}, cm)).Should(Succeed())
+			return cm.Data
+		}, time.Minute).Should(Equal(map[string]string{"tenant": "e2e-pay", "project": "web"}), "a policy's render too")
 	})
 
 	It("refuses a definition the project may not use", func() {

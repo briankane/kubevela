@@ -61,6 +61,27 @@
 	workflowName: string
 }
 
+// #TenancyIdentity is whose render it is. Always set, and empty outside a project. A policy whose properties are
+// substituted while the appfile is built does not have it: whose the Application is has not been read by then.
+#TenancyIdentity: {
+	// +usage=The Tenant the Application's project belongs to
+	tenant: {
+		name: string
+		// The Tenants above it, outermost first, and itself
+		path: [...string]
+		attributes: [string]: string
+	}
+	// +usage=The project the Application is in
+	project: {
+		name: string
+		attributes: [string]: string
+		environments: [string]: {
+			namespace: string
+			clusters: [...string]
+		}
+	}
+}
+
 // #ComponentIdentity is what a component or trait render knows about the
 // component being rendered.
 //
@@ -171,6 +192,7 @@ surfaces: {
 	// expressions substituted immediately before it runs.
 	component: {
 		#AppIdentity
+		#TenancyIdentity
 		#DeliveryIdentity
 		#ClusterIdentity
 		#ComponentIdentity
@@ -188,6 +210,7 @@ surfaces: {
 	// A workflow step's properties, substituted before the engine sees them.
 	workflowstep: {
 		#AppIdentity
+		#TenancyIdentity
 		#DeliveryIdentity
 		#ClusterIdentity
 		#PublishedContext
@@ -204,6 +227,7 @@ surfaces: {
 	// the render happens once and Dispatch sends the result there.
 	"policy-rendered": {
 		#AppIdentity
+		#TenancyIdentity
 		#DeliveryIdentity
 		#ClusterIdentity
 		#PublishedContext
@@ -252,6 +276,7 @@ templates: {
 	// a step is not placed the way a component is.
 	"workflowstep-template": {
 		#AppIdentity
+		#TenancyIdentity
 		#DeliveryIdentity
 		#PublishedContext
 		#StepRun
@@ -303,6 +328,8 @@ excluded: {
 	outputSecretName: _
 	// +reason=the properties being substituted; reading them from within is circular
 	parameter: _
+	// +reason=empty but in a blueprint's stamp for one destination, whose own expressions are resolved as it is stamped
+	destination: _
 	// +reason=the workflow engine's trace span for one reconcile, for its own tracing
 	spanID: _
 }

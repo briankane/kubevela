@@ -376,3 +376,14 @@ func TestInferRefusesAWholeMapRead(t *testing.T) {
 	require.Len(t, dims, 1)
 	require.Equal(t, "appLabels[team]", dims[0].String())
 }
+
+// A source's cached value is shared by whoever computes the same key, so one that varied by project without the
+// project in its key would hand one Tenant's value to another.
+func TestASourceMayNotReadWhoseTheApplicationIs(t *testing.T) {
+	rules, err := LoadRules()
+	require.NoError(t, err)
+	for _, read := range []string{"context.tenant.name", "context.project.name", `context.project.attributes["x"]`, "context.destination.env"} {
+		_, err := Infer("output: {v: "+read+"}", rules)
+		require.Error(t, err, read)
+	}
+}

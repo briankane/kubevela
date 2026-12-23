@@ -50,7 +50,7 @@ func TestTenantAndProjectInContext(t *testing.T) {
 	if got := contextJSON(t, ctx, ContextTenant); got != `{"attributes":{"costCentre":"4410"},"name":"payments","path":["acme","payments"]}` {
 		t.Errorf("context.tenant %s", got)
 	}
-	if got := contextJSON(t, ctx, ContextProject); got != `{"attributes":{"logIndex":"payments-api"},"environments":{"prod":{"namespace":"payments-api-prod","clusters":["eu"]}},"name":"payments-api"}` {
+	if got := contextJSON(t, ctx, ContextProject); got != `{"attributes":{"logIndex":"payments-api"},"environments":{"prod":{"clusters":["eu"],"namespace":"payments-api-prod"}},"name":"payments-api"}` {
 		t.Errorf("context.project %s", got)
 	}
 }

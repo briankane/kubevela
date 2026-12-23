@@ -29,6 +29,16 @@ spec:
         parameter: {}
 ---
 apiVersion: core.oam.dev/v1beta1
+kind: PolicyDefinition
+metadata: {name: e2e-whose, namespace: vela-system}
+spec:
+  schematic:
+    cue:
+      template: |
+        output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name, data: {tenant: context.tenant.name, project: context.project.name}}
+        parameter: {}
+---
+apiVersion: core.oam.dev/v1beta1
 kind: ComponentDefinition
 metadata: {name: e2e-limits, namespace: vela-system}
 spec:

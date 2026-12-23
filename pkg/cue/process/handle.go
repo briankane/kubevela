@@ -133,6 +133,19 @@ type SourceCacheToucher interface {
 // policyAdditionalContextKey is the shared Go context key for policy output.ctx data
 const policyAdditionalContextKey = oam.PolicyAdditionalContextKey
 
+// plainEnvironments are a project's environments as maps, since an expression reads no Go struct.
+func plainEnvironments(in map[string]tenancyctx.Environment) map[string]interface{} {
+	out := make(map[string]interface{}, len(in))
+	for name, e := range in {
+		clusters := e.Clusters
+		if clusters == nil {
+			clusters = []string{}
+		}
+		out[name] = map[string]interface{}{"namespace": e.Namespace, "clusters": clusters}
+	}
+	return out
+}
+
 // NewContext creates a new process context
 func NewContext(data ContextData) process.Context {
 	// Extract policy additionalContextif it exists
@@ -178,7 +191,7 @@ func NewContext(data ContextData) process.Context {
 	// Always set, empty outside a project, so a definition never tests whether they exist.
 	whose := tenancyctx.From(data.Ctx)
 	ctx.PushData(ContextTenant, map[string]interface{}{"name": whose.Tenant.Name, "path": whose.Tenant.Path, "attributes": whose.Tenant.Attributes})
-	ctx.PushData(ContextProject, map[string]interface{}{"name": whose.Project.Name, "attributes": whose.Project.Attributes, "environments": whose.Project.Environments})
+	ctx.PushData(ContextProject, map[string]interface{}{"name": whose.Project.Name, "attributes": whose.Project.Attributes, "environments": plainEnvironments(whose.Project.Environments)})
 	ctx.PushData(ContextDestination, map[string]interface{}{"cluster": whose.Destination.Cluster, "env": whose.Destination.Env})
 	ctx.PushData(ContextAppNamespace, appNamespace)
 	ctx.PushData(ContextAppRevision, data.AppRevisionName)

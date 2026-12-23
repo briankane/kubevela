@@ -79,6 +79,12 @@ type key struct{}
 // With records info on ctx.
 func With(ctx context.Context, info Info) context.Context { return context.WithValue(ctx, key{}, info) }
 
+// Recorded says whether ctx records whose a render is, a render outside any project included.
+func Recorded(ctx context.Context) bool {
+	_, ok := ctx.Value(key{}).(Info)
+	return ok
+}
+
 // From returns what ctx records, with every field set, empty outside a project.
 func From(ctx context.Context) Info {
 	var info Info

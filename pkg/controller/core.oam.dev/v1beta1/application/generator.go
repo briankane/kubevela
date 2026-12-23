@@ -716,15 +716,7 @@ func (h *AppHandler) withRenderScope(ctx context.Context, af *appfile.Appfile) c
 		return ctx
 	}
 	ctx = renderscope.WithAppNamespace(ctx, h.app.Namespace)
-	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
-		if info, ok := tenancy.StampInfo(ctx, h.Client, h.app); ok {
-			ctx = tenancyctx.With(ctx, info)
-		} else if m, err := tenancy.Lookup(ctx, h.Client, h.app.Namespace); err == nil {
-			ctx = tenancyctx.With(ctx, m.Info())
-		} else {
-			klog.ErrorS(err, "reading the Application's tenant for context.tenant", "app", klog.KObj(h.app))
-		}
-	}
+	ctx = withTenancy(ctx, h.Client, h.app)
 	var policies []v1beta1.AppPolicy
 	if af != nil {
 		policies = af.Policies
@@ -735,6 +727,24 @@ func (h *AppHandler) withRenderScope(ctx context.Context, af *appfile.Appfile) c
 		return ctx
 	}
 	return withStepEnvironments(renderscope.WithPlacements(ctx, pkgpolicy.PlacementNamespaces(placements, h.app.Namespace)), af)
+}
+
+// withTenancy records on ctx, unless it already is, whose app's renders are. A reconcile records it before the
+// Application is parsed, so everything rendered in it reads the same context.tenant and context.project: components,
+// policies and the expressions in their properties and the workflow's.
+func withTenancy(ctx context.Context, c client.Client, app *v1beta1.Application) context.Context {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) || tenancyctx.Recorded(ctx) {
+		return ctx
+	}
+	if info, ok := tenancy.StampInfo(ctx, c, app); ok {
+		return tenancyctx.With(ctx, info)
+	}
+	m, err := tenancy.Lookup(ctx, c, app.Namespace)
+	if err != nil {
+		klog.ErrorS(err, "reading the Application's tenant for context.tenant", "app", klog.KObj(app))
+		return ctx
+	}
+	return tenancyctx.With(ctx, m.Info())
 }
 
 // withStepEnvironments adds the project's environments its steps name, which are the Application's own as the ones its
