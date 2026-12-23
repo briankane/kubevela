@@ -80,6 +80,7 @@ func NewOperationCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 		NewOperationRunCommand(c, ioStreams),
 		NewOperationRenderCommand(c, ioStreams),
 		NewOperationStatusCommand(c, ioStreams),
+		NewOperationLogsCommand(c, ioStreams),
 		NewOperationRestartCommand(c, ioStreams),
 		NewOperationResumeCommand(c, ioStreams),
 		NewOperationSuspendCommand(c, ioStreams),
@@ -397,13 +398,17 @@ func NewOperationSuspendCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 }
 
 // NewOperationStatusCommand creates the `vela operation status` command.
-func NewOperationStatusCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.Command {
+func NewOperationStatusCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
+	var cluster, step string
+	var tree bool
 	cmd := &cobra.Command{
-		Use:     "status <name>",
-		Short:   "Show the status of an Operation.",
-		Long:    "Print how an Operation is getting on, cluster by cluster when it runs in several. --cluster shows the steps in one.",
-		Example: "vela operation status restart-abc123\nvela operation status restart-abc123 --cluster eu-central-1",
-		Args:    cobra.ExactArgs(1),
+		Use:   "status <name>",
+		Short: "Show the status of an Operation.",
+		Long: "Print how an Operation is getting on, cluster by cluster when it runs in several. --cluster shows the steps in one, " +
+			"--step all there is on one step, and --tree everything at once.",
+		Example: "vela operation status restart-abc123\nvela operation status restart-abc123 --cluster eu-central-1\n" +
+			"vela operation status restart-abc123 --tree",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := context.Background()
 			ns, err := operationNamespace(cmd, c)
@@ -418,28 +423,36 @@ func NewOperationStatusCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobr
 			if err != nil {
 				return err
 			}
-			cluster, err := cmd.Flags().GetString(FlagCluster)
+			workflows, err := operationWorkflows(op, cluster)
 			if err != nil {
 				return err
 			}
-			if cluster == "" {
+			switch {
+			case tree:
+				drawn, err := operationTree(ctx, k8sClient, op, workflows)
+				if err != nil {
+					return err
+				}
+				cmd.Print(drawn)
+			case step != "":
+				return printOperationStep(cmd, op, workflows, step)
+			case cluster != "":
+				ws := &workflows[0]
+				cmd.Printf("Cluster: %s\nPhase: %s\n", ws.Cluster, operationWorkflowPhase(ws))
+				if ws.Message != "" {
+					cmd.Printf("Message: %s\n", ws.Message)
+				}
+				printOperationSteps(cmd, op, ws)
+			default:
 				printOperationStatus(cmd, op)
-				return nil
 			}
-			i := slices.IndexFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool { return ws.Cluster == cluster })
-			if i < 0 {
-				return fmt.Errorf("operation %q does not run in cluster %s, only in %s", op.Name, cluster, strings.Join(op.Spec.Clusters, ", "))
-			}
-			ws := &op.Status.Workflows[i]
-			cmd.Printf("Cluster: %s\nPhase: %s\n", ws.Cluster, operationWorkflowPhase(ws))
-			if ws.Message != "" {
-				cmd.Printf("Message: %s\n", ws.Message)
-			}
-			printOperationSteps(cmd, ws)
 			return nil
 		},
 	}
-	cmd.Flags().String(FlagCluster, "", "show the steps in this cluster only")
+	cmd.Flags().StringVar(&cluster, FlagCluster, "", "show the steps in this cluster only")
+	cmd.Flags().StringVarP(&step, FlagStep, "s", "", "show this step only, with every pass of a loop and every Operation it started")
+	cmd.Flags().BoolVarP(&tree, "tree", "t", false, "show the clusters, their steps and the Operations those started as a tree")
+	cmd.MarkFlagsMutuallyExclusive(FlagStep, "tree")
 	addNamespaceAndEnvArg(cmd)
 	return cmd
 }
@@ -483,14 +496,26 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 	switch len(op.Status.Workflows) {
 	case 0:
 	case 1:
-		printOperationSteps(cmd, &op.Status.Workflows[0])
+		printOperationSteps(cmd, op, &op.Status.Workflows[0])
 	default:
 		table := newUITable()
-		table.AddRow("CLUSTER", "PHASE", "STEP", "MESSAGE")
+		dispatches := slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool { return len(ws.Children) > 0 })
+		if dispatches {
+			table.AddRow("CLUSTER", "PHASE", "STEP", "CHILDREN", "MESSAGE")
+		} else {
+			table.AddRow("CLUSTER", "PHASE", "STEP", "MESSAGE")
+		}
 		for i := range op.Status.Workflows {
 			ws := &op.Status.Workflows[i]
 			step, message := operationWorkflowAt(ws)
-			table.AddRow(ws.Cluster, operationWorkflowPhase(ws), step, message)
+			switch {
+			case !dispatches:
+				table.AddRow(ws.Cluster, operationWorkflowPhase(ws), step, message)
+			case len(ws.Children) == 0:
+				table.AddRow(ws.Cluster, operationWorkflowPhase(ws), step, "", message)
+			default:
+				table.AddRow(ws.Cluster, operationWorkflowPhase(ws), step, succeededOf(ws.Children)+" succeeded", message)
+			}
 		}
 		cmd.Println(table)
 	}
@@ -522,14 +547,22 @@ func operationWorkflowAt(ws *v2alpha1.OperationWorkflowStatus) (step, message st
 }
 
 // printOperationSteps shows the steps of ws, and the earlier attempts at them.
-func printOperationSteps(cmd *cobra.Command, ws *v2alpha1.OperationWorkflowStatus) {
+func printOperationSteps(cmd *cobra.Command, op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus) {
 	if len(ws.Steps) == 0 {
 		return
 	}
 	table := newUITable()
 	table.AddRow("STEP", "PHASE", "MESSAGE")
-	for _, step := range ws.Steps {
-		table.AddRow(step.Name, step.Phase, step.Message)
+	for i := range ws.Steps {
+		step := &ws.Steps[i]
+		message := step.Message
+		if count := operationStepCount(op, ws, step); count != "" && message == "" {
+			message = count + " succeeded"
+		}
+		table.AddRow(step.Name, step.Phase, message)
+		for _, sub := range operationSubSteps(op, step) {
+			table.AddRow("  "+sub.Name, sub.Phase, sub.Message)
+		}
 	}
 	cmd.Println(table)
 
