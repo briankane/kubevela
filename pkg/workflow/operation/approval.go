@@ -22,7 +22,10 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+
 	v2alpha1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // checkApproval is why request cannot approve op, or nil. Nobody approves a run they asked for.
@@ -58,15 +61,16 @@ func approve(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) {
 	if int32(len(a.Approvals)) < a.Needed { //nolint:gosec // one a person
 		return
 	}
-	held := unstarted(op)
-	a.WaitingFor, a.ExpiresAt = nil, nil
-	ws := &op.Status.Workflows[0]
-	for i := range ws.Steps {
-		if held[ws.Steps[i].Name] {
-			ws.Steps[i].FirstExecuteTime = metav1.Now()
+	for _, ws := range selected(op, "") {
+		held := unstarted(op, ws.Cluster)
+		for i := range ws.Steps {
+			if held[ws.Steps[i].Name] {
+				ws.Steps[i].FirstExecuteTime = metav1.Now()
+			}
 		}
 	}
-	if !ws.Suspend {
+	a.WaitingFor, a.ExpiresAt = nil, nil
+	if !anySuspended(op) {
 		op.Status.Phase, op.Status.Message = v2alpha1.OperationPhaseRunning, ""
 	}
 }
@@ -86,20 +90,22 @@ func Cancel(op *v2alpha1.Operation, why string) {
 const StatusReasonTargetDeleted = "TargetDeleted"
 
 // LoseTarget ends what was running in op, whose target is gone.
-func LoseTarget(op *v2alpha1.Operation) {
+func LoseTarget(op *v2alpha1.Operation, why string) {
 	for i := range op.Status.Workflows {
-		ws := &op.Status.Workflows[i]
-		ws.Terminated, ws.Suspend = true, false
-		endActiveSteps(ws, unstarted(op), StatusReasonTargetDeleted)
+		if ws := &op.Status.Workflows[i]; !oamoperation.WorkflowOver(ws) {
+			End(op, ws, workflowv1alpha1.WorkflowStateFailed, StatusReasonTargetDeleted, why)
+		}
 	}
 }
 
-// unstarted are the steps op holds, or held when it ended, for an approval.
-func unstarted(op *v2alpha1.Operation) map[string]bool {
+// unstarted are the steps op holds in cluster, or held when it ended, for an approval.
+func unstarted(op *v2alpha1.Operation, cluster string) map[string]bool {
 	out := map[string]bool{}
 	if op.Status.Approval != nil {
 		for _, s := range op.Status.Approval.WaitingFor {
-			out[s] = true
+			if s.Cluster == cluster {
+				out[s.Step] = true
+			}
 		}
 	}
 	return out

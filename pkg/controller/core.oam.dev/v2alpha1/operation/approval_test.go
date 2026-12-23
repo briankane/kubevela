@@ -40,8 +40,13 @@ func riskyHub(t *testing.T, change func(*v2alpha1.OperationTemplate), types ...s
 		change(tmpl)
 	}
 	risky := installed("vela-system", "risky", noteStep)
-	risky[1].(*v1beta1.DefinitionRevision).Spec.WorkflowStepDefinition.Spec.Idempotent = nil
+	unsafeStep(risky)
 	return newHub(t, append(append([]client.Object{tmpl}, installed("vela-system", "note", noteStep)...), risky...)...)
+}
+
+// unsafeStep has the definition that installed made say nothing of whether it is idempotent.
+func unsafeStep(objs []client.Object) {
+	objs[1].(*v1beta1.DefinitionRevision).Spec.WorkflowStepDefinition.Spec.Idempotent = nil
 }
 
 func (h *hub) askAs(t *testing.T, op *v2alpha1.Operation, who string, action v2alpha1.OperationAction, force bool) {
@@ -70,7 +75,7 @@ func TestARiskyStepWaitsForSomebodyElse(t *testing.T) {
 	op := h.run(t, "")
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
 	require.Equal(t, "waiting for 1 approval before stepb", op.Status.Message)
-	require.Equal(t, []string{"stepb"}, op.Status.Approval.WaitingFor)
+	require.Equal(t, []v2alpha1.OperationStepRef{{Cluster: localCluster, Step: "stepb"}}, op.Status.Approval.WaitingFor)
 	require.Equal(t, 1, h.wrote("note-stepa"), "the steps before it run, so an approver sees how far it got")
 	require.Zero(t, h.wrote("note-stepb"))
 
@@ -170,7 +175,7 @@ func TestARiskyGroupWaitsBeforeAnyOfItRuns(t *testing.T) {
 			SubSteps: []wfv1alpha1.WorkflowStepBase{{Name: "safe", Type: "note"}, {Name: "not", Type: "risky"}}}}
 	})
 	op := h.run(t, "")
-	require.Equal(t, []string{"both"}, op.Status.Approval.WaitingFor)
+	require.Equal(t, []v2alpha1.OperationStepRef{{Cluster: localCluster, Step: "both"}}, op.Status.Approval.WaitingFor)
 	require.Zero(t, h.wrote("note-safe"))
 	h.askAs(t, op, "bob", v2alpha1.OperationActionApprove, false)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
@@ -183,7 +188,7 @@ func TestStepsBesideAHeldOneGoOn(t *testing.T) {
 	}, "risky", "note", "risky")
 	op := h.run(t, "")
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
-	require.Equal(t, []string{"stepa", "stepc"}, op.Status.Approval.WaitingFor)
+	require.Equal(t, []v2alpha1.OperationStepRef{{Cluster: localCluster, Step: "stepa"}, {Cluster: localCluster, Step: "stepc"}}, op.Status.Approval.WaitingFor)
 	require.Equal(t, 1, h.wrote("note-stepb"))
 	h.askAs(t, op, "bob", v2alpha1.OperationActionApprove, false)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)

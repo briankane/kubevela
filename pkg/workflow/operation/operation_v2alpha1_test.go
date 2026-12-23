@@ -677,7 +677,7 @@ func TestAskingReplacesTheWholeRequest(t *testing.T) {
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "run"}, Status: v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSuspended,
 		Request: &v2alpha1.OperationRequest{Action: "restart", Step: "a", Force: true, By: "bob", Time: &metav1.Time{Time: time.Now()}}}}
 	require.NoError(t, cli.Create(ctx, op))
-	require.NoError(t, Ask(ctx, cli, op, v2alpha1.OperationActionTerminate, "", false))
+	require.NoError(t, Ask(ctx, cli, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionTerminate}))
 	require.Equal(t, &v2alpha1.OperationRequest{Action: "terminate"}, op.Status.Request)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
 }
@@ -717,4 +717,42 @@ func TestAnUnsafeStepRunsAgainOnlyByForce(t *testing.T) {
 		assert.NoError(t, Check(op, restart, safe), from)
 	}
 	assert.Len(t, op.Status.Workflows[0].Steps[1].SubStepsStatus, 2, "asking changes nothing")
+}
+
+func TestWhatMayBeAskedOfOneCluster(t *testing.T) {
+	over := workflowv1alpha1.WorkflowRunPhase(workflowv1alpha1.WorkflowStateFailed)
+	on := func(phase v2alpha1.OperationPhase, suspended bool, clusters ...string) *v2alpha1.Operation {
+		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "run"}, Spec: v2alpha1.OperationSpec{Clusters: clusters}, Status: v2alpha1.OperationStatus{Phase: phase}}
+		for _, c := range clusters {
+			op.Status.Workflows = append(op.Status.Workflows, v2alpha1.OperationWorkflowStatus{Cluster: c})
+		}
+		if op.IsTerminal() {
+			op.Status.Workflows[0].Phase = over
+		}
+		op.Status.Workflows[0].Suspend = suspended
+		return op
+	}
+	restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: "east"}
+	for name, tc := range map[string]struct {
+		op      *v2alpha1.Operation
+		request v2alpha1.OperationRequest
+		refused string
+	}{
+		"a restart once it is over":             {on("Failed", false, "east", "west"), restart, ""},
+		"not while the others go on":            {on("Suspended", false, "east", "west"), restart, "one cluster is restarted once the run is over"},
+		"the only one is the whole run":         {on("Suspended", false, "east"), restart, ""},
+		"not one it does not run in":            {on("Failed", false, "west"), restart, "does not run in cluster east"},
+		"no other action":                       {on("Running", false, "east", "west"), v2alpha1.OperationRequest{Action: "suspend", Cluster: "east"}, "only a restart may name a cluster"},
+		"a resume while another cluster runs":   {on("Running", true, "east", "west"), v2alpha1.OperationRequest{Action: "resume"}, ""},
+		"but not when nothing in it is held up": {on("Running", false, "east", "west"), v2alpha1.OperationRequest{Action: "resume"}, "only a Suspended one can be resumed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := Check(tc.op, &tc.request, nil)
+			if tc.refused == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.refused)
+			}
+		})
+	}
 }

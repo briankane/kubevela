@@ -33,8 +33,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
@@ -46,16 +48,40 @@ func shopHub(t *testing.T, change func(*v2alpha1.OperationTemplate), types ...st
 			change(tmpl)
 		}
 	}, types...)
-	require.NoError(t, h.Client.Create(context.Background(), &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "shop"}}))
+	require.NoError(t, h.Client.Create(context.Background(), shop()))
+	h.dispatch(t, localCluster)
 	h.prepare(t)
 	return h
 }
 
-// start creates an Operation on shop, for look to reconcile.
-func (h *hub) start(t *testing.T, name string) *v2alpha1.Operation {
+func shop() *v1beta1.Application {
+	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "shop"}}
+}
+
+// dispatch has shop's one component, web, in clusters and nowhere else.
+func (h *hub) dispatch(t *testing.T, clusters ...string) {
 	t.Helper()
+	tracked := appkeeper.NewAppResourceTracker(shop())
+	rt, err := tracked.NewTracker(v1beta1.ResourceTrackerTypeRoot)
+	require.NoError(t, err)
+	rt.SetLabels(tracked.TrackerLabels())
+	require.NoError(t, client.IgnoreNotFound(h.Client.Delete(context.Background(), rt.DeepCopy())))
+	for _, c := range clusters {
+		mr := v1beta1.ManagedResource{OAMObjectReference: common.OAMObjectReference{Component: "web"}}
+		mr.APIVersion, mr.Kind, mr.Namespace, mr.Name, mr.Cluster = "apps/v1", "Deployment", "team", "web", c
+		rt.Spec.ManagedResources = append(rt.Spec.ManagedResources, mr)
+	}
+	require.NoError(t, h.Client.Create(context.Background(), rt))
+}
+
+// start creates an Operation on shop, for look to reconcile. It runs in the hub unless given clusters.
+func (h *hub) start(t *testing.T, name string, clusters ...string) *v2alpha1.Operation {
+	t.Helper()
+	if len(clusters) == 0 {
+		clusters = []string{localCluster}
+	}
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: name, UID: types.UID("uid-" + name)},
-		Spec: v2alpha1.OperationSpec{Template: "run", Invoker: &v2alpha1.OperationInvoker{User: "ann"},
+		Spec: v2alpha1.OperationSpec{Template: "run", Invoker: &v2alpha1.OperationInvoker{User: "ann"}, Clusters: clusters,
 			Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "shop"}}}
 	require.NoError(t, h.Client.Create(context.Background(), op))
 	return op

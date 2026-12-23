@@ -19,6 +19,7 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -46,7 +47,8 @@ const vela = "system:serviceaccount:vela-system:kubevela-vela-core"
 func statusWrite(who string, was, is v2alpha1.OperationStatus) admission.Request {
 	raw := func(st v2alpha1.OperationStatus) runtime.RawExtension {
 		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: "run"}, Status: st,
-			Spec: v2alpha1.OperationSpec{Template: "s3-backup", Invoker: &v2alpha1.OperationInvoker{User: "ann"}, Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "payments", Name: "db"}}}
+			Spec: v2alpha1.OperationSpec{Template: "s3-backup", Invoker: &v2alpha1.OperationInvoker{User: "ann"}, Clusters: []string{"local", "prod-eu"},
+				Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "payments", Name: "db"}}}
 		b, _ := json.Marshal(op)
 		return runtime.RawExtension{Raw: b}
 	}
@@ -64,9 +66,12 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 	require.NoError(t, v2alpha1.AddToScheme(s))
 	// The template asks more now than when the Operation started, which is what counts.
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(template("vela-system", "s3-backup", "Irreversible")).Build()
-	may := map[string]bool{"invoke operationtemplates/vela-system.s3-backup in payments-prod": true, "operate applications/payments in payments-prod": true}
+	may := map[string]bool{"invoke operationtemplates/vela-system.s3-backup in payments-prod": true, "operate applications/payments in payments-prod": true,
+		"operate virtualclusters/local in payments-prod": true, "operate virtualclusters/prod-eu in payments-prod": true}
+	onlyEU := maps.Clone(may)
+	delete(onlyEU, "operate virtualclusters/local in payments-prod")
 	now := metav1.Now().Rfc3339Copy()
-	ran := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Attempts: []v2alpha1.OperationAttempt{{Action: "resume", By: "bob"}},
+	ran := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Workflows: []v2alpha1.OperationWorkflowStatus{{Cluster: "local"}, {Cluster: "prod-eu"}}, Attempts: []v2alpha1.OperationAttempt{{Action: "resume", By: "bob"}},
 		Template: &v2alpha1.OperationTemplateSnapshot{Namespace: "vela-system", Name: "s3-backup"}}
 	with := func(st v2alpha1.OperationStatus, change func(*v2alpha1.OperationStatus)) v2alpha1.OperationStatus {
 		out := *st.DeepCopy()
@@ -78,10 +83,15 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 			st.Request = &v2alpha1.OperationRequest{Action: action, By: by, Time: &now}
 		})
 	}
+	in := func(cluster string, st v2alpha1.OperationStatus) v2alpha1.OperationStatus {
+		return with(st, func(st *v2alpha1.OperationStatus) { st.Request.Cluster = cluster })
+	}
+	allUS := maps.Clone(may)
+	allUS["operate virtualclusters/prod-us in payments-prod"] = true
 	suspended := with(ran, func(st *v2alpha1.OperationStatus) { st.Phase = v2alpha1.OperationPhaseSuspended })
 	held := with(suspended, func(st *v2alpha1.OperationStatus) {
-		st.Workflows = []v2alpha1.OperationWorkflowStatus{{}}
-		st.Approval = &v2alpha1.OperationApprovalStatus{WaitingFor: []string{"wipe"}, Needed: 1}
+		st.Workflows = []v2alpha1.OperationWorkflowStatus{{Cluster: "local"}}
+		st.Approval = &v2alpha1.OperationApprovalStatus{WaitingFor: []v2alpha1.OperationStepRef{{Cluster: "local", Step: "wipe"}}, Needed: 1}
 	})
 	approver := map[string]bool{"approve operationtemplates/vela-system.s3-backup in payments-prod": true}
 	both := map[string]bool{"approve operationtemplates/vela-system.s3-backup in payments-prod": true}
@@ -103,6 +113,11 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 		"writing nothing new":                      {who: "ann", was: ran, is: ran},
 		"a restart by one who may run it":          {who: "ann", was: ran, is: asks(ran, "restart", "ann"), may: may},
 		"a restart by one who may not":             {who: "ann", was: ran, is: asks(ran, "restart", "ann"), refused: "ann may not invoke OperationTemplate vela-system/s3-backup"},
+		"a restart of a cluster they may act on":   {who: "ann", was: ran, is: in("prod-eu", asks(ran, "restart", "ann")), may: onlyEU},
+		"but not of one they may not":              {who: "ann", was: ran, is: in("local", asks(ran, "restart", "ann")), may: onlyEU, refused: "ann may not operate on cluster local"},
+		"nor of the whole run":                     {who: "ann", was: ran, is: asks(ran, "restart", "ann"), may: onlyEU, refused: "ann may not operate on cluster local"},
+		"a cluster it does not run in":             {who: "ann", was: ran, is: in("prod-us", asks(ran, "restart", "ann")), may: allUS, refused: "does not run in cluster prod-us"},
+		"nothing but a restart names a cluster":    {who: "ann", was: ran, is: in("local", asks(ran, "terminate", "ann")), may: may, refused: "only a restart may name a cluster"},
 		"a request the mutating webhook never saw": {who: "ann", was: ran, is: asks(ran, "restart", ""), may: may, refused: "did not record who asked"},
 		"a request in another's name":              {who: "ann", was: ran, is: asks(ran, "restart", "bob"), may: may, refused: "did not record who asked"},
 		"what the phase does not allow":            {who: "ann", was: ran, is: asks(ran, "resume", "ann"), may: may, refused: "only a Suspended one can be resumed"},
@@ -174,18 +189,21 @@ func TestWhoeverStartsAnOperationIsToldWhatItWaitsFor(t *testing.T) {
 	on := func(name, app string, phase v2alpha1.OperationPhase) *v2alpha1.Operation {
 		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: name}}
 		op.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: app}
+		op.Spec.Clusters = []string{"local"}
 		op.Status.Phase = phase
 		return op
 	}
 	overlapping := on("beside", "payments", v2alpha1.OperationPhaseRunning)
 	overlapping.Status.Template = &v2alpha1.OperationTemplateSnapshot{Spec: v2alpha1.OperationTemplateSpec{Concurrency: v2alpha1.OperationConcurrencyAllow}}
+	away := on("away", "payments", v2alpha1.OperationPhaseRunning)
+	away.Spec.Clusters = []string{"prod-eu"}
 	for concurrency, want := range map[v2alpha1.OperationConcurrency][]string{
 		v2alpha1.OperationConcurrencyWait:  {"this Operation will wait for busy, which has the same target"},
 		v2alpha1.OperationConcurrencyAllow: nil,
 	} {
 		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "wipe"}}
 		tmpl.Spec.Attach.Scope, tmpl.Spec.Concurrency = v2alpha1.OperationAttachScopeApplication, concurrency
-		c := fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl, payments(), overlapping, on("busy", "payments", v2alpha1.OperationPhaseRunning),
+		c := fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl, payments(), dispatched("local"), overlapping, away, on("busy", "payments", v2alpha1.OperationPhaseRunning),
 			on("done", "payments", v2alpha1.OperationPhaseSucceeded), on("elsewhere", "other", v2alpha1.OperationPhaseRunning)).Build()
 		resp := (&Validator{Client: c, Decider: everything{}}).Handle(context.Background(), request(map[string]interface{}{"template": "wipe",
 			"target": map[string]interface{}{"kind": "Application", "name": payments().Name}}))
@@ -199,10 +217,10 @@ func TestARequestIsStampedWithWhoeverMadeIt(t *testing.T) {
 	stamp := func(who string, asked v2alpha1.OperationRequest) admission.Response {
 		is := *was.DeepCopy()
 		is.Request = &asked
-		return InvokerStamper{Self: &Self{name: vela}}.Handle(context.Background(), statusWrite(who, was, is))
+		return Stamper{Self: &Self{name: vela}}.Handle(context.Background(), statusWrite(who, was, is))
 	}
 	old := metav1.Unix(0, 0)
-	resp := stamp("ann", v2alpha1.OperationRequest{Action: "restart", Step: "a", Force: true, Time: &old})
+	resp := stamp("ann", v2alpha1.OperationRequest{Action: "restart", Cluster: "prod-eu", Step: "a", Force: true, Time: &old})
 	require.True(t, resp.Allowed)
 	got := map[string]interface{}{}
 	for _, p := range resp.Patches {
@@ -230,9 +248,9 @@ func TestAuditOnlyWarnsOfAMissingApproveGrant(t *testing.T) {
 	require.NoError(t, v2alpha1.AddToScheme(s))
 	v := &Validator{Client: fake.NewClientBuilder().WithScheme(s).Build(), Decider: &grants{allow: map[string]bool{}}, Self: &Self{name: vela}}
 	now := metav1.Now().Rfc3339Copy()
-	held := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSuspended, Workflows: []v2alpha1.OperationWorkflowStatus{{}},
+	held := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSuspended, Workflows: []v2alpha1.OperationWorkflowStatus{{Cluster: "local"}},
 		Template: &v2alpha1.OperationTemplateSnapshot{Namespace: "vela-system", Name: "s3-backup"},
-		Approval: &v2alpha1.OperationApprovalStatus{WaitingFor: []string{"wipe"}, Needed: 1, RestartedBy: "carol"}}
+		Approval: &v2alpha1.OperationApprovalStatus{WaitingFor: []v2alpha1.OperationStepRef{{Cluster: "local", Step: "wipe"}}, Needed: 1, RestartedBy: "carol"}}
 	approves := func(who string) admission.Response {
 		is := *held.DeepCopy()
 		is.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionApprove, By: who, Time: &now}

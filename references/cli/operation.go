@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,13 +30,17 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	types2 "k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
@@ -59,19 +64,14 @@ const (
 	// FlagOnly command flag to restart only the named step, without
 	// cascading the reset to steps positioned after it.
 	FlagOnly = "only"
-	// FlagCluster command flag to specify the target cluster. Accepted but,
-	// until multi-cluster dispatch lands, only "local" (or unset) is valid --
-	// matches OperationSpec.Clusters' current single-cluster restriction.
+	// FlagCluster command flag to pick one of the clusters an Operation runs in.
 	FlagCluster = "cluster"
+	// FlagClusters command flag for the clusters an Operation is to run in.
+	FlagClusters = "clusters"
 	// FlagApplication specifies an Application target directly by
 	// name, alongside --component.
 	FlagApplication = "application"
 )
-
-// localCluster is the only cluster value accepted by --cluster so far,
-// mirroring the controller's own single-cluster restriction
-// (pkg/controller/core.oam.dev/v2alpha1/operation).
-const localCluster = "local"
 
 // NewOperationCommand groups the commands for the Operations KEP
 // implementation (KEP 2.15).
@@ -134,13 +134,64 @@ func getOperationByName(ctx context.Context, k8sClient client.Client, ns, name s
 	return op, nil
 }
 
-// validateOperationClusterFlag rejects any --cluster value other than
-// "local" (or unset) -- multi-cluster dispatch isn't implemented yet.
-func validateOperationClusterFlag(cluster string) error {
-	if cluster != "" && cluster != localCluster {
-		return fmt.Errorf("--cluster only supports %q so far, got %q", localCluster, cluster)
+// resolveOperationClusters are the clusters --clusters asks for: the names in it, or, when it is a label selector, those
+// that match it and target is in. skipped match it, and target is not in them. None are returned when given is empty, for
+// KubeVela to run wherever target is.
+func resolveOperationClusters(ctx context.Context, k8sClient client.Client, ns, given string, target *v2alpha1.OperationTarget) (clusters, skipped []string, err error) {
+	if given == "" {
+		return nil, nil, nil
 	}
-	return nil
+	// A cluster's name cannot hold a "=".
+	if !strings.Contains(given, "=") {
+		for _, name := range strings.Split(given, ",") {
+			if name = strings.TrimSpace(name); name == "" {
+				return nil, nil, fmt.Errorf("--clusters takes names split by commas, or a label selector, got %q", given)
+			}
+			if !slices.Contains(clusters, name) {
+				clusters = append(clusters, name)
+			}
+		}
+		return clusters, nil, nil
+	}
+	selector, err := labels.Parse(given)
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "--clusters")
+	}
+	known, err := multicluster.ListVirtualClusters(ctx, k8sClient)
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "list clusters")
+	}
+	for _, c := range known {
+		if selector.Matches(labels.Set(c.Labels)) {
+			clusters = append(clusters, c.Name)
+		}
+	}
+	slices.Sort(clusters)
+	if len(clusters) == 0 {
+		return nil, nil, fmt.Errorf("no cluster matches --clusters %s", given)
+	}
+	if target == nil {
+		return clusters, nil, nil
+	}
+	app := &v1beta1.Application{}
+	if err := k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: target.ApplicationName()}, app); err != nil {
+		return nil, nil, errors.Wrapf(err, "get application %q", target.ApplicationName())
+	}
+	placements, err := opoperation.Placements(ctx, k8sClient, app, target)
+	if err != nil {
+		return nil, nil, err
+	}
+	in := opoperation.ClusterNames(placements)
+	there := func(c string) bool { return slices.Contains(in, c) }
+	for _, c := range clusters {
+		if !there(c) {
+			skipped = append(skipped, c)
+		}
+	}
+	if clusters = slices.DeleteFunc(clusters, func(c string) bool { return !there(c) }); len(clusters) == 0 {
+		return nil, nil, fmt.Errorf("%s %s is in none of the clusters --clusters %s matches (%s)", target.Kind, target.Name, given, strings.Join(skipped, ", "))
+	}
+	return clusters, skipped, nil
 }
 
 // validateOperationTargetFlags rejects an explicitly-empty --component or
@@ -214,9 +265,9 @@ func pollOperationUntilSuspended(ctx context.Context, cmd *cobra.Command, k8sCli
 	return nil
 }
 
-// askOperation asks KubeVela for action on op and waits until it is done, or refused.
-func askOperation(ctx context.Context, k8sClient client.Client, op *v2alpha1.Operation, action v2alpha1.OperationAction, step string, force bool) error {
-	if err := veloperation.Ask(ctx, k8sClient, op, action, step, force); err != nil {
+// askOperation asks KubeVela for request on op and waits until it is done, or refused.
+func askOperation(ctx context.Context, k8sClient client.Client, op *v2alpha1.Operation, request v2alpha1.OperationRequest) error {
+	if err := veloperation.Ask(ctx, k8sClient, op, request); err != nil {
 		return err
 	}
 	asked := op.Status.Request
@@ -228,7 +279,7 @@ func askOperation(ctx context.Context, k8sClient client.Client, op *v2alpha1.Ope
 	}
 	for i := len(op.Status.Attempts) - 1; asked != nil && i >= 0; i-- {
 		done := op.Status.Attempts[i]
-		if done.Action != asked.Action || done.By != asked.By || done.Step != asked.Step || !done.StartTime.Equal(asked.Time) {
+		if done.Action != asked.Action || done.By != asked.By || done.Cluster != asked.Cluster || done.Step != asked.Step || !done.StartTime.Equal(asked.Time) {
 			continue
 		}
 		if done.Refused != "" {
@@ -241,9 +292,10 @@ func askOperation(ctx context.Context, k8sClient client.Client, op *v2alpha1.Ope
 
 // confirmForcedRestart asks whether to go on when KubeVela would refuse the restart but for its force, with KubeVela's
 // own reason, which names the steps that would run again.
-func confirmForcedRestart(ctx context.Context, k8sClient client.Client, op *v2alpha1.Operation, step string, in *UserInput, assumeYes bool) (bool, error) {
+func confirmForcedRestart(ctx context.Context, k8sClient client.Client, op *v2alpha1.Operation, restart v2alpha1.OperationRequest, in *UserInput, assumeYes bool) (bool, error) {
 	try := func(force bool) error {
-		return veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionRestart, step, force, client.DryRunAll)
+		restart.Force = force
+		return veloperation.Ask(ctx, k8sClient, op.DeepCopy(), restart, client.DryRunAll)
 	}
 	if err := try(true); err != nil {
 		return false, err
@@ -277,7 +329,7 @@ func NewOperationTerminateCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Com
 			if err != nil {
 				return err
 			}
-			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionTerminate, "", false); err != nil {
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionTerminate}); err != nil {
 				return errors.Wrap(err, "terminate operation")
 			}
 			printOperationStatus(cmd, op)
@@ -312,7 +364,7 @@ func NewOperationApproveCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Comma
 			if err != nil {
 				return err
 			}
-			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionApprove, "", false); err != nil {
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionApprove}); err != nil {
 				return errors.Wrap(err, "approve operation")
 			}
 			printOperationStatus(cmd, op)
@@ -330,8 +382,8 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 		Short: "Restart an Operation's workflow.",
 		Long: "Restart an Operation's workflow, either from the beginning or from a specific step " +
 			"with --step. Running again what has Succeeded, or a step whose definition does not say it is idempotent, " +
-			"needs --force.",
-		Example: "vela operation restart restart-abc123\nvela operation restart restart-abc123 --step backup",
+			"needs --force. Once the run is over, --cluster restarts it in one cluster and leaves the others as they are.",
+		Example: "vela operation restart restart-abc123\nvela operation restart restart-abc123 --step backup\nvela operation restart restart-abc123 --cluster eu-central-1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := context.Background()
@@ -355,9 +407,6 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err != nil {
 				return err
 			}
-			if err := validateOperationClusterFlag(cluster); err != nil {
-				return err
-			}
 			if err := validateOperationRestartOnlyFlag(step, only); err != nil {
 				return err
 			}
@@ -369,14 +418,15 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err != nil {
 				return err
 			}
+			restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: cluster, Step: step, Force: force}
 			if force {
-				if sure, err := confirmForcedRestart(ctx, k8sClient, op, step, NewUserInput(), assumeYes); err != nil {
+				if sure, err := confirmForcedRestart(ctx, k8sClient, op, restart, NewUserInput(), assumeYes); err != nil {
 					return errors.Wrap(err, "restart operation")
 				} else if !sure {
 					return nil
 				}
 			}
-			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionRestart, step, force); err != nil {
+			if err := askOperation(ctx, k8sClient, op, restart); err != nil {
 				return errors.Wrap(err, "restart operation")
 			}
 			return pollOperationUntilTerminal(ctx, cmd, k8sClient, op)
@@ -385,7 +435,7 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 	cmd.Flags().StringP(FlagStep, "s", "", "restart from this step onward, instead of the whole workflow")
 	cmd.Flags().Bool("force", false, "restart even though the Operation Succeeded or a step is not safe to run again; asks first unless --yes")
 	cmd.Flags().Bool(FlagOnly, false, "restart only the named step (requires --step), without cascading to downstream steps")
-	cmd.Flags().String(FlagCluster, "", "the cluster to restart against (only \"local\" is supported so far)")
+	cmd.Flags().String(FlagCluster, "", "restart in this cluster only, instead of every cluster the Operation runs in")
 	addNamespaceAndEnvArg(cmd)
 	return cmd
 }
@@ -416,7 +466,7 @@ func NewOperationResumeCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobr
 			if err != nil {
 				return err
 			}
-			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionResume, step, false); err != nil {
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionResume, Step: step}); err != nil {
 				return errors.Wrap(err, "resume operation")
 			}
 			return pollOperationUntilTerminal(ctx, cmd, k8sClient, op)
@@ -453,7 +503,7 @@ func NewOperationSuspendCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err != nil {
 				return err
 			}
-			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionSuspend, step, false); err != nil {
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSuspend, Step: step}); err != nil {
 				return errors.Wrap(err, "suspend operation")
 			}
 			return pollOperationUntilSuspended(ctx, cmd, k8sClient, op)
@@ -670,9 +720,12 @@ func NewOperationRunCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.C
 		Short: "Invoke an OperationTemplate against a target.",
 		Long: "Create an Operation from the given OperationTemplate against a target: a Component " +
 			"(--component), an Application (--application), or -- with neither -- no target at all, " +
-			"for a None-scoped template. Then wait for it to finish.",
-		Example: "vela operation run restart --component myapp/myserver --param force=true",
-		Args:    cobra.ExactArgs(1),
+			"for a None-scoped template. Then wait for it to finish. It runs in every cluster its target is dispatched to, " +
+			"or in those --clusters gives, by name or by label.",
+		Example: "vela operation run restart --component myapp/myserver --param force=true\n" +
+			"vela operation run backup --component myapp/db --clusters eu-west-1,eu-central-1\n" +
+			"vela operation run backup --component myapp/db --clusters region=eu",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := context.Background()
 			templateName := args[0]
@@ -712,13 +765,23 @@ func NewOperationRunCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.C
 			case appRef != "":
 				target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: appRef}
 			}
-			// Neither given: target stays nil, valid only for a None-scoped
-			// template -- enforced by the controller, surfaced via
-			// op.Status.Message like any other resolution failure.
+			// Neither given: target stays nil, valid only for a None-scoped template.
+			clustersFlag, err := cmd.Flags().GetString(FlagClusters)
+			if err != nil {
+				return err
+			}
+			if cmd.Flags().Changed(FlagClusters) && clustersFlag == "" {
+				return fmt.Errorf("--clusters must not be empty")
+			}
 
 			k8sClient, err := c.GetClient()
 			if err != nil {
 				return errors.Wrap(err, "failed to get k8s client")
+			}
+
+			clusters, skipped, err := resolveOperationClusters(ctx, k8sClient, ns, clustersFlag, target)
+			if err != nil {
+				return err
 			}
 
 			op := &v2alpha1.Operation{
@@ -729,6 +792,7 @@ func NewOperationRunCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.C
 				Spec: v2alpha1.OperationSpec{
 					Template: templateName,
 					Target:   target,
+					Clusters: clusters,
 				},
 			}
 			if len(params) > 0 {
@@ -741,13 +805,17 @@ func NewOperationRunCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.C
 			if err := k8sClient.Create(ctx, op); err != nil {
 				return errors.Wrap(err, "create operation")
 			}
-			cmd.Printf("Operation %q created, waiting for it to finish...\n", op.Name)
+			for _, c := range skipped {
+				cmd.Printf("Skipped %s: %s %s is not dispatched there\n", c, target.Kind, target.Name)
+			}
+			cmd.Printf("Operation %q created in %s, waiting for it to finish...\n", op.Name, strings.Join(op.Spec.Clusters, ", "))
 			return pollOperationUntilTerminal(ctx, cmd, k8sClient, op)
 		},
 	}
 	cmd.Flags().StringP(FlagComponent, "c", "", "the target component, as <app>/<name>")
 	cmd.Flags().String(FlagApplication, "", "the target application, by name")
 	cmd.MarkFlagsMutuallyExclusive(FlagComponent, FlagApplication)
+	cmd.Flags().String(FlagClusters, "", "the clusters to run in, as names split by commas or a label selector such as region=eu")
 	cmd.Flags().StringArrayP(FlagParam, "p", nil, "a key=value parameter, may be repeated")
 	addNamespaceAndEnvArg(cmd)
 	return cmd
@@ -758,8 +826,8 @@ func NewOperationStatusCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobr
 	cmd := &cobra.Command{
 		Use:     "status <name>",
 		Short:   "Show the status of an Operation.",
-		Long:    "Fetch and print the current status of an existing Operation.",
-		Example: "vela operation status restart-abc123",
+		Long:    "Print how an Operation is getting on, cluster by cluster when it runs in several. --cluster shows the steps in one.",
+		Example: "vela operation status restart-abc123\nvela operation status restart-abc123 --cluster eu-central-1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := context.Background()
@@ -775,10 +843,28 @@ func NewOperationStatusCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobr
 			if err != nil {
 				return err
 			}
-			printOperationStatus(cmd, op)
+			cluster, err := cmd.Flags().GetString(FlagCluster)
+			if err != nil {
+				return err
+			}
+			if cluster == "" {
+				printOperationStatus(cmd, op)
+				return nil
+			}
+			i := slices.IndexFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool { return ws.Cluster == cluster })
+			if i < 0 {
+				return fmt.Errorf("operation %q does not run in cluster %s, only in %s", op.Name, cluster, strings.Join(op.Spec.Clusters, ", "))
+			}
+			ws := &op.Status.Workflows[i]
+			cmd.Printf("Cluster: %s\nPhase: %s\n", ws.Cluster, operationWorkflowPhase(ws))
+			if ws.Message != "" {
+				cmd.Printf("Message: %s\n", ws.Message)
+			}
+			printOperationSteps(cmd, ws)
 			return nil
 		},
 	}
+	cmd.Flags().String(FlagCluster, "", "show the steps in this cluster only")
 	addNamespaceAndEnvArg(cmd)
 	return cmd
 }
@@ -809,28 +895,71 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 	}
 	if len(op.Status.Attempts) > 0 {
 		asked := newUITable()
-		asked.AddRow("ACTION", "BY", "STEP", "ASKED", "REFUSED")
+		asked.AddRow("ACTION", "BY", "CLUSTER", "STEP", "ASKED", "REFUSED")
 		for _, a := range op.Status.Attempts {
 			at := ""
 			if a.StartTime != nil {
 				at = a.StartTime.Format(time.RFC3339)
 			}
-			asked.AddRow(a.Action, a.By, a.Step, at, a.Refused)
+			asked.AddRow(a.Action, a.By, a.Cluster, a.Step, at, a.Refused)
 		}
 		cmd.Println(asked)
 	}
-	if len(op.Status.Workflows) == 0 || len(op.Status.Workflows[0].Steps) == 0 {
+	switch len(op.Status.Workflows) {
+	case 0:
+	case 1:
+		printOperationSteps(cmd, &op.Status.Workflows[0])
+	default:
+		table := newUITable()
+		table.AddRow("CLUSTER", "PHASE", "STEP", "MESSAGE")
+		for i := range op.Status.Workflows {
+			ws := &op.Status.Workflows[i]
+			step, message := operationWorkflowAt(ws)
+			table.AddRow(ws.Cluster, operationWorkflowPhase(ws), step, message)
+		}
+		cmd.Println(table)
+	}
+}
+
+// operationWorkflowPhase is the phase of ws to show, spelt as an Operation's own, and Pending until it starts.
+func operationWorkflowPhase(ws *v2alpha1.OperationWorkflowStatus) string {
+	if ws.Phase == "" {
+		return "Pending"
+	}
+	return strings.ToUpper(string(ws.Phase[:1])) + string(ws.Phase[1:])
+}
+
+// operationWorkflowAt is the step ws is at, or ended at, and what there is to say of it. A workflow that Succeeded is at
+// none.
+func operationWorkflowAt(ws *v2alpha1.OperationWorkflowStatus) (step, message string) {
+	for _, s := range ws.Steps {
+		if s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded || s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped {
+			continue
+		}
+		if step, message = s.Name, s.Message; s.Phase == workflowv1alpha1.WorkflowStepPhaseFailed {
+			break
+		}
+	}
+	if message == "" {
+		message = ws.Message
+	}
+	return step, message
+}
+
+// printOperationSteps shows the steps of ws, and the earlier attempts at them.
+func printOperationSteps(cmd *cobra.Command, ws *v2alpha1.OperationWorkflowStatus) {
+	if len(ws.Steps) == 0 {
 		return
 	}
 	table := newUITable()
 	table.AddRow("STEP", "PHASE", "MESSAGE")
-	for _, step := range op.Status.Workflows[0].Steps {
+	for _, step := range ws.Steps {
 		table.AddRow(step.Name, step.Phase, step.Message)
 	}
 	cmd.Println(table)
 
 	var history *uitable.Table
-	for _, step := range op.Status.Workflows[0].Steps {
+	for _, step := range ws.Steps {
 		for _, attempt := range step.Attempts {
 			if history == nil {
 				history = newUITable()
