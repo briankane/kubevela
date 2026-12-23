@@ -66,3 +66,20 @@ func TestOnlyWhatSaysItIsIdempotentIsRepeatable(t *testing.T) {
 	}}), taken)
 	require.ErrorIs(t, err, unreachable, "not knowing is not the same as unsafe")
 }
+
+func TestAGroupIsAsRepeatableAsWhatItHolds(t *testing.T) {
+	step := func(name, typ string, subs ...string) oamv1alpha1.WorkflowStep {
+		s := oamv1alpha1.WorkflowStep{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: name, Type: typ}}
+		for _, sub := range subs {
+			s.SubSteps = append(s.SubSteps, oamv1alpha1.WorkflowStepBase{Name: name + "-" + sub, Type: sub})
+		}
+		return s
+	}
+	spec := &v2alpha1.OperationTemplateSpec{}
+	spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{step("a", "note"), step("b", "risky"), step("c", "step-group", "note", "note"), step("d", "step-group", "note", "risky")}
+	var names []string
+	for _, s := range Unrepeatable(spec, map[string]bool{"note": true, "step-group": true}) {
+		names = append(names, s.Name)
+	}
+	require.Equal(t, []string{"b", "d"}, names)
+}

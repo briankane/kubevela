@@ -114,6 +114,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		}
 		read = op.DeepCopy()
 	}
+	if len(op.Status.Starting) > 0 {
+		return r.cutShort(logCtx, read, op)
+	}
 	if lapsed(op) {
 		workflowoperation.Lapse(op)
 		return r.finish(logCtx, read, op)
@@ -190,6 +193,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err != nil {
 		return r.failOrRetry(logCtx, read, op, err)
 	}
+	gate.starting = func(step string) error { return r.starting(logCtx, read, step) }
 	runners = gate.guard(withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx) }))
 
 	phase, execErr := executor.New(instance).ExecuteRunners(logCtx, runners)

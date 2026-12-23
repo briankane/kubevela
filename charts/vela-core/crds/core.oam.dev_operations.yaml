@@ -377,6 +377,14 @@ spec:
                 description: StartTime is when the Operation began running.
                 format: date-time
                 type: string
+              starting:
+                description: |-
+                  Starting are the steps being run that are not safe to repeat, written before they are and cleared with what came of
+                  them. One still here after KubeVela stopped may or may not have done its work, so the run is Suspended for a person
+                  to look.
+                items:
+                  type: string
+                type: array
               template:
                 description: Template is the template as it was when the Operation
                   started. Every reconcile and restart runs from it.

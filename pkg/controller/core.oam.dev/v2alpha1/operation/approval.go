@@ -25,6 +25,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	monitorContext "github.com/kubevela/pkg/monitor/context"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfContext "github.com/kubevela/workflow/pkg/context"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
@@ -35,9 +36,15 @@ import (
 
 // approvalGate holds the steps of one reconcile that nobody has approved yet.
 type approvalGate struct {
-	shut   []string
-	needed int32
-	given  int
+	shut []string
+	// unsafe are the top-level steps not to be run twice, true for those that only hold such steps. safeInside are the
+	// sub-steps that may be.
+	unsafe     map[string]bool
+	safeInside map[string]bool
+	// starting is told of an unsafe step before it runs.
+	starting func(step string) error
+	needed   int32
+	given    int
 	// reached are the steps that came to the gate.
 	reached []string
 }
@@ -52,6 +59,13 @@ func (r *Reconciler) approvalGate(ctx context.Context, op *v2alpha1.Operation) (
 	g.shut, g.needed = opoperation.Held(&op.Status.Template.Spec, repeatable)
 	if a := op.Status.Approval; a != nil {
 		g.given = len(a.Approvals)
+	}
+	g.unsafe, g.safeInside = map[string]bool{}, map[string]bool{}
+	for _, s := range opoperation.Unrepeatable(&op.Status.Template.Spec, repeatable) {
+		g.unsafe[s.Name] = len(s.SubSteps) > 0 || s.ForEach != nil
+		for _, sub := range s.SubSteps {
+			g.safeInside[sub.Name] = s.ForEach == nil && repeatable[sub.Type]
+		}
 	}
 	if g.given >= int(g.needed) {
 		g.shut = nil
@@ -71,8 +85,12 @@ func (g *approvalGate) message() string {
 func (g *approvalGate) guard(runners []wfTypes.TaskRunner) []wfTypes.TaskRunner {
 	out := slices.Clone(runners)
 	for i, r := range runners {
-		if slices.Contains(g.shut, r.Name()) {
+		outer, unsafe := g.unsafe[r.Name()]
+		switch {
+		case slices.Contains(g.shut, r.Name()):
 			out[i] = heldRunner{TaskRunner: r, gate: g}
+		case unsafe:
+			out[i] = unsafeRunner{TaskRunner: r, gate: g, outer: outer}
 		}
 	}
 	return out
@@ -99,6 +117,61 @@ func (h heldRunner) Run(ctx wfContext.Context, options *wfTypes.TaskRunOptions) 
 		return &wfTypes.PreCheckResult{Wait: true, Message: h.gate.message()}, nil
 	}}
 	return h.TaskRunner.Run(ctx, &held)
+}
+
+// unsafeRunner runs a step that is not to be run twice, or one with such steps inside it, whose own runners it wraps. The
+// step is put on record before it runs, once its checks have let it that far, and its first failure is its last: the
+// engine would try it again, up to wfTypes.MaxWorkflowStepErrorRetryTimes times.
+type unsafeRunner struct {
+	wfTypes.TaskRunner
+	gate *approvalGate
+	// outer is a group or loop, which does nothing itself.
+	outer bool
+}
+
+// Run implements wfTypes.TaskRunner.
+func (u unsafeRunner) Run(ctx wfContext.Context, options *wfTypes.TaskRunOptions) (workflowv1alpha1.StepStatus, *wfTypes.Operation, error) {
+	own := *options
+	own.Engine = unsafeEngine{Engine: options.Engine, gate: u.gate}
+	if u.outer {
+		return u.TaskRunner.Run(ctx, &own)
+	}
+	own.PreCheckHooks = append(slices.Clone(options.PreCheckHooks), func(oamv1alpha1.WorkflowStep, *wfTypes.PreCheckOptions) (*wfTypes.PreCheckResult, error) {
+		if err := u.gate.starting(u.Name()); err != nil {
+			return &wfTypes.PreCheckResult{Wait: true, Message: fmt.Sprintf("not run yet, as its start could not be recorded: %s", err)}, nil
+		}
+		return &wfTypes.PreCheckResult{}, nil
+	})
+	return u.TaskRunner.Run(onceContext{ctx}, &own)
+}
+
+// unsafeEngine runs what is inside a group or loop, each as an unsafe step but for those known to be safe.
+type unsafeEngine struct {
+	wfTypes.Engine
+	gate *approvalGate
+}
+
+// Run implements wfTypes.Engine.
+func (e unsafeEngine) Run(ctx monitorContext.Context, runners []wfTypes.TaskRunner, dag bool) error {
+	out := slices.Clone(runners)
+	for i, r := range runners {
+		if !e.gate.safeInside[r.Name()] {
+			out[i] = unsafeRunner{TaskRunner: r, gate: e.gate}
+		}
+	}
+	return e.Engine.Run(ctx, out, dag)
+}
+
+// onceContext has the engine take a step's first failure for its last.
+type onceContext struct{ wfContext.Context }
+
+// IncreaseCountValueInMemory implements wfContext.Context.
+func (c onceContext) IncreaseCountValueInMemory(paths ...string) int {
+	n := c.Context.IncreaseCountValueInMemory(paths...)
+	if len(paths) > 0 && paths[0] == wfTypes.ContextPrefixFailedTimes {
+		return max(n, wfTypes.MaxWorkflowStepErrorRetryTimes)
+	}
+	return n
 }
 
 // record writes into op what waits at the gate, and Suspends op when nothing else in it is running.

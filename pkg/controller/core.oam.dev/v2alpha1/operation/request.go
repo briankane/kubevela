@@ -18,10 +18,20 @@ package operation
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/util/retry"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	wfContext "github.com/kubevela/workflow/pkg/context"
@@ -95,8 +105,43 @@ func forgetRun(op *v2alpha1.Operation) {
 }
 
 // record writes how op's status differs from read, whatever else was written since: a request made while the steps ran
-// must neither be lost nor cost the record of what they did.
+// must neither be lost nor cost the record of what they did. It tries for a while, and on past KubeVela being told to
+// stop, since the steps cannot be asked again.
 func (r *Reconciler) record(ctx context.Context, read, op *v2alpha1.Operation) error {
 	summarise(op)
-	return r.Status().Patch(ctx, op, client.MergeFrom(read))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
+	want := op.DeepCopy()
+	return retry.OnError(recordBackoff, passing, func() error {
+		want.DeepCopyInto(op)
+		return r.Status().Patch(ctx, op, client.MergeFrom(read))
+	})
+}
+
+const recordTimeout = 20 * time.Second
+
+var recordBackoff = wait.Backoff{Duration: 200 * time.Millisecond, Factor: 2, Steps: 6}
+
+// starting writes that step is about to run, beside any others of this reconcile, and into read, so that the record of
+// what they did clears it.
+func (r *Reconciler) starting(ctx context.Context, read *v2alpha1.Operation, step string) error {
+	if !slices.Contains(read.Status.Starting, step) {
+		read.Status.Starting = append(read.Status.Starting, step)
+	}
+	raw, err := json.Marshal(map[string]interface{}{"status": map[string]interface{}{"starting": read.Status.Starting}})
+	if err != nil {
+		return err
+	}
+	return r.Status().Patch(ctx, read.DeepCopy(), client.RawPatch(types.MergePatchType, raw))
+}
+
+// cutShort leaves op Suspended on the steps KubeVela stopped during.
+func (r *Reconciler) cutShort(ctx context.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
+	op.Status.Phase = v2alpha1.OperationPhaseSuspended
+	op.Status.Message = fmt.Sprintf("KubeVela stopped while %s ran, and cannot tell whether it finished: look, then resume to run it again, or terminate",
+		strings.Join(op.Status.Starting, ", "))
+	if equality.Semantic.DeepEqual(read, op) {
+		return ctrl.Result{}, nil
+	}
+	return ctrl.Result{}, r.record(ctx, read, op)
 }

@@ -378,6 +378,12 @@ type OperationStatus struct {
 	// +optional
 	Workflows []OperationWorkflowStatus `json:"workflows,omitempty"`
 
+	// Starting are the steps being run that are not safe to repeat, written before they are and cleared with what came of
+	// them. One still here after KubeVela stopped may or may not have done its work, so the run is Suspended for a person
+	// to look.
+	// +optional
+	Starting []string `json:"starting,omitempty"`
+
 	// Request is what somebody asks KubeVela to do to the run. It is the one part of the status a person may write;
 	// KubeVela clears it once done and records it in Attempts.
 	// +optional
