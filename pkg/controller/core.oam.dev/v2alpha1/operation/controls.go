@@ -32,10 +32,10 @@ import (
 // status KubeVela does itself, with own, but only for a template of the system namespace: whoever writes any other would
 // have its access by it, so theirs does no more than the account it runs as may.
 func (r *Reconciler) workflowControl(own context.Context, op *v2alpha1.Operation) oamprovidertypes.ControlWorkflow {
-	return func(ctx context.Context, action, step string) (oamprovidertypes.Controlled, error) {
+	return func(ctx context.Context, action, step string) (oamprovidertypes.Outcome, error) {
 		target := op.Spec.Target
 		if target == nil {
-			return oamprovidertypes.Controlled{Failed: true, Message: "the Operation runs against no Application"}, nil
+			return oamprovidertypes.Outcome{Failed: true, Message: "the Operation runs against no Application"}, nil
 		}
 		kubevela := own
 		if op.Status.Template.Namespace != oam.SystemDefinitionNamespace {
@@ -44,11 +44,11 @@ func (r *Reconciler) workflowControl(own context.Context, op *v2alpha1.Operation
 		message, err := workflowoperation.ControlWorkflow(ctx, kubevela, r.StepClient,
 			client.ObjectKey{Namespace: op.Namespace, Name: target.ApplicationName()}, workflowoperation.WorkflowAction(action), step)
 		if err != nil && passing(err) {
-			return oamprovidertypes.Controlled{}, err
+			return oamprovidertypes.Outcome{}, err
 		}
 		if err != nil {
-			return oamprovidertypes.Controlled{Failed: true, Message: fmt.Sprintf("%s: %s", action, err)}, nil
+			return oamprovidertypes.Outcome{Failed: true, Message: fmt.Sprintf("%s: %s", action, err)}, nil
 		}
-		return oamprovidertypes.Controlled{Message: message}, nil
+		return oamprovidertypes.Outcome{Message: message}, nil
 	}
 }

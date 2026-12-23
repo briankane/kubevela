@@ -19,6 +19,7 @@ package operation
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
@@ -92,6 +93,28 @@ func Control(ctx context.Context, params *ControlParams) (*struct{}, error) {
 		return nil, fmt.Errorf("vela/operation.#ControlWorkflow works in a step of an Operation only")
 	}
 	got, err := params.ControlWorkflow(ctx, params.Params.Action, params.Params.Step)
+	return conclude(params, got, err)
+}
+
+// StatusVars are the parameters of #WriteStatus.
+type StatusVars struct {
+	Patch json.RawMessage `json:"patch"`
+}
+
+// StatusParams are the parameters of #WriteStatus, as a provider takes them.
+type StatusParams = oamprovidertypes.Params[StatusVars]
+
+// WriteStatus records something on the target of the running Operation, or fails the step.
+func WriteStatus(_ context.Context, params *StatusParams) (*struct{}, error) {
+	if params.WriteStatus == nil {
+		return nil, fmt.Errorf("vela/operation.#WriteStatus works in a step of an Operation only")
+	}
+	got, err := params.WriteStatus(params.Params.Patch)
+	return conclude(params, got, err)
+}
+
+// conclude ends a step as got says. An error has the step run again.
+func conclude[T any](params *oamprovidertypes.Params[T], got oamprovidertypes.Outcome, err error) (*struct{}, error) {
 	switch {
 	case err != nil:
 		return nil, err
@@ -112,7 +135,8 @@ func GetTemplate() string { return template }
 // GetProviders returns its functions.
 func GetProviders() map[string]cuexruntime.ProviderFn {
 	return map[string]cuexruntime.ProviderFn{
-		"dispatch": oamprovidertypes.GenericProviderFn[oamoperation.DispatchProperties, DispatchReturns](Dispatch),
-		"control":  oamprovidertypes.GenericProviderFn[ControlVars, struct{}](Control),
+		"dispatch":     oamprovidertypes.GenericProviderFn[oamoperation.DispatchProperties, DispatchReturns](Dispatch),
+		"control":      oamprovidertypes.GenericProviderFn[ControlVars, struct{}](Control),
+		"write-status": oamprovidertypes.GenericProviderFn[StatusVars, struct{}](WriteStatus),
 	}
 }

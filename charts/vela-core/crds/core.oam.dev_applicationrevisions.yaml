@@ -745,6 +745,42 @@ spec:
                         description: The generation observed by the application controller.
                         format: int64
                         type: integer
+                      operationStatus:
+                        description: |-
+                          OperationStatus is what Operations recorded about the Application and its components with a
+                          write-status step, such as when each was last backed up. The Application controller never writes it.
+                        items:
+                          description: ApplicationOperationStatus is what Operations
+                            recorded about a component, or the Application as a whole,
+                            in a cluster.
+                          properties:
+                            cluster:
+                              description: |-
+                                Cluster is the cluster it is about, the hub being "local". Empty for what an Operation that runs once
+                                for the whole Application recorded.
+                              type: string
+                            component:
+                              description: Component is the component it is about.
+                                Empty for the Application as a whole.
+                              type: string
+                            operation:
+                              description: Operation is the last Operation to write
+                                it.
+                              type: string
+                            time:
+                              description: Time is when that was.
+                              format: date-time
+                              type: string
+                            values:
+                              description: Values is what they recorded, each merged
+                                into what was there.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                          required:
+                          - operation
+                          - time
+                          type: object
+                        type: array
                       policy:
                         description: |-
                           PolicyStatus records the status of policy

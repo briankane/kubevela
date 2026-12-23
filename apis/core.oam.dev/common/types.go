@@ -457,9 +457,37 @@ type AppStatus struct {
 	// +optional
 	Dependencies []ComponentDependency `json:"dependencies,omitempty"`
 
+	// OperationStatus is what Operations recorded about the Application and its components with a
+	// write-status step, such as when each was last backed up. The Application controller never writes it.
+	// +optional
+	OperationStatus []ApplicationOperationStatus `json:"operationStatus,omitempty"`
+
 	// PolicyStatus records the status of policy
 	// Deprecated This field is only used by EnvBinding Policy which is deprecated.
 	PolicyStatus []PolicyStatus `json:"policy,omitempty"`
+}
+
+// ApplicationOperationStatus is what Operations recorded about a component, or the Application as a whole, in a cluster.
+type ApplicationOperationStatus struct {
+	// Component is the component it is about. Empty for the Application as a whole.
+	// +optional
+	Component string `json:"component,omitempty"`
+
+	// Cluster is the cluster it is about, the hub being "local". Empty for what an Operation that runs once
+	// for the whole Application recorded.
+	// +optional
+	Cluster string `json:"cluster,omitempty"`
+
+	// Operation is the last Operation to write it.
+	Operation string `json:"operation"`
+
+	// Time is when that was.
+	Time metav1.Time `json:"time"`
+
+	// Values is what they recorded, each merged into what was there.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +optional
+	Values *runtime.RawExtension `json:"values,omitempty"`
 }
 
 // PolicyStatus records the status of policy

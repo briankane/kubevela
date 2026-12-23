@@ -1164,7 +1164,7 @@ func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app
 	// conflicts with another writer is reapplied to the live Application rather than dropped.
 	// Only onto the same Application, and only while the live status is the one this reconcile last
 	// wrote or read: a status another writer set (a workflow resume, suspend or terminate) is kept,
-	// and the conflict requeues.
+	// and the conflict requeues. What Operations record is theirs alone, so it is taken as it is.
 	baseline, _ := ctx.Value(statusBaselineKey{}).(*statusBaseline)
 	for attempt := 1; ; attempt++ {
 		err := f()
@@ -1180,11 +1180,14 @@ func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app
 			resetStepGuard(app, baseline)
 			return err
 		}
-		if live.UID != app.UID || !equality.Semantic.DeepEqual(live.Status, baseline.status) {
+		expected := baseline.status
+		expected.OperationStatus = live.Status.OperationStatus
+		if live.UID != app.UID || !equality.Semantic.DeepEqual(live.Status, expected) {
 			resetStepGuard(app, baseline)
 			return err
 		}
 		live.Status = app.Status
+		live.Status.OperationStatus = expected.OperationStatus
 		*app = *live
 	}
 	statusWritten(ctx, app)
@@ -1613,6 +1616,8 @@ func applicationUpdateNeedsReconcile(e ctrlEvent.UpdateEvent) bool {
 	// once the resources is added, the managed fields will also be changed
 	newApp.Status.AppliedResources = old.Status.AppliedResources
 	newApp.Status.Services = old.Status.Services
+	// what Operations record is no concern of this controller's
+	newApp.Status.OperationStatus = old.Status.OperationStatus
 	// the resource version will be changed if the object is changed
 	// ignore this change and let reflect.DeepEqual to compare the rest of the object
 	newApp.ResourceVersion = old.ResourceVersion
