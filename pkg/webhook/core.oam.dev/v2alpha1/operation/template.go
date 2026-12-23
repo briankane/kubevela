@@ -325,6 +325,9 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 	}
 	errs = append(errs, sourceErrs...)
 	errs = append(errs, (&application.ValidatingHandler{Client: reader}).ValidateOperationSteps(ctx, app, oamoperation.StepContext(&tmpl.Spec))...)
+	if approval := tmpl.Spec.Approval; approval != nil {
+		errs = append(errs, (&application.ValidatingHandler{Client: reader}).ValidateApprovalRules(ctx, approval.Rules, oamoperation.StepContext(&tmpl.Spec))...)
+	}
 	return refuse(errs), warnings, nil
 }
 

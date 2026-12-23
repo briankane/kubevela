@@ -335,6 +335,9 @@ func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alp
 			return err
 		}
 		op.Status.Approval = nil
+		if op.Status.Resolved != nil {
+			op.Status.Resolved.Approval = nil
+		}
 		if request.StepSession == "" || op.Status.Template != nil && oamoperation.NeedsDirectGrant(&op.Status.Template.Spec) {
 			op.Status.Approval = &v2alpha1.OperationApprovalStatus{RestartedBy: request.By}
 		}

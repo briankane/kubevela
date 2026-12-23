@@ -333,6 +333,40 @@ spec:
                                 Required waits before the first step, whatever the steps are. Otherwise a run waits before the first step that
                                 is Irreversible, or whose definition does not say it is idempotent.
                               type: boolean
+                            rules:
+                              description: |-
+                                Rules ask for more where their conditions hold. They are worked out once, when the run starts, in each cluster it
+                                runs in. One that matches in any of them applies, and the strictest that does counts.
+                              items:
+                                description: OperationApprovalRule asks for approval,
+                                  or for more of it, where a condition holds.
+                                properties:
+                                  count:
+                                    description: Count is how many people must approve
+                                      then.
+                                    format: int32
+                                    minimum: 1
+                                    type: integer
+                                  required:
+                                    description: Required waits before the first step
+                                      then, whatever the steps are.
+                                    type: boolean
+                                  when:
+                                    description: When is a $( ) condition over context,
+                                      as a step's if may be. One that cannot be worked
+                                      out is taken to hold.
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - when
+                                type: object
+                                x-kubernetes-validations:
+                                - message: a rule sets count, required or both
+                                  rule: has(self.count) || (has(self.required) &&
+                                    self.required)
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
                           type: object
                         attach:
                           description: Attach describes what this template can be
@@ -1001,6 +1035,34 @@ spec:
                 description: Resolved is what was settled when the Operation started.
                   A restart does not settle it again.
                 properties:
+                  approval:
+                    description: Approval is which of the template's approval rules
+                      apply to the run. A restart works them out again.
+                    properties:
+                      rules:
+                        description: Rules are those that apply.
+                        items:
+                          description: OperationMatchedRule is an approval rule that
+                            applies to a run.
+                          properties:
+                            cluster:
+                              description: Cluster is the first one it matched in.
+                              type: string
+                            message:
+                              description: Message says why it could not be worked
+                                out, in which case it applies.
+                              type: string
+                            rule:
+                              description: Rule is its place in the template's spec.approval.rules,
+                                from 0.
+                              format: int32
+                              type: integer
+                          required:
+                          - cluster
+                          - rule
+                          type: object
+                        type: array
+                    type: object
                   parameters:
                     description: Parameters are spec.parameters with the template's
                       defaults, as context.operationParams gives them.
@@ -1089,6 +1151,39 @@ spec:
                               Required waits before the first step, whatever the steps are. Otherwise a run waits before the first step that
                               is Irreversible, or whose definition does not say it is idempotent.
                             type: boolean
+                          rules:
+                            description: |-
+                              Rules ask for more where their conditions hold. They are worked out once, when the run starts, in each cluster it
+                              runs in. One that matches in any of them applies, and the strictest that does counts.
+                            items:
+                              description: OperationApprovalRule asks for approval,
+                                or for more of it, where a condition holds.
+                              properties:
+                                count:
+                                  description: Count is how many people must approve
+                                    then.
+                                  format: int32
+                                  minimum: 1
+                                  type: integer
+                                required:
+                                  description: Required waits before the first step
+                                    then, whatever the steps are.
+                                  type: boolean
+                                when:
+                                  description: When is a $( ) condition over context,
+                                    as a step's if may be. One that cannot be worked
+                                    out is taken to hold.
+                                  minLength: 1
+                                  type: string
+                              required:
+                              - when
+                              type: object
+                              x-kubernetes-validations:
+                              - message: a rule sets count, required or both
+                                rule: has(self.count) || (has(self.required) && self.required)
+                            maxItems: 16
+                            type: array
+                            x-kubernetes-list-type: atomic
                         type: object
                       attach:
                         description: Attach describes what this template can be invoked

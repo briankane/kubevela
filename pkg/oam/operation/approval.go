@@ -18,6 +18,7 @@ package operation
 
 import (
 	"context"
+	"slices"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -34,13 +35,23 @@ var Approvals int32 = DefaultApprovals
 
 // Held are the top-level steps of spec, which a is of, that wait for approval, and how many people must give it. A group
 // waits as a whole when any step in it is risky. A dispatch step also waits for what its children would, so that one
-// approval covers them, but for a child that needs a direct grant, which waits for its own.
-func (a *Assessment) Held(spec *v2alpha1.OperationTemplateSpec) ([]string, int32) {
+// approval covers them, but for a child that needs a direct grant, which waits for its own. rules is which of spec's rules
+// apply. Before they are worked out it is nil, and they all do.
+func (a *Assessment) Held(spec *v2alpha1.OperationTemplateSpec, rules *v2alpha1.OperationResolvedApproval) ([]string, int32) {
 	own, required := Approvals, false
 	if given := spec.Approval; given != nil {
 		required = given.Required
 		if given.Count != nil {
 			own = max(own, *given.Count)
+		}
+		for i, rule := range given.Rules {
+			if rules != nil && !slices.ContainsFunc(rules.Rules, func(m v2alpha1.OperationMatchedRule) bool { return int(m.Rule) == i }) {
+				continue
+			}
+			required = required || rule.Required
+			if rule.Count != nil {
+				own = max(own, *rule.Count)
+			}
 		}
 		if required {
 			own = max(own, 1)
@@ -67,7 +78,7 @@ func irreversible(m *oamv1alpha1.WorkflowStepMeta) bool {
 	return m != nil && m.Impact == oamv1alpha1.StepImpactIrreversible
 }
 
-// WouldHold is Held for an Operation created from tmpl now.
+// WouldHold is Held for an Operation created from tmpl now, were all its rules to apply.
 func WouldHold(ctx context.Context, cli client.Client, tmpl *v2alpha1.OperationTemplate) ([]string, int32, error) {
 	taken, children, err := Take(ctx, cli, tmpl)
 	if err != nil {
@@ -77,6 +88,6 @@ func WouldHold(ctx context.Context, cli client.Client, tmpl *v2alpha1.OperationT
 	if err != nil {
 		return nil, 0, err
 	}
-	held, needed := a.Held(&tmpl.Spec)
+	held, needed := a.Held(&tmpl.Spec, nil)
 	return held, needed, nil
 }

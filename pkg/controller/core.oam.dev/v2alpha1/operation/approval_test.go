@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -203,4 +204,83 @@ func TestAHeldRunIsLookedAtWhenItsApprovalLapses(t *testing.T) {
 	result, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(op)})
 	require.NoError(t, err)
 	require.LessOrEqual(t, result.RequeueAfter, 10*time.Second)
+}
+
+func ruled(rules ...v2alpha1.OperationApprovalRule) func(*v2alpha1.OperationTemplate) {
+	return func(tmpl *v2alpha1.OperationTemplate) {
+		tmpl.Spec.Approval = &v2alpha1.OperationApproval{Rules: rules}
+	}
+}
+
+func TestAnApprovalRuleThatMatchesInOneClusterIsForTheRun(t *testing.T) {
+	two := v2alpha1.OperationApprovalRule{When: "$(context.cluster == 'west')", Count: ptr.To(int32(2))}
+	required := v2alpha1.OperationApprovalRule{When: two.When, Required: true}
+	ofShop := v2alpha1.OperationApprovalRule{When: "$(context.appName == 'shop')", Count: two.Count, Required: true}
+	for name, c := range map[string]struct {
+		rules    []v2alpha1.OperationApprovalRule
+		step     string
+		clusters []string
+		needed   int32
+		matched  []v2alpha1.OperationMatchedRule
+	}{
+		"two people for west":        {[]v2alpha1.OperationApprovalRule{two}, "once", []string{"east", "west"}, 2, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "west"}}},
+		"which another run isn't in": {[]v2alpha1.OperationApprovalRule{two}, "once", []string{"east"}, 1, nil},
+		"where every step is safe":   {[]v2alpha1.OperationApprovalRule{two, required}, "where", []string{"west", "east"}, 2, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "west"}, {Rule: 1, Cluster: "west"}}},
+		"by what the target is":      {[]v2alpha1.OperationApprovalRule{ofShop}, "where", []string{"east", "west"}, 2, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "east"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := regions(t, ruled(c.rules...), c.step)
+			op := h.start(t, "first", c.clusters...)
+			h.look(t, op, 4)
+			require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
+			require.Equal(t, c.needed, op.Status.Approval.Needed)
+			require.NotNil(t, op.Status.Resolved.Approval, "worked out, whether or not one applies")
+			require.Equal(t, c.matched, op.Status.Resolved.Approval.Rules)
+		})
+	}
+}
+
+func TestAnApprovalRuleThatCannotBeWorkedOutApplies(t *testing.T) {
+	h, _ := regions(t, ruled(v2alpha1.OperationApprovalRule{When: "$(context.appLabels.env == 'prod')", Required: true}), "where")
+	op := h.start(t, "first", "east")
+	h.look(t, op, 4)
+	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
+	require.Len(t, op.Status.Resolved.Approval.Rules, 1)
+	require.Contains(t, op.Status.Resolved.Approval.Rules[0].Message, "env")
+	require.Empty(t, h.ordered("stepa-east"))
+}
+
+func TestApprovalRulesApplyWhereTheirContextCannotBeRead(t *testing.T) {
+	tmpl := &v2alpha1.OperationTemplate{}
+	ruled(v2alpha1.OperationApprovalRule{When: "$(context.cluster == 'west')", Required: true})(tmpl)
+	op := &v2alpha1.Operation{}
+	op.Status.Template = &v2alpha1.OperationTemplateSnapshot{Spec: tmpl.Spec}
+	op.Status.Resolved = &v2alpha1.OperationResolved{Parameters: &runtime.RawExtension{Raw: []byte("{")}}
+	op.Status.Workflows = []v2alpha1.OperationWorkflowStatus{{Cluster: "east"}}
+	found, err := matchRules(context.Background(), op, nil)
+	require.NoError(t, err)
+	require.Len(t, found.Rules, 1)
+	require.Contains(t, found.Rules[0].Message, "status.resolved.parameters")
+}
+
+func TestApprovalRulesAreWorkedOutWhenTheRunStarts(t *testing.T) {
+	h, _ := regions(t, ruled(v2alpha1.OperationApprovalRule{When: "$(context.appLabels.env == 'prod')", Required: true}), "where", "once")
+	label := func(env string) {
+		app := h.shop(t)
+		app.Labels = map[string]string{"env": env}
+		require.NoError(t, h.Client.Update(context.Background(), app))
+	}
+	label("prod")
+	op := h.start(t, "first", "east")
+	h.look(t, op, 3)
+	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
+	require.Equal(t, "stepa", op.Status.Approval.WaitingFor[0].Step)
+	label("staging")
+	h.look(t, op, 3)
+	require.Equal(t, "stepa", op.Status.Approval.WaitingFor[0].Step, "relabelling the Application is no way past it")
+
+	h.request(t, op, "bob", v2alpha1.OperationActionRestart, true)
+	h.look(t, op, 4)
+	require.Empty(t, op.Status.Resolved.Approval.Rules, "a restart works them out again")
+	require.Equal(t, "stepb", op.Status.Approval.WaitingFor[0].Step)
 }

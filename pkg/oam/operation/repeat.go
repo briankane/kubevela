@@ -118,7 +118,8 @@ func assess(ctx context.Context, cli client.Reader, taken *v2alpha1.OperationTem
 				}
 			}
 			if !NeedsDirectGrant(&child.Spec) {
-				_, risk.needed = c.Held(&child.Spec)
+				// The child is approved with its parent, before what its rules ask about is known.
+				_, risk.needed = c.Held(&child.Spec, nil)
 			}
 		}
 		a.dispatched[d.Step] = risk
