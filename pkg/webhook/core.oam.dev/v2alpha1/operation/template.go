@@ -257,10 +257,10 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 	var errs field.ErrorList
 	var warnings []string
 	reader, refuse := v.Client, func(errs field.ErrorList) field.ErrorList { return errs }
+	// Its steps sit at the same path in an Application, so the errors name them as the author wrote them.
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: tmpl.Namespace, Name: tmpl.Name, Annotations: tmpl.Annotations},
+		Spec: v1beta1.ApplicationSpec{Workflow: &v1beta1.Workflow{Mode: tmpl.Spec.Workflow.Mode, Steps: tmpl.Spec.Workflow.Steps}}}
 	if asProject {
-		// Its steps sit at the same path in an Application, so the errors name them as the author wrote them.
-		app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: tmpl.Namespace, Name: tmpl.Name},
-			Spec: v1beta1.ApplicationSpec{Workflow: &v1beta1.Workflow{Steps: tmpl.Spec.Workflow.Steps}}}
 		a := (&application.ValidatingHandler{Client: v.Client}).ValidateAccess(ctx, app)
 		errs, warnings = a.Errs, a.Warnings
 		reader, refuse = a.Client(), a.Refuse
@@ -308,6 +308,7 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 			}
 		}
 	}
+	errs = append(errs, (&application.ValidatingHandler{Client: reader}).ValidateOperationSteps(ctx, app, oamoperation.StepContext(&tmpl.Spec))...)
 	return refuse(errs), warnings, nil
 }
 

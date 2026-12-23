@@ -402,6 +402,8 @@ func childRefusals(ask asker, ns, who string, op *v2alpha1.Operation, tmpl *v2al
 	at := field.NewPath("spec", "template")
 	var errs field.ErrorList
 	asked := map[string]bool{}
+	// Parameters that do not fit are refused elsewhere.
+	params, _ := oamoperation.ResolveParameters(tmpl.Spec.Parameters, op.Spec.Parameters)
 	for _, t := range append([]*v2alpha1.OperationTemplate{tmpl}, reached...) {
 		if t != tmpl && oamoperation.NeedsDirectGrant(&t.Spec) {
 			qualified := access.QualifiedName(t.Namespace, t.Name)
@@ -420,16 +422,23 @@ func childRefusals(ask asker, ns, who string, op *v2alpha1.Operation, tmpl *v2al
 			continue
 		}
 		for _, d := range dispatches {
-			if d.Cluster == "" || asked[d.Cluster] || slices.Contains(op.Spec.Clusters, d.Cluster) {
+			// What a dispatched template is given is not known yet. A cluster that cannot be told now is asked about when
+			// its Operation is created.
+			var given map[string]interface{}
+			if t == tmpl {
+				given = params
+			}
+			cluster := d.ClusterGiven(given)
+			if cluster == "" || asked[cluster] || slices.Contains(op.Spec.Clusters, cluster) {
 				continue
 			}
-			asked[d.Cluster] = true
-			ok, err := ask(access.VerbOperate, "virtualclusters", d.Cluster)
+			asked[cluster] = true
+			ok, err := ask(access.VerbOperate, "virtualclusters", cluster)
 			if err != nil {
 				return nil, err
 			}
 			if !ok {
-				errs = append(errs, field.Forbidden(at, fmt.Sprintf("its step %s runs in cluster %s, and %s may not operate on it for %s", d.Step, d.Cluster, who, ns)))
+				errs = append(errs, field.Forbidden(at, fmt.Sprintf("its step %s runs in cluster %s, and %s may not operate on it for %s", d.Step, cluster, who, ns)))
 			}
 		}
 	}
