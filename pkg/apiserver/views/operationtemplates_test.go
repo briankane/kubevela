@@ -18,12 +18,17 @@ package views_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apiserver/pkg/authentication/user"
 	genericrequest "k8s.io/apiserver/pkg/endpoints/request"
+
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
@@ -92,4 +97,47 @@ func TestOperationTemplatesAreThoseThePersonMayInvoke(t *testing.T) {
 
 	_, err = v.OperationTemplates(ctx, "payments-api")
 	require.ErrorContains(t, err, "who makes it")
+}
+
+func TestOneOperationTemplateIsDescribedInFull(t *testing.T) {
+	ctx, c, two := context.Background(), hub(), int32(2)
+	is := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "failover"}, Spec: v2alpha1.OperationTemplateSpec{
+		Approval: &v2alpha1.OperationApproval{Count: &two, Before: "promote"}, StartSuspended: true, StartDelay: &metav1.Duration{Duration: 90 * time.Second},
+		Parameters: &v2alpha1.OperationTemplateParameters{CUE: "parameter: {\n\t// +usage=Where to\n\tto: *\"eu\" | \"us\"\n}"},
+		Workflow: v2alpha1.OperationWorkflow{Steps: []oamv1alpha1.WorkflowStep{
+			{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "pause", Type: "dispatch-operations", Properties: &runtime.RawExtension{Raw: []byte(`{"token":"s3cret"}`)}}, ForEach: &oamv1alpha1.ForEach{}},
+			{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "promote", Type: "step-group", If: "$(context.x)", DependsOn: []string{"pause"},
+				Meta: &oamv1alpha1.WorkflowStepMeta{Alias: "Promote it", Description: "for good", Impact: oamv1alpha1.StepImpactIrreversible}},
+				SubSteps: []oamv1alpha1.WorkflowStepBase{{Name: "one", Type: "job"}}},
+		}}}}
+	require.NoError(t, c.Create(ctx, is))
+	require.NoError(t, c.Create(ctx, &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "backup"}}))
+	require.NoError(t, c.Create(ctx, &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: "niamh", Namespace: "payments-api"}, Rules: []rbacv1.PolicyRule{{
+		Verbs: []string{access.VerbInvoke}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"}, ResourceNames: []string{"vela-system.failover"}}}}))
+	require.NoError(t, c.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "niamh", Namespace: "payments-api"},
+		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "niamh"}, Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, Name: "niamh"}}}))
+	v := &views.Views{Client: c, Decider: access.Local{Reader: c}, Packages: pkgs}
+	ctx = genericrequest.WithUser(ctx, &user.DefaultInfo{Name: "niamh"})
+	all, err := v.OperationTemplates(ctx, "payments-api")
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	listed := all[0].Spec
+	require.JSONEq(t, `{"count":2,"before":"promote"}`, string(listed.Approval.Raw))
+	require.True(t, listed.StartSuspended)
+	require.Equal(t, "1m30s", listed.StartDelay)
+	require.Nil(t, listed.Schema)
+	require.Empty(t, listed.Steps)
+
+	got, err := v.OperationTemplateNamed(ctx, "payments-api", "vela-system.failover")
+	require.NoError(t, err)
+	require.Equal(t, "vela-system.failover", got.Name)
+	require.JSONEq(t, `{"type":"object","required":["to"],"properties":{"to":{"type":"string","title":"to","description":"Where to","default":"eu","enum":["eu","us"]}}}`, string(got.Spec.Schema.Raw))
+	require.Equal(t, []api.OperationTemplateStep{
+		{Name: "pause", Type: "dispatch-operations", Loop: true},
+		{Name: "promote", Type: "step-group", Alias: "Promote it", Description: "for good", Impact: "irreversible", If: "$(context.x)", DependsOn: []string{"pause"},
+			Steps: []api.OperationTemplateStep{{Name: "one", Type: "job"}}},
+	}, got.Spec.Steps)
+
+	_, err = v.OperationTemplateNamed(ctx, "payments-api", "vela-system.backup")
+	require.True(t, apierrors.IsNotFound(err), "one they may not run is not there: %v", err)
 }

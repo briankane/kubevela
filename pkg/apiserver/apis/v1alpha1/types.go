@@ -214,6 +214,34 @@ type OperationTemplateSpec struct {
 	// Impact is the highest impact among its steps: safe, disruptive or irreversible.
 	Impact     string               `json:"impact,omitempty"`
 	Parameters []OperationParameter `json:"parameters,omitempty"`
+	// Approval is the template's own spec.approval: how many people must approve a run, when, and before which step.
+	Approval *runtime.RawExtension `json:"approval,omitempty"`
+	// StartSuspended is whether a run waits to be resumed before its first step.
+	StartSuspended bool `json:"startSuspended,omitempty"`
+	// StartDelay is how long a run waits before its first step, such as 30s.
+	StartDelay string `json:"startDelay,omitempty"`
+	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.
+	Schema *runtime.RawExtension `json:"schema,omitempty"`
+	// Steps are what a run does, on get only.
+	Steps []OperationTemplateStep `json:"steps,omitempty"`
+}
+
+// OperationTemplateStep is one of a template's steps, without the properties it is given.
+type OperationTemplateStep struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Alias       string `json:"alias,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Impact is safe, disruptive or irreversible.
+	Impact string `json:"impact,omitempty"`
+	// If is the condition it runs on.
+	If string `json:"if,omitempty"`
+	// Loop is whether it runs once for each item of a list.
+	Loop bool `json:"loop,omitempty"`
+	// DependsOn are the steps it waits for, where the steps run in parallel.
+	DependsOn []string `json:"dependsOn,omitempty"`
+	// Steps are those of a group.
+	Steps []OperationTemplateStep `json:"steps,omitempty"`
 }
 
 // OperationParameter is one of a template's parameters.
