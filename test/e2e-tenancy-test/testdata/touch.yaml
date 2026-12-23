@@ -3,6 +3,7 @@ apiVersion: core.oam.dev/v1beta1
 kind: WorkflowStepDefinition
 metadata: {name: e2e-touch, namespace: e2e-pay-web}
 spec:
+  idempotent: true
   schematic:
     cue:
       template: |

@@ -683,6 +683,10 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 
 	It("runs its own templates and the hub's as the project, and one naming an account as that, once the project grants it what it requires", func() {
 		applyFile("testdata/operation-run.yaml")
+		// Left behind, the next suite's would be an update, and its Operation might start from the revision before it.
+		DeferCleanup(func() {
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "e2e-note"}}))).Should(Succeed())
+		})
 		run := func(name, template string) *unstructured.Unstructured {
 			u := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
 				"metadata": map[string]interface{}{"namespace": webNS, "name": name}, "spec": map[string]interface{}{"template": template}}}
@@ -707,6 +711,17 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(said(hubs), time.Minute).Should(ContainSubstring(`"phase":"Succeeded"`), "with nothing granted for it in the project")
 		as, _, _ := unstructured.NestedString(hubs.Object, "status", "resolved", "runAs")
 		Expect(as).Should(Equal("system:serviceaccount:" + webNS + ":vela-project"))
+
+		By("the project's own step held to the functions the project may call, where the hub's step made the same call")
+		applyFile("testdata/touch.yaml")
+		own := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "OperationTemplate",
+			"metadata": map[string]interface{}{"namespace": webNS, "name": "e2e-touch"},
+			"spec": map[string]interface{}{"attach": map[string]interface{}{"scope": "None"},
+				"workflow": map[string]interface{}{"steps": []interface{}{map[string]interface{}{"name": "touch", "type": "e2e-touch",
+					"properties": map[string]interface{}{"name": "operation-touched"}}}}}}}
+		Eventually(func() error { return client.IgnoreAlreadyExists(hub.Create(ctx, own.DeepCopy())) }, time.Minute).Should(Succeed())
+		Eventually(said(run("touch", "e2e-touch")), 2*time.Minute).Should(And(ContainSubstring("may not call vela/kube.#Apply"), ContainSubstring(`"phase":"Failed"`)))
+		Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "operation-touched"}, &corev1.ConfigMap{}))).Should(BeTrue())
 
 		admin := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
 			"metadata": map[string]interface{}{"namespace": webNS, "name": "admins"}, "spec": map[string]interface{}{"template": "e2e-hub-admin-note"}}}
