@@ -69,6 +69,11 @@ func TestOperationCRDs(t *testing.T) {
 		"component template annotations":  {"OperationTemplate", "attach: {scope: Component, annotations: {a: b}}" + steps, "apply to scope Application only"},
 		"application template with types": {"OperationTemplate", "attach: {scope: Application, allowedComponentTypes: [x]}" + steps, "applies to scope Component only"},
 		"none template with types":        {"OperationTemplate", "attach: {scope: None, allowedComponentTypes: [x]}" + steps, "applies to scope Component only"},
+		"migration":                       {"OperationTemplate", "attach: {migration: {from: aws/v1/bucket, to: gcp/v1/bucket, leftovers: Keep}}" + steps, ""},
+		"migration without leftovers":     {"OperationTemplate", "attach: {migration: {from: aws/v1/bucket, to: gcp/v1/bucket}}" + steps, "leftovers: Required value"},
+		"migration to itself":             {"OperationTemplate", "attach: {migration: {from: a, to: a, leftovers: Keep}}" + steps, "from and to are the same type"},
+		"application migration":           {"OperationTemplate", "attach: {scope: Application, migration: {from: a, to: b, leftovers: Keep}}" + steps, "migration applies to scope Component only"},
+		"migration in some clusters":      {"OperationTemplate", "attach: {clusterSelector: {}, migration: {from: a, to: b, leftovers: Keep}}" + steps, "not with allowedComponentTypes or clusterSelector"},
 		"openapi parameters":              {"OperationTemplate", "attach: {scope: None}\nparameters: {openAPIV3: {type: object}}" + steps, "parameters.cue"},
 		"unknown impact":                  {"OperationTemplate", "attach: {scope: None}\nworkflow: {steps: [{name: a, type: suspend, meta: {impact: High}}]}", "Unsupported value"},
 	} {

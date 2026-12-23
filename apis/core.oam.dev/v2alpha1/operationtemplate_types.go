@@ -47,6 +47,7 @@ const LabelOperationScope = "operation.oam.dev/scope"
 // OperationAttach describes what an OperationTemplate can be invoked against.
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Component' || !has(self.allowedComponentTypes)",message="allowedComponentTypes applies to scope Component only"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Application' || (!has(self.selector) && !has(self.annotations) && !has(self.requiredComponentTypes))",message="selector, annotations and requiredComponentTypes apply to scope Application only"
+// +kubebuilder:validation:XValidation:rule="!has(self.migration) || (self.scope == 'Component' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))",message="migration applies to scope Component only, and not with allowedComponentTypes or clusterSelector"
 type OperationAttach struct {
 	// Scope is the kind of target this template attaches to.
 	// +kubebuilder:validation:Enum=Component;Application;None
@@ -82,6 +83,36 @@ type OperationAttach struct {
 	// clusterSelector.
 	// +optional
 	RunOnce bool `json:"runOnce,omitempty"`
+
+	// Migration is the change of a component's type this template carries out. KubeVela runs it when an Application makes
+	// that change, and nobody else can. It is found in vela-system only.
+	// +optional
+	Migration *OperationMigration `json:"migration,omitempty"`
+}
+
+// OperationLeftovers is what becomes of the objects only the old type had.
+// +kubebuilder:validation:Enum=Delete;Keep
+type OperationLeftovers string
+
+const (
+	// OperationLeftoversDelete deletes them, once the migration has succeeded in every cluster.
+	OperationLeftoversDelete OperationLeftovers = "Delete"
+	// OperationLeftoversKeep lets go of them, and leaves them running.
+	OperationLeftoversKeep OperationLeftovers = "Keep"
+)
+
+// OperationMigration is a move of a component from one type to another: a new line of the same definition, or a definition
+// of another crate altogether.
+// +kubebuilder:validation:XValidation:rule="self.from != self.to",message="from and to are the same type"
+type OperationMigration struct {
+	// From is the type the component has, as an Application writes it, such as aws-storage/v1/bucket.
+	// +kubebuilder:validation:MinLength=1
+	From string `json:"from"`
+	// To is the type it moves to, such as gcp-storage/v1/bucket.
+	// +kubebuilder:validation:MinLength=1
+	To string `json:"to"`
+	// Leftovers is what becomes of the objects the new type does not render and the steps did not remove.
+	Leftovers OperationLeftovers `json:"leftovers"`
 }
 
 // OperationClusterFailure is what a failure in one cluster does to the others.

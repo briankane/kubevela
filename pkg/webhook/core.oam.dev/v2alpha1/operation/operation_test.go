@@ -233,6 +233,28 @@ func TestALimitedInvokerIsNotToldOfATemplate(t *testing.T) {
 	})
 }
 
+// Nobody runs a migration, whatever they may invoke, and somebody who may not is told no more of it than of any other.
+func TestAMigrationIsNotInvoked(t *testing.T) {
+	s := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(s))
+	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
+	up := template("vela-system", "up", "Safe")
+	require.NoError(t, unstructured.SetNestedStringMap(up.Object, map[string]string{"from": "aws/v1/bucket", "to": "gcp/v1/bucket", "leftovers": "Keep"},
+		"spec", "attach", "migration"))
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(up, payments(), dispatched("prod-eu")).Build()
+	ask := func(d access.Decider) string {
+		resp := (&Validator{Client: c, Decider: d}).Handle(context.Background(), request(map[string]interface{}{"template": "up",
+			"target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "db"}, "clusters": []interface{}{"prod-eu"}}))
+		require.False(t, resp.Allowed)
+		return resp.Result.Message
+	}
+	require.Contains(t, ask(everything{}), "OperationTemplate up is a migration: KubeVela runs it")
+	refused := ask(&grants{})
+	require.Contains(t, refused, "may not invoke")
+	require.NotContains(t, refused, "migration")
+}
+
 // payments is the Application the Operations here run against.
 func payments() *v1beta1.Application {
 	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: "payments", Labels: map[string]string{"tier": "gold"}},
