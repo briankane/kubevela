@@ -100,7 +100,7 @@ output: {name: context.appName}
 			properties: `{"bucket":"$(source.dr.name)"}`, at: "spec.sources[0].properties.tier", refused: "prior sources"},
 		"one that reads a step": {sources: []v2alpha1.OperationSource{reading("dr", "region", `{"tier":"$(steps.copy.outputs.x)"}`)},
 			properties: `{"bucket":"$(source.dr.name)"}`, at: "spec.sources[0].properties.tier", refused: "steps"},
-		"too many": {sources: tooMany, properties: `{"bucket":"b"}`, at: "spec.sources", refused: "Too many"},
+		"too many":                        {sources: tooMany, properties: `{"bucket":"b"}`, at: "spec.sources", refused: "Too many"},
 		"a definition for workflow steps": {sources: []v2alpha1.OperationSource{reading("dr", "steps-only", "")}, properties: `{"bucket":"$(source.dr.name)"}`},
 		"one for components only": {sources: []v2alpha1.OperationSource{reading("dr", "components-only", "")},
 			properties: `{"bucket":"$(source.dr.name)"}`, at: "spec.workflow.steps[0].properties.bucket", refused: "consumableFrom [component] and cannot be consumed from a step of an Operation on an Application"},

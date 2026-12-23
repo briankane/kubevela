@@ -20,13 +20,3 @@ spec:
         type: step-group
         subSteps:
           - {name: drop, type: suspend, meta: {impact: Irreversible}}
----
-# A workflow control by its name: a project that may invoke it lets the controls' account in.
-apiVersion: core.oam.dev/v2alpha1
-kind: OperationTemplate
-metadata: {name: workflow-suspend, namespace: vela-system, labels: {definition.oam.dev/crate: workflow}}
-spec:
-  attach: {scope: Application}
-  workflow:
-    steps:
-      - {name: suspend, type: suspend, meta: {impact: Safe}}

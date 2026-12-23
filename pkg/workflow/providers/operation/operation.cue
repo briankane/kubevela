@@ -35,3 +35,17 @@
 		}]
 	}
 }
+
+// Suspends, resumes, restarts, terminates or rolls back the workflow of the Application this Operation runs against. In a
+// step of an Operation only. A rollback and a restart from one step need more than the Application's status: KubeVela does
+// them itself for a template in the system namespace, and for any other they are done as whoever its steps run as.
+#ControlWorkflow: {
+	#provider: "operation"
+	#do:       "control"
+
+	$params: {
+		action: "suspend" | "resume" | "restart" | "terminate" | "rollback"
+		// The step to restart from. From the start, if left out or empty.
+		step?: string
+	}
+}

@@ -1,10 +1,43 @@
-{{- if .Values.tenancy.enabled }}
-# vela-workflow-controls (KEP-2.37): the account the workflow controls' OperationTemplates run as. It holds nothing here:
-# the Tenant controller binds it in each project that may use the controls. KubeVela impersonates it, so it needs no token.
+{{- $operations := (.Values.operations | default dict).enabled }}
+{{- if or .Values.tenancy.enabled $operations }}
+# vela-workflow-controls (KEP-2.37): the account the workflow controls' OperationTemplates run as. With tenancy the Tenant
+# controller binds it in each project that may use the controls; without, it may control any Application's workflow, and
+# who does so is up to who may invoke the templates. KubeVela impersonates it, so it needs no token.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: vela-workflow-controls
   namespace: {{ include "systemDefinitionNamespace" . }}
 automountServiceAccountToken: false
+{{- end }}
+{{- if and $operations (not .Values.tenancy.enabled) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "kubevela.fullname" . }}:workflow-controls
+  labels:
+    {{- include "kubevela.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["core.oam.dev"]
+    resources: ["applications"]
+    verbs: ["get"]
+  - apiGroups: ["core.oam.dev"]
+    resources: ["applications/status"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubevela.fullname" . }}:workflow-controls
+  labels:
+    {{- include "kubevela.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "kubevela.fullname" . }}:workflow-controls
+subjects:
+  - kind: ServiceAccount
+    name: vela-workflow-controls
+    namespace: {{ include "systemDefinitionNamespace" . }}
 {{- end }}

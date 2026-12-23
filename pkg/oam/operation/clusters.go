@@ -156,10 +156,10 @@ func SelectClusters(ctx context.Context, cli client.Client, selector *metav1.Lab
 }
 
 // DefaultClusters are where op, of a template with spec, runs when it names no clusters: wherever its target is that the
-// template's clusterSelector allows, or the hub when it has no target. app is the target's Application, or nil.
+// template's clusterSelector allows, or the hub when it has no target or the template runs once. app is the target's Application, or nil.
 func DefaultClusters(ctx context.Context, cli client.Client, app *v1beta1.Application, target *v2alpha1.OperationTarget, spec *v2alpha1.OperationTemplateSpec) (allowed, excluded []string, err error) {
 	clusters := []string{multicluster.ClusterLocalName}
-	if target != nil {
+	if target != nil && !spec.Attach.RunOnce {
 		placements, err := Placements(ctx, cli, app, target)
 		if err != nil {
 			return nil, nil, err

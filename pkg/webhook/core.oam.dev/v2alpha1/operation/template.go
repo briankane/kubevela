@@ -112,6 +112,14 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 			errs = append(errs, field.Invalid(spec.Child("attach", "clusterSelector"), field.OmitValueType{}, err.Error()))
 		}
 	}
+	if attach := &tmpl.Spec.Attach; attach.RunOnce {
+		if oamoperation.Scope(attach) != v2alpha1.OperationAttachScopeApplication {
+			errs = append(errs, field.Forbidden(spec.Child("attach", "runOnce"), "it is for scope Application"))
+		}
+		if attach.ClusterSelector != nil {
+			errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "a template with runOnce runs in the hub"))
+		}
+	}
 	runAsErrs, err := v.runAs(ctx, req.UserInfo, tmpl)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)

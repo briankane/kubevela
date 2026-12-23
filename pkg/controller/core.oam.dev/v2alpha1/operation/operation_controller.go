@@ -50,6 +50,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
@@ -250,6 +251,7 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	target *resolvedTarget, defs map[string]*v1beta1.WorkflowStepDefinition, gate *approvalGate) error {
 	dispatcher := &dispatcher{Reconciler: r, ctx: logCtx.GetContext(), op: op, ws: ws, target: target}
 	stepCtx := oamprovidertypes.WithDispatchOperations(logCtx.GetContext(), dispatcher.dispatch)
+	stepCtx = oamprovidertypes.WithControlWorkflow(stepCtx, r.workflowControl(logCtx.GetContext(), op))
 	logCtx.SetContext(stepCtx)
 	if gone, err := r.goneFrom(stepCtx, op, target, ws.Cluster); err != nil {
 		return err
@@ -297,7 +299,7 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 
 // goneFrom says why op's target is no longer in cluster, or "".
 func (r *Reconciler) goneFrom(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget, cluster string) (string, error) {
-	if target == nil || target.in(cluster) != nil {
+	if target == nil || target.in(cluster) != nil || op.Status.Template.Spec.Attach.RunOnce {
 		return "", nil
 	}
 	// The cache may not have caught up with what the webhook saw.
@@ -573,7 +575,7 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		return fmt.Errorf("make the client that Operations' steps act through: %w", err)
 	}
 	r := Reconciler{
-		StepClient:          stepClient,
+		StepClient:          velacache.WithoutIndexes(stepClient),
 		StepConfig:          mgr.GetConfig(),
 		Client:              mgr.GetClient(),
 		APIReader:           mgr.GetAPIReader(),

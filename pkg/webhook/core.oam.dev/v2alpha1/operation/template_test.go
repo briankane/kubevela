@@ -139,6 +139,13 @@ func TestATemplateIsCheckedAsItsAuthor(t *testing.T) {
 		"nor one no cluster's can": {tmpl: with(func(o *v2alpha1.OperationTemplate) {
 			o.Spec.Attach.ClusterSelector = &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "a", Operator: "Near"}}}
 		}), refused: "spec.attach.clusterSelector: Invalid value"},
+		"one run for the whole Application": {tmpl: with(func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.RunOnce = true })},
+		"but not for one component": {tmpl: with(func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.RunOnce, o.Spec.Attach.Scope = true, ""
+		}), refused: "spec.attach.runOnce: Forbidden: it is for scope Application"},
+		"nor in chosen clusters": {tmpl: with(func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.RunOnce, o.Spec.Attach.ClusterSelector = true, &metav1.LabelSelector{}
+		}), refused: "spec.attach.clusterSelector: Forbidden: a template with runOnce runs in the hub"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp := (&TemplateValidator{Client: authorClient(t, may, defs...)}).Handle(context.Background(), templateRequest(t, tc.tmpl, nil))

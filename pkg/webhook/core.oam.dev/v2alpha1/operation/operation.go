@@ -228,8 +228,14 @@ func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operati
 func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, app *v1beta1.Application) (field.ErrorList, []string, error) {
 	at, target, selector := field.NewPath("spec", "clusters"), op.Spec.Target, tmpl.Spec.Attach.ClusterSelector
 	var placements []oamoperation.Placement
-	what := "OperationTemplate " + tmpl.Name
-	if target != nil {
+	what, once := "OperationTemplate "+tmpl.Name, tmpl.Spec.Attach.RunOnce
+	if once && len(op.Spec.Clusters) > 0 {
+		if !slices.Equal(op.Spec.Clusters, []string{multicluster.ClusterLocalName}) {
+			return field.ErrorList{field.Forbidden(at, what+" runs once, in the hub, for the whole Application: leave clusters out")}, nil, nil
+		}
+		return nil, nil, nil
+	}
+	if target != nil && !once {
 		var err error
 		if placements, err = oamoperation.Placements(ctx, v.Client, app, target); err != nil {
 			return nil, nil, err
@@ -392,8 +398,37 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 			errs = append(errs, field.Forbidden(spec.Child("clusters").Index(i), fmt.Sprintf("%s may not operate on cluster %s for %s", who, c, ns)))
 		}
 	}
+	if tmpl.Spec.Attach.RunOnce && op.Spec.Target != nil {
+		away, err := v.unasked(ctx, ns, op)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range away {
+			ok, err := ask(access.VerbOperate, "virtualclusters", c)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				errs = append(errs, field.Forbidden(spec.Child("target"), fmt.Sprintf("%s may not operate on cluster %s, which Application %s is in, for %s",
+					who, c, op.Spec.Target.ApplicationName(), ns)))
+			}
+		}
+	}
 	below, err := childRefusals(ask, ns, who, op, tmpl, reached)
 	return append(errs, below...), err
+}
+
+// unasked are the clusters that op, which runs once in the hub, acts on without running there: those its Application is in.
+func (v *Validator) unasked(ctx context.Context, ns string, op *v2alpha1.Operation) ([]string, error) {
+	app := &v1beta1.Application{}
+	if err := v.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: op.Spec.Target.ApplicationName()}, app); err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	placements, err := oamoperation.Placements(ctx, v.Client, app, op.Spec.Target)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(oamoperation.ClusterNames(placements), func(c string) bool { return slices.Contains(op.Spec.Clusters, c) }), nil
 }
 
 // childRefusals are why who may not have op dispatch what it may: a template that takes a grant of its own, or a cluster
