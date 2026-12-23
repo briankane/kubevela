@@ -263,7 +263,9 @@ func TestWaitingReaderIsReported(t *testing.T) {
 	require.Equal(t, `waiting for component "db"`, got.Message)
 
 	// A later reason replaces the earlier one rather than adding a second entry.
+	h.services[0].Migration = &common.ComponentMigrationStatus{State: common.ComponentMigrating}
 	h.recordWaiting(api, "east", "", sources.ComponentReadNotReady{Reason: "waiting again"})
+	require.Nil(t, h.services[0].Migration)
 	require.Len(t, h.services, 1)
 	require.Equal(t, "waiting again", h.services[0].Message)
 }
