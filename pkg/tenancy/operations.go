@@ -72,6 +72,10 @@ func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, sub
 	ns := ProjectNamespace(p)
 	var levels []string
 	for _, l := range p.Spec.Operations {
+		if roles.Approves(l) {
+			problem("Operation", l, l+" approves operations, and operations names what the project's people run")
+			continue
+		}
 		if msg := WithinCeiling(l, chain, pl.s.Roles); msg != "" {
 			problem("Operation", l, msg)
 			continue

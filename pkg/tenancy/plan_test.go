@@ -266,7 +266,7 @@ func TestPlanOperations(t *testing.T) {
 	st.Tenants["payments"].Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{
 		v1alpha1.ProjectRoleOperator: {OperationImpact: []v1alpha1.OperationImpact{"safe"}}}
 	api := st.Projects["payments-api"]
-	api.Spec.Operations = []string{"vela:operations:module:postgres", "vela:operations:vela-system.pg-failover", "vela:operations:module:kafka"}
+	api.Spec.Operations = []string{"vela:operations:module:postgres", "vela:operations:vela-system.pg-failover", "vela:operations:module:kafka", "vela:operations:approve"}
 	api.Spec.OperateClusters = map[v1alpha1.ProjectRole][]string{v1alpha1.ProjectRoleAdmin: {"prod-eu"}, v1alpha1.ProjectRoleOperator: {"prod-us"}}
 	byName := map[string]rbacv1.ClusterRole{}
 	for _, n := range []string{"vela:operations:module:postgres", "vela:operations:module:kafka", "vela:operations:module:workflow"} {
@@ -317,8 +317,8 @@ func TestPlanOperations(t *testing.T) {
 	for _, pr := range p.Projects["payments-api"].Problems {
 		problems = append(problems, pr.Kind+" "+pr.Name)
 	}
-	if strings.Join(problems, ";") != "Operation vela:operations:module:kafka;OperateCluster prod-us" {
-		t.Errorf("problems %v: kafka is outside the ceiling, prod-us is not a destination cluster", problems)
+	if strings.Join(problems, ";") != "Operation vela:operations:module:kafka;Operation vela:operations:approve;OperateCluster prod-us" {
+		t.Errorf("problems %v: kafka is outside the ceiling, approving is no level to run at, prod-us is not a destination cluster", problems)
 	}
 	for _, b := range p.RoleBindings {
 		if b.Namespace == "payments-api" && strings.HasPrefix(b.Name, "vela-operate:") && b.RoleRef.Name != roles.ClusterOperateRole(roles.ClusterRole(strings.SplitN(b.Name, ":", 3)[2])) {

@@ -106,6 +106,9 @@ func (c Config) Validate() error {
 			return fmt.Errorf("access-roles: defaultGrant %s is a role this Config turns off", c.DefaultGrant)
 		}
 	}
+	if Approves(c.DefaultOperations) {
+		return fmt.Errorf("access-roles: defaultOperations %s approves operations, and this is what everybody may run", c.DefaultOperations)
+	}
 	for _, s := range c.Sets {
 		if s.Kind != "clusters" {
 			return fmt.Errorf("access-roles: set %s: kind %q is not supported", s.Name, s.Kind)

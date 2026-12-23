@@ -164,6 +164,7 @@ func Desired(in Inputs) Output {
 	b.operateClusters()
 	b.projects()
 	b.operations()
+	b.approvals()
 	b.packages()
 	b.named(in.Planes, "vela:planes:", GroupCore, "tenantplanes")
 	b.defaultGrant()

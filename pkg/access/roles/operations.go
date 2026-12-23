@@ -17,6 +17,8 @@ limitations under the License.
 package roles
 
 import (
+	"strings"
+
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -32,10 +34,21 @@ const (
 	LabelImpact            = "access.oam.dev/impact"
 )
 
+// Labels on the roles that approve a template's Operations: keys of their own again, so running and approving never
+// come with each other.
+const (
+	LabelApproval         = "access.oam.dev/approval"
+	LabelApprovalModule   = "access.oam.dev/approval-module"
+	LabelApprovalCategory = "access.oam.dev/approval-category"
+	LabelApprovalImpact   = "access.oam.dev/approval-impact"
+)
+
 // The fixed operation role names.
 const (
 	RoleOperationsAll = "vela:operations:all"
 	operationsPrefix  = "vela:operations:"
+	// RoleOperationsApprove approves Operations of every template.
+	RoleOperationsApprove = "vela:operations:approve"
 )
 
 // Impacts are a template's declared impacts, least first.
@@ -57,6 +70,22 @@ type OperationTemplate struct {
 	Module, Category string
 	// Impact is the highest impact among its steps, as their authors declare.
 	Impact v1alpha1.OperationImpact
+	// Held is whether an Operation of it can wait for approval.
+	Held bool
+}
+
+// ApproveRole names the role that approves what an operation role runs: vela:operations:approve:module:postgres beside
+// vela:operations:module:postgres.
+func ApproveRole(operationRole string) string {
+	if operationRole == RoleOperationsAll {
+		return RoleOperationsApprove
+	}
+	return RoleOperationsApprove + ":" + strings.TrimPrefix(operationRole, operationsPrefix)
+}
+
+// Approves reports whether role is one that approves Operations.
+func Approves(role string) bool {
+	return role == RoleOperationsApprove || strings.HasPrefix(role, RoleOperationsApprove+":")
 }
 
 // OperationRole names the per-template role.
@@ -116,6 +145,39 @@ func (b *builder) operations() {
 	}
 	for c := range categories {
 		level(OperationCategoryRole(c), LabelOperationCategory, c)
+	}
+}
+
+// approvals writes the roles that approve Operations: one for each template that can wait for it, and the levels that have
+// such a template in them.
+func (b *builder) approvals() {
+	approve := []string{access.VerbApprove}
+	b.add(RoleOperationsApprove, []rbacv1.PolicyRule{rule(approve, GroupCore, "operationtemplates")}, nil)
+	level := func(role string, labels map[string]string) {
+		b.aggregate(ApproveRole(role), metav1.LabelSelector{MatchLabels: labels})
+	}
+	for _, t := range b.in.OperationTemplates {
+		if !t.Held {
+			continue
+		}
+		q, impact := access.QualifiedName(t.Namespace, t.Name), string(t.Impact)
+		lbls := map[string]string{LabelApprovalImpact: impact}
+		if t.Namespace == b.in.SystemNamespace {
+			lbls[LabelApproval] = "true"
+			level(ImpactRole("", t.Impact), map[string]string{LabelApproval: "true", LabelApprovalImpact: impact})
+			if m := LabelValue(t.Module); m != "" {
+				lbls[LabelApprovalModule] = m
+				level(OperationModuleRole(m), map[string]string{LabelApprovalModule: m})
+				level(ImpactRole(OperationModuleRole(m), t.Impact), map[string]string{LabelApprovalModule: m, LabelApprovalImpact: impact})
+			}
+			if c := LabelValue(t.Category); c != "" {
+				lbls[LabelApprovalCategory] = c
+				level(OperationCategoryRole(c), map[string]string{LabelApprovalCategory: c})
+				level(ImpactRole(OperationCategoryRole(c), t.Impact), map[string]string{LabelApprovalCategory: c, LabelApprovalImpact: impact})
+			}
+		}
+		r := b.add(ApproveRole(OperationRole(t.Namespace, t.Name)), []rbacv1.PolicyRule{rule(approve, GroupCore, "operationtemplates", q)}, lbls)
+		r.Annotations = map[string]string{AnnotationName: t.Namespace + "/" + t.Name}
 	}
 }
 
