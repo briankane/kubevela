@@ -161,6 +161,8 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 	}
 	oamoperation.DefaultServiceAccount = coreOptions.Controller.DefaultOperationServiceAccount
 	oamoperation.Approvals = coreOptions.Controller.OperationApprovals
+	oamoperation.MaxDepth = coreOptions.Controller.OperationMaxDepth
+	oamoperation.RequireDirectGrant = coreOptions.Controller.OperationRequireDirectGrant
 	if err := checkOperations(utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), workerShard, coreOptions.Webhook); err != nil {
 		klog.ErrorS(err, "Refusing to start")
 		return err
@@ -546,6 +548,8 @@ func checkOperationIdentity() error {
 	switch {
 	case oamoperation.Approvals < 0:
 		return fmt.Errorf("--operation-approvals must be >= 0, got %d", oamoperation.Approvals)
+	case oamoperation.MaxDepth < 0:
+		return fmt.Errorf("--operation-max-depth must be >= 0, got %d", oamoperation.MaxDepth)
 	case utilfeature.DefaultMutableFeatureGate.Enabled(features.OperationsRunAsInvoker) && !authenticate:
 		return errors.New("the OperationsRunAsInvoker feature gate needs AuthenticateOperation, which is what lets an Operation run as its invoker")
 	case oamoperation.DefaultServiceAccount == "" && !authenticate && !oamoperation.ProjectsRunSteps():

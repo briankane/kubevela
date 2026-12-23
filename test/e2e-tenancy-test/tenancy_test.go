@@ -769,6 +769,59 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		eu = &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "backup-hub"}, Spec: *eu.Spec.DeepCopy()}
 		eu.Spec.Invoker, eu.Spec.Clusters = nil, []string{"local"}
 		Expect(dev.Create(ctx, eu)).Should(MatchError(ContainSubstring("does not run in cluster local: its clusterSelector is region=eu")))
+
+		By("one that starts others, which its invoker need not be granted")
+		applyFile("testdata/operation-dispatch.yaml")
+		DeferCleanup(func() {
+			for _, obj := range readFile("testdata/operation-dispatch.yaml") {
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+			}
+		})
+		devs := access.Subject{User: "e2e-dev", Groups: []string{"e2e-devs", "system:authenticated"}}
+		for _, name := range []string{"e2e-backup-all", "e2e-backup-careful", "e2e-backup-spoke", "e2e-backup-nowhere"} {
+			Eventually(func() bool {
+				return allowed(devs, webNS, access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system."+name)
+			}, time.Minute).Should(BeTrue(), name)
+		}
+		for _, name := range []string{"e2e-backup-part", "e2e-backup-guarded"} {
+			Expect(allowed(devs, webNS, access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system."+name)).Should(BeFalse(), name)
+		}
+		whole := func(name, template string, clusters ...string) *v2alpha1.Operation {
+			return &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Spec: v2alpha1.OperationSpec{Template: template, Clusters: clusters,
+				Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "ledger"}}}
+		}
+		forget := func() {
+			for name, c := range clusters {
+				Expect(client.IgnoreNotFound(c.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "backup-ledger"}}))).Should(Succeed(), name)
+			}
+		}
+		forget()
+		all := whole("all", "e2e-backup-all")
+		Expect(dev.Create(ctx, all)).Should(Succeed())
+		over(all, v2alpha1.OperationPhaseSucceeded)
+		for name := range clusters {
+			Expect(backedUp(name)).Should(Equal(map[string]string{"of": uid[name], "cluster": name}))
+			child := &v2alpha1.Operation{}
+			Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "all-each-ledger-" + name}, child)).Should(Succeed())
+			Expect(child.Spec.Clusters).Should(Equal([]string{name}))
+			Expect(child.Spec.Invoker.User).Should(Equal("e2e-dev"))
+			Expect(child.Status.Resolved.RunAs).Should(Equal(all.Status.Resolved.RunAs))
+		}
+
+		By("in a cluster its step names, if the invoker may operate on it")
+		forget()
+		away := whole("away-from-here", "e2e-backup-spoke", "local")
+		Expect(dev.Create(ctx, away)).Should(Succeed())
+		over(away, v2alpha1.OperationPhaseSucceeded)
+		Expect(backedUp(spokeName)).Should(Equal(map[string]string{"of": uid[spokeName], "cluster": spokeName}))
+		Expect(backedUp("local")).Should(HaveKeyWithValue("error", "NotFound"))
+		Expect(away.Status.Workflows[0].Children[0].Name).Should(Equal("away-from-here-each-ledger-" + spokeName + "-from-local"))
+		Expect(dev.Create(ctx, whole("nowhere", "e2e-backup-nowhere", "local"))).
+			Should(MatchError(ContainSubstring("its step each runs in cluster e2e-nowhere, and e2e-dev may not operate on it for " + webNS)))
+
+		By("but for one that takes a grant of its own, which is asked before anything starts")
+		Expect(dev.Create(ctx, whole("careful", "e2e-backup-careful"))).
+			Should(MatchError(ContainSubstring("it dispatches OperationTemplate vela-system/e2e-backup-guarded, which takes a grant of its own")))
 	})
 
 	It("sets up the Tenant's blueprint with no Application, and guards what it made", func() {

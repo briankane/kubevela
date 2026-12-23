@@ -66,6 +66,12 @@ func LeaseLabels(op *v2alpha1.Operation, cluster string) map[string]string {
 	return out
 }
 
+// SameTarget reports whether a and b run against the same thing in some cluster.
+func SameTarget(a, b *v2alpha1.Operation) bool {
+	return a.Spec.Target != nil && b.Spec.Target != nil && LeaseName(a, "") == LeaseName(b, "") &&
+		slices.ContainsFunc(a.Spec.Clusters, func(c string) bool { return slices.Contains(b.Spec.Clusters, c) })
+}
+
 // Ahead are the Operations not over that op, of a template with spec, would wait for: those on the same target in a
 // cluster op also runs in.
 func Ahead(ctx context.Context, cli client.Reader, op *v2alpha1.Operation, spec *v2alpha1.OperationTemplateSpec) ([]string, error) {
@@ -79,10 +85,7 @@ func Ahead(ctx context.Context, cli client.Reader, op *v2alpha1.Operation, spec 
 	var out []string
 	for i := range others.Items {
 		o := &others.Items[i]
-		if o.Name == op.Name || o.IsTerminal() || o.Spec.Target == nil || LeaseName(o, "") != LeaseName(op, "") {
-			continue
-		}
-		if !slices.ContainsFunc(op.Spec.Clusters, func(c string) bool { return slices.Contains(o.Spec.Clusters, c) }) {
+		if o.Name == op.Name || o.IsTerminal() || !SameTarget(o, op) {
 			continue
 		}
 		if taken := o.Status.Template; taken != nil && !Exclusive(o, &taken.Spec) {
