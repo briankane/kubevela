@@ -65,6 +65,7 @@ import (
 	"github.com/oam-dev/kubevela/cmd/core/app/options"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/calls"
+	"github.com/oam-dev/kubevela/pkg/access/clusterscoped"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
 	addonservice "github.com/oam-dev/kubevela/pkg/addon/service"
@@ -876,7 +877,13 @@ func buildManagerOptions(ctx context.Context, coreOptions *options.CoreOptions) 
 		LeaseDuration:           &coreOptions.Server.LeaseDuration,
 		RenewDeadline:           &coreOptions.Server.RenewDeadline,
 		RetryPeriod:             &coreOptions.Server.RetryPeriod,
-		NewClient:               velaclient.DefaultNewControllerClient,
+		NewClient: func(config *rest.Config, options ctrlclient.Options) (ctrlclient.Client, error) {
+			c, err := velaclient.DefaultNewControllerClient(config, options)
+			if err != nil {
+				return nil, err
+			}
+			return clusterscoped.NewClient(c, clusterscoped.ByRules), nil
+		},
 		NewCache: cache.BuildCache(ctx,
 			ctrlcache.Options{
 				Scheme:     scheme,
@@ -1071,6 +1078,8 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		if access.AccessMode == access.ModeEnforce {
 			klog.InfoS("Acting as the project for Applications in project namespaces (--access-mode=enforce)")
 			auth.ProjectIdentity = tenancy.ProjectIdentity(manager.GetClient())
+			// What a project made under a rule of the Platform's goes with it, though the rule was withdrawn since.
+			resourcekeeper.SetDeletesAsSelf(clusterscoped.ActsAsProject)
 		}
 	}
 

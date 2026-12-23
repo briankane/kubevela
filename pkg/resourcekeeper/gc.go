@@ -514,6 +514,9 @@ func deleteManagedResource(ctx context.Context, cli client.Client, mr v1beta1.Ma
 		owner.Release(obj)
 		return errors.Wrapf(cli.Update(ctx, obj), "skipping deletion for resource")
 	}
+	if deletesAsSelf != nil && obj.GetNamespace() == "" && IsResourceManaged(obj, owner) && deletesAsSelf(ctx) {
+		ctx = asSelf(ctx)
+	}
 
 	// guard against a replaced object, and a sharer joining the last one
 	preconditions := client.Preconditions{}

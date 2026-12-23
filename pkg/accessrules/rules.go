@@ -588,3 +588,9 @@ func (f ConfigFilter) covers(template, name string) bool {
 }
 
 func fieldAt(base string, i int) string { return fmt.Sprintf("%s[%d]", base, i) }
+
+// Expired reports whether a rule's expires, a date or an RFC 3339 time, has passed at now.
+func Expired(expires string, now time.Time) bool {
+	t, err := parseExpiry(expires, "expires")
+	return err == nil && !live(t, now)
+}

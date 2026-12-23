@@ -33,6 +33,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	authnv1 "k8s.io/api/authentication/v1"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -636,6 +637,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		platform := rules("e2e-platform-rules", "platform-namespace-access",
 			`{"rules":[{"name":"e2e-shared","title":"Shared","tenants":["e2e-pay"],"namespaces":["e2e-shared"],"configMaps":true}]}`)
 		Expect(client.IgnoreAlreadyExists(hub.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}}))).Should(Succeed())
+		Expect(client.IgnoreAlreadyExists(spoke.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}}))).Should(Succeed())
 		Expect(hub.Create(ctx, clusterScoped)).Should(Succeed(), "the chart's template takes a rule for a Tenant")
 		Expect(hub.Create(ctx, platform)).Should(Succeed())
 		tenant, key := &v1alpha1.Tenant{}, client.ObjectKey{Name: "e2e-pay"}
@@ -644,6 +646,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			_ = hub.Delete(ctx, clusterScoped)
 			_ = hub.Delete(ctx, platform)
 			_ = hub.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}})
+			_ = spoke.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}})
 		})
 		web := access.Subject{User: access.ServiceAccountUser(webNS, access.ProjectServiceAccount)}
 		Expect(allowed(web, "e2e-shared", "get", "", "configmaps", "x")).Should(BeFalse(), "a rule nobody took gives nothing")
@@ -679,8 +682,55 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			return ns.Annotations["tenant.oam.dev/cluster-scoped-rules"]
 		}, time.Minute).Should(Equal("e2e-storage"))
 
+		Eventually(func(g Gomega) bool {
+			r := &authorizationv1.SubjectAccessReview{Spec: authorizationv1.SubjectAccessReviewSpec{User: web.User, ResourceAttributes: &authorizationv1.ResourceAttributes{
+				Verb: "get", Resource: "configmaps", Namespace: "e2e-shared"}}}
+			g.Expect(spoke.Create(ctx, r)).Should(Succeed())
+			return r.Status.Allowed
+		}, time.Minute).Should(BeTrue(), "the Platform's namespace on the spoke too")
+
 		By("a rule taken still refuses a cluster-scoped name that is not the Tenant's own")
 		Expect(refused("fast")).Should(ContainSubstring("StorageClass"))
+
+		By("a rule taken lets an Application write its own, on the hub and on a spoke, and never the project itself")
+		written := func(c client.Client, name string) func() error {
+			return func() error { return c.Get(ctx, client.ObjectKey{Name: name}, &storagev1.StorageClass{}) }
+		}
+		gone := func(c client.Client, name string) func() bool {
+			return func() bool { return apierrors.IsNotFound(written(c, name)()) }
+		}
+		status := func(name string) func() string {
+			return func() string {
+				a := &v1beta1.Application{}
+				_ = hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, a)
+				b, _ := json.Marshal(a.Status)
+				return string(b)
+			}
+		}
+		Expect(hub.Create(ctx, app(webNS, "e2e-pay-fast", "e2e-storage"))).Should(Succeed())
+		Eventually(written(hub, "e2e-pay-fast"), 2*time.Minute).Should(Succeed(), status("e2e-pay-fast"))
+		Expect(hub.Create(ctx, app(webNS, "e2e-pay-far", "e2e-storage", topology("spoke", webNS)))).Should(Succeed())
+		Eventually(written(spoke, "e2e-pay-far"), 2*time.Minute).Should(Succeed(), status("e2e-pay-far"))
+		Expect(gone(hub, "e2e-pay-far")()).Should(BeTrue())
+		for cluster, cfg := range map[string]*rest.Config{"hub": hubConfig, "spoke": spokeConfig} {
+			// What a workload running as the project's ServiceAccount is to the API server.
+			asWorkload := rest.CopyConfig(cfg)
+			asWorkload.Impersonate = rest.ImpersonationConfig{UserName: web.User, Groups: []string{"system:serviceaccounts", "system:serviceaccounts:" + webNS, "system:authenticated"}}
+			c, err := client.New(asWorkload, client.Options{Scheme: hub.Scheme()})
+			Expect(err).Should(Succeed())
+			err = c.Create(ctx, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "e2e-pay-own"}, Provisioner: "e2e.oam.dev/none"})
+			Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%s: %v", cluster, err)
+		}
+
+		By("what an Application made goes with it, the rule withdrawn or not")
+		Expect(hub.Delete(ctx, app(webNS, "e2e-pay-far", "e2e-storage"))).Should(Succeed())
+		Eventually(gone(spoke, "e2e-pay-far"), 2*time.Minute).Should(BeTrue())
+		edit(tenant, key, func() { tenant.Spec.ClusterScopedRules = nil })
+		Eventually(func() bool {
+			return apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: "vela-cluster-scoped:" + webNS}, &rbacv1.ClusterRole{}))
+		}, time.Minute).Should(BeTrue())
+		Expect(hub.Delete(ctx, app(webNS, "e2e-pay-fast", "e2e-storage"))).Should(Succeed())
+		Eventually(gone(hub, "e2e-pay-fast"), 2*time.Minute).Should(BeTrue(), status("e2e-pay-fast"))
 		Expect(apierrors.IsForbidden(lead.Create(ctx, rules("mine", "cluster-scoped-access", `{"rules":[]}`)))).Should(BeTrue(), "the rules are the Platform's to write")
 	})
 

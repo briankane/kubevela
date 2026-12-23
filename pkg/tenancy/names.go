@@ -80,6 +80,8 @@ const (
 	RoleWorkflowControls = "vela-workflow-controls"
 	// LabelEnvBinding marks an env binding the controller writes for a project, on the hub or a spoke.
 	LabelEnvBinding = "tenant.oam.dev/env-binding"
+	// LabelPlatformRule marks a role or binding a rule of the Platform's gives a project, on the hub or a spoke.
+	LabelPlatformRule = "tenant.oam.dev/platform-rule"
 	// LabelBlueprint marks a stamped Application and everything it makes: the blueprint as <home>.<name>.
 	LabelBlueprint = "tenant.oam.dev/blueprint"
 	// LabelScope is a stamp's blueprint scope: tenant, project or destination.

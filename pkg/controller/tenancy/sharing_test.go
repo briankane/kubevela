@@ -23,6 +23,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -141,6 +142,40 @@ func TestPlatformRulesReachTheProjectsThatTakeThem(t *testing.T) {
 		}
 		if _, ok := e.bindings("monitoring")[tenancy.PlatformRole("payments-batch")]; ok {
 			t.Error("batch did not take it up")
+		}
+	})
+
+	t.Run("a cluster-scoped kind is held by the group KubeVela asserts, and goes with the rule", func(t *testing.T) {
+		rules := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "cluster-rules"},
+			Spec: configv1alpha1.ConfigSpec{TemplateRef: &configv1alpha1.ConfigTemplateReference{Name: "cluster-scoped-access"},
+				Properties: &runtime.RawExtension{Raw: []byte(`{"rules":[{"name":"payments-crossplane","tenants":["payments"],"write":[{"kind":"StorageClass.v1.storage.k8s.io","names":["*"]}]},
+					{"name":"payments-crossplane-old","tenants":["payments"],"expires":"2020-01-01","read":["Node.v1"]}]}`)}}}
+		e.create(rules)
+		for i := 0; i < 2; i++ { // and a second pass leaves it alone
+			e.reconcile()
+			b := &rbacv1.ClusterRoleBinding{}
+			if err := e.admin.Get(ctx, client.ObjectKey{Name: tenancy.ClusterScopedRole("payments-api")}, b); err != nil {
+				t.Fatal(err)
+			}
+			if len(b.Subjects) != 1 || b.Subjects[0].Kind != rbacv1.GroupKind || b.Subjects[0].Name != "vela:cluster-scoped:payments-api" {
+				t.Errorf("bound to %v", b.Subjects)
+			}
+			r := &rbacv1.ClusterRole{}
+			if err := e.admin.Get(ctx, client.ObjectKey{Name: b.RoleRef.Name}, r); err != nil || len(r.Rules) != 1 || r.Rules[0].Resources[0] != "storageclasses" {
+				t.Errorf("role %v: %v", r.Rules, err)
+			}
+			if i == 0 {
+				if err := e.admin.Get(ctx, client.ObjectKey{Name: tenancy.ClusterScopedRole("payments-batch")}, b); !apierrors.IsNotFound(err) {
+					t.Errorf("batch took nothing: %v", err)
+				}
+			}
+		}
+		if err := e.admin.Delete(ctx, rules); err != nil {
+			t.Fatal(err)
+		}
+		e.reconcile()
+		if err := e.admin.Get(ctx, client.ObjectKey{Name: tenancy.ClusterScopedRole("payments-api")}, &rbacv1.ClusterRoleBinding{}); !apierrors.IsNotFound(err) {
+			t.Errorf("still bound: %v", err)
 		}
 	})
 

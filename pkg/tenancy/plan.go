@@ -63,6 +63,10 @@ type State struct {
 	Connections []accessrules.Connection
 	// PlatformRules are the Platform's platform-namespace-access rules, from vela-system.
 	PlatformRules []accessrules.PlatformNamespaceRule
+	// ClusterScopedRules are the Platform's cluster-scoped-access rules for Tenants and projects, from vela-system.
+	ClusterScopedRules []accessrules.ClusterScopedRule
+	// Kinds are the cluster-scoped kinds a cluster's CRDs define, which group patterns match; nil finds none.
+	Kinds func(cluster string) []ClusterKind
 	// Names lists the objects of group/resource in a namespace, to resolve a sharing rule's globs; nil lists none.
 	Names func(namespace, group, resource string) []string
 }
@@ -80,6 +84,8 @@ type Plan struct {
 	AccessRoles []accessv1alpha1.AccessRole
 	// EnvBindings are members' bindings in each spoke's envs, by cluster, beside the project's deployer binding.
 	EnvBindings map[string][]rbacv1.RoleBinding
+	// Granted is what the Platform's rules give projects on each cluster, the hub included.
+	Granted map[string]ClusterGrants
 }
 
 // ProjectResult is a project's status as the plan resolves it.

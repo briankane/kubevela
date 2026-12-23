@@ -56,8 +56,10 @@ const spokeName = "spoke"
 var (
 	ctx       = context.Background()
 	hubConfig *rest.Config
-	hub       client.Client
-	spoke     client.Client
+	// spokeConfig reaches the spoke directly.
+	spokeConfig *rest.Config
+	hub         client.Client
+	spoke       client.Client
 )
 
 func TestTenancy(t *testing.T) {
@@ -75,7 +77,7 @@ var _ = BeforeSuite(func() {
 	Expect(err).Should(Succeed())
 	path := os.Getenv("SPOKE_KUBECONFIG")
 	Expect(path).ShouldNot(BeEmpty(), "SPOKE_KUBECONFIG names the spoke's kubeconfig")
-	spokeConfig, err := clientcmd.BuildConfigFromFlags("", path)
+	spokeConfig, err = clientcmd.BuildConfigFromFlags("", path)
 	Expect(err).Should(Succeed())
 	spoke, err = client.New(spokeConfig, client.Options{Scheme: common.Scheme})
 	Expect(err).Should(Succeed())

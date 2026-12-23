@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -41,7 +42,7 @@ func PlatformConfigs(ctx context.Context, c client.Reader) ([]accessrules.Connec
 	for i := range list.Items {
 		cfg := &list.Items[i]
 		template := PlatformTemplate(cfg)
-		if template == "" || cfg.Spec.Properties == nil {
+		if template == "" || template == accessrules.TemplateClusterScopedAccess || cfg.Spec.Properties == nil {
 			continue
 		}
 		if _, err := accessrules.Parse(cfg.Namespace, cfg.Name, template, cfg.Spec.Properties.Raw); err != nil {
@@ -56,20 +57,54 @@ func PlatformConfigs(ctx context.Context, c client.Reader) ([]accessrules.Connec
 		}
 		var pa accessrules.PlatformNamespaceAccess
 		if json.Unmarshal(cfg.Spec.Properties.Raw, &pa) == nil {
-			rules = append(rules, pa.Rules...)
+			for _, r := range pa.Rules {
+				if !accessrules.Expired(r.Expires, time.Now()) {
+					rules = append(rules, r)
+				}
+			}
 		}
 	}
 	return conns, rules, nil
 }
 
-// PlatformTemplate is the access-rule template of cfg that the Tenant controller reads, namespace-access or
-// platform-namespace-access, when cfg is in the system namespace; otherwise "".
+// ClusterScopedRules are the Platform's rules giving Tenants and projects cluster-scoped kinds, from the Configs in
+// vela-system, those that have expired left out. A Config that does not parse is left out.
+func ClusterScopedRules(ctx context.Context, c client.Reader) ([]accessrules.ClusterScopedRule, error) {
+	var list configv1alpha1.ConfigList
+	if err := c.List(ctx, &list, client.InNamespace(PlatformTenant())); err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	var out []accessrules.ClusterScopedRule
+	for i := range list.Items {
+		cfg := &list.Items[i]
+		if PlatformTemplate(cfg) != accessrules.TemplateClusterScopedAccess || cfg.Spec.Properties == nil {
+			continue
+		}
+		if _, err := accessrules.Parse(cfg.Namespace, cfg.Name, accessrules.TemplateClusterScopedAccess, cfg.Spec.Properties.Raw); err != nil {
+			continue
+		}
+		var props accessrules.ClusterScopedAccess
+		if json.Unmarshal(cfg.Spec.Properties.Raw, &props) != nil {
+			continue
+		}
+		for _, r := range props.Rules {
+			if len(r.Tenants)+len(r.Projects) > 0 && !accessrules.Expired(r.Expires, time.Now()) {
+				out = append(out, r)
+			}
+		}
+	}
+	return out, nil
+}
+
+// PlatformTemplate is the access-rule template of cfg that the Tenant controller reads, namespace-access,
+// platform-namespace-access or cluster-scoped-access, when cfg is in the system namespace; otherwise "".
 func PlatformTemplate(cfg *configv1alpha1.Config) string {
 	ref := cfg.Spec.TemplateRef
 	if cfg.Namespace != PlatformTenant() || ref == nil || (ref.Namespace != "" && ref.Namespace != PlatformTenant()) {
 		return ""
 	}
-	if ref.Name == accessrules.TemplateNamespaceAccess || ref.Name == accessrules.TemplatePlatformNamespaceAccess {
+	switch ref.Name {
+	case accessrules.TemplateNamespaceAccess, accessrules.TemplatePlatformNamespaceAccess, accessrules.TemplateClusterScopedAccess:
 		return ref.Name
 	}
 	return ""

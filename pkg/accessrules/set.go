@@ -595,6 +595,33 @@ func (s *Set) ClusterScopedObject(now time.Time, app Namespace, cluster string, 
 	return nil
 }
 
+// ClusterScopedRequest reports whether a rule for Tenants or projects lets an Application in app make one request for a
+// cluster-scoped object of gk on cluster: a write, or a read of what it may write, by its exact name; or a read of a
+// kind the rule opens to reading, name being empty for a list. A rule selecting namespaces is not one of these.
+func (s *Set) ClusterScopedRequest(now time.Time, app Namespace, cluster string, gk schema.GroupKind, name string, read bool) bool {
+	if s == nil {
+		return false
+	}
+	for i := range s.clusterRules {
+		r := &s.clusterRules[i]
+		if r.tenant == nil || !live(r.expires, now) || !r.applies(app) || !r.tenant.onCluster(cluster) {
+			continue
+		}
+		if read && r.read.has(gk) {
+			return true
+		}
+		if name == "" || (r.prefix && !strings.HasPrefix(name, ownTenant(app)+"-")) {
+			continue
+		}
+		for _, w := range r.names {
+			if w.kinds.has(gk) && matchesAny(w.names, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (r *clusterRule) applies(app Namespace) bool {
 	if r.tenant != nil {
 		return r.tenant.matches(app, r.src.Rule, AnnotationClusterScopedRules)

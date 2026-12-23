@@ -98,6 +98,10 @@ func LimitedTenantSubject(tenant string) Subject {
 	return Subject{User: ServiceAccountUser(TenantNamespace(tenant), TenantDefinitionAccount), Groups: []string{"system:authenticated"}}
 }
 
+// ClusterScopedGroup holds what the Platform's rules let a project write that no namespace holds. KubeVela asserts it for
+// one request at a time, once the request has passed the rules; no ServiceAccount token carries it.
+func ClusterScopedGroup(project string) string { return "vela:cluster-scoped:" + project }
+
 // TenantGroup is the group KubeVela asserts for every project under a tenant.
 func TenantGroup(tenant string) string { return "vela:tenant:" + tenant }
 

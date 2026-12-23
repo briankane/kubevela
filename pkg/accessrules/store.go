@@ -319,6 +319,11 @@ func (s *Store) ClusterScopedObject(ctx context.Context, app renderscope.Namespa
 	return src != nil
 }
 
+// ClusterScopedRequest is Set.ClusterScopedRequest by the rules in force.
+func (s *Store) ClusterScopedRequest(ctx context.Context, app renderscope.Namespace, cluster string, gk schema.GroupKind, name string, read bool) bool {
+	return s.Rules(ctx).ClusterScopedRequest(s.clock(), s.describe(ctx, app), cluster, gk, name, read)
+}
+
 // RefObjects reports whether a rule lets a ref-objects component of an
 // Application in app refer to cluster-scoped objects of gk.
 func (s *Store) RefObjects(ctx context.Context, app renderscope.Namespace, gk schema.GroupKind) bool {

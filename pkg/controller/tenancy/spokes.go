@@ -70,6 +70,10 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 			problems[c.Name] = err.Error()
 			klog.ErrorS(err, "Tenant controller: bringing a spoke's env bindings in step", "cluster", c.Name)
 		}
+		if err := r.syncGrants(cctx, plan.Granted[c.Name]); err != nil {
+			problems[c.Name] = fmt.Sprintf("cluster %s: %v", c.Name, err)
+			klog.ErrorS(err, "Tenant controller: bringing what the Platform's rules give in step", "cluster", c.Name)
+		}
 	}
 	return problems, withheld
 }

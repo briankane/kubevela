@@ -54,7 +54,8 @@ func TestAPlatformNamespaceRuleIsBoundOnTheHub(t *testing.T) {
 			Namespaces: []string{"ingress"}, ConfigMaps: true},
 	}
 	p := Compute(s)
-	r := shareRole(p, "monitoring", PlatformRole("payments-api"))
+	hub := Plan{Roles: p.Granted["local"].Roles, RoleBindings: p.Granted["local"].RoleBindings}
+	r := shareRole(hub, "monitoring", PlatformRole("payments-api"))
 	if r == nil {
 		t.Fatal("no Role in monitoring")
 	}
@@ -65,13 +66,13 @@ func TestAPlatformNamespaceRuleIsBoundOnTheHub(t *testing.T) {
 	if strings.Join(got, " ") != "/configmaps:get,list monitoring.coreos.com/servicemonitors:get,create" {
 		t.Errorf("rules %v", got)
 	}
-	if b := bindingsIn(p, "monitoring")[PlatformRole("payments-api")]; !slices.Contains(b, "payments-api/vela-project") {
+	if b := bindingsIn(hub, "monitoring")[PlatformRole("payments-api")]; !slices.Contains(b, "payments-api/vela-project") {
 		t.Errorf("bound to %v", b)
 	}
-	if shareRole(p, "monitoring", PlatformRole("payments-batch")) != nil {
+	if shareRole(hub, "monitoring", PlatformRole("payments-batch")) != nil {
 		t.Error("batch did not take the rule up")
 	}
-	if shareRole(p, "ingress", PlatformRole("payments-api")) != nil {
+	if shareRole(hub, "ingress", PlatformRole("payments-api")) != nil {
 		t.Error("a rule narrowed to other clusters writes nothing on the hub")
 	}
 }
@@ -96,5 +97,74 @@ func TestAProjectTakesTheRulesItsTenantsTakeForAll(t *testing.T) {
 	r.Tenants = []string{"acme"}
 	if !platformTakes(r, hub) {
 		t.Error("a rule for the Tenant above does not apply")
+	}
+}
+
+func ruledState() State {
+	s := kepState()
+	s.Projects["payments-api"].Spec.ClusterScopedRules = []string{"storage", "crossplane"}
+	s.Projects["payments-api"].Spec.PlatformNamespaceRules = []string{"monitoring"}
+	payments := accessrules.TenantSelection{Tenants: []string{"payments"}}
+	s.PlatformRules = []accessrules.PlatformNamespaceRule{{Name: "monitoring", TenantSelection: payments, Namespaces: []string{"monitoring"}, ConfigMaps: true, Secrets: true}}
+	narrowed := payments
+	narrowed.Clusters = []string{"prod-eu"}
+	s.ClusterScopedRules = []accessrules.ClusterScopedRule{
+		{Common: accessrules.Common{Name: "storage"}, TenantSelection: narrowed, Write: []accessrules.KindNames{{Kind: "StorageClass.v1.storage.k8s.io", Names: []string{"*"}}}},
+		{Common: accessrules.Common{Name: "crossplane"}, TenantSelection: payments, Write: []accessrules.KindNames{{Kind: "*.aws.upbound.io", Names: []string{"*"}}}, Read: []string{"Namespace.v1"}},
+		{Common: accessrules.Common{Name: "other"}, TenantSelection: accessrules.TenantSelection{Tenants: []string{"search"}}, Read: []string{"Node.v1"}},
+	}
+	s.Kinds = func(cluster string) []ClusterKind {
+		if cluster == "local" {
+			return []ClusterKind{{Group: "s3.aws.upbound.io", Kind: "Bucket", Resource: "buckets"}, {Group: "example.org", Kind: "Thing", Resource: "things"}}
+		}
+		return nil
+	}
+	return s
+}
+
+func rulesOf(g ClusterGrants) string {
+	var out []string
+	for _, r := range g.ClusterRoles {
+		for _, x := range r.Rules {
+			out = append(out, r.Name+" "+x.APIGroups[0]+"/"+x.Resources[0]+":"+strings.Join(x.Verbs, ","))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestClusterScopedKindsAreBoundToTheGroupKubeVelaAssertsOnEachClusterCovered(t *testing.T) {
+	p := Compute(ruledState())
+	name := ClusterScopedRole("payments-api")
+	want := name + " s3.aws.upbound.io/buckets:get,create,update,patch,delete\n" + name + " /namespaces:get,list,watch"
+	if got := rulesOf(p.Granted["local"]); got != want {
+		t.Errorf("local: %s\nwant %s", got, want)
+	}
+	want = name + " storage.k8s.io/storageclasses:get,create,update,patch,delete\n" + name + " /namespaces:get,list,watch"
+	if got := rulesOf(p.Granted["prod-eu"]); got != want {
+		t.Errorf("prod-eu: %s\nwant %s", got, want)
+	}
+	if _, ok := p.Granted["prod-us"]; ok {
+		t.Error("the project deploys nothing to prod-us")
+	}
+	for cluster, g := range p.Granted {
+		for _, b := range g.ClusterRoleBindings {
+			if len(b.Subjects) != 1 || b.Subjects[0].Kind != "Group" || b.Subjects[0].Name != "vela:cluster-scoped:payments-api" || b.RoleRef.Name != name {
+				t.Errorf("%s: %s binds %v to %v", cluster, b.Name, b.RoleRef, b.Subjects)
+			}
+		}
+	}
+}
+
+func TestAPlatformNamespaceIsBoundOnEveryClusterTheProjectDeploysTo(t *testing.T) {
+	p := Compute(ruledState())
+	for _, cluster := range []string{"local", "dev", "prod-eu"} {
+		g := p.Granted[cluster]
+		if len(g.Roles) != 1 || len(g.RoleBindings) != 1 || g.Roles[0].Namespace != "monitoring" || g.RoleBindings[0].Subjects[0].Name != "vela-project" {
+			t.Errorf("%s: roles %v bindings %v", cluster, g.Roles, g.RoleBindings)
+			continue
+		}
+		if r := g.Roles[0].Rules; len(r) != 2 || r[1].Resources[0] != "secrets" {
+			t.Errorf("%s: %v", cluster, r)
+		}
 	}
 }

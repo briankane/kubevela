@@ -34,6 +34,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
@@ -152,8 +153,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err != nil {
 		return reconcile.Result{}, err
 	}
+	clusterScoped, err := tenancy.ClusterScopedRules(ctx, r.Client)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
 	state := tenancy.State{Tenants: st.tenants, Projects: planned, Clusters: st.clusters, Roles: st.lookup, Bound: bound, SharedNamespaces: shared, Config: cfg,
-		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, PlatformRules: platformRules, Names: r.names(ctx)}
+		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, PlatformRules: platformRules, ClusterScopedRules: clusterScoped, Kinds: r.kinds(ctx, clusterScoped), Names: r.names(ctx)}
 	if len(moving) > 0 {
 		// Make before break: both Tenants' people are bound, then the label moves, then the old Project goes.
 		state.Environments = st.movingEnvironments()
@@ -189,6 +194,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err := r.apply(ctx, plan); err != nil {
 		return reconcile.Result{}, err
 	}
+	if err := r.syncGrants(ctx, plan.Granted[multicluster.ClusterLocalName]); err != nil {
+		return reconcile.Result{}, err
+	}
 	spokes, withheld := map[string]string{}, false
 	if r.Spokes {
 		spokes, withheld = r.syncSpokes(ctx, st, plan)
@@ -202,6 +210,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	}
 	if len(spokes) > 0 || withheld {
 		return reconcile.Result{RequeueAfter: spokeRetry}, nil
+	}
+	if len(platformRules)+len(clusterScoped) > 0 {
+		// A rule may expire, and a cluster gain a CRD or a namespace it names, with nothing here told of it.
+		return reconcile.Result{RequeueAfter: grantResync}, nil
 	}
 	return reconcile.Result{}, nil
 }
@@ -735,7 +747,12 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 	for _, s := range tenancy.ShippedRoles() {
 		shipped[s.Name] = true
 	}
-	sel := client.MatchingLabels{tenancy.LabelManaged: "true"}
+	// What the Platform's rules give is syncGrants' to keep.
+	mine, err := labels.Parse(tenancy.LabelManaged + "=true,!" + tenancy.LabelPlatformRule)
+	if err != nil {
+		return err
+	}
+	sel := client.MatchingLabelsSelector{Selector: mine}
 
 	wantCR := map[string]rbacv1.ClusterRole{}
 	for _, c := range plan.ClusterRoles {
@@ -854,7 +871,7 @@ func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
 }
 
 // applyRoles brings the namespaced Roles the plan holds in step.
-func (r *Reconciler) applyRoles(ctx context.Context, want []rbacv1.Role, sel client.MatchingLabels) error {
+func (r *Reconciler) applyRoles(ctx context.Context, want []rbacv1.Role, sel client.ListOption) error {
 	byKey := map[string]rbacv1.Role{}
 	for _, w := range want {
 		byKey[w.Namespace+"/"+w.Name] = w
@@ -892,7 +909,7 @@ func (r *Reconciler) applyRoles(ctx context.Context, want []rbacv1.Role, sel cli
 
 // applyAccessRoles writes the roles members assume under standingGrants: false, and with prune removes the ones
 // the plan no longer has; vela-access does the rest.
-func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1.AccessRole, sel client.MatchingLabels, prune bool) error {
+func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1.AccessRole, sel client.ListOption, prune bool) error {
 	byKey := map[string]accessv1alpha1.AccessRole{}
 	for _, w := range want {
 		byKey[w.Namespace+"/"+w.Name] = w
