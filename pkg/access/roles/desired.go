@@ -41,6 +41,10 @@ const (
 	LabelModule     = "access.oam.dev/module"
 	LabelCategory   = "access.oam.dev/category"
 	LabelPrivileged = "access.oam.dev/privileged"
+	// LabelVersion is the API version a crate ships a definition under, and LabelPrerelease is set where that is an
+	// alpha or a beta.
+	LabelVersion    = "access.oam.dev/version"
+	LabelPrerelease = "access.oam.dev/prerelease"
 	AnnotationName  = "access.oam.dev/name"
 	// AnnotationDeprecated marks the role of a deprecated definition or package: "true", or what to use instead.
 	AnnotationDeprecated = "access.oam.dev/deprecated"
@@ -258,6 +262,12 @@ func (b *builder) definitions() {
 			}
 			if m := LabelValue(d.Module); m != "" {
 				lbls[LabelModule] = m
+				if v := versionOf(d.Type); v != "" {
+					lbls[LabelVersion] = v
+					if IsPrerelease(v) {
+						lbls[LabelPrerelease] = "true"
+					}
+				}
 			}
 			if c := LabelValue(d.Category); c != "" {
 				lbls[LabelCategory] = c
@@ -282,10 +292,31 @@ func (b *builder) definitions() {
 	b.aggregate(RoleDefinitionsPrivileged, metav1.LabelSelector{MatchLabels: map[string]string{LabelPrivileged: "true"}, MatchExpressions: []metav1.LabelSelectorRequirement{anyKind}})
 }
 
+var apiVersion = regexp.MustCompile(`^v[0-9]+((alpha|beta)[0-9]+)?$`)
+
+// IsVersion reports whether s is an API version a crate may ship definitions under.
+func IsVersion(s string) bool { return apiVersion.MatchString(s) }
+
+// IsPrerelease reports whether an API version is an alpha or a beta.
+func IsPrerelease(version string) bool {
+	return strings.Contains(version, "alpha") || strings.Contains(version, "beta")
+}
+
+// versionOf is the API version in what Applications write for a crate's definition, <crate>/<version>/<name>, or "".
+func versionOf(written string) string {
+	if parts := strings.Split(written, "/"); len(parts) == 3 && IsVersion(parts[1]) {
+		return parts[1]
+	}
+	return ""
+}
+
+var stable = metav1.LabelSelectorRequirement{Key: LabelPrerelease, Operator: metav1.LabelSelectorOpDoesNotExist}
+
 var notPrivileged = metav1.LabelSelectorRequirement{Key: LabelPrivileged, Operator: metav1.LabelSelectorOpDoesNotExist}
 
 // levels writes the levels a catalogue definition with these labels is in: its module, its category and where the two
-// meet, each across the types and for its own; and its type's standard or privileged definitions.
+// meet, each across the types and for its own; its module's version and prereleases; and its type's standard or
+// privileged definitions. A module's levels hold its stable versions, all but the one for prereleases.
 func (b *builder) levels(kind DefinitionKind, lbls map[string]string) {
 	module, category := lbls[LabelModule], lbls[LabelCategory]
 	if !b.in.Config.Levels.Modules {
@@ -294,22 +325,29 @@ func (b *builder) levels(kind DefinitionKind, lbls map[string]string) {
 	if !b.in.Config.Levels.Categories {
 		category = ""
 	}
-	of := func(suffix string, selected map[string]string) {
-		b.aggregate(definitionsPrefix+suffix, metav1.LabelSelector{MatchLabels: selected})
+	of := func(suffix string, selected map[string]string, and ...metav1.LabelSelectorRequirement) {
+		b.aggregate(definitionsPrefix+suffix, metav1.LabelSelector{MatchLabels: selected, MatchExpressions: and})
 		byKind := map[string]string{LabelKind: kind.Label}
 		for k, v := range selected {
 			byKind[k] = v
 		}
-		b.aggregate(definitionsPrefix+kind.Segment+":"+suffix, metav1.LabelSelector{MatchLabels: byKind})
+		b.aggregate(definitionsPrefix+kind.Segment+":"+suffix, metav1.LabelSelector{MatchLabels: byKind, MatchExpressions: and})
 	}
-	if module != "" {
-		of("module:"+module, map[string]string{LabelModule: module})
+	prerelease := lbls[LabelPrerelease] == "true"
+	if module != "" && !prerelease {
+		of("module:"+module, map[string]string{LabelModule: module}, stable)
+	}
+	if module != "" && prerelease {
+		of("module:"+module+":prerelease", map[string]string{LabelModule: module, LabelPrerelease: "true"})
+	}
+	if v := lbls[LabelVersion]; module != "" && v != "" {
+		of("module:"+module+":"+v, map[string]string{LabelModule: module, LabelVersion: v})
 	}
 	if category != "" {
 		of("category:"+category, map[string]string{LabelCategory: category})
 	}
-	if module != "" && category != "" {
-		of("module:"+module+":category:"+category, map[string]string{LabelModule: module, LabelCategory: category})
+	if module != "" && category != "" && !prerelease {
+		of("module:"+module+":category:"+category, map[string]string{LabelModule: module, LabelCategory: category}, stable)
 	}
 	if lbls[LabelPrivileged] == "true" {
 		b.aggregate(definitionsPrefix+kind.Segment+":privileged", metav1.LabelSelector{MatchLabels: map[string]string{LabelKind: kind.Label, LabelPrivileged: "true"}})

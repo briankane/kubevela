@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
@@ -344,7 +345,8 @@ func TestEachTypeHasTheSameLevels(t *testing.T) {
 		if !maps.Equal(sel.MatchLabels, want) {
 			t.Errorf("%s selects %v, want %v", role, sel.MatchLabels, want)
 		}
-		if standard := role == "vela:definitions:components:standard"; standard != (len(sel.MatchExpressions) == 1) {
+		leaves := slices.ContainsFunc(sel.MatchExpressions, func(e metav1.LabelSelectorRequirement) bool { return e.Key == LabelPrivileged })
+		if standard := role == "vela:definitions:components:standard"; standard != leaves {
 			t.Errorf("%s: only the standard set leaves the privileged out: %v", role, sel.MatchExpressions)
 		}
 	}
@@ -374,4 +376,56 @@ func TestTheDefaultGrantRunsNoOperation(t *testing.T) {
 	require.Equal(t, RoleAllUse, out.Bindings[0].RoleRef.Name)
 	require.Equal(t, []string{access.VerbUse, access.VerbRead}, verbs(RoleAllUse))
 	require.Equal(t, kubevelaVerbs, verbs(RoleAll), "vela:all, granted on purpose or as a ceiling, is still everything")
+}
+
+func TestAModulesVersionsAndPrereleasesAreLevelsOfTheirOwn(t *testing.T) {
+	def := func(k int, name, typ, category string) Definition {
+		return Definition{Kind: DefinitionKinds[k], Namespace: "vela-system", Name: name, Module: "aws", Type: typ, Category: category}
+	}
+	out := Desired(Inputs{SystemNamespace: "vela-system", Config: Parity(), Definitions: []Definition{
+		def(0, "s3", "aws/v1/s3", "Storage"), def(0, "rds", "aws/v1/rds", "Database"), def(0, "s3-next", "aws/v2alpha1/s3", "Storage"),
+		def(1, "iam", "aws/v3beta2/iam", ""), def(0, "old", "", ""),
+		{Kind: DefinitionKinds[0], Namespace: "vela-system", Name: "pg", Module: "pg", Type: "pg/v1alpha1/cluster"},
+	}})
+	per := map[string]rbacv1.ClusterRole{}
+	for _, r := range out.Roles {
+		per[r.Name] = r
+	}
+	holds := func(level string) string {
+		r, ok := per[level]
+		if !ok {
+			return "no such level"
+		}
+		sel, err := metav1.LabelSelectorAsSelector(&r.AggregationRule.ClusterRoleSelectors[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, o := range out.Roles {
+			if o.AggregationRule == nil && o.Labels[LabelKind] != "" && sel.Matches(labels.Set(o.Labels)) {
+				names = append(names, strings.TrimPrefix(o.Annotations[AnnotationName], "vela-system/"))
+			}
+		}
+		sort.Strings(names)
+		return strings.Join(names, " ")
+	}
+	for level, want := range map[string]string{
+		"vela:definitions:module:aws":                       "old rds s3",
+		"vela:definitions:components:module:aws":            "old rds s3",
+		"vela:definitions:module:aws:category:storage":      "s3",
+		"vela:definitions:module:aws:v1":                    "rds s3",
+		"vela:definitions:module:aws:v2alpha1":              "s3-next",
+		"vela:definitions:module:aws:prerelease":            "iam s3-next",
+		"vela:definitions:components:module:aws:prerelease": "s3-next",
+		"vela:definitions:traits:module:aws":                "no such level",
+		"vela:definitions:traits:module:aws:v3beta2":        "iam",
+		"vela:definitions:module:pg":                        "no such level",
+		"vela:definitions:module:pg:prerelease":             "pg",
+		"vela:definitions:category:storage":                 "s3 s3-next",
+		"vela:definitions:standard":                         "iam old pg rds s3 s3-next",
+	} {
+		if got := holds(level); got != want {
+			t.Errorf("%s holds %q, want %q", level, got, want)
+		}
+	}
 }
