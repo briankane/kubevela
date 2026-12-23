@@ -21,12 +21,15 @@ import (
 	"fmt"
 	"strings"
 
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	celengine "github.com/kubevela/pkg/cel"
+	"github.com/kubevela/pkg/cel/template"
 	wfexpressions "github.com/kubevela/workflow/pkg/expressions"
 	wfbuiltin "github.com/kubevela/workflow/pkg/tasks/builtin"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 )
@@ -76,6 +79,47 @@ func (h *ValidatingHandler) ValidateOperationSteps(ctx context.Context, app *v1b
 	}
 	errs = append(errs, reads.closing()...)
 	return append(errs, h.validateBindings(ctx, app, blobs, &offers, reported, nil)...)
+}
+
+// ValidateApprovalRules checks the conditions of an OperationTemplate's approval rules: each is a $( ) condition, as a
+// step's if may be, and reads context only, since nothing has run and nobody's approval may hang on a source.
+func (h *ValidatingHandler) ValidateApprovalRules(ctx context.Context, rules []v2alpha1.OperationApprovalRule, offers propexpr.ContextSchema) field.ErrorList {
+	path := field.NewPath("spec", "approval", "rules")
+	var errs field.ErrorList
+	for i, rule := range rules {
+		at := path.Index(i).Child("when")
+		if !wfexpressions.IsCondition(rule.When) {
+			errs = append(errs, field.Invalid(at, rule.When, "write it as one $( ) condition"))
+			continue
+		}
+		app := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{Workflow: &v1beta1.Workflow{Steps: []oamv1alpha1.WorkflowStep{
+			{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "approval", Type: "suspend", If: rule.When}}}}}}
+		if root := otherRoot(rule.When); root != "" {
+			errs = append(errs, field.Invalid(at, rule.When, "it reads "+root+", and an approval rule reads context only"))
+			continue
+		}
+		for _, err := range h.ValidateOperationSteps(ctx, app, offers) {
+			err.Field = at.String()
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
+// otherRoot is what the condition when reads besides context, or "". What does not compile reads nothing.
+func otherRoot(when string) string {
+	parsed, err := template.Parse(when)
+	if err != nil {
+		return ""
+	}
+	expr, _ := parsed.SoleExpr()
+	reads, _ := celexpr.PropertyReferences(expr)
+	for _, read := range reads {
+		if read.Root != propexpr.ContextIdent {
+			return read.Root
+		}
+	}
+	return ""
 }
 
 // offered refuses a read of a context field, or of a parameter, that an Operation's step does not have.

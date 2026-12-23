@@ -48,7 +48,7 @@ func (r *Reconciler) statusWriter(own context.Context, op *v2alpha1.Operation, c
 			return oamprovidertypes.Outcome{}, err
 		}
 		if err != nil {
-			return oamprovidertypes.Outcome{Failed: true, Message: err.Error()}, nil
+			return oamprovidertypes.Outcome{Failed: true, Message: err.Error()}, nil //nolint:nilerr // another try would end the same, so the step fails
 		}
 		return oamprovidertypes.Outcome{}, nil
 	}

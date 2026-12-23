@@ -187,7 +187,7 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 		return r.failOrRetry(logCtx, read, op, err)
 	}
 	logCtx.SetContext(stepCtx)
-	gate, err := r.approvalGate(logCtx, op)
+	gate, err := r.approvalGate(logCtx.GetContext(), op, target)
 	if err != nil {
 		return r.failOrRetry(logCtx, read, op, err)
 	}
