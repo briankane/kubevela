@@ -147,16 +147,16 @@ func WorkloadPackages() []cuexruntime.Package {
 // WorkloadCompiler is the compiler for workload/component definitions
 var WorkloadCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
 	compiler := cuex.NewCompilerWithInternalPackages(WorkloadPackages()...)
-	loadExternalPackages(compiler, "workload compiler", nil)
+	LoadExternalPackages(compiler, "workload compiler", nil)
 	return compiler
 })
 
-// loadExternalPackages loads the Packages in the system definition namespace,
+// LoadExternalPackages loads the Packages in the system definition namespace,
 // or in every namespace under --legacy-namespaced-packages, into compiler,
 // and keeps them current when the watch is enabled, as the
 // upstream default compiler does. what names the compiler in logs. dyn is
 // the client the Packages are listed with; nil is the process's.
-func loadExternalPackages(compiler *cuex.Compiler, what string, dyn dynamic.Interface) {
+func LoadExternalPackages(compiler *cuex.Compiler, what string, dyn dynamic.Interface) {
 	externalpackages.GuardProviderClient()
 	// See the note in pkg/workflow/providers/compiler.go: LoadExternalPackages
 	// and ListenExternalPackages reach config.GetConfigOrDie, which exits the

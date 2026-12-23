@@ -33,8 +33,10 @@ import (
 	"github.com/kubevela/pkg/util/singleton"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/dynamic"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
 )
 
@@ -56,11 +58,21 @@ func ActionPackages() []cuexruntime.Package {
 	}
 }
 
-// ActionCompiler is the compiler an action's template runs with. It loads no
-// external packages.
+// ActionCompiler is the compiler an action's template runs with: the
+// built-in packages above, and the Packages in vela-system as the workflow
+// compiler loads them. A Package's provider is called by vela-core, so the
+// Application's identity and namespace hold for vela/kube calls only.
 var ActionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	return cuex.NewCompilerWithInternalPackages(ActionPackages()...)
+	return newActionCompiler(nil)
 })
+
+// newActionCompiler builds ActionCompiler; dyn lists the Packages, nil for
+// the process's client.
+func newActionCompiler(dyn dynamic.Interface) *cuex.Compiler {
+	compiler := cuex.NewCompilerWithInternalPackages(ActionPackages()...)
+	velacuex.LoadExternalPackages(compiler, "trigger action compiler", dyn)
+	return compiler
+}
 
 //go:embed action_kube.cue
 var actionKubeTemplate string
