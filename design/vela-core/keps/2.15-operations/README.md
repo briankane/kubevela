@@ -333,7 +333,7 @@ The fields beyond `attach`, `parameters`, `sources` and `workflow`:
 | `description` | none | What the operation does, for [discovery](#cli). |
 | `onClusterFailure` | `continue` | What a failure in one cluster does to the others: `continue` or `failFast`. See [Cluster Targeting](#cluster-targeting). |
 | `concurrency` | `Wait` | Whether an `Operation` waits for another on the same target and cluster: `Wait` or `Allow`. See [Concurrency](#concurrency). |
-| `approval` | none | `{count, required, expiresAfter}`: how many approvers, whether to ask where no step is risky, and how long to wait. See [Approval before a risky step](#approval-before-a-risky-step). |
+| `approval` | none | `{count, required, expiresAfter, rules}`: how many approvers, whether to ask where no step is risky, how long to wait, and [where to ask for more](#asking-for-more-where-it-matters). See [Approval before a risky step](#approval-before-a-risky-step). |
 | `runAs` | the platform's account | The identity the steps run under. See [Choosing the identity](#choosing-the-identity-per-template). |
 | `requireDirectGrant` | `false` | Refuses to be dispatched on a parent's grant alone. See [Requiring a direct grant](#requiring-a-direct-grant-instead). |
 | `suspendTargetReconciliation` | `false` | Pauses drift correction on the target while the operation runs. See [Drift Correction](#drift-correction-during-an-operation). |
@@ -872,7 +872,7 @@ The template's `name`, `namespace` and `generation` are recorded alongside its s
 
 ### Resolution timing by root
 
-**Everything in a template resolves at the same moment: when the step carrying the expression executes.** There is no substitution pass at creation and the snapshot in `status.template` is never rewritten. Whether a root's value came from the CR, a cache, or a live read is invisible to the expression, all operands are concrete by the time it is evaluated.
+**Every expression in a workflow resolves at the same moment: when the step carrying it executes.** (The conditions of [approval rules](#asking-for-more-where-it-matters) belong to no step, and are worked out once, when the run starts.) There is no substitution pass at creation and the snapshot in `status.template` is never rewritten. Whether a root's value came from the CR, a cache, or a live read is invisible to the expression, all operands are concrete by the time it is evaluated.
 
 | Root | Where the value comes from at step time |
 |---|---|
@@ -1932,6 +1932,10 @@ status:
     parameters:
       verify: true
       retentionDays: 30
+    # which of the template's approval rules apply, by place, and the first cluster each matched in
+    approval:
+      rules:
+        - {rule: 0, cluster: eu-west-1}
 
   # unsafe steps being run at this moment, each as {cluster, step}: see Executing the workflow
   starting: []
@@ -2583,12 +2587,40 @@ An approver holds `approve` on the template, as an invoker holds `invoke`, so a 
 | `spec.approval.count` on the template | the cluster's | Raises the number for this template. A lower one is ignored. |
 | `spec.approval.required` on the template | `false` | Asks for approval even where no step is risky. |
 | `spec.approval.expiresAfter` on the template | never | How long to wait. A run nobody approved in that time ends `Cancelled`. |
+| `spec.approval.rules[]` on the template | none | Where to ask for more, by [condition](#asking-for-more-where-it-matters). |
 
 **An approval covers the children.** The parent is held before a step whose child would be, so failing over twelve databases is approved once. A child that [requires a direct grant](#requiring-a-direct-grant-instead) is the exception, and is approved by itself. An `Irreversible` step in a child counts for the parent too: its invoker needs `operate-irreversible`, and whoever applies a parent that does not say so is warned.
 
 One approval covers the whole run, and a held run is `Suspended`; a resume doesn't get past it. **A restart is approved again**, by somebody who is neither the invoker nor the one who asked for the restart. A step its `if` would skip asks nobody, and the wait is no part of a step's `timeout`.
 
 An operation nobody attends, a nightly backup say, therefore wants steps that are marked `idempotent: true`, or it holds overnight for somebody to approve it.
+
+#### Asking for more where it matters
+
+The same template often deserves two approvers in production and one everywhere else. `rules` says so in the template, without a copy of it per environment:
+
+```yaml
+spec:
+  approval:
+    count: 1
+    rules:
+      - when: '$(context.cluster.startsWith("prod-"))'
+        count: 2
+      - when: '$(context.operationParams.deleteData == true)'
+        required: true
+```
+
+| Question | Answer |
+|---|---|
+| What can a rule do? | Raise `count`, set `required`, or both. It never asks for less than the template or the cluster does. |
+| Several apply? | The strictest counts: the highest `count`, and `required` if any of them sets it. |
+| Several clusters? | A rule that matches in one of them applies to the whole run, since one approval covers it. |
+| What can `when` read? | `context`, so parameters, the cluster, and the target with its labels. A source or a step is refused when the template is applied: nothing has run yet, and an approval should not hang on what an outside system answers. |
+| When is it worked out? | Once, when the run starts, and recorded in `status.resolved.approval`. Relabelling the Application meanwhile is no way past it. A restart works it out again. |
+| It can't be worked out? | It applies, and the record says why. A cluster out of reach must not be a way past an approval. |
+| The template is dispatched by another? | All its rules count for the parent, which is approved before the child's cluster and parameters are known. |
+
+A field that may be absent, such as a label, has to be guarded with `has()`, as in a step's `if`.
 
 ### May the invoker use the template
 
