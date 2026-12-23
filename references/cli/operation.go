@@ -589,6 +589,10 @@ func listAllowedOperationTemplates(ctx context.Context, k8sClient client.Client,
 			// would fail on it.
 			seen[tmpl.Name] = true
 
+			if tmpl.Spec.Attach.Migration != nil {
+				continue // only KubeVela runs one
+			}
+
 			scope := tmpl.Spec.Attach.Scope
 			if scope == "" {
 				scope = v2alpha1.OperationAttachScopeComponent

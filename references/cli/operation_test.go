@@ -332,7 +332,11 @@ func TestListAllowedOperationTemplates(t *testing.T) {
 			Attach:      v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent},
 		},
 	}
-	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(restart, scaleWebOnly, dup).Build()
+	migration := &v2alpha1.OperationTemplate{
+		ObjectMeta: metav1.ObjectMeta{Name: "store-v1-to-v2", Namespace: systemDefinitionNamespace},
+		Spec:       v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent, Migration: &v2alpha1.OperationMigration{}}},
+	}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(restart, scaleWebOnly, dup, migration).Build()
 
 	templates, err := listAllowedOperationTemplates(context.Background(), cli, "default", operationListModeComponent, "webservice", nil)
 	require.NoError(t, err)
@@ -343,6 +347,7 @@ func TestListAllowedOperationTemplates(t *testing.T) {
 	require.Contains(t, byName, "restart")
 	require.Contains(t, byName, "scale")
 	assert.Equal(t, "restart the component", byName["restart"].Spec.Description)
+	assert.NotContains(t, byName, "store-v1-to-v2", "only KubeVela runs a migration")
 
 	templates, err = listAllowedOperationTemplates(context.Background(), cli, "default", operationListModeComponent, "worker", nil)
 	require.NoError(t, err)

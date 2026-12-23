@@ -254,6 +254,26 @@ func TestAProjectsTemplateReadsOnlySourcesTheProjectMayUse(t *testing.T) {
 	require.Contains(t, resp.Result.Message, "may not use SourceDefinition vela-system/routing")
 }
 
+func TestAMigrationIsCheckedWhenItIsWritten(t *testing.T) {
+	migration := func(name string) *v2alpha1.OperationTemplate {
+		tmpl := newTemplate("vela-system", step("a", oamoperation.MigrateStepType))
+		tmpl.Name = name
+		tmpl.Spec.Attach = v2alpha1.OperationAttach{Migration: &v2alpha1.OperationMigration{From: "aws/v1/bucket", To: "gcp/v1/bucket", Leftovers: v2alpha1.OperationLeftoversDelete}}
+		return tmpl
+	}
+	may := map[string]bool{"get workflowstepdefinitions/migrate-component in vela-system": true}
+	ask := func(tmpl *v2alpha1.OperationTemplate, there ...client.Object) admission.Response {
+		c := authorClient(t, may, append(there, stepDefinition("vela-system", oamoperation.MigrateStepType, nil))...)
+		return (&TemplateValidator{Client: c}).Handle(context.Background(), templateRequest(t, tmpl, nil))
+	}
+	resp := ask(migration("up"))
+	require.True(t, resp.Allowed, "%+v", resp.Result)
+	unsaid := migration("up")
+	unsaid.Spec.Attach.Migration.Leftovers = ""
+	require.Contains(t, ask(unsaid).Result.Message, "spec.attach.migration.leftovers")
+	require.Contains(t, ask(migration("again"), migration("up")).Result.Message, "OperationTemplate up makes the same change")
+}
+
 func TestALimitedProjectsTemplateIsNotToldOfAStep(t *testing.T) {
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, true)
 	prev := access.AccessMode
