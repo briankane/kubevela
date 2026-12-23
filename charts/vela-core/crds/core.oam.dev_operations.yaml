@@ -288,6 +288,28 @@ spec:
                       type: string
                     namespace:
                       type: string
+                    sourceDefinitions:
+                      description: SourceDefinitions are the revisions the sources'
+                        types stood for when the Operation started.
+                      items:
+                        description: OperationStepDefinition is the DefinitionRevision
+                          a step's or a source's type stands for throughout an Operation.
+                        properties:
+                          namespace:
+                            description: Namespace of the DefinitionRevision.
+                            type: string
+                          revision:
+                            description: Revision is the DefinitionRevision's name.
+                            type: string
+                          type:
+                            description: Type as the template writes it.
+                            type: string
+                        required:
+                        - namespace
+                        - revision
+                        - type
+                        type: object
+                      type: array
                     spec:
                       description: OperationTemplateSpec is the spec of OperationTemplate.
                       properties:
@@ -553,6 +575,34 @@ spec:
                           x-kubernetes-validations:
                           - message: serviceAccountName does not go with mode Invoker
                             rule: self.mode != 'Invoker' || !has(self.serviceAccountName)
+                        sources:
+                          description: |-
+                            Sources are what the steps read as $(source.<name>). Each is read the first time a step needs it, once in each
+                            cluster, and stays as it was read for the rest of the run.
+                          items:
+                            description: OperationSource is a SourceDefinition's output
+                              under a name.
+                            properties:
+                              name:
+                                description: Name the steps read it by.
+                                type: string
+                              properties:
+                                description: Properties are the SourceDefinition's
+                                  parameters. They may read context, and the sources
+                                  before this one.
+                                type: object
+                                x-kubernetes-preserve-unknown-fields: true
+                              type:
+                                description: Type is the SourceDefinition.
+                                type: string
+                            required:
+                            - name
+                            - type
+                            type: object
+                          type: array
+                          x-kubernetes-list-map-keys:
+                          - name
+                          x-kubernetes-list-type: map
                         workflow:
                           description: Workflow is the set of steps run when this
                             template is invoked.
@@ -789,7 +839,7 @@ spec:
                         stood for when the Operation started.
                       items:
                         description: OperationStepDefinition is the DefinitionRevision
-                          a step type stands for throughout an Operation.
+                          a step's or a source's type stands for throughout an Operation.
                         properties:
                           namespace:
                             description: Namespace of the DefinitionRevision.
@@ -798,7 +848,7 @@ spec:
                             description: Revision is the DefinitionRevision's name.
                             type: string
                           type:
-                            description: Type as the template's steps write it.
+                            description: Type as the template writes it.
                             type: string
                         required:
                         - namespace
@@ -987,6 +1037,28 @@ spec:
                     type: string
                   namespace:
                     type: string
+                  sourceDefinitions:
+                    description: SourceDefinitions are the revisions the sources'
+                      types stood for when the Operation started.
+                    items:
+                      description: OperationStepDefinition is the DefinitionRevision
+                        a step's or a source's type stands for throughout an Operation.
+                      properties:
+                        namespace:
+                          description: Namespace of the DefinitionRevision.
+                          type: string
+                        revision:
+                          description: Revision is the DefinitionRevision's name.
+                          type: string
+                        type:
+                          description: Type as the template writes it.
+                          type: string
+                      required:
+                      - namespace
+                      - revision
+                      - type
+                      type: object
+                    type: array
                   spec:
                     description: OperationTemplateSpec is the spec of OperationTemplate.
                     properties:
@@ -1251,6 +1323,34 @@ spec:
                         x-kubernetes-validations:
                         - message: serviceAccountName does not go with mode Invoker
                           rule: self.mode != 'Invoker' || !has(self.serviceAccountName)
+                      sources:
+                        description: |-
+                          Sources are what the steps read as $(source.<name>). Each is read the first time a step needs it, once in each
+                          cluster, and stays as it was read for the rest of the run.
+                        items:
+                          description: OperationSource is a SourceDefinition's output
+                            under a name.
+                          properties:
+                            name:
+                              description: Name the steps read it by.
+                              type: string
+                            properties:
+                              description: Properties are the SourceDefinition's parameters.
+                                They may read context, and the sources before this
+                                one.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            type:
+                              description: Type is the SourceDefinition.
+                              type: string
+                          required:
+                          - name
+                          - type
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
                       workflow:
                         description: Workflow is the set of steps run when this template
                           is invoked.
@@ -1483,7 +1583,7 @@ spec:
                       stood for when the Operation started.
                     items:
                       description: OperationStepDefinition is the DefinitionRevision
-                        a step type stands for throughout an Operation.
+                        a step's or a source's type stands for throughout an Operation.
                       properties:
                         namespace:
                           description: Namespace of the DefinitionRevision.
@@ -1492,7 +1592,7 @@ spec:
                           description: Revision is the DefinitionRevision's name.
                           type: string
                         type:
-                          description: Type as the template's steps write it.
+                          description: Type as the template writes it.
                           type: string
                       required:
                       - namespace
@@ -1676,6 +1776,41 @@ spec:
                     namespace:
                       description: Namespace the target Component is in there.
                       type: string
+                    sources:
+                      description: Sources are the template's sources that this workflow's
+                        steps have read.
+                      items:
+                        description: OperationSourceStatus is what came of reading
+                          a source. It never holds the values.
+                        properties:
+                          message:
+                            description: Message says why it failed, or where the
+                              value came from.
+                            type: string
+                          name:
+                            description: Name of the source.
+                            type: string
+                          phase:
+                            description: Phase is Resolved or Failed.
+                            type: string
+                          readBySteps:
+                            description: ReadBySteps are the steps that read it.
+                            items:
+                              type: string
+                            type: array
+                          resolvedAt:
+                            description: ResolvedAt is when the run first had its
+                              value.
+                            format: date-time
+                            type: string
+                        required:
+                        - name
+                        - phase
+                        type: object
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
                     startTime:
                       format: date-time
                       type: string

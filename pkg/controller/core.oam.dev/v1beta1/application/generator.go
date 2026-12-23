@@ -136,7 +136,7 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 			// Cluster and namespace are empty: a workflow step is not placed the way
 			// a component is, so its reads are not per-placement.
 			h.recordSourceResolution(sourceKindWorkflowStep, name, stepType, "", "", resolved)
-		}, secretPins{client: h.Client, reader: h.apiReader, app: app}),
+		}, applicationPins(h.Client, h.apiReader, app)),
 		Compiler:       providers.DefaultCompiler.Get(),
 		ProcessCtx:     pCtx,
 		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(appRev, h.Client.RESTMapper()),
@@ -181,7 +181,7 @@ func workflowStepExpressions(af *appfile.Appfile,
 	if !sources.ExpressionsEnabledFor(af.AppAnnotations) {
 		return nil
 	}
-	opts := sources.StepExpressions(func(step, _ string) process.Context {
+	opts := sources.StepExpressions(sources.SurfaceWorkflowStep, func(step, _ string) process.Context {
 		return velaprocess.NewContext(appfile.GenerateContextDataFromAppFile(af, step))
 	}, record, vault)
 	return &opts

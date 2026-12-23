@@ -18,6 +18,7 @@ package v2alpha1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 )
@@ -201,6 +202,13 @@ type OperationTemplateSpec struct {
 	// +optional
 	Parameters *OperationTemplateParameters `json:"parameters,omitempty"`
 
+	// Sources are what the steps read as $(source.<name>). Each is read the first time a step needs it, once in each
+	// cluster, and stays as it was read for the rest of the run.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Sources []OperationSource `json:"sources,omitempty"`
+
 	// RunAs is the identity the steps run as.
 	// +optional
 	RunAs *OperationRunAs `json:"runAs,omitempty"`
@@ -228,6 +236,18 @@ type OperationTemplateSpec struct {
 
 	// Workflow is the set of steps run when this template is invoked.
 	Workflow OperationWorkflow `json:"workflow"`
+}
+
+// OperationSource is a SourceDefinition's output under a name.
+type OperationSource struct {
+	// Name the steps read it by.
+	Name string `json:"name"`
+	// Type is the SourceDefinition.
+	Type string `json:"type"`
+	// Properties are the SourceDefinition's parameters. They may read context, and the sources before this one.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +optional
+	Properties *runtime.RawExtension `json:"properties,omitempty"`
 }
 
 // +kubebuilder:object:root=true

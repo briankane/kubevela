@@ -56,8 +56,11 @@ const (
 	// i.e. source chaining. It resolves because the chain is walked during a
 	// component render.
 	SurfaceSource = "source"
-	// SurfaceOperationStep is an expression in a step of an OperationTemplate.
-	SurfaceOperationStep = "operationstep"
+	// SurfaceOperationComponent, SurfaceOperationApplication and SurfaceOperationCluster are an expression in a step of an
+	// OperationTemplate, by the scope it attaches to.
+	SurfaceOperationComponent   = "operationComponent"
+	SurfaceOperationApplication = "operationApplication"
+	SurfaceOperationCluster     = "operationCluster"
 )
 
 // sourceReadingSurfaces is the one list of surfaces where an expression may read
@@ -73,6 +76,14 @@ var sourceReadingSurfaces = []string{
 	SurfaceSource,
 	SurfaceWorkflowStep,
 	SurfacePolicyRendered,
+	SurfaceOperationComponent,
+	SurfaceOperationApplication,
+	SurfaceOperationCluster,
+}
+
+// IsOperationStep reports whether surface is a step of an OperationTemplate.
+func IsOperationStep(surface string) bool {
+	return surface == SurfaceOperationComponent || surface == SurfaceOperationApplication || surface == SurfaceOperationCluster
 }
 
 // ConsumableSurfaces are the surfaces a SourceDefinition may name in
@@ -80,13 +91,14 @@ var sourceReadingSurfaces = []string{
 //
 // Derived from sourceReadingSurfaces, less source chaining - that is plumbing
 // between sources, not a place an Application consumes a value, so a definition
-// has no reason to name it.
+// has no reason to name it - and an Operation's steps, which are workflow steps:
+// a definition that names those allows both.
 var ConsumableSurfaces = consumableSurfaces()
 
 func consumableSurfaces() []string {
 	out := make([]string, 0, len(sourceReadingSurfaces))
 	for _, surface := range sourceReadingSurfaces {
-		if surface == SurfaceSource {
+		if surface == SurfaceSource || IsOperationStep(surface) {
 			continue
 		}
 		out = append(out, surface)
@@ -130,7 +142,7 @@ func RootsFor(surface string) []string {
 	if SurfaceReadsComponents(surface) {
 		roots = append(roots, propexpr.ComponentIdent)
 	}
-	if surface == SurfaceWorkflowStep || surface == SurfaceOperationStep {
+	if surface == SurfaceWorkflowStep || IsOperationStep(surface) {
 		roots = append(roots, propexpr.StepsIdent, propexpr.EachIdent)
 	}
 	return roots

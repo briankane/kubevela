@@ -557,6 +557,7 @@ func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkfl
 		ws.ContextBackend = nil
 		ws.Steps = nil
 		ws.Children = nil
+		ws.Sources = nil
 		ws.StartTime = metav1.Time{}
 		ws.EndTime = metav1.Time{}
 	}

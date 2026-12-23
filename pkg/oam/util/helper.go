@@ -285,7 +285,18 @@ var ErrDefinitionNotRecorded = errors.New("the definition has no revision yet")
 // would look: the one it pins, or the latest.
 func ResolveWorkflowStepRevision(ctx context.Context, cli client.Reader, definitionName string, annotations map[string]string) (*v1beta1.DefinitionRevision, error) {
 	def := &v1beta1.WorkflowStepDefinition{}
-	latest, defRev, err := fetchDefinitionRevision(ctx, cli, def, definitionName, common.WorkflowStepType, annotations)
+	return resolveRevision(ctx, cli, def, definitionName, common.WorkflowStepType, annotations, func() *common.Revision { return def.Status.LatestRevision })
+}
+
+// ResolveSourceRevision is ResolveWorkflowStepRevision for a SourceDefinition.
+func ResolveSourceRevision(ctx context.Context, cli client.Reader, definitionName string, annotations map[string]string) (*v1beta1.DefinitionRevision, error) {
+	def := &v1beta1.SourceDefinition{}
+	return resolveRevision(ctx, cli, def, definitionName, common.SourceType, annotations, func() *common.Revision { return def.Status.LatestRevision })
+}
+
+func resolveRevision(ctx context.Context, cli client.Reader, def client.Object, definitionName string, typ common.DefinitionType,
+	annotations map[string]string, latestOf func() *common.Revision) (*v1beta1.DefinitionRevision, error) {
+	latest, defRev, err := fetchDefinitionRevision(ctx, cli, def, definitionName, typ, annotations)
 	if err != nil {
 		return nil, err
 	}
@@ -293,19 +304,20 @@ func ResolveWorkflowStepRevision(ctx context.Context, cli client.Reader, definit
 		if err := GetDefinition(ctx, cli, def, definitionName); err != nil {
 			return nil, err
 		}
-		if def.Status.LatestRevision == nil {
-			return nil, fmt.Errorf("WorkflowStepDefinition %s/%s: %w", def.Namespace, def.Name, ErrDefinitionNotRecorded)
+		recorded := latestOf()
+		if recorded == nil {
+			return nil, fmt.Errorf("%sDefinition %s/%s: %w", typ, def.GetNamespace(), def.GetName(), ErrDefinitionNotRecorded)
 		}
 		defRev = &v1beta1.DefinitionRevision{}
-		if err := cli.Get(ctx, types.NamespacedName{Namespace: def.Namespace, Name: def.Status.LatestRevision.Name}, defRev); err != nil {
+		if err := cli.Get(ctx, types.NamespacedName{Namespace: def.GetNamespace(), Name: recorded.Name}, defRev); err != nil {
 			if apierrors.IsNotFound(err) {
-				return nil, fmt.Errorf("WorkflowStepDefinition %s/%s: %w", def.Namespace, def.Name, ErrDefinitionNotRecorded)
+				return nil, fmt.Errorf("%sDefinition %s/%s: %w", typ, def.GetNamespace(), def.GetName(), ErrDefinitionNotRecorded)
 			}
 			return nil, err
 		}
 	}
-	if defRev.Spec.DefinitionType != common.WorkflowStepType {
-		return nil, fmt.Errorf("definition revision %s/%s holds a %s definition, not a workflow step", defRev.Namespace, defRev.Name, defRev.Spec.DefinitionType)
+	if defRev.Spec.DefinitionType != typ {
+		return nil, fmt.Errorf("definition revision %s/%s holds a %s definition, not a %s", defRev.Namespace, defRev.Name, defRev.Spec.DefinitionType, typ)
 	}
 	return defRev, nil
 }

@@ -419,6 +419,7 @@ func operationWorkflowStatusFromEngine(engineStatus workflowv1alpha1.WorkflowRun
 		EndTime:        engineStatus.EndTime,
 		StepAttempts:   pending,
 		Children:       previous.Children,
+		Sources:        previous.Sources,
 	}
 }
 
