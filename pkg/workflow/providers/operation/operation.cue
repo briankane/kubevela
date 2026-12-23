@@ -49,3 +49,15 @@
 		step?: string
 	}
 }
+
+// Records something on the target of this Operation: in status.operationStatus of its Application, in the entry for this
+// component and cluster. In a step of an Operation only. KubeVela writes it, whoever the steps run as, and nowhere else.
+#WriteStatus: {
+	#provider: "operation"
+	#do:       "write-status"
+
+	$params: {
+		// What to record. Merged into what is there: a field set to null is taken out, and a list replaces the one before it.
+		patch: {...}
+	}
+}
