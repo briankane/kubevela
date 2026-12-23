@@ -102,6 +102,10 @@ spec:
   attach:
     scope: Component
     migration: {from: "e2e-aws/v[1-2]/bucket", to: e2e-gcp/v1/bucket, leftovers: Delete}
+  # The hub's asks somebody. Any other runs unattended.
+  approval:
+    before: import
+    rules: [{when: "$(context.cluster == 'local')"}]
   workflow:
     steps:
       - name: export

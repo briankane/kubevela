@@ -44,7 +44,6 @@ func NewControllerConfig() *ControllerConfig {
 			IgnoreAppWithoutControllerRequirement:        false,
 			IgnoreDefinitionWithoutControllerRequirement: false,
 			DefaultOperationTTLSeconds:                   0,
-			OperationApprovals:                           oamoperation.DefaultApprovals,
 			OperationMaxDepth:                            oamoperation.DefaultMaxDepth,
 		},
 	}
@@ -76,6 +75,4 @@ func (c *ControllerConfig) AddFlags(fs *pflag.FlagSet) {
 		"operation-max-depth is how many Operations may be above one that another dispatches. 0 lets none dispatch any.")
 	fs.BoolVar(&c.OperationRequireDirectGrant, "operation-require-direct-grant", c.OperationRequireDirectGrant,
 		"operation-require-direct-grant has whoever invokes a template need the invoke verb on each template it dispatches too, whatever those say in requireDirectGrant.")
-	fs.Int32Var(&c.OperationApprovals, "operation-approvals", c.OperationApprovals,
-		"operation-approvals is how many people, other than whoever created it, must approve an Operation before its first step that is Irreversible or not declared idempotent. A template can ask for more, never fewer. 0 leaves it to the templates.")
 }

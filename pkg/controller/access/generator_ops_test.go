@@ -46,10 +46,13 @@ func TestATemplateThatCanWaitForApprovalIsHeld(t *testing.T) {
 		live.Status.LatestRevision = &common.Revision{Name: rev.Name, Revision: 1}
 		b = b.WithObjects(live, rev)
 	}
-	want := map[string]bool{"safe": false, "silent": true, "missing": true, "suspend": false}
+	want := map[string]bool{"safe": false, "silent": false, "missing": true, "suspend": false, "asks": true}
 	for typ := range want {
 		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: typ}}
 		tmpl.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "a", Type: typ}}}
+		if typ == "asks" {
+			tmpl.Spec.Workflow.Steps[0].Type, tmpl.Spec.Approval = "safe", &v2alpha1.OperationApproval{}
+		}
 		b = b.WithObjects(tmpl)
 	}
 	got, err := operationTemplates(context.Background(), b.Build())

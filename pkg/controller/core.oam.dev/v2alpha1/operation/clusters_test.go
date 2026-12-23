@@ -117,7 +117,6 @@ func TestAnOperationRunsInEachCluster(t *testing.T) {
 
 func TestAFailureInOneClusterLeavesTheOthers(t *testing.T) {
 	h, broken := regions(t, nil, "once", "once")
-	noApprovals(t)
 	broken["stepa-east"] = denied
 	op := h.start(t, "first", "east", "west")
 	h.look(t, op, 5)
@@ -156,7 +155,6 @@ func TestFailFastRunsOneClusterAtATime(t *testing.T) {
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 	require.Equal(t, names, h.ordered(names...))
 
-	noApprovals(t)
 	h, broken = regions(t, failFast, "once", "once")
 	broken["stepb-west"] = denied
 	op = h.start(t, "first", "west", "east")
@@ -169,7 +167,10 @@ func TestFailFastRunsOneClusterAtATime(t *testing.T) {
 }
 
 func TestFailFastWaitsForApprovalOfTheClusterItIsAt(t *testing.T) {
-	h, _ := regions(t, failFast, "where", "once")
+	h, _ := regions(t, func(tmpl *v2alpha1.OperationTemplate) {
+		failFast(tmpl)
+		approvedBefore("stepb")(tmpl)
+	}, "where", "once")
 	op := h.start(t, "first", "west", "east")
 	h.look(t, op, 4)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, "nothing else can go on")
@@ -181,7 +182,7 @@ func TestFailFastWaitsForApprovalOfTheClusterItIsAt(t *testing.T) {
 }
 
 func TestOneApprovalIsForEveryCluster(t *testing.T) {
-	h, _ := regions(t, nil, "where", "once")
+	h, _ := regions(t, approvedBefore("stepb"), "where", "once")
 	op := h.start(t, "first", "east", "west")
 	h.look(t, op, 4)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
@@ -194,7 +195,7 @@ func TestOneApprovalIsForEveryCluster(t *testing.T) {
 }
 
 func TestATargetIsTakenInEveryClusterBeforeTheFirstStep(t *testing.T) {
-	h, _ := regions(t, nil, "where", "once")
+	h, _ := regions(t, approvedBefore("stepb"), "where", "once")
 	west := h.start(t, "west-only", "west")
 	h.look(t, west, 3)
 	both := h.start(t, "both", "west", "east")
@@ -242,7 +243,7 @@ func TestAClusterOutOfReachHoldsUpNoOther(t *testing.T) {
 }
 
 func TestAClusterTheTargetLeavesFailsAlone(t *testing.T) {
-	h, _ := regions(t, nil, "where", "once")
+	h, _ := regions(t, approvedBefore("stepb"), "where", "once")
 	op := h.start(t, "first", "east", "west")
 	h.look(t, op, 3)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
@@ -260,7 +261,6 @@ func TestAClusterTheTargetLeavesFailsAlone(t *testing.T) {
 
 func TestAStopInOneClusterIsInDoubtThereOnly(t *testing.T) {
 	h, _ := regions(t, nil, "once")
-	noApprovals(t)
 	op := h.start(t, "first", "east", "west")
 	h.stopOn(t, op, "stepa-west")
 	h.look(t, op, 2)
@@ -300,18 +300,19 @@ func TestARequestComesBeforeTheNextCluster(t *testing.T) {
 
 func TestARestartInOneClusterWaitsForThatOneOnly(t *testing.T) {
 	h, broken := regions(t, nil, "where", "once")
-	noApprovals(t)
 	broken["stepb-east"] = denied
 	op := h.start(t, "first", "east", "west")
 	h.look(t, op, 5)
 	require.Equal(t, "failed in east; succeeded in west", op.Status.Message)
 	delete(broken, "stepb-east")
 
-	approvals(t, 1)
+	tmpl := &v2alpha1.OperationTemplate{}
+	require.NoError(t, h.Client.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "run"}, tmpl))
+	approvedBefore("")(tmpl)
+	require.NoError(t, h.Client.Update(context.Background(), tmpl))
 	other := h.start(t, "other", "west")
 	h.look(t, other, 3)
 	require.Equal(t, map[string]string{"west": "other"}, h.leases(t))
-	approvals(t, 0)
 	now := metav1.Now().Rfc3339Copy()
 	op.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: "east", By: "ann", Time: &now, Force: true}
 	require.NoError(t, h.Client.Status().Update(context.Background(), op))

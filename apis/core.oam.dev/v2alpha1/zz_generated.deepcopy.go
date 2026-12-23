@@ -623,6 +623,10 @@ func (in *OperationStatus) DeepCopyInto(out *OperationStatus) {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.StartsAt != nil {
+		in, out := &in.StartsAt, &out.StartsAt
+		*out = (*in).DeepCopy()
+	}
 	if in.Starting != nil {
 		in, out := &in.Starting, &out.Starting
 		*out = make([]OperationStepRef, len(*in))
@@ -847,6 +851,11 @@ func (in *OperationTemplateSpec) DeepCopyInto(out *OperationTemplateSpec) {
 		in, out := &in.Approval, &out.Approval
 		*out = new(OperationApproval)
 		(*in).DeepCopyInto(*out)
+	}
+	if in.StartDelay != nil {
+		in, out := &in.StartDelay, &out.StartDelay
+		*out = new(metav1.Duration)
+		**out = **in
 	}
 	in.Workflow.DeepCopyInto(&out.Workflow)
 }

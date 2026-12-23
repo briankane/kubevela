@@ -130,18 +130,10 @@ var _ = Describe("Authentication needs the webhook that stamps identities", func
 		})
 	})
 
-	It("and approvals that count", func() {
-		DeferCleanup(func(account string, was int32) {
-			oamoperation.DefaultServiceAccount, oamoperation.Approvals = account, was
+	It("and a depth that counts", func() {
+		DeferCleanup(func(account string, was int) {
+			oamoperation.DefaultServiceAccount, oamoperation.MaxDepth = account, was
 		},
-			oamoperation.DefaultServiceAccount, oamoperation.Approvals)
-		oamoperation.DefaultServiceAccount, oamoperation.Approvals = "vela-operations", -1
-		Expect(checkOperations(true, false, &config.WebhookConfig{UseWebhook: true, FailurePolicy: "Fail"})).
-			To(MatchError(ContainSubstring("--operation-approvals must be >= 0")))
-	})
-
-	It("and a depth that does", func() {
-		DeferCleanup(func(account string, was int) { oamoperation.DefaultServiceAccount, oamoperation.MaxDepth = account, was },
 			oamoperation.DefaultServiceAccount, oamoperation.MaxDepth)
 		oamoperation.DefaultServiceAccount, oamoperation.MaxDepth = "vela-operations", -1
 		Expect(checkOperations(true, false, &config.WebhookConfig{UseWebhook: true, FailurePolicy: "Fail"})).

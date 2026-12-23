@@ -516,6 +516,10 @@ type OperationStatus struct {
 	// +listMapKey=cluster
 	Workflows []OperationWorkflowStatus `json:"workflows,omitempty"`
 
+	// StartsAt is when the run may take its first step, while it waits out its template's startDelay.
+	// +optional
+	StartsAt *metav1.Time `json:"startsAt,omitempty"`
+
 	// Starting are the steps being run that are not safe to repeat, written before they are and cleared with what came of
 	// them. One still here after KubeVela stopped may or may not have done its work, so the run is Suspended for a person
 	// to look.

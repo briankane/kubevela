@@ -187,7 +187,6 @@ func TestASensitiveFieldOfASourceIsKeptInASecretOfTheOperation(t *testing.T) {
 }
 
 func TestAWholeRestartReadsTheSourcesAnew(t *testing.T) {
-	noApprovals(t)
 	s := sourcingStore(t, dumping("copy", map[string]interface{}{"region": "$(source.dr.region)"}), suspending("wait"))
 	op := s.runOn(t, onStore, `{"to":"where"}`)
 	require.Equal(t, "eu-west", s.dumped(t, "copy")["region"])

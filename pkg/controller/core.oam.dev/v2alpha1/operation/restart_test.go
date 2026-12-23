@@ -31,18 +31,7 @@ import (
 	"github.com/kubevela/pkg/util/singleton"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
-	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
-
-// noApprovals has steps no definition says are safe to repeat run without anybody's approval.
-func noApprovals(t *testing.T) { approvals(t, 0) }
-
-// approvals has a step nobody vouches for wait for n people.
-func approvals(t *testing.T, n int32) {
-	was := opoperation.Approvals
-	opoperation.Approvals = n
-	t.Cleanup(func() { opoperation.Approvals = was })
-}
 
 // stopDuring reconciles op with KubeVela stopping as step writes: before the write, or after it, and before anything is
 // recorded.
@@ -84,7 +73,6 @@ func (h *hub) stopWriting(t *testing.T, op *v2alpha1.Operation, name string, aft
 }
 
 func TestAnUnsafeStepIsNotRunAgainAfterAStop(t *testing.T) {
-	noApprovals(t)
 	for _, after := range []bool{false, true} {
 		t.Run(fmt.Sprintf("written=%v", after), func(t *testing.T) {
 			h := shopHub(t, nil, "note", "risky", "note")
@@ -120,7 +108,6 @@ func TestASafeStepIsRunAgainAfterAStop(t *testing.T) {
 }
 
 func TestARunCutShortCanBeEnded(t *testing.T) {
-	noApprovals(t)
 	h := shopHub(t, nil, "risky")
 	op := h.start(t, "first")
 	h.stopDuring(t, op, "stepa", true)
@@ -139,7 +126,6 @@ func TestARunCutShortCanBeEnded(t *testing.T) {
 }
 
 func TestAnUnsafeStepDoesNotRunUnrecorded(t *testing.T) {
-	noApprovals(t)
 	h := shopHub(t, nil, "risky")
 	op := h.start(t, "first")
 	deaf, inner := true, h.Client.(client.WithWatch)
@@ -160,7 +146,6 @@ func TestAnUnsafeStepDoesNotRunUnrecorded(t *testing.T) {
 
 // The engine tries a failed step again by itself. Where the step may have done its work, that is for a person to say.
 func TestAnUnsafeStepIsNotTriedAgainWhenItFails(t *testing.T) {
-	noApprovals(t)
 	for name, c := range map[string]struct {
 		steps []wfv1alpha1.WorkflowStep
 		want  v2alpha1.OperationPhase
@@ -210,7 +195,6 @@ func groupOf(name string, subs ...wfv1alpha1.WorkflowStepBase) wfv1alpha1.Workfl
 }
 
 func TestWhatStepsDidIsRecordedThroughABadSpell(t *testing.T) {
-	noApprovals(t)
 	h := shopHub(t, nil, "risky")
 	op := h.start(t, "first")
 	left, inner := 2, h.Client.(client.WithWatch)

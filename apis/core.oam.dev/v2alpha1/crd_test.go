@@ -75,6 +75,11 @@ func TestOperationCRDs(t *testing.T) {
 		"application migration":           {"OperationTemplate", "attach: {scope: Application, migration: {from: a, to: b, leftovers: Keep}}" + steps, "migration applies to scope Component only"},
 		"migration in some clusters":      {"OperationTemplate", "attach: {clusterSelector: {}, migration: {from: a, to: b, leftovers: Keep}}" + steps, "not with allowedComponentTypes or clusterSelector"},
 		"openapi parameters":              {"OperationTemplate", "attach: {scope: None}\nparameters: {openAPIV3: {type: object}}" + steps, "parameters.cue"},
+		"approval":                        {"OperationTemplate", "attach: {scope: None}\napproval: {before: a, rules: [{when: x}]}" + steps, ""},
+		"approval by nobody":              {"OperationTemplate", "attach: {scope: None}\napproval: {count: 0}" + steps, "greater than or equal to 1"},
+		"start delay":                     {"OperationTemplate", "attach: {scope: None}\nstartSuspended: false\nstartDelay: 30s" + steps, ""},
+		"start delay of nothing":          {"OperationTemplate", "attach: {scope: None}\nstartDelay: 0s" + steps, "must be longer than 0s"},
+		"start delay when suspended":      {"OperationTemplate", "attach: {scope: None}\nstartSuspended: true\nstartDelay: 30s" + steps, "startDelay does not go with it"},
 		"unknown impact":                  {"OperationTemplate", "attach: {scope: None}\nworkflow: {steps: [{name: a, type: suspend, meta: {impact: High}}]}", "Unsupported value"},
 	} {
 		t.Run(name, func(t *testing.T) {

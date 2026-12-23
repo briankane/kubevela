@@ -53,9 +53,6 @@ type Args struct {
 	// (--default-operation-service-account).
 	DefaultOperationServiceAccount string
 
-	// OperationApprovals is how many people must approve an Operation before a risky step (--operation-approvals).
-	OperationApprovals int32
-
 	// OperationMaxDepth is how many Operations may be above another (--operation-max-depth).
 	OperationMaxDepth int
 

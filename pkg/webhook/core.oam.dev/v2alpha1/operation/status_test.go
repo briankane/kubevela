@@ -163,23 +163,20 @@ func TestWhoeverStartsAnOperationIsToldItWillWait(t *testing.T) {
 	account := oamoperation.DefaultServiceAccount
 	t.Cleanup(func() { oamoperation.DefaultServiceAccount = account })
 	oamoperation.DefaultServiceAccount = "vela-operations"
-	rules := []v2alpha1.OperationApprovalRule{{When: "$(context.cluster == 'west')", Count: ptr.To(int32(2)), Required: true}}
+	rules := []v2alpha1.OperationApprovalRule{{When: "$(context.cluster == 'west')", Count: ptr.To(int32(2))}}
 	for _, tc := range []struct {
-		impact oamv1alpha1.StepImpact
-		rules  []v2alpha1.OperationApprovalRule
-		warned []string
+		approval *v2alpha1.OperationApproval
+		warned   []string
 	}{
-		{impact: oamv1alpha1.StepImpactSafe},
-		{impact: oamv1alpha1.StepImpactIrreversible, warned: []string{"this Operation will wait before drop until approved by 1 other than alice"}},
-		{impact: oamv1alpha1.StepImpactSafe, rules: rules, warned: []string{"this Operation may wait before drop until approved by up to 2 other than alice"}},
+		{},
+		{approval: &v2alpha1.OperationApproval{Before: "drop"}, warned: []string{"this Operation will wait before drop until approved by 1 other than alice"}},
+		{approval: &v2alpha1.OperationApproval{Rules: rules}, warned: []string{"this Operation may wait before drop until approved by up to 2 other than alice"}},
 	} {
 		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "wipe"}}
 		tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeNone
 		tmpl.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "drop", Type: "suspend",
-			Meta: &oamv1alpha1.WorkflowStepMeta{Impact: tc.impact}}}}
-		if tc.rules != nil {
-			tmpl.Spec.Approval = &v2alpha1.OperationApproval{Rules: tc.rules}
-		}
+			Meta: &oamv1alpha1.WorkflowStepMeta{Impact: oamv1alpha1.StepImpactIrreversible}}}}
+		tmpl.Spec.Approval = tc.approval
 		c := fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl).Build()
 		resp := (&Validator{Client: c, Decider: everything{}}).Handle(context.Background(), request(map[string]interface{}{"template": "wipe"}))
 		require.True(t, resp.Allowed, resp.Result)

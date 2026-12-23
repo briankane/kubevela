@@ -192,6 +192,17 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 		return r.failOrRetry(logCtx, read, op, err)
 	}
 
+	if left := untilStart(op, gate); left > 0 {
+		op.Status.Phase = v2alpha1.OperationPhaseSuspended
+		op.Status.Message = fmt.Sprintf("starts at %s: terminate it to cancel, or resume it to start now", op.Status.StartsAt.UTC().Format(time.RFC3339))
+		if !equality.Semantic.DeepEqual(read.Status, op.Status) {
+			if err := r.record(logCtx, read, op); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+		return ctrl.Result{RequeueAfter: min(left, suspendedRequeueInterval)}, nil
+	}
+
 	failFast := op.Status.Template.Spec.OnClusterFailure == v2alpha1.OperationClusterFailureFailFast
 	for i := range op.Status.Workflows {
 		if opoperation.WorkflowOver(&op.Status.Workflows[i]) {
@@ -424,17 +435,52 @@ func begin(op *v2alpha1.Operation, target *resolvedTarget) (bool, error) {
 			}
 			op.Status.Workflows = append(op.Status.Workflows, ws)
 		}
+		if !opoperation.IsChild(op) {
+			holdStart(op)
+		}
 	}
 	if opoperation.Exclusive(op, &op.Status.Template.Spec) {
 		setCondition(op, v2alpha1.OperationConditionLeaseHeld, true, "Acquired", "")
 	}
 	if op.Status.Phase == "" || op.Status.Phase == v2alpha1.OperationPhasePending {
 		op.Status.Phase, op.Status.Message = v2alpha1.OperationPhaseRunning, ""
+		if len(was.Status.Workflows) == 0 && slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool { return ws.Suspend }) {
+			op.Status.Message = "waiting to be resumed before its first step"
+		}
 	}
 	if op.Status.StartTime.IsZero() {
 		op.Status.StartTime = metav1.Now()
 	}
 	return !equality.Semantic.DeepEqual(was, op), nil
+}
+
+// holdStart has op, which is about to start for the first time, wait before its first step as its template asks.
+func holdStart(op *v2alpha1.Operation) {
+	spec := &op.Status.Template.Spec
+	for i := range op.Status.Workflows {
+		op.Status.Workflows[i].Suspend = spec.StartSuspended
+	}
+	if spec.StartDelay != nil {
+		// The API server keeps whole seconds, so the next one.
+		op.Status.StartsAt = &metav1.Time{Time: time.Now().Add(spec.StartDelay.Duration).Truncate(time.Second).Add(time.Second)}
+	}
+}
+
+// untilStart is how long op still waits before its first step. A run whose every step waits for approval at gate asks for
+// it while the delay runs out.
+func untilStart(op *v2alpha1.Operation, gate *approvalGate) time.Duration {
+	if op.Status.StartsAt == nil {
+		return 0
+	}
+	left := time.Until(op.Status.StartsAt.Time)
+	if left <= 0 {
+		op.Status.StartsAt, op.Status.Phase, op.Status.Message = nil, v2alpha1.OperationPhaseRunning, ""
+		return 0
+	}
+	if len(gate.shut) == len(op.Status.Template.Spec.Workflow.Steps) {
+		return 0
+	}
+	return left
 }
 
 // tearDown ends the run of op, which is being deleted, and its children, and releases its target before op goes.
@@ -470,6 +516,7 @@ const suspendedRequeueInterval = 30 * time.Second
 // sweepTTL's, so op is looked at again when its TTL is up.
 func (r *Reconciler) finish(ctx context.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
 	endAttempts(op)
+	op.Status.StartsAt = nil
 	busy, childErr := r.endChildren(ctx, op)
 	if !equality.Semantic.DeepEqual(read.Status, op.Status) {
 		if err := r.record(ctx, read, op); err != nil {

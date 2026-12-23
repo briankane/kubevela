@@ -99,6 +99,29 @@ parameter: {bucket: string, days?: int, args?: [...string], any?: {...}}`}}
 	}
 }
 
+func TestTheStepAnApprovalIsBeforeIsThere(t *testing.T) {
+	for before, refused := range map[string]string{
+		"": "", "both": "",
+		"inner": "spec.approval.before: Invalid value: \"inner\": it is inside step both, which waits as a whole: name that",
+		"none":  "spec.approval.before: Not found: \"none\"",
+	} {
+		t.Run(before, func(t *testing.T) {
+			group := step("both", "step-group")
+			group.SubSteps = []oamv1alpha1.WorkflowStepBase{{Name: "inner", Type: "copy"}}
+			tmpl := newTemplate("team", group)
+			tmpl.Spec.Approval = &v2alpha1.OperationApproval{Before: before}
+			v := &TemplateValidator{Client: authorClient(t, map[string]bool{"get workflowstepdefinitions/copy in vela-system": true}, stepDefinition("vela-system", "copy", nil))}
+			resp := v.Handle(context.Background(), templateRequest(t, tmpl, nil))
+			if refused == "" {
+				require.True(t, resp.Allowed, "%v", resp.Result)
+				return
+			}
+			require.False(t, resp.Allowed)
+			require.Contains(t, resp.Result.Message, refused)
+		})
+	}
+}
+
 func TestApprovalRulesAreCheckedWhenTheTemplateIsApplied(t *testing.T) {
 	for name, c := range map[string]struct{ when, refused string }{
 		"a parameter":                {`$(context.operationParams.to == 'eu')`, ""},
@@ -117,7 +140,7 @@ func TestApprovalRulesAreCheckedWhenTheTemplateIsApplied(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tmpl := newTemplate("team", step("copy", "copy"))
 			tmpl.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: "parameter: {to: string}"}
-			tmpl.Spec.Approval = &v2alpha1.OperationApproval{Rules: []v2alpha1.OperationApprovalRule{{When: c.when, Required: true}}}
+			tmpl.Spec.Approval = &v2alpha1.OperationApproval{Rules: []v2alpha1.OperationApprovalRule{{When: c.when}}}
 			v := &TemplateValidator{Client: authorClient(t, map[string]bool{"get workflowstepdefinitions/copy in vela-system": true}, stepDefinition("vela-system", "copy", nil))}
 			resp := v.Handle(context.Background(), templateRequest(t, tmpl, nil))
 			if c.refused == "" {
