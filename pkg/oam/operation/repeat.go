@@ -171,6 +171,29 @@ func PinStepDefinitions(ctx context.Context, cli client.Client, tmpl *v2alpha1.O
 	return pins, nil
 }
 
+// PinSourceDefinitions finds the revision each source type of tmpl stands for, looked up as PinStepDefinitions does.
+func PinSourceDefinitions(ctx context.Context, cli client.Client, tmpl *v2alpha1.OperationTemplate) ([]v2alpha1.OperationStepDefinition, error) {
+	ctx = oamutil.SetNamespaceInCtx(ctx, tmpl.Namespace)
+	var pins []v2alpha1.OperationStepDefinition
+	seen := map[string]bool{}
+	for _, s := range tmpl.Spec.Sources {
+		if seen[s.Type] {
+			continue
+		}
+		seen[s.Type] = true
+		resolved, err := appfile.ResolveType(ctx, cli, s.Type, types.TypeSource)
+		if err != nil {
+			return nil, errors.Wrapf(err, "source type %s", s.Type)
+		}
+		rev, err := oamutil.ResolveSourceRevision(ctx, cli, resolved.Name, tmpl.Annotations)
+		if err != nil {
+			return nil, errors.Wrapf(err, "source type %s", s.Type)
+		}
+		pins = append(pins, v2alpha1.OperationStepDefinition{Type: s.Type, Namespace: rev.Namespace, Revision: rev.Name})
+	}
+	return pins, nil
+}
+
 // stepTypes are the distinct types steps and their sub-steps have, but for the built-in ones, which no definition backs.
 func stepTypes(steps []oamv1alpha1.WorkflowStep) []string {
 	var out []string

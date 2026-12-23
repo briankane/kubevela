@@ -44,7 +44,7 @@ func TestSensitivePinsAreKeptInASecretTheApplicationOwns(t *testing.T) {
 	require.NoError(t, corev1.AddToScheme(scheme))
 	cli := fake.NewClientBuilder().WithScheme(scheme).Build()
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "checkout", Namespace: "team-a", UID: "app-uid"}}
-	vault := secretPins{client: cli, app: app}
+	vault := applicationPins(cli, nil, app)
 	ctx := context.Background()
 
 	require.Equal(t, "secret:workflow-checkout-sources/pins#db.password", vault.Ref("db.password"))
@@ -85,7 +85,7 @@ func TestPinsKeepToASecretTheApplicationControls(t *testing.T) {
 		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(earlier, v1beta1.SchemeGroupVersion.WithKind(v1beta1.ApplicationKind))},
 	}, Data: map[string][]byte{sensitivePinsKey: []byte(`{"run":"run-1","fields":{"db.password":"planted"}}`)}}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(foreign).Build()
-	vault := secretPins{client: cli, app: app}
+	vault := applicationPins(cli, nil, app)
 
 	got, err := vault.Load(context.Background(), "run-1")
 	require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestPinsReadPastACacheThatIsBehind(t *testing.T) {
 	require.NoError(t, corev1.AddToScheme(scheme))
 	live := fake.NewClientBuilder().WithScheme(scheme).Build()
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "checkout", Namespace: "team-a", UID: "app-uid"}}
-	vault := secretPins{client: staleGets{live}, reader: live, app: app}
+	vault := applicationPins(staleGets{live}, live, app)
 	ctx := context.Background()
 
 	require.NoError(t, vault.Save(ctx, "run-1", map[string]interface{}{"db.password": "s3cret"}))
@@ -147,10 +147,10 @@ func TestPinsReadPastACacheThatIsBehind(t *testing.T) {
 // A long Application name still gives a valid Secret name, the same one every time.
 func TestPinsSecretNameFitsForALongApplicationName(t *testing.T) {
 	long := strings.Repeat("a", 230) + "." + strings.Repeat("b", 22)
-	vault := secretPins{app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: long, Namespace: "team-a"}}}
+	vault := applicationPins(nil, nil, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: long, Namespace: "team-a"}})
 	name := vault.key().Name
 	require.LessOrEqual(t, len(name), 253)
 	require.Empty(t, validation.IsDNS1123Subdomain(name))
 	require.Equal(t, name, vault.key().Name)
-	require.Equal(t, "workflow-short-sources", secretPins{app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "short"}}}.key().Name)
+	require.Equal(t, "workflow-short-sources", applicationPins(nil, nil, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "short"}}).key().Name)
 }
