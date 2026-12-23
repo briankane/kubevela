@@ -51,9 +51,10 @@ const (
 	FlagStep = "step"
 	// FlagFailedOnly command flag to restart only the Operations an Operation started that did not succeed.
 	FlagFailedOnly = "failed-only"
-	// FlagOnly command flag to restart only the named step, without
-	// cascading the reset to steps positioned after it.
+	// FlagOnly command flag to restart only the named step.
 	FlagOnly = "only"
+	// FlagRefreshInputs command flag to read the sources anew on a restart.
+	FlagRefreshInputs = "refresh-inputs"
 	// FlagCluster command flag to pick one of the clusters an Operation runs in.
 	FlagCluster = "cluster"
 	// FlagClusters command flag for the clusters an Operation is to run in.
@@ -113,23 +114,6 @@ func getOperationByName(ctx context.Context, k8sClient client.Client, ns, name s
 		return nil, errors.Wrap(err, "get operation")
 	}
 	return op, nil
-}
-
-// validateOperationRestartOnlyFlag rejects flag combinations `restart`
-// doesn't support: --only without --step, and --only itself, since
-// restartFromStep (pkg/workflow/operation) always cascades to every step
-// positioned after the target -- there is no "reset just this one step,
-// leave downstream steps alone" mode implemented yet. Failing loudly here
-// beats silently performing that same cascading restart while --only
-// claims to have prevented it.
-func validateOperationRestartOnlyFlag(step string, only bool) error {
-	if !only {
-		return nil
-	}
-	if step == "" {
-		return fmt.Errorf("--only requires --step")
-	}
-	return fmt.Errorf("--only is not implemented yet: restarting %q would still cascade to every step after it, the same as without --only", step)
 }
 
 // pollOperationUntilSuspended polls op's status.phase until it reaches
@@ -268,8 +252,9 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 		Long: "Restart an Operation's workflow, either from the beginning or from a specific step " +
 			"with --step. Running again what has Succeeded, or a step whose definition does not say it is idempotent, " +
 			"needs --force. Once the run is over, --cluster restarts it in one cluster and leaves the others as they are. " +
-			"--failed-only leaves alone those of the Operations it started that Succeeded.",
-		Example: "vela operation restart restart-abc123\nvela operation restart restart-abc123 --step backup\nvela operation restart restart-abc123 --cluster eu-central-1\nvela operation restart nightly-abc123 --failed-only",
+			"--failed-only leaves alone those of the Operations it started that Succeeded. --step with --only runs that step and leaves the ones after it as they are. " +
+			"The parameters stay as they were; what a source was read as stays too when restarting from a step, unless --refresh-inputs.",
+		Example: "vela operation restart restart-abc123\nvela operation restart restart-abc123 --step backup\nvela operation restart restart-abc123 --cluster eu-central-1\nvela operation restart nightly-abc123 --failed-only\nvela operation restart restart-abc123 --step backup --only --refresh-inputs",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := context.Background()
@@ -285,6 +270,13 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err != nil {
 				return err
 			}
+			if only && step == "" {
+				return fmt.Errorf("--only needs --step, the one step to run again")
+			}
+			refresh, err := cmd.Flags().GetBool(FlagRefreshInputs)
+			if err != nil {
+				return err
+			}
 			force, err := cmd.Flags().GetBool("force")
 			if err != nil {
 				return err
@@ -297,9 +289,6 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err != nil {
 				return err
 			}
-			if err := validateOperationRestartOnlyFlag(step, only); err != nil {
-				return err
-			}
 			k8sClient, err := c.GetClient()
 			if err != nil {
 				return errors.Wrap(err, "failed to get k8s client")
@@ -308,7 +297,8 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err != nil {
 				return err
 			}
-			restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: cluster, Step: step, Force: force, FailedOnly: failedOnly}
+			restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: cluster, Step: step, Force: force,
+				FailedOnly: failedOnly, Only: only, RefreshInputs: refresh}
 			if force {
 				if sure, err := confirmForcedRestart(ctx, k8sClient, op, restart, NewUserInput(), assumeYes); err != nil {
 					return errors.Wrap(err, "restart operation")
@@ -325,7 +315,8 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 	cmd.Flags().StringP(FlagStep, "s", "", "restart from this step onward, instead of the whole workflow")
 	cmd.Flags().Bool("force", false, "restart even though the Operation Succeeded or a step is not safe to run again; asks first unless --yes")
 	cmd.Flags().Bool(FlagFailedOnly, false, "restart from the first step that started Operations of which some did not succeed, or from --step, and of those only the ones that did not")
-	cmd.Flags().Bool(FlagOnly, false, "restart only the named step (requires --step), without cascading to downstream steps")
+	cmd.Flags().Bool(FlagOnly, false, "run the step --step names again and no other; every other step must be over, and what follows it must not have failed with it")
+	cmd.Flags().Bool(FlagRefreshInputs, false, "read the template's sources anew, instead of keeping what the run or KubeVela's cache holds of them")
 	cmd.Flags().String(FlagCluster, "", "restart in this cluster only, instead of every cluster the Operation runs in")
 	addNamespaceAndEnvArg(cmd)
 	return cmd

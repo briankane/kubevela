@@ -40,7 +40,7 @@ func TestOperationTemplatesAreThoseThePersonMayInvoke(t *testing.T) {
 			Description: name + " here", Attach: v2alpha1.OperationAttach{AllowedComponentTypes: []string{"webservice"}},
 			Parameters: &v2alpha1.OperationTemplateParameters{CUE: "parameter: {days: *30 | int, bucket: string}"}}}
 	}
-	for _, o := range []*v2alpha1.OperationTemplate{tmpl("vela-system", "backup"), tmpl("vela-system", "failover"), tmpl("payments-api", "restart")} {
+	for _, o := range []*v2alpha1.OperationTemplate{tmpl("vela-system", "backup"), tmpl("vela-system", "failover"), tmpl("payments-api", "restart"), tmpl("vela-system", "report")} {
 		require.NoError(t, c.Create(ctx, o))
 	}
 	grant := func(ns, name string, to rbacv1.Subject, templates ...string) {
@@ -54,6 +54,8 @@ func TestOperationTemplatesAreThoseThePersonMayInvoke(t *testing.T) {
 	grant("payments-api", "project", rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "payments-api", Name: access.ProjectServiceAccount}, "vela-system.failover")
 	grant("plain", "elsewhere", rbacv1.Subject{Kind: rbacv1.UserKind, Name: "niamh"}, "vela-system.failover")
 
+	grant("plain", "everyone", rbacv1.Subject{Kind: rbacv1.GroupKind, Name: access.DefaultGroup}, "vela-system.report")
+
 	v := &views.Views{Client: c, Decider: access.Local{Reader: c}, Packages: pkgs}
 	as := func(name string, groups ...string) context.Context {
 		return genericrequest.WithUser(ctx, &user.DefaultInfo{Name: name, Groups: groups})
@@ -66,9 +68,10 @@ func TestOperationTemplatesAreThoseThePersonMayInvoke(t *testing.T) {
 	}{
 		"what they were granted, and not what their project was": {who: as("niamh"), ns: "payments-api", mode: access.ModeEnforce, want: []string{"vela-system.backup", "payments-api.restart"}},
 		"through a group too":          {who: as("niamh", "oncall"), ns: "payments-api", mode: access.ModeEnforce, want: []string{"vela-system.backup", "vela-system.failover", "payments-api.restart"}},
-		"in that namespace only":       {who: as("niamh"), ns: "plain", mode: access.ModeEnforce, want: []string{"vela-system.failover"}},
+		"in that namespace only":       {who: as("niamh"), ns: "plain", mode: access.ModeEnforce, want: []string{"vela-system.failover", "vela-system.report"}},
 		"off asks all the same":        {who: as("niamh"), ns: "payments-api", mode: access.ModeOff, want: []string{"vela-system.backup", "payments-api.restart"}},
 		"nobody else sees any":         {who: as("declan"), ns: "payments-api", mode: access.ModeEnforce, want: []string{}},
+		"what the hub grants everyone": {who: as("declan"), ns: "plain", mode: access.ModeEnforce, want: []string{"vela-system.report"}},
 		"a retired namespace has none": {who: as("niamh"), ns: "payments-old", mode: access.ModeEnforce, want: []string{}},
 	} {
 		t.Run(name, func(t *testing.T) {

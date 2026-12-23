@@ -339,6 +339,11 @@ type OperationWorkflowStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	Sources []OperationSourceStatus `json:"sources,omitempty"`
+
+	// SourcesRefreshedAt is when a restart asked for the sources to be read anew. The shared cache is not believed about
+	// anything it read earlier.
+	// +optional
+	SourcesRefreshedAt *metav1.Time `json:"sourcesRefreshedAt,omitempty"`
 }
 
 // OperationSourceStatus is what came of reading a source. It never holds the values.
@@ -592,6 +597,15 @@ type OperationRequest struct {
 	// +optional
 	FailedOnly bool `json:"failedOnly,omitempty"`
 
+	// Only restarts Step and leaves the steps after it as they are. All of them must be over already.
+	// +optional
+	Only bool `json:"only,omitempty"`
+
+	// RefreshInputs has the steps a restart runs read the template's sources anew, past what the run or the shared cache
+	// holds of them.
+	// +optional
+	RefreshInputs bool `json:"refreshInputs,omitempty"`
+
 	// StepSession is the run of the parent's step that restarts its child. Only KubeVela writes it.
 	// +optional
 	StepSession string `json:"stepSession,omitempty"`
@@ -657,6 +671,14 @@ type OperationAttempt struct {
 	// FailedOnly is whether only children that did not succeed were to be restarted.
 	// +optional
 	FailedOnly bool `json:"failedOnly,omitempty"`
+
+	// Only is whether no other step was to be restarted.
+	// +optional
+	Only bool `json:"only,omitempty"`
+
+	// RefreshInputs is whether the sources were to be read anew.
+	// +optional
+	RefreshInputs bool `json:"refreshInputs,omitempty"`
 
 	// StepSession is the run of the parent's step that asked, where the parent did.
 	// +optional
