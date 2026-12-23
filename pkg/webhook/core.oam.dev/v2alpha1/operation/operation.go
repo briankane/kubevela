@@ -55,11 +55,11 @@ import (
 const Path = "/validating-core-oam-dev-v2alpha1-operations"
 
 // RegisterValidatingHandler serves Path and TemplatePath, deciding by SubjectAccessReview so every authorizer the
-// hub runs answers.
-func RegisterValidatingHandler(mgr manager.Manager) {
+// hub runs answers. noRevisions is whether the hub keeps no ApplicationRevisions.
+func RegisterValidatingHandler(mgr manager.Manager, noRevisions bool) {
 	mgr.GetWebhookServer().Register(Path, &webhook.Admission{Handler: &Validator{
 		Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Self: &Self{Client: mgr.GetClient()}, Decider: access.Logged(access.Review{Client: mgr.GetClient()})}})
-	mgr.GetWebhookServer().Register(TemplatePath, &webhook.Admission{Handler: &TemplateValidator{
+	mgr.GetWebhookServer().Register(TemplatePath, &webhook.Admission{Handler: &TemplateValidator{NoRevisions: noRevisions,
 		Client: mgr.GetClient(), Decider: access.Logged(access.Review{Client: mgr.GetClient()})}})
 }
 
@@ -69,7 +69,8 @@ func RegisterValidatingHandler(mgr manager.Manager) {
 // clusters and parameters fit the template. The invoker is checked whether
 // or not the hub has Tenants, and under --access-mode=off too: only audit turns those refusals into warnings.
 //
-// One that another Operation dispatches is checked against that one instead (child).
+// One that another Operation dispatches is checked against that one instead (child), and one that migrates a Component
+// against its Application (migration).
 type Validator struct {
 	Client client.Client
 	// Live reads past the cache: a child is created right after its parent records what it may dispatch.
@@ -100,6 +101,9 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	op := &v2alpha1.Operation{}
 	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
+	}
+	if op.Spec.Migration != nil {
+		return v.migration(ctx, req, op)
 	}
 	if oamoperation.IsChild(op) {
 		return v.child(ctx, req, op)

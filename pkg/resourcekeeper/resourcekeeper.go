@@ -36,7 +36,8 @@ type ResourceKeeper interface {
 	Dispatch(context.Context, []*unstructured.Unstructured, []apply.ApplyOption, ...DispatchOption) error
 	Delete(context.Context, []*unstructured.Unstructured, ...DeleteOption) error
 	GarbageCollect(context.Context, ...GCOption) (bool, []v1beta1.ManagedResource, error)
-	StateKeep(context.Context) error
+	// StateKeep puts back what drifted, leaving alone the resources that any of except picks.
+	StateKeep(ctx context.Context, except ...func(v1beta1.ManagedResource) bool) error
 	ContainsResources([]*unstructured.Unstructured) bool
 	ManifestMetadataChanged([]*unstructured.Unstructured) bool
 	RefreshRecordedMetadata(ctx context.Context, labels, annotations map[string]string, removed MetadataRemoval) (bool, error)

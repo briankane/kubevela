@@ -27,10 +27,14 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -166,10 +170,15 @@ func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 // FindMigration is the template that takes a component from type from to type to, or nil. One that writes from out goes
 // before one with a pattern.
 func FindMigration(ctx context.Context, cli client.Reader, from, to string) (*v2alpha1.OperationTemplate, error) {
-	all, err := migrations(ctx, cli)
+	all, err := Migrations(ctx, cli)
 	if err != nil {
 		return nil, err
 	}
+	return PickMigration(all, from, to)
+}
+
+// PickMigration is FindMigration among all, which are migrations.
+func PickMigration(all []*v2alpha1.OperationTemplate, from, to string) (*v2alpha1.OperationTemplate, error) {
 	var exact, matching []*v2alpha1.OperationTemplate
 	for _, t := range all {
 		m := t.Spec.Attach.Migration
@@ -207,7 +216,7 @@ func MigratesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.Operati
 	if m == nil {
 		return "", nil
 	}
-	all, err := migrations(ctx, cli)
+	all, err := Migrations(ctx, cli)
 	if err != nil {
 		return "", err
 	}
@@ -236,8 +245,8 @@ func overlap(a, b string) bool {
 	return slices.ContainsFunc(linesOf(x[1]), func(line string) bool { return slices.Contains(theirs, line) })
 }
 
-// migrations are the templates in vela-system that migrate a component.
-func migrations(ctx context.Context, cli client.Reader) ([]*v2alpha1.OperationTemplate, error) {
+// Migrations are the templates in vela-system that migrate a component.
+func Migrations(ctx context.Context, cli client.Reader) ([]*v2alpha1.OperationTemplate, error) {
 	list := &v2alpha1.OperationTemplateList{}
 	if err := cli.List(ctx, list, client.InNamespace(oam.SystemDefinitionNamespace)); err != nil {
 		return nil, fmt.Errorf("list OperationTemplates in %s: %w", oam.SystemDefinitionNamespace, err)
@@ -249,4 +258,46 @@ func migrations(ctx context.Context, cli client.Reader) ([]*v2alpha1.OperationTe
 		}
 	}
 	return out, nil
+}
+
+// Migrates reports whether tmpl is for move.
+func Migrates(tmpl *v2alpha1.OperationTemplate, move *v2alpha1.OperationMove) bool {
+	m := tmpl.Spec.Attach.Migration
+	if m == nil || !SameType(m.To, move.To) {
+		return false
+	}
+	ok, _ := comesFrom(m.From, move.From)
+	return ok
+}
+
+// MigrationName is the name of the Operation that migrates app's component through move in cluster. Another rollout of
+// the same revision, which finished at another time, gives another name.
+func MigrationName(app *v1beta1.Application, component, cluster string, move *v2alpha1.OperationMove, finished metav1.Time) string {
+	at := ""
+	if !finished.IsZero() {
+		at = finished.UTC().Format(time.RFC3339)
+	}
+	return shorten(notInAName.ReplaceAllString(strings.ToLower(app.Name+"-"+component), "-"),
+		strings.Join([]string{string(app.UID), component, cluster, move.Revision, at, move.To}, "/"))
+}
+
+// NewMigration is the Operation, called name, that migrates app's component in cluster through move with tmpl.
+func NewMigration(app *v1beta1.Application, name, component, cluster string, move v2alpha1.OperationMove, tmpl *v2alpha1.OperationTemplate) *v2alpha1.Operation {
+	return &v2alpha1.Operation{
+		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: name,
+			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(app, v1beta1.ApplicationKindVersionKind)}},
+		Spec: v2alpha1.OperationSpec{
+			Template:  tmpl.Name,
+			Target:    &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: app.Name, Name: component},
+			Clusters:  []string{cluster},
+			Migration: &move,
+			// It is on record for as long as the Application is: that it Succeeded is why it does not run again.
+			Retention: &v2alpha1.OperationRetention{TTLSecondsAfterFinished: ptr.To[int32](0)},
+		},
+	}
+}
+
+// MigrationOf reports whether op is a migration that app's rollout started.
+func MigrationOf(op *v2alpha1.Operation, app *v1beta1.Application) bool {
+	return op.Spec.Migration != nil && op.Spec.Target != nil && op.Spec.Target.ApplicationName() == app.Name && metav1.IsControlledBy(op, app)
 }

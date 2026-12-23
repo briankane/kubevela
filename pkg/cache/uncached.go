@@ -65,3 +65,23 @@ func (c withoutIndexes) List(ctx context.Context, list client.ObjectList, opts .
 	asked.LabelSelector, asked.FieldSelector = asked.LabelSelector.Add(wanted...), nil
 	return c.Client.List(ctx, list, &asked)
 }
+
+// PastCache is cli reading from live, which has no cache, what cli would read from its own.
+func PastCache(cli client.Client, live client.Reader) client.Client {
+	return WithoutIndexes(pastCache{Client: cli, live: live})
+}
+
+type pastCache struct {
+	client.Client
+	live client.Reader
+}
+
+// Get implements client.Reader.
+func (c pastCache) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	return c.live.Get(ctx, key, obj, opts...)
+}
+
+// List implements client.Reader.
+func (c pastCache) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	return c.live.List(ctx, list, opts...)
+}

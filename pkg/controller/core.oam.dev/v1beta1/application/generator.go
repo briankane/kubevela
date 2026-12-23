@@ -347,6 +347,9 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
 		ctx = contextWithReplicaKey(ctx, comp.ReplicaKey)
 
+		if why := h.migrations.hold(comp, clusterName); why != "" {
+			return false, &common.ApplicationComponentStatus{Name: comp.Name, Healthy: false, Message: why}, nil, nil, nil
+		}
 		wl, manifest, err := h.prepareWorkloadAndManifests(ctx, appParser, comp, patcher, af)
 		if sources.IsComponentReadNotReady(err) {
 			return false, &common.ApplicationComponentStatus{Name: comp.Name, Healthy: false, Message: err.Error()}, nil, nil, nil
@@ -415,6 +418,10 @@ func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.A
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
 		ctx = contextWithReplicaKey(ctx, comp.ReplicaKey)
 
+		if why := h.migrations.run(comp, clusterName); why != "" {
+			h.recordWaiting(comp, clusterName, overrideNamespace, errors.New(why))
+			return nil, nil, false, why, nil
+		}
 		wl, manifest, err := h.prepareWorkloadAndManifests(ctx, appParser, comp, patcher, af)
 		if sources.IsComponentReadNotReady(err) {
 			// Not applied until what it reads is there.

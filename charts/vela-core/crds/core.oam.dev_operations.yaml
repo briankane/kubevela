@@ -92,6 +92,29 @@ spec:
                 required:
                 - user
                 type: object
+              migration:
+                description: |-
+                  Migration is the change of type the Operation migrates its target Component through. Only KubeVela writes it, and
+                  the template is then one of vela-system.
+                properties:
+                  from:
+                    description: From is the type the Component had.
+                    minLength: 1
+                    type: string
+                  revision:
+                    description: Revision is the ApplicationRevision that had it as
+                      From.
+                    minLength: 1
+                    type: string
+                  to:
+                    description: To is the type it changes to.
+                    minLength: 1
+                    type: string
+                required:
+                - from
+                - revision
+                - to
+                type: object
               parameters:
                 description: Parameters are the values for the template's parameter
                   schema.

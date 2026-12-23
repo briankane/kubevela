@@ -92,6 +92,8 @@ type AppHandler struct {
 	destinationRefusals destinationRefusals
 	// blueprintGates are the placements waiting for what the Platform sets up there first (blueprintWaiting).
 	blueprintGates blueprintGates
+	// migrations are the components changing type through an Operation, or nil where there are none.
+	migrations *migrations
 	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).
 	madeDestinations sync.Map
 	// statusDetails are each component's status details as CUE typed them (StatusDetails).
@@ -1017,6 +1019,10 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			}
 		}
 		if !found {
+			continue
+		}
+
+		if h.migrations.hold(comp, svc.Cluster) != "" {
 			continue
 		}
 
