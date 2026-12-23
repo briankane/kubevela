@@ -532,3 +532,13 @@ func TestAStepThatStartsOrEndsWakesTheRollout(t *testing.T) {
 	step.Type = "note"
 	require.False(t, migrationMoved(ctrlEvent.UpdateEvent{ObjectOld: was, ObjectNew: is}))
 }
+
+func TestAPolicyDoesNotSayWhoChangedAType(t *testing.T) {
+	const key = oam.AnnotationComponentTypeChangedBy
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{key: "ann"}}}
+	applyPolicyResult(app, RenderedPolicyResult{Enabled: true, Transforms: &PolicyOutput{Annotations: map[string]string{key: "bob", "team": "shop"}}})
+	require.Equal(t, map[string]string{key: "ann", "team": "shop"}, app.Annotations)
+	output := map[string]string{key: "bob"}
+	require.Equal(t, []string{key}, dropWebhookAnnotations(output))
+	require.Empty(t, output)
+}

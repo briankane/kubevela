@@ -22,6 +22,7 @@ package operation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -283,8 +284,51 @@ func MigrationName(app *v1beta1.Application, component, cluster string, move *v2
 		strings.Join([]string{string(app.UID), component, cluster, move.Revision, at, move.To}, "/"))
 }
 
+// TypeChangedBy is who last changed the type of component in app, or "" where nobody is on record.
+func TypeChangedBy(app *v1beta1.Application, component string) string {
+	return typeChanges(app)[component]
+}
+
+func typeChanges(app *v1beta1.Application) map[string]string {
+	by := map[string]string{}
+	if err := json.Unmarshal([]byte(app.Annotations[oam.AnnotationComponentTypeChangedBy]), &by); err != nil {
+		return nil
+	}
+	return by
+}
+
+// RecordTypeChanges has app, which who updates from was, say who last changed the type of each component: who, for those
+// whose type differs or that were not there, and whoever was already on record for the others. Whatever app says of it
+// itself counts for nothing. It reports whether it changed app.
+func RecordTypeChanges(was, app *v1beta1.Application, who string) bool {
+	types := map[string]string{}
+	for _, c := range was.Spec.Components {
+		types[c.Name], _, _ = strings.Cut(c.Type, "@")
+	}
+	on, by := typeChanges(was), map[string]string{}
+	for _, c := range app.Spec.Components {
+		if typ, there := types[c.Name]; !there || !SameType(typ, c.Type) {
+			by[c.Name] = who
+		} else if on[c.Name] != "" {
+			by[c.Name] = on[c.Name]
+		}
+	}
+	is, has := app.Annotations[oam.AnnotationComponentTypeChangedBy]
+	if len(by) == 0 {
+		delete(app.Annotations, oam.AnnotationComponentTypeChangedBy)
+		return has
+	}
+	record, err := json.Marshal(by)
+	if err != nil || has && is == string(record) {
+		return false
+	}
+	metav1.SetMetaDataAnnotation(&app.ObjectMeta, oam.AnnotationComponentTypeChangedBy, string(record))
+	return true
+}
+
 // NewMigration is the Operation, called name, that migrates app's component in cluster through move with tmpl.
 func NewMigration(app *v1beta1.Application, name, component, cluster string, move v2alpha1.OperationMove, tmpl *v2alpha1.OperationTemplate) *v2alpha1.Operation {
+	move.ChangedBy = TypeChangedBy(app, component)
 	return &v2alpha1.Operation{
 		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: name,
 			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(app, v1beta1.ApplicationKindVersionKind)}},

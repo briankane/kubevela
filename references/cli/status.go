@@ -462,6 +462,9 @@ func loopCheckStatus(c client.Client, ioStreams cmdutil.IOStreams, appName strin
 		if comp.Message != "" {
 			ioStreams.Infof("      Message: %s\n", indentContinuations(cmdutil.SanitizeTerminal(comp.Message), "        "))
 		}
+		if m := comp.Migration; m != nil {
+			ioStreams.Infof("    Migration: %s\n", cmdutil.SanitizeTerminalLine(fmt.Sprintf("%s from %s to %s, by Operation %s", m.State, m.From, m.To, m.Operation)))
+		}
 		if len(comp.Details) > 0 {
 			ioStreams.Infof("      Status Details: \n")
 			for k, v := range comp.Details {

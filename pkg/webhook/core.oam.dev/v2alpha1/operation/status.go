@@ -161,12 +161,39 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 		}
 		if err := workflowoperation.Check(op, asked, steps); err != nil {
 			refusals = field.ErrorList{field.Forbidden(at, err.Error())}
+		} else if asked.Action == v2alpha1.OperationActionApprove {
+			why, err := v.ledToBy(ctx, req.Namespace, op, asked.By)
+			if err != nil {
+				return admission.Errored(http.StatusInternalServerError, err)
+			}
+			if why != "" {
+				refusals = field.ErrorList{field.Forbidden(at, why)}
+			}
 		}
 	}
 	if len(refusals) > 0 {
 		return admission.Denied(refusals.ToAggregate().Error()).WithWarnings(warnings...)
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
+}
+
+// ledToBy is why who may not approve op, which a migration above it dispatched, or "". The migration's invoker is KubeVela,
+// so that alone does not name whoever changed the component's type.
+func (v *Validator) ledToBy(ctx context.Context, ns string, op *v2alpha1.Operation, who string) (string, error) {
+	for at := op; oamoperation.IsChild(at); {
+		parent, err := v.parentOf(ctx, ns, at)
+		if apierrors.IsNotFound(err) {
+			return "the Operation that dispatched " + at.Name + " is gone", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if m := parent.Spec.Migration; m != nil && m.ChangedBy == who {
+			return fmt.Sprintf("operation %s is part of %s, which migrates the component because %s changed its type, so somebody else must approve it", op.Name, parent.Name, who), nil
+		}
+		at = parent
+	}
+	return "", nil
 }
 
 // templatesOf is the template op runs, and those it may dispatch: as they were when op started, or as they are until then.

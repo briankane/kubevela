@@ -183,6 +183,32 @@ type ApplicationComponentStatus struct {
 	Message         string                   `json:"message,omitempty"`
 	Traits          []ApplicationTraitStatus `json:"traits,omitempty"`
 	Scopes          []corev1.ObjectReference `json:"scopes,omitempty"`
+	// Migration is the change of type the component is part way through, while an Operation migrates it and after one that
+	// did not succeed.
+	// +optional
+	Migration *ComponentMigrationStatus `json:"migration,omitempty"`
+}
+
+// ComponentMigrationState is how a component's migration stands.
+// +kubebuilder:validation:Enum=Migrating;MigrationFailed
+type ComponentMigrationState string
+
+const (
+	// ComponentMigrating is a component that an Operation is migrating, or is about to.
+	ComponentMigrating ComponentMigrationState = "Migrating"
+	// ComponentMigrationFailed is a component whose Operation ended without having migrated it.
+	ComponentMigrationFailed ComponentMigrationState = "MigrationFailed"
+)
+
+// ComponentMigrationStatus is a component's change from one type to another, and the Operation it goes through.
+type ComponentMigrationStatus struct {
+	State ComponentMigrationState `json:"state"`
+	// Operation is the name of the Operation, in the Application's namespace.
+	Operation string `json:"operation"`
+	// From is the type the component had.
+	From string `json:"from"`
+	// To is the type it changes to.
+	To string `json:"to"`
 }
 
 // Equal check if two ApplicationComponentStatus are equal

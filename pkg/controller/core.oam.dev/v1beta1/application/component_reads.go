@@ -576,8 +576,8 @@ func (h *AppHandler) recordRenderFailureSourceReads(wl *appfile.Component, clust
 }
 
 // recordWaiting reports a reader held back on its reads: its status entry says
-// why and is unhealthy, keeping everything else it records, and one is created
-// for a reader not yet applied.
+// why and is unhealthy, keeping everything else it records but a migration it was
+// part way through, and one is created for a reader not yet applied.
 func (h *AppHandler) recordWaiting(comp common.ApplicationComponent, cluster, ns string, reason error) {
 	if ns == "" {
 		ns = h.app.Namespace
@@ -590,6 +590,7 @@ func (h *AppHandler) recordWaiting(comp common.ApplicationComponent, cluster, ns
 			(svc.Namespace == ns || (svc.Namespace == "" && ns == h.app.Namespace)) {
 			svc.Healthy = false
 			svc.Message = reason.Error()
+			svc.Migration = nil
 			h.mu.Unlock()
 			return
 		}

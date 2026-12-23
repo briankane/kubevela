@@ -28,7 +28,8 @@ import (
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
-// checkApproval is why request cannot approve op, or nil. Nobody approves a run they asked for.
+// checkApproval is why request cannot approve op, or nil. Nobody approves a run they asked for, or a migration that
+// their change of the component led to.
 func checkApproval(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) error {
 	if !op.AwaitsApproval() {
 		return fmt.Errorf("operation %s does not wait for approval", op.Name)
@@ -41,6 +42,8 @@ func checkApproval(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) e
 		return fmt.Errorf("operation %s waited for approval until %s, and is over", op.Name, a.ExpiresAt.Format(time.RFC3339))
 	case op.Spec.Invoker == nil || request.By == op.Spec.Invoker.User:
 		return fmt.Errorf("operation %s was created by %s, so somebody else must approve it", op.Name, request.By)
+	case op.Spec.Migration != nil && request.By == op.Spec.Migration.ChangedBy:
+		return fmt.Errorf("operation %s migrates the component because %s changed its type, so somebody else must approve it", op.Name, request.By)
 	case request.By == a.RestartedBy:
 		return fmt.Errorf("operation %s was restarted by %s, so somebody else must approve it", op.Name, request.By)
 	case slices.ContainsFunc(a.Approvals, func(g v2alpha1.OperationApprovalGiven) bool { return g.By == request.By }):

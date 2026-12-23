@@ -854,3 +854,17 @@ func TestAMigrationThatSucceededIsNotRunAgain(t *testing.T) {
 		require.NotContains(t, err.Error(), "has migrated")
 	}
 }
+
+func TestWhoeverChangedTheTypeDoesNotApproveItsMigration(t *testing.T) {
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "move"}}
+	op.Spec.Invoker = &v2alpha1.OperationInvoker{User: "vela-core"}
+	op.Spec.Migration = &v2alpha1.OperationMove{From: "aws/v1/bucket", To: "gcp/v1/bucket", Revision: "shop-v1", ChangedBy: "ann"}
+	op.Status.Phase = v2alpha1.OperationPhaseRunning
+	op.Status.Approval = &v2alpha1.OperationApprovalStatus{Needed: 1, WaitingFor: []v2alpha1.OperationStepRef{{Step: "drop"}}}
+	require.True(t, op.AwaitsApproval())
+	asks := func(who string) error {
+		return Check(op, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionApprove, By: who}, nil)
+	}
+	require.ErrorContains(t, asks("ann"), "ann changed its type, so somebody else must approve it")
+	require.NoError(t, asks("bob"))
+}
