@@ -67,7 +67,7 @@ func (r *Reconciler) expressions(ctx context.Context, op *v2alpha1.Operation, ws
 		return nil, err
 	}
 	props, types := map[string]map[string]interface{}{}, map[string]string{}
-	templates, sensitive := map[string]string{}, map[string][]string{}
+	templates, homes, sensitive := map[string]string{}, map[string]string{}, map[string][]string{}
 	for _, s := range tmpl.Spec.Sources {
 		values := map[string]interface{}{}
 		if s.Properties != nil && len(s.Properties.Raw) > 0 {
@@ -77,6 +77,7 @@ func (r *Reconciler) expressions(ctx context.Context, op *v2alpha1.Operation, ws
 		}
 		props[s.Name], types[s.Name] = values, s.Type
 		if def := defs[s.Type]; def != nil && def.Spec.Schematic != nil && def.Spec.Schematic.CUE != nil {
+			homes[s.Type] = def.Namespace
 			templates[s.Type] = def.Spec.Schematic.CUE.Template
 			sensitive[s.Type] = sources.ExtractSensitiveOutputPaths(def.Spec.Schematic.CUE.Template)
 		}
@@ -86,6 +87,7 @@ func (r *Reconciler) expressions(ctx context.Context, op *v2alpha1.Operation, ws
 		velaprocess.ContextAppSources:              props,
 		velaprocess.ContextAppSourceTypes:          types,
 		velaprocess.ContextAppSourceTemplates:      templates,
+		velaprocess.ContextAppSourceNamespaces:     homes,
 		velaprocess.ContextAppSourceSensitivePaths: sensitive,
 		velaprocess.ContextAppSourceCacheStore:     application.NewSourceCacheStore(ctx, r.Client, op.Namespace, defs),
 	}

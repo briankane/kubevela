@@ -82,8 +82,8 @@ type ComponentSelector struct {
 type ChildFailure struct {
 	// FailFast fails the step at the first of them.
 	FailFast bool
-	// Threshold is how many must succeed, once all are over. 0 is as 1.
-	Threshold int
+	// Threshold is how many must succeed, once all are over: one, if nil.
+	Threshold *int
 }
 
 // Needs is how many of n children must succeed.
@@ -91,7 +91,7 @@ func (f ChildFailure) Needs(n int) int {
 	if f.FailFast {
 		return n
 	}
-	return max(f.Threshold, 1)
+	return ptr.Deref(f.Threshold, 1)
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -106,10 +106,10 @@ func (f *ChildFailure) UnmarshalJSON(raw []byte) error {
 		if err := dec.Decode(&given); err != nil || given.Threshold == nil {
 			return fmt.Errorf("onChildFailure is continue, failFast or {threshold: <n>}, not %s", raw)
 		}
-		if *given.Threshold < 1 {
-			return fmt.Errorf("onChildFailure: threshold must be 1 or more, not %d", *given.Threshold)
+		if *given.Threshold < 0 {
+			return fmt.Errorf("onChildFailure: threshold must be 0 or more, not %d", *given.Threshold)
 		}
-		f.Threshold = *given.Threshold
+		f.Threshold = given.Threshold
 		return nil
 	}
 	switch string(raw) {

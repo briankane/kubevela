@@ -16,6 +16,7 @@ limitations under the License.
 package operation
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -37,6 +38,7 @@ import (
 
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+	wfTypes "github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -299,17 +301,20 @@ func TestWhatFailedChildrenDoToTheStep(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		properties string
+		orders     v2alpha1.OperationPhase
 		phase      v2alpha1.OperationPhase
 		step       string
 	}{
-		"one of two is enough":  {properties: saveDatabases, phase: v2alpha1.OperationPhaseSucceeded, step: "succeeded: 1 of 2 Operations succeeded; Operation " + users + " failed: disk full"},
-		"both must":             {properties: policy(`{"threshold":2}`), phase: v2alpha1.OperationPhaseFailed, step: "failed: 1 of 2 Operations succeeded; Operation " + users + " failed: disk full, and 2 must"},
-		"the first one ends it": {properties: policy(`"failFast"`), phase: v2alpha1.OperationPhaseFailed, step: "failed: Operation " + users + " failed: disk full"},
+		"one of two is enough":   {properties: saveDatabases, phase: v2alpha1.OperationPhaseSucceeded, step: "succeeded: 1 of 2 Operations succeeded; Operation " + users + " failed: disk full"},
+		"both must":              {properties: policy(`{"threshold":2}`), phase: v2alpha1.OperationPhaseFailed, step: "failed: 1 of 2 Operations succeeded; Operation " + users + " failed: disk full, and 2 must"},
+		"none need":              {properties: policy(`{"threshold":0}`), orders: v2alpha1.OperationPhaseCancelled, phase: v2alpha1.OperationPhaseSucceeded, step: "succeeded: 0 of 2 Operations succeeded; Operation " + orders + " was cancelled; Operation " + users + " failed: disk full"},
+		"none did, and one must": {properties: saveDatabases, orders: v2alpha1.OperationPhaseCancelled, phase: v2alpha1.OperationPhaseFailed, step: "failed: 0 of 2 Operations succeeded; Operation " + orders + " was cancelled; Operation " + users + " failed: disk full, and 1 must"},
+		"the first one ends it":  {properties: policy(`"failFast"`), phase: v2alpha1.OperationPhaseFailed, step: "failed: Operation " + users + " failed: disk full"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newStore(t, nil, dispatchStep("save", tc.properties))
 			op := s.begin(t)
-			s.ends(t, orders, v2alpha1.OperationPhaseSucceeded, "")
+			s.ends(t, orders, cmp.Or(tc.orders, v2alpha1.OperationPhaseSucceeded), "")
 			s.ends(t, users, v2alpha1.OperationPhaseFailed, "disk full")
 			s.look(t, op, 3)
 			require.Equal(t, tc.phase, op.Status.Phase, op.Status.Message)
@@ -386,10 +391,11 @@ func TestChildrenDoNotOutliveTheirStep(t *testing.T) {
 		op.Status.Workflows[0].Steps[0].FirstExecuteTime = metav1.NewTime(time.Now().Add(-time.Hour))
 		require.NoError(t, s.Client.Status().Update(context.Background(), op))
 		s.look(t, op, 1)
-		require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase, op.Status.Message)
+		require.False(t, op.IsTerminal(), "the step is over once they are")
 		asked(t, s, orders)
 		asked(t, s, users)
-		s.round(t, op, 2)
+		s.round(t, op, 3)
+		require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase, op.Status.Message)
 		require.Equal(t, map[string]string{"orders": "Cancelled", "users": "Cancelled"}, stand(op))
 	})
 	t.Run("one that is not on record", func(t *testing.T) {
@@ -408,6 +414,103 @@ func TestChildrenDoNotOutliveTheirStep(t *testing.T) {
 		require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
 		require.Nil(t, s.child(t, orders).Status.Request)
 	})
+}
+
+func TestWhatATimeoutLeavesDecidesTheStep(t *testing.T) {
+	noApprovals(t)
+	policy := func(p string) string {
+		return `{"selector":{"componentType":"db"},"template":"save","onChildFailure":` + p + `}`
+	}
+	grouped := func(step wfv1alpha1.WorkflowStep) wfv1alpha1.WorkflowStep {
+		return wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "all", Type: "step-group"}, SubSteps: []wfv1alpha1.WorkflowStepBase{step.WorkflowStepBase}}
+	}
+	for name, tc := range map[string]struct {
+		policy  string
+		absent  bool
+		grouped bool
+		orders  v2alpha1.OperationPhase
+		phase   v2alpha1.OperationPhase
+		stand   map[string]string
+	}{
+		"enough are over already":    {policy: `"continue"`, orders: v2alpha1.OperationPhaseSucceeded, phase: v2alpha1.OperationPhaseSucceeded, stand: map[string]string{"orders": "Succeeded", "users": "Cancelled"}},
+		"none, where none need":      {policy: `{"threshold":0}`, phase: v2alpha1.OperationPhaseSucceeded, stand: map[string]string{"orders": "Cancelled", "users": "Cancelled"}},
+		"none, in a group":           {policy: `{"threshold":0}`, grouped: true, phase: v2alpha1.OperationPhaseSucceeded, stand: map[string]string{"orders": "Cancelled", "users": "Cancelled"}},
+		"one, where the first fails": {policy: `"failFast"`, orders: v2alpha1.OperationPhaseSucceeded, phase: v2alpha1.OperationPhaseFailed, stand: map[string]string{"orders": "Succeeded", "users": "Cancelled"}},
+		"one never started":          {policy: `"continue"`, absent: true, orders: v2alpha1.OperationPhaseSucceeded, phase: v2alpha1.OperationPhaseSucceeded, stand: map[string]string{"orders": "Succeeded", "users": "Cancelled"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			step := dispatchStep("save", policy(tc.policy))
+			step.Timeout = "10m"
+			if tc.grouped {
+				step = grouped(step)
+			}
+			s := newStore(t, nil, step)
+			if tc.absent {
+				s.broken[users] = kerrors.NewInternalError(fmt.Errorf("failed calling webhook"))
+			}
+			op := s.begin(t)
+			if tc.orders != "" {
+				s.ends(t, orders, tc.orders, "")
+			}
+			s.look(t, op, 1)
+			first := &op.Status.Workflows[0].Steps[0]
+			long := metav1.NewTime(time.Now().Add(-time.Hour))
+			first.FirstExecuteTime = long
+			for i := range first.SubStepsStatus {
+				first.SubStepsStatus[i].FirstExecuteTime = long
+			}
+			require.NoError(t, s.Client.Status().Update(context.Background(), op))
+			s.look(t, op, 1)
+			s.round(t, op, 4)
+			require.Equal(t, tc.phase, op.Status.Phase, op.Status.Message)
+			require.Equal(t, tc.stand, stand(op))
+			if tc.absent {
+				require.Contains(t, stepOn(op, "save"), "was cancelled: not started before the step's timeout")
+			}
+		})
+	}
+}
+
+func TestTimeoutsThatAreNotADispatchStepsOwn(t *testing.T) {
+	noApprovals(t)
+	hold := stepOf("stepa", "suspend")
+	hold.Timeout = "10m"
+	group := wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "all", Type: "step-group", Timeout: "10m"},
+		SubSteps: []wfv1alpha1.WorkflowStepBase{dispatchStep("save", `{"selector":{"componentType":"db"},"template":"save","onChildFailure":{"threshold":0}}`).WorkflowStepBase}}
+	for name, step := range map[string]wfv1alpha1.WorkflowStep{"another step's": hold, "its group's": group} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t, nil, step)
+			op := s.begin(t)
+			op.Status.Workflows[0].Steps[0].FirstExecuteTime = metav1.NewTime(time.Now().Add(-time.Hour))
+			require.NoError(t, s.Client.Status().Update(context.Background(), op))
+			s.look(t, op, 3)
+			require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase, op.Status.Message)
+			over := op.Status.Workflows[0].Steps[0]
+			require.Equal(t, wfTypes.StatusReasonTimeout, over.Reason)
+			for _, sub := range over.SubStepsStatus {
+				require.Equal(t, wfTypes.StatusReasonTimeout, sub.Reason, sub.Phase)
+			}
+		})
+	}
+}
+
+func TestAChildThatWasOverKeepsHowItEndedPastTheTimeout(t *testing.T) {
+	step := dispatchStep("save", saveDatabases)
+	step.Timeout = "10m"
+	s := newStore(t, nil, step)
+	op := s.begin(t)
+	s.ends(t, orders, v2alpha1.OperationPhaseSucceeded, "")
+	s.look(t, op, 1)
+	collected := s.child(t, orders)
+	collected.Finalizers = nil
+	require.NoError(t, s.Client.Update(context.Background(), collected))
+	require.NoError(t, client.IgnoreNotFound(s.Client.Delete(context.Background(), collected)))
+	op.Status.Workflows[0].Steps[0].FirstExecuteTime = metav1.NewTime(time.Now().Add(-time.Hour))
+	require.NoError(t, s.Client.Status().Update(context.Background(), op))
+	s.look(t, op, 1)
+	s.round(t, op, 3)
+	require.Equal(t, map[string]string{"orders": "Succeeded", "users": "Cancelled"}, stand(op))
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase)
 }
 
 func TestADeletedOperationTakesItsChildrenWithIt(t *testing.T) {

@@ -71,7 +71,8 @@ func TestWhatADispatchStepMaySay(t *testing.T) {
 		"no template":                     {properties: `{"selector":{"componentType":"db"}}`, err: "template must be written in the step"},
 		"nothing selected by":             {properties: `{"selector":{},"template":"backup"}`, err: "selector needs a componentType or matchLabels"},
 		"an unknown policy":               {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":"ignore"}`, err: `onChildFailure is continue, failFast or {threshold: <n>}, not "ignore"`},
-		"a threshold of none":             {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":{"threshold":0}}`, err: "threshold must be 1 or more"},
+		"a threshold of none":             {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":{"threshold":0}}`},
+		"a threshold below none":          {properties: `{"selector":{"componentType":"db"},"template":"backup","onChildFailure":{"threshold":-1}}`, err: "threshold must be 0 or more, not -1"},
 		"an unknown onMissing":            {properties: `{"selector":{"componentType":"db"},"template":"backup","onMissing":"Ignore"}`, err: `onMissing is Fail or Skip, not "Ignore"`},
 		"a parameter the parent has not":  {properties: `{"selector":{"componentType":"db"},"template":"backup","inheritParameters":["regoin"]}`, err: "inheritParameters: this template declares no parameter regoin"},
 		"one given as well as inherited":  {properties: `{"selector":{"componentType":"db"},"template":"backup","parameters":{"region":"a"},"inheritParameters":["region"]}`, err: "region is both in parameters and in inheritParameters"},
@@ -297,7 +298,8 @@ func TestAComponentTypeIsMatchedWhateverItsVersion(t *testing.T) {
 
 func TestHowManyChildrenMustSucceed(t *testing.T) {
 	require.Equal(t, 1, ChildFailure{}.Needs(3))
-	require.Equal(t, 2, ChildFailure{Threshold: 2}.Needs(3))
+	require.Equal(t, 2, ChildFailure{Threshold: ptr.To(2)}.Needs(3))
+	require.Equal(t, 0, ChildFailure{Threshold: ptr.To(0)}.Needs(3))
 	require.Equal(t, 3, ChildFailure{FailFast: true}.Needs(3))
 }
 

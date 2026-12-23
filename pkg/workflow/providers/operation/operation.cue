@@ -16,7 +16,7 @@
 		cluster?: string
 		parameters?: {...}
 		inheritParameters?: [...string]
-		onChildFailure?: "continue" | "failFast" | {threshold: int & >=1}
+		onChildFailure?: "continue" | "failFast" | {threshold: int & >=0}
 		onMissing?:      "Fail" | "Skip"
 		retention?: {...}
 	}

@@ -248,6 +248,20 @@ func TestASourceThatCannotBeReadFailsTheStepAndSaysSo(t *testing.T) {
 	require.Equal(t, []string{"copy"}, read.ReadBySteps)
 }
 
+func TestASourceReadsAsTheNamespaceItsDefinitionIsIn(t *testing.T) {
+	s := sourcingStore(t, dumping("copy", map[string]interface{}{"region": "$(source.away.region)"}))
+	for _, o := range installedSource("elsewhere", strings.ReplaceAll(strings.ReplaceAll(bucketSource, `"team"`, `"kube-system"`), `"bucket"`, `"elsewhere"`)) {
+		require.NoError(t, s.Client.Create(context.Background(), o))
+	}
+	tmpl := &v2alpha1.OperationTemplate{}
+	require.NoError(t, s.Client.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "run"}, tmpl))
+	tmpl.Spec.Sources = append(tmpl.Spec.Sources, v2alpha1.OperationSource{Name: "away", Type: "elsewhere",
+		Properties: &runtime.RawExtension{Raw: []byte(`{"from":"where"}`)}})
+	require.NoError(t, s.Client.Update(context.Background(), tmpl))
+	op := s.runOn(t, onStore, `{"to":"where"}`)
+	require.Contains(t, sourceNamed(t, op, "away").Message, "SourceDefinition elsewhere (namespace vela-system)")
+}
+
 func TestPinSourceDefinitions(t *testing.T) {
 	tmpl := hubTemplate()
 	tmpl.Spec.Sources = []v2alpha1.OperationSource{{Name: "a", Type: "bucket"}, {Name: "b", Type: "bucket"}}

@@ -34,8 +34,8 @@ template: {
 		parameters?: {...}
 		// +usage=Names of this Operation's own parameters to pass on with their values
 		inheritParameters?: [...string]
-		// +usage=What happens when some fail: continue succeeds if any did, failFast stops the others and fails, and threshold succeeds if at least so many did
-		onChildFailure: *"continue" | "failFast" | close({threshold: int & >=1})
+		// +usage=What happens when some fail: continue succeeds if any did, failFast stops the others and fails, and threshold succeeds if at least so many did, 0 being whatever they do. One not over at the step's timeout is ended, and has failed
+		onChildFailure: *"continue" | "failFast" | close({threshold: int & >=0})
 		// +usage=What happens when no component is selected
 		onMissing: *"Skip" | "Fail"
 		// +usage=How long each Operation is kept once over. As this one, if left out

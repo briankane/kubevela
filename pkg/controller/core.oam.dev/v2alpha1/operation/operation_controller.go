@@ -249,7 +249,7 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 // other clusters be.
 func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus,
 	target *resolvedTarget, defs map[string]*v1beta1.WorkflowStepDefinition, gate *approvalGate) error {
-	dispatcher := &dispatcher{Reconciler: r, ctx: logCtx.GetContext(), op: op, ws: ws, target: target}
+	dispatcher := &dispatcher{Reconciler: r, ctx: logCtx.GetContext(), op: op, ws: ws, target: target, late: map[string]bool{}}
 	stepCtx := oamprovidertypes.WithDispatchOperations(logCtx.GetContext(), dispatcher.dispatch)
 	stepCtx = oamprovidertypes.WithControlWorkflow(stepCtx, r.workflowControl(logCtx.GetContext(), op))
 	stepCtx = oamprovidertypes.WithWriteStatus(stepCtx, r.statusWriter(logCtx.GetContext(), op, ws.Cluster))
@@ -286,7 +286,7 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	if err != nil {
 		return err
 	}
-	runners = gate.guard(withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx, ws) }))
+	runners = dispatcher.untilTimeout(gate.guard(withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx, ws) })))
 
 	phase, execErr := executor.New(instance).ExecuteRunners(logCtx, runners)
 	*ws = operationWorkflowStatusFromEngine(instance.Status, *ws)
