@@ -19,10 +19,12 @@ package clusterscoped
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apiserver/pkg/authentication/user"
@@ -45,17 +47,29 @@ func class(name string) *storagev1.StorageClass {
 	return &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: name}, Provisioner: "x"}
 }
 
+type fakeRules struct {
+	allows func(ctx context.Context, project, cluster string, r Request) accessrules.ClusterScopedGrant
+}
+
+func (f fakeRules) Allows(ctx context.Context, project, cluster string, r Request) accessrules.ClusterScopedGrant {
+	return f.allows(ctx, project, cluster, r)
+}
+
+func (f fakeRules) TenantOf(_ context.Context, namespace string) string {
+	return map[string]string{"payments-api": "payments", "payments-batch": "payments", "search-indexer": "search"}[namespace]
+}
+
 func TestTheGroupIsAssertedOnlyForWhatARuleAllows(t *testing.T) {
 	part, err := accessrules.Parse("vela-system", "rules", accessrules.TemplateClusterScopedAccess, []byte(`{"rules":[
 		{"name":"storage","tenants":["payments"],"clusters":["dev"],"enforceTenantPrefix":true,"write":[{"kind":"StorageClass.v1.storage.k8s.io","names":["*"]}],"read":["Node.v1"]},
 		{"name":"others","namespaces":{"names":["payments-api"]},"write":["PriorityClass.v1.scheduling.k8s.io"]}]}`))
 	require.NoError(t, err)
 	rules := accessrules.NewSet(part)
-	may := func(_ context.Context, project, cluster string, r Request) bool {
-		return rules.ClusterScopedRequest(now(), renderscope.Namespace{Name: project, Annotations: map[string]string{
+	by := fakeRules{allows: func(_ context.Context, project, cluster string, r Request) accessrules.ClusterScopedGrant {
+		return rules.ClusterScopedRequest(time.Now(), renderscope.Namespace{Name: project, Annotations: map[string]string{
 			accessrules.AnnotationProjectRef: "payments/api", accessrules.AnnotationTenantChain: "payments", accessrules.AnnotationClusterScopedRules: "storage"}},
-			cluster, r.Kind, r.Name, r.Read)
-	}
+			cluster, r.Kind, r.Name)
+	}}
 	var groups []string
 	seen := func(ctx context.Context) {
 		groups = nil
@@ -64,8 +78,12 @@ func TestTheGroupIsAssertedOnlyForWhatARuleAllows(t *testing.T) {
 		}
 	}
 	inner := interceptor.NewClient(fake.NewClientBuilder().WithScheme(common.Scheme).Build(), interceptor.Funcs{
-		Get: func(ctx context.Context, _ client.WithWatch, _ client.ObjectKey, _ client.Object, _ ...client.GetOption) error {
-			seen(ctx)
+		Get: func(ctx context.Context, _ client.WithWatch, key client.ObjectKey, o client.Object, _ ...client.GetOption) error {
+			if ActsAsProject(ctx) {
+				seen(ctx)
+			}
+			o.SetName(key.Name)
+			o.SetLabels(map[string]string{access.LabelTenant: "payments"})
 			return nil
 		},
 		List: func(ctx context.Context, _ client.WithWatch, _ client.ObjectList, _ ...client.ListOption) error {
@@ -97,7 +115,7 @@ func TestTheGroupIsAssertedOnlyForWhatARuleAllows(t *testing.T) {
 			return nil
 		},
 	})
-	c := NewClient(inner, may)
+	c := NewClient(inner, by)
 	who := func(name string) context.Context {
 		return multicluster.WithCluster(request.WithUser(context.Background(), &user.DefaultInfo{Name: name, Groups: []string{"vela:tenant:payments"}}), "dev")
 	}
@@ -145,17 +163,80 @@ func TestReadingTheRulesIsKubeVelasOwn(t *testing.T) {
 	asks := 0
 	var c client.Client
 	c = NewClient(fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api"}}).Build(),
-		func(ctx context.Context, project, _ string, _ Request) bool {
+		fakeRules{allows: func(ctx context.Context, project, _ string, _ Request) accessrules.ClusterScopedGrant {
 			if asks++; asks > 1 {
-				return false
+				return accessrules.ClusterScopedNone
 			}
 			cluster, _ := multicluster.ClusterFrom(ctx)
 			require.Equal(t, multicluster.Local, cluster, "the rules are the hub's")
 			require.False(t, ActsAsProject(ctx))
 			require.NoError(t, c.Get(ctx, client.ObjectKey{Name: project}, &corev1.Namespace{}))
-			return true
-		})
+			return accessrules.ClusterScopedWrite
+		}})
 	ctx := multicluster.WithCluster(request.WithUser(context.Background(), &user.DefaultInfo{Name: access.ServiceAccountUser("payments-api", access.ProjectServiceAccount)}), "dev")
 	require.NoError(t, c.Create(ctx, class("payments-fast")))
 	require.Equal(t, 1, asks)
+}
+
+// A rule for a name says nothing of whose object has it.
+func TestAProjectReachesOnlyItsOwnTenantsObjects(t *testing.T) {
+	labelled := func(name string, labels map[string]string) *storagev1.StorageClass {
+		c := class(name)
+		c.Labels = labels
+		return c
+	}
+	existing := func() client.Client {
+		return fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+			labelled("mine", map[string]string{access.LabelTenant: "payments"}),
+			labelled("siblings", map[string]string{"app.oam.dev/namespace": "payments-batch"}),
+			labelled("theirs", map[string]string{access.LabelTenant: "search", "app.oam.dev/namespace": "search-indexer"}),
+			labelled("theirs-by-app", map[string]string{"app.oam.dev/namespace": "search-indexer"}),
+			labelled("platforms", nil)).Build()
+	}
+	ctx := multicluster.WithCluster(request.WithUser(context.Background(), &user.DefaultInfo{Name: access.ServiceAccountUser("payments-api", access.ProjectServiceAccount)}), "dev")
+	patch := client.RawPatch("application/merge-patch+json", []byte(`{"metadata":{"labels":{"tenant.oam.dev/name":"payments"}}}`))
+	for name, own := range map[string]bool{"mine": true, "siblings": true, "theirs": false, "theirs-by-app": false, "platforms": false} {
+		for verb, do := range map[string]func(c client.Client) error{
+			"get": func(c client.Client) error {
+				return c.Get(ctx, client.ObjectKey{Name: name}, &storagev1.StorageClass{})
+			},
+			"update": func(c client.Client) error {
+				o := class(name)
+				o.ResourceVersion = "999" // what the fake client gives what it is built with
+				return c.Update(ctx, o)
+			},
+			"patch":  func(c client.Client) error { return c.Patch(ctx, class(name), patch) },
+			"delete": func(c client.Client) error { return c.Delete(ctx, class(name)) },
+		} {
+			inner := existing()
+			c := NewClient(inner, fakeRules{allows: func(context.Context, string, string, Request) accessrules.ClusterScopedGrant {
+				return accessrules.ClusterScopedWrite
+			}})
+			err := do(c)
+			require.Equal(t, own, err == nil, "%s %s: %v", verb, name, err)
+			if own {
+				continue
+			}
+			require.True(t, apierrors.IsForbidden(err), "%s %s: %v", verb, name, err)
+			require.NotContains(t, err.Error(), "search", "whose it is is not told")
+			left := &storagev1.StorageClass{}
+			require.NoError(t, inner.Get(context.Background(), client.ObjectKey{Name: name}, left))
+			require.NotEqual(t, "payments", left.Labels[access.LabelTenant])
+		}
+	}
+	c := NewClient(existing(), fakeRules{allows: func(context.Context, string, string, Request) accessrules.ClusterScopedGrant {
+		return accessrules.ClusterScopedWrite
+	}})
+	made := class("new")
+	made.Labels = map[string]string{access.LabelTenant: "search"}
+	require.NoError(t, c.Create(ctx, made))
+	got := &storagev1.StorageClass{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Name: "new"}, got))
+	require.Equal(t, "payments", got.Labels[access.LabelTenant], "marked with who made it, whatever it says")
+	require.True(t, apierrors.IsNotFound(c.Get(ctx, client.ObjectKey{Name: "none"}, got)))
+
+	reads := NewClient(existing(), fakeRules{allows: func(context.Context, string, string, Request) accessrules.ClusterScopedGrant {
+		return accessrules.ClusterScopedRead
+	}})
+	require.NoError(t, reads.Get(ctx, client.ObjectKey{Name: "theirs"}, got), "a kind opened to reading is read whoever made it")
 }

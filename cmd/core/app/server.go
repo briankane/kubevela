@@ -882,7 +882,7 @@ func buildManagerOptions(ctx context.Context, coreOptions *options.CoreOptions) 
 			if err != nil {
 				return nil, err
 			}
-			return clusterscoped.NewClient(c, clusterscoped.ByRules), nil
+			return clusterscoped.NewClient(c, clusterscoped.InForce{}), nil
 		},
 		NewCache: cache.BuildCache(ctx,
 			ctrlcache.Options{

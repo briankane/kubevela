@@ -48,6 +48,7 @@ import (
 	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -633,7 +634,8 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 				TemplateRef: &configv1alpha1.ConfigTemplateReference{Name: template}, Properties: &runtime.RawExtension{Raw: []byte(raw)}}}
 		}
 		clusterScoped := rules("e2e-cluster-rules", "cluster-scoped-access",
-			`{"rules":[{"name":"e2e-storage","title":"Storage classes","tenants":["e2e-pay"],"enforceTenantPrefix":true,"write":[{"kind":"StorageClass.v1.storage.k8s.io","names":["*"]}]}]}`)
+			`{"rules":[{"name":"e2e-storage","title":"Storage classes","tenants":["e2e-pay"],"enforceTenantPrefix":true,"write":[{"kind":"StorageClass.v1.storage.k8s.io","names":["*"]}]},
+			{"name":"e2e-any-name","tenants":["e2e-pay"],"write":[{"kind":"StorageClass.v1.storage.k8s.io","names":["other-*"]}]}]}`)
 		platform := rules("e2e-platform-rules", "platform-namespace-access",
 			`{"rules":[{"name":"e2e-shared","title":"Shared","tenants":["e2e-pay"],"namespaces":["e2e-shared"],"configMaps":true}]}`)
 		Expect(client.IgnoreAlreadyExists(hub.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}}))).Should(Succeed())
@@ -720,6 +722,38 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			Expect(err).Should(Succeed())
 			err = c.Create(ctx, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "e2e-pay-own"}, Provisioner: "e2e.oam.dev/none"})
 			Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%s: %v", cluster, err)
+		}
+
+		By("a rule for a name opens no object another made: the Platform's, or another Tenant's")
+		edit(tenant, key, func() { tenant.Spec.ClusterScopedRules = []string{"e2e-storage", "e2e-any-name"} })
+		for name, labels := range map[string]map[string]string{"other-platform": nil, "other-tenant": {"tenant.oam.dev/name": "e2e-risk"}} {
+			held := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}, Provisioner: "e2e.oam.dev/none"}
+			Expect(client.IgnoreAlreadyExists(hub.Create(ctx, held))).Should(Succeed())
+			DeferCleanup(func() { _ = hub.Delete(ctx, held) })
+			Eventually(func(g Gomega) string {
+				ns := &corev1.Namespace{}
+				g.Expect(hub.Get(ctx, client.ObjectKey{Name: webNS}, ns)).Should(Succeed())
+				return ns.Annotations["tenant.oam.dev/cluster-scoped-rules"]
+			}, time.Minute).Should(ContainSubstring("e2e-any-name"))
+			taking := app(webNS, name, "e2e-storage", v1beta1.AppPolicy{Name: "take", Type: "take-over",
+				Properties: &runtime.RawExtension{Raw: []byte(`{"rules":[{"selector":{"resourceTypes":["StorageClass"]}}]}`)}})
+			Expect(hub.Create(ctx, taking)).Should(Succeed())
+			Eventually(status(name), time.Minute).Should(ContainSubstring("not made by this project's Tenant"), name)
+			step := app(webNS, name+"-step", "e2e-db")
+			step.Spec.Workflow = &v1beta1.Workflow{Steps: []workflowv1alpha1.WorkflowStep{{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{
+				Name: "relabel", Type: "e2e-relabel", Properties: &runtime.RawExtension{Raw: []byte(`{"name":"` + name + `"}`)}}}}}
+			Expect(hub.Create(ctx, step)).Should(Succeed())
+			Eventually(status(name+"-step"), time.Minute).Should(ContainSubstring("not made by this project's Tenant"), name)
+			now := &storagev1.StorageClass{}
+			Expect(hub.Get(ctx, client.ObjectKey{Name: name}, now)).Should(Succeed())
+			Expect(now.Annotations).ShouldNot(HaveKey("e2e.oam.dev/taken"))
+			Expect(now.Labels).Should(BeEquivalentTo(labels), "neither taken over nor marked")
+			Expect(hub.Delete(ctx, taking)).Should(Succeed())
+			Expect(hub.Delete(ctx, step)).Should(Succeed())
+			Eventually(func() bool {
+				return apierrors.IsNotFound(hub.Get(ctx, client.ObjectKeyFromObject(taking), &v1beta1.Application{}))
+			}, time.Minute).Should(BeTrue())
+			Expect(written(hub, name)()).Should(Succeed(), "and it stays when the Application goes")
 		}
 
 		By("what an Application made goes with it, the rule withdrawn or not")

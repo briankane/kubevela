@@ -595,31 +595,44 @@ func (s *Set) ClusterScopedObject(now time.Time, app Namespace, cluster string, 
 	return nil
 }
 
-// ClusterScopedRequest reports whether a rule for Tenants or projects lets an Application in app make one request for a
-// cluster-scoped object of gk on cluster: a write, or a read of what it may write, by its exact name; or a read of a
-// kind the rule opens to reading, name being empty for a list. A rule selecting namespaces is not one of these.
-func (s *Set) ClusterScopedRequest(now time.Time, app Namespace, cluster string, gk schema.GroupKind, name string, read bool) bool {
+// ClusterScopedGrant is what a rule for Tenants or projects opens of a cluster-scoped object.
+type ClusterScopedGrant int
+
+const (
+	// ClusterScopedNone opens nothing.
+	ClusterScopedNone ClusterScopedGrant = iota
+	// ClusterScopedRead opens every object of the kind to reading.
+	ClusterScopedRead ClusterScopedGrant = 1
+	// ClusterScopedWrite opens the name to writing, for an object of the project's own Tenant.
+	ClusterScopedWrite ClusterScopedGrant = 2
+)
+
+// ClusterScopedRequest is what the rules for Tenants and projects, those selecting namespaces apart, open to an
+// Application in app of the cluster-scoped object gk/name on cluster, or with no name of all of the kind: the grants
+// add up.
+func (s *Set) ClusterScopedRequest(now time.Time, app Namespace, cluster string, gk schema.GroupKind, name string) ClusterScopedGrant {
+	out := ClusterScopedNone
 	if s == nil {
-		return false
+		return out
 	}
 	for i := range s.clusterRules {
 		r := &s.clusterRules[i]
 		if r.tenant == nil || !live(r.expires, now) || !r.applies(app) || !r.tenant.onCluster(cluster) {
 			continue
 		}
-		if read && r.read.has(gk) {
-			return true
+		if r.read.has(gk) {
+			out |= ClusterScopedRead
 		}
 		if name == "" || (r.prefix && !strings.HasPrefix(name, ownTenant(app)+"-")) {
 			continue
 		}
 		for _, w := range r.names {
 			if w.kinds.has(gk) && matchesAny(w.names, name) {
-				return true
+				out |= ClusterScopedWrite
 			}
 		}
 	}
-	return false
+	return out
 }
 
 func (r *clusterRule) applies(app Namespace) bool {

@@ -320,8 +320,13 @@ func (s *Store) ClusterScopedObject(ctx context.Context, app renderscope.Namespa
 }
 
 // ClusterScopedRequest is Set.ClusterScopedRequest by the rules in force.
-func (s *Store) ClusterScopedRequest(ctx context.Context, app renderscope.Namespace, cluster string, gk schema.GroupKind, name string, read bool) bool {
-	return s.Rules(ctx).ClusterScopedRequest(s.clock(), s.describe(ctx, app), cluster, gk, name, read)
+func (s *Store) ClusterScopedRequest(ctx context.Context, app renderscope.Namespace, cluster string, gk schema.GroupKind, name string) ClusterScopedGrant {
+	return s.Rules(ctx).ClusterScopedRequest(s.clock(), s.describe(ctx, app), cluster, gk, name)
+}
+
+// TenantOf is the Tenant of the project holding a hub namespace, or "" where none does.
+func (s *Store) TenantOf(ctx context.Context, namespace string) string {
+	return ownTenant(s.describe(ctx, renderscope.Namespace{Name: namespace}))
 }
 
 // RefObjects reports whether a rule lets a ref-objects component of an

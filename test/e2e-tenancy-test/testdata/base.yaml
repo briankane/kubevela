@@ -21,6 +21,24 @@ spec:
         }
         parameter: {}
 ---
+# Patches a StorageClass by name, as a step reaching past what its Application made.
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-relabel, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec:
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+
+        patch: kube.#Patch & {
+          $params: {
+            value: {apiVersion: "storage.k8s.io/v1", kind: "StorageClass", metadata: name: parameter.name}
+            patch: {type: "merge", data: metadata: annotations: "e2e.oam.dev/taken": "yes"}
+          }
+        }
+        parameter: name: string
+---
 apiVersion: core.oam.dev/v1beta1
 kind: ComponentDefinition
 metadata: {name: e2e-context, namespace: vela-system}
