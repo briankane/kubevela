@@ -117,7 +117,7 @@ func (h Stamper) child(ctx context.Context, req admission.Request, op *v2alpha1.
 
 // clusters are where op runs, as it names none. There are none for an op the validating webhook refuses, which says why.
 func (h Stamper) clusters(ctx context.Context, ns string, op *v2alpha1.Operation) ([]interface{}, error) {
-	tmpl, err := oamoperation.FindTemplate(ctx, h.Client, ns, op.Spec.Template)
+	tmpl, err := oamoperation.TemplateOf(ctx, h.Client, ns, op)
 	if err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}

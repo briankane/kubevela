@@ -22,13 +22,16 @@ package operation
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 )
 
@@ -178,4 +181,30 @@ func TestAMigrationFromSomeLines(t *testing.T) {
 	require.NoError(t, cli.Create(ctx, migrationNamed("late", "aws/v[1-3]/bucket", "gcp/v1/bucket")))
 	_, err = FindMigration(ctx, cli, "aws/v1/bucket", "gcp/v1/bucket")
 	require.ErrorContains(t, err, "more than one OperationTemplate in vela-system migrates aws/v1/bucket to gcp/v1/bucket: early, late")
+}
+
+func TestEachRolloutHasItsOwnMigration(t *testing.T) {
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "prod", Name: "shop", UID: "shop"}}
+	move := func(revision, to string) *v2alpha1.OperationMove {
+		return &v2alpha1.OperationMove{From: "aws/v1/bucket", To: to, Revision: revision}
+	}
+	at := metav1.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	name := MigrationName(app, "files", "eu", move("shop-v1", "gcp/v1/bucket"), at)
+	require.Regexp(t, "^shop-files-[0-9a-f]{10}$", name)
+	require.Equal(t, name, MigrationName(app, "files", "eu", move("shop-v1", "gcp/v1/bucket"), metav1.NewTime(at.Local())))
+	again := app.DeepCopy()
+	again.UID = "again"
+	for what, other := range map[string]string{
+		"component": MigrationName(app, "files2", "eu", move("shop-v1", "gcp/v1/bucket"), at),
+		"cluster":   MigrationName(app, "files", "us", move("shop-v1", "gcp/v1/bucket"), at),
+		"revision":  MigrationName(app, "files", "eu", move("shop-v2", "gcp/v1/bucket"), at),
+		"type":      MigrationName(app, "files", "eu", move("shop-v1", "gcp/v2/bucket"), at),
+		"rollout":   MigrationName(app, "files", "eu", move("shop-v1", "gcp/v1/bucket"), metav1.NewTime(at.Add(time.Second))),
+		"unended":   MigrationName(app, "files", "eu", move("shop-v1", "gcp/v1/bucket"), metav1.Time{}),
+		"app":       MigrationName(again, "files", "eu", move("shop-v1", "gcp/v1/bucket"), at),
+	} {
+		require.NotEqual(t, name, other, what)
+	}
+	app.Name = strings.Repeat("long", 20)
+	require.LessOrEqual(t, len(MigrationName(app, "files", "eu", move("shop-v1", "gcp/v1/bucket"), at)), 63)
 }

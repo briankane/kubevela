@@ -304,7 +304,7 @@ func (r *Reconciler) goneFrom(ctx context.Context, op *v2alpha1.Operation, targe
 		return "", nil
 	}
 	// The cache may not have caught up with what the webhook saw.
-	live, err := opoperation.Placements(ctx, pastCache{Client: r.Client, live: r.APIReader}, target.app, op.Spec.Target)
+	live, err := opoperation.Placements(ctx, velacache.PastCache(r.Client, r.APIReader), target.app, op.Spec.Target)
 	if err != nil {
 		return "", err
 	}
@@ -313,22 +313,6 @@ func (r *Reconciler) goneFrom(ctx context.Context, op *v2alpha1.Operation, targe
 		return "", nil
 	}
 	return fmt.Sprintf("%s %s is not in cluster %s any more", strings.ToLower(string(op.Spec.Target.Kind)), op.Spec.Target.Name, cluster), nil
-}
-
-// pastCache reads from live what Client would read from its cache.
-type pastCache struct {
-	client.Client
-	live client.Reader
-}
-
-// Get implements client.Reader.
-func (c pastCache) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-	return c.live.Get(ctx, key, obj, opts...)
-}
-
-// List implements client.Reader.
-func (c pastCache) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
-	return c.live.List(ctx, list, opts...)
 }
 
 // stopRest ends the clusters op has not run in, since it failed in cluster.
