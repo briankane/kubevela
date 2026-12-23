@@ -161,6 +161,75 @@ type RevisionList struct {
 	Items           []Revision `json:"items"`
 }
 
+// ConfigTemplate is a template a Config in the namespace may use, named <home>.<name>, without its CUE.
+type ConfigTemplate struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              ConfigTemplateSpec `json:"spec"`
+}
+
+// ConfigTemplateSpec says what the template is and what a Config fills in.
+type ConfigTemplateSpec struct {
+	// Home is the namespace it is in: the project's, a Tenant's above it, or vela-system.
+	Home        string `json:"home"`
+	Name        string `json:"name"`
+	Alias       string `json:"alias,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Scope is system, usable from every namespace, or namespace.
+	Scope string `json:"scope"`
+	// Sensitive is whether a Config made from it can not be read back.
+	Sensitive bool `json:"sensitive,omitempty"`
+	// Legacy is whether it is still a config-template-* ConfigMap.
+	Legacy bool   `json:"legacy,omitempty"`
+	Phase  string `json:"phase,omitempty"`
+	// Schema is the schema of its properties as OpenAPI v3 JSON, on get only.
+	Schema *runtime.RawExtension `json:"schema,omitempty"`
+}
+
+// ConfigTemplateList is a list of ConfigTemplates.
+type ConfigTemplateList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ConfigTemplate `json:"items"`
+}
+
+// ApplicationResourceTracker is what one version of an Application applied and where, without the objects.
+type ApplicationResourceTracker struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              ApplicationResourceTrackerSpec `json:"spec"`
+}
+
+// ApplicationResourceTrackerSpec has the shape of a ResourceTracker's spec.
+type ApplicationResourceTrackerSpec struct {
+	// Type is root, versioned or component-revision.
+	Type                  string            `json:"type,omitempty"`
+	ApplicationGeneration int64             `json:"applicationGeneration"`
+	ManagedResources      []TrackedResource `json:"managedResources,omitempty"`
+}
+
+// TrackedResource is one object the Application applied.
+type TrackedResource struct {
+	Cluster    string `json:"cluster,omitempty"`
+	APIVersion string `json:"apiVersion,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name,omitempty"`
+	// Creator is what applied it, such as a workflow step.
+	Creator   string `json:"creator,omitempty"`
+	Component string `json:"component,omitempty"`
+	Trait     string `json:"trait,omitempty"`
+	Deleted   bool   `json:"deleted,omitempty"`
+	SkipGC    bool   `json:"skipGC,omitempty"`
+}
+
+// ApplicationResourceTrackerList is a list of ApplicationResourceTrackers.
+type ApplicationResourceTrackerList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ApplicationResourceTracker `json:"items"`
+}
+
 // Render is an Application rendered as the project: what the controller would apply, nothing written. Its
 // metadata names the Application and carries its labels and annotations.
 type Render struct {
@@ -227,3 +296,15 @@ func (in *RevisionList) DeepCopyObject() runtime.Object { return deepCopy(in) }
 
 // DeepCopyObject implements runtime.Object.
 func (in *Render) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *ConfigTemplate) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *ConfigTemplateList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *ApplicationResourceTracker) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *ApplicationResourceTrackerList) DeepCopyObject() runtime.Object { return deepCopy(in) }

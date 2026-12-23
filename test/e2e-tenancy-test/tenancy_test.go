@@ -371,6 +371,35 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		_, hasSchema, _ := unstructured.NestedMap(got.Object, "spec", "schema")
 		Expect(hasSchema).Should(BeTrue(), "a get carries the parameter schema")
 
+		By("Config templates without their CUE, and trackers without the objects applied")
+		Expect(names(viewer, "configtemplates")).Should(ContainElement("vela-system.e2e-conn"))
+		Expect(names(viewer, "configtemplates")).ShouldNot(ContainElement("vela-system.e2e-kept"), "private to the Platform")
+		tmpl, err := viewer.Resource(gv.WithResource("configtemplates")).Namespace(webNS).Get(ctx, "vela-system.e2e-conn", metav1.GetOptions{})
+		Expect(err).Should(Succeed())
+		_, hasSchema, _ = unstructured.NestedMap(tmpl.Object, "spec", "schema", "properties", "host")
+		Expect(hasSchema).Should(BeTrue(), "what to fill in")
+		whole, err := tmpl.MarshalJSON()
+		Expect(err).Should(Succeed())
+		Expect(string(whole)).ShouldNot(ContainSubstring("parameter:"), "never the CUE")
+		_, err = viewer.Resource(gv.WithResource("configtemplates")).Namespace(webNS).Get(ctx, "vela-system.e2e-kept", metav1.GetOptions{})
+		Expect(apierrors.IsNotFound(err)).Should(BeTrue(), "%v", err)
+
+		trackers, err := viewer.Resource(gv.WithResource("applicationresourcetrackers")).Namespace(webNS).List(ctx, metav1.ListOptions{})
+		Expect(err).Should(Succeed())
+		Expect(trackers.Items).ShouldNot(BeEmpty())
+		applied := 0
+		for _, tr := range trackers.Items {
+			objects, _, _ := unstructured.NestedSlice(tr.Object, "spec", "managedResources")
+			for _, o := range objects {
+				applied++
+				Expect(o).ShouldNot(HaveKey("raw"))
+				Expect(o).Should(HaveKey("kind"))
+			}
+		}
+		Expect(applied).ShouldNot(BeZero())
+		_, err = viewer.Resource(schema.GroupVersionResource{Group: "core.oam.dev", Version: "v1beta1", Resource: "resourcetrackers"}).List(ctx, metav1.ListOptions{})
+		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%v", err)
+
 		render := func(d dynamic.Interface, typ string) (*unstructured.Unstructured, error) {
 			return d.Resource(gv.WithResource("renders")).Namespace(webNS).Create(ctx, &unstructured.Unstructured{Object: map[string]interface{}{
 				"apiVersion": gv.String(), "kind": "Render", "metadata": map[string]interface{}{"name": "look"},

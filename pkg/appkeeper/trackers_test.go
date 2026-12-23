@@ -157,7 +157,7 @@ func TestListApplicationResourceTrackers(t *testing.T) {
 	app.SetNamespace("example")
 	_, err := listApplicationResourceTrackers(ctx, cli, app)
 	r.NotNil(err)
-	r.Contains(err.Error(), "no permission for ResourceTracker and vela-prism is not serving ApplicationResourceTracker")
+	r.Contains(err.Error(), "no permission for ResourceTracker and neither")
 	cli.recognizeApplicationResourceTracker = true
 	rts, err := listApplicationResourceTrackers(ctx, cli, app)
 	r.NoError(err)
@@ -168,6 +168,8 @@ func TestListApplicationResourceTrackers(t *testing.T) {
 type clientWithoutRTPermission struct {
 	client.Client
 	recognizeApplicationResourceTracker bool
+	// refusing answers vela-core's view with Forbidden; otherwise that view is served only with served.
+	served, refusing bool
 }
 
 func (c *clientWithoutRTPermission) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
@@ -177,7 +179,47 @@ func (c *clientWithoutRTPermission) List(ctx context.Context, list client.Object
 	if unsList, isUnsList := list.(*unstructured.UnstructuredList); isUnsList && unsList.GetKind() == applicationResourceTrackerGroupVersionKind.Kind && !c.recognizeApplicationResourceTracker {
 		return &apimeta.NoKindMatchError{}
 	}
+	if unsList, isUnsList := list.(*unstructured.UnstructuredList); isUnsList && unsList.GroupVersionKind().Group == "vela.oam.dev" {
+		switch {
+		case c.refusing:
+			return errors.NewForbidden(schema.GroupResource{Group: "vela.oam.dev"}, "", nil)
+		case !c.served:
+			return &apimeta.NoKindMatchError{}
+		}
+	}
 	return c.Client.List(ctx, list, opts...)
+}
+
+// vela-core's own view answers first; its refusal is the answer, and prism is only for a hub without it.
+func TestTrackersComeFromVelaCoresViewBeforePrism(t *testing.T) {
+	projection := func(group, name string) *unstructured.Unstructured {
+		u := &unstructured.Unstructured{}
+		u.SetAPIVersion(group + "/v1alpha1")
+		u.SetKind("ApplicationResourceTracker")
+		u.SetName(name)
+		u.SetNamespace("example")
+		u.SetLabels(map[string]string{oam.LabelAppName: "app"})
+		return u
+	}
+	view := projection("vela.oam.dev", "view")
+	require.NoError(t, unstructured.SetNestedSlice(view.Object, []interface{}{map[string]interface{}{
+		"cluster": "spoke", "apiVersion": "v1", "kind": "Secret", "name": "db", "namespace": "prod", "component": "web"}}, "spec", "managedResources"))
+	base := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(view, projection("prism.oam.dev", "prism")).Build()
+	app := &v1beta1.Application{ObjectMeta: v1.ObjectMeta{Name: "app", Namespace: "example"}}
+	got := func(served, refusing bool) ([]v1beta1.ResourceTracker, error) {
+		return listApplicationResourceTrackers(context.Background(), &clientWithoutRTPermission{Client: base, recognizeApplicationResourceTracker: true, served: served, refusing: refusing}, app)
+	}
+	rts, err := got(true, false)
+	require.NoError(t, err)
+	require.Len(t, rts, 1)
+	require.Equal(t, "view-example", rts[0].Name)
+	mr := rts[0].Spec.ManagedResources[0]
+	require.Equal(t, "spoke/Secret/db/web", mr.Cluster+"/"+mr.Kind+"/"+mr.Name+"/"+mr.Component)
+	rts, err = got(false, false)
+	require.NoError(t, err)
+	require.Equal(t, "prism-example", rts[0].Name)
+	_, err = got(true, true)
+	require.True(t, errors.IsForbidden(err))
 }
 
 // Application tracker helpers for these tests, over resourcetracker.CreateTracker.

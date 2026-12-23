@@ -17,6 +17,11 @@ kind: ConfigTemplate
 metadata:
   name: {{ .name }}
   namespace: {{ $ns }}
+  {{- if eq .scope "namespace" }}
+  labels:
+    # Kept from the projects the Platform's templates are shared with, where a Config made from it does nothing.
+    access.oam.dev/private: "true"
+  {{- end }}
 spec:
   scope: {{ .scope }}
   sensitive: false

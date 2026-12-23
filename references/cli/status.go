@@ -661,7 +661,7 @@ func printApplicationTree(c common.Args, cmd *cobra.Command, appName string, app
 		return err
 	}
 
-	clusterNameMapper, err := multicluster.NewClusterNameMapper(context.Background(), cli)
+	clusterNameMapper, err := clusterNames(ctx, c, cli, appNs)
 	if err != nil {
 		return errors.Wrapf(err, "failed to get cluster mapper")
 	}

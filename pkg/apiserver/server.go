@@ -221,6 +221,49 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer) map[string]rest.Storage {
 					return o.(*views.Revision).CreationTimestamp.UTC().Format(time.RFC3339)
 				}},
 			}},
+		"configtemplates": &registry.View{Resource: "configtemplates", Kind: "ConfigTemplate",
+			Empty: func() runtime.Object { return &views.ConfigTemplate{} }, EmptyList: func() runtime.Object { return &views.ConfigTemplateList{} },
+			One: func(ctx context.Context, ns, name string) (runtime.Object, error) {
+				return v.ConfigTemplate(ctx, ns, name)
+			},
+			Items: func(ctx context.Context, ns string) ([]runtime.Object, error) {
+				ts, err := v.ConfigTemplates(ctx, ns)
+				out := make([]runtime.Object, 0, len(ts))
+				for i := range ts {
+					out = append(out, &ts[i])
+				}
+				return out, err
+			},
+			Columns: []registry.Column{
+				{Name: "Home", Cell: func(o runtime.Object) interface{} { return o.(*views.ConfigTemplate).Spec.Home }},
+				{Name: "Scope", Cell: func(o runtime.Object) interface{} { return o.(*views.ConfigTemplate).Spec.Scope }},
+				{Name: "Sensitive", Cell: func(o runtime.Object) interface{} { return o.(*views.ConfigTemplate).Spec.Sensitive }},
+				{Name: "Description", Cell: func(o runtime.Object) interface{} { return o.(*views.ConfigTemplate).Spec.Description }},
+			}},
+		"applicationresourcetrackers": &registry.View{Resource: "applicationresourcetrackers", Kind: "ApplicationResourceTracker",
+			Empty:     func() runtime.Object { return &views.ApplicationResourceTracker{} },
+			EmptyList: func() runtime.Object { return &views.ApplicationResourceTrackerList{} },
+			One:       func(ctx context.Context, ns, name string) (runtime.Object, error) { return v.Tracker(ctx, ns, name) },
+			Selected: func(ctx context.Context, ns string, sel labels.Selector) ([]runtime.Object, error) {
+				ts, err := v.Trackers(ctx, ns, sel)
+				out := make([]runtime.Object, 0, len(ts))
+				for i := range ts {
+					out = append(out, &ts[i])
+				}
+				return out, err
+			},
+			Columns: []registry.Column{
+				{Name: "Application", Cell: func(o runtime.Object) interface{} {
+					return o.(*views.ApplicationResourceTracker).Labels[oam.LabelAppName]
+				}},
+				{Name: "Type", Cell: func(o runtime.Object) interface{} { return o.(*views.ApplicationResourceTracker).Spec.Type }},
+				{Name: "Generation", Cell: func(o runtime.Object) interface{} {
+					return o.(*views.ApplicationResourceTracker).Spec.ApplicationGeneration
+				}},
+				{Name: "Objects", Cell: func(o runtime.Object) interface{} {
+					return len(o.(*views.ApplicationResourceTracker).Spec.ManagedResources)
+				}},
+			}},
 		"renders": &registry.Renders{Render: r.Render},
 	}
 }

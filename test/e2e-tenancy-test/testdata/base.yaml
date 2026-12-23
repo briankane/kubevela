@@ -109,3 +109,29 @@ spec:
   deletionPolicy: Delete
   ceiling: [vela:definitions:standard]
   allowedDestinations: [{clusters: [local], envs: ["e2e-risk-*"]}]
+---
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata: {name: e2e-conn, namespace: vela-system}
+spec:
+  scope: system
+  template: |
+    metadata: {name: "e2e-conn", scope: "system"}
+    template: {
+      parameter: {
+        // +usage=Where it is
+        host: string
+      }
+      output: {apiVersion: "v1", kind: "Secret", stringData: host: parameter.host}
+    }
+---
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata: {name: e2e-kept, namespace: vela-system, labels: {access.oam.dev/private: "true"}}
+spec:
+  scope: namespace
+  template: |
+    template: {
+      parameter: host: string
+      output: {apiVersion: "v1", kind: "Secret", stringData: host: parameter.host}
+    }

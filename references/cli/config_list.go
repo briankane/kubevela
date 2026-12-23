@@ -18,10 +18,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 
 	"github.com/gosuri/uitable"
@@ -153,6 +155,8 @@ func listTemplateRows(ctx context.Context, cli client.Client, ns, mode string) (
 	return rows, nil
 }
 
+var errLegacyConfigsUnreadable = errors.New("legacy configs are not listed: they are Secrets, which you may not read here")
+
 // configRow is one line of `config list`. Legacy rows have no phase: nothing
 // reconciles a plain Secret.
 type configRow struct {
@@ -171,6 +175,9 @@ func sortConfigRows(rows []configRow) {
 // shadow marker is needed: a Config CR materialises a Secret of the same name
 // and the legacy lister already skips CR-owned Secrets. ns "" means all
 // namespaces. A cluster without the Config CRD contributes no CR rows and no error.
+//
+// For someone who may not read Secrets, which legacy configs are, it returns the CR rows
+// with errLegacyConfigsUnreadable.
 func listConfigRows(ctx context.Context, cli client.Client, ns, template, mode string) ([]configRow, error) {
 	inf := config.NewConfigFactory(cli)
 	var rows []configRow
@@ -198,6 +205,9 @@ func listConfigRows(ctx context.Context, cli client.Client, ns, template, mode s
 	}
 	if mode != configModeCRD {
 		legacy, err := inf.ListConfigs(ctx, ns, template, "", true)
+		if apierrors.IsForbidden(err) && mode != configModeLegacy {
+			return rows, errLegacyConfigsUnreadable
+		}
 		if err != nil {
 			return nil, err
 		}

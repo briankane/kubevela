@@ -162,9 +162,10 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		r(read, []string{""}, "configmaps", "pods", "pods/log", "services", "events"),
 		r(read, []string{"apps"}, "deployments", "replicasets", "statefulsets", "daemonsets"),
 		r(read, []string{"core.oam.dev"}, "operations", "operationtemplates"),
-		// KEP-2.38's views: what the project may use, rather than raw reads in vela-system, and its revisions without
-		// the definitions' code an ApplicationRevision holds.
-		r([]string{"get", "list"}, []string{"vela.oam.dev"}, "definitions", "packages", "destinations", "revisions"),
+		// KEP-2.38's views: what the project may use, rather than raw reads in vela-system; its revisions without the
+		// definitions' code an ApplicationRevision holds; and what it applied without the objects a ResourceTracker holds.
+		r([]string{"get", "list"}, []string{"vela.oam.dev"}, "definitions", "packages", "destinations", "revisions", "configtemplates",
+			"applicationresourcetrackers"),
 	}
 	// An Operation is one invocation: started and cancelled, never edited. Admission checks what it may run.
 	invoke := r([]string{"get", "list", "watch", "create", "delete"}, []string{"core.oam.dev"}, "operations")

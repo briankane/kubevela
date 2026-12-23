@@ -41,6 +41,12 @@ var (
 		Version: "v1alpha1",
 		Kind:    "ApplicationResourceTracker",
 	}
+	// trackerViews serve a project's trackers to someone who may not read ResourceTrackers, in the order they are
+	// asked: vela-core's API server, whose view leaves out the objects applied, then vela-prism.
+	trackerViews = []schema.GroupVersionKind{
+		{Group: "vela.oam.dev", Version: "v1alpha1", Kind: applicationResourceTrackerGroupVersionKind.Kind},
+		applicationResourceTrackerGroupVersionKind,
+	}
 )
 
 func getPublishVersion(obj client.Object) string {
@@ -99,13 +105,19 @@ func listApplicationResourceTrackers(ctx context.Context, cli client.Client, app
 	if !kerrors.IsForbidden(err) && !kerrors.IsUnauthorized(err) {
 		return nil, errors.WithMessage(err, "failed to list ResourceTrackers")
 	}
-	appRts := &unstructured.UnstructuredList{}
-	appRts.SetGroupVersionKind(applicationResourceTrackerGroupVersionKind)
-	if err = cli.List(ctx, appRts, client.MatchingLabels{
-		oam.LabelAppName: app.Name,
-	}, client.InNamespace(app.Namespace)); err != nil {
+	var appRts *unstructured.UnstructuredList
+	for _, gvk := range trackerViews {
+		appRts = &unstructured.UnstructuredList{}
+		appRts.SetGroupVersionKind(gvk)
+		if err = cli.List(ctx, appRts, client.MatchingLabels{
+			oam.LabelAppName: app.Name,
+		}, client.InNamespace(app.Namespace)); err == nil || !velaerrors.IsCRDNotExists(err) {
+			break
+		}
+	}
+	if err != nil {
 		if velaerrors.IsCRDNotExists(err) {
-			return nil, errors.Wrapf(rtError, "no permission for ResourceTracker and vela-prism is not serving ApplicationResourceTracker")
+			return nil, errors.Wrapf(rtError, "no permission for ResourceTracker and neither vela-core's API server nor vela-prism is serving ApplicationResourceTracker")
 		}
 		return nil, err
 	}
