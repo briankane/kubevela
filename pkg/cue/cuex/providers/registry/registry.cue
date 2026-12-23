@@ -131,3 +131,36 @@ package registry
 		tags: [string]:     string
 	}
 }
+
+// #CrateVersions lists a crate's published versions in a crate or addon
+// registry, as vela crate publish tags them.
+#CrateVersions: {
+	#do:       "crate-versions"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of the registry
+		registry: string
+		// +usage=The crate
+		crate: string
+	}
+	$returns?: {
+		versions: [...string]
+	}
+}
+
+// #AddonVersions lists an addon's versions in a versioned addon registry
+// (a Helm repository or OCI one). A git registry keeps one version of each
+// addon, and is refused.
+#AddonVersions: {
+	#do:       "addon-versions"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of the addon registry
+		registry: string
+		// +usage=The addon
+		addon: string
+	}
+	$returns?: {
+		versions: [...string]
+	}
+}

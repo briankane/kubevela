@@ -67,7 +67,7 @@ func TestBuildRefuses(t *testing.T) {
 		trigger v1beta1.ApplicationTrigger
 		want    string
 	}{
-		"a kind not allowed": {watch("x", `{"apiVersion":"apps/v1","kind":"Deployment"}`), "may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config only"},
+		"a kind not allowed": {watch("x", `{"apiVersion":"apps/v1","kind":"Deployment"}`), "may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config, core.oam.dev/v1beta1/Application only"},
 		"another namespace":  {watch("x", `{"apiVersion":"v1","kind":"Secret","namespace":"kube-system"}`), "own namespace only"},
 		"another cluster":    {watch("x", `{"apiVersion":"v1","kind":"Secret","clusters":["prod"]}`), "the hub only"},
 		"an unknown source":  {v1beta1.ApplicationTrigger{Name: "x", Source: v1beta1.ApplicationTriggerSource{Type: "webhook-trigger"}, Action: v1beta1.ApplicationTriggerAction{Type: ActionRestartWorkflow}}, "is a TriggerDefinition, which cannot be read here"},
@@ -129,7 +129,7 @@ func TestStatusInSpecOrder(t *testing.T) {
 	require.Equal(t, "Succeeded", st[0].LastResult)
 	require.True(t, st[0].LastFired.Time.Equal(fired.Truncate(time.Second)))
 	require.Equal(t, "bad", st[1].Name)
-	require.Contains(t, st[1].Message, "may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config only")
+	require.Contains(t, st[1].Message, "may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config, core.oam.dev/v1beta1/Application only")
 }
 
 func TestStatusCarriesTheHistory(t *testing.T) {

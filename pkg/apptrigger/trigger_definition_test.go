@@ -28,6 +28,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/features"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
+
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
@@ -93,6 +101,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 	var names []string
 	for _, d := range shippedTriggers(t) {
 		require.Equal(t, DefinitionNamespace, d.Namespace, d.Name)
+		require.False(t, builtinSource(d.Name), "%s is a built-in source, so its TriggerDefinition is never read", d.Name)
 		names = append(names, d.Name)
 		source, err := os.ReadFile(filepath.Join(shippedTriggerDir, d.Name+".yaml"))
 		require.NoError(t, err)
@@ -101,7 +110,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	require.Equal(t, []string{"config", "git", "helm-repository", "http", "oci"}, names)
+	require.Equal(t, []string{"addon", "application-deployed", "certificate", "config", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret"}, names)
 }
 
 func TestBuildDefinitionSources(t *testing.T) {
@@ -144,14 +153,21 @@ func TestBuildDefinitionSources(t *testing.T) {
 }
 
 // registered lists reg for the duration of a test.
-func registered(t *testing.T, reg component.Registry) {
+func registered(t *testing.T, reg component.Registry, crates ...string) {
 	t.Helper()
-	registry.RegisterAs[cuexregistry.Lister](RegistryLister{Registries: func(_ context.Context, name string) (component.Registry, error) {
-		if name != reg.Name {
-			return component.Registry{}, fmt.Errorf("no registry %s", name)
-		}
-		return reg, nil
-	}})
+	registry.RegisterAs[cuexregistry.Lister](RegistryLister{
+		Registries: func(_ context.Context, name string) (component.Registry, error) {
+			if name != reg.Name {
+				return component.Registry{}, fmt.Errorf("no registry %s", name)
+			}
+			return reg, nil
+		},
+		Crates: func(_ context.Context, registry, crate string) ([]string, error) {
+			require.Equal(t, reg.Name, registry)
+			require.Equal(t, "postgres", crate)
+			return crates, nil
+		},
+	})
 }
 
 func pollIn(t *testing.T, namespace, typ, props string) (engine.PollResult, error) {
@@ -334,4 +350,234 @@ func TestValidateReadsCoversEverySurface(t *testing.T) {
 		at = append(at, e.Field)
 	}
 	require.Equal(t, []string{"spec.components[0]", "spec.sources[0]", "spec.policies[0]", "spec.workflow.steps[0]"}, at)
+}
+
+// shape runs trigger typ with props over one update of old to new, for the
+// Application shop.
+func shape(t *testing.T, typ, props string, old, new map[string]interface{}) engine.Evaluation {
+	t.Helper()
+	b := Build(context.Background(), app(registrySource(typ, props)), withSources(t), noop, nil)
+	require.Empty(t, b.Refused)
+	ev, err := engine.Evaluate(context.Background(), b.Triggers[0], engine.Input{Resource: &engine.ResourceInput{Type: "update", Old: old, New: new}})
+	require.NoError(t, err)
+	return ev
+}
+
+func obj(apiVersion, kind, name string, fields map[string]interface{}) map[string]interface{} {
+	o := map[string]interface{}{"apiVersion": apiVersion, "kind": kind,
+		"metadata": map[string]interface{}{"name": name, "namespace": "shop"}}
+	for k, v := range fields {
+		o[k] = v
+	}
+	return o
+}
+
+func TestTheApplicationTriggerFollowsAnotherApplicationsDeploys(t *testing.T) {
+	upstream := func(phase, revision string) map[string]interface{} {
+		return obj("core.oam.dev/v1beta1", "Application", "api", map[string]interface{}{
+			"status": map[string]interface{}{"status": phase, "latestRevision": map[string]interface{}{"name": revision}}})
+	}
+	ev := shape(t, "application-deployed", `{"name":"api"}`, upstream("runningWorkflow", "api-v2"), upstream("running", "api-v2"))
+	require.True(t, ev.Fires, "it reached running")
+	require.Equal(t, map[string]interface{}{"name": "api", "revision": "api-v2", "phase": "running"}, ev.Output)
+
+	require.True(t, shape(t, "application-deployed", `{"name":"api"}`, upstream("running", "api-v2"), upstream("running", "api-v3")).Fires, "a new revision")
+	require.False(t, shape(t, "application-deployed", `{"name":"api"}`, upstream("running", "api-v2"), upstream("workflowFailed", "api-v2")).Fires, "not running")
+	same := upstream("running", "api-v2")
+	labelled := upstream("running", "api-v2")
+	labelled["metadata"] = map[string]interface{}{"name": "api", "namespace": "shop", "labels": map[string]interface{}{"a": "b"}}
+	require.False(t, shape(t, "application-deployed", `{"name":"api"}`, same, labelled).Fires, "nothing it follows changed")
+
+	self := func(phase string) map[string]interface{} {
+		return obj("core.oam.dev/v1beta1", "Application", "shop", map[string]interface{}{"status": map[string]interface{}{"status": phase}})
+	}
+	require.False(t, shape(t, "application-deployed", `{"name":"shop"}`, self("runningWorkflow"), self("running")).Fires, "never itself")
+}
+
+func TestTheSecretTriggerRecordsADigestOfItsData(t *testing.T) {
+	secret := func(v string, labels map[string]interface{}) map[string]interface{} {
+		o := obj("v1", "Secret", "db", map[string]interface{}{"data": map[string]interface{}{"password": "sha256:" + v}})
+		if labels != nil {
+			o["metadata"].(map[string]interface{})["labels"] = labels
+		}
+		return o
+	}
+	ev := shape(t, "secret", `{"name":"db"}`, secret("aaa", nil), secret("bbb", nil))
+	require.True(t, ev.Fires)
+	require.Len(t, ev.Output["digest"], 64)
+	require.NotContains(t, fmt.Sprint(ev.Output), "bbb")
+	again := shape(t, "secret", `{"name":"db"}`, secret("aaa", nil), secret("bbb", nil))
+	require.Equal(t, ev.Output, again.Output, "one data, one digest")
+
+	require.False(t, shape(t, "secret", `{"name":"db"}`, secret("aaa", nil), secret("aaa", map[string]interface{}{"x": "y"})).Fires, "a label is not data")
+}
+
+func TestTheCertificateTriggerFiresOnReissue(t *testing.T) {
+	cert := func(ready string, revision int64) map[string]interface{} {
+		return obj("cert-manager.io/v1", "Certificate", "web", map[string]interface{}{"status": map[string]interface{}{
+			"revision": revision, "notAfter": "2027-03-01T00:00:00Z",
+			"conditions": []interface{}{map[string]interface{}{"type": "Ready", "status": ready}}}})
+	}
+	s := withSources(t)
+	s.Kinds = append(s.Kinds, schema.GroupVersionKind{Group: "cert-manager.io", Version: "v1", Kind: "Certificate"})
+	b := Build(context.Background(), app(registrySource("certificate", `{"name":"web"}`)), s, noop, nil)
+	require.Empty(t, b.Refused)
+	ev, err := engine.Evaluate(context.Background(), b.Triggers[0], engine.Input{Resource: &engine.ResourceInput{Type: "update", Old: cert("True", 1), New: cert("True", 2)}})
+	require.NoError(t, err)
+	require.True(t, ev.Fires)
+	require.Equal(t, map[string]interface{}{"name": "web", "revision": "2", "notAfter": "2027-03-01T00:00:00Z"}, ev.Output)
+	ev, err = engine.Evaluate(context.Background(), b.Triggers[0], engine.Input{Resource: &engine.ResourceInput{Type: "update", Old: cert("True", 1), New: cert("False", 2)}})
+	require.NoError(t, err)
+	require.False(t, ev.Fires, "issued but not ready")
+
+	b = Build(context.Background(), app(registrySource("certificate", `{"name":"web"}`)), withSources(t), noop, nil)
+	require.Contains(t, b.Errors().ToAggregate().Error(), "may watch", "Certificates are not watchable by default")
+}
+
+func TestTheJobTriggerFiresWhenAJobFinishes(t *testing.T) {
+	job := func(conds ...string) map[string]interface{} {
+		var cs []interface{}
+		for _, c := range conds {
+			cs = append(cs, map[string]interface{}{"type": c, "status": "True"})
+		}
+		status := map[string]interface{}{"active": int64(1)}
+		if len(cs) > 0 {
+			status = map[string]interface{}{"conditions": cs, "completionTime": "2026-12-23T10:00:00Z"}
+		}
+		return obj("batch/v1", "Job", "migrate", map[string]interface{}{"status": status})
+	}
+	s := withSources(t)
+	s.Kinds = append(s.Kinds, schema.GroupVersionKind{Group: "batch", Version: "v1", Kind: "Job"})
+	b := Build(context.Background(), app(registrySource("job", `{"name":"migrate"}`)), s, noop, nil)
+	require.Empty(t, b.Refused)
+	eval := func(old, new map[string]interface{}) engine.Evaluation {
+		ev, err := engine.Evaluate(context.Background(), b.Triggers[0], engine.Input{Resource: &engine.ResourceInput{Type: "update", Old: old, New: new}})
+		require.NoError(t, err)
+		return ev
+	}
+	ev := eval(job(), job("SuccessCriteriaMet", "Complete"))
+	require.True(t, ev.Fires)
+	require.Equal(t, map[string]interface{}{"name": "migrate", "result": "Succeeded", "completedAt": "2026-12-23T10:00:00Z"}, ev.Output)
+	require.Equal(t, "Failed", eval(job(), job("FailureTarget", "Failed")).Output["result"])
+	require.False(t, eval(job(), job()).Fires, "still running")
+}
+
+func TestPollACrateAndAnAddon(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `apiVersion: v1
+entries:
+  fluxcd:
+    - {name: fluxcd, version: 2.4.0, urls: [fluxcd-2.4.0.tgz]}
+    - {name: fluxcd, version: 2.3.1, urls: [fluxcd-2.3.1.tgz]}
+    - {name: fluxcd, version: 3.0.0, urls: [fluxcd-3.0.0.tgz]}
+`)
+	}))
+	defer srv.Close()
+	reg := component.Registry{Name: "addons", Helm: &component.HelmSource{URL: srv.URL}, Namespaces: []string{"shop"}}.AddedTo(component.AddonRegistries)
+	registered(t, reg, "1.2.0", "1.10.0", "2.0.0-rc.1")
+
+	res, err := pollIn(t, "shop", "addon", `{"registry":"addons","addon":"fluxcd","version":"^2"}`)
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{"registry": "addons", "addon": "fluxcd", "version": "2.4.0"}, res.Data)
+
+	res, err = pollIn(t, "shop", "crate", `{"registry":"addons","crate":"postgres"}`)
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{"registry": "addons", "crate": "postgres", "version": "1.10.0"}, res.Data, "the highest release")
+
+	_, err = pollIn(t, "billing", "crate", `{"registry":"addons","crate":"postgres"}`)
+	require.ErrorContains(t, err, `does not grant namespace "billing"`)
+
+	registered(t, component.Registry{Name: "addons", Git: &component.GitAddonSource{URL: "https://example.com/x"}, Namespaces: []string{"shop"}})
+	_, err = pollIn(t, "shop", "addon", `{"registry":"addons","addon":"fluxcd"}`)
+	require.ErrorContains(t, err, "keeps one version of each addon")
+}
+
+// promConfigs reads Config prom in vela-system as url, recording who for.
+type promConfigs struct {
+	url  string
+	user *string
+}
+
+func (p promConfigs) ReadConfig(ctx context.Context, namespace, name string) (*velaconfig.ReadResult, error) {
+	if p.user != nil {
+		if u, ok := velaconfig.ConsumerUserFrom(ctx); ok {
+			*p.user = u.GetName()
+		}
+	}
+	if namespace != velaconfig.DefaultNamespace || name != "prom" {
+		return nil, fmt.Errorf("no config %s/%s", namespace, name)
+	}
+	return &velaconfig.ReadResult{Properties: map[string]interface{}{"url": p.url}}, nil
+}
+
+func TestPollAMetric(t *testing.T) {
+	value := "0.01"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/v1/query", r.URL.Path)
+		require.Equal(t, "rate(errors[5m])", r.URL.Query().Get("query"))
+		if value == "" {
+			fmt.Fprint(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+			return
+		}
+		fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1700000000,%q]}]}}`, value)
+	}))
+	defer srv.Close()
+	registry.RegisterAs[velaconfig.Reader](promConfigs{url: srv.URL})
+
+	props := `{"config":"prom","query":"rate(errors[5m])","above":0.05}`
+	res, err := pollIn(t, "shop", "metric", props)
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{"query": "rate(errors[5m])", "state": "ok"}, res.Data)
+	value = "0.2"
+	res, err = pollIn(t, "shop", "metric", props)
+	require.NoError(t, err)
+	require.Equal(t, "firing", res.Data["state"])
+	value = ""
+	res, err = pollIn(t, "shop", "metric", props)
+	require.NoError(t, err)
+	require.Equal(t, "none", res.Data["state"], "no samples")
+	value = "0.2"
+	res, err = pollIn(t, "shop", "metric", `{"config":"prom","query":"rate(errors[5m])","below":0.5}`)
+	require.NoError(t, err)
+	require.Equal(t, "firing", res.Data["state"])
+
+	_, err = pollIn(t, "shop", "metric", `{"config":"other","query":"rate(errors[5m])","above":1}`)
+	require.ErrorContains(t, err, "no config vela-system/other")
+
+	for want, p := range map[string]string{
+		"needs a threshold": `{"config":"prom","query":"x"}`,
+		"not both":          `{"config":"prom","query":"x","above":1,"below":0}`,
+	} {
+		b := Build(context.Background(), app(registrySource("metric", p)), withSources(t), noop, nil)
+		require.Contains(t, b.Errors().ToAggregate().Error(), want)
+	}
+}
+
+// Each package here widens what every TriggerDefinition can do.
+func TestTriggerPackagesAreDeliberate(t *testing.T) {
+	var got []string
+	for _, p := range TriggerPackages() {
+		got = append(got, p.GetPath())
+	}
+	require.ElementsMatch(t, []string{"vela/kube", "vela/registry", "vela/velaconfig", "vela/http", "vela/semver",
+		"vela/prometheus", "vela/base64", "vela/cue", "vela/util"}, got)
+}
+
+// Under authentication a template reads Configs as the Application's user, and
+// a poll is shared only by triggers running as one user.
+func TestATemplateReadsAsTheApplicationsUser(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.AuthenticateApplication, true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"status":"success","data":{"resultType":"scalar","result":[1,"1"]}}`)
+	}))
+	defer srv.Close()
+	var seen string
+	registry.RegisterAs[velaconfig.Reader](promConfigs{url: srv.URL, user: &seen})
+
+	b := Build(context.Background(), app(registrySource("metric", `{"config":"prom","query":"up","above":0}`)), withSources(t), noop, nil)
+	require.Empty(t, b.Refused)
+	_, err := b.Triggers[0].Source.Poll.Target.Poll(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, auth.AuthenticationDefaultUser, seen, "an Application with no signed identity runs as the default user")
+	require.True(t, strings.HasSuffix(b.Triggers[0].Source.Poll.Target.Key(), "|"+auth.AuthenticationDefaultUser+"/"), "the user is in the poll's key")
 }

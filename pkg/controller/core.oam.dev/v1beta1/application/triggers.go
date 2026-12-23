@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/crate"
+	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
 	"github.com/oam-dev/kubevela/pkg/sources"
 )
@@ -104,9 +105,12 @@ func newAppTriggers(mgr ctrl.Manager, recorder event.Recorder) (*appTriggers, er
 	}
 	t.direct = direct
 	t.settings.Sources = apptrigger.DefinitionSources{Client: direct}
-	registry.RegisterAs[cuexregistry.Lister](apptrigger.RegistryLister{Registries: func(ctx context.Context, name string) (component.Registry, error) {
-		return crate.ResolveRegistry(ctx, crate.NewStore(direct), name)
-	}})
+	registry.RegisterAs[cuexregistry.Lister](apptrigger.RegistryLister{
+		Registries: func(ctx context.Context, name string) (component.Registry, error) {
+			return crate.ResolveRegistry(ctx, crate.NewStore(direct), name)
+		},
+		Crates: crateservice.NewService(crate.NewStore(direct)).ListVersions,
+	})
 	t.engine, err = engine.New(engine.Options{
 		Clients:  func(context.Context, string) (dynamic.Interface, meta.RESTMapper, error) { return cli, mapper, nil },
 		OnChange: t.markPending,

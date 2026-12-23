@@ -115,7 +115,7 @@ _release: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "release", name
 	application: "shop.yaml"
 	trigger:     "on-deploy"
 	event: create: {apiVersion: "apps/v1", kind: "Deployment", metadata: {name: "api", namespace: "shop"}}
-	expect: error: =~"may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config only"
+	expect: error: =~"may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config, core.oam.dev/v1beta1/Application only"
 }
 
 "and allowed where the namespace's kinds name it": test.#Trigger & {

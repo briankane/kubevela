@@ -33,6 +33,8 @@ type Lister interface {
 	Tags(ctx context.Context, namespace, registry, repository string) ([]string, error)
 	Digest(ctx context.Context, namespace, registry, repository, tag string) (string, error)
 	Refs(ctx context.Context, namespace, registry string) (Refs, error)
+	CrateVersions(ctx context.Context, namespace, registry, crate string) ([]string, error)
+	AddonVersions(ctx context.Context, namespace, registry, addon string) ([]string, error)
 }
 
 // Refs is a git registry's branches and tags, each to its commit.
@@ -151,4 +153,42 @@ func ListRefs(ctx context.Context, p *providers.Params[RefsVars]) (*providers.Re
 		return nil, err
 	}
 	return &providers.Returns[Refs]{Returns: r}, nil
+}
+
+// CrateVersionsVars are #CrateVersions' parameters.
+type CrateVersionsVars struct {
+	Registry string `json:"registry"`
+	Crate    string `json:"crate"`
+}
+
+// CrateVersions lists a crate's published versions.
+func CrateVersions(ctx context.Context, p *providers.Params[CrateVersionsVars]) (*providers.Returns[ChartVersionsResult], error) {
+	l, ns, err := lister(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := l.CrateVersions(ctx, ns, p.Params.Registry, p.Params.Crate)
+	if err != nil {
+		return nil, err
+	}
+	return &providers.Returns[ChartVersionsResult]{Returns: ChartVersionsResult{Versions: v}}, nil
+}
+
+// AddonVersionsVars are #AddonVersions' parameters.
+type AddonVersionsVars struct {
+	Registry string `json:"registry"`
+	Addon    string `json:"addon"`
+}
+
+// AddonVersions lists an addon's versions in a versioned addon registry.
+func AddonVersions(ctx context.Context, p *providers.Params[AddonVersionsVars]) (*providers.Returns[ChartVersionsResult], error) {
+	l, ns, err := lister(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := l.AddonVersions(ctx, ns, p.Params.Registry, p.Params.Addon)
+	if err != nil {
+		return nil, err
+	}
+	return &providers.Returns[ChartVersionsResult]{Returns: ChartVersionsResult{Versions: v}}, nil
 }

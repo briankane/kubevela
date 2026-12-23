@@ -97,12 +97,14 @@ type Settings struct {
 }
 
 // DefaultSettings allow Secrets, ConfigMaps and Configs, the objects an
-// Application most often reads and wants to roll on.
+// Application most often reads and wants to roll on, and Applications, so one
+// can follow another's deploys.
 func DefaultSettings() Settings {
 	return Settings{Kinds: []schema.GroupVersionKind{
 		{Version: "v1", Kind: "Secret"},
 		{Version: "v1", Kind: "ConfigMap"},
 		configv1alpha1.ConfigGroupVersionKind,
+		v1beta1.ApplicationKindVersionKind,
 	}}
 }
 

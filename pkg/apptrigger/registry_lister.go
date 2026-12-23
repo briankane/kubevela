@@ -27,6 +27,7 @@ import (
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/go-git/go-git/v5/storage/memory"
 
+	"github.com/oam-dev/kubevela/pkg/addon"
 	cuexregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
 )
@@ -38,6 +39,9 @@ type Registries func(ctx context.Context, name string) (component.Registry, erro
 // one not granted to the calling namespace.
 type RegistryLister struct {
 	Registries Registries
+	// Crates lists a crate's versions in a registry, by the registry's name,
+	// as the crate service does.
+	Crates func(ctx context.Context, registry, crate string) ([]string, error)
 }
 
 var _ cuexregistry.Lister = RegistryLister{}
@@ -54,6 +58,47 @@ func (l RegistryLister) get(ctx context.Context, namespace, name string) (compon
 		return component.Registry{}, err
 	}
 	return reg, nil
+}
+
+// CrateVersions lists a crate's published versions.
+func (l RegistryLister) CrateVersions(ctx context.Context, namespace, registry, crate string) ([]string, error) {
+	if crate == "" {
+		return nil, fmt.Errorf("name a crate")
+	}
+	if _, err := l.get(ctx, namespace, registry); err != nil {
+		return nil, err
+	}
+	if l.Crates == nil {
+		return nil, fmt.Errorf("crate versions cannot be listed here")
+	}
+	return l.Crates(ctx, registry, crate)
+}
+
+// AddonVersions lists an addon's versions in a versioned addon registry.
+func (l RegistryLister) AddonVersions(ctx context.Context, namespace, registry, name string) ([]string, error) {
+	if name == "" {
+		return nil, fmt.Errorf("name an addon")
+	}
+	reg, err := l.get(ctx, namespace, registry)
+	if err != nil {
+		return nil, err
+	}
+	if !addon.IsVersionRegistry(reg) {
+		return nil, fmt.Errorf("registry %q keeps one version of each addon; an addon trigger needs a Helm repository or OCI registry", registry)
+	}
+	vr, err := addon.ToVersionedRegistry(reg)
+	if err != nil {
+		return nil, err
+	}
+	charts, err := vr.GetAddonAvailableVersion(name)
+	if err != nil {
+		return nil, fmt.Errorf("registry %q: addon %s: %w", registry, name, err)
+	}
+	versions := make([]string, 0, len(charts))
+	for _, c := range charts {
+		versions = append(versions, c.Version)
+	}
+	return versions, nil
 }
 
 // ChartVersions lists a chart's versions in a Helm repository registry.

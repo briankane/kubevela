@@ -21,6 +21,7 @@ import (
 	_ "embed" // for the package's CUE
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -40,14 +41,19 @@ import (
 	"github.com/kubevela/pkg/util/singleton"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apiserver/pkg/authentication/user"
+	"k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/dynamic"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/auth"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/prometheus"
 	cuexregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	"github.com/oam-dev/kubevela/pkg/features"
 )
 
 // MinPollInterval is the shortest interval a poll source may ask for.
@@ -76,6 +82,7 @@ func TriggerPackages() []cuexruntime.Package {
 		velaconfig.Package,
 		guardedhttp.SourcePackage,
 		semver.Package,
+		prometheus.Package,
 		base64.Package,
 		cueext.Package,
 		cuexutil.Package,
@@ -186,6 +193,9 @@ func (d DefinitionSources) Source(ctx context.Context, app *v1beta1.Application,
 		}
 	}
 	run := &templateRun{client: d.Client, typ: typ, namespace: app.Namespace, app: app.Name, params: params}
+	if feature.DefaultMutableFeatureGate.Enabled(features.AuthenticateApplication) {
+		run.user = auth.GetUserInfoInAnnotation(&app.ObjectMeta)
+	}
 	switch {
 	case count(decl.Watch != nil, decl.Poll != nil, decl.Schedule != nil) != 1:
 		return engine.Source{}, nil, fmt.Errorf("TriggerDefinition %s must declare one of watch, poll or schedule", typ)
@@ -281,6 +291,9 @@ type templateRun struct {
 	namespace string
 	app       string
 	params    map[string]interface{}
+	// user is the Application's, under authentication: a Config outside its
+	// namespace is read only as that user may.
+	user user.Info
 }
 
 var _ engine.Shaper = &templateRun{}
@@ -293,6 +306,9 @@ func (r *templateRun) eval(ctx context.Context, c map[string]interface{}) (cue.V
 	}
 	ctx = cuexregistry.WithNamespace(ctx, r.namespace)
 	ctx = velaconfig.WithConsumerNamespace(ctx, r.namespace)
+	if r.user != nil {
+		ctx = velaconfig.WithConsumerUser(ctx, r.user)
+	}
 	ctx = withActionScope(ctx, actionScope{client: r.client, namespace: r.namespace})
 	v, err := TriggerCompiler.Get().CompileStringWithOptions(ctx, template,
 		cuex.WithExtraData("parameter", r.params), cuex.WithExtraData("context", c))
@@ -337,14 +353,21 @@ func output(v cue.Value) (map[string]interface{}, error) {
 }
 
 // pollTarget polls by running the template; its output is what is compared.
-// Polls are shared by triggers of one type, properties and namespace.
+// Polls are shared by triggers of one type, properties, namespace and user,
+// since what a template may read depends on all four.
 type pollTarget struct {
 	run *templateRun
 }
 
 func (t pollTarget) Key() string {
 	raw, _ := json.Marshal(t.run.params) // map keys are sorted
-	return strings.Join([]string{t.run.typ, t.run.namespace, string(raw)}, "|")
+	key := []string{t.run.typ, t.run.namespace, string(raw)}
+	if u := t.run.user; u != nil {
+		groups := slices.Clone(u.GetGroups())
+		slices.Sort(groups)
+		key = append(key, u.GetName()+"/"+strings.Join(groups, ","))
+	}
+	return strings.Join(key, "|")
 }
 
 func (t pollTarget) Poll(ctx context.Context) (engine.PollResult, error) {

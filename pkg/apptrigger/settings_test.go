@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
 var (
@@ -60,7 +61,7 @@ func TestKindsIn(t *testing.T) {
 	wide := kindsConfig("vela-system", "platform", KindsConfigTemplate,
 		`{"kinds":[{"apiVersion":"v1","kind":"Secret"},{"apiVersion":"v1","kind":"ConfigMap"},{"apiVersion":"apps/v1","kind":"Deployment"}]}`)
 
-	require.Equal(t, []schema.GroupVersionKind{secret, configMap, configv1alpha1.ConfigGroupVersionKind}, kindsIn(t, "team"), "the defaults with no Config")
+	require.Equal(t, []schema.GroupVersionKind{secret, configMap, configv1alpha1.ConfigGroupVersionKind, v1beta1.ApplicationKindVersionKind}, kindsIn(t, "team"), "the defaults with no Config")
 	require.Equal(t, []schema.GroupVersionKind{secret, configMap, deployment}, kindsIn(t, "team", wide), "vela-system sets them")
 
 	narrow := kindsConfig("team", "mine", KindsConfigTemplate, `{"kinds":[{"apiVersion":"v1","kind":"Secret"}]}`)
@@ -71,11 +72,11 @@ func TestKindsIn(t *testing.T) {
 	require.Equal(t, []schema.GroupVersionKind{secret}, kindsIn(t, "team", widen), "and never widens them")
 
 	other := kindsConfig("team", "unrelated", "some-other-template", `{"kinds":[]}`)
-	require.Equal(t, []schema.GroupVersionKind{secret, configMap, configv1alpha1.ConfigGroupVersionKind}, kindsIn(t, "team", other), "another template's Config is not read")
+	require.Equal(t, []schema.GroupVersionKind{secret, configMap, configv1alpha1.ConfigGroupVersionKind, v1beta1.ApplicationKindVersionKind}, kindsIn(t, "team", other), "another template's Config is not read")
 
 	empty := kindsConfig("team", "none", KindsConfigTemplate, `{"kinds":[]}`)
 	require.Empty(t, kindsIn(t, "team", empty), "a namespace may allow nothing")
-	require.Equal(t, []schema.GroupVersionKind{secret, configMap, configv1alpha1.ConfigGroupVersionKind}, kindsIn(t, "other-team", empty), "only for itself")
+	require.Equal(t, []schema.GroupVersionKind{secret, configMap, configv1alpha1.ConfigGroupVersionKind, v1beta1.ApplicationKindVersionKind}, kindsIn(t, "other-team", empty), "only for itself")
 
 	sys := kindsConfig("vela-system", "none", KindsConfigTemplate, `{"kinds":[]}`)
 	require.Empty(t, kindsIn(t, "team", sys), "vela-system may allow nothing anywhere")
