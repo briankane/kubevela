@@ -120,6 +120,12 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 			errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "a template with runOnce runs in the hub"))
 		}
 	}
+	errs = append(errs, oamoperation.CheckMigration(tmpl)...)
+	if other, err := oamoperation.MigratesAlso(ctx, v.Client, tmpl); err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	} else if other != "" {
+		errs = append(errs, field.Forbidden(spec.Child("attach", "migration"), fmt.Sprintf("OperationTemplate %s makes the same change", other)))
+	}
 	runAsErrs, err := v.runAs(ctx, req.UserInfo, tmpl)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)

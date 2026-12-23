@@ -1,0 +1,140 @@
+/*
+ Copyright 2026. The KubeVela Authors.
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+*/
+
+// Package operation holds logic shared between the Operation controller
+// (pkg/controller/core.oam.dev/v2alpha1/operation) and the `vela operation`
+// CLI (references/cli/operation.go), so the two don't each carry their own
+// copy of the same matching rule.
+package operation
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+)
+
+func migrationNamed(name, from, to string, steps ...oamv1alpha1.WorkflowStep) *v2alpha1.OperationTemplate {
+	t := templateIn("vela-system", name, append(steps, plain(MigrateStepType))...)
+	t.Spec.Attach = v2alpha1.OperationAttach{Migration: &v2alpha1.OperationMigration{From: from, To: to, Leftovers: v2alpha1.OperationLeftoversKeep}}
+	return t
+}
+
+func TestWhatAMigrationMaySay(t *testing.T) {
+	params := func(cue string) func(*v2alpha1.OperationTemplate) {
+		return func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: cue}
+		}
+	}
+	for name, tc := range map[string]struct {
+		change  func(*v2alpha1.OperationTemplate)
+		refused string
+	}{
+		"steps on both sides of the move": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Workflow.Steps = append(o.Spec.Workflow.Steps, plain("job"))
+		}, ""},
+		"parameters with defaults":  {params(`parameter: {keep: *3 | int}`), ""},
+		"a parameter without one":   {params(`parameter: {keep: int}`), "spec.parameters: Forbidden: nobody gives a migration its parameters"},
+		"outside vela-system":       {func(o *v2alpha1.OperationTemplate) { o.Namespace = "team" }, "it is found in vela-system only"},
+		"a type that is none":       {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "store/bucket" }, "spec.attach.migration.from: Invalid value"},
+		"to another crate":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "gcp/v1/bucket" }, ""},
+		"from a type of no crate":   {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "webservice" }, ""},
+		"to a version of a type":    {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "webservice@v2" }, "spec.attach.migration.to: Invalid value"},
+		"from nothing":              {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "" }, "spec.attach.migration.from: Invalid value"},
+		"to where it is":            {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "store/v1/bucket" }, "spec.attach.migration.to: Invalid value"},
+		"nothing said of leftovers": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.Leftovers = "" }, "spec.attach.migration.leftovers: Unsupported value"},
+		"of an Application":         {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication }, "it is for scope Component"},
+		"with component types":      {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.AllowedComponentTypes = []string{"store/v1/bucket"} }, "names the definition itself"},
+		"in some clusters":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.ClusterSelector = &metav1.LabelSelector{} }, "runs in every cluster"},
+		"as an invoker": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.RunAs = &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsInvoker}
+		}, "nobody invokes a migration"},
+		"that never moves": {func(o *v2alpha1.OperationTemplate) { o.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{plain("job")} }, "spec.workflow.steps: Required value"},
+		"that moves twice": {func(o *v2alpha1.OperationTemplate) {
+			group := plain("step-group")
+			group.SubSteps = []oamv1alpha1.WorkflowStepBase{{Name: "again", Type: MigrateStepType}}
+			o.Spec.Workflow.Steps = append(o.Spec.Workflow.Steps, group)
+		}, "spec.workflow.steps[1].subSteps[0]: Forbidden: a component moves once"},
+		"a move that is no migration's": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration = nil }, "spec.workflow.steps[0].type: Forbidden: migrate-component is for a template with attach.migration"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tmpl := migrationNamed("up", "store/v1/bucket", "store/v2/bucket")
+			tc.change(tmpl)
+			errs := CheckMigration(tmpl)
+			if tc.refused == "" {
+				require.Empty(t, errs)
+				return
+			}
+			require.Len(t, errs, 1)
+			require.Contains(t, errs[0].Error(), tc.refused)
+		})
+	}
+	require.Empty(t, CheckMigration(templateIn("team", "backup", plain("job"))))
+}
+
+func TestTheMigrationOfAChangeOfType(t *testing.T) {
+	ctx := context.Background()
+	stray := migrationNamed("stray", "store/v3/bucket", "store/v4/bucket")
+	stray.Namespace = "team"
+	cli := hubOf(t, migrationNamed("up", "store/v1/bucket", "store/v2/bucket"), migrationNamed("down", "store/v2/bucket", "store/v1/bucket"), stray, migrationNamed("clouds", "aws/v1/bucket", "gcp/v1/bucket"),
+		migrationNamed("adopt", "webservice", "store/v2/bucket"), templateIn("vela-system", "backup", plain("job")))
+	for _, tc := range []struct{ from, to, want string }{
+		{"store/v1/bucket", "store/v2/bucket", "up"},
+		{"store/v2/bucket", "store/v1/bucket", "down"},
+		{"store/v2/bucket", "store/v3/bucket", ""},
+		{"store/v3/bucket", "store/v1/bucket", ""},
+		{"store/v3/bucket", "store/v4/bucket", ""},
+		{"store/v1/bucket", "store/v1/bucket", ""},
+		{"store/v1/bucket", "other/v2/bucket", ""},
+		{"store/v1/bucket", "store/v2/queue", ""},
+		{"aws/v1/bucket", "gcp/v1/bucket", "clouds"},
+		{"gcp/v1/bucket", "aws/v1/bucket", ""},
+		{"webservice@v3", "store/v2/bucket", "adopt"},
+		{"webservice@v1", "webservice@v2", ""},
+	} {
+		got, err := FindMigration(ctx, cli, tc.from, tc.to)
+		require.NoError(t, err)
+		if tc.want == "" {
+			require.Nil(t, got, "%s to %s", tc.from, tc.to)
+			continue
+		}
+		require.NotNil(t, got, "%s to %s", tc.from, tc.to)
+		require.Equal(t, tc.want, got.Name)
+	}
+
+	twice := migrationNamed("up-too", "store/v1/bucket", "store/v2/bucket")
+	also, err := MigratesAlso(ctx, cli, twice)
+	require.NoError(t, err)
+	require.Equal(t, "up", also)
+	also, err = MigratesAlso(ctx, cli, migrationNamed("up", "store/v1/bucket", "store/v2/bucket"))
+	require.NoError(t, err)
+	require.Empty(t, also, "itself, being updated")
+
+	require.NoError(t, cli.Create(ctx, twice))
+	_, err = FindMigration(ctx, cli, "store/v1/bucket", "store/v2/bucket")
+	require.ErrorContains(t, err, "more than one OperationTemplate in vela-system migrates store/v1/bucket to store/v2/bucket: up, up-too")
+}
+
+func TestAMigrationIsNotDispatched(t *testing.T) {
+	parent := templateIn("vela-system", "all", to("up"))
+	_, err := Reach(context.Background(), hubOf(t, migrationNamed("up", "store/v1/bucket", "store/v2/bucket")), parent)
+	require.ErrorContains(t, err, "a migration, which only KubeVela starts")
+}

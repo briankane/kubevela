@@ -168,6 +168,35 @@ spec:
                         type: object
                     type: object
                     x-kubernetes-map-type: atomic
+                  migration:
+                    description: |-
+                      Migration is the change of a component's type this template carries out. KubeVela runs it when an Application makes
+                      that change, and nobody else can. It is found in vela-system only.
+                    properties:
+                      from:
+                        description: From is the type the component has, as an Application
+                          writes it, such as aws-storage/v1/bucket.
+                        minLength: 1
+                        type: string
+                      leftovers:
+                        description: Leftovers is what becomes of the objects the
+                          new type does not render and the steps did not remove.
+                        enum:
+                        - Delete
+                        - Keep
+                        type: string
+                      to:
+                        description: To is the type it moves to, such as gcp-storage/v1/bucket.
+                        minLength: 1
+                        type: string
+                    required:
+                    - from
+                    - leftovers
+                    - to
+                    type: object
+                    x-kubernetes-validations:
+                    - message: from and to are the same type
+                      rule: self.from != self.to
                   requiredComponentTypes:
                     description: RequiredComponentTypes must each be among the target
                       Application's components. Application scope only.
@@ -245,6 +274,10 @@ spec:
                     to scope Application only
                   rule: self.scope == 'Application' || (!has(self.selector) && !has(self.annotations)
                     && !has(self.requiredComponentTypes))
+                - message: migration applies to scope Component only, and not with
+                    allowedComponentTypes or clusterSelector
+                  rule: '!has(self.migration) || (self.scope == ''Component'' && !has(self.allowedComponentTypes)
+                    && !has(self.clusterSelector))'
               concurrency:
                 default: Wait
                 description: |-
