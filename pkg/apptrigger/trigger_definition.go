@@ -155,7 +155,12 @@ func (d DefinitionSources) Source(ctx context.Context, app *v1beta1.Application,
 	if params == nil {
 		params = map[string]interface{}{}
 	}
-	v, err := TriggerCompiler.Get().CompileStringWithOptions(ctx, template+"\ncontext: _\n",
+	// The declaration may name the Application itself, as context.appName.
+	self, err := json.Marshal(map[string]string{"appName": app.Name, "namespace": app.Namespace})
+	if err != nil {
+		return engine.Source{}, nil, err
+	}
+	v, err := TriggerCompiler.Get().CompileStringWithOptions(ctx, template+"\ncontext: "+string(self[:len(self)-1])+", ...}\n",
 		cuex.WithExtraData("parameter", params), cuex.DisableResolveProviderFunctions{})
 	if err != nil {
 		return engine.Source{}, nil, err
