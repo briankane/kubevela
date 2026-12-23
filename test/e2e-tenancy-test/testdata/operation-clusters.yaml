@@ -40,6 +40,9 @@ spec:
   workflow:
     steps:
       - {name: backup, type: e2e-backup}
+      - name: record
+        type: write-status
+        properties: {patch: {lastBackup: {of: "$(context.output.metadata.uid)", by: "$(context.operationName)"}}}
 ---
 apiVersion: core.oam.dev/v2alpha1
 kind: OperationTemplate

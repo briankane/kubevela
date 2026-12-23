@@ -57,6 +57,7 @@ var _ = Describe("RollbackApplicationWithRevision", func() {
 	appAtV1 := func() *v1beta1.Application {
 		a := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "myapp", Namespace: ns}, Spec: spec("a")}
 		a.Status.LatestRevision = &apicommon.Revision{Name: "myapp-v1", Revision: 1}
+		a.Status.OperationStatus = []apicommon.ApplicationOperationStatus{{Component: "web", Cluster: "local", Operation: "backup"}}
 		return a
 	}
 	objects := func() []client.Object {
@@ -74,6 +75,7 @@ var _ = Describe("RollbackApplicationWithRevision", func() {
 		Expect(cli.Get(ctx, client.ObjectKey{Namespace: ns, Name: "myapp"}, got)).To(Succeed())
 		Expect(got.Spec).To(Equal(spec("b")))
 		Expect(oam.GetPublishVersion(got)).To(Equal("rollback-1"))
+		Expect(got.Status.OperationStatus).To(HaveLen(1), "what Operations recorded is not undone")
 
 		v3 := &v1beta1.ApplicationRevision{}
 		Expect(cli.Get(ctx, client.ObjectKey{Namespace: ns, Name: "myapp-v3"}, v3)).To(Succeed())

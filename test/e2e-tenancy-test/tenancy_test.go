@@ -742,6 +742,16 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			}
 			return cm.Data
 		}
+		// recorded is what the Application says of its backups, which the project's own account may not write.
+		recorded := func() map[string]string {
+			a, out := &v1beta1.Application{}, map[string]string{}
+			Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "ledger"}, a)).Should(Succeed())
+			for _, e := range a.Status.OperationStatus {
+				out[e.Component+" in "+e.Cluster] = e.Operation + " " + string(e.Values.Raw)
+			}
+			return out
+		}
+		backupOf := func(name string) string { return `backup {"lastBackup":{"by":"backup","of":"` + uid[name] + `"}}` }
 
 		hold := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "hold-backup"}}
 		Expect(spoke.Create(ctx, hold)).Should(Succeed())
@@ -752,6 +762,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(op.Status.Resolved.RunAs).Should(Equal("system:serviceaccount:" + webNS + ":vela-project"))
 		Expect(backedUp("local")).Should(Equal(map[string]string{"of": uid["local"], "cluster": "local"}))
 		Expect(backedUp(spokeName)).Should(HaveKeyWithValue("error", "NotFound"))
+		Expect(recorded()).Should(Equal(map[string]string{"ledger in local": backupOf("local")}))
 
 		By("a restart of the one that failed")
 		Expect(spoke.Delete(ctx, hold)).Should(Succeed())
@@ -762,6 +773,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		over(op, v2alpha1.OperationPhaseSucceeded)
 		Expect(backedUp(spokeName)).Should(Equal(map[string]string{"of": uid[spokeName], "cluster": spokeName}), "of the component in that cluster")
 		Expect(op.Status.Workflows[0]).Should(Equal(*ranLocal))
+		Expect(recorded()).Should(Equal(map[string]string{"ledger in local": backupOf("local"), "ledger in " + spokeName: backupOf(spokeName)}))
 
 		By("a template that runs in some clusters only")
 		eu := run("backup-eu", "e2e-backup-eu")

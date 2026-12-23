@@ -343,6 +343,71 @@ func TestReleasingAFrozenApplicationIsReconciled(t *testing.T) {
 		"a status change while rendering is still left to the reconcile that made it")
 }
 
+// An Operation records something on the Application while a reconcile runs. Neither loses what the other wrote: the
+// reconcile's holds the steps that ran, which would otherwise run again.
+func TestStatusWriteKeepsWhatAnOperationRecorded(t *testing.T) {
+	recorded := func(operation string) []common.ApplicationOperationStatus {
+		return []common.ApplicationOperationStatus{{Component: "web", Cluster: "local", Operation: operation, Time: metav1.Unix(1700000000, 0)}}
+	}
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "default"},
+		Status: common.AppStatus{Workflow: &common.WorkflowStatus{Suspend: true}, OperationStatus: recorded("one")}}
+	for name, resumed := range map[string]bool{"recorded": false, "recorded, and resumed": true} {
+		t.Run(name, func(t *testing.T) {
+			conflicted := false
+			cli := fake.NewClientBuilder().WithScheme(runsOnceScheme(t)).WithObjects(app.DeepCopy()).WithStatusSubresource(app).
+				WithInterceptorFuncs(interceptor.Funcs{
+					SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+						if !conflicted {
+							conflicted = true
+							other := &v1beta1.Application{}
+							if err := c.Get(ctx, client.ObjectKeyFromObject(obj), other); err != nil {
+								return err
+							}
+							other.Status.OperationStatus = recorded("two")
+							other.Status.Workflow.Suspend = !resumed
+							if err := c.Status().Update(ctx, other); err != nil {
+								return err
+							}
+							return kerrors.NewConflict(schema.GroupResource{Resource: "applications"}, obj.GetName(), nil)
+						}
+						return c.SubResource(sub).Patch(ctx, obj, patch, opts...)
+					},
+				}).Build()
+			stale := &v1beta1.Application{}
+			require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(app), stale))
+			ctx := withOriginalApp(context.Background(), stale.DeepCopy())
+			stale.Status.Workflow.Message = "notify sent"
+			r := &Reconciler{Client: cli, APIReader: cli}
+			err := r.patchStatus(ctx, stale, common.ApplicationRunning)
+
+			got := &v1beta1.Application{}
+			require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(app), got))
+			require.Equal(t, "two", got.Status.OperationStatus[0].Operation)
+			if resumed {
+				require.True(t, kerrors.IsConflict(err), "%v", err)
+				require.False(t, got.Status.Workflow.Suspend, "the resume is kept")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "notify sent", got.Status.Workflow.Message)
+			require.Equal(t, "two", stale.Status.OperationStatus[0].Operation, "the rest of the reconcile has it too")
+
+			stale.Status.Workflow.Message = "done"
+			require.NoError(t, r.patchStatus(ctx, stale, common.ApplicationRunning), "the next write starts from what is stored")
+		})
+	}
+}
+
+func TestWhatAnOperationRecordsIsNotReconciled(t *testing.T) {
+	was := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "default"}, Status: common.AppStatus{Phase: common.ApplicationRunning}}
+	is := was.DeepCopy()
+	is.ResourceVersion = "2"
+	is.Status.OperationStatus = []common.ApplicationOperationStatus{{Operation: "one"}}
+	require.False(t, applicationUpdateNeedsReconcile(ctrlEvent.UpdateEvent{ObjectOld: was, ObjectNew: is}))
+	is.Status.Phase = common.ApplicationUnhealthy
+	require.True(t, applicationUpdateNeedsReconcile(ctrlEvent.UpdateEvent{ObjectOld: was, ObjectNew: is}))
+}
+
 // The step guard is shared with the workflow engine and keyed per Application.
 // Under the old name-namespace key, Application x-a in namespace b and
 // Application x in namespace a-b shared an entry, so one tenant's status
