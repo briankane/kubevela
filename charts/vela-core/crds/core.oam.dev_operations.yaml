@@ -440,8 +440,10 @@ spec:
                                 that change, and nobody else can. It is found in vela-system only.
                               properties:
                                 from:
-                                  description: From is the type the component has,
-                                    as an Application writes it, such as aws-storage/v1/bucket.
+                                  description: |-
+                                    From is the type the component has, as an Application writes it, such as aws-storage/v1/bucket. The line of a crate's
+                                    type may be a pattern of *, ? and [ ]: aws-storage/v[1-2]/bucket is v1 and v2, and neither v10 nor v1beta1. A template
+                                    that writes the type out goes before one whose pattern matches it.
                                   minLength: 1
                                   type: string
                                 leftovers:
@@ -453,8 +455,8 @@ spec:
                                   - Keep
                                   type: string
                                 to:
-                                  description: To is the type it moves to, such as
-                                    gcp-storage/v1/bucket.
+                                  description: To is the type it moves to, written
+                                    out, such as gcp-storage/v1/bucket.
                                   minLength: 1
                                   type: string
                               required:
@@ -1292,8 +1294,10 @@ spec:
                               that change, and nobody else can. It is found in vela-system only.
                             properties:
                               from:
-                                description: From is the type the component has, as
-                                  an Application writes it, such as aws-storage/v1/bucket.
+                                description: |-
+                                  From is the type the component has, as an Application writes it, such as aws-storage/v1/bucket. The line of a crate's
+                                  type may be a pattern of *, ? and [ ]: aws-storage/v[1-2]/bucket is v1 and v2, and neither v10 nor v1beta1. A template
+                                  that writes the type out goes before one whose pattern matches it.
                                 minLength: 1
                                 type: string
                               leftovers:
@@ -1305,7 +1309,8 @@ spec:
                                 - Keep
                                 type: string
                               to:
-                                description: To is the type it moves to, such as gcp-storage/v1/bucket.
+                                description: To is the type it moves to, written out,
+                                  such as gcp-storage/v1/bucket.
                                 minLength: 1
                                 type: string
                             required:

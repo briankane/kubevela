@@ -105,10 +105,12 @@ const (
 // of another crate altogether.
 // +kubebuilder:validation:XValidation:rule="self.from != self.to",message="from and to are the same type"
 type OperationMigration struct {
-	// From is the type the component has, as an Application writes it, such as aws-storage/v1/bucket.
+	// From is the type the component has, as an Application writes it, such as aws-storage/v1/bucket. The line of a crate's
+	// type may be a pattern of *, ? and [ ]: aws-storage/v[1-2]/bucket is v1 and v2, and neither v10 nor v1beta1. A template
+	// that writes the type out goes before one whose pattern matches it.
 	// +kubebuilder:validation:MinLength=1
 	From string `json:"from"`
-	// To is the type it moves to, such as gcp-storage/v1/bucket.
+	// To is the type it moves to, written out, such as gcp-storage/v1/bucket.
 	// +kubebuilder:validation:MinLength=1
 	To string `json:"to"`
 	// Leftovers is what becomes of the objects the new type does not render and the steps did not remove.
