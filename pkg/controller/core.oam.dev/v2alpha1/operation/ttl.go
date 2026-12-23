@@ -59,6 +59,9 @@ func (r *Reconciler) sweepTTL(ctx context.Context, op *v2alpha1.Operation) (ctrl
 	}
 	remaining := ttl - time.Since(op.Status.CompletionTime.Time)
 	if remaining <= 0 {
+		if wanted, err := r.awaited(ctx, op); err != nil || wanted {
+			return ctrl.Result{RequeueAfter: childRequeue}, err
+		}
 		// A resource-version precondition guards against a race with a
 		// restart landing between this func's caller reading op (via the
 		// APIReader, bypassing the cache) and this delete: without it, the

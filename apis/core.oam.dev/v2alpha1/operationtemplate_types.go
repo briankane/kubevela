@@ -221,6 +221,11 @@ type OperationTemplateSpec struct {
 	// +kubebuilder:default=continue
 	OnClusterFailure OperationClusterFailure `json:"onClusterFailure,omitempty"`
 
+	// RequireDirectGrant is whether being dispatched by another Operation takes the invoke verb on this template as well as
+	// on that one's. Such an Operation is also approved on its own, rather than with the one that dispatched it.
+	// +optional
+	RequireDirectGrant bool `json:"requireDirectGrant,omitempty"`
+
 	// Workflow is the set of steps run when this template is invoked.
 	Workflow OperationWorkflow `json:"workflow"`
 }

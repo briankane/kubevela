@@ -238,6 +238,11 @@ spec:
                 required:
                 - cue
                 type: object
+              requireDirectGrant:
+                description: |-
+                  RequireDirectGrant is whether being dispatched by another Operation takes the invoke verb on this template as well as
+                  on that one's. Such an Operation is also approved on its own, rather than with the one that dispatched it.
+                type: boolean
               runAs:
                 description: RunAs is the identity the steps run as.
                 properties:

@@ -55,6 +55,7 @@ import (
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
+	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 	"github.com/oam-dev/kubevela/pkg/workflow/template"
 )
 
@@ -97,7 +98,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 
 	if op.DeletionTimestamp != nil {
-		return ctrl.Result{}, r.tearDown(logCtx, op)
+		return r.tearDown(logCtx, op)
 	}
 	if op.Status.Request != nil {
 		if err := r.answer(logCtx, op); err != nil {
@@ -107,10 +108,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	read := op.DeepCopy()
 
 	if op.IsTerminal() {
-		if err := r.letGo(logCtx, op); err != nil {
-			return ctrl.Result{}, err
-		}
-		return r.sweepTTL(logCtx, op)
+		return r.finish(logCtx, read, op)
 	}
 	if controllerutil.AddFinalizer(op, v2alpha1.OperationFinalizer) {
 		if err := r.Patch(logCtx, op, client.MergeFromWithOptions(read, client.MergeFromWithOptimisticLock{})); err != nil {
@@ -233,6 +231,10 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 	if op.IsTerminal() {
 		return r.finish(logCtx, read, op)
 	}
+	if _, err := r.endChildren(logCtx, op); err != nil {
+		// The next look finds them as they are.
+		logCtx.Error(err, "end the Operations of steps that are over")
+	}
 	if err := r.record(logCtx, read, op); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -246,7 +248,9 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 // other clusters be.
 func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus,
 	target *resolvedTarget, defs map[string]*v1beta1.WorkflowStepDefinition, gate *approvalGate) error {
-	stepCtx := logCtx.GetContext()
+	dispatcher := &dispatcher{Reconciler: r, ctx: logCtx.GetContext(), op: op, ws: ws, target: target}
+	stepCtx := oamprovidertypes.WithDispatchOperations(logCtx.GetContext(), dispatcher.dispatch)
+	logCtx.SetContext(stepCtx)
 	if gone, err := r.goneFrom(stepCtx, op, target, ws.Cluster); err != nil {
 		return err
 	} else if gone != "" {
@@ -334,6 +338,30 @@ func queued(op *v2alpha1.Operation, i int) bool {
 		slices.ContainsFunc(op.Status.Workflows[:i], func(ws v2alpha1.OperationWorkflowStatus) bool { return !opoperation.WorkflowOver(&ws) })
 }
 
+// whyFailed is what the workflow ws says of its failure, or else its first step that failed.
+func whyFailed(ws *v2alpha1.OperationWorkflowStatus) string {
+	if ws.Message != "" {
+		return ws.Message
+	}
+	for i := range ws.Steps {
+		if ws.Steps[i].Phase != workflowv1alpha1.WorkflowStepPhaseFailed {
+			continue
+		}
+		at := ws.Steps[i].StepStatus
+		for _, sub := range ws.Steps[i].SubStepsStatus {
+			if sub.Phase == workflowv1alpha1.WorkflowStepPhaseFailed {
+				at = sub
+				break
+			}
+		}
+		if at.Message == "" {
+			return fmt.Sprintf("step %s failed", at.Name)
+		}
+		return fmt.Sprintf("step %s failed: %s", at.Name, at.Message)
+	}
+	return ""
+}
+
 // conclude gives op the phase its workflows come to, and says who must approve what waits at gate.
 func conclude(op *v2alpha1.Operation, gate *approvalGate) {
 	var succeeded, failed, stopped []string
@@ -344,7 +372,7 @@ func conclude(op *v2alpha1.Operation, gate *approvalGate) {
 		case workflowv1alpha1.WorkflowStateSucceeded:
 			succeeded = append(succeeded, ws.Cluster)
 		case workflowv1alpha1.WorkflowStateFailed:
-			failed, why = append(failed, ws.Cluster), ws.Message
+			failed, why = append(failed, ws.Cluster), whyFailed(ws)
 		case workflowv1alpha1.WorkflowStateTerminated:
 			stopped, why = append(stopped, ws.Cluster), ws.Message
 		case workflowv1alpha1.WorkflowStateSuspending:
@@ -407,36 +435,47 @@ func begin(op *v2alpha1.Operation, target *resolvedTarget) (bool, error) {
 	return !equality.Semantic.DeepEqual(was, op), nil
 }
 
-// tearDown ends the run of op, which is being deleted, and releases its target before op goes.
-func (r *Reconciler) tearDown(ctx context.Context, op *v2alpha1.Operation) error {
+// tearDown ends the run of op, which is being deleted, and its children, and releases its target before op goes.
+func (r *Reconciler) tearDown(ctx context.Context, op *v2alpha1.Operation) (ctrl.Result, error) {
 	if !controllerutil.ContainsFinalizer(op, v2alpha1.OperationFinalizer) {
-		return nil
+		return ctrl.Result{}, nil
 	}
 	read := op.DeepCopy()
 	if !op.IsTerminal() {
 		workflowoperation.Cancel(op, "deleted before it was over")
 		endAttempts(op)
 		if err := r.record(ctx, read, op); err != nil {
-			return client.IgnoreNotFound(err)
+			return ctrl.Result{}, client.IgnoreNotFound(err)
 		}
 	}
+	if left, err := r.dropChildren(ctx, op); err != nil {
+		return ctrl.Result{}, err
+	} else if left {
+		return ctrl.Result{RequeueAfter: childRequeue}, nil
+	}
 	if err := r.release(ctx, op); err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
 	read = op.DeepCopy()
 	controllerutil.RemoveFinalizer(op, v2alpha1.OperationFinalizer)
-	return client.IgnoreNotFound(r.Patch(ctx, op, client.MergeFromWithOptions(read, client.MergeFromWithOptimisticLock{})))
+	return ctrl.Result{}, client.IgnoreNotFound(r.Patch(ctx, op, client.MergeFromWithOptions(read, client.MergeFromWithOptimisticLock{})))
 }
 
 // suspendedRequeueInterval is how often a Suspended Operation is looked at, in case its target has gone.
 const suspendedRequeueInterval = 30 * time.Second
 
-// finish writes op's already-set terminal status, and only then releases its target. The result is sweepTTL's, so op is
-// looked at again when its TTL is up.
+// finish writes op's already-set terminal status, sees its children end, and only then releases its target. The result is
+// sweepTTL's, so op is looked at again when its TTL is up.
 func (r *Reconciler) finish(ctx context.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
 	endAttempts(op)
-	if err := r.record(ctx, read, op); err != nil {
-		return ctrl.Result{}, err
+	busy, childErr := r.endChildren(ctx, op)
+	if !equality.Semantic.DeepEqual(read.Status, op.Status) {
+		if err := r.record(ctx, read, op); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	if childErr != nil || busy {
+		return ctrl.Result{RequeueAfter: childRequeue}, childErr
 	}
 	if err := r.letGo(ctx, op); err != nil {
 		return ctrl.Result{}, err
@@ -504,10 +543,18 @@ func asksSomething(e event.UpdateEvent) bool {
 		is.Status.Request != nil && !equality.Semantic.DeepEqual(was.Status.Request, is.Status.Request)
 }
 
+// childMoved passes over the changes to a child that its parent has no use for.
+func childMoved(e event.UpdateEvent) bool {
+	was, ok := e.ObjectOld.(*v2alpha1.Operation)
+	is, ok2 := e.ObjectNew.(*v2alpha1.Operation)
+	return !ok || !ok2 || was.Status.Phase != is.Status.Phase || was.Status.Message != is.Status.Message
+}
+
 // SetupWithManager sets up the controller with the Manager.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v2alpha1.Operation{}, builder.WithPredicates(predicate.Funcs{UpdateFunc: asksSomething})).
+		Owns(&v2alpha1.Operation{}, builder.WithPredicates(predicate.Funcs{UpdateFunc: childMoved, CreateFunc: func(event.CreateEvent) bool { return false }})).
 		Complete(r)
 }
 

@@ -784,6 +784,142 @@ parameter: {}
 		}, 30*time.Second, time.Second).Should(Succeed())
 	})
 
+	It("starts an Operation for each component a step selects, and ends them with it", func() {
+		By("an Application of two components, one of which cannot be saved yet")
+		app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "store"}}
+		for _, name := range []string{"orders", "users"} {
+			object := `{"objects":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"` + name + `"},"data":{"disk":"` + map[string]string{"orders": "free", "users": "full"}[name] + `"}}]}`
+			app.Spec.Components = append(app.Spec.Components, commontypes.ApplicationComponent{Name: name, Type: "k8s-objects", Properties: &runtime.RawExtension{Raw: []byte(object)}})
+		}
+		Expect(k8sClient.Create(ctx, app)).Should(Succeed())
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(app), app)).Should(Succeed())
+			g.Expect(app.Status.Phase).Should(Equal(commontypes.ApplicationRunning))
+		}, time.Minute, time.Second).Should(Succeed())
+
+		By("templates for one component, and those that start them")
+		def := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "save"}}
+		def.Spec.Idempotent = ptr.To(true)
+		def.Spec.Schematic = &commontypes.Schematic{CUE: &commontypes.CUE{Template: `
+import "vela/builtin"
+if context.output.data.disk == "full" if context.output.metadata.annotations["e2e.oam.dev/mended"] == _|_ {
+	fail: builtin.#Fail & {$params: message: "no room for \(context.componentName)"}
+}
+parameter: {}
+`}}
+		Expect(k8sClient.Create(ctx, def)).Should(Succeed())
+		step := func(name, typ, properties string) oamv1alpha1.WorkflowStep {
+			s := oamv1alpha1.WorkflowStep{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: name, Type: typ}}
+			if properties != "" {
+				s.Properties = &runtime.RawExtension{Raw: []byte(properties)}
+			}
+			return s
+		}
+		template := func(name string, scope v2alpha1.OperationAttachScope, step oamv1alpha1.WorkflowStep) *v2alpha1.OperationTemplate {
+			tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: name}}
+			tmpl.Spec.Attach.Scope, tmpl.Spec.Workflow.Steps = scope, []oamv1alpha1.WorkflowStep{step}
+			return tmpl
+		}
+		dispatch := func(template, more string) oamv1alpha1.WorkflowStep {
+			return step("each", "dispatch-operations", `{"selector":{"componentType":"k8s-objects"},"template":"`+template+`"`+more+`}`)
+		}
+		one, whole := v2alpha1.OperationAttachScopeComponent, v2alpha1.OperationAttachScopeApplication
+		createTemplate(ctx, template("save", one, step("save", "save", "")))
+		createTemplate(ctx, template("hold", one, step("hold", "suspend", "")))
+		picky := template("picky", one, step("save", "save", ""))
+		picky.Spec.Attach.AllowedComponentTypes = []string{"webservice"}
+		createTemplate(ctx, picky)
+		Eventually(func() error { return k8sClient.Create(ctx, template("to-nothing", whole, dispatch("nothing", ""))) }, 30*time.Second, time.Second).
+			Should(MatchError(ContainSubstring("step each dispatches OperationTemplate nothing, and there is none in " + namespaceName + " or vela-system")))
+		Expect(k8sClient.Create(ctx, template("circle", one, dispatch("circle", "")))).Should(MatchError(ContainSubstring("which would never end")))
+		createTemplate(ctx, template("save-all", whole, dispatch("save", `,"onChildFailure":{"threshold":2}`)))
+		createTemplate(ctx, template("hold-all", whole, dispatch("hold", "")))
+		createTemplate(ctx, template("picky-all", whole, dispatch("picky", "")))
+
+		start := func(template, name string) *v2alpha1.Operation {
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: name}, Spec: v2alpha1.OperationSpec{Template: template,
+				Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: app.Name}}}
+			Eventually(func() error { return k8sClient.Create(ctx, op) }, 30*time.Second, time.Second).Should(Succeed())
+			return op
+		}
+		child := func(name string) *v2alpha1.Operation {
+			return &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: name}}
+		}
+		stand := func(op *v2alpha1.Operation) map[string]string {
+			out := map[string]string{}
+			for _, c := range op.Status.Workflows[0].Children {
+				out[c.Component] = string(c.Phase)
+			}
+			return out
+		}
+
+		By("each being an Operation of its own, and the step failing with one of them")
+		nightly := start("save-all", "nightly")
+		waitForOperationPhase(ctx, nightly, v2alpha1.OperationPhaseFailed)
+		Expect(stand(nightly)).Should(Equal(map[string]string{"orders": "Succeeded", "users": "Failed"}))
+		Expect(nightly.Status.Workflows[0].Steps[0].Message).Should(And(ContainSubstring("1 of 2 Operations succeeded"), ContainSubstring("no room for users")))
+		orders, users := child("nightly-each-orders-local"), child("nightly-each-users-local")
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(orders), orders)).Should(Succeed())
+		Expect(orders.OwnerReferences).Should(ConsistOf(And(HaveField("Name", "nightly"), HaveField("UID", nightly.UID))))
+		Expect(orders.Labels).Should(And(HaveKeyWithValue(v2alpha1.LabelOperationParent, "nightly"), HaveKeyWithValue(v2alpha1.LabelOperationDepth, "1")))
+		Expect(orders.Spec.Invoker).Should(Equal(nightly.Spec.Invoker))
+
+		By("nobody but KubeVela making one a child of another, or no longer one")
+		forged := child("forged")
+		forged.Labels, forged.OwnerReferences, forged.Spec = orders.Labels, orders.OwnerReferences, orders.Spec
+		Expect(k8sClient.Create(ctx, forged)).Should(MatchError(ContainSubstring("only KubeVela writes what says that another Operation dispatched this one")))
+		Expect(k8sClient.Patch(ctx, orders.DeepCopy(), client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"ownerReferences":null}}`)))).
+			Should(MatchError(ContainSubstring("only KubeVela writes")))
+
+		By("a restart of those that failed leaving the other as it is")
+		Expect(k8sClient.Patch(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "users"}},
+			client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"e2e.oam.dev/mended":"true"}}}`)))).Should(Succeed())
+		Expect(veloperation.Ask(ctx, k8sClient, nightly, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, FailedOnly: true})).Should(Succeed())
+		waitForOperationPhase(ctx, nightly, v2alpha1.OperationPhaseSucceeded)
+		Expect(stand(nightly)).Should(Equal(map[string]string{"orders": "Succeeded", "users": "Succeeded"}))
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(orders), orders)).Should(Succeed())
+		Expect(orders.Status.Attempts).Should(BeEmpty())
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(users), users)).Should(Succeed())
+		Expect(users.Status.Attempts).Should(ConsistOf(HaveField("By", nightly.Spec.Invoker.User)))
+
+		By("one the webhook refuses failing by itself, with what it said")
+		refused := start("picky-all", "refused")
+		waitForOperationPhase(ctx, refused, v2alpha1.OperationPhaseFailed)
+		Expect(refused.Status.Workflows[0].Children[0].Message).Should(And(HavePrefix("not started: "), ContainSubstring("does not allow component type")))
+
+		By("a terminate ending them, and only then letting the target go")
+		held := start("hold-all", "held")
+		a, b := child("held-each-orders-local"), child("held-each-users-local")
+		for _, c := range []*v2alpha1.Operation{a, b} {
+			Eventually(func() error { return k8sClient.Get(ctx, client.ObjectKeyFromObject(c), c) }, 30*time.Second, time.Second).Should(Succeed())
+			waitForOperationPhase(ctx, c, v2alpha1.OperationPhaseSuspended)
+		}
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(held), held)).Should(Succeed())
+		askOperation(ctx, held, v2alpha1.OperationActionTerminate, "", false)
+		for _, op := range []*v2alpha1.Operation{held, a, b} {
+			waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseCancelled)
+		}
+		leases := &coordinationv1.LeaseList{}
+		noLeases := func(g Gomega) {
+			g.Expect(k8sClient.List(ctx, leases, client.InNamespace(namespaceName))).Should(Succeed())
+			g.Expect(leases.Items).Should(BeEmpty())
+		}
+		Eventually(noLeases, 30*time.Second, time.Second).Should(Succeed())
+
+		By("a delete taking them along")
+		dropped := start("hold-all", "dropped")
+		c := child("dropped-each-orders-local")
+		Eventually(func() error { return k8sClient.Get(ctx, client.ObjectKeyFromObject(c), c) }, 30*time.Second, time.Second).Should(Succeed())
+		waitForOperationPhase(ctx, c, v2alpha1.OperationPhaseSuspended)
+		Expect(k8sClient.Delete(ctx, dropped)).Should(Succeed())
+		Eventually(func(g Gomega) {
+			for _, op := range []*v2alpha1.Operation{dropped, c, child("dropped-each-users-local")} {
+				g.Expect(kerrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op))).Should(BeTrue(), op.Name)
+			}
+		}, 30*time.Second, time.Second).Should(Succeed())
+		Eventually(noLeases, 30*time.Second, time.Second).Should(Succeed())
+	})
+
 	It("refuses at apply what its invoker may not run, and what does not fit the template", func() {
 		applyRestartWebserviceWorkflowStepDefinition(ctx)
 		applyAppScopeCheckWorkflowStepDefinition(ctx)

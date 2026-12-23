@@ -60,7 +60,7 @@ func TestWhatWaitsForApproval(t *testing.T) {
 			Approvals = tc.hub
 			spec := &v2alpha1.OperationTemplateSpec{Approval: tc.approval}
 			spec.Workflow.Steps = tc.steps
-			held, needed := Held(spec, safe)
+			held, needed := (&Assessment{Repeatable: safe}).Held(spec)
 			require.Equal(t, tc.held, held)
 			require.Equal(t, tc.needed, needed)
 		})

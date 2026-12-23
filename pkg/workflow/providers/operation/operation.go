@@ -1,0 +1,91 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+// Package operation has what a step of an Operation asks of KubeVela itself.
+package operation
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+
+	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
+	"github.com/kubevela/workflow/pkg/cue/model"
+	providertypes "github.com/kubevela/workflow/pkg/providers/types"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
+)
+
+// ProviderName is the name the package is imported by, after "vela/".
+const ProviderName = "operation"
+
+// DispatchParams are the parameters of #Dispatch.
+type DispatchParams = oamprovidertypes.Params[oamoperation.DispatchProperties]
+
+// DispatchVars is what #Dispatch returns.
+type DispatchVars struct {
+	Succeeded int                       `json:"succeeded"`
+	Failed    int                       `json:"failed"`
+	Children  []v2alpha1.OperationChild `json:"children"`
+}
+
+// DispatchReturns are the returns of #Dispatch.
+type DispatchReturns = oamprovidertypes.Returns[DispatchVars]
+
+// Dispatch starts the children of the running step, or looks at those it started, and has the step wait, end or fail.
+func Dispatch(ctx context.Context, params *DispatchParams) (*DispatchReturns, error) {
+	// Which step it is comes from the engine, not from what the step says.
+	process := providertypes.RuntimeParamsFrom(ctx).ProcessContext
+	if params.DispatchOperations == nil || process == nil {
+		return nil, fmt.Errorf("vela/operation.#Dispatch works in a step of an Operation only")
+	}
+	step, _ := process.GetData(model.ContextStepName).(string)
+	if step == "" {
+		return nil, fmt.Errorf("vela/operation.#Dispatch: the step has no name")
+	}
+	got := params.DispatchOperations(step, params.Params)
+	switch {
+	case got.Failed:
+		params.Action.Fail(got.Message)
+	case got.Waiting:
+		params.Action.Wait(got.Message)
+	default:
+		params.Action.Message(got.Message)
+	}
+	out := DispatchVars{Children: append([]v2alpha1.OperationChild{}, got.Children...)}
+	for _, c := range got.Children {
+		if c.Phase == v2alpha1.OperationPhaseSucceeded {
+			out.Succeeded++
+		} else if c.Over() {
+			out.Failed++
+		}
+	}
+	return &DispatchReturns{Returns: out}, nil
+}
+
+//go:embed operation.cue
+var template string
+
+// GetTemplate returns the CUE of the package.
+func GetTemplate() string { return template }
+
+// GetProviders returns its functions.
+func GetProviders() map[string]cuexruntime.ProviderFn {
+	return map[string]cuexruntime.ProviderFn{
+		"dispatch": oamprovidertypes.GenericProviderFn[oamoperation.DispatchProperties, DispatchReturns](Dispatch),
+	}
+}

@@ -292,6 +292,38 @@ type OperationWorkflowStatus struct {
 	// (nothing mid-restart) this is empty.
 	// +optional
 	StepAttempts map[string][]OperationStepAttempt `json:"stepAttempts,omitempty"`
+
+	// Children are the Operations this workflow's dispatch-operations steps started. One that is over stays as it was then,
+	// whatever is done to it, or to its record, afterwards.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Children []OperationChild `json:"children,omitempty"`
+}
+
+// OperationChild is an Operation another one started, and how it stands.
+type OperationChild struct {
+	// Name of the Operation, in the same namespace.
+	Name string `json:"name"`
+	// Step that dispatched it.
+	Step string `json:"step"`
+	// Template it runs.
+	Template string `json:"template"`
+	// Component it runs against.
+	Component string `json:"component"`
+	// Cluster it runs in.
+	Cluster string `json:"cluster"`
+	// Phase it was last seen in. Empty until it is started.
+	// +optional
+	Phase OperationPhase `json:"phase,omitempty"`
+	// Message says why it is in that phase.
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// Over reports whether nothing more will come of c for the step that dispatched it.
+func (c *OperationChild) Over() bool {
+	return c.Phase == OperationPhaseSucceeded || c.Phase == OperationPhaseFailed || c.Phase == OperationPhaseCancelled
 }
 
 // OperationTemplateSnapshot is a template as an Operation found it, and where.
@@ -339,6 +371,18 @@ const (
 	OperationConditionReady = "Ready"
 )
 
+// What KubeVela writes on an Operation that another one dispatched, and nobody else may.
+const (
+	// LabelOperationParent is the Operation that dispatched it, shortened as a child's name is where it is no label value.
+	LabelOperationParent = "operation.oam.dev/parent"
+	// LabelOperationDepth is how many Operations are above it.
+	LabelOperationDepth = "operation.oam.dev/depth"
+	// AnnotationOperationStep is the step that dispatched it.
+	AnnotationOperationStep = "operation.oam.dev/step"
+	// AnnotationOperationStepSession is the run of that step it was created in.
+	AnnotationOperationStepSession = "operation.oam.dev/step-session"
+)
+
 // OperationFinalizer keeps an Operation until its run has ended and its target is released.
 const OperationFinalizer = "operation.oam.dev/finalizer"
 
@@ -370,6 +414,12 @@ type OperationStatus struct {
 	// Template is the template as it was when the Operation started. Every reconcile and restart runs from it.
 	// +optional
 	Template *OperationTemplateSnapshot `json:"template,omitempty"`
+
+	// ChildTemplates are the templates the Operation may dispatch, and those they may in turn, as they were when it
+	// started. A child runs from the copy here.
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	ChildTemplates []OperationTemplateSnapshot `json:"childTemplates,omitempty"`
 
 	// Resolved is what was settled when the Operation started. A restart does not settle it again.
 	// +optional
@@ -444,6 +494,15 @@ type OperationRequest struct {
 	// +optional
 	Force bool `json:"force,omitempty"`
 
+	// FailedOnly restarts from the first dispatch-operations step, or from the one Step names, with a child that did not
+	// succeed, and of its children restarts only those.
+	// +optional
+	FailedOnly bool `json:"failedOnly,omitempty"`
+
+	// StepSession is the run of the parent's step that restarts its child. Only KubeVela writes it.
+	// +optional
+	StepSession string `json:"stepSession,omitempty"`
+
 	// By is who asked. The webhook writes it from the request, and refuses any other value.
 	// +optional
 	By string `json:"by,omitempty"`
@@ -501,6 +560,14 @@ type OperationAttempt struct {
 	// Step the request named.
 	// +optional
 	Step string `json:"step,omitempty"`
+
+	// FailedOnly is whether only children that did not succeed were to be restarted.
+	// +optional
+	FailedOnly bool `json:"failedOnly,omitempty"`
+
+	// StepSession is the run of the parent's step that asked, where the parent did.
+	// +optional
+	StepSession string `json:"stepSession,omitempty"`
 
 	// StartTime is when it was asked for.
 	// +optional

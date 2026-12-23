@@ -80,7 +80,7 @@ func MatchComponent(app string, components []common.ApplicationComponent, name s
 	if i < 0 {
 		return nil, fmt.Errorf("component %q not found in application %q%w", name, app, ErrNoTarget)
 	}
-	if allowed := attach.AllowedComponentTypes; len(allowed) > 0 && !slices.Contains(allowed, components[i].Type) {
+	if allowed := attach.AllowedComponentTypes; len(allowed) > 0 && !slices.ContainsFunc(allowed, func(want string) bool { return SameType(want, components[i].Type) }) {
 		return nil, fmt.Errorf("operation template does not allow component type %q (allowed: %v)", components[i].Type, allowed)
 	}
 	return &components[i], nil

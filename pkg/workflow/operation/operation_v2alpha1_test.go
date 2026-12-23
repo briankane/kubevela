@@ -36,6 +36,7 @@ import (
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // wrapSteps is the test-side counterpart to the package's own unwrapSteps --
@@ -703,7 +704,7 @@ func TestAnUnsafeStepRunsAgainOnlyByForce(t *testing.T) {
 		Workflows: []v2alpha1.OperationWorkflowStatus{{Steps: wrapSteps(ran("promote", "succeeded"), ran("both", "failed", "read", "write"),
 			ran("say", "skipped"), ran("last", "failed"))}},
 	}}
-	safe := map[string]bool{"read": true, "step-group": true}
+	safe := &oamoperation.Assessment{Repeatable: map[string]bool{"read": true, "step-group": true}}
 	for from, again := range map[string]string{"": "promote, write", "both": "write", "write": "write", "say": "", "last": ""} {
 		restart := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: from}
 		err := Check(op, restart, safe)
@@ -755,4 +756,89 @@ func TestWhatMayBeAskedOfOneCluster(t *testing.T) {
 			}
 		})
 	}
+}
+
+// dispatched is a run that backed up three components, of which one failed, and then said so.
+func dispatched(phase v2alpha1.OperationPhase) *v2alpha1.Operation {
+	step := func(name, typ, properties string) oamv1alpha1.WorkflowStep {
+		return oamv1alpha1.WorkflowStep{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: name, Type: typ, Properties: &runtime.RawExtension{Raw: []byte(properties)}}}
+	}
+	ran := func(name string) workflowv1alpha1.WorkflowStepStatus {
+		return workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{Name: name, Phase: "succeeded"}}
+	}
+	child := func(name, step string, phase v2alpha1.OperationPhase) v2alpha1.OperationChild {
+		return v2alpha1.OperationChild{Name: name, Step: step, Phase: phase, Message: "said"}
+	}
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "nightly"}, Status: v2alpha1.OperationStatus{Phase: phase,
+		Template: &v2alpha1.OperationTemplateSnapshot{Namespace: "vela-system"},
+		Workflows: []v2alpha1.OperationWorkflowStatus{{Phase: workflowv1alpha1.WorkflowStateSucceeded, Steps: wrapSteps(ran("check"), ran("back-up"), ran("tell")),
+			Children: []v2alpha1.OperationChild{child("a", "check", "Succeeded"), child("b", "back-up", "Succeeded"), child("c", "back-up", "Failed"), child("d", "tell", "Succeeded")}}},
+	}}
+	op.Status.Template.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{
+		step("check", "dispatch-operations", `{"template":"check"}`), step("back-up", "dispatch-operations", `{"template":"back-up"}`), step("tell", "dispatch-operations", `{"template":"tell"}`)}
+	return op
+}
+
+func TestARestartForgetsTheChildrenOfTheStepsItRunsAgain(t *testing.T) {
+	cli := operationTestClient(t)
+	for name, tc := range map[string]struct {
+		request v2alpha1.OperationRequest
+		left    []string
+		steps   int
+	}{
+		"all of them":               {},
+		"from a step":               {request: v2alpha1.OperationRequest{Step: "back-up"}, left: []string{"a Succeeded said"}, steps: 1},
+		"only the failed":           {request: v2alpha1.OperationRequest{FailedOnly: true}, left: []string{"a Succeeded said", "b Succeeded said", "c  "}, steps: 1},
+		"only the failed of a step": {request: v2alpha1.OperationRequest{FailedOnly: true, Step: "back-up"}, left: []string{"a Succeeded said", "b Succeeded said", "c  "}, steps: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			op := dispatched(v2alpha1.OperationPhaseSucceeded)
+			tc.request.Action, tc.request.Force, tc.request.By = v2alpha1.OperationActionRestart, true, "ann"
+			require.NoError(t, Apply(context.Background(), cli, cli, op, &tc.request))
+			var left []string
+			for _, c := range op.Status.Workflows[0].Children {
+				left = append(left, c.Name+" "+string(c.Phase)+" "+c.Message)
+			}
+			require.Equal(t, tc.left, left)
+			require.Len(t, op.Status.Workflows[0].Steps, tc.steps)
+			require.Equal(t, v2alpha1.OperationPhaseRunning, op.Status.Phase)
+			require.Equal(t, &v2alpha1.OperationApprovalStatus{RestartedBy: "ann"}, op.Status.Approval)
+		})
+	}
+}
+
+func TestWhatMayBeAskedAboutChildren(t *testing.T) {
+	safe := func(op *v2alpha1.Operation) *oamoperation.Assessment {
+		a, err := oamoperation.Assess(context.Background(), operationTestClient(t), op.Status.Template, nil)
+		require.NoError(t, err)
+		a.Repeatable["dispatch-operations"] = true
+		return a
+	}
+	restart := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, FailedOnly: true}
+	op := dispatched(v2alpha1.OperationPhaseSucceeded)
+	require.NoError(t, Check(op, restart, safe(op)), "what Succeeded is not run again, so it takes no force")
+	require.ErrorContains(t, Check(op, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart}, safe(op)), "it has Succeeded")
+	require.EqualError(t, Check(op, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionResume, FailedOnly: true}, nil), "failedOnly applies to a restart only")
+	require.ErrorContains(t, Check(op, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, FailedOnly: true, Step: "tell"}, safe(op)), "did not succeed")
+
+	op.Status.Workflows[0].Children[2].Phase = v2alpha1.OperationPhaseSucceeded
+	require.EqualError(t, Check(op, restart, safe(op)), "operation nightly started no other Operation that did not succeed")
+
+	op = dispatched(v2alpha1.OperationPhaseCancelled)
+	op.Status.Workflows[0].Children[2].Phase = v2alpha1.OperationPhaseRunning
+	for _, r := range []*v2alpha1.OperationRequest{restart, {Action: v2alpha1.OperationActionRestart, Force: true}} {
+		require.EqualError(t, Check(op, r, safe(op)), "operation nightly started c, not over yet: terminate it, or wait, before restarting it")
+	}
+}
+
+func TestAChildItsParentRestartsIsNotApprovedAgain(t *testing.T) {
+	cli := operationTestClient(t)
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "child"}, Status: v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed}}
+	require.NoError(t, Apply(context.Background(), cli, cli, op, &v2alpha1.OperationRequest{Action: "restart", By: "ann", StepSession: "s2"}))
+	require.Nil(t, op.Status.Approval)
+
+	// Of a template that takes a grant of its own, it is, and not by whoever restarted its parent.
+	op.Status = v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Template: &v2alpha1.OperationTemplateSnapshot{Spec: v2alpha1.OperationTemplateSpec{RequireDirectGrant: true}}}
+	require.NoError(t, Apply(context.Background(), cli, cli, op, &v2alpha1.OperationRequest{Action: "restart", By: "ann", StepSession: "s2"}))
+	require.Equal(t, "ann", op.Status.Approval.RestartedBy)
 }

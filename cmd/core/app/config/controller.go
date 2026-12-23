@@ -45,6 +45,7 @@ func NewControllerConfig() *ControllerConfig {
 			IgnoreDefinitionWithoutControllerRequirement: false,
 			DefaultOperationTTLSeconds:                   0,
 			OperationApprovals:                           oamoperation.DefaultApprovals,
+			OperationMaxDepth:                            oamoperation.DefaultMaxDepth,
 		},
 	}
 }
@@ -71,6 +72,10 @@ func (c *ControllerConfig) AddFlags(fs *pflag.FlagSet) {
 		"default-operation-ttl-seconds is how long a terminal core.oam.dev/v2alpha1 Operation is kept before being deleted, when the Operation itself sets no spec.ttlSecondsAfterFinished. 0 (default) disables automatic deletion.")
 	fs.StringVar(&c.DefaultOperationServiceAccount, "default-operation-service-account", c.DefaultOperationServiceAccount,
 		"default-operation-service-account is the ServiceAccount, in the OperationTemplate's namespace, that an Operation's steps run as when its template names none and the Operation is in no project. Required with the EnableOperations feature gate, unless AuthenticateOperation is on or --access-mode=enforce is set.")
+	fs.IntVar(&c.OperationMaxDepth, "operation-max-depth", c.OperationMaxDepth,
+		"operation-max-depth is how many Operations may be above one that another dispatches. 0 lets none dispatch any.")
+	fs.BoolVar(&c.OperationRequireDirectGrant, "operation-require-direct-grant", c.OperationRequireDirectGrant,
+		"operation-require-direct-grant has whoever invokes a template need the invoke verb on each template it dispatches too, whatever those say in requireDirectGrant.")
 	fs.Int32Var(&c.OperationApprovals, "operation-approvals", c.OperationApprovals,
 		"operation-approvals is how many people, other than whoever created it, must approve an Operation before its first step that is Irreversible or not declared idempotent. A template can ask for more, never fewer. 0 leaves it to the templates.")
 }

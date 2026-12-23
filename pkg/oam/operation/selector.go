@@ -49,7 +49,7 @@ func MatchesApplication(app *v1beta1.Application, attach *v2alpha1.OperationAtta
 		}
 	}
 	for _, want := range attach.RequiredComponentTypes {
-		if !slices.ContainsFunc(app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Type == want }) {
+		if !slices.ContainsFunc(app.Spec.Components, func(c common.ApplicationComponent) bool { return SameType(want, c.Type) }) {
 			return fmt.Errorf("application %q is missing required component type %q", app.Name, want)
 		}
 	}

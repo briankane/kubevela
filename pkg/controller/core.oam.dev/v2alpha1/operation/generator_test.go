@@ -55,7 +55,7 @@ func TestResolveTemplateNamespaceFallback(t *testing.T) {
 	r := &Reconciler{Client: cli}
 
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "restart"}}
-	tmpl, err := r.resolveTemplate(context.Background(), op)
+	tmpl, _, err := r.takeTemplates(context.Background(), op)
 	require.NoError(t, err)
 	assert.Equal(t, oam.SystemDefinitionNamespace, tmpl.Namespace)
 }
@@ -74,7 +74,7 @@ func TestResolveTemplatePrefersOwnNamespace(t *testing.T) {
 	r := &Reconciler{Client: cli}
 
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "restart"}}
-	tmpl, err := r.resolveTemplate(context.Background(), op)
+	tmpl, _, err := r.takeTemplates(context.Background(), op)
 	require.NoError(t, err)
 	assert.Equal(t, "myns", tmpl.Namespace)
 }
@@ -85,7 +85,7 @@ func TestResolveTemplateNotFound(t *testing.T) {
 	r := &Reconciler{Client: cli}
 
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "missing"}}
-	_, err := r.resolveTemplate(context.Background(), op)
+	_, _, err := r.takeTemplates(context.Background(), op)
 	assert.Error(t, err)
 }
 
@@ -102,9 +102,9 @@ func TestResolveTemplateAllowsApplicationAndNoneScope(t *testing.T) {
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(appTmpl, noneTmpl).Build()
 	r := &Reconciler{Client: cli}
 
-	_, err := r.resolveTemplate(context.Background(), &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "app-scoped"}})
+	_, _, err := r.takeTemplates(context.Background(), &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "app-scoped"}})
 	assert.NoError(t, err)
-	_, err = r.resolveTemplate(context.Background(), &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "none-scoped"}})
+	_, _, err = r.takeTemplates(context.Background(), &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "myns"}, Spec: v2alpha1.OperationSpec{Template: "none-scoped"}})
 	assert.NoError(t, err)
 }
 
