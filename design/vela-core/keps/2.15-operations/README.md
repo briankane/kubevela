@@ -706,7 +706,9 @@ Five points where an Operation differs:
 
 **The execution identity is explicit.** The application-controller wraps its context with `auth.ContextWithUserInfo` before applying (`generator.go`), sourced from annotations on the Application. An Operation resolves the same annotations, but the value comes from [`runAs`](#choosing-the-identity-per-template) on the template rather than from the target: a named service account, the invoker, or the invoker regardless if the cluster gate demands it.
 
-**A controller restart never re-runs an unsafe step.** Each step is recorded as started before it runs. When a restarted controller finds a step that started and never finished, it runs it again only if its definition says [`idempotent: true`](#idempotency-is-not-assumed). Otherwise the `Operation` goes `Suspended` with a message naming the step, because nobody can tell from here whether the replica was promoted. A person looks, then continues it with `vela op resume` or `vela op restart --force`.
+**An unsafe step never runs twice unasked.** A step whose definition doesn't say [`idempotent: true`](#idempotency-is-not-assumed) is written to `status.starting` before each time it is evaluated, and cleared in the same write that records what it did. A controller that finds a step there on starting up can't tell whether the replica was promoted, so the `Operation` goes `Suspended` with a message naming the step. A person looks, then `vela op resume` runs it again, or `vela op terminate` ends it there. If the start can't be written, the step doesn't run. A step that is only waiting, on a Job say, was recorded when it last looked, so a restart in between costs nothing.
+
+**The engine's own retries are for safe steps only.** It tries a step that errors up to ten times by default, and a request that timed out may well have been acted on. So an unsafe step fails at its first error and the run ends `Failed`, for a person to restart with `--force`. That includes errors where nothing was done, a refused connection for one, because the engine can't tell those apart.
 
 **Terminal handling differs.** The Application maps `WorkflowStateSucceeded` back to `ApplicationRunning` and keeps reconciling. The Operation maps it to `Succeeded`, records `completionTime`, stops, and lets `spec.retention` govern the record. This and the restart rule above are the behavioural differences between the two controllers.
 
@@ -1887,7 +1889,13 @@ status:
       verify: true
       retentionDays: 30
 
-  # one entry per restart, resume, suspend and terminate: see Attempts
+  # unsafe steps being run at this moment: see Executing the workflow
+  starting: []
+
+  # what a person asks for, the one field of the status they may write
+  request: {action: restart, step: backup, force: true}
+
+  # one entry per request answered: see Attempts
   attempts: []
 
   # one workflow execution per target cluster. Each carries the engine's
@@ -2071,7 +2079,7 @@ status:
   phase: Succeeded
   # what people did to the run
   attempts:
-    - action: restart             # restart | resume | suspend | terminate
+    - action: restart             # restart | resume | suspend | terminate | approve
       by: niamh@acme.example      # stamped by the webhook
       startTime: "2026-08-04T03:10:00Z"
       endTime: "2026-08-04T03:14:20Z"
@@ -2089,7 +2097,9 @@ status:
             - {n: 2, phase: succeeded, startTime: "..."}
 ```
 
-The Operation's list holds the last 50, with a count of those dropped. `by` comes from the request and a client cannot set it. Progress also goes out as Kubernetes Events, and the API server's audit log stays the system of record.
+**A person asks through one field.** `vela op restart` and the rest write `status.request`, with the action, the step and `force`. The webhook refuses one the run's state doesn't allow, or from someone who may not invoke the template (for an approval, may not `approve` it), and refuses any other write to the status that isn't KubeVela's. The controller answers the request before it runs anything, clears it, and records it in `attempts[]`. One that no longer fits by then is recorded with `refused` and the reason.
+
+The Operation's list holds the last 50, with `droppedAttempts` counting the rest. `by` comes from the request and a client cannot set it. Progress also goes out as Kubernetes Events, and the API server's audit log stays the system of record.
 
 Retaining failed attempts is the point. An operation that succeeded on the third try is a materially different fact from one that succeeded first time, and the record should say so.
 
@@ -2111,7 +2121,7 @@ spec:
   idempotent: true      # safe to run again. Unset means it is not
 ```
 
-**Only `idempotent: true` is safe.** A step that says nothing is treated as unsafe, so a forgotten declaration costs a confirmation and never a second promotion. The declaration decides three things: whether a re-run needs `--force`, whether a [restarted controller](#executing-the-workflow) may run the step again on its own, and where the [approval](#approval-before-a-risky-step) goes. Every built-in step definition declares it explicitly, `true` or `false`, each backed by a test.
+**Only `idempotent: true` is safe.** A step that says nothing is treated as unsafe, so a forgotten declaration costs a confirmation and never a second promotion. The declaration decides three things: whether a re-run needs `--force`, whether [KubeVela](#executing-the-workflow) may run the step again on its own, after a restart or an error, and where the [approval](#approval-before-a-risky-step) goes. Every built-in step definition declares it explicitly, `true` or `false`, each backed by a test.
 
 Re-running any other step requires `--force` and an interactive confirmation naming the step. This is deliberately more friction than `vela workflow restart --step`, because an Application workflow step re-runs against a convergent desired state, whereas an operation step re-runs against whatever the world looks like now.
 
@@ -2141,7 +2151,7 @@ Re-running any other step requires `--force` and an interactive confirmation nam
 
 **Terminate is sticky.** Once a terminate is requested, a resume made at the same moment or later is refused with a message saying so.
 
-**A restart reopens the record.** It clears `completionTime` and resets the TTL clock, so a restarted operation is never collected mid-run. The earlier completion stays in its attempt's `endTime`.
+**A restart reopens the record.** It clears `completionTime` and resets the TTL clock, so a restarted operation is never collected mid-run. When each step finished before stays in the step's own attempts.
 
 ## Concurrency
 
@@ -2153,7 +2163,9 @@ Admission alone cannot enforce this. Two `Operation`s created at the same moment
 
 So there are two layers, doing different jobs:
 
-**A `Lease` is the lock.** `coordination.k8s.io/v1`, named `op-<short hash>`, the hash covering the namespace, scope, target and cluster, with those same four as labels so a person can find it. Hashing keeps long names within limits and stops two different targets ever joining up into one name. There is one lease per target per cluster, whatever the template. The controller acquires it before the first step executes and holds it for the whole operation, renewing it as it goes, exactly as controller-runtime's own leader election does (`cmd/core/app/server.go`). Renewal matters: a controller that dies mid-operation lets the lease expire rather than blocking the target forever, and a *suspended* operation keeps renewing, which is correct. A week-long failover gate should block a second failover of the same Application.
+**A `Lease` is the lock.** `coordination.k8s.io/v1`, named `op-<short hash>`, the hash covering the namespace, scope, target and cluster, with those same four as labels so a person can find it. Hashing keeps long names within limits and stops two different targets ever joining up into one name. There is one lease per target per cluster, whatever the template. The controller acquires it before the first step executes, and gives it up when the operation is over or deleted.
+
+**The lease goes by its holder, not by the clock.** It names the `Operation` that has it, and it is held for as long as that `Operation` exists and isn't over. Leader election renews a lease because nobody can see whether the holder is still alive; here anybody can read the holder. An expiry would do harm as well: after KubeVela had been down for an hour, whichever operation was looked at first would take the target from a half-done failover. Nothing blocks a target for good either, since a terminated or deleted operation lets go. A *suspended* operation keeps its target, which is correct: a week-long failover gate should block a second failover of the same Application.
 
 **Admission is the courtesy.** It lists non-terminal `Operation`s on the same target and admits with a warning naming the one already running, so whoever applied it knows straight away that it will wait. The lease is what makes it correct; admission is what makes it pleasant.
 
@@ -2489,17 +2501,21 @@ Some steps should not run on one person's word. Before the first step that is no
 kind: Role
 rules:
   - apiGroups: ["core.oam.dev"]
-    resources: ["operations"]
+    resources: ["operationtemplates"]
+    resourceNames: ["vela-system.dr-failover"]
     verbs: ["approve"]
 ```
 
-An approver holds `approve` on `operations` in the namespace and is not the invoker: the webhook compares the request against `spec.invoker`. A child carries its parent's invoker, so nobody approves their own work one level down.
+An approver holds `approve` on the template, as an invoker holds `invoke`, so a platform can say who approves a failover without letting them approve everything. A project's admins hold it by default. The approver is never the invoker: the webhook compares the request against `spec.invoker`. A child carries its parent's invoker, so nobody approves their own work one level down.
 
 | Setting | Default | Means |
 |---|---|---|
 | `--operation-approvals` | `1` | How many approvals a risky step needs, across the cluster. |
 | `spec.approval.count` on the template | the cluster's | Raises the number for this template. A lower one is ignored. |
-| `spec.approval.groups` on the template | anyone holding `approve` | The groups an approver must belong to. |
+| `spec.approval.required` on the template | `false` | Asks for approval even where no step is risky. |
+| `spec.approval.expiresAfter` on the template | never | How long to wait. A run nobody approved in that time ends `Cancelled`. |
+
+One approval covers the whole run, and a held run is `Suspended`; a resume doesn't get past it. **A restart is approved again**, by somebody who is neither the invoker nor the one who asked for the restart. A step its `if` would skip asks nobody, and the wait is no part of a step's `timeout`.
 
 An operation nobody attends, a nightly backup say, therefore wants steps that are marked `idempotent: true`, or it holds overnight for somebody to approve it.
 
