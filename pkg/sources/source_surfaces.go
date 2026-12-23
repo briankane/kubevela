@@ -56,6 +56,8 @@ const (
 	// i.e. source chaining. It resolves because the chain is walked during a
 	// component render.
 	SurfaceSource = "source"
+	// SurfaceOperationStep is an expression in a step of an OperationTemplate.
+	SurfaceOperationStep = "operationstep"
 )
 
 // sourceReadingSurfaces is the one list of surfaces where an expression may read
@@ -118,7 +120,7 @@ func SurfaceReadsComponents(surface string) bool {
 }
 
 // RootsFor is every root an expression on this surface may read. Every surface
-// offers `context`, a workflow step alone offers `steps` and `each`, and the rest
+// offers `context`, only a step offers `steps` and `each`, and the rest
 // follow from the surface lists above.
 func RootsFor(surface string) []string {
 	roots := []string{propexpr.ContextIdent}
@@ -128,7 +130,7 @@ func RootsFor(surface string) []string {
 	if SurfaceReadsComponents(surface) {
 		roots = append(roots, propexpr.ComponentIdent)
 	}
-	if surface == SurfaceWorkflowStep {
+	if surface == SurfaceWorkflowStep || surface == SurfaceOperationStep {
 		roots = append(roots, propexpr.StepsIdent, propexpr.EachIdent)
 	}
 	return roots
