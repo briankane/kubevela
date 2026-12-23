@@ -227,6 +227,13 @@ spec:
                     action:
                       description: ApplicationTriggerAction is what a trigger does.
                       properties:
+                        properties:
+                          description: |-
+                            Properties are a TriggerDefinition's parameters, and may read the event
+                            with $( ), such as $(context.data.metadata.name). The built-in types
+                            take none.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
                         step:
                           description: |-
                             Step is the step resume, suspend or restart-step acts on; restart-step
@@ -241,17 +248,10 @@ spec:
                             runs one step again, and the steps after it; rollback goes back to the
                             last revision that succeeded; pause-reconciliation stops the controller
                             reconciling it, and resume-reconciliation lets it again. Its triggers
-                            keep firing while it is paused.
-                          enum:
-                          - restart-workflow
-                          - update-revision
-                          - suspend
-                          - resume
-                          - terminate
-                          - restart-step
-                          - rollback
-                          - pause-reconciliation
-                          - resume-reconciliation
+                            keep firing while it is paused. Any other type is the name of an action
+                            TriggerDefinition in vela-system, which runs as the Application's
+                            identity and reaches the Application's own namespace on the hub only.
+                          minLength: 1
                           type: string
                         version:
                           description: |-

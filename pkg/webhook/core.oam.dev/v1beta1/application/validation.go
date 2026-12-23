@@ -27,6 +27,7 @@ import (
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 
+	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	"github.com/kubevela/pkg/controller/sharding"
 	"github.com/kubevela/pkg/util/singleton"
@@ -523,6 +524,8 @@ func (h *ValidatingHandler) ValidateDefinitionPermissions(ctx context.Context, a
 		func(indices interface{}) []*field.Path {
 			return sourceTypePaths(indices.([]int))
 		})...)
+
+	errs = append(errs, h.validateTriggerPermissions(ctx, app, req)...)
 
 	// What the Application reaches through references is checked as if it were named inline,
 	// and the requester must be able to read each object it reaches it through: the controller
@@ -1159,7 +1162,41 @@ func (h *ValidatingHandler) ValidateTriggers(ctx context.Context, app *v1beta1.A
 	b := apptrigger.Build(app, s, func(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
 		return engine.ActionFunc(nil), nil
 	}, unresolvedTriggers(app))
-	return b.Errors(), nil
+	errs := b.Errors()
+	if h.Client == nil {
+		return errs, nil
+	}
+	for i, at := range app.Spec.Triggers {
+		if _, refused := b.Refused[i]; refused || apptrigger.BuiltinAction(at.Action.Type) {
+			continue
+		}
+		if err := apptrigger.CheckDefinition(ctx, h.Client, at.Action, field.NewPath("spec", "triggers").Index(i).Child("action")); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs, nil
+}
+
+// validateTriggerPermissions refuses a trigger whose TriggerDefinition the requester cannot get.
+func (h *ValidatingHandler) validateTriggerPermissions(ctx context.Context, app *v1beta1.Application, req admission.Request) field.ErrorList {
+	var errs field.ErrorList
+	for i, at := range app.Spec.Triggers {
+		if apptrigger.BuiltinAction(at.Action.Type) {
+			continue
+		}
+		path := field.NewPath("spec", "triggers").Index(i).Child("action", "type")
+		allowed, err := auth.UserCan(ctx, h.Client, req.UserInfo, authv1.ResourceAttributes{Verb: "get",
+			Group: triggerv1alpha1.GroupVersion.Group, Version: triggerv1alpha1.GroupVersion.Version, Resource: "triggerdefinitions",
+			Namespace: apptrigger.DefinitionNamespace, Name: at.Action.Type})
+		switch {
+		case err != nil:
+			errs = append(errs, field.InternalError(path, fmt.Errorf("cannot check access to TriggerDefinition %s: %w", at.Action.Type, err)))
+		case !allowed:
+			errs = append(errs, field.Forbidden(path, fmt.Sprintf("user %q cannot get TriggerDefinition %q in namespace %q",
+				req.UserInfo.Username, at.Action.Type, apptrigger.DefinitionNamespace)))
+		}
+	}
+	return errs
 }
 
 // unresolvedTriggers leaves out the source of each trigger whose properties

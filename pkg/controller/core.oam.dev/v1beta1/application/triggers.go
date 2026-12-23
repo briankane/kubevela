@@ -64,6 +64,9 @@ type appTriggers struct {
 	reader   client.Reader
 	mapper   meta.RESTMapper
 	operator apptrigger.WorkflowOperator
+	// direct reads and writes past the cache, as the user a request's context
+	// carries.
+	direct client.Client
 	// recorder reports each firing as an event on its Application.
 	recorder event.Recorder
 
@@ -96,6 +99,7 @@ func newAppTriggers(mgr ctrl.Manager, recorder event.Recorder) (*appTriggers, er
 	if err != nil {
 		return nil, err
 	}
+	t.direct = direct
 	t.settings.Pollers = &apptrigger.Pollers{Registries: func(ctx context.Context, name string) (component.Registry, error) {
 		return crate.ResolveRegistry(ctx, crate.NewStore(direct), name)
 	}}
@@ -121,6 +125,9 @@ func (t *appTriggers) newAction(a v1beta1.ApplicationTriggerAction) (engine.Acti
 		return apptrigger.RestartWorkflow{Client: t.cli}, nil
 	case apptrigger.ActionPauseReconciliation, apptrigger.ActionResumeReconciliation:
 		return apptrigger.Reconciliation{Client: t.cli, Pause: a.Type == apptrigger.ActionPauseReconciliation}, nil
+	}
+	if !apptrigger.BuiltinAction(a.Type) {
+		return apptrigger.NewDefinitionAction(t.direct, a)
 	}
 	return apptrigger.WorkflowAction{Reader: t.reader, Operator: t.operator, Action: a}, nil
 }

@@ -40,6 +40,7 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/hashicorp/hcl/v2/hclparse"
+	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
 	cuexv1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
@@ -103,6 +104,7 @@ func init() {
 	_ = gatewayv1beta1.AddToScheme(Scheme)
 	_ = workflowv1alpha1.AddToScheme(Scheme)
 	_ = cuexv1alpha1.AddToScheme(Scheme)
+	_ = triggerv1alpha1.AddToScheme(Scheme)
 	// +kubebuilder:scaffold:scheme
 }
 

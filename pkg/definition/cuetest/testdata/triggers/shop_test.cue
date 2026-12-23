@@ -125,3 +125,13 @@ _release: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "release", name
 	event: create: {apiVersion: "apps/v1", kind: "Deployment", metadata: {name: "api", namespace: "shop"}}
 	expect: fires: true
 }
+
+"a TriggerDefinition gets its properties from the event": test.#Trigger & {
+	application: "shop.yaml"
+	trigger:     "tell-team"
+	event: update: {
+		old: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "release", namespace: "shop"}, data: release: "v1"}
+		new: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "release", namespace: "shop"}, data: release: "v2"}
+	}
+	expect: {fires: true, action: {type: "notify", properties: text: "released v2"}}
+}

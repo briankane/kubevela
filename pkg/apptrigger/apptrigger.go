@@ -17,7 +17,8 @@ limitations under the License.
 // Package apptrigger turns an Application's spec.triggers into triggers for
 // kube-trigger's engine, under the rules an Application's triggers keep: a
 // resource watch stays in the Application's namespace, on the hub, on a kind
-// the settings allow, and the only actions are KubeVela's own.
+// the settings allow, and an action is KubeVela's own or a TriggerDefinition's,
+// which runs as the Application and stays in its namespace.
 package apptrigger
 
 import (
@@ -70,6 +71,10 @@ const (
 
 var actionTypes = []string{ActionRestartWorkflow, ActionUpdateRevision, ActionSuspend, ActionResume,
 	ActionTerminate, ActionRestartStep, ActionRollback, ActionPauseReconciliation, ActionResumeReconciliation}
+
+// BuiltinAction reports whether typ is one of KubeVela's own actions, which a
+// TriggerDefinition of the same name does not replace.
+func BuiltinAction(typ string) bool { return slices.Contains(actionTypes, typ) }
 
 // NewAction makes the action a trigger runs.
 type NewAction func(v1beta1.ApplicationTriggerAction) (engine.Action, error)
@@ -261,8 +266,11 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 }
 
 func checkAction(app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, path *field.Path) *field.Error {
-	if !slices.Contains(actionTypes, a.Type) {
-		return field.NotSupported(path.Child("type"), a.Type, actionTypes)
+	if !BuiltinAction(a.Type) {
+		return checkDefinitionAction(a, path)
+	}
+	if a.Properties != nil {
+		return field.Invalid(path.Child("properties"), string(a.Properties.Raw), a.Type+" takes no properties")
 	}
 	if a.Version != "" && a.Type != ActionUpdateRevision {
 		return field.Invalid(path.Child("version"), a.Version, "only update-revision takes a version")

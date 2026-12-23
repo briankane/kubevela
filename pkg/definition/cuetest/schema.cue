@@ -455,7 +455,8 @@ package test
 		reads?: [string]: string
 		// action is what the action would do: type, step, and for
 		// update-revision the publishVersion it sets and newRevision, whether
-		// that differs from the Application's current one.
+		// that differs from the Application's current one. For a
+		// TriggerDefinition, the properties it is given: its template is not run.
 		action?: {...}
 		// error matches the refusal admission would give the trigger, or an
 		// error running it.

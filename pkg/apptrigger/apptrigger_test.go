@@ -73,9 +73,24 @@ func TestBuildRefuses(t *testing.T) {
 		"an unknown source":  {v1beta1.ApplicationTrigger{Name: "x", Source: v1beta1.ApplicationTriggerSource{Type: "webhook-trigger"}, Action: v1beta1.ApplicationTriggerAction{Type: ActionRestartWorkflow}}, "no source type"},
 		"an unknown action": {func() v1beta1.ApplicationTrigger {
 			t := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
-			t.Action.Type = "patch-resource"
+			t.Action.Type = "Not A Name"
 			return t
-		}(), "update-revision"},
+		}(), "RFC 1123"},
+		"properties on a built-in action": {func() v1beta1.ApplicationTrigger {
+			t := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
+			t.Action.Properties = &runtime.RawExtension{Raw: []byte(`{"a":"b"}`)}
+			return t
+		}(), "takes no properties"},
+		"a step on a TriggerDefinition": {func() v1beta1.ApplicationTrigger {
+			t := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
+			t.Action = v1beta1.ApplicationTriggerAction{Type: "stamp", Step: "deploy"}
+			return t
+		}(), "not a step"},
+		"properties that do not parse": {func() v1beta1.ApplicationTrigger {
+			t := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
+			t.Action = v1beta1.ApplicationTriggerAction{Type: "stamp", Properties: &runtime.RawExtension{Raw: []byte(`{"a":"$(context."}`)}}
+			return t
+		}(), "properties"},
 		"a bad schedule": {v1beta1.ApplicationTrigger{Name: "x", Action: v1beta1.ApplicationTriggerAction{Type: ActionRestartWorkflow},
 			Source: v1beta1.ApplicationTriggerSource{Type: engine.SourceTypeCron, Properties: &runtime.RawExtension{Raw: []byte(`{"schedule":"never"}`)}}}, "schedule"},
 		"a bad filter": {func() v1beta1.ApplicationTrigger {

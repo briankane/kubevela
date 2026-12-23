@@ -38,3 +38,6 @@ spec:
     - name: on-deploy
       source: {type: resource-watcher, properties: {apiVersion: apps/v1, kind: Deployment}}
       action: {type: restart-workflow}
+    - name: tell-team
+      source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: release, events: [update]}}
+      action: {type: notify, properties: {text: "released $(context.data.data.release)"}}

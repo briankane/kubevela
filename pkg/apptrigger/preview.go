@@ -28,11 +28,22 @@ import (
 
 // Preview says what action would do to app for ev, writing nothing: its type,
 // the step it acts on, and for update-revision the publishVersion it would set
-// and whether that changes anything.
+// and whether that changes anything. For a TriggerDefinition it is the
+// properties the event gives it, without running its template.
 func Preview(ctx context.Context, app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, ev engine.Event) (map[string]interface{}, error) {
 	out := map[string]interface{}{"type": a.Type}
 	if a.Step != "" {
 		out["step"] = a.Step
+	}
+	if !BuiltinAction(a.Type) {
+		props, err := renderProperties(ctx, a.Properties, ev)
+		if err != nil {
+			return nil, err
+		}
+		if len(props) > 0 {
+			out["properties"] = props
+		}
+		return out, nil
 	}
 	if a.Type != ActionUpdateRevision {
 		return out, nil
