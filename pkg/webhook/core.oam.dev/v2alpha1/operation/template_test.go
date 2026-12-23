@@ -40,6 +40,7 @@ import (
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -233,6 +234,24 @@ func TestAProjectsTemplateIsCheckedAsTheProject(t *testing.T) {
 	resp := (&TemplateValidator{Client: c}).Handle(context.Background(), templateRequest(t, newTemplate("payments-prod", step("a", "snapshot")), nil))
 	require.False(t, resp.Allowed, "the author may, but the project it runs as holds no grant")
 	require.Contains(t, resp.Result.Message, "may not use WorkflowStepDefinition vela-system/snapshot")
+}
+
+func TestAProjectsTemplateReadsOnlySourcesTheProjectMayUse(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, true)
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	access.AccessMode = access.ModeEnforce
+	source := &v1beta1.SourceDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "routing"}}
+	source.Spec.Schematic = &common.Schematic{CUE: &common.CUE{Template: `output: {region: "eu"}`}}
+	c := authorClient(t, map[string]bool{"get sourcedefinitions/routing in vela-system": true}, source,
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-prod"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "prod"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-prod", Phase: v1alpha1.NamespaceReady}})
+	tmpl := newTemplate("payments-prod", step("a", "suspend"))
+	tmpl.Spec.Sources = []v2alpha1.OperationSource{{Name: "dr", Type: "routing"}}
+	resp := (&TemplateValidator{Client: c}).Handle(context.Background(), templateRequest(t, tmpl, nil))
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "may not use SourceDefinition vela-system/routing")
 }
 
 func TestALimitedProjectsTemplateIsNotToldOfAStep(t *testing.T) {
