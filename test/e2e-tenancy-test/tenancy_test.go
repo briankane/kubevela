@@ -876,6 +876,113 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			Should(MatchError(ContainSubstring("it dispatches OperationTemplate vela-system/e2e-backup-guarded, which takes a grant of its own")))
 	})
 
+	It("fails over from one cluster to another once two people approve, and back once somebody says so", func() {
+		applyFile("testdata/operation-failover.yaml")
+		DeferCleanup(func() {
+			for _, obj := range readFile("testdata/operation-failover.yaml") {
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+			}
+		})
+		configMap := func(name string, data map[string]string) *corev1.ConfigMap {
+			return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Data: data}
+		}
+		written := func(c client.Client, name string) map[string]string {
+			cm := &corev1.ConfigMap{}
+			if err := c.Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, cm); err != nil {
+				return map[string]string{"error": string(apierrors.ReasonForError(err))}
+			}
+			return cm.Data
+		}
+		payments := app(webNS, "payments", "e2e-db", named("environment", "default"))
+		payments.Labels = map[string]string{"dr.oam.dev/enabled": "true"}
+		Expect(hub.Create(ctx, payments)).Should(Succeed())
+		uid := map[string]string{}
+		for name, c := range map[string]client.Client{"local": hub, spokeName: spoke} {
+			cm := &corev1.ConfigMap{}
+			Eventually(func() error { return c.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "payments"}, cm) }, 2*time.Minute).Should(Succeed(), name)
+			uid[name] = string(cm.UID)
+		}
+		routing, down := configMap("routing-payments", map[string]string{"host": "first"}), configMap("region-down", nil)
+		Expect(hub.Create(ctx, routing)).Should(Succeed())
+		Expect(hub.Create(ctx, down)).Should(Succeed())
+
+		person := func(name string) client.Client { return as(name, "e2e-leads", "system:authenticated") }
+		lee, ivy, jo, dev := person("e2e-lee"), person("e2e-ivy"), person("e2e-jo"), as("e2e-dev", "e2e-devs", "system:authenticated")
+		leads := access.Subject{User: "e2e-ivy", Groups: []string{"e2e-leads", "system:authenticated"}}
+		Eventually(func() bool {
+			return allowed(leads, webNS, access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-failover")
+		}, time.Minute).Should(BeTrue())
+		Expect(hub.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "approve-failover"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "vela:operations:approve:vela-system.e2e-failover"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "e2e-leads"}}})).Should(Succeed())
+		Eventually(func() bool {
+			return allowed(leads, webNS, access.VerbApprove, "core.oam.dev", "operationtemplates", "vela-system.e2e-failover")
+		}, time.Minute).Should(BeTrue())
+
+		failover := func(name, from, to string) *v2alpha1.Operation {
+			return &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Spec: v2alpha1.OperationSpec{
+				Template: "e2e-failover", Clusters: []string{to}, Parameters: &runtime.RawExtension{Raw: []byte(`{"from":"` + from + `","to":"` + to + `"}`)},
+				Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "payments"}}}
+		}
+		becomes := func(op *v2alpha1.Operation, what string, is func() bool) {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+				raw, _ := json.Marshal(map[string]interface{}{"workflows": op.Status.Workflows, "approval": op.Status.Approval, "resolved": op.Status.Resolved})
+				g.Expect(is()).Should(BeTrue(), "%s: %s %s %s", what, op.Status.Phase, op.Status.Message, raw)
+			}, 2*time.Minute).Should(Succeed())
+		}
+		ask := func(who client.Client, op *v2alpha1.Operation, action v2alpha1.OperationAction) error {
+			return veloperation.Ask(ctx, who, op.DeepCopy(), v2alpha1.OperationRequest{Action: action})
+		}
+
+		Expect(dev.Create(ctx, failover("not-theirs", "local", spokeName))).ShouldNot(Succeed(), "a developer runs nothing irreversible")
+		Expect(lee.Create(ctx, failover("nowhere", "local", "e2e-nowhere"))).ShouldNot(Succeed())
+		op := failover("failover", "local", spokeName)
+		Expect(lee.Create(ctx, op)).Should(Succeed())
+		held := func() bool { return op.AwaitsApproval() && op.Status.Phase == v2alpha1.OperationPhaseSuspended }
+		becomes(op, "held before the promotion", held)
+		Expect(op.Status.Approval.WaitingFor).Should(HaveLen(1))
+		Expect(op.Status.Approval.WaitingFor[0].Step).Should(Equal("promote"), "the primary being down stops nothing")
+		Expect(op.Status.Approval.Needed).Should(Equal(int32(2)))
+		Expect(op.Status.Resolved.Approval.Rules).Should(Equal([]v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: spokeName}}))
+		Expect(written(hub, "role-payments")).Should(HaveKeyWithValue("error", "NotFound"))
+
+		Expect(ask(lee, op, v2alpha1.OperationActionApprove)).Should(MatchError(ContainSubstring("somebody else must approve it")))
+		Expect(ask(ivy, op, v2alpha1.OperationActionApprove)).Should(Succeed())
+		becomes(op, "approved by one", func() bool { return held() && len(op.Status.Approval.Approvals) == 1 })
+		Expect(written(spoke, "role-payments")).Should(HaveKeyWithValue("error", "NotFound"), "one is not enough")
+		Expect(ask(jo, op, v2alpha1.OperationActionApprove)).Should(Succeed())
+
+		atGate := func() bool {
+			return op.Status.Phase == v2alpha1.OperationPhaseSuspended && !op.AwaitsApproval() && len(op.Status.Workflows[0].Steps) == 4
+		}
+		becomes(op, "waiting for the primary to recover", atGate)
+		Expect(written(spoke, "role-payments")).Should(Equal(map[string]string{"role": "primary", "of": uid[spokeName]}))
+		Expect(written(spoke, "route")).Should(Equal(map[string]string{"to": spokeName, "host": "first"}))
+
+		By("the way back")
+		edit(routing, client.ObjectKeyFromObject(routing), func() { routing.Data["host"] = "second" })
+		Expect(hub.Delete(ctx, down)).Should(Succeed())
+		Expect(ask(ivy, op, v2alpha1.OperationActionResume)).Should(Succeed())
+		becomes(op, "over", op.IsTerminal)
+		Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded), op.Status.Message)
+		Expect(written(hub, "role-payments")).Should(Equal(map[string]string{"role": "standby", "of": uid["local"]}))
+		Expect(written(spoke, "route-back")).Should(Equal(map[string]string{"to": "local", "host": "first"}), "what the run read first")
+		Expect(op.Status.Workflows).Should(HaveLen(1))
+		Expect(op.Status.Workflows[0].Sources).Should(HaveLen(1))
+		Expect(op.Status.Workflows[0].Sources[0].ReadBySteps).Should(Equal([]string{"route", "route-back"}))
+
+		By("the other way, where the same template asks for one")
+		other := failover("other-way", spokeName, "local")
+		Expect(lee.Create(ctx, other)).Should(Succeed())
+		becomes(other, "held before the promotion", func() bool { return other.AwaitsApproval() })
+		Expect(other.Status.Approval.Needed).Should(Equal(int32(1)))
+		Expect(other.Status.Resolved.Approval.Rules).Should(BeEmpty())
+		Expect(ask(lee, other, v2alpha1.OperationActionTerminate)).Should(Succeed())
+		becomes(other, "over", other.IsTerminal)
+	})
+
 	It("controls an Application's workflow once, whichever clusters it is in", func() {
 		step := func(name, typ, properties string) workflowv1alpha1.WorkflowStep {
 			return workflowv1alpha1.WorkflowStep{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{Name: name, Type: typ, Properties: &runtime.RawExtension{Raw: []byte(properties)}}}
