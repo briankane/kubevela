@@ -387,6 +387,30 @@ type OperationResolved struct {
 	// RunAs is the user the steps act as, throughout the Operation.
 	// +optional
 	RunAs string `json:"runAs,omitempty"`
+
+	// Approval is which of the template's approval rules apply to the run. A restart works them out again.
+	// +optional
+	Approval *OperationResolvedApproval `json:"approval,omitempty"`
+}
+
+// OperationResolvedApproval is what came of a template's approval rules.
+type OperationResolvedApproval struct {
+	// Rules are those that apply.
+	// +optional
+	Rules []OperationMatchedRule `json:"rules,omitempty"`
+}
+
+// OperationMatchedRule is an approval rule that applies to a run.
+type OperationMatchedRule struct {
+	// Rule is its place in the template's spec.approval.rules, from 0.
+	Rule int32 `json:"rule"`
+
+	// Cluster is the first one it matched in.
+	Cluster string `json:"cluster"`
+
+	// Message says why it could not be worked out, in which case it applies.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 const (

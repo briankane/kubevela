@@ -98,3 +98,35 @@ parameter: {bucket: string, days?: int, args?: [...string], any?: {...}}`}}
 		})
 	}
 }
+
+func TestApprovalRulesAreCheckedWhenTheTemplateIsApplied(t *testing.T) {
+	for name, c := range map[string]struct{ when, refused string }{
+		"a parameter":                {`$(context.operationParams.to == 'eu')`, ""},
+		"the cluster":                {`$(context.cluster.startsWith('prod'))`, ""},
+		"the Application's labels":   {`$(has(context.appLabels.env) && context.appLabels.env == 'prod')`, ""},
+		"a label that may be absent": {`$(context.appLabels["env"] == "prod")`, "context.appLabels.env may be absent"},
+		"CUE, as a step's if may be": {`context.cluster == "prod"`, "spec.approval.rules[0].when: Invalid value: \"context.cluster == \\\"prod\\\"\": write it as one $( ) condition"},
+		"always":                     {`always`, "write it as one $( ) condition"},
+		"no condition":               {`$(context.cluster)`, "rules[0].when"},
+		"what does not compile":      {`$(context.cluster ==)`, "rules[0].when"},
+		"a parameter it lacks":       {`$(context.operationParams.region == 'eu')`, "region"},
+		"a component's field":        {`$(context.componentName == 'db')`, "componentName"},
+		"a source":                   {`$(source.regions.main == 'eu')`, "it reads source, and an approval rule reads context only"},
+		"a step":                     {`$(steps.note.outputs.x == 'eu')`, "it reads steps, and an approval rule reads context only"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tmpl := newTemplate("team", step("copy", "copy"))
+			tmpl.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: "parameter: {to: string}"}
+			tmpl.Spec.Approval = &v2alpha1.OperationApproval{Rules: []v2alpha1.OperationApprovalRule{{When: c.when, Required: true}}}
+			v := &TemplateValidator{Client: authorClient(t, map[string]bool{"get workflowstepdefinitions/copy in vela-system": true}, stepDefinition("vela-system", "copy", nil))}
+			resp := v.Handle(context.Background(), templateRequest(t, tmpl, nil))
+			if c.refused == "" {
+				require.True(t, resp.Allowed, "%v", resp.Result)
+				return
+			}
+			require.False(t, resp.Allowed)
+			require.Contains(t, resp.Result.Message, c.refused)
+			require.NotContains(t, resp.Result.Message, "workflow.steps")
+		})
+	}
+}

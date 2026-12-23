@@ -32,6 +32,7 @@ import (
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 )
@@ -213,7 +214,7 @@ func taken(t *testing.T, templates ...*v2alpha1.OperationTemplate) (*v2alpha1.Op
 		def := v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: typ}}
 		def.Spec.Idempotent = safe
 		rev := &v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: typ + "-v1"}}
-		rev.Spec.WorkflowStepDefinition = def
+		rev.Spec.DefinitionType, rev.Spec.WorkflowStepDefinition = common.WorkflowStepType, def
 		objs = append(objs, rev)
 	}
 	hub := hubOf(t, objs...)
@@ -234,12 +235,14 @@ func TestAParentAnswersForWhatItsChildrenDo(t *testing.T) {
 	irreversible.Meta = &oamv1alpha1.WorkflowStepMeta{Impact: oamv1alpha1.StepImpactIrreversible}
 	asks := templateIn("vela-system", "asks", plain("safe"))
 	asks.Spec.Approval = &v2alpha1.OperationApproval{Required: true, Count: ptr.To(int32(2))}
+	ruled := templateIn("vela-system", "ruled", plain("safe"))
+	ruled.Spec.Approval = &v2alpha1.OperationApproval{Rules: []v2alpha1.OperationApprovalRule{{When: "$(context.cluster == 'west')", Count: ptr.To(int32(3)), Required: true}}}
 	direct := templateIn("vela-system", "direct", plain("promote"))
 	direct.Spec.RequireDirectGrant = true
 	all := []*v2alpha1.OperationTemplate{
 		templateIn("vela-system", "calm", plain("safe")), templateIn("vela-system", "wipe", irreversible),
 		templateIn("vela-system", "promotes", plain("promote")), templateIn("vela-system", "deep", to("promotes")),
-		templateIn("vela-system", "round", to("round2")), templateIn("vela-system", "round2", to("round")), asks, direct,
+		templateIn("vela-system", "round", to("round2")), templateIn("vela-system", "round2", to("round")), asks, ruled, direct,
 	}
 	for name, tc := range map[string]struct {
 		steps  []oamv1alpha1.WorkflowStep
@@ -252,6 +255,7 @@ func TestAParentAnswersForWhatItsChildrenDo(t *testing.T) {
 		"one with a step nobody says is safe":          {steps: []oamv1alpha1.WorkflowStep{to("promotes")}, held: []string{"to-promotes"}, needed: 1, unsafe: []string{"to-promotes"}},
 		"a child of a child":                           {steps: []oamv1alpha1.WorkflowStep{to("deep")}, held: []string{"to-deep"}, needed: 1, unsafe: []string{"to-deep"}},
 		"as many people as the child asks for":         {steps: []oamv1alpha1.WorkflowStep{plain("promote"), to("asks")}, held: []string{"promote", "to-asks"}, needed: 2, unsafe: []string{"promote"}},
+		"every rule of a child, whatever it says":      {steps: []oamv1alpha1.WorkflowStep{to("ruled")}, held: []string{"to-ruled"}, needed: 3},
 		"one that needs a direct grant is its own say": {steps: []oamv1alpha1.WorkflowStep{to("direct")}, unsafe: []string{"to-direct"}},
 		"a circle": {steps: []oamv1alpha1.WorkflowStep{to("round")}},
 	} {
@@ -259,7 +263,7 @@ func TestAParentAnswersForWhatItsChildrenDo(t *testing.T) {
 			parent, children, hub := taken(t, append([]*v2alpha1.OperationTemplate{templateIn("vela-system", "parent", tc.steps...)}, all...)...)
 			a, err := Assess(context.Background(), hub, parent, children)
 			require.NoError(t, err)
-			held, needed := a.Held(&parent.Spec)
+			held, needed := a.Held(&parent.Spec, nil)
 			require.Equal(t, tc.held, held)
 			require.Equal(t, tc.needed, needed)
 			var unsafe []string
@@ -277,7 +281,7 @@ func TestAParentAnswersForWhatItsChildrenDo(t *testing.T) {
 		parent, children, hub := taken(t, append([]*v2alpha1.OperationTemplate{templateIn("vela-system", "parent", to("wipe"))}, all...)...)
 		a, err := Assess(context.Background(), hub, parent, children)
 		require.NoError(t, err)
-		held, _ := a.Held(&parent.Spec)
+		held, _ := a.Held(&parent.Spec, nil)
 		require.Empty(t, held)
 	})
 }
@@ -295,4 +299,18 @@ func TestHowManyChildrenMustSucceed(t *testing.T) {
 	require.Equal(t, 1, ChildFailure{}.Needs(3))
 	require.Equal(t, 2, ChildFailure{Threshold: 2}.Needs(3))
 	require.Equal(t, 3, ChildFailure{FailFast: true}.Needs(3))
+}
+
+func TestWhatATemplateMayWaitForCountsEveryRule(t *testing.T) {
+	Approvals = 1
+	ruled := templateIn("vela-system", "ruled", plain("safe"))
+	ruled.Spec.Approval = &v2alpha1.OperationApproval{Rules: []v2alpha1.OperationApprovalRule{{When: "$(context.cluster == 'west')", Count: ptr.To(int32(2)), Required: true}}}
+	_, _, hub := taken(t, ruled)
+	def := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "safe"}}
+	def.Status.LatestRevision = &common.Revision{Name: "safe-v1", Revision: 1}
+	require.NoError(t, hub.Create(context.Background(), def))
+	held, needed, err := WouldHold(context.Background(), hub, ruled)
+	require.NoError(t, err)
+	require.Equal(t, []string{"safe"}, held)
+	require.Equal(t, int32(2), needed)
 }
