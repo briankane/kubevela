@@ -118,8 +118,10 @@ type OperationSpec struct {
 	// +optional
 	Invoker *OperationInvoker `json:"invoker,omitempty"`
 
-	// Clusters restricts the clusters the Operation runs in. Only "local" is supported so far.
+	// Clusters are where the Operation runs, one workflow in each. Left out, the webhook writes every cluster the target
+	// is dispatched to that the template's clusterSelector allows, and "local", the hub, for a template with no target.
 	// +optional
+	// +listType=set
 	Clusters []string `json:"clusters,omitempty"`
 
 	// Parameters are the values for the template's parameter schema.
@@ -219,10 +221,7 @@ type OperationWorkflowStepStatus struct {
 	Attempts []OperationStepAttempt `json:"attempts,omitempty"`
 }
 
-// OperationWorkflowStatus is the workflow status for one cluster. Only a
-// single entry is populated so far, but the shape already matches
-// multi-cluster dispatch (status.workflows[], KEP 2.15) so a later
-// multi-cluster Operation doesn't need a status-shape migration.
+// OperationWorkflowStatus is the workflow status for one cluster.
 //
 // This does not inline workflowv1alpha1.WorkflowRunStatus verbatim the way
 // an early draft did -- Steps needs to be OperationWorkflowStepStatus
@@ -245,16 +244,19 @@ type OperationWorkflowStatus struct {
 	// version exposed.
 	condition.ConditionedStatus `json:",inline"`
 
-	// Cluster is the resolved cluster this workflow ran against. Always
-	// populated, even though only one is ever resolved so far.
-	Cluster string `json:"cluster,omitempty"`
+	// Cluster this workflow is for. Its steps run on the hub, and read this cluster's instance of the target.
+	Cluster string `json:"cluster"`
+
+	// Namespace the target Component is in there.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 
 	// Mode is the embedded engine's own step/sub-step execution mode. Same
 	// JSON tag as upstream (no omitempty -- WorkflowExecuteMode is a
 	// struct, its own fields are what carry omitempty).
 	Mode oamv1alpha1.WorkflowExecuteMode `json:"mode"`
 	// Phase is the embedded engine's own workflow-run phase (its JSON tag
-	// is "status" upstream; kept identical here).
+	// is "status" upstream; kept identical here). Empty until the workflow starts.
 	Phase workflowv1alpha1.WorkflowRunPhase `json:"status"`
 	// Message carries the embedded engine's own message, if any.
 	// +optional
@@ -373,16 +375,17 @@ type OperationStatus struct {
 	// +optional
 	Resolved *OperationResolved `json:"resolved,omitempty"`
 
-	// Workflows holds one entry per cluster the Operation's workflow ran
-	// against. Only a single cluster is resolved so far.
+	// Workflows holds one entry for each of spec.clusters.
 	// +optional
+	// +listType=map
+	// +listMapKey=cluster
 	Workflows []OperationWorkflowStatus `json:"workflows,omitempty"`
 
 	// Starting are the steps being run that are not safe to repeat, written before they are and cleared with what came of
 	// them. One still here after KubeVela stopped may or may not have done its work, so the run is Suspended for a person
 	// to look.
 	// +optional
-	Starting []string `json:"starting,omitempty"`
+	Starting []OperationStepRef `json:"starting,omitempty"`
 
 	// Request is what somebody asks KubeVela to do to the run. It is the one part of the status a person may write;
 	// KubeVela clears it once done and records it in Attempts.
@@ -419,9 +422,19 @@ const (
 	OperationActionApprove OperationAction = "approve"
 )
 
+// OperationStepRef is a step in one of the run's clusters.
+type OperationStepRef struct {
+	Cluster string `json:"cluster"`
+	Step    string `json:"step"`
+}
+
 // OperationRequest asks for an action on the run.
 type OperationRequest struct {
 	Action OperationAction `json:"action"`
+
+	// Cluster whose workflow to restart, leaving the others as they are. Unset acts on all of them.
+	// +optional
+	Cluster string `json:"cluster,omitempty"`
 
 	// Step to act on, or to restart from. Unset acts on the whole workflow.
 	// +optional
@@ -444,7 +457,7 @@ type OperationRequest struct {
 type OperationApprovalStatus struct {
 	// WaitingFor are the steps the run waits to be let into. Empty once it is approved.
 	// +optional
-	WaitingFor []string `json:"waitingFor,omitempty"`
+	WaitingFor []OperationStepRef `json:"waitingFor,omitempty"`
 
 	// Needed is how many people must approve.
 	// +optional
@@ -481,6 +494,10 @@ type OperationAttempt struct {
 	// +optional
 	By string `json:"by,omitempty"`
 
+	// Cluster the request named.
+	// +optional
+	Cluster string `json:"cluster,omitempty"`
+
 	// Step the request named.
 	// +optional
 	Step string `json:"step,omitempty"`
@@ -508,6 +525,7 @@ type OperationAttempt struct {
 // +kubebuilder:printcolumn:name="KIND",type=string,JSONPath=`.spec.target.kind`
 // +kubebuilder:printcolumn:name="TARGET",type=string,JSONPath=`.spec.target.name`
 // +kubebuilder:printcolumn:name="APPLICATION",type=string,JSONPath=`.spec.target.application`,priority=1
+// +kubebuilder:printcolumn:name="CLUSTERS",type=string,JSONPath=`.spec.clusters`,priority=1
 // +kubebuilder:printcolumn:name="PHASE",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
 // +genclient

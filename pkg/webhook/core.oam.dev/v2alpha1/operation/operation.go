@@ -23,11 +23,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	admissionv1 "k8s.io/api/admission/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
@@ -43,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -60,9 +63,9 @@ func RegisterValidatingHandler(mgr manager.Manager) {
 }
 
 // Validator admits an Operation only if its invoker may invoke the template, operate on the Application it
-// acts on (operate-irreversible when a step is Irreversible) and operate on each cluster it names, all asked in
-// the Operation's namespace; only if whoever its steps run as holds what the template requires there; and only if its target and
-// parameters fit the template. The invoker is checked whether
+// acts on (operate-irreversible when a step is Irreversible) and operate on each cluster it runs in, all asked in
+// the Operation's namespace; only if whoever its steps run as holds what the template requires there; and only if its target,
+// clusters and parameters fit the template. The invoker is checked whether
 // or not the hub has Tenants, and under --access-mode=off too: only audit turns those refusals into warnings.
 type Validator struct {
 	Client  client.Client
@@ -115,9 +118,11 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	}
 	// Someone who may not run it learns nothing about the target.
 	if len(refusals) == 0 {
-		if refusals, err = v.misfits(ctx, req.Namespace, op, tmpl); err != nil {
+		var told []string
+		if refusals, told, err = v.misfits(ctx, req.Namespace, op, tmpl); err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
+		warnings = append(warnings, told...)
 	}
 	if len(refusals) > 0 {
 		return admission.Denied(refusals.ToAggregate().Error()).WithWarnings(warnings...)
@@ -167,8 +172,8 @@ func (v *Validator) identity(ctx context.Context, ns string, op *v2alpha1.Operat
 		tmpl.Namespace, tmpl.Name, who.GetName(), ns, strings.Join(lacks, ", ")))}, nil
 }
 
-// misfits are the ways op does not fit tmpl.
-func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+// misfits are the ways op does not fit tmpl, and what to warn its invoker of if there are none.
+func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, []string, error) {
 	spec := field.NewPath("spec")
 	var errs field.ErrorList
 	if _, err := oamoperation.ResolveParameters(tmpl.Spec.Parameters, op.Spec.Parameters); err != nil {
@@ -176,17 +181,18 @@ func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operati
 	}
 	target, attach := op.Spec.Target, &tmpl.Spec.Attach
 	if err := oamoperation.CheckTargetKind(oamoperation.Scope(attach), target); err != nil {
-		return append(errs, field.Forbidden(spec.Child("target"), err.Error())), nil
+		return append(errs, field.Forbidden(spec.Child("target"), err.Error())), nil, nil
 	}
 	if target == nil {
-		return errs, nil
+		misplaced, warnings, err := v.misplaced(ctx, op, tmpl, nil)
+		return append(errs, misplaced...), warnings, err
 	}
 	app := &v1beta1.Application{}
 	if err := v.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: target.ApplicationName()}, app); err != nil {
 		if apierrors.IsNotFound(err) {
-			return append(errs, field.NotFound(spec.Child("target"), fmt.Sprintf("no Application %s in %s", target.ApplicationName(), ns))), nil
+			return append(errs, field.NotFound(spec.Child("target"), fmt.Sprintf("no Application %s in %s", target.ApplicationName(), ns))), nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	var err error
 	if target.Kind == v2alpha1.OperationTargetComponent {
@@ -195,9 +201,78 @@ func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operati
 		err = oamoperation.MatchesApplication(app, attach)
 	}
 	if err != nil {
-		errs = append(errs, field.Forbidden(spec.Child("target"), err.Error()))
+		return append(errs, field.Forbidden(spec.Child("target"), err.Error())), nil, nil
 	}
-	return errs, nil
+	misplaced, warnings, err := v.misplaced(ctx, op, tmpl, app)
+	return append(errs, misplaced...), warnings, err
+}
+
+// misplaced are the clusters op may not run in: those its target, in app, is not dispatched to, and those tmpl's
+// clusterSelector leaves out. app is nil for an op without a target.
+func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, app *v1beta1.Application) (field.ErrorList, []string, error) {
+	at, target, selector := field.NewPath("spec", "clusters"), op.Spec.Target, tmpl.Spec.Attach.ClusterSelector
+	var placements []oamoperation.Placement
+	what := "OperationTemplate " + tmpl.Name
+	if target != nil {
+		var err error
+		if placements, err = oamoperation.Placements(ctx, v.Client, app, target); err != nil {
+			return nil, nil, err
+		}
+		what = fmt.Sprintf("%s %s", target.Kind, target.Name)
+		if len(placements) == 0 {
+			return field.ErrorList{field.Forbidden(at.Root().Child("target"), what+" is not dispatched to any cluster yet")}, nil, nil
+		}
+	}
+	dispatched := oamoperation.ClusterNames(placements)
+	if len(op.Spec.Clusters) == 0 {
+		if selector != nil {
+			return field.ErrorList{field.Forbidden(at, fmt.Sprintf("the clusterSelector of OperationTemplate %s, %s, matches no cluster %s is in",
+				tmpl.Name, metav1.FormatLabelSelector(selector), what))}, nil, nil
+		}
+		return field.ErrorList{field.Forbidden(at, "KubeVela's mutating webhook did not record where it runs")}, nil, nil
+	}
+	var errs field.ErrorList
+	var there []string
+	for i, c := range op.Spec.Clusters {
+		if target != nil {
+			p := slices.IndexFunc(placements, func(p oamoperation.Placement) bool { return p.Cluster == c })
+			if p < 0 {
+				errs = append(errs, field.Forbidden(at.Index(i), fmt.Sprintf("%s is not in cluster %s, only in %s", what, c, strings.Join(dispatched, ", "))))
+				continue
+			}
+			if _, err := placements[p].Namespace(); err != nil {
+				errs = append(errs, field.Forbidden(at.Index(i), fmt.Sprintf("%s: %s", what, err)))
+				continue
+			}
+		} else if _, err := multicluster.GetVirtualCluster(ctx, v.Client, c); errors.Is(err, multicluster.ErrClusterNotExists) {
+			errs = append(errs, field.NotFound(at.Index(i), c))
+			continue
+		} else if err != nil {
+			return nil, nil, err
+		}
+		there = append(there, c)
+	}
+	if selector == nil {
+		return errs, nil, nil
+	}
+	allowed, excluded, err := oamoperation.SelectClusters(ctx, v.Client, selector, there)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, c := range excluded {
+		errs = append(errs, field.Forbidden(at.Index(slices.Index(op.Spec.Clusters, c)), fmt.Sprintf("OperationTemplate %s does not run in cluster %s: its clusterSelector is %s",
+			tmpl.Name, c, metav1.FormatLabelSelector(selector))))
+	}
+	if len(errs) > 0 || target == nil {
+		return errs, nil, nil
+	}
+	// Left to KubeVela, the clusters are all the selector allows.
+	could, not, err := oamoperation.SelectClusters(ctx, v.Client, selector, dispatched)
+	if err != nil || len(not) == 0 || len(could) != len(allowed) {
+		return nil, nil, err
+	}
+	return nil, []string{fmt.Sprintf("this Operation does not run in %s, where %s also is: the template's clusterSelector is %s",
+		strings.Join(not, ", "), what, metav1.FormatLabelSelector(selector))}, nil
 }
 
 // asker asks what one person may do in the namespace of an Operation.
@@ -284,7 +359,8 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 			return nil, err
 		}
 		if !ok {
-			errs = append(errs, field.Forbidden(spec.Child("target"), fmt.Sprintf("%s may not %s on Application %s in %s", who, verb, app, ns)))
+			// Where the target is dispatched, which the clusters may tell, is not for them to know.
+			return append(errs, field.Forbidden(spec.Child("target"), fmt.Sprintf("%s may not %s on Application %s in %s", who, verb, app, ns))), nil
 		}
 	}
 	for i, c := range op.Spec.Clusters {

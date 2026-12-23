@@ -107,7 +107,7 @@ func TestARequestMadeDuringAStepIsNotLost(t *testing.T) {
 			asked = true
 			op := &v2alpha1.Operation{}
 			require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "team", Name: "run-1"}, op))
-			require.NoError(t, workflowoperation.Ask(ctx, c, op, v2alpha1.OperationActionTerminate, "", false))
+			require.NoError(t, workflowoperation.Ask(ctx, c, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionTerminate}))
 		}
 		return c.Create(ctx, obj, opts...)
 	}})

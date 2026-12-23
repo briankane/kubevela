@@ -19,6 +19,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -65,7 +66,8 @@ func LeaseLabels(op *v2alpha1.Operation, cluster string) map[string]string {
 	return out
 }
 
-// Ahead are the Operations not over that op, of a template with spec, would wait for.
+// Ahead are the Operations not over that op, of a template with spec, would wait for: those on the same target in a
+// cluster op also runs in.
 func Ahead(ctx context.Context, cli client.Reader, op *v2alpha1.Operation, spec *v2alpha1.OperationTemplateSpec) ([]string, error) {
 	if !Exclusive(op, spec) {
 		return nil, nil
@@ -78,6 +80,9 @@ func Ahead(ctx context.Context, cli client.Reader, op *v2alpha1.Operation, spec 
 	for i := range others.Items {
 		o := &others.Items[i]
 		if o.Name == op.Name || o.IsTerminal() || o.Spec.Target == nil || LeaseName(o, "") != LeaseName(op, "") {
+			continue
+		}
+		if !slices.ContainsFunc(op.Spec.Clusters, func(c string) bool { return slices.Contains(o.Spec.Clusters, c) }) {
 			continue
 		}
 		if taken := o.Status.Template; taken != nil && !Exclusive(o, &taken.Spec) {

@@ -33,6 +33,10 @@ spec:
       name: APPLICATION
       priority: 1
       type: string
+    - jsonPath: .spec.clusters
+      name: CLUSTERS
+      priority: 1
+      type: string
     - jsonPath: .status.phase
       name: PHASE
       type: string
@@ -68,11 +72,13 @@ spec:
               an Operation records one invocation.'
             properties:
               clusters:
-                description: Clusters restricts the clusters the Operation runs in.
-                  Only "local" is supported so far.
+                description: |-
+                  Clusters are where the Operation runs, one workflow in each. Left out, the webhook writes every cluster the target
+                  is dispatched to that the template's clusterSelector allows, and "local", the hub, for a template with no target.
                 items:
                   type: string
                 type: array
+                x-kubernetes-list-type: set
               invoker:
                 description: Invoker is who created the Operation. The webhook writes
                   it from the request, and refuses any other value.
@@ -203,7 +209,17 @@ spec:
                     description: WaitingFor are the steps the run waits to be let
                       into. Empty once it is approved.
                     items:
-                      type: string
+                      description: OperationStepRef is a step in one of the run's
+                        clusters.
+                      properties:
+                        cluster:
+                          type: string
+                        step:
+                          type: string
+                      required:
+                      - cluster
+                      - step
+                      type: object
                     type: array
                 type: object
               attempts:
@@ -225,6 +241,9 @@ spec:
                       type: string
                     by:
                       description: By is who asked.
+                      type: string
+                    cluster:
+                      description: Cluster the request named.
                       type: string
                     endTime:
                       description: 'EndTime is when it was over: for a restart or
@@ -344,6 +363,10 @@ spec:
                     description: By is who asked. The webhook writes it from the request,
                       and refuses any other value.
                     type: string
+                  cluster:
+                    description: Cluster whose workflow to restart, leaving the others
+                      as they are. Unset acts on all of them.
+                    type: string
                   force:
                     description: Force restarts an Operation that Succeeded, or one
                       whose steps are not all declared safe to run again.
@@ -383,7 +406,16 @@ spec:
                   them. One still here after KubeVela stopped may or may not have done its work, so the run is Suspended for a person
                   to look.
                 items:
-                  type: string
+                  description: OperationStepRef is a step in one of the run's clusters.
+                  properties:
+                    cluster:
+                      type: string
+                    step:
+                      type: string
+                  required:
+                  - cluster
+                  - step
+                  type: object
                 type: array
               template:
                 description: Template is the template as it was when the Operation
@@ -439,6 +471,54 @@ spec:
                             description: Annotations the target Application must carry,
                               with these values. Application scope only.
                             type: object
+                          clusterSelector:
+                            description: |-
+                              ClusterSelector is matched against the labels of the clusters an Operation runs in. One it names that does not match
+                              is refused. The hub, "local", has no labels.
+                            properties:
+                              matchExpressions:
+                                description: matchExpressions is a list of label selector
+                                  requirements. The requirements are ANDed.
+                                items:
+                                  description: |-
+                                    A label selector requirement is a selector that contains values, a key, and an operator that
+                                    relates the key and values.
+                                  properties:
+                                    key:
+                                      description: key is the label key that the selector
+                                        applies to.
+                                      type: string
+                                    operator:
+                                      description: |-
+                                        operator represents a key's relationship to a set of values.
+                                        Valid operators are In, NotIn, Exists and DoesNotExist.
+                                      type: string
+                                    values:
+                                      description: |-
+                                        values is an array of string values. If the operator is In or NotIn,
+                                        the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                        the values array must be empty. This array is replaced during a strategic
+                                        merge patch.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  required:
+                                  - key
+                                  - operator
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              matchLabels:
+                                additionalProperties:
+                                  type: string
+                                description: |-
+                                  matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                  map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                  operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                type: object
+                            type: object
+                            x-kubernetes-map-type: atomic
                           requiredComponentTypes:
                             description: RequiredComponentTypes must each be among
                               the target Application's components. Application scope
@@ -523,6 +603,15 @@ spec:
                       description:
                         description: Description is a human-readable summary shown
                           by `vela operation list`.
+                        type: string
+                      onClusterFailure:
+                        default: continue
+                        description: |-
+                          OnClusterFailure is what a failure in one cluster does to the others: continue runs in every cluster whatever
+                          happens in the rest; failFast runs in one at a time, and in no more once one fails.
+                        enum:
+                        - continue
+                        - failFast
                         type: string
                       parameters:
                         description: Parameters declares the parameters accepted by
@@ -853,15 +942,10 @@ spec:
                 - spec
                 type: object
               workflows:
-                description: |-
-                  Workflows holds one entry per cluster the Operation's workflow ran
-                  against. Only a single cluster is resolved so far.
+                description: Workflows holds one entry for each of spec.clusters.
                 items:
                   description: |-
-                    OperationWorkflowStatus is the workflow status for one cluster. Only a
-                    single entry is populated so far, but the shape already matches
-                    multi-cluster dispatch (status.workflows[], KEP 2.15) so a later
-                    multi-cluster Operation doesn't need a status-shape migration.
+                    OperationWorkflowStatus is the workflow status for one cluster.
 
                     This does not inline workflowv1alpha1.WorkflowRunStatus verbatim the way
                     an early draft did -- Steps needs to be OperationWorkflowStepStatus
@@ -876,9 +960,8 @@ spec:
                     explicitly below instead, mirroring its JSON shape field-for-field.
                   properties:
                     cluster:
-                      description: |-
-                        Cluster is the resolved cluster this workflow ran against. Always
-                        populated, even though only one is ever resolved so far.
+                      description: Cluster this workflow is for. Its steps run on
+                        the hub, and read this cluster's instance of the target.
                       type: string
                     conditions:
                       description: Conditions of the resource.
@@ -985,13 +1068,16 @@ spec:
                             execution
                           type: string
                       type: object
+                    namespace:
+                      description: Namespace the target Component is in there.
+                      type: string
                     startTime:
                       format: date-time
                       type: string
                     status:
                       description: |-
                         Phase is the embedded engine's own workflow-run phase (its JSON tag
-                        is "status" upstream; kept identical here).
+                        is "status" upstream; kept identical here). Empty until the workflow starts.
                       type: string
                     stepAttempts:
                       additionalProperties:
@@ -1215,6 +1301,7 @@ spec:
                         flag.
                       type: boolean
                   required:
+                  - cluster
                   - finished
                   - mode
                   - status
@@ -1222,6 +1309,9 @@ spec:
                   - terminated
                   type: object
                 type: array
+                x-kubernetes-list-map-keys:
+                - cluster
+                x-kubernetes-list-type: map
             type: object
         type: object
     served: true

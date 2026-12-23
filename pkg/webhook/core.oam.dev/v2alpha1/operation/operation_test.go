@@ -38,11 +38,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/features"
 )
 
@@ -73,9 +76,13 @@ func template(ns, name, impact string) *unstructured.Unstructured {
 	return u
 }
 
-// request is alice creating an Operation with op as its spec, as the mutating webhook leaves it.
+// request is alice creating an Operation with op as its spec, as the mutating webhook leaves it. It runs in the hub unless
+// op says where.
 func request(op map[string]interface{}) admission.Request {
 	op = maps.Clone(op)
+	if _, given := op["clusters"]; !given {
+		op["clusters"] = []interface{}{"local"}
+	}
 	op["invoker"] = map[string]interface{}{"user": "alice", "groups": []interface{}{"payments-oncall"}}
 	raw, _ := json.Marshal(map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
 		"metadata": map[string]interface{}{"namespace": "payments-prod", "name": "run"}, "spec": op})
@@ -99,7 +106,7 @@ func TestOperationIsCheckedAsItsInvoker(t *testing.T) {
 		template("vela-system", "restore", "Irreversible"),
 		template("vela-system", "wipe", "Irreversible"),
 		template("payments-prod", "restore", "Disruptive"),
-		payments(),
+		payments(), dispatched("local", "prod-eu"),
 	).Build()
 	backup := map[string]interface{}{"template": "s3-backup", "target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "db"}, "clusters": []interface{}{"prod-eu"}}
 	all := map[string]bool{
@@ -121,14 +128,15 @@ func TestOperationIsCheckedAsItsInvoker(t *testing.T) {
 			asked: []string{"alice: invoke operationtemplates/vela-system.s3-backup in payments-prod",
 				"alice: operate applications/payments in payments-prod", "alice: operate virtualclusters/prod-eu in payments-prod"}},
 		{name: "each check refuses on its own", spec: backup, allow: map[string]bool{}, mode: access.ModeEnforce,
-			refused: []string{"may not invoke OperationTemplate vela-system/s3-backup", "may not operate on Application payments",
-				"may not operate on cluster prod-eu"}},
+			refused: []string{"may not invoke OperationTemplate vela-system/s3-backup", "may not operate on Application payments"}},
+		{name: "a cluster included", spec: backup, allow: map[string]bool{"invoke operationtemplates/vela-system.s3-backup in payments-prod": true, "operate applications/payments in payments-prod": true},
+			mode: access.ModeEnforce, refused: []string{"may not operate on cluster prod-eu"}},
 		{name: "a template in the Operation's namespace comes first", spec: map[string]interface{}{"template": "restore", "target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "db"}},
 			mode: access.ModeEnforce, asked: []string{"alice: invoke operationtemplates/payments-prod.restore in payments-prod",
 				"alice: operate applications/payments in payments-prod"}, refused: []string{"payments-prod/restore"}},
 		{name: "an irreversible step asks operate-irreversible, sub-steps included", spec: map[string]interface{}{"template": "wipe", "target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "db"}},
-			mode: access.ModeEnforce, allow: map[string]bool{"invoke operationtemplates/vela-system.wipe in payments-prod": true, "operate-irreversible applications/payments in payments-prod": true},
-			asked: []string{"alice: invoke operationtemplates/vela-system.wipe in payments-prod", "alice: operate-irreversible applications/payments in payments-prod"}},
+			mode: access.ModeEnforce, allow: map[string]bool{"invoke operationtemplates/vela-system.wipe in payments-prod": true, "operate-irreversible applications/payments in payments-prod": true, "operate virtualclusters/local in payments-prod": true},
+			asked: []string{"alice: invoke operationtemplates/vela-system.wipe in payments-prod", "alice: operate-irreversible applications/payments in payments-prod", "alice: operate virtualclusters/local in payments-prod"}},
 		{name: "a missing template is refused", spec: map[string]interface{}{"template": "nope"}, mode: access.ModeEnforce, refused: []string{"no OperationTemplate nope in payments-prod or vela-system"}},
 		{name: "audit warns and admits", spec: backup, allow: map[string]bool{}, mode: access.ModeAudit},
 		{name: "off refuses as enforce does", spec: backup, allow: map[string]bool{}, mode: access.ModeOff,
@@ -231,6 +239,31 @@ func payments() *v1beta1.Application {
 		Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{Name: "db", Type: "postgres"}, {Name: "web", Type: "webservice"}}}}
 }
 
+// dispatched records both of payments' components in clusters.
+func dispatched(clusters ...string) *v1beta1.ResourceTracker {
+	tracked := appkeeper.NewAppResourceTracker(payments())
+	rt, _ := tracked.NewTracker(v1beta1.ResourceTrackerTypeRoot)
+	rt.SetLabels(tracked.TrackerLabels())
+	for _, c := range clusters {
+		for _, component := range payments().Spec.Components {
+			rt.Spec.ManagedResources = append(rt.Spec.ManagedResources, managed(component.Name, "payments-prod", c))
+		}
+	}
+	return rt
+}
+
+func managed(component, ns, cluster string) v1beta1.ManagedResource {
+	mr := v1beta1.ManagedResource{OAMObjectReference: common.OAMObjectReference{Component: component}}
+	mr.APIVersion, mr.Kind, mr.Namespace, mr.Name, mr.Cluster = "apps/v1", "Deployment", ns, component, cluster
+	return mr
+}
+
+// cluster is one joined to the hub.
+func cluster(name, region string) *corev1.Secret {
+	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name, Labels: map[string]string{
+		clustercommon.LabelKeyClusterCredentialType: "X509Certificate", "region": region}}}
+}
+
 // everything allows whatever is asked.
 type everything struct{}
 
@@ -249,7 +282,7 @@ func TestAnOperationMustFitItsTemplate(t *testing.T) {
 		}
 		return out
 	}
-	c := fake.NewClientBuilder().WithScheme(s).WithObjects(payments(),
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(payments(), dispatched("local"),
 		tmpl("backup", v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent, AllowedComponentTypes: []string{"postgres"}}, "parameter: {days: *30 | int}"),
 		tmpl("failover", v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeApplication,
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "gold"}}, RequiredComponentTypes: []string{"postgres"}}, ""),
@@ -320,19 +353,22 @@ func TestTheInvokerIsWhoeverAsked(t *testing.T) {
 		return req
 	}
 	stamped := map[string]interface{}{"user": "alice", "groups": []interface{}{"payments-oncall"}}
+	s := runtime.NewScheme()
+	require.NoError(t, v2alpha1.AddToScheme(s))
+	hub := fake.NewClientBuilder().WithScheme(s).Build()
 
-	resp := InvokerStamper{}.Handle(context.Background(), raw(map[string]interface{}{"template": "report"}))
+	resp := Stamper{Client: hub}.Handle(context.Background(), raw(map[string]interface{}{"template": "report"}))
 	require.True(t, resp.Allowed)
 	require.Len(t, resp.Patches, 1)
 	require.Equal(t, "/spec/invoker", resp.Patches[0].Path)
 	require.Equal(t, stamped, resp.Patches[0].Value)
 
-	resp = InvokerStamper{}.Handle(context.Background(), raw(map[string]interface{}{"template": "report", "invoker": stamped}))
+	resp = Stamper{Client: hub}.Handle(context.Background(), raw(map[string]interface{}{"template": "report", "invoker": stamped}))
 	require.True(t, resp.Allowed, "called again on what it stamped")
 	require.Empty(t, resp.Patches)
 
 	for _, forged := range []map[string]interface{}{{"user": "bob"}, {"user": "alice", "groups": []interface{}{"system:masters"}}, {"user": "alice"}, {}} {
-		resp = InvokerStamper{}.Handle(context.Background(), raw(map[string]interface{}{"template": "report", "invoker": forged}))
+		resp = Stamper{Client: hub}.Handle(context.Background(), raw(map[string]interface{}{"template": "report", "invoker": forged}))
 		require.False(t, resp.Allowed, forged)
 		require.Contains(t, resp.Result.Message, "spec.invoker")
 	}
@@ -368,7 +404,7 @@ func TestWhoeverStepsRunAsMustHoldWhatTheTemplateRequires(t *testing.T) {
 		map[string]interface{}{"apiGroups": []interface{}{"batch"}, "resources": []interface{}{"jobs", "jobs/status"}, "verbs": []interface{}{"get", "create"}},
 	}}, "spec", "runAs"))
 	held, asked := map[string]bool{}, []authzv1.SubjectAccessReviewSpec{}
-	c := fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl, payments()).WithInterceptorFuncs(interceptor.Funcs{
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl, payments(), dispatched("local")).WithInterceptorFuncs(interceptor.Funcs{
 		Create: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.CreateOption) error {
 			r := obj.(*authzv1.SubjectAccessReview)
 			a := r.Spec.ResourceAttributes
@@ -376,7 +412,7 @@ func TestWhoeverStepsRunAsMustHoldWhatTheTemplateRequires(t *testing.T) {
 			r.Status.Allowed = held[a.Verb+" "+a.Group+"/"+a.Resource+"/"+a.Subresource+"/"+a.Name+" in "+a.Namespace]
 			return nil
 		}}).Build()
-	may := map[string]bool{"invoke operationtemplates/vela-system.failover in payments-prod": true, "operate applications/payments in payments-prod": true}
+	may := map[string]bool{"invoke operationtemplates/vela-system.failover in payments-prod": true, "operate applications/payments in payments-prod": true, "operate virtualclusters/local in payments-prod": true}
 	run := func(may map[string]bool) admission.Response {
 		return (&Validator{Client: c, Decider: &grants{allow: may}}).Handle(context.Background(), request(map[string]interface{}{
 			"template": "failover", "target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "db"}}))

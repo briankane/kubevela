@@ -19,7 +19,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,12 +40,18 @@ type approvalGate struct {
 	// sub-steps that may be.
 	unsafe     map[string]bool
 	safeInside map[string]bool
-	// starting is told of an unsafe step before it runs.
+	// cluster is the one whose steps the gate now guards, and starting is told of an unsafe step there before it runs.
+	cluster  string
 	starting func(step string) error
 	needed   int32
 	given    int
 	// reached are the steps that came to the gate.
-	reached []string
+	reached []v2alpha1.OperationStepRef
+}
+
+// enter has g guard the steps of cluster from here on.
+func (g *approvalGate) enter(cluster string, starting func(step string) error) {
+	g.cluster, g.starting = cluster, starting
 }
 
 // approvalGate is the gate op's steps meet: open to all of them once enough people have approved.
@@ -113,7 +118,7 @@ func (h heldRunner) Run(ctx wfContext.Context, options *wfTypes.TaskRunOptions) 
 				return result, err
 			}
 		}
-		h.gate.reached = append(h.gate.reached, h.Name())
+		h.gate.reached = append(h.gate.reached, v2alpha1.OperationStepRef{Cluster: h.gate.cluster, Step: h.Name()})
 		return &wfTypes.PreCheckResult{Wait: true, Message: h.gate.message()}, nil
 	}}
 	return h.TaskRunner.Run(ctx, &held)
@@ -179,19 +184,17 @@ func (g *approvalGate) record(op *v2alpha1.Operation) {
 	if op.IsTerminal() {
 		return
 	}
-	a, steps := op.Status.Approval, op.Status.Workflows[0].Steps
-	// A step still waits when the engine passed it over this time.
-	var waiting []string
+	a := op.Status.Approval
+	var waiting []v2alpha1.OperationStepRef
 	busy := false
-	for _, s := range steps {
-		if s.Phase != workflowv1alpha1.WorkflowStepPhaseRunning {
+	for i := range op.Status.Workflows {
+		ws := &op.Status.Workflows[i]
+		if opoperation.WorkflowOver(ws) || queued(op, i) {
 			continue
 		}
-		if slices.Contains(g.reached, s.Name) || (a != nil && slices.Contains(g.shut, s.Name) && slices.Contains(a.WaitingFor, s.Name)) {
-			waiting = append(waiting, s.Name)
-		} else {
-			busy = true
-		}
+		held := g.waitingIn(ws, a)
+		waiting = append(waiting, held...)
+		busy = busy || (ws.Phase != workflowv1alpha1.WorkflowStateSuspending && (len(held) == 0 || len(held) < runningSteps(ws)))
 	}
 	if len(waiting) == 0 {
 		if a != nil && len(a.WaitingFor) > 0 {
@@ -211,10 +214,33 @@ func (g *approvalGate) record(op *v2alpha1.Operation) {
 		}
 	}
 	a.WaitingFor, a.Needed = waiting, g.needed
-	op.Status.Message = fmt.Sprintf("%s before %s", g.message(), strings.Join(waiting, ", "))
+	op.Status.Message = fmt.Sprintf("%s before %s", g.message(), opoperation.StepNames(op, waiting))
 	if !busy {
 		op.Status.Phase = v2alpha1.OperationPhaseSuspended
 	}
+}
+
+// waitingIn are the steps of ws held at g. One still waits when the engine passed it over this time.
+func (g *approvalGate) waitingIn(ws *v2alpha1.OperationWorkflowStatus, a *v2alpha1.OperationApprovalStatus) []v2alpha1.OperationStepRef {
+	var out []v2alpha1.OperationStepRef
+	for _, s := range ws.Steps {
+		ref := v2alpha1.OperationStepRef{Cluster: ws.Cluster, Step: s.Name}
+		if (s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || s.Phase == workflowv1alpha1.WorkflowStepPhaseSuspending) &&
+			(slices.Contains(g.reached, ref) || (a != nil && slices.Contains(g.shut, s.Name) && slices.Contains(a.WaitingFor, ref))) {
+			out = append(out, ref)
+		}
+	}
+	return out
+}
+
+func runningSteps(ws *v2alpha1.OperationWorkflowStatus) int {
+	n := 0
+	for _, s := range ws.Steps {
+		if s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning {
+			n++
+		}
+	}
+	return n
 }
 
 // lapsed reports whether op waited for approval longer than its template allows.

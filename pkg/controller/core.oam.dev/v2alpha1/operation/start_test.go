@@ -19,7 +19,6 @@ package operation
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"sync"
 	"testing"
 
@@ -46,10 +45,13 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 )
+
+const localCluster = multicluster.ClusterLocalName
 
 // installed is an idempotent WorkflowStepDefinition as its controller leaves it: with a revision holding its template.
 func installed(ns, name, cue string) []client.Object {
@@ -131,7 +133,7 @@ func (h *hub) run(t *testing.T, params string) *v2alpha1.Operation {
 	t.Helper()
 	h.prepare(t)
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "run-1", UID: "u"},
-		Spec: v2alpha1.OperationSpec{Template: "run", Invoker: &v2alpha1.OperationInvoker{User: "ann"}}}
+		Spec: v2alpha1.OperationSpec{Template: "run", Invoker: &v2alpha1.OperationInvoker{User: "ann"}, Clusters: []string{localCluster}}}
 	if params != "" {
 		op.Spec.Parameters = &runtime.RawExtension{Raw: []byte(params)}
 	}
@@ -186,7 +188,7 @@ func TestStepsActAsTheTemplatesIdentity(t *testing.T) {
 			continue
 		}
 		require.Equal(t, "KubeVela", w.who, "the workflow's own record of %s", w.what)
-		kept = kept || strings.Contains(w.what, "workflow-run-1-context")
+		kept = kept || w.what == "team/workflow-"+instanceName(op, localCluster)+"-context"
 	}
 	require.True(t, kept, "%v", h.writes)
 }

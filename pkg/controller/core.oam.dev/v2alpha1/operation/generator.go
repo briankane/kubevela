@@ -18,6 +18,8 @@ package operation
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -43,11 +45,6 @@ import (
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
-// localCluster is the only cluster resolved so far (multi-cluster dispatch
-// is KEP 2.15, not yet implemented). It's always populated in status/context
-// so a later multi-cluster Operation doesn't need a shape migration.
-const localCluster = "local"
-
 // resolvedTarget is what the process context and the target's health are built from, read once per reconcile so
 // every step in it sees the same thing. component is nil under Application scope.
 type resolvedTarget struct {
@@ -56,6 +53,21 @@ type resolvedTarget struct {
 	appFile   *appfile.Appfile
 	handler   *application.AppHandler
 	component *common.ApplicationComponent
+	// placements are the clusters the target is dispatched to.
+	placements []opoperation.Placement
+}
+
+// in is where the target is in cluster, or nil.
+func (t *resolvedTarget) in(cluster string) *opoperation.Placement {
+	if t == nil {
+		return nil
+	}
+	for i := range t.placements {
+		if t.placements[i].Cluster == cluster {
+			return &t.placements[i]
+		}
+	}
+	return nil
 }
 
 // resolveTarget finds what op runs against and checks that the template attaches to it. It is nil under scope None.
@@ -82,6 +94,9 @@ func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, 
 		return nil, err
 	}
 
+	if resolved.placements, err = opoperation.Placements(ctx, r.Client, app, target); err != nil {
+		return nil, err
+	}
 	if resolved.handler, err = r.newAppHandler(ctx, app, af); err != nil {
 		return nil, err
 	}
@@ -129,10 +144,10 @@ func (r *Reconciler) resolveTemplate(ctx context.Context, op *v2alpha1.Operation
 	return tmpl, errors.Wrapf(err, "resolve operation template %q", op.Spec.Template)
 }
 
-// buildProcessContext is the context the steps of op read: about the Operation itself, and about target when there is
+// buildProcessContext is the context the steps of op read in ws's cluster: about the Operation itself, and about target when there is
 // one. Under scope Application there is no one component to read output, outputs, status and the component's own fields
 // from, so they are absent.
-func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget) (process.Context, error) {
+func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, target *resolvedTarget) (process.Context, error) {
 	params := map[string]interface{}{}
 	if r := op.Status.Resolved; r != nil && r.Parameters != nil {
 		if err := json.Unmarshal(r.Parameters.Raw, &params); err != nil {
@@ -142,7 +157,7 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, target *re
 	data := velaprocess.ContextData{
 		Ctx:             ctx,
 		Namespace:       op.Namespace,
-		Cluster:         localCluster,
+		Cluster:         ws.Cluster,
 		CompName:        op.Name,
 		OperationName:   op.Name,
 		OperationScope:  string(opoperation.Scope(&op.Status.Template.Spec.Attach)),
@@ -160,15 +175,24 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, target *re
 		}
 	}
 	pCtx := velaprocess.NewContext(data)
-	return pCtx, target.fill(ctx, pCtx)
+	return pCtx, target.fill(ctx, pCtx, ws)
 }
 
-// fill writes what is read of the target component's live objects into pCtx, replacing what an earlier fill wrote.
-func (t *resolvedTarget) fill(ctx context.Context, pCtx process.Context) error {
+// fill writes what is read of the target component's live objects in ws's cluster into pCtx, replacing what an earlier
+// fill wrote.
+func (t *resolvedTarget) fill(ctx context.Context, pCtx process.Context, ws *v2alpha1.OperationWorkflowStatus) error {
 	if t == nil || t.component == nil {
 		return nil
 	}
-	healthy, status, output, outputs, err := t.handler.CheckComponentHealth(t.appParser, t.appFile)(ctx, *t.component, nil, "", "")
+	// Spelt as they were at dispatch, since that is how the objects are found again.
+	cluster, namespace := ws.Cluster, ws.Namespace
+	if p := t.in(ws.Cluster); p != nil {
+		cluster = p.Recorded
+	}
+	if namespace == t.app.Namespace {
+		namespace = ""
+	}
+	healthy, status, output, outputs, err := t.handler.CheckComponentHealth(t.appParser, t.appFile)(ctx, *t.component, nil, cluster, namespace)
 	if err != nil {
 		return errors.Wrapf(err, "read component %s", t.component.Name)
 	}
@@ -250,15 +274,22 @@ func withFreshTarget(runners []wfTypes.TaskRunner, refresh func() error) []wfTyp
 	return out
 }
 
-// buildWorkflowInstance builds the WorkflowInstance to run from the
+// instanceName is what the engine keeps the state of op's workflow in cluster under: in its caches, and in the name of a
+// ConfigMap. The hash keeps apart Operation a in cluster b and Operation a-b.
+func instanceName(op *v2alpha1.Operation, cluster string) string {
+	sum := sha256.Sum256([]byte(string(op.UID) + "/" + op.Name + "/" + cluster))
+	return op.Name[:min(len(op.Name), 200)] + "-" + hex.EncodeToString(sum[:])[:10]
+}
+
+// buildWorkflowInstance builds the WorkflowInstance to run in ws's cluster from the
 // Operation's resolved (snapshotted) template, carrying forward any
 // in-progress WorkflowRunStatus from a previous reconcile of the same
 // Operation so the embedded engine can resume mid-workflow rather than
 // restart every reconcile.
-func buildWorkflowInstance(op *v2alpha1.Operation) *wfTypes.WorkflowInstance {
-	instance := &wfTypes.WorkflowInstance{
+func buildWorkflowInstance(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus) *wfTypes.WorkflowInstance {
+	return &wfTypes.WorkflowInstance{
 		WorkflowMeta: wfTypes.WorkflowMeta{
-			Name:        op.Name,
+			Name:        instanceName(op, ws.Cluster),
 			Namespace:   op.Namespace,
 			Annotations: op.Annotations,
 			Labels:      op.Labels,
@@ -273,13 +304,10 @@ func buildWorkflowInstance(op *v2alpha1.Operation) *wfTypes.WorkflowInstance {
 				},
 			},
 		},
-		Mode:  op.Status.Template.Spec.Workflow.Mode,
-		Steps: op.Status.Template.Spec.Workflow.Steps,
+		Mode:   op.Status.Template.Spec.Workflow.Mode,
+		Steps:  op.Status.Template.Spec.Workflow.Steps,
+		Status: toEngineStatus(*ws),
 	}
-	if len(op.Status.Workflows) > 0 {
-		instance.Status = toEngineStatus(op.Status.Workflows[0])
-	}
-	return instance
 }
 
 // toEngineStatus converts ws to the shape the embedded engine understands,
@@ -317,9 +345,7 @@ func toEngineStatus(ws v2alpha1.OperationWorkflowStatus) workflowv1alpha1.Workfl
 // StepAttempts (see that field's doc on OperationWorkflowStatus) -- and
 // recording this step's own completion into Attempts if it just reached a
 // terminal phase (see recordStepCompletion).
-//
-//nolint:unparam // the other clusters come with multi-cluster dispatch
-func operationWorkflowStatusFromEngine(cluster string, engineStatus workflowv1alpha1.WorkflowRunStatus, previous v2alpha1.OperationWorkflowStatus) v2alpha1.OperationWorkflowStatus {
+func operationWorkflowStatusFromEngine(engineStatus workflowv1alpha1.WorkflowRunStatus, previous v2alpha1.OperationWorkflowStatus) v2alpha1.OperationWorkflowStatus {
 	attemptsByName := make(map[string][]v2alpha1.OperationStepAttempt, len(previous.Steps)+len(previous.StepAttempts))
 	for _, s := range previous.Steps {
 		if len(s.Attempts) > 0 {
@@ -363,7 +389,8 @@ func operationWorkflowStatusFromEngine(cluster string, engineStatus workflowv1al
 	}
 
 	return v2alpha1.OperationWorkflowStatus{
-		Cluster:        cluster,
+		Cluster:        previous.Cluster,
+		Namespace:      previous.Namespace,
 		Mode:           engineStatus.Mode,
 		Phase:          engineStatus.Phase,
 		Message:        engineStatus.Message,

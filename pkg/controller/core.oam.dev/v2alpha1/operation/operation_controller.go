@@ -23,6 +23,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	xpevent "github.com/crossplane/crossplane-runtime/v2/pkg/event"
@@ -45,6 +48,7 @@ import (
 	wfgenerator "github.com/kubevela/workflow/pkg/generator"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -122,14 +126,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return r.finish(logCtx, read, op)
 	}
 
-	if len(op.Spec.Clusters) > 1 || (len(op.Spec.Clusters) == 1 && op.Spec.Clusters[0] != localCluster) {
-		return r.fail(logCtx, read, op, fmt.Errorf("spec.clusters only supports %q so far, got %v", localCluster, op.Spec.Clusters))
-	}
-
 	// The template comes first: its scope decides whether a target is required at all.
 	if op.Status.Template == nil {
 		if op.Spec.Invoker == nil {
 			return r.fail(logCtx, read, op, errors.New("the Operation names no invoker, so it was created while KubeVela's webhook was not asked, and nobody checked it"))
+		}
+		if len(op.Spec.Clusters) == 0 {
+			return r.fail(logCtx, read, op, errors.New("the Operation names no clusters, so it was created while KubeVela's webhook was not asked, and nobody checked where it may run"))
 		}
 		if err := r.settle(logCtx, op); err != nil {
 			if errors.Is(err, oamutil.ErrDefinitionNotRecorded) {
@@ -151,19 +154,29 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 	target, err := r.resolveTarget(logCtx, op, &op.Status.Template.Spec)
 	if err != nil {
 		if errors.Is(err, opoperation.ErrNoTarget) {
-			workflowoperation.LoseTarget(op)
+			workflowoperation.LoseTarget(op, err.Error())
 		}
 		return r.failOrRetry(logCtx, read, op, err)
 	}
 
-	heldBy, err := r.acquire(logCtx, op)
+	heldBy, where, err := r.acquire(logCtx, op)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	if heldBy != "" {
-		return r.wait(logCtx, read, op, fmt.Errorf("waiting for operation %s, which has the same target", heldBy))
+		// Those taken before it are given up when op ends, whether or not it ever starts.
+		setCondition(op, v2alpha1.OperationConditionLeaseHeld, false, "Waiting", "")
+		why := fmt.Errorf("waiting for operation %s, which has the same target", heldBy)
+		if len(op.Spec.Clusters) > 1 {
+			why = fmt.Errorf("%w in cluster %s", why, where)
+		}
+		return r.wait(logCtx, read, op, why)
 	}
-	if begin(op) {
+	started, err := begin(op, target)
+	if err != nil {
+		return r.fail(logCtx, read, op, err)
+	}
+	if started {
 		if err := r.record(logCtx, read, op); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -175,49 +188,48 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 		return r.failOrRetry(logCtx, read, op, err)
 	}
 	logCtx.SetContext(stepCtx)
-
-	pCtx, err := buildProcessContext(stepCtx, op, target)
-	if err != nil {
-		return r.failOrRetry(logCtx, read, op, err)
-	}
-
-	instance := buildWorkflowInstance(op)
-	executor.InitializeWorkflowInstance(instance)
-
-	runners, err := wfgenerator.GenerateRunners(logCtx, instance, wfTypes.StepGeneratorOptions{
-		Compiler:       providers.DefaultCompiler.Get(),
-		ProcessCtx:     pCtx,
-		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(pinnedDefinitions(op, defs), r.Client.RESTMapper()),
-	})
-	if err != nil {
-		return r.fail(logCtx, read, op, err)
-	}
-
 	gate, err := r.approvalGate(logCtx, op)
 	if err != nil {
 		return r.failOrRetry(logCtx, read, op, err)
 	}
-	gate.starting = func(step string) error { return r.starting(logCtx, read, step) }
-	runners = gate.guard(withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx) }))
 
-	phase, execErr := executor.New(instance).ExecuteRunners(logCtx, runners)
-	if execErr != nil {
-		logCtx.Error(execErr, "execute operation workflow")
+	failFast := op.Status.Template.Spec.OnClusterFailure == v2alpha1.OperationClusterFailureFailFast
+	for i := range op.Status.Workflows {
+		if opoperation.WorkflowOver(&op.Status.Workflows[i]) {
+			continue
+		}
+		// What one cluster did is on record before the next begins, so a stop leaves only one in doubt.
+		if !equality.Semantic.DeepEqual(read.Status, op.Status) {
+			conclude(op, gate)
+			if err := r.record(logCtx, read, op); err != nil {
+				return ctrl.Result{}, err
+			}
+			read = op.DeepCopy()
+			if op.Status.Request != nil {
+				// Somebody asked for something meanwhile, which comes first.
+				return ctrl.Result{RequeueAfter: time.Second}, nil
+			}
+		}
+		ws := &op.Status.Workflows[i]
+		gate.enter(ws.Cluster, func(step string) error { return r.starting(logCtx, read, ws.Cluster, step) })
+		if err := r.runIn(logCtx, op, ws, target, defs, gate); err != nil {
+			logCtx.Error(err, "run operation", "cluster", ws.Cluster)
+			if ws.Message = err.Error(); ws.Phase == "" {
+				ws.Phase = workflowv1alpha1.WorkflowStateInitializing
+			}
+			if !passing(err) {
+				workflowoperation.End(op, ws, workflowv1alpha1.WorkflowStateFailed, wfTypes.StatusReasonTerminate, err.Error())
+			}
+		}
+		if failFast && ws.Phase != workflowv1alpha1.WorkflowStateSucceeded {
+			if opoperation.WorkflowOver(ws) {
+				stopRest(op, ws.Cluster)
+			}
+			break
+		}
 	}
 
-	var previousWorkflow v2alpha1.OperationWorkflowStatus
-	if len(op.Status.Workflows) > 0 {
-		previousWorkflow = op.Status.Workflows[0]
-	}
-	op.Status.Workflows = []v2alpha1.OperationWorkflowStatus{
-		operationWorkflowStatusFromEngine(localCluster, instance.Status, previousWorkflow),
-	}
-
-	conclude(op, phase, execErr)
-	if phase != workflowv1alpha1.WorkflowStateSuspending {
-		gate.record(op)
-	}
-
+	conclude(op, gate)
 	if op.IsTerminal() {
 		return r.finish(logCtx, read, op)
 	}
@@ -230,30 +242,159 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 }
 
-// conclude gives op the phase its workflow's state comes to.
-func conclude(op *v2alpha1.Operation, state workflowv1alpha1.WorkflowRunPhase, execErr error) {
-	switch state {
-	case workflowv1alpha1.WorkflowStateSucceeded:
-		op.Status.Phase = v2alpha1.OperationPhaseSucceeded
-		now := metav1.Now()
-		op.Status.CompletionTime = &now
-	case workflowv1alpha1.WorkflowStateFailed, workflowv1alpha1.WorkflowStateTerminated:
-		op.Status.Phase = v2alpha1.OperationPhaseFailed
-		now := metav1.Now()
-		op.Status.CompletionTime = &now
-		if execErr != nil {
-			op.Status.Message = execErr.Error()
+// runIn does what it can of op's steps in ws's cluster. An error is about the cluster or what is in it, and leaves the
+// other clusters be.
+func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus,
+	target *resolvedTarget, defs map[string]*v1beta1.WorkflowStepDefinition, gate *approvalGate) error {
+	stepCtx := logCtx.GetContext()
+	if gone, err := r.goneFrom(stepCtx, op, target, ws.Cluster); err != nil {
+		return err
+	} else if gone != "" {
+		workflowoperation.End(op, ws, workflowv1alpha1.WorkflowStateFailed, workflowoperation.StatusReasonTargetDeleted, gone)
+		return nil
+	}
+	if ws.Suspend && ws.StartTime.IsZero() {
+		// The engine takes a workflow that has not started for one nobody suspended.
+		ws.Phase = workflowv1alpha1.WorkflowStateSuspending
+		return nil
+	}
+
+	pCtx, err := buildProcessContext(stepCtx, op, ws, target)
+	if err != nil {
+		return err
+	}
+	instance := buildWorkflowInstance(op, ws)
+	executor.InitializeWorkflowInstance(instance)
+
+	runners, err := wfgenerator.GenerateRunners(logCtx, instance, wfTypes.StepGeneratorOptions{
+		Compiler:       providers.DefaultCompiler.Get(),
+		ProcessCtx:     pCtx,
+		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(pinnedDefinitions(op, defs), r.Client.RESTMapper()),
+	})
+	if err != nil {
+		return err
+	}
+	runners = gate.guard(withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx, ws) }))
+
+	phase, execErr := executor.New(instance).ExecuteRunners(logCtx, runners)
+	*ws = operationWorkflowStatusFromEngine(instance.Status, *ws)
+	ws.Phase = phase
+	if execErr != nil {
+		logCtx.Error(execErr, "execute operation workflow", "cluster", ws.Cluster)
+		ws.Message = execErr.Error()
+	}
+	return nil
+}
+
+// goneFrom says why op's target is no longer in cluster, or "".
+func (r *Reconciler) goneFrom(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget, cluster string) (string, error) {
+	if target == nil || target.in(cluster) != nil {
+		return "", nil
+	}
+	// The cache may not have caught up with what the webhook saw.
+	live, err := opoperation.Placements(ctx, pastCache{Client: r.Client, live: r.APIReader}, target.app, op.Spec.Target)
+	if err != nil {
+		return "", err
+	}
+	target.placements = live
+	if target.in(cluster) != nil {
+		return "", nil
+	}
+	return fmt.Sprintf("%s %s is not in cluster %s any more", strings.ToLower(string(op.Spec.Target.Kind)), op.Spec.Target.Name, cluster), nil
+}
+
+// pastCache reads from live what Client would read from its cache.
+type pastCache struct {
+	client.Client
+	live client.Reader
+}
+
+// Get implements client.Reader.
+func (c pastCache) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	return c.live.Get(ctx, key, obj, opts...)
+}
+
+// List implements client.Reader.
+func (c pastCache) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	return c.live.List(ctx, list, opts...)
+}
+
+// stopRest ends the clusters op has not run in, since it failed in cluster.
+func stopRest(op *v2alpha1.Operation, cluster string) {
+	for i := range op.Status.Workflows {
+		if ws := &op.Status.Workflows[i]; !opoperation.WorkflowOver(ws) {
+			workflowoperation.End(op, ws, workflowv1alpha1.WorkflowStateTerminated, wfTypes.StatusReasonTerminate, "not run, since it failed in "+cluster)
 		}
-	case workflowv1alpha1.WorkflowStateSuspending:
-		op.Status.Phase = v2alpha1.OperationPhaseSuspended
-	default:
-		op.Status.Phase = v2alpha1.OperationPhaseRunning
 	}
 }
 
+// queued reports whether the i-th workflow of op has not started because one before it is not over.
+func queued(op *v2alpha1.Operation, i int) bool {
+	return op.Status.Workflows[i].Phase == "" && op.Status.Template.Spec.OnClusterFailure == v2alpha1.OperationClusterFailureFailFast &&
+		slices.ContainsFunc(op.Status.Workflows[:i], func(ws v2alpha1.OperationWorkflowStatus) bool { return !opoperation.WorkflowOver(&ws) })
+}
+
+// conclude gives op the phase its workflows come to, and says who must approve what waits at gate.
+func conclude(op *v2alpha1.Operation, gate *approvalGate) {
+	var succeeded, failed, stopped []string
+	var why string
+	running := false
+	for i := range op.Status.Workflows {
+		switch ws := &op.Status.Workflows[i]; ws.Phase { //nolint:exhaustive // the rest are ways of running
+		case workflowv1alpha1.WorkflowStateSucceeded:
+			succeeded = append(succeeded, ws.Cluster)
+		case workflowv1alpha1.WorkflowStateFailed:
+			failed, why = append(failed, ws.Cluster), ws.Message
+		case workflowv1alpha1.WorkflowStateTerminated:
+			stopped, why = append(stopped, ws.Cluster), ws.Message
+		case workflowv1alpha1.WorkflowStateSuspending:
+		default:
+			running = running || !queued(op, i)
+		}
+	}
+	all, now := len(op.Status.Workflows), metav1.Now()
+	switch {
+	case len(succeeded) == all:
+		op.Status.Phase, op.Status.CompletionTime = v2alpha1.OperationPhaseSucceeded, &now
+	case len(succeeded)+len(failed)+len(stopped) == all:
+		op.Status.Phase, op.Status.CompletionTime = v2alpha1.OperationPhaseFailed, &now
+		if all == 1 {
+			op.Status.Message = why
+			return
+		}
+		var parts []string
+		for _, p := range []struct {
+			what string
+			in   []string
+		}{{"failed in ", failed}, {"stopped in ", stopped}, {"succeeded in ", succeeded}} {
+			if len(p.in) > 0 {
+				parts = append(parts, p.what+strings.Join(p.in, ", "))
+			}
+		}
+		op.Status.Message = strings.Join(parts, "; ")
+	case running:
+		op.Status.Phase = v2alpha1.OperationPhaseRunning
+	default:
+		op.Status.Phase = v2alpha1.OperationPhaseSuspended
+	}
+	gate.record(op)
+}
+
 // begin marks op Running on its target, and reports whether it was not before.
-func begin(op *v2alpha1.Operation) bool {
+func begin(op *v2alpha1.Operation, target *resolvedTarget) (bool, error) {
 	was := op.DeepCopy()
+	if len(op.Status.Workflows) == 0 {
+		for _, cluster := range op.Spec.Clusters {
+			ws := v2alpha1.OperationWorkflowStatus{Cluster: cluster}
+			if p := target.in(cluster); p != nil {
+				var err error
+				if ws.Namespace, err = p.Namespace(); err != nil {
+					return false, fmt.Errorf("component %s: %w", op.Spec.Target.Name, err)
+				}
+			}
+			op.Status.Workflows = append(op.Status.Workflows, ws)
+		}
+	}
 	if opoperation.Exclusive(op, &op.Status.Template.Spec) {
 		setCondition(op, v2alpha1.OperationConditionLeaseHeld, true, "Acquired", "")
 	}
@@ -263,7 +404,7 @@ func begin(op *v2alpha1.Operation) bool {
 	if op.Status.StartTime.IsZero() {
 		op.Status.StartTime = metav1.Now()
 	}
-	return !equality.Semantic.DeepEqual(was, op)
+	return !equality.Semantic.DeepEqual(was, op), nil
 }
 
 // tearDown ends the run of op, which is being deleted, and releases its target before op goes.
@@ -316,6 +457,11 @@ func (r *Reconciler) fail(ctx context.Context, read, op *v2alpha1.Operation, cau
 	}
 	now := metav1.Now()
 	op.Status.CompletionTime = &now
+	for i := range op.Status.Workflows {
+		if ws := &op.Status.Workflows[i]; !opoperation.WorkflowOver(ws) {
+			ws.Phase, ws.Message = workflowv1alpha1.WorkflowStateFailed, cause.Error()
+		}
+	}
 	return r.finish(ctx, read, op)
 }
 
@@ -330,6 +476,10 @@ func (r *Reconciler) failOrRetry(ctx context.Context, read, op *v2alpha1.Operati
 // passing reports whether err is about reaching what KubeVela reads rather than about what was asked of it.
 func passing(err error) bool {
 	var network net.Error
+	var answered kerrors.APIStatus
+	if errors.As(err, &answered) && answered.Status().Code >= http.StatusInternalServerError {
+		return true
+	}
 	return errors.As(err, &network) || errors.Is(err, opoperation.ErrProjectNotRead) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
 		kerrors.IsServerTimeout(err) || kerrors.IsTimeout(err) || kerrors.IsTooManyRequests(err) ||
 		kerrors.IsServiceUnavailable(err) || kerrors.IsInternalError(err)

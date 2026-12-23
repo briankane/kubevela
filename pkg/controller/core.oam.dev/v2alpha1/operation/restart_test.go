@@ -35,9 +35,12 @@ import (
 )
 
 // noApprovals has steps no definition says are safe to repeat run without anybody's approval.
-func noApprovals(t *testing.T) {
+func noApprovals(t *testing.T) { approvals(t, 0) }
+
+// approvals has a step nobody vouches for wait for n people.
+func approvals(t *testing.T, n int32) {
 	was := opoperation.Approvals
-	opoperation.Approvals = 0
+	opoperation.Approvals = n
 	t.Cleanup(func() { opoperation.Approvals = was })
 }
 
@@ -45,9 +48,20 @@ func noApprovals(t *testing.T) {
 // recorded.
 func (h *hub) stopDuring(t *testing.T, op *v2alpha1.Operation, step string, after bool) {
 	t.Helper()
+	h.stopWriting(t, op, "note-"+step, after)
+}
+
+// stopOn is stopDuring, before the ConfigMap called name is written.
+func (h *hub) stopOn(t *testing.T, op *v2alpha1.Operation, name string) {
+	t.Helper()
+	h.stopWriting(t, op, name, false)
+}
+
+func (h *hub) stopWriting(t *testing.T, op *v2alpha1.Operation, name string, after bool) {
+	t.Helper()
 	stopped, inner := false, h.Client.(client.WithWatch)
 	broken := interceptor.NewClient(inner, interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
-		if obj.GetName() == "note-"+step && !stopped {
+		if obj.GetName() == name && !stopped {
 			stopped = true
 			if after {
 				_ = c.Create(ctx, obj, opts...)
@@ -80,7 +94,7 @@ func TestAnUnsafeStepIsNotRunAgainAfterAStop(t *testing.T) {
 
 			h.look(t, op, 3)
 			require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
-			require.Equal(t, []string{"stepb"}, op.Status.Starting)
+			require.Equal(t, []v2alpha1.OperationStepRef{{Cluster: localCluster, Step: "stepb"}}, op.Status.Starting)
 			require.Contains(t, op.Status.Message, "KubeVela stopped while stepb ran")
 			require.Equal(t, written, h.wrote("note-stepb"))
 			require.Equal(t, "first", h.holder(t), "it keeps its target")
@@ -114,7 +128,7 @@ func TestARunCutShortCanBeEnded(t *testing.T) {
 	h.request(t, op, "ann", v2alpha1.OperationActionTerminate, false)
 	h.look(t, op, 2)
 	require.Equal(t, v2alpha1.OperationPhaseCancelled, op.Status.Phase)
-	require.Equal(t, []string{"stepa"}, op.Status.Starting, "which step it was stays on record")
+	require.Equal(t, []v2alpha1.OperationStepRef{{Cluster: localCluster, Step: "stepa"}}, op.Status.Starting, "which step it was stays on record")
 	h.request(t, op, "ann", v2alpha1.OperationActionRestart, false)
 	h.look(t, op, 1)
 	require.Contains(t, lastAttempt(op).Refused, "this runs stepa again")
@@ -130,7 +144,7 @@ func TestAnUnsafeStepDoesNotRunUnrecorded(t *testing.T) {
 	op := h.start(t, "first")
 	deaf, inner := true, h.Client.(client.WithWatch)
 	h.Client = interceptor.NewClient(inner, interceptor.Funcs{SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
-		if raw, _ := patch.Data(obj); deaf && string(raw) == `{"status":{"starting":["stepa"]}}` {
+		if raw, _ := patch.Data(obj); deaf && string(raw) == `{"status":{"starting":[{"cluster":"local","step":"stepa"}]}}` {
 			return kerrors.NewServiceUnavailable("away")
 		}
 		return c.SubResource(sub).Patch(ctx, obj, patch, opts...)

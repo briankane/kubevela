@@ -26,10 +26,12 @@ import (
 	admissionv1 "k8s.io/api/admission/v1"
 	authnv1 "k8s.io/api/authentication/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
@@ -42,16 +44,19 @@ const (
 
 // RegisterMutatingHandler serves MutatingPath and MutatingTemplatePath.
 func RegisterMutatingHandler(mgr manager.Manager) {
-	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: InvokerStamper{Self: &Self{Client: mgr.GetClient()}}})
+	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Stamper{Client: mgr.GetClient(), Self: &Self{Client: mgr.GetClient()}}})
 	mgr.GetWebhookServer().Register(MutatingTemplatePath, &webhook.Admission{Handler: ScopeLabeller{}})
 }
 
-// InvokerStamper records who asked for an Operation in spec.invoker, and who asked something of one in
-// status.request.by.
-type InvokerStamper struct{ Self *Self }
+// Stamper records who asked for an Operation in spec.invoker, where it runs in spec.clusters when that is left out, and
+// who asked something of one in status.request.by.
+type Stamper struct {
+	Client client.Client
+	Self   *Self
+}
 
 // Handle implements admission.Handler.
-func (h InvokerStamper) Handle(ctx context.Context, req admission.Request) admission.Response {
+func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Response {
 	if req.Operation == admissionv1.Update && req.SubResource == statusSubresource {
 		if self, err := h.Self.Is(ctx, req.UserInfo); err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
@@ -67,9 +72,49 @@ func (h InvokerStamper) Handle(ctx context.Context, req admission.Request) admis
 	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
-	if op.Spec.Invoker != nil {
-		return checkInvoker(op, req.UserInfo)
+	var edits []edit
+	if op.Spec.Invoker == nil {
+		edits = append(edits, edit{invokerOf(req), []string{"spec", "invoker"}})
+	} else if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
+		return resp
 	}
+	if len(op.Spec.Clusters) == 0 {
+		clusters, err := h.clusters(ctx, req.Namespace, op)
+		if err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+		if len(clusters) > 0 {
+			edits = append(edits, edit{clusters, []string{"spec", "clusters"}})
+		}
+	}
+	return patched(req, edits...)
+}
+
+// clusters are where op runs, as it names none. There are none for an op the validating webhook refuses, which says why.
+func (h Stamper) clusters(ctx context.Context, ns string, op *v2alpha1.Operation) ([]interface{}, error) {
+	tmpl, err := oamoperation.FindTemplate(ctx, h.Client, ns, op.Spec.Template)
+	if err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	if err := oamoperation.CheckTargetKind(oamoperation.Scope(&tmpl.Spec.Attach), op.Spec.Target); err != nil {
+		return nil, nil //nolint:nilerr // the validating webhook says why
+	}
+	var app *v1beta1.Application
+	if op.Spec.Target != nil {
+		app = &v1beta1.Application{}
+		if err := h.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: op.Spec.Target.ApplicationName()}, app); err != nil {
+			return nil, client.IgnoreNotFound(err)
+		}
+	}
+	names, _, err := oamoperation.DefaultClusters(ctx, h.Client, app, op.Spec.Target, &tmpl.Spec)
+	out := make([]interface{}, len(names))
+	for i, n := range names {
+		out[i] = n
+	}
+	return out, err
+}
+
+func invokerOf(req admission.Request) map[string]interface{} {
 	invoker := map[string]interface{}{"user": req.UserInfo.Username}
 	if len(req.UserInfo.Groups) > 0 {
 		groups := make([]interface{}, len(req.UserInfo.Groups))
@@ -78,7 +123,7 @@ func (h InvokerStamper) Handle(ctx context.Context, req admission.Request) admis
 		}
 		invoker["groups"] = groups
 	}
-	return patched(req, invoker, "spec", "invoker")
+	return invoker
 }
 
 // checkInvoker allows only the invoker the webhook writes: it may be called again on what it wrote.
@@ -113,20 +158,31 @@ func (ScopeLabeller) Handle(_ context.Context, req admission.Request) admission.
 		return admission.Allowed("")
 	case "", old.Labels[v2alpha1.LabelOperationScope]:
 		// Left out, or left as it was by whoever changed the scope.
-		return patched(req, scope, "metadata", "labels", v2alpha1.LabelOperationScope)
+		return patched(req, edit{scope, []string{"metadata", "labels", v2alpha1.LabelOperationScope}})
 	}
 	return admission.Denied(fmt.Sprintf("metadata.labels[%s]: Forbidden: KubeVela writes it from attach.scope, which is %s, not %s; leave it out",
 		v2alpha1.LabelOperationScope, scope, given))
 }
 
-// patched answers req with value set at path, leaving the rest of the object as it was sent.
-func patched(req admission.Request, value interface{}, path ...string) admission.Response {
+// edit is a value to set at path.
+type edit struct {
+	value interface{}
+	path  []string
+}
+
+// patched answers req with edits made, leaving the rest of the object as it was sent.
+func patched(req admission.Request, edits ...edit) admission.Response {
+	if len(edits) == 0 {
+		return admission.Allowed("")
+	}
 	obj := map[string]interface{}{}
 	if err := json.Unmarshal(req.Object.Raw, &obj); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
-	if err := unstructured.SetNestedField(obj, value, path...); err != nil {
-		return admission.Errored(http.StatusBadRequest, err)
+	for _, e := range edits {
+		if err := unstructured.SetNestedField(obj, e.value, e.path...); err != nil {
+			return admission.Errored(http.StatusBadRequest, err)
+		}
 	}
 	raw, err := json.Marshal(obj)
 	if err != nil {

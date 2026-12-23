@@ -136,6 +136,9 @@ func TestATemplateIsCheckedAsItsAuthor(t *testing.T) {
 		"a selector no label can match": {tmpl: with(func(o *v2alpha1.OperationTemplate) {
 			o.Spec.Attach.Selector = &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "a", Operator: "Near"}}}
 		}), refused: "spec.attach.selector: Invalid value"},
+		"nor one no cluster's can": {tmpl: with(func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.ClusterSelector = &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "a", Operator: "Near"}}}
+		}), refused: "spec.attach.clusterSelector: Invalid value"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp := (&TemplateValidator{Client: authorClient(t, may, defs...)}).Handle(context.Background(), templateRequest(t, tc.tmpl, nil))

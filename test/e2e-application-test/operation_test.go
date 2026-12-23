@@ -211,7 +211,7 @@ func waitForOperationPhase(ctx context.Context, op *v2alpha1.Operation, phase v2
 
 // askOperation asks for action and waits until KubeVela has answered.
 func askOperation(ctx context.Context, op *v2alpha1.Operation, action v2alpha1.OperationAction, step string, force bool) {
-	Expect(veloperation.Ask(ctx, k8sClient, op, action, step, force)).Should(BeNil())
+	Expect(veloperation.Ask(ctx, k8sClient, op, v2alpha1.OperationRequest{Action: action, Step: step, Force: force})).Should(BeNil())
 	Eventually(func(g Gomega) {
 		g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(BeNil())
 		g.Expect(op.Status.Request).To(BeNil())
@@ -429,13 +429,13 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 		forged := op.DeepCopy()
 		forged.Status.Phase = v2alpha1.OperationPhaseSucceeded
 		Expect(k8sClient.Status().Patch(ctx, forged, client.MergeFrom(op))).Should(MatchError(ContainSubstring("KubeVela writes it")))
-		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionSuspend, "", false)).Should(MatchError(ContainSubstring("only a Running one can be suspended")))
+		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSuspend})).Should(MatchError(ContainSubstring("only a Running one can be suspended")))
 
 		By("terminating it, then starting it over")
 		askOperation(ctx, op, v2alpha1.OperationActionTerminate, "", false)
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseCancelled)
 		Expect(op.Status.CompletionTime).NotTo(BeNil())
-		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionResume, "", false)).Should(MatchError(ContainSubstring("only a Suspended one can be resumed")))
+		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionResume})).Should(MatchError(ContainSubstring("only a Suspended one can be resumed")))
 		askOperation(ctx, op, v2alpha1.OperationActionRestart, "", false)
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSuspended)
 		Expect(op.Status.CompletionTime).To(BeNil())
@@ -686,7 +686,7 @@ parameter: {}
 			return c
 		}
 		approve := func(c client.Client) error {
-			return veloperation.Ask(ctx, c, op.DeepCopy(), v2alpha1.OperationActionApprove, "", false)
+			return veloperation.Ask(ctx, c, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionApprove})
 		}
 		Expect(approve(k8sClient)).Should(MatchError(ContainSubstring("somebody else must approve it")))
 		status := rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations/status"}, Verbs: []string{"patch"}}
@@ -719,7 +719,7 @@ parameter: {}
 		Expect(op.Status.Approval.Approvals).Should(ConsistOf(HaveField("By", "e2e-carol")))
 
 		By("a restart needing force, and an approval of its own")
-		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionRestart, "act", false)).Should(
+		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: "act"})).Should(
 			MatchError(ContainSubstring("needs force: it has Succeeded; this runs act again")))
 		askOperation(ctx, op, v2alpha1.OperationActionRestart, "act", true)
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSuspended)
@@ -804,7 +804,8 @@ parameter: {}
 		}
 		grant("e2e-ann",
 			rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"}, ResourceNames: []string{"vela-system.restart-webservice"}, Verbs: []string{"invoke"}},
-			rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications"}, ResourceNames: []string{"operation-app"}, Verbs: []string{"operate"}})
+			rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications"}, ResourceNames: []string{"operation-app"}, Verbs: []string{"operate"}},
+			rbacv1.PolicyRule{APIGroups: []string{"cluster.core.oam.dev"}, Resources: []string{"virtualclusters"}, ResourceNames: []string{"local"}, Verbs: []string{"operate"}})
 		grant("e2e-bob")
 		as := func(user string) client.Client {
 			cfg := config.GetConfigOrDie()
@@ -829,6 +830,7 @@ parameter: {}
 		op := operation(nil)
 		Eventually(func() error { return ann.Create(ctx, op, client.DryRunAll) }, 30*time.Second).Should(Succeed())
 		Expect(op.Spec.Invoker).Should(Equal(&v2alpha1.OperationInvoker{User: "e2e-ann", Groups: []string{"system:authenticated", "e2e-oncall"}}))
+		Expect(op.Spec.Clusters).Should(Equal([]string{"local"}), "and where it runs, which is what ann was checked for")
 
 		By("one who may not is refused, for the template and for the Application")
 		err := bob.Create(ctx, operation(nil), client.DryRunAll)
@@ -845,6 +847,9 @@ parameter: {}
 		} {
 			Expect(ann.Create(ctx, operation(change), client.DryRunAll)).Should(MatchError(ContainSubstring(refusal)))
 		}
+		away := func(s *v2alpha1.OperationSpec) { s.Clusters = []string{"east"} }
+		Expect(ann.Create(ctx, operation(away), client.DryRunAll)).Should(MatchError(ContainSubstring("e2e-ann may not operate on cluster east")))
+		Expect(k8sClient.Create(ctx, operation(away), client.DryRunAll)).Should(MatchError(ContainSubstring("webservice is not in cluster east, only in local")))
 
 		By("a template is refused for a schema that does not compile, and labelled with its scope")
 		tmpl := &v2alpha1.OperationTemplate{}

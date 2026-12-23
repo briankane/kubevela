@@ -143,7 +143,7 @@ func TestBuildWorkflowInstancePassesTheTemplatesMode(t *testing.T) {
 	mode := &wfv1alpha1.WorkflowExecuteMode{Steps: "DAG"}
 	op := &v2alpha1.Operation{Status: v2alpha1.OperationStatus{Template: &v2alpha1.OperationTemplateSnapshot{
 		Spec: v2alpha1.OperationTemplateSpec{Workflow: v2alpha1.OperationWorkflow{Mode: mode}}}}}
-	assert.Equal(t, mode, buildWorkflowInstance(op).Mode)
+	assert.Equal(t, mode, buildWorkflowInstance(op, &v2alpha1.OperationWorkflowStatus{Cluster: localCluster}).Mode)
 }
 
 func TestBuildWorkflowInstanceCarriesForwardPreviousStatus(t *testing.T) {
@@ -158,8 +158,8 @@ func TestBuildWorkflowInstanceCarriesForwardPreviousStatus(t *testing.T) {
 		},
 	}
 
-	instance := buildWorkflowInstance(op)
-	assert.Equal(t, "restart-1", instance.Name)
+	instance := buildWorkflowInstance(op, &op.Status.Workflows[0])
+	assert.Equal(t, instanceName(op, localCluster), instance.Name)
 	assert.Equal(t, "myns", instance.Namespace)
 	require.Len(t, instance.Steps, 1)
 	assert.Equal(t, "step1", instance.Steps[0].Name)
@@ -190,7 +190,7 @@ func TestOperationWorkflowStatusFromEngineCarriesForwardAttempts(t *testing.T) {
 				{StepStatus: workflowv1alpha1.StepStatus{ID: "id-1", Name: "step-one", Phase: workflowv1alpha1.WorkflowStepPhaseSucceeded}},
 			},
 		}
-		got := operationWorkflowStatusFromEngine(localCluster, engineStatus, previous)
+		got := operationWorkflowStatusFromEngine(engineStatus, previous)
 		require.Len(t, got.Steps, 1)
 		assert.Equal(t, previous.Steps[0].Attempts, got.Steps[0].Attempts)
 	})
@@ -206,7 +206,7 @@ func TestOperationWorkflowStatusFromEngineCarriesForwardAttempts(t *testing.T) {
 				{StepStatus: workflowv1alpha1.StepStatus{ID: "id-1", Name: "step-one", Phase: workflowv1alpha1.WorkflowStepPhaseSucceeded}},
 			},
 		}
-		got := operationWorkflowStatusFromEngine(localCluster, engineStatus, previous)
+		got := operationWorkflowStatusFromEngine(engineStatus, previous)
 		require.Len(t, got.Steps, 1)
 		assert.Equal(t, []v2alpha1.OperationStepAttempt{{AttemptNumber: 1, ID: "id-1", Phase: workflowv1alpha1.WorkflowStepPhaseSucceeded}}, got.Steps[0].Attempts)
 	})
@@ -225,7 +225,7 @@ func TestOperationWorkflowStatusFromEngineCarriesForwardAttempts(t *testing.T) {
 				{StepStatus: workflowv1alpha1.StepStatus{ID: "id-2", Name: "step-three", Phase: workflowv1alpha1.WorkflowStepPhaseSucceeded}},
 			},
 		}
-		got := operationWorkflowStatusFromEngine(localCluster, engineStatus, previous)
+		got := operationWorkflowStatusFromEngine(engineStatus, previous)
 		require.Len(t, got.Steps, 1)
 		assert.Equal(t, []v2alpha1.OperationStepAttempt{
 			{AttemptNumber: 1, ID: "id-1", Phase: workflowv1alpha1.WorkflowStepPhaseFailed},
@@ -239,7 +239,7 @@ func TestOperationWorkflowStatusFromEngineCarriesForwardAttempts(t *testing.T) {
 				{StepStatus: workflowv1alpha1.StepStatus{Name: "step-one", Phase: workflowv1alpha1.WorkflowStepPhaseRunning}},
 			},
 		}
-		got := operationWorkflowStatusFromEngine(localCluster, engineStatus, v2alpha1.OperationWorkflowStatus{})
+		got := operationWorkflowStatusFromEngine(engineStatus, v2alpha1.OperationWorkflowStatus{})
 		require.Len(t, got.Steps, 1)
 		assert.Nil(t, got.Steps[0].Attempts)
 	})
@@ -261,7 +261,7 @@ func TestOperationWorkflowStatusFromEngineCarriesForwardAttempts(t *testing.T) {
 				{StepStatus: workflowv1alpha1.StepStatus{ID: "id-2", Name: "step-one", Phase: workflowv1alpha1.WorkflowStepPhaseSucceeded}},
 			},
 		}
-		got := operationWorkflowStatusFromEngine(localCluster, engineStatus, previous)
+		got := operationWorkflowStatusFromEngine(engineStatus, previous)
 		require.Len(t, got.Steps, 1)
 		assert.Equal(t, previous.StepAttempts["step-three"], got.StepAttempts["step-three"])
 	})
@@ -277,7 +277,7 @@ func TestOperationWorkflowStatusFromEngineCarriesForwardAttempts(t *testing.T) {
 				{StepStatus: workflowv1alpha1.StepStatus{ID: "id-2", Name: "step-three", Phase: workflowv1alpha1.WorkflowStepPhaseSucceeded}},
 			},
 		}
-		got := operationWorkflowStatusFromEngine(localCluster, engineStatus, previous)
+		got := operationWorkflowStatusFromEngine(engineStatus, previous)
 		assert.NotContains(t, got.StepAttempts, "step-three", "reattached into Steps[0].Attempts, so it should not also linger in StepAttempts")
 	})
 }
@@ -375,7 +375,7 @@ func TestStepRestartAttemptHistoryRoundTrip(t *testing.T) {
 			{StepStatus: workflowv1alpha1.StepStatus{ID: "id-3", Name: "step-three", Phase: workflowv1alpha1.WorkflowStepPhaseFailed, Reason: wfTypes.StatusReasonAction, Message: "shouldFail=true"}},
 		},
 	}
-	op.Status.Workflows = []v2alpha1.OperationWorkflowStatus{operationWorkflowStatusFromEngine(localCluster, engineStatus1, v2alpha1.OperationWorkflowStatus{})}
+	op.Status.Workflows = []v2alpha1.OperationWorkflowStatus{operationWorkflowStatusFromEngine(engineStatus1, v2alpha1.OperationWorkflowStatus{})}
 	op.Status.Phase = v2alpha1.OperationPhaseFailed
 	now := metav1.Now()
 	op.Status.CompletionTime = &now
@@ -403,7 +403,7 @@ func TestStepRestartAttemptHistoryRoundTrip(t *testing.T) {
 	engineStatus2.Steps = append(engineStatus2.Steps, workflowv1alpha1.WorkflowStepStatus{
 		StepStatus: workflowv1alpha1.StepStatus{ID: "id-4", Name: "step-three", Phase: workflowv1alpha1.WorkflowStepPhaseSucceeded},
 	})
-	afterRestart.Status.Workflows = []v2alpha1.OperationWorkflowStatus{operationWorkflowStatusFromEngine(localCluster, engineStatus2, afterRestart.Status.Workflows[0])}
+	afterRestart.Status.Workflows = []v2alpha1.OperationWorkflowStatus{operationWorkflowStatusFromEngine(engineStatus2, afterRestart.Status.Workflows[0])}
 	afterRestart.Status.Phase = v2alpha1.OperationPhaseSucceeded
 	r.NoError(cli.Status().Update(ctx, afterRestart))
 
