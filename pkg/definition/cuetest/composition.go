@@ -405,7 +405,7 @@ func planResult(p *composition.PlanResult) map[string]any {
 		changes = append(changes, map[string]any{"path": c.Path, "type": c.Type, "action": c.Action,
 			"fields": toAny(append([]string{}, c.Fields...)), "calls": calls})
 	}
-	return map[string]any{"changes": changes, "waiting": toAny(append([]string{}, p.Waiting...)), "hash": p.Hash()}
+	return map[string]any{"changes": changes, "waiting": toAny(append([]string{}, p.Waiting...))}
 }
 
 func rawMap(r *runtime.RawExtension) map[string]any {

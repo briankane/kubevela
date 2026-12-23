@@ -50,7 +50,6 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	pkgappfile "github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
-	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/policy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -233,11 +232,6 @@ func printAppStatus(_ context.Context, c client.Client, ioStreams cmdutil.IOStre
 	if err := loopCheckStatus(c, ioStreams, appName, namespace); err != nil {
 		return err
 	}
-	held, err := application.HeldPlans(context.Background(), c, client.ObjectKey{Namespace: namespace, Name: appName})
-	if err != nil {
-		return err
-	}
-	printHeldPlans(ioStreams.Out, held, appName)
 	// After Services: a source feeds components, so it reads as context for what
 	// is above it rather than as a preamble to the workflow.
 	printSourcesOverview(ioStreams, app)

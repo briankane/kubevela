@@ -70,28 +70,23 @@ func WriteCompositionPlans(w io.Writer, app string, names []string, plans []Comp
 		byComponent[p.Component] = append(byComponent[p.Component], p)
 	}
 	counts := map[string]int{}
-	// comp names the composition a section pins; empty for those no longer asked for.
-	section := func(title, comp string, plans []ComponentPlan) {
+	section := func(title string, plans []ComponentPlan) {
 		_, _ = fmt.Fprintf(w, "---\n# Application(%s) -- %s\n---\n\n", app, title)
-		pins := map[string]*composition.PlanResult{}
+		changed := false
 		for _, p := range plans {
 			WriteChanges(w, "# ", app, p.Plan, counts)
-			if len(p.Plan.Changes) > 0 {
-				pins[p.Cluster] = p.Plan
-			}
+			changed = changed || len(p.Plan.Changes) > 0
 		}
-		if len(pins) == 0 {
+		if !changed {
 			_, _ = fmt.Fprintln(w, "#   No changes.")
-		} else if comp != "" {
-			_, _ = fmt.Fprintf(w, "# To pin %s to this plan, annotate the application:\n#   %s%s: %q\n", comp, composition.AnnotationPlanPrefix, comp, composition.PlanAnnotation(pins))
 		}
 		_, _ = fmt.Fprintln(w)
 	}
 	for _, name := range names {
-		section(fmt.Sprintf("Composition(%s)", name), name, byComponent[name])
+		section(fmt.Sprintf("Composition(%s)", name), byComponent[name])
 	}
 	if gone := byComponent[""]; len(gone) > 0 {
-		section("Compositions no longer asked for", "", gone)
+		section("Compositions no longer asked for", gone)
 	}
 	_, _ = fmt.Fprintf(w, "# Compositions: %d to create, %d to update, %d to delete, %d to forget.\n",
 		counts[composition.ActionCreate], counts[composition.ActionUpdate], counts[composition.ActionDelete], counts[composition.ActionForget])

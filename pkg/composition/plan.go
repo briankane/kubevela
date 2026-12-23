@@ -18,10 +18,7 @@ package composition
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -62,17 +59,6 @@ type PlanResult struct {
 	// Waiting names what the plan could not see past, because a part waits
 	// on something only the apply makes (a database becoming healthy).
 	Waiting []string `json:"waiting,omitempty"`
-}
-
-// Hash is the hash a pinned plan is approved by: the same changes plan the
-// same hash, whatever their order. A plan with no changes has none.
-func (p *PlanResult) Hash() string {
-	if len(p.Changes) == 0 {
-		return ""
-	}
-	b, _ := json.Marshal(p.Changes)
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:8])
 }
 
 func partKey(path, cluster string) string { return path + "@" + cluster }
@@ -326,58 +312,4 @@ func TerraformJSON(app string, plans ...*PlanResult) ([]byte, error) {
 		}
 	}
 	return json.MarshalIndent(out, "", "  ")
-}
-
-// AnnotationPlanPrefix, followed by a component's name, is the Application
-// annotation pinning that component to an approved plan: one
-// <cluster>=<hash> per placement, comma separated, the hub as local. While
-// it is set, the controller plans before it applies and holds a placement
-// whose plan has changes with any other hash.
-const AnnotationPlanPrefix = "plan.composition.oam.dev/"
-
-// PlanAnnotation is the annotation value approving plans, by cluster.
-func PlanAnnotation(plans map[string]*PlanResult) string {
-	clusters := make([]string, 0, len(plans))
-	for c := range plans {
-		clusters = append(clusters, c)
-	}
-	sort.Strings(clusters)
-	parts := make([]string, 0, len(clusters))
-	for _, c := range clusters {
-		parts = append(parts, clusterName(c)+"="+plans[c].Hash())
-	}
-	return strings.Join(parts, ",")
-}
-
-// ApprovedPlan is the hash approved for comp at cluster, and whether comp is
-// pinned at all. A pinned component with no hash for a cluster may change
-// nothing there.
-func ApprovedPlan(annotations map[string]string, comp, cluster string) (string, bool) {
-	v, ok := annotations[AnnotationPlanPrefix+comp]
-	if !ok {
-		return "", false
-	}
-	for _, part := range strings.Split(v, ",") {
-		if c, hash, ok := strings.Cut(strings.TrimSpace(part), "="); ok && c == clusterName(cluster) {
-			return hash, true
-		}
-	}
-	return "", true
-}
-
-// PlanChanged is a placement held because its plan is not the one approved.
-type PlanChanged struct {
-	Path, Cluster, Approved, Planned string
-	// Plan is what the placement would do, the plan whose hash is Planned.
-	Plan *PlanResult
-}
-
-// Message names the placement and both hashes.
-func (p PlanChanged) Message() string {
-	approved := p.Approved
-	if approved == "" {
-		approved = "no changes"
-	}
-	return fmt.Sprintf("%s at %s would make changes that were not approved (approved %s, planned %s): vela status shows what it would change, vela approve approves it",
-		p.Path, clusterName(p.Cluster), approved, p.Planned)
 }

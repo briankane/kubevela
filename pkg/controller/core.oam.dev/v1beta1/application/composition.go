@@ -38,7 +38,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -156,14 +155,9 @@ func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfil
 	engine.Drift = drift
 	ctx = velaconfig.WithConsumerNamespace(ctx, h.app.Namespace)
 	placement := composition.Placement{Cluster: cluster, Namespace: namespace}
-	r, err := h.heldByPlan(ctx, &engine, comp, props, placement)
+	r, err := engine.Reconcile(ctx, comp.Name, comp.Type, props, placement)
 	if err != nil {
 		return nil, err
-	}
-	if r == nil {
-		if r, err = engine.Reconcile(ctx, comp.Name, comp.Type, props, placement); err != nil {
-			return nil, err
-		}
 	}
 	runs.results[key] = r
 	if r.Next > 0 && (runs.next == 0 || r.Next < runs.next) {
@@ -171,124 +165,6 @@ func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfil
 	}
 	h.recordCompositionStatus(comp.Name, cluster, namespace, r)
 	return r, nil
-}
-
-// heldByPlan plans comp at a placement when the Application pins it to an
-// approved plan, and returns the held result when the plan has changes
-// with another hash; nil lets the reconcile run.
-func (h *AppHandler) heldByPlan(ctx context.Context, engine *composition.Engine, comp common.ApplicationComponent,
-	props map[string]any, p composition.Placement) (*composition.Result, error) {
-	approved, pinned := composition.ApprovedPlan(h.app.Annotations, comp.Name, p.Cluster)
-	if !pinned {
-		return nil, nil
-	}
-	plan, err := engine.Plan(ctx, comp.Name, comp.Type, props, p)
-	if err != nil {
-		return nil, err
-	}
-	planned := plan.Hash()
-	if planned == "" || planned == approved {
-		return nil, nil
-	}
-	held := &composition.PlanChanged{Path: comp.Name, Cluster: p.Cluster, Approved: approved, Planned: planned, Plan: plan}
-	// Held, the parts are reported as last recorded, since none of them ran.
-	r := &composition.Result{Message: held.Message(), Next: composition.DefaultRecheck, PlanChanged: held,
-		Parts: engine.RecordedParts(comp.Name, p.Cluster)}
-	if entry := h.resourceKeeper.Compositions().Get(comp.Name, p.Cluster); entry != nil {
-		r.Healthy, r.Outputs = entry.Healthy, nil
-	}
-	return r, nil
-}
-
-// ConditionCompositionPlanChanged is True while a pinned composition is
-// held because what it would change is not the plan approved.
-const ConditionCompositionPlanChanged condition.ConditionType = "CompositionPlanChanged"
-
-// recordPlanChanged sets CompositionPlanChanged from this reconcile's runs:
-// True naming each held placement, False once a condition set earlier no
-// longer holds.
-func recordPlanChanged(app *v1beta1.Application, runs *compositionRuns) {
-	if runs == nil || len(runs.results) == 0 {
-		return
-	}
-	var msgs []string
-	for _, r := range runs.results {
-		if r.PlanChanged != nil {
-			msgs = append(msgs, r.PlanChanged.Message())
-		}
-	}
-	if len(msgs) == 0 {
-		if prev := app.Status.GetCondition(ConditionCompositionPlanChanged); prev.Status == corev1.ConditionTrue {
-			app.Status.SetConditions(condition.Condition{Type: ConditionCompositionPlanChanged, Status: corev1.ConditionFalse,
-				Reason: "PlanApproved", LastTransitionTime: metav1.Now()})
-		}
-		return
-	}
-	sort.Strings(msgs)
-	app.Status.SetConditions(condition.Condition{Type: ConditionCompositionPlanChanged, Status: corev1.ConditionTrue,
-		Reason: "PlanNotApproved", LastTransitionTime: metav1.Now(), Message: strings.Join(msgs, "; ")})
-}
-
-// PlanSecretName is the Secret an Application's held plans are kept in.
-func PlanSecretName(app string) string { return app + "-composition-plan" }
-
-// HeldPlan is one held placement's plan, as its plan Secret keeps it under
-// <component>.<cluster>.json.
-type HeldPlan struct {
-	Component string `json:"component"`
-	Cluster   string `json:"cluster"`
-	// Approved is the hash the annotation pins; Planned is the plan's, which
-	// approving writes there.
-	Approved string               `json:"approved"`
-	Planned  string               `json:"planned"`
-	Changes  []composition.Change `json:"changes"`
-	Waiting  []string             `json:"waiting,omitempty"`
-}
-
-// writePlans keeps the plans this reconcile held in the Application's plan
-// Secret, for a reviewer to read before approving, and removes the Secret on
-// the reconcile that stops holding (wasHeld: CompositionPlanChanged was True
-// before it). A Secret, since a plan names what would be sent where. Nothing
-// is written when compositions did not run.
-func writePlans(ctx context.Context, cli client.Client, app *v1beta1.Application, runs *compositionRuns, wasHeld bool) error {
-	if runs == nil || len(runs.results) == 0 {
-		return nil
-	}
-	data := map[string][]byte{}
-	for _, r := range runs.results {
-		held := r.PlanChanged
-		if held == nil || held.Plan == nil {
-			continue
-		}
-		cluster := clusterOrLocal(held.Cluster)
-		b, err := json.Marshal(HeldPlan{Component: held.Path, Cluster: cluster, Approved: held.Approved, Planned: held.Planned,
-			Changes: held.Plan.Changes, Waiting: held.Plan.Waiting})
-		if err != nil {
-			return err
-		}
-		data[held.Path+"."+cluster+".json"] = b
-	}
-	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: PlanSecretName(app.Name), Namespace: app.Namespace}}
-	if len(data) == 0 {
-		if !wasHeld {
-			return nil
-		}
-		return client.IgnoreNotFound(cli.Delete(ctx, sec))
-	}
-	_, err := controllerutil.CreateOrUpdate(ctx, cli, sec, func() error {
-		sec.Labels = map[string]string{oam.LabelAppName: app.Name, oam.LabelAppNamespace: app.Namespace}
-		sec.Type = corev1.SecretTypeOpaque
-		sec.Data = data
-		return controllerutil.SetControllerReference(app, sec, cli.Scheme())
-	})
-	return err
-}
-
-func clusterOrLocal(cluster string) string {
-	if cluster == "" {
-		return multicluster.ClusterLocalName
-	}
-	return cluster
 }
 
 // compositionTraits parses comp with its traits, refusing a trait that

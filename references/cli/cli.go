@@ -146,7 +146,6 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 		RevisionCommandGroup(commandArgs, "6"),
 		NewDebugCommand(commandArgs, "7", ioStream),
 		PolicyCommandGroup(commandArgs, "8", ioStream),
-		NewApproveCommand(commandArgs, "9", ioStream),
 
 		// Continuous Delivery
 		NewWorkflowCommand(commandArgs, "1", ioStream),

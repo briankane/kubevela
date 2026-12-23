@@ -247,9 +247,6 @@ type Result struct {
 	Conflicts []Conflict
 	// DriftHolds are the parts whose drift correction stopped.
 	DriftHolds []DriftHold
-	// PlanChanged is set when the placement was held, nothing run, because
-	// its plan is not the one approved.
-	PlanChanged *PlanChanged
 }
 
 // rollUp is a part's health from its own settling and its children's: the

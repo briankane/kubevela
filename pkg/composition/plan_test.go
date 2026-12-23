@@ -56,14 +56,13 @@ func TestAPlanChangesNothing(t *testing.T) {
 	require.Equal(t, []string{"GET x", "GET x"}, f.api.take(), "reads only: #apply's look and the read")
 	require.Empty(t, f.api.items)
 	require.Nil(t, f.store.Get("x", "local"), "the engine's state is untouched")
-	require.Equal(t, p.Hash(), f.plan(t, props).Hash(), "the same changes, the same hash")
+	require.Equal(t, p.Changes, f.plan(t, props).Changes, "the same changes again")
 
 	// Applied: nothing left to plan.
 	require.True(t, f.reconcile(t, "x", "res", props, local).Settled)
 	f.api.take()
 	p = f.plan(t, props)
 	require.Empty(t, p.Changes)
-	require.Empty(t, p.Hash())
 }
 
 func TestAPlanShowsTheUpdateAndItsFields(t *testing.T) {

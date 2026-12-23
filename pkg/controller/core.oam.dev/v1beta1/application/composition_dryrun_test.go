@@ -48,8 +48,6 @@ func TestWriteCompositionPlans(t *testing.T) {
 #   + shop.db.user (dbaas-user)
 #       POST https://api.example.com/users
 #   ? shop.db.user: waiting for https://api.example.com/databases/db
-# To pin db to this plan, annotate the application:
-#   plan.composition.oam.dev/db: "local=`+db.Hash()+`"
 
 ---
 # Application(shop) -- Composition(web)
