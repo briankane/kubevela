@@ -314,6 +314,8 @@ func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	if err := r.Client.List(ctx, &secrets, client.InNamespace(multicluster.ClusterGatewaySecretNamespace), client.HasLabels{clustercommon.LabelKeyClusterCredentialType}); err != nil {
 		return nil, err
 	}
+	// The cache lists them in any order, and statuses list destinations in the clusters'.
+	slices.SortFunc(secrets.Items, func(a, b corev1.Secret) int { return strings.Compare(a.Name, b.Name) })
 	for _, s := range secrets.Items {
 		st.clusters = append(st.clusters, roles.Cluster{Name: s.Name, Labels: s.Labels})
 	}
@@ -1060,7 +1062,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		if left, ok := bp.leftByMove[name]; ok {
 			next.LeftByMove = left
 		}
-		if !reflect.DeepEqual(&p.Status, next) {
+		if !equality.Semantic.DeepEqual(&p.Status, next) {
 			p.Status = *next
 			changed = append(changed, p)
 		}
@@ -1078,7 +1080,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		next.ObservedGeneration, next.Phase, next.Destinations, next.Namespace = p.Generation, v1alpha1.NamespaceConflict, nil, ""
 		meta.SetStatusCondition(&next.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: "NamespaceTaken",
 			Message: fmt.Sprintf("namespace %s is %s's", tenancy.ProjectNamespace(p), holder), ObservedGeneration: p.Generation})
-		if !reflect.DeepEqual(&p.Status, next) {
+		if !equality.Semantic.DeepEqual(&p.Status, next) {
 			p.Status = *next
 			if err := r.Client.Status().Update(ctx, p); client.IgnoreNotFound(err) != nil {
 				return err
@@ -1113,7 +1115,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		meta.SetStatusCondition(&next.Conditions, cond)
 		next.Blueprints = bp.health[name]
 		meta.SetStatusCondition(&next.Conditions, blueprintsCondition(next.Blueprints, bp.problems[name], t.Generation))
-		if !reflect.DeepEqual(&t.Status, next) {
+		if !equality.Semantic.DeepEqual(&t.Status, next) {
 			t.Status = *next
 			if err := r.Client.Status().Update(ctx, t); client.IgnoreNotFound(err) != nil {
 				return err

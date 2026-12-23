@@ -17,7 +17,9 @@ limitations under the License.
 package roles
 
 import (
+	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"sort"
 	"strings"
@@ -428,4 +430,50 @@ func TestAModulesVersionsAndPrereleasesAreLevelsOfTheirOwn(t *testing.T) {
 			t.Errorf("%s holds %q, want %q", level, got, want)
 		}
 	}
+}
+
+// Inputs come from a cache that lists in no fixed order; roles that followed it would be rewritten on every pass.
+func TestTheOrderOfTheInputsDoesNotShow(t *testing.T) {
+	in := bigInputs()
+	want := Desired(in)
+	for range 20 {
+		rand.Shuffle(len(in.Definitions), func(i, j int) { in.Definitions[i], in.Definitions[j] = in.Definitions[j], in.Definitions[i] })
+		rand.Shuffle(len(in.Clusters), func(i, j int) { in.Clusters[i], in.Clusters[j] = in.Clusters[j], in.Clusters[i] })
+		rand.Shuffle(len(in.Tenants), func(i, j int) { in.Tenants[i], in.Tenants[j] = in.Tenants[j], in.Tenants[i] })
+		rand.Shuffle(len(in.Projects), func(i, j int) { in.Projects[i], in.Projects[j] = in.Projects[j], in.Projects[i] })
+		rand.Shuffle(len(in.Blueprints), func(i, j int) { in.Blueprints[i], in.Blueprints[j] = in.Blueprints[j], in.Blueprints[i] })
+		rand.Shuffle(len(in.Packages), func(i, j int) { in.Packages[i], in.Packages[j] = in.Packages[j], in.Packages[i] })
+		require.Equal(t, want, Desired(in))
+	}
+}
+
+// bigInputs has several of everything, so an order can show.
+func bigInputs() Inputs {
+	in := Inputs{SystemNamespace: "vela-system", Config: Parity(), Clusters: []Cluster{{Name: "local"}}}
+	ref := func(n string) rbacv1.Subject {
+		return rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: n}
+	}
+	var clusters []string
+	for i := range 6 {
+		n := fmt.Sprintf("c%d", i)
+		clusters = append(clusters, n)
+		in.Clusters = append(in.Clusters, Cluster{Name: n, Labels: map[string]string{"region": "eu", "tier": "dev"}})
+		in.Blueprints = append(in.Blueprints, "vela-system."+n)
+		in.Packages = append(in.Packages, Package{Path: "ext/" + n, Catalog: true, Functions: []Function{{Name: "get"}, {Name: "put"}}})
+	}
+	for i := range 40 {
+		in.Definitions = append(in.Definitions, Definition{Kind: DefinitionKinds[i%len(DefinitionKinds)], Namespace: "vela-system", Name: fmt.Sprintf("d%d", i),
+			Module: fmt.Sprintf("m%d", i%3), Type: fmt.Sprintf("m%d/v%d/d%d", i%3, 1+i%2, i), Category: "same"})
+	}
+	for i := range 4 {
+		tn := fmt.Sprintf("t%d", i)
+		in.Tenants = append(in.Tenants, v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: tn}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: ref(tn)}},
+			Sets: []v1alpha1.NamedSet{{Name: tn + "-eu", Kind: "clusters", Selector: metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}}}}})
+		for j := range 3 {
+			in.Projects = append(in.Projects, v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-" + tn, Name: fmt.Sprintf("p%d", j)},
+				Spec:   v1alpha1.ProjectSpec{Members: []v1alpha1.Member{{Subject: ref("devs"), Role: "developer"}}, OperateClusters: map[v1alpha1.ProjectRole][]string{"operator": clusters}},
+				Status: v1alpha1.ProjectStatus{Namespace: fmt.Sprintf("%s-p%d", tn, j), Destinations: []string{"c1/x", "c2/x"}}})
+		}
+	}
+	return in
 }
