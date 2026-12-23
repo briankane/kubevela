@@ -1748,7 +1748,7 @@ A component moves to another type with one edit: `type: object-store/v1/bucket` 
 
 **Whoever knows both types is the only person who knows how to get from one to the other.** For a new line of a crate that is the crate's author. Between crates it is whoever runs the platform and decided on the move. Either way it is the same encapsulation argument this KEP makes for day 2 procedures, and a migration is one: a declarative procedure, attached to the thing it acts on, and recorded when it runs. So it is an `OperationTemplate` attached to the change of type, and the platform runs it when a component makes that change.
 
-This is a stretch goal. Nothing in v1 of this KEP depends on it. It compares the type a component names with the one in the Application's last revision that finished rolling out, so it doesn't need KEP-2.20's lock. Where that lock is in place, it has to let through a change of type that a migration covers.
+This is a stretch goal. Nothing in v1 of this KEP depends on it. It compares the type a component names with [what it last had](#which-type-it-had), so it doesn't need KEP-2.20's lock. Where that lock is in place, it has to let through a change of type that a migration covers.
 
 ### Attaching to a change of type
 
@@ -1835,7 +1835,7 @@ sequenceDiagram
   A->>A: may U use the new type?
   A-->>U: admitted
   C->>C: type changed, migration template found
-  C->>O: create, hands off the component
+  C->>O: rollout reaches the component: create, hands off
   O->>O: export (v1 live)
   O->>C: migrate-component
   C->>C: apply v2, wait healthy
@@ -1845,17 +1845,49 @@ sequenceDiagram
 ```
 
 1. The author changes the type string. Admission checks that they may use the v2 definition. That is the author's only gate.
-2. The Application controller sees a component whose type differs from the one last rolled out, and finds a migration template for it. It creates the `Operation` against that component, owned by the Application, and **takes its hands off the component**: it doesn't apply v2, and it stops correcting drift on v1's objects.
+2. The Application's rollout gets to the component in a cluster, sees that its type differs from the one it had there, and finds a migration template for it. It creates an `Operation` against that component in that cluster, owned by the Application, and **takes its hands off the component**: it doesn't apply v2, and it stops correcting drift on v1's objects. Until the rollout gets there v1 is reconciled as before.
 3. The steps before `migrate-component` run with v1 live, and are free to change it.
 4. `migrate-component` lets the Application's rollout apply v2, and waits for it to be healthy, exactly as `apply-component` waits today.
 5. The steps after it run with v2 live.
-6. When the Operation succeeds, the rollout goes on, v1's leftovers go or stay as the template says, and drift is corrected again, against v2 alone.
+6. When the Operation succeeds the rollout goes on, and drift is corrected again, against v2 alone. v1's leftovers go or stay as the template says when the rollout finishes, which is when an Application collects anything.
 
 With no migration template for a change of type, nothing changes: the component re-renders on v2.
 
+`spec.migration` on the Operation says what it is for. Only KubeVela writes it:
+
+```yaml
+kind: Operation
+spec:
+  target: { name: assets }              # the component
+  clusters: [eu-west]
+  migration:
+    from: aws-storage/v1/bucket         # what it was, where the template has a pattern
+    to: gcp-storage/v1/bucket
+    revision: shop-v7                   # the ApplicationRevision that holds the old type
+```
+
+The Operation is kept until its Application goes, since it is the record that this move was made. One that succeeded can't be restarted.
+
+### Which type it had
+
+**It is the type in the Application's last revision that finished rolling out**, by when it finished, since going back to an earlier spec uses that spec's revision again. That counts only where the Application's ResourceTrackers have something of the component in that cluster, so a cluster it is new to has nothing to migrate.
+
+A rollout that didn't finish may have applied the component too, so any after the last finished one are looked at as well:
+
+| The edits | What happens |
+|---|---|
+| v1, then v2 | v1 to v2 |
+| v1, then v2, and the properties edited half way | still v1 to v2, and the Operation already running goes on |
+| v1, then v2, back to v1 half way | no migration: see [Failure](#failure) |
+| v1, then v2, then v3 once the rollout had applied v2 | refused: it is half way between two types, so one of the two moves has to finish first |
+
+Where a migration might be due and the old type can't be worked out, because its revision is gone, the component isn't applied and the Application says why. A hub that keeps no revisions (`--optimize-disable-application-revision`) could never tell, so migration templates are refused there at admission.
+
+A type that an override policy gives a component in some clusters is not a change of the component's type, and starts no migration.
+
 ### A handover, not a replacement
 
-**KubeVela makes no assumption about what the migration does to v1's objects.** It may move them, reshape them or remove them, so putting them back as v1 rendered them would undo the work half way through. From the type change until the Operation is over, nothing of that component is reconciled but what `migrate-component` applies. Every other component of the Application is corrected as usual whenever the Application itself would do so.
+**KubeVela makes no assumption about what the migration does to v1's objects.** It may move them, reshape them or remove them, so putting them back as v1 rendered them would undo the work half way through. From when the Operation starts until it succeeds, nothing of that component is reconciled in that cluster but what `migrate-component` applies. Every other component of the Application is corrected as usual whenever the Application itself would do so.
 
 **What v2 applies is recorded for the new revision, and that record is what counts from then on.** v1's objects fall into three kinds:
 
@@ -1885,7 +1917,7 @@ The Application's rollout is running for as long as the migration is, and steps 
 
 There is no automatic rollback, for the reason [Partial failure](#partial-failure) gives: whether undoing is safe is a property of the procedure. The Application reports the component as `Migrating` while the Operation runs and `MigrationFailed` after, naming the Operation, so `vela status` points at it.
 
-Reverting the type string to v1 terminates the Operation, applies v1 again as it is rendered, and collects what only v2 had. **It puts back v1's objects, not its data**: whatever the migration changed in a database or a bucket stays changed. A crate that needs work done on the way back ships a `v2` to `v1` migration, which runs like any other.
+Reverting the type string to v1 terminates the Operation, waits for it to end so that the two don't get in each other's way, applies v1 again as it is rendered, and collects what only v2 had. Taking the component out of the Application ends its migration too, and so does a workflow that finishes without applying it. **It puts back v1's objects, not its data**: whatever the migration changed in a database or a bucket stays changed. A `v2` to `v1` migration doesn't run here, since the component never finished becoming v2. It is for going back once the move to v2 is done, and then runs like any other.
 
 ### A platform act, not an operator's
 
@@ -1901,7 +1933,16 @@ That is also the answer to [System-Invoked Operations](#system-invoked-operation
 
 ### Across clusters
 
-The component may be dispatched to several clusters, and the Operation [fans out](#cluster-targeting) as any other does: one workflow per cluster, each migrating that cluster's instance, with `migrate-component` applying v2 in its own cluster only. Leftovers are dealt with in every cluster once the Operation as a whole succeeds.
+**Each cluster gets an Operation of its own, started when the rollout reaches the component there.** This is where a migration differs from an operation a person runs, which [fans out](#cluster-targeting) from one object. An Application often rolls out in stages: staging, an approval, then production. One Operation over every cluster would migrate production the moment the rollout got to staging.
+
+| The rollout | Its migrations |
+|---|---|
+| staging, then an approval, then production | staging's runs; production's starts once the approval is given |
+| two clusters at once | both run side by side, as two Operations |
+| a cluster the same edit adds | none: v2 is applied, since nothing is there to migrate |
+| a cluster the same edit drops | none: v1 is collected there, as for any dropped cluster |
+
+A failure in one cluster holds the rollout as a component that isn't healthy does, and says nothing about the others. Leftovers wait for the end of the rollout, which doesn't come until every migration in it has succeeded.
 
 ## Deferred
 
@@ -2994,4 +3035,4 @@ The existing `skipUsers` list on the handler covers controller and system identi
 
 2. **Whether reconciliation pausing needs finer granularity than an Application.** See [Drift Correction During an Operation](#drift-correction-during-an-operation). Pausing is an Application-level concern today, so `suspendTargetReconciliation` on an operation against one component also stops drift correction for every other component in that Application. A pause scoped to the target component would be the right granularity and does not exist. The question is whether that granularity is worth building, and whether it belongs here or in the Application controller, since nothing about the need is specific to Operations.
 
-3. **How a [component migration](#stretch-goal-component-migrations) behaves when only some clusters succeed.** As written, leftovers are collected nowhere until every cluster's workflow succeeds, so a migration that fails in one region leaves v1's leftovers in all of them. Collecting per cluster as each succeeds frees resources sooner but leaves the component on different lines in different places, which the Application's status has no way to show today.
+3. **How a [component migration](#stretch-goal-component-migrations) behaves when only some clusters succeed.** Resolved: [each cluster has its own Operation](#across-clusters), and leftovers go or stay when the rollout finishes, so none go while a cluster is still to be migrated. A component can be on different types in different clusters while the rollout is part way, as it can with any staged rollout, and the Operations say which cluster is where.
