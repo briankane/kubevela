@@ -691,7 +691,7 @@ func printApplicationTree(c common.Args, cmd *cobra.Command, appName string, app
 		}
 		options.DetailRetriever = msgRetriever
 	}
-	options.PrintResourceTree(cmd.OutOrStdout(), placements, currentRT, historyRTs)
+	options.PrintResourceTree(cmd.OutOrStdout(), placements, withCompositionObjects(currentRT, rootRT), historyRTs)
 	printCompositionRecords(cmd.OutOrStdout(), rootRT, time.Now())
 	return nil
 }

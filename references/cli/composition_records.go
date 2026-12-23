@@ -35,7 +35,9 @@ func printCompositionRecords(w io.Writer, root *v1beta1.ResourceTracker, now tim
 	if root == nil {
 		return
 	}
+	// Spaced like the tree above it, not tab-separated.
 	table := newUITable()
+	table.Separator = "  "
 	rows := 0
 	for _, e := range root.Spec.Compositions {
 		var observed struct {
@@ -117,4 +119,35 @@ func readAge(observedAt string, now time.Time) string {
 		return fmt.Sprintf("%dh ago", int(d.Hours()))
 	}
 	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+}
+
+// withCompositionObjects is current with the Kubernetes objects composition
+// parts applied added: the engine keeps those in the root tracker, which the
+// tree does not read. current itself is left as it is.
+func withCompositionObjects(current, root *v1beta1.ResourceTracker) *v1beta1.ResourceTracker {
+	if root == nil {
+		return current
+	}
+	key := func(cluster, apiVersion, kind, namespace, name string) string {
+		return strings.Join([]string{cluster, apiVersion, kind, namespace, name}, "/")
+	}
+	parts := map[string]bool{}
+	for _, e := range root.Spec.Compositions {
+		for _, o := range e.Objects {
+			parts[key(o.Cluster, o.APIVersion, o.Kind, o.Namespace, o.Name)] = true
+		}
+	}
+	if len(parts) == 0 {
+		return current
+	}
+	out := &v1beta1.ResourceTracker{}
+	if current != nil {
+		out = current.DeepCopy()
+	}
+	for _, mr := range root.Spec.ManagedResources {
+		if !mr.Deleted && parts[key(mr.Cluster, mr.APIVersion, mr.Kind, mr.Namespace, mr.Name)] {
+			out.Spec.ManagedResources = append(out.Spec.ManagedResources, mr)
+		}
+	}
+	return out
 }

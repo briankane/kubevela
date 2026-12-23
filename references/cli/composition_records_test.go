@@ -21,8 +21,10 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
+	apicommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
@@ -50,4 +52,27 @@ func TestPrintCompositionRecords(t *testing.T) {
 	require.Empty(t, b.String())
 	printCompositionRecords(&b, nil, now)
 	require.Empty(t, b.String())
+}
+
+func TestWithCompositionObjects(t *testing.T) {
+	ref := func(kind, name string) apicommon.ClusterObjectReference {
+		return apicommon.ClusterObjectReference{ObjectReference: corev1.ObjectReference{APIVersion: "v1", Kind: kind, Namespace: "team-a", Name: name}}
+	}
+	mr := func(kind, name string) v1beta1.ManagedResource {
+		return v1beta1.ManagedResource{ClusterObjectReference: ref(kind, name)}
+	}
+	current := &v1beta1.ResourceTracker{Spec: v1beta1.ResourceTrackerSpec{ManagedResources: []v1beta1.ManagedResource{mr("Deployment", "hello")}}}
+	root := &v1beta1.ResourceTracker{Spec: v1beta1.ResourceTrackerSpec{
+		ManagedResources: []v1beta1.ManagedResource{mr("Service", "front-web"), mr("ConfigMap", "kept")},
+		Compositions:     []v1beta1.CompositionEntry{{Path: "front/web", Objects: []apicommon.ClusterObjectReference{ref("Service", "front-web")}}},
+	}}
+	got := withCompositionObjects(current, root)
+	names := []string{}
+	for _, m := range got.Spec.ManagedResources {
+		names = append(names, m.Kind+"/"+m.Name)
+	}
+	require.Equal(t, []string{"Deployment/hello", "Service/front-web"}, names)
+	require.Len(t, current.Spec.ManagedResources, 1)
+	require.Same(t, current, withCompositionObjects(current, &v1beta1.ResourceTracker{}))
+	require.Len(t, withCompositionObjects(nil, root).Spec.ManagedResources, 1)
 }
