@@ -322,6 +322,10 @@ type OperationResolved struct {
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +optional
 	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
+
+	// RunAs is the user the steps act as, throughout the Operation.
+	// +optional
+	RunAs string `json:"runAs,omitempty"`
 }
 
 // OperationStatus is the status of Operation.

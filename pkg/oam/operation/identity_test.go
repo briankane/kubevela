@@ -36,24 +36,27 @@ func TestRunsAs(t *testing.T) {
 	named := &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsPlatform, ServiceAccountName: "backup"}
 	invoker := &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsInvoker}
 	for name, tc := range map[string]struct {
-		namespace                    string
+		// template is the template's namespace; the Operation is in payments.
+		template                     string
+		in                           string
 		runAs                        *v2alpha1.OperationRunAs
 		noDefault                    bool
 		authenticate, forced, tenant bool
 		want, refused                string
 	}{
-		"the account the template names, where the template is": {namespace: "vela-system", runAs: named, want: account("vela-system", "backup")},
-		"the default account":                            {namespace: "vela-system", want: account("vela-system", "vela-operations")},
-		"the default, for a mode with no account":        {namespace: "team", runAs: &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsPlatform}, want: account("team", "vela-operations")},
-		"never KubeVela, with no default":                {namespace: "team", noDefault: true, refused: "--default-operation-service-account"},
-		"the invoker, with the gate off":                 {namespace: "team", runAs: invoker, refused: "AuthenticateOperation"},
-		"the invoker":                                    {namespace: "team", runAs: invoker, authenticate: true, want: "ann"},
-		"the invoker, whatever the template says":        {namespace: "team", authenticate: true, forced: true, want: "ann"},
-		"a named account where all run as their invoker": {namespace: "team", runAs: named, authenticate: true, forced: true, refused: "OperationsRunAsInvoker"},
-		"the hub's own project":                          {namespace: "vela-system", tenant: true, noDefault: true, want: account("vela-system", "vela-project")},
-		"the template's project":                         {namespace: "payments", tenant: true, noDefault: true, want: account("payments", "vela-project")},
-		"the default, in a namespace of no project":      {namespace: "team", tenant: true, want: account("team", "vela-operations")},
-		"a named account in a project":                   {namespace: "payments", runAs: named, tenant: true, want: account("payments", "backup")},
+		"the account the template names, where the template is": {template: "vela-system", runAs: named, want: account("vela-system", "backup")},
+		"the default account":                            {template: "vela-system", want: account("vela-system", "vela-operations")},
+		"the default, for a mode with no account":        {template: "payments", runAs: &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsPlatform}, want: account("payments", "vela-operations")},
+		"never KubeVela, with no default":                {template: "payments", noDefault: true, refused: "--default-operation-service-account"},
+		"the invoker, with the gate off":                 {template: "payments", runAs: invoker, refused: "AuthenticateOperation"},
+		"the invoker":                                    {template: "payments", runAs: invoker, authenticate: true, want: "ann"},
+		"the invoker, whatever the template says":        {template: "payments", authenticate: true, forced: true, want: "ann"},
+		"a named account where all run as their invoker": {template: "payments", runAs: named, authenticate: true, forced: true, refused: "OperationsRunAsInvoker"},
+		"the project a hub template acts on":             {template: "vela-system", tenant: true, noDefault: true, want: account("payments", "vela-project")},
+		"the project its own template acts on":           {template: "payments", tenant: true, noDefault: true, want: account("payments", "vela-project")},
+		"the hub's own project":                          {template: "vela-system", in: "vela-system", tenant: true, noDefault: true, want: account("vela-system", "vela-project")},
+		"the default, in a namespace of no project":      {template: "vela-system", in: "team", tenant: true, want: account("vela-system", "vela-operations")},
+		"a named account in a project":                   {template: "vela-system", runAs: named, tenant: true, want: account("vela-system", "backup")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			account, mode, project := DefaultServiceAccount, access.AccessMode, auth.ProjectIdentity
@@ -71,7 +74,10 @@ func TestRunsAs(t *testing.T) {
 					return &user.DefaultInfo{Name: "system:serviceaccount:" + ns + ":vela-project"}, ns == "payments"
 				}
 			}
-			got, err := RunsAs(context.Background(), tc.namespace, tc.runAs, &v2alpha1.OperationInvoker{User: "ann", Groups: []string{"devs"}})
+			if tc.in == "" {
+				tc.in = "payments"
+			}
+			got, err := RunsAs(context.Background(), tc.in, tc.template, tc.runAs, &v2alpha1.OperationInvoker{User: "ann", Groups: []string{"devs"}})
 			if tc.refused != "" {
 				require.ErrorContains(t, err, tc.refused)
 				return

@@ -112,20 +112,22 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 	return admission.Allowed("").WithWarnings(warnings...)
 }
 
-// runAs checks that tmpl's steps have someone to run as, and that whoever writes it may use the account it names. No
-// Kubernetes permission says who may act as a ServiceAccount short of impersonating it, so the author is asked for use
-// on it, which nothing else reads and which gives no access of its own.
+// runAs checks that tmpl's steps have someone to run as, and that whoever writes it may use the account it names, since
+// the template decides what the account does. The verb is KubeVela's: it gives no access of its own.
 func (v *TemplateValidator) runAs(ctx context.Context, author authnv1.UserInfo, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
 	at := field.NewPath("spec", "runAs")
-	if _, err := oamoperation.RunsAs(ctx, tmpl.Namespace, tmpl.Spec.RunAs, &v2alpha1.OperationInvoker{User: author.Username}); err != nil {
+	if _, err := oamoperation.RunsAs(ctx, tmpl.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, &v2alpha1.OperationInvoker{User: author.Username}); err != nil {
 		return field.ErrorList{field.Forbidden(at, err.Error())}, nil
+	}
+	if err := oamoperation.CheckRequires(tmpl.Spec.RunAs); err != nil {
+		return field.ErrorList{field.Invalid(at.Child("requires"), field.OmitValueType{}, err.Error())}, nil
 	}
 	if tmpl.Spec.RunAs == nil || tmpl.Spec.RunAs.ServiceAccountName == "" {
 		return nil, nil
 	}
 	name := tmpl.Spec.RunAs.ServiceAccountName
 	ok, err := auth.UserCan(ctx, v.Client, author, authzv1.ResourceAttributes{
-		Verb: "use", Version: "v1", Resource: "serviceaccounts", Namespace: tmpl.Namespace, Name: name,
+		Verb: access.VerbUse, Version: "v1", Resource: "serviceaccounts", Namespace: tmpl.Namespace, Name: name,
 	})
 	if err != nil {
 		return nil, err

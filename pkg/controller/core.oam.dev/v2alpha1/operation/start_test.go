@@ -172,6 +172,28 @@ func TestStepsActAsTheTemplatesIdentity(t *testing.T) {
 	require.True(t, kept, "%v", h.writes)
 }
 
+func TestStepsActAsTheAccountTheTemplateNames(t *testing.T) {
+	tmpl := hubTemplate("record")
+	tmpl.Spec.RunAs = &v2alpha1.OperationRunAs{ServiceAccountName: "db-admin"}
+	tmpl.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: "parameter: {size: *3 | int}"}
+	h := newHub(t, append(installed(oam.SystemDefinitionNamespace, "record", recordStep), tmpl)...)
+	op := h.run(t, "")
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %+v", op.Status.Message, op.Status.Workflows)
+	require.Equal(t, "system:serviceaccount:vela-system:db-admin", op.Status.Resolved.RunAs)
+	require.Contains(t, h.writes, request{"system:serviceaccount:vela-system:db-admin", "team/record-stepa"})
+}
+
+func TestAnOperationKeepsTheAccountItStartedAs(t *testing.T) {
+	account := opoperation.DefaultServiceAccount
+	t.Cleanup(func() { opoperation.DefaultServiceAccount = account })
+	opoperation.DefaultServiceAccount = "another"
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "run-1"}}
+	op.Status.Template = &v2alpha1.OperationTemplateSnapshot{Name: "run", Namespace: "vela-system"}
+	op.Status.Resolved = &v2alpha1.OperationResolved{RunAs: "system:serviceaccount:vela-system:vela-operations"}
+	_, err := (&Reconciler{Client: newHub(t)}).stepContext(context.Background(), op, nil, nil)
+	require.ErrorContains(t, err, "would go on as system:serviceaccount:vela-system:another")
+}
+
 func TestAStepIsTheTemplatesNotTheOperationsNamespaces(t *testing.T) {
 	fails := `
 import "vela/builtin"
