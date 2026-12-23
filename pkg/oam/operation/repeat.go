@@ -61,6 +61,21 @@ func Repeatable(ctx context.Context, cli client.Reader, taken *v2alpha1.Operatio
 	return out, nil
 }
 
+// Unrepeatable are the top-level steps of spec that are, or hold, one of a type not in repeatable.
+func Unrepeatable(spec *v2alpha1.OperationTemplateSpec, repeatable map[string]bool) []oamv1alpha1.WorkflowStep {
+	var out []oamv1alpha1.WorkflowStep
+	for _, s := range spec.Workflow.Steps {
+		safe := repeatable[s.Type]
+		for _, sub := range s.SubSteps {
+			safe = safe && repeatable[sub.Type]
+		}
+		if !safe {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // PinStepDefinitions finds the revision each step type of tmpl stands for. The types are looked up from the template's
 // namespace, where its author was checked against them: an Operation's namespace may hold another definition of the
 // same name, which would run as the template's identity.

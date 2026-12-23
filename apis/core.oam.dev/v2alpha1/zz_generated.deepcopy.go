@@ -430,6 +430,11 @@ func (in *OperationStatus) DeepCopyInto(out *OperationStatus) {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.Starting != nil {
+		in, out := &in.Starting, &out.Starting
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.Request != nil {
 		in, out := &in.Request, &out.Request
 		*out = new(OperationRequest)
