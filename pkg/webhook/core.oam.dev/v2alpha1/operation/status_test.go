@@ -218,3 +218,36 @@ func TestARequestIsStampedWithWhoeverMadeIt(t *testing.T) {
 
 	require.Empty(t, stamp(vela, v2alpha1.OperationRequest{Action: "restart"}).Patches)
 }
+
+// Audit lets through who may not approve, never an approval of one's own or one written by hand.
+func TestAuditOnlyWarnsOfAMissingApproveGrant(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, false)
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	access.AccessMode = access.ModeAudit
+	s := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
+	v := &Validator{Client: fake.NewClientBuilder().WithScheme(s).Build(), Decider: &grants{allow: map[string]bool{}}, Self: &Self{name: vela}}
+	now := metav1.Now().Rfc3339Copy()
+	held := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSuspended, Workflows: []v2alpha1.OperationWorkflowStatus{{}},
+		Template: &v2alpha1.OperationTemplateSnapshot{Namespace: "vela-system", Name: "s3-backup"},
+		Approval: &v2alpha1.OperationApprovalStatus{WaitingFor: []string{"wipe"}, Needed: 1, RestartedBy: "carol"}}
+	approves := func(who string) admission.Response {
+		is := *held.DeepCopy()
+		is.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionApprove, By: who, Time: &now}
+		return v.Handle(context.Background(), statusWrite(who, held, is))
+	}
+	resp := approves("bob")
+	require.True(t, resp.Allowed, resp.Result)
+	require.Len(t, resp.Warnings, 1)
+	require.Contains(t, resp.Warnings[0], "bob may not approve")
+	for _, who := range []string{"ann", "carol"} {
+		resp = approves(who)
+		require.False(t, resp.Allowed, who)
+		require.Contains(t, resp.Result.Message, "somebody else must approve it")
+	}
+	forged := *held.DeepCopy()
+	forged.Approval.Approvals = []v2alpha1.OperationApprovalGiven{{By: "bob"}}
+	require.False(t, v.Handle(context.Background(), statusWrite("bob", held, forged)).Allowed)
+}
