@@ -316,9 +316,21 @@ func TestTenantController(t *testing.T) {
 			tn.Spec.Admins = append(tn.Spec.Admins, v1alpha1.TenantAdmin{Subject: group("payments-deputies")})
 			return lee.Update(ctx, tn)
 		})
-		refused(t, "payments' admin widens its own grants", "acme's admins", func() error {
+		eventually(t, "payments' admin chooses what its projects get", func() error {
 			tn := tenant("payments")
-			tn.Spec.Grants = append(tn.Spec.Grants, "database")
+			tn.Spec.Grants = []string{"standard", "database", "privileged"}
+			return lee.Update(ctx, tn)
+		})
+		e.reconcile()
+		for role, want := range map[string]bool{"database": true, "privileged": false} {
+			err := e.admin.Get(ctx, client.ObjectKey{Name: tenancy.TenantGrantBinding("payments", role)}, &rbacv1.ClusterRoleBinding{})
+			if (err == nil) != want {
+				t.Errorf("%s bound: %v, want %v, as payments' ceiling holds it", role, err == nil, want)
+			}
+		}
+		refused(t, "payments' admin raises its own ceiling", "acme's admins", func() error {
+			tn := tenant("payments")
+			tn.Spec.Ceiling = append(tn.Spec.Ceiling, "privileged")
 			return lee.Update(ctx, tn)
 		})
 		refused(t, "payments' admin loosens its own session rules", "acme's admins", func() error {

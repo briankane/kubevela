@@ -186,7 +186,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
 			validations: []admissionv1.Validation{{
 				Expression:        "(" + strings.Join(aboveUnchanged, " && ") + ") || (" + field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
-				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its admins, members and blueprints\""}, {
+				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its people, blueprints, sharing, and what its projects get within its ceiling\""}, {
 				// An assume-only admin stays one until the level above says otherwise.
 				Expression: "oldObject.?spec.?admins.orValue([]).filter(o, o.?assume.orValue(false)).all(o, !object.?spec.?admins.orValue([]).exists(a, a.subject == o.subject && !a.?assume.orValue(false))) || (" +
 					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
@@ -356,13 +356,14 @@ func SpokePolicies(controllers []string) ([]admissionv1.ValidatingAdmissionPolic
 
 // aboveFields are a Tenant's spec fields that only the level above changes: every field but its people, its parent,
 // which moving guards, its blueprints, which need use on each blueprint named, and its sharing rules, which a
-// connection caps, and the Platform's rules it takes, which apply only where the Platform names it.
+// connection caps, the Platform's rules it takes, which apply only where the Platform names it, and its grants, which
+// every ceiling from its own up caps, as it does the grants its admins write on each Project.
 var aboveFields = func() []string {
 	var out []string
 	t := reflect.TypeOf(v1alpha1.TenantSpec{})
 	for i := 0; i < t.NumField(); i++ {
 		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-		if name != "" && !slices.Contains([]string{"admins", "members", "parent", "blueprints", "sharingRules", "targets", "clusterScopedRules", "platformNamespaceRules"}, name) {
+		if name != "" && !slices.Contains([]string{"admins", "members", "parent", "blueprints", "sharingRules", "targets", "grants", "clusterScopedRules", "platformNamespaceRules"}, name) {
 			out = append(out, name)
 		}
 	}

@@ -130,3 +130,22 @@ func TestAnExpiredPlatformRuleIsReported(t *testing.T) {
 	require.Equal(t, []Source{{Config: "vela-system/c", Rule: "old"}}, s.Expired(now))
 	require.Nil(t, s.ConfigRead(now, project("a/b", "a", "", ""), ns("m", nil), "t", "x"), "and grants nothing")
 }
+
+// A rule kept in the list and given to nobody, which is not the same as one that forgets to say.
+func TestARuleMayBeForNobody(t *testing.T) {
+	for template, rule := range map[string]string{
+		TemplateClusterScopedAccess:     `"write":[{"kind":"StorageClass.v1.storage.k8s.io","names":["*"]}]`,
+		TemplatePlatformNamespaceAccess: `"namespaces":["monitoring"],"configMaps":true`,
+	} {
+		p, err := Parse("vela-system", "rules", template, []byte(`{"rules":[{"name":"kept","tenants":[],`+rule+`}]}`))
+		require.NoError(t, err, template)
+		require.NotNil(t, p)
+		_, err = Parse("vela-system", "rules", template, []byte(`{"rules":[{"name":"kept",`+rule+`}]}`))
+		require.Error(t, err, template)
+	}
+	r := ClusterScopedRule{TenantSelection: TenantSelection{Tenants: []string{}}}
+	sel, err := compileTenantSelection(r.TenantSelection, "x")
+	require.NoError(t, err)
+	require.True(t, r.selectsTenants(), "never read as a rule selecting namespaces")
+	require.False(t, sel.matches(Namespace{Name: "payments-api", Annotations: map[string]string{AnnotationProjectRef: "payments/api", AnnotationTenantChain: "payments", AnnotationClusterScopedRules: "kept"}}, "kept", AnnotationClusterScopedRules))
+}

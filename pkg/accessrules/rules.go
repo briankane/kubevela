@@ -216,7 +216,8 @@ type ClusterScopedRule struct {
 }
 
 // TenantSelection picks Tenants' projects: every project below a Tenant
-// listed that takes the rule up, and each project listed directly.
+// listed that takes the rule up, and each project listed directly. An empty
+// list picks nobody; with neither list the rule is refused.
 type TenantSelection struct {
 	Tenants []string `json:"tenants,omitempty"`
 	// Projects are <tenant>/<project>.

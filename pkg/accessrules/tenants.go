@@ -39,12 +39,13 @@ type tenantSelector struct {
 }
 
 func (r ClusterScopedRule) selectsTenants() bool {
-	return len(r.Tenants) > 0 || len(r.Projects) > 0
+	return r.Tenants != nil || r.Projects != nil
 }
 
+// compileTenantSelection reads whom a rule is for: nobody, where a list is there and empty.
 func compileTenantSelection(t TenantSelection, field string) (tenantSelector, error) {
-	if len(t.Tenants) == 0 && len(t.Projects) == 0 {
-		return tenantSelector{}, errors.Errorf("%s: set tenants, projects or both", field)
+	if t.Tenants == nil && t.Projects == nil {
+		return tenantSelector{}, errors.Errorf("%s: set tenants, projects or both; tenants: [] is for nobody", field)
 	}
 	for _, p := range t.Projects {
 		if tn, pn, ok := strings.Cut(p, "/"); !ok || tn == "" || pn == "" {
