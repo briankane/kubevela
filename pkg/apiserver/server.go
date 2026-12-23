@@ -246,6 +246,21 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) 
 				{Name: "Sensitive", Cell: func(o runtime.Object) interface{} { return o.(*views.ConfigTemplate).Spec.Sensitive }},
 				{Name: "Description", Cell: func(o runtime.Object) interface{} { return o.(*views.ConfigTemplate).Spec.Description }},
 			}},
+		"operationtemplates": &registry.View{Resource: "operationtemplates", Kind: "OperationTemplate",
+			Empty: func() runtime.Object { return &views.OperationTemplate{} }, EmptyList: func() runtime.Object { return &views.OperationTemplateList{} },
+			Items: func(ctx context.Context, ns string) ([]runtime.Object, error) {
+				ts, err := v.OperationTemplates(ctx, ns)
+				out := make([]runtime.Object, 0, len(ts))
+				for i := range ts {
+					out = append(out, &ts[i])
+				}
+				return out, err
+			},
+			Columns: []registry.Column{
+				{Name: "Home", Cell: func(o runtime.Object) interface{} { return o.(*views.OperationTemplate).Spec.Home }},
+				{Name: "Impact", Cell: func(o runtime.Object) interface{} { return o.(*views.OperationTemplate).Spec.Impact }},
+				{Name: "Description", Cell: func(o runtime.Object) interface{} { return o.(*views.OperationTemplate).Spec.Description }},
+			}},
 		"applicationresourcetrackers": &registry.View{Resource: "applicationresourcetrackers", Kind: "ApplicationResourceTracker",
 			Empty:     func() runtime.Object { return &views.ApplicationResourceTracker{} },
 			EmptyList: func() runtime.Object { return &views.ApplicationResourceTrackerList{} },
