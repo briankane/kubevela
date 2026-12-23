@@ -942,6 +942,37 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(other.Status.Resolved.Approval.Rules).Should(BeEmpty())
 		Expect(ask(lee, other, v2alpha1.OperationActionTerminate)).Should(Succeed())
 		becomes(other, "over", other.IsTerminal)
+
+		By("templates whose runs do not start at once")
+		start := func(name, template string) *v2alpha1.Operation {
+			GinkgoHelper()
+			run := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Spec: v2alpha1.OperationSpec{Template: template,
+				Clusters: []string{"local"}, Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "payments"}}}
+			Eventually(func() error { return lee.Create(ctx, run) }, time.Minute).Should(Succeed())
+			return run
+		}
+		for name, c := range map[string]struct {
+			template, says string
+			action         v2alpha1.OperationAction
+			came           v2alpha1.OperationPhase
+		}{
+			"regretted":  {"e2e-delayed", "terminate it to cancel", v2alpha1.OperationActionTerminate, v2alpha1.OperationPhaseCancelled},
+			"hurried":    {"e2e-delayed", "resume it to start now", v2alpha1.OperationActionResume, v2alpha1.OperationPhaseSucceeded},
+			"waited-out": {"e2e-delayed-briefly", "starts at", "", v2alpha1.OperationPhaseSucceeded},
+			"held-back":  {"e2e-start-suspended", "waiting to be resumed", v2alpha1.OperationActionResume, v2alpha1.OperationPhaseSucceeded},
+		} {
+			run := start(name, c.template)
+			becomes(run, name+" waits", func() bool {
+				return run.Status.Phase == v2alpha1.OperationPhaseSuspended && strings.Contains(run.Status.Message, c.says)
+			})
+			Expect(written(hub, name)).Should(HaveKeyWithValue("error", "NotFound"))
+			if c.action != "" {
+				Expect(ask(lee, run, c.action)).Should(Succeed())
+			}
+			becomes(run, name+" is over", run.IsTerminal)
+			Expect(run.Status.Phase).Should(Equal(c.came), run.Status.Message)
+			Expect(written(hub, name)["error"] == "").Should(Equal(c.came == v2alpha1.OperationPhaseSucceeded), name)
+		}
 	})
 
 	It("migrates a component to another crate, a cluster at a time, with its data", func() {
@@ -1124,14 +1155,12 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(read(spoke, "files-aws").Data).Should(HaveKeyWithValue("orders", "7"))
 		Expect(migrations()).ShouldNot(HaveKey(spokeName))
 
-		By("the spoke, once the rollout gets there")
+		By("the spoke, once the rollout gets there, where nobody is asked")
 		pass()
-		becomes("held before the spoke's import", func(g Gomega) {
-			g.Expect(migrations()).Should(HaveKey(spokeName))
-			g.Expect(migrations()[spokeName].AwaitsApproval()).Should(BeTrue())
-		})
-		Expect(ask(jo, migrations()[spokeName], approve)).Should(Succeed())
 		becomes("done", phase(common.ApplicationRunning))
+		Expect(migrations()).Should(HaveKey(spokeName))
+		Expect(migrations()[spokeName].Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded))
+		Expect(migrations()[spokeName].Status.Approval).Should(BeNil())
 		for name, c := range map[string]client.Client{"41": hub, "7": spoke} {
 			Eventually(func() *corev1.ConfigMap { return read(c, "files-aws") }, time.Minute).Should(BeNil(), "the old type's is collected")
 			Expect(read(c, "files-gcp").Data).Should(HaveKeyWithValue("orders", name))

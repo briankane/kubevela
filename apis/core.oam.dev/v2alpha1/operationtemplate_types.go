@@ -200,21 +200,22 @@ type OperationAccess struct {
 	ResourceNames []string `json:"resourceNames,omitempty"`
 }
 
-// OperationApproval is when a run waits for somebody else to approve it. It can ask for more than the hub does
-// (--operation-approvals), never less. Who may approve is up to the approve verb on the template.
+// OperationApproval has a run wait for somebody other than whoever started it to approve it. Who may is up to the approve
+// verb on the template.
 type OperationApproval struct {
-	// Count is how many people must approve, where that is more than the hub asks for.
+	// Count is how many people must approve. Unset is 1 or, where there are rules, as many as those that apply ask for: none
+	// when none does.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	Count *int32 `json:"count,omitempty"`
 
-	// Required waits before the first step, whatever the steps are. Otherwise a run waits before the first step that
-	// is Irreversible, or whose definition does not say it is idempotent.
+	// Before is the step the run waits before. Unset waits before the first.
 	// +optional
-	Required bool `json:"required,omitempty"`
+	// +kubebuilder:validation:MinLength=1
+	Before string `json:"before,omitempty"`
 
-	// Rules ask for more where their conditions hold. They are worked out once, when the run starts, in each cluster it
-	// runs in. One that matches in any of them applies, and the strictest that does counts.
+	// Rules ask for approval, or for more of it, where their conditions hold. They are worked out once, when the run starts,
+	// in each cluster it runs in. One that matches in any of them applies, and the strictest that does counts.
 	// +optional
 	// +listType=atomic
 	// +kubebuilder:validation:MaxItems=16
@@ -225,21 +226,16 @@ type OperationApproval struct {
 	ExpiresAfter *metav1.Duration `json:"expiresAfter,omitempty"`
 }
 
-// OperationApprovalRule asks for approval, or for more of it, where a condition holds.
-// +kubebuilder:validation:XValidation:rule="has(self.count) || (has(self.required) && self.required)",message="a rule sets count, required or both"
+// OperationApprovalRule asks for approval where a condition holds.
 type OperationApprovalRule struct {
 	// When is a $( ) condition over context, as a step's if may be. One that cannot be worked out is taken to hold.
 	// +kubebuilder:validation:MinLength=1
 	When string `json:"when"`
 
-	// Count is how many people must approve then.
+	// Count is how many people must approve then. Unset is 1.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	Count *int32 `json:"count,omitempty"`
-
-	// Required waits before the first step then, whatever the steps are.
-	// +optional
-	Required bool `json:"required,omitempty"`
 }
 
 // OperationConcurrency is whether a template's Operations run beside others on the same target.
@@ -254,6 +250,7 @@ const (
 )
 
 // OperationTemplateSpec is the spec of OperationTemplate.
+// +kubebuilder:validation:XValidation:rule="!has(self.startDelay) || !(has(self.startSuspended) && self.startSuspended)",message="startSuspended waits for somebody to resume the run, so startDelay does not go with it"
 type OperationTemplateSpec struct {
 	// Description is a human-readable summary shown by `vela operation list`.
 	// +optional
@@ -277,9 +274,20 @@ type OperationTemplateSpec struct {
 	// +optional
 	RunAs *OperationRunAs `json:"runAs,omitempty"`
 
-	// Approval is when a run waits for somebody else to approve it.
+	// Approval has a run wait for somebody else to approve it. Unset waits for nobody.
 	// +optional
 	Approval *OperationApproval `json:"approval,omitempty"`
+
+	// StartSuspended has a run wait before its first step until somebody resumes it, as whoever started it may. It is for a
+	// run started by itself, not for a restart or one that another Operation dispatches.
+	// +optional
+	StartSuspended bool `json:"startSuspended,omitempty"`
+
+	// StartDelay is how long a run waits before its first step, so that one started by mistake can be terminated before it
+	// does anything. A resume starts it at once. Like StartSuspended, it is for a run started by itself.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="duration(self) > duration('0s')",message="must be longer than 0s"
+	StartDelay *metav1.Duration `json:"startDelay,omitempty"`
 
 	// Concurrency is whether Operations of this template wait for others on the same target, and others for them. Allow
 	// is for what is safe beside anything, such as a report.

@@ -231,18 +231,19 @@ func taken(t *testing.T, templates ...*v2alpha1.OperationTemplate) (*v2alpha1.Op
 }
 
 func TestAParentAnswersForWhatItsChildrenDo(t *testing.T) {
-	Approvals = 1
 	irreversible := plain("safe")
 	irreversible.Meta = &oamv1alpha1.WorkflowStepMeta{Impact: oamv1alpha1.StepImpactIrreversible}
 	asks := templateIn("vela-system", "asks", plain("safe"))
-	asks.Spec.Approval = &v2alpha1.OperationApproval{Required: true, Count: ptr.To(int32(2))}
+	asks.Spec.Approval = &v2alpha1.OperationApproval{Count: ptr.To(int32(2))}
 	ruled := templateIn("vela-system", "ruled", plain("safe"))
-	ruled.Spec.Approval = &v2alpha1.OperationApproval{Rules: []v2alpha1.OperationApprovalRule{{When: "$(context.cluster == 'west')", Count: ptr.To(int32(3)), Required: true}}}
+	ruled.Spec.Approval = &v2alpha1.OperationApproval{Rules: []v2alpha1.OperationApprovalRule{{When: "$(context.cluster == 'west')", Count: ptr.To(int32(3))}}}
+	later := templateIn("vela-system", "later", plain("safe"), plain("promote"))
+	later.Spec.Approval = &v2alpha1.OperationApproval{Before: "promote"}
 	direct := templateIn("vela-system", "direct", plain("promote"))
-	direct.Spec.RequireDirectGrant = true
+	direct.Spec.RequireDirectGrant, direct.Spec.Approval = true, &v2alpha1.OperationApproval{}
 	all := []*v2alpha1.OperationTemplate{
 		templateIn("vela-system", "calm", plain("safe")), templateIn("vela-system", "wipe", irreversible),
-		templateIn("vela-system", "promotes", plain("promote")), templateIn("vela-system", "deep", to("promotes")),
+		templateIn("vela-system", "promotes", plain("promote")), templateIn("vela-system", "deep", to("asks")), later,
 		templateIn("vela-system", "round", to("round2")), templateIn("vela-system", "round2", to("round")), asks, ruled, direct,
 	}
 	for name, tc := range map[string]struct {
@@ -251,11 +252,12 @@ func TestAParentAnswersForWhatItsChildrenDo(t *testing.T) {
 		needed int32
 		unsafe []string
 	}{
-		"children that are safe":                       {steps: []oamv1alpha1.WorkflowStep{to("calm")}},
-		"one that is irreversible":                     {steps: []oamv1alpha1.WorkflowStep{to("calm"), to("wipe")}, held: []string{"to-wipe"}, needed: 1},
-		"one with a step nobody says is safe":          {steps: []oamv1alpha1.WorkflowStep{to("promotes")}, held: []string{"to-promotes"}, needed: 1, unsafe: []string{"to-promotes"}},
-		"a child of a child":                           {steps: []oamv1alpha1.WorkflowStep{to("deep")}, held: []string{"to-deep"}, needed: 1, unsafe: []string{"to-deep"}},
-		"as many people as the child asks for":         {steps: []oamv1alpha1.WorkflowStep{plain("promote"), to("asks")}, held: []string{"promote", "to-asks"}, needed: 2, unsafe: []string{"promote"}},
+		"children that ask for nobody":                 {steps: []oamv1alpha1.WorkflowStep{to("calm")}},
+		"nor does one that is irreversible":            {steps: []oamv1alpha1.WorkflowStep{to("calm"), to("wipe")}},
+		"nor one with a step nobody says is safe":      {steps: []oamv1alpha1.WorkflowStep{to("promotes")}, unsafe: []string{"to-promotes"}},
+		"a child of a child":                           {steps: []oamv1alpha1.WorkflowStep{to("deep")}, held: []string{"to-deep"}, needed: 2},
+		"as many people as the child asks for":         {steps: []oamv1alpha1.WorkflowStep{plain("promote"), to("asks")}, held: []string{"to-asks"}, needed: 2, unsafe: []string{"promote"}},
+		"one that asks part of the way through":        {steps: []oamv1alpha1.WorkflowStep{to("later")}, held: []string{"to-later"}, needed: 1, unsafe: []string{"to-later"}},
 		"every rule of a child, whatever it says":      {steps: []oamv1alpha1.WorkflowStep{to("ruled")}, held: []string{"to-ruled"}, needed: 3},
 		"one that needs a direct grant is its own say": {steps: []oamv1alpha1.WorkflowStep{to("direct")}, unsafe: []string{"to-direct"}},
 		"a circle": {steps: []oamv1alpha1.WorkflowStep{to("round")}},
@@ -279,7 +281,7 @@ func TestAParentAnswersForWhatItsChildrenDo(t *testing.T) {
 	t.Run("where every grant is direct", func(t *testing.T) {
 		RequireDirectGrant = true
 		defer func() { RequireDirectGrant = false }()
-		parent, children, hub := taken(t, append([]*v2alpha1.OperationTemplate{templateIn("vela-system", "parent", to("wipe"))}, all...)...)
+		parent, children, hub := taken(t, append([]*v2alpha1.OperationTemplate{templateIn("vela-system", "parent", to("asks"))}, all...)...)
 		a, err := Assess(context.Background(), hub, parent, children)
 		require.NoError(t, err)
 		held, _ := a.Held(&parent.Spec, nil)
@@ -304,9 +306,8 @@ func TestHowManyChildrenMustSucceed(t *testing.T) {
 }
 
 func TestWhatATemplateMayWaitForCountsEveryRule(t *testing.T) {
-	Approvals = 1
 	ruled := templateIn("vela-system", "ruled", plain("safe"))
-	ruled.Spec.Approval = &v2alpha1.OperationApproval{Rules: []v2alpha1.OperationApprovalRule{{When: "$(context.cluster == 'west')", Count: ptr.To(int32(2)), Required: true}}}
+	ruled.Spec.Approval = &v2alpha1.OperationApproval{Rules: []v2alpha1.OperationApprovalRule{{When: "$(context.cluster == 'west')", Count: ptr.To(int32(2))}}}
 	_, _, hub := taken(t, ruled)
 	def := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "safe"}}
 	def.Status.LatestRevision = &common.Revision{Name: "safe-v1", Revision: 1}

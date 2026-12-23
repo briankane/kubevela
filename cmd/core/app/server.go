@@ -160,7 +160,6 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 		return err
 	}
 	oamoperation.DefaultServiceAccount = coreOptions.Controller.DefaultOperationServiceAccount
-	oamoperation.Approvals = coreOptions.Controller.OperationApprovals
 	oamoperation.MaxDepth = coreOptions.Controller.OperationMaxDepth
 	oamoperation.RequireDirectGrant = coreOptions.Controller.OperationRequireDirectGrant
 	if err := checkOperations(utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), workerShard, coreOptions.Webhook); err != nil {
@@ -542,12 +541,10 @@ func checkOperations(enabled, workerShard bool, webhook *config.WebhookConfig) e
 }
 
 // checkOperationIdentity refuses to run where an Operation's steps could have nobody to run as but the controller, or
-// the approvals they wait for make no sense.
+// the depth they may dispatch to makes no sense.
 func checkOperationIdentity() error {
 	authenticate := utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateOperation)
 	switch {
-	case oamoperation.Approvals < 0:
-		return fmt.Errorf("--operation-approvals must be >= 0, got %d", oamoperation.Approvals)
 	case oamoperation.MaxDepth < 0:
 		return fmt.Errorf("--operation-max-depth must be >= 0, got %d", oamoperation.MaxDepth)
 	case utilfeature.DefaultMutableFeatureGate.Enabled(features.OperationsRunAsInvoker) && !authenticate:
