@@ -42,6 +42,7 @@ import (
 
 	v2alpha1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/sources"
 )
 
 // Ask requests asked of op, for KubeVela to do once its webhook has checked that whoever cli acts as may.
@@ -74,6 +75,19 @@ func checkQualifiers(op *v2alpha1.Operation, request *v2alpha1.OperationRequest,
 	}
 	if request.FailedOnly && request.Action != v2alpha1.OperationActionRestart {
 		return fmt.Errorf("failedOnly applies to a restart only")
+	}
+	if request.RefreshInputs && request.Action != v2alpha1.OperationActionRestart {
+		return fmt.Errorf("refreshInputs applies to a restart only")
+	}
+	if request.Only {
+		switch {
+		case request.Action != v2alpha1.OperationActionRestart:
+			return fmt.Errorf("only applies to a restart only")
+		case request.Step == "":
+			return fmt.Errorf("only runs one step again, so it takes a step")
+		case request.FailedOnly:
+			return fmt.Errorf("only and failedOnly do not go together")
+		}
 	}
 	if request.Cluster != "" {
 		if request.Action != v2alpha1.OperationActionRestart {
@@ -140,12 +154,24 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, steps *oa
 	default:
 		return fmt.Errorf("unknown action %q", request.Action)
 	}
+	return checkSteps(op, request, steps)
+}
+
+// checkSteps is why request cannot act on op's steps as they stand, or nil.
+func checkSteps(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, steps *oamoperation.Assessment) error {
 	acts := acting(op, request)
 	if request.Step != "" && len(acts) == 0 {
 		return fmt.Errorf("operation %s has run no step %s%s", op.Name, request.Step, inCluster(request.Cluster))
 	}
 	if request.Action != v2alpha1.OperationActionRestart {
 		return nil
+	}
+	if request.Only {
+		for _, ws := range acts {
+			if why := notAlone(op, ws, request.Step); len(why) > 0 {
+				return fmt.Errorf("operation %s cannot run step %s alone%s: %s. Restart from it instead", op.Name, request.Step, inCluster(ws.Cluster), strings.Join(why, ", "))
+			}
+		}
 	}
 	from := startingPoints(acts, request)
 	if request.FailedOnly && len(from) == 0 {
@@ -162,7 +188,7 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, steps *oa
 		// What succeeded is left as it is.
 	} else if len(op.Status.Workflows) > 1 && len(done) > 0 {
 		why = append(why, "it has Succeeded in "+strings.Join(done, ", "))
-	} else if phase == v2alpha1.OperationPhaseSucceeded {
+	} else if op.Status.Phase == v2alpha1.OperationPhaseSucceeded {
 		why = append(why, "it has Succeeded")
 	}
 	if again := runAgain(op, from, request, steps); len(again) > 0 {
@@ -172,6 +198,56 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, steps *oa
 		return fmt.Errorf("restarting operation %s needs force: %s", op.Name, strings.Join(why, "; "))
 	}
 	return nil
+}
+
+// notAlone is what keeps step of ws from running with every other step left as it is: one that is not over, which would run
+// too, and one after it that failed, or was skipped because it did, which would stay so.
+func notAlone(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, step string) []string {
+	written := op.Status.Template.Spec.Workflow.Steps
+	ran, group, order := map[string]workflowv1alpha1.StepStatus{}, "", []string(nil)
+	for _, s := range ws.Steps {
+		ran[s.Name] = s.StepStatus
+		for _, sub := range s.SubStepsStatus {
+			ran[sub.Name] = sub
+		}
+	}
+	for _, s := range written {
+		order = append(order, s.Name)
+		for _, sub := range s.SubSteps {
+			if sub.Name == step {
+				group = s.Name
+			}
+		}
+	}
+	after := operationStepDependency(written, step, ws.Mode.Steps == workflowv1alpha1.WorkflowModeDAG)
+	if group != "" {
+		after = operationStepDependency(written, step, ws.Mode.SubSteps == workflowv1alpha1.WorkflowModeDAG)
+		after = append(after, operationStepDependency(written, group, ws.Mode.Steps == workflowv1alpha1.WorkflowModeDAG)...)
+		order = nil
+		for _, s := range written {
+			if s.Name != group {
+				order = append(order, s.Name)
+				continue
+			}
+			for _, sub := range s.SubSteps {
+				order = append(order, sub.Name)
+			}
+		}
+	}
+	var why []string
+	for _, name := range order {
+		s, follows := ran[name], slices.Contains(after, name)
+		switch {
+		case name == step:
+		case !wfTypes.IsStepFinish(s.Phase, s.Reason):
+			why = append(why, name+" has not finished")
+		case follows && s.Phase == workflowv1alpha1.WorkflowStepPhaseFailed:
+			why = append(why, name+" failed")
+		case follows && s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped && ran[step].Phase == workflowv1alpha1.WorkflowStepPhaseFailed:
+			why = append(why, name+" was skipped when it failed")
+		}
+	}
+	return why
 }
 
 // selected are the workflows of op in cluster, or all of them when it is "".
@@ -278,7 +354,7 @@ func runAgain(op *v2alpha1.Operation, workflows []startingPoint, request *v2alph
 		reset := ws.Steps
 		if w.step != "" {
 			var err error
-			if _, reset, _, err = cleanOperationStatusFromStep(written, ws.Steps, ws.Mode, w.step); err != nil {
+			if _, reset, _, err = cleanOperationStatusFromStep(written, ws.Steps, ws.Mode, w.step, request.Only); err != nil {
 				continue
 			}
 		}
@@ -520,7 +596,16 @@ func (wo operator) restart(ctx context.Context, request *v2alpha1.OperationReque
 		return nil
 	}
 	for _, ws := range startingPoints(acts, request) {
-		if err := wo.restartFrom(ctx, ws.OperationWorkflowStatus, ws.step, request.FailedOnly); err != nil {
+		if request.RefreshInputs {
+			at := metav1.Now()
+			if request.Time != nil {
+				at = *request.Time
+			}
+			ws.Sources, ws.SourcesRefreshedAt = nil, &at
+		} else if ws.step == "" {
+			ws.SourcesRefreshedAt = nil
+		}
+		if err := wo.restartFrom(ctx, ws.OperationWorkflowStatus, ws.step, request); err != nil {
 			return err
 		}
 	}
@@ -528,12 +613,12 @@ func (wo operator) restart(ctx context.Context, request *v2alpha1.OperationReque
 	return nil
 }
 
-// restartFrom resets step of ws and what follows it, or the whole workflow when step is empty. With failedOnly, the
-// children step started that succeeded stay as they are.
-func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, step string, failedOnly bool) error {
+// restartFrom resets step of ws and what follows it, or the whole workflow when step is empty: only step itself
+// when request says so, and with its failedOnly less the children step started that succeeded.
+func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, step string, request *v2alpha1.OperationRequest) error {
 	op := wo.operation
 	if step != "" {
-		if err := wo.restartFromStep(ctx, ws, step, failedOnly); err != nil {
+		if err := wo.restartFromStep(ctx, ws, step, request); err != nil {
 			return err
 		}
 	} else {
@@ -579,7 +664,7 @@ func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkfl
 // context-backend ConfigMap so a step before the restart point still hands
 // its already-recorded output to a restarted step reading it via
 // `inputs: [{from: ...}]`.
-func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, stepName string, failedOnly bool) error {
+func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, stepName string, request *v2alpha1.OperationRequest) error {
 	op := wo.operation
 	if op.Status.Template == nil {
 		return fmt.Errorf("operation %q has not resolved a template yet", op.Name)
@@ -613,7 +698,7 @@ func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWo
 
 	steps := op.Status.Template.Spec.Workflow.Steps
 
-	stepStatus, affected, dependency, err := cleanOperationStatusFromStep(steps, ws.Steps, ws.Mode, stepName)
+	stepStatus, affected, dependency, err := cleanOperationStatusFromStep(steps, ws.Steps, ws.Mode, stepName, request.Only)
 	if err != nil {
 		return err
 	}
@@ -637,7 +722,7 @@ func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWo
 	snapshotAttempts(ws, affected)
 	ws.Steps = stepStatus
 	keep := ""
-	if failedOnly {
+	if request.FailedOnly {
 		keep = stepName
 	}
 	forgetChildren(ws, affected, keep)
@@ -648,6 +733,9 @@ func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWo
 			return err
 		}
 		cm.Data[wfContext.ConfigMapKeyVars] = s
+		if request.RefreshInputs {
+			delete(cm.Data, sources.PinnedSourcesKey)
+		}
 		if err := wo.cli.Update(ctx, cm); err != nil {
 			return err
 		}
@@ -773,14 +861,20 @@ func recordAttempt(ws *v2alpha1.OperationWorkflowStatus, name string, s workflow
 // snapshot them before they're gone), and the dependency set by name (so
 // the caller can clear the same steps' recorded outputs from the
 // context-backend ConfigMap).
-func cleanOperationStatusFromStep(steps []oamv1alpha1.WorkflowStep, stepStatus []v2alpha1.OperationWorkflowStepStatus, mode oamv1alpha1.WorkflowExecuteMode, stepName string) ([]v2alpha1.OperationWorkflowStepStatus, []v2alpha1.OperationWorkflowStepStatus, []string, error) {
+func cleanOperationStatusFromStep(steps []oamv1alpha1.WorkflowStep, stepStatus []v2alpha1.OperationWorkflowStepStatus, mode oamv1alpha1.WorkflowExecuteMode, stepName string, only bool) ([]v2alpha1.OperationWorkflowStepStatus, []v2alpha1.OperationWorkflowStepStatus, []string, error) {
+	dependents := func(name string, dag bool) []string {
+		if only {
+			return nil
+		}
+		return operationStepDependency(steps, name, dag)
+	}
 	found := false
 	var affected []v2alpha1.OperationWorkflowStepStatus
 	dependency := make([]string, 0)
 
 	for i, step := range stepStatus {
 		if step.Name == stepName {
-			dependency = operationStepDependency(steps, stepName, mode.Steps == workflowv1alpha1.WorkflowModeDAG)
+			dependency = dependents(stepName, mode.Steps == workflowv1alpha1.WorkflowModeDAG)
 			affected = selectStepStatus(dependency, stepStatus, stepName, false)
 			stepStatus = deleteOperationStepStatus(dependency, stepStatus, stepName, false)
 			found = true
@@ -788,7 +882,7 @@ func cleanOperationStatusFromStep(steps []oamv1alpha1.WorkflowStep, stepStatus [
 		}
 		for _, sub := range step.SubStepsStatus {
 			if sub.Name == stepName {
-				subDependency := operationStepDependency(steps, stepName, mode.SubSteps == workflowv1alpha1.WorkflowModeDAG)
+				subDependency := dependents(stepName, mode.SubSteps == workflowv1alpha1.WorkflowModeDAG)
 				affected = []v2alpha1.OperationWorkflowStepStatus{{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: sub}}}
 				for _, s := range step.SubStepsStatus {
 					if slices.Contains(subDependency, s.Name) {
@@ -798,7 +892,7 @@ func cleanOperationStatusFromStep(steps []oamv1alpha1.WorkflowStep, stepStatus [
 				stepStatus[i].SubStepsStatus = deleteOperationSubStepStatus(subDependency, step.SubStepsStatus, stepName)
 				stepStatus[i].Phase = workflowv1alpha1.WorkflowStepPhaseRunning
 				stepStatus[i].Reason = ""
-				stepDependency := operationStepDependency(steps, step.Name, mode.Steps == workflowv1alpha1.WorkflowModeDAG)
+				stepDependency := dependents(step.Name, mode.Steps == workflowv1alpha1.WorkflowModeDAG)
 				affected = append(affected, selectStepStatus(stepDependency, stepStatus, stepName, true)...)
 				stepStatus = deleteOperationStepStatus(stepDependency, stepStatus, stepName, true)
 				dependency = mergeUniqueStrings(subDependency, stepDependency)

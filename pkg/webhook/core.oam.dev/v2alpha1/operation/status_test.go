@@ -226,7 +226,7 @@ func TestARequestIsStampedWithWhoeverMadeIt(t *testing.T) {
 		return Stamper{Self: &Self{name: vela}}.Handle(context.Background(), statusWrite(who, was, is))
 	}
 	old := metav1.Unix(0, 0)
-	resp := stamp("ann", v2alpha1.OperationRequest{Action: "restart", Cluster: "prod-eu", Step: "a", Force: true, Time: &old})
+	resp := stamp("ann", v2alpha1.OperationRequest{Action: "restart", Cluster: "prod-eu", Step: "a", Force: true, Only: true, RefreshInputs: true, Time: &old})
 	require.True(t, resp.Allowed)
 	got := map[string]interface{}{}
 	for _, p := range resp.Patches {

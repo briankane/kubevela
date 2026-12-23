@@ -82,6 +82,10 @@ func (r *Reconciler) expressions(ctx context.Context, op *v2alpha1.Operation, ws
 			sensitive[s.Type] = sources.ExtractSensitiveOutputPaths(def.Spec.Schematic.CUE.Template)
 		}
 	}
+	cache := application.NewSourceCacheStore(ctx, r.Client, op.Namespace, defs)
+	if at := ws.SourcesRefreshedAt; at != nil {
+		cache = sources.ReadSince(cache, at.Time)
+	}
 	given := map[string]interface{}{
 		velaprocess.ContextAppNamespace:            op.Namespace,
 		velaprocess.ContextAppSources:              props,
@@ -89,7 +93,7 @@ func (r *Reconciler) expressions(ctx context.Context, op *v2alpha1.Operation, ws
 		velaprocess.ContextAppSourceTemplates:      templates,
 		velaprocess.ContextAppSourceNamespaces:     homes,
 		velaprocess.ContextAppSourceSensitivePaths: sensitive,
-		velaprocess.ContextAppSourceCacheStore:     application.NewSourceCacheStore(ctx, r.Client, op.Namespace, defs),
+		velaprocess.ContextAppSourceCacheStore:     cache,
 	}
 	pins := application.NewSourcePins(r.Client, r.APIReader, op, v2alpha1.SchemeGroupVersion.WithKind(v2alpha1.OperationKind), instanceName(op, ws.Cluster))
 	opts := sources.StepExpressions(opoperation.StepContext(&tmpl.Spec).Key(), func(string, string) process.Context {
