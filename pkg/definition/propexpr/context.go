@@ -17,6 +17,8 @@ limitations under the License.
 package propexpr
 
 import (
+	"fmt"
+	"maps"
 	"sort"
 	"sync"
 
@@ -58,6 +60,9 @@ type ContextSchema struct {
 	// excluded explains each field the render context carries that no surface
 	// offers, so a new one has to be classified rather than silently ignored.
 	excluded map[string]string
+	// typed are fields with a type narrower than the registry's, and id tells them apart.
+	typed map[string]cue.Value
+	id    string
 }
 
 // ComponentContext is what a ComponentDefinition or TraitDefinition sees.
@@ -111,8 +116,35 @@ var RenderedPolicyContext = surfaceSchema("policy-rendered")
 // expressions read appName or policyName, which say what they are.
 var ScopedPolicyContext = surfaceSchema("policy-app")
 
+// OperationComponentContext, OperationApplicationContext and OperationClusterContext are what a step of an Operation
+// reads, by the scope its template attaches to.
+var (
+	OperationComponentContext   = surfaceSchema("operationComponent")
+	OperationApplicationContext = surfaceSchema("operationApplication")
+	OperationClusterContext     = surfaceSchema("operationCluster")
+)
+
+// WithField is c with one of its fields typed as v. The registry can say no more of context.operationParams than that it
+// is a struct: each template declares its own.
+func (c ContextSchema) WithField(name string, v cue.Value) ContextSchema {
+	typed := maps.Clone(c.typed)
+	if typed == nil {
+		typed = map[string]cue.Value{}
+	}
+	typed[name] = v
+	c.typed = typed
+	c.id = fmt.Sprintf("%s\x00%s\x00%#v", c.id, name, v)
+	return c
+}
+
+// ID tells apart two contexts that type an expression differently.
+func (c ContextSchema) ID() string { return c.Surface + c.id }
+
 // field returns the declared type of a context field on this surface.
 func (c ContextSchema) field(name string) (cue.Value, bool) {
+	if v, ok := c.typed[name]; ok {
+		return v, true
+	}
 	if !c.value.Exists() {
 		return cue.Value{}, false
 	}

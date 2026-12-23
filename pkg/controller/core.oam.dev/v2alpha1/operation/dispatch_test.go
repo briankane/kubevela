@@ -371,6 +371,22 @@ func TestChildrenDoNotOutliveTheirStep(t *testing.T) {
 		s.round(t, op, 2)
 		require.Equal(t, map[string]string{"orders": "Cancelled", "users": "Cancelled"}, stand(op))
 	})
+	t.Run("the step's timeout", func(t *testing.T) {
+		step := dispatchStep("save", saveDatabases)
+		step.Timeout = "10m"
+		s := newStore(t, nil, step)
+		op := s.begin(t)
+		s.look(t, op, 1)
+		require.Nil(t, s.child(t, orders).Status.Request, "it has not run for ten minutes")
+		op.Status.Workflows[0].Steps[0].FirstExecuteTime = metav1.NewTime(time.Now().Add(-time.Hour))
+		require.NoError(t, s.Client.Status().Update(context.Background(), op))
+		s.look(t, op, 1)
+		require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase, op.Status.Message)
+		asked(t, s, orders)
+		asked(t, s, users)
+		s.round(t, op, 2)
+		require.Equal(t, map[string]string{"orders": "Cancelled", "users": "Cancelled"}, stand(op))
+	})
 	t.Run("one that is not on record", func(t *testing.T) {
 		s := newStore(t, nil, dispatchStep("save", saveDatabases))
 		op := s.begin(t)

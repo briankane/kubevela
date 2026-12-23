@@ -200,6 +200,8 @@ func CheckDispatches(spec *v2alpha1.OperationTemplateSpec) error {
 			return wrong("a template of scope None has no components to dispatch to")
 		case d.Template == "":
 			return wrong("template must be written in the step, since its author is asked about it")
+		case holdsExpression(d.Template):
+			return wrong("template must be written out, not come from an expression, since its author is asked about it")
 		case d.Selector.ComponentType == "" && len(d.Selector.MatchLabels) == 0:
 			return wrong("selector needs a componentType or matchLabels")
 		case d.OnMissing != "" && d.OnMissing != OnMissingFail && d.OnMissing != OnMissingSkip:

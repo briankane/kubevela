@@ -500,12 +500,12 @@ func newTyping(ctx context.Context, schemas map[string]string, loadProduced func
 }
 
 func (t *typing) env(ctxSchema propexpr.ContextSchema) (*cel.Env, error) {
-	if env, ok := t.envs[ctxSchema.Surface]; ok {
+	if env, ok := t.envs[ctxSchema.ID()]; ok {
 		return env, nil
 	}
 	env, err := celexpr.EnvForContext(t.schemas, ctxSchema)
 	if err == nil && ctxSchema.Surface != "" {
-		t.envs[ctxSchema.Surface] = env
+		t.envs[ctxSchema.ID()] = env
 	}
 	return env, err
 }

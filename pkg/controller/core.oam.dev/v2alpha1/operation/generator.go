@@ -252,13 +252,9 @@ func (t *resolvedTarget) fill(ctx context.Context, pCtx process.Context, ws *v2a
 		}
 		named[key] = o.Object
 	}
-	if len(named) > 0 {
-		fields[velaprocess.OutputsFieldName] = named
-	}
-	for _, key := range []string{velaprocess.OutputFieldName, velaprocess.OutputsFieldName} {
-		if _, ok := fields[key]; !ok {
-			pCtx.RemoveData(key)
-		}
+	fields[velaprocess.OutputsFieldName] = named
+	if _, ok := fields[velaprocess.OutputFieldName]; !ok {
+		pCtx.RemoveData(velaprocess.OutputFieldName)
 	}
 	for key, value := range fields {
 		pCtx.PushData(key, value)

@@ -274,6 +274,8 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 		Compiler:       providers.DefaultCompiler.Get(),
 		ProcessCtx:     pCtx,
 		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(pinnedDefinitions(op, defs), r.Client.RESTMapper()),
+		// The engine answers context, steps and each itself.
+		Expressions: &wfTypes.ExpressionOptions{},
 	})
 	if err != nil {
 		return err

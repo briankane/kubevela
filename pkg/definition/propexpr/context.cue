@@ -155,6 +155,43 @@
 	custom: _
 }
 
+// #OperationIdentity is what every step of an Operation knows about it.
+#OperationIdentity: {
+	// +usage=The Operation's name
+	operationName: string
+	// +usage=What the Operation acts on: Component, Application or None
+	operationScope: string
+	// +usage=The Operation's parameters, with their defaults filled in. Typed at admission by the template's own schema
+	operationParams: {...}
+	// +usage=When the Operation started, in RFC 3339
+	startTime: string
+	// +usage=The namespace the Operation is in
+	namespace: string
+}
+
+// #OperationTarget is the component an Operation acts on, as it is in the step's cluster. It is read again before a step
+// that follows another.
+#OperationTarget: {
+	// +usage=The component acted on
+	componentName: string
+	// +usage=The component's definition type
+	componentType: string
+	// +usage=The component's properties
+	componentParams: {...}
+	// +usage=The component's health in this cluster
+	status: {
+		healthy: bool
+		message: string
+		details: {...}
+	}
+	// +usage=The component's main object as it is now
+	output: _
+	// +usage=The component's other objects as they are now, by the name its template or trait gives them
+	outputs: [string]: _
+	// +usage=Replica key, set by the replication policy
+	replicaKey: string
+}
+
 // labels name each surface in error messages, so a message says "application-
 // scoped policy" rather than the key used to look it up.
 //
@@ -170,6 +207,9 @@ labels: {
 	"policy-default":        "built-in policy"
 	"policy-rendered":       "policy"
 	"policy-app":            "application-scoped policy"
+	operationComponent:      "step of an Operation on a component"
+	operationApplication:    "step of an Operation on an Application"
+	operationCluster:        "step of an Operation with no target"
 }
 
 plurals: {
@@ -180,6 +220,9 @@ plurals: {
 	"policy-default":        "built-in policies"
 	"policy-rendered":       "policies"
 	"policy-app":            "application-scoped policies"
+	operationComponent:      "steps of an Operation on a component"
+	operationApplication:    "steps of an Operation on an Application"
+	operationCluster:        "steps of an Operation with no target"
 }
 
 // surfaces are the call sites. Each is the readable context at that point.
@@ -263,6 +306,26 @@ surfaces: {
 			platform:   string
 		}
 	}
+
+	// A step of an OperationTemplate whose attach.scope is None: its properties, if and forEach.items, substituted as the
+	// step starts, in each cluster.
+	operationCluster: {
+		#OperationIdentity
+		#TenancyIdentity
+		#ClusterIdentity
+	}
+	// The same, where attach.scope is Application.
+	operationApplication: {
+		#OperationIdentity
+		#AppIdentity
+		#TenancyIdentity
+		#ClusterIdentity
+	}
+	// The same, where attach.scope is Component.
+	operationComponent: {
+		surfaces.operationApplication
+		#OperationTarget
+	}
 }
 
 // templates are what a definition's template reads, where that is not any
@@ -320,10 +383,6 @@ excluded: {
 	appPolicies: _
 	// +reason=an app-wide object; readable in principle but not yet typed here
 	appWorkflow: _
-	// +reason=produced by the render, so it does not exist when properties are substituted
-	output: _
-	// +reason=produced by the render, so it does not exist when properties are substituted
-	outputs: _
 	// +reason=produced by the render, so it does not exist when properties are substituted
 	outputSecretName: _
 	// +reason=the properties being substituted; reading them from within is circular

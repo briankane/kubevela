@@ -273,6 +273,30 @@ func TestAnInvokerIsAskedAboutAllAnOperationMayDispatch(t *testing.T) {
 	})
 }
 
+func TestAnInvokerIsAskedAboutTheClusterTheirParametersName(t *testing.T) {
+	enforced(t)
+	tmpl := scoped("failover", v2alpha1.OperationAttachScopeApplication, dispatches("backup", "$(context.operationParams.to)"))
+	tmpl.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: `parameter: {to: *"prod-us" | string}`}
+	hub := childHub(t, tmpl, scoped("backup", v2alpha1.OperationAttachScopeComponent))
+	run := func(params map[string]interface{}, clusters ...string) admission.Response {
+		may := map[string]bool{"operate applications/payments in payments-prod": true, "invoke operationtemplates/vela-system.failover in payments-prod": true}
+		for _, c := range append(clusters, "local") {
+			may["operate virtualclusters/"+c+" in payments-prod"] = true
+		}
+		return (&Validator{Client: hub, Live: hub, Decider: &grants{allow: may}}).Handle(context.Background(), request(map[string]interface{}{
+			"template": "failover", "parameters": params, "target": map[string]interface{}{"kind": "Application", "name": "payments"}}))
+	}
+	resp := run(map[string]interface{}{"to": "prod-eu"}, "prod-us")
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "its step to-backup runs in cluster prod-eu, and alice may not operate on it for payments-prod")
+	require.True(t, run(map[string]interface{}{"to": "prod-eu"}, "prod-eu").Allowed)
+
+	resp = run(nil, "prod-eu")
+	require.False(t, resp.Allowed, "the default is a cluster too")
+	require.Contains(t, resp.Result.Message, "runs in cluster prod-us")
+	require.True(t, run(nil, "prod-us").Allowed)
+}
+
 func TestOnlyKubeVelaRestartsAChildForItsParent(t *testing.T) {
 	enforced(t)
 	now := metav1.Now().Rfc3339Copy()
