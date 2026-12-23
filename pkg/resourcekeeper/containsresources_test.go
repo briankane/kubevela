@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"github.com/stretchr/testify/require"
@@ -162,6 +163,33 @@ func TestContainsResources(t *testing.T) {
 			r.Equal(tc.expected, result)
 		})
 	}
+}
+
+func TestRecordsResources(t *testing.T) {
+	recording := func(name string) *v1beta1.ResourceTracker {
+		rt := &v1beta1.ResourceTracker{}
+		rt.AddManagedResource(newUnstructured(name), true, false, "")
+		return rt
+	}
+	deleting := recording("collected")
+	deleting.SetDeletionTimestamp(&metav1.Time{Time: time.Now()})
+	k := &resourceKeeper{
+		Client:      fake.NewClientBuilder().WithScheme(common.Scheme).Build(),
+		_currentRT:  recording("current"),
+		_historyRTs: []*v1beta1.ResourceTracker{nil, recording("earlier"), deleting},
+	}
+	of := func(names ...string) (out []*unstructured.Unstructured) {
+		for _, name := range names {
+			out = append(out, newUnstructured(name))
+		}
+		return out
+	}
+	require.True(t, k.RecordsResources(of("current", "earlier")))
+	require.False(t, k.ContainsResources(of("current", "earlier")))
+	require.False(t, k.RecordsResources(of("earlier", "collected")), "its tracker is being deleted")
+	require.False(t, k.RecordsResources(of("earlier", "never")))
+	k._rootRT = recording("shared")
+	require.True(t, k.RecordsResources(of("shared", "earlier")))
 }
 
 func TestManifestMetadataChanged(t *testing.T) {

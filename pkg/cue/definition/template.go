@@ -345,10 +345,12 @@ func (wd *workloadDef) getTemplateContext(ctx process.Context, cli client.Reader
 	object, err := getResourceFromObj(_ctx, ctx, componentWorkload, cli, accessor.For(componentWorkload), util.MergeMapOverrideWithDst(map[string]string{
 		oam.LabelOAMResourceType: oam.ResourceTypeWorkload,
 	}, commonLabels), "")
-	if err != nil {
+	switch {
+	case err == nil:
+		root[OutputFieldName] = object
+	case !leaveOut(_ctx, componentWorkload, err):
 		return nil, err
 	}
-	root[OutputFieldName] = object
 	outputs := make(map[string]interface{})
 	for _, assist := range assists {
 		if assist.Type != AuxiliaryWorkload {
@@ -366,6 +368,9 @@ func (wd *workloadDef) getTemplateContext(ctx process.Context, cli client.Reader
 		object, err := getResourceFromObj(_ctx, ctx, traitRef, cli, accessor.For(traitRef), util.MergeMapOverrideWithDst(map[string]string{
 			oam.TraitTypeLabel: AuxiliaryWorkload,
 		}, commonLabels), assist.Name)
+		if leaveOut(_ctx, traitRef, err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -694,6 +699,9 @@ func (td *traitDef) getTemplateContext(ctx process.Context, cli client.Reader, a
 		object, err := getResourceFromObj(_ctx, ctx, traitRef, cli, accessor.For(traitRef), util.MergeMapOverrideWithDst(map[string]string{
 			oam.TraitTypeLabel: assist.Type,
 		}, commonLabels), assist.Name)
+		if leaveOut(_ctx, traitRef, err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -742,7 +750,7 @@ func getResourceFromObj(ctx context.Context, pctx process.Context, obj *unstruct
 			return v.Object, nil
 		}
 	}
-	return nil, errors.Errorf("no resources found gvk(%v) labels(%v)", obj.GroupVersionKind(), labels)
+	return nil, fmt.Errorf("%w gvk(%v) labels(%v)", errNoResources, obj.GroupVersionKind(), labels)
 }
 
 // FormatCUEError returns err as a *ValidationError, its messages grouped into

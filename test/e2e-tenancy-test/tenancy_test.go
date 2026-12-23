@@ -983,6 +983,206 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		becomes(other, "over", other.IsTerminal)
 	})
 
+	It("migrates a component to another crate, a cluster at a time, with its data", func() {
+		const from, to = "e2e-aws/v1/bucket", "e2e-gcp/v1/bucket"
+		files := app(webNS, "files", from)
+		files.Spec.Policies = []v1beta1.AppPolicy{topology("local", webNS), topology(spokeName, webNS)}
+		files.Spec.Policies[0].Name, files.Spec.Policies[1].Name = "first", "then"
+		deploy := func(where string) workflowv1alpha1.WorkflowStep {
+			return workflowv1alpha1.WorkflowStep{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{Name: where, Type: "deploy",
+				Properties: &runtime.RawExtension{Raw: []byte(`{"policies":["` + where + `"]}`)}}}
+		}
+		gate := workflowv1alpha1.WorkflowStep{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{Name: "gate", Type: "suspend"}}
+		files.Spec.Workflow = &v1beta1.Workflow{Steps: []workflowv1alpha1.WorkflowStep{deploy("first"), gate, deploy("then")}}
+		DeferCleanup(func() {
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, files))).Should(Succeed())
+			Eventually(func() bool { return apierrors.IsNotFound(hub.Get(ctx, client.ObjectKeyFromObject(files), files)) }, 2*time.Minute).Should(BeTrue())
+			for _, obj := range readFile("testdata/operation-migration.yaml") {
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+			}
+		})
+		applyFile("testdata/operation-migration.yaml")
+
+		dev := as("e2e-dev", "e2e-devs", "system:authenticated")
+		jo := as("e2e-jo", "e2e-leads", "system:authenticated")
+		approvers := []rbacv1.Subject{{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "e2e-leads"}, {Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "e2e-devs"}}
+		Expect(hub.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "approve-migration"}, Subjects: approvers,
+			RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "vela:operations:approve:vela-system.e2e-aws-to-gcp"}})).Should(Succeed())
+		Eventually(func() bool {
+			return allowed(access.Subject{User: "e2e-jo", Groups: []string{"e2e-leads", "system:authenticated"}}, webNS, access.VerbApprove, "core.oam.dev", "operationtemplates", "vela-system.e2e-aws-to-gcp")
+		}, time.Minute).Should(BeTrue())
+
+		read := func(c client.Client, name string) *corev1.ConfigMap {
+			cm := &corev1.ConfigMap{}
+			if err := c.Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, cm); err != nil {
+				Expect(apierrors.IsNotFound(err)).Should(BeTrue(), "%s: %v", name, err)
+				return nil
+			}
+			return cm
+		}
+		// migrations are the latest one in each cluster.
+		migrations := func() map[string]*v2alpha1.Operation {
+			list := &v2alpha1.OperationList{}
+			Expect(hub.List(ctx, list, client.InNamespace(webNS))).Should(Succeed())
+			out := map[string]*v2alpha1.Operation{}
+			for i := range list.Items {
+				if op := &list.Items[i]; op.Spec.Migration != nil {
+					Expect(op.Spec.Clusters).Should(HaveLen(1))
+					if last := out[op.Spec.Clusters[0]]; last == nil || last.CreationTimestamp.Before(&op.CreationTimestamp) {
+						out[op.Spec.Clusters[0]] = op
+					}
+				}
+			}
+			return out
+		}
+		becomes := func(what string, is func(g Gomega)) {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(files), files)).Should(Succeed())
+				raw, _ := json.Marshal(files.Status.Services)
+				ops := ""
+				for c, op := range migrations() {
+					steps, _ := json.Marshal(op.Status.Workflows)
+					ops += fmt.Sprintf("\n%s: %s %s %s", c, op.Status.Phase, op.Status.Message, steps)
+				}
+				_, _ = fmt.Fprintf(GinkgoWriter, "%s: %s %s%s\n", what, files.Status.Phase, raw, ops)
+				is(g)
+			}, 2*time.Minute, time.Second).Should(Succeed(), what)
+		}
+		phase := func(want common.ApplicationPhase) func(Gomega) {
+			return func(g Gomega) { g.Expect(files.Status.Phase).Should(Equal(want)) }
+		}
+		pass := func() {
+			GinkgoHelper()
+			Eventually(func() error {
+				if err := hub.Get(ctx, client.ObjectKeyFromObject(files), files); err != nil {
+					return err
+				}
+				return veloperation.ResumeWorkflow(ctx, hub, files, "")
+			}, time.Minute).Should(Succeed())
+		}
+		orders := func(c client.Client, n string) {
+			GinkgoHelper()
+			cm := read(c, "files-aws")
+			Expect(cm).ShouldNot(BeNil())
+			cm.Data["orders"] = n
+			Expect(c.Update(ctx, cm)).Should(Succeed())
+		}
+		ask := func(who client.Client, op *v2alpha1.Operation, request v2alpha1.OperationRequest) error {
+			return veloperation.Ask(ctx, who, op.DeepCopy(), request)
+		}
+		approve, restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionApprove}, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart}
+		state := func(cluster string) (common.ComponentMigrationState, string) {
+			for _, svc := range files.Status.Services {
+				if svc.Migration != nil && (svc.Cluster == cluster || svc.Cluster == "" && cluster == "local") {
+					return svc.Migration.State, svc.Migration.Operation
+				}
+			}
+			return "", ""
+		}
+		// changes is dev giving the component typ.
+		changes := func(typ string) {
+			GinkgoHelper()
+			Eventually(func() error {
+				if err := dev.Get(ctx, client.ObjectKeyFromObject(files), files); err != nil {
+					return err
+				}
+				files.Spec.Components[0].Type = typ
+				return dev.Update(ctx, files)
+			}, time.Minute).Should(Succeed())
+		}
+
+		Eventually(func() error { return dev.Create(ctx, files) }, time.Minute).Should(Succeed(), "once the webhook knows the crates")
+		becomes("waiting at the gate", phase(common.ApplicationWorkflowSuspending))
+		pass()
+		becomes("in both clusters", phase(common.ApplicationRunning))
+		orders(hub, "41")
+		orders(spoke, "7")
+		index := map[string]types.UID{"local": read(hub, "files-index").UID, spokeName: read(spoke, "files-index").UID}
+
+		By("a failure before the new type is applied")
+		Expect(hub.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "export-down"}})).Should(Succeed())
+		changes(to)
+		becomes("failed at the export", func(g Gomega) {
+			now, name := state("local")
+			g.Expect(now).Should(Equal(common.ComponentMigrationFailed))
+			g.Expect(name).Should(Equal(migrations()["local"].Name))
+		})
+		Expect(migrations()).Should(HaveLen(1), "the spoke's turn has not come")
+		op := migrations()["local"]
+		Expect(op.Spec.Migration.From).Should(Equal(from))
+		Expect(op.Spec.Migration.ChangedBy).Should(Equal("e2e-dev"))
+		Expect(read(hub, "files-aws").Data).Should(HaveKeyWithValue("orders", "41"))
+		Expect(read(hub, "files-gcp")).Should(BeNil())
+
+		By("going back, and changing it again")
+		changes(from)
+		becomes("back in the hub", phase(common.ApplicationWorkflowSuspending))
+		pass()
+		becomes("back in both", phase(common.ApplicationRunning))
+		Expect(read(hub, "files-aws").Data).Should(HaveKeyWithValue("orders", "41"))
+		Expect(hub.Delete(ctx, read(hub, "export-down"))).Should(Succeed())
+		Expect(hub.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "import-down"}})).Should(Succeed())
+		changes(to)
+		becomes("held before the import", func(g Gomega) {
+			g.Expect(migrations()).Should(HaveKey("local"))
+			op = migrations()["local"]
+			g.Expect(op.AwaitsApproval()).Should(BeTrue())
+			now, _ := state("local")
+			g.Expect(now).Should(Equal(common.ComponentMigrating))
+		})
+		Expect(read(hub, "files-gcp")).ShouldNot(BeNil())
+		Expect(read(hub, "files-aws")).ShouldNot(BeNil(), "the old type's is there until it is all done")
+		Expect(read(hub, "files-endpoint").Data).Should(HaveKeyWithValue("host", "gcp"))
+		Expect(read(hub, "files-index").Data).Should(HaveKeyWithValue("of", "gcp"))
+		Expect(read(hub, "files-index").UID).Should(Equal(index["local"]), "updated in place")
+
+		By("whoever changed the type does not approve it")
+		Expect(ask(dev, op, approve)).Should(MatchError(ContainSubstring("e2e-dev changed its type, so somebody else must approve it")))
+		Expect(ask(jo, op, approve)).Should(Succeed())
+		becomes("failed at the import", func(g Gomega) {
+			now, _ := state("local")
+			g.Expect(now).Should(Equal(common.ComponentMigrationFailed))
+		})
+		Expect(read(hub, "files-aws").Data).Should(HaveKeyWithValue("orders", "41"), "there is still something to import")
+
+		By("a restart from the step that failed, by whoever may operate the Application")
+		Expect(hub.Delete(ctx, read(hub, "import-down"))).Should(Succeed())
+		again := restart
+		again.Step = "import"
+		Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+		Expect(ask(dev, op, again)).Should(Succeed())
+		becomes("held again", func(g Gomega) {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+			g.Expect(op.AwaitsApproval()).Should(BeTrue())
+		})
+		Expect(ask(jo, op, approve)).Should(Succeed())
+		becomes("done in the hub, and at the gate", phase(common.ApplicationWorkflowSuspending))
+		Expect(read(hub, "files-gcp").Data).Should(Equal(map[string]string{"location": "europe-west1", "orders": "41", "from": from}))
+		Expect(read(spoke, "files-gcp")).Should(BeNil())
+		Expect(read(spoke, "files-aws").Data).Should(HaveKeyWithValue("orders", "7"))
+		Expect(migrations()).ShouldNot(HaveKey(spokeName))
+
+		By("the spoke, once the rollout gets there")
+		pass()
+		becomes("held before the spoke's import", func(g Gomega) {
+			g.Expect(migrations()).Should(HaveKey(spokeName))
+			g.Expect(migrations()[spokeName].AwaitsApproval()).Should(BeTrue())
+		})
+		Expect(ask(jo, migrations()[spokeName], approve)).Should(Succeed())
+		becomes("done", phase(common.ApplicationRunning))
+		for name, c := range map[string]client.Client{"41": hub, "7": spoke} {
+			Eventually(func() *corev1.ConfigMap { return read(c, "files-aws") }, time.Minute).Should(BeNil(), "the old type's is collected")
+			Expect(read(c, "files-gcp").Data).Should(HaveKeyWithValue("orders", name))
+			Expect(read(c, "files-endpoint").Data).Should(HaveKeyWithValue("host", "gcp"))
+		}
+		Expect(read(spoke, "files-index").UID).Should(Equal(index[spokeName]))
+		for _, svc := range files.Status.Services {
+			Expect(svc.Healthy).Should(BeTrue())
+			Expect(svc.Migration).Should(BeNil())
+		}
+	})
+
 	It("controls an Application's workflow once, whichever clusters it is in", func() {
 		step := func(name, typ, properties string) workflowv1alpha1.WorkflowStep {
 			return workflowv1alpha1.WorkflowStep{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{Name: name, Type: typ, Properties: &runtime.RawExtension{Raw: []byte(properties)}}}
