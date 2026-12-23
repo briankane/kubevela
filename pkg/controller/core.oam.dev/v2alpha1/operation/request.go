@@ -20,6 +20,7 @@ import (
 	"context"
 
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -36,7 +37,7 @@ const maxAttempts = 50
 // answer does what status.request asks and records it in status.attempts, in a write of its own: nothing has run yet, so
 // a conflict with a newer request costs only another look.
 func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
-	request, asked := op.Status.Request, op.DeepCopy()
+	request, asked, wasOver := op.Status.Request, op.DeepCopy(), op.IsTerminal()
 	attempt := v2alpha1.OperationAttempt{Action: request.Action, By: request.By, Step: request.Step, StartTime: request.Time}
 	now := metav1.Now()
 	if err := workflowoperation.Apply(ctx, r.APIReader, r.Client, op, request); err != nil {
@@ -55,6 +56,10 @@ func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
 		case v2alpha1.OperationActionRestart:
 			endAttempts(op)
 			forgetRun(op)
+			if wasOver && meta.FindStatusCondition(op.Status.Conditions, v2alpha1.OperationConditionLeaseHeld) != nil {
+				// Another Operation may have the target since.
+				setCondition(op, v2alpha1.OperationConditionLeaseHeld, false, "Restarted", "")
+			}
 		}
 	}
 	op.Status.Request = nil
@@ -63,6 +68,7 @@ func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
 		op.Status.Attempts = op.Status.Attempts[over:]
 		op.Status.DroppedAttempts += int64(over)
 	}
+	summarise(op)
 	return r.Status().Update(ctx, op)
 }
 
@@ -91,5 +97,6 @@ func forgetRun(op *v2alpha1.Operation) {
 // record writes how op's status differs from read, whatever else was written since: a request made while the steps ran
 // must neither be lost nor cost the record of what they did.
 func (r *Reconciler) record(ctx context.Context, read, op *v2alpha1.Operation) error {
+	summarise(op)
 	return r.Status().Patch(ctx, op, client.MergeFrom(read))
 }
