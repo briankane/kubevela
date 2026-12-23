@@ -141,6 +141,16 @@ parameter: size: *"1" | string
 		settle()
 	})
 
+	// stands is that the component's status has its migration in state, or no migration.
+	stands := func(state common.ComponentMigrationState) {
+		GinkgoHelper()
+		if state == "" {
+			Expect(app.Status.Services[0].Migration).Should(BeNil())
+			return
+		}
+		Expect(app.Status.Services[0].Migration).Should(Equal(&common.ComponentMigrationStatus{State: state, Operation: operations()[0].Name, From: "old-files", To: "new-files"}))
+	}
+
 	// asItWas is that nothing of the new type is applied and nothing of the old one collected.
 	asItWas := func() {
 		Expect(read("files").Data).Should(HaveKeyWithValue("of", "old-files"))
@@ -154,6 +164,7 @@ parameter: size: *"1" | string
 		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunningWorkflow))
 		Expect(app.Status.Services[0].Healthy).Should(BeFalse())
 		Expect(app.Status.Services[0].Message).Should(ContainSubstring("waits for Operation"))
+		stands(common.ComponentMigrating)
 		asItWas()
 
 		By("an edit meanwhile goes on with the same one")
@@ -166,6 +177,7 @@ parameter: size: *"1" | string
 		settle()
 		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning))
 		Expect(app.Status.Services[0].Healthy).Should(BeTrue())
+		stands("")
 		Expect(read("files").Data).Should(Equal(map[string]string{"of": "new-files", "size": "3"}))
 		Expect(read("new-files-own")).ShouldNot(BeNil())
 		Expect(read("old-files-own")).Should(BeNil())
@@ -187,6 +199,7 @@ parameter: size: *"1" | string
 		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunningWorkflow))
 		Expect(app.Status.Services[0].Healthy).Should(BeFalse())
 		Expect(app.Status.Services[0].Message).Should(ContainSubstring("is applied as new-files, and waits for Operation"))
+		stands(common.ComponentMigrating)
 
 		By("an edit after the step is not applied under the steps that follow it")
 		waits("one", workflowv1alpha1.WorkflowStepPhaseSucceeded)
@@ -211,6 +224,7 @@ parameter: size: *"1" | string
 		waits("one", workflowv1alpha1.WorkflowStepPhaseRunning)
 		settle()
 		Expect(operations()[0].Status.Migration).Should(Equal(&v2alpha1.OperationMigrationStatus{StepSession: "one", Message: "feels sick"}))
+		stands(common.ComponentMigrating)
 
 		change("new-files", "5")
 		settle()
@@ -257,6 +271,7 @@ parameter: size: *"1" | string
 		ends(v2alpha1.OperationPhaseFailed)
 		settle()
 		Expect(app.Status.Services[0].Message).Should(ContainSubstring("is Failed"))
+		stands(common.ComponentMigrationFailed)
 		asItWas()
 
 		change("old-files", "5")
@@ -264,6 +279,28 @@ parameter: size: *"1" | string
 		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning))
 		Expect(read("files").Data).Should(Equal(map[string]string{"of": "old-files", "size": "5"}))
 		Expect(operations()).Should(HaveLen(1))
+		stands("")
+	})
+
+	It("is put back after a failure that came once the new type was applied", func() {
+		waits("one", workflowv1alpha1.WorkflowStepPhaseRunning)
+		settle()
+		Expect(read("new-files-own")).ShouldNot(BeNil())
+		waits("one", workflowv1alpha1.WorkflowStepPhaseSucceeded)
+		ends(v2alpha1.OperationPhaseFailed)
+		settle()
+		stands(common.ComponentMigrationFailed)
+		Expect(read("files").Data).Should(HaveKeyWithValue("of", "new-files"))
+		Expect(read("old-files-own")).ShouldNot(BeNil())
+
+		change("old-files", "5")
+		settle()
+		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning))
+		stands("")
+		Expect(read("files").Data).Should(Equal(map[string]string{"of": "old-files", "size": "5"}))
+		Expect(read("old-files-own")).ShouldNot(BeNil())
+		Expect(read("new-files-own")).Should(BeNil(), "what only the new type had is collected")
+		Expect(operations()).Should(HaveLen(1), "going back is not a migration")
 	})
 
 	It("ends an Operation it no longer wants before it puts anything back", func() {

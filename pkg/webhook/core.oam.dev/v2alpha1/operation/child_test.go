@@ -393,3 +393,38 @@ func TestAnAuthorAnswersForWhatTheirTemplateDispatches(t *testing.T) {
 		})
 	}
 }
+
+func TestWhoeverChangedTheTypeApprovesNothingTheMigrationDispatches(t *testing.T) {
+	enforced(t)
+	migration := above("run")
+	migration.Spec.Invoker.User = vela
+	migration.Spec.Migration = &v2alpha1.OperationMove{From: "mysql", To: "postgres", Revision: "payments-v1", ChangedBy: "ann"}
+	child := below(t, migration, "db", "local")
+	child.UID = "child"
+	grandchild := child.DeepCopy()
+	grandchild.Name, grandchild.UID = "run-db-db", "grandchild"
+	grandchild.OwnerReferences[0].Name, grandchild.OwnerReferences[0].UID = child.Name, child.UID
+	asks := func(action v2alpha1.OperationAction, op *v2alpha1.Operation, who string, objs ...client.Object) string {
+		was, now := op.DeepCopy(), metav1.Now().Rfc3339Copy()
+		was.Status = v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSuspended, Template: taken(scoped("backup", v2alpha1.OperationAttachScopeComponent)),
+			Approval: &v2alpha1.OperationApprovalStatus{Needed: 1, WaitingFor: []v2alpha1.OperationStepRef{{Cluster: "local", Step: "wipe"}}}}
+		is := was.DeepCopy()
+		is.Status.Request = &v2alpha1.OperationRequest{Action: action, By: who, Time: &now}
+		req := created(who, is)
+		req.Operation, req.SubResource, req.OldObject = admissionv1.Update, "status", created(who, was).Object
+		hub := childHub(t, objs...)
+		resp := (&Validator{Client: hub, Live: hub, Decider: everything{}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+		if resp.Allowed {
+			return ""
+		}
+		return resp.Result.Message
+	}
+	for _, op := range []*v2alpha1.Operation{child, grandchild} {
+		require.Contains(t, asks(v2alpha1.OperationActionApprove, op, "ann", migration, child), "is part of run, which migrates the component because ann changed its type")
+		require.Empty(t, asks(v2alpha1.OperationActionApprove, op, "bob", migration, child))
+	}
+	require.Contains(t, asks(v2alpha1.OperationActionApprove, child, "bob"), "the Operation that dispatched run-db is gone")
+	require.Empty(t, asks(v2alpha1.OperationActionTerminate, child, "ann", migration))
+	migration.Spec.Migration = nil
+	require.Empty(t, asks(v2alpha1.OperationActionApprove, child, "ann", migration))
+}

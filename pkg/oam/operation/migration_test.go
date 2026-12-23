@@ -32,6 +32,7 @@ import (
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 )
@@ -251,4 +252,45 @@ func TestOnlyAMigrationReadsWhatItMoves(t *testing.T) {
 	require.False(t, StepContext(spec).Offers("migration"))
 	spec.Attach.Migration = &v2alpha1.OperationMigration{}
 	require.True(t, StepContext(spec).Offers("migration"))
+}
+
+func TestWhoChangedTheTypeIsOnRecord(t *testing.T) {
+	const key = "app.oam.dev/component-type-changed-by"
+	app := func(record string, types ...string) *v1beta1.Application {
+		out := &v1beta1.Application{}
+		if record != "" {
+			out.Annotations = map[string]string{key: record}
+		}
+		for i := 0; i < len(types); i += 2 {
+			out.Spec.Components = append(out.Spec.Components, common.ApplicationComponent{Name: types[i], Type: types[i+1]})
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		was, is *v1beta1.Application
+		record  string
+		changed bool
+	}{
+		"nothing changed":                  {was: app("", "db", "a"), is: app("", "db", "a")},
+		"a type changed":                   {was: app("", "db", "a", "web", "w"), is: app("", "db", "b", "web", "w"), record: `{"db":"ann"}`, changed: true},
+		"a version of it is not a change":  {was: app("", "db", "a@v1"), is: app("", "db", "a@v2")},
+		"changed by somebody else before":  {was: app(`{"db":"bob"}`, "db", "a"), is: app(`{"db":"bob"}`, "db", "b"), record: `{"db":"ann"}`, changed: true},
+		"left as somebody else changed it": {was: app(`{"db":"bob"}`, "db", "a"), is: app(`{"db":"bob"}`, "db", "a"), record: `{"db":"bob"}`},
+		"the record left out":              {was: app(`{"db":"bob"}`, "db", "a"), is: app("", "db", "a"), record: `{"db":"bob"}`, changed: true},
+		"the record made up":               {was: app(`{"db":"ann"}`, "db", "a"), is: app(`{"db":"bob"}`, "db", "a"), record: `{"db":"ann"}`, changed: true},
+		"a record made up from nothing":    {was: app("", "db", "a"), is: app(`{"db":"bob"}`, "db", "a"), changed: true},
+		"put back after it was taken out":  {was: app("", "web", "w"), is: app("", "web", "w", "db", "b"), record: `{"db":"ann"}`, changed: true},
+		"taken out":                        {was: app(`{"db":"bob"}`, "db", "a"), is: app(`{"db":"bob"}`), changed: true},
+		"a record that is none":            {was: app("nonsense", "db", "a"), is: app("null", "db", "b"), record: `{"db":"ann"}`, changed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.changed, RecordTypeChanges(tc.was, tc.is, "ann"))
+			require.Equal(t, tc.record, tc.is.Annotations[key])
+			_, has := tc.is.Annotations[key]
+			require.Equal(t, tc.record != "", has)
+		})
+	}
+	op := NewMigration(app(`{"db":"ann"}`, "db", "b"), "move", "db", "local", v2alpha1.OperationMove{From: "a", To: "b"}, &v2alpha1.OperationTemplate{})
+	require.Equal(t, "ann", op.Spec.Migration.ChangedBy)
+	require.Empty(t, TypeChangedBy(app("", "db", "b"), "db"))
 }

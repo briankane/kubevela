@@ -516,6 +516,25 @@ func (m *migrations) running(comp common.ApplicationComponent, cluster string) *
 	return nil
 }
 
+// status is what the status of comp, which is held back in cluster, says of its migration, or nil if that is not why.
+func (m *migrations) status(comp common.ApplicationComponent, cluster string) *common.ComponentMigrationStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	plan, err := m.plan(comp, normaliseCluster(cluster))
+	if err != nil || plan == nil {
+		return nil
+	}
+	op := m.ops[plan.name]
+	if op == nil {
+		return nil
+	}
+	state := common.ComponentMigrating
+	if op.IsTerminal() {
+		state = common.ComponentMigrationFailed
+	}
+	return &common.ComponentMigrationStatus{State: state, Operation: op.Name, From: plan.move.From, To: plan.move.To}
+}
+
 // applying is apply, but for a component that is to be migrated: that is applied only while its Operation has a
 // migrate-component step waiting for it, which is told how it went. It is not healthy to the rollout until the Operation has
 // Succeeded.
@@ -525,6 +544,7 @@ func (m *migrations) applying(h *AppHandler, apply oamprovidertypes.ComponentApp
 		if why == "" {
 			return apply(ctx, comp, patcher, cluster, namespace)
 		}
+		defer func() { h.recordMigration(comp.Name, cluster, namespace, m.status(comp, cluster)) }()
 		if op := m.running(comp, cluster); op != nil {
 			_, _, healthy, message, err := apply(ctx, comp, patcher, cluster, namespace)
 			if err != nil {
@@ -547,17 +567,34 @@ func (m *migrations) applying(h *AppHandler, apply oamprovidertypes.ComponentApp
 
 // messageOf is what the status of component says, as it was last evaluated in cluster and namespace.
 func (h *AppHandler) messageOf(component, cluster, namespace string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if svc := h.serviceOf(component, cluster, namespace); svc != nil {
+		return svc.Message
+	}
+	return ""
+}
+
+// recordMigration has the status of component in cluster and namespace say how its migration stands.
+func (h *AppHandler) recordMigration(component, cluster, namespace string, is *common.ComponentMigrationStatus) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if svc := h.serviceOf(component, cluster, namespace); svc != nil {
+		svc.Migration = is
+	}
+}
+
+// serviceOf is the status of component in cluster and namespace, or nil. The caller holds h.mu.
+func (h *AppHandler) serviceOf(component, cluster, namespace string) *common.ApplicationComponentStatus {
 	if namespace == "" {
 		namespace = h.app.Namespace
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, svc := range h.services {
-		if svc.Name == component && normaliseCluster(svc.Cluster) == normaliseCluster(cluster) && (svc.Namespace == "" || svc.Namespace == namespace) {
-			return svc.Message
+	for i := range h.services {
+		if svc := &h.services[i]; svc.Name == component && normaliseCluster(svc.Cluster) == normaliseCluster(cluster) && (svc.Namespace == "" || svc.Namespace == namespace) {
+			return svc
 		}
 	}
-	return ""
+	return nil
 }
 
 // tell writes how the component stands for the step of op that waits for it.
