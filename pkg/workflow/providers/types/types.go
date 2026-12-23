@@ -31,8 +31,10 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/config"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // ComponentApply apply oam component. A non-empty waiting is why the component
@@ -46,6 +48,16 @@ type ComponentRender func(ctx context.Context, comp common.ApplicationComponent,
 // ComponentHealthCheck health check oam component.
 type ComponentHealthCheck func(ctx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error)
 
+// DispatchOperations starts the Operations that a step of an Operation dispatches, or looks at those it started.
+type DispatchOperations func(step string, what oamoperation.DispatchProperties) Dispatched
+
+// Dispatched is how the children of a step stand, and what that makes of the step: failed, waiting, or done.
+type Dispatched struct {
+	Failed, Waiting bool
+	Message         string
+	Children        []v2alpha1.OperationChild
+}
+
 // WorkloadRender render application component into workload
 type WorkloadRender func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error)
 
@@ -58,6 +70,7 @@ const (
 	appfileKey              providertypes.ContextKey = "appfile"
 	configFactoryKey        providertypes.ContextKey = "configFactory"
 	kubeconfigKey           providertypes.ContextKey = "kubeconfig"
+	dispatchOperationsKey   providertypes.ContextKey = "dispatchOperations"
 )
 
 // RuntimeParams is the params for runtime
@@ -75,6 +88,8 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
+	// DispatchOperations is there in a step of an Operation only.
+	DispatchOperations DispatchOperations
 }
 
 // OAMParams is the legacy oam input parameters of a provider.
@@ -183,7 +198,12 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = context.WithValue(ctx, providertypes.KubeClientKey, params.KubeClient)
 	ctx = context.WithValue(ctx, kubeconfigKey, params.KubeConfig)
 
-	return ctx
+	return WithDispatchOperations(ctx, params.DispatchOperations)
+}
+
+// WithDispatchOperations returns a copy of parent whose steps dispatch Operations with dispatch.
+func WithDispatchOperations(parent context.Context, dispatch DispatchOperations) context.Context {
+	return context.WithValue(parent, dispatchOperationsKey, dispatch)
 }
 
 // RuntimeParamsFrom returns the runtime params value stored in ctx, if any.
@@ -223,6 +243,9 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 		params.KubeClient = kubeClient
 	} else {
 		params.KubeClient = singleton.KubeClient.Get()
+	}
+	if dispatch, ok := ctx.Value(dispatchOperationsKey).(DispatchOperations); ok {
+		params.DispatchOperations = dispatch
 	}
 	if kubeConfig, ok := ctx.Value(kubeconfigKey).(*rest.Config); ok {
 		params.KubeConfig = kubeConfig

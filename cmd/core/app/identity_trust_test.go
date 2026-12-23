@@ -140,6 +140,14 @@ var _ = Describe("Authentication needs the webhook that stamps identities", func
 			To(MatchError(ContainSubstring("--operation-approvals must be >= 0")))
 	})
 
+	It("and a depth that does", func() {
+		DeferCleanup(func(account string, was int) { oamoperation.DefaultServiceAccount, oamoperation.MaxDepth = account, was },
+			oamoperation.DefaultServiceAccount, oamoperation.MaxDepth)
+		oamoperation.DefaultServiceAccount, oamoperation.MaxDepth = "vela-operations", -1
+		Expect(checkOperations(true, false, &config.WebhookConfig{UseWebhook: true, FailurePolicy: "Fail"})).
+			To(MatchError(ContainSubstring("--operation-max-depth must be >= 0")))
+	})
+
 	Describe("in the chart", func() {
 		It("refuses authentication without admission webhooks", func() {
 			err := renderChart(map[string]interface{}{

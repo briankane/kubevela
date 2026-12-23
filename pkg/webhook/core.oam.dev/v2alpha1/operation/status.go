@@ -19,6 +19,7 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -86,6 +87,9 @@ func stampRequest(req admission.Request) admission.Response {
 	if asked.Force {
 		stamped["force"] = true
 	}
+	if asked.FailedOnly {
+		stamped["failedOnly"] = true
+	}
 	return patched(req, edit{stamped, []string{"status", "request"}})
 }
 
@@ -123,34 +127,39 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	case asked.By != req.UserInfo.Username || asked.Time == nil:
 		return admission.Denied(field.Forbidden(at, "KubeVela's mutating webhook did not record who asked").Error())
 	}
-	tmpl, err := v.templateOf(ctx, req.Namespace, op)
+	if asked.StepSession != "" {
+		return admission.Denied(field.Forbidden(at.Child("stepSession"), "KubeVela writes it, when an Operation restarts one it dispatched").Error())
+	}
+	tmpl, reached, err := v.templatesOf(ctx, req.Namespace, op)
 	if apierrors.IsNotFound(err) {
 		return admission.Denied(noTemplate(req.Namespace, op).Error())
 	}
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	check, asks := v.refusals, op
-	if asked.Action == v2alpha1.OperationActionApprove {
-		check = v.approverRefusals
-	}
+	asks := op
 	if asked.Cluster != "" {
 		// Whoever may operate on one cluster may restart it alone.
 		asks = op.DeepCopy()
 		asks.Spec.Clusters = []string{asked.Cluster}
 	}
-	refusals, err := check(ctx, req, asks, tmpl)
+	var refusals field.ErrorList
+	if asked.Action == v2alpha1.OperationActionApprove {
+		refusals, err = v.approverRefusals(ctx, req, asks, tmpl)
+	} else {
+		refusals, err = v.refusals(ctx, req, asks, tmpl, reached)
+	}
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	refusals, warnings := underMode(refusals)
 	// Someone who may not run it learns nothing of how it stands.
 	if len(refusals) == 0 {
-		repeatable, err := oamoperation.Repeatable(ctx, v.Client, op.Status.Template)
+		steps, err := oamoperation.Assess(ctx, v.Client, op.Status.Template, op.Status.ChildTemplates)
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
-		if err := workflowoperation.Check(op, asked, repeatable); err != nil {
+		if err := workflowoperation.Check(op, asked, steps); err != nil {
 			refusals = field.ErrorList{field.Forbidden(at, err.Error())}
 		}
 	}
@@ -160,13 +169,40 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	return admission.Allowed("").WithWarnings(warnings...)
 }
 
-// templateOf is the template op runs: as it was when op started, or as it is until then.
-func (v *Validator) templateOf(ctx context.Context, ns string, op *v2alpha1.Operation) (*v2alpha1.OperationTemplate, error) {
-	taken := op.Status.Template
-	if taken == nil {
-		return oamoperation.FindTemplate(ctx, v.Client, ns, op.Spec.Template)
+// templatesOf is the template op runs, and those it may dispatch: as they were when op started, or as they are until then.
+func (v *Validator) templatesOf(ctx context.Context, ns string, op *v2alpha1.Operation) (*v2alpha1.OperationTemplate, []*v2alpha1.OperationTemplate, error) {
+	taken, below := op.Status.Template, op.Status.ChildTemplates
+	if taken == nil && oamoperation.IsChild(op) {
+		parent, err := v.parentOf(ctx, ns, op)
+		if err != nil {
+			return nil, nil, err
+		}
+		if taken = oamoperation.TakenChild(parent.Status.Template, parent.Status.ChildTemplates, op.Spec.Template); taken == nil {
+			return nil, nil, apierrors.NewNotFound(v2alpha1.Resource("operationtemplates"), op.Spec.Template)
+		}
+		below = parent.Status.ChildTemplates
 	}
+	if taken == nil {
+		tmpl, err := oamoperation.FindTemplate(ctx, v.Client, ns, op.Spec.Template)
+		if err != nil {
+			return nil, nil, err
+		}
+		reached, err := oamoperation.Reach(ctx, v.Client, tmpl)
+		if errors.As(err, new(*oamoperation.DispatchError)) {
+			// It cannot start, which is no reason to refuse to end it.
+			err = nil
+		}
+		return tmpl, reached, err
+	}
+	reached := make([]*v2alpha1.OperationTemplate, len(below))
+	for i := range below {
+		reached[i] = asTemplate(&below[i])
+	}
+	return asTemplate(taken), reached, nil
+}
+
+func asTemplate(taken *v2alpha1.OperationTemplateSnapshot) *v2alpha1.OperationTemplate {
 	tmpl := &v2alpha1.OperationTemplate{Spec: taken.Spec}
 	tmpl.Namespace, tmpl.Name = taken.Namespace, taken.Name
-	return tmpl, nil
+	return tmpl
 }

@@ -56,26 +56,36 @@ func (g *approvalGate) enter(cluster string, starting func(step string) error) {
 
 // approvalGate is the gate op's steps meet: open to all of them once enough people have approved.
 func (r *Reconciler) approvalGate(ctx context.Context, op *v2alpha1.Operation) (*approvalGate, error) {
-	repeatable, err := opoperation.Repeatable(ctx, r.Client, op.Status.Template)
+	spec := &op.Status.Template.Spec
+	a, err := opoperation.Assess(ctx, r.Client, op.Status.Template, op.Status.ChildTemplates)
 	if err != nil {
 		return nil, err
 	}
 	g := &approvalGate{}
-	g.shut, g.needed = opoperation.Held(&op.Status.Template.Spec, repeatable)
+	if !covered(op) {
+		g.shut, g.needed = a.Held(spec)
+	}
 	if a := op.Status.Approval; a != nil {
 		g.given = len(a.Approvals)
 	}
 	g.unsafe, g.safeInside = map[string]bool{}, map[string]bool{}
-	for _, s := range opoperation.Unrepeatable(&op.Status.Template.Spec, repeatable) {
+	for _, s := range opoperation.Unrepeatable(spec, a.Repeatable) {
 		g.unsafe[s.Name] = len(s.SubSteps) > 0 || s.ForEach != nil
 		for _, sub := range s.SubSteps {
-			g.safeInside[sub.Name] = s.ForEach == nil && repeatable[sub.Type]
+			g.safeInside[sub.Name] = s.ForEach == nil && a.Repeatable[sub.Type]
 		}
 	}
 	if g.given >= int(g.needed) {
 		g.shut = nil
 	}
 	return g, nil
+}
+
+// covered reports whether whoever approved the Operation that dispatched op approved op with it: not where its template
+// takes a grant of its own, nor once a person restarts it by itself.
+func covered(op *v2alpha1.Operation) bool {
+	return opoperation.IsChild(op) && !opoperation.NeedsDirectGrant(&op.Status.Template.Spec) &&
+		(op.Status.Approval == nil || op.Status.Approval.RestartedBy == "")
 }
 
 func (g *approvalGate) message() string {

@@ -32,34 +32,33 @@ const DefaultApprovals = 1
 // Approvals is how many people must approve a risky step, hub wide (--operation-approvals). 0 leaves it to the templates.
 var Approvals int32 = DefaultApprovals
 
-// Held are the top-level steps of spec that wait for approval, and how many people must give it. repeatable are the step
-// types that are safe to run again (Repeatable). A group waits as a whole when any step in it is risky.
-func Held(spec *v2alpha1.OperationTemplateSpec, repeatable map[string]bool) ([]string, int32) {
-	needed, required := Approvals, false
-	if a := spec.Approval; a != nil {
-		required = a.Required
-		if a.Count != nil {
-			needed = max(needed, *a.Count)
+// Held are the top-level steps of spec, which a is of, that wait for approval, and how many people must give it. A group
+// waits as a whole when any step in it is risky. A dispatch step also waits for what its children would, so that one
+// approval covers them, but for a child that needs a direct grant, which waits for its own.
+func (a *Assessment) Held(spec *v2alpha1.OperationTemplateSpec) ([]string, int32) {
+	own, required := Approvals, false
+	if given := spec.Approval; given != nil {
+		required = given.Required
+		if given.Count != nil {
+			own = max(own, *given.Count)
 		}
 		if required {
-			needed = max(needed, 1)
+			own = max(own, 1)
 		}
-	}
-	if needed < 1 {
-		return nil, 0
 	}
 	var held []string
+	var needed int32
 	for _, s := range spec.Workflow.Steps {
-		risky := required || !repeatable[s.Type] || irreversible(s.Meta)
+		risky, below := required || !a.Repeatable[s.Type] || irreversible(s.Meta), a.dispatched[s.Name].needed
 		for _, sub := range s.SubSteps {
-			risky = risky || !repeatable[sub.Type] || irreversible(sub.Meta)
+			risky, below = risky || !a.Repeatable[sub.Type] || irreversible(sub.Meta), max(below, a.dispatched[sub.Name].needed)
 		}
 		if risky {
-			held = append(held, s.Name)
+			below = max(below, own)
 		}
-	}
-	if len(held) == 0 {
-		return nil, 0
+		if below > 0 {
+			held, needed = append(held, s.Name), max(needed, below)
+		}
 	}
 	return held, needed
 }
@@ -70,14 +69,14 @@ func irreversible(m *oamv1alpha1.WorkflowStepMeta) bool {
 
 // WouldHold is Held for an Operation created from tmpl now.
 func WouldHold(ctx context.Context, cli client.Client, tmpl *v2alpha1.OperationTemplate) ([]string, int32, error) {
-	pins, err := PinStepDefinitions(ctx, cli, tmpl)
+	taken, children, err := Take(ctx, cli, tmpl)
 	if err != nil {
 		return nil, 0, err
 	}
-	repeatable, err := Repeatable(ctx, cli, &v2alpha1.OperationTemplateSnapshot{Spec: tmpl.Spec, StepDefinitions: pins})
+	a, err := Assess(ctx, cli, taken, children)
 	if err != nil {
 		return nil, 0, err
 	}
-	held, needed := Held(&tmpl.Spec, repeatable)
+	held, needed := a.Held(&tmpl.Spec)
 	return held, needed, nil
 }

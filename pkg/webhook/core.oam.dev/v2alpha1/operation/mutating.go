@@ -22,9 +22,11 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 
 	admissionv1 "k8s.io/api/admission/v1"
 	authnv1 "k8s.io/api/authentication/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
@@ -44,7 +46,7 @@ const (
 
 // RegisterMutatingHandler serves MutatingPath and MutatingTemplatePath.
 func RegisterMutatingHandler(mgr manager.Manager) {
-	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Stamper{Client: mgr.GetClient(), Self: &Self{Client: mgr.GetClient()}}})
+	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Stamper{Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Self: &Self{Client: mgr.GetClient()}}})
 	mgr.GetWebhookServer().Register(MutatingTemplatePath, &webhook.Admission{Handler: ScopeLabeller{}})
 }
 
@@ -52,7 +54,9 @@ func RegisterMutatingHandler(mgr manager.Manager) {
 // who asked something of one in status.request.by.
 type Stamper struct {
 	Client client.Client
-	Self   *Self
+	// Live reads past the cache.
+	Live client.Reader
+	Self *Self
 }
 
 // Handle implements admission.Handler.
@@ -72,6 +76,9 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
+	if oamoperation.IsChild(op) {
+		return h.child(ctx, req, op)
+	}
 	var edits []edit
 	if op.Spec.Invoker == nil {
 		edits = append(edits, edit{invokerOf(req), []string{"spec", "invoker"}})
@@ -88,6 +95,24 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 		}
 	}
 	return patched(req, edits...)
+}
+
+// child says how deep op, which another Operation dispatched, is. The rest of it KubeVela's controller writes, and the
+// validating webhook checks.
+func (h Stamper) child(ctx context.Context, req admission.Request, op *v2alpha1.Operation) admission.Response {
+	if self, err := h.Self.Is(ctx, req.UserInfo); err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	} else if !self {
+		return admission.Allowed("")
+	}
+	parent, err := parentOf(ctx, h.Live, req.Namespace, op)
+	if apierrors.IsNotFound(err) {
+		return admission.Allowed("")
+	}
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	return patched(req, edit{strconv.Itoa(oamoperation.Depth(parent) + 1), []string{"metadata", "labels", v2alpha1.LabelOperationDepth}})
 }
 
 // clusters are where op runs, as it names none. There are none for an op the validating webhook refuses, which says why.

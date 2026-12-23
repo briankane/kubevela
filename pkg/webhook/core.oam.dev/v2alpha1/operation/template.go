@@ -19,8 +19,10 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -31,8 +33,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -41,6 +46,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -63,8 +69,12 @@ const (
 // operations, and its author may use each step: the invoker is asked about the template alone. In a project's
 // namespace it is the project that must be allowed the steps, as for an Application. A step with no definition is
 // refused: nobody would have been asked about it by the time it had one.
+//
+// Its author must also hold the invoke verb on every template it dispatches, since whoever may invoke it needs no grant on
+// those: otherwise wrapping a template would hand it out.
 type TemplateValidator struct {
-	Client client.Client
+	Client  client.Client
+	Decider access.Decider
 }
 
 // Handle implements admission.Handler.
@@ -111,7 +121,12 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if errs = append(errs, stepErrs...); len(errs) > 0 {
+	dispatchErrs, told, err := v.dispatches(ctx, req.UserInfo, tmpl)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	warnings = append(warnings, told...)
+	if errs = append(append(errs, stepErrs...), dispatchErrs...); len(errs) > 0 {
 		return admission.Denied(errs.ToAggregate().Error())
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
@@ -142,6 +157,96 @@ func (v *TemplateValidator) runAs(ctx context.Context, author authnv1.UserInfo, 
 			fmt.Sprintf("%s may not use ServiceAccount %s/%s: no role they hold grants use on it", author.Username, tmpl.Namespace, name))}, nil
 	}
 	return nil, nil
+}
+
+// dispatches checks tmpl's dispatch steps, and that author may invoke each template they name.
+func (v *TemplateValidator) dispatches(ctx context.Context, author authnv1.UserInfo, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, []string, error) {
+	refuse := func(err error) (field.ErrorList, []string, error) {
+		if wrong := (*oamoperation.DispatchError)(nil); errors.As(err, &wrong) {
+			return field.ErrorList{field.Forbidden(stepPath(wrong.Dispatch), wrong.Error())}, nil, nil
+		}
+		return nil, nil, err
+	}
+	if err := oamoperation.CheckDispatches(&tmpl.Spec); err != nil {
+		return refuse(err)
+	}
+	dispatches, err := oamoperation.Dispatches(&tmpl.Spec)
+	if err != nil || len(dispatches) == 0 {
+		return refuse(err)
+	}
+	for _, d := range dispatches {
+		if d.Template == tmpl.Name {
+			return refuse(&oamoperation.DispatchError{Dispatch: d, Why: "dispatches this same template, which would never end"})
+		}
+	}
+	reached, err := oamoperation.Reach(ctx, v.Client, tmpl)
+	if err != nil {
+		return refuse(err)
+	}
+	if slices.ContainsFunc(reached, func(t *v2alpha1.OperationTemplate) bool { return t.Namespace == tmpl.Namespace && t.Name == tmpl.Name }) {
+		return field.ErrorList{field.Forbidden(field.NewPath("spec", "workflow", "steps"), "a template that it dispatches dispatches this one again, which would never end")}, nil, nil
+	}
+	ask, err := askerFor(ctx, v.Client, v.Decider, tmpl.Namespace, access.Subject{User: author.Username, Groups: author.Groups})
+	if err != nil {
+		return nil, nil, err
+	}
+	var errs field.ErrorList
+	var warnings []string
+	for _, d := range dispatches {
+		child, err := oamoperation.FindTemplate(ctx, v.Client, tmpl.Namespace, d.Template)
+		if err != nil {
+			return nil, nil, err
+		}
+		qualified := access.QualifiedName(child.Namespace, child.Name)
+		ok, err := ask(access.VerbInvoke, "operationtemplates", qualified)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ok {
+			why := fmt.Sprintf("dispatches OperationTemplate %s/%s, and %s may not invoke it: no role they hold grants invoke on operationtemplates %s in %s",
+				child.Namespace, child.Name, author.Username, qualified, tmpl.Namespace)
+			if hide, err := untold(ctx, v.Client, tmpl.Namespace, child); err != nil {
+				return nil, nil, err
+			} else if hide {
+				klog.InfoS("OperationTemplate refused, answered as not found", "operationTemplate", klog.KObj(tmpl), "reason", why)
+				why = fmt.Sprintf("dispatches OperationTemplate %s, and there is none in %s or %s", d.Template, tmpl.Namespace, oam.SystemDefinitionNamespace)
+			}
+			errs = append(errs, field.Forbidden(stepPath(d), "step "+d.Step+" "+why))
+			continue
+		}
+		below, err := oamoperation.Reach(ctx, v.Client, child)
+		if err != nil {
+			return refuse(err)
+		}
+		for _, t := range append([]*v2alpha1.OperationTemplate{child}, below...) {
+			if worst, err := irreversible(t); err != nil {
+				return nil, nil, err
+			} else if worst && !saysIrreversible(tmpl, d) {
+				warnings = append(warnings, fmt.Sprintf("step %s dispatches OperationTemplate %s, which has an Irreversible step: whoever invokes this one needs operate-irreversible for it, so say so with meta.impact on the step",
+					d.Step, d.Template))
+				break
+			}
+		}
+	}
+	errs, told := underMode(errs)
+	return errs, append(warnings, told...), nil
+}
+
+func stepPath(d oamoperation.Dispatch) *field.Path {
+	at := field.NewPath("spec", "workflow", "steps").Index(d.Index)
+	if d.Sub >= 0 {
+		at = at.Child("subSteps").Index(d.Sub)
+	}
+	return at.Child("properties")
+}
+
+func saysIrreversible(tmpl *v2alpha1.OperationTemplate, d oamoperation.Dispatch) bool {
+	step := tmpl.Spec.Workflow.Steps[d.Index]
+	meta := step.Meta
+	if d.Sub >= 0 && step.SubSteps[d.Sub].Meta != nil {
+		meta = step.SubSteps[d.Sub].Meta
+	}
+	return meta != nil && meta.Impact == oamv1alpha1.StepImpactIrreversible
 }
 
 func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, []string, error) {
