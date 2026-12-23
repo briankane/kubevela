@@ -1932,6 +1932,12 @@ spec:
                         required:
                         - name
                         type: object
+                      idempotent:
+                        description: |-
+                          Idempotent says the step is safe to run again: doing it twice leaves what
+                          doing it once does. Unset means it is not, and an Operation runs such a step
+                          again only when somebody forces it.
+                        type: boolean
                       restrictions:
                         description: |-
                           Restrictions limits where this definition may be used. Absent or empty means

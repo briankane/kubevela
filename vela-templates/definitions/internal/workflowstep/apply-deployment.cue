@@ -7,13 +7,13 @@ import (
 "apply-deployment": {
 	alias: ""
 	annotations: {}
-	attributes: {}
 	description: "Apply deployment with specified image and cmd."
 	annotations: {
 		"category": "Resource Management"
 	}
 	labels: {}
 	type: "workflow-step"
+	attributes: idempotent: true
 }
 
 template: {

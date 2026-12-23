@@ -5,6 +5,7 @@ import (
 
 "check-metrics": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	labels: {
 		"catalog": "Delivery"
 	}
