@@ -23,6 +23,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,6 +36,7 @@ import (
 	common2 "github.com/oam-dev/kubevela/pkg/utils/common"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
 	"github.com/oam-dev/kubevela/references/common"
+	"github.com/oam-dev/kubevela/references/docgen"
 )
 
 var (
@@ -215,6 +217,24 @@ func PrintInstalledTraitDef(c common2.Args, io cmdutil.IOStreams, filter filterF
 	if err != nil {
 		return err
 	}
+	defs, served, err := projectDefinitions(context.Background(), c, workingNamespace(c))
+	if err != nil {
+		return err
+	}
+	if served {
+		table := newUITable()
+		table.AddRow("NAME", "APPLIES-TO", "DESCRIPTION")
+		for i := range defs {
+			d := &defs[i].Object
+			if d.GetKind() != v1beta1.TraitDefinitionKind || (filter != nil && !filter(types.Capability{Labels: d.GetLabels()})) {
+				continue
+			}
+			applies, _, _ := unstructured.NestedStringSlice(d.Object, "spec", "appliesToWorkloads")
+			table.AddRow(definitionDisplayName(d), applies, docgen.GetDescription(d.GetAnnotations()))
+		}
+		io.Info(table.String())
+		return nil
+	}
 	err = clt.List(context.Background(), &list)
 	if err != nil {
 		return errors.Wrap(err, "get trait definition list error")
@@ -222,7 +242,7 @@ func PrintInstalledTraitDef(c common2.Args, io cmdutil.IOStreams, filter filterF
 
 	// Leave out what the namespace the user is working in cannot use, so the list
 	// is what they can build with.
-	workingIn := currentNamespace(c)
+	workingIn := workingNamespace(c)
 	objs := make([]client.Object, len(list.Items))
 	for i := range list.Items {
 		objs[i] = &list.Items[i]

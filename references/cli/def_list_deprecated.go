@@ -17,6 +17,7 @@ limitations under the License.
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"sort"
@@ -61,6 +62,22 @@ func NewDefinitionListDeprecatedCommand(c common.Args) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if may, err := mayReadDefinitions(context.Background(), k8sClient, namespace); err != nil {
+				return err
+			} else if !may {
+				defs, served, err := projectDefinitions(context.Background(), c, workingNamespace(c))
+				if err != nil {
+					return err
+				}
+				if !served {
+					return errNoDefinitions()
+				}
+				definitions, err := definitionsOf(defs, definitionType, namespace, isDeprecated)
+				if err != nil {
+					return err
+				}
+				return printDeprecatedDefinitions(definitions, cmd.OutOrStdout())
+			}
 			return listDeprecatedDefinitions(k8sClient, definitionType, namespace, cmd.OutOrStdout())
 		},
 	}
@@ -72,13 +89,19 @@ func NewDefinitionListDeprecatedCommand(c common.Args) *cobra.Command {
 // listDeprecatedDefinitions prints the deprecated and retired definitions
 // of a type in a namespace; empty means every type or namespace.
 func listDeprecatedDefinitions(k8sClient client.Client, definitionType, namespace string, out io.Writer) error {
-	definitions, err := pkgdef.SearchDefinition(k8sClient, definitionType, namespace, func(obj unstructured.Unstructured) bool {
-		l := oam.LifecycleOf(obj.GetLabels(), obj.GetAnnotations())
-		return l.Deprecated || l.Retired
-	})
+	definitions, err := pkgdef.SearchDefinition(k8sClient, definitionType, namespace, isDeprecated)
 	if err != nil {
 		return err
 	}
+	return printDeprecatedDefinitions(definitions, out)
+}
+
+func isDeprecated(obj unstructured.Unstructured) bool {
+	l := oam.LifecycleOf(obj.GetLabels(), obj.GetAnnotations())
+	return l.Deprecated || l.Retired
+}
+
+func printDeprecatedDefinitions(definitions []unstructured.Unstructured, out io.Writer) error {
 	if len(definitions) == 0 {
 		fmt.Fprintln(out, "No deprecated or retired definition found.")
 		return nil

@@ -35,6 +35,7 @@ import (
 	common2 "github.com/oam-dev/kubevela/pkg/utils/common"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
 	"github.com/oam-dev/kubevela/references/common"
+	"github.com/oam-dev/kubevela/references/docgen"
 )
 
 // NewComponentsCommand creates `components` command
@@ -218,6 +219,23 @@ func PrintInstalledCompDef(c common2.Args, io cmdutil.IOStreams, filter filterFu
 	if err != nil {
 		return err
 	}
+	defs, served, err := projectDefinitions(context.Background(), c, workingNamespace(c))
+	if err != nil {
+		return err
+	}
+	if served {
+		table := newUITable()
+		table.AddRow("NAME", "DEFINITION", "DESCRIPTION")
+		for i := range defs {
+			d := &defs[i].Object
+			if d.GetKind() != v1beta1.ComponentDefinitionKind || (filter != nil && !filter(types.Capability{Labels: d.GetLabels()})) {
+				continue
+			}
+			table.AddRow(definitionDisplayName(d), workloadOf(clt, *d), docgen.GetDescription(d.GetAnnotations()))
+		}
+		io.Info(table.String())
+		return nil
+	}
 	err = clt.List(context.Background(), &list)
 	if err != nil {
 		return errors.Wrap(err, "get component definition list error")
@@ -225,7 +243,7 @@ func PrintInstalledCompDef(c common2.Args, io cmdutil.IOStreams, filter filterFu
 
 	// Leave out what the namespace the user is working in cannot use, so the list
 	// is what they can build with.
-	workingIn := currentNamespace(c)
+	workingIn := workingNamespace(c)
 	objs := make([]client.Object, len(list.Items))
 	for i := range list.Items {
 		objs[i] = &list.Items[i]

@@ -35,7 +35,6 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
-	"github.com/oam-dev/kubevela/pkg/utils/env"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
@@ -111,22 +110,20 @@ func newProjectViewCommands(c common.Args, streams util.IOStreams) []*cobra.Comm
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				ns, _ := cmd.Flags().GetString(FlagNamespace)
 				if ns == "" {
-					if cur, err := env.GetCurrentEnv(); err == nil && cur != nil {
-						ns = cur.Namespace
-					}
+					ns = workingNamespace(c)
 				}
-				if ns == "" {
-					return fmt.Errorf("name the project with -n, or choose one with vela project use")
-				}
-				cfg, err := c.GetConfig()
+				dc, err := openViews(c)
 				if err != nil {
 					return err
 				}
-				dc, err := viewsClient(cfg)
-				if err != nil {
-					return err
+				ctx := cmd.Context()
+				if ctx == nil {
+					ctx = context.Background()
 				}
-				list, err := dc.Resource(viewsGroupVersion.WithResource(resource)).Namespace(ns).List(cmd.Context(), metav1.ListOptions{})
+				list, err := dc.Resource(viewsGroupVersion.WithResource(resource)).Namespace(ns).List(ctx, metav1.ListOptions{})
+				if apierrors.IsForbidden(err) {
+					return noRoleIn(ns, err)
+				}
 				if err != nil {
 					return err
 				}
