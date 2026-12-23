@@ -18,7 +18,7 @@ kube-trigger `feat/engine`, both on the fork):
 
 | | First draft | Now |
 |---|---|---|
-| Action | an Operation only | seven built-in workflow actions now; `operation` added once the Operation API (#7610) merges |
+| Action | an Operation only | seven built-in workflow actions, plus `TriggerDefinition` actions run as the Application's identity in its namespace; `operation` added once the Operation API (#7610) merges |
 | Sources | `cron`, `resource-watcher`, `application`, `source-changed` | `cronjob`, `resource-watcher`, `application`, plus `helm-repository`, `oci` and `git` polled through registries |
 | What a trigger found | not readable | `$(triggers.<name>.<field>)` on every surface |
 | Trigger properties | literal | may read `$(source...)` and `$(context...)` |
@@ -138,6 +138,13 @@ These act as `vela workflow` does, through the same operator, as the controller.
 the Operation API (#7610, KEP-2.15) merges,** in a follow-up: a trigger then creates an `Operation` with
 `spec.trigger` naming it, and everything below comes from KEP-2.15. The built-in types stay as shorthand for the
 matching built-in templates.
+
+**Any other `type` names a `TriggerDefinition` of type `action`** in `vela-system`, the same templates the standalone
+controller runs. A built-in name always wins. Its CUE runs as the Application's identity, not the controller's, and is
+held to the Application's own namespace on the hub, whatever that identity could otherwise do, so it is bounded even
+with authentication off. It gets its own `vela/kube` (`#Apply` is server-side apply), since core's default one is
+read-only and uses the controller's client, and no external CueX packages. The definition is read at each firing, so a
+changed template applies from the next event.
 
 | Concern | Comes from |
 |---|---|
@@ -355,11 +362,12 @@ where `Definition` was, beside the X-Definitions it sits with in a hub.
 
 | Type | Used by |
 |---|---|
-| `action` | the standalone controller only; in an Application the action is built in, then an `OperationTemplate` |
+| `action` | both; in an Application, held to its namespace and run as its identity ([above](#actions)) |
 | `worker` | the standalone controller only |
-| `source` | both, once a source beyond the built-in ones is needed; so sources need no kind of their own |
+| `source` | not yet: added to the type's enum once a source beyond the built-in ones needs one, so sources need no kind of their own |
 
-Core installs the `TriggerDefinition` CRD with the first `type: source` it honours, not before.
+Core's chart installs the `TriggerDefinition` CRD, since Application actions read it. `helm upgrade` adds no CRD, so an
+upgrade applies `charts/vela-core/crds/`.
 
 **Migration.** kube-trigger reads `TriggerDefinition` only. For one release the `Definition` CRD stays installed and
 kube-trigger copies each `Definition` in `vela-system` to its `TriggerDefinition` (renamed without the prefix, type
@@ -387,7 +395,7 @@ stay for a downgrade. The release after drops the copying and the CRD. The type 
 |---|---|
 | Keep kube-trigger standalone, document it better | the problem is not documentation: a trigger about an Application belongs in it |
 | Triggers as a trait or policy | a trait patches a component's output and a policy shapes a render; a trigger is neither, and it would hide in properties where admission cannot check it |
-| Bring kube-trigger's actions into core | a generic `patch-resource` inside an Application bypasses the abstraction; a team needing it writes an `OperationTemplate`, checked like any other |
+| An Application's actions built in only, anything else an `OperationTemplate` | a team then writes Go or an Operation for what kube-trigger's actions already do; a `TriggerDefinition` action runs as the Application's identity in its own namespace, so it reaches only what the Application's owner already could |
 | A separate `Trigger` CRD beside the Application | it is `TriggerService` again; the point is that the trigger is part of what the Application declares |
 | What a trigger found as a `trigger` source type | needs a new source cache-key field, so new cache-key rules and every shipped definition restamped; a root read from status needs neither, and every render sees what fired |
 | Writing a new version into the spec | breaks GitOps, which owns the spec; the spec names a range and the trigger finds the version |
