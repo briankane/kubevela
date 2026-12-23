@@ -333,7 +333,7 @@ The fields beyond `attach`, `parameters`, `sources` and `workflow`:
 | `description` | none | What the operation does, for [discovery](#cli). |
 | `onClusterFailure` | `continue` | What a failure in one cluster does to the others: `continue` or `failFast`. See [Cluster Targeting](#cluster-targeting). |
 | `concurrency` | `Wait` | Whether an `Operation` waits for another on the same target and cluster: `Wait` or `Allow`. See [Concurrency](#concurrency). |
-| `approval` | none | `{count, groups}`: raises the number of approvers a risky step needs, and says which groups they come from. See [Approval before a risky step](#approval-before-a-risky-step). |
+| `approval` | none | `{count, required, expiresAfter}`: how many approvers, whether to ask where no step is risky, and how long to wait. See [Approval before a risky step](#approval-before-a-risky-step). |
 | `runAs` | the platform's account | The identity the steps run under. See [Choosing the identity](#choosing-the-identity-per-template). |
 | `requireDirectGrant` | `false` | Refuses to be dispatched on a parent's grant alone. See [Requiring a direct grant](#requiring-a-direct-grant-instead). |
 | `suspendTargetReconciliation` | `false` | Pauses drift correction on the target while the operation runs. See [Drift Correction](#drift-correction-during-an-operation). |
@@ -603,7 +603,7 @@ Three things in that flow are the ones worth arguing with, and each is stated el
 
 **Clusters fan out, children do not.** One `Operation` becomes N workflows because it is one procedure applied in several places. Dispatched children are separate `Operation` objects because they are *different* procedures against different targets. Those two multiplicities are easy to conflate and behave differently under failure.
 
-**A child is an ordinary `Operation`.** It is created by the controller, admitted like any other, and finalized like any other, which is why the parent cannot go until its children have. What child admission does *not* do is re-litigate the invoker's grants: those were settled when the parent was applied, [`requireDirectGrant`](#requiring-a-direct-grant-instead) included, so a permission refusal never surfaces mid-run. What can still fail at dispatch is anything that depends on the state at that moment, a target that no longer matches `attach`. A [lease](#concurrency) held by someone else is not a failure: the child waits, `Pending`, up to the dispatch step's `timeout`.
+**A child is an ordinary `Operation`.** It is created by the controller, admitted like any other, and finalized like any other, which is why the parent cannot go until its children have. What child admission does *not* do is re-litigate the invoker's grants: those were settled when the parent was applied, [`requireDirectGrant`](#requiring-a-direct-grant-instead) included, so a permission refusal does not surface mid-run. The clusters its steps name are asked about then too, `operate` on each. What can still fail at dispatch is anything that depends on the state at that moment, a target that no longer matches `attach`. A [lease](#concurrency) held by someone else is not a failure: the child waits, `Pending`, up to the dispatch step's `timeout`.
 
 ### Type reuse
 
@@ -1223,13 +1223,15 @@ Neither collapses into the other. Child CRs per cluster would misrepresent one a
 
 | Property | Meaning |
 |---|---|
-| `selector` | the components to dispatch to, by component type and labels |
-| `template` | the template each child runs |
-| `cluster` | the cluster the children act on; the workflow's own when omitted |
+| `selector` | the components to dispatch to, by component type and by the labels of the component's main object. A type with no version is any version of it |
+| `template` | the template each child runs, of scope Component. Written in the step and never fed from an input, since the author is [checked against it](#dispatched-children-inherit-the-grant) |
+| `cluster` | the cluster the children act on; the workflow's own when omitted. The step fails if no such cluster is joined |
 | `parameters`, `inheritParameters` | values for the children, given here or copied from the parent |
-| `onChildFailure` | [what a failed child does](#partial-failure) to the step |
-| `onMissing` | `Fail` or `Skip`, when the selector matches no component |
+| `onChildFailure` | [what a failed child does](#partial-failure) to the step; `continue` when omitted |
+| `onMissing` | `Fail` or `Skip`, when the selector matches no component; `Skip` when omitted, and the step's message says so |
 | `retention` | the children's own retention; the parent's when omitted |
+
+**A child template is looked up beside its parent template, then in `vela-system`**, never in the namespace of the `Operation`. A project that writes a `pause-writes` of its own cannot slip it under the platform's failover.
 
 ```yaml
 apiVersion: core.oam.dev/v2alpha1
@@ -1314,7 +1316,13 @@ The loop, with no polling anywhere:
 3. The controller lists children by label and rebuilds `status.workflows[].children[]`.
 4. The workflow re-executes; the `dispatch-operations` step lists the same children and either calls `Action.Wait` again or completes.
 
-**Child creation must be idempotent.** The step re-executes on every reconcile while waiting, so a child is named `<parent>-<component>-<cluster>`, cut to 63 characters with a short hash when it is longer, and a create on the second pass is a no-op rather than a duplicate. The parent's name is what makes it unique to the run: tomorrow's backup never meets a child today's one kept.
+**Child creation must be idempotent.** The step re-executes on every reconcile while waiting, so a child is named `<parent>-<step>-<component>-<cluster>`, cut to 63 characters with a short hash when it is longer, and a create on the second pass is a no-op rather than a duplicate. The parent's name is what makes it unique to the run: tomorrow's backup never meets a child today's one kept. The step's name is there because two steps may each act on one component, as pausing and resuming writes do. Where a step names a cluster other than its workflow's own, the name ends in `-from-<workflow's cluster>`, so that two workflows acting on one cluster don't meet. A name somebody else already has gets the hash as well.
+
+**A child is told which run it is for.** Each child records the restart that began the parent's run, by its number. If KubeVela stops after it created a child and before it wrote that down, it finds the child and its run again, and starts nothing twice.
+
+**Only KubeVela writes the marks of a child.** The owner reference, the label and the depth are refused from anybody else, on create and on update, and a child is held to its live parent: the same invoker, a template the parent took when it started, and a component of the same Application.
+
+**A child does not outlive its step.** When the step is over and children are not, because of `failFast`, a `timeout` or a terminate, they are terminated, and the parent gives up its [lease](#concurrency) only once they have ended. Suspending the parent starts no more children; those already started go on, as a Job a step started would.
 
 **A busy component is waited for.** A child whose [lease](#concurrency) somebody else holds stays `Pending`, naming the holder, up to the dispatch step's `timeout`, and then fails.
 
@@ -1322,11 +1330,11 @@ The loop, with no polling anywhere:
 
 **Terminal children are snapshotted, not just referenced.** A child copies its parent's `retention` unless the dispatch step sets one, and either way it can be collected before its parent, so a parent that only re-derived from a live list would watch its own record hollow out as children are collected. Once a child is terminal its name, template, component, cluster, phase and message are written into the parent's status and kept; only non-terminal children are re-read live.
 
-**Recursion must be bounded.** A template that dispatches itself, directly or through a cycle, spawns without limit. Admission catches static self-reference, but `template:` may come from a parameter, so enforcement is a depth counter: the webhook sets the label `operation.oam.dev/depth` to the parent's plus one, and `--operation-max-depth` (default 3) caps it. The child fails; the parent does not.
+**Recursion must be bounded.** A template that dispatches itself, directly or through a cycle, spawns without limit. Since a step names its template outright, admission follows every one a template can reach and refuses a cycle, a child template that is not there, and more than 16 in all. The last bound is what keeps `status.childTemplates`, the copies the parent takes when it starts, a size the API server accepts. How deep children may go is capped as well: the webhook sets the label `operation.oam.dev/depth` to the parent's plus one, and `--operation-max-depth` (Helm `operations.maxDepth`, default 3) is the most it allows. 0 lets no `Operation` dispatch another.
 
 ### Partial failure
 
-This is the hardest question in composed operations and it is not settled. It is the difference between an operation that is safe to run at 3am and one that is not.
+This is the hardest question in composed operations. It is the difference between an operation that is safe to run at 3am and one that is not.
 
 When a `dispatch-operations` step fans out to twelve children and three fail, the right behaviour depends entirely on the operation:
 
@@ -1342,7 +1350,9 @@ So the step carries an explicit policy:
 |---|---|
 | `continue` | Run all children; the step succeeds if any did; failures are reported. |
 | `failFast` | Cancel outstanding children on first failure; the step fails. |
-| `threshold: <n>` | The step succeeds if at least *n* children succeeded. |
+| `threshold: <n>` | Run all children; the step succeeds if at least *n* did. It fails before starting any when fewer than *n* components are selected. |
+
+A child the webhook refuses is a failed child, with what the webhook said as its message. The step's own message names the children that failed, and why.
 
 **There is no rollback primitive, and this KEP does not propose one.** `if: always` can run a compensating step, but compensation is the template author's code and can itself fail. An operation that cannot tolerate partial application must be written so its irreversible step is last and singular, or must not be written as a fan-out at all. That constraint belongs in author-facing documentation, not in a footnote.
 
@@ -1933,7 +1943,7 @@ status:
       # may differ from the workflow that dispatched it: a failover run in one
       # region legitimately promotes a replica in another.
       children:
-        - {name: backup-payments-db-20260804-payments-db-eu-west-1, template: pause-writes,
+        - {name: backup-payments-db-20260804-pause-payments-db-eu-west-1, step: pause, template: pause-writes,
            component: payments-db, cluster: eu-west-1, phase: Succeeded}
 
     - cluster: eu-central-1
@@ -2055,7 +2065,7 @@ payments-backup-20260806-a3f9                    Application/payments         Fa
          AccessDenied: archive bucket policy
 ```
 
-A child is shown as `…` and the rest of its name, since every child starts with its parent's. Three levels, each of which is a real object or execution rather than a rendering conceit: the `Operation`, its per-cluster workflows, and the child `Operation`s its steps dispatched. Because a child is itself an `Operation`, the tree recurses, bounded by the same [depth cap](#child-status-and-lifecycle) that bounds dispatch.
+A child is shown as `…` and the component and cluster its name ends in, since the rest is the parent's name and the step's. Three levels, each of which is a real object or execution rather than a rendering conceit: the `Operation`, its per-cluster workflows, and the child `Operation`s its steps dispatched. Because a child is itself an `Operation`, the tree recurses, bounded by the same [depth cap](#child-status-and-lifecycle) that bounds dispatch.
 
 **It renders from status, not from live objects.** Children are [snapshotted when they reach a terminal phase](#child-status-and-lifecycle), so the tree still draws correctly after their own TTL has collected them. A post-mortem an hour later shows what happened rather than an increasingly empty tree, which is the failure mode a purely live view would have.
 
@@ -2148,7 +2158,9 @@ Re-running any other step requires `--force` and an interactive confirmation nam
 | `restart <name> --step <s>` | Re-runs from `<s>` onward. Downstream steps re-execute. |
 | `restart <name> --step <s> --only` | Re-runs `<s>` alone; downstream steps keep their prior results. |
 | `restart <name> --cluster <c>` | Re-runs one cluster's workflow, leaving the others as they are. |
-| `restart <name> --failed-only` | For a `dispatch-operations` step, restarts only the children that failed, each in place with a new attempt. |
+| `restart <name> --failed-only` | Goes back to the first `dispatch-operations` step with a child that did not succeed, and restarts only those children, each in place with a new attempt. |
+
+Any other restart of a `dispatch-operations` step restarts all its children in place. A child that would now be given other parameters is replaced, since a spec is immutable. `--force` is needed when a child would run something unsafe again, as if the parent ran it itself.
 
 `--only` exists for the case where a step failed on something external and downstream steps already succeeded against a partial result, but it can leave the record internally inconsistent, so it is not the default.
 
@@ -2531,6 +2543,8 @@ An approver holds `approve` on the template, as an invoker holds `invoke`, so a 
 | `spec.approval.count` on the template | the cluster's | Raises the number for this template. A lower one is ignored. |
 | `spec.approval.required` on the template | `false` | Asks for approval even where no step is risky. |
 | `spec.approval.expiresAfter` on the template | never | How long to wait. A run nobody approved in that time ends `Cancelled`. |
+
+**An approval covers the children.** The parent is held before a step whose child would be, so failing over twelve databases is approved once. A child that [requires a direct grant](#requiring-a-direct-grant-instead) is the exception, and is approved by itself. An `Irreversible` step in a child counts for the parent too: its invoker needs `operate-irreversible`, and whoever applies a parent that does not say so is warned.
 
 One approval covers the whole run, and a held run is `Suspended`; a resume doesn't get past it. **A restart is approved again**, by somebody who is neither the invoker nor the one who asked for the restart. A step its `if` would skip asks nobody, and the wait is no part of a step's `timeout`.
 
