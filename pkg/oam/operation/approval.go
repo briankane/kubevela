@@ -20,62 +20,43 @@ import (
 	"context"
 	"slices"
 
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 )
 
-// DefaultApprovals is the default of --operation-approvals.
-const DefaultApprovals = 1
-
-// Approvals is how many people must approve a risky step, hub wide (--operation-approvals). 0 leaves it to the templates.
-var Approvals int32 = DefaultApprovals
-
-// Held are the top-level steps of spec, which a is of, that wait for approval, and how many people must give it. A group
-// waits as a whole when any step in it is risky. A dispatch step also waits for what its children would, so that one
-// approval covers them, but for a child that needs a direct grant, which waits for its own. rules is which of spec's rules
-// apply. Before they are worked out it is nil, and they all do.
+// Held are the top-level steps of spec, which a is of, that wait for approval, and how many people must give it: those its
+// template names, and a dispatch step whose children would wait, so that one approval covers them. A child that needs a
+// direct grant waits for its own. rules is which of spec's rules apply. Before they are worked out it is nil, and they all do.
 func (a *Assessment) Held(spec *v2alpha1.OperationTemplateSpec, rules *v2alpha1.OperationResolvedApproval) ([]string, int32) {
-	own, required := Approvals, false
+	own, before := int32(0), ""
 	if given := spec.Approval; given != nil {
-		required = given.Required
-		if given.Count != nil {
-			own = max(own, *given.Count)
+		before = given.Before
+		if len(given.Rules) == 0 || given.Count != nil {
+			own = ptr.Deref(given.Count, 1)
 		}
 		for i, rule := range given.Rules {
-			if rules != nil && !slices.ContainsFunc(rules.Rules, func(m v2alpha1.OperationMatchedRule) bool { return int(m.Rule) == i }) {
-				continue
+			if rules == nil || slices.ContainsFunc(rules.Rules, func(m v2alpha1.OperationMatchedRule) bool { return int(m.Rule) == i }) {
+				own = max(own, ptr.Deref(rule.Count, 1))
 			}
-			required = required || rule.Required
-			if rule.Count != nil {
-				own = max(own, *rule.Count)
-			}
-		}
-		if required {
-			own = max(own, 1)
 		}
 	}
 	var held []string
 	var needed int32
 	for _, s := range spec.Workflow.Steps {
-		risky, below := required || !a.Repeatable[s.Type] || irreversible(s.Meta), a.dispatched[s.Name].needed
+		people := a.dispatched[s.Name].needed
 		for _, sub := range s.SubSteps {
-			risky, below = risky || !a.Repeatable[sub.Type] || irreversible(sub.Meta), max(below, a.dispatched[sub.Name].needed)
+			people = max(people, a.dispatched[sub.Name].needed)
 		}
-		if risky {
-			below = max(below, own)
+		if before == "" || before == s.Name {
+			people = max(people, own)
 		}
-		if below > 0 {
-			held, needed = append(held, s.Name), max(needed, below)
+		if people > 0 {
+			held, needed = append(held, s.Name), max(needed, people)
 		}
 	}
 	return held, needed
-}
-
-func irreversible(m *oamv1alpha1.WorkflowStepMeta) bool {
-	return m != nil && m.Impact == oamv1alpha1.StepImpactIrreversible
 }
 
 // WouldHold is Held for an Operation created from tmpl now, were all its rules to apply.

@@ -300,7 +300,7 @@ func TestAComponentWaitsUntilItsMigrationSucceeded(t *testing.T) {
 	for phase, says := range map[v2alpha1.OperationPhase]string{
 		"":                               "waits for Operation",
 		v2alpha1.OperationPhaseRunning:   "waits for Operation",
-		v2alpha1.OperationPhaseSuspended: "waits for Operation",
+		v2alpha1.OperationPhaseSuspended: ", which is Suspended (no such bucket), to migrate it from",
 		v2alpha1.OperationPhaseFailed:    "is Failed: no such bucket. Restart it, or go back to aws/v1/bucket",
 		v2alpha1.OperationPhaseCancelled: "is Cancelled: no such bucket. Restart it",
 		v2alpha1.OperationPhaseSucceeded: "",

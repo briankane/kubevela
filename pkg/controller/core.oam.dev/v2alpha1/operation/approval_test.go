@@ -50,6 +50,11 @@ func unsafeStep(objs []client.Object) {
 	objs[1].(*v1beta1.DefinitionRevision).Spec.WorkflowStepDefinition.Spec.Idempotent = nil
 }
 
+// approvedBefore has a template's runs wait before step, or before the first one when that is "", until one person approves.
+func approvedBefore(step string) func(*v2alpha1.OperationTemplate) {
+	return func(tmpl *v2alpha1.OperationTemplate) { tmpl.Spec.Approval = &v2alpha1.OperationApproval{Before: step} }
+}
+
 func (h *hub) askAs(t *testing.T, op *v2alpha1.Operation, who string, action v2alpha1.OperationAction, force bool) {
 	t.Helper()
 	now := metav1.Now().Rfc3339Copy()
@@ -71,8 +76,26 @@ func lastAttempt(op *v2alpha1.Operation) v2alpha1.OperationAttempt {
 	return op.Status.Attempts[len(op.Status.Attempts)-1]
 }
 
-func TestARiskyStepWaitsForSomebodyElse(t *testing.T) {
-	h := riskyHub(t, nil, "note", "risky", "risky")
+func TestATemplateThatAsksForNoApprovalWaitsForNobody(t *testing.T) {
+	h := riskyHub(t, func(tmpl *v2alpha1.OperationTemplate) {
+		tmpl.Spec.Workflow.Steps[0].Meta = &wfv1alpha1.WorkflowStepMeta{Impact: wfv1alpha1.StepImpactIrreversible}
+	}, "risky", "note")
+	op := h.run(t, "")
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+	require.Nil(t, op.Status.Approval)
+}
+
+func TestARunWaitsBeforeItsFirstStepUnlessToldWhichOne(t *testing.T) {
+	h := riskyHub(t, approvedBefore(""), "note", "note")
+	op := h.run(t, "")
+	require.Equal(t, "waiting for 1 approval before stepa", op.Status.Message)
+	require.Zero(t, h.wrote("note-stepa"))
+	h.askAs(t, op, "bob", v2alpha1.OperationActionApprove, false)
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+}
+
+func TestAStepWaitsForSomebodyElse(t *testing.T) {
+	h := riskyHub(t, approvedBefore("stepb"), "note", "risky", "risky")
 	op := h.run(t, "")
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
 	require.Equal(t, "waiting for 1 approval before stepb", op.Status.Message)
@@ -112,7 +135,10 @@ func TestAnApprovalTakesAsManyPeopleAsItAsksFor(t *testing.T) {
 }
 
 func TestAStepThatWouldBeSkippedAsksNobody(t *testing.T) {
-	h := riskyHub(t, func(tmpl *v2alpha1.OperationTemplate) { tmpl.Spec.Workflow.Steps[0].If = "false" }, "risky", "note")
+	h := riskyHub(t, func(tmpl *v2alpha1.OperationTemplate) {
+		tmpl.Spec.Workflow.Steps[0].If = "false"
+		approvedBefore("stepa")(tmpl)
+	}, "risky", "note")
 	op := h.run(t, "")
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 	require.Nil(t, op.Status.Approval)
@@ -120,7 +146,10 @@ func TestAStepThatWouldBeSkippedAsksNobody(t *testing.T) {
 }
 
 func TestWaitingForApprovalIsNotPartOfAStepsTimeout(t *testing.T) {
-	h := riskyHub(t, func(tmpl *v2alpha1.OperationTemplate) { tmpl.Spec.Workflow.Steps[0].Timeout = "10m" }, "risky")
+	h := riskyHub(t, func(tmpl *v2alpha1.OperationTemplate) {
+		tmpl.Spec.Workflow.Steps[0].Timeout = "10m"
+		approvedBefore("")(tmpl)
+	}, "risky")
 	op := h.run(t, "")
 	op.Status.Workflows[0].Steps[0].FirstExecuteTime = metav1.NewTime(time.Now().Add(-time.Hour))
 	require.NoError(t, h.Client.Status().Update(context.Background(), op))
@@ -154,7 +183,7 @@ func TestAnApprovalThatNeverComesLapses(t *testing.T) {
 }
 
 func TestARestartIsApprovedAgain(t *testing.T) {
-	h := riskyHub(t, nil, "risky")
+	h := riskyHub(t, approvedBefore(""), "risky")
 	op := h.run(t, "")
 	h.askAs(t, op, "bob", v2alpha1.OperationActionApprove, false)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
@@ -170,10 +199,11 @@ func TestARestartIsApprovedAgain(t *testing.T) {
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 }
 
-func TestARiskyGroupWaitsBeforeAnyOfItRuns(t *testing.T) {
+func TestAGroupWaitsBeforeAnyOfItRuns(t *testing.T) {
 	h := riskyHub(t, func(tmpl *v2alpha1.OperationTemplate) {
 		tmpl.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "both", Type: "step-group"},
 			SubSteps: []wfv1alpha1.WorkflowStepBase{{Name: "safe", Type: "note"}, {Name: "not", Type: "risky"}}}}
+		approvedBefore("both")(tmpl)
 	})
 	op := h.run(t, "")
 	require.Equal(t, []v2alpha1.OperationStepRef{{Cluster: localCluster, Step: "both"}}, op.Status.Approval.WaitingFor)
@@ -186,10 +216,11 @@ func TestARiskyGroupWaitsBeforeAnyOfItRuns(t *testing.T) {
 func TestStepsBesideAHeldOneGoOn(t *testing.T) {
 	h := riskyHub(t, func(tmpl *v2alpha1.OperationTemplate) {
 		tmpl.Spec.Workflow.Mode = &wfv1alpha1.WorkflowExecuteMode{Steps: workflowv1alpha1.WorkflowModeDAG}
+		approvedBefore("stepa")(tmpl)
 	}, "risky", "note", "risky")
 	op := h.run(t, "")
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
-	require.Equal(t, []v2alpha1.OperationStepRef{{Cluster: localCluster, Step: "stepa"}, {Cluster: localCluster, Step: "stepc"}}, op.Status.Approval.WaitingFor)
+	require.Equal(t, []v2alpha1.OperationStepRef{{Cluster: localCluster, Step: "stepa"}}, op.Status.Approval.WaitingFor)
 	require.Equal(t, 1, h.wrote("note-stepb"))
 	h.askAs(t, op, "bob", v2alpha1.OperationActionApprove, false)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
@@ -214,26 +245,31 @@ func ruled(rules ...v2alpha1.OperationApprovalRule) func(*v2alpha1.OperationTemp
 
 func TestAnApprovalRuleThatMatchesInOneClusterIsForTheRun(t *testing.T) {
 	two := v2alpha1.OperationApprovalRule{When: "$(context.cluster == 'west')", Count: ptr.To(int32(2))}
-	required := v2alpha1.OperationApprovalRule{When: two.When, Required: true}
-	ofShop := v2alpha1.OperationApprovalRule{When: "$(context.appName == 'shop')", Count: two.Count, Required: true}
+	one := v2alpha1.OperationApprovalRule{When: two.When}
+	ofShop := v2alpha1.OperationApprovalRule{When: "$(context.appName == 'shop')", Count: two.Count}
 	for name, c := range map[string]struct {
 		rules    []v2alpha1.OperationApprovalRule
-		step     string
 		clusters []string
 		needed   int32
 		matched  []v2alpha1.OperationMatchedRule
 	}{
-		"two people for west":        {[]v2alpha1.OperationApprovalRule{two}, "once", []string{"east", "west"}, 2, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "west"}}},
-		"which another run isn't in": {[]v2alpha1.OperationApprovalRule{two}, "once", []string{"east"}, 1, nil},
-		"where every step is safe":   {[]v2alpha1.OperationApprovalRule{two, required}, "where", []string{"west", "east"}, 2, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "west"}, {Rule: 1, Cluster: "west"}}},
-		"by what the target is":      {[]v2alpha1.OperationApprovalRule{ofShop}, "where", []string{"east", "west"}, 2, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "east"}}},
+		"two people for west":            {[]v2alpha1.OperationApprovalRule{two}, []string{"east", "west"}, 2, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "west"}}},
+		"which another run isn't in":     {[]v2alpha1.OperationApprovalRule{two}, []string{"east"}, 0, nil},
+		"one, where a rule says no more": {[]v2alpha1.OperationApprovalRule{one}, []string{"west"}, 1, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "west"}}},
+		"the strictest of two":           {[]v2alpha1.OperationApprovalRule{two, one}, []string{"west", "east"}, 2, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "west"}, {Rule: 1, Cluster: "west"}}},
+		"by what the target is":          {[]v2alpha1.OperationApprovalRule{ofShop}, []string{"east", "west"}, 2, []v2alpha1.OperationMatchedRule{{Rule: 0, Cluster: "east"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, _ := regions(t, ruled(c.rules...), c.step)
+			h, _ := regions(t, ruled(c.rules...), "where")
 			op := h.start(t, "first", c.clusters...)
 			h.look(t, op, 4)
-			require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
-			require.Equal(t, c.needed, op.Status.Approval.Needed)
+			if c.needed == 0 {
+				require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+				require.Nil(t, op.Status.Approval)
+			} else {
+				require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
+				require.Equal(t, c.needed, op.Status.Approval.Needed)
+			}
 			require.NotNil(t, op.Status.Resolved.Approval, "worked out, whether or not one applies")
 			require.Equal(t, c.matched, op.Status.Resolved.Approval.Rules)
 		})
@@ -241,7 +277,7 @@ func TestAnApprovalRuleThatMatchesInOneClusterIsForTheRun(t *testing.T) {
 }
 
 func TestAnApprovalRuleThatCannotBeWorkedOutApplies(t *testing.T) {
-	h, _ := regions(t, ruled(v2alpha1.OperationApprovalRule{When: "$(context.appLabels.env == 'prod')", Required: true}), "where")
+	h, _ := regions(t, ruled(v2alpha1.OperationApprovalRule{When: "$(context.appLabels.env == 'prod')"}), "where")
 	op := h.start(t, "first", "east")
 	h.look(t, op, 4)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
@@ -252,7 +288,7 @@ func TestAnApprovalRuleThatCannotBeWorkedOutApplies(t *testing.T) {
 
 func TestApprovalRulesApplyWhereTheirContextCannotBeRead(t *testing.T) {
 	tmpl := &v2alpha1.OperationTemplate{}
-	ruled(v2alpha1.OperationApprovalRule{When: "$(context.cluster == 'west')", Required: true})(tmpl)
+	ruled(v2alpha1.OperationApprovalRule{When: "$(context.cluster == 'west')"})(tmpl)
 	op := &v2alpha1.Operation{}
 	op.Status.Template = &v2alpha1.OperationTemplateSnapshot{Spec: tmpl.Spec}
 	op.Status.Resolved = &v2alpha1.OperationResolved{Parameters: &runtime.RawExtension{Raw: []byte("{")}}
@@ -264,7 +300,7 @@ func TestApprovalRulesApplyWhereTheirContextCannotBeRead(t *testing.T) {
 }
 
 func TestApprovalRulesAreWorkedOutWhenTheRunStarts(t *testing.T) {
-	h, _ := regions(t, ruled(v2alpha1.OperationApprovalRule{When: "$(context.appLabels.env == 'prod')", Required: true}), "where", "once")
+	h, _ := regions(t, ruled(v2alpha1.OperationApprovalRule{When: "$(context.appLabels.env == 'prod')"}), "where")
 	label := func(env string) {
 		app := h.shop(t)
 		app.Labels = map[string]string{"env": env}
@@ -282,5 +318,5 @@ func TestApprovalRulesAreWorkedOutWhenTheRunStarts(t *testing.T) {
 	h.request(t, op, "bob", v2alpha1.OperationActionRestart, true)
 	h.look(t, op, 4)
 	require.Empty(t, op.Status.Resolved.Approval.Rules, "a restart works them out again")
-	require.Equal(t, "stepb", op.Status.Approval.WaitingFor[0].Step)
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 }

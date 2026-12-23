@@ -460,6 +460,7 @@ func (wo operator) resume(step string) error {
 	}
 	wo.operation.Status.Phase = v2alpha1.OperationPhaseRunning
 	wo.operation.Status.Message = ""
+	wo.operation.Status.StartsAt = nil
 	return nil
 }
 
@@ -506,6 +507,7 @@ func (wo operator) restart(ctx context.Context, request *v2alpha1.OperationReque
 	acts := acting(op, request)
 	op.Status.CompletionTime = nil
 	op.Status.Message = ""
+	op.Status.StartsAt = nil
 	op.Status.Starting = slices.DeleteFunc(op.Status.Starting, func(ref v2alpha1.OperationStepRef) bool {
 		return request.Cluster == "" || ref.Cluster == request.Cluster
 	})

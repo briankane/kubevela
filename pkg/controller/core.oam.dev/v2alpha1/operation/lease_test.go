@@ -127,7 +127,7 @@ func (h *hub) request(t *testing.T, op *v2alpha1.Operation, who string, action v
 }
 
 func TestOneOperationAtATimeOnATarget(t *testing.T) {
-	h := shopHub(t, nil, "note", "risky")
+	h := shopHub(t, approvedBefore("stepb"), "note", "risky")
 	first, second := h.start(t, "first"), h.start(t, "second")
 	h.look(t, first, 3)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, first.Status.Phase, first.Status.Message)
@@ -154,7 +154,10 @@ func TestOneOperationAtATimeOnATarget(t *testing.T) {
 }
 
 func TestATemplateMayLetOperationsOverlap(t *testing.T) {
-	h := shopHub(t, func(tmpl *v2alpha1.OperationTemplate) { tmpl.Spec.Concurrency = v2alpha1.OperationConcurrencyAllow }, "risky")
+	h := shopHub(t, func(tmpl *v2alpha1.OperationTemplate) {
+		tmpl.Spec.Concurrency = v2alpha1.OperationConcurrencyAllow
+		approvedBefore("")(tmpl)
+	}, "risky")
 	first, second := h.start(t, "first"), h.start(t, "second")
 	h.look(t, first, 3)
 	h.look(t, second, 3)
@@ -163,7 +166,7 @@ func TestATemplateMayLetOperationsOverlap(t *testing.T) {
 }
 
 func TestARestartWaitsItsTurn(t *testing.T) {
-	h := shopHub(t, nil, "risky")
+	h := shopHub(t, approvedBefore(""), "risky")
 	first, second := h.start(t, "first"), h.start(t, "second")
 	h.look(t, first, 3)
 	h.request(t, first, "ann", v2alpha1.OperationActionTerminate, false)
@@ -209,7 +212,7 @@ func TestALeaseIsHeldByALiveOperationNotByTheClock(t *testing.T) {
 		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := shopHub(t, nil, "risky")
+			h := shopHub(t, approvedBefore(""), "risky")
 			first, second := h.start(t, "first"), h.start(t, "second")
 			h.look(t, first, 3)
 			c.change(t, h, first)
@@ -228,7 +231,7 @@ func TestALeaseIsHeldByALiveOperationNotByTheClock(t *testing.T) {
 }
 
 func TestADeletedOperationLetsItsTargetGo(t *testing.T) {
-	h := shopHub(t, nil, "note", "risky")
+	h := shopHub(t, approvedBefore("stepb"), "note", "risky")
 	op := h.start(t, "first")
 	h.look(t, op, 3)
 	require.Contains(t, op.Finalizers, v2alpha1.OperationFinalizer)
@@ -240,7 +243,7 @@ func TestADeletedOperationLetsItsTargetGo(t *testing.T) {
 }
 
 func TestARunWhoseTargetGoesFails(t *testing.T) {
-	h := shopHub(t, nil, "note", "risky")
+	h := shopHub(t, approvedBefore("stepb"), "note", "risky")
 	op := h.start(t, "first")
 	h.look(t, op, 3)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)

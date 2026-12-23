@@ -494,7 +494,6 @@ spec:
             - "--feature-gates=EnableOperations={{- (.Values.operations | default dict).enabled | default false | toString -}}"
             {{- if (.Values.operations | default dict).enabled }}
             - "--default-operation-service-account={{ .Values.operations.defaultServiceAccount }}"
-            - "--operation-approvals={{ .Values.operations.approvals }}"
             - "--operation-max-depth={{ .Values.operations.maxDepth }}"
             - "--operation-require-direct-grant={{ .Values.operations.requireDirectGrant | default false }}"
             - "--feature-gates=AuthenticateOperation={{ .Values.operations.authenticate | default false }}"

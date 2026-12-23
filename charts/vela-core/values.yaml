@@ -672,7 +672,6 @@ kubeClient:
 ## @param operations.enabled Operations (KEP-2.15): turns on the EnableOperations gate, which runs OperationTemplates against Applications and their components
 ## @param operations.defaultServiceAccount The ServiceAccount, in an OperationTemplate's namespace, that its steps run as when it names none and the Operation is in no project. The chart creates it in the release's namespace; in any other, create it and bind what operations there need
 ## @param operations.defaultServiceAccountRules [array] What the created account may do, in every namespace. Keep it to what the hub's templates need: whoever may invoke one needs none of it themselves
-## @param operations.approvals How many people, other than whoever created it, must approve an Operation before its first step that is Irreversible or not declared idempotent. A template can ask for more, never fewer. 0 leaves it to the templates
 ## @param operations.maxDepth How many Operations may be above one that another dispatches, as a dispatch-operations step does. 0 lets none dispatch any
 ## @param operations.requireDirectGrant Has whoever invokes a template need the invoke verb on each template it dispatches too. Off, only those that say requireDirectGrant ask for it
 ## @param operations.authenticate Has Operations act as the account they run as in joined clusters too, where it must then be granted what they need, and allows templates that run as whoever invokes them (runAs.mode Invoker). Off, they reach joined clusters with KubeVela's own access, as Applications do
@@ -693,7 +692,6 @@ operations:
     - apiGroups: ["core.oam.dev"]
       resources: ["applications"]
       verbs: ["get", "list", "watch"]
-  approvals: 1
   maxDepth: 3
   requireDirectGrant: false
   authenticate: false
