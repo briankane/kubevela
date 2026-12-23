@@ -478,21 +478,21 @@ func (wo operator) terminate() {
 		ws := &workflows[0]
 		ws.Terminated = true
 		ws.Suspend = false
-		terminateActiveSteps(ws, unstarted(op))
+		endActiveSteps(ws, unstarted(op), wfTypes.StatusReasonTerminate)
 	}
 }
 
-// terminateActiveSteps flips any step or sub-step still Running/Suspending
+// endActiveSteps flips any step or sub-step still Running/Suspending
 // to Failed, mirroring the embedded engine's own TerminateWorkflow -- without
 // this, a terminated Operation could keep steps reading as still in
 // progress even though the whole run is now terminal. One of held never
 // started, so it has no attempt to record.
-func terminateActiveSteps(ws *v2alpha1.OperationWorkflowStatus, held map[string]bool) {
+func endActiveSteps(ws *v2alpha1.OperationWorkflowStatus, held map[string]bool, reason string) {
 	for i := range ws.Steps {
 		step := &ws.Steps[i]
 		if step.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || step.Phase == workflowv1alpha1.WorkflowStepPhaseSuspending {
 			step.Phase = workflowv1alpha1.WorkflowStepPhaseFailed
-			step.Reason = wfTypes.StatusReasonTerminate
+			step.Reason = reason
 			if !held[step.Name] {
 				step.Attempts = append(step.Attempts, v2alpha1.OperationStepAttempt{AttemptNumber: int64(len(step.Attempts) + 1),
 					ID: step.ID, Phase: step.Phase, Message: step.Message, Reason: step.Reason, StartTime: step.FirstExecuteTime})
@@ -502,7 +502,7 @@ func terminateActiveSteps(ws *v2alpha1.OperationWorkflowStatus, held map[string]
 			sub := &step.SubStepsStatus[j]
 			if sub.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || sub.Phase == workflowv1alpha1.WorkflowStepPhaseSuspending {
 				sub.Phase = workflowv1alpha1.WorkflowStepPhaseFailed
-				sub.Reason = wfTypes.StatusReasonTerminate
+				sub.Reason = reason
 			}
 		}
 	}

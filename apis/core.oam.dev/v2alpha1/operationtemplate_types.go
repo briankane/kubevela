@@ -160,6 +160,17 @@ type OperationApproval struct {
 	ExpiresAfter *metav1.Duration `json:"expiresAfter,omitempty"`
 }
 
+// OperationConcurrency is whether a template's Operations run beside others on the same target.
+// +kubebuilder:validation:Enum=Wait;Allow
+type OperationConcurrency string
+
+const (
+	// OperationConcurrencyWait runs one Operation at a time against a target in a cluster; the next waits.
+	OperationConcurrencyWait OperationConcurrency = "Wait"
+	// OperationConcurrencyAllow neither waits nor is waited for.
+	OperationConcurrencyAllow OperationConcurrency = "Allow"
+)
+
 // OperationTemplateSpec is the spec of OperationTemplate.
 type OperationTemplateSpec struct {
 	// Description is a human-readable summary shown by `vela operation list`.
@@ -180,6 +191,12 @@ type OperationTemplateSpec struct {
 	// Approval is when a run waits for somebody else to approve it.
 	// +optional
 	Approval *OperationApproval `json:"approval,omitempty"`
+
+	// Concurrency is whether Operations of this template wait for others on the same target, and others for them. Allow
+	// is for what is safe beside anything, such as a report.
+	// +optional
+	// +kubebuilder:default=Wait
+	Concurrency OperationConcurrency `json:"concurrency,omitempty"`
 
 	// Workflow is the set of steps run when this template is invoked.
 	Workflow OperationWorkflow `json:"workflow"`

@@ -30,6 +30,7 @@ import (
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -724,6 +725,63 @@ parameter: {}
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSuspended)
 		Expect(approve(carol)).Should(Succeed())
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
+	})
+
+	It("runs one Operation at a time on a target, and lets the target go when one is over, deleted or has lost it", func() {
+		applyOperationTargetApp(ctx, namespaceName)
+		app := &v1beta1.Application{}
+		Expect(common.ReadYamlToObject(testDataPath("operation/app.yaml"), app)).Should(BeNil())
+		template := func(name string, concurrency v2alpha1.OperationConcurrency) {
+			tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: name}}
+			tmpl.Spec.Attach.Scope, tmpl.Spec.Concurrency = v2alpha1.OperationAttachScopeApplication, concurrency
+			tmpl.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "pause", Type: "suspend"}}}
+			createTemplate(ctx, tmpl)
+		}
+		template("one-by-one", "")
+		template("beside", v2alpha1.OperationConcurrencyAllow)
+		start := func(template, name string) *v2alpha1.Operation {
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: name}, Spec: v2alpha1.OperationSpec{Template: template,
+				Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: app.Name}}}
+			Eventually(func() error { return k8sClient.Create(ctx, op) }, 30*time.Second, time.Second).Should(Succeed())
+			return op
+		}
+		waitsFor := func(op *v2alpha1.Operation, other string) {
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+				g.Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhasePending))
+				g.Expect(op.Status.Message).Should(Equal("waiting for operation " + other + ", which has the same target"))
+			}, 30*time.Second, time.Second).Should(Succeed())
+		}
+
+		By("the second waiting for the first, and one that may overlap not")
+		first := start("one-by-one", "first")
+		waitForOperationPhase(ctx, first, v2alpha1.OperationPhaseSuspended)
+		second := start("one-by-one", "second")
+		waitsFor(second, "first")
+		waitForOperationPhase(ctx, start("beside", "beside-1"), v2alpha1.OperationPhaseSuspended)
+
+		By("the second going on once the first is over")
+		askOperation(ctx, first, v2alpha1.OperationActionResume, "", false)
+		waitForOperationPhase(ctx, first, v2alpha1.OperationPhaseSucceeded)
+		waitForOperationPhase(ctx, second, v2alpha1.OperationPhaseSuspended)
+
+		By("a third going on once the second is deleted")
+		third := start("one-by-one", "third")
+		waitsFor(third, "second")
+		Expect(k8sClient.Delete(ctx, second)).Should(Succeed())
+		waitForOperationPhase(ctx, third, v2alpha1.OperationPhaseSuspended)
+		Expect(kerrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(second), second))).Should(BeTrue())
+
+		By("the third failing when its target goes")
+		app.Namespace = namespaceName
+		Expect(k8sClient.Delete(ctx, app)).Should(Succeed())
+		waitForOperationPhase(ctx, third, v2alpha1.OperationPhaseFailed)
+		Expect(third.Status.Message).Should(ContainSubstring("is not there"))
+		leases := &coordinationv1.LeaseList{}
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.List(ctx, leases, client.InNamespace(namespaceName))).Should(Succeed())
+			g.Expect(leases.Items).Should(BeEmpty())
+		}, 30*time.Second, time.Second).Should(Succeed())
 	})
 
 	It("refuses at apply what its invoker may not run, and what does not fit the template", func() {

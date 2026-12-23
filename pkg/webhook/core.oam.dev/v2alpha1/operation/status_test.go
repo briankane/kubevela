@@ -163,6 +163,37 @@ func TestWhoeverStartsAnOperationIsToldItWillWait(t *testing.T) {
 	}
 }
 
+func TestWhoeverStartsAnOperationIsToldWhatItWaitsFor(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, false)
+	s := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
+	account := oamoperation.DefaultServiceAccount
+	t.Cleanup(func() { oamoperation.DefaultServiceAccount = account })
+	oamoperation.DefaultServiceAccount = "vela-operations"
+	on := func(name, app string, phase v2alpha1.OperationPhase) *v2alpha1.Operation {
+		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: name}}
+		op.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: app}
+		op.Status.Phase = phase
+		return op
+	}
+	overlapping := on("beside", "payments", v2alpha1.OperationPhaseRunning)
+	overlapping.Status.Template = &v2alpha1.OperationTemplateSnapshot{Spec: v2alpha1.OperationTemplateSpec{Concurrency: v2alpha1.OperationConcurrencyAllow}}
+	for concurrency, want := range map[v2alpha1.OperationConcurrency][]string{
+		v2alpha1.OperationConcurrencyWait:  {"this Operation will wait for busy, which has the same target"},
+		v2alpha1.OperationConcurrencyAllow: nil,
+	} {
+		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "wipe"}}
+		tmpl.Spec.Attach.Scope, tmpl.Spec.Concurrency = v2alpha1.OperationAttachScopeApplication, concurrency
+		c := fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl, payments(), overlapping, on("busy", "payments", v2alpha1.OperationPhaseRunning),
+			on("done", "payments", v2alpha1.OperationPhaseSucceeded), on("elsewhere", "other", v2alpha1.OperationPhaseRunning)).Build()
+		resp := (&Validator{Client: c, Decider: everything{}}).Handle(context.Background(), request(map[string]interface{}{"template": "wipe",
+			"target": map[string]interface{}{"kind": "Application", "name": payments().Name}}))
+		require.True(t, resp.Allowed, resp.Result)
+		require.Equal(t, want, resp.Warnings, concurrency)
+	}
+}
+
 func TestARequestIsStampedWithWhoeverMadeIt(t *testing.T) {
 	was := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed}
 	stamp := func(who string, asked v2alpha1.OperationRequest) admission.Response {
