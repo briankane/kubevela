@@ -84,6 +84,10 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 		st.Approval = &v2alpha1.OperationApprovalStatus{WaitingFor: []string{"wipe"}, Needed: 1}
 	})
 	approver := map[string]bool{"approve operationtemplates/vela-system.s3-backup in payments-prod": true}
+	both := map[string]bool{"approve operationtemplates/vela-system.s3-backup in payments-prod": true}
+	for k := range may {
+		both[k] = true
+	}
 	forged := with(ran, func(st *v2alpha1.OperationStatus) { st.Phase = v2alpha1.OperationPhaseSucceeded })
 	for name, tc := range map[string]struct {
 		who     string
@@ -110,6 +114,11 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 		"an approval by one who may only run it":   {who: "bob", was: held, is: asks(held, "approve", "bob"), may: may, refused: "bob may not approve OperationTemplate vela-system/s3-backup"},
 		"an approval by whoever created it":        {who: "ann", was: held, is: asks(held, "approve", "ann"), may: approver, refused: "somebody else must approve it"},
 		"an approver may not resume it":            {who: "bob", was: held, is: asks(held, "resume", "bob"), may: approver, refused: "bob may not invoke"},
+		"nor lower how many it needs":              {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Approval.Needed = 0 }), may: both, refused: "status: Forbidden"},
+		"nor say it waits for nothing":             {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Approval = nil }), may: both, refused: "status: Forbidden"},
+		"nor choose who it runs as":                {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Resolved = &v2alpha1.OperationResolved{RunAs: "system:admin"} }), may: both, refused: "status: Forbidden"},
+		"nor change the template it took":          {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Template.Name = "other" }), may: both, refused: "status: Forbidden"},
+		"nor approve in another's name":            {who: "bob", was: held, is: asks(held, "approve", "carol"), may: both, refused: "did not record who asked"},
 		"nor write the approval by hand": {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) {
 			st.Approval.Approvals = []v2alpha1.OperationApprovalGiven{{By: "bob"}}
 		}), may: approver, refused: "status: Forbidden"},
