@@ -333,7 +333,9 @@ The fields beyond `attach`, `parameters`, `sources` and `workflow`:
 | `description` | none | What the operation does, for [discovery](#cli). |
 | `onClusterFailure` | `continue` | What a failure in one cluster does to the others: `continue` or `failFast`. See [Cluster Targeting](#cluster-targeting). |
 | `concurrency` | `Wait` | Whether an `Operation` waits for another on the same target and cluster: `Wait` or `Allow`. See [Concurrency](#concurrency). |
-| `approval` | none | `{count, required, expiresAfter, rules}`: how many approvers, whether to ask where no step is risky, how long to wait, and [where to ask for more](#asking-for-more-where-it-matters). See [Approval before a risky step](#approval-before-a-risky-step). |
+| `approval` | none | `{count, before, expiresAfter, rules}`: how many approvers, the step to hold at, how long to wait, and [where to ask for more](#asking-for-more-where-it-matters). Without it, a run waits for nobody. See [Approval by somebody else](#approval-by-somebody-else). |
+| `startSuspended` | `false` | Has a run wait before its first step until somebody resumes it. See [Starting later](#starting-later-suspended-or-after-a-delay). |
+| `startDelay` | none | How long a run waits before its first step, such as `30s`, so that one started by mistake can be terminated first. See [Starting later](#starting-later-suspended-or-after-a-delay). |
 | `runAs` | the platform's account | The identity the steps run under. See [Choosing the identity](#choosing-the-identity-per-template). |
 | `requireDirectGrant` | `false` | Refuses to be dispatched on a parent's grant alone. See [Requiring a direct grant](#requiring-a-direct-grant-instead). |
 | `suspendTargetReconciliation` | `false` | Pauses drift correction on the target while the operation runs. See [Drift Correction](#drift-correction-during-an-operation). |
@@ -605,7 +607,7 @@ flowchart TB
         CTX["Build CUE context for the target"] --> RUN["Execute workflow steps"]
         RUN --> STEP{"step type"}
         STEP -->|ordinary| DONE["step completes"]
-        STEP -->|"first risky step"| GATE["hold for approval"]
+        STEP -->|"step the template<br/>wants approved"| GATE["hold for approval"]
         GATE --> DONE
         STEP -->|suspend| WAIT["hold until resumed"]
         STEP -->|dispatch-operations| KIDS["create child Operations,<br/>wait on their status"]
@@ -642,7 +644,7 @@ Neither CRD introduces a type that already exists. The novel surface is small an
 | `spec.parameters.cue` | CUE `parameter: {}` block | the block every X-Definition declares; `StoreOpenAPISchema` derives its OpenAPI as for every Definition |
 | `status.workflows[].` (status, steps, contextBackend) | `WorkflowRunStatus` | `github.com/kubevela/workflow`, the same status an Application stores, with its own spellings: the phase is under `status`, and step phases are lowercase |
 | **`spec.attach`** | new | the only genuinely new concept |
-| **`spec.onClusterFailure`, `spec.concurrency`, `spec.approval`** | new | how a run behaves across clusters, beside others, and before a risky step |
+| **`spec.onClusterFailure`, `spec.concurrency`, `spec.approval`, `spec.startSuspended`, `spec.startDelay`** | new | how a run behaves across clusters and beside others, who else must agree, and when it starts |
 | **`spec.invoker`** | new | who asked, stamped by the webhook |
 | **`spec.retention`, `attempts[]`, `children[]`** | new | run-to-completion lifecycle and composition |
 
@@ -758,7 +760,7 @@ Where Operations do need more than an Application, the extension point is `Workf
 |---|---|
 | `alias` | existing, short label |
 | `description` | what the step does and why, rendered by `vela operation status`. A runbook read during an incident is read by someone who did not write it. |
-| `impact` | `Safe` / `Disruptive` / `Irreversible`. Renders in `status`. `Irreversible` asks the invoker for [`operate-irreversible`](#may-the-invoker-act-on-the-target) and puts an [approval](#approval-before-a-risky-step) before the step. |
+| `impact` | `Safe` / `Disruptive` / `Irreversible`. Renders in `status`. `Irreversible` asks the invoker for [`operate-irreversible`](#may-the-invoker-act-on-the-target). It holds nothing by itself: a template that wants somebody else's word first says so in [`approval`](#approval-by-somebody-else). |
 
 `impact` is the one with teeth. `vela operation status` showing which steps have already had irreversible effects is the difference between an operator who can reason about a half-failed failover and one who is guessing. It is deliberately author-declared rather than inferred, the engine cannot know, and a wrong inference here is worse than none.
 
@@ -1618,6 +1620,9 @@ spec:
   # one workflow, for the surviving region, so there is nothing to continue to
   onClusterFailure: failFast
 
+  # one person, other than whoever runs it, agrees before the promotion
+  approval: {before: promote-standby}
+
   parameters:
     cue: |
       parameter: {
@@ -1716,7 +1721,7 @@ dr-failover-payments-20260806-c41d           Application/payments        Suspend
 
 **The primary being down stopped nothing.** Its cluster didn't answer, so the child waited there until the step's `timeout` and was then terminated. With `threshold: 0` the step succeeds all the same, and its message says what became of the child. Left at `continue`, the step would have failed, since no child succeeded, and the promotion would have been skipped. That is the one moment the template exists for.
 
-**Someone else approved the promotion.** `promote-standby` is marked `Irreversible`, so the operation held for an [approval](#approval-before-a-risky-step) before it, at the latest, and the person who ran the failover could not give that approval themselves.
+**Someone else approved the promotion.** The template's `approval` names `promote-standby`, so the operation paused writes, then held for an [approval](#approval-by-somebody-else), which the person who ran the failover could not give themselves. A team that would rather lose the second opinion than the minutes leaves `approval` out.
 
 The operation now sits suspended, for as long as it takes. When the primary is back:
 
@@ -1945,7 +1950,7 @@ Reverting the type string to v1 terminates the Operation, waits for it to end so
 
 ### A platform act, not an operator's
 
-**The author asked for v2, not for a migration.** Consuming v2 is what the author is permitted or not; moving the data is something the platform must do to honour that, the same way it renders the new line's resources without asking the author whether they may create a GCS bucket. So none of the [invoker checks](#permissions) apply: there is no invoker. For the same reason restarting, suspending or terminating one takes `operate` on the Application and the cluster and nothing on the template: its template is granted to nobody, and whoever may change the type sets off as much. A step marked `Irreversible` still waits for an [approval](#approval-before-a-risky-step), and whoever changed the type can't be the one to give it, nor approve anything the migration [dispatches](#dispatched-children-inherit-the-grant).
+**The author asked for v2, not for a migration.** Consuming v2 is what the author is permitted or not; moving the data is something the platform must do to honour that, the same way it renders the new line's resources without asking the author whether they may create a GCS bucket. So none of the [invoker checks](#permissions) apply: there is no invoker. For the same reason restarting, suspending or terminating one takes `operate` on the Application and the cluster and nothing on the template: its template is granted to nobody, and whoever may change the type sets off as much. A migration runs unattended, whatever its steps do, unless its template asks for an [approval](#approval-by-somebody-else). Where it does, whoever changed the type can't be the one to give it, nor approve anything the migration [dispatches](#dispatched-children-inherit-the-grant).
 
 **KubeVela records who that is when the edit is made.** The Application's mutating webhook keeps an annotation, `app.oam.dev/component-type-changed-by`, that names whoever last changed each component's type. Nothing else can write it, a policy included, and later edits by other people don't take a name off it. It stays on the Application: the objects it renders don't get a copy. Taking a component out and putting it back as another type counts as changing it. The rollout copies the name to the Operation. Where a tool makes the edit, a GitOps controller for instance, the name on record is the tool's account: KubeVela can't see who merged the change, so the review there has to be the second pair of eyes.
 
@@ -2047,6 +2052,9 @@ status:
     approval:
       rules:
         - {rule: 0, cluster: eu-west-1}
+
+  # only while the template's startDelay runs out: when the first step may start
+  startsAt: null
 
   # unsafe steps being run at this moment, each as {cluster, step}: see Executing the workflow
   starting: []
@@ -2227,7 +2235,7 @@ $ vela op restart s3-backup-payments-db-20260806-8f2a --cluster eu-central-1
 
 That re-runs one workflow and leaves the succeeded one alone, which is the behaviour that makes a multi-cluster operation recoverable rather than all-or-nothing. `--cluster` combines with `--step` to re-run a single step in a single cluster. Whoever asks needs `operate` on that cluster only.
 
-**It waits until the whole run is over.** Restarting one cluster while another is still going would ask for a [new approval](#approval-before-a-risky-step) and close the gate on a step the other is in the middle of.
+**It waits until the whole run is over.** Restarting one cluster while another is still going would ask for a [new approval](#approval-by-somebody-else) and close the gate on a step the other is in the middle of.
 
 **Restarting everything after a partial failure needs `--force`**, as it runs again what already succeeded somewhere. Naming the failed cluster needs it only for the usual reason, a step that isn't [`idempotent`](#idempotency-is-not-assumed).
 
@@ -2287,7 +2295,7 @@ spec:
   idempotent: true      # safe to run again. Unset means it is not
 ```
 
-**Only `idempotent: true` is safe.** A step that says nothing is treated as unsafe, so a forgotten declaration costs a confirmation and never a second promotion. The declaration decides three things: whether a re-run needs `--force`, whether [KubeVela](#executing-the-workflow) may run the step again on its own, after a restart or an error, and where the [approval](#approval-before-a-risky-step) goes. Every built-in step definition declares it explicitly, `true` or `false`, each backed by a test.
+**Only `idempotent: true` is safe.** A step that says nothing is treated as unsafe, so a forgotten declaration costs a confirmation and never a second promotion. The declaration decides two things: whether a re-run needs `--force`, and whether [KubeVela](#executing-the-workflow) may run the step again on its own, after a restart or an error. Every built-in step definition declares it explicitly, `true` or `false`, each backed by a test.
 
 Re-running any other step requires `--force` and an interactive confirmation naming the step. This is deliberately more friction than `vela workflow restart --step`, because an Application workflow step re-runs against a convergent desired state, whereas an operation step re-runs against whatever the world looks like now.
 
@@ -2315,7 +2323,7 @@ Any other restart of a `dispatch-operations` step restarts all its children in p
 | `Succeeded` | `--force` only | n/a |
 | `Cancelled` | yes | n/a |
 
-`Suspended` arises from the `suspend` step type, which gives an operation a human approval gate, a natural fit for failover, where the decision to promote is often a person's rather than a controller's. It also arises from an [approval](#approval-before-a-risky-step), and from a [controller restart](#executing-the-workflow) that found an unsafe step half done.
+`Suspended` arises from the `suspend` step type, which gives an operation a human approval gate, a natural fit for failover, where the decision to promote is often a person's rather than a controller's. It also arises from an [approval](#approval-by-somebody-else), from a template whose runs [start later](#starting-later-suspended-or-after-a-delay), and from a [controller restart](#executing-the-workflow) that found an unsafe step half done.
 
 **Terminate is sticky.** Once a terminate is requested, a resume made at the same moment or later is refused with a message saying so.
 
@@ -2583,7 +2591,7 @@ with the legacy bare `scope: X` read as `scope.oam.dev/<x>: "true"`, so the eigh
 
 ## Permissions
 
-Three separate questions, answered with existing mechanisms rather than new ones. The first two are both checked at admission and both must pass. A fourth, who else has to agree, applies only to [risky steps](#approval-before-a-risky-step).
+Three separate questions, answered with existing mechanisms rather than new ones. The first two are both checked at admission and both must pass. A fourth, who else has to agree, applies only where the [template asks it](#approval-by-somebody-else).
 
 **The webhook fails closed.** Its `failurePolicy` is `Fail` and is not configurable, so no `Operation` is ever admitted unchecked. The checks here also run whether or not [`AuthenticateOperation`](#two-settings-not-one) is on: that setting decides who executes, not who may ask.
 
@@ -2636,7 +2644,7 @@ An `Operation` names a target and then changes it. Permission to run backups in 
 
 The verb is `operate`, its own verb for the same reason `invoke` is: `update` on an `Application` means permission to edit its spec, which is a different capability. Conflating them would mean an SRE cannot fail over an application unless they can also rewrite it, and that anyone who can rewrite it can fail it over.
 
-Severity is expressed by naming distinct verbs rather than by reusing the read/write pair, so the KEP's [`meta.impact`](#observability-additions-go-in-meta) vocabulary carries through: a template whose steps are all `Safe` asks for `operate`, and one carrying anything `Irreversible` asks for `operate-irreversible`. A role can then permit routine procedures against an application while withholding the destructive ones, which naming `get` and `update` cannot express at all. That settles who may *start* an irreversible operation. [Approval](#approval-before-a-risky-step) comes on top and settles who has to agree before it does the irreversible part.
+Severity is expressed by naming distinct verbs rather than by reusing the read/write pair, so the KEP's [`meta.impact`](#observability-additions-go-in-meta) vocabulary carries through: a template whose steps are all `Safe` asks for `operate`, and one carrying anything `Irreversible` asks for `operate-irreversible`. A role can then permit routine procedures against an application while withholding the destructive ones, which naming `get` and `update` cannot express at all. That settles who may *start* an irreversible operation. An [approval](#approval-by-somebody-else), where the template asks for one, comes on top and settles who else has to agree.
 
 ```yaml
 kind: Role
@@ -2681,9 +2689,19 @@ rules:
 
 **A platform that does not want the distinction pays nothing for it.** Granting `operate` on `virtualclusters` with no `resourceNames` covers every cluster, so the check passes always and the gate costs one rule per role. The verbosity only arrives when a platform actually wants to draw the line, which is the right way round.
 
-### Approval before a risky step
+### Approval by somebody else
 
-Some steps should not run on one person's word. Before the first step that is not marked [`idempotent: true`](#idempotency-is-not-assumed), or is marked `impact: Irreversible`, the engine holds the operation for an approval. The steps before it run as normal, so the approver sees how far the run has got.
+Some procedures should not run on one person's word. Which ones is the author's call, so nothing waits for an approval unless its template has an `approval` block, and a template used by a schedule, or by a [migration](#stretch-goal-component-migrations), runs from end to end without one. KubeVela mandates none, not even before an `Irreversible` step: a hub-wide rule would hold a nightly backup until somebody got up.
+
+```yaml
+spec:
+  approval:
+    count: 2                  # 1 if unset
+    before: promote-standby   # the first step if unset
+    expiresAfter: 4h
+```
+
+With `before`, the steps ahead of that one run as normal, so the approver sees how far the run has got. It names a top-level step, since a group waits as a whole, and a template that names one it doesn't have is refused.
 
 ```yaml
 kind: Role
@@ -2696,23 +2714,20 @@ rules:
 
 An approver holds `approve` on the template, as an invoker holds `invoke`, so a platform can say who approves a failover without letting them approve everything. A project's admins hold it by default. The approver is never the invoker: the webhook compares the request against `spec.invoker`. A child carries its parent's invoker, so nobody approves their own work one level down.
 
-| Setting | Default | Means |
+| `spec.approval` | Default | Means |
 |---|---|---|
-| `--operation-approvals` | `1` | How many approvals a risky step needs, across the cluster. |
-| `spec.approval.count` on the template | the cluster's | Raises the number for this template. A lower one is ignored. |
-| `spec.approval.required` on the template | `false` | Asks for approval even where no step is risky. |
-| `spec.approval.expiresAfter` on the template | never | How long to wait. A run nobody approved in that time ends `Cancelled`. |
-| `spec.approval.rules[]` on the template | none | Where to ask for more, by [condition](#asking-for-more-where-it-matters). |
+| `count` | `1`, or what the [rules](#asking-for-more-where-it-matters) ask for | How many people must approve. |
+| `before` | the first step | The step the run holds at. |
+| `expiresAfter` | never | How long to wait. A run nobody approved in that time ends `Cancelled`. |
+| `rules[]` | none | Where to ask, or to ask for more, by [condition](#asking-for-more-where-it-matters). |
 
-**An approval covers the children.** The parent is held before a step whose child would be, so failing over twelve databases is approved once. A child that [requires a direct grant](#requiring-a-direct-grant-instead) is the exception, and is approved by itself. An `Irreversible` step in a child counts for the parent too: its invoker needs `operate-irreversible`, and whoever applies a parent that does not say so is warned.
+**An approval covers the children.** The parent is held before a step whose child's template asks for one, so failing over twelve databases is approved once. A child that [requires a direct grant](#requiring-a-direct-grant-instead) is the exception, and is approved by itself. An `Irreversible` step in a child counts for the parent too: its invoker needs `operate-irreversible`, and whoever applies a parent that does not say so is warned.
 
 One approval covers the whole run, and a held run is `Suspended`; a resume doesn't get past it. **A restart is approved again**, by somebody who is neither the invoker nor the one who asked for the restart. A step its `if` would skip asks nobody, and the wait is no part of a step's `timeout`.
 
-An operation nobody attends, a nightly backup say, therefore wants steps that are marked `idempotent: true`, or it holds overnight for somebody to approve it.
-
 #### Asking for more where it matters
 
-The same template often deserves two approvers in production and one everywhere else. `rules` says so in the template, without a copy of it per environment:
+The same template often deserves two approvers in production and one, or none, everywhere else. `rules` says so in the template, without a copy of it per environment:
 
 ```yaml
 spec:
@@ -2722,13 +2737,14 @@ spec:
       - when: '$(context.cluster.startsWith("prod-"))'
         count: 2
       - when: '$(context.operationParams.deleteData == true)'
-        required: true
 ```
+
+That is two people in production and one anywhere else. Leave out the `count` beside `rules`, and a run no rule matches asks nobody.
 
 | Question | Answer |
 |---|---|
-| What can a rule do? | Raise `count`, set `required`, or both. It never asks for less than the template or the cluster does. |
-| Several apply? | The strictest counts: the highest `count`, and `required` if any of them sets it. |
+| What can a rule do? | Ask for `count` people, 1 if it doesn't say. It never asks for fewer than the template's own `count`. |
+| Several apply? | The strictest counts: the highest `count`. |
 | Several clusters? | A rule that matches in one of them applies to the whole run, since one approval covers it. |
 | What can `when` read? | `context`, so parameters, the cluster, and the target with its labels. A source or a step is refused when the template is applied: nothing has run yet, and an approval should not hang on what an outside system answers. |
 | When is it worked out? | Once, when the run starts, and recorded in `status.resolved.approval`. Relabelling the Application meanwhile is no way past it. A restart works it out again. |
@@ -2736,6 +2752,24 @@ spec:
 | The template is dispatched by another? | All its rules count for the parent, which is approved before the child's cluster and parameters are known. |
 
 A field that may be absent, such as a label, has to be guarded with `has()`, as in a step's `if`.
+
+### Starting later, suspended or after a delay
+
+Two more things a template may ask for, each off unless set. Neither is an approval: whoever started the run may let it go.
+
+| | `startSuspended: true` | `startDelay: 30s` |
+|---|---|---|
+| For | a run to be set up now and set off later | a slip of the finger, caught before it does anything |
+| The first step waits | until somebody resumes the run | that long, then goes by itself |
+| `vela op resume` | starts it | starts it at once |
+| `vela op terminate` | ends it, with nothing done | ends it, with nothing done |
+
+A waiting run is `Suspended`, and its message says which it is: `starts at 2026-08-06T09:14:30Z: terminate it to cancel, or resume it to start now`, with the time in `status.startsAt` too. The two together are refused, since a run that waits for a person has no use for a clock.
+
+- **It holds its [lease](#concurrency) while it waits**, so nothing changes the target between the decision and the first step.
+- **It is for a run's first start.** A restart was asked for by somebody who has just looked at the run, and a [child](#dispatched-children-inherit-the-grant) starts when its parent gets there, so neither waits.
+- **A migration honours both.** Set on its template, `startDelay` leaves a moment to put the old type back.
+- **An approval before the first step is asked for while the delay runs**, so nobody waits for one and then the other. One that comes early does not cut the delay short.
 
 ### May the invoker use the template
 
