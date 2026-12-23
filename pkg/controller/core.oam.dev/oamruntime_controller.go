@@ -56,6 +56,13 @@ type Args struct {
 	// OperationApprovals is how many people must approve an Operation before a risky step (--operation-approvals).
 	OperationApprovals int32
 
+	// OperationMaxDepth is how many Operations may be above another (--operation-max-depth).
+	OperationMaxDepth int
+
+	// OperationRequireDirectGrant has every template need a grant of its own to be dispatched
+	// (--operation-require-direct-grant).
+	OperationRequireDirectGrant bool
+
 	// UseWebhook mirrors --use-webhook: the admission webhooks are registered and the
 	// manager's webhook server will start. Controllers that want to wait for that
 	// server (through mgr.GetWebhookServer) must check this first: in controller-runtime

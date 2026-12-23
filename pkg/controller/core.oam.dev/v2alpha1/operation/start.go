@@ -43,11 +43,7 @@ import (
 // settle records in op's status what every later reconcile and restart runs from: the template, the revision each of
 // its step types stands for, the parameters, and who the steps act as.
 func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
-	tmpl, err := r.resolveTemplate(ctx, op)
-	if err != nil {
-		return err
-	}
-	pins, err := opoperation.PinStepDefinitions(ctx, r.Client, tmpl)
+	tmpl, below, err := r.takeTemplates(ctx, op)
 	if err != nil {
 		return err
 	}
@@ -59,9 +55,7 @@ func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 	if err != nil {
 		return errors.Wrap(err, "record the parameters")
 	}
-	op.Status.Template = &v2alpha1.OperationTemplateSnapshot{
-		Name: tmpl.Name, Namespace: tmpl.Namespace, Generation: tmpl.Generation, Spec: *tmpl.Spec.DeepCopy(), StepDefinitions: pins,
-	}
+	op.Status.Template, op.Status.ChildTemplates = tmpl, below
 	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
 	if err != nil {
 		return errors.Wrap(err, "find who the steps run as")

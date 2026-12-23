@@ -58,8 +58,9 @@ const Path = "/validating-core-oam-dev-v2alpha1-operations"
 // hub runs answers.
 func RegisterValidatingHandler(mgr manager.Manager) {
 	mgr.GetWebhookServer().Register(Path, &webhook.Admission{Handler: &Validator{
-		Client: mgr.GetClient(), Self: &Self{Client: mgr.GetClient()}, Decider: access.Logged(access.Review{Client: mgr.GetClient()})}})
-	mgr.GetWebhookServer().Register(TemplatePath, &webhook.Admission{Handler: &TemplateValidator{Client: mgr.GetClient()}})
+		Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Self: &Self{Client: mgr.GetClient()}, Decider: access.Logged(access.Review{Client: mgr.GetClient()})}})
+	mgr.GetWebhookServer().Register(TemplatePath, &webhook.Admission{Handler: &TemplateValidator{
+		Client: mgr.GetClient(), Decider: access.Logged(access.Review{Client: mgr.GetClient()})}})
 }
 
 // Validator admits an Operation only if its invoker may invoke the template, operate on the Application it
@@ -67,8 +68,12 @@ func RegisterValidatingHandler(mgr manager.Manager) {
 // the Operation's namespace; only if whoever its steps run as holds what the template requires there; and only if its target,
 // clusters and parameters fit the template. The invoker is checked whether
 // or not the hub has Tenants, and under --access-mode=off too: only audit turns those refusals into warnings.
+//
+// One that another Operation dispatches is checked against that one instead (child).
 type Validator struct {
-	Client  client.Client
+	Client client.Client
+	// Live reads past the cache: a child is created right after its parent records what it may dispatch.
+	Live    client.Reader
 	Decider access.Decider
 	Self    *Self
 }
@@ -90,11 +95,14 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		if !equality.Semantic.DeepEqual(old.Spec, op.Spec) {
 			return admission.Denied("spec is immutable; create another Operation instead")
 		}
-		return admission.Allowed("")
+		return v.sameChild(ctx, req, op, old)
 	}
 	op := &v2alpha1.Operation{}
 	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
+	}
+	if oamoperation.IsChild(op) {
+		return v.child(ctx, req, op)
 	}
 	if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
 		return resp
@@ -106,11 +114,19 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	refusals, err := v.refusals(ctx, req, op, tmpl)
+	reached, err := oamoperation.Reach(ctx, v.Client, tmpl)
+	var broken *oamoperation.DispatchError
+	if err != nil && !errors.As(err, &broken) {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	refusals, err := v.refusals(ctx, req, op, tmpl, reached)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	refusals, warnings := underMode(refusals)
+	if len(refusals) == 0 && broken != nil {
+		refusals = field.ErrorList{field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("OperationTemplate %s/%s cannot run: %s", tmpl.Namespace, tmpl.Name, broken))}
+	}
 	if len(refusals) == 0 {
 		if refusals, err = v.identity(ctx, req.Namespace, op, tmpl); err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
@@ -278,19 +294,22 @@ func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl 
 // asker asks what one person may do in the namespace of an Operation.
 type asker func(verb, resource, name string) (bool, error)
 
-func (v *Validator) asker(ctx context.Context, req admission.Request) (asker, error) {
-	who := access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups}
+func askerFor(ctx context.Context, cli client.Client, decider access.Decider, ns string, who access.Subject) (asker, error) {
 	// Without the gate the hub need not serve the CRDs the default grant is read through.
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		var err error
-		if who, err = tenancy.WithHubDefault(ctx, v.Client, req.Namespace, who); err != nil {
+		if who, err = tenancy.WithHubDefault(ctx, cli, ns, who); err != nil {
 			return nil, err
 		}
 	}
 	return func(verb, resource, name string) (bool, error) {
-		d, err := v.Decider.Decide(ctx, access.Request{Subject: who, Verb: verb, Group: groupOf(resource), Resource: resource, Name: name, Namespace: req.Namespace})
+		d, err := decider.Decide(ctx, access.Request{Subject: who, Verb: verb, Group: groupOf(resource), Resource: resource, Name: name, Namespace: ns})
 		return d.Allowed, err
 	}, nil
+}
+
+func (v *Validator) asker(ctx context.Context, req admission.Request) (asker, error) {
+	return askerFor(ctx, v.Client, v.Decider, req.Namespace, access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups})
 }
 
 // mayUse is why whoever made req does not hold verb on tmpl, or nil. In a project under a ceiling, a template from
@@ -303,7 +322,7 @@ func (v *Validator) mayUse(ctx context.Context, req admission.Request, ask asker
 	}
 	refusal := field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("%s may not %s OperationTemplate %s/%s: no role they hold grants %s on operationtemplates %s in %s",
 		req.UserInfo.Username, verb, tmpl.GetNamespace(), tmpl.GetName(), verb, qualified, ns))
-	untold, err := v.untold(ctx, ns, tmpl)
+	untold, err := untold(ctx, v.Client, ns, tmpl)
 	if err != nil {
 		return nil, err
 	}
@@ -328,8 +347,9 @@ func (v *Validator) approverRefusals(ctx context.Context, req admission.Request,
 	return field.ErrorList{refusal}, nil
 }
 
-// refusals are the checks of KEP-2.37 the invoker fails. Whoever is told a template is not there is told nothing else.
-func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+// refusals are the checks of KEP-2.37 the invoker fails, for op and for all it may dispatch, which reached is. Whoever is
+// told a template is not there is told nothing else.
+func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
 	ns, who, spec := req.Namespace, req.UserInfo.Username, field.NewPath("spec")
 	ask, err := v.asker(ctx, req)
 	if err != nil {
@@ -347,12 +367,12 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 	}
 	if op.Spec.Target != nil {
 		app, verb := op.Spec.Target.ApplicationName(), access.VerbOperate
-		obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(tmpl)
-		if err != nil {
-			return nil, err
-		}
-		if velaaccess.TemplateImpact(obj) == v1alpha1.OperationImpact("irreversible") {
-			verb = access.VerbOperateIrreversible
+		for _, t := range append([]*v2alpha1.OperationTemplate{tmpl}, reached...) {
+			if worst, err := irreversible(t); err != nil {
+				return nil, err
+			} else if worst {
+				verb = access.VerbOperateIrreversible
+			}
 		}
 		ok, err := ask(verb, "applications", app)
 		if err != nil {
@@ -372,15 +392,61 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 			errs = append(errs, field.Forbidden(spec.Child("clusters").Index(i), fmt.Sprintf("%s may not operate on cluster %s for %s", who, c, ns)))
 		}
 	}
+	below, err := childRefusals(ask, ns, who, op, tmpl, reached)
+	return append(errs, below...), err
+}
+
+// childRefusals are why who may not have op dispatch what it may: a template that takes a grant of its own, or a cluster
+// its steps name. It is asked before op starts, so that none of it is refused half way.
+func childRefusals(ask asker, ns, who string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
+	at := field.NewPath("spec", "template")
+	var errs field.ErrorList
+	asked := map[string]bool{}
+	for _, t := range append([]*v2alpha1.OperationTemplate{tmpl}, reached...) {
+		if t != tmpl && oamoperation.NeedsDirectGrant(&t.Spec) {
+			qualified := access.QualifiedName(t.Namespace, t.Name)
+			ok, err := ask(access.VerbInvoke, "operationtemplates", qualified)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				errs = append(errs, field.Forbidden(at, fmt.Sprintf("it dispatches OperationTemplate %s/%s, which takes a grant of its own, and no role %s holds grants invoke on operationtemplates %s in %s",
+					t.Namespace, t.Name, who, qualified, ns)))
+			}
+		}
+		dispatches, err := oamoperation.Dispatches(&t.Spec)
+		if err != nil {
+			// Whoever may run it is told why it cannot be.
+			continue
+		}
+		for _, d := range dispatches {
+			if d.Cluster == "" || asked[d.Cluster] || slices.Contains(op.Spec.Clusters, d.Cluster) {
+				continue
+			}
+			asked[d.Cluster] = true
+			ok, err := ask(access.VerbOperate, "virtualclusters", d.Cluster)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				errs = append(errs, field.Forbidden(at, fmt.Sprintf("its step %s runs in cluster %s, and %s may not operate on it for %s", d.Step, d.Cluster, who, ns)))
+			}
+		}
+	}
 	return errs, nil
 }
 
+func irreversible(tmpl *v2alpha1.OperationTemplate) (bool, error) {
+	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(tmpl)
+	return err == nil && velaaccess.TemplateImpact(obj) == v1alpha1.OperationImpact("irreversible"), err
+}
+
 // untold reports whether those in ns are not told of tmpl: a ceiling limits them, and it is not their project's own.
-func (v *Validator) untold(ctx context.Context, ns string, tmpl *v2alpha1.OperationTemplate) (bool, error) {
+func untold(ctx context.Context, cli client.Client, ns string, tmpl *v2alpha1.OperationTemplate) (bool, error) {
 	if tmpl.Namespace == ns || access.AccessMode == access.ModeAudit || !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		return false, nil
 	}
-	m, err := tenancy.Lookup(ctx, v.Client, ns)
+	m, err := tenancy.Lookup(ctx, cli, ns)
 	return tenancy.Limited(m.Chain), err
 }
 

@@ -61,6 +61,81 @@ func Repeatable(ctx context.Context, cli client.Reader, taken *v2alpha1.Operatio
 	return out, nil
 }
 
+// Assessment is what is known of the steps of a template that an Operation runs.
+type Assessment struct {
+	// Repeatable are the step types that are safe to run again.
+	Repeatable map[string]bool
+	// dispatched is what each dispatch step's children come to, by the step's name.
+	dispatched map[string]childRisk
+}
+
+type childRisk struct {
+	// unsafe is whether any step a child runs is not safe to run again.
+	unsafe bool
+	// needed is how many people must approve what a child does, where that is asked of its parent.
+	needed int32
+}
+
+// Assess reads what taken's steps are, and what those of the templates it can dispatch, all in children, are.
+func Assess(ctx context.Context, cli client.Reader, taken *v2alpha1.OperationTemplateSnapshot, children []v2alpha1.OperationTemplateSnapshot) (*Assessment, error) {
+	return assess(ctx, cli, taken, children, map[client.ObjectKey]bool{})
+}
+
+// assess is Assess, below the templates in above: one that is dispatched again under itself adds nothing to them.
+func assess(ctx context.Context, cli client.Reader, taken *v2alpha1.OperationTemplateSnapshot, children []v2alpha1.OperationTemplateSnapshot, above map[client.ObjectKey]bool) (*Assessment, error) {
+	repeatable, err := Repeatable(ctx, cli, taken)
+	if err != nil {
+		return nil, err
+	}
+	a := &Assessment{Repeatable: repeatable, dispatched: map[string]childRisk{}}
+	if taken == nil {
+		return a, nil
+	}
+	dispatches, err := Dispatches(&taken.Spec)
+	if err != nil {
+		return nil, err
+	}
+	key := client.ObjectKey{Namespace: taken.Namespace, Name: taken.Name}
+	above[key] = true
+	defer delete(above, key)
+	for _, d := range dispatches {
+		child := TakenChild(taken, children, d.Template)
+		if child == nil {
+			// The step can start nothing.
+			a.dispatched[d.Step] = childRisk{}
+			continue
+		}
+		var risk childRisk
+		if !above[client.ObjectKey{Namespace: child.Namespace, Name: child.Name}] {
+			c, err := assess(ctx, cli, child, children, above)
+			if err != nil {
+				return nil, fmt.Errorf("step %s: %w", d.Step, err)
+			}
+			for _, s := range child.Spec.Workflow.Steps {
+				risk.unsafe = risk.unsafe || !c.SafeAgain(s.Name, s.Type)
+				for _, sub := range s.SubSteps {
+					risk.unsafe = risk.unsafe || !c.SafeAgain(sub.Name, sub.Type)
+				}
+			}
+			if !NeedsDirectGrant(&child.Spec) {
+				_, risk.needed = c.Held(&child.Spec)
+			}
+		}
+		a.dispatched[d.Step] = risk
+	}
+	return a, nil
+}
+
+// SafeAgain reports whether the step called name, of type typ, may run again: it says so, and so does all that the
+// children it dispatches run.
+func (a *Assessment) SafeAgain(name, typ string) bool {
+	if a == nil || !a.Repeatable[typ] {
+		return false
+	}
+	risk, known := a.dispatched[name]
+	return !isDispatch(typ) || (known && !risk.unsafe)
+}
+
 // Unrepeatable are the top-level steps of spec that are, or hold, one of a type not in repeatable.
 func Unrepeatable(spec *v2alpha1.OperationTemplateSpec, repeatable map[string]bool) []oamv1alpha1.WorkflowStep {
 	var out []oamv1alpha1.WorkflowStep

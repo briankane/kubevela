@@ -47,7 +47,7 @@ import (
 // Ask requests asked of op, for KubeVela to do once its webhook has checked that whoever cli acts as may.
 func Ask(ctx context.Context, cli client.Client, op *v2alpha1.Operation, asked v2alpha1.OperationRequest, opts ...client.SubResourcePatchOption) error {
 	// A merge patch keeps what it does not name, so what the request leaves out is cleared by name.
-	request := map[string]interface{}{"action": asked.Action, "cluster": nil, "step": nil, "force": nil, "by": nil, "time": nil}
+	request := map[string]interface{}{"action": asked.Action, "cluster": nil, "step": nil, "force": nil, "failedOnly": nil, "by": nil, "time": nil}
 	if asked.Cluster != "" {
 		request["cluster"] = asked.Cluster
 	}
@@ -57,6 +57,9 @@ func Ask(ctx context.Context, cli client.Client, op *v2alpha1.Operation, asked v
 	if asked.Force {
 		request["force"] = true
 	}
+	if asked.FailedOnly {
+		request["failedOnly"] = true
+	}
 	raw, err := json.Marshal(map[string]interface{}{"status": map[string]interface{}{"request": request}})
 	if err != nil {
 		return err
@@ -64,15 +67,13 @@ func Ask(ctx context.Context, cli client.Client, op *v2alpha1.Operation, asked v
 	return cli.Status().Patch(ctx, op, client.RawPatch(types.MergePatchType, raw), opts...)
 }
 
-// Check is why request cannot be done to op as it stands, or nil. repeatable are the step types that are safe to run
-// again (operation.Repeatable).
-func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, repeatable map[string]bool) error {
-	phase := op.Status.Phase
-	if phase == "" {
-		phase = v2alpha1.OperationPhasePending
-	}
+// checkQualifiers is why the force, failedOnly or cluster of request does not go with its action, or nil.
+func checkQualifiers(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, phase v2alpha1.OperationPhase) error {
 	if request.Force && request.Action != v2alpha1.OperationActionRestart {
 		return fmt.Errorf("force applies to a restart only")
+	}
+	if request.FailedOnly && request.Action != v2alpha1.OperationActionRestart {
+		return fmt.Errorf("failedOnly applies to a restart only")
 	}
 	if request.Cluster != "" {
 		if request.Action != v2alpha1.OperationActionRestart {
@@ -85,6 +86,18 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, repeatabl
 		if len(op.Spec.Clusters) > 1 && !op.IsTerminal() {
 			return fmt.Errorf("operation %s is %s: one cluster is restarted once the run is over", op.Name, phase)
 		}
+	}
+	return nil
+}
+
+// Check is why request cannot be done to op as it stands, or nil. steps is what is known of op's (operation.Assess).
+func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, steps *oamoperation.Assessment) error {
+	phase := op.Status.Phase
+	if phase == "" {
+		phase = v2alpha1.OperationPhasePending
+	}
+	if err := checkQualifiers(op, request, phase); err != nil {
+		return err
 	}
 	switch request.Action {
 	case v2alpha1.OperationActionTerminate:
@@ -128,16 +141,28 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, repeatabl
 	if request.Step != "" && len(acts) == 0 {
 		return fmt.Errorf("operation %s has run no step %s%s", op.Name, request.Step, inCluster(request.Cluster))
 	}
-	if request.Action != v2alpha1.OperationActionRestart || request.Force {
+	if request.Action != v2alpha1.OperationActionRestart {
+		return nil
+	}
+	from := startingPoints(acts, request)
+	if request.FailedOnly && len(from) == 0 {
+		return fmt.Errorf("operation %s started no other Operation%s that did not succeed", op.Name, inCluster(request.Cluster))
+	}
+	if busy := stillRunning(from); len(busy) > 0 {
+		return fmt.Errorf("operation %s started %s, not over yet: terminate it, or wait, before restarting it", op.Name, strings.Join(busy, ", "))
+	}
+	if request.Force {
 		return nil
 	}
 	var why []string
-	if done := succeeded(acts); len(op.Status.Workflows) > 1 && len(done) > 0 {
+	if done := succeeded(acts); request.FailedOnly {
+		// What succeeded is left as it is.
+	} else if len(op.Status.Workflows) > 1 && len(done) > 0 {
 		why = append(why, "it has Succeeded in "+strings.Join(done, ", "))
 	} else if phase == v2alpha1.OperationPhaseSucceeded {
 		why = append(why, "it has Succeeded")
 	}
-	if again := runAgain(op, acts, request, repeatable); len(again) > 0 {
+	if again := runAgain(op, from, request, steps); len(again) > 0 {
 		why = append(why, fmt.Sprintf("this runs %s again, and no definition says that is safe (idempotent: true)", oamoperation.StepNames(op, again)))
 	}
 	if len(why) > 0 {
@@ -188,9 +213,45 @@ func anySuspended(op *v2alpha1.Operation) bool {
 	})
 }
 
-// runAgain are the steps op has run that restarting workflows as request asks would run a second time, less those of a
-// repeatable type.
-func runAgain(op *v2alpha1.Operation, workflows []*v2alpha1.OperationWorkflowStatus, request *v2alpha1.OperationRequest, repeatable map[string]bool) []v2alpha1.OperationStepRef {
+// startingPoint is where a restart takes up a workflow: from step, or from its beginning when that is "".
+type startingPoint struct {
+	*v2alpha1.OperationWorkflowStatus
+	step string
+}
+
+// startingPoints are where request restarts workflows. With failedOnly those whose children all succeeded are left alone.
+func startingPoints(workflows []*v2alpha1.OperationWorkflowStatus, request *v2alpha1.OperationRequest) []startingPoint {
+	var out []startingPoint
+	for _, ws := range workflows {
+		if !request.FailedOnly {
+			out = append(out, startingPoint{ws, request.Step})
+			continue
+		}
+		i := slices.IndexFunc(ws.Children, func(c v2alpha1.OperationChild) bool {
+			return c.Phase != v2alpha1.OperationPhaseSucceeded && (request.Step == "" || c.Step == request.Step) && hasStep(ws, c.Step)
+		})
+		if i >= 0 {
+			out = append(out, startingPoint{ws, ws.Children[i].Step})
+		}
+	}
+	return out
+}
+
+// stillRunning are the children that workflows started and that are not over.
+func stillRunning(workflows []startingPoint) []string {
+	var out []string
+	for _, ws := range workflows {
+		for _, c := range ws.Children {
+			if c.Phase != "" && !c.Over() {
+				out = append(out, c.Name)
+			}
+		}
+	}
+	return out
+}
+
+// runAgain are the steps op has run that restarting workflows would run a second time, less those steps says are safe.
+func runAgain(op *v2alpha1.Operation, workflows []startingPoint, request *v2alpha1.OperationRequest, steps *oamoperation.Assessment) []v2alpha1.OperationStepRef {
 	var again []v2alpha1.OperationStepRef
 	for _, ref := range op.Status.Starting {
 		// Whatever a restart from a step leaves alone, these run.
@@ -201,9 +262,9 @@ func runAgain(op *v2alpha1.Operation, workflows []*v2alpha1.OperationWorkflowSta
 	if op.Status.Template == nil {
 		return again
 	}
-	steps := op.Status.Template.Spec.Workflow.Steps
+	written := op.Status.Template.Spec.Workflow.Steps
 	typeOf := map[string]string{}
-	for _, s := range steps {
+	for _, s := range written {
 		typeOf[s.Name] = s.Type
 		for _, sub := range s.SubSteps {
 			typeOf[sub.Name] = sub.Type
@@ -212,9 +273,9 @@ func runAgain(op *v2alpha1.Operation, workflows []*v2alpha1.OperationWorkflowSta
 	for _, w := range workflows {
 		ws := w.DeepCopy()
 		reset := ws.Steps
-		if request.Step != "" {
+		if w.step != "" {
 			var err error
-			if _, reset, _, err = cleanOperationStatusFromStep(steps, ws.Steps, ws.Mode, request.Step); err != nil {
+			if _, reset, _, err = cleanOperationStatusFromStep(written, ws.Steps, ws.Mode, w.step); err != nil {
 				continue
 			}
 		}
@@ -223,7 +284,7 @@ func runAgain(op *v2alpha1.Operation, workflows []*v2alpha1.OperationWorkflowSta
 			if s.Phase == "" || s.Phase == workflowv1alpha1.WorkflowStepPhasePending || s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped {
 				return
 			}
-			if ref := (v2alpha1.OperationStepRef{Cluster: ws.Cluster, Step: s.Name}); !repeatable[typeOf[s.Name]] && !slices.Contains(again, ref) {
+			if ref := (v2alpha1.OperationStepRef{Cluster: ws.Cluster, Step: s.Name}); !steps.SafeAgain(s.Name, typeOf[s.Name]) && !slices.Contains(again, ref) {
 				again = append(again, ref)
 			}
 		}
@@ -250,11 +311,11 @@ func hasStep(ws *v2alpha1.OperationWorkflowStatus, step string) bool {
 // Apply does request to op's status, for the caller to write. A restart also clears, through cli, what the steps to run
 // again recorded; live reads that record past any cache. Doing it twice is the same as doing it once.
 func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alpha1.Operation, request *v2alpha1.OperationRequest) error {
-	repeatable, err := oamoperation.Repeatable(ctx, live, op.Status.Template)
+	steps, err := oamoperation.Assess(ctx, live, op.Status.Template, op.Status.ChildTemplates)
 	if err != nil {
 		return err
 	}
-	if err := Check(op, request, repeatable); err != nil {
+	if err := Check(op, request, steps); err != nil {
 		return err
 	}
 	o := operator{live: live, cli: cli, operation: op}
@@ -273,7 +334,10 @@ func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alp
 		if err := o.restart(ctx, request); err != nil {
 			return err
 		}
-		op.Status.Approval = &v2alpha1.OperationApprovalStatus{RestartedBy: request.By}
+		op.Status.Approval = nil
+		if request.StepSession == "" || op.Status.Template != nil && oamoperation.NeedsDirectGrant(&op.Status.Template.Spec) {
+			op.Status.Approval = &v2alpha1.OperationApprovalStatus{RestartedBy: request.By}
+		}
 		return nil
 	}
 }
@@ -447,8 +511,8 @@ func (wo operator) restart(ctx context.Context, request *v2alpha1.OperationReque
 		op.Status.Phase = v2alpha1.OperationPhasePending
 		return nil
 	}
-	for _, ws := range acts {
-		if err := wo.restartFrom(ctx, ws, request.Step); err != nil {
+	for _, ws := range startingPoints(acts, request) {
+		if err := wo.restartFrom(ctx, ws.OperationWorkflowStatus, ws.step, request.FailedOnly); err != nil {
 			return err
 		}
 	}
@@ -456,11 +520,12 @@ func (wo operator) restart(ctx context.Context, request *v2alpha1.OperationReque
 	return nil
 }
 
-// restartFrom resets step of ws and what follows it, or the whole workflow when step is empty.
-func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, step string) error {
+// restartFrom resets step of ws and what follows it, or the whole workflow when step is empty. With failedOnly, the
+// children step started that succeeded stay as they are.
+func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, step string, failedOnly bool) error {
 	op := wo.operation
 	if step != "" {
-		if err := wo.restartFromStep(ctx, ws, step); err != nil {
+		if err := wo.restartFromStep(ctx, ws, step, failedOnly); err != nil {
 			return err
 		}
 	} else {
@@ -491,6 +556,7 @@ func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkfl
 		ws.Finished = false
 		ws.ContextBackend = nil
 		ws.Steps = nil
+		ws.Children = nil
 		ws.StartTime = metav1.Time{}
 		ws.EndTime = metav1.Time{}
 	}
@@ -504,7 +570,7 @@ func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkfl
 // context-backend ConfigMap so a step before the restart point still hands
 // its already-recorded output to a restarted step reading it via
 // `inputs: [{from: ...}]`.
-func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, stepName string) error {
+func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, stepName string, failedOnly bool) error {
 	op := wo.operation
 	if op.Status.Template == nil {
 		return fmt.Errorf("operation %q has not resolved a template yet", op.Name)
@@ -561,6 +627,11 @@ func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWo
 
 	snapshotAttempts(ws, affected)
 	ws.Steps = stepStatus
+	keep := ""
+	if failedOnly {
+		keep = stepName
+	}
+	forgetChildren(ws, affected, keep)
 
 	if cm != nil && cm.Data != nil {
 		s, err := clearOperationContextVars(steps, cm.Data[wfContext.ConfigMapKeyVars], stepName, dependency)
@@ -573,6 +644,24 @@ func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWo
 		}
 	}
 	return nil
+}
+
+// forgetChildren has the steps in affected choose and start their children afresh. The one called keep starts again only
+// those of its children that did not succeed.
+func forgetChildren(ws *v2alpha1.OperationWorkflowStatus, affected []v2alpha1.OperationWorkflowStepStatus, keep string) {
+	reset := map[string]bool{}
+	for _, s := range affected {
+		reset[s.Name] = true
+		for _, sub := range s.SubStepsStatus {
+			reset[sub.Name] = true
+		}
+	}
+	ws.Children = slices.DeleteFunc(ws.Children, func(c v2alpha1.OperationChild) bool { return reset[c.Step] && c.Step != keep })
+	for i := range ws.Children {
+		if c := &ws.Children[i]; c.Step == keep && c.Phase != v2alpha1.OperationPhaseSucceeded {
+			c.Phase, c.Message = "", ""
+		}
+	}
 }
 
 // terminate ends the run where it stands.
