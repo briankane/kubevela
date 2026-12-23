@@ -2336,6 +2336,19 @@ Any other restart of a `dispatch-operations` step restarts all its children in p
 
 One skipped by its own `if`, or a failure before the step, is no obstacle. `--only` takes a step, and does not combine with `--failed-only`. A step that isn't idempotent still needs `--force`.
 
+**One pass of a loop can be named like any other step.** A `forEach` step records each pass by its item's `key`, or by its number where it has none: `save-eu-west-1` or `save-0`, and `save-0-dump` for a sub-step of a looped group.
+
+| Invocation | What runs again |
+|---|---|
+| `--step save` | The whole loop, with its list worked out again, and what comes after it |
+| `--step save-1`, passes in order | That pass, the passes after it, and the steps after the loop |
+| `--step save-1`, passes in parallel | That pass, and the steps after the loop |
+| `--step save-1 --only` | That pass |
+
+From a pass, the loop goes on with the list it had, so an item added since is not picked up. `--only` has the same rule as above: it is refused where later passes were skipped because this one failed, or where the loop was cut short. Whether `--force` is needed depends on the step the loop repeats, and for a looped group on each of its sub-steps.
+
+**In a `DAG` workflow, what comes after a step is what depends on it**, whether through `dependsOn`, `inputs` or an expression that reads its output.
+
 ### Permitted states
 
 | Operation phase | `restart` | `resume` |
