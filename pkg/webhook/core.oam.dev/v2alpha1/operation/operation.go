@@ -20,8 +20,10 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	admissionv1 "k8s.io/api/admission/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -59,10 +61,11 @@ func RegisterValidatingHandler(mgr manager.Manager) {
 
 // Validator admits an Operation only if its invoker may invoke the template, operate on the Application it
 // acts on (operate-irreversible when a step is Irreversible) and operate on each cluster it names, all asked in
-// the Operation's namespace; and only if its target and parameters fit the template. The invoker is checked whether
+// the Operation's namespace; only if whoever its steps run as holds what the template requires there; and only if its target and
+// parameters fit the template. The invoker is checked whether
 // or not the hub has Tenants, and under --access-mode=off too: only audit turns those refusals into warnings.
 type Validator struct {
-	Client  client.Reader
+	Client  client.Client
 	Decider access.Decider
 }
 
@@ -107,6 +110,11 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		}
 		refusals = nil
 	}
+	if len(refusals) == 0 {
+		if refusals, err = v.identity(ctx, req.Namespace, op, tmpl); err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+	}
 	// Someone who may not run it learns nothing about the target.
 	if len(refusals) == 0 {
 		if refusals, err = v.misfits(ctx, req.Namespace, op, tmpl); err != nil {
@@ -122,6 +130,25 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 func noTemplate(ns string, op *v2alpha1.Operation) *field.Error {
 	return field.NotFound(field.NewPath("spec", "template"),
 		fmt.Sprintf("no OperationTemplate %s in %s or %s", op.Spec.Template, ns, oam.SystemDefinitionNamespace))
+}
+
+// identity is why op has nobody to run as, or what whoever it has lacks of what the template requires. It is refused
+// under audit too: it could not finish.
+func (v *Validator) identity(ctx context.Context, ns string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+	at := field.NewPath("spec", "template")
+	who, err := oamoperation.RunsAs(ctx, ns, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
+	if errors.Is(err, oamoperation.ErrProjectNotRead) {
+		return nil, err
+	}
+	if err != nil {
+		return field.ErrorList{field.Forbidden(at, err.Error())}, nil
+	}
+	lacks, err := oamoperation.Lacks(ctx, v.Client, ns, who, tmpl.Spec.RunAs)
+	if err != nil || len(lacks) == 0 {
+		return nil, err
+	}
+	return field.ErrorList{field.Forbidden(at, fmt.Sprintf("OperationTemplate %s/%s runs as %s, which may not in %s: %s",
+		tmpl.Namespace, tmpl.Name, who.GetName(), ns, strings.Join(lacks, ", ")))}, nil
 }
 
 // misfits are the ways op does not fit tmpl.
