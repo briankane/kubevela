@@ -72,6 +72,11 @@ func (t *resolvedTarget) in(cluster string) *opoperation.Placement {
 
 // resolveTarget finds what op runs against and checks that the template attaches to it. It is nil under scope None.
 func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplateSpec) (*resolvedTarget, error) {
+	return r.targetAt(ctx, op, tmpl, before(op))
+}
+
+// targetAt is resolveTarget, with the Application as revision has it if one is given.
+func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplateSpec, revision string) (*resolvedTarget, error) {
 	scope, target := opoperation.Scope(&tmpl.Attach), op.Spec.Target
 	if err := opoperation.CheckTargetKind(scope, target); err != nil {
 		return nil, err
@@ -80,8 +85,11 @@ func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, 
 		return nil, nil
 	}
 
-	app, appParser, af, err := r.getAndParseApplication(ctx, op.Namespace, target.ApplicationName())
+	app, appParser, af, err := r.getAndParseApplication(ctx, op.Namespace, target.ApplicationName(), revision)
 	if err != nil {
+		return nil, err
+	}
+	if err := r.stillWanted(ctx, op, app); err != nil {
 		return nil, err
 	}
 	resolved := &resolvedTarget{app: app, appParser: appParser, appFile: af}
@@ -104,8 +112,8 @@ func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, 
 }
 
 // getAndParseApplication fetches the named Application and parses it into
-// an Appfile, for resolveTarget.
-func (r *Reconciler) getAndParseApplication(ctx context.Context, namespace, name string) (*v1beta1.Application, *appfile.Parser, *appfile.Appfile, error) {
+// an Appfile, for resolveTarget: as it is, or as it was in revision if one is given.
+func (r *Reconciler) getAndParseApplication(ctx context.Context, namespace, name, revision string) (*v1beta1.Application, *appfile.Parser, *appfile.Appfile, error) {
 	app := &v1beta1.Application{}
 	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, app); err != nil {
 		if kerrors.IsNotFound(err) {
@@ -115,6 +123,14 @@ func (r *Reconciler) getAndParseApplication(ctx context.Context, namespace, name
 	}
 
 	appParser := appfile.NewApplicationParser(r.Client)
+	if revision != "" {
+		rev := &v1beta1.ApplicationRevision{}
+		if err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: revision}, rev); err != nil {
+			return nil, nil, nil, errors.Wrapf(err, "get ApplicationRevision %q, which has the type the component is migrated from", revision)
+		}
+		af, err := appParser.GenerateAppFileFromRevisionAs(ctx, rev, app)
+		return app, appParser, af, errors.Wrapf(err, "parse ApplicationRevision %q", revision)
+	}
 	af, err := appParser.GenerateAppFile(ctx, app)
 	if err != nil {
 		return nil, nil, nil, errors.Wrapf(err, "parse application %q", name)
@@ -184,17 +200,25 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 		StartTime:       op.Status.StartTime.Format(time.RFC3339),
 	}
 	if target != nil {
-		data.AppName = target.app.Name
-		data.AppLabels = target.app.Labels
-		data.AppAnnotations = target.app.Annotations
-		data.AppRevisionName = target.handler.CurrentAppRevision().Name
-		data.Components = target.appFile.Components
-		if target.component != nil {
-			data.ReplicaKey = target.component.ReplicaKey
-		}
+		target.describe(&data)
 	}
 	pCtx := velaprocess.NewContext(data)
+	if m := op.Spec.Migration; m != nil {
+		pCtx.PushData(velaprocess.ContextMigration, map[string]interface{}{"from": m.From, "to": m.To})
+	}
 	return pCtx, target.fill(ctx, pCtx, ws)
+}
+
+// describe writes what the Application says of the target into data.
+func (t *resolvedTarget) describe(data *velaprocess.ContextData) {
+	data.AppName = t.app.Name
+	data.AppLabels = t.app.Labels
+	data.AppAnnotations = t.app.Annotations
+	data.AppRevisionName = t.handler.CurrentAppRevision().Name
+	data.Components = t.appFile.Components
+	if t.component != nil {
+		data.ReplicaKey = t.component.ReplicaKey
+	}
 }
 
 // fill writes what is read of the target component's live objects in ws's cluster into pCtx, replacing what an earlier

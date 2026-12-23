@@ -113,13 +113,25 @@ func WriteStatus(_ context.Context, params *StatusParams) (*struct{}, error) {
 	return conclude(params, got, err)
 }
 
-// conclude ends a step as got says. An error has the step run again.
+// Migrate has the component that the running Operation migrates applied as its new type, and the step wait until it is healthy.
+func Migrate(ctx context.Context, params *oamprovidertypes.Params[struct{}]) (*struct{}, error) {
+	process := providertypes.RuntimeParamsFrom(ctx).ProcessContext
+	if params.MigrateComponent == nil || process == nil {
+		return nil, fmt.Errorf("vela/operation.#MigrateComponent works in a step of an Operation only")
+	}
+	session, _ := process.GetData(model.ContextStepSessionID).(string)
+	return conclude(params, params.MigrateComponent(session), nil)
+}
+
+// conclude ends a step as got says, or has it wait. An error has the step run again.
 func conclude[T any](params *oamprovidertypes.Params[T], got oamprovidertypes.Outcome, err error) (*struct{}, error) {
 	switch {
 	case err != nil:
 		return nil, err
 	case got.Failed:
 		params.Action.Fail(got.Message)
+	case got.Waiting:
+		params.Action.Wait(got.Message)
 	default:
 		params.Action.Message(got.Message)
 	}
@@ -137,6 +149,7 @@ func GetProviders() map[string]cuexruntime.ProviderFn {
 	return map[string]cuexruntime.ProviderFn{
 		"dispatch":     oamprovidertypes.GenericProviderFn[oamoperation.DispatchProperties, DispatchReturns](Dispatch),
 		"control":      oamprovidertypes.GenericProviderFn[ControlVars, struct{}](Control),
+		"migrate":      oamprovidertypes.GenericProviderFn[struct{}, struct{}](Migrate),
 		"write-status": oamprovidertypes.GenericProviderFn[StatusVars, struct{}](WriteStatus),
 	}
 }

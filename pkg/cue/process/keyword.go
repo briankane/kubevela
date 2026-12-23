@@ -117,6 +117,8 @@ const (
 	// ContextOperationScope is the attach.scope of the OperationTemplate the
 	// currently executing Operation invoked (e.g. "Component").
 	ContextOperationScope = "operationScope"
+	// ContextMigration is the from and to of an Operation that migrates its component.
+	ContextMigration = "migration"
 	// ContextStartTime is the start time of the currently executing
 	// Operation, RFC3339-formatted.
 	ContextStartTime = "startTime"

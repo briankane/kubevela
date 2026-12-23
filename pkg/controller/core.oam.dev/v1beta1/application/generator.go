@@ -409,6 +409,11 @@ func (h *AppHandler) StatusDetails(component string) map[string]interface{} {
 }
 
 func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentApply {
+	return h.migrations.applying(h, h.applyRendered(appParser, af))
+}
+
+// applyRendered applies a component as it renders.
+func (h *AppHandler) applyRendered(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentApply {
 	return func(baseCtx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (*unstructured.Unstructured, []*unstructured.Unstructured, bool, string, error) {
 		t := time.Now()
 		appRev := h.currentAppRev
@@ -418,10 +423,6 @@ func (h *AppHandler) applyComponentFunc(appParser *appfile.Parser, af *appfile.A
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
 		ctx = contextWithReplicaKey(ctx, comp.ReplicaKey)
 
-		if why := h.migrations.run(comp, clusterName); why != "" {
-			h.recordWaiting(comp, clusterName, overrideNamespace, errors.New(why))
-			return nil, nil, false, why, nil
-		}
 		wl, manifest, err := h.prepareWorkloadAndManifests(ctx, appParser, comp, patcher, af)
 		if sources.IsComponentReadNotReady(err) {
 			// Not applied until what it reads is there.

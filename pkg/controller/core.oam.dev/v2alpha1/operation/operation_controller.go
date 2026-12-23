@@ -253,6 +253,8 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	stepCtx := oamprovidertypes.WithDispatchOperations(logCtx.GetContext(), dispatcher.dispatch)
 	stepCtx = oamprovidertypes.WithControlWorkflow(stepCtx, r.workflowControl(logCtx.GetContext(), op))
 	stepCtx = oamprovidertypes.WithWriteStatus(stepCtx, r.statusWriter(logCtx.GetContext(), op, ws.Cluster))
+	migrated := false
+	stepCtx = oamprovidertypes.WithMigrateComponent(stepCtx, migration(op, func() { migrated = true }))
 	logCtx.SetContext(stepCtx)
 	if gone, err := r.goneFrom(stepCtx, op, target, ws.Cluster); err != nil {
 		return err
@@ -286,7 +288,15 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	if err != nil {
 		return err
 	}
-	runners = dispatcher.untilTimeout(gate.guard(withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx, ws) })))
+	runners = dispatcher.untilTimeout(gate.guard(withFreshTarget(runners, func() error {
+		if migrated {
+			if err := r.moved(stepCtx, op, ws, target, pCtx); err != nil {
+				return err
+			}
+			migrated = false
+		}
+		return target.fill(stepCtx, pCtx, ws)
+	})))
 
 	phase, execErr := executor.New(instance).ExecuteRunners(logCtx, runners)
 	*ws = operationWorkflowStatusFromEngine(instance.Status, *ws)
@@ -527,12 +537,14 @@ func (r *Reconciler) wait(ctx context.Context, read, op *v2alpha1.Operation, why
 	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 }
 
-// asksSomething passes over the writes of the Reconciler itself, which comes back in its own time.
+// asksSomething passes over the writes of the Reconciler itself, which comes back in its own time. A rollout that has applied
+// what a migration waits for asks for a look at it.
 func asksSomething(e event.UpdateEvent) bool {
 	was, ok := e.ObjectOld.(*v2alpha1.Operation)
 	is, ok2 := e.ObjectNew.(*v2alpha1.Operation)
 	return !ok || !ok2 || was.Generation != is.Generation || was.DeletionTimestamp.IsZero() != is.DeletionTimestamp.IsZero() ||
-		is.Status.Request != nil && !equality.Semantic.DeepEqual(was.Status.Request, is.Status.Request)
+		is.Status.Request != nil && !equality.Semantic.DeepEqual(was.Status.Request, is.Status.Request) ||
+		!equality.Semantic.DeepEqual(was.Status.Migration, is.Status.Migration)
 }
 
 // childMoved passes over the changes to a child that its parent has no use for.

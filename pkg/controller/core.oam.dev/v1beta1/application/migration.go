@@ -18,14 +18,18 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"cuelang.org/go/cue"
+	"k8s.io/apimachinery/pkg/api/equality"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -41,7 +45,9 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
 
 // migrationRequeue is how soon a rollout that is done but for a migration looks at it again.
@@ -323,13 +329,7 @@ func (m *migrations) applied(component, cluster string) []appliedBy {
 			if mr.Deleted || mr.Component != component || normaliseCluster(mr.Cluster) != cluster {
 				continue
 			}
-			a := appliedBy{revision: rt.Labels[oam.LabelAppRevision], generation: rt.Spec.ApplicationGeneration}
-			if rt == m.trackers.Root {
-				a = appliedBy{kept: true}
-				if obj, err := mr.ToUnstructuredWithData(); err == nil {
-					a.revision = obj.GetLabels()[oam.LabelAppRevision]
-				}
-			}
+			a := appliedBy{revision: recordedFor(rt, mr), generation: rt.Spec.ApplicationGeneration, kept: rt == m.trackers.Root}
 			if !slices.Contains(out, a) {
 				out = append(out, a)
 			}
@@ -356,12 +356,29 @@ func (m *migrations) migrates(component, typ, cluster string, last *v1beta1.Appl
 }
 
 func (m *migrations) revision(name string) *v1beta1.ApplicationRevision {
-	for i := range m.revisions {
-		if m.revisions[i].Name == name {
-			return &m.revisions[i]
+	return revisionIn(m.revisions, name)
+}
+
+func revisionIn(revisions []v1beta1.ApplicationRevision, name string) *v1beta1.ApplicationRevision {
+	for i := range revisions {
+		if revisions[i].Name == name {
+			return &revisions[i]
 		}
 	}
 	return nil
+}
+
+// recordedFor is the revision that mr was applied for, as rt has it, or "". The root tracker outlives revisions, so there it
+// is what the resource itself says.
+func recordedFor(rt *v1beta1.ResourceTracker, mr *v1beta1.ManagedResource) string {
+	if rt.Spec.Type != v1beta1.ResourceTrackerTypeRoot {
+		return rt.Labels[oam.LabelAppRevision]
+	}
+	obj, err := mr.ToUnstructuredWithData()
+	if err != nil {
+		return ""
+	}
+	return obj.GetLabels()[oam.LabelAppRevision]
 }
 
 // typeOf is component's type in rev, read from the API server.
@@ -485,6 +502,151 @@ func (m *migrations) end() string {
 	return fmt.Sprintf("the workflow is done and no longer applies what %s migrates, which has yet to end", strings.Join(names, ", "))
 }
 
+// running is the Operation whose migrate-component step waits for comp to be applied in cluster, or nil.
+func (m *migrations) running(comp common.ApplicationComponent, cluster string) *v2alpha1.Operation {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	plan, err := m.plan(comp, normaliseCluster(cluster))
+	if err != nil || plan == nil {
+		return nil
+	}
+	if op := m.ops[plan.name]; op != nil && operation.Migrating(op) != "" {
+		return op
+	}
+	return nil
+}
+
+// applying is apply, but for a component that is to be migrated: that is applied only while its Operation has a
+// migrate-component step waiting for it, which is told how it went. It is not healthy to the rollout until the Operation has
+// Succeeded.
+func (m *migrations) applying(h *AppHandler, apply oamprovidertypes.ComponentApply) oamprovidertypes.ComponentApply {
+	return func(ctx context.Context, comp common.ApplicationComponent, patcher *cue.Value, cluster, namespace string) (*unstructured.Unstructured, []*unstructured.Unstructured, bool, string, error) {
+		why := m.run(comp, cluster)
+		if why == "" {
+			return apply(ctx, comp, patcher, cluster, namespace)
+		}
+		if op := m.running(comp, cluster); op != nil {
+			_, _, healthy, message, err := apply(ctx, comp, patcher, cluster, namespace)
+			if err != nil {
+				message = err.Error()
+			} else if !healthy && message == "" {
+				message = h.messageOf(comp.Name, cluster, namespace)
+			}
+			if tellErr := m.tell(op, healthy, message); err == nil {
+				err = tellErr
+			}
+			if err != nil || !healthy {
+				return nil, nil, false, message, err
+			}
+			why = fmt.Sprintf("is applied as %s, and waits for Operation %s to finish", bare(comp.Type), op.Name)
+		}
+		h.recordWaiting(comp, cluster, namespace, errors.New(why))
+		return nil, nil, false, why, nil
+	}
+}
+
+// messageOf is what the status of component says, as it was last evaluated in cluster and namespace.
+func (h *AppHandler) messageOf(component, cluster, namespace string) string {
+	if namespace == "" {
+		namespace = h.app.Namespace
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, svc := range h.services {
+		if svc.Name == component && normaliseCluster(svc.Cluster) == normaliseCluster(cluster) && (svc.Namespace == "" || svc.Namespace == namespace) {
+			return svc.Message
+		}
+	}
+	return ""
+}
+
+// tell writes how the component stands for the step of op that waits for it.
+func (m *migrations) tell(op *v2alpha1.Operation, healthy bool, message string) error {
+	now := &v2alpha1.OperationMigrationStatus{StepSession: operation.Migrating(op), Healthy: healthy, Message: message}
+	if equality.Semantic.DeepEqual(op.Status.Migration, now) {
+		return nil
+	}
+	is := op.DeepCopy()
+	is.Status.Migration = now
+	if err := m.cli.Status().Patch(m.here(), is, client.MergeFrom(op)); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("tell Operation %s how %s stands: %w", op.Name, op.Spec.Target.Name, err)
+	}
+	return nil
+}
+
+// leftovers says which resources that nothing of the Application renders any more are let go of rather than deleted: those
+// of a type a component was migrated from by a template that keeps them. It is nil where Operations are off.
+func (h *AppHandler) leftovers(ctx context.Context) resourcekeeper.KeepGCOption {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		return nil
+	}
+	cli := h.Client
+	if h.apiReader != nil {
+		cli = cache.PastCache(h.Client, h.apiReader)
+	}
+	read := sync.OnceValues(func() (*migrations, error) {
+		m := &migrations{app: h.app}
+		var err error
+		if m.ops, err = migrationsOf(ctx, cli, h.app); err != nil {
+			return nil, err
+		}
+		for name, op := range m.ops {
+			if op.Status.Phase != v2alpha1.OperationPhaseSucceeded || op.Status.Template == nil || op.Status.Template.Spec.Attach.Migration == nil ||
+				op.Status.Template.Spec.Attach.Migration.Leftovers != v2alpha1.OperationLeftoversKeep {
+				delete(m.ops, name)
+			}
+		}
+		if len(m.ops) == 0 {
+			return m, nil
+		}
+		if m.revisions, err = appkeeper.ListApplicationRevisions(ctx, cli, h.app.Name, h.app.Namespace); err != nil {
+			return nil, fmt.Errorf("list the Application's revisions: %w", err)
+		}
+		return m, nil
+	})
+	return func(rt *v1beta1.ResourceTracker, mr v1beta1.ManagedResource, obj client.Object) (bool, error) {
+		if mr.Component == "" {
+			return false, nil
+		}
+		m, err := read()
+		if err != nil {
+			return false, err
+		}
+		for _, op := range m.ops {
+			if keep, err := m.leaves(op, rt, &mr, obj); keep || err != nil {
+				return keep, err
+			}
+		}
+		return false, nil
+	}
+}
+
+// leaves reports whether obj, which rt records as mr, is of the type that op migrated its component from.
+func (m *migrations) leaves(op *v2alpha1.Operation, rt *v1beta1.ResourceTracker, mr *v1beta1.ManagedResource, obj client.Object) (bool, error) {
+	from := op.Spec.Migration.From
+	if op.Spec.Target.Name != mr.Component || !slices.Contains(op.Spec.Clusters, normaliseCluster(mr.Cluster)) {
+		return false, nil
+	}
+	if slices.ContainsFunc(m.app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Name == mr.Component && sameType(c.Type, from) }) {
+		// It has gone back to that type, whose resources come and go as any component's.
+		return false, nil
+	}
+	if rt.Spec.Type != v1beta1.ResourceTrackerTypeRoot && op.CreationTimestamp.Before(&rt.CreationTimestamp) {
+		return false, nil
+	}
+	name := obj.GetLabels()[oam.LabelAppRevision]
+	if name == "" {
+		return false, nil
+	}
+	rev := m.revision(name)
+	if rev == nil {
+		// Revisions are trimmed oldest first, so it is from before what the component is now.
+		return true, nil
+	}
+	typ, there, err := typeOf(rev, mr.Component)
+	return there && sameType(typ, from), err
+}
+
 // migratedApplication is the Application whose component o, an Operation, migrates.
 func migratedApplication(_ context.Context, o client.Object) []reconcile.Request {
 	op, ok := o.(*v2alpha1.Operation)
@@ -499,5 +661,6 @@ func migrationMoved(e ctrlEvent.UpdateEvent) bool {
 	was, ok := e.ObjectOld.(*v2alpha1.Operation)
 	is, ok2 := e.ObjectNew.(*v2alpha1.Operation)
 	return ok && ok2 && is.Spec.Migration != nil &&
-		(was.Status.Phase != is.Status.Phase || was.Status.Message != is.Status.Message || was.AwaitsApproval() != is.AwaitsApproval())
+		(was.Status.Phase != is.Status.Phase || was.Status.Message != is.Status.Message || was.AwaitsApproval() != is.AwaitsApproval() ||
+			operation.Migrating(was) != operation.Migrating(is))
 }
