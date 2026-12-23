@@ -25,13 +25,18 @@ import (
 	"net"
 	"time"
 
-	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
+	xpevent "github.com/crossplane/crossplane-runtime/v2/pkg/event"
+	"k8s.io/apimachinery/pkg/api/equality"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	monitorContext "github.com/kubevela/pkg/monitor/context"
 	"github.com/kubevela/pkg/multicluster"
@@ -56,7 +61,7 @@ type Reconciler struct {
 	// can't read a stale op.Status right after its own status write.
 	APIReader client.Reader
 	Scheme    *runtime.Scheme
-	Recorder  event.Recorder
+	Recorder  xpevent.Recorder
 	// StepClient and StepConfig are what steps reach clusters with. The client reads past the cache, so that every
 	// request is made, and authorized, as the identity the steps run as.
 	StepClient client.Client
@@ -87,6 +92,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
+	if op.DeletionTimestamp != nil {
+		return ctrl.Result{}, r.tearDown(logCtx, op)
+	}
 	if op.Status.Request != nil {
 		if err := r.answer(logCtx, op); err != nil {
 			return ctrl.Result{}, err
@@ -95,7 +103,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	read := op.DeepCopy()
 
 	if op.IsTerminal() {
+		if err := r.letGo(logCtx, op); err != nil {
+			return ctrl.Result{}, err
+		}
 		return r.sweepTTL(logCtx, op)
+	}
+	if controllerutil.AddFinalizer(op, v2alpha1.OperationFinalizer) {
+		if err := r.Patch(logCtx, op, client.MergeFromWithOptions(read, client.MergeFromWithOptimisticLock{})); err != nil {
+			return ctrl.Result{}, err
+		}
+		read = op.DeepCopy()
 	}
 	if lapsed(op) {
 		workflowoperation.Lapse(op)
@@ -117,10 +134,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			}
 			return r.failOrRetry(logCtx, read, op, err)
 		}
-		// Persisted below, with Workflows/Phase, in a single write.
-		op.Status.Phase = v2alpha1.OperationPhaseRunning
-		op.Status.Message = ""
-		op.Status.StartTime = metav1.Now()
 	}
 
 	defs, err := r.stepDefinitions(logCtx, op.Status.Template.StepDefinitions)
@@ -130,7 +143,24 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 	target, err := r.resolveTarget(logCtx, op, &op.Status.Template.Spec)
 	if err != nil {
+		if errors.Is(err, opoperation.ErrNoTarget) {
+			workflowoperation.LoseTarget(op)
+		}
 		return r.failOrRetry(logCtx, read, op, err)
+	}
+
+	heldBy, err := r.acquire(logCtx, op)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if heldBy != "" {
+		return r.wait(logCtx, read, op, fmt.Errorf("waiting for operation %s, which has the same target", heldBy))
+	}
+	if begin(op) {
+		if err := r.record(logCtx, read, op); err != nil {
+			return ctrl.Result{}, err
+		}
+		read = op.DeepCopy()
 	}
 
 	stepCtx, err := r.stepContext(logCtx.GetContext(), op, target, defs)
@@ -203,27 +233,58 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, err
 	}
 	if op.Status.Phase == v2alpha1.OperationPhaseSuspended {
-		// Non-terminal: the concurrency lease keeps renewing, but there's no
-		// point re-running ExecuteRunners every 5s while nothing can
-		// progress -- a `vela operation resume` is what moves this forward.
 		return ctrl.Result{RequeueAfter: untilLapse(op, suspendedRequeueInterval)}, nil
 	}
 	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 }
 
-// suspendedRequeueInterval is how often a Suspended Operation is
-// reconciled purely to renew its target lock. Backoff strategy (fixed vs.
-// exponential) is an open question.
+// begin marks op Running on its target, and reports whether it was not before.
+func begin(op *v2alpha1.Operation) bool {
+	was := op.DeepCopy()
+	if opoperation.Exclusive(op, &op.Status.Template.Spec) {
+		setCondition(op, v2alpha1.OperationConditionLeaseHeld, true, "Acquired", "")
+	}
+	if op.Status.Phase == "" || op.Status.Phase == v2alpha1.OperationPhasePending {
+		op.Status.Phase, op.Status.Message = v2alpha1.OperationPhaseRunning, ""
+	}
+	if op.Status.StartTime.IsZero() {
+		op.Status.StartTime = metav1.Now()
+	}
+	return !equality.Semantic.DeepEqual(was, op)
+}
+
+// tearDown ends the run of op, which is being deleted, and releases its target before op goes.
+func (r *Reconciler) tearDown(ctx context.Context, op *v2alpha1.Operation) error {
+	if !controllerutil.ContainsFinalizer(op, v2alpha1.OperationFinalizer) {
+		return nil
+	}
+	read := op.DeepCopy()
+	if !op.IsTerminal() {
+		workflowoperation.Cancel(op, "deleted before it was over")
+		endAttempts(op)
+		if err := r.record(ctx, read, op); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+	}
+	if err := r.release(ctx, op); err != nil {
+		return err
+	}
+	read = op.DeepCopy()
+	controllerutil.RemoveFinalizer(op, v2alpha1.OperationFinalizer)
+	return client.IgnoreNotFound(r.Patch(ctx, op, client.MergeFromWithOptions(read, client.MergeFromWithOptimisticLock{})))
+}
+
+// suspendedRequeueInterval is how often a Suspended Operation is looked at, in case its target has gone.
 const suspendedRequeueInterval = 30 * time.Second
 
-// finish persists op's already-set terminal status, then releases its
-// target lock -- only once the write succeeds, so a failed write can't
-// drop the lock before the terminal state is durable. The returned
-// ctrl.Result comes from sweepTTL, so a terminal Operation still gets
-// requeued to enforce its TTL rather than going fully idle.
+// finish writes op's already-set terminal status, and only then releases its target. The result is sweepTTL's, so op is
+// looked at again when its TTL is up.
 func (r *Reconciler) finish(ctx context.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
 	endAttempts(op)
 	if err := r.record(ctx, read, op); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.letGo(ctx, op); err != nil {
 		return ctrl.Result{}, err
 	}
 	return r.sweepTTL(ctx, op)
@@ -272,10 +333,18 @@ func (r *Reconciler) wait(ctx context.Context, read, op *v2alpha1.Operation, why
 	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 }
 
+// asksSomething passes over the writes of the Reconciler itself, which comes back in its own time.
+func asksSomething(e event.UpdateEvent) bool {
+	was, ok := e.ObjectOld.(*v2alpha1.Operation)
+	is, ok2 := e.ObjectNew.(*v2alpha1.Operation)
+	return !ok || !ok2 || was.Generation != is.Generation || was.DeletionTimestamp.IsZero() != is.DeletionTimestamp.IsZero() ||
+		is.Status.Request != nil && !equality.Semantic.DeepEqual(was.Status.Request, is.Status.Request)
+}
+
 // SetupWithManager sets up the controller with the Manager.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&v2alpha1.Operation{}).
+		For(&v2alpha1.Operation{}, builder.WithPredicates(predicate.Funcs{UpdateFunc: asksSomething})).
 		Complete(r)
 }
 
@@ -294,7 +363,7 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		Client:              mgr.GetClient(),
 		APIReader:           mgr.GetAPIReader(),
 		Scheme:              mgr.GetScheme(),
-		Recorder:            event.NewAPIRecorder(mgr.GetEventRecorderFor("Operation")),
+		Recorder:            xpevent.NewAPIRecorder(mgr.GetEventRecorderFor("Operation")),
 		DefaultOperationTTL: time.Duration(args.DefaultOperationTTLSeconds) * time.Second,
 	}
 	return r.SetupWithManager(mgr)
