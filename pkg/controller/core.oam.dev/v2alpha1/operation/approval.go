@@ -27,6 +27,7 @@ import (
 	monitorContext "github.com/kubevela/pkg/monitor/context"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfContext "github.com/kubevela/workflow/pkg/context"
+	"github.com/kubevela/workflow/pkg/expressions"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -55,7 +56,7 @@ func (g *approvalGate) enter(cluster string, starting func(step string) error) {
 }
 
 // approvalGate is the gate op's steps meet: open to all of them once enough people have approved.
-func (r *Reconciler) approvalGate(ctx context.Context, op *v2alpha1.Operation) (*approvalGate, error) {
+func (r *Reconciler) approvalGate(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget) (*approvalGate, error) {
 	spec := &op.Status.Template.Spec
 	a, err := opoperation.Assess(ctx, r.Client, op.Status.Template, op.Status.ChildTemplates)
 	if err != nil {
@@ -63,7 +64,11 @@ func (r *Reconciler) approvalGate(ctx context.Context, op *v2alpha1.Operation) (
 	}
 	g := &approvalGate{}
 	if !covered(op) {
-		g.shut, g.needed = a.Held(spec)
+		matched, err := matchRules(ctx, op, target)
+		if err != nil {
+			return nil, err
+		}
+		g.shut, g.needed = a.Held(spec, matched)
 	}
 	if a := op.Status.Approval; a != nil {
 		g.given = len(a.Approvals)
@@ -79,6 +84,50 @@ func (r *Reconciler) approvalGate(ctx context.Context, op *v2alpha1.Operation) (
 		g.shut = nil
 	}
 	return g, nil
+}
+
+// matchRules works out, once for a run, which approval rules of op's template apply to it. One that matches in any
+// cluster does, and so does one that cannot be worked out: a cluster out of reach is no way past an approval.
+func matchRules(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget) (*v2alpha1.OperationResolvedApproval, error) {
+	approval := op.Status.Template.Spec.Approval
+	if approval == nil || len(approval.Rules) == 0 {
+		return nil, nil
+	}
+	if op.Status.Resolved == nil {
+		op.Status.Resolved = &v2alpha1.OperationResolved{}
+	}
+	if op.Status.Resolved.Approval != nil {
+		return op.Status.Resolved.Approval, nil
+	}
+	evaluator, err := expressions.NewEvaluator(wfTypes.ExpressionOptions{}, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	found := &v2alpha1.OperationResolvedApproval{}
+	matched := make([]bool, len(approval.Rules))
+	for i := range op.Status.Workflows {
+		ws := &op.Status.Workflows[i]
+		pCtx, unread := buildProcessContext(ctx, op, ws, target)
+		for n, rule := range approval.Rules {
+			if matched[n] {
+				continue
+			}
+			holds, err := false, unread
+			if err == nil {
+				holds, err = evaluator.Condition(ctx, wfTypes.ExpressionStep{Name: "approval"}, rule.When, nil, pCtx, nil)
+			}
+			if matched[n] = holds || err != nil; !matched[n] {
+				continue
+			}
+			match := v2alpha1.OperationMatchedRule{Rule: int32(n), Cluster: ws.Cluster} //nolint:gosec // there are 16 at most
+			if err != nil {
+				match.Message = err.Error()
+			}
+			found.Rules = append(found.Rules, match)
+		}
+	}
+	op.Status.Resolved.Approval = found
+	return found, nil
 }
 
 // covered reports whether whoever approved the Operation that dispatched op approved op with it: not where its template

@@ -70,6 +70,38 @@ spec:
                       Required waits before the first step, whatever the steps are. Otherwise a run waits before the first step that
                       is Irreversible, or whose definition does not say it is idempotent.
                     type: boolean
+                  rules:
+                    description: |-
+                      Rules ask for more where their conditions hold. They are worked out once, when the run starts, in each cluster it
+                      runs in. One that matches in any of them applies, and the strictest that does counts.
+                    items:
+                      description: OperationApprovalRule asks for approval, or for
+                        more of it, where a condition holds.
+                      properties:
+                        count:
+                          description: Count is how many people must approve then.
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        required:
+                          description: Required waits before the first step then,
+                            whatever the steps are.
+                          type: boolean
+                        when:
+                          description: When is a $( ) condition over context, as a
+                            step's if may be. One that cannot be worked out is taken
+                            to hold.
+                          minLength: 1
+                          type: string
+                      required:
+                      - when
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a rule sets count, required or both
+                        rule: has(self.count) || (has(self.required) && self.required)
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: atomic
                 type: object
               attach:
                 description: Attach describes what this template can be invoked against.

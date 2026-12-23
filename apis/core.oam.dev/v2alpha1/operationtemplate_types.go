@@ -180,9 +180,33 @@ type OperationApproval struct {
 	// +optional
 	Required bool `json:"required,omitempty"`
 
+	// Rules ask for more where their conditions hold. They are worked out once, when the run starts, in each cluster it
+	// runs in. One that matches in any of them applies, and the strictest that does counts.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=16
+	Rules []OperationApprovalRule `json:"rules,omitempty"`
+
 	// ExpiresAfter is how long a run waits for approval before it is Cancelled. Unset waits as long as it takes.
 	// +optional
 	ExpiresAfter *metav1.Duration `json:"expiresAfter,omitempty"`
+}
+
+// OperationApprovalRule asks for approval, or for more of it, where a condition holds.
+// +kubebuilder:validation:XValidation:rule="has(self.count) || (has(self.required) && self.required)",message="a rule sets count, required or both"
+type OperationApprovalRule struct {
+	// When is a $( ) condition over context, as a step's if may be. One that cannot be worked out is taken to hold.
+	// +kubebuilder:validation:MinLength=1
+	When string `json:"when"`
+
+	// Count is how many people must approve then.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	Count *int32 `json:"count,omitempty"`
+
+	// Required waits before the first step then, whatever the steps are.
+	// +optional
+	Required bool `json:"required,omitempty"`
 }
 
 // OperationConcurrency is whether a template's Operations run beside others on the same target.
