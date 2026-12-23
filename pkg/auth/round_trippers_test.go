@@ -21,11 +21,13 @@ package auth
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	authv1 "k8s.io/api/authentication/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apiserver/pkg/authentication/user"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/transport"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
@@ -109,6 +111,42 @@ func TestImpersonatingRoundTripper(t *testing.T) {
 			}
 			require.Equal(t, ts.expectedUser, rt.Request.Header.Get(transport.ImpersonateUserHeader))
 			require.Equal(t, ts.expectedGroup, rt.Request.Header.Values(transport.ImpersonateGroupHeader))
+		})
+	}
+}
+
+func TestStepUserOnAJoinedCluster(t *testing.T) {
+	const proxy = "/apis/cluster.core.oam.dev/v1alpha1/clustergateways/"
+	who := &user.DefaultInfo{Name: "runner", Groups: []string{"ops"}}
+	carried := WithStepUser(context.Background(), who)
+	hubOnly := WithHubStepUser(context.Background(), who)
+	for name, c := range map[string]struct {
+		ctx  context.Context
+		path string
+		as   string
+	}{
+		"carried to the hub":                    {carried, "/api/v1/namespaces/a/secrets/b", "runner"},
+		"carried to a joined cluster":           {carried, proxy + "spoke/proxy/api/v1/secrets", "runner"},
+		"the hub's own objects":                 {hubOnly, "/api/v1/namespaces/a/secrets/b", "runner"},
+		"a joined cluster":                      {hubOnly, proxy + "spoke/proxy/api/v1/secrets", ""},
+		"the root of a joined cluster":          {hubOnly, proxy + "spoke/proxy", ""},
+		"the gateway object itself":             {hubOnly, proxy + "spoke", "runner"},
+		"the list of gateways":                  {hubOnly, proxy, "runner"},
+		"another subresource":                   {hubOnly, proxy + "spoke/health", "runner"},
+		"an object named proxy":                 {hubOnly, "/api/v1/namespaces/a/secrets/proxy", "runner"},
+		"a cluster name that climbs out":        {hubOnly, proxy + "../../../../../api/v1/secrets/proxy/x", "runner"},
+		"a path that climbs out of the gateway": {hubOnly, proxy + "spoke/proxy/../../../../../../api/v1/secrets", "runner"},
+		"a cluster name that climbs by one":     {hubOnly, proxy + "../proxy/api", "runner"},
+		"the hub, named as a cluster":           {hubOnly, proxy + "local/proxy/api/v1/secrets", "runner"},
+		"the same words further down the path":  {hubOnly, "/api/v1/x" + proxy + "spoke/proxy/api", "runner"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := &http.Request{Method: http.MethodGet, URL: &url.URL{Path: c.path}, Header: http.Header{}}
+			rt := &testRoundTripper{}
+			_, err := NewImpersonatingRoundTripper(rt).RoundTrip(req.WithContext(ContextAsStepUser(c.ctx)))
+			require.NoError(t, err)
+			require.Equal(t, c.as, rt.Request.Header.Get(transport.ImpersonateUserHeader))
+			require.Equal(t, c.as != "", rt.Request.URL.Query().Has("impersonate"))
 		})
 	}
 }

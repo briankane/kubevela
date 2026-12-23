@@ -17,17 +17,30 @@ package auth
 
 import (
 	"context"
+	"path"
+	"strings"
 
+	"github.com/kubevela/pkg/multicluster"
+	clustergatewayconfig "github.com/oam-dev/cluster-gateway/pkg/config"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/endpoints/request"
 )
 
-type stepUserKey struct{}
+type (
+	stepUserKey    struct{}
+	hubStepUserKey struct{}
+)
 
 // WithStepUser records who a workflow's steps act as. The workflow keeps its own records as the controller, so only a
 // step's provider calls are made as u (ContextAsStepUser).
 func WithStepUser(ctx context.Context, u user.Info) context.Context {
 	return context.WithValue(ctx, stepUserKey{}, u)
+}
+
+// WithHubStepUser is WithStepUser for steps that act as u on the hub only. On a joined cluster they have KubeVela's own
+// access, as an Application's components have.
+func WithHubStepUser(ctx context.Context, u user.Info) context.Context {
+	return context.WithValue(WithStepUser(ctx, u), hubStepUserKey{}, true)
 }
 
 // StepUserFrom is who WithStepUser recorded.
@@ -42,4 +55,24 @@ func ContextAsStepUser(ctx context.Context) context.Context {
 		return request.WithUser(ctx, u)
 	}
 	return ctx
+}
+
+// gatewayPath is what the path of every request to a joined cluster starts with.
+var gatewayPath = "/" + path.Join("apis", clustergatewayconfig.MetaApiGroupName, clustergatewayconfig.MetaApiVersionName, clustergatewayconfig.MetaApiResourceName) + "/"
+
+// leavesHub reports whether a request to p goes to a joined cluster. It goes by the path rather than the cluster on the
+// context, which a step chooses and which may name one while the request stays on the hub.
+func leavesHub(p string) bool {
+	rest, ok := strings.CutPrefix(p, gatewayPath)
+	if !ok || path.Clean(p) != p {
+		return false
+	}
+	cluster, rest, _ := strings.Cut(rest, "/")
+	return !multicluster.IsLocal(cluster) && (rest == "proxy" || strings.HasPrefix(rest, "proxy/"))
+}
+
+// asKubeVela reports whether a request to p with ctx is made with KubeVela's own access (WithHubStepUser).
+func asKubeVela(ctx context.Context, p string) bool {
+	hubOnly, _ := ctx.Value(hubStepUserKey{}).(bool)
+	return hubOnly && leavesHub(p)
 }
