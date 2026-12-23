@@ -125,4 +125,4 @@ sync-crds: ## Copy CRD from pinned module version in go.mod
 		cp -f "$$src" "config/crd/base/"; \
 	done
 	@triggerdir=$$(go list -m -f '{{.Dir}}' $(TRIGGER_MODULE)); \
-	cp -f "$$triggerdir/config/crd/core.oam.dev_triggerdefinitions.yaml" "config/crd/base/"
+	cp -f "$$triggerdir/config/crd/core.oam.dev_actiondefinitions.yaml" "config/crd/base/"

@@ -1,12 +1,11 @@
 apiVersion: core.oam.dev/v1alpha1
-kind: TriggerDefinition
+kind: ActionDefinition
 metadata:
   annotations:
     definition.oam.dev/description: Runs one step of the Application's workflow again, and the steps after it.
   name: restart-step
   namespace: vela-system
 spec:
-  type: action
   templates:
     main.cue: |
       import "vela/application"

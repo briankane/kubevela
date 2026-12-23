@@ -43,20 +43,20 @@ func appActingWith(action v1beta1.ApplicationTriggerAction) *v1beta1.Application
 	}
 }
 
-func TestATriggerDefinitionIsCheckedWhenTheApplicationIsWritten(t *testing.T) {
+func TestAActionDefinitionIsCheckedWhenTheApplicationIsWritten(t *testing.T) {
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTriggers, true)
 	scheme := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(scheme))
 	require.NoError(t, triggerv1alpha1.AddToScheme(scheme))
-	h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(&triggerv1alpha1.TriggerDefinition{
+	h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(&triggerv1alpha1.ActionDefinition{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "notify"},
-		Spec: triggerv1alpha1.TriggerDefinitionSpec{Type: triggerv1alpha1.TypeAction,
+		Spec: triggerv1alpha1.ActionDefinitionSpec{
 			Templates: map[string]string{"main.cue": "parameter: channel: string\n"}},
 	}).Build()}
 
 	for name, c := range map[string]struct{ typ, props, field, want string }{
 		"installed":            {typ: "notify", props: `{"channel":"ops"}`},
-		"not installed":        {typ: "page", field: "spec.triggers[0].action.type", want: "no TriggerDefinition page"},
+		"not installed":        {typ: "page", field: "spec.triggers[0].action.type", want: "no ActionDefinition page"},
 		"a parameter left out": {typ: "notify", field: "spec.triggers[0].action.properties", want: "channel"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -76,13 +76,13 @@ func TestATriggerDefinitionIsCheckedWhenTheApplicationIsWritten(t *testing.T) {
 	}
 }
 
-func TestATriggerDefinitionNeedsPermission(t *testing.T) {
+func TestAActionDefinitionNeedsPermission(t *testing.T) {
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.ValidateDefinitionPermissions, true)
 	scheme := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(scheme))
 	h := &ValidatingHandler{Client: &mockSARClient{
 		Client:             fake.NewClientBuilder().WithScheme(scheme).Build(),
-		allowedDefinitions: map[string]bool{"triggerdefinitions/vela-system/notify": true},
+		allowedDefinitions: map[string]bool{"actiondefinitions/vela-system/notify": true},
 	}}
 	check := func(typ string) []string {
 		var out []string
@@ -94,8 +94,8 @@ func TestATriggerDefinitionNeedsPermission(t *testing.T) {
 	require.Empty(t, check("notify"))
 	refused := check("page")
 	require.Len(t, refused, 1)
-	require.Contains(t, refused[0], `user "bob" cannot get TriggerDefinition "page"`)
+	require.Contains(t, refused[0], `user "bob" cannot get ActionDefinition "page"`)
 	refused = check("restart-workflow")
 	require.Len(t, refused, 1, "one KubeVela installs is a definition like any other")
-	require.Contains(t, refused[0], `user "bob" cannot get TriggerDefinition "restart-workflow"`)
+	require.Contains(t, refused[0], `user "bob" cannot get ActionDefinition "restart-workflow"`)
 }

@@ -1177,19 +1177,19 @@ func (h *ValidatingHandler) ValidateTriggers(ctx context.Context, app *v1beta1.A
 	return errs, nil
 }
 
-// validateTriggerPermissions refuses a trigger whose TriggerDefinition the requester cannot get.
+// validateTriggerPermissions refuses a trigger whose ActionDefinition the requester cannot get.
 func (h *ValidatingHandler) validateTriggerPermissions(ctx context.Context, app *v1beta1.Application, req admission.Request) field.ErrorList {
 	var errs field.ErrorList
 	for i, at := range app.Spec.Triggers {
 		path := field.NewPath("spec", "triggers").Index(i).Child("action", "type")
 		allowed, err := auth.UserCan(ctx, h.Client, req.UserInfo, authv1.ResourceAttributes{Verb: "get",
-			Group: triggerv1alpha1.GroupVersion.Group, Version: triggerv1alpha1.GroupVersion.Version, Resource: "triggerdefinitions",
+			Group: triggerv1alpha1.GroupVersion.Group, Version: triggerv1alpha1.GroupVersion.Version, Resource: "actiondefinitions",
 			Namespace: apptrigger.DefinitionNamespace, Name: at.Action.Type})
 		switch {
 		case err != nil:
-			errs = append(errs, field.InternalError(path, fmt.Errorf("cannot check access to TriggerDefinition %s: %w", at.Action.Type, err)))
+			errs = append(errs, field.InternalError(path, fmt.Errorf("cannot check access to ActionDefinition %s: %w", at.Action.Type, err)))
 		case !allowed:
-			errs = append(errs, field.Forbidden(path, fmt.Sprintf("user %q cannot get TriggerDefinition %q in namespace %q",
+			errs = append(errs, field.Forbidden(path, fmt.Sprintf("user %q cannot get ActionDefinition %q in namespace %q",
 				req.UserInfo.Username, at.Action.Type, apptrigger.DefinitionNamespace)))
 		}
 	}

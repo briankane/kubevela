@@ -1,12 +1,11 @@
 apiVersion: core.oam.dev/v1alpha1
-kind: TriggerDefinition
+kind: ActionDefinition
 metadata:
   annotations:
     definition.oam.dev/description: Lets the controller reconcile the Application again.
   name: resume-reconciliation
   namespace: vela-system
 spec:
-  type: action
   templates:
     main.cue: |
       import "vela/application"

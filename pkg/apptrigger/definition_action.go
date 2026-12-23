@@ -24,7 +24,6 @@ import (
 	"strings"
 
 	"cuelang.org/go/cue"
-	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
 	"github.com/kubevela/kube-trigger/pkg/definition"
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	"github.com/kubevela/kube-trigger/pkg/expression"
@@ -41,11 +40,11 @@ import (
 	"github.com/oam-dev/kubevela/pkg/sources"
 )
 
-// DefinitionNamespace is where the TriggerDefinitions an Application may name
+// DefinitionNamespace is where the ActionDefinitions an Application may name
 // are installed.
 const DefinitionNamespace = definition.Namespace
 
-// DefinitionAction runs an action TriggerDefinition for an Application. The
+// DefinitionAction runs an ActionDefinition for an Application. The
 // definition and the Application are read as each event fires, so a changed
 // template or author applies from the next one.
 type DefinitionAction struct {
@@ -107,16 +106,16 @@ func (a *DefinitionAction) Run(ctx context.Context, ev engine.Event) error {
 	return v.Err()
 }
 
-// LoadAction reads the template of the action TriggerDefinition called name.
+// LoadAction reads the template of the ActionDefinition called name.
 func LoadAction(ctx context.Context, cli client.Reader, name string) (string, error) {
-	template, err := definition.Load(ctx, cli, triggerv1alpha1.TypeAction, name)
+	template, err := definition.LoadAction(ctx, cli, name)
 	if meta.IsNoMatchError(err) {
-		return "", fmt.Errorf("the TriggerDefinition CRD is not installed")
+		return "", fmt.Errorf("the ActionDefinition CRD is not installed")
 	}
 	return template, err
 }
 
-// CheckDefinition refuses an action whose TriggerDefinition is not installed,
+// CheckDefinition refuses an action whose ActionDefinition is not installed,
 // or whose properties its parameter does not take. Properties that read the
 // event are checked as it fires.
 func CheckDefinition(ctx context.Context, cli client.Reader, a v1beta1.ApplicationTriggerAction, path *field.Path) *field.Error {

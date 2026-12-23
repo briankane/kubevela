@@ -68,9 +68,9 @@ func TestTriggerPropertiesReadSources(t *testing.T) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(scheme))
 	require.NoError(t, triggerv1alpha1.AddToScheme(scheme))
-	restart := &triggerv1alpha1.TriggerDefinition{
+	restart := &triggerv1alpha1.ActionDefinition{
 		ObjectMeta: metav1.ObjectMeta{Name: "restart-workflow", Namespace: "vela-system"},
-		Spec: triggerv1alpha1.TriggerDefinitionSpec{Type: triggerv1alpha1.TypeAction,
+		Spec: triggerv1alpha1.ActionDefinitionSpec{
 			Templates: map[string]string{"main.cue": "parameter: close({})"}},
 	}
 	def := &v1beta1.SourceDefinition{

@@ -48,7 +48,7 @@ const actionFieldOwner = "vela-trigger"
 const maxActionList = 1000
 
 // ActionPackages are the packages an action's template can import. Adding one
-// widens what every action TriggerDefinition can do for an Application.
+// widens what every ActionDefinition can do for an Application.
 func ActionPackages() []cuexruntime.Package {
 	return []cuexruntime.Package{
 		actionKubePackage,

@@ -40,10 +40,10 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
-func triggerDefinition(name, template string) *triggerv1alpha1.TriggerDefinition {
-	return &triggerv1alpha1.TriggerDefinition{
+func actionDefinition(name, template string) *triggerv1alpha1.ActionDefinition {
+	return &triggerv1alpha1.ActionDefinition{
 		ObjectMeta: metav1.ObjectMeta{Namespace: DefinitionNamespace, Name: name},
-		Spec:       triggerv1alpha1.TriggerDefinitionSpec{Type: triggerv1alpha1.TypeAction, Templates: map[string]string{"main.cue": template}},
+		Spec:       triggerv1alpha1.ActionDefinitionSpec{Templates: map[string]string{"main.cue": template}},
 	}
 }
 
@@ -60,7 +60,7 @@ func actionClient(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) 
 	mapper := meta.NewDefaultRESTMapper(nil)
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("ConfigMap"), meta.RESTScopeNamespace)
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("Namespace"), meta.RESTScopeRoot)
-	mapper.Add(triggerv1alpha1.GroupVersion.WithKind("TriggerDefinition"), meta.RESTScopeNamespace)
+	mapper.Add(triggerv1alpha1.GroupVersion.WithKind("ActionDefinition"), meta.RESTScopeNamespace)
 	mapper.Add(v1beta1.SchemeGroupVersion.WithKind("Application"), meta.RESTScopeNamespace)
 	return fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(objs...).WithInterceptorFuncs(funcs).Build()
 }
@@ -93,7 +93,7 @@ parameter: {
 `
 
 func TestADefinitionActionRunsWithTheEvent(t *testing.T) {
-	cli := actionClient(t, interceptor.Funcs{}, app(), triggerDefinition("stamp", stamp), newConfigMap("shop", "release"))
+	cli := actionClient(t, interceptor.Funcs{}, app(), actionDefinition("stamp", stamp), newConfigMap("shop", "release"))
 	require.NoError(t, act(t, cli, "stamp", `{"name":"release","release":"$(context.data.release)"}`))
 	cm := &corev1.ConfigMap{}
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: "shop", Name: "release"}, cm))
@@ -101,7 +101,7 @@ func TestADefinitionActionRunsWithTheEvent(t *testing.T) {
 }
 
 func TestADefinitionActionAppliesGetsAndLists(t *testing.T) {
-	cli := actionClient(t, interceptor.Funcs{}, app(), newConfigMap("shop", "a"), newConfigMap("shop", "b"), newConfigMap("billing", "c"), triggerDefinition("copy", `
+	cli := actionClient(t, interceptor.Funcs{}, app(), newConfigMap("shop", "a"), newConfigMap("shop", "b"), newConfigMap("billing", "c"), actionDefinition("copy", `
 import "vela/kube"
 
 all: kube.#List & {$params: resource: {apiVersion: "v1", kind: "ConfigMap"}}
@@ -131,7 +131,7 @@ func TestADefinitionActionIsHeldToTheApplicationsNamespace(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			cli := actionClient(t, interceptor.Funcs{}, app(), newConfigMap("billing", "c"), triggerDefinition("x", "import \"vela/kube\"\n\ncall: "+c.call+"\n"))
+			cli := actionClient(t, interceptor.Funcs{}, app(), newConfigMap("billing", "c"), actionDefinition("x", "import \"vela/kube\"\n\ncall: "+c.call+"\n"))
 			require.ErrorContains(t, act(t, cli, "x", ""), c.want)
 			cm := &corev1.ConfigMap{}
 			require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: "billing", Name: "c"}, cm))
@@ -163,7 +163,7 @@ func TestADefinitionActionRunsAsTheApplication(t *testing.T) {
 			}
 			return c.Patch(ctx, obj, p, opts...)
 		},
-	}, a, triggerDefinition("stamp", stamp), newConfigMap("shop", "release"))
+	}, a, actionDefinition("stamp", stamp), newConfigMap("shop", "release"))
 	require.NoError(t, act(t, cli, "stamp", `{"name":"release","release":"v2"}`))
 	require.Equal(t, map[string]string{"release": "aoife"}, who)
 }
@@ -176,31 +176,28 @@ func TestADefinitionActionFails(t *testing.T) {
 		typ, props string
 		want       string
 	}{
-		"no such definition":        {app(), "missing", "", "no TriggerDefinition missing"},
+		"no such definition":        {app(), "missing", "", "no ActionDefinition missing"},
 		"a parameter left out":      {app(), "stamp", `{"name":"release"}`, "release"},
 		"a parameter of wrong type": {app(), "stamp", `{"name":"release","release":2}`, "release"},
 		"an Application made again": {remade, "stamp", `{"name":"release","release":"v2"}`, "deleted and made again"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			cli := actionClient(t, interceptor.Funcs{}, c.app, triggerDefinition("stamp", stamp), newConfigMap("shop", "release"))
+			cli := actionClient(t, interceptor.Funcs{}, c.app, actionDefinition("stamp", stamp), newConfigMap("shop", "release"))
 			require.ErrorContains(t, act(t, cli, c.typ, c.props), c.want)
 		})
 	}
 }
 
 func TestCheckDefinition(t *testing.T) {
-	worker := triggerDefinition("runner", "")
-	worker.Spec.Type = triggerv1alpha1.TypeWorker
-	usesEvent := triggerDefinition("uses-event", "x: context.data.release\nparameter: name: string\n")
-	cli := actionClient(t, interceptor.Funcs{}, triggerDefinition("stamp", stamp), worker, usesEvent)
+	usesEvent := actionDefinition("uses-event", "x: context.data.release\nparameter: name: string\n")
+	cli := actionClient(t, interceptor.Funcs{}, actionDefinition("stamp", stamp), usesEvent)
 	cases := map[string]struct{ typ, props, want string }{
 		"good":                         {"stamp", `{"name":"release","release":"v2"}`, ""},
 		"reads the event":              {"stamp", `{"name":"release","release":"$(context.data.release)"}`, ""},
 		"its template reads the event": {"uses-event", `{"name":"a"}`, ""},
 		"a parameter left out":         {"stamp", `{"name":"release"}`, "action.properties"},
-		"a type with no definition":    {"restart-workflw", "", "no TriggerDefinition restart-workflw in vela-system"},
-		"a worker":                     {"runner", "", "not action"},
+		"a type with no definition":    {"restart-workflw", "", "no ActionDefinition restart-workflw in vela-system"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

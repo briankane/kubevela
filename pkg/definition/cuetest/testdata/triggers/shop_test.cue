@@ -126,7 +126,7 @@ _release: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "release", name
 	expect: fires: true
 }
 
-"a TriggerDefinition gets its properties from the event": test.#Trigger & {
+"an ActionDefinition gets its properties from the event": test.#Trigger & {
 	application: "shop.yaml"
 	trigger:     "tell-team"
 	event: update: {

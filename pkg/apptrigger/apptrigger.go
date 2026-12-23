@@ -17,8 +17,8 @@ limitations under the License.
 // Package apptrigger turns an Application's spec.triggers into triggers for
 // kube-trigger's engine, under the rules an Application's triggers keep: a
 // resource watch stays in the Application's namespace, on the hub, on a kind
-// the settings allow, and an action is KubeVela's own or a TriggerDefinition's,
-// which runs as the Application and stays in its namespace.
+// the settings allow, and an action is an ActionDefinition, which runs as the
+// Application and stays in its namespace.
 package apptrigger
 
 import (
@@ -72,7 +72,7 @@ const (
 	ActionResumeReconciliation = "resume-reconciliation"
 )
 
-// actionTypes are the action TriggerDefinitions KubeVela installs, each a
+// actionTypes are the ActionDefinitions KubeVela installs, each a
 // call of vela/application of the same name.
 var actionTypes = []string{ActionRestartWorkflow, ActionUpdateRevision, ActionSuspend, ActionResume,
 	ActionTerminate, ActionRestartStep, ActionRollback, ActionPauseReconciliation, ActionResumeReconciliation}
@@ -267,7 +267,7 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 }
 
 // checkAction refuses what can be known wrong before any event: a type that
-// cannot name a TriggerDefinition, and for the ones KubeVela installs, what
+// cannot name an ActionDefinition, and for the ones KubeVela installs, what
 // the Application must have for them to work.
 func checkAction(app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, path *field.Path) *field.Error {
 	if err := checkDefinitionAction(a, path); err != nil {

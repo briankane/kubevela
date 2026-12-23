@@ -1,12 +1,11 @@
 apiVersion: core.oam.dev/v1alpha1
-kind: TriggerDefinition
+kind: ActionDefinition
 metadata:
   annotations:
     definition.oam.dev/description: Stops the Application's running workflow until the next revision.
   name: terminate
   namespace: vela-system
 spec:
-  type: action
   templates:
     main.cue: |
       import "vela/application"

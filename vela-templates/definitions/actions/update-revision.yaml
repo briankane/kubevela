@@ -1,12 +1,11 @@
 apiVersion: core.oam.dev/v1alpha1
-kind: TriggerDefinition
+kind: ActionDefinition
 metadata:
   annotations:
     definition.oam.dev/description: Sets the Application's app.oam.dev/publishVersion, which makes a new revision.
   name: update-revision
   namespace: vela-system
 spec:
-  type: action
   templates:
     main.cue: |
       import "vela/application"

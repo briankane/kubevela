@@ -229,14 +229,14 @@ spec:
                       properties:
                         properties:
                           description: |-
-                            Properties are the TriggerDefinition's parameters, and may read the
+                            Properties are the ActionDefinition's parameters, and may read the
                             event with $( ), such as $(context.data.metadata.name): a step for
                             suspend, resume and restart-step, a version for update-revision.
                           type: object
                           x-kubernetes-preserve-unknown-fields: true
                         type:
                           description: |-
-                            Type is the name of an action TriggerDefinition in vela-system, which
+                            Type is the name of an ActionDefinition in vela-system, which
                             runs as the Application's identity and reaches the Application's own
                             namespace on the hub only. KubeVela installs these, which act on the
                             Application as vela workflow does: restart-workflow runs its workflow

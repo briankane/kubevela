@@ -37,18 +37,18 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
-const shippedDir = "../../vela-templates/definitions/triggers"
+const shippedDir = "../../vela-templates/definitions/actions"
 
-// shippedDefinitions reads the action TriggerDefinitions KubeVela installs.
-func shippedDefinitions(t *testing.T) []*triggerv1alpha1.TriggerDefinition {
+// shippedDefinitions reads the ActionDefinitions KubeVela installs.
+func shippedDefinitions(t *testing.T) []*triggerv1alpha1.ActionDefinition {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(shippedDir, "*.yaml"))
 	require.NoError(t, err)
-	var defs []*triggerv1alpha1.TriggerDefinition
+	var defs []*triggerv1alpha1.ActionDefinition
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		require.NoError(t, err)
-		d := &triggerv1alpha1.TriggerDefinition{}
+		d := &triggerv1alpha1.ActionDefinition{}
 		require.NoError(t, yaml.Unmarshal(b, d), f)
 		defs = append(defs, d)
 	}
@@ -59,12 +59,11 @@ func TestEveryInstalledActionHasItsDefinition(t *testing.T) {
 	var names []string
 	for _, d := range shippedDefinitions(t) {
 		require.Equal(t, DefinitionNamespace, d.Namespace, d.Name)
-		require.Equal(t, triggerv1alpha1.TypeAction, d.Spec.Type, d.Name)
 		names = append(names, d.Name)
 
 		source, err := os.ReadFile(filepath.Join(shippedDir, d.Name+".yaml"))
 		require.NoError(t, err)
-		chart, err := os.ReadFile(filepath.Join("../../charts/vela-core/definitions", "trigger-"+d.Name+".yaml"))
+		chart, err := os.ReadFile(filepath.Join("../../charts/vela-core/definitions", "action-"+d.Name+".yaml"))
 		require.NoError(t, err, "run vela-templates/gen_definitions.sh")
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
