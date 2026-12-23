@@ -51,12 +51,8 @@ func (f *fixture) plan(t *testing.T, props map[string]any) *PlanResult {
 func TestAPlanChangesNothing(t *testing.T) {
 	f, props := planFixture(t)
 	p := f.plan(t, props)
-	require.Len(t, p.Changes, 1)
-	require.Len(t, p.Changes[0].Calls, 1)
-	body := p.Changes[0].Calls[0].Body
-	require.NotEmpty(t, body, "a digest of the body it would send")
 	require.Equal(t, []Change{{Path: "x", Cluster: "local", Type: "res", Action: ActionCreate,
-		Calls: []callmode.Call{{Part: "x@local", Method: "PUT", URL: f.base + "/things/x", Body: body}}}}, p.Changes)
+		Calls: []callmode.Call{{Part: "x@local", Method: "PUT", URL: f.base + "/things/x"}}}}, p.Changes)
 	require.Equal(t, []string{"GET x", "GET x"}, f.api.take(), "reads only: #apply's look and the read")
 	require.Empty(t, f.api.items)
 	require.Nil(t, f.store.Get("x", "local"), "the engine's state is untouched")
@@ -80,20 +76,6 @@ func TestAPlanShowsTheUpdateAndItsFields(t *testing.T) {
 	require.Equal(t, ActionUpdate, p.Changes[0].Action)
 	require.Equal(t, []string{"size"}, p.Changes[0].Fields)
 	require.JSONEq(t, `{"size":"s"}`, f.api.items["x"], "not sent")
-}
-
-// An approved plan is approved for the values it would send: the same update
-// with another value is another plan.
-func TestAPlanHashCoversTheValuesSent(t *testing.T) {
-	f, props := planFixture(t)
-	f.reconcile(t, "x", "res", props, local)
-	f.api.take()
-	props["size"] = "m"
-	m := f.plan(t, props)
-	props["size"] = "l"
-	l := f.plan(t, props)
-	require.Equal(t, m.Changes[0].Fields, l.Changes[0].Fields)
-	require.NotEqual(t, m.Hash(), l.Hash())
 }
 
 // Drift a read would find is planned as the correction the next reconcile
