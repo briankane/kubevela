@@ -71,11 +71,8 @@ type Reconciler struct {
 // +kubebuilder:rbac:groups=core.oam.dev,resources=operations/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=core.oam.dev,resources=operationtemplates,verbs=get;list;watch
 
-// Reconcile runs an Operation's workflow to completion. A terminal Operation
-// is only reprocessed to enforce its TTL (see sweepTTL) -- restart is
-// triggered by the CLI patching .status directly via
-// pkg/workflow/operation, which the next Reconcile just observes like any
-// other status change.
+// Reconcile runs an Operation's workflow to completion, doing first what status.request asks. A terminal Operation
+// nobody asked anything of is only looked at to enforce its TTL.
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logCtx := monitorContext.NewTraceContext(ctx, "").AddTag("operation", req.String(), "controller", "operation")
 	logCtx.Info("start reconcile operation")
@@ -89,51 +86,57 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
+	if op.Status.Request != nil {
+		if err := r.answer(logCtx, op); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	read := op.DeepCopy()
+
 	if op.IsTerminal() {
 		return r.sweepTTL(logCtx, op)
 	}
 
 	if len(op.Spec.Clusters) > 1 || (len(op.Spec.Clusters) == 1 && op.Spec.Clusters[0] != localCluster) {
-		return r.fail(logCtx, op, fmt.Errorf("spec.clusters only supports %q so far, got %v", localCluster, op.Spec.Clusters))
+		return r.fail(logCtx, read, op, fmt.Errorf("spec.clusters only supports %q so far, got %v", localCluster, op.Spec.Clusters))
 	}
 
 	// The template comes first: its scope decides whether a target is required at all.
 	if op.Status.Template == nil {
 		if op.Spec.Invoker == nil {
-			return r.fail(logCtx, op, errors.New("the Operation names no invoker, so it was created while KubeVela's webhook was not asked, and nobody checked it"))
+			return r.fail(logCtx, read, op, errors.New("the Operation names no invoker, so it was created while KubeVela's webhook was not asked, and nobody checked it"))
 		}
 		if err := r.settle(logCtx, op); err != nil {
 			if errors.Is(err, oamutil.ErrDefinitionNotRecorded) {
-				return r.wait(logCtx, op, err)
+				return r.wait(logCtx, read, op, err)
 			}
-			return r.failOrRetry(logCtx, op, err)
+			return r.failOrRetry(logCtx, read, op, err)
 		}
 		// Persisted below, with Workflows/Phase, in a single write.
 		op.Status.Phase = v2alpha1.OperationPhaseRunning
 		op.Status.Message = ""
 		op.Status.StartTime = metav1.Now()
-		op.Status.Attempts = 1
 	}
 
 	defs, err := r.stepDefinitions(logCtx, op.Status.Template.StepDefinitions)
 	if err != nil {
-		return r.failOrRetry(logCtx, op, err)
+		return r.failOrRetry(logCtx, read, op, err)
 	}
 
 	target, err := r.resolveTarget(logCtx, op, &op.Status.Template.Spec)
 	if err != nil {
-		return r.failOrRetry(logCtx, op, err)
+		return r.failOrRetry(logCtx, read, op, err)
 	}
 
 	stepCtx, err := r.stepContext(logCtx.GetContext(), op, target, defs)
 	if err != nil {
-		return r.failOrRetry(logCtx, op, err)
+		return r.failOrRetry(logCtx, read, op, err)
 	}
 	logCtx.SetContext(stepCtx)
 
 	pCtx, err := buildProcessContext(stepCtx, op, target)
 	if err != nil {
-		return r.failOrRetry(logCtx, op, err)
+		return r.failOrRetry(logCtx, read, op, err)
 	}
 
 	instance := buildWorkflowInstance(op)
@@ -145,7 +148,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(pinnedDefinitions(op, defs), r.Client.RESTMapper()),
 	})
 	if err != nil {
-		return r.fail(logCtx, op, err)
+		return r.fail(logCtx, read, op, err)
 	}
 
 	runners = withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx) })
@@ -182,9 +185,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 
 	if op.IsTerminal() {
-		return r.finish(logCtx, op)
+		return r.finish(logCtx, read, op)
 	}
-	if err := r.Status().Update(logCtx, op); err != nil {
+	if err := r.record(logCtx, read, op); err != nil {
 		return ctrl.Result{}, err
 	}
 	if op.Status.Phase == v2alpha1.OperationPhaseSuspended {
@@ -206,8 +209,9 @@ const suspendedRequeueInterval = 30 * time.Second
 // drop the lock before the terminal state is durable. The returned
 // ctrl.Result comes from sweepTTL, so a terminal Operation still gets
 // requeued to enforce its TTL rather than going fully idle.
-func (r *Reconciler) finish(ctx context.Context, op *v2alpha1.Operation) (ctrl.Result, error) {
-	if err := r.Status().Update(ctx, op); err != nil {
+func (r *Reconciler) finish(ctx context.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
+	endAttempts(op)
+	if err := r.record(ctx, read, op); err != nil {
 		return ctrl.Result{}, err
 	}
 	return r.sweepTTL(ctx, op)
@@ -215,7 +219,7 @@ func (r *Reconciler) finish(ctx context.Context, op *v2alpha1.Operation) (ctrl.R
 
 // fail marks the Operation Failed before any workflow step ran (template or
 // target resolution failure) and persists the status.
-func (r *Reconciler) fail(ctx context.Context, op *v2alpha1.Operation, cause error) (ctrl.Result, error) {
+func (r *Reconciler) fail(ctx context.Context, read, op *v2alpha1.Operation, cause error) (ctrl.Result, error) {
 	if lg, ok := ctx.(monitorContext.Context); ok {
 		lg.Error(cause, "operation failed before workflow execution")
 	}
@@ -226,15 +230,15 @@ func (r *Reconciler) fail(ctx context.Context, op *v2alpha1.Operation, cause err
 	}
 	now := metav1.Now()
 	op.Status.CompletionTime = &now
-	return r.finish(ctx, op)
+	return r.finish(ctx, read, op)
 }
 
 // failOrRetry fails op for a cause that trying again will not mend, and hands the rest back to be retried.
-func (r *Reconciler) failOrRetry(ctx context.Context, op *v2alpha1.Operation, cause error) (ctrl.Result, error) {
+func (r *Reconciler) failOrRetry(ctx context.Context, read, op *v2alpha1.Operation, cause error) (ctrl.Result, error) {
 	if passing(cause) {
 		return ctrl.Result{}, cause
 	}
-	return r.fail(ctx, op, cause)
+	return r.fail(ctx, read, op, cause)
 }
 
 // passing reports whether err is about reaching what KubeVela reads rather than about what was asked of it.
@@ -246,10 +250,10 @@ func passing(err error) bool {
 }
 
 // wait leaves op Pending on why, to be looked at again shortly.
-func (r *Reconciler) wait(ctx context.Context, op *v2alpha1.Operation, why error) (ctrl.Result, error) {
+func (r *Reconciler) wait(ctx context.Context, read, op *v2alpha1.Operation, why error) (ctrl.Result, error) {
 	if op.Status.Phase != v2alpha1.OperationPhasePending || op.Status.Message != why.Error() {
 		op.Status.Phase, op.Status.Message = v2alpha1.OperationPhasePending, why.Error()
-		if err := r.Status().Update(ctx, op); err != nil {
+		if err := r.record(ctx, read, op); err != nil {
 			return ctrl.Result{}, err
 		}
 	}

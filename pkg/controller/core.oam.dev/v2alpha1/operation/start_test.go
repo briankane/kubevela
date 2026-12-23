@@ -124,14 +124,21 @@ func (h *hub) run(t *testing.T, params string) *v2alpha1.Operation {
 		op.Spec.Parameters = &runtime.RawExtension{Raw: []byte(params)}
 	}
 	require.NoError(t, h.Client.Create(context.Background(), op))
+	h.settle(t, op)
+	return op
+}
+
+// settle reconciles op until it is over, starting with what its status asks.
+func (h *hub) settle(t *testing.T, op *v2alpha1.Operation) {
+	t.Helper()
 	r := &Reconciler{Client: h.Client, APIReader: h.Client, StepClient: h.Client, Recorder: event.NewNopRecorder()}
 	key := client.ObjectKeyFromObject(op)
-	for i := 0; i < 10 && !op.IsTerminal(); i++ {
+	for i := 0; i < 10 && (op.Status.Request != nil || !op.IsTerminal()); i++ {
 		_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
 		require.NoError(t, err)
+		*op = v2alpha1.Operation{}
 		require.NoError(t, h.Client.Get(context.Background(), key, op))
 	}
-	return op
 }
 
 const recordStep = `
