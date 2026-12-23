@@ -903,7 +903,7 @@ Since then, built and tested in unit and envtest:
 |---|---|
 | creates that may repeat | one key per create kept across reconciles and sent as `Idempotency-Key`, the same after a restart mid-create, cleared once settled; a generated DBaaS backup answering 202 recorded as an operation, polled, then recorded as the backup; a failed operation forgotten and created again with a new key; a type with no lookup and no key annotated and warned about |
 | `vela def test` | `#CompositionRun` creating, reading, planning drift, correcting it and deleting through the real engine with mocked `vela/http`; an observe case adopting with reads only and orphaning on delete; an unmocked call failing the step; tests generated for the DBaaS and GitHub fixtures passing as generated |
-| change control | a plan reporting the create, the update with its fields, a drift correction, a removal as delete or forget, with GETs only sent and the engine's entries untouched; the same changes, the same hash; `vela dry-run` printing the approving annotation and `--plan-json` the `resource_changes` shape; a pinned component with another hash held with `CompositionPlanChanged` and no changing call, applied once the hash was approved, the old pin holding nothing after |
+| change control | a plan reporting the create, the update with its fields, a drift correction, a removal as delete or forget, with GETs only sent and the engine's entries untouched; `vela dry-run` printing each composition's calls and `--plan-json` the `resource_changes` shape |
 | the drift policy | `observe` adopting an existing object with its GETs only, drift reported, never corrected; a missing object reported, not created; a hand-written `PUT` refused at the transport; `deletion: orphan` leaving the object and its Secret with `OrphanedByPolicy`; `ignore` paths not compared; a re-serialised JSON policy and a reordered set not drift, a changed statement and a missing member drift |
 | sensitive values | a generated DBaaS user's password, returned on create only, written to `<app>-<path>` and in no record, output or tracker field; a template putting it in an output, a record id or a plain part's properties (whole or inside a DSN) refused naming the field; a Secret the controller did not write never overwritten; the Secret gone with the part |
 
@@ -914,8 +914,8 @@ from `vela def gen-openapi`):
 |---|---|
 | a composition of a database, its user and a backup | the user's password in Secret `shop-orders-user` and in no Application, revision, tracker, event, ConfigMap or controller log line; the backup's 202 recorded as an operation, polled, then recorded as `bk-2`; deleting the Application removed backup, user and database in that order, and the Secret |
 | a controller restart while the backup's operation ran | one `POST` with one `Idempotency-Key`, the key kept in the entry across the restart, the same operation polled by the new process until done, the key cleared once settled |
-| `vela dry-run` against the running Application | nothing changed: no changes; a new size: `~ shop.orders.db: size` with the `PATCH` it would send, no changing call sent, `--plan-json` naming the update; offline, the composition named and nothing sent; `vela status` listing a held plan and `vela approve` refusing a stale `--planned`, then pinning it, with one `PATCH` after; the hash the CLI printed the same the controller computed |
-| plan pinning | a wrong hash held with `CompositionPlanChanged` (`PlanNotApproved`) and no `PATCH` in 30s; the printed hash approved, one `PATCH`, the size changed, `PlanApproved`; the pin left on, nothing held |
+| `vela dry-run` against the running Application | nothing changed: no changes; a new size: `~ shop.orders.db: size` with the `PATCH` it would send, no changing call sent, `--plan-json` naming the update; offline, the composition named and nothing sent; VelaUX's dry-run showing the same |
+| a workflow `suspend` step before `deploy` | a new composition made nothing until `vela workflow resume`; a size change left the database as it was for a minute while suspended, and went out on resume |
 | `mode: observe` | a user made directly on the API adopted with GETs only and recorded to orphan; a missing one reported, never created; deleting both Applications sent no `DELETE` and the adopted user stayed |
 | `adopt` | a database made on the API adopted by its id with GETs only, then resized with one `PATCH` and deleted with the Application; an inner part (`orders/db`) adopted the same way, its user and backup made on it; an id naming nothing failed the part with no `POST` |
 | generated tests | `vela def test` on the generated output: database and user pass, the async backup parked `@pending` |
@@ -1017,19 +1017,25 @@ author extends the file. An asynchronous create is generated `@pending` for now.
 
 ## Change control
 
-| Need | Proposal |
+**A composition is operated as a component.** A user learns nothing new to change, gate or watch one: the
+Application's spec is what it wants, and the controller reconciles it the way it reconciles any other component.
+
+| Need | Same as any component |
 |---|---|
-| Preview | `vela dry-run -f app.yaml`: manifests for the other components, each composition's plan after them |
-| Approval | a `suspend` step, as today, or a review of the pin annotation the dry-run prints |
-| Apply exactly what was approved | pin the component to the plan's hash; the controller holds it while what it would do differs |
-| See what is held, and approve it | `vela status` lists the held plans; `vela approve APP COMPONENT`, or Approve in VelaUX |
-| Policy over the plan | `vela dry-run --plan-json` in `terraform show -json`'s `resource_changes` shape, so conftest, checkov and Infracost read it |
+| Preview | `vela dry-run -f app.yaml`: manifests for the other components, each composition's calls after them |
+| Approval before a change goes out | a workflow `suspend` step before `deploy`, resumed with `vela workflow resume`, or `publishVersion` |
+| A definition's new revision | `app.oam.dev/autoUpdate`, and version pins on the type |
+| A change made outside KubeVela | the `drift` policy: corrected, or reported only |
+| Policy over the change | `vela dry-run --plan-json` in `terraform show -json`'s `resource_changes` shape, so conftest, checkov and Infracost read it |
+
+There is no plan pinning, held plan or approve command of its own: those would be a second approval mechanism
+beside the workflow's, and an operator would need to know which applies to which component.
 
 **One preview, not two.** A user previews an Application, not a kind of component, so `vela dry-run` shows both:
 the manifests the other components render, then what each composition would do. A separate `vela plan` would show
 the compositions and nothing else, while dry-run showed everything else. Under continuous reconciliation a preview
-command is for the change a person makes; what the controller would do on its own (a definition upgrade, a drift
-correction, an API's new default) never passes through one, and pinning is what stops that.
+command is for the change a person makes; what the controller does on its own is governed as for any component:
+`autoUpdate` for a definition upgrade, the `drift` policy for a correction.
 
 **A plan is a reconcile that sends no changes.** Dry-run plans each composition component against what the
 cluster's copy of the Application recorded in its root tracker, on a copy of those entries. Reads are sent. A
@@ -1051,8 +1057,6 @@ $ vela dry-run -f shop.yaml
 #       PATCH https://dbaas.example.com/v1/databases/db-2
 #   + shop.db.user (dbaas-user)
 #       POST https://dbaas.example.com/v1/databases/db-2/users
-# To pin db to this plan, annotate the application:
-#   plan.composition.oam.dev/db: "local=4be1c0ffee12ab34"
 
 ---
 # Application(shop) -- Compositions no longer asked for
@@ -1069,20 +1073,6 @@ With `--offline` nothing can be read, so each composition is named and no calls 
   the calls under each. A component removed from the file is planned as its removal would run.
 - **A part that waits** on what only an apply makes (a database becoming available) is named, and what follows it
   is planned once it is.
-- **The hash** is of the changes, so the same changes give the same hash whatever order they were found in. A plan
-  with no changes has none.
-- **Pinning.** `plan.composition.oam.dev/<component>: <cluster>=<hash>,...` on the Application pins a component.
-  While it is set, the controller plans before it applies at each placement, and where the plan has changes with
-  another hash it runs nothing there and sets `CompositionPlanChanged` (`True`, reason `PlanNotApproved`, naming
-  both hashes). A plan with no changes is never held, so the pin can stay once applied; `False`, `PlanApproved`,
-  once it matches.
-- **The held plan is kept for its reviewer.** While a placement is held, the controller writes the plan it held on
-  to the Application's `<app>-composition-plan` Secret, one `<component>.<cluster>.json` each: both hashes, the
-  changes with the calls they would send, and what waits on the API. `vela status` lists it under "Waiting for
-  approval"; `vela approve APP COMPONENT [--cluster C] [--planned HASH]` and VelaUX's Approve write the planned hash
-  into the pin, refusing where `--planned` names a hash that is no longer held, so what was read is what is
-  approved. Neither plans, nor calls an API, itself. A Secret, since a plan names what
-  would be sent where; owned by the Application, and removed once nothing is held.
 - **Only the guarded `vela/http` honours a plan.** It is the one provider in `CompositionCompiler` that sends
   changes, which is why compositions may not import another.
 
@@ -1127,7 +1117,7 @@ And of its own:
 | connection details (`writeConnectionSecretToRef`) | `#WriteSecret`, refused anywhere else in the reconcile; `outputs` for what is not secret; Configs through KEP-2.34 |
 | declarative only | waits and calls beside the dispatch |
 | one control plane, one cluster | `#Dispatch` to any joined cluster |
-| `terraform plan` and applying a saved plan | `vela dry-run`, `--plan-json` in the same shape, and a component pinned to the plan's hash |
+| `terraform plan` and applying a saved plan | `vela dry-run`, `--plan-json` in the same shape, and the workflow's `suspend` step |
 | `lifecycle { ignore_changes, prevent_destroy }`, `DiffSuppressFunc` | the `drift` policy's `ignore`, `deletion: orphan` and `observe`; `#Diff` comparing JSON strings and sets by meaning |
 | Terraform runs once per apply | continuous reconcile: drift found by `#read`, corrected by `#apply`, held when another writer fights it |
 | provider credentials (`ProviderConfig`) | a Config per auth scheme, resolved by `vela/http`: bearer, basic, OAuth2, SigV4, GCP |
@@ -1152,9 +1142,9 @@ and the generator. The rest of each phase is listed there as not built.
    observations with their cadence; the `composition` source surface; `vela def gen-openapi` from the prototype
    (Package per tag, components over `#Resource`, status rules, sources), async polling, conditional reads,
    ConfigTemplate generation, tests from examples. Then the declarative `components:` form.
-4. **Change control.** Compositions in `vela dry-run`, plan pinning, `vela status` and `vela approve`, the `drift` policy's observe and orphan modes (prototyped),
+4. **Change control.** Compositions in `vela dry-run`, gated by the workflow as any component is, the `drift` policy's observe and orphan modes (prototyped),
    plans across every placement, `moved` mappings for renamed inner components, bulk adopt.
-5. **VelaUX.** Inner components and records in the resource tree with links out, the plan diff, approval.
+5. **VelaUX.** Inner components and records in the resource tree with links out, compositions in its dry-run.
 
 ## Open questions
 
@@ -1178,9 +1168,6 @@ and the generator. The rest of each phase is listed there as not built.
   identity, GKE workload identity), who may, given every such call acts as the controller's role?
 - The token cache is per replica. A sharded controller mints once per shard: acceptable, or shared?
 - An API keyed by a custom header (`X-API-Key`) has no scheme: add an `http-header` template naming the header?
-- Should pinning be a policy rather than an annotation holding a hash? A policy such as "hold any composition change
-  that deletes or replaces something until approved" says when to hold, which is when holding matters, and is how
-  KubeVela expresses every other rule; the annotation needs a hash copied from a dry-run first.
 - A part declared behind `if x.healthy` with no `#Wait` holding its composition open is never declared: the
   composition settles once `x` is healthy and does not run again. Should the engine or the generated tests catch it?
 
@@ -1193,7 +1180,7 @@ and the generator. The rest of each phase is listed there as not built.
 - **A Terraform provider bridge.** Speak the provider plugin protocol from a runner, generate definitions from
   each provider's schema, and get every Terraform provider on day one. Parked: a long create holds one call for
   minutes and returns the identity only at the end, so a restart strands a cloud resource no one recorded;
-  applying exactly an approved plan needs plan pinning; provider configuration from another resource's output
+  applying exactly an approved plan needs a saved plan; provider configuration from another resource's output
   needs a provider pool keyed by values that do not exist yet; HCL modules do not convert. The clouds' operators
   already own those problems.
 - **Separate create, update and delete functions,** as Terraform providers have. Create is apply with no record;
