@@ -70,6 +70,9 @@ const (
 	// RoleSessionRequester lets anyone signed in ask for a session; the minter decides.
 	RoleSessionRequester = "vela-access-session-requester"
 	RoleAuthorPrefix     = "vela-project-author:"
+	// RoleOperationApprover lets someone outside a project open an Operation and answer it. What they may approve is
+	// the approve role bound beside it.
+	RoleOperationApprover = "vela-operation-approver"
 	// RoleDeployer is what a project's identity holds in its own namespace and in each env it may deploy to.
 	RoleDeployer = "vela-deployer"
 	// LabelEnvBinding marks an env binding the controller writes for a project, on the hub or a spoke.
@@ -208,6 +211,8 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		shipped(RoleSessionRequester, r([]string{"get", "list", "watch", "create", "update", "patch", "delete"}, []string{"access.oam.dev"}, "accesssessions"),
 			r([]string{"get", "list", "watch", "create"}, []string{"access.oam.dev"}, "accessapprovals"),
 			r(read, []string{"access.oam.dev"}, "accessroles")),
+		shipped(RoleOperationApprover, r([]string{"get"}, []string{"core.oam.dev"}, "operations"),
+			r([]string{"patch"}, []string{"core.oam.dev"}, "operations/status")),
 	}
 	for _, k := range AllLocalDefinitionKinds {
 		out = append(out, shipped(RoleAuthorPrefix+string(k), r(write, []string{"core.oam.dev"}, definitionResources[k])))

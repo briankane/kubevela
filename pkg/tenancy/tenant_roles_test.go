@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -109,4 +110,18 @@ func TestTenantDefinitionsAreWrittenByItsAdminsAndTenantAuthors(t *testing.T) {
 	if b := bindingsIn(p, "vela-tenant-acme")[RoleAuthorPrefix+"component"]; slices.Contains(b, "payments-leads") {
 		t.Error("nothing in the Tenant above")
 	}
+}
+
+// Someone approving from outside a project opens the Operation they were asked about and answers it, and no more.
+func TestTheOperationApproverOnlyOpensAndAnswers(t *testing.T) {
+	var rules []rbacv1.PolicyRule
+	for _, cr := range ShippedRoles() {
+		if cr.Name == RoleOperationApprover {
+			rules = cr.Rules
+		}
+	}
+	require.Equal(t, []rbacv1.PolicyRule{
+		{Verbs: []string{"get"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations"}},
+		{Verbs: []string{"patch"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations/status"}},
+	}, rules)
 }
