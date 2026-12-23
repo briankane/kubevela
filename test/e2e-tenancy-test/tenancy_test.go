@@ -21,10 +21,12 @@ import (
 	"fmt"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -371,6 +373,15 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		_, hasSchema, _ := unstructured.NestedMap(got.Object, "spec", "schema")
 		Expect(hasSchema).Should(BeTrue(), "a get carries the parameter schema")
 
+		By("a bare name still means the stored object")
+		groups, err := discovery.NewDiscoveryClientForConfigOrDie(hubConfig).ServerGroups()
+		Expect(err).Should(Succeed())
+		at := func(name string) int {
+			return slices.IndexFunc(groups.Groups, func(g metav1.APIGroup) bool { return g.Name == name })
+		}
+		Expect(at("vela.oam.dev")).Should(BeNumerically(">", at("config.oam.dev")))
+		Expect(at("vela.oam.dev")).Should(BeNumerically(">", at("core.oam.dev")))
+
 		By("Config templates without their CUE, and trackers without the objects applied")
 		Expect(names(viewer, "configtemplates")).Should(ContainElement("vela-system.e2e-conn"))
 		Expect(names(viewer, "configtemplates")).ShouldNot(ContainElement("vela-system.e2e-kept"), "private to the Platform")
@@ -383,6 +394,36 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(string(whole)).ShouldNot(ContainSubstring("parameter:"), "never the CUE")
 		_, err = viewer.Resource(gv.WithResource("configtemplates")).Namespace(webNS).Get(ctx, "vela-system.e2e-kept", metav1.GetOptions{})
 		Expect(apierrors.IsNotFound(err)).Should(BeTrue(), "%v", err)
+
+		By("a Config from a sensitive template: the hub writes the Secret a developer may not")
+		give := func(d dynamic.Interface, spec map[string]interface{}) (*unstructured.Unstructured, error) {
+			return d.Resource(gv.WithResource("configs")).Namespace(webNS).Create(ctx, &unstructured.Unstructured{Object: map[string]interface{}{
+				"apiVersion": gv.String(), "kind": "Config", "metadata": map[string]interface{}{"name": "hush"}, "spec": spec}}, metav1.CreateOptions{})
+		}
+		hush := map[string]interface{}{"template": "vela-system.e2e-hush", "properties": map[string]interface{}{"password": "HUNTER2"}}
+		_, err = give(viewer, hush)
+		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%v", err)
+		wrote, err := give(dev, hush)
+		Expect(err).Should(Succeed())
+		Expect(fmt.Sprint(wrote.Object)).ShouldNot(ContainSubstring("HUNTER2"))
+		Eventually(func(g Gomega) string {
+			s := &corev1.Secret{}
+			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "hush"}, s)).Should(Succeed())
+			return string(s.Data["password"])
+		}, time.Minute).Should(Equal("HUNTER2"), "the Config controller rendered it")
+		secrets := dev.Resource(schema.GroupVersionResource{Version: "v1", Resource: "secrets"}).Namespace(webNS)
+		for _, name := range []string{"hush", "hush-properties"} {
+			_, err = secrets.Get(ctx, name, metav1.GetOptions{})
+			Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%s: %v", name, err)
+		}
+		stored := dev.Resource(schema.GroupVersionResource{Group: "config.oam.dev", Version: "v1alpha1", Resource: "configs"}).Namespace(webNS)
+		cfg, err := stored.Get(ctx, "hush", metav1.GetOptions{})
+		Expect(err).Should(Succeed())
+		Expect(fmt.Sprint(cfg.Object)).ShouldNot(ContainSubstring("HUNTER2"))
+		Expect(stored.Delete(ctx, "hush", metav1.DeleteOptions{})).Should(Succeed())
+		Eventually(func() bool {
+			return apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "hush-properties"}, &corev1.Secret{}))
+		}, time.Minute).Should(BeTrue(), "its Secret goes with it")
 
 		trackers, err := viewer.Resource(gv.WithResource("applicationresourcetrackers")).Namespace(webNS).List(ctx, metav1.ListOptions{})
 		Expect(err).Should(Succeed())

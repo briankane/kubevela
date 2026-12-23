@@ -550,7 +550,11 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			if err != nil {
 				return err
 			}
-			if err := config.UpsertConfigCR(cmd.Context(), f.Client(), cfg, properties); err != nil {
+			err = config.UpsertConfigCR(cmd.Context(), f.Client(), cfg, properties)
+			if properties != nil && apierrors.IsForbidden(err) {
+				err = writeConfigOnHub(cmd.Context(), f, namespace, name, options, err)
+			}
+			if err != nil {
 				return err
 			}
 			if len(options.Targets) > 0 {

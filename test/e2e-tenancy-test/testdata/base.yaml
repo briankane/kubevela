@@ -135,3 +135,15 @@ spec:
       parameter: host: string
       output: {apiVersion: "v1", kind: "Secret", stringData: host: parameter.host}
     }
+---
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata: {name: e2e-hush, namespace: vela-system}
+spec:
+  scope: system
+  sensitive: true
+  template: |
+    template: {
+      parameter: password: string
+      output: {apiVersion: "v1", kind: "Secret", stringData: password: parameter.password}
+    }

@@ -33,6 +33,8 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTracker":     schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTracker(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTrackerList": schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTrackerSpec": schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Config":                         schema_pkg_apiserver_apis_v1alpha1_Config(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigSpec":                     schema_pkg_apiserver_apis_v1alpha1_ConfigSpec(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplate":                 schema_pkg_apiserver_apis_v1alpha1_ConfigTemplate(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplateList":             schema_pkg_apiserver_apis_v1alpha1_ConfigTemplateList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplateSpec":             schema_pkg_apiserver_apis_v1alpha1_ConfigTemplateSpec(ref),
@@ -242,6 +244,89 @@ func schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerSpec(ref commo
 		},
 		Dependencies: []string{
 			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_Config(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Config asks the hub for a Config made from a sensitive template: it keeps the properties in a Secret and writes the Config that refers to it. The answer leaves the properties out.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"spec": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigSpec"),
+						},
+					},
+				},
+				Required: []string{"spec"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigSpec", v1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_ConfigSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ConfigSpec is what the Config is made from.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"template": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Template is a ConfigTemplate view's name, <home>.<name>.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"properties": {
+						SchemaProps: spec.SchemaProps{
+							Ref: ref(runtime.RawExtension{}.OpenAPIModelName()),
+						},
+					},
+					"alias": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"description": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+				},
+				Required: []string{"template"},
+			},
+		},
+		Dependencies: []string{
+			runtime.RawExtension{}.OpenAPIModelName()},
 	}
 }
 

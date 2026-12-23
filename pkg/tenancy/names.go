@@ -174,7 +174,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 	invoke := r([]string{"get", "list", "watch", "create", "delete"}, []string{"core.oam.dev"}, "operations")
 	developer := append(append([]rbacv1.PolicyRule{}, viewer...),
 		invoke,
-		r([]string{"create"}, []string{"vela.oam.dev"}, "renders"),
+		r([]string{"create"}, []string{"vela.oam.dev"}, "renders", "configs"),
 		r(write, []string{"core.oam.dev"}, "applications", "workflows", "policies"),
 		r([]string{access.VerbOperate}, []string{"core.oam.dev"}, "applications"),
 		r(write, []string{"config.oam.dev"}, velaConfigs...),

@@ -20,7 +20,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -30,6 +29,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/pkg/access"
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/config"
@@ -37,15 +37,20 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
-// templateView is the hub's view of the Config templates usable from ns, or from the project the person is working
-// in for no ns, with that namespace.
-func templateView(f velacmd.Factory, ns string) (dynamic.ResourceInterface, string, error) {
+func hubViews(f velacmd.Factory) (dynamic.Interface, common.Args, error) {
 	args := common.Args{}
 	if err := args.SetConfig(f.Config()); err != nil {
-		return nil, "", err
+		return nil, args, err
 	}
 	args.SetClient(f.Client())
 	dc, err := openViews(args)
+	return dc, args, err
+}
+
+// templateView is the hub's view of the Config templates usable from ns, or from the project the person is working
+// in for no ns, with that namespace.
+func templateView(f velacmd.Factory, ns string) (dynamic.ResourceInterface, string, error) {
+	dc, args, err := hubViews(f)
 	if err != nil {
 		return nil, "", err
 	}
@@ -145,7 +150,7 @@ func configOfUsableTemplate(ctx context.Context, f velacmd.Factory, home, name s
 			return nil, err
 		}
 		if err := template.Schema.VisitJSON(given, openapi3.MultiErrors()); err != nil {
-			return nil, fmt.Errorf("the properties do not fit the template %s/%s: %w", home, name, schemaProblems(err))
+			return nil, fmt.Errorf("the properties do not fit the template %s/%s: %w", home, name, config.SchemaProblems(err))
 		}
 	}
 	return &config.Config{Template: *template, Metadata: config.Metadata{
@@ -153,25 +158,27 @@ func configOfUsableTemplate(ctx context.Context, f velacmd.Factory, home, name s
 		Properties:     options.Properties, Alias: options.Alias, Description: options.Description}}, nil
 }
 
-// schemaProblems says what is wrong with each property, without the schema and the value a SchemaError prints.
-func schemaProblems(err error) error {
-	var all openapi3.MultiError
-	if !errors.As(err, &all) {
-		all = openapi3.MultiError{err}
+// writeConfigOnHub has the hub write a Config from a sensitive template, and the Secret holding its properties, for
+// someone who may not write Secrets.
+func writeConfigOnHub(ctx context.Context, f velacmd.Factory, home, name string, options CreateConfigCommandOptions, refused error) error {
+	dc, _, err := hubViews(f)
+	if err != nil {
+		return viewOr(refused, err)
 	}
-	var out []string
-	for _, e := range all {
-		var s *openapi3.SchemaError
-		switch {
-		case !errors.As(e, &s):
-			out = append(out, e.Error())
-		case s.SchemaField == "required":
-			out = append(out, s.Reason)
-		default:
-			out = append(out, fmt.Sprintf("/%s: %s", strings.Join(s.JSONPointer(), "/"), s.Reason))
-		}
+	properties, err := json.Marshal(options.Properties)
+	if err != nil {
+		return err
 	}
-	return errors.New(strings.Join(out, "; "))
+	in, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&views.Config{
+		TypeMeta:   metav1.TypeMeta{APIVersion: viewsGroupVersion.String(), Kind: "Config"},
+		ObjectMeta: metav1.ObjectMeta{Name: options.Name, Namespace: options.Namespace},
+		Spec: views.ConfigSpec{Template: access.QualifiedName(home, name), Properties: &runtime.RawExtension{Raw: properties},
+			Alias: options.Alias, Description: options.Description}})
+	if err != nil {
+		return err
+	}
+	_, err = dc.Resource(viewsGroupVersion.WithResource("configs")).Namespace(options.Namespace).Create(ctx, &unstructured.Unstructured{Object: in}, metav1.CreateOptions{})
+	return err
 }
 
 type destinationNames map[string]string

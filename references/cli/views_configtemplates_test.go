@@ -25,6 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -61,7 +62,8 @@ func templatesAsMember(t *testing.T) (cmd.Factory, client.Client) {
 	destination.SetName("spoke.prod")
 	destination.SetNamespace("payments-api")
 	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		viewsGroupVersion.WithResource("configtemplates"): "ConfigTemplateList", viewsGroupVersion.WithResource("destinations"): "DestinationList"},
+		viewsGroupVersion.WithResource("configtemplates"): "ConfigTemplateList", viewsGroupVersion.WithResource("destinations"): "DestinationList",
+		viewsGroupVersion.WithResource("configs"): "ConfigList"},
 		viewedTemplate("vela-system", "registry", false, false), viewedTemplate("vela-tenant-payments", "db", true, true), destination)
 	dc.PrependReactor("*", "*", func(a clienttesting.Action) (bool, runtime.Object, error) {
 		if a.GetNamespace() != "payments-api" {
@@ -162,9 +164,19 @@ func TestAMemberMakesAConfigFromATemplateTheyMayNotRead(t *testing.T) {
 	_, err = runConfig(t, ConfigCommandGroup, f, "list", "-n", "payments-api", "--config-mode", "legacy")
 	require.True(t, apierrors.IsForbidden(err))
 
+	// One from a sensitive template goes to the hub, which writes the Secret they may not.
 	_, err = runConfig(t, ConfigCommandGroup, f, "create", "hush", "-t", "vela-tenant-payments/db", "-n", "payments-api", "host=x")
-	require.ErrorContains(t, err, "keeps its properties in a Secret")
+	require.NoError(t, err)
 	require.Len(t, made(), 1)
+	dc, err := openViews(common.Args{})
+	require.NoError(t, err)
+	sent, err := dc.Resource(viewsGroupVersion.WithResource("configs")).Namespace("payments-api").Get(context.Background(), "hush", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{"template": "vela-tenant-payments.db", "properties": map[string]interface{}{"host": "x"}}, sent.Object["spec"])
+
+	openViews = func(common.Args) (dynamic.Interface, error) { return nil, errViewsNotServed }
+	_, err = runConfig(t, ConfigCommandGroup, f, "create", "mine", "-t", "registry", "-n", "payments-api", "host=x")
+	require.True(t, apierrors.IsForbidden(err), "a hub without views")
 }
 
 func TestAMembersClustersAreNamedByTheirDestinations(t *testing.T) {

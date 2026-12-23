@@ -22,6 +22,7 @@ import (
 	"context"
 	"fmt"
 
+	authenticationv1 "k8s.io/api/authentication/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metainternalversion "k8s.io/apimachinery/pkg/apis/meta/internalversion"
@@ -228,4 +229,53 @@ func (r *Renders) Create(ctx context.Context, obj runtime.Object, validate rest.
 		}
 	}
 	return r.Render(ctx, ns, in)
+}
+
+// Configs is create-only: the body is a Config from a sensitive template, which the hub writes for the caller.
+type Configs struct {
+	Write func(ctx context.Context, ns string, c *views.Config, user authenticationv1.UserInfo, dryRun bool) (*views.Config, error)
+}
+
+var (
+	_ rest.Creater              = &Configs{}
+	_ rest.Scoper               = &Configs{}
+	_ rest.SingularNameProvider = &Configs{}
+)
+
+// New implements rest.Storage.
+func (c *Configs) New() runtime.Object { return &views.Config{} }
+
+// Destroy implements rest.Storage.
+func (c *Configs) Destroy() {}
+
+// NamespaceScoped implements rest.Scoper.
+func (c *Configs) NamespaceScoped() bool { return true }
+
+// GetSingularName implements rest.SingularNameProvider.
+func (c *Configs) GetSingularName() string { return "config" }
+
+// Create implements rest.Creater.
+func (c *Configs) Create(ctx context.Context, obj runtime.Object, validate rest.ValidateObjectFunc, opts *metav1.CreateOptions) (runtime.Object, error) {
+	ns, err := namespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in, ok := obj.(*views.Config)
+	if !ok {
+		return nil, apierrors.NewBadRequest(fmt.Sprintf("not a Config: %T", obj))
+	}
+	who, ok := genericrequest.UserFrom(ctx)
+	if !ok {
+		return nil, apierrors.NewUnauthorized("the hub did not say who is asking")
+	}
+	if validate != nil {
+		if err := validate(ctx, obj); err != nil {
+			return nil, err
+		}
+	}
+	user := authenticationv1.UserInfo{Username: who.GetName(), UID: who.GetUID(), Groups: who.GetGroups(), Extra: map[string]authenticationv1.ExtraValue{}}
+	for k, v := range who.GetExtra() {
+		user.Extra[k] = v
+	}
+	return c.Write(ctx, ns, in, user, opts != nil && len(opts.DryRun) > 0)
 }

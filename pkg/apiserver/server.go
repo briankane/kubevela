@@ -143,7 +143,7 @@ func Run(ctx context.Context, o *Options) error {
 		return err
 	}
 	group := genericapiserver.NewDefaultAPIGroupInfo(views.GroupName, views.Scheme, runtime.NewParameterCodec(views.Scheme), views.Codecs)
-	group.VersionedResourcesStorageMap[views.SchemeGroupVersion.Version] = Storage(v, renderer)
+	group.VersionedResourcesStorageMap[views.SchemeGroupVersion.Version] = Storage(v, renderer, &viewspkg.ConfigWriter{Views: v, Client: cli})
 	if err := server.InstallAPIGroup(&group); err != nil {
 		return fmt.Errorf("installing %s: %w", views.GroupName, err)
 	}
@@ -151,7 +151,7 @@ func Run(ctx context.Context, o *Options) error {
 }
 
 // Storage is the group's resources.
-func Storage(v *viewspkg.Views, r *viewspkg.Renderer) map[string]rest.Storage {
+func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) map[string]rest.Storage {
 	return map[string]rest.Storage{
 		"definitions": &registry.View{Resource: "definitions", Kind: "Definition",
 			Empty: func() runtime.Object { return &views.Definition{} }, EmptyList: func() runtime.Object { return &views.DefinitionList{} },
@@ -264,6 +264,7 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer) map[string]rest.Storage {
 					return len(o.(*views.ApplicationResourceTracker).Spec.ManagedResources)
 				}},
 			}},
+		"configs": &registry.Configs{Write: w.Write},
 		"renders": &registry.Renders{Render: r.Render},
 	}
 }

@@ -63,7 +63,8 @@ metadata:
 spec:
   group: vela.oam.dev
   version: v1alpha1
-  groupPriorityMinimum: 2000
+  # Below a CRD's 1000, so a name both serve, such as configs, still means the stored one to kubectl.
+  groupPriorityMinimum: 100
   versionPriority: 10
   insecureSkipTLSVerify: true
   service:

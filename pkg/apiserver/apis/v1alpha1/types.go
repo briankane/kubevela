@@ -193,6 +193,23 @@ type ConfigTemplateList struct {
 	Items           []ConfigTemplate `json:"items"`
 }
 
+// Config asks the hub for a Config made from a sensitive template: it keeps the properties in a Secret and writes the
+// Config that refers to it. The answer leaves the properties out.
+type Config struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              ConfigSpec `json:"spec"`
+}
+
+// ConfigSpec is what the Config is made from.
+type ConfigSpec struct {
+	// Template is a ConfigTemplate view's name, <home>.<name>.
+	Template    string                `json:"template"`
+	Properties  *runtime.RawExtension `json:"properties,omitempty"`
+	Alias       string                `json:"alias,omitempty"`
+	Description string                `json:"description,omitempty"`
+}
+
 // ApplicationResourceTracker is what one version of an Application applied and where, without the objects.
 type ApplicationResourceTracker struct {
 	metav1.TypeMeta   `json:",inline"`
@@ -308,3 +325,6 @@ func (in *ApplicationResourceTracker) DeepCopyObject() runtime.Object { return d
 
 // DeepCopyObject implements runtime.Object.
 func (in *ApplicationResourceTrackerList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *Config) DeepCopyObject() runtime.Object { return deepCopy(in) }
