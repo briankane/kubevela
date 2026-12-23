@@ -18,12 +18,14 @@ package apptrigger
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/go-git/go-git/v5"
 	gitconfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/go-git/go-git/v5/storage/memory"
 
@@ -190,6 +192,84 @@ func (l RegistryLister) Refs(ctx context.Context, namespace, registry string) (c
 		}
 	}
 	return out, nil
+}
+
+// pathDepth is how many commits of a branch PathCommit reads.
+const pathDepth = 100
+
+// PathCommit finds the newest commit on a branch that changed path, following
+// first parents from the tip, within the last pathDepth commits.
+func (l RegistryLister) PathCommit(ctx context.Context, namespace, registry, ref, path string) (cuexregistry.PathCommitResult, error) {
+	path = strings.Trim(path, "/")
+	if path == "" || strings.Contains(path, "..") {
+		return cuexregistry.PathCommitResult{}, fmt.Errorf("path %q is not a path in the repository", path)
+	}
+	reg, err := l.get(ctx, namespace, registry)
+	if err != nil {
+		return cuexregistry.PathCommitResult{}, err
+	}
+	url, _, auth, err := gitRemote(reg)
+	if err != nil {
+		return cuexregistry.PathCommitResult{}, err
+	}
+	if strings.HasPrefix(url, "file://") || strings.HasPrefix(url, "/") {
+		url = strings.TrimSuffix(url, ".git")
+	}
+	opts := &git.CloneOptions{URL: url, ReferenceName: plumbing.NewBranchReferenceName(ref), SingleBranch: true,
+		Depth: pathDepth, NoCheckout: true, Tags: git.NoTags}
+	if auth != nil {
+		opts.Auth = auth
+	}
+	repo, err := git.CloneContext(ctx, memory.NewStorage(), nil, opts)
+	if err != nil {
+		return cuexregistry.PathCommitResult{}, fmt.Errorf("reading %s branch %s: %w", registry, ref, err)
+	}
+	head, err := repo.Head()
+	if err != nil {
+		return cuexregistry.PathCommitResult{}, err
+	}
+	cur, err := repo.CommitObject(head.Hash())
+	if err != nil {
+		return cuexregistry.PathCommitResult{}, err
+	}
+	tip, ok := pathObject(cur, path)
+	if !ok {
+		return cuexregistry.PathCommitResult{}, fmt.Errorf("%s has no path %s on branch %s", registry, path, ref)
+	}
+	out := cuexregistry.PathCommitResult{Tree: tip.String()}
+	h := tip
+	for {
+		if cur.NumParents() == 0 {
+			out.Commit = cur.Hash.String()
+			return out, nil
+		}
+		parent, err := cur.Parent(0)
+		if errors.Is(err, plumbing.ErrObjectNotFound) {
+			// The shallow edge: the path has not changed within the commits read.
+			return out, nil
+		}
+		if err != nil {
+			return cuexregistry.PathCommitResult{}, err
+		}
+		if ph, ok := pathObject(parent, path); !ok || ph != h {
+			out.Commit = cur.Hash.String()
+			return out, nil
+		}
+		cur = parent
+	}
+}
+
+// pathObject is path's object in c's tree.
+func pathObject(c *object.Commit, path string) (plumbing.Hash, bool) {
+	tree, err := c.Tree()
+	if err != nil {
+		return plumbing.ZeroHash, false
+	}
+	e, err := tree.FindEntry(path)
+	if err != nil {
+		return plumbing.ZeroHash, false
+	}
+	return e.Hash, true
 }
 
 func gitRemote(reg component.Registry) (url, branch string, auth *githttp.BasicAuth, err error) {

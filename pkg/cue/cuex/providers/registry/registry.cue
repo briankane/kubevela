@@ -164,3 +164,24 @@ package registry
 		versions: [...string]
 	}
 }
+
+// #PathCommit finds the newest commit on a git registry's branch that changed
+// a path, reading the last 100 commits of the branch.
+#PathCommit: {
+	#do:       "path-commit"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of a git registry
+		registry: string
+		// +usage=The branch
+		ref: string
+		// +usage=A file or directory in the repository, such as deploy/prod
+		path: string
+	}
+	$returns?: {
+		// +usage=The newest commit that changed the path; empty if none within the commits read
+		commit: string
+		// +usage=The path's git object at the branch's tip
+		tree: string
+	}
+}

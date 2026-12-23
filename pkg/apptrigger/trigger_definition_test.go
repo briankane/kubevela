@@ -241,6 +241,39 @@ func TestPollAGitRepository(t *testing.T) {
 
 	_, err = pollIn(t, "shop", "git", `{"registry":"config","ref":"release"}`)
 	require.ErrorContains(t, err, `no branch \"release\"`)
+
+	// A path fires only on changes under it.
+	write := func(name, body string) {
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600))
+		_, err := wt.Add(name)
+		require.NoError(t, err)
+	}
+	write("deploy/prod/app.yaml", "a: 1")
+	prod := commit("prod")
+	write("docs/readme.md", "x")
+	commit("docs")
+	res, err = pollIn(t, "shop", "git", `{"registry":"config","path":"deploy/prod"}`)
+	require.NoError(t, err)
+	require.Equal(t, prod, res.Data["commit"], "the newest commit that changed the path, not the tip")
+	require.Equal(t, "deploy/prod", res.Data["path"])
+	before := res.State
+	write("docs/readme.md", "y")
+	commit("more docs")
+	res, err = pollIn(t, "shop", "git", `{"registry":"config","path":"deploy/prod/"}`)
+	require.NoError(t, err)
+	require.Equal(t, prod, res.Data["commit"])
+	write("deploy/prod/app.yaml", "a: 2")
+	changed := commit("prod again")
+	res, err = pollIn(t, "shop", "git", `{"registry":"config","path":"deploy/prod"}`)
+	require.NoError(t, err)
+	require.Equal(t, changed, res.Data["commit"])
+	require.NotEqual(t, before, res.State)
+
+	_, err = pollIn(t, "shop", "git", `{"registry":"config","path":"nope"}`)
+	require.ErrorContains(t, err, "has no path nope")
+	b := Build(context.Background(), app(registrySource("git", `{"registry":"config","path":"deploy","version":"^1"}`)), withSources(t), noop, nil)
+	require.Contains(t, b.Errors().ToAggregate().Error(), "a path is followed on a branch")
 }
 
 func TestGitRemoteReadsAnAddonRegistryURL(t *testing.T) {
@@ -580,4 +613,27 @@ func TestATemplateReadsAsTheApplicationsUser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, auth.AuthenticationDefaultUser, seen, "an Application with no signed identity runs as the default user")
 	require.True(t, strings.HasSuffix(b.Triggers[0].Source.Poll.Target.Key(), "|"+auth.AuthenticationDefaultUser+"/"), "the user is in the poll's key")
+}
+
+// Past the commits read, a path's commit is empty and its tree still moves
+// only with the path.
+func TestAPathUnchangedWithinTheCommitsRead(t *testing.T) {
+	dir := t.TempDir()
+	repo, err := git.PlainInitWithOptions(dir, &git.PlainInitOptions{InitOptions: git.InitOptions{DefaultBranch: "refs/heads/main"}})
+	require.NoError(t, err)
+	wt, err := repo.Worktree()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "deploy"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "deploy", "a.yaml"), []byte("a"), 0o600))
+	_, err = wt.Add("deploy/a.yaml")
+	require.NoError(t, err)
+	for i := 0; i <= pathDepth; i++ {
+		_, err := wt.Commit(fmt.Sprint(i), &git.CommitOptions{AllowEmptyCommits: true, Author: &object.Signature{Name: "t", Email: "t@example.com", When: time.Now()}})
+		require.NoError(t, err)
+	}
+	registered(t, component.Registry{Name: "config", Git: &component.GitAddonSource{URL: dir}, Namespaces: []string{"shop"}})
+	res, err := pollIn(t, "shop", "git", `{"registry":"config","path":"deploy"}`)
+	require.NoError(t, err)
+	require.Equal(t, "", res.Data["commit"])
+	require.NotEmpty(t, res.Data["tree"])
 }

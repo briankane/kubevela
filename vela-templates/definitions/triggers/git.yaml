@@ -20,12 +20,15 @@ spec:
         ref?: string
         // +usage=A semver range over the tags, such as ^1, followed instead of a branch
         version?: string
+        // +usage=Fire only when files under this path change, such as deploy/prod; the commit recorded is then the newest that changed it, within the branch's last 100
+        path?: string
         // +usage=How often to look, at least 1m; 5m by default
         interval?: string
       })
 
       _oneOf: true & [
         if parameter.ref != _|_ && parameter.version != _|_ {"git follows a branch or a version range over its tags, not both"},
+        if parameter.path != _|_ && parameter.version != _|_ {"a path is followed on a branch, not over tags"},
         true,
       ][0]
 
@@ -41,6 +44,8 @@ spec:
         ref?:     string
         tag?:     string
         version?: string
+        path?:    string
+        tree?:    string
       }
 
       _refs: registry.#Refs & {$params: registry: parameter.registry}
@@ -72,6 +77,21 @@ spec:
         output: {
           registry: parameter.registry
           ref:      _branch
-          commit:   _refs.$returns.branches[_branch]
+          if parameter.path == _|_ {
+            commit: _refs.$returns.branches[_branch]
+          }
+        }
+        // Only a change under the path moves the commit, so only that fires.
+        if parameter.path != _|_ {
+          _path: registry.#PathCommit & {
+            $params: {registry: parameter.registry, ref: _branch, path: parameter.path}
+          }
+          if _path.$returns != _|_ {
+            output: {
+              path:   parameter.path
+              commit: _path.$returns.commit
+              tree:   _path.$returns.tree
+            }
+          }
         }
       }

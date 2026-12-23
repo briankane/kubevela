@@ -35,6 +35,7 @@ type Lister interface {
 	Refs(ctx context.Context, namespace, registry string) (Refs, error)
 	CrateVersions(ctx context.Context, namespace, registry, crate string) ([]string, error)
 	AddonVersions(ctx context.Context, namespace, registry, addon string) ([]string, error)
+	PathCommit(ctx context.Context, namespace, registry, ref, path string) (PathCommitResult, error)
 }
 
 // Refs is a git registry's branches and tags, each to its commit.
@@ -191,4 +192,32 @@ func AddonVersions(ctx context.Context, p *providers.Params[AddonVersionsVars]) 
 		return nil, err
 	}
 	return &providers.Returns[ChartVersionsResult]{Returns: ChartVersionsResult{Versions: v}}, nil
+}
+
+// PathCommitVars are #PathCommit's parameters.
+type PathCommitVars struct {
+	Registry string `json:"registry"`
+	Ref      string `json:"ref"`
+	Path     string `json:"path"`
+}
+
+// PathCommitResult is the newest commit on a branch that changed a path, and
+// the path's object at the branch's tip.
+type PathCommitResult struct {
+	// Commit is empty when the path has not changed within the commits read.
+	Commit string `json:"commit"`
+	Tree   string `json:"tree"`
+}
+
+// PathCommit finds the newest commit on a branch that changed a path.
+func PathCommit(ctx context.Context, p *providers.Params[PathCommitVars]) (*providers.Returns[PathCommitResult], error) {
+	l, ns, err := lister(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r, err := l.PathCommit(ctx, ns, p.Params.Registry, p.Params.Ref, p.Params.Path)
+	if err != nil {
+		return nil, err
+	}
+	return &providers.Returns[PathCommitResult]{Returns: r}, nil
 }

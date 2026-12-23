@@ -170,4 +170,5 @@ var Package = runtime.Must(cuexruntime.NewInternalPackage(ProviderName, template
 	"refs":           cuexruntime.GenericProviderFn[providers.Params[RefsVars], providers.Returns[Refs]](ListRefs),
 	"crate-versions": cuexruntime.GenericProviderFn[providers.Params[CrateVersionsVars], providers.Returns[ChartVersionsResult]](CrateVersions),
 	"addon-versions": cuexruntime.GenericProviderFn[providers.Params[AddonVersionsVars], providers.Returns[ChartVersionsResult]](AddonVersions),
+	"path-commit":    cuexruntime.GenericProviderFn[providers.Params[PathCommitVars], providers.Returns[PathCommitResult]](PathCommit),
 }))
