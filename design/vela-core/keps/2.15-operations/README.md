@@ -1866,6 +1866,7 @@ spec:
     from: aws-storage/v1/bucket         # what it was, where the template has a pattern
     to: gcp-storage/v1/bucket
     revision: shop-v7                   # the ApplicationRevision that holds the old type
+    changedBy: ann                      # who changed the type, and so can't approve this
 ```
 
 The Operation is kept until its Application goes, since it is the record that this move was made. One that succeeded can't be restarted.
@@ -1923,13 +1924,28 @@ The Application's rollout is running for as long as the migration is, and steps 
 
 A restart checks first that the Application still asks for v2, and runs nothing if it doesn't.
 
-There is no automatic rollback, for the reason [Partial failure](#partial-failure) gives: whether undoing is safe is a property of the procedure. The Application reports the component as `Migrating` while the Operation runs and `MigrationFailed` after, naming the Operation, so `vela status` points at it.
+There is no automatic rollback, for the reason [Partial failure](#partial-failure) gives: whether undoing is safe is a property of the procedure. The component's status on the Application says how it stands, `Migrating` while the Operation is under way and `MigrationFailed` once one ends without succeeding, and `vela status` shows it. It goes once the component has moved, or has gone back:
+
+```yaml
+status:
+  services:
+    - name: assets
+      healthy: false
+      message: "was not migrated from aws-storage/v1/bucket to gcp-storage/v1/bucket: Operation shop-assets-4c1f is Failed: ..."
+      migration:
+        state: MigrationFailed
+        operation: shop-assets-4c1f
+        from: aws-storage/v1/bucket
+        to: gcp-storage/v1/bucket
+```
 
 Reverting the type string to v1 terminates the Operation, waits for it to end so that the two don't get in each other's way, applies v1 again as it is rendered, and collects what only v2 had. Taking the component out of the Application ends its migration too, and so does a workflow that finishes without applying it. **It puts back v1's objects, not its data**: whatever the migration changed in a database or a bucket stays changed. A `v2` to `v1` migration doesn't run here, since the component never finished becoming v2. It is for going back once the move to v2 is done, and then runs like any other.
 
 ### A platform act, not an operator's
 
-**The author asked for v2, not for a migration.** Consuming v2 is what the author is permitted or not; moving the data is something the platform must do to honour that, the same way it renders the new line's resources without asking the author whether they may create a GCS bucket. So none of the [invoker checks](#permissions) apply: there is no invoker. A step marked `Irreversible` still waits for an [approval](#approval-before-a-risky-step), and whoever changed the type can't be the one to give it.
+**The author asked for v2, not for a migration.** Consuming v2 is what the author is permitted or not; moving the data is something the platform must do to honour that, the same way it renders the new line's resources without asking the author whether they may create a GCS bucket. So none of the [invoker checks](#permissions) apply: there is no invoker. A step marked `Irreversible` still waits for an [approval](#approval-before-a-risky-step), and whoever changed the type can't be the one to give it, nor approve anything the migration [dispatches](#dispatched-children-inherit-the-grant).
+
+**KubeVela records who that is when the edit is made.** The Application's mutating webhook keeps an annotation, `app.oam.dev/component-type-changed-by`, that names whoever last changed each component's type. Nothing else can write it, a policy included, and later edits by other people don't take a name off it. Taking a component out and putting it back as another type counts as changing it. The rollout copies the name to the Operation. Where a tool makes the edit, a GitOps controller for instance, the name on record is the tool's account: KubeVela can't see who merged the change, so the review there has to be the second pair of eyes.
 
 That puts the weight on the template, and three rules keep it there:
 
