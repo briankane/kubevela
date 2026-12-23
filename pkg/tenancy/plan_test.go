@@ -126,10 +126,13 @@ func TestPlanMatchesTheKEPTable(t *testing.T) {
 		"vela-deployer":                                 {"payments-api/vela-project"},
 		// Operators and up operate on each destination cluster, asked in the project.
 		"vela-operate:operator:dev":      {"acme-sre"},
+		"vela-operate:operator:local":    {"acme-sre"},
 		"vela-operate:operator:prod-eu":  {"acme-sre"},
 		"vela-operate:developer:dev":     {"payments-api-devs"},
+		"vela-operate:developer:local":   {"payments-api-devs"},
 		"vela-operate:developer:prod-eu": {"payments-api-devs"},
 		"vela-operate:admin:dev":         {"acme-platform", "payments-leads"},
+		"vela-operate:admin:local":       {"acme-platform", "payments-leads"},
 		"vela-operate:admin:prod-eu":     {"acme-platform", "payments-leads"},
 	}
 	for name, subjects := range want {

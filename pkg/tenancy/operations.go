@@ -26,6 +26,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -102,8 +103,9 @@ func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, sub
 			rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: oam.SystemDefinitionNamespace, Name: RoleWorkflowControls})
 	}
 
-	// Each destination cluster, for every operating role unless operateClusters narrows that cluster to some.
-	clusters := map[string]bool{}
+	// Each destination cluster, and the hub, where the project's Applications are, for every operating role unless
+	// operateClusters narrows that cluster to some.
+	clusters := map[string]bool{multicluster.ClusterLocalName: true}
 	for _, t := range destinations {
 		c, _, _ := strings.Cut(t, "/")
 		clusters[c] = true

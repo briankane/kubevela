@@ -187,3 +187,21 @@ func TestTheWorkflowControlsRoleWritesOnlyAnApplicationsStatus(t *testing.T) {
 		{Verbs: []string{"get", "patch", "update"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications/status"}},
 	}, ShippedRoles()[i].Rules)
 }
+
+// A project's Applications and own namespace are on the hub wherever it deploys, so an Operation on them runs there.
+func TestAProjectsPeopleOperateOnTheHubWhereverItDeploys(t *testing.T) {
+	st := kepState()
+	require.NotContains(t, Compute(st).Projects["payments-api"].Destinations, "local/payments-api")
+	got := bindingsIn(Compute(st), "payments-api")
+	require.Equal(t, []string{"acme-sre"}, got["vela-operate:operator:local"])
+	require.NotEmpty(t, got["vela-operate:developer:local"])
+
+	st.Projects["payments-api"].Spec.OperateClusters = map[v1alpha1.ProjectRole][]string{v1alpha1.ProjectRoleAdmin: {"local"}}
+	p := Compute(st)
+	got = bindingsIn(p, "payments-api")
+	require.NotEmpty(t, got["vela-operate:admin:local"])
+	require.Empty(t, got["vela-operate:operator:local"], "narrowed, as any cluster is")
+	for _, problem := range p.Projects["payments-api"].Problems {
+		require.NotEqual(t, "OperateCluster", problem.Kind, problem.Name)
+	}
+}
