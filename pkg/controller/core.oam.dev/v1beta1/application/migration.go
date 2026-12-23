@@ -217,6 +217,9 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 		if op.AwaitsApproval() {
 			return fmt.Sprintf("waits for Operation %s, which waits for approval, to migrate it %s", op.Name, what)
 		}
+		if op.Status.Phase == v2alpha1.OperationPhaseSuspended && op.Status.Message != "" {
+			return fmt.Sprintf("waits for Operation %s, which is Suspended (%s), to migrate it %s", op.Name, op.Status.Message, what)
+		}
 		return fmt.Sprintf("waits for Operation %s to migrate it %s", op.Name, what)
 	}
 }

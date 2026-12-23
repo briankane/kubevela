@@ -341,12 +341,18 @@ spec:
                       description: OperationTemplateSpec is the spec of OperationTemplate.
                       properties:
                         approval:
-                          description: Approval is when a run waits for somebody else
-                            to approve it.
+                          description: Approval has a run wait for somebody else to
+                            approve it. Unset waits for nobody.
                           properties:
+                            before:
+                              description: Before is the step the run waits before.
+                                Unset waits before the first.
+                              minLength: 1
+                              type: string
                             count:
-                              description: Count is how many people must approve,
-                                where that is more than the hub asks for.
+                              description: |-
+                                Count is how many people must approve. Unset is 1 or, where there are rules, as many as those that apply ask for: none
+                                when none does.
                               format: int32
                               minimum: 1
                               type: integer
@@ -355,29 +361,20 @@ spec:
                                 approval before it is Cancelled. Unset waits as long
                                 as it takes.
                               type: string
-                            required:
-                              description: |-
-                                Required waits before the first step, whatever the steps are. Otherwise a run waits before the first step that
-                                is Irreversible, or whose definition does not say it is idempotent.
-                              type: boolean
                             rules:
                               description: |-
-                                Rules ask for more where their conditions hold. They are worked out once, when the run starts, in each cluster it
-                                runs in. One that matches in any of them applies, and the strictest that does counts.
+                                Rules ask for approval, or for more of it, where their conditions hold. They are worked out once, when the run starts,
+                                in each cluster it runs in. One that matches in any of them applies, and the strictest that does counts.
                               items:
-                                description: OperationApprovalRule asks for approval,
-                                  or for more of it, where a condition holds.
+                                description: OperationApprovalRule asks for approval
+                                  where a condition holds.
                                 properties:
                                   count:
                                     description: Count is how many people must approve
-                                      then.
+                                      then. Unset is 1.
                                     format: int32
                                     minimum: 1
                                     type: integer
-                                  required:
-                                    description: Required waits before the first step
-                                      then, whatever the steps are.
-                                    type: boolean
                                   when:
                                     description: When is a $( ) condition over context,
                                       as a step's if may be. One that cannot be worked
@@ -387,10 +384,6 @@ spec:
                                 required:
                                 - when
                                 type: object
-                                x-kubernetes-validations:
-                                - message: a rule sets count, required or both
-                                  rule: has(self.count) || (has(self.required) &&
-                                    self.required)
                               maxItems: 16
                               type: array
                               x-kubernetes-list-type: atomic
@@ -708,6 +701,19 @@ spec:
                           x-kubernetes-list-map-keys:
                           - name
                           x-kubernetes-list-type: map
+                        startDelay:
+                          description: |-
+                            StartDelay is how long a run waits before its first step, so that one started by mistake can be terminated before it
+                            does anything. A resume starts it at once. Like StartSuspended, it is for a run started by itself.
+                          type: string
+                          x-kubernetes-validations:
+                          - message: must be longer than 0s
+                            rule: duration(self) > duration('0s')
+                        startSuspended:
+                          description: |-
+                            StartSuspended has a run wait before its first step until somebody resumes it, as whoever started it may. It is for a
+                            run started by itself, not for a restart or one that another Operation dispatches.
+                          type: boolean
                         workflow:
                           description: Workflow is the set of steps run when this
                             template is invoked.
@@ -939,6 +945,11 @@ spec:
                       - attach
                       - workflow
                       type: object
+                      x-kubernetes-validations:
+                      - message: startSuspended waits for somebody to resume the run,
+                          so startDelay does not go with it
+                        rule: '!has(self.startDelay) || !(has(self.startSuspended)
+                          && self.startSuspended)'
                     stepDefinitions:
                       description: StepDefinitions are the revisions the steps' types
                         stood for when the Operation started.
@@ -1175,6 +1186,11 @@ spec:
                   - step
                   type: object
                 type: array
+              startsAt:
+                description: StartsAt is when the run may take its first step, while
+                  it waits out its template's startDelay.
+                format: date-time
+                type: string
               template:
                 description: Template is the template as it was when the Operation
                   started. Every reconcile and restart runs from it.
@@ -1213,12 +1229,18 @@ spec:
                     description: OperationTemplateSpec is the spec of OperationTemplate.
                     properties:
                       approval:
-                        description: Approval is when a run waits for somebody else
-                          to approve it.
+                        description: Approval has a run wait for somebody else to
+                          approve it. Unset waits for nobody.
                         properties:
+                          before:
+                            description: Before is the step the run waits before.
+                              Unset waits before the first.
+                            minLength: 1
+                            type: string
                           count:
-                            description: Count is how many people must approve, where
-                              that is more than the hub asks for.
+                            description: |-
+                              Count is how many people must approve. Unset is 1 or, where there are rules, as many as those that apply ask for: none
+                              when none does.
                             format: int32
                             minimum: 1
                             type: integer
@@ -1227,29 +1249,20 @@ spec:
                               approval before it is Cancelled. Unset waits as long
                               as it takes.
                             type: string
-                          required:
-                            description: |-
-                              Required waits before the first step, whatever the steps are. Otherwise a run waits before the first step that
-                              is Irreversible, or whose definition does not say it is idempotent.
-                            type: boolean
                           rules:
                             description: |-
-                              Rules ask for more where their conditions hold. They are worked out once, when the run starts, in each cluster it
-                              runs in. One that matches in any of them applies, and the strictest that does counts.
+                              Rules ask for approval, or for more of it, where their conditions hold. They are worked out once, when the run starts,
+                              in each cluster it runs in. One that matches in any of them applies, and the strictest that does counts.
                             items:
-                              description: OperationApprovalRule asks for approval,
-                                or for more of it, where a condition holds.
+                              description: OperationApprovalRule asks for approval
+                                where a condition holds.
                               properties:
                                 count:
                                   description: Count is how many people must approve
-                                    then.
+                                    then. Unset is 1.
                                   format: int32
                                   minimum: 1
                                   type: integer
-                                required:
-                                  description: Required waits before the first step
-                                    then, whatever the steps are.
-                                  type: boolean
                                 when:
                                   description: When is a $( ) condition over context,
                                     as a step's if may be. One that cannot be worked
@@ -1259,9 +1272,6 @@ spec:
                               required:
                               - when
                               type: object
-                              x-kubernetes-validations:
-                              - message: a rule sets count, required or both
-                                rule: has(self.count) || (has(self.required) && self.required)
                             maxItems: 16
                             type: array
                             x-kubernetes-list-type: atomic
@@ -1578,6 +1588,19 @@ spec:
                         x-kubernetes-list-map-keys:
                         - name
                         x-kubernetes-list-type: map
+                      startDelay:
+                        description: |-
+                          StartDelay is how long a run waits before its first step, so that one started by mistake can be terminated before it
+                          does anything. A resume starts it at once. Like StartSuspended, it is for a run started by itself.
+                        type: string
+                        x-kubernetes-validations:
+                        - message: must be longer than 0s
+                          rule: duration(self) > duration('0s')
+                      startSuspended:
+                        description: |-
+                          StartSuspended has a run wait before its first step until somebody resumes it, as whoever started it may. It is for a
+                          run started by itself, not for a restart or one that another Operation dispatches.
+                        type: boolean
                       workflow:
                         description: Workflow is the set of steps run when this template
                           is invoked.
@@ -1805,6 +1828,11 @@ spec:
                     - attach
                     - workflow
                     type: object
+                    x-kubernetes-validations:
+                    - message: startSuspended waits for somebody to resume the run,
+                        so startDelay does not go with it
+                      rule: '!has(self.startDelay) || !(has(self.startSuspended) &&
+                        self.startSuspended)'
                   stepDefinitions:
                     description: StepDefinitions are the revisions the steps' types
                       stood for when the Operation started.

@@ -337,9 +337,27 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 	errs = append(errs, sourceErrs...)
 	errs = append(errs, (&application.ValidatingHandler{Client: reader}).ValidateOperationSteps(ctx, app, oamoperation.StepContext(&tmpl.Spec))...)
 	if approval := tmpl.Spec.Approval; approval != nil {
+		errs = append(errs, checkBefore(approval.Before, tmpl.Spec.Workflow.Steps)...)
 		errs = append(errs, (&application.ValidatingHandler{Client: reader}).ValidateApprovalRules(ctx, approval.Rules, oamoperation.StepContext(&tmpl.Spec))...)
 	}
 	return refuse(errs), warnings, nil
+}
+
+// checkBefore checks that before, where an approval holds the run, is a step the run can be held at.
+func checkBefore(before string, steps []oamv1alpha1.WorkflowStep) field.ErrorList {
+	if before == "" {
+		return nil
+	}
+	at := field.NewPath("spec", "approval", "before")
+	for _, s := range steps {
+		if before == s.Name {
+			return nil
+		}
+		if slices.ContainsFunc(s.SubSteps, func(sub oamv1alpha1.WorkflowStepBase) bool { return sub.Name == before }) {
+			return field.ErrorList{field.Invalid(at, before, fmt.Sprintf("it is inside step %s, which waits as a whole: name that", s.Name))}
+		}
+	}
+	return field.ErrorList{field.NotFound(at, before)}
 }
 
 // sources checks that each source of tmpl has a SourceDefinition, which its author may use.

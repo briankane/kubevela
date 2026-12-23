@@ -339,7 +339,6 @@ parameter: {}`) {
 }
 
 func TestChildrenDoNotOutliveTheirStep(t *testing.T) {
-	noApprovals(t)
 	asked := func(t *testing.T, s *store, name string) {
 		t.Helper()
 		r := s.child(t, name).Status.Request
@@ -417,7 +416,6 @@ func TestChildrenDoNotOutliveTheirStep(t *testing.T) {
 }
 
 func TestWhatATimeoutLeavesDecidesTheStep(t *testing.T) {
-	noApprovals(t)
 	policy := func(p string) string {
 		return `{"selector":{"componentType":"db"},"template":"save","onChildFailure":` + p + `}`
 	}
@@ -472,7 +470,6 @@ func TestWhatATimeoutLeavesDecidesTheStep(t *testing.T) {
 }
 
 func TestTimeoutsThatAreNotADispatchStepsOwn(t *testing.T) {
-	noApprovals(t)
 	hold := stepOf("stepa", "suspend")
 	hold.Timeout = "10m"
 	group := wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "all", Type: "step-group", Timeout: "10m"},
@@ -637,14 +634,11 @@ func TestAChildIsKeptUntilItsParentHasItOnRecord(t *testing.T) {
 }
 
 func TestTheParentsApprovalIsForItsChildren(t *testing.T) {
-	approvals(t, 1)
 	risky := func(direct bool) *store {
-		s := newStore(t, func(_, save *v2alpha1.OperationTemplate) { save.Spec.RequireDirectGrant = direct }, dispatchStep("save", saveDatabases))
-		rev := &v1beta1.DefinitionRevision{}
-		require.NoError(t, s.Client.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "save-v1"}, rev))
-		rev.Spec.WorkflowStepDefinition.Spec.Idempotent = nil
-		require.NoError(t, s.Client.Update(context.Background(), rev))
-		return s
+		return newStore(t, func(_, save *v2alpha1.OperationTemplate) {
+			save.Spec.RequireDirectGrant = direct
+			approvedBefore("")(save)
+		}, dispatchStep("save", saveDatabases))
 	}
 	s := risky(false)
 	op := s.begin(t)
