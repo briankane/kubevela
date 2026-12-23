@@ -17,7 +17,11 @@
 package cli
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -324,4 +328,40 @@ func TestAskOperationReportsARefusal(t *testing.T) {
 	require.NoError(t, ask(v2alpha1.OperationAttempt{Action: asked.Action, By: "ann", StartTime: &at}))
 	require.ErrorContains(t, ask(v2alpha1.OperationAttempt{Action: asked.Action, By: "ann", StartTime: &at, Refused: "it is Running"}), "it is Running")
 	require.ErrorContains(t, ask(v2alpha1.OperationAttempt{Action: v2alpha1.OperationActionTerminate, By: "bob", StartTime: &at}), "another request took its place")
+}
+
+func TestAForcedRestartIsConfirmedWithKubeVelasReason(t *testing.T) {
+	ctx := context.Background()
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "run", Namespace: "default"}}
+	for name, tc := range map[string]struct {
+		unforced, forced error
+		answer           string
+		yes, sure, asked bool
+	}{
+		"a no stops it":           {unforced: errors.New("this runs promote again"), answer: "n\n", asked: true},
+		"a yes goes on":           {unforced: errors.New("this runs promote again"), answer: "y\n", asked: true, sure: true},
+		"--yes answers":           {unforced: errors.New("this runs promote again"), yes: true, asked: true, sure: true},
+		"nothing to confirm":      {sure: true},
+		"force would not help it": {forced: errors.New("it is Running")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli := fake.NewClientBuilder().WithScheme(newOperationTestScheme(t)).WithObjects(op.DeepCopy()).WithStatusSubresource(op).
+				WithInterceptorFuncs(interceptor.Funcs{SubResourcePatch: func(_ context.Context, _ client.Client, _ string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+					o := &client.SubResourcePatchOptions{}
+					o.ApplyOptions(opts)
+					require.Equal(t, []string{metav1.DryRunAll}, o.DryRun, "confirming asks for nothing")
+					raw, err := patch.Data(obj)
+					require.NoError(t, err)
+					if strings.Contains(string(raw), `"force":true`) {
+						return tc.forced
+					}
+					return tc.unforced
+				}}).Build()
+			out := &bytes.Buffer{}
+			sure, err := confirmForcedRestart(ctx, cli, op, "", &UserInput{Writer: out, Reader: bufio.NewReader(strings.NewReader(tc.answer))}, tc.yes)
+			require.Equal(t, tc.forced, err)
+			require.Equal(t, tc.sure, sure)
+			require.Equal(t, tc.asked, strings.Contains(out.String(), "promote"))
+		})
+	}
 }

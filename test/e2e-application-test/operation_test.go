@@ -366,6 +366,8 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 
 		By("mending the target and restarting just step-three")
 		mendOperationTarget(ctx, namespaceName)
+		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionRestart, "step-three", false)).Should(
+			MatchError(ContainSubstring("needs force: this runs step-three again")), "flaky-step does not say it is idempotent")
 		askOperation(ctx, op, v2alpha1.OperationActionRestart, "step-three", true)
 
 		By("waiting for the Operation to succeed")

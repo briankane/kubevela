@@ -7,6 +7,7 @@ import (
 
 "vela-cli": {
 	type: "workflow-step"
+	attributes: idempotent: false
 	annotations: {
 		"category": "Scripts & Commands"
 	}

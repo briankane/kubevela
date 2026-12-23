@@ -5,13 +5,13 @@ import (
 
 "apply-terraform-config": {
 	alias: ""
-	attributes: {}
 	description: "Apply terraform configuration in the step"
 	annotations: {
 		"category": "Terraform"
 	}
 	labels: {}
 	type: "workflow-step"
+	attributes: idempotent: true
 }
 
 template: {

@@ -397,7 +397,7 @@ type OperationRequest struct {
 	// +optional
 	Step string `json:"step,omitempty"`
 
-	// Force restarts an Operation that Succeeded.
+	// Force restarts an Operation that Succeeded, or one whose steps are not all declared safe to run again.
 	// +optional
 	Force bool `json:"force,omitempty"`
 

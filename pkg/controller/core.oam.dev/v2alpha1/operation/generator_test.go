@@ -389,7 +389,7 @@ func TestStepRestartAttemptHistoryRoundTrip(t *testing.T) {
 	// What the controller does for `vela operation restart flaky-step-abc --step step-three`.
 	fetched := &v2alpha1.Operation{}
 	r.NoError(cli.Get(ctx, client.ObjectKeyFromObject(op), fetched))
-	r.NoError(veloperation.Apply(ctx, cli, cli, fetched, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: "step-three"}))
+	r.NoError(veloperation.Apply(ctx, cli, cli, fetched, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: "step-three", Force: true}))
 	r.NoError(cli.Status().Update(ctx, fetched))
 
 	afterRestart := &v2alpha1.Operation{}

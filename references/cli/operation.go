@@ -238,6 +238,22 @@ func askOperation(ctx context.Context, k8sClient client.Client, op *v2alpha1.Ope
 	return fmt.Errorf("another request took its place, see `vela operation status %s`", op.Name)
 }
 
+// confirmForcedRestart asks whether to go on when KubeVela would refuse the restart but for its force, with KubeVela's
+// own reason, which names the steps that would run again.
+func confirmForcedRestart(ctx context.Context, k8sClient client.Client, op *v2alpha1.Operation, step string, in *UserInput, assumeYes bool) (bool, error) {
+	try := func(force bool) error {
+		return veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionRestart, step, force, client.DryRunAll)
+	}
+	if err := try(true); err != nil {
+		return false, err
+	}
+	why := try(false)
+	if why == nil {
+		return true, nil
+	}
+	return in.AskBool(why.Error()+"\nRestart it all the same?", &UserInputOptions{AssumeYes: assumeYes}), nil
+}
+
 // NewOperationTerminateCommand creates the `vela operation terminate` command.
 func NewOperationTerminateCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
@@ -277,7 +293,8 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 		Use:   "restart <name>",
 		Short: "Restart an Operation's workflow.",
 		Long: "Restart an Operation's workflow, either from the beginning or from a specific step " +
-			"with --step. An Operation that Succeeded is only run again with --force.",
+			"with --step. Running again what has Succeeded, or a step whose definition does not say it is idempotent, " +
+			"needs --force.",
 		Example: "vela operation restart restart-abc123\nvela operation restart restart-abc123 --step backup",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -316,6 +333,13 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err != nil {
 				return err
 			}
+			if force {
+				if sure, err := confirmForcedRestart(ctx, k8sClient, op, step, NewUserInput(), assumeYes); err != nil {
+					return errors.Wrap(err, "restart operation")
+				} else if !sure {
+					return nil
+				}
+			}
 			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionRestart, step, force); err != nil {
 				return errors.Wrap(err, "restart operation")
 			}
@@ -323,7 +347,7 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 		},
 	}
 	cmd.Flags().StringP(FlagStep, "s", "", "restart from this step onward, instead of the whole workflow")
-	cmd.Flags().Bool("force", false, "restart an Operation that Succeeded")
+	cmd.Flags().Bool("force", false, "restart even though the Operation Succeeded or a step is not safe to run again; asks first unless --yes")
 	cmd.Flags().Bool(FlagOnly, false, "restart only the named step (requires --step), without cascading to downstream steps")
 	cmd.Flags().String(FlagCluster, "", "the cluster to restart against (only \"local\" is supported so far)")
 	addNamespaceAndEnvArg(cmd)

@@ -5,6 +5,7 @@ import (
 
 "clean-jobs": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {}
 	labels: {}
 	annotations: {
