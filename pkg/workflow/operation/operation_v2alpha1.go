@@ -88,6 +88,12 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, repeatabl
 		if phase != v2alpha1.OperationPhaseSuspended {
 			return fmt.Errorf("operation %s is %s, and only a Suspended one can be resumed", op.Name, phase)
 		}
+		if len(op.Status.Starting) > 0 {
+			if request.Step != "" {
+				return fmt.Errorf("operation %s goes on as a whole after KubeVela stopped during a step, so a resume names no step", op.Name)
+			}
+			return nil
+		}
 		if op.AwaitsApproval() && !op.Status.Workflows[0].Suspend {
 			return fmt.Errorf("operation %s waits for approval, not to be resumed", op.Name)
 		}
@@ -124,15 +130,17 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, repeatabl
 // runAgain are the steps op has run that a restart from step, or of everything, would run a second time, less those of
 // a repeatable type.
 func runAgain(op *v2alpha1.Operation, step string, repeatable map[string]bool) []string {
+	// Whatever a restart leaves alone, these run.
+	again := slices.Clone(op.Status.Starting)
 	if len(op.Status.Workflows) == 0 || op.Status.Template == nil {
-		return nil
+		return again
 	}
 	steps, ws := op.Status.Template.Spec.Workflow.Steps, op.Status.Workflows[0].DeepCopy()
 	reset := ws.Steps
 	if step != "" {
 		var err error
 		if _, reset, _, err = cleanOperationStatusFromStep(steps, ws.Steps, ws.Mode, step); err != nil {
-			return nil
+			return again
 		}
 	}
 	typeOf := map[string]string{}
@@ -142,7 +150,6 @@ func runAgain(op *v2alpha1.Operation, step string, repeatable map[string]bool) [
 			typeOf[sub.Name] = sub.Type
 		}
 	}
-	var again []string
 	held := unstarted(op)
 	add := func(s workflowv1alpha1.StepStatus) {
 		switch s.Phase {
@@ -291,6 +298,13 @@ func (wo operator) suspend(step string) error {
 }
 
 func (wo operator) resume(step string) error {
+	if op := wo.operation; len(op.Status.Starting) > 0 {
+		op.Status.Starting = nil
+		if len(op.Status.Workflows) == 0 || !op.Status.Workflows[0].Suspend {
+			op.Status.Phase, op.Status.Message = v2alpha1.OperationPhaseRunning, ""
+			return nil
+		}
+	}
 	ws, err := wo.workflowStatus()
 	if err != nil {
 		return err
@@ -338,6 +352,7 @@ func (wo operator) restartFrom(ctx context.Context, step string) error {
 	op := wo.operation
 	op.Status.CompletionTime = nil
 	op.Status.Message = ""
+	op.Status.Starting = nil
 	if len(op.Status.Workflows) == 0 {
 		// It failed before its first step, so it starts over.
 		op.Status.Phase = v2alpha1.OperationPhasePending
