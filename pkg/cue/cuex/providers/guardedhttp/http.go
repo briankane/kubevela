@@ -23,6 +23,8 @@ package guardedhttp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	neturl "net/url"
@@ -151,7 +153,12 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 // on with what is known before the change.
 func planned(plan *callmode.Plan, part string, params kvhttp.RequestVars) *kvhttp.DoReturns {
 	method := strings.ToUpper(params.Method)
-	plan.Add(callmode.Call{Part: part, Method: method, URL: params.URL})
+	call := callmode.Call{Part: part, Method: method, URL: params.URL}
+	if params.Request.Body != "" {
+		sum := sha256.Sum256([]byte(params.Request.Body))
+		call.Body = hex.EncodeToString(sum[:8])
+	}
+	plan.Add(call)
 	status := http.StatusOK
 	switch method {
 	case http.MethodPost:

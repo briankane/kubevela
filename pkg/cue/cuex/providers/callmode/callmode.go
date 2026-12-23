@@ -40,6 +40,9 @@ type Call struct {
 	Part   string `json:"-"`
 	Method string `json:"method"`
 	URL    string `json:"url"`
+	// Body is a digest of what the call would send, so a plan's hash
+	// differs with the values as well as the fields.
+	Body string `json:"body,omitempty"`
 }
 
 // Plan collects the changing calls a run would have sent, and the fields

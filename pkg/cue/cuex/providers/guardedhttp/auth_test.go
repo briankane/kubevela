@@ -153,6 +153,6 @@ func TestCallModeHoldsBackChangingCalls(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 201, r.Returns.StatusCode)
 	require.Equal(t, `{"a":1}`, r.Returns.Body, "the body echoed")
-	require.Equal(t, []callmode.Call{{Method: "POST", URL: srv.URL + "/x"}}, plan.Calls())
+	require.Equal(t, []callmode.Call{{Method: "POST", URL: srv.URL + "/x", Body: "015abd7f5cc57a2d"}}, plan.Calls(), "the body as a digest")
 	require.Equal(t, []string{"GET"}, methods, "only the read reached the server")
 }
