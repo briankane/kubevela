@@ -141,6 +141,9 @@ func TestConfigRefusesLockout(t *testing.T) {
 	if _, err := ParseConfig([]byte(`{"defaultGrant":"vela:all","wildcards":{"all":false}}`)); err == nil {
 		t.Error("a Config granting a role it turns off is refused")
 	}
+	if _, err := ParseConfig([]byte(`{"defaultOperations":"vela:operations:approve"}`)); err == nil {
+		t.Error("nobody approves by default")
+	}
 	c, err := ParseConfig([]byte(`{"privileged":["componentdefinitions/aws-rds"]}`))
 	if err != nil || c.DefaultGrant != RoleDefinitionsStandard {
 		t.Errorf("fresh defaults under a partial Config: %+v %v", c, err)

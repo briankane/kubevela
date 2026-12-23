@@ -11,6 +11,7 @@ metadata:
   annotations:
     definition.oam.dev/description: Fails while operationParams.shouldFail is "true" and the target is not mended -- a test fixture for exercising `vela operation restart`.
 spec:
+  idempotent: true
   schematic:
     cue:
       template: |

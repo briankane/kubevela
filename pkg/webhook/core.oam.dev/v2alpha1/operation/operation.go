@@ -122,6 +122,9 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if len(refusals) > 0 {
 		return admission.Denied(refusals.ToAggregate().Error()).WithWarnings(warnings...)
 	}
+	if held, needed, err := oamoperation.WouldHold(ctx, v.Client, tmpl); err == nil && len(held) > 0 {
+		warnings = append(warnings, fmt.Sprintf("this Operation will wait before %s until approved by %d other than %s", strings.Join(held, ", "), needed, req.UserInfo.Username))
+	}
 	return admission.Allowed("").WithWarnings(warnings...)
 }
 
@@ -194,40 +197,74 @@ func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operati
 	return errs, nil
 }
 
-// refusals are the checks of KEP-2.37 the invoker fails. In a project under a ceiling, a template from outside it that
-// they may not invoke is answered as one that is not there, and the reason logged.
-func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
-	ns := req.Namespace
+// asker asks what one person may do in the namespace of an Operation.
+type asker func(verb, resource, name string) (bool, error)
+
+func (v *Validator) asker(ctx context.Context, req admission.Request) (asker, error) {
 	who := access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups}
 	// Without the gate the hub need not serve the CRDs the default grant is read through.
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		var err error
-		if who, err = tenancy.WithHubDefault(ctx, v.Client, ns, who); err != nil {
+		if who, err = tenancy.WithHubDefault(ctx, v.Client, req.Namespace, who); err != nil {
 			return nil, err
 		}
 	}
-	spec := field.NewPath("spec")
-	var errs field.ErrorList
-	ask := func(verb, resource, name string) (bool, error) {
-		d, err := v.Decider.Decide(ctx, access.Request{Subject: who, Verb: verb, Group: groupOf(resource), Resource: resource, Name: name, Namespace: ns})
+	return func(verb, resource, name string) (bool, error) {
+		d, err := v.Decider.Decide(ctx, access.Request{Subject: who, Verb: verb, Group: groupOf(resource), Resource: resource, Name: name, Namespace: req.Namespace})
 		return d.Allowed, err
+	}, nil
+}
+
+// mayUse is why whoever made req does not hold verb on tmpl, or nil. In a project under a ceiling, a template from
+// outside it is answered as one that is not there, and the reason logged.
+func (v *Validator) mayUse(ctx context.Context, req admission.Request, ask asker, verb string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (*field.Error, error) {
+	ns, qualified := req.Namespace, access.QualifiedName(tmpl.GetNamespace(), tmpl.GetName())
+	ok, err := ask(verb, "operationtemplates", qualified)
+	if err != nil || ok {
+		return nil, err
 	}
-	qualified := access.QualifiedName(tmpl.GetNamespace(), tmpl.GetName())
-	ok, err := ask(access.VerbInvoke, "operationtemplates", qualified)
+	refusal := field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("%s may not %s OperationTemplate %s/%s: no role they hold grants %s on operationtemplates %s in %s",
+		req.UserInfo.Username, verb, tmpl.GetNamespace(), tmpl.GetName(), verb, qualified, ns))
+	untold, err := v.untold(ctx, ns, tmpl)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
-		refusal := field.Forbidden(spec.Child("template"), fmt.Sprintf("%s may not invoke OperationTemplate %s/%s: no role they hold grants invoke on operationtemplates %s in %s",
-			who.User, tmpl.GetNamespace(), tmpl.GetName(), qualified, ns))
-		untold, err := v.untold(ctx, ns, tmpl)
-		if err != nil {
-			return nil, err
-		}
-		if untold {
-			klog.InfoS("OperationTemplate refused, answered as not found", "operation", klog.KRef(ns, req.Name), "reason", refusal.Detail)
-			return field.ErrorList{noTemplate(ns, op)}, nil
-		}
+	if untold {
+		klog.InfoS("OperationTemplate refused, answered as not found", "operation", klog.KRef(ns, req.Name), "reason", refusal.Detail)
+		return noTemplate(ns, op), nil
+	}
+	return refusal, nil
+}
+
+// approverRefusals are why whoever made req may not approve op. What they may do to its target is not asked: the
+// template's approvers answer for what it does.
+func (v *Validator) approverRefusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+	ask, err := v.asker(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	refusal, err := v.mayUse(ctx, req, ask, access.VerbApprove, op, tmpl)
+	if err != nil || refusal == nil {
+		return nil, err
+	}
+	return field.ErrorList{refusal}, nil
+}
+
+// refusals are the checks of KEP-2.37 the invoker fails. Whoever is told a template is not there is told nothing else.
+func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+	ns, who, spec := req.Namespace, req.UserInfo.Username, field.NewPath("spec")
+	ask, err := v.asker(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	var errs field.ErrorList
+	refusal, err := v.mayUse(ctx, req, ask, access.VerbInvoke, op, tmpl)
+	switch {
+	case err != nil:
+		return nil, err
+	case refusal != nil && refusal.Type == field.ErrorTypeNotFound:
+		return field.ErrorList{refusal}, nil
+	case refusal != nil:
 		errs = append(errs, refusal)
 	}
 	if op.Spec.Target != nil {
@@ -244,7 +281,7 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 			return nil, err
 		}
 		if !ok {
-			errs = append(errs, field.Forbidden(spec.Child("target"), fmt.Sprintf("%s may not %s on Application %s in %s", who.User, verb, app, ns)))
+			errs = append(errs, field.Forbidden(spec.Child("target"), fmt.Sprintf("%s may not %s on Application %s in %s", who, verb, app, ns)))
 		}
 	}
 	for i, c := range op.Spec.Clusters {
@@ -253,7 +290,7 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 			return nil, err
 		}
 		if !ok {
-			errs = append(errs, field.Forbidden(spec.Child("clusters").Index(i), fmt.Sprintf("%s may not operate on cluster %s for %s", who.User, c, ns)))
+			errs = append(errs, field.Forbidden(spec.Child("clusters").Index(i), fmt.Sprintf("%s may not operate on cluster %s for %s", who, c, ns)))
 		}
 	}
 	return errs, nil

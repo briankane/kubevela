@@ -53,6 +53,9 @@ type Args struct {
 	// (--default-operation-service-account).
 	DefaultOperationServiceAccount string
 
+	// OperationApprovals is how many people must approve an Operation before a risky step (--operation-approvals).
+	OperationApprovals int32
+
 	// UseWebhook mirrors --use-webhook: the admission webhooks are registered and the
 	// manager's webhook server will start. Controllers that want to wait for that
 	// server (through mgr.GetWebhookServer) must check this first: in controller-runtime

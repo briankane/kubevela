@@ -31,10 +31,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/features"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 const vela = "system:serviceaccount:vela-system:kubevela-vela-core"
@@ -43,7 +46,7 @@ const vela = "system:serviceaccount:vela-system:kubevela-vela-core"
 func statusWrite(who string, was, is v2alpha1.OperationStatus) admission.Request {
 	raw := func(st v2alpha1.OperationStatus) runtime.RawExtension {
 		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: "run"}, Status: st,
-			Spec: v2alpha1.OperationSpec{Template: "s3-backup", Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "payments", Name: "db"}}}
+			Spec: v2alpha1.OperationSpec{Template: "s3-backup", Invoker: &v2alpha1.OperationInvoker{User: "ann"}, Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "payments", Name: "db"}}}
 		b, _ := json.Marshal(op)
 		return runtime.RawExtension{Raw: b}
 	}
@@ -76,6 +79,11 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 		})
 	}
 	suspended := with(ran, func(st *v2alpha1.OperationStatus) { st.Phase = v2alpha1.OperationPhaseSuspended })
+	held := with(suspended, func(st *v2alpha1.OperationStatus) {
+		st.Workflows = []v2alpha1.OperationWorkflowStatus{{}}
+		st.Approval = &v2alpha1.OperationApprovalStatus{WaitingFor: []string{"wipe"}, Needed: 1}
+	})
+	approver := map[string]bool{"approve operationtemplates/vela-system.s3-backup in payments-prod": true}
 	forged := with(ran, func(st *v2alpha1.OperationStatus) { st.Phase = v2alpha1.OperationPhaseSucceeded })
 	for name, tc := range map[string]struct {
 		who     string
@@ -98,7 +106,14 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 		"a second request waits":                   {who: "ann", was: asks(suspended, "restart", "bob"), is: asks(suspended, "resume", "ann"), may: may, refused: "bob asked to restart and KubeVela has not done it yet"},
 		"but a terminate goes ahead of it":         {who: "ann", was: asks(suspended, "resume", "bob"), is: asks(suspended, "terminate", "ann"), may: may},
 		"a terminate is not taken back":            {who: "ann", was: asks(suspended, "terminate", "bob"), is: asks(suspended, "resume", "ann"), may: may, refused: "bob asked to terminate"},
-		"nor cleared":                              {who: "bob", was: asks(suspended, "terminate", "bob"), is: suspended, may: may, refused: "KubeVela clears it"},
+		"an approval by one who may only approve":  {who: "bob", was: held, is: asks(held, "approve", "bob"), may: approver},
+		"an approval by one who may only run it":   {who: "bob", was: held, is: asks(held, "approve", "bob"), may: may, refused: "bob may not approve OperationTemplate vela-system/s3-backup"},
+		"an approval by whoever created it":        {who: "ann", was: held, is: asks(held, "approve", "ann"), may: approver, refused: "somebody else must approve it"},
+		"an approver may not resume it":            {who: "bob", was: held, is: asks(held, "resume", "bob"), may: approver, refused: "bob may not invoke"},
+		"nor write the approval by hand": {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) {
+			st.Approval.Approvals = []v2alpha1.OperationApprovalGiven{{By: "bob"}}
+		}), may: approver, refused: "status: Forbidden"},
+		"nor cleared": {who: "bob", was: asks(suspended, "terminate", "bob"), is: suspended, may: may, refused: "KubeVela clears it"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp := (&Validator{Client: c, Decider: &grants{allow: tc.may}, Self: &Self{name: vela}}).Handle(context.Background(), statusWrite(tc.who, tc.was, tc.is))
@@ -112,6 +127,30 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 				require.NotContains(t, resp.Result.Message, "Failed")
 			}
 		})
+	}
+}
+
+func TestWhoeverStartsAnOperationIsToldItWillWait(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, false)
+	s := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
+	account := oamoperation.DefaultServiceAccount
+	t.Cleanup(func() { oamoperation.DefaultServiceAccount = account })
+	oamoperation.DefaultServiceAccount = "vela-operations"
+	for impact, warned := range map[oamv1alpha1.StepImpact]bool{oamv1alpha1.StepImpactSafe: false, oamv1alpha1.StepImpactIrreversible: true} {
+		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "wipe"}}
+		tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeNone
+		tmpl.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "drop", Type: "suspend",
+			Meta: &oamv1alpha1.WorkflowStepMeta{Impact: impact}}}}
+		c := fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl).Build()
+		resp := (&Validator{Client: c, Decider: everything{}}).Handle(context.Background(), request(map[string]interface{}{"template": "wipe"}))
+		require.True(t, resp.Allowed, resp.Result)
+		if warned {
+			require.Equal(t, []string{"this Operation will wait before drop until approved by 1 other than alice"}, resp.Warnings)
+		} else {
+			require.Empty(t, resp.Warnings)
+		}
 	}
 }
 

@@ -95,7 +95,7 @@ func versions(req admission.Request) (op, old *v2alpha1.Operation, err error) {
 }
 
 // status admits a write to op's status: anything from KubeVela, and from anyone else only a request that op's state
-// allows, made by someone who may run the Operation themselves.
+// allows, made by someone who may run the Operation themselves, or for an approval by someone who may approve it.
 func (v *Validator) status(ctx context.Context, req admission.Request, op, old *v2alpha1.Operation) admission.Response {
 	self, err := v.Self.Is(ctx, req.UserInfo)
 	if err != nil {
@@ -127,7 +127,11 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	refusals, err := v.refusals(ctx, req, op, tmpl)
+	check := v.refusals
+	if asked.Action == v2alpha1.OperationActionApprove {
+		check = v.approverRefusals
+	}
+	refusals, err := check(ctx, req, op, tmpl)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}

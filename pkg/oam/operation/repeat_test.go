@@ -49,8 +49,8 @@ func TestOnlyWhatSaysItIsIdempotentIsRepeatable(t *testing.T) {
 	}
 	taken.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Type: "step-group"},
 		SubSteps: []oamv1alpha1.WorkflowStepBase{{Type: "suspend"}, {Type: "yes"}}}}
-	b := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...)
-	got, err := Repeatable(context.Background(), b.Build(), taken)
+	hub := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).Build()
+	got, err := Repeatable(context.Background(), hub, taken)
 	require.NoError(t, err)
 	var safe []string
 	for typ, ok := range got {
@@ -61,8 +61,8 @@ func TestOnlyWhatSaysItIsIdempotentIsRepeatable(t *testing.T) {
 	require.ElementsMatch(t, []string{"step-group", "suspend", "yes"}, safe)
 
 	unreachable := errors.New("unreachable")
-	_, err = Repeatable(context.Background(), b.WithInterceptorFuncs(interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+	_, err = Repeatable(context.Background(), interceptor.NewClient(hub, interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
 		return unreachable
-	}}).Build(), taken)
+	}}), taken)
 	require.ErrorIs(t, err, unreachable, "not knowing is not the same as unsafe")
 }

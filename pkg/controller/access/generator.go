@@ -29,6 +29,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
@@ -41,6 +42,7 @@ import (
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/calls"
@@ -48,6 +50,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // AnnotationCategory is the category a definition declares.
@@ -193,9 +196,20 @@ func operationTemplates(ctx context.Context, c client.Client) ([]roles.Operation
 	for _, o := range list.Items {
 		out = append(out, roles.OperationTemplate{Namespace: o.GetNamespace(), Name: o.GetName(),
 			Module: o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory],
-			Impact: TemplateImpact(o.Object)})
+			Impact: TemplateImpact(o.Object), Held: canBeHeld(ctx, c, o.Object)})
 	}
 	return out, nil
+}
+
+// canBeHeld reports whether an Operation of the template obj can wait for approval, as the engine decides it. One whose
+// steps cannot be looked up is taken to.
+func canBeHeld(ctx context.Context, c client.Client, obj map[string]interface{}) bool {
+	tmpl := &v2alpha1.OperationTemplate{}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj, tmpl); err != nil {
+		return true
+	}
+	held, _, err := oamoperation.WouldHold(ctx, c, tmpl)
+	return err != nil || len(held) > 0
 }
 
 // TemplateImpact is the highest impact its steps' authors declare (meta.impact), sub-steps included; a template

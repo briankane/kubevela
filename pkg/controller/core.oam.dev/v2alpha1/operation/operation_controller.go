@@ -44,6 +44,7 @@ import (
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
+	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 	"github.com/oam-dev/kubevela/pkg/workflow/template"
 )
@@ -95,6 +96,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 	if op.IsTerminal() {
 		return r.sweepTTL(logCtx, op)
+	}
+	if lapsed(op) {
+		workflowoperation.Lapse(op)
+		return r.finish(logCtx, read, op)
 	}
 
 	if len(op.Spec.Clusters) > 1 || (len(op.Spec.Clusters) == 1 && op.Spec.Clusters[0] != localCluster) {
@@ -151,7 +156,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return r.fail(logCtx, read, op, err)
 	}
 
-	runners = withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx) })
+	gate, err := r.approvalGate(logCtx, op)
+	if err != nil {
+		return r.failOrRetry(logCtx, read, op, err)
+	}
+	runners = gate.guard(withFreshTarget(runners, func() error { return target.fill(stepCtx, pCtx) }))
 
 	phase, execErr := executor.New(instance).ExecuteRunners(logCtx, runners)
 	if execErr != nil {
@@ -183,6 +192,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	default:
 		op.Status.Phase = v2alpha1.OperationPhaseRunning
 	}
+	if phase != workflowv1alpha1.WorkflowStateSuspending {
+		gate.record(op)
+	}
 
 	if op.IsTerminal() {
 		return r.finish(logCtx, read, op)
@@ -194,7 +206,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		// Non-terminal: the concurrency lease keeps renewing, but there's no
 		// point re-running ExecuteRunners every 5s while nothing can
 		// progress -- a `vela operation resume` is what moves this forward.
-		return ctrl.Result{RequeueAfter: suspendedRequeueInterval}, nil
+		return ctrl.Result{RequeueAfter: untilLapse(op, suspendedRequeueInterval)}, nil
 	}
 	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 }

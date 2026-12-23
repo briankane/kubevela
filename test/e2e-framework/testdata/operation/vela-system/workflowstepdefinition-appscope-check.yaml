@@ -9,6 +9,7 @@ metadata:
   annotations:
     definition.oam.dev/description: Fails unless context.appName is the source Application's name.
 spec:
+  idempotent: true
   schematic:
     cue:
       template: |

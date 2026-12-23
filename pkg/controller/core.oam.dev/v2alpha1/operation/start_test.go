@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -49,9 +50,10 @@ import (
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 )
 
-// installed is a WorkflowStepDefinition as its controller leaves it: with a revision holding its template.
+// installed is an idempotent WorkflowStepDefinition as its controller leaves it: with a revision holding its template.
 func installed(ns, name, cue string) []client.Object {
 	def := v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+	def.Spec.Idempotent = ptr.To(true)
 	def.Spec.Schematic = &common.Schematic{CUE: &common.CUE{Template: cue}}
 	rev := &v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name + "-v1"}}
 	rev.Spec.DefinitionType = common.WorkflowStepType
@@ -237,16 +239,16 @@ func TestPinStepDefinitions(t *testing.T) {
 	tmpl := hubTemplate("suspend", "known", "known")
 	tmpl.Spec.Workflow.Steps[0].SubSteps = []wfv1alpha1.WorkflowStepBase{{Name: "sub", Type: "sub"}}
 	objs := append(installed(oam.SystemDefinitionNamespace, "known", ""), installed(oam.SystemDefinitionNamespace, "sub", "")...)
-	pins, err := (&Reconciler{Client: newHub(t, objs...)}).pinStepDefinitions(context.Background(), tmpl)
+	pins, err := opoperation.PinStepDefinitions(context.Background(), newHub(t, objs...), tmpl)
 	require.NoError(t, err)
 	require.Len(t, pins, 2, "one for each distinct type, and none for a built-in")
 
-	_, err = (&Reconciler{Client: newHub(t)}).pinStepDefinitions(context.Background(), hubTemplate("gone"))
+	_, err = opoperation.PinStepDefinitions(context.Background(), newHub(t), hubTemplate("gone"))
 	require.ErrorContains(t, err, "step type gone")
 
 	fresh := installed(oam.SystemDefinitionNamespace, "fresh", "")[0].(*v1beta1.WorkflowStepDefinition)
 	fresh.Status.LatestRevision = nil
-	_, err = (&Reconciler{Client: newHub(t, fresh)}).pinStepDefinitions(context.Background(), hubTemplate("fresh"))
+	_, err = opoperation.PinStepDefinitions(context.Background(), newHub(t, fresh), hubTemplate("fresh"))
 	require.ErrorIs(t, err, oamutil.ErrDefinitionNotRecorded, "a definition its controller has not reached is waited for")
 
 	_, err = (&Reconciler{Client: newHub(t)}).stepDefinitions(context.Background(), []v2alpha1.OperationStepDefinition{{Type: "a", Namespace: "vela-system", Revision: "a-v1"}})

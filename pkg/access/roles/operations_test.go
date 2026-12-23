@@ -18,8 +18,73 @@ package roles
 
 import (
 	"reflect"
+	"slices"
+	"sort"
 	"testing"
+
+	"k8s.io/apimachinery/pkg/labels"
 )
+
+func TestApproveRoles(t *testing.T) {
+	in := paymentsInputs(Parity())
+	in.OperationTemplates = []OperationTemplate{
+		{Namespace: "vela-system", Name: "pg-backup", Module: "postgres", Category: "database", Impact: "safe"},
+		{Namespace: "vela-system", Name: "pg-failover", Module: "postgres", Impact: "irreversible", Held: true},
+		{Namespace: "payments-api", Name: "warm-cache", Module: "redis", Impact: "disruptive", Held: true},
+	}
+	roles := index(Desired(in))
+	var got []string
+	for name, r := range roles {
+		if !Approves(name) {
+			for _, rule := range r.Rules {
+				if slices.Contains(rule.Verbs, "approve") {
+					t.Errorf("%s runs operations and approves them", name)
+				}
+			}
+			continue
+		}
+		got = append(got, name)
+		for _, rule := range r.Rules {
+			if !reflect.DeepEqual(rule.Verbs, []string{"approve"}) {
+				t.Errorf("%s holds %v", name, rule.Verbs)
+			}
+		}
+		if r.AggregationRule == nil {
+			continue
+		}
+		// What a level gathers approves too, and none of it runs anything.
+		for other, o := range roles {
+			for _, sel := range r.AggregationRule.ClusterRoleSelectors {
+				if labels.SelectorFromSet(sel.MatchLabels).Matches(labels.Set(o.Labels)) && !Approves(other) {
+					t.Errorf("%s gathers %s", name, other)
+				}
+			}
+		}
+	}
+	for name, r := range roles {
+		if Approves(name) || r.AggregationRule == nil {
+			continue
+		}
+		for other, o := range roles {
+			for _, sel := range r.AggregationRule.ClusterRoleSelectors {
+				if len(sel.MatchLabels) > 0 && labels.SelectorFromSet(sel.MatchLabels).Matches(labels.Set(o.Labels)) && Approves(other) {
+					t.Errorf("%s gathers %s", name, other)
+				}
+			}
+		}
+	}
+	sort.Strings(got)
+	want := []string{"vela:operations:approve", "vela:operations:approve:impact:irreversible", "vela:operations:approve:module:postgres",
+		"vela:operations:approve:module:postgres:impact:irreversible", "vela:operations:approve:payments-api.warm-cache",
+		"vela:operations:approve:vela-system.pg-failover"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("only what can be held is approved, and only the hub's joins a level:\n got %v\nwant %v", got, want)
+	}
+	failover := roles["vela:operations:approve:vela-system.pg-failover"]
+	if failover.Rules[0].ResourceNames[0] != "vela-system.pg-failover" {
+		t.Errorf("per-template role %+v", failover.Rules)
+	}
+}
 
 func TestOperationRoles(t *testing.T) {
 	in := paymentsInputs(Parity())

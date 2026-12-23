@@ -27,23 +27,17 @@ import (
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
-
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
-	"github.com/oam-dev/kubevela/apis/types"
-	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/config"
 	"github.com/oam-dev/kubevela/pkg/features"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
-	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
-	wfstep "github.com/oam-dev/kubevela/pkg/workflow/step"
 )
 
 // settle records in op's status what every later reconcile and restart runs from: the template, the revision each of
@@ -53,7 +47,7 @@ func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 	if err != nil {
 		return err
 	}
-	pins, err := r.pinStepDefinitions(ctx, tmpl)
+	pins, err := opoperation.PinStepDefinitions(ctx, r.Client, tmpl)
 	if err != nil {
 		return err
 	}
@@ -77,45 +71,6 @@ func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 		op.Status.Resolved.Parameters = &runtime.RawExtension{Raw: raw}
 	}
 	return nil
-}
-
-// pinStepDefinitions finds the revision each step type of tmpl stands for. The types are looked up from the template's
-// namespace, where its author was checked against them: an Operation's namespace may hold another definition of the
-// same name, which would run as the template's identity.
-func (r *Reconciler) pinStepDefinitions(ctx context.Context, tmpl *v2alpha1.OperationTemplate) ([]v2alpha1.OperationStepDefinition, error) {
-	ctx = oamutil.SetNamespaceInCtx(ctx, tmpl.Namespace)
-	var pins []v2alpha1.OperationStepDefinition
-	for _, typ := range stepTypes(tmpl.Spec.Workflow.Steps) {
-		resolved, err := appfile.ResolveType(ctx, r.Client, typ, types.TypeWorkflowStep)
-		if err != nil {
-			return nil, errors.Wrapf(err, "step type %s", typ)
-		}
-		rev, err := oamutil.ResolveWorkflowStepRevision(ctx, r.Client, resolved.Name, tmpl.Annotations)
-		if err != nil {
-			return nil, errors.Wrapf(err, "step type %s", typ)
-		}
-		pins = append(pins, v2alpha1.OperationStepDefinition{Type: typ, Namespace: rev.Namespace, Revision: rev.Name})
-	}
-	return pins, nil
-}
-
-// stepTypes are the distinct types steps and their sub-steps have, but for the built-in ones, which no definition backs.
-func stepTypes(steps []oamv1alpha1.WorkflowStep) []string {
-	var out []string
-	seen := map[string]bool{}
-	add := func(typ string) {
-		if !seen[typ] && !wfstep.IsBuiltinWorkflowStepType(typ) {
-			out = append(out, typ)
-		}
-		seen[typ] = true
-	}
-	for _, s := range steps {
-		add(s.Type)
-		for _, sub := range s.SubSteps {
-			add(sub.Type)
-		}
-	}
-	return out
 }
 
 // stepDefinitions reads the pinned revisions, by the type the steps write.

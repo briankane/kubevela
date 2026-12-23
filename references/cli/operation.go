@@ -102,6 +102,7 @@ func NewOperationCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 		NewOperationResumeCommand(c, ioStreams),
 		NewOperationSuspendCommand(c, ioStreams),
 		NewOperationTerminateCommand(c, ioStreams),
+		NewOperationApproveCommand(c, ioStreams),
 	)
 	return cmd
 }
@@ -278,6 +279,41 @@ func NewOperationTerminateCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Com
 			}
 			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionTerminate, "", false); err != nil {
 				return errors.Wrap(err, "terminate operation")
+			}
+			printOperationStatus(cmd, op)
+			return nil
+		},
+	}
+	addNamespaceAndEnvArg(cmd)
+	return cmd
+}
+
+// NewOperationApproveCommand creates the `vela operation approve` command.
+func NewOperationApproveCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "approve <name>",
+		Short: "Approve an Operation that waits for it.",
+		Long: "Let an Operation go on past the steps it waits for approval of. Nobody approves an Operation they created " +
+			"or restarted, and it takes the approve verb on its template. See what it has done and what it waits for with " +
+			"`vela operation status`.",
+		Example: "vela operation approve failover-abc123",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := context.Background()
+			ns, err := operationNamespace(cmd, c)
+			if err != nil {
+				return err
+			}
+			k8sClient, err := c.GetClient()
+			if err != nil {
+				return errors.Wrap(err, "failed to get k8s client")
+			}
+			op, err := getOperationByName(ctx, k8sClient, ns, args[0])
+			if err != nil {
+				return err
+			}
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationActionApprove, "", false); err != nil {
+				return errors.Wrap(err, "approve operation")
 			}
 			printOperationStatus(cmd, op)
 			return nil
@@ -761,6 +797,12 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 	cmd.Printf("Phase: %s\n", op.Status.Phase)
 	if op.Status.Message != "" {
 		cmd.Printf("Message: %s\n", op.Status.Message)
+	}
+	if a := op.Status.Approval; op.AwaitsApproval() {
+		cmd.Printf("Approvals: %d of %d\n", len(a.Approvals), a.Needed)
+		if a.ExpiresAt != nil {
+			cmd.Printf("Approve by: %s\n", a.ExpiresAt.Format(time.RFC3339))
+		}
 	}
 	if op.Status.CompletionTime != nil {
 		cmd.Printf("Completed: %s\n", op.Status.CompletionTime.Format(time.RFC3339))

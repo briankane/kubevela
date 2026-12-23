@@ -1,0 +1,158 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+package operation
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+	wfContext "github.com/kubevela/workflow/pkg/context"
+	wfTypes "github.com/kubevela/workflow/pkg/types"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+)
+
+// approvalGate holds the steps of one reconcile that nobody has approved yet.
+type approvalGate struct {
+	shut   []string
+	needed int32
+	given  int
+	// reached are the steps that came to the gate.
+	reached []string
+}
+
+// approvalGate is the gate op's steps meet: open to all of them once enough people have approved.
+func (r *Reconciler) approvalGate(ctx context.Context, op *v2alpha1.Operation) (*approvalGate, error) {
+	repeatable, err := opoperation.Repeatable(ctx, r.Client, op.Status.Template)
+	if err != nil {
+		return nil, err
+	}
+	g := &approvalGate{}
+	g.shut, g.needed = opoperation.Held(&op.Status.Template.Spec, repeatable)
+	if a := op.Status.Approval; a != nil {
+		g.given = len(a.Approvals)
+	}
+	if g.given >= int(g.needed) {
+		g.shut = nil
+	}
+	return g, nil
+}
+
+func (g *approvalGate) message() string {
+	missing := int(g.needed) - g.given
+	noun := "approval"
+	if missing > 1 {
+		noun = "approvals"
+	}
+	return fmt.Sprintf("waiting for %d %s", missing, noun)
+}
+
+func (g *approvalGate) guard(runners []wfTypes.TaskRunner) []wfTypes.TaskRunner {
+	out := slices.Clone(runners)
+	for i, r := range runners {
+		if slices.Contains(g.shut, r.Name()) {
+			out[i] = heldRunner{TaskRunner: r, gate: g}
+		}
+	}
+	return out
+}
+
+// heldRunner stops its step at the gate, once the step's if has let it that far.
+type heldRunner struct {
+	wfTypes.TaskRunner
+	gate *approvalGate
+}
+
+// Run implements wfTypes.TaskRunner.
+func (h heldRunner) Run(ctx wfContext.Context, options *wfTypes.TaskRunOptions) (workflowv1alpha1.StepStatus, *wfTypes.Operation, error) {
+	held, checks := *options, options.PreCheckHooks
+	held.PreCheckHooks = []wfTypes.TaskPreCheckHook{func(step oamv1alpha1.WorkflowStep, o *wfTypes.PreCheckOptions) (*wfTypes.PreCheckResult, error) {
+		for _, check := range checks {
+			result, err := check(step, o)
+			// Its timeout has not begun: the step has not.
+			if err != nil || result.Skip || result.Fail || result.Wait {
+				return result, err
+			}
+		}
+		h.gate.reached = append(h.gate.reached, h.Name())
+		return &wfTypes.PreCheckResult{Wait: true, Message: h.gate.message()}, nil
+	}}
+	return h.TaskRunner.Run(ctx, &held)
+}
+
+// record writes into op what waits at the gate, and Suspends op when nothing else in it is running.
+func (g *approvalGate) record(op *v2alpha1.Operation) {
+	if op.IsTerminal() {
+		return
+	}
+	a, steps := op.Status.Approval, op.Status.Workflows[0].Steps
+	// A step still waits when the engine passed it over this time.
+	var waiting []string
+	busy := false
+	for _, s := range steps {
+		if s.Phase != workflowv1alpha1.WorkflowStepPhaseRunning {
+			continue
+		}
+		if slices.Contains(g.reached, s.Name) || (a != nil && slices.Contains(g.shut, s.Name) && slices.Contains(a.WaitingFor, s.Name)) {
+			waiting = append(waiting, s.Name)
+		} else {
+			busy = true
+		}
+	}
+	if len(waiting) == 0 {
+		if a != nil && len(a.WaitingFor) > 0 {
+			a.WaitingFor, a.ExpiresAt, op.Status.Message = nil, nil, ""
+		}
+		return
+	}
+	if a == nil {
+		a = &v2alpha1.OperationApprovalStatus{}
+		op.Status.Approval = a
+	}
+	if len(a.WaitingFor) == 0 {
+		now := metav1.Now()
+		a.Since, a.ExpiresAt = &now, nil
+		if after := op.Status.Template.Spec.Approval; after != nil && after.ExpiresAfter != nil {
+			a.ExpiresAt = &metav1.Time{Time: now.Add(after.ExpiresAfter.Duration)}
+		}
+	}
+	a.WaitingFor, a.Needed = waiting, g.needed
+	op.Status.Message = fmt.Sprintf("%s before %s", g.message(), strings.Join(waiting, ", "))
+	if !busy {
+		op.Status.Phase = v2alpha1.OperationPhaseSuspended
+	}
+}
+
+// lapsed reports whether op waited for approval longer than its template allows.
+func lapsed(op *v2alpha1.Operation) bool {
+	return op.AwaitsApproval() && op.Status.Approval.ExpiresAt != nil && !time.Now().Before(op.Status.Approval.ExpiresAt.Time)
+}
+
+// untilLapse is how long to leave a waiting op: at most atMost, and not past its lapse.
+func untilLapse(op *v2alpha1.Operation, atMost time.Duration) time.Duration {
+	if op.AwaitsApproval() && op.Status.Approval.ExpiresAt != nil {
+		return min(atMost, max(time.Until(op.Status.Approval.ExpiresAt.Time), time.Second))
+	}
+	return atMost
+}

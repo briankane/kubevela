@@ -16,7 +16,52 @@ limitations under the License.
 
 package access
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+)
+
+func TestATemplateThatCanWaitForApprovalIsHeld(t *testing.T) {
+	s := runtime.NewScheme()
+	_ = v1beta1.AddToScheme(s)
+	_ = v2alpha1.AddToScheme(s)
+	b := fake.NewClientBuilder().WithScheme(s)
+	for name, says := range map[string]*bool{"safe": ptr.To(true), "silent": nil} {
+		def := v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}}
+		def.Spec.Idempotent = says
+		rev := &v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name + "-v1"}}
+		rev.Spec.DefinitionType, rev.Spec.WorkflowStepDefinition = common.WorkflowStepType, def
+		live := def.DeepCopy()
+		live.Status.LatestRevision = &common.Revision{Name: rev.Name, Revision: 1}
+		b = b.WithObjects(live, rev)
+	}
+	want := map[string]bool{"safe": false, "silent": true, "missing": true, "suspend": false}
+	for typ := range want {
+		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: typ}}
+		tmpl.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "a", Type: typ}}}
+		b = b.WithObjects(tmpl)
+	}
+	got, err := operationTemplates(context.Background(), b.Build())
+	if err != nil || len(got) != len(want) {
+		t.Fatal(got, err)
+	}
+	for _, o := range got {
+		if o.Held != want[o.Name] {
+			t.Errorf("%s: held %v", o.Name, o.Held)
+		}
+	}
+}
 
 func TestTemplateImpact(t *testing.T) {
 	step := func(impact string, sub ...interface{}) map[string]interface{} {

@@ -88,6 +88,11 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, repeatabl
 		if phase != v2alpha1.OperationPhaseSuspended {
 			return fmt.Errorf("operation %s is %s, and only a Suspended one can be resumed", op.Name, phase)
 		}
+		if op.AwaitsApproval() && !op.Status.Workflows[0].Suspend {
+			return fmt.Errorf("operation %s waits for approval, not to be resumed", op.Name)
+		}
+	case v2alpha1.OperationActionApprove:
+		return checkApproval(op, request)
 	case v2alpha1.OperationActionRestart:
 		switch phase {
 		case v2alpha1.OperationPhaseSucceeded, v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled, v2alpha1.OperationPhaseSuspended:
@@ -138,6 +143,7 @@ func runAgain(op *v2alpha1.Operation, step string, repeatable map[string]bool) [
 		}
 	}
 	var again []string
+	held := unstarted(op)
 	add := func(s workflowv1alpha1.StepStatus) {
 		switch s.Phase {
 		case "", workflowv1alpha1.WorkflowStepPhasePending, workflowv1alpha1.WorkflowStepPhaseSkipped:
@@ -148,6 +154,9 @@ func runAgain(op *v2alpha1.Operation, step string, repeatable map[string]bool) [
 		}
 	}
 	for _, s := range reset {
+		if held[s.Name] {
+			continue
+		}
 		add(s.StepStatus)
 		for _, sub := range s.SubStepsStatus {
 			add(sub)
@@ -185,8 +194,15 @@ func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alp
 	case v2alpha1.OperationActionTerminate:
 		o.terminate()
 		return nil
+	case v2alpha1.OperationActionApprove:
+		approve(op, request)
+		return nil
 	default:
-		return o.restartFrom(ctx, request.Step)
+		if err := o.restartFrom(ctx, request.Step); err != nil {
+			return err
+		}
+		op.Status.Approval = &v2alpha1.OperationApprovalStatus{RestartedBy: request.By}
+		return nil
 	}
 }
 
@@ -462,22 +478,25 @@ func (wo operator) terminate() {
 		ws := &workflows[0]
 		ws.Terminated = true
 		ws.Suspend = false
-		terminateActiveSteps(ws)
+		terminateActiveSteps(ws, unstarted(op))
 	}
 }
 
 // terminateActiveSteps flips any step or sub-step still Running/Suspending
 // to Failed, mirroring the embedded engine's own TerminateWorkflow -- without
 // this, a terminated Operation could keep steps reading as still in
-// progress even though the whole run is now terminal.
-func terminateActiveSteps(ws *v2alpha1.OperationWorkflowStatus) {
+// progress even though the whole run is now terminal. One of held never
+// started, so it has no attempt to record.
+func terminateActiveSteps(ws *v2alpha1.OperationWorkflowStatus, held map[string]bool) {
 	for i := range ws.Steps {
 		step := &ws.Steps[i]
 		if step.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || step.Phase == workflowv1alpha1.WorkflowStepPhaseSuspending {
 			step.Phase = workflowv1alpha1.WorkflowStepPhaseFailed
 			step.Reason = wfTypes.StatusReasonTerminate
-			step.Attempts = append(step.Attempts, v2alpha1.OperationStepAttempt{AttemptNumber: int64(len(step.Attempts) + 1),
-				ID: step.ID, Phase: step.Phase, Message: step.Message, Reason: step.Reason, StartTime: step.FirstExecuteTime})
+			if !held[step.Name] {
+				step.Attempts = append(step.Attempts, v2alpha1.OperationStepAttempt{AttemptNumber: int64(len(step.Attempts) + 1),
+					ID: step.ID, Phase: step.Phase, Message: step.Message, Reason: step.Reason, StartTime: step.FirstExecuteTime})
+			}
 		}
 		for j := range step.SubStepsStatus {
 			sub := &step.SubStepsStatus[j]

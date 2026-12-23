@@ -167,6 +167,7 @@ func Desired(in Inputs) Output {
 	b.projects()
 	b.operations()
 	b.templates()
+	b.approvals()
 	b.packages()
 	b.named(in.Planes, "vela:planes:", GroupCore, "tenantplanes")
 	b.defaultGrant()

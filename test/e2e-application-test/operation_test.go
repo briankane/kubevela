@@ -37,6 +37,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 
@@ -366,9 +367,7 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 
 		By("mending the target and restarting just step-three")
 		mendOperationTarget(ctx, namespaceName)
-		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionRestart, "step-three", false)).Should(
-			MatchError(ContainSubstring("needs force: this runs step-three again")), "flaky-step does not say it is idempotent")
-		askOperation(ctx, op, v2alpha1.OperationActionRestart, "step-three", true)
+		askOperation(ctx, op, v2alpha1.OperationActionRestart, "step-three", false)
 
 		By("waiting for the Operation to succeed")
 		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
@@ -608,6 +607,7 @@ var _ = Describe("Operation (v2alpha1)", Label("core-application"), Ordered, fun
 		applyOperationTargetApp(ctx, namespaceName)
 		By("a step of the namespace's own, which records what it is told of the target")
 		def := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "record"}}
+		def.Spec.Idempotent = ptr.To(true)
 		def.Spec.Schematic = &commontypes.Schematic{CUE: &commontypes.CUE{Template: `
 import "vela/kube"
 apply: kube.#Apply & {$params: value: {
@@ -657,6 +657,61 @@ parameter: {}
 		Expect(cm.Data).Should(And(HaveKeyWithValue("name", "record-1"), HaveKeyWithValue("app", "operation-app"), HaveKeyWithValue("component", "webservice"),
 			HaveKeyWithValue("type", "webservice"), HaveKeyWithValue("live", "webservice"), HaveKeyWithValue("healthy", "true"), HaveKeyWithValue("scope", "Component")))
 		Expect(op.Status.Template.StepDefinitions).Should(ConsistOf(v2alpha1.OperationStepDefinition{Type: "record", Namespace: namespaceName, Revision: "record-v1"}))
+	})
+
+	It("waits before a step no definition says is safe to repeat, until somebody else approves it", func() {
+		By("a step that says nothing of running twice, after one that says it is safe to")
+		applyOkStepWorkflowStepDefinition(ctx)
+		def := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "once"}}
+		def.Spec.Schematic = &commontypes.Schematic{CUE: &commontypes.CUE{Template: "nop: {}"}}
+		Expect(k8sClient.Create(ctx, def)).Should(Succeed())
+		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "guarded"}}
+		tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeNone
+		tmpl.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "look", Type: "ok-step"}},
+			{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "act", Type: "once"}}}
+		createTemplate(ctx, tmpl)
+		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "guarded-1"}, Spec: v2alpha1.OperationSpec{Template: "guarded"}}
+		Eventually(func() error { return k8sClient.Create(ctx, op) }, 30*time.Second, time.Second).Should(Succeed())
+		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSuspended)
+		Expect(op.Status.Message).Should(Equal("waiting for 1 approval before act"))
+		Expect(op.Status.Workflows[0].Steps[0].Phase).Should(Equal(workflowv1alpha1.WorkflowStepPhaseSucceeded))
+
+		By("its creator, and one who holds no approve, being refused")
+		as := func(user string) client.Client {
+			cfg := config.GetConfigOrDie()
+			cfg.Impersonate = rest.ImpersonationConfig{UserName: user, Groups: []string{"system:authenticated"}}
+			c, err := client.New(cfg, client.Options{Scheme: common.Scheme})
+			Expect(err).Should(BeNil())
+			return c
+		}
+		approve := func(c client.Client) error {
+			return veloperation.Ask(ctx, c, op.DeepCopy(), v2alpha1.OperationActionApprove, "", false)
+		}
+		Expect(approve(k8sClient)).Should(MatchError(ContainSubstring("somebody else must approve it")))
+		status := rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations/status"}, Verbs: []string{"patch"}}
+		role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "approver"}, Rules: []rbacv1.PolicyRule{status}}
+		Expect(k8sClient.Create(ctx, role)).Should(Succeed())
+		Expect(k8sClient.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "approver"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "approver"},
+			Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "e2e-carol"}}})).Should(Succeed())
+		carol := as("e2e-carol")
+		Eventually(func() error { return approve(carol) }, 30*time.Second, time.Second).Should(MatchError(ContainSubstring("e2e-carol may not approve OperationTemplate")))
+
+		By("one who does letting it go on")
+		role.Rules = append(role.Rules, rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"},
+			ResourceNames: []string{namespaceName + ".guarded"}, Verbs: []string{"approve"}})
+		Expect(k8sClient.Update(ctx, role)).Should(Succeed())
+		Eventually(func() error { return approve(carol) }, 30*time.Second, time.Second).Should(Succeed())
+		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
+		Expect(op.Status.Approval.Approvals).Should(ConsistOf(HaveField("By", "e2e-carol")))
+
+		By("a restart needing force, and an approval of its own")
+		Expect(veloperation.Ask(ctx, k8sClient, op.DeepCopy(), v2alpha1.OperationActionRestart, "act", false)).Should(
+			MatchError(ContainSubstring("needs force: it has Succeeded; this runs act again")))
+		askOperation(ctx, op, v2alpha1.OperationActionRestart, "act", true)
+		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSuspended)
+		Expect(approve(carol)).Should(Succeed())
+		waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSucceeded)
 	})
 
 	It("refuses at apply what its invoker may not run, and what does not fit the template", func() {
