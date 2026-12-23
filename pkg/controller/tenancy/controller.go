@@ -31,6 +31,7 @@ import (
 	authnv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -748,7 +749,7 @@ func (r *Reconciler) ensurePolicies(ctx context.Context) error {
 // writePolicies creates or brings in step each policy and its binding, on the cluster ctx names.
 func (r *Reconciler) writePolicies(ctx context.Context, pols []admissionv1.ValidatingAdmissionPolicy, binds []admissionv1.ValidatingAdmissionPolicyBinding) error {
 	for i := range pols {
-		want := pols[i]
+		want := asStored(pols[i])
 		var cur admissionv1.ValidatingAdmissionPolicy
 		err := r.Client.Get(ctx, client.ObjectKey{Name: want.Name}, &cur)
 		switch {
@@ -758,19 +759,53 @@ func (r *Reconciler) writePolicies(ctx context.Context, pols []admissionv1.Valid
 			}
 		case err != nil:
 			return err
-		case !reflect.DeepEqual(cur.Spec.Validations, want.Spec.Validations) || !reflect.DeepEqual(cur.Spec.MatchConditions, want.Spec.MatchConditions) ||
-			!reflect.DeepEqual(cur.Spec.MatchConstraints.ObjectSelector, want.Spec.MatchConstraints.ObjectSelector):
+		case !equality.Semantic.DeepEqual(cur.Spec, want.Spec):
 			cur.Spec = want.Spec
 			if err := r.Client.Update(ctx, &cur); err != nil {
 				return err
 			}
 		}
 		b := binds[i]
-		if err := r.Client.Create(ctx, &b); err != nil && !apierrors.IsAlreadyExists(err) {
+		var bound admissionv1.ValidatingAdmissionPolicyBinding
+		err = r.Client.Get(ctx, client.ObjectKey{Name: b.Name}, &bound)
+		switch {
+		case apierrors.IsNotFound(err):
+			if err := r.Client.Create(ctx, &b); err != nil && !apierrors.IsAlreadyExists(err) {
+				return err
+			}
+		case err != nil:
 			return err
+		case !equality.Semantic.DeepEqual(bound.Spec, b.Spec):
+			bound.Spec = b.Spec
+			if err := r.Client.Update(ctx, &bound); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// asStored is a policy with the defaults the API server gives one, so it compares with what is read back.
+func asStored(p admissionv1.ValidatingAdmissionPolicy) admissionv1.ValidatingAdmissionPolicy {
+	out := *p.DeepCopy()
+	m := out.Spec.MatchConstraints
+	if m.MatchPolicy == nil {
+		equivalent := admissionv1.Equivalent
+		m.MatchPolicy = &equivalent
+	}
+	if m.NamespaceSelector == nil {
+		m.NamespaceSelector = &metav1.LabelSelector{}
+	}
+	if m.ObjectSelector == nil {
+		m.ObjectSelector = &metav1.LabelSelector{}
+	}
+	for i := range m.ResourceRules {
+		if m.ResourceRules[i].Scope == nil {
+			all := admissionv1.AllScopes
+			m.ResourceRules[i].Scope = &all
+		}
+	}
+	return out
 }
 
 func (r *Reconciler) apply(ctx context.Context, plan tenancy.Plan) error {
