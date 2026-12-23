@@ -19,6 +19,7 @@ package propexpr
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"sync"
 
@@ -124,8 +125,8 @@ var (
 	OperationClusterContext     = surfaceSchema("operationCluster")
 )
 
-// WithField is c with one of its fields typed as v. The registry can say no more of context.operationParams than that it
-// is a struct: each template declares its own.
+// WithField is c with one of its fields typed as v, or with that field where it has none of the name. The registry can say
+// no more of context.operationParams than that it is a struct: each template declares its own.
 func (c ContextSchema) WithField(name string, v cue.Value) ContextSchema {
 	typed := maps.Clone(c.typed)
 	if typed == nil {
@@ -202,6 +203,18 @@ func (c ContextSchema) ReadableFields() []string {
 var readableFields sync.Map // surface key -> []string
 
 func (c ContextSchema) readable() []string {
+	out := c.registered()
+	for name := range c.typed {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// registered are the fields the registry gives the surface, sorted.
+func (c ContextSchema) registered() []string {
 	if !c.value.Exists() {
 		return nil
 	}

@@ -65,4 +65,5 @@ func TestOperationParamsHaveTheShapeTheTemplateDeclares(t *testing.T) {
 	require.NotEqual(t, OperationApplicationContext.ID(), typed.ID(), "two templates would share an environment")
 	other := OperationApplicationContext.WithField("operationParams", newContext().CompileString(`{to: int}`))
 	require.NotEqual(t, other.ID(), typed.ID())
+	require.Contains(t, typed.WithField("migration", params).ReadableFields(), "migration", "a field the registry does not have")
 }

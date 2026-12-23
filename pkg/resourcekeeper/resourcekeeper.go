@@ -39,6 +39,8 @@ type ResourceKeeper interface {
 	// StateKeep puts back what drifted, leaving alone the resources that any of except picks.
 	StateKeep(ctx context.Context, except ...func(v1beta1.ManagedResource) bool) error
 	ContainsResources([]*unstructured.Unstructured) bool
+	// RecordsResources adds what earlier revisions recorded. See the implementation.
+	RecordsResources([]*unstructured.Unstructured) bool
 	ManifestMetadataChanged([]*unstructured.Unstructured) bool
 	RefreshRecordedMetadata(ctx context.Context, labels, annotations map[string]string, removed MetadataRemoval) (bool, error)
 	PolicyContextHash() (string, bool)
