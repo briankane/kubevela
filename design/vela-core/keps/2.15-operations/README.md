@@ -842,7 +842,7 @@ Laziness is not incidental and should not be optimised away. A step guarded by `
 
 **Once read, a source stays as it was read for the rest of the run**, in that cluster. Two steps of one failover must not be given two answers, and an Application's workflow already works this way. What KEP-2.16 pins until the Application's next revision, an Operation pins until it is over: its target may well be updated half way through, and that must not change what the run sees. Restarting the whole workflow reads its sources anew; restarting from one step keeps what was read.
 
-**KubeVela reads a source with its own access, confined to the Operation's namespace**, as it does for an Application, and never as the account the steps run as. What a source reads goes to a cache that every Application shares, so a read made with a privileged account would leak through it. The template's author must be allowed to use each `SourceDefinition` it names.
+**KubeVela reads a source with its own access, confined to the Operation's namespace**, as it does for an Application, and never as the account the steps run as. What a source reads goes to a cache that every Application shares, so a read made with a privileged account would leak through it. The template's author must be allowed to use each `SourceDefinition` it names. With the access model on, a definition calls packages with the grants of the namespace it is installed in, not those of the project the Operation runs in (KEP-2.37), so a source from `vela-system` works in every project that may use it.
 
 What was read is recorded per cluster in `status.workflows[].sources[]`: whether it resolved, when, and which steps read it. It never holds a value. Fields a `SourceDefinition` marks as sensitive are kept for the run in a `Secret` the Operation owns.
 
@@ -1349,9 +1349,9 @@ The loop, with no polling anywhere:
 
 **A child does not outlive its step.** When the step is over and children are not, because of `failFast`, a `timeout` or a terminate, they are terminated, and the parent gives up its [lease](#concurrency) only once they have ended. Suspending the parent starts no more children; those already started go on, as a Job a step started would.
 
-**A busy component is waited for.** A child whose [lease](#concurrency) somebody else holds stays `Pending`, naming the holder, up to the dispatch step's `timeout`, and then fails.
+**A busy component is waited for.** A child whose [lease](#concurrency) somebody else holds stays `Pending`, naming the holder, up to the dispatch step's `timeout`, and then counts as failed.
 
-**The webhook being down is not a failed child.** A create refused because the webhook is unavailable is retried with backoff. The step stays running with a message saying so, and fails only at its `timeout`.
+**The webhook being down is not a failed child.** A create refused because the webhook is unavailable is retried with backoff. The step stays running with a message saying so, and a child still not started at its `timeout` counts as failed.
 
 **Terminal children are snapshotted, not just referenced.** A child copies its parent's `retention` unless the dispatch step sets one, and either way it can be collected before its parent, so a parent that only re-derived from a live list would watch its own record hollow out as children are collected. Once a child is terminal its name, template, component, cluster, phase and message are written into the parent's status and kept; only non-terminal children are re-read live.
 
@@ -1375,7 +1375,9 @@ So the step carries an explicit policy:
 |---|---|
 | `continue` | Run all children; the step succeeds if any did; failures are reported. |
 | `failFast` | Cancel outstanding children on first failure; the step fails. |
-| `threshold: <n>` | Run all children; the step succeeds if at least *n* did. It fails before starting any when fewer than *n* components are selected. |
+| `threshold: <n>` | Run all children; the step succeeds if at least *n* did. It fails before starting any when fewer than *n* components are selected. `0` succeeds whatever they do, for work that is worth trying but must not hold up what comes next. |
+
+**A child that isn't over at the step's `timeout` has failed.** It is terminated, and once every child is over the policy above decides the step, as it would have without the timeout. So a backup that reached eleven databases of twelve in its hour succeeds, and says which one it missed.
 
 A child the webhook refuses is a failed child, with what the webhook said as its message. The step's own message names the children that failed, and why.
 
@@ -1627,6 +1629,7 @@ spec:
     steps:
       - name: pause-writes-in-primary
         type: dispatch-operations
+        timeout: 2m
         meta:
           alias: Pause writes in the primary
           impact: Disruptive
@@ -1634,8 +1637,9 @@ spec:
           selector: {componentType: postgres}
           cluster: '$(context.operationParams.from)'
           template: pause-writes
-          # the primary may already be unreachable, which is why we are here
-          onChildFailure: continue
+          # The primary may already be unreachable, which is why we are here: try for
+          # two minutes, then go on whatever came of it.
+          onChildFailure: {threshold: 0}
 
       - name: promote-standby
         type: dispatch-operations
@@ -1699,7 +1703,7 @@ created operation dr-failover-payments-20260806-c41d
 $ vela op status dr-failover-payments-20260806-c41d --tree
 dr-failover-payments-20260806-c41d           Application/payments        Suspended
 └─ eu-central-1                                                          Suspended
-   ├─ pause-writes-in-primary      dispatch-operations           0/1   failed    primary unreachable
+   ├─ pause-writes-in-primary      dispatch-operations           0/1   succeeded  primary unreachable
    ├─ promote-standby      dispatch-operations           1/1   succeeded
    ├─ switch-routing       job                                 succeeded
    └─ await-primary-recovery  suspend                          suspended
@@ -1707,6 +1711,8 @@ dr-failover-payments-20260806-c41d           Application/payments        Suspend
 ```
 
 `spec.clusters` names only `eu-central-1`, so there is one workflow, for the surviving region. It runs on the hub, and the children reach into `eu-west-1` because their steps say so.
+
+**The primary being down stopped nothing.** Its cluster didn't answer, so the child waited there until the step's `timeout` and was then terminated. With `threshold: 0` the step succeeds all the same, and its message says what became of the child. Left at `continue`, the step would have failed, since no child succeeded, and the promotion would have been skipped. That is the one moment the template exists for.
 
 **Someone else approved the promotion.** `promote-standby` is marked `Irreversible`, so the operation held for an [approval](#approval-before-a-risky-step) before it, at the latest, and the person who ran the failover could not give that approval themselves.
 
@@ -1728,7 +1734,7 @@ $ vela op resume dr-failover-payments-20260806-c41d
 
 **Post-resume steps see the world as it is now.** `context` is read [per step](#resolution-timing-by-root), so `resync-primary` observes the recovered primary rather than the wreckage that was there when the operation began. For a failback that is not a nicety, it is the entire point.
 
-**Sources re-resolve, and that is the sharp edge.** A source read before the suspend may have expired its `storageTTL` by the time the operation resumes. Values that were consistent across the failover can differ across the failback. A template that needs the value it started with has to capture it in a step output before suspending. This is worth saying loudly in author-facing documentation, because it will never show up in testing, where the whole thing takes ninety seconds.
+**Sources stay as they were read, and that is the sharp edge.** What the failover read before the pause is [what the failback gets](#source-resolution), a week later too. That keeps one run from being given two answers, but a value that has moved on since, a rotated endpoint say, is the old one. A failback that needs today's value belongs in an operation of its own, or in a child the step dispatches, which reads its sources afresh. This is worth saying loudly in author-facing documentation, because it will never show up in testing, where the whole thing takes ninety seconds.
 
 ### Who may resume
 
