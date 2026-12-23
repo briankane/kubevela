@@ -291,8 +291,12 @@ func Take(ctx context.Context, cli client.Client, tmpl *v2alpha1.OperationTempla
 		if err != nil {
 			return nil, nil, err
 		}
+		sources, err := PinSourceDefinitions(ctx, cli, t)
+		if err != nil {
+			return nil, nil, err
+		}
 		out = append(out, v2alpha1.OperationTemplateSnapshot{
-			Name: t.Name, Namespace: t.Namespace, Generation: t.Generation, Spec: *t.Spec.DeepCopy(), StepDefinitions: pins,
+			Name: t.Name, Namespace: t.Namespace, Generation: t.Generation, Spec: *t.Spec.DeepCopy(), StepDefinitions: pins, SourceDefinitions: sources,
 		})
 	}
 	if len(out) == 1 {

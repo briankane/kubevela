@@ -299,6 +299,29 @@ type OperationWorkflowStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	Children []OperationChild `json:"children,omitempty"`
+
+	// Sources are the template's sources that this workflow's steps have read.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Sources []OperationSourceStatus `json:"sources,omitempty"`
+}
+
+// OperationSourceStatus is what came of reading a source. It never holds the values.
+type OperationSourceStatus struct {
+	// Name of the source.
+	Name string `json:"name"`
+	// Phase is Resolved or Failed.
+	Phase string `json:"phase"`
+	// Message says why it failed, or where the value came from.
+	// +optional
+	Message string `json:"message,omitempty"`
+	// ResolvedAt is when the run first had its value.
+	// +optional
+	ResolvedAt *metav1.Time `json:"resolvedAt,omitempty"`
+	// ReadBySteps are the steps that read it.
+	// +optional
+	ReadBySteps []string `json:"readBySteps,omitempty"`
 }
 
 // OperationChild is an Operation another one started, and how it stands.
@@ -338,11 +361,15 @@ type OperationTemplateSnapshot struct {
 	// StepDefinitions are the revisions the steps' types stood for when the Operation started.
 	// +optional
 	StepDefinitions []OperationStepDefinition `json:"stepDefinitions,omitempty"`
+
+	// SourceDefinitions are the revisions the sources' types stood for when the Operation started.
+	// +optional
+	SourceDefinitions []OperationStepDefinition `json:"sourceDefinitions,omitempty"`
 }
 
-// OperationStepDefinition is the DefinitionRevision a step type stands for throughout an Operation.
+// OperationStepDefinition is the DefinitionRevision a step's or a source's type stands for throughout an Operation.
 type OperationStepDefinition struct {
-	// Type as the template's steps write it.
+	// Type as the template writes it.
 	Type string `json:"type"`
 	// Namespace of the DefinitionRevision.
 	Namespace string `json:"namespace"`

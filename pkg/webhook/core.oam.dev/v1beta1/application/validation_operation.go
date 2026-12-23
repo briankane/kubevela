@@ -29,22 +29,27 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
-	"github.com/oam-dev/kubevela/pkg/sources"
 )
 
-// ValidateOperationSteps checks the expressions in the steps of an OperationTemplate, which app holds as its workflow so
-// that errors name them where the author wrote them. offers is what a step of its Operations reads as context.
+// ValidateOperationSteps checks the sources of an OperationTemplate and the expressions in its steps, which app holds as
+// its own so that errors name them where the author wrote them. offers is what a step of its Operations reads as context.
 func (h *ValidatingHandler) ValidateOperationSteps(ctx context.Context, app *v1beta1.Application, offers propexpr.ContextSchema) field.ErrorList {
 	path := field.NewPath("spec", "workflow", "steps")
 	errs := wfbuiltin.ValidateForEachSteps(path, app.Spec.Workflow.Steps, true)
 	errs = append(errs, wfexpressions.MisplacedConditions(path, app.Spec.Workflow.Steps)...)
+
+	if n := len(app.Spec.Sources); n > maxSourcesPerApplication {
+		return append(errs, field.TooMany(field.NewPath("spec", "sources"), n, maxSourcesPerApplication))
+	}
 
 	blobs := planApplication(app, nil)
 	var syntax faultCap
 	compiled := true
 	for i := range blobs {
 		bp := &blobs[i]
-		bp.surface, bp.ctxSchema = sources.SurfaceOperationStep, offers
+		if bp.ctxSchema = offers; bp.sourceIndex < 0 {
+			bp.surface = offers.Key()
+		}
 		if bp.malformed != nil {
 			compiled = false
 			errs = append(errs, syntax.keep(bp.syntaxAndRoots())...)
@@ -70,7 +75,7 @@ func (h *ValidatingHandler) ValidateOperationSteps(ctx context.Context, app *v1b
 		}
 	}
 	errs = append(errs, reads.closing()...)
-	return append(errs, h.validateExpressionTargetTypes(ctx, app, blobs, newTyping(ctx, nil, nil), reported)...)
+	return append(errs, h.validateBindings(ctx, app, blobs, &offers, reported, nil)...)
 }
 
 // offered refuses a read of a context field, or of a parameter, that an Operation's step does not have.
