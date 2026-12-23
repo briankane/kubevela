@@ -206,8 +206,6 @@ func build(ctx context.Context, app *v1beta1.Application, at v1beta1.Application
 	var shape engine.Shaper
 	var err error
 	switch {
-	case at.Source.Type == SourceTypeApplication:
-		src.Owner, err = parseApplicationSource(at.Source.Properties)
 	case builtinSource(at.Source.Type):
 		src, err = engine.ParseSource(at.Source.Type, at.Source.Properties)
 	case s.Sources == nil:
@@ -277,7 +275,7 @@ func build(ctx context.Context, app *v1beta1.Application, at v1beta1.Application
 
 // builtinSource is a source type the engine has, needing no TriggerDefinition.
 func builtinSource(typ string) bool {
-	return typ == SourceTypeApplication || typ == engine.SourceTypeResourceWatcher || typ == engine.SourceTypeCron
+	return typ == engine.SourceTypeResourceWatcher || typ == engine.SourceTypeCron
 }
 
 // checkAction refuses what can be known wrong before any event: a type that

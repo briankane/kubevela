@@ -1209,9 +1209,6 @@ func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app
 		*app = *live
 	}
 	statusWritten(ctx, app)
-	if r.triggers != nil {
-		r.triggers.statusWritten(oldApp, app)
-	}
 	if feature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationStatusMetrics) {
 		r.updateMetricsAndLog(ctx, app)
 	}

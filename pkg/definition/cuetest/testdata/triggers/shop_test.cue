@@ -75,15 +75,11 @@ _release: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "release", name
 "suspending rolls back": test.#Trigger & {
 	application: "shop.yaml"
 	trigger:     "undo-on-hold"
-	event: application: event: "workflowSuspending"
+	event: update: {
+		old: _shop & {status: status: "runningWorkflow"}
+		new: _shop & {status: status: "workflowSuspending"}
+	}
 	expect: {fires: true, action: type: "rollback"}
-}
-
-"running does not": test.#Trigger & {
-	application: "shop.yaml"
-	trigger:     "undo-on-hold"
-	event: application: event: "running"
-	expect: fires: false
 }
 
 "a suspended trigger never fires": test.#Trigger & {
@@ -135,3 +131,5 @@ _release: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "release", name
 	}
 	expect: {fires: true, action: {type: "notify", properties: text: "released v2"}}
 }
+
+_shop: {apiVersion: "core.oam.dev/v1beta1", kind: "Application", metadata: {name: "shop", namespace: "shop"}}

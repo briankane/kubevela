@@ -110,7 +110,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	require.Equal(t, []string{"addon", "application-deployed", "certificate", "config", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret"}, names)
+	require.Equal(t, []string{"addon", "app-event", "certificate", "component-event", "config", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret"}, names)
 }
 
 func TestBuildDefinitionSources(t *testing.T) {
@@ -405,26 +405,101 @@ func obj(apiVersion, kind, name string, fields map[string]interface{}) map[strin
 	return o
 }
 
-func TestTheApplicationTriggerFollowsAnotherApplicationsDeploys(t *testing.T) {
-	upstream := func(phase, revision string) map[string]interface{} {
-		return obj("core.oam.dev/v1beta1", "Application", "api", map[string]interface{}{
-			"status": map[string]interface{}{"status": phase, "latestRevision": map[string]interface{}{"name": revision}}})
+func application(name, phase, revision string, services ...map[string]interface{}) map[string]interface{} {
+	status := map[string]interface{}{"status": phase, "latestRevision": map[string]interface{}{"name": revision}}
+	if len(services) > 0 {
+		list := make([]interface{}, len(services))
+		for i, s := range services {
+			list[i] = s
+		}
+		status["services"] = list
 	}
-	ev := shape(t, "application-deployed", `{"name":"api"}`, upstream("runningWorkflow", "api-v2"), upstream("running", "api-v2"))
-	require.True(t, ev.Fires, "it reached running")
-	require.Equal(t, map[string]interface{}{"name": "api", "revision": "api-v2", "phase": "running"}, ev.Output)
+	return obj("core.oam.dev/v1beta1", "Application", name, map[string]interface{}{"status": status})
+}
 
-	require.True(t, shape(t, "application-deployed", `{"name":"api"}`, upstream("running", "api-v2"), upstream("running", "api-v3")).Fires, "a new revision")
-	require.False(t, shape(t, "application-deployed", `{"name":"api"}`, upstream("running", "api-v2"), upstream("workflowFailed", "api-v2")).Fires, "not running")
-	same := upstream("running", "api-v2")
-	labelled := upstream("running", "api-v2")
-	labelled["metadata"] = map[string]interface{}{"name": "api", "namespace": "shop", "labels": map[string]interface{}{"a": "b"}}
-	require.False(t, shape(t, "application-deployed", `{"name":"api"}`, same, labelled).Fires, "nothing it follows changed")
-
-	self := func(phase string) map[string]interface{} {
-		return obj("core.oam.dev/v1beta1", "Application", "shop", map[string]interface{}{"status": map[string]interface{}{"status": phase}})
+func service(name string, healthy bool, message string) map[string]interface{} {
+	s := map[string]interface{}{"name": name, "healthy": healthy}
+	if message != "" {
+		s["message"] = message
 	}
-	require.False(t, shape(t, "application-deployed", `{"name":"shop"}`, self("runningWorkflow"), self("running")).Fires, "never itself")
+	return s
+}
+
+func TestAppEvents(t *testing.T) {
+	fires := func(props string, old, new map[string]interface{}) engine.Evaluation {
+		return shape(t, "app-event", props, old, new)
+	}
+	all := `{"name":"api","events":["deployed","unhealthy","healthy","workflow-failed","workflow-suspended","workflow-terminated"]}`
+	ev := fires(all, application("api", "runningWorkflow", "api-v2"), application("api", "running", "api-v2"))
+	require.True(t, ev.Fires)
+	require.Equal(t, map[string]interface{}{"name": "api", "event": "deployed", "revision": "api-v2", "phase": "running"}, ev.Output)
+	require.Equal(t, "deployed", fires(all, application("api", "running", "api-v2"), application("api", "running", "api-v3")).Output["event"], "a new revision")
+	require.False(t, fires(all, application("api", "running", "api-v2"), application("api", "running", "api-v2")).Fires, "nothing moved")
+
+	ev = fires(all, application("api", "running", "api-v2", service("web", true, "")), application("api", "unhealthy", "api-v2", service("web", false, "")))
+	require.Equal(t, "unhealthy", ev.Output["event"])
+	require.Equal(t, "unhealthy: web", ev.Output["message"])
+	ev = fires(all, application("api", "unhealthy", "api-v2"), application("api", "running", "api-v2"))
+	require.Equal(t, "healthy", ev.Output["event"], "a recovery is not a deploy")
+	require.False(t, fires(`{"name":"api","events":["deployed"]}`, application("api", "unhealthy", "api-v2"), application("api", "running", "api-v2")).Fires)
+	require.False(t, fires(`{"name":"api","events":["unhealthy"]}`, application("api", "unhealthy", "api-v2"), application("api", "unhealthy", "api-v2")).Fires, "still unhealthy fires once")
+
+	failed := application("api", "workflowFailed", "api-v2")
+	failed["status"].(map[string]interface{})["workflow"] = map[string]interface{}{"message": "step migrate failed",
+		"steps": []interface{}{map[string]interface{}{"name": "deploy", "phase": "succeeded"}, map[string]interface{}{"name": "migrate", "phase": "failed", "message": "exit 1"}}}
+	ev = fires(all, application("api", "runningWorkflow", "api-v2"), failed)
+	require.Equal(t, "workflow-failed", ev.Output["event"])
+	require.Equal(t, "step migrate failed", ev.Output["message"])
+	ev = fires(`{"name":"api","events":["workflow-failed"],"step":"migrate"}`, application("api", "runningWorkflow", "api-v2"), failed)
+	require.Equal(t, map[string]interface{}{"name": "api", "event": "workflow-failed", "revision": "api-v2", "phase": "workflowFailed", "step": "migrate", "message": "exit 1"}, ev.Output)
+	require.False(t, fires(`{"name":"api","events":["workflow-failed"],"step":"deploy"}`, application("api", "runningWorkflow", "api-v2"), failed).Fires, "another step failed")
+	require.Equal(t, "workflow-suspended", fires(all, application("api", "runningWorkflow", "api-v2"), application("api", "workflowSuspending", "api-v2")).Output["event"])
+	require.Equal(t, "workflow-terminated", fires(all, application("api", "runningWorkflow", "api-v2"), application("api", "workflowTerminated", "api-v2")).Output["event"])
+
+	// Unset, the name is the Application's own.
+	b := Build(context.Background(), app(registrySource("app-event", `{"events":["workflow-failed"]}`)), withSources(t), noop, nil)
+	require.Empty(t, b.Refused)
+	require.Equal(t, "shop", b.Triggers[0].Source.Resource.Name)
+	b = Build(context.Background(), app(registrySource("app-event", `{"events":["deplyed"]}`)), withSources(t), noop, nil)
+	require.NotEmpty(t, b.Refused, "not an event")
+	b = Build(context.Background(), app(registrySource("app-event", `{"events":[]}`)), withSources(t), noop, nil)
+	require.NotEmpty(t, b.Refused, "at least one")
+
+	b = Build(context.Background(), app(registrySource("app-event", `{"name":"api","events":["deleted"]}`)), withSources(t), noop, nil)
+	require.Empty(t, b.Refused)
+	ev, err := engine.Evaluate(context.Background(), b.Triggers[0], engine.Input{Resource: &engine.ResourceInput{Type: "delete", Old: application("api", "running", "api-v2")}})
+	require.NoError(t, err)
+	require.True(t, ev.Fires)
+	require.Equal(t, "deleted", ev.Output["event"])
+}
+
+func TestComponentEvents(t *testing.T) {
+	fires := func(props string, old, new map[string]interface{}) engine.Evaluation {
+		return shape(t, "component-event", props, old, new)
+	}
+	both := `{"name":"api","events":["unhealthy","healthy"]}`
+	ok := application("api", "running", "api-v2", service("web", true, ""), service("db", true, ""))
+	sick := application("api", "unhealthy", "api-v2", service("web", false, "0/2 ready"), service("db", true, ""))
+	ev := fires(both, ok, sick)
+	require.True(t, ev.Fires)
+	require.Equal(t, map[string]interface{}{"name": "api", "revision": "api-v2", "components": []interface{}{
+		map[string]interface{}{"component": "web", "cluster": "local", "event": "unhealthy", "message": "0/2 ready"}}}, ev.Output)
+	require.Equal(t, "healthy", fires(both, sick, ok).Output["components"].([]interface{})[0].(map[string]interface{})["event"])
+	require.False(t, fires(`{"name":"api","events":["healthy"]}`, ok, sick).Fires, "only the events asked for")
+	require.False(t, fires(`{"name":"api","component":"db","events":["unhealthy"]}`, ok, sick).Fires, "another component")
+	require.True(t, fires(`{"name":"api","component":"web","events":["unhealthy"]}`, ok, sick).Fires)
+	require.False(t, fires(both, sick, sick).Fires, "still unhealthy")
+	first := application("api", "running", "api-v2", service("web", true, ""))
+	require.False(t, fires(both, first, application("api", "running", "api-v2", service("web", true, ""), service("cache", false, ""))).Fires,
+		"a new component has not turned")
+
+	east := func(healthy bool) map[string]interface{} {
+		s := service("web", healthy, "")
+		s["cluster"] = "east"
+		return s
+	}
+	ev = fires(both, application("api", "running", "api-v2", service("web", true, ""), east(true)), application("api", "running", "api-v2", service("web", true, ""), east(false)))
+	require.Equal(t, "east", ev.Output["components"].([]interface{})[0].(map[string]interface{})["cluster"], "each cluster's copy is its own")
 }
 
 func TestTheSecretTriggerRecordsADigestOfItsData(t *testing.T) {

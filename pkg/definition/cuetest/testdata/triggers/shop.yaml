@@ -26,7 +26,7 @@ spec:
       filter: context.data.data.approved == "yes"
       action: {type: resume, properties: {step: approve}}
     - name: undo-on-hold
-      source: {type: application, properties: {phases: [workflowSuspending]}}
+      source: {type: app-event, properties: {events: [workflow-suspended]}}
       action: {type: rollback}
     - name: nightly
       source: {type: cronjob, properties: {schedule: "0 2 * * *"}}

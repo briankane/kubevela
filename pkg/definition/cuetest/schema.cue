@@ -438,7 +438,6 @@ package test
 	// event is the one event the trigger sees, of its source's kind.
 	event: {create: {...}} | {delete: {...}} | {update: {old: {...}, new: {...}}} |
 		{poll: {previous?: {...}, current: {...}}} |
-		{application: {event: string, data?: _}} |
 		{schedule: true}
 	expect: {
 		// fires is whether the action runs.

@@ -151,11 +151,7 @@ func triggerEvent(v cue.Value) (engine.Input, error) {
 		Create, Delete map[string]any
 		Update         *struct{ Old, New map[string]any }
 		Poll           *struct{ Previous, Current map[string]any }
-		Application    *struct {
-			Event string
-			Data  any
-		}
-		Schedule bool
+		Schedule       bool
 	}
 	if err := v.Validate(cue.Concrete(true)); err != nil {
 		return engine.Input{}, err
@@ -172,12 +168,10 @@ func triggerEvent(v cue.Value) (engine.Input, error) {
 		return engine.Input{Resource: &engine.ResourceInput{Type: rwtypes.EventTypeUpdate, Old: ev.Update.Old, New: ev.Update.New}}, nil
 	case ev.Poll != nil:
 		return engine.Input{Poll: &engine.PollInput{Previous: ev.Poll.Previous, Current: ev.Poll.Current}}, nil
-	case ev.Application != nil:
-		return engine.Input{Owner: &engine.OwnerInput{Event: ev.Application.Event, Data: ev.Application.Data}}, nil
 	case ev.Schedule:
 		return engine.Input{Schedule: true}, nil
 	}
-	return engine.Input{}, fmt.Errorf("give one of create, delete, update, poll, application or schedule")
+	return engine.Input{}, fmt.Errorf("give one of create, delete, update, poll or schedule")
 }
 
 // FireTrigger runs in's trigger over its event: admitted as the webhook would

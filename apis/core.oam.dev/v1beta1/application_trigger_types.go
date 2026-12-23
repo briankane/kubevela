@@ -54,10 +54,9 @@ type ApplicationTrigger struct {
 
 // ApplicationTriggerSource is what fires a trigger: resource-watcher, with
 // apiVersion, kind, name, matchingLabels and events; cronjob, with schedule
-// and timeZone; application, with phases, the Application's phases to fire
-// on when it moves into them (empty is every phase); or the name of a
-// TriggerDefinition in vela-system, whose parameters the properties are.
-// KubeVela installs helm-repository, oci, git, http and config.
+// and timeZone; or the name of a TriggerDefinition in vela-system, whose
+// parameters the properties are, such as app-event for what happens to an
+// Application, this one or another.
 type ApplicationTriggerSource struct {
 	Type string `json:"type"`
 	// +kubebuilder:pruning:PreserveUnknownFields

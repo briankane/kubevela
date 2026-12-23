@@ -76,9 +76,6 @@ type appTriggers struct {
 
 	mu      sync.Mutex
 	pending map[types.NamespacedName]bool
-	// phases is the phase last emitted for each Application, so a reconcile
-	// that writes status twice emits a phase change once.
-	phases map[types.NamespacedName]string
 	// resolved is what each Application's trigger properties last resolved to,
 	// for the triggers whose properties hold expressions.
 	resolved map[types.NamespacedName]apptrigger.Resolutions
@@ -92,7 +89,7 @@ func newAppTriggers(mgr ctrl.Manager, recorder event.Recorder) (*appTriggers, er
 	mapper := mgr.GetRESTMapper()
 	t := &appTriggers{settings: apptrigger.DefaultSettings(), cli: mgr.GetClient(), reader: mgr.GetAPIReader(), mapper: mgr.GetRESTMapper(),
 		recorder: recorder,
-		pending:  map[types.NamespacedName]bool{}, phases: map[types.NamespacedName]string{},
+		pending:  map[types.NamespacedName]bool{},
 		resolved: map[types.NamespacedName]apptrigger.Resolutions{}}
 	if NewTriggerOperator != nil {
 		t.operator = NewTriggerOperator(mgr.GetClient())
@@ -142,23 +139,6 @@ func (t *appTriggers) firing(o engine.Owner, name string, f engine.Firing) {
 	}
 }
 
-// statusWritten hands the engine the Application's move from before's phase
-// to after's, for its application sources.
-func (t *appTriggers) statusWritten(before, after *v1beta1.Application) {
-	event, data, ok := apptrigger.PhaseChange(before, after)
-	if !ok {
-		return
-	}
-	key := types.NamespacedName{Namespace: after.Namespace, Name: after.Name}
-	t.mu.Lock()
-	seen := t.phases[key] == event
-	t.phases[key] = event
-	t.mu.Unlock()
-	if !seen {
-		t.engine.Emit(apptrigger.Owner(after), apptrigger.SourceTypeApplication, event, data)
-	}
-}
-
 // sync hands app's triggers to the engine and sets their status on app. A
 // changed status is also queued for the status writer, since not every
 // reconcile writes status.
@@ -184,7 +164,6 @@ func (t *appTriggers) sync(app *v1beta1.Application) {
 func (t *appTriggers) remove(key types.NamespacedName) {
 	t.engine.Remove(apptrigger.OwnerFor(key, ""))
 	t.mu.Lock()
-	delete(t.phases, key)
 	delete(t.resolved, key)
 	t.mu.Unlock()
 }
