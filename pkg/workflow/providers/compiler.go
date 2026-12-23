@@ -19,6 +19,8 @@ package providers
 import (
 	"context"
 
+	"github.com/kubevela/pkg/cue/cuex/providers/semver"
+
 	"github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/runtime"
@@ -94,6 +96,7 @@ func WorkflowPackages() []cuexruntime.Package {
 		// may import belong here as well as in WorkloadCompiler.
 		velaregistry.Package,
 		velaconfig.Package,
+		semver.Package,
 	}
 }
 

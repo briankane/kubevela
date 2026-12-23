@@ -23,6 +23,7 @@ import (
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/cue/cuex/providers/base64"
 	cueext "github.com/kubevela/pkg/cue/cuex/providers/cue"
+	"github.com/kubevela/pkg/cue/cuex/providers/semver"
 	cuexutil "github.com/kubevela/pkg/cue/cuex/providers/util"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/singleton"
@@ -122,7 +123,7 @@ var ConditionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Comp
 //
 // A render can run many times per reconcile, in admission, in dry-run and in
 // vela mcp, so these templates get only what was built for them (helm, addon,
-// crate) and pure computation (base64, cue, util). vela/kube and
+// crate) and pure computation (base64, cue, util, semver). vela/kube and
 // vela/velaconfig keep their read schemas so existing templates compile, and
 // refuse every call unless vela-core runs with
 // --legacy-workload-read-providers (workload_providers.go); vela/kube has no
@@ -139,6 +140,7 @@ func WorkloadPackages() []cuexruntime.Package {
 		base64.Package,
 		cueext.Package,
 		cuexutil.Package,
+		semver.Package,
 		workloadKubePackage,
 		workloadVelaConfigPackage,
 	}

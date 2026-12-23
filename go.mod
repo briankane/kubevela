@@ -328,3 +328,5 @@ replace (
 )
 
 replace github.com/kubevela/kube-trigger => github.com/briankane/kube-trigger v0.0.0-20261223185354-52431ac96f77
+
+replace github.com/kubevela/pkg => github.com/briankane/pkg v0.0.0-20261223190318-46e211e5bbc1

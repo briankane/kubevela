@@ -64,3 +64,70 @@ package registry
 		found:   true
 	}
 }
+
+// #ChartVersions lists a chart's versions in a Helm repository registry.
+//
+// Like the other listings below it reads a registry as the namespace it is
+// called for sees it: a registry not granted to that namespace is refused, and
+// a call with no namespace (outside a trigger) is too.
+#ChartVersions: {
+	#do:       "chart-versions"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of a Helm repository registry
+		registry: string
+		// +usage=The chart
+		chart: string
+	}
+	$returns?: {
+		versions: [...string]
+	}
+}
+
+// #Tags lists a repository's tags in an OCI registry.
+#Tags: {
+	#do:       "tags"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of an OCI registry
+		registry: string
+		// +usage=The repository within it
+		repository: string
+	}
+	$returns?: {
+		tags: [...string]
+	}
+}
+
+// #Digest is the manifest digest of one tag in an OCI registry.
+#Digest: {
+	#do:       "digest"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of an OCI registry
+		registry: string
+		// +usage=The repository within it
+		repository: string
+		// +usage=The tag
+		tag: string
+	}
+	$returns?: {
+		digest: string
+	}
+}
+
+// #Refs lists a git registry's branches and tags, each to its commit.
+#Refs: {
+	#do:       "refs"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of a git registry
+		registry: string
+	}
+	$returns?: {
+		// +usage=The branch the registry's URL names, or else the remote's default
+		branch: string
+		branches: [string]: string
+		tags: [string]:     string
+	}
+}
