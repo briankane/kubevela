@@ -31,6 +31,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
+	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 )
 
 // closedParameter is the definition the parameter block is read through: CUE closes a definition, so a key the
@@ -78,6 +79,30 @@ func ResolveParameters(declared *v2alpha1.OperationTemplateParameters, given *ru
 		return nil, parameterError(err)
 	}
 	return params, nil
+}
+
+// StepContext is what a step of a template with spec reads as context in an expression, its operationParams typed as spec
+// declares them.
+func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
+	var offers propexpr.ContextSchema
+	switch Scope(&spec.Attach) {
+	case v2alpha1.OperationAttachScopeComponent:
+		offers = propexpr.OperationComponentContext
+	case v2alpha1.OperationAttachScopeApplication:
+		offers = propexpr.OperationApplicationContext
+	case v2alpha1.OperationAttachScopeNone:
+		offers = propexpr.OperationClusterContext
+	}
+	schema := cuecontext.New().CompileString("close({})")
+	if spec.Parameters != nil {
+		declared, err := parameterSchema(spec.Parameters)
+		if err != nil {
+			// CheckParameters says why.
+			return offers
+		}
+		schema = declared
+	}
+	return offers.WithField(velaprocess.ContextOperationParams, schema)
 }
 
 // parameterSchema compiles with a bare CUE context: a schema imports nothing from the cluster.

@@ -158,7 +158,7 @@ func typedEnvKey(schemaText map[string]string, ctxSchema propexpr.ContextSchema)
 	sort.Strings(names)
 
 	var b strings.Builder
-	b.WriteString(ctxSchema.Surface)
+	b.WriteString(ctxSchema.ID())
 	for _, name := range names {
 		b.WriteByte(0)
 		b.WriteString(name)
