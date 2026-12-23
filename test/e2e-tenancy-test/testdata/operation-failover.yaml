@@ -36,6 +36,10 @@ spec:
     cue:
       template: |
         import "vela/kube"
+        $internal: {
+          key: "e2e-routing-\(context.appNamespace)"
+          keyInputs: ["appNamespace"]
+        }
         schema: {host: string}
         storage: {storageTTL: "1s"}
         parameter: {name: string}
@@ -79,8 +83,9 @@ spec:
     steps:
       - name: fence
         type: dispatch-operations
+        timeout: 2m
         meta: {alias: Pause writes in the primary, impact: Disruptive}
-        properties: {selector: {componentType: e2e-db}, cluster: "$(context.operationParams.from)", template: e2e-role, parameters: {role: fenced}, onChildFailure: continue}
+        properties: {selector: {componentType: e2e-db}, cluster: "$(context.operationParams.from)", template: e2e-role, parameters: {role: fenced}, onChildFailure: {threshold: 0}}
       - name: promote
         type: dispatch-operations
         meta: {alias: Promote the standby, impact: Irreversible}

@@ -32,6 +32,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	monitorContext "github.com/kubevela/pkg/monitor/context"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+	wfContext "github.com/kubevela/workflow/pkg/context"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -48,6 +52,8 @@ type dispatcher struct {
 	op     *v2alpha1.Operation
 	ws     *v2alpha1.OperationWorkflowStatus
 	target *resolvedTarget
+	// late are the steps whose timeout has passed.
+	late map[string]bool
 }
 
 // dispatch implements oamprovidertypes.DispatchOperations. It is called each time the step is looked at.
@@ -94,8 +100,8 @@ func (d *dispatcher) advance(step string, what opoperation.DispatchProperties) (
 			}
 			return missing + ": nothing to do", false, nil
 		}
-		if need := what.OnChildFailure.Threshold; need > len(chosen) {
-			return "", false, fmt.Errorf("%d must succeed, and there are only %d to start", need, len(chosen))
+		if need := what.OnChildFailure.Threshold; need != nil && *need > len(chosen) {
+			return "", false, fmt.Errorf("%d must succeed, and there are only %d to start", *need, len(chosen))
 		}
 		d.ws.Children = append(d.ws.Children, chosen...)
 	}
@@ -105,7 +111,11 @@ func (d *dispatcher) advance(step string, what opoperation.DispatchProperties) (
 		if c.Step != step {
 			continue
 		}
-		if !c.Over() {
+		if d.late[step] {
+			if err := d.cutOff(c, live[c.Name], run); err != nil {
+				return "", false, err
+			}
+		} else if !c.Over() {
 			if err := d.bringOn(c, &what, live, run); err != nil {
 				// It may be the webhook that is away: that is no fault of the child's.
 				held = fmt.Errorf("start Operation %s: %w", c.Name, err)
@@ -116,6 +126,73 @@ func (d *dispatcher) advance(step string, what opoperation.DispatchProperties) (
 		}
 	}
 	return d.outcome(step, what.OnChildFailure, held)
+}
+
+// cutOff ends c, whose step's timeout has passed. One that is over by then keeps how it ended.
+func (d *dispatcher) cutOff(c *v2alpha1.OperationChild, child *v2alpha1.Operation, run string) error {
+	if c.Over() {
+		return nil
+	}
+	if child == nil && c.Phase == "" || child != nil && !ranFor(child, run) && child.IsTerminal() && child.Status.Request == nil {
+		c.Phase, c.Message = v2alpha1.OperationPhaseCancelled, "not started before the step's timeout"
+		return nil
+	}
+	if child == nil || child.Status.Request == nil || child.Status.Request.Action != v2alpha1.OperationActionRestart {
+		if see(c, child); c.Over() {
+			return nil
+		}
+	}
+	return d.end(d.ctx, d.op, child)
+}
+
+// untilTimeout leaves the timeout of a dispatch step to d: its children are ended then, and what became of them all
+// decides the step, as its onChildFailure says.
+func (d *dispatcher) untilTimeout(runners []wfTypes.TaskRunner) []wfTypes.TaskRunner {
+	out := slices.Clone(runners)
+	for i, r := range runners {
+		out[i] = timedRunner{TaskRunner: r, dispatcher: d}
+	}
+	return out
+}
+
+type timedRunner struct {
+	wfTypes.TaskRunner
+	dispatcher *dispatcher
+}
+
+// Run implements wfTypes.TaskRunner.
+func (t timedRunner) Run(ctx wfContext.Context, options *wfTypes.TaskRunOptions) (workflowv1alpha1.StepStatus, *wfTypes.Operation, error) {
+	own := *options
+	own.Engine = timedEngine{Engine: options.Engine, dispatcher: t.dispatcher}
+	own.PreCheckHooks = slices.Clone(options.PreCheckHooks)
+	for i, check := range options.PreCheckHooks {
+		own.PreCheckHooks[i] = func(step oamv1alpha1.WorkflowStep, o *wfTypes.PreCheckOptions) (*wfTypes.PreCheckResult, error) {
+			result, err := check(step, o)
+			if err != nil || !result.Timeout || step.Type != opoperation.DispatchStepType || !timeIsUp(step, options.StepStatus[step.Name]) {
+				return result, err
+			}
+			t.dispatcher.late[step.Name] = true
+			return &wfTypes.PreCheckResult{}, nil
+		}
+	}
+	return t.TaskRunner.Run(ctx, &own)
+}
+
+// timeIsUp reports whether step's own timeout has passed, and not only that of the group it is in.
+func timeIsUp(step oamv1alpha1.WorkflowStep, status workflowv1alpha1.StepStatus) bool {
+	timeout, err := time.ParseDuration(step.Timeout)
+	return err == nil && !status.FirstExecuteTime.IsZero() && time.Since(status.FirstExecuteTime.Time) > timeout
+}
+
+// timedEngine runs what is inside a group or loop as timedRunners.
+type timedEngine struct {
+	wfTypes.Engine
+	dispatcher *dispatcher
+}
+
+// Run implements wfTypes.Engine.
+func (e timedEngine) Run(ctx monitorContext.Context, runners []wfTypes.TaskRunner, dag bool) error {
+	return e.Engine.Run(ctx, e.dispatcher.untilTimeout(runners), dag)
 }
 
 // outcome is what the children of step, once each has been looked at, make of it.
