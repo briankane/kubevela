@@ -32,6 +32,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	crdv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
@@ -74,6 +75,7 @@ func start(t *testing.T) *env {
 	t.Cleanup(func() { _ = te.Stop() })
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
+	_ = crdv1.AddToScheme(s)
 	_ = v1alpha1.AddToScheme(s)
 	_ = v1beta1.AddToScheme(s)
 	_ = accessv1alpha1.AddToScheme(s)

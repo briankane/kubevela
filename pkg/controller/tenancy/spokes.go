@@ -18,15 +18,19 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
 
 	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -38,76 +42,179 @@ import (
 // spokeRetry is how soon a cluster that could not be brought in step is tried again.
 const spokeRetry = 30 * time.Second
 
+// clusterSync bounds bringing one cluster in step. What a pass wrote stands, so the next goes on from there.
+const clusterSync = 2 * time.Minute
+
+// clustersAtOnce bounds the clusters read and written together, since each one's bindings are held in memory.
+const clustersAtOnce = 8
+
+// clusterAnswer is how long a joined cluster has to answer before a pass leaves it for the next.
+var clusterAnswer = 10 * time.Second
+
+var errNoAnswer = errors.New("did not answer")
+
+func noAnswer() error { return fmt.Errorf("%w within %s", errNoAnswer, clusterAnswer) }
+
+// asked runs one read of a cluster, waiting clusterAnswer for it at most: a client's first call to a cluster discovers its
+// API, which its context does not bound.
+func asked(ctx context.Context, read func(context.Context) error) error {
+	actx, cancel := context.WithTimeout(ctx, clusterAnswer)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- read(actx) }()
+	var err error
+	select {
+	case err = <-done:
+	case <-actx.Done():
+		err = actx.Err()
+	}
+	if err != nil && ctx.Err() == nil && actx.Err() != nil {
+		return noAnswer()
+	}
+	return err
+}
+
+// silentClusters are the clusters that last did not answer, true while one is being asked again.
+type silentClusters struct {
+	mu     sync.Mutex
+	asking map[string]bool
+}
+
+// answers reports why the cluster ctx names cannot be worked on, if it cannot. Only the pass that finds a cluster silent
+// waits for it: later ones go on without it, and it is asked again behind them until it answers.
+func (r *Reconciler) answers(ctx context.Context, cluster string) error {
+	ask := func(ctx context.Context) error {
+		err := asked(ctx, func(ctx context.Context) error {
+			return client.IgnoreNotFound(r.Client.Get(ctx, client.ObjectKey{Name: metav1.NamespaceSystem}, &corev1.Namespace{}))
+		})
+		r.silent.mu.Lock()
+		defer r.silent.mu.Unlock()
+		if errors.Is(err, errNoAnswer) {
+			if r.silent.asking == nil {
+				r.silent.asking = map[string]bool{}
+			}
+			r.silent.asking[cluster] = false
+		} else {
+			delete(r.silent.asking, cluster)
+		}
+		return err
+	}
+	r.silent.mu.Lock()
+	asking, silent := r.silent.asking[cluster]
+	if silent {
+		r.silent.asking[cluster] = true
+	}
+	r.silent.mu.Unlock()
+	if !silent {
+		return ask(ctx)
+	}
+	if !asking {
+		go func() { _ = ask(context.WithoutCancel(ctx)) }()
+	}
+	return noAnswer()
+}
+
 // syncSpokes writes, on every joined cluster, the env binding of each destination the plan allows there that exists,
-// and removes the env bindings it no longer wants. It returns a problem per cluster it could not bring in step, and
+// and removes the env bindings it no longer wants. Clusters are worked on side by side, so none waits on one that does
+// not answer, and those in unread are left as they are. It returns a problem per cluster it could not bring in step, and
 // whether it withheld an environment whose namespace there is not the project's, taking it off the plan's destinations.
-func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Plan) (map[string]string, bool) {
-	problems := map[string]string{}
-	want, withheld := plan.RemoteDestinations(), false
-	for _, c := range st.clusters {
+func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Plan, unread map[string]error) (map[string]string, bool) {
+	want := plan.RemoteDestinations()
+	type outcome struct {
+		refused []refusedEnvironment
+		err     error
+	}
+	out := make([]outcome, len(st.clusters))
+	working := make(chan struct{}, clustersAtOnce)
+	var wg sync.WaitGroup
+	for i, c := range st.clusters {
 		if c.Name == multicluster.ClusterLocalName {
 			continue
 		}
-		cctx := multicluster.ContextWithClusterName(ctx, c.Name)
-		refused, absent, err := r.ownOn(cctx, c.Name, st, plan)
-		if err != nil {
-			problems[c.Name] = fmt.Sprintf("cluster %s: %v", c.Name, err)
-			klog.ErrorS(err, "Tenant controller: making environments' namespaces", "cluster", c.Name)
+		if err := unread[c.Name]; err != nil {
+			out[i].err = err
 			continue
 		}
-		for _, f := range refused {
+		wg.Go(func() {
+			cctx := multicluster.ContextWithClusterName(ctx, c.Name)
+			if out[i].err = r.answers(cctx, c.Name); out[i].err != nil {
+				return
+			}
+			working <- struct{}{}
+			defer func() { <-working }()
+			sctx, cancel := context.WithTimeout(cctx, clusterSync)
+			defer cancel()
+			out[i].refused, out[i].err = r.bringInStep(sctx, c.Name, st, plan, want[c.Name])
+			if out[i].err != nil && ctx.Err() == nil && sctx.Err() != nil {
+				out[i].err = fmt.Errorf("not finished within %s: %w", clusterSync, out[i].err)
+			}
+		})
+	}
+	wg.Wait()
+	// The plan is only read while clusters are worked on, and changed here.
+	problems, withheld := map[string]string{}, false
+	for i, c := range st.clusters {
+		if err := out[i].err; err != nil {
+			problems[c.Name] = fmt.Sprintf("cluster %s: %v", c.Name, err)
+			klog.ErrorS(err, "Tenant controller: bringing a cluster in step", "cluster", c.Name)
+		}
+		for _, f := range out[i].refused {
 			withheld = true
 			res := plan.Projects[f.project]
-			res.Destinations = slices.DeleteFunc(res.Destinations, func(p string) bool { return p == c.Name+"/"+f.namespace })
+			res.Destinations = slices.DeleteFunc(slices.Clone(res.Destinations), func(p string) bool { return p == c.Name+"/"+f.namespace })
 			withhold(res, c.Name+"/"+f.namespace, f.why)
 			res.Problems = append(res.Problems, v1alpha1.ObjectProblem{Kind: "Environment", Name: f.environment, Reason: f.why})
-			want[c.Name][f.namespace] = slices.DeleteFunc(want[c.Name][f.namespace], func(p string) bool { return p == f.project })
-			if len(want[c.Name][f.namespace]) == 0 {
-				delete(want[c.Name], f.namespace)
-			}
-		}
-		if err := r.syncSpoke(cctx, c.Name, want[c.Name], absent, plan.EnvBindings[c.Name]); err != nil {
-			problems[c.Name] = err.Error()
-			klog.ErrorS(err, "Tenant controller: bringing a spoke's env bindings in step", "cluster", c.Name)
-		}
-		if err := r.syncGrants(cctx, plan.Granted[c.Name]); err != nil {
-			problems[c.Name] = fmt.Sprintf("cluster %s: %v", c.Name, err)
-			klog.ErrorS(err, "Tenant controller: bringing what the Platform's rules give in step", "cluster", c.Name)
 		}
 	}
 	return problems, withheld
 }
 
-func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[string][]string, absent map[string]bool, members []rbacv1.RoleBinding) error {
+// bringInStep does all of one cluster's work, and returns the environments refused there. envs, the projects deploying
+// to each of its namespaces, is the cluster's own to change; the plan is shared, and only read.
+func (r *Reconciler) bringInStep(ctx context.Context, cluster string, st *loaded, plan tenancy.Plan, envs map[string][]string) ([]refusedEnvironment, error) {
+	refused, absent, err := r.ownOn(ctx, cluster, st, plan)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range refused {
+		envs[f.namespace] = slices.DeleteFunc(envs[f.namespace], func(p string) bool { return p == f.project })
+		if len(envs[f.namespace]) == 0 {
+			delete(envs, f.namespace)
+		}
+	}
+	return refused, errors.Join(r.syncSpoke(ctx, envs, absent, plan.EnvBindings[cluster]), r.syncGrants(ctx, plan.Granted[cluster]))
+}
+
+func (r *Reconciler) syncSpoke(ctx context.Context, envs map[string][]string, absent map[string]bool, members []rbacv1.RoleBinding) error {
 	if len(envs) > 0 {
 		if tenancy.SpokeEnforcement == tenancy.SpokeEnforce {
 			ok, err := r.canImpersonate(ctx)
 			if err != nil {
-				return fmt.Errorf("cluster %s: checking its credential: %w", cluster, err)
+				return fmt.Errorf("checking its credential: %w", err)
 			}
 			if !ok {
-				return fmt.Errorf("cluster %s: the hub's credential cannot impersonate there, so the cluster cannot hold a project to its destinations (--spoke-enforcement=enforce)", cluster)
+				return errors.New("the hub's credential cannot impersonate there, so the cluster cannot hold a project to its destinations (--spoke-enforcement=enforce)")
 			}
 		}
 		for _, role := range append([]rbacv1.ClusterRole{tenancy.DeployerRole()}, tenancy.DestinationAccessRoles()...) {
 			if err := r.ensureRole(ctx, role); err != nil {
-				return fmt.Errorf("cluster %s: %w", cluster, err)
+				return err
 			}
 		}
 		// What a blueprint stamps on the spoke is guarded there, past the hub's own admission.
 		review := &authnv1.SelfSubjectReview{}
 		if err := r.Client.Create(ctx, review); err != nil {
-			return fmt.Errorf("cluster %s: finding the hub's identity there: %w", cluster, err)
+			return fmt.Errorf("finding the hub's identity there: %w", err)
 		}
 		pols, binds := tenancy.SpokePolicies(append([]string{review.Status.UserInfo.Username}, tenancy.SystemControllers...))
 		if err := r.writePolicies(ctx, pols, binds); err != nil {
-			return fmt.Errorf("cluster %s: blueprint guard: %w", cluster, err)
+			return fmt.Errorf("blueprint guard: %w", err)
 		}
 	}
 	// One list, not a read of each: a cluster may hold thousands, and they seldom change.
 	var have rbacv1.RoleBindingList
 	if err := r.Client.List(ctx, &have, client.MatchingLabels{tenancy.LabelEnvBinding: "true"}); err != nil {
-		return fmt.Errorf("cluster %s: listing env bindings: %w", cluster, err)
+		return fmt.Errorf("listing env bindings: %w", err)
 	}
 	there := make(map[string]*rbacv1.RoleBinding, len(have.Items))
 	for i := range have.Items {
@@ -141,7 +248,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 	}
 	if err := each(ctx, missing, func(ctx context.Context, want *rbacv1.RoleBinding) error {
 		if err := r.ensureBinding(ctx, want); err != nil {
-			return fmt.Errorf("cluster %s: %s/%s: %w", cluster, want.Namespace, want.Name, err)
+			return fmt.Errorf("%s/%s: %w", want.Namespace, want.Name, err)
 		}
 		return nil
 	}); err != nil {
@@ -151,7 +258,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 		b := &have.Items[i]
 		if !keep[b.Namespace+"/"+b.Name] {
 			if err := r.Client.Delete(ctx, b); client.IgnoreNotFound(err) != nil {
-				return fmt.Errorf("cluster %s: removing %s/%s: %w", cluster, b.Namespace, b.Name, err)
+				return fmt.Errorf("removing %s/%s: %w", b.Namespace, b.Name, err)
 			}
 		}
 	}

@@ -69,6 +69,8 @@ type Reconciler struct {
 	Spokes bool
 	// Config is the access-roles Config, shared with vela-access; parity when nil.
 	Config *velaaccess.ConfigSource
+
+	silent silentClusters
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -156,8 +158,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err != nil {
 		return reconcile.Result{}, err
 	}
+	kinds, unread := r.kinds(ctx, st.clusters, clusterScoped)
+	if err := unread[multicluster.ClusterLocalName]; err != nil {
+		return reconcile.Result{}, err
+	}
 	state := tenancy.State{Tenants: st.tenants, Projects: planned, Clusters: st.clusters, Roles: st.lookup, Bound: bound, SharedNamespaces: shared, Config: cfg,
-		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, PlatformRules: platformRules, ClusterScopedRules: clusterScoped, Kinds: r.kinds(ctx, clusterScoped), Names: r.names(ctx)}
+		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, PlatformRules: platformRules, ClusterScopedRules: clusterScoped, Kinds: kinds, Names: r.names(ctx)}
 	if len(moving) > 0 {
 		// Make before break: both Tenants' people are bound, then the label moves, then the old Project goes.
 		state.Environments = st.movingEnvironments()
@@ -198,9 +204,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	}
 	spokes, withheld := map[string]string{}, false
 	if r.Spokes {
-		spokes, withheld = r.syncSpokes(ctx, st, plan)
+		spokes, withheld = r.syncSpokes(ctx, st, plan, unread)
 	}
-	bp, err := r.syncBlueprints(ctx, st, plan)
+	bp, err := r.syncBlueprints(ctx, st, plan, spokes)
 	if err != nil {
 		return reconcile.Result{}, err
 	}

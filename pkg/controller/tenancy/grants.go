@@ -20,16 +20,18 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	crdv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -38,39 +40,62 @@ import (
 // grantResync is how often what the Platform's rules give is worked out again with nothing having changed on the hub.
 const grantResync = 5 * time.Minute
 
-// kinds lists a cluster's cluster-scoped CRD kinds, once each, and only where a rule names a group a CRD may define.
-func (r *Reconciler) kinds(ctx context.Context, rules []accessrules.ClusterScopedRule) func(cluster string) []tenancy.ClusterKind {
+// kinds lists the clusters' cluster-scoped CRD kinds, only where a rule names a group a CRD may define, and gives why for
+// each cluster it could not read: with its kinds unknown, what the rules give there is too.
+func (r *Reconciler) kinds(ctx context.Context, clusters []roles.Cluster, rules []accessrules.ClusterScopedRule) (func(cluster string) []tenancy.ClusterKind, map[string]error) {
 	defined := func(kind string) bool { return strings.Count(kind, ".") > 2 || strings.HasPrefix(kind, "*.") }
-	wanted := false
-	for _, x := range rules {
-		for _, w := range x.Write {
-			wanted = wanted || defined(w.Kind)
-		}
-		for _, k := range x.Read {
-			wanted = wanted || defined(k)
-		}
+	wanted := func(cluster string) bool {
+		return slices.ContainsFunc(rules, func(x accessrules.ClusterScopedRule) bool {
+			return (len(x.Clusters) == 0 || slices.Contains(x.Clusters, cluster)) &&
+				(slices.ContainsFunc(x.Write, func(w accessrules.KindNames) bool { return defined(w.Kind) }) || slices.ContainsFunc(x.Read, defined))
+		})
 	}
-	if !wanted {
-		return nil
-	}
-	found := map[string][]tenancy.ClusterKind{}
-	return func(cluster string) []tenancy.ClusterKind {
-		if out, ok := found[cluster]; ok {
-			return out
+	var mu sync.Mutex
+	found, unread := map[string][]tenancy.ClusterKind{}, map[string]error{}
+	working := make(chan struct{}, clustersAtOnce)
+	var wg sync.WaitGroup
+	for _, c := range clusters {
+		if !wanted(c.Name) {
+			continue
 		}
-		var list crdv1.CustomResourceDefinitionList
-		if err := r.Client.List(multicluster.ContextWithClusterName(ctx, cluster), &list); err != nil {
-			klog.ErrorS(err, "Tenant controller: reading a cluster's CRDs; the group patterns of the Platform's rules match nothing there", "cluster", cluster)
-		}
-		out := []tenancy.ClusterKind{}
-		for _, c := range list.Items {
-			if c.Spec.Scope == crdv1.ClusterScoped {
-				out = append(out, tenancy.ClusterKind{Group: c.Spec.Group, Kind: c.Spec.Names.Kind, Resource: c.Spec.Names.Plural})
+		wg.Go(func() {
+			cctx := multicluster.ContextWithClusterName(ctx, c.Name)
+			err := r.answers(cctx, c.Name)
+			var out []tenancy.ClusterKind
+			if err == nil {
+				working <- struct{}{}
+				defer func() { <-working }()
+				if out, err = r.clusterKinds(cctx); err != nil {
+					err = fmt.Errorf("reading its CRDs: %w", err)
+				}
 			}
-		}
-		found[cluster] = out
-		return out
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				unread[c.Name] = err
+				return
+			}
+			found[c.Name] = out
+		})
 	}
+	wg.Wait()
+	return func(cluster string) []tenancy.ClusterKind { return found[cluster] }, unread
+}
+
+func (r *Reconciler) clusterKinds(ctx context.Context) ([]tenancy.ClusterKind, error) {
+	ctx, cancel := context.WithTimeout(ctx, clusterSync)
+	defer cancel()
+	var list crdv1.CustomResourceDefinitionList
+	if err := r.Client.List(ctx, &list); err != nil {
+		return nil, err
+	}
+	var out []tenancy.ClusterKind
+	for _, c := range list.Items {
+		if c.Spec.Scope == crdv1.ClusterScoped {
+			out = append(out, tenancy.ClusterKind{Group: c.Spec.Group, Kind: c.Spec.Names.Kind, Resource: c.Spec.Names.Plural})
+		}
+	}
+	return out, nil
 }
 
 // syncGrants brings what the Platform's rules give projects on the cluster of ctx in step with want. A platform

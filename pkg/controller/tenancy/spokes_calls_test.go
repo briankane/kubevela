@@ -84,7 +84,7 @@ func TestAClusterInStepIsReadInAFewCalls(t *testing.T) {
 		}
 		pass := func() int {
 			count.Store(0)
-			require.NoError(t, r.syncSpoke(context.Background(), "dev", envs, nil, members))
+			require.NoError(t, r.syncSpoke(context.Background(), envs, nil, members))
 			require.NoError(t, r.syncGrants(context.Background(), g))
 			return int(count.Load())
 		}

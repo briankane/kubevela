@@ -86,8 +86,9 @@ func (r *Reconciler) publish(ctx context.Context) (tenancy.Blueprints, error) {
 	return bs, nil
 }
 
-// syncBlueprints brings the stamped Applications in step with the tenants' blueprints.
-func (r *Reconciler) syncBlueprints(ctx context.Context, st *loaded, plan tenancy.Plan) (*blueprintReport, error) {
+// syncBlueprints brings the stamped Applications in step with the tenants' blueprints. What a move left on a cluster in
+// problems is released once the cluster is back in step.
+func (r *Reconciler) syncBlueprints(ctx context.Context, st *loaded, plan tenancy.Plan, problems map[string]string) (*blueprintReport, error) {
 	rep := &blueprintReport{health: map[string][]v1alpha1.BlueprintStatus{}, problems: map[string][]string{}, leftByMove: map[string][]v1alpha1.ObjectRef{}}
 	bs, err := r.publish(ctx)
 	if err != nil {
@@ -97,10 +98,10 @@ func (r *Reconciler) syncBlueprints(ctx context.Context, st *loaded, plan tenanc
 	for name, res := range plan.Projects {
 		destinations[name] = res.Destinations
 	}
-	desired, problems := tenancy.Stamps(st.tenants, st.projects, destinations, bs)
+	desired, unstamped := tenancy.Stamps(st.tenants, st.projects, destinations, bs)
 	// A blueprint that cannot be stamped right now keeps what it stamped before.
 	held := map[string]bool{}
-	for _, p := range problems {
+	for _, p := range unstamped {
 		rep.problems[p.Tenant] = append(rep.problems[p.Tenant], p.Blueprint+": "+p.Reason)
 		held[p.Tenant+"|"+p.Blueprint] = true
 	}
@@ -199,6 +200,9 @@ func (r *Reconciler) syncBlueprints(ctx context.Context, st *loaded, plan tenanc
 			}
 		}
 		for _, ref := range left {
+			if problems[ref.Cluster] != "" {
+				continue
+			}
 			if err := r.unmark(ctx, ref); err != nil {
 				klog.ErrorS(err, "Tenant controller: releasing an object a move left behind", "project", pn, "object", ref)
 			}
