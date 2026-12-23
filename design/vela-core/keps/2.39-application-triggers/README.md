@@ -19,7 +19,7 @@ kube-trigger `feat/engine`, both on the fork):
 | | First draft | Now |
 |---|---|---|
 | Action | an Operation only | an `ActionDefinition`, run as the Application's identity in its namespace; KubeVela installs nine that act on the Application through `vela/application`; `operation` added once the Operation API (#7610) merges |
-| Sources | `cron`, `resource-watcher`, `application`, `source-changed` | `cronjob`, `resource-watcher`, `application`, plus any `TriggerDefinition`, a CUE template that declares a watch, poll or schedule and decides each event; KubeVela installs twelve: registries, URLs, Configs, Secrets, other Applications, Jobs, Certificates and Prometheus queries |
+| Sources | `cron`, `resource-watcher`, `application`, `source-changed` | `cronjob`, `resource-watcher`, plus any `TriggerDefinition`, a CUE template that declares a watch, poll or schedule and decides each event; KubeVela installs thirteen: registries, URLs, Configs, Secrets, Applications and their components, Jobs, Certificates and Prometheus queries |
 | What a trigger found | not readable | a `TriggerDefinition`'s `output`, checked against its `schema`, read as `$(triggers.<name>.<field>)` on every surface |
 | Trigger properties | literal | may read `$(source...)` and `$(context...)` |
 | Allowlist | the controller's config, Secret, ConfigMap, Deployment, StatefulSet | the `vela-core-trigger-kinds` ConfigTemplate; Secret, ConfigMap, Config and Application by default; a namespace may narrow it |
@@ -101,14 +101,14 @@ spec:
         properties: {registry: images, repository: '$(source.release.data.repository)', version: "^1"}
       action: {type: restart-workflow}
     - name: undo-bad-release
-      source: {type: application, properties: {phases: [workflowFailed, unhealthy]}}
+      source: {type: app-event, properties: {events: [workflow-failed, unhealthy]}}
       action: {type: rollback}
 ```
 
 | Field | Means |
 |---|---|
 | `source` | what to watch or poll: a type and its properties; the properties may read `$(source...)` and `$(context...)` |
-| `filter` | optional, over the event (`context.event`, `context.data`, `context.changed` for an update): CUE, or CEL written `$( )`; the trigger fires when it is true |
+| `filter` | optional, over the event (`context.event`, `context.data`, and for an update `context.changed` and `context.old`): CUE, or CEL written `$( )`; the trigger fires when it is true |
 | `action` | what to do to the Application's workflow ([below](#actions)) |
 | `debounce` | fire once for a burst of changes to one object; 10s by default for a resource source |
 | `concurrency` | `Forbid` drops an event while the last action runs, `Allow` runs them side by side; unset runs them one after another |
@@ -173,22 +173,22 @@ a poll more often than once a minute, so a trigger does not sit there waiting to
 
 ### Sources
 
-`source.type` is one of three built into the engine, or the name of a `TriggerDefinition` in `vela-system`, whose
-`parameter` the properties are. The built-in names win, so a `TriggerDefinition` named `cronjob`, `resource-watcher` or
-`application` is never read.
+`source.type` is one of two built into the engine, or the name of a `TriggerDefinition` in `vela-system`, whose
+`parameter` the properties are. The built-in names win, so a `TriggerDefinition` named `cronjob` or `resource-watcher`
+is never read.
 
 | Source | Properties | Notes |
 |---|---|---|
 | `cronjob` | `schedule`, `timeZone` | built in, kube-trigger's, unchanged |
 | `resource-watcher` | `apiVersion`, `kind`, `name`, `matchingLabels`, `events` | built in; the Application's own namespace on the hub; a kind the [allowlist](#which-kinds) allows |
-| `application` | `phases` | built in; the Application's own phase changes, such as `workflowFailed` or `unhealthy` |
 | `helm-repository` | `registry`, `chart`, `version` (a semver range), `interval` | installed; the highest chart version in range |
 | `oci` | `registry`, `repository`, `version` or `tag`, `interval` | installed; the highest tag in range, or one tag's digest |
 | `git` | `registry`, `ref` or a `version` range over tags, `path`, `interval` | installed; a branch's commit, or the highest tag in range; with `path`, the newest of the branch's last 100 commits that changed it, so only a change there fires |
 | `http` | `url`, `field`, `interval` | installed; a URL's body, or one JSON field of it, through guarded `vela/http` |
 | `config` | `name` | installed; a change to a `Config`'s spec in the Application's namespace, never its properties |
 | `secret` | `name` | installed; a change to a Secret's data, recorded as a digest of the watch's hashes, never a value |
-| `application-deployed` | `name` | installed; another Application in the namespace reaching `running`, or running a new revision, so one follows another's deploys; never itself |
+| `app-event` | `name`, `events`, `step` | installed; what happens to an Application, this one when `name` is unset or another in the namespace: `deployed` (running, newly or on a new revision), `unhealthy`, `healthy` (after unhealthy), `workflow-failed`, `workflow-suspended`, `workflow-terminated`, `deleted`; `step` narrows the workflow events to one step |
+| `component-event` | `name`, `component`, `events` | installed; a component turning `unhealthy` or `healthy`, each cluster's copy on its own; one fires only once it has been seen, so a new component does not |
 | `crate` | `registry`, `crate`, `version`, `interval` | installed; a crate's highest published version in range |
 | `addon` | `registry`, `addon`, `version`, `interval` | installed; an addon's highest version in range, in a Helm repository or OCI addon registry |
 | `job` | `name` or `matchingLabels` | installed; a Job succeeding or failing; Jobs must be allowed in the [kinds](#which-kinds), and vela-core given list and watch on them |
@@ -202,7 +202,7 @@ runs, from the parameters alone, and an optional `schema`:
 
 | Declares | The engine | The template, per event |
 |---|---|---|
-| `watch: {apiVersion, kind, name?, matchingLabels?, events?}` | a resource watch, shared as a `resource-watcher`'s is, and held to the same allowlist and namespace | runs with the event in `context`; `fire` (default true) decides whether it reaches the filter, and `output` is recorded either way |
+| `watch: {apiVersion, kind, name?, matchingLabels?, events?}` | a resource watch, shared as a `resource-watcher`'s is, and held to the same allowlist and namespace | runs with the event in `context`, an update's `old` object and `changed` patch included, and the Application's `appName` and `namespace`, which the declaration may use too; `fire` (default true) decides whether it reaches the filter, and `output` is recorded either way |
 | `poll: {interval?}` | calls the template every interval (default 5m, at least 1m) | its `output` is the result: a change fires, and the first records without firing |
 | `schedule: {schedule, timeZone?}` | a cron entry | as for `watch` |
 
@@ -276,7 +276,8 @@ it is optional, but without one admission can only check that the trigger exists
 | `http` | `url`, `statusCode`, `digest` |
 | `config` | `name`, `generation` |
 | `secret` | `name`, `digest` |
-| `application-deployed` | `name`, `revision`, `phase` |
+| `app-event` | `name`, `event`, `revision`, `phase`, and `step` and `message` where they apply |
+| `component-event` | `name`, `revision`, `components`, each `component`, `cluster`, `event`, `message` |
 | `crate`, `addon` | `registry`, `crate` or `addon`, `version` |
 | `job` | `name`, `result`, `completedAt` |
 | `certificate` | `name`, `revision`, `notAfter` |
@@ -292,7 +293,7 @@ which is what keeps GitOps sane: the spec names the range, the trigger finds the
 - A component that reads a trigger, directly, through a source, or through a policy, is applied on every run,
   so the new value reaches the cluster even when nothing else about the component changed.
 - Admission refuses a trigger the Application does not have, a built-in source, which records nothing
-  (`resource-watcher`, `cronjob`, `application`), and a field outside its `TriggerDefinition`'s `schema`.
+  (`resource-watcher`, `cronjob`), and a field outside its `TriggerDefinition`'s `schema`.
 
 ### Which kinds
 
@@ -461,7 +462,7 @@ into kube-trigger (`api/core/v1alpha1`, `pkg/definition`), since kube-trigger is
 | # | Milestone | State |
 |---|---|---|
 | 0 | kube-trigger's engine: shared watches, debounce, owner events, cooldown, shared polls; `TriggerService` manager and `kubetrigger` binary onto it | prototyped |
-| 1 | `spec.triggers` with `resource-watcher` (hub), `cronjob` and `application`, the seven actions, admission, status, the kinds ConfigTemplate, the chart gate | prototyped |
+| 1 | `spec.triggers` with `resource-watcher` (hub), `cronjob` and `application` (folded into `app-event` in 5), the seven actions, admission, status, the kinds ConfigTemplate, the chart gate | prototyped |
 | 2 | registry sources with namespace grants; `$(triggers...)` on every surface; `$(source)` in trigger properties; `test.#Trigger` in `vela def test` | prototyped |
 | 3 | actions as Operations | after #7610 |
 | 4 | `resource-watcher` on spokes, on the [rules above](#spokes) | 1.13, with agent dispatch and KEP-2.37 |
