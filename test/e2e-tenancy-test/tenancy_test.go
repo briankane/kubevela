@@ -642,7 +642,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(func() bool { return allowed(careful, devNS, "create", "", "pods/exec", "") }, time.Minute).Should(BeTrue(), "and its destination access")
 	})
 
-	It("runs a project's own template as the project, and the hub's as the hub", func() {
+	It("runs its own templates and the hub's as the project, and one naming an account as that, once the project grants it what it requires", func() {
 		applyFile("testdata/operation-run.yaml")
 		run := func(name, template string) *unstructured.Unstructured {
 			u := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
@@ -664,9 +664,24 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(said(run("own", "e2e-note")), time.Minute).Should(ContainSubstring(`"phase":"Succeeded"`))
 		Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "noted-own"}, &corev1.ConfigMap{})).Should(Succeed())
 
-		Eventually(said(run("hubs", "e2e-hub-note")), time.Minute).Should(And(ContainSubstring("forbidden"),
-			ContainSubstring("system:serviceaccount:vela-system:vela-project")), "nothing in the project binds the hub's account")
-		Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "noted-hubs"}, &corev1.ConfigMap{}))).Should(BeTrue())
+		hubs := run("hubs", "e2e-hub-note")
+		Eventually(said(hubs), time.Minute).Should(ContainSubstring(`"phase":"Succeeded"`), "with nothing granted for it in the project")
+		as, _, _ := unstructured.NestedString(hubs.Object, "status", "resolved", "runAs")
+		Expect(as).Should(Equal("system:serviceaccount:" + webNS + ":vela-project"))
+
+		admin := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
+			"metadata": map[string]interface{}{"namespace": webNS, "name": "admins"}, "spec": map[string]interface{}{"template": "e2e-hub-admin-note"}}}
+		Eventually(func() error { return hub.Create(ctx, admin.DeepCopy()) }, time.Minute).
+			Should(MatchError(ContainSubstring("runs as system:serviceaccount:vela-system:note-admin, which may not in " + webNS + ": get configmaps, create configmaps, patch configmaps")))
+		Expect(hub.Create(ctx, &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "note-admin"},
+			Rules: []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"configmaps"}, Verbs: []string{"get", "create", "patch"}}}})).Should(Succeed())
+		Expect(hub.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "note-admin"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "note-admin"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "vela-system", Name: "note-admin"}}})).Should(Succeed())
+		admins := run("admins", "e2e-hub-admin-note")
+		Eventually(said(admins), time.Minute).Should(ContainSubstring(`"phase":"Succeeded"`))
+		as, _, _ = unstructured.NestedString(admins.Object, "status", "resolved", "runAs")
+		Expect(as).Should(Equal("system:serviceaccount:vela-system:note-admin"))
 	})
 
 	It("sets up the Tenant's blueprint with no Application, and guards what it made", func() {

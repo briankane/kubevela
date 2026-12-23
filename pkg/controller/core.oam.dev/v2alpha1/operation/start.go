@@ -47,7 +47,7 @@ import (
 )
 
 // settle records in op's status what every later reconcile and restart runs from: the template, the revision each of
-// its step types stands for, and the parameters.
+// its step types stands for, the parameters, and who the steps act as.
 func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 	tmpl, err := r.resolveTemplate(ctx, op)
 	if err != nil {
@@ -68,7 +68,11 @@ func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 	op.Status.Template = &v2alpha1.OperationTemplateSnapshot{
 		Name: tmpl.Name, Namespace: tmpl.Namespace, Generation: tmpl.Generation, Spec: *tmpl.Spec.DeepCopy(), StepDefinitions: pins,
 	}
-	op.Status.Resolved = &v2alpha1.OperationResolved{}
+	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
+	if err != nil {
+		return errors.Wrap(err, "find who the steps run as")
+	}
+	op.Status.Resolved = &v2alpha1.OperationResolved{RunAs: who.GetName()}
 	if params != nil {
 		op.Status.Resolved.Parameters = &runtime.RawExtension{Raw: raw}
 	}
@@ -143,9 +147,12 @@ func pinnedDefinitions(op *v2alpha1.Operation, defs map[string]*v1beta1.Workflow
 // Application's steps are, to the Operation's namespace and what the target's placements add.
 func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget, defs map[string]*v1beta1.WorkflowStepDefinition) (context.Context, error) {
 	tmpl := op.Status.Template
-	who, err := opoperation.RunsAs(ctx, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
+	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
 	if err != nil {
 		return nil, errors.Wrap(err, "find who the steps run as")
+	}
+	if settled := op.Status.Resolved; settled != nil && settled.RunAs != "" && settled.RunAs != who.GetName() {
+		return nil, errors.Errorf("the Operation started as %s and would go on as %s: KubeVela's settings or the namespace's project changed", settled.RunAs, who.GetName())
 	}
 	if target != nil {
 		ctx = target.handler.ContextWithRenderScope(ctx, target.appFile)

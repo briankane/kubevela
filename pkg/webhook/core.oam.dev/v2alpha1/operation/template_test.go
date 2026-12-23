@@ -174,6 +174,24 @@ func TestATemplatesRunAsIsCheckedAsItsAuthor(t *testing.T) {
 		require.False(t, resp.Allowed)
 		require.Contains(t, resp.Result.Message, "spec.runAs.serviceAccountName: Forbidden: ann may not use ServiceAccount team/backup")
 	})
+	t.Run("in a hub template as well", func(t *testing.T) {
+		tmpl := newTemplate("vela-system", step("a", "suspend"))
+		tmpl.Spec.RunAs = named
+		ask := func(may map[string]bool) bool {
+			return (&TemplateValidator{Client: authorClient(t, may)}).Handle(context.Background(), templateRequest(t, tmpl, nil)).Allowed
+		}
+		require.True(t, ask(map[string]bool{"use serviceaccounts/backup in vela-system": true}))
+		require.False(t, ask(nil))
+	})
+	t.Run("more required than can be asked of the API server", func(t *testing.T) {
+		many := make([]string, 11)
+		for i := range many {
+			many[i] = string(rune('a' + i))
+		}
+		resp := ask(t, nil, &v2alpha1.OperationRunAs{Requires: []v2alpha1.OperationAccess{{APIGroups: []string{""}, Resources: many, Verbs: many}}})
+		require.False(t, resp.Allowed)
+		require.Contains(t, resp.Result.Message, "spec.runAs.requires: Invalid value: comes to 121 combinations")
+	})
 	invoker := &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsInvoker}
 	t.Run("the invoker, with the gate off", func(t *testing.T) {
 		resp := ask(t, nil, invoker)

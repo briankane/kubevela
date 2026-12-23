@@ -26,13 +26,16 @@ import (
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admission/v1"
 	authnv1 "k8s.io/api/authentication/v1"
+	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -350,4 +353,48 @@ func TestAnAdmittedOperationKeepsItsSpec(t *testing.T) {
 	resp := v.Handle(context.Background(), req)
 	require.False(t, resp.Allowed)
 	require.Contains(t, resp.Result.Message, "spec is immutable")
+}
+
+func TestWhoeverStepsRunAsMustHoldWhatTheTemplateRequires(t *testing.T) {
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	s := runtime.NewScheme()
+	require.NoError(t, authzv1.AddToScheme(s))
+	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
+	tmpl := template("vela-system", "failover", "Safe")
+	require.NoError(t, unstructured.SetNestedMap(tmpl.Object, map[string]interface{}{"serviceAccountName": "db-admin", "requires": []interface{}{
+		map[string]interface{}{"apiGroups": []interface{}{""}, "resources": []interface{}{"secrets"}, "resourceNames": []interface{}{"db-creds"}, "verbs": []interface{}{"get"}},
+		map[string]interface{}{"apiGroups": []interface{}{"batch"}, "resources": []interface{}{"jobs", "jobs/status"}, "verbs": []interface{}{"get", "create"}},
+	}}, "spec", "runAs"))
+	held, asked := map[string]bool{}, []authzv1.SubjectAccessReviewSpec{}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl, payments()).WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.CreateOption) error {
+			r := obj.(*authzv1.SubjectAccessReview)
+			a := r.Spec.ResourceAttributes
+			asked = append(asked, r.Spec)
+			r.Status.Allowed = held[a.Verb+" "+a.Group+"/"+a.Resource+"/"+a.Subresource+"/"+a.Name+" in "+a.Namespace]
+			return nil
+		}}).Build()
+	may := map[string]bool{"invoke operationtemplates/vela-system.failover in payments-prod": true, "operate applications/payments in payments-prod": true}
+	run := func(may map[string]bool) admission.Response {
+		return (&Validator{Client: c, Decider: &grants{allow: may}}).Handle(context.Background(), request(map[string]interface{}{
+			"template": "failover", "target": map[string]interface{}{"kind": "Component", "application": "payments", "name": "db"}}))
+	}
+	all := []string{"get /secrets//db-creds in payments-prod", "get batch/jobs// in payments-prod", "create batch/jobs// in payments-prod",
+		"get batch/jobs/status/ in payments-prod", "create batch/jobs/status/ in payments-prod"}
+	for _, mode := range []access.Mode{access.ModeOff, access.ModeAudit, access.ModeEnforce} {
+		access.AccessMode, held, asked = mode, map[string]bool{all[1]: true}, nil
+		resp := run(may)
+		require.False(t, resp.Allowed, "%s", mode)
+		require.Contains(t, resp.Result.Message, "OperationTemplate vela-system/failover runs as system:serviceaccount:vela-system:db-admin, which may not in payments-prod: "+
+			"get secrets db-creds, create jobs.batch, get jobs.batch/status, create jobs.batch/status")
+		require.Equal(t, []string{"system:serviceaccounts", "system:serviceaccounts:vela-system", "system:authenticated"}, asked[0].Groups)
+		for _, a := range all {
+			held[a] = true
+		}
+		require.True(t, run(may).Allowed, "%s", mode)
+	}
+	held = nil
+	require.NotContains(t, run(nil).Result.Message, "db-admin", "one who may not invoke it is not told what it runs as")
 }
