@@ -36,6 +36,7 @@ import (
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -646,6 +647,26 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		})
 		web := access.Subject{User: access.ServiceAccountUser(webNS, access.ProjectServiceAccount)}
 		Expect(allowed(web, "e2e-shared", "get", "", "configmaps", "x")).Should(BeFalse(), "a rule nobody took gives nothing")
+		storageClass := func(name string) error { return hub.Get(ctx, client.ObjectKey{Name: name}, &storagev1.StorageClass{}) }
+		// refused deploys an Application writing the StorageClass of its name, and returns why it was not written.
+		refused := func(name string) string {
+			why := ""
+			if err := hub.Create(ctx, app(webNS, name, "e2e-storage")); err != nil {
+				why = err.Error()
+			} else {
+				Eventually(func(g Gomega) string {
+					a := &v1beta1.Application{}
+					g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, a)).Should(Succeed())
+					b, _ := json.Marshal(a.Status)
+					why = string(b)
+					return why
+				}, time.Minute).Should(ContainSubstring("StorageClass"))
+				Expect(hub.Delete(ctx, app(webNS, name, "e2e-storage"))).Should(Succeed())
+			}
+			Expect(apierrors.IsNotFound(storageClass(name))).Should(BeTrue(), "%s was written", name)
+			return why
+		}
+		Expect(refused("e2e-pay-early")).Should(ContainSubstring("StorageClass"))
 
 		By("the Tenant's own admin takes both for every project")
 		lead := as("e2e-lee", "e2e-leads", "system:authenticated")
@@ -657,6 +678,9 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			g.Expect(hub.Get(ctx, client.ObjectKey{Name: webNS}, ns)).Should(Succeed())
 			return ns.Annotations["tenant.oam.dev/cluster-scoped-rules"]
 		}, time.Minute).Should(Equal("e2e-storage"))
+
+		By("a rule taken still refuses a cluster-scoped name that is not the Tenant's own")
+		Expect(refused("fast")).Should(ContainSubstring("StorageClass"))
 		Expect(apierrors.IsForbidden(lead.Create(ctx, rules("mine", "cluster-scoped-access", `{"rules":[]}`)))).Should(BeTrue(), "the rules are the Platform's to write")
 	})
 
