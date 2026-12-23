@@ -18,7 +18,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,28 +28,17 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/api/equality"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/runtime"
 	types2 "k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
-	"github.com/oam-dev/kubevela/pkg/multicluster"
-	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
 	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
-
-// systemDefinitionNamespace is the fallback namespace OperationTemplates are
-// also looked up in, mirroring the two-tier resolution used for
-// ComponentDefinition et al.
-const systemDefinitionNamespace = "vela-system"
 
 // operationPollInterval is how often `vela operation run`/`restart`/`resume`/
 // `suspend` poll status.phase while waiting for the Operation to reach the
@@ -70,26 +58,16 @@ const (
 	FlagCluster = "cluster"
 	// FlagClusters command flag for the clusters an Operation is to run in.
 	FlagClusters = "clusters"
-	// FlagApplication specifies an Application target directly by
-	// name, alongside --component.
-	FlagApplication = "application"
 )
 
-// NewOperationCommand groups the commands for the Operations KEP
-// implementation (KEP 2.15).
-//
-// TODO(KEP 2.15): relies entirely on the caller's own RBAC. There is no
-// permission-filtered discovery and no admission control yet -- do not run
-// this against a shared cluster.
+// NewOperationCommand groups the commands for running Operations.
 func NewOperationCommand(c common.Args, order string, ioStreams cmdutil.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "operation",
 		Aliases: []string{"op"},
-		Short:   "Discover and invoke Operations against a Component.",
-		Long: "Discover and invoke Operations against a Component. This command is a " +
-			"work-in-progress implementation of the Operations KEP: it has no permission " +
-			"model yet, relies entirely on your own RBAC, and should only be used against a " +
-			"disposable namespace.",
+		Short:   "Run operations, such as a backup or a failover, against Applications and their components.",
+		Long: "Run operations against Applications and their components, and follow them. An OperationTemplate says what is " +
+			"done; an Operation is one run of it. `vela op list` says which you may run.",
 		Annotations: map[string]string{
 			types.TagCommandType:  types.TypeCD,
 			types.TagCommandOrder: order,
@@ -99,6 +77,7 @@ func NewOperationCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 	cmd.AddCommand(
 		NewOperationListCommand(c, ioStreams),
 		NewOperationRunCommand(c, ioStreams),
+		NewOperationRenderCommand(c, ioStreams),
 		NewOperationStatusCommand(c, ioStreams),
 		NewOperationRestartCommand(c, ioStreams),
 		NewOperationResumeCommand(c, ioStreams),
@@ -136,81 +115,6 @@ func getOperationByName(ctx context.Context, k8sClient client.Client, ns, name s
 	return op, nil
 }
 
-// resolveOperationClusters are the clusters --clusters asks for: the names in it, or, when it is a label selector, those
-// that match it and target is in. skipped match it, and target is not in them. None are returned when given is empty, for
-// KubeVela to run wherever target is.
-func resolveOperationClusters(ctx context.Context, k8sClient client.Client, ns, given string, target *v2alpha1.OperationTarget) (clusters, skipped []string, err error) {
-	if given == "" {
-		return nil, nil, nil
-	}
-	// A cluster's name cannot hold a "=".
-	if !strings.Contains(given, "=") {
-		for _, name := range strings.Split(given, ",") {
-			if name = strings.TrimSpace(name); name == "" {
-				return nil, nil, fmt.Errorf("--clusters takes names split by commas, or a label selector, got %q", given)
-			}
-			if !slices.Contains(clusters, name) {
-				clusters = append(clusters, name)
-			}
-		}
-		return clusters, nil, nil
-	}
-	selector, err := labels.Parse(given)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "--clusters")
-	}
-	known, err := multicluster.ListVirtualClusters(ctx, k8sClient)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "list clusters")
-	}
-	for _, c := range known {
-		if selector.Matches(labels.Set(c.Labels)) {
-			clusters = append(clusters, c.Name)
-		}
-	}
-	slices.Sort(clusters)
-	if len(clusters) == 0 {
-		return nil, nil, fmt.Errorf("no cluster matches --clusters %s", given)
-	}
-	if target == nil {
-		return clusters, nil, nil
-	}
-	app := &v1beta1.Application{}
-	if err := k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: target.ApplicationName()}, app); err != nil {
-		return nil, nil, errors.Wrapf(err, "get application %q", target.ApplicationName())
-	}
-	placements, err := opoperation.Placements(ctx, k8sClient, app, target)
-	if err != nil {
-		return nil, nil, err
-	}
-	in := opoperation.ClusterNames(placements)
-	there := func(c string) bool { return slices.Contains(in, c) }
-	for _, c := range clusters {
-		if !there(c) {
-			skipped = append(skipped, c)
-		}
-	}
-	if clusters = slices.DeleteFunc(clusters, func(c string) bool { return !there(c) }); len(clusters) == 0 {
-		return nil, nil, fmt.Errorf("%s %s is in none of the clusters --clusters %s matches (%s)", target.Kind, target.Name, given, strings.Join(skipped, ", "))
-	}
-	return clusters, skipped, nil
-}
-
-// validateOperationTargetFlags rejects an explicitly-empty --component or
-// --application (e.g. `--application=""`), which cobra makes
-// indistinguishable from an omitted flag once read as a plain string --
-// without this check, `list`/`run` would silently take the None-scope path
-// instead of erroring on what was clearly meant as a value.
-func validateOperationTargetFlags(cmd *cobra.Command, componentRef, appRef string) error {
-	if cmd.Flags().Changed(FlagComponent) && componentRef == "" {
-		return fmt.Errorf("--component must not be empty")
-	}
-	if cmd.Flags().Changed(FlagApplication) && appRef == "" {
-		return fmt.Errorf("--application must not be empty")
-	}
-	return nil
-}
-
 // validateOperationRestartOnlyFlag rejects flag combinations `restart`
 // doesn't support: --only without --step, and --only itself, since
 // restartFromStep (pkg/workflow/operation) always cascades to every step
@@ -226,27 +130,6 @@ func validateOperationRestartOnlyFlag(step string, only bool) error {
 		return fmt.Errorf("--only requires --step")
 	}
 	return fmt.Errorf("--only is not implemented yet: restarting %q would still cascade to every step after it, the same as without --only", step)
-}
-
-// pollOperationUntilTerminal polls op's status.phase until it reaches a
-// terminal phase, refreshing op in place, then prints it. Shared by
-// `run`/`restart`/`resume` so "watch it finish" renders identically
-// everywhere.
-func pollOperationUntilTerminal(ctx context.Context, cmd *cobra.Command, k8sClient client.Client, op *v2alpha1.Operation) error {
-	for {
-		if err := k8sClient.Get(ctx, types2.NamespacedName{Namespace: op.Namespace, Name: op.Name}, op); err != nil {
-			return errors.Wrap(err, "get operation")
-		}
-		if op.IsTerminal() {
-			break
-		}
-		time.Sleep(operationPollInterval)
-	}
-	printOperationStatus(cmd, op)
-	if op.Status.Phase != v2alpha1.OperationPhaseSucceeded {
-		return fmt.Errorf("operation %q did not succeed: %s", op.Name, op.Status.Message)
-	}
-	return nil
 }
 
 // pollOperationUntilSuspended polls op's status.phase until it reaches
@@ -436,7 +319,7 @@ func NewOperationRestartCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 			if err := askOperation(ctx, k8sClient, op, restart); err != nil {
 				return errors.Wrap(err, "restart operation")
 			}
-			return pollOperationUntilTerminal(ctx, cmd, k8sClient, op)
+			return followOperation(ctx, cmd, k8sClient, op)
 		},
 	}
 	cmd.Flags().StringP(FlagStep, "s", "", "restart from this step onward, instead of the whole workflow")
@@ -477,7 +360,7 @@ func NewOperationResumeCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobr
 			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionResume, Step: step}); err != nil {
 				return errors.Wrap(err, "resume operation")
 			}
-			return pollOperationUntilTerminal(ctx, cmd, k8sClient, op)
+			return followOperation(ctx, cmd, k8sClient, op)
 		},
 	}
 	cmd.Flags().StringP(FlagStep, "s", "", "resume from this step, instead of the whole workflow")
@@ -518,317 +401,6 @@ func NewOperationSuspendCommand(c common.Args, ioStreams cmdutil.IOStreams) *cob
 		},
 	}
 	cmd.Flags().StringP(FlagStep, "s", "", "suspend from this step, instead of the whole workflow")
-	addNamespaceAndEnvArg(cmd)
-	return cmd
-}
-
-// splitComponentRef parses the "<app>/<name>" shorthand shared by
-// `vela operation list` and `vela operation run`.
-func splitComponentRef(ref string) (app, name string, err error) {
-	parts := strings.SplitN(ref, "/", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", "", fmt.Errorf("--component must be in the form <app>/<name>, got %q", ref)
-	}
-	return parts[0], parts[1], nil
-}
-
-// resolveComponentType looks up the ComponentDefinition type of a named
-// component within an Application, straight from spec.components -- the CLI
-// trusts the caller's own RBAC and does no further resolution.
-func resolveComponentType(ctx context.Context, k8sClient client.Client, ns, appName, compName string) (string, error) {
-	app := &v1beta1.Application{}
-	if err := k8sClient.Get(ctx, types2.NamespacedName{Namespace: ns, Name: appName}, app); err != nil {
-		return "", errors.Wrapf(err, "get application %q", appName)
-	}
-	for _, comp := range app.Spec.Components {
-		if comp.Name == compName {
-			return comp.Type, nil
-		}
-	}
-	return "", fmt.Errorf("component %q not found in application %q", compName, appName)
-}
-
-// operationListMode is which kind of target `vela operation list` is
-// discovering templates for -- exactly one of --component/--application, or
-// neither (None-scope discovery).
-type operationListMode int
-
-const (
-	operationListModeNone operationListMode = iota
-	operationListModeComponent
-	operationListModeApplication
-)
-
-// listAllowedOperationTemplates lists OperationTemplates in ns and (if
-// different) vela-system, filtered by mode: Component mode keeps
-// Component-scoped templates where allowedComponentTypes is empty or
-// contains componentType; Application mode keeps Application-scoped
-// templates whose selector (if any) matches app; None mode keeps
-// None-scoped templates. Templates in ns take precedence over a same-named
-// template in vela-system.
-func listAllowedOperationTemplates(ctx context.Context, k8sClient client.Client, ns string, mode operationListMode, componentType string, app *v1beta1.Application) ([]v2alpha1.OperationTemplate, error) {
-	seen := map[string]bool{}
-	var out []v2alpha1.OperationTemplate
-	namespaces := []string{ns}
-	if ns != systemDefinitionNamespace {
-		namespaces = append(namespaces, systemDefinitionNamespace)
-	}
-	for _, tmplNS := range namespaces {
-		list := &v2alpha1.OperationTemplateList{}
-		if err := k8sClient.List(ctx, list, client.InNamespace(tmplNS)); err != nil {
-			return nil, errors.Wrapf(err, "list operation templates in namespace %q", tmplNS)
-		}
-		for _, tmpl := range list.Items {
-			if seen[tmpl.Name] {
-				continue
-			}
-			// Mark seen by name now, before filtering: a template shadowed
-			// by a non-matching scope in the higher-precedence namespace
-			// must not fall through to a same-named template further down
-			// -- `run` still resolves the higher-precedence copy first and
-			// would fail on it.
-			seen[tmpl.Name] = true
-
-			if tmpl.Spec.Attach.Migration != nil {
-				continue // only KubeVela runs one
-			}
-
-			scope := tmpl.Spec.Attach.Scope
-			if scope == "" {
-				scope = v2alpha1.OperationAttachScopeComponent
-			}
-
-			switch mode {
-			case operationListModeComponent:
-				if scope != v2alpha1.OperationAttachScopeComponent {
-					continue
-				}
-				if allowed := tmpl.Spec.Attach.AllowedComponentTypes; len(allowed) > 0 {
-					matched := false
-					for _, t := range allowed {
-						if t == componentType {
-							matched = true
-							break
-						}
-					}
-					if !matched {
-						continue
-					}
-				}
-			case operationListModeApplication:
-				if scope != v2alpha1.OperationAttachScopeApplication {
-					continue
-				}
-				if err := opoperation.MatchesApplication(app, &tmpl.Spec.Attach); err != nil {
-					continue
-				}
-			default: // operationListModeNone
-				if scope != v2alpha1.OperationAttachScopeNone {
-					continue
-				}
-			}
-			out = append(out, tmpl)
-		}
-	}
-	return out, nil
-}
-
-// NewOperationListCommand creates the `vela operation list` command.
-func NewOperationListCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List OperationTemplates allowed against a target.",
-		Long: "List OperationTemplates in the target namespace and vela-system that can be invoked against a " +
-			"given target: a Component (--component), an Application (--application), or -- with neither -- " +
-			"None-scoped templates, which take no target at all.",
-		Example: "vela operation list --component myapp/myserver\nvela operation list --application myapp\nvela operation list",
-		Args:    cobra.ExactArgs(0),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := context.Background()
-			componentRef, err := cmd.Flags().GetString(FlagComponent)
-			if err != nil {
-				return err
-			}
-			appRef, err := cmd.Flags().GetString(FlagApplication)
-			if err != nil {
-				return err
-			}
-			if err := validateOperationTargetFlags(cmd, componentRef, appRef); err != nil {
-				return err
-			}
-			ns, err := GetFlagNamespace(cmd, c)
-			if err != nil {
-				return err
-			}
-			if ns == "" {
-				ns, err = GetNamespaceFromEnv(cmd, c)
-				if err != nil {
-					return err
-				}
-			}
-			k8sClient, err := c.GetClient()
-			if err != nil {
-				return errors.Wrap(err, "failed to get k8s client")
-			}
-
-			var (
-				mode          operationListMode
-				componentType string
-				app           *v1beta1.Application
-			)
-			switch {
-			case componentRef != "":
-				appName, compName, err := splitComponentRef(componentRef)
-				if err != nil {
-					return err
-				}
-				componentType, err = resolveComponentType(ctx, k8sClient, ns, appName, compName)
-				if err != nil {
-					return err
-				}
-				mode = operationListModeComponent
-			case appRef != "":
-				app = &v1beta1.Application{}
-				if err := k8sClient.Get(ctx, types2.NamespacedName{Namespace: ns, Name: appRef}, app); err != nil {
-					return errors.Wrapf(err, "get application %q", appRef)
-				}
-				mode = operationListModeApplication
-			default:
-				mode = operationListModeNone
-			}
-
-			templates, err := listAllowedOperationTemplates(ctx, k8sClient, ns, mode, componentType, app)
-			if err != nil {
-				return err
-			}
-			if len(templates) == 0 {
-				cmd.Println("No operation template found.")
-				return nil
-			}
-			table := newUITable()
-			table.AddRow("NAME", "ALLOWED TYPES", "DESCRIPTION")
-			for _, tmpl := range templates {
-				allowed := "*"
-				if len(tmpl.Spec.Attach.AllowedComponentTypes) > 0 {
-					allowed = strings.Join(tmpl.Spec.Attach.AllowedComponentTypes, ",")
-				}
-				table.AddRow(tmpl.Name, allowed, tmpl.Spec.Description)
-			}
-			cmd.Println(table)
-			return nil
-		},
-	}
-	cmd.Flags().StringP(FlagComponent, "c", "", "the target component, as <app>/<name>")
-	cmd.Flags().String(FlagApplication, "", "the target application, by name")
-	cmd.MarkFlagsMutuallyExclusive(FlagComponent, FlagApplication)
-	addNamespaceAndEnvArg(cmd)
-	return cmd
-}
-
-// NewOperationRunCommand creates the `vela operation run` command.
-func NewOperationRunCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "run <template>",
-		Short: "Invoke an OperationTemplate against a target.",
-		Long: "Create an Operation from the given OperationTemplate against a target: a Component " +
-			"(--component), an Application (--application), or -- with neither -- no target at all, " +
-			"for a None-scoped template. Then wait for it to finish. It runs in every cluster its target is dispatched to, " +
-			"or in those --clusters gives, by name or by label.",
-		Example: "vela operation run restart --component myapp/myserver --param force=true\n" +
-			"vela operation run backup --component myapp/db --clusters eu-west-1,eu-central-1\n" +
-			"vela operation run backup --component myapp/db --clusters region=eu",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := context.Background()
-			templateName := args[0]
-			componentRef, err := cmd.Flags().GetString(FlagComponent)
-			if err != nil {
-				return err
-			}
-			appRef, err := cmd.Flags().GetString(FlagApplication)
-			if err != nil {
-				return err
-			}
-			ns, err := operationNamespace(cmd, c)
-			if err != nil {
-				return err
-			}
-			paramFlags, err := cmd.Flags().GetStringArray(FlagParam)
-			if err != nil {
-				return err
-			}
-			params, err := parseOperationParams(paramFlags)
-			if err != nil {
-				return err
-			}
-
-			if err := validateOperationTargetFlags(cmd, componentRef, appRef); err != nil {
-				return err
-			}
-
-			var target *v2alpha1.OperationTarget
-			switch {
-			case componentRef != "":
-				appName, compName, err := splitComponentRef(componentRef)
-				if err != nil {
-					return err
-				}
-				target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: appName, Name: compName}
-			case appRef != "":
-				target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: appRef}
-			}
-			// Neither given: target stays nil, valid only for a None-scoped template.
-			clustersFlag, err := cmd.Flags().GetString(FlagClusters)
-			if err != nil {
-				return err
-			}
-			if cmd.Flags().Changed(FlagClusters) && clustersFlag == "" {
-				return fmt.Errorf("--clusters must not be empty")
-			}
-
-			k8sClient, err := c.GetClient()
-			if err != nil {
-				return errors.Wrap(err, "failed to get k8s client")
-			}
-
-			clusters, skipped, err := resolveOperationClusters(ctx, k8sClient, ns, clustersFlag, target)
-			if err != nil {
-				return err
-			}
-
-			op := &v2alpha1.Operation{
-				ObjectMeta: metav1.ObjectMeta{
-					GenerateName: templateName + "-",
-					Namespace:    ns,
-				},
-				Spec: v2alpha1.OperationSpec{
-					Template: templateName,
-					Target:   target,
-					Clusters: clusters,
-				},
-			}
-			if len(params) > 0 {
-				raw, err := json.Marshal(params)
-				if err != nil {
-					return errors.Wrap(err, "marshal --param values")
-				}
-				op.Spec.Parameters = &runtime.RawExtension{Raw: raw}
-			}
-			if err := k8sClient.Create(ctx, op); err != nil {
-				return errors.Wrap(err, "create operation")
-			}
-			for _, c := range skipped {
-				cmd.Printf("Skipped %s: %s %s is not dispatched there\n", c, target.Kind, target.Name)
-			}
-			cmd.Printf("Operation %q created in %s, waiting for it to finish...\n", op.Name, strings.Join(op.Spec.Clusters, ", "))
-			return pollOperationUntilTerminal(ctx, cmd, k8sClient, op)
-		},
-	}
-	cmd.Flags().StringP(FlagComponent, "c", "", "the target component, as <app>/<name>")
-	cmd.Flags().String(FlagApplication, "", "the target application, by name")
-	cmd.MarkFlagsMutuallyExclusive(FlagComponent, FlagApplication)
-	cmd.Flags().String(FlagClusters, "", "the clusters to run in, as names split by commas or a label selector such as region=eu")
-	cmd.Flags().StringArrayP(FlagParam, "p", nil, "a key=value parameter, may be repeated")
 	addNamespaceAndEnvArg(cmd)
 	return cmd
 }
@@ -984,22 +556,4 @@ func printOperationSteps(cmd *cobra.Command, ws *v2alpha1.OperationWorkflowStatu
 		cmd.Println("Attempt history:")
 		cmd.Println(history)
 	}
-}
-
-// parseOperationParams parses "key=value" flags into a map.
-// TODO(KEP 2.15): values are kept as strings -- no schema validation or
-// type coercion is performed yet.
-func parseOperationParams(flags []string) (map[string]interface{}, error) {
-	if len(flags) == 0 {
-		return nil, nil
-	}
-	out := make(map[string]interface{}, len(flags))
-	for _, f := range flags {
-		parts := strings.SplitN(f, "=", 2)
-		if len(parts) != 2 || parts[0] == "" {
-			return nil, fmt.Errorf("--param must be in the form key=value, got %q", f)
-		}
-		out[parts[0]] = parts[1]
-	}
-	return out, nil
 }

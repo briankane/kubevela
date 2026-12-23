@@ -20,6 +20,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -93,4 +95,16 @@ func MatchComponent(app string, components []common.ApplicationComponent, name s
 		return nil, fmt.Errorf("operation template does not allow component type %q (allowed: %v)", components[i].Type, allowed)
 	}
 	return &components[i], nil
+}
+
+// RunName is what an Operation somebody starts of template against target is called: what ran, on what and when, and
+// suffix to tell two of them apart. The first part is cut for the whole to fit a label.
+func RunName(template string, target *v2alpha1.OperationTarget, now time.Time, suffix string) string {
+	on := "op"
+	if target != nil {
+		on = target.Name
+	}
+	end := now.UTC().Format("-20060102-") + suffix
+	what := template + "-" + on
+	return strings.TrimRight(what[:min(len(what), maxChildName-len(end))], "-.") + end
 }

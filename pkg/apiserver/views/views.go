@@ -313,7 +313,7 @@ func (v *Views) Destinations(ctx context.Context, ns string) ([]views.Destinatio
 	if m, err := tenancy.Lookup(hub(ctx), v.Client, ns); err == nil && m.Project != nil {
 		pairs = append(pairs, m.Reach(ns)...)
 	}
-	aliases := v.aliases(ctx)
+	clusters := v.clusters(ctx)
 	seen := map[string]bool{}
 	var out []views.Destination
 	for _, t := range pairs {
@@ -324,21 +324,34 @@ func (v *Views) Destinations(ctx context.Context, ns string) ([]views.Destinatio
 		cluster, env, _ := strings.Cut(t, "/")
 		out = append(out, views.Destination{TypeMeta: metav1.TypeMeta{APIVersion: views.SchemeGroupVersion.String(), Kind: "Destination"},
 			ObjectMeta: metav1.ObjectMeta{Name: cluster + "." + env, Namespace: ns},
-			Spec:       views.DestinationSpec{Cluster: cluster, Env: env, Alias: aliases[cluster]}})
+			Spec:       views.DestinationSpec{Cluster: cluster, Env: env, Alias: clusters[cluster].alias, Labels: clusters[cluster].labels}})
 	}
 	return out, nil
 }
 
-func (v *Views) aliases(ctx context.Context) map[string]string {
-	out := map[string]string{}
+type clusterInfo struct {
+	alias  string
+	labels map[string]string
+}
+
+// clusters are the joined clusters' aliases, and their labels less those cluster-gateway keeps for itself.
+func (v *Views) clusters(ctx context.Context) map[string]clusterInfo {
+	out := map[string]clusterInfo{}
 	var secrets corev1.SecretList
 	if err := v.Client.List(hub(ctx), &secrets, client.InNamespace(multicluster.ClusterGatewaySecretNamespace)); err != nil {
 		return out
 	}
 	for _, s := range secrets.Items {
-		if a := s.Annotations["cluster.core.oam.dev/cluster-alias"]; a != "" {
-			out[s.Name] = a
+		c := clusterInfo{alias: s.Annotations["cluster.core.oam.dev/cluster-alias"]}
+		for k, l := range s.Labels {
+			if !strings.HasPrefix(k, "cluster.core.oam.dev/") {
+				if c.labels == nil {
+					c.labels = map[string]string{}
+				}
+				c.labels[k] = l
+			}
 		}
+		out[s.Name] = c
 	}
 	return out
 }
