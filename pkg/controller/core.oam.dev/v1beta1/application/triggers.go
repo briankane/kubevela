@@ -24,6 +24,9 @@ import (
 	"sync"
 	"time"
 
+	cuexregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
+	"github.com/oam-dev/kubevela/pkg/registry"
+
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -100,9 +103,10 @@ func newAppTriggers(mgr ctrl.Manager, recorder event.Recorder) (*appTriggers, er
 		return nil, err
 	}
 	t.direct = direct
-	t.settings.Pollers = &apptrigger.Pollers{Registries: func(ctx context.Context, name string) (component.Registry, error) {
+	t.settings.Sources = apptrigger.DefinitionSources{Client: direct}
+	registry.RegisterAs[cuexregistry.Lister](apptrigger.RegistryLister{Registries: func(ctx context.Context, name string) (component.Registry, error) {
 		return crate.ResolveRegistry(ctx, crate.NewStore(direct), name)
-	}}
+	}})
 	t.engine, err = engine.New(engine.Options{
 		Clients:  func(context.Context, string) (dynamic.Interface, meta.RESTMapper, error) { return cli, mapper, nil },
 		OnChange: t.markPending,
@@ -161,7 +165,7 @@ func (t *appTriggers) sync(app *v1beta1.Application) {
 		klog.Errorf("cannot read the trigger kinds for Application %s/%s: %v", app.Namespace, app.Name, err)
 		return
 	}
-	b := apptrigger.Build(app, s, t.newAction, t.resolutions(app))
+	b := apptrigger.Build(context.Background(), app, s, t.newAction, t.resolutions(app))
 	owner := apptrigger.Owner(app)
 	if err := t.engine.Sync(owner, b.Triggers); err != nil {
 		klog.Errorf("cannot run the triggers of Application %s/%s: %v", app.Namespace, app.Name, err)
@@ -340,7 +344,7 @@ func (t *appTriggers) writeStatus(ctx context.Context, key types.NamespacedName)
 	if err != nil {
 		return err
 	}
-	b := apptrigger.Build(app, s, t.newAction, t.resolutions(app))
+	b := apptrigger.Build(ctx, app, s, t.newAction, t.resolutions(app))
 	status := apptrigger.Status(app, t.engine.Status(apptrigger.Owner(app)), b)
 	if equality.Semantic.DeepEqual(app.Status.Triggers, status) {
 		return nil

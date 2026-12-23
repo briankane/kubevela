@@ -60,7 +60,7 @@ func Preview(ctx context.Context, app *v1beta1.Application, a v1beta1.Applicatio
 	return out, nil
 }
 
-// Reads is what triggers.<name> reads once a poll source has fired with data,
+// Reads is what triggers.<name> reads once its TriggerDefinition gives output,
 // as status.triggers[].observed records it.
 func Reads(data map[string]interface{}) map[string]string {
 	return observed(data)

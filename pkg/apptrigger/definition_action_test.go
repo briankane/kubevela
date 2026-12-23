@@ -61,6 +61,7 @@ func actionClient(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) 
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("ConfigMap"), meta.RESTScopeNamespace)
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("Namespace"), meta.RESTScopeRoot)
 	mapper.Add(triggerv1alpha1.GroupVersion.WithKind("ActionDefinition"), meta.RESTScopeNamespace)
+	mapper.Add(triggerv1alpha1.GroupVersion.WithKind("TriggerDefinition"), meta.RESTScopeNamespace)
 	mapper.Add(v1beta1.SchemeGroupVersion.WithKind("Application"), meta.RESTScopeNamespace)
 	return fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(objs...).WithInterceptorFuncs(funcs).Build()
 }

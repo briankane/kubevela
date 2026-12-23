@@ -18,8 +18,11 @@ package application
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
+
+	"sigs.k8s.io/yaml"
 
 	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
 	"github.com/stretchr/testify/require"
@@ -111,6 +114,18 @@ parameter: {name: string}
 func TestTriggerPropertiesNeedExpressions(t *testing.T) {
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTriggers, true)
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableCelExpressions, false)
-	vErrs, _ := (&ValidatingHandler{}).ValidateTriggers(context.Background(), triggerReadingApp("$(source.cfg.data.chart)"))
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	require.NoError(t, triggerv1alpha1.AddToScheme(scheme))
+	b, err := os.ReadFile("../../../../../vela-templates/definitions/triggers/helm-repository.yaml")
+	require.NoError(t, err)
+	chart := &triggerv1alpha1.TriggerDefinition{}
+	require.NoError(t, yaml.Unmarshal(b, chart))
+	restart := &triggerv1alpha1.ActionDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "restart-workflow", Namespace: "vela-system"},
+		Spec:       triggerv1alpha1.ActionDefinitionSpec{Templates: map[string]string{"main.cue": "parameter: close({})"}},
+	}
+	h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(chart, restart).Build()}
+	vErrs, _ := h.ValidateTriggers(context.Background(), triggerReadingApp("$(source.cfg.data.chart)"))
 	require.Empty(t, vErrs, "without expressions the chart is the text as written")
 }

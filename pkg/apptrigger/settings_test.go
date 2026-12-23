@@ -60,7 +60,7 @@ func TestKindsIn(t *testing.T) {
 	wide := kindsConfig("vela-system", "platform", KindsConfigTemplate,
 		`{"kinds":[{"apiVersion":"v1","kind":"Secret"},{"apiVersion":"v1","kind":"ConfigMap"},{"apiVersion":"apps/v1","kind":"Deployment"}]}`)
 
-	require.Equal(t, []schema.GroupVersionKind{secret, configMap}, kindsIn(t, "team"), "Secrets and ConfigMaps with no Config")
+	require.Equal(t, []schema.GroupVersionKind{secret, configMap, configv1alpha1.ConfigGroupVersionKind}, kindsIn(t, "team"), "the defaults with no Config")
 	require.Equal(t, []schema.GroupVersionKind{secret, configMap, deployment}, kindsIn(t, "team", wide), "vela-system sets them")
 
 	narrow := kindsConfig("team", "mine", KindsConfigTemplate, `{"kinds":[{"apiVersion":"v1","kind":"Secret"}]}`)
@@ -71,11 +71,11 @@ func TestKindsIn(t *testing.T) {
 	require.Equal(t, []schema.GroupVersionKind{secret}, kindsIn(t, "team", widen), "and never widens them")
 
 	other := kindsConfig("team", "unrelated", "some-other-template", `{"kinds":[]}`)
-	require.Equal(t, []schema.GroupVersionKind{secret, configMap}, kindsIn(t, "team", other), "another template's Config is not read")
+	require.Equal(t, []schema.GroupVersionKind{secret, configMap, configv1alpha1.ConfigGroupVersionKind}, kindsIn(t, "team", other), "another template's Config is not read")
 
 	empty := kindsConfig("team", "none", KindsConfigTemplate, `{"kinds":[]}`)
 	require.Empty(t, kindsIn(t, "team", empty), "a namespace may allow nothing")
-	require.Equal(t, []schema.GroupVersionKind{secret, configMap}, kindsIn(t, "other-team", empty), "only for itself")
+	require.Equal(t, []schema.GroupVersionKind{secret, configMap, configv1alpha1.ConfigGroupVersionKind}, kindsIn(t, "other-team", empty), "only for itself")
 
 	sys := kindsConfig("vela-system", "none", KindsConfigTemplate, `{"kinds":[]}`)
 	require.Empty(t, kindsIn(t, "team", sys), "vela-system may allow nothing anywhere")
@@ -84,11 +84,11 @@ func TestKindsIn(t *testing.T) {
 func TestARefusedKindSaysWhereKindsAreSet(t *testing.T) {
 	s := DefaultSettings()
 	s.Kinds = []schema.GroupVersionKind{secret}
-	b := Build(app(watch("w", `{"apiVersion":"v1","kind":"ConfigMap"}`)), s, noop, nil)
+	b := Build(context.Background(), app(watch("w", `{"apiVersion":"v1","kind":"ConfigMap"}`)), s, noop, nil)
 	require.Contains(t, b.Refused[0].Error(), "may watch v1/Secret only")
 	require.Contains(t, b.Refused[0].Error(), KindsConfigTemplate)
 
 	s.Kinds = nil
-	b = Build(app(watch("w", `{"apiVersion":"v1","kind":"Secret"}`)), s, noop, nil)
+	b = Build(context.Background(), app(watch("w", `{"apiVersion":"v1","kind":"Secret"}`)), s, noop, nil)
 	require.Contains(t, b.Refused[0].Error(), "no kind may be watched")
 }

@@ -30,6 +30,8 @@ import (
 	"strings"
 	"time"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
+
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	ctrlrec "github.com/kubevela/pkg/controller/reconciler"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -89,17 +91,18 @@ type Settings struct {
 	// Kinds a resource-watcher may name, as KindsIn gives them for the
 	// Application's namespace.
 	Kinds []schema.GroupVersionKind
-	// Pollers poll the registries a helm-repository, oci or git source names;
-	// nil checks such sources without running them.
-	Pollers *Pollers
+	// Sources build every source a TriggerDefinition declares; nil refuses
+	// them.
+	Sources Sources
 }
 
-// DefaultSettings allow Secrets and ConfigMaps, the objects an Application
-// most often reads and wants to roll on.
+// DefaultSettings allow Secrets, ConfigMaps and Configs, the objects an
+// Application most often reads and wants to roll on.
 func DefaultSettings() Settings {
 	return Settings{Kinds: []schema.GroupVersionKind{
 		{Version: "v1", Kind: "Secret"},
 		{Version: "v1", Kind: "ConfigMap"},
+		configv1alpha1.ConfigGroupVersionKind,
 	}}
 }
 
@@ -161,7 +164,7 @@ func (b Built) Errors() field.ErrorList {
 // newAction makes the action for an action type. A trigger with a resolution
 // is built from its resolved properties, and one still waiting on them is
 // checked without its source and left out.
-func Build(app *v1beta1.Application, s Settings, newAction NewAction, resolved Resolutions) Built {
+func Build(ctx context.Context, app *v1beta1.Application, s Settings, newAction NewAction, resolved Resolutions) Built {
 	b := Built{Refused: map[int]*field.Error{}, Waiting: map[int]string{}}
 	seen := map[string]bool{}
 	for i, at := range app.Spec.Triggers {
@@ -183,7 +186,7 @@ func Build(app *v1beta1.Application, s Settings, newAction NewAction, resolved R
 		if ok {
 			at.Source.Properties = res.Properties
 		}
-		t, err := build(app, at, s, newAction, path)
+		t, err := build(ctx, app, at, s, newAction, path)
 		if err != nil {
 			b.Refused[i] = err
 			continue
@@ -195,17 +198,20 @@ func Build(app *v1beta1.Application, s Settings, newAction NewAction, resolved R
 	return b
 }
 
-func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
+func build(ctx context.Context, app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 	newAction NewAction, path *field.Path) (engine.Trigger, *field.Error) {
 	var src engine.Source
+	var shape engine.Shaper
 	var err error
 	switch {
 	case at.Source.Type == SourceTypeApplication:
 		src.Owner, err = parseApplicationSource(at.Source.Properties)
-	case isPollSource(at.Source.Type):
-		src.Poll, err = parsePollSource(at.Source.Type, at.Source.Properties, s.Pollers)
-	default:
+	case builtinSource(at.Source.Type):
 		src, err = engine.ParseSource(at.Source.Type, at.Source.Properties)
+	case s.Sources == nil:
+		err = fmt.Errorf("a %s source is a TriggerDefinition, which cannot be read here", at.Source.Type)
+	default:
+		src, shape, err = s.Sources.Source(ctx, app, at.Source.Type, at.Source.Properties)
 	}
 	if err != nil {
 		return engine.Trigger{}, field.Invalid(path.Child("source"), at.Source.Type, err.Error())
@@ -235,6 +241,7 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 	t := engine.Trigger{
 		Name:        at.Name,
 		Source:      src,
+		Shape:       shape,
 		Filter:      at.Filter,
 		Action:      act,
 		Concurrency: engine.Concurrency(at.Concurrency),
@@ -264,6 +271,11 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 		return engine.Trigger{}, field.Invalid(path, at.Name, err.Error())
 	}
 	return t, nil
+}
+
+// builtinSource is a source type the engine has, needing no TriggerDefinition.
+func builtinSource(typ string) bool {
+	return typ == SourceTypeApplication || typ == engine.SourceTypeResourceWatcher || typ == engine.SourceTypeCron
 }
 
 // checkAction refuses what can be known wrong before any event: a type that
@@ -488,7 +500,7 @@ func SetSuspended(ctx context.Context, c client.Client, key types.NamespacedName
 	return changed, err
 }
 
-// observed is what a poll source last found, as status shows it.
+// observed is a TriggerDefinition's last output, as status shows it.
 func observed(data map[string]interface{}) map[string]string {
 	if len(data) == 0 {
 		return nil

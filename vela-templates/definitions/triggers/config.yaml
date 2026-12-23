@@ -1,0 +1,34 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Fires when a Config in the Application's namespace is created or changed. Records its generation, never its properties.
+  name: config
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      parameter: close({
+        // +usage=The Config's name
+        name: string
+      })
+
+      watch: {
+        apiVersion: "config.oam.dev/v1alpha1"
+        kind:       "Config"
+        name:       parameter.name
+        events: ["create", "update"]
+      }
+
+      schema: {
+        name:       string
+        generation: string
+      }
+
+      // A status-only write does not fire: the spec is what changed.
+      fire: context.event.type == "create" || context.changed.spec != _|_
+
+      output: {
+        name:       parameter.name
+        generation: "\(context.data.metadata.generation)"
+      }

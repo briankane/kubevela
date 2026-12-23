@@ -1,0 +1,367 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package apptrigger
+
+import (
+	"context"
+	_ "embed" // for the package's CUE
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"cuelang.org/go/cue"
+	cueerrors "cuelang.org/go/cue/errors"
+	"github.com/kubevela/kube-trigger/pkg/definition"
+	"github.com/kubevela/kube-trigger/pkg/engine"
+	"github.com/kubevela/pkg/cue/cuex"
+	"github.com/kubevela/pkg/cue/cuex/providers/base64"
+	cueext "github.com/kubevela/pkg/cue/cuex/providers/cue"
+	"github.com/kubevela/pkg/cue/cuex/providers/kube"
+	"github.com/kubevela/pkg/cue/cuex/providers/semver"
+	cuexutil "github.com/kubevela/pkg/cue/cuex/providers/util"
+	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
+	velaruntime "github.com/kubevela/pkg/util/runtime"
+	"github.com/kubevela/pkg/util/singleton"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/dynamic"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
+	cuexregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+)
+
+// MinPollInterval is the shortest interval a poll source may ask for.
+const MinPollInterval = time.Minute
+
+// Sources builds the sources TriggerDefinitions declare: every source type
+// but resource-watcher, cronjob and application.
+type Sources interface {
+	// Source is what a trigger of type typ with props watches, polls or
+	// schedules, and the Shaper its events go through, if any.
+	Source(ctx context.Context, app *v1beta1.Application, typ string, props *runtime.RawExtension) (engine.Source, engine.Shaper, error)
+	// Schema lists the fields typ's output has, for checking reads of
+	// triggers.<name>.<field>; declared is false when the definition gives no
+	// schema, and any field may be read.
+	Schema(ctx context.Context, typ string) (fields []string, declared bool, err error)
+}
+
+// TriggerPackages are the packages a TriggerDefinition's template can import:
+// reads only. Its kube reads and registry listings are held to the
+// Application's namespace, and its Config reads to what that namespace may
+// read. Adding one widens what every trigger source can do.
+func TriggerPackages() []cuexruntime.Package {
+	return []cuexruntime.Package{
+		triggerKubePackage,
+		cuexregistry.Package,
+		velaconfig.Package,
+		guardedhttp.SourcePackage,
+		semver.Package,
+		base64.Package,
+		cueext.Package,
+		cuexutil.Package,
+	}
+}
+
+// TriggerCompiler runs TriggerDefinitions: TriggerPackages, and the Packages
+// in vela-system as the workflow compiler loads them.
+var TriggerCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
+	return newTriggerCompiler(nil)
+})
+
+func newTriggerCompiler(dyn dynamic.Interface) *cuex.Compiler {
+	compiler := cuex.NewCompilerWithInternalPackages(TriggerPackages()...)
+	velacuex.LoadExternalPackages(compiler, "trigger source compiler", dyn)
+	return compiler
+}
+
+//go:embed trigger_kube.cue
+var triggerKubeTemplate string
+
+var triggerKubePackage = velaruntime.Must(cuexruntime.NewInternalPackage(kube.ProviderName, triggerKubeTemplate,
+	map[string]cuexruntime.ProviderFn{
+		"get":  cuexruntime.GenericProviderFn[kube.ResourceParams, kube.ResourceReturns](actionGet),
+		"list": cuexruntime.GenericProviderFn[kube.ListParams, kube.ListReturns](actionList),
+	}))
+
+// DefinitionSources reads TriggerDefinitions from vela-system and runs their
+// templates as the controller, held to the Application's namespace.
+type DefinitionSources struct {
+	// Client must not be a cached one: a cache would watch every object the
+	// templates read.
+	Client client.Client
+}
+
+var _ Sources = DefinitionSources{}
+
+// declaration is what a template says to watch, poll or schedule.
+type declaration struct {
+	Watch    *json.RawMessage `json:"watch,omitempty"`
+	Poll     *pollDeclaration `json:"poll,omitempty"`
+	Schedule *json.RawMessage `json:"schedule,omitempty"`
+}
+
+type pollDeclaration struct {
+	// Interval between polls, as a duration such as 5m.
+	Interval string `json:"interval,omitempty"`
+}
+
+// LoadTrigger reads the template of the TriggerDefinition called name.
+func LoadTrigger(ctx context.Context, cli client.Reader, name string) (string, error) {
+	template, err := definition.LoadTrigger(ctx, cli, name)
+	if meta.IsNoMatchError(err) {
+		return "", fmt.Errorf("the TriggerDefinition CRD is not installed")
+	}
+	return template, err
+}
+
+// Source compiles typ's template with props and no provider calls, so it
+// can run in admission, and reads what it declares.
+func (d DefinitionSources) Source(ctx context.Context, app *v1beta1.Application, typ string, props *runtime.RawExtension) (engine.Source, engine.Shaper, error) {
+	template, err := LoadTrigger(ctx, d.Client, typ)
+	if err != nil {
+		return engine.Source{}, nil, err
+	}
+	params, err := decodeProperties(props)
+	if err != nil {
+		return engine.Source{}, nil, fmt.Errorf("properties: %w", err)
+	}
+	if params == nil {
+		params = map[string]interface{}{}
+	}
+	v, err := TriggerCompiler.Get().CompileStringWithOptions(ctx, template+"\ncontext: _\n",
+		cuex.WithExtraData("parameter", params), cuex.DisableResolveProviderFunctions{})
+	if err != nil {
+		return engine.Source{}, nil, err
+	}
+	if err := v.Validate(); err != nil {
+		return engine.Source{}, nil, err
+	}
+	if p := v.LookupPath(cue.ParsePath("parameter")); p.Exists() {
+		if err := p.Validate(cue.Final(), cue.Concrete(true)); err != nil {
+			return engine.Source{}, nil, propertiesError(err)
+		}
+	}
+	var decl declaration
+	for _, f := range []string{"watch", "poll", "schedule"} {
+		fv := v.LookupPath(cue.ParsePath(f))
+		if !fv.Exists() {
+			continue
+		}
+		raw, err := fv.MarshalJSON()
+		if err != nil {
+			return engine.Source{}, nil, fmt.Errorf("TriggerDefinition %s: %s must be concrete once its properties are given: %w", typ, f, err)
+		}
+		switch f {
+		case "watch":
+			m := json.RawMessage(raw)
+			decl.Watch = &m
+		case "schedule":
+			m := json.RawMessage(raw)
+			decl.Schedule = &m
+		case "poll":
+			decl.Poll = &pollDeclaration{}
+			if err := json.Unmarshal(raw, decl.Poll); err != nil {
+				return engine.Source{}, nil, fmt.Errorf("TriggerDefinition %s: poll: %w", typ, err)
+			}
+		}
+	}
+	run := &templateRun{client: d.Client, typ: typ, namespace: app.Namespace, app: app.Name, params: params}
+	switch {
+	case count(decl.Watch != nil, decl.Poll != nil, decl.Schedule != nil) != 1:
+		return engine.Source{}, nil, fmt.Errorf("TriggerDefinition %s must declare one of watch, poll or schedule", typ)
+	case decl.Watch != nil:
+		src, err := engine.ParseSource(engine.SourceTypeResourceWatcher, &runtime.RawExtension{Raw: *decl.Watch})
+		if err != nil {
+			return engine.Source{}, nil, fmt.Errorf("TriggerDefinition %s: watch: %w", typ, err)
+		}
+		return src, run, nil
+	case decl.Schedule != nil:
+		src, err := engine.ParseSource(engine.SourceTypeCron, &runtime.RawExtension{Raw: *decl.Schedule})
+		if err != nil {
+			return engine.Source{}, nil, fmt.Errorf("TriggerDefinition %s: schedule: %w", typ, err)
+		}
+		return src, run, nil
+	}
+	poll := &engine.PollSource{Kind: typ, Target: pollTarget{run: run}}
+	if decl.Poll.Interval != "" {
+		iv, err := time.ParseDuration(decl.Poll.Interval)
+		if err != nil {
+			return engine.Source{}, nil, fmt.Errorf("TriggerDefinition %s: poll.interval: %w", typ, err)
+		}
+		if iv < MinPollInterval {
+			return engine.Source{}, nil, fmt.Errorf("interval %s is below the minimum, %s", iv, MinPollInterval)
+		}
+		poll.Interval = iv
+	}
+	return engine.Source{Poll: poll}, nil, nil
+}
+
+// Schema lists the fields of typ's schema.
+func (d DefinitionSources) Schema(ctx context.Context, typ string) ([]string, bool, error) {
+	template, err := LoadTrigger(ctx, d.Client, typ)
+	if err != nil {
+		return nil, false, err
+	}
+	return schemaFields(ctx, template)
+}
+
+func schemaFields(ctx context.Context, template string) ([]string, bool, error) {
+	v, err := TriggerCompiler.Get().CompileStringWithOptions(ctx, template+"\ncontext: _\nparameter: _\n", cuex.DisableResolveProviderFunctions{})
+	if err != nil {
+		return nil, false, err
+	}
+	s := v.LookupPath(cue.ParsePath("schema"))
+	if !s.Exists() {
+		return nil, false, nil
+	}
+	it, err := s.Fields(cue.Optional(true))
+	if err != nil {
+		return nil, false, fmt.Errorf("schema: %w", err)
+	}
+	var fields []string
+	for it.Next() {
+		fields = append(fields, it.Selector().Unquoted())
+	}
+	sort.Strings(fields)
+	return fields, true, nil
+}
+
+// propertiesError names a required property left out as such, rather than
+// as CUE's incomplete value.
+func propertiesError(err error) error {
+	var msgs []string
+	for _, e := range cueerrors.Errors(err) {
+		path := strings.TrimPrefix(strings.Join(e.Path(), "."), "parameter.")
+		format, args := e.Msg()
+		msg := fmt.Sprintf(format, args...)
+		if strings.HasPrefix(msg, "incomplete value") {
+			msgs = append(msgs, path+" is required")
+			continue
+		}
+		msgs = append(msgs, path+": "+msg)
+	}
+	return fmt.Errorf("properties: %s", strings.Join(msgs, "; "))
+}
+
+func count(bs ...bool) int {
+	n := 0
+	for _, b := range bs {
+		if b {
+			n++
+		}
+	}
+	return n
+}
+
+// templateRun runs one trigger's TriggerDefinition template, read again each
+// time so a changed definition applies from the next event.
+type templateRun struct {
+	client    client.Client
+	typ       string
+	namespace string
+	app       string
+	params    map[string]interface{}
+}
+
+var _ engine.Shaper = &templateRun{}
+
+// eval runs the template with c as its context.
+func (r *templateRun) eval(ctx context.Context, c map[string]interface{}) (cue.Value, error) {
+	template, err := LoadTrigger(ctx, r.client, r.typ)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	ctx = cuexregistry.WithNamespace(ctx, r.namespace)
+	ctx = velaconfig.WithConsumerNamespace(ctx, r.namespace)
+	ctx = withActionScope(ctx, actionScope{client: r.client, namespace: r.namespace})
+	v, err := TriggerCompiler.Get().CompileStringWithOptions(ctx, template,
+		cuex.WithExtraData("parameter", r.params), cuex.WithExtraData("context", c))
+	if err != nil {
+		return cue.Value{}, err
+	}
+	return v, v.Err()
+}
+
+// Shape runs the template over an event: fire, true unless the template
+// says otherwise, and output.
+func (r *templateRun) Shape(ctx context.Context, c map[string]interface{}) (engine.Shaped, error) {
+	in := make(map[string]interface{}, len(c)+2)
+	for k, v := range c {
+		in[k] = v
+	}
+	in["appName"], in["namespace"] = r.app, r.namespace
+	v, err := r.eval(ctx, in)
+	if err != nil {
+		return engine.Shaped{}, err
+	}
+	s := engine.Shaped{Fire: true}
+	if f := v.LookupPath(cue.ParsePath("fire")); f.Exists() {
+		if s.Fire, err = f.Bool(); err != nil {
+			return engine.Shaped{}, fmt.Errorf("fire: %w", err)
+		}
+	}
+	s.Output, err = output(v)
+	return s, err
+}
+
+func output(v cue.Value) (map[string]interface{}, error) {
+	o := v.LookupPath(cue.ParsePath("output"))
+	if !o.Exists() {
+		return nil, nil
+	}
+	out := map[string]interface{}{}
+	if err := o.Decode(&out); err != nil {
+		return nil, fmt.Errorf("output: %w", err)
+	}
+	return out, nil
+}
+
+// pollTarget polls by running the template; its output is what is compared.
+// Polls are shared by triggers of one type, properties and namespace.
+type pollTarget struct {
+	run *templateRun
+}
+
+func (t pollTarget) Key() string {
+	raw, _ := json.Marshal(t.run.params) // map keys are sorted
+	return strings.Join([]string{t.run.typ, t.run.namespace, string(raw)}, "|")
+}
+
+func (t pollTarget) Poll(ctx context.Context) (engine.PollResult, error) {
+	v, err := t.run.eval(ctx, map[string]interface{}{"namespace": t.run.namespace})
+	if err != nil {
+		return engine.PollResult{}, err
+	}
+	out, err := output(v)
+	if err != nil {
+		return engine.PollResult{}, err
+	}
+	if out == nil {
+		return engine.PollResult{}, fmt.Errorf("TriggerDefinition %s gave no output", t.run.typ)
+	}
+	state, err := json.Marshal(out)
+	if err != nil {
+		return engine.PollResult{}, err
+	}
+	return engine.PollResult{State: string(state), Data: out}, nil
+}

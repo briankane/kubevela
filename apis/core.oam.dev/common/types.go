@@ -822,8 +822,8 @@ type ApplicationTriggerStatus struct {
 	// Suspended is true while spec.triggers[].suspend is.
 	// +optional
 	Suspended bool `json:"suspended,omitempty"`
-	// Observed is what a helm-repository, oci or git source last found, such
-	// as version, tag, digest and commit.
+	// Observed is the last output of the trigger's TriggerDefinition, such as
+	// a version, tag, digest or commit, each field as a string.
 	// +optional
 	Observed map[string]string `json:"observed,omitempty"`
 	// History is the trigger's last five firings, newest first, those

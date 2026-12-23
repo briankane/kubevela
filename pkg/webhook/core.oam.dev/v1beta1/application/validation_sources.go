@@ -115,7 +115,11 @@ func (h *ValidatingHandler) validateSources(ctx context.Context, app, oldApp *v1
 		}
 	}
 	if compiled {
-		errs = append(errs, apptrigger.ValidateReads(app, sources.RootReads)...)
+		var triggerSources apptrigger.Sources
+		if h.Client != nil {
+			triggerSources = apptrigger.DefinitionSources{Client: h.Client}
+		}
+		errs = append(errs, apptrigger.ValidateReads(ctx, app, sources.RootReads, triggerSources)...)
 		errs = append(errs, apptrigger.ValidateSourceReads(app, sources.RootReads)...)
 	}
 	errs = append(errs, h.validatePostDispatchReads(ctx, app)...)

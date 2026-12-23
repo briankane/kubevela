@@ -17,6 +17,7 @@ limitations under the License.
 package apptrigger
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -30,49 +31,49 @@ import (
 const chartFromSource = `{"registry":"charts","chart":"$(source.cfg.chart)"}`
 
 func TestATriggerWaitsUntilItsPropertiesResolve(t *testing.T) {
-	a := app(registrySource(SourceTypeHelmRepository, chartFromSource))
+	a := app(registrySource("helm-repository", chartFromSource))
 
-	b := Build(a, DefaultSettings(), noop, Resolutions{"new-release": {For: []byte(chartFromSource), Waiting: "waiting for source cfg"}})
+	b := Build(context.Background(), a, withSources(t), noop, Resolutions{"new-release": {For: []byte(chartFromSource), Waiting: "waiting for source cfg"}})
 	require.Empty(t, b.Refused)
 	require.Empty(t, b.Triggers, "a trigger does not run on properties it has not resolved")
 	require.Equal(t, "waiting for source cfg", Status(a, nil, b)[0].Message)
 }
 
 func TestATriggerRunsOnItsResolvedProperties(t *testing.T) {
-	a := app(registrySource(SourceTypeHelmRepository, chartFromSource))
+	a := app(registrySource("helm-repository", chartFromSource))
 	res := Resolutions{"new-release": {
 		For:        []byte(chartFromSource),
 		Properties: &runtime.RawExtension{Raw: []byte(`{"registry":"charts","chart":"redis"}`)},
 	}}
 
-	b := Build(a, DefaultSettings(), noop, res)
+	b := Build(context.Background(), a, withSources(t), noop, res)
 	require.Empty(t, b.Refused)
 	require.Len(t, b.Triggers, 1)
-	require.Equal(t, "helm-repository|charts|redis|||", b.Triggers[0].Source.Poll.Target.Key())
+	require.Equal(t, `helm-repository|shop|{"chart":"redis","registry":"charts"}`, b.Triggers[0].Source.Poll.Target.Key())
 
 	// Resolved properties are checked as written ones are.
 	res["new-release"] = Resolution{For: []byte(chartFromSource), Properties: &runtime.RawExtension{Raw: []byte(`{"registry":"charts"}`)}}
-	b = Build(a, DefaultSettings(), noop, res)
-	require.Contains(t, b.Refused[0].Error(), "needs a chart")
+	b = Build(context.Background(), a, withSources(t), noop, res)
+	require.Contains(t, b.Refused[0].Error(), "chart is required")
 }
 
 func TestAResolutionOfOtherPropertiesIsNotUsed(t *testing.T) {
-	a := app(registrySource(SourceTypeHelmRepository, chartFromSource))
+	a := app(registrySource("helm-repository", chartFromSource))
 	res := Resolutions{"new-release": {
 		For:        []byte(`{"registry":"charts","chart":"$(source.old.chart)"}`),
 		Properties: &runtime.RawExtension{Raw: []byte(`{"registry":"charts","chart":"redis"}`)},
 	}}
 
-	b := Build(a, DefaultSettings(), noop, res)
+	b := Build(context.Background(), a, withSources(t), noop, res)
 	require.Empty(t, b.Triggers, "properties edited since they resolved wait for the next resolve")
 	require.Contains(t, b.Waiting[0], "waiting")
 }
 
 func TestAWaitingTriggerKeepsWhatItFound(t *testing.T) {
-	a := app(registrySource(SourceTypeHelmRepository, chartFromSource))
+	a := app(registrySource("helm-repository", chartFromSource))
 	a.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "new-release", Observed: map[string]string{"version": "1.0.0"}}}
 
-	b := Build(a, DefaultSettings(), noop, Resolutions{"new-release": {Waiting: "waiting"}})
+	b := Build(context.Background(), a, withSources(t), noop, Resolutions{"new-release": {Waiting: "waiting"}})
 	require.Equal(t, map[string]string{"version": "1.0.0"}, Status(a, nil, b)[0].Observed)
 }
 
@@ -81,7 +82,7 @@ func TestValidateSourceReads(t *testing.T) {
 		return v1beta1.ApplicationSource{Name: name, Type: "configmap", Properties: &runtime.RawExtension{Raw: []byte(props)}}
 	}
 	named := func(name, props string) v1beta1.ApplicationTrigger {
-		at := registrySource(SourceTypeHelmRepository, props)
+		at := registrySource("helm-repository", props)
 		at.Name = name
 		return at
 	}

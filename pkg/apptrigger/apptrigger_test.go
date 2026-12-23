@@ -53,7 +53,7 @@ func noop(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
 }
 
 func TestBuildPinsAWatchToTheApplication(t *testing.T) {
-	b := Build(app(watch("on-secret", `{"apiVersion":"v1","kind":"Secret","name":"db"}`)), DefaultSettings(), noop, nil)
+	b := Build(context.Background(), app(watch("on-secret", `{"apiVersion":"v1","kind":"Secret","name":"db"}`)), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 	require.Len(t, b.Triggers, 1)
 	r := b.Triggers[0].Source.Resource
@@ -67,10 +67,10 @@ func TestBuildRefuses(t *testing.T) {
 		trigger v1beta1.ApplicationTrigger
 		want    string
 	}{
-		"a kind not allowed": {watch("x", `{"apiVersion":"apps/v1","kind":"Deployment"}`), "may watch v1/Secret, v1/ConfigMap only"},
+		"a kind not allowed": {watch("x", `{"apiVersion":"apps/v1","kind":"Deployment"}`), "may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config only"},
 		"another namespace":  {watch("x", `{"apiVersion":"v1","kind":"Secret","namespace":"kube-system"}`), "own namespace only"},
 		"another cluster":    {watch("x", `{"apiVersion":"v1","kind":"Secret","clusters":["prod"]}`), "the hub only"},
-		"an unknown source":  {v1beta1.ApplicationTrigger{Name: "x", Source: v1beta1.ApplicationTriggerSource{Type: "webhook-trigger"}, Action: v1beta1.ApplicationTriggerAction{Type: ActionRestartWorkflow}}, "no source type"},
+		"an unknown source":  {v1beta1.ApplicationTrigger{Name: "x", Source: v1beta1.ApplicationTriggerSource{Type: "webhook-trigger"}, Action: v1beta1.ApplicationTriggerAction{Type: ActionRestartWorkflow}}, "is a TriggerDefinition, which cannot be read here"},
 		"an unknown action": {func() v1beta1.ApplicationTrigger {
 			t := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
 			t.Action.Type = "Not A Name"
@@ -92,7 +92,7 @@ func TestBuildRefuses(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			ok := watch("ok", `{"apiVersion":"v1","kind":"ConfigMap"}`)
-			b := Build(app(ok, c.trigger), DefaultSettings(), noop, nil)
+			b := Build(context.Background(), app(ok, c.trigger), DefaultSettings(), noop, nil)
 			require.Len(t, b.Triggers, 1, "the good trigger still runs")
 			require.Len(t, b.Refused, 1)
 			require.Equal(t, "spec.triggers[1]", b.Refused[1].Field[:len("spec.triggers[1]")])
@@ -102,7 +102,7 @@ func TestBuildRefuses(t *testing.T) {
 }
 
 func TestBuildRefusesATwiceUsedName(t *testing.T) {
-	b := Build(app(watch("x", `{"apiVersion":"v1","kind":"Secret"}`), watch("x", `{"apiVersion":"v1","kind":"ConfigMap"}`)), DefaultSettings(), noop, nil)
+	b := Build(context.Background(), app(watch("x", `{"apiVersion":"v1","kind":"Secret"}`), watch("x", `{"apiVersion":"v1","kind":"ConfigMap"}`)), DefaultSettings(), noop, nil)
 	require.Len(t, b.Triggers, 1)
 	require.Contains(t, b.Errors().ToAggregate().Error(), "Duplicate value")
 }
@@ -111,7 +111,7 @@ func TestASuspendedTriggerIsCheckedButDoesNotRun(t *testing.T) {
 	s := watch("paused", `{"apiVersion":"v1","kind":"Secret"}`)
 	s.Suspend = true
 	a := app(s)
-	b := Build(a, DefaultSettings(), noop, nil)
+	b := Build(context.Background(), a, DefaultSettings(), noop, nil)
 	require.Empty(t, b.Triggers)
 	require.Empty(t, b.Refused)
 	st := Status(a, nil, b)
@@ -121,7 +121,7 @@ func TestASuspendedTriggerIsCheckedButDoesNotRun(t *testing.T) {
 
 func TestStatusInSpecOrder(t *testing.T) {
 	a := app(watch("first", `{"apiVersion":"v1","kind":"Secret"}`), watch("bad", `{"apiVersion":"v1","kind":"Pod"}`))
-	b := Build(a, DefaultSettings(), noop, nil)
+	b := Build(context.Background(), a, DefaultSettings(), noop, nil)
 	fired := time.Date(2026, 12, 19, 2, 0, 0, 500, time.UTC)
 	st := Status(a, []engine.TriggerStatus{{Name: "first", LastFired: &fired, LastResult: engine.ResultSucceeded}}, b)
 	require.Len(t, st, 2)
@@ -129,12 +129,12 @@ func TestStatusInSpecOrder(t *testing.T) {
 	require.Equal(t, "Succeeded", st[0].LastResult)
 	require.True(t, st[0].LastFired.Time.Equal(fired.Truncate(time.Second)))
 	require.Equal(t, "bad", st[1].Name)
-	require.Contains(t, st[1].Message, "may watch v1/Secret, v1/ConfigMap only")
+	require.Contains(t, st[1].Message, "may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config only")
 }
 
 func TestStatusCarriesTheHistory(t *testing.T) {
 	a := app(watch("first", `{"apiVersion":"v1","kind":"Secret"}`))
-	b := Build(a, DefaultSettings(), noop, nil)
+	b := Build(context.Background(), a, DefaultSettings(), noop, nil)
 	late, early := time.Date(2026, 12, 20, 2, 0, 1, 700, time.UTC), time.Date(2026, 12, 20, 2, 0, 0, 0, time.UTC)
 	st := Status(a, []engine.TriggerStatus{{Name: "first", History: []engine.Firing{
 		{Time: late, Result: engine.ResultDropped, Error: "cooling down"},
@@ -193,7 +193,7 @@ func TestBuildReconciliationActions(t *testing.T) {
 	pause.Action = v1beta1.ApplicationTriggerAction{Type: ActionPauseReconciliation}
 	resume := watch("thaw", `{"apiVersion":"v1","kind":"ConfigMap","name":"thaw"}`)
 	resume.Action = v1beta1.ApplicationTriggerAction{Type: ActionResumeReconciliation}
-	b := Build(app(pause, resume), DefaultSettings(), noop, nil)
+	b := Build(context.Background(), app(pause, resume), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 }
 
@@ -213,16 +213,16 @@ func updateRevision(version string) v1beta1.ApplicationTrigger {
 }
 
 func TestBuildUpdateRevisionRules(t *testing.T) {
-	b := Build(pinned("41", updateRevision("")), DefaultSettings(), noop, nil)
+	b := Build(context.Background(), pinned("41", updateRevision("")), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 
-	b = Build(pinned("41", updateRevision("$(context.data.data.release)")), DefaultSettings(), noop, nil)
+	b = Build(context.Background(), pinned("41", updateRevision("$(context.data.data.release)")), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
 
-	b = Build(app(updateRevision("")), DefaultSettings(), noop, nil)
+	b = Build(context.Background(), app(updateRevision("")), DefaultSettings(), noop, nil)
 	require.Contains(t, b.Errors().ToAggregate().Error(), "set app.oam.dev/publishVersion first")
 
-	b = Build(pinned("41", updateRevision("$(context.data.")), DefaultSettings(), noop, nil)
+	b = Build(context.Background(), pinned("41", updateRevision("$(context.data.")), DefaultSettings(), noop, nil)
 	require.Contains(t, b.Errors().ToAggregate().Error(), "spec.triggers[0].action.properties")
 }
 
@@ -342,7 +342,7 @@ func TestBuildHandsTheEngineWhatStatusRecorded(t *testing.T) {
 		Observed: map[string]string{"tag": "1.4.0"},
 		History:  []common.ApplicationTriggerFiring{{Time: fired, Result: "Failed", Message: "workflow is terminated"}},
 	}}
-	b := Build(a, DefaultSettings(), noop, nil)
+	b := Build(context.Background(), a, DefaultSettings(), noop, nil)
 	require.Len(t, b.Triggers, 2)
 	r := b.Triggers[0].Recorded
 	require.NotNil(t, r)
@@ -358,5 +358,5 @@ func TestARecordedMessageIsAnErrorOnlyAfterAFailure(t *testing.T) {
 	a := app(watch("on-secret", `{"apiVersion":"v1","kind":"Secret","name":"db"}`))
 	fired := metav1.NewTime(time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC))
 	a.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "on-secret", LastFired: &fired, LastResult: "Succeeded", Message: "waiting for kind Widget"}}
-	require.Empty(t, Build(a, DefaultSettings(), noop, nil).Triggers[0].Recorded.LastError)
+	require.Empty(t, Build(context.Background(), a, DefaultSettings(), noop, nil).Triggers[0].Recorded.LastError)
 }

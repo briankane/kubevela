@@ -1,0 +1,170 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package apptrigger
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/go-git/go-git/v5"
+	gitconfig "github.com/go-git/go-git/v5/config"
+	"github.com/go-git/go-git/v5/plumbing"
+	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
+	"github.com/go-git/go-git/v5/storage/memory"
+
+	cuexregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
+	"github.com/oam-dev/kubevela/pkg/registry/component"
+)
+
+// Registries looks a registry up by name.
+type Registries func(ctx context.Context, name string) (component.Registry, error)
+
+// RegistryLister lists registries for vela/registry's listing calls, refusing
+// one not granted to the calling namespace.
+type RegistryLister struct {
+	Registries Registries
+}
+
+var _ cuexregistry.Lister = RegistryLister{}
+
+func (l RegistryLister) get(ctx context.Context, namespace, name string) (component.Registry, error) {
+	if name == "" {
+		return component.Registry{}, fmt.Errorf("name a registry, as vela addon registry list shows them")
+	}
+	reg, err := l.Registries(ctx, name)
+	if err != nil {
+		return component.Registry{}, err
+	}
+	if err := reg.CheckUsableFrom(namespace); err != nil {
+		return component.Registry{}, err
+	}
+	return reg, nil
+}
+
+// ChartVersions lists a chart's versions in a Helm repository registry.
+func (l RegistryLister) ChartVersions(ctx context.Context, namespace, registry, chart string) ([]string, error) {
+	reg, err := l.get(ctx, namespace, registry)
+	if err != nil {
+		return nil, err
+	}
+	if reg.ChartRepositorySource() == nil {
+		return nil, fmt.Errorf("registry %q is not a Helm repository", registry)
+	}
+	return component.ListChartRepositoryVersions(ctx, reg, chart)
+}
+
+func (l RegistryLister) oci(ctx context.Context, namespace, registry, repository string) (oci *component.HelmSource, repoRef, host string, plain bool, err error) {
+	reg, err := l.get(ctx, namespace, registry)
+	if err != nil {
+		return nil, "", "", false, err
+	}
+	if oci = reg.OCIChartSource(); oci == nil {
+		return nil, "", "", false, fmt.Errorf("registry %q is not an OCI registry", registry)
+	}
+	repoRef, host = component.OCIRepoRef(oci.URL, repository)
+	return oci, repoRef, host, strings.HasPrefix(strings.ToLower(oci.URL), "http://"), nil
+}
+
+// Tags lists a repository's tags in an OCI registry.
+func (l RegistryLister) Tags(ctx context.Context, namespace, registry, repository string) ([]string, error) {
+	oci, repoRef, host, plain, err := l.oci(ctx, namespace, registry, repository)
+	if err != nil {
+		return nil, err
+	}
+	return component.ListOCITagsWithTransport(repoRef, host, oci.Username, oci.Token, plain)
+}
+
+// Digest reads a tag's manifest digest in an OCI registry.
+func (l RegistryLister) Digest(ctx context.Context, namespace, registry, repository, tag string) (string, error) {
+	oci, repoRef, host, plain, err := l.oci(ctx, namespace, registry, repository)
+	if err != nil {
+		return "", err
+	}
+	return component.OCIManifestDigest(ctx, repoRef, host, oci.Username, oci.Token, tag, "", plain)
+}
+
+// Refs lists a git registry's branches and tags.
+func (l RegistryLister) Refs(ctx context.Context, namespace, registry string) (cuexregistry.Refs, error) {
+	reg, err := l.get(ctx, namespace, registry)
+	if err != nil {
+		return cuexregistry.Refs{}, err
+	}
+	url, branch, auth, err := gitRemote(reg)
+	if err != nil {
+		return cuexregistry.Refs{}, err
+	}
+	if strings.HasPrefix(url, "file://") || strings.HasPrefix(url, "/") {
+		url = strings.TrimSuffix(url, ".git")
+	}
+	remote := git.NewRemote(memory.NewStorage(), &gitconfig.RemoteConfig{Name: "origin", URLs: []string{url}})
+	opts := &git.ListOptions{}
+	if auth != nil {
+		opts.Auth = auth
+	}
+	refs, err := remote.ListContext(ctx, opts)
+	if err != nil {
+		return cuexregistry.Refs{}, fmt.Errorf("listing %s: %w", registry, err)
+	}
+	out := cuexregistry.Refs{Branch: branch, Branches: map[string]string{}, Tags: map[string]string{}}
+	var head *plumbing.Reference
+	for _, r := range refs {
+		switch {
+		case r.Name().IsBranch():
+			out.Branches[r.Name().Short()] = r.Hash().String()
+		case r.Name().IsTag():
+			out.Tags[r.Name().Short()] = r.Hash().String()
+		case r.Name() == plumbing.HEAD:
+			head = r
+		}
+	}
+	if out.Branch == "" && head != nil {
+		if head.Type() == plumbing.SymbolicReference {
+			out.Branch = head.Target().Short()
+		} else {
+			for name, commit := range out.Branches {
+				if commit == head.Hash().String() {
+					out.Branch = name
+					break
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func gitRemote(reg component.Registry) (url, branch string, auth *githttp.BasicAuth, err error) {
+	var token string
+	switch {
+	case reg.Git != nil:
+		url, token = reg.Git.URL, reg.Git.Token
+	case reg.Gitlab != nil:
+		url, token = reg.Gitlab.URL, reg.Gitlab.Token
+	case reg.Gitee != nil:
+		url, token = reg.Gitee.URL, reg.Gitee.Token
+	default:
+		return "", "", nil, fmt.Errorf("registry %q is not a git registry", reg.Name)
+	}
+	if before, after, ok := strings.Cut(url, "/tree/"); ok {
+		url = before
+		branch, _, _ = strings.Cut(after, "/")
+	}
+	if token != "" {
+		auth = &githttp.BasicAuth{Username: "x-access-token", Password: token}
+	}
+	return strings.TrimSuffix(url, "/") + ".git", branch, auth, nil
+}

@@ -1158,8 +1158,10 @@ func (h *ValidatingHandler) ValidateTriggers(ctx context.Context, app *v1beta1.A
 			return field.ErrorList{field.InternalError(field.NewPath("spec", "triggers"), fmt.Errorf("reading the kinds a trigger may watch: %w", err))}, nil
 		}
 		s.Kinds = kinds
+		// Building a source reads its declaration; nothing a template calls runs.
+		s.Sources = apptrigger.DefinitionSources{Client: h.Client}
 	}
-	b := apptrigger.Build(app, s, func(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
+	b := apptrigger.Build(ctx, app, s, func(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
 		return engine.ActionFunc(nil), nil
 	}, unresolvedTriggers(app))
 	errs := b.Errors()

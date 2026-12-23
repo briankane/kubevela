@@ -26,8 +26,8 @@ import (
 )
 
 // triggerScopeKey carries the `triggers` scope: each of the Application's
-// triggers by name -> what its registry source last found, nil before its first
-// poll. A Go context value, so it reaches every surface of a reconcile (renders,
+// triggers by name -> the last output of its TriggerDefinition, nil before its
+// first. A Go context value, so it reaches every surface of a reconcile (renders,
 // policies, workflow steps, chained sources) without being written into the
 // spec.
 type triggerScopeKey struct{}

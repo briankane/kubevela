@@ -27,6 +27,7 @@ import (
 	"cuelang.org/go/cue"
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	rwtypes "github.com/kubevela/kube-trigger/pkg/source/builtin/k8sresourcewatcher/types"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8sschema "k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
@@ -206,7 +207,8 @@ func FireTrigger(in TriggerInput) (map[string]any, error) {
 	if in.Kinds != nil {
 		s.Kinds = in.Kinds
 	}
-	b := apptrigger.Build(app, s, func(a v1beta1.ApplicationTriggerAction) (engine.Action, error) {
+	s.Sources = eventSources{in.Event}
+	b := apptrigger.Build(context.Background(), app, s, func(a v1beta1.ApplicationTriggerAction) (engine.Action, error) {
 		return engine.ActionFunc(nil), nil
 	}, nil)
 	if err, refused := b.Refused[idx]; refused {
@@ -296,4 +298,38 @@ func plain(v any) (any, error) {
 	}
 	var out any
 	return out, json.Unmarshal(raw, &out)
+}
+
+// eventSources declares a TriggerDefinition's source from the event a case
+// gives: test.#Trigger checks an Application's trigger, not the CUE of its
+// source's definition, which never runs here.
+type eventSources struct{ in engine.Input }
+
+func (e eventSources) Source(_ context.Context, app *v1beta1.Application, typ string, _ *runtime.RawExtension) (engine.Source, engine.Shaper, error) {
+	switch {
+	case e.in.Poll != nil:
+		return engine.Source{Poll: &engine.PollSource{Kind: typ, Target: unpolled{}}}, nil, nil
+	case e.in.Resource != nil:
+		obj := e.in.Resource.New
+		if obj == nil {
+			obj = e.in.Resource.Old
+		}
+		u := unstructured.Unstructured{Object: obj}
+		return engine.Source{Resource: &engine.ResourceSource{APIVersion: u.GetAPIVersion(), Kind: u.GetKind(),
+			Namespace: app.Namespace}}, nil, nil
+	case e.in.Schedule:
+		return engine.Source{Schedule: &engine.ScheduleSource{Schedule: "@every 1h"}}, nil, nil
+	}
+	return engine.Source{}, nil, fmt.Errorf("a %s source is a TriggerDefinition: give a poll, resource or schedule event", typ)
+}
+
+func (eventSources) Schema(context.Context, string) ([]string, bool, error) { return nil, false, nil }
+
+// unpolled is a poll target that is never polled: the case gives the result.
+type unpolled struct{}
+
+func (unpolled) Key() string { return "" }
+
+func (unpolled) Poll(context.Context) (engine.PollResult, error) {
+	return engine.PollResult{}, fmt.Errorf("not polled in a test")
 }
