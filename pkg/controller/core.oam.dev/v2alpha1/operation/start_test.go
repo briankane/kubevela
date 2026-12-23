@@ -19,6 +19,7 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"sync"
 	"testing"
 
@@ -28,6 +29,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -45,6 +48,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -213,6 +217,43 @@ func TestAnOperationKeepsTheAccountItStartedAs(t *testing.T) {
 	op.Status.Resolved = &v2alpha1.OperationResolved{RunAs: "system:serviceaccount:vela-system:vela-operations"}
 	_, err := (&Reconciler{Client: newHub(t)}).stepContext(context.Background(), op, nil, nil)
 	require.ErrorContains(t, err, "would go on as system:serviceaccount:vela-system:another")
+}
+
+func TestStepsReachOtherClustersAsComponentsDo(t *testing.T) {
+	away := "/apis/cluster.core.oam.dev/v1alpha1/clustergateways/east/proxy/api/v1/namespaces/team/configmaps"
+	for name, c := range map[string]struct {
+		authenticate bool
+		want         string
+	}{
+		"with KubeVela's own access":      {want: ""},
+		"as their account, authenticated": {authenticate: true, want: "system:serviceaccount:vela-system:vela-operations"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHub(t)
+			h.prepare(t)
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateOperation, c.authenticate)
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "run-1"}}
+			op.Status.Template = &v2alpha1.OperationTemplateSnapshot{Namespace: oam.SystemDefinitionNamespace}
+			ctx, err := (&Reconciler{Client: h}).stepContext(context.Background(), op, nil, nil)
+			require.NoError(t, err)
+			for path, want := range map[string]string{away: c.want, "/api/v1/namespaces/team/configmaps": "system:serviceaccount:vela-system:vela-operations"} {
+				req, err := http.NewRequestWithContext(auth.ContextAsStepUser(ctx), http.MethodGet, "https://hub"+path, nil)
+				require.NoError(t, err)
+				var as string
+				_, err = auth.NewImpersonatingRoundTripper(sent(func(r *http.Request) { as = r.Header.Get("Impersonate-User") })).RoundTrip(req)
+				require.NoError(t, err)
+				require.Equal(t, want, as, path)
+			}
+		})
+	}
+}
+
+// sent is a round tripper that only looks at requests.
+type sent func(*http.Request)
+
+func (f sent) RoundTrip(r *http.Request) (*http.Response, error) {
+	f(r)
+	return nil, nil
 }
 
 func TestAStepIsTheTemplatesNotTheOperationsNamespaces(t *testing.T) {
