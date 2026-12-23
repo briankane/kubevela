@@ -281,6 +281,13 @@ spec:
                       description: FailedOnly is whether only children that did not
                         succeed were to be restarted.
                       type: boolean
+                    only:
+                      description: Only is whether no other step was to be restarted.
+                      type: boolean
+                    refreshInputs:
+                      description: RefreshInputs is whether the sources were to be
+                        read anew.
+                      type: boolean
                     refused:
                       description: Refused is why KubeVela did not do it.
                       type: string
@@ -1107,6 +1114,15 @@ spec:
                   force:
                     description: Force restarts an Operation that Succeeded, or one
                       whose steps are not all declared safe to run again.
+                    type: boolean
+                  only:
+                    description: Only restarts Step and leaves the steps after it
+                      as they are. All of them must be over already.
+                    type: boolean
+                  refreshInputs:
+                    description: |-
+                      RefreshInputs has the steps a restart runs read the template's sources anew, past what the run or the shared cache
+                      holds of them.
                     type: boolean
                   step:
                     description: Step to act on, or to restart from. Unset acts on
@@ -2066,6 +2082,12 @@ spec:
                       x-kubernetes-list-map-keys:
                       - name
                       x-kubernetes-list-type: map
+                    sourcesRefreshedAt:
+                      description: |-
+                        SourcesRefreshedAt is when a restart asked for the sources to be read anew. The shared cache is not believed about
+                        anything it read earlier.
+                      format: date-time
+                      type: string
                     startTime:
                       format: date-time
                       type: string

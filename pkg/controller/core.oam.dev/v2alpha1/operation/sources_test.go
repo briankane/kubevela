@@ -274,3 +274,69 @@ func TestPinSourceDefinitions(t *testing.T) {
 	_, err = (&Reconciler{Client: newHub(t)}).sourceDefinitions(context.Background(), pins)
 	require.ErrorContains(t, err, "DefinitionRevision vela-system/bucket-v1, which the Operation started with, is gone")
 }
+
+// restarts asks for op to be restarted as ask says, and lets it run.
+func (s *store) restarts(t *testing.T, op *v2alpha1.Operation, ask v2alpha1.OperationRequest) {
+	t.Helper()
+	now := metav1.Now().Rfc3339Copy()
+	ask.Action, ask.By, ask.Time, ask.Force = v2alpha1.OperationActionRestart, "ann", &now, true
+	op.Status.Request = &ask
+	require.NoError(t, s.Client.Status().Update(context.Background(), op))
+	s.look(t, op, 5)
+}
+
+func TestARestartFromAStepReadsItsSourcesAnewOnlyWhenAsked(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refresh       bool
+		region, token string
+	}{
+		"as it read them": {region: "eu-west", token: "first-token"},
+		"anew":            {refresh: true, region: "us-east", token: "second-token"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reads := map[string]interface{}{"region": "$(source.dr.region)", "token": "$(source.dr.token)"}
+			s := sourcingStore(t, dumping("before", reads), dumping("after", reads))
+			// The shared cache answers for an hour. It keeps an entry with a schema only beside its ConfigTemplate.
+			def := &v1beta1.DefinitionRevision{}
+			require.NoError(t, s.Client.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "bucket-v1"}, def))
+			before, rest, _ := strings.Cut(bucketSource, "schema: {")
+			_, after, _ := strings.Cut(rest, "}\n")
+			def.Spec.SourceDefinition.Spec.Schematic.CUE.Template = strings.NewReplacer(`"1ms"`, `"1h"`, `key: "bucket"`, `key: "`+strings.ReplaceAll(name, " ", "-")+`"`).Replace(before + after)
+			require.NoError(t, s.Client.Update(context.Background(), def))
+			op := s.runOn(t, onStore, `{"to":"where"}`)
+			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+			require.NoError(t, s.Client.Update(context.Background(), where("us-east", "second-token")))
+
+			s.restarts(t, op, v2alpha1.OperationRequest{Step: "after", RefreshInputs: tc.refresh})
+			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %v", op.Status.Message, op.Status.Attempts)
+			require.Equal(t, map[string]interface{}{"region": tc.region, "token": tc.token}, s.dumped(t, "after"))
+			require.Equal(t, "eu-west", s.dumped(t, "before")["region"], "it did not run again")
+			require.Equal(t, tc.refresh, op.Status.Attempts[0].RefreshInputs)
+			require.Equal(t, tc.refresh, op.Status.Workflows[0].SourcesRefreshedAt != nil, "kept from one look to the next")
+		})
+	}
+}
+
+func TestAStepRestartedAloneIsTheOnlyOneToRun(t *testing.T) {
+	group := wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "both", Type: "step-group"}, SubSteps: []wfv1alpha1.WorkflowStepBase{
+		dumping("x", map[string]interface{}{"n": 1}).WorkflowStepBase, dumping("y", map[string]interface{}{"n": 1}).WorkflowStepBase}}
+	for _, step := range []string{"a", "x"} {
+		t.Run(step, func(t *testing.T) {
+			s := sourcingStore(t, dumping("a", map[string]interface{}{"n": 1}), group, dumping("c", map[string]interface{}{"n": 1}))
+			op := s.runOn(t, onStore, `{"to":"where"}`)
+			s.look(t, op, 4)
+			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+			for _, n := range []string{"a", "x", "y", "c"} {
+				require.NoError(t, s.Client.Delete(context.Background(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "dump-" + n}}))
+			}
+			s.restarts(t, op, v2alpha1.OperationRequest{Step: step, Only: true})
+			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %v", op.Status.Message, op.Status.Attempts)
+			require.True(t, op.Status.Attempts[0].Only)
+			for _, n := range []string{"a", "x", "y", "c"} {
+				err := s.Client.Get(context.Background(), client.ObjectKey{Namespace: "team", Name: "dump-" + n}, &corev1.ConfigMap{})
+				require.Equal(t, n == step, err == nil, "%s: %v", n, err)
+			}
+			require.Len(t, op.Status.Workflows[0].Steps, 3)
+		})
+	}
+}

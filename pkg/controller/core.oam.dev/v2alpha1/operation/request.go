@@ -49,7 +49,7 @@ const maxAttempts = 50
 func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
 	request, asked, wasOver := op.Status.Request, op.DeepCopy(), op.IsTerminal()
 	attempt := v2alpha1.OperationAttempt{Action: request.Action, By: request.By, Cluster: request.Cluster, Step: request.Step,
-		FailedOnly: request.FailedOnly, StepSession: request.StepSession, StartTime: request.Time}
+		FailedOnly: request.FailedOnly, Only: request.Only, RefreshInputs: request.RefreshInputs, StepSession: request.StepSession, StartTime: request.Time}
 	now := metav1.Now()
 	if err := workflowoperation.Apply(ctx, r.APIReader, r.Client, op, request); err != nil {
 		if passing(err) || kerrors.ReasonForError(err) != metav1.StatusReasonUnknown {
