@@ -25,7 +25,9 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -46,6 +48,7 @@ func TestOperationCommandsRegisterEnvFlag(t *testing.T) {
 		NewOperationRestartCommand(args, io),
 		NewOperationResumeCommand(args, io),
 		NewOperationSuspendCommand(args, io),
+		NewOperationTerminateCommand(args, io),
 	} {
 		flag := cmd.Flag("env")
 		require.NotNil(t, flag, "%s must register --env (via addNamespaceAndEnvArg)", cmd.Name())
@@ -299,3 +302,26 @@ func TestListAllowedOperationTemplatesApplicationAndNoneScope(t *testing.T) {
 	assert.Equal(t, "notify", templates[0].Name)
 }
 
+func TestAskOperationReportsARefusal(t *testing.T) {
+	ctx, at := context.Background(), metav1.Now().Rfc3339Copy()
+	asked := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "ann", Time: &at}
+	ask := func(answer v2alpha1.OperationAttempt) error {
+		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "run", Namespace: "default"}}
+		cli := fake.NewClientBuilder().WithScheme(newOperationTestScheme(t)).WithObjects(op).WithStatusSubresource(op).
+			WithInterceptorFuncs(interceptor.Funcs{SubResourcePatch: func(ctx context.Context, c client.Client, _ string, obj client.Object, _ client.Patch, _ ...client.SubResourcePatchOption) error {
+				// KubeVela has answered by the time the reply arrives.
+				answered := obj.DeepCopyObject().(*v2alpha1.Operation)
+				answered.Status.Attempts = []v2alpha1.OperationAttempt{answer}
+				if err := c.Status().Update(ctx, answered); err != nil {
+					return err
+				}
+				obj.(*v2alpha1.Operation).Status.Request = asked
+				return nil
+			}}).Build()
+		require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(op), op))
+		return askOperation(ctx, cli, op, asked.Action, "", false)
+	}
+	require.NoError(t, ask(v2alpha1.OperationAttempt{Action: asked.Action, By: "ann", StartTime: &at}))
+	require.ErrorContains(t, ask(v2alpha1.OperationAttempt{Action: asked.Action, By: "ann", StartTime: &at, Refused: "it is Running"}), "it is Running")
+	require.ErrorContains(t, ask(v2alpha1.OperationAttempt{Action: v2alpha1.OperationActionTerminate, By: "bob", StartTime: &at}), "another request took its place")
+}

@@ -1,0 +1,95 @@
+/*
+ Copyright 2026. The KubeVela Authors.
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+*/
+
+package operation
+
+import (
+	"context"
+
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	wfContext "github.com/kubevela/workflow/pkg/context"
+	"github.com/kubevela/workflow/pkg/executor"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
+)
+
+// maxAttempts is how many entries status.attempts keeps.
+const maxAttempts = 50
+
+// answer does what status.request asks and records it in status.attempts, in a write of its own: nothing has run yet, so
+// a conflict with a newer request costs only another look.
+func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
+	request, asked := op.Status.Request, op.DeepCopy()
+	attempt := v2alpha1.OperationAttempt{Action: request.Action, By: request.By, Step: request.Step, StartTime: request.Time}
+	now := metav1.Now()
+	if err := workflowoperation.Apply(ctx, r.APIReader, r.Client, op, request); err != nil {
+		if passing(err) || kerrors.ReasonForError(err) != metav1.StatusReasonUnknown {
+			return err
+		}
+		asked.DeepCopyInto(op)
+		attempt.Refused, attempt.EndTime = err.Error(), &now
+	} else {
+		switch request.Action {
+		case v2alpha1.OperationActionTerminate:
+			endAttempts(op)
+			attempt.EndTime = &now
+		case v2alpha1.OperationActionSuspend:
+			attempt.EndTime = &now
+		case v2alpha1.OperationActionRestart:
+			endAttempts(op)
+			forgetRun(op)
+		}
+	}
+	op.Status.Request = nil
+	op.Status.Attempts = append(op.Status.Attempts, attempt)
+	if over := len(op.Status.Attempts) - maxAttempts; over > 0 {
+		op.Status.Attempts = op.Status.Attempts[over:]
+		op.Status.DroppedAttempts += int64(over)
+	}
+	return r.Status().Update(ctx, op)
+}
+
+// endAttempts closes the attempts that were waiting on the run.
+func endAttempts(op *v2alpha1.Operation) {
+	end := op.Status.CompletionTime
+	if end == nil {
+		now := metav1.Now()
+		end = &now
+	}
+	for i := range op.Status.Attempts {
+		if op.Status.Attempts[i].EndTime == nil {
+			op.Status.Attempts[i].EndTime = end
+		}
+	}
+}
+
+// forgetRun drops what the engine holds in memory of the run op restarts. It takes fewer steps than it last counted as a
+// stale read, and runs nothing until that count expires.
+func forgetRun(op *v2alpha1.Operation) {
+	executor.InitStepStatusCache(context.Background())
+	executor.StepStatusCache.Delete(executor.StepStatusCacheKey(op.Name, op.Namespace))
+	wfContext.CleanupMemoryStore(op.Name, op.Namespace)
+}
+
+// record writes how op's status differs from read, whatever else was written since: a request made while the steps ran
+// must neither be lost nor cost the record of what they did.
+func (r *Reconciler) record(ctx context.Context, read, op *v2alpha1.Operation) error {
+	return r.Status().Patch(ctx, op, client.MergeFrom(read))
+}

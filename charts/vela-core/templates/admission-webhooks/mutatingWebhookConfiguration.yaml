@@ -96,6 +96,14 @@ never admitted unchecked, and the chart creates none. */}}
           - CREATE
         resources:
           - operations
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v2alpha1
+        operations:
+          - UPDATE
+        resources:
+          - operations/status
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
   - clientConfig:
       {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "mutating.core.oam.dev.v2alpha1.operationtemplates") | nindent 6 }}

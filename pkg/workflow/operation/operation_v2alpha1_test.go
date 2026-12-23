@@ -65,6 +65,14 @@ func operationTestClient(t *testing.T) client.Client {
 		Build()
 }
 
+// act does action to op as the controller does, and stores the result.
+func act(ctx context.Context, cli client.Client, op *v2alpha1.Operation, action v2alpha1.OperationAction, step string) error {
+	if err := Apply(ctx, cli, cli, op, &v2alpha1.OperationRequest{Action: action, Step: step}); err != nil {
+		return err
+	}
+	return cli.Status().Update(ctx, op)
+}
+
 func TestOperationSuspend(t *testing.T) {
 	ctx := context.Background()
 
@@ -79,7 +87,7 @@ func TestOperationSuspend(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: "terminated"},
 				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSucceeded},
 			},
-			expectedErr: "can not suspend a terminated operation",
+			expectedErr: "is Succeeded, and only a Running one can be suspended",
 		},
 		"suspend all": {
 			op: &v2alpha1.Operation{
@@ -147,14 +155,14 @@ func TestOperationSuspend(t *testing.T) {
 					Workflows: []v2alpha1.OperationWorkflowStatus{{}},
 				},
 			},
-			expectedErr: "can not find step missing",
+			expectedErr: "has run no step missing",
 		},
 		"no workflow started yet": {
 			op: &v2alpha1.Operation{
 				ObjectMeta: metav1.ObjectMeta{Name: "not-started"},
 				Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhasePending},
 			},
-			expectedErr: "has not started a workflow yet",
+			expectedErr: "is Pending, and only a Running one can be suspended",
 		},
 	}
 
@@ -166,9 +174,9 @@ func TestOperationSuspend(t *testing.T) {
 
 			var err error
 			if tc.step == "" {
-				err = NewOperationWorkflowOperator(cli, nil, tc.op).Suspend(ctx)
+				err = act(ctx, cli, tc.op, "suspend", "")
 			} else {
-				err = NewOperationWorkflowStepOperator(cli, nil, tc.op).Suspend(ctx, tc.step)
+				err = act(ctx, cli, tc.op, "suspend", tc.step)
 			}
 			if tc.expectedErr != "" {
 				r.Error(err)
@@ -205,7 +213,7 @@ func TestOperationResume(t *testing.T) {
 					Workflows: []v2alpha1.OperationWorkflowStatus{{}},
 				},
 			},
-			expectedErr: "is not suspended",
+			expectedErr: "is Running, and only a Suspended one can be resumed",
 		},
 		"resume all": {
 			op: &v2alpha1.Operation{
@@ -257,7 +265,7 @@ func TestOperationResume(t *testing.T) {
 					Workflows: []v2alpha1.OperationWorkflowStatus{{Suspend: true}},
 				},
 			},
-			expectedErr: "can not find step missing",
+			expectedErr: "has run no step missing",
 		},
 	}
 
@@ -269,9 +277,9 @@ func TestOperationResume(t *testing.T) {
 
 			var err error
 			if tc.step == "" {
-				err = NewOperationWorkflowOperator(cli, nil, tc.op).Resume(ctx)
+				err = act(ctx, cli, tc.op, "resume", "")
 			} else {
-				err = NewOperationWorkflowStepOperator(cli, nil, tc.op).Resume(ctx, tc.step)
+				err = act(ctx, cli, tc.op, "resume", tc.step)
 			}
 			if tc.expectedErr != "" {
 				r.Error(err)
@@ -286,11 +294,6 @@ func TestOperationResume(t *testing.T) {
 			r.Equal(tc.expected, engineShape(got.Status.Workflows[0]))
 		})
 	}
-}
-
-func TestOperationRollback(t *testing.T) {
-	err := NewOperationWorkflowOperator(nil, nil, nil).Rollback(context.Background())
-	require.EqualError(t, err, "cannot rollback an Operation")
 }
 
 func TestOperationTerminate(t *testing.T) {
@@ -317,11 +320,11 @@ func TestOperationTerminate(t *testing.T) {
 	}
 	r.NoError(cli.Create(ctx, op))
 
-	r.NoError(NewOperationWorkflowOperator(cli, nil, op).Terminate(ctx))
+	r.NoError(act(ctx, cli, op, "terminate", ""))
 
 	got := &v2alpha1.Operation{}
 	r.NoError(cli.Get(ctx, client.ObjectKeyFromObject(op), got))
-	r.Equal(v2alpha1.OperationPhaseFailed, got.Status.Phase)
+	r.Equal(v2alpha1.OperationPhaseCancelled, got.Status.Phase)
 	r.NotNil(got.Status.CompletionTime, "a terminated Operation must be eligible for TTL cleanup immediately")
 	r.True(got.Status.Workflows[0].Terminated)
 	r.False(got.Status.Workflows[0].Suspend)
@@ -329,6 +332,7 @@ func TestOperationTerminate(t *testing.T) {
 	steps := got.Status.Workflows[0].Steps
 	r.Equal(workflowv1alpha1.WorkflowStepPhaseFailed, steps[0].Phase, "a still-Running step must be flipped to Failed, not left reading as in-progress on a terminal Operation")
 	r.Equal(wfTypes.StatusReasonTerminate, steps[0].Reason)
+	r.Len(steps[0].Attempts, 1, "the run that was cut short is on record")
 	r.Equal(workflowv1alpha1.WorkflowStepPhaseFailed, steps[0].SubStepsStatus[0].Phase, "a still-Suspending sub-step must likewise be flipped to Failed")
 	r.Equal(wfTypes.StatusReasonTerminate, steps[0].SubStepsStatus[0].Reason)
 	r.Equal(workflowv1alpha1.WorkflowStepPhaseSucceeded, steps[1].Phase, "an already-terminal step must be left alone")
@@ -337,7 +341,7 @@ func TestOperationTerminate(t *testing.T) {
 func TestOperationRestartGuards(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("cannot restart a running operation", func(t *testing.T) {
+	t.Run("is Running: terminate or suspend it before restarting it", func(t *testing.T) {
 		r := require.New(t)
 		cli := operationTestClient(t)
 		op := &v2alpha1.Operation{
@@ -345,8 +349,8 @@ func TestOperationRestartGuards(t *testing.T) {
 			Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseRunning},
 		}
 		r.NoError(cli.Create(ctx, op))
-		err := NewOperationWorkflowOperator(cli, nil, op).Restart(ctx)
-		r.ErrorContains(err, "cannot restart a running operation")
+		err := act(ctx, cli, op, "restart", "")
+		r.ErrorContains(err, "is Running: terminate or suspend it before restarting it")
 	})
 
 	t.Run("no workflow started yet", func(t *testing.T) {
@@ -357,8 +361,8 @@ func TestOperationRestartGuards(t *testing.T) {
 			Status:     v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhasePending},
 		}
 		r.NoError(cli.Create(ctx, op))
-		err := NewOperationWorkflowOperator(cli, nil, op).Restart(ctx)
-		r.ErrorContains(err, "has not started a workflow yet")
+		err := act(ctx, cli, op, "restart", "")
+		r.ErrorContains(err, "is Pending")
 	})
 }
 
@@ -372,7 +376,6 @@ func TestOperationRestartWholeWorkflow(t *testing.T) {
 		Status: v2alpha1.OperationStatus{
 			Phase:          v2alpha1.OperationPhaseFailed,
 			Message:        "boom",
-			Attempts:       1,
 			Template:       &v2alpha1.OperationTemplateSnapshot{},
 			CompletionTime: &metav1.Time{},
 			Workflows: []v2alpha1.OperationWorkflowStatus{{
@@ -405,14 +408,13 @@ func TestOperationRestartWholeWorkflow(t *testing.T) {
 	}
 	r.NoError(cli.Create(ctx, cm))
 
-	r.NoError(NewOperationWorkflowOperator(cli, nil, op).Restart(ctx))
+	r.NoError(act(ctx, cli, op, "restart", ""))
 
 	got := &v2alpha1.Operation{}
 	r.NoError(cli.Get(ctx, client.ObjectKeyFromObject(op), got))
 	r.Equal(v2alpha1.OperationPhaseRunning, got.Status.Phase)
 	r.Nil(got.Status.CompletionTime)
 	r.Empty(got.Status.Message, "a restart must clear the prior run's failure message, not leave it stuck")
-	r.EqualValues(2, got.Status.Attempts)
 	gotWS := got.Status.Workflows[0]
 	r.False(gotWS.Terminated)
 	r.False(gotWS.Finished)
@@ -510,7 +512,7 @@ func TestOperationRestartFromStep(t *testing.T) {
 			}
 			r.NoError(cli.Create(ctx, cm))
 
-			r.NoError(NewOperationWorkflowStepOperator(cli, nil, op).Restart(ctx, "step2"))
+			r.NoError(act(ctx, cli, op, "restart", "step2"))
 
 			got := &v2alpha1.Operation{}
 			r.NoError(cli.Get(ctx, client.ObjectKeyFromObject(op), got))
@@ -536,7 +538,6 @@ func TestOperationRestartFromStep(t *testing.T) {
 			r.NoError(cli.Get(ctx, client.ObjectKey{Name: op.Name + "-context", Namespace: "default"}, gotCM))
 			r.JSONEq(`{"step1-output1":"step1-output1"}`, gotCM.Data["vars"])
 
-			r.EqualValues(1, got.Status.Attempts)
 			r.Equal(v2alpha1.OperationPhaseRunning, got.Status.Phase)
 
 			// Regression: a --step restart must clear the whole-run
@@ -565,7 +566,7 @@ func TestOperationRestartFromStep(t *testing.T) {
 		// status references -- it may already be gone (e.g. GC'd), and
 		// that must not abort the restart.
 
-		r.NoError(NewOperationWorkflowStepOperator(cli, nil, op).Restart(ctx, "step2"))
+		r.NoError(act(ctx, cli, op, "restart", "step2"))
 
 		got := &v2alpha1.Operation{}
 		r.NoError(cli.Get(ctx, client.ObjectKeyFromObject(op), got))
@@ -578,8 +579,8 @@ func TestOperationRestartFromStep(t *testing.T) {
 		cli := operationTestClient(t)
 		op := newOp("restart-missing-step", workflowv1alpha1.WorkflowStepPhaseFailed)
 		r.NoError(cli.Create(ctx, op))
-		err := NewOperationWorkflowStepOperator(cli, nil, op).Restart(ctx, "no-such-step")
-		r.ErrorContains(err, "no-such-step not found")
+		err := act(ctx, cli, op, "restart", "no-such-step")
+		r.ErrorContains(err, "has run no step no-such-step")
 	})
 
 	// Regression: a step restarted a *second* time must carry forward its
@@ -602,7 +603,7 @@ func TestOperationRestartFromStep(t *testing.T) {
 		}
 		r.NoError(cli.Create(ctx, cm))
 
-		r.NoError(NewOperationWorkflowStepOperator(cli, nil, op).Restart(ctx, "step2"))
+		r.NoError(act(ctx, cli, op, "restart", "step2"))
 
 		got := &v2alpha1.Operation{}
 		r.NoError(cli.Get(ctx, client.ObjectKeyFromObject(op), got))
@@ -621,7 +622,7 @@ func TestOperationRestartFromStep(t *testing.T) {
 		got.Status.Phase = v2alpha1.OperationPhaseFailed
 		r.NoError(cli.Status().Update(ctx, got))
 
-		r.NoError(NewOperationWorkflowStepOperator(cli, nil, got).Restart(ctx, "step2"))
+		r.NoError(act(ctx, cli, got, "restart", "step2"))
 
 		final := &v2alpha1.Operation{}
 		r.NoError(cli.Get(ctx, client.ObjectKeyFromObject(op), final))
@@ -630,4 +631,52 @@ func TestOperationRestartFromStep(t *testing.T) {
 		assert.EqualValues(t, 1, attempts[0].AttemptNumber)
 		assert.EqualValues(t, 2, attempts[1].AttemptNumber)
 	})
+}
+
+func TestWhatMayBeAskedOfARun(t *testing.T) {
+	phases := []v2alpha1.OperationPhase{"", v2alpha1.OperationPhaseRunning, v2alpha1.OperationPhaseSuspended,
+		v2alpha1.OperationPhaseSucceeded, v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled}
+	for _, tc := range []struct {
+		request v2alpha1.OperationRequest
+		allowed []v2alpha1.OperationPhase
+	}{
+		{v2alpha1.OperationRequest{Action: "restart"}, []v2alpha1.OperationPhase{"Suspended", "Failed", "Cancelled"}},
+		{v2alpha1.OperationRequest{Action: "restart", Force: true}, []v2alpha1.OperationPhase{"Suspended", "Succeeded", "Failed", "Cancelled"}},
+		{v2alpha1.OperationRequest{Action: "restart", Step: "a", Force: true}, []v2alpha1.OperationPhase{"Suspended", "Succeeded", "Failed", "Cancelled"}},
+		{v2alpha1.OperationRequest{Action: "resume"}, []v2alpha1.OperationPhase{"Suspended"}},
+		{v2alpha1.OperationRequest{Action: "suspend"}, []v2alpha1.OperationPhase{"Running"}},
+		{v2alpha1.OperationRequest{Action: "terminate"}, []v2alpha1.OperationPhase{"", "Running", "Suspended"}},
+		{v2alpha1.OperationRequest{Action: "terminate", Step: "a"}, nil},
+		{v2alpha1.OperationRequest{Action: "resume", Force: true}, nil},
+		{v2alpha1.OperationRequest{Action: "resume", Step: "b"}, nil},
+		{v2alpha1.OperationRequest{Action: "delete"}, nil},
+	} {
+		var allowed []v2alpha1.OperationPhase
+		for _, phase := range phases {
+			op := &v2alpha1.Operation{Status: v2alpha1.OperationStatus{Phase: phase, Workflows: []v2alpha1.OperationWorkflowStatus{{
+				Steps: wrapSteps(workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{Name: "a"}})}}}}
+			if Check(op, &tc.request) == nil {
+				allowed = append(allowed, phase)
+			}
+		}
+		assert.Equal(t, tc.allowed, allowed, "%+v", tc.request)
+	}
+}
+
+func TestARunThatNeverStartedStartsOver(t *testing.T) {
+	cli := operationTestClient(t)
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "early"}, Status: v2alpha1.OperationStatus{
+		Phase: v2alpha1.OperationPhaseFailed, Message: "no template", CompletionTime: &metav1.Time{Time: time.Now()}}}
+	require.NoError(t, Apply(context.Background(), cli, cli, op, &v2alpha1.OperationRequest{Action: "restart"}))
+	require.Equal(t, v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhasePending}, op.Status)
+}
+
+func TestAskingReplacesTheWholeRequest(t *testing.T) {
+	ctx, cli := context.Background(), operationTestClient(t)
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "run"}, Status: v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSuspended,
+		Request: &v2alpha1.OperationRequest{Action: "restart", Step: "a", Force: true, By: "bob", Time: &metav1.Time{Time: time.Now()}}}}
+	require.NoError(t, cli.Create(ctx, op))
+	require.NoError(t, Ask(ctx, cli, op, v2alpha1.OperationActionTerminate, "", false))
+	require.Equal(t, &v2alpha1.OperationRequest{Action: "terminate"}, op.Status.Request)
+	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
 }

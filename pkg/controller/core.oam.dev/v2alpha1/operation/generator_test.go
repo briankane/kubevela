@@ -342,8 +342,7 @@ func TestToEngineStatusUnwrapsSteps(t *testing.T) {
 // TestStepRestartAttemptHistoryRoundTrip drives the full fail -> restart ->
 // succeed sequence across both packages -- this controller's
 // operationWorkflowStatusFromEngine (simulating what two reconciles would
-// each produce) and pkg/workflow/operation's real, exported Restart (the
-// same code `vela operation restart` calls) -- without a live cluster or
+// each produce) and pkg/workflow/operation's Apply -- without a live cluster or
 // the embedded CUE engine. Answers directly whether a step that fails then
 // succeeds ends up with two recorded attempts, not one.
 func TestStepRestartAttemptHistoryRoundTrip(t *testing.T) {
@@ -387,11 +386,11 @@ func TestStepRestartAttemptHistoryRoundTrip(t *testing.T) {
 	r.Len(step3.Attempts, 1, "step-three's own failure should already be recorded before any restart")
 	r.Equal(workflowv1alpha1.WorkflowStepPhaseFailed, step3.Attempts[0].Phase)
 
-	// vela operation restart flaky-step-abc --step step-three (the real,
-	// exported code path -- not a hand-simulation of it).
+	// What the controller does for `vela operation restart flaky-step-abc --step step-three`.
 	fetched := &v2alpha1.Operation{}
 	r.NoError(cli.Get(ctx, client.ObjectKeyFromObject(op), fetched))
-	r.NoError(veloperation.NewOperationWorkflowStepOperator(cli, nil, fetched).Restart(ctx, "step-three"))
+	r.NoError(veloperation.Apply(ctx, cli, cli, fetched, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: "step-three"}))
+	r.NoError(cli.Status().Update(ctx, fetched))
 
 	afterRestart := &v2alpha1.Operation{}
 	r.NoError(cli.Get(ctx, client.ObjectKeyFromObject(op), afterRestart))

@@ -175,17 +175,17 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		r([]string{"get", "list"}, []string{"vela.oam.dev"}, "definitions", "packages", "destinations", "revisions", "configtemplates",
 			"applicationresourcetrackers"),
 	}
-	// An Operation is one invocation: started and cancelled, never edited. Admission checks what it may run.
-	invoke := r([]string{"get", "list", "watch", "create", "delete"}, []string{"core.oam.dev"}, "operations")
-	developer := append(append([]rbacv1.PolicyRule{}, viewer...),
-		invoke,
+	// An Operation is one invocation: started and deleted, never edited. Admission checks what it may run, and lets
+	// nobody but KubeVela write more of its status than a request to restart, resume, suspend or terminate it.
+	invoke := []rbacv1.PolicyRule{r([]string{"get", "list", "watch", "create", "delete"}, []string{"core.oam.dev"}, "operations"),
+		r([]string{"patch", "update"}, []string{"core.oam.dev"}, "operations/status")}
+	developer := append(append(append([]rbacv1.PolicyRule{}, viewer...), invoke...),
 		r([]string{"create"}, []string{"vela.oam.dev"}, "renders", "configs"),
 		r(write, []string{"core.oam.dev"}, "applications", "workflows", "policies"),
 		r([]string{access.VerbOperate}, []string{"core.oam.dev"}, "applications"),
 		r(write, []string{"config.oam.dev"}, velaConfigs...),
 	)
-	operator := append(append([]rbacv1.PolicyRule{}, viewer...),
-		invoke,
+	operator := append(append(append([]rbacv1.PolicyRule{}, viewer...), invoke...),
 		r([]string{access.VerbOperate}, []string{"core.oam.dev"}, "applications"),
 	)
 	admin := append(append([]rbacv1.PolicyRule{}, developer...),
