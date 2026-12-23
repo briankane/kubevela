@@ -25,6 +25,7 @@ import (
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"github.com/stretchr/testify/require"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -75,6 +76,8 @@ func hubTemplate(types ...string) *v2alpha1.OperationTemplate {
 
 type request struct{ who, what string }
 
+var nopRecorder = event.NewNopRecorder()
+
 // hub is a cluster that notes who each write was made as.
 type hub struct {
 	client.Client
@@ -87,6 +90,7 @@ func newHub(t *testing.T, objs ...client.Object) *hub {
 	s := newTestScheme(t)
 	require.NoError(t, corev1.AddToScheme(s))
 	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, coordinationv1.AddToScheme(s))
 	h := &hub{}
 	note := func(ctx context.Context, obj client.Object) {
 		who := "KubeVela"
@@ -110,8 +114,8 @@ func newHub(t *testing.T, objs ...client.Object) *hub {
 	return h
 }
 
-// run reconciles an Operation of the hub's template "run" in namespace team until it is over.
-func (h *hub) run(t *testing.T, params string) *v2alpha1.Operation {
+// prepare has definitions and steps' defaults come from h until the test is over.
+func (h *hub) prepare(t *testing.T) {
 	t.Helper()
 	external, watched, was := cuex.EnableExternalPackageForDefaultCompiler, cuex.EnableExternalPackageWatchForDefaultCompiler, opoperation.DefaultServiceAccount
 	cuex.EnableExternalPackageForDefaultCompiler, cuex.EnableExternalPackageWatchForDefaultCompiler = false, false
@@ -120,6 +124,12 @@ func (h *hub) run(t *testing.T, params string) *v2alpha1.Operation {
 	t.Cleanup(func() {
 		cuex.EnableExternalPackageForDefaultCompiler, cuex.EnableExternalPackageWatchForDefaultCompiler, opoperation.DefaultServiceAccount = external, watched, was
 	})
+}
+
+// run reconciles an Operation of the hub's template "run" in namespace team until it is over.
+func (h *hub) run(t *testing.T, params string) *v2alpha1.Operation {
+	t.Helper()
+	h.prepare(t)
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "run-1", UID: "u"},
 		Spec: v2alpha1.OperationSpec{Template: "run", Invoker: &v2alpha1.OperationInvoker{User: "ann"}}}
 	if params != "" {
@@ -133,7 +143,7 @@ func (h *hub) run(t *testing.T, params string) *v2alpha1.Operation {
 // settle reconciles op until it is over, starting with what its status asks.
 func (h *hub) settle(t *testing.T, op *v2alpha1.Operation) {
 	t.Helper()
-	r := &Reconciler{Client: h.Client, APIReader: h.Client, StepClient: h.Client, Recorder: event.NewNopRecorder()}
+	r := &Reconciler{Client: h.Client, APIReader: h.Client, StepClient: h.Client, Recorder: nopRecorder}
 	key := client.ObjectKeyFromObject(op)
 	for i := 0; i < 10 && (op.Status.Request != nil || !op.IsTerminal()); i++ {
 		_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})

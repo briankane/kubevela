@@ -66,12 +66,19 @@ func CheckTargetKind(scope v2alpha1.OperationAttachScope, target *v2alpha1.Opera
 	return nil
 }
 
+// ErrNoTarget marks an error about a target that is not there. It adds nothing to the message.
+var ErrNoTarget = noTarget{}
+
+type noTarget struct{}
+
+func (noTarget) Error() string { return "" }
+
 // MatchComponent finds the component name of Application app among components, if a Component-scoped template
 // attaches to it.
 func MatchComponent(app string, components []common.ApplicationComponent, name string, attach *v2alpha1.OperationAttach) (*common.ApplicationComponent, error) {
 	i := slices.IndexFunc(components, func(c common.ApplicationComponent) bool { return c.Name == name })
 	if i < 0 {
-		return nil, fmt.Errorf("component %q not found in application %q", name, app)
+		return nil, fmt.Errorf("component %q not found in application %q%w", name, app, ErrNoTarget)
 	}
 	if allowed := attach.AllowedComponentTypes; len(allowed) > 0 && !slices.Contains(allowed, components[i].Type) {
 		return nil, fmt.Errorf("operation template does not allow component type %q (allowed: %v)", components[i].Type, allowed)

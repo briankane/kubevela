@@ -328,6 +328,18 @@ type OperationResolved struct {
 	RunAs string `json:"runAs,omitempty"`
 }
 
+const (
+	// OperationConditionAdmitted is whether KubeVela's webhook checked the Operation, and its template was found.
+	OperationConditionAdmitted = "Admitted"
+	// OperationConditionLeaseHeld is whether the Operation holds its target. Absent where it needs no lease.
+	OperationConditionLeaseHeld = "LeaseHeld"
+	// OperationConditionReady is whether the Operation has Succeeded.
+	OperationConditionReady = "Ready"
+)
+
+// OperationFinalizer keeps an Operation until its run has ended and its target is released.
+const OperationFinalizer = "operation.oam.dev/finalizer"
+
 // OperationStatus is the status of Operation.
 type OperationStatus struct {
 	// Phase is the terminal/non-terminal phase of this Operation.
@@ -338,6 +350,12 @@ type OperationStatus struct {
 	// resolution failure).
 	// +optional
 	Message string `json:"message,omitempty"`
+
+	// Conditions are Admitted, LeaseHeld while the Operation holds its target, and Ready once it has Succeeded.
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
 	// StartTime is when the Operation began running.
 	// +optional

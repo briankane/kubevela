@@ -158,6 +158,15 @@ spec:
                     to scope Application only
                   rule: self.scope == 'Application' || (!has(self.selector) && !has(self.annotations)
                     && !has(self.requiredComponentTypes))
+              concurrency:
+                default: Wait
+                description: |-
+                  Concurrency is whether Operations of this template wait for others on the same target, and others for them. Allow
+                  is for what is safe beside anything, such as a report.
+                enum:
+                - Wait
+                - Allow
+                type: string
               description:
                 description: Description is a human-readable summary shown by `vela
                   operation list`.

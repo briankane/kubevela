@@ -19,9 +19,11 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/pkg/errors"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -91,6 +93,9 @@ func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, 
 func (r *Reconciler) getAndParseApplication(ctx context.Context, namespace, name string) (*v1beta1.Application, *appfile.Parser, *appfile.Appfile, error) {
 	app := &v1beta1.Application{}
 	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, app); err != nil {
+		if kerrors.IsNotFound(err) {
+			return nil, nil, nil, fmt.Errorf("target application %q is not there%w", name, opoperation.ErrNoTarget)
+		}
 		return nil, nil, nil, errors.Wrapf(err, "get target application %q", name)
 	}
 

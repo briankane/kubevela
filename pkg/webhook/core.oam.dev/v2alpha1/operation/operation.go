@@ -122,6 +122,9 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if len(refusals) > 0 {
 		return admission.Denied(refusals.ToAggregate().Error()).WithWarnings(warnings...)
 	}
+	if ahead, err := oamoperation.Ahead(ctx, v.Client, op, &tmpl.Spec); err == nil && len(ahead) > 0 {
+		warnings = append(warnings, fmt.Sprintf("this Operation will wait for %s, which has the same target", strings.Join(ahead, ", ")))
+	}
 	if held, needed, err := oamoperation.WouldHold(ctx, v.Client, tmpl); err == nil && len(held) > 0 {
 		warnings = append(warnings, fmt.Sprintf("this Operation will wait before %s until approved by %d other than %s", strings.Join(held, ", "), needed, req.UserInfo.Username))
 	}

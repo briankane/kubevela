@@ -73,9 +73,25 @@ func approve(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) {
 
 // Lapse ends op, whose approval did not come in time.
 func Lapse(op *v2alpha1.Operation) {
-	why := fmt.Sprintf("not approved by %s", op.Status.Approval.ExpiresAt.Format(time.RFC3339))
+	Cancel(op, fmt.Sprintf("not approved by %s", op.Status.Approval.ExpiresAt.Format(time.RFC3339)))
+}
+
+// Cancel ends op as a terminate does, saying why.
+func Cancel(op *v2alpha1.Operation, why string) {
 	operator{operation: op}.terminate()
 	op.Status.Message = why
+}
+
+// StatusReasonTargetDeleted is the reason of a step whose Operation's target went while it ran.
+const StatusReasonTargetDeleted = "TargetDeleted"
+
+// LoseTarget ends what was running in op, whose target is gone.
+func LoseTarget(op *v2alpha1.Operation) {
+	for i := range op.Status.Workflows {
+		ws := &op.Status.Workflows[i]
+		ws.Terminated, ws.Suspend = true, false
+		endActiveSteps(ws, unstarted(op), StatusReasonTargetDeleted)
+	}
 }
 
 // unstarted are the steps op holds, or held when it ended, for an approval.
