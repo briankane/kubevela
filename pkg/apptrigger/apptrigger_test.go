@@ -76,16 +76,6 @@ func TestBuildRefuses(t *testing.T) {
 			t.Action.Type = "Not A Name"
 			return t
 		}(), "RFC 1123"},
-		"properties on a built-in action": {func() v1beta1.ApplicationTrigger {
-			t := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
-			t.Action.Properties = &runtime.RawExtension{Raw: []byte(`{"a":"b"}`)}
-			return t
-		}(), "takes no properties"},
-		"a step on a TriggerDefinition": {func() v1beta1.ApplicationTrigger {
-			t := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
-			t.Action = v1beta1.ApplicationTriggerAction{Type: "stamp", Step: "deploy"}
-			return t
-		}(), "not a step"},
 		"properties that do not parse": {func() v1beta1.ApplicationTrigger {
 			t := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
 			t.Action = v1beta1.ApplicationTriggerAction{Type: "stamp", Properties: &runtime.RawExtension{Raw: []byte(`{"a":"$(context."}`)}}
@@ -198,17 +188,13 @@ func TestPauseAndResumeReconciliation(t *testing.T) {
 		"an Application made again since the trigger was synced is left alone")
 }
 
-func TestBuildReconciliationActionsTakeNoStep(t *testing.T) {
+func TestBuildReconciliationActions(t *testing.T) {
 	pause := watch("freeze", `{"apiVersion":"v1","kind":"ConfigMap","name":"freeze"}`)
 	pause.Action = v1beta1.ApplicationTriggerAction{Type: ActionPauseReconciliation}
 	resume := watch("thaw", `{"apiVersion":"v1","kind":"ConfigMap","name":"thaw"}`)
 	resume.Action = v1beta1.ApplicationTriggerAction{Type: ActionResumeReconciliation}
 	b := Build(app(pause, resume), DefaultSettings(), noop, nil)
 	require.Empty(t, b.Refused)
-
-	pause.Action.Step = "apply"
-	b = Build(app(pause), DefaultSettings(), noop, nil)
-	require.Len(t, b.Refused, 1)
 }
 
 func pinned(version string, triggers ...v1beta1.ApplicationTrigger) *v1beta1.Application {
@@ -219,7 +205,10 @@ func pinned(version string, triggers ...v1beta1.ApplicationTrigger) *v1beta1.App
 
 func updateRevision(version string) v1beta1.ApplicationTrigger {
 	t := watch("new-revision", `{"apiVersion":"v1","kind":"ConfigMap","name":"release"}`)
-	t.Action = v1beta1.ApplicationTriggerAction{Type: ActionUpdateRevision, Version: version}
+	t.Action = v1beta1.ApplicationTriggerAction{Type: ActionUpdateRevision}
+	if version != "" {
+		t.Action.Properties = &runtime.RawExtension{Raw: []byte(`{"version":"` + version + `"}`)}
+	}
 	return t
 }
 
@@ -234,12 +223,7 @@ func TestBuildUpdateRevisionRules(t *testing.T) {
 	require.Contains(t, b.Errors().ToAggregate().Error(), "set app.oam.dev/publishVersion first")
 
 	b = Build(pinned("41", updateRevision("$(context.data.")), DefaultSettings(), noop, nil)
-	require.Contains(t, b.Errors().ToAggregate().Error(), "spec.triggers[0].action.version")
-
-	restart := watch("x", `{"apiVersion":"v1","kind":"Secret"}`)
-	restart.Action.Version = "42"
-	b = Build(pinned("41", restart), DefaultSettings(), noop, nil)
-	require.Contains(t, b.Errors().ToAggregate().Error(), "only update-revision takes a version")
+	require.Contains(t, b.Errors().ToAggregate().Error(), "spec.triggers[0].action.properties")
 }
 
 func runUpdateRevision(t *testing.T, stored *v1beta1.Application, version string, ctx map[string]interface{}) (*v1beta1.Application, error) {

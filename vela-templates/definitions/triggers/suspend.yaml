@@ -1,0 +1,19 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Suspends the Application's running workflow, or one of its steps.
+  name: suspend
+  namespace: vela-system
+spec:
+  type: action
+  templates:
+    main.cue: |
+      import "vela/application"
+
+      parameter: close({
+        // +usage=The step to suspend. Left out, the whole workflow
+        step?: string
+      })
+
+      suspend: application.#Suspend & {$params: parameter}

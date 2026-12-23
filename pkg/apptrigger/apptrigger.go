@@ -26,12 +26,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	ctrlrec "github.com/kubevela/pkg/controller/reconciler"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -41,12 +43,13 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/sources"
 )
 
 // OwnerKind is the engine owner kind for an Application.
 const OwnerKind = "Application"
 
-// Action types.
+// The actions KubeVela installs.
 const (
 	// ActionRestartWorkflow runs the Application's workflow again on its current revision.
 	ActionRestartWorkflow = "restart-workflow"
@@ -69,12 +72,10 @@ const (
 	ActionResumeReconciliation = "resume-reconciliation"
 )
 
+// actionTypes are the action TriggerDefinitions KubeVela installs, each a
+// call of vela/application of the same name.
 var actionTypes = []string{ActionRestartWorkflow, ActionUpdateRevision, ActionSuspend, ActionResume,
 	ActionTerminate, ActionRestartStep, ActionRollback, ActionPauseReconciliation, ActionResumeReconciliation}
-
-// BuiltinAction reports whether typ is one of KubeVela's own actions, which a
-// TriggerDefinition of the same name does not replace.
-func BuiltinAction(typ string) bool { return slices.Contains(actionTypes, typ) }
 
 // NewAction makes the action a trigger runs.
 type NewAction func(v1beta1.ApplicationTriggerAction) (engine.Action, error)
@@ -265,30 +266,24 @@ func build(app *v1beta1.Application, at v1beta1.ApplicationTrigger, s Settings,
 	return t, nil
 }
 
+// checkAction refuses what can be known wrong before any event: a type that
+// cannot name a TriggerDefinition, and for the ones KubeVela installs, what
+// the Application must have for them to work.
 func checkAction(app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, path *field.Path) *field.Error {
-	if !BuiltinAction(a.Type) {
-		return checkDefinitionAction(a, path)
+	if err := checkDefinitionAction(a, path); err != nil {
+		return err
 	}
-	if a.Properties != nil {
-		return field.Invalid(path.Child("properties"), string(a.Properties.Raw), a.Type+" takes no properties")
-	}
-	if a.Version != "" && a.Type != ActionUpdateRevision {
-		return field.Invalid(path.Child("version"), a.Version, "only update-revision takes a version")
-	}
+	props, _ := decodeProperties(a.Properties)
+	step, hasStep := props["step"].(string)
 	switch a.Type {
 	case ActionSuspend, ActionResume, ActionRestartStep:
-		if a.Step == "" && a.Type == ActionRestartStep {
-			return field.Required(path.Child("step"), "restart-step needs a step")
+		if !hasStep && a.Type == ActionRestartStep {
+			return field.Required(path.Child("properties", "step"), "restart-step needs a step")
 		}
-		if a.Step != "" && !workflowHasStep(app, a.Step) {
-			return field.Invalid(path.Child("step"), a.Step, fmt.Sprintf("the workflow has no step %q", a.Step))
+		if hasStep && !sources.HoldsExpression(&runtime.RawExtension{Raw: []byte(strconv.Quote(step))}) &&
+			!workflowHasStep(app, step) {
+			return field.Invalid(path.Child("properties", "step"), step, fmt.Sprintf("the workflow has no step %q", step))
 		}
-		return nil
-	}
-	if a.Step != "" {
-		return field.Invalid(path.Child("step"), a.Step, a.Type+" takes no step")
-	}
-	switch a.Type {
 	case ActionRollback:
 		if _, ok := app.Annotations[oam.AnnotationPublishVersion]; !ok {
 			return field.Invalid(path.Child("type"), a.Type,
@@ -298,9 +293,6 @@ func checkAction(app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, p
 		if _, ok := app.Annotations[oam.AnnotationPublishVersion]; !ok {
 			return field.Invalid(path.Child("type"), a.Type,
 				"update-revision changes app.oam.dev/publishVersion: set app.oam.dev/publishVersion first")
-		}
-		if _, err := newVersion(a.Version); err != nil {
-			return field.Invalid(path.Child("version"), a.Version, err.Error())
 		}
 	}
 	return nil

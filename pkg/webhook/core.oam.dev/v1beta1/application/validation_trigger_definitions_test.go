@@ -92,8 +92,10 @@ func TestATriggerDefinitionNeedsPermission(t *testing.T) {
 		return out
 	}
 	require.Empty(t, check("notify"))
-	require.Empty(t, check("restart-workflow"), "a built-in action needs none")
 	refused := check("page")
 	require.Len(t, refused, 1)
 	require.Contains(t, refused[0], `user "bob" cannot get TriggerDefinition "page"`)
+	refused = check("restart-workflow")
+	require.Len(t, refused, 1, "one KubeVela installs is a definition like any other")
+	require.Contains(t, refused[0], `user "bob" cannot get TriggerDefinition "restart-workflow"`)
 }

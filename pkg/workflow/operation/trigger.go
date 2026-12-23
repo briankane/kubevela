@@ -40,7 +40,7 @@ func NewTriggerOperator(cli client.Client) apptrigger.WorkflowOperator {
 }
 
 // Operate runs action on app.
-func (o TriggerOperator) Operate(ctx context.Context, app *v1beta1.Application, action v1beta1.ApplicationTriggerAction) error {
+func (o TriggerOperator) Operate(ctx context.Context, app *v1beta1.Application, action apptrigger.WorkflowOperation) error {
 	wf := app.Status.Workflow
 	running := wf != nil && !wf.Finished && !wf.Terminated
 	var out io.Writer

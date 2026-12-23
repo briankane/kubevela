@@ -46,7 +46,7 @@ _release: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "release", name
 			triggers: [{
 				name: "on-release"
 				source: {type: "resource-watcher", properties: {apiVersion: "v1", kind: "ConfigMap", name: "release"}}
-				action: {type: "update-revision", version: "$(context.data.data.release)"}
+				action: {type: "update-revision", properties: version: "$(context.data.data.release)"}
 			}]
 		}
 	}
@@ -69,7 +69,7 @@ _release: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "release", name
 		old: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "approval", namespace: "shop"}, data: approved: "no"}
 		new: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "approval", namespace: "shop"}, data: approved: "yes"}
 	}
-	expect: action: {type: "resume", step: "approve"}
+	expect: action: {type: "resume", properties: step: "approve"}
 }
 
 "suspending rolls back": test.#Trigger & {

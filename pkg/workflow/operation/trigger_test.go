@@ -43,7 +43,7 @@ func step(name string, phase workflowv1alpha1.WorkflowStepPhase) workflowv1alpha
 	return workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{Name: name, Phase: phase}}
 }
 
-func operate(t *testing.T, stored *v1beta1.Application, action v1beta1.ApplicationTriggerAction) (*v1beta1.Application, error) {
+func operate(t *testing.T, stored *v1beta1.Application, action apptrigger.WorkflowOperation) (*v1beta1.Application, error) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(scheme))
@@ -60,18 +60,18 @@ func TestTriggerOperatorLeavesAFinishedWorkflow(t *testing.T) {
 	for _, typ := range []string{apptrigger.ActionSuspend, apptrigger.ActionTerminate, apptrigger.ActionResume} {
 		got, err := operate(t, triggerApp(&common.WorkflowStatus{Finished: true, Terminated: true,
 			Steps: []workflowv1alpha1.WorkflowStepStatus{step("deploy", workflowv1alpha1.WorkflowStepPhaseSucceeded)}}),
-			v1beta1.ApplicationTriggerAction{Type: typ})
+			apptrigger.WorkflowOperation{Type: typ})
 		require.NoError(t, err, typ)
 		require.False(t, got.Status.Workflow.Suspend, typ)
 	}
-	_, err := operate(t, triggerApp(nil), v1beta1.ApplicationTriggerAction{Type: apptrigger.ActionSuspend})
+	_, err := operate(t, triggerApp(nil), apptrigger.WorkflowOperation{Type: apptrigger.ActionSuspend})
 	require.NoError(t, err, "a workflow that has not run has nothing to suspend")
 }
 
 func TestTriggerOperatorTerminatesARunningWorkflow(t *testing.T) {
 	got, err := operate(t, triggerApp(&common.WorkflowStatus{
 		Steps: []workflowv1alpha1.WorkflowStepStatus{step("deploy", workflowv1alpha1.WorkflowStepPhaseRunning)}}),
-		v1beta1.ApplicationTriggerAction{Type: apptrigger.ActionTerminate})
+		apptrigger.WorkflowOperation{Type: apptrigger.ActionTerminate})
 	require.NoError(t, err)
 	require.True(t, got.Status.Workflow.Terminated)
 	require.Equal(t, workflowv1alpha1.WorkflowStepPhaseFailed, got.Status.Workflow.Steps[0].Phase)
@@ -83,7 +83,7 @@ func TestTriggerOperatorResumesASuspendedStep(t *testing.T) {
 			step("deploy", workflowv1alpha1.WorkflowStepPhaseSucceeded),
 			step("approve", workflowv1alpha1.WorkflowStepPhaseSuspending),
 		}}),
-		v1beta1.ApplicationTriggerAction{Type: apptrigger.ActionResume, Step: "approve"})
+		apptrigger.WorkflowOperation{Type: apptrigger.ActionResume, Step: "approve"})
 	require.NoError(t, err)
 	require.False(t, got.Status.Workflow.Suspend)
 	require.Equal(t, workflowv1alpha1.WorkflowStepPhaseRunning, got.Status.Workflow.Steps[1].Phase)
@@ -92,7 +92,7 @@ func TestTriggerOperatorResumesASuspendedStep(t *testing.T) {
 func TestTriggerOperatorSuspendsARunningWorkflow(t *testing.T) {
 	got, err := operate(t, triggerApp(&common.WorkflowStatus{
 		Steps: []workflowv1alpha1.WorkflowStepStatus{step("deploy", workflowv1alpha1.WorkflowStepPhaseRunning)}}),
-		v1beta1.ApplicationTriggerAction{Type: apptrigger.ActionSuspend})
+		apptrigger.WorkflowOperation{Type: apptrigger.ActionSuspend})
 	require.NoError(t, err)
 	require.True(t, got.Status.Workflow.Suspend)
 }

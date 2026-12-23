@@ -93,7 +93,14 @@ func PhaseChange(before, after *v1beta1.Application) (event string, data map[str
 // WorkflowOperator runs a workflow action on an Application as vela workflow
 // does: suspend, resume, terminate, restart-step and rollback.
 type WorkflowOperator interface {
-	Operate(ctx context.Context, app *v1beta1.Application, action v1beta1.ApplicationTriggerAction) error
+	Operate(ctx context.Context, app *v1beta1.Application, action WorkflowOperation) error
+}
+
+// WorkflowOperation is one of WorkflowOperator's actions, and the step it
+// acts on, if any.
+type WorkflowOperation struct {
+	Type string
+	Step string
 }
 
 // WorkflowAction runs one of WorkflowOperator's actions on the Application
@@ -101,7 +108,7 @@ type WorkflowOperator interface {
 type WorkflowAction struct {
 	Reader   client.Reader
 	Operator WorkflowOperator
-	Action   v1beta1.ApplicationTriggerAction
+	Action   WorkflowOperation
 }
 
 var _ engine.Action = WorkflowAction{}

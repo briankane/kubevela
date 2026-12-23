@@ -1,0 +1,16 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Runs the Application's workflow again on its current revision.
+  name: restart-workflow
+  namespace: vela-system
+spec:
+  type: action
+  templates:
+    main.cue: |
+      import "vela/application"
+
+      parameter: close({})
+
+      restart_workflow: application.#RestartWorkflow & {$params: parameter}

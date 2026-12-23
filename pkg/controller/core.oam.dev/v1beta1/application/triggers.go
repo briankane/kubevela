@@ -118,18 +118,7 @@ func newAppTriggers(mgr ctrl.Manager, recorder event.Recorder) (*appTriggers, er
 }
 
 func (t *appTriggers) newAction(a v1beta1.ApplicationTriggerAction) (engine.Action, error) {
-	switch a.Type {
-	case apptrigger.ActionUpdateRevision:
-		return apptrigger.NewUpdateRevision(t.reader, t.cli, a.Version)
-	case apptrigger.ActionRestartWorkflow:
-		return apptrigger.RestartWorkflow{Client: t.cli}, nil
-	case apptrigger.ActionPauseReconciliation, apptrigger.ActionResumeReconciliation:
-		return apptrigger.Reconciliation{Client: t.cli, Pause: a.Type == apptrigger.ActionPauseReconciliation}, nil
-	}
-	if !apptrigger.BuiltinAction(a.Type) {
-		return apptrigger.NewDefinitionAction(t.direct, a)
-	}
-	return apptrigger.WorkflowAction{Reader: t.reader, Operator: t.operator, Action: a}, nil
+	return apptrigger.NewDefinitionAction(t.direct, &apptrigger.Operations{Reader: t.reader, Client: t.cli, Operator: t.operator}, a)
 }
 
 // firing reports one of a trigger's firings as an event on its Application.

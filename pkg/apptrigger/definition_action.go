@@ -53,6 +53,7 @@ type DefinitionAction struct {
 	// asks as the Application's identity. It must not be a cached one: a cache
 	// answers with the controller's rights.
 	client     client.Client
+	ops        *Operations
 	typ        string
 	properties *expression.Properties
 }
@@ -60,12 +61,13 @@ type DefinitionAction struct {
 var _ engine.Action = &DefinitionAction{}
 
 // NewDefinitionAction plans a's properties, which may read the event with $( ).
-func NewDefinitionAction(cli client.Client, a v1beta1.ApplicationTriggerAction) (*DefinitionAction, error) {
+// ops is what its vela/application calls act with; nil refuses them.
+func NewDefinitionAction(cli client.Client, ops *Operations, a v1beta1.ApplicationTriggerAction) (*DefinitionAction, error) {
 	props, err := expression.NewProperties(a.Properties)
 	if err != nil {
 		return nil, fmt.Errorf("properties: %w", err)
 	}
-	return &DefinitionAction{client: cli, typ: a.Type, properties: props}, nil
+	return &DefinitionAction{client: cli, ops: ops, typ: a.Type, properties: props}, nil
 }
 
 // Run renders the properties for ev, checks them against the template's
@@ -97,7 +99,7 @@ func (a *DefinitionAction) Run(ctx context.Context, ev engine.Event) error {
 	}
 
 	auth.DropUnboundIdentity(app)
-	ctx = withActionScope(auth.ContextWithUserInfo(ctx, app), actionScope{client: a.client, namespace: app.Namespace})
+	ctx = withActionScope(auth.ContextWithUserInfo(ctx, app), actionScope{client: a.client, namespace: app.Namespace, owner: ev.Owner, ops: a.ops})
 	v, err := ActionCompiler.Get().CompileStringWithOptions(ctx, template, opts...)
 	if err != nil {
 		return err
@@ -120,8 +122,7 @@ func LoadAction(ctx context.Context, cli client.Reader, name string) (string, er
 func CheckDefinition(ctx context.Context, cli client.Reader, a v1beta1.ApplicationTriggerAction, path *field.Path) *field.Error {
 	template, err := LoadAction(ctx, cli, a.Type)
 	if err != nil {
-		return field.Invalid(path.Child("type"), a.Type, fmt.Sprintf("neither a built-in action (%s) nor a TriggerDefinition: %s",
-			strings.Join(actionTypes, ", "), err))
+		return field.Invalid(path.Child("type"), a.Type, err.Error())
 	}
 	if sources.HoldsExpression(a.Properties) {
 		return nil
@@ -152,12 +153,6 @@ func checkParameter(ctx context.Context, template string, opts ...cuex.CompileOp
 func checkDefinitionAction(a v1beta1.ApplicationTriggerAction, path *field.Path) *field.Error {
 	if msgs := validation.IsDNS1123Subdomain(a.Type); len(msgs) > 0 {
 		return field.Invalid(path.Child("type"), a.Type, strings.Join(msgs, "; "))
-	}
-	if a.Step != "" {
-		return field.Invalid(path.Child("step"), a.Step, "a TriggerDefinition takes properties, not a step")
-	}
-	if a.Version != "" {
-		return field.Invalid(path.Child("version"), a.Version, "a TriggerDefinition takes properties, not a version")
 	}
 	if _, err := decodeProperties(a.Properties); err != nil {
 		return field.Invalid(path.Child("properties"), string(a.Properties.Raw), "must be an object")

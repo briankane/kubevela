@@ -149,11 +149,15 @@ func triggerWhen(t v1beta1.ApplicationTrigger) string {
 
 // triggerDoes is what a trigger does, in a few words.
 func triggerDoes(t v1beta1.ApplicationTrigger) string {
-	switch {
-	case t.Action.Step != "":
-		return t.Action.Type + " " + t.Action.Step
-	case t.Action.Version != "":
-		return t.Action.Type + " to " + t.Action.Version
+	props := map[string]interface{}{}
+	if t.Action.Properties != nil {
+		_ = json.Unmarshal(t.Action.Properties.Raw, &props)
+	}
+	if step, ok := props["step"].(string); ok && step != "" {
+		return t.Action.Type + " " + step
+	}
+	if version, ok := props["version"].(string); ok && version != "" {
+		return t.Action.Type + " to " + version
 	}
 	return t.Action.Type
 }

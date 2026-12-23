@@ -17,14 +17,14 @@ spec:
       action: {type: restart-workflow}
     - name: on-release
       source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: release, events: [update]}}
-      action: {type: update-revision, version: "$(context.data.data.release)"}
+      action: {type: update-revision, properties: {version: "$(context.data.data.release)"}}
     - name: bump
       source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: bump}}
       action: {type: update-revision}
     - name: approved
       source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: approval, events: [update]}}
       filter: context.data.data.approved == "yes"
-      action: {type: resume, step: approve}
+      action: {type: resume, properties: {step: approve}}
     - name: undo-on-hold
       source: {type: application, properties: {phases: [workflowSuspending]}}
       action: {type: rollback}

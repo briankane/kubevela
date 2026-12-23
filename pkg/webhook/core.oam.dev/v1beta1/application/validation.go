@@ -1167,7 +1167,7 @@ func (h *ValidatingHandler) ValidateTriggers(ctx context.Context, app *v1beta1.A
 		return errs, nil
 	}
 	for i, at := range app.Spec.Triggers {
-		if _, refused := b.Refused[i]; refused || apptrigger.BuiltinAction(at.Action.Type) {
+		if _, refused := b.Refused[i]; refused {
 			continue
 		}
 		if err := apptrigger.CheckDefinition(ctx, h.Client, at.Action, field.NewPath("spec", "triggers").Index(i).Child("action")); err != nil {
@@ -1181,9 +1181,6 @@ func (h *ValidatingHandler) ValidateTriggers(ctx context.Context, app *v1beta1.A
 func (h *ValidatingHandler) validateTriggerPermissions(ctx context.Context, app *v1beta1.Application, req admission.Request) field.ErrorList {
 	var errs field.ErrorList
 	for i, at := range app.Spec.Triggers {
-		if apptrigger.BuiltinAction(at.Action.Type) {
-			continue
-		}
 		path := field.NewPath("spec", "triggers").Index(i).Child("action", "type")
 		allowed, err := auth.UserCan(ctx, h.Client, req.UserInfo, authv1.ResourceAttributes{Verb: "get",
 			Group: triggerv1alpha1.GroupVersion.Group, Version: triggerv1alpha1.GroupVersion.Version, Resource: "triggerdefinitions",

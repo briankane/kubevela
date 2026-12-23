@@ -269,36 +269,25 @@ spec:
                               properties:
                                 properties:
                                   description: |-
-                                    Properties are a TriggerDefinition's parameters, and may read the event
-                                    with $( ), such as $(context.data.metadata.name). The built-in types
-                                    take none.
+                                    Properties are the TriggerDefinition's parameters, and may read the
+                                    event with $( ), such as $(context.data.metadata.name): a step for
+                                    suspend, resume and restart-step, a version for update-revision.
                                   type: object
                                   x-kubernetes-preserve-unknown-fields: true
-                                step:
-                                  description: |-
-                                    Step is the step resume, suspend or restart-step acts on; restart-step
-                                    needs one. Unset, resume and suspend act on the whole workflow.
-                                  type: string
                                 type:
                                   description: |-
-                                    Type is what is done to the Application, as vela workflow does it:
-                                    restart-workflow runs its workflow again on the current revision;
-                                    update-revision sets app.oam.dev/publishVersion, making a new revision;
-                                    suspend, resume and terminate act on a running workflow; restart-step
-                                    runs one step again, and the steps after it; rollback goes back to the
-                                    last revision that succeeded; pause-reconciliation stops the controller
-                                    reconciling it, and resume-reconciliation lets it again. Its triggers
-                                    keep firing while it is paused. Any other type is the name of an action
-                                    TriggerDefinition in vela-system, which runs as the Application's
-                                    identity and reaches the Application's own namespace on the hub only.
+                                    Type is the name of an action TriggerDefinition in vela-system, which
+                                    runs as the Application's identity and reaches the Application's own
+                                    namespace on the hub only. KubeVela installs these, which act on the
+                                    Application as vela workflow does: restart-workflow runs its workflow
+                                    again on the current revision; update-revision sets
+                                    app.oam.dev/publishVersion, making a new revision; suspend, resume and
+                                    terminate act on a running workflow; restart-step runs one step again,
+                                    and the steps after it; rollback goes back to the last revision that
+                                    succeeded; pause-reconciliation stops the controller reconciling it, and
+                                    resume-reconciliation lets it again. Its triggers keep firing while it
+                                    is paused.
                                   minLength: 1
-                                  type: string
-                                version:
-                                  description: |-
-                                    Version is the publishVersion update-revision sets, and may read the
-                                    event with $( ), such as $(context.data.data.release). Unset, an
-                                    integer publishVersion goes up by one. When it renders to the current
-                                    publishVersion, nothing is written.
                                   type: string
                               required:
                               - type

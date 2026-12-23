@@ -71,7 +71,7 @@ func act(t *testing.T, cli client.Client, typ, props string) error {
 	if props != "" {
 		a.Properties = &runtime.RawExtension{Raw: []byte(props)}
 	}
-	run, err := NewDefinitionAction(cli, a)
+	run, err := NewDefinitionAction(cli, nil, a)
 	require.NoError(t, err)
 	return run.Run(context.Background(), engine.Event{Owner: Owner(app()), Trigger: "x", Context: map[string]interface{}{
 		"event": "update", "data": map[string]interface{}{"release": "v2"}}})
@@ -199,7 +199,7 @@ func TestCheckDefinition(t *testing.T) {
 		"reads the event":              {"stamp", `{"name":"release","release":"$(context.data.release)"}`, ""},
 		"its template reads the event": {"uses-event", `{"name":"a"}`, ""},
 		"a parameter left out":         {"stamp", `{"name":"release"}`, "action.properties"},
-		"a typo for a built-in":        {"restart-workflw", "", "restart-workflow, "},
+		"a type with no definition":    {"restart-workflw", "", "no TriggerDefinition restart-workflw in vela-system"},
 		"a worker":                     {"runner", "", "not action"},
 	}
 	for name, c := range cases {
@@ -225,5 +225,5 @@ func TestActionPackagesAreDeliberate(t *testing.T) {
 	for _, p := range ActionPackages() {
 		names = append(names, p.GetName())
 	}
-	require.ElementsMatch(t, []string{"kube", "http", "base64", "cue", "util"}, names)
+	require.ElementsMatch(t, []string{"kube", "application", "http", "base64", "cue", "util"}, names)
 }

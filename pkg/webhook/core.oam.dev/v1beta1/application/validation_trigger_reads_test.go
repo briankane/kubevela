@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -66,6 +67,12 @@ func TestTriggerPropertiesReadSources(t *testing.T) {
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTriggers, true)
 	scheme := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(scheme))
+	require.NoError(t, triggerv1alpha1.AddToScheme(scheme))
+	restart := &triggerv1alpha1.TriggerDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "restart-workflow", Namespace: "vela-system"},
+		Spec: triggerv1alpha1.TriggerDefinitionSpec{Type: triggerv1alpha1.TypeAction,
+			Templates: map[string]string{"main.cue": "parameter: close({})"}},
+	}
 	def := &v1beta1.SourceDefinition{
 		ObjectMeta: metav1.ObjectMeta{Name: "configmap-local", Namespace: "vela-system"},
 		Spec: v1beta1.SourceDefinitionSpec{Schematic: &common.Schematic{CUE: &common.CUE{Template: `
@@ -73,7 +80,7 @@ schema: {data: [string]: string}
 parameter: {name: string}
 `}}},
 	}
-	h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(def).Build()}
+	h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(def, restart).Build()}
 	ctx := context.Background()
 	cfg := func(props string) v1beta1.ApplicationSource {
 		return v1beta1.ApplicationSource{Name: "cfg", Type: "configmap-local", Properties: &runtime.RawExtension{Raw: []byte(props)}}

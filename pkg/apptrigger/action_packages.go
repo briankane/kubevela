@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/kubevela/kube-trigger/pkg/engine"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/cue/cuex/providers/base64"
 	cueext "github.com/kubevela/pkg/cue/cuex/providers/cue"
@@ -51,6 +52,7 @@ const maxActionList = 1000
 func ActionPackages() []cuexruntime.Package {
 	return []cuexruntime.Package{
 		actionKubePackage,
+		actionApplicationPackage,
 		guardedhttp.Package,
 		base64.Package,
 		cueext.Package,
@@ -85,10 +87,13 @@ var actionKubePackage = velaruntime.Must(cuexruntime.NewInternalPackage(kube.Pro
 		"patch": cuexruntime.GenericProviderFn[kube.PatchParams, kube.ResourceReturns](actionPatch),
 	}))
 
-// actionScope is what a running action's vela/kube calls are held to.
+// actionScope is what a running action's vela/kube calls are held to, and
+// the Application its vela/application calls act on.
 type actionScope struct {
 	client    client.Client
 	namespace string
+	owner     engine.Owner
+	ops       *Operations
 }
 
 type actionScopeKey struct{}
