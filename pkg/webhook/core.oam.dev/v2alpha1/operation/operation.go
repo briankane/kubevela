@@ -147,7 +147,12 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		warnings = append(warnings, fmt.Sprintf("this Operation will wait for %s, which has the same target", strings.Join(ahead, ", ")))
 	}
 	if held, needed, err := oamoperation.WouldHold(ctx, v.Client, tmpl); err == nil && len(held) > 0 {
-		warnings = append(warnings, fmt.Sprintf("this Operation will wait before %s until approved by %d other than %s", strings.Join(held, ", "), needed, req.UserInfo.Username))
+		says := "this Operation will wait before %s until approved by %d other than %s"
+		if a := tmpl.Spec.Approval; a != nil && len(a.Rules) > 0 {
+			// Its rules are worked out when it starts, and held is with all of them applying.
+			says = "this Operation may wait before %s until approved by up to %d other than %s"
+		}
+		warnings = append(warnings, fmt.Sprintf(says, strings.Join(held, ", "), needed, req.UserInfo.Username))
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
 }
