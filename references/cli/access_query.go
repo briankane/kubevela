@@ -474,6 +474,10 @@ func shortRole(r string) string {
 		return strings.TrimPrefix(r, tenancy.RoleProjectPrefix)
 	case strings.HasPrefix(r, "vela-assume-"):
 		return "may assume " + strings.TrimPrefix(r, "vela-assume-")
+	case r == roles.RoleOperationsApprove:
+		return "approve all"
+	case roles.Approves(r):
+		return "approve " + strings.TrimPrefix(r, roles.RoleOperationsApprove+":")
 	case strings.HasPrefix(r, "vela:operations:"):
 		return "invoke " + strings.TrimPrefix(r, "vela:operations:")
 	case strings.HasPrefix(r, "vela:clusters:") && strings.HasSuffix(r, ":operate"):

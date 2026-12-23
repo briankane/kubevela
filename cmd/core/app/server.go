@@ -161,6 +161,7 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 		return err
 	}
 	oamoperation.DefaultServiceAccount = coreOptions.Controller.DefaultOperationServiceAccount
+	oamoperation.Approvals = coreOptions.Controller.OperationApprovals
 	if err := checkOperations(utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), workerShard, coreOptions.Webhook); err != nil {
 		klog.ErrorS(err, "Refusing to start")
 		return err
@@ -539,10 +540,13 @@ func checkOperations(enabled, workerShard bool, webhook *config.WebhookConfig) e
 	return nil
 }
 
-// checkOperationIdentity refuses to run where an Operation's steps could have nobody to run as but the controller.
+// checkOperationIdentity refuses to run where an Operation's steps could have nobody to run as but the controller, or
+// the approvals they wait for make no sense.
 func checkOperationIdentity() error {
 	authenticate := utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateOperation)
 	switch {
+	case oamoperation.Approvals < 0:
+		return fmt.Errorf("--operation-approvals must be >= 0, got %d", oamoperation.Approvals)
 	case utilfeature.DefaultMutableFeatureGate.Enabled(features.OperationsRunAsInvoker) && !authenticate:
 		return errors.New("the OperationsRunAsInvoker feature gate needs AuthenticateOperation, which is what lets an Operation run as its invoker")
 	case oamoperation.DefaultServiceAccount == "" && !authenticate && !oamoperation.ProjectsRunSteps():

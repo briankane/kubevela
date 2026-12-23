@@ -51,6 +51,26 @@ spec:
           spec:
             description: OperationTemplateSpec is the spec of OperationTemplate.
             properties:
+              approval:
+                description: Approval is when a run waits for somebody else to approve
+                  it.
+                properties:
+                  count:
+                    description: Count is how many people must approve, where that
+                      is more than the hub asks for.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  expiresAfter:
+                    description: ExpiresAfter is how long a run waits for approval
+                      before it is Cancelled. Unset waits as long as it takes.
+                    type: string
+                  required:
+                    description: |-
+                      Required waits before the first step, whatever the steps are. Otherwise a run waits before the first step that
+                      is Irreversible, or whose definition does not say it is idempotent.
+                    type: boolean
+                type: object
               attach:
                 description: Attach describes what this template can be invoked against.
                 properties:

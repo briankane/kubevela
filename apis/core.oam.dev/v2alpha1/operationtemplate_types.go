@@ -142,6 +142,24 @@ type OperationAccess struct {
 	ResourceNames []string `json:"resourceNames,omitempty"`
 }
 
+// OperationApproval is when a run waits for somebody else to approve it. It can ask for more than the hub does
+// (--operation-approvals), never less. Who may approve is up to the approve verb on the template.
+type OperationApproval struct {
+	// Count is how many people must approve, where that is more than the hub asks for.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	Count *int32 `json:"count,omitempty"`
+
+	// Required waits before the first step, whatever the steps are. Otherwise a run waits before the first step that
+	// is Irreversible, or whose definition does not say it is idempotent.
+	// +optional
+	Required bool `json:"required,omitempty"`
+
+	// ExpiresAfter is how long a run waits for approval before it is Cancelled. Unset waits as long as it takes.
+	// +optional
+	ExpiresAfter *metav1.Duration `json:"expiresAfter,omitempty"`
+}
+
 // OperationTemplateSpec is the spec of OperationTemplate.
 type OperationTemplateSpec struct {
 	// Description is a human-readable summary shown by `vela operation list`.
@@ -158,6 +176,10 @@ type OperationTemplateSpec struct {
 	// RunAs is the identity the steps run as.
 	// +optional
 	RunAs *OperationRunAs `json:"runAs,omitempty"`
+
+	// Approval is when a run waits for somebody else to approve it.
+	// +optional
+	Approval *OperationApproval `json:"approval,omitempty"`
 
 	// Workflow is the set of steps run when this template is invoked.
 	Workflow OperationWorkflow `json:"workflow"`

@@ -163,6 +163,49 @@ spec:
           status:
             description: OperationStatus is the status of Operation.
             properties:
+              approval:
+                description: Approval is what the run waits, or waited, for somebody
+                  to approve. A restart asks for it again.
+                properties:
+                  approvals:
+                    description: Approvals given so far, one a person.
+                    items:
+                      description: OperationApprovalGiven is one person's approval.
+                      properties:
+                        by:
+                          type: string
+                        time:
+                          format: date-time
+                          type: string
+                      required:
+                      - by
+                      - time
+                      type: object
+                    type: array
+                  expiresAt:
+                    description: ExpiresAt is when the run is Cancelled if it still
+                      waits.
+                    format: date-time
+                    type: string
+                  needed:
+                    description: Needed is how many people must approve.
+                    format: int32
+                    type: integer
+                  restartedBy:
+                    description: RestartedBy is who asked for the restart this approval
+                      is for. They may not approve it, nor may the invoker.
+                    type: string
+                  since:
+                    description: Since is when the run began to wait.
+                    format: date-time
+                    type: string
+                  waitingFor:
+                    description: WaitingFor are the steps the run waits to be let
+                      into. Empty once it is approved.
+                    items:
+                      type: string
+                    type: array
+                type: object
               attempts:
                 description: Attempts are what people did to the run, the latest last.
                   Only the last 50 are kept.
@@ -178,6 +221,7 @@ spec:
                       - resume
                       - suspend
                       - terminate
+                      - approve
                       type: string
                     by:
                       description: By is who asked.
@@ -233,6 +277,7 @@ spec:
                     - resume
                     - suspend
                     - terminate
+                    - approve
                     type: string
                   by:
                     description: By is who asked. The webhook writes it from the request,
@@ -286,6 +331,27 @@ spec:
                   spec:
                     description: OperationTemplateSpec is the spec of OperationTemplate.
                     properties:
+                      approval:
+                        description: Approval is when a run waits for somebody else
+                          to approve it.
+                        properties:
+                          count:
+                            description: Count is how many people must approve, where
+                              that is more than the hub asks for.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          expiresAfter:
+                            description: ExpiresAfter is how long a run waits for
+                              approval before it is Cancelled. Unset waits as long
+                              as it takes.
+                            type: string
+                          required:
+                            description: |-
+                              Required waits before the first step, whatever the steps are. Otherwise a run waits before the first step that
+                              is Irreversible, or whose definition does not say it is idempotent.
+                            type: boolean
+                        type: object
                       attach:
                         description: Attach describes what this template can be invoked
                           against.
