@@ -112,12 +112,34 @@ type OperationRunAs struct {
 	// +kubebuilder:default=Platform
 	Mode OperationRunAsMode `json:"mode,omitempty"`
 
-	// ServiceAccountName is the account in the template's own namespace the steps run as. Whoever writes the
-	// template must hold the use verb on it. Unset runs them as the template's project, or else as the account
-	// --default-operation-service-account names in the template's namespace.
+	// ServiceAccountName is the account in the template's own namespace the steps run as. It can do in an Operation's
+	// namespace only what a RoleBinding there gives it. Whoever writes the template must hold the use verb on it. Unset
+	// runs the steps as the project the Operation is in, or else as the account --default-operation-service-account
+	// names in the template's namespace.
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 	ServiceAccountName string `json:"serviceAccountName,omitempty"`
+
+	// Requires is what the steps need to be allowed in the Operation's namespace. An Operation is refused where
+	// whoever its steps would run as lacks any of it. It grants nothing.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	Requires []OperationAccess `json:"requires,omitempty"`
+}
+
+// OperationAccess is access to Kubernetes resources, written as an RBAC rule is.
+type OperationAccess struct {
+	// APIGroups of the resources: "" is the core group.
+	// +kubebuilder:validation:MinItems=1
+	APIGroups []string `json:"apiGroups"`
+	// Resources by plural name; pods/log is a subresource.
+	// +kubebuilder:validation:MinItems=1
+	Resources []string `json:"resources"`
+	// +kubebuilder:validation:MinItems=1
+	Verbs []string `json:"verbs"`
+	// ResourceNames limits it to objects of these names.
+	// +optional
+	ResourceNames []string `json:"resourceNames,omitempty"`
 }
 
 // OperationTemplateSpec is the spec of OperationTemplate.

@@ -42,6 +42,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 	"github.com/oam-dev/kubevela/pkg/workflow/template"
@@ -236,10 +237,10 @@ func (r *Reconciler) failOrRetry(ctx context.Context, op *v2alpha1.Operation, ca
 	return r.fail(ctx, op, cause)
 }
 
-// passing reports whether err is about reaching the API server rather than about what was asked of it.
+// passing reports whether err is about reaching what KubeVela reads rather than about what was asked of it.
 func passing(err error) bool {
 	var network net.Error
-	return errors.As(err, &network) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+	return errors.As(err, &network) || errors.Is(err, opoperation.ErrProjectNotRead) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
 		kerrors.IsServerTimeout(err) || kerrors.IsTimeout(err) || kerrors.IsTooManyRequests(err) ||
 		kerrors.IsServiceUnavailable(err) || kerrors.IsInternalError(err)
 }

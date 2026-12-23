@@ -19,26 +19,36 @@ package operation
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
+	authnv1 "k8s.io/api/authentication/v1"
+	authzv1 "k8s.io/api/authorization/v1"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 	"k8s.io/apiserver/pkg/authentication/user"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
 // DefaultServiceAccount is the ServiceAccount, in a template's namespace, that steps run as when the template names none
-// and its namespace has no project to run as (--default-operation-service-account).
+// and the Operation's namespace has no project to run as (--default-operation-service-account).
 var DefaultServiceAccount string
 
-// ProjectsRunSteps reports whether a template that names no account runs as the project it is in: on a hub with Tenants
+// ProjectsRunSteps reports whether a template that names no account runs as the project it acts on: on a hub with Tenants
 // whose access model is enforced.
 func ProjectsRunSteps() bool {
 	return utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) && access.AccessMode == access.ModeEnforce
 }
+
+// ErrProjectNotRead says the project to run as could not be read just now.
+var ErrProjectNotRead = errors.New("the namespace's project could not be read")
 
 // CheckRunAs says why no Operation can run as runAs asks, or returns nil.
 func CheckRunAs(runAs *v2alpha1.OperationRunAs) error {
@@ -55,9 +65,9 @@ func CheckRunAs(runAs *v2alpha1.OperationRunAs) error {
 	return nil
 }
 
-// RunsAs is who the steps of a template in templateNamespace act as for invoker. It is never KubeVela itself: with
-// nobody to act as, it is an error.
-func RunsAs(ctx context.Context, templateNamespace string, runAs *v2alpha1.OperationRunAs, invoker *v2alpha1.OperationInvoker) (user.Info, error) {
+// RunsAs is who the steps of an Operation in namespace act as, for invoker, with a template in templateNamespace. It is
+// never KubeVela itself: with nobody to act as, it is an error.
+func RunsAs(ctx context.Context, namespace, templateNamespace string, runAs *v2alpha1.OperationRunAs, invoker *v2alpha1.OperationInvoker) (user.Info, error) {
 	if err := CheckRunAs(runAs); err != nil {
 		return nil, err
 	}
@@ -71,11 +81,15 @@ func RunsAs(ctx context.Context, templateNamespace string, runAs *v2alpha1.Opera
 		return serviceAccount(templateNamespace, runAs.ServiceAccountName), nil
 	}
 	if ProjectsRunSteps() {
-		if templateNamespace == oam.SystemDefinitionNamespace {
-			return serviceAccount(templateNamespace, access.ProjectServiceAccount), nil
+		// Applications of the hub's own project act as KubeVela, so ProjectIdentity does not name it.
+		if namespace == oam.SystemDefinitionNamespace {
+			return serviceAccount(namespace, access.ProjectServiceAccount), nil
 		}
 		if auth.ProjectIdentity != nil {
-			if u, ok := auth.ProjectIdentity(ctx, templateNamespace); ok {
+			if u, ok := auth.ProjectIdentity(ctx, namespace); ok {
+				if u.GetName() == tenancy.UnreadProject {
+					return nil, ErrProjectNotRead
+				}
 				return u, nil
 			}
 		}
@@ -88,4 +102,79 @@ func RunsAs(ctx context.Context, templateNamespace string, runAs *v2alpha1.Opera
 
 func serviceAccount(namespace, name string) user.Info {
 	return &user.DefaultInfo{Name: access.ServiceAccountUser(namespace, name)}
+}
+
+// MaxAccessChecks is how many single accesses runAs.requires may come to: each is asked of the API server when an
+// Operation is created.
+const MaxAccessChecks = 100
+
+// accesses is each single access requires comes to.
+func accesses(requires []v2alpha1.OperationAccess) []authzv1.ResourceAttributes {
+	var out []authzv1.ResourceAttributes
+	for _, r := range requires {
+		names := r.ResourceNames
+		if len(names) == 0 {
+			names = []string{""}
+		}
+		for _, group := range r.APIGroups {
+			for _, resource := range r.Resources {
+				resource, subresource, _ := strings.Cut(resource, "/")
+				for _, name := range names {
+					for _, verb := range r.Verbs {
+						out = append(out, authzv1.ResourceAttributes{Verb: verb, Group: group, Resource: resource, Subresource: subresource, Name: name})
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// CheckRequires says why runAs.requires cannot be checked, or returns nil.
+func CheckRequires(runAs *v2alpha1.OperationRunAs) error {
+	if runAs == nil {
+		return nil
+	}
+	if n := len(accesses(runAs.Requires)); n > MaxAccessChecks {
+		return fmt.Errorf("comes to %d combinations of verb, group, resource and name, over the limit of %d", n, MaxAccessChecks)
+	}
+	return nil
+}
+
+// Lacks is what runAs.requires lists that who may not do in namespace, each as "<verb> <resource>".
+func Lacks(ctx context.Context, c client.Client, namespace string, who user.Info, runAs *v2alpha1.OperationRunAs) ([]string, error) {
+	if runAs == nil {
+		return nil, nil
+	}
+	groups := who.GetGroups()
+	if ns, _, err := serviceaccount.SplitUsername(who.GetName()); err == nil && len(groups) == 0 {
+		// The groups the API server gives an impersonated ServiceAccount, which a review does not add.
+		groups = append(serviceaccount.MakeGroupNames(ns), user.AllAuthenticated)
+	}
+	var lacks []string
+	for _, a := range accesses(runAs.Requires) {
+		a.Namespace = namespace
+		ok, err := auth.UserCan(ctx, c, authnv1.UserInfo{Username: who.GetName(), Groups: groups}, a)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			lacks = append(lacks, describe(a))
+		}
+	}
+	return lacks, nil
+}
+
+func describe(a authzv1.ResourceAttributes) string {
+	s := a.Resource
+	if a.Group != "" {
+		s += "." + a.Group
+	}
+	if a.Subresource != "" {
+		s += "/" + a.Subresource
+	}
+	if a.Name != "" {
+		s += " " + a.Name
+	}
+	return a.Verb + " " + s
 }

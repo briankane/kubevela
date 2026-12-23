@@ -192,6 +192,10 @@ spec:
                       defaults, as context.operationParams gives them.
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
+                  runAs:
+                    description: RunAs is the user the steps act as, throughout the
+                      Operation.
+                    type: string
                 type: object
               startTime:
                 description: StartTime is when the Operation began running.
@@ -328,11 +332,52 @@ spec:
                             - Platform
                             - Invoker
                             type: string
+                          requires:
+                            description: |-
+                              Requires is what the steps need to be allowed in the Operation's namespace. An Operation is refused where
+                              whoever its steps would run as lacks any of it. It grants nothing.
+                            items:
+                              description: OperationAccess is access to Kubernetes
+                                resources, written as an RBAC rule is.
+                              properties:
+                                apiGroups:
+                                  description: 'APIGroups of the resources: "" is
+                                    the core group.'
+                                  items:
+                                    type: string
+                                  minItems: 1
+                                  type: array
+                                resourceNames:
+                                  description: ResourceNames limits it to objects
+                                    of these names.
+                                  items:
+                                    type: string
+                                  type: array
+                                resources:
+                                  description: Resources by plural name; pods/log
+                                    is a subresource.
+                                  items:
+                                    type: string
+                                  minItems: 1
+                                  type: array
+                                verbs:
+                                  items:
+                                    type: string
+                                  minItems: 1
+                                  type: array
+                              required:
+                              - apiGroups
+                              - resources
+                              - verbs
+                              type: object
+                            maxItems: 32
+                            type: array
                           serviceAccountName:
                             description: |-
-                              ServiceAccountName is the account in the template's own namespace the steps run as. Whoever writes the
-                              template must hold the use verb on it. Unset runs them as the template's project, or else as the account
-                              --default-operation-service-account names in the template's namespace.
+                              ServiceAccountName is the account in the template's own namespace the steps run as. It can do in an Operation's
+                              namespace only what a RoleBinding there gives it. Whoever writes the template must hold the use verb on it. Unset
+                              runs the steps as the project the Operation is in, or else as the account --default-operation-service-account
+                              names in the template's namespace.
                             minLength: 1
                             type: string
                         type: object
