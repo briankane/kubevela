@@ -1,0 +1,24 @@
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata:
+  name: workflow-rollback
+  namespace: '{{ include "systemDefinitionNamespace" . }}'
+  annotations:
+    definition.oam.dev/description: Put the Application back to its last revision that succeeded.
+  labels:
+    definition.oam.dev/crate: workflow
+spec:
+  attach:
+    scope: Application
+    runOnce: true
+  runAs:
+    serviceAccountName: vela-workflow-controls
+  concurrency: Allow
+  workflow:
+    steps:
+      - name: rollback
+        type: application-workflow
+        meta:
+          impact: Disruptive
+        properties:
+          action: rollback

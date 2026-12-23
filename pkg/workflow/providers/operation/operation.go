@@ -77,6 +77,32 @@ func Dispatch(ctx context.Context, params *DispatchParams) (*DispatchReturns, er
 	return &DispatchReturns{Returns: out}, nil
 }
 
+// ControlVars are the parameters of #ControlWorkflow.
+type ControlVars struct {
+	Action string `json:"action"`
+	Step   string `json:"step,omitempty"`
+}
+
+// ControlParams are the parameters of #ControlWorkflow, as a provider takes them.
+type ControlParams = oamprovidertypes.Params[ControlVars]
+
+// Control does something to the workflow of the Application that the running Operation is on, or fails the step.
+func Control(ctx context.Context, params *ControlParams) (*struct{}, error) {
+	if params.ControlWorkflow == nil {
+		return nil, fmt.Errorf("vela/operation.#ControlWorkflow works in a step of an Operation only")
+	}
+	got, err := params.ControlWorkflow(ctx, params.Params.Action, params.Params.Step)
+	switch {
+	case err != nil:
+		return nil, err
+	case got.Failed:
+		params.Action.Fail(got.Message)
+	default:
+		params.Action.Message(got.Message)
+	}
+	return &struct{}{}, nil
+}
+
 //go:embed operation.cue
 var template string
 
@@ -87,5 +113,6 @@ func GetTemplate() string { return template }
 func GetProviders() map[string]cuexruntime.ProviderFn {
 	return map[string]cuexruntime.ProviderFn{
 		"dispatch": oamprovidertypes.GenericProviderFn[oamoperation.DispatchProperties, DispatchReturns](Dispatch),
+		"control":  oamprovidertypes.GenericProviderFn[ControlVars, struct{}](Control),
 	}
 }

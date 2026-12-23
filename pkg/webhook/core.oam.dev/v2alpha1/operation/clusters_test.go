@@ -95,10 +95,20 @@ func TestWhereAnOperationRuns(t *testing.T) {
 	app := payments()
 	app.Spec.Components = append(app.Spec.Components, app.Spec.Components[0], app.Spec.Components[0])
 	app.Spec.Components[2].Name, app.Spec.Components[3].Name = "twice", "nowhere"
+	once := func(name string) *v2alpha1.OperationTemplate {
+		out := tmpl(name, v2alpha1.OperationAttachScopeApplication, "")
+		out.Spec.Attach.RunOnce = true
+		return out
+	}
+	quiet := payments()
+	quiet.Name = "quiet"
 	hub := fake.NewClientBuilder().WithScheme(s).WithObjects(app, rt, cluster("prod-eu", "eu"), cluster("prod-us", "us"), cluster("spare", "eu"),
 		tmpl("backup", v2alpha1.OperationAttachScopeComponent, ""), tmpl("backup-eu", v2alpha1.OperationAttachScopeComponent, "eu"),
 		tmpl("backup-ap", v2alpha1.OperationAttachScopeComponent, "ap"), tmpl("failover", v2alpha1.OperationAttachScopeApplication, ""),
-		tmpl("report", v2alpha1.OperationAttachScopeNone, ""), tmpl("report-eu", v2alpha1.OperationAttachScopeNone, "eu")).Build()
+		once("restart"), quiet, tmpl("report", v2alpha1.OperationAttachScopeNone, ""), tmpl("report-eu", v2alpha1.OperationAttachScopeNone, "eu")).Build()
+	whole := func(app string) map[string]interface{} {
+		return map[string]interface{}{"kind": "Application", "name": app}
+	}
 	component := func(name string) map[string]interface{} {
 		return map[string]interface{}{"kind": "Component", "application": "payments", "name": name}
 	}
@@ -110,20 +120,25 @@ func TestWhereAnOperationRuns(t *testing.T) {
 		warned   string
 		refused  string
 	}{
-		"everywhere its target is":                   {template: "backup", target: component("db"), runs: []string{"local", "prod-eu", "prod-us"}},
-		"everywhere its Application is":              {template: "failover", target: map[string]interface{}{"kind": "Application", "name": "payments"}, runs: []string{"local", "prod-eu", "prod-us"}},
-		"in the hub without a target":                {template: "report", runs: []string{"local"}},
-		"where it says, in the order it says":        {template: "backup", target: component("db"), clusters: []interface{}{"prod-us", "local"}, runs: []string{"prod-us", "local"}},
-		"anywhere known without a target":            {template: "report", clusters: []interface{}{"spare"}, runs: []string{"spare"}},
-		"where the template allows":                  {template: "backup-eu", target: component("db"), runs: []string{"prod-eu"}, warned: "does not run in local, prod-us, where Component db also is: the template's clusterSelector is region=eu"},
-		"one that was named warns of no other":       {template: "backup", target: component("db"), clusters: []interface{}{"prod-eu"}, runs: []string{"prod-eu"}},
-		"not where the template does not allow":      {template: "backup-eu", target: component("db"), clusters: []interface{}{"prod-eu", "prod-us"}, refused: "spec.clusters[1]: Forbidden: OperationTemplate backup-eu does not run in cluster prod-us: its clusterSelector is region=eu"},
-		"nor anywhere when it allows none":           {template: "backup-ap", target: component("db"), refused: "the clusterSelector of OperationTemplate backup-ap, region=ap, matches no cluster Component db is in"},
-		"nor in the hub, which has no labels":        {template: "report-eu", refused: "region=eu, matches no cluster"},
-		"not where its target is not":                {template: "backup", target: component("db"), clusters: []interface{}{"spare"}, refused: "spec.clusters[0]: Forbidden: Component db is not in cluster spare, only in local, prod-eu, prod-us"},
-		"not in a cluster nobody joined":             {template: "report", clusters: []interface{}{"local", "gone"}, refused: `spec.clusters[1]: Not found: "gone"`},
-		"not on a target dispatched nowhere":         {template: "backup", target: component("nowhere"), refused: "Component nowhere is not dispatched to any cluster yet"},
-		"not on a component in two namespaces there": {template: "backup", target: component("twice"), refused: "it is in more than one namespace of cluster prod-eu (one, two)"},
+		"everywhere its target is":                    {template: "backup", target: component("db"), runs: []string{"local", "prod-eu", "prod-us"}},
+		"everywhere its Application is":               {template: "failover", target: map[string]interface{}{"kind": "Application", "name": "payments"}, runs: []string{"local", "prod-eu", "prod-us"}},
+		"in the hub without a target":                 {template: "report", runs: []string{"local"}},
+		"where it says, in the order it says":         {template: "backup", target: component("db"), clusters: []interface{}{"prod-us", "local"}, runs: []string{"prod-us", "local"}},
+		"anywhere known without a target":             {template: "report", clusters: []interface{}{"spare"}, runs: []string{"spare"}},
+		"where the template allows":                   {template: "backup-eu", target: component("db"), runs: []string{"prod-eu"}, warned: "does not run in local, prod-us, where Component db also is: the template's clusterSelector is region=eu"},
+		"one that was named warns of no other":        {template: "backup", target: component("db"), clusters: []interface{}{"prod-eu"}, runs: []string{"prod-eu"}},
+		"not where the template does not allow":       {template: "backup-eu", target: component("db"), clusters: []interface{}{"prod-eu", "prod-us"}, refused: "spec.clusters[1]: Forbidden: OperationTemplate backup-eu does not run in cluster prod-us: its clusterSelector is region=eu"},
+		"nor anywhere when it allows none":            {template: "backup-ap", target: component("db"), refused: "the clusterSelector of OperationTemplate backup-ap, region=ap, matches no cluster Component db is in"},
+		"nor in the hub, which has no labels":         {template: "report-eu", refused: "region=eu, matches no cluster"},
+		"not where its target is not":                 {template: "backup", target: component("db"), clusters: []interface{}{"spare"}, refused: "spec.clusters[0]: Forbidden: Component db is not in cluster spare, only in local, prod-eu, prod-us"},
+		"not in a cluster nobody joined":              {template: "report", clusters: []interface{}{"local", "gone"}, refused: `spec.clusters[1]: Not found: "gone"`},
+		"not on a target dispatched nowhere":          {template: "backup", target: component("nowhere"), refused: "Component nowhere is not dispatched to any cluster yet"},
+		"once, for all the clusters its target is in": {template: "restart", target: whole("payments"), runs: []string{"local"}},
+		"once, for one dispatched nowhere":            {template: "restart", target: whole("quiet"), runs: []string{"local"}},
+		"once, where it says the hub":                 {template: "restart", target: whole("payments"), clusters: []interface{}{"local"}, runs: []string{"local"}},
+		"nor once, on one that is not there":          {template: "restart", target: whole("gone"), refused: "no Application gone in payments-prod"},
+		"not elsewhere when it runs once":             {template: "restart", target: whole("payments"), clusters: []interface{}{"prod-eu"}, refused: "spec.clusters: Forbidden: OperationTemplate restart runs once, in the hub, for the whole Application: leave clusters out"},
+		"not on a component in two namespaces there":  {template: "backup", target: component("twice"), refused: "it is in more than one namespace of cluster prod-eu (one, two)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			spec := map[string]interface{}{"template": tc.template}
@@ -164,6 +179,22 @@ func TestWhereAnOperationRuns(t *testing.T) {
 		require.Contains(t, resp.Result.Message, "may not operate on cluster prod-us")
 		require.NotContains(t, resp.Result.Message, "prod-eu")
 		require.True(t, backup("applications/payments", "virtualclusters/local", "virtualclusters/prod-eu", "virtualclusters/prod-us").Allowed)
+	})
+	t.Run("so is each its Application is in, when it runs once", func(t *testing.T) {
+		restart := func(may ...string) admission.Response {
+			allow := map[string]bool{"invoke operationtemplates/vela-system.restart in payments-prod": true}
+			for _, m := range may {
+				allow["operate "+m+" in payments-prod"] = true
+			}
+			_, resp := create(t, hub, &grants{allow: allow}, map[string]interface{}{"template": "restart", "target": whole("payments")})
+			return resp
+		}
+		resp := restart("applications/payments", "virtualclusters/local", "virtualclusters/prod-eu")
+		require.False(t, resp.Allowed)
+		require.Contains(t, resp.Result.Message, "may not operate on cluster prod-us, which Application payments is in")
+		require.NotContains(t, resp.Result.Message, "prod-eu")
+		require.True(t, restart("applications/payments", "virtualclusters/local", "virtualclusters/prod-eu", "virtualclusters/prod-us").Allowed)
+		require.NotContains(t, restart("virtualclusters/local").Result.Message, "prod-", "one who may not act on it is not told where it is")
 	})
 	t.Run("one who may not act on the target is not told where it is", func(t *testing.T) {
 		resp := backup("virtualclusters/local")

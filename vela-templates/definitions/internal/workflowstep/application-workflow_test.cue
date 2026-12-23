@@ -1,0 +1,30 @@
+import "vela/test"
+
+"asks for the action": test.#WorkflowStepExec & {
+	definition: "application-workflow"
+	parameter: action: "suspend"
+	mocks: "vela/operation": "#ControlWorkflow": {}
+	expect: {
+		phase: "succeeded"
+		calls: "vela/operation": "#ControlWorkflow": [{$params: action: "suspend"}]
+	}
+}
+
+"passes the step to restart from": test.#WorkflowStepExec & {
+	definition: "application-workflow"
+	parameter: {action: "restart", step: "deploy"}
+	mocks: "vela/operation": "#ControlWorkflow": {}
+	expect: calls: "vela/operation": "#ControlWorkflow": [{$params: {action: "restart", step: "deploy"}}]
+}
+
+"an unknown action is refused": test.#WorkflowStepExec & {
+	definition: "application-workflow"
+	parameter: action: "delete"
+	expect: phase: "failed"
+}
+
+"an action is required": test.#WorkflowStepExec & {
+	definition: "application-workflow"
+	parameter: {}
+	expect: phase: "failed"
+}

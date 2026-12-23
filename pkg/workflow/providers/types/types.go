@@ -58,6 +58,16 @@ type Dispatched struct {
 	Children        []v2alpha1.OperationChild
 }
 
+// ControlWorkflow does action to the workflow of the Application that an Operation runs against, from step if one is given.
+// ctx is the call's, so made as whoever the Operation's steps act as. An error may pass; Controlled says what will not.
+type ControlWorkflow func(ctx context.Context, action, step string) (Controlled, error)
+
+// Controlled is what ControlWorkflow did, or why it could not.
+type Controlled struct {
+	Failed  bool
+	Message string
+}
+
 // WorkloadRender render application component into workload
 type WorkloadRender func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error)
 
@@ -71,6 +81,7 @@ const (
 	configFactoryKey        providertypes.ContextKey = "configFactory"
 	kubeconfigKey           providertypes.ContextKey = "kubeconfig"
 	dispatchOperationsKey   providertypes.ContextKey = "dispatchOperations"
+	controlWorkflowKey      providertypes.ContextKey = "controlWorkflow"
 )
 
 // RuntimeParams is the params for runtime
@@ -88,8 +99,9 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
-	// DispatchOperations is there in a step of an Operation only.
+	// DispatchOperations and ControlWorkflow are there in a step of an Operation only.
 	DispatchOperations DispatchOperations
+	ControlWorkflow    ControlWorkflow
 }
 
 // OAMParams is the legacy oam input parameters of a provider.
@@ -198,7 +210,12 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = context.WithValue(ctx, providertypes.KubeClientKey, params.KubeClient)
 	ctx = context.WithValue(ctx, kubeconfigKey, params.KubeConfig)
 
-	return WithDispatchOperations(ctx, params.DispatchOperations)
+	return WithControlWorkflow(WithDispatchOperations(ctx, params.DispatchOperations), params.ControlWorkflow)
+}
+
+// WithControlWorkflow returns a copy of parent whose steps control the Application's workflow with control.
+func WithControlWorkflow(parent context.Context, control ControlWorkflow) context.Context {
+	return context.WithValue(parent, controlWorkflowKey, control)
 }
 
 // WithDispatchOperations returns a copy of parent whose steps dispatch Operations with dispatch.
@@ -246,6 +263,9 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	}
 	if dispatch, ok := ctx.Value(dispatchOperationsKey).(DispatchOperations); ok {
 		params.DispatchOperations = dispatch
+	}
+	if control, ok := ctx.Value(controlWorkflowKey).(ControlWorkflow); ok {
+		params.ControlWorkflow = control
 	}
 	if kubeConfig, ok := ctx.Value(kubeconfigKey).(*rest.Config); ok {
 		params.KubeConfig = kubeConfig

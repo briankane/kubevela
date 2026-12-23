@@ -59,6 +59,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	"github.com/oam-dev/kubevela/references/cli"
 )
@@ -861,6 +862,91 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		By("but for one that takes a grant of its own, which is asked before anything starts")
 		Expect(dev.Create(ctx, whole("careful", "e2e-backup-careful"))).
 			Should(MatchError(ContainSubstring("it dispatches OperationTemplate vela-system/e2e-backup-guarded, which takes a grant of its own")))
+	})
+
+	It("controls an Application's workflow once, whichever clusters it is in", func() {
+		step := func(name, typ, properties string) workflowv1alpha1.WorkflowStep {
+			return workflowv1alpha1.WorkflowStep{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{Name: name, Type: typ, Properties: &runtime.RawExtension{Raw: []byte(properties)}}}
+		}
+		payroll, key := app(webNS, "payroll", "e2e-db", named("environment", "default")), client.ObjectKey{Namespace: webNS, Name: "payroll"}
+		payroll.Annotations = map[string]string{oam.AnnotationPublishVersion: "v1"}
+		payroll.Spec.Workflow = &v1beta1.Workflow{Steps: []workflowv1alpha1.WorkflowStep{step("deploy", "deploy", `{"policies":["where"]}`),
+			step("gate", "suspend", `{}`), step("hold", "depends-on-app", `{"name":"later","namespace":"`+webNS+`"}`)}}
+		// payroll holds until later runs, which waits to be resumed.
+		later := app(webNS, "later", "e2e-db", topology("local", webNS))
+		later.Spec.Workflow = &v1beta1.Workflow{Steps: []workflowv1alpha1.WorkflowStep{step("gate", "suspend", `{}`), step("deploy", "deploy", `{"policies":["where"]}`)}}
+		Expect(hub.Create(ctx, later)).Should(Succeed())
+		Expect(hub.Create(ctx, payroll)).Should(Succeed())
+		phases := func(st *common.WorkflowStatus) map[string]string {
+			out := map[string]string{}
+			for _, s := range st.Steps {
+				out[s.Name] = string(s.Phase)
+			}
+			return out
+		}
+		// becomes waits for payroll's workflow to be as is wants it.
+		becomes := func(what string, is func(*common.WorkflowStatus) bool) *v1beta1.Application {
+			a := &v1beta1.Application{}
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, key, a)).Should(Succeed())
+				raw, _ := json.Marshal(a.Status)
+				g.Expect(a.Status.Workflow != nil && is(a.Status.Workflow)).Should(BeTrue(), "%s: %s", what, raw)
+			}, 2*time.Minute).Should(Succeed())
+			return a
+		}
+		atGate := func(st *common.WorkflowStatus) bool { return st.Suspend && phases(st)["gate"] == "suspending" }
+		holding := func(st *common.WorkflowStatus) bool { return !st.Suspend && phases(st)["hold"] == "running" }
+		dev, n := as("e2e-dev", "e2e-devs", "system:authenticated"), 0
+		controlOf := func(name, template, parameters string) {
+			n++
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: fmt.Sprintf("control-%d", n)}, Spec: v2alpha1.OperationSpec{Template: template,
+				Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: name}}}
+			if parameters != "" {
+				op.Spec.Parameters = &runtime.RawExtension{Raw: []byte(parameters)}
+			}
+			Eventually(func() error { return dev.Create(ctx, op) }, time.Minute).Should(Succeed(), template)
+			Expect(op.Spec.Clusters).Should(Equal([]string{"local"}))
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+				raw, _ := json.Marshal(op.Status.Workflows)
+				g.Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded), "%s: %s %s", template, op.Status.Message, raw)
+			}, time.Minute).Should(Succeed())
+			Expect(op.Status.Workflows).Should(HaveLen(1))
+			Expect(op.Status.Resolved.RunAs).Should(Equal("system:serviceaccount:vela-system:vela-workflow-controls"))
+		}
+		control := func(template, parameters string) { controlOf("payroll", template, parameters) }
+
+		becomes("at the gate", atGate)
+		for name, c := range map[string]client.Client{"local": hub, spokeName: spoke} {
+			Expect(c.Get(ctx, key, &corev1.ConfigMap{})).Should(Succeed(), name)
+		}
+		control("workflow-resume", "")
+		becomes("resumed", holding)
+		control("workflow-suspend", "")
+		becomes("suspended", func(st *common.WorkflowStatus) bool { return st.Suspend && phases(st)["hold"] == "suspending" })
+		control("workflow-resume", "")
+		becomes("resumed again", holding)
+		controlOf("later", "workflow-resume", "")
+		becomes("finished", func(st *common.WorkflowStatus) bool { return st.Finished && !st.Terminated })
+
+		By("a version that is stopped and rolled back")
+		edit(payroll, key, func() { payroll.Annotations[oam.AnnotationPublishVersion] = "v2" })
+		becomes("v2 at the gate", func(st *common.WorkflowStatus) bool { return atGate(st) && st.AppRevision == "v2" })
+		control("workflow-terminate", "")
+		becomes("terminated", func(st *common.WorkflowStatus) bool { return st.Terminated })
+		control("workflow-rollback", "")
+		back := becomes("rolled back", func(st *common.WorkflowStatus) bool { return st.Finished && st.AppRevision == "v1" })
+		Expect(oam.GetPublishVersion(back)).Should(Equal("v1"))
+
+		By("a restart, and one from the step where it was stopped")
+		control("workflow-restart", "")
+		again := becomes("restarted", atGate)
+		Expect(again.Status.Workflow.StartTime.After(back.Status.Workflow.StartTime.Time)).Should(BeTrue())
+		control("workflow-terminate", "")
+		stopped := becomes("terminated again", func(st *common.WorkflowStatus) bool { return st.Terminated })
+		control("workflow-restart", `{"step":"gate"}`)
+		from := becomes("restarted from the gate", atGate)
+		Expect(from.Status.Workflow.Steps[0]).Should(Equal(stopped.Status.Workflow.Steps[0]), "the deploy is not run again")
 	})
 
 	It("sets up the Tenant's blueprint with no Application, and guards what it made", func() {

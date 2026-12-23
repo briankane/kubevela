@@ -66,7 +66,12 @@ type store struct {
 
 // shipped is the dispatch-operations step as the chart installs it.
 func shipped(t *testing.T) []client.Object {
-	raw, err := os.ReadFile("../../../../../charts/vela-core/definitions/dispatch-operations.yaml")
+	return shippedStep(t, opoperation.DispatchStepType)
+}
+
+// shippedStep is the step called name as the chart installs it.
+func shippedStep(t *testing.T, name string) []client.Object {
+	raw, err := os.ReadFile("../../../../../charts/vela-core/definitions/" + name + ".yaml")
 	require.NoError(t, err)
 	def := struct {
 		Spec v1beta1.WorkflowStepDefinitionSpec `json:"spec"`
@@ -75,7 +80,7 @@ func shipped(t *testing.T) []client.Object {
 	raw = regexp.MustCompile(`(?m)^.*\{\{.*\}\}.*\n`).ReplaceAll(raw, nil)
 	require.NoError(t, yaml.Unmarshal(raw, &def))
 	require.True(t, *def.Spec.Idempotent)
-	return installed(oam.SystemDefinitionNamespace, opoperation.DispatchStepType, def.Spec.Schematic.CUE.Template)
+	return installed(oam.SystemDefinitionNamespace, name, def.Spec.Schematic.CUE.Template)
 }
 
 func dispatchStep(name, properties string) wfv1alpha1.WorkflowStep {
