@@ -19,6 +19,7 @@ package access
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -94,8 +95,9 @@ func (h held) Decide(_ context.Context, req Request) (Decision, error) {
 
 // each gives fn the roles bound to s across the cluster, then in namespace, until it returns false.
 func (l Local) each(ctx context.Context, s Subject, namespace string, fn func(grant) bool) error {
+	// Read in place, never changed: some cluster-wide bindings hold every project's people, and this is asked often.
 	var crbs rbacv1.ClusterRoleBindingList
-	if err := l.Reader.List(ctx, &crbs); err != nil {
+	if err := l.Reader.List(ctx, &crbs, client.UnsafeDisableDeepCopy); err != nil {
 		return err
 	}
 	for i := range crbs.Items {
@@ -115,7 +117,7 @@ func (l Local) each(ctx context.Context, s Subject, namespace string, fn func(gr
 		return nil
 	}
 	var rbs rbacv1.RoleBindingList
-	if err := l.Reader.List(ctx, &rbs, client.InNamespace(namespace)); err != nil {
+	if err := l.Reader.List(ctx, &rbs, client.InNamespace(namespace), client.UnsafeDisableDeepCopy); err != nil {
 		return err
 	}
 	for i := range rbs.Items {
@@ -149,6 +151,15 @@ func (l Local) rules(ctx context.Context, ref rbacv1.RoleRef, namespace string) 
 	return nil, nil
 }
 
+const serviceAccountPrefix = "system:serviceaccount:"
+
+// isServiceAccount is user == ServiceAccountUser(namespace, name), without building the name to compare.
+func isServiceAccount(user, namespace, name string) bool {
+	rest, ok := strings.CutPrefix(user, serviceAccountPrefix)
+	return ok && len(rest) == len(namespace)+1+len(name) && rest[len(namespace)] == ':' &&
+		rest[:len(namespace)] == namespace && rest[len(namespace)+1:] == name
+}
+
 // subjectsMatch reports whether any of subjects is s. A ServiceAccount subject's empty namespace means
 // the binding's own namespace.
 func subjectsMatch(subjects []rbacv1.Subject, s Subject, bindingNamespace string) bool {
@@ -169,7 +180,7 @@ func subjectsMatch(subjects []rbacv1.Subject, s Subject, bindingNamespace string
 			if ns == "" {
 				ns = bindingNamespace
 			}
-			if ServiceAccountUser(ns, sub.Name) == s.User {
+			if isServiceAccount(s.User, ns, sub.Name) {
 				return true
 			}
 		}

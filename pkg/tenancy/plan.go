@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -140,14 +141,18 @@ func Compute(s State) Plan {
 	pl.platform()
 	pl.proxies()
 	pl.bindCluster(RoleSessionRequester, RoleSessionRequester, nil, rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "system:authenticated"})
+	// Subjects are gathered as they come and put in order once: some bindings hold every project's people.
 	for _, k := range sortedKeys(pl.crb) {
+		pl.crb[k].Subjects = inOrder(pl.crb[k].Subjects)
 		pl.p.ClusterRoleBindings = append(pl.p.ClusterRoleBindings, *pl.crb[k])
 	}
 	for _, k := range sortedKeys(pl.rb) {
+		pl.rb[k].Subjects = inOrder(pl.rb[k].Subjects)
 		pl.p.RoleBindings = append(pl.p.RoleBindings, *pl.rb[k])
 	}
 	for _, c := range sortedKeys(pl.env) {
 		for _, k := range sortedKeys(pl.env[c]) {
+			pl.env[c][k].Subjects = inOrder(pl.env[c][k].Subjects)
 			pl.p.EnvBindings[c] = append(pl.p.EnvBindings[c], *pl.env[c][k])
 		}
 	}
@@ -176,7 +181,7 @@ func (pl *planner) bindCluster(name, role string, lbls map[string]string, subjec
 		b = &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: managed(lbls)}, RoleRef: clusterRef(role)}
 		pl.crb[name] = b
 	}
-	b.Subjects = mergeSubjects(b.Subjects, subjects)
+	b.Subjects = append(b.Subjects, subjects...)
 }
 
 // byRef finds a Tenant's project by its name.
@@ -201,7 +206,7 @@ func (pl *planner) bind(namespace, name, role string, lbls map[string]string, su
 		b = &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: managed(lbls)}, RoleRef: clusterRef(role)}
 		pl.rb[key] = b
 	}
-	b.Subjects = mergeSubjects(b.Subjects, subjects)
+	b.Subjects = append(b.Subjects, subjects...)
 }
 
 // shared is the namespace holding tenant's shared Configs, Secrets and definitions.
@@ -737,16 +742,22 @@ func inChain(chain []*v1alpha1.Tenant, name string) bool {
 	return false
 }
 
+// mergeSubjects are have and add in order, each once.
 func mergeSubjects(have, add []rbacv1.Subject) []rbacv1.Subject {
-	seen := map[string]bool{}
+	return inOrder(append(slices.Clone(have), add...))
+}
+
+// inOrder are subjects sorted, each once.
+func inOrder(subjects []rbacv1.Subject) []rbacv1.Subject {
 	key := func(s rbacv1.Subject) string { return s.Kind + "/" + s.Namespace + "/" + s.Name }
+	seen := make(map[string]bool, len(subjects))
 	var out []rbacv1.Subject
-	for _, s := range append(append([]rbacv1.Subject{}, have...), add...) {
+	for _, s := range subjects {
 		if s.Kind != rbacv1.ServiceAccountKind && s.APIGroup == "" {
 			s.APIGroup = rbacv1.GroupName
 		}
-		if !seen[key(s)] {
-			seen[key(s)] = true
+		if k := key(s); !seen[k] {
+			seen[k] = true
 			out = append(out, s)
 		}
 	}

@@ -102,23 +102,33 @@ func (r *Reconciler) syncGrants(ctx context.Context, want tenancy.ClusterGrants)
 			objs = append(objs, &want.RoleBindings[i])
 		}
 	}
-	keep := map[string]bool{}
-	for _, o := range objs {
-		keep[grantKey(o)] = true
-		if err := r.ensureGrant(ctx, o.DeepCopyObject().(client.Object)); err != nil {
-			return fmt.Errorf("%s: %w", grantKey(o), err)
-		}
-	}
-	// Bindings go first, so nothing is left bound to a role that is gone.
+	// One list of each kind, not a read of each object.
+	there := map[string]client.Object{}
+	var have []client.Object
+	// Bindings come first, so when they go nothing is left bound to a role that is gone.
 	for _, list := range []client.ObjectList{&rbacv1.ClusterRoleBindingList{}, &rbacv1.RoleBindingList{}, &rbacv1.ClusterRoleList{}, &rbacv1.RoleList{}} {
 		if err := r.Client.List(ctx, list, client.MatchingLabels{tenancy.LabelPlatformRule: "true"}); err != nil {
 			return err
 		}
-		for _, o := range grantsIn(list) {
-			if !keep[grantKey(o)] {
-				if err := r.Client.Delete(ctx, o); client.IgnoreNotFound(err) != nil {
-					return fmt.Errorf("removing %s: %w", grantKey(o), err)
-				}
+		have = append(have, grantsIn(list)...)
+	}
+	for _, o := range have {
+		there[grantKey(o)] = o
+	}
+	keep := map[string]bool{}
+	for _, o := range objs {
+		keep[grantKey(o)] = true
+		if cur := there[grantKey(o)]; cur != nil && sameGrant(cur, o) {
+			continue
+		}
+		if err := r.ensureGrant(ctx, o.DeepCopyObject().(client.Object)); err != nil {
+			return fmt.Errorf("%s: %w", grantKey(o), err)
+		}
+	}
+	for _, o := range have {
+		if !keep[grantKey(o)] {
+			if err := r.Client.Delete(ctx, o); client.IgnoreNotFound(err) != nil {
+				return fmt.Errorf("removing %s: %w", grantKey(o), err)
 			}
 		}
 	}
@@ -161,20 +171,26 @@ func (r *Reconciler) ensureGrant(ctx context.Context, want client.Object) error 
 	if err != nil {
 		return err
 	}
-	same := cur.GetLabels()[tenancy.LabelPlatformRule] == "true"
-	switch c := cur.(type) {
-	case *rbacv1.ClusterRole:
-		same = same && reflect.DeepEqual(c.Rules, want.(*rbacv1.ClusterRole).Rules)
-	case *rbacv1.Role:
-		same = same && reflect.DeepEqual(c.Rules, want.(*rbacv1.Role).Rules)
-	case *rbacv1.ClusterRoleBinding:
-		same = same && reflect.DeepEqual(c.Subjects, want.(*rbacv1.ClusterRoleBinding).Subjects)
-	case *rbacv1.RoleBinding:
-		same = same && reflect.DeepEqual(c.Subjects, want.(*rbacv1.RoleBinding).Subjects)
-	}
-	if same {
+	if sameGrant(cur, want) {
 		return nil
 	}
 	want.SetResourceVersion(cur.GetResourceVersion())
 	return r.Client.Update(ctx, want)
+}
+
+func sameGrant(cur, want client.Object) bool {
+	if cur.GetLabels()[tenancy.LabelPlatformRule] != "true" {
+		return false
+	}
+	switch c := cur.(type) {
+	case *rbacv1.ClusterRole:
+		return reflect.DeepEqual(c.Rules, want.(*rbacv1.ClusterRole).Rules)
+	case *rbacv1.Role:
+		return reflect.DeepEqual(c.Rules, want.(*rbacv1.Role).Rules)
+	case *rbacv1.ClusterRoleBinding:
+		return reflect.DeepEqual(c.Subjects, want.(*rbacv1.ClusterRoleBinding).Subjects)
+	case *rbacv1.RoleBinding:
+		return reflect.DeepEqual(c.Subjects, want.(*rbacv1.RoleBinding).Subjects)
+	}
+	return false
 }

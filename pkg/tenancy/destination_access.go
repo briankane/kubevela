@@ -117,5 +117,5 @@ func (pl *planner) bindEnv(cluster, namespace, name, role string, lbls map[strin
 		b = &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: managed(lbls)}, RoleRef: clusterRef(role)}
 		pl.env[cluster][key] = b
 	}
-	b.Subjects = mergeSubjects(b.Subjects, subjects)
+	b.Subjects = append(b.Subjects, subjects...)
 }

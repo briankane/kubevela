@@ -104,6 +104,21 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 			return fmt.Errorf("cluster %s: blueprint guard: %w", cluster, err)
 		}
 	}
+	// One list, not a read of each: a cluster may hold thousands, and they seldom change.
+	var have rbacv1.RoleBindingList
+	if err := r.Client.List(ctx, &have, client.MatchingLabels{tenancy.LabelEnvBinding: "true"}); err != nil {
+		return fmt.Errorf("cluster %s: listing env bindings: %w", cluster, err)
+	}
+	there := make(map[string]*rbacv1.RoleBinding, len(have.Items))
+	for i := range have.Items {
+		there[have.Items[i].Namespace+"/"+have.Items[i].Name] = &have.Items[i]
+	}
+	ensure := func(want *rbacv1.RoleBinding) error {
+		if cur := there[want.Namespace+"/"+want.Name]; cur != nil && sameBinding(cur, want) {
+			return nil
+		}
+		return r.ensureBinding(ctx, want)
+	}
 	keep := map[string]bool{}
 	for _, env := range keys(envs) {
 		if absent[env] {
@@ -112,7 +127,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 		for _, project := range envs[env] {
 			want := tenancy.DeployerBinding(env, project)
 			keep[env+"/"+want.Name] = true
-			if err := r.ensureBinding(ctx, want); err != nil {
+			if err := ensure(want); err != nil {
 				return fmt.Errorf("cluster %s: %s/%s: %w", cluster, env, want.Name, err)
 			}
 		}
@@ -124,13 +139,9 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 			continue
 		}
 		keep[b.Namespace+"/"+b.Name] = true
-		if err := r.ensureBinding(ctx, b); err != nil {
+		if err := ensure(b); err != nil {
 			return fmt.Errorf("cluster %s: %s/%s: %w", cluster, b.Namespace, b.Name, err)
 		}
-	}
-	var have rbacv1.RoleBindingList
-	if err := r.Client.List(ctx, &have, client.MatchingLabels{tenancy.LabelEnvBinding: "true"}); err != nil {
-		return fmt.Errorf("cluster %s: listing env bindings: %w", cluster, err)
 	}
 	for i := range have.Items {
 		b := &have.Items[i]
@@ -143,6 +154,10 @@ func (r *Reconciler) syncSpoke(ctx context.Context, cluster string, envs map[str
 	return nil
 }
 
+func sameBinding(a, b *rbacv1.RoleBinding) bool {
+	return reflect.DeepEqual(a.Subjects, b.Subjects) && a.RoleRef == b.RoleRef
+}
+
 // ensureBinding creates want, or replaces a binding of that name whose role or subjects differ (a roleRef cannot
 // be updated).
 func (r *Reconciler) ensureBinding(ctx context.Context, want *rbacv1.RoleBinding) error {
@@ -153,7 +168,7 @@ func (r *Reconciler) ensureBinding(ctx context.Context, want *rbacv1.RoleBinding
 		return r.Client.Create(ctx, want)
 	case err != nil:
 		return err
-	case reflect.DeepEqual(cur.Subjects, want.Subjects) && cur.RoleRef == want.RoleRef:
+	case sameBinding(&cur, want):
 		return nil
 	}
 	if err := r.Client.Delete(ctx, &cur); client.IgnoreNotFound(err) != nil {
