@@ -2184,7 +2184,7 @@ spec:
       - {apiGroups: ["batch"], resources: [jobs], verbs: [create, get, list]}
 ```
 
-This is worth having for three reasons that have nothing to do with creating anything. It makes the template self-describing, so a reviewer can see what a runbook will reach for without reading its steps. It lets admission check the configured service account actually holds those permissions, so a missing grant fails at `kubectl apply` rather than as a `Forbidden` halfway through a failover. And it gives the platform administrator granting the template a concrete list to weigh, rather than a name.
+This is worth having for three reasons that have nothing to do with creating anything. It makes the template self-describing, so a reviewer can see what a runbook will reach for without reading its steps. It lets admission check, when an `Operation` is created, that the account it would run as holds those permissions in that namespace, so a missing grant is refused by name at `kubectl apply` rather than as a `Forbidden` halfway through a failover. And it gives the platform administrator granting the template a concrete list to weigh, rather than a name.
 
 It also pairs with the [`use` check](#choosing-the-identity-per-template): that one establishes the author was granted the account, this one establishes the account can actually do the job. Together they answer both halves of "is this the right identity", and both fail at apply time rather than mid-run.
 
