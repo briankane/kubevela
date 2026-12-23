@@ -293,6 +293,13 @@ spec:
                 items:
                   type: string
                 type: array
+              clusterScopedRules:
+                description: |-
+                  ClusterScopedRules take up rules of the Platform's cluster-scoped-access Config, by name, for every project
+                  below. A rule applies only where the Platform names this Tenant, or one above it.
+                items:
+                  type: string
+                type: array
               deletionPolicy:
                 default: Retain
                 description: DeletionPolicy says what happens to a project namespace
@@ -394,6 +401,12 @@ spec:
                 description: Parent is the tenant above this one; empty for a top-level
                   tenant.
                 type: string
+              platformNamespaceRules:
+                description: PlatformNamespaceRules take up rules of the Platform's
+                  platform-namespace-access Config in the same way.
+                items:
+                  type: string
+                type: array
               projectNames:
                 description: ProjectNames are the patterns its Projects' names must
                   match.

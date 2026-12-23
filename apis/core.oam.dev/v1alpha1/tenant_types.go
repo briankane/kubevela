@@ -256,6 +256,13 @@ type TenantSpec struct {
 	// Grants go to every project below, through the group vela:tenant:<name>.
 	// +optional
 	Grants []string `json:"grants,omitempty"`
+	// ClusterScopedRules take up rules of the Platform's cluster-scoped-access Config, by name, for every project
+	// below. A rule applies only where the Platform names this Tenant, or one above it.
+	// +optional
+	ClusterScopedRules []string `json:"clusterScopedRules,omitempty"`
+	// PlatformNamespaceRules take up rules of the Platform's platform-namespace-access Config in the same way.
+	// +optional
+	PlatformNamespaceRules []string `json:"platformNamespaceRules,omitempty"`
 	// SelectorGrants go to the projects below whose namespace matches, kept in step as labels change.
 	// +optional
 	SelectorGrants []SelectorGrant `json:"selectorGrants,omitempty"`

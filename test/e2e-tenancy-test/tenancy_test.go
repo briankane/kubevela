@@ -46,6 +46,7 @@ import (
 	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -622,6 +623,41 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		lead := as("e2e-lee", "e2e-leads", "system:authenticated")
 		err := lead.Delete(ctx, &corev1.LimitRange{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "limits"}})
 		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%v", err)
+	})
+
+	It("gives projects the Platform's rules their Tenant takes for all", func() {
+		rules := func(name, template, raw string) *configv1alpha1.Config {
+			return &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}, Spec: configv1alpha1.ConfigSpec{
+				TemplateRef: &configv1alpha1.ConfigTemplateReference{Name: template}, Properties: &runtime.RawExtension{Raw: []byte(raw)}}}
+		}
+		clusterScoped := rules("e2e-cluster-rules", "cluster-scoped-access",
+			`{"rules":[{"name":"e2e-storage","title":"Storage classes","tenants":["e2e-pay"],"enforceTenantPrefix":true,"write":[{"kind":"StorageClass.v1.storage.k8s.io","names":["*"]}]}]}`)
+		platform := rules("e2e-platform-rules", "platform-namespace-access",
+			`{"rules":[{"name":"e2e-shared","title":"Shared","tenants":["e2e-pay"],"namespaces":["e2e-shared"],"configMaps":true}]}`)
+		Expect(client.IgnoreAlreadyExists(hub.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}}))).Should(Succeed())
+		Expect(hub.Create(ctx, clusterScoped)).Should(Succeed(), "the chart's template takes a rule for a Tenant")
+		Expect(hub.Create(ctx, platform)).Should(Succeed())
+		tenant, key := &v1alpha1.Tenant{}, client.ObjectKey{Name: "e2e-pay"}
+		DeferCleanup(func() {
+			edit(tenant, key, func() { tenant.Spec.ClusterScopedRules, tenant.Spec.PlatformNamespaceRules = nil, nil })
+			_ = hub.Delete(ctx, clusterScoped)
+			_ = hub.Delete(ctx, platform)
+			_ = hub.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-shared"}})
+		})
+		web := access.Subject{User: access.ServiceAccountUser(webNS, access.ProjectServiceAccount)}
+		Expect(allowed(web, "e2e-shared", "get", "", "configmaps", "x")).Should(BeFalse(), "a rule nobody took gives nothing")
+
+		By("the Tenant's own admin takes both for every project")
+		lead := as("e2e-lee", "e2e-leads", "system:authenticated")
+		Expect(lead.Patch(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "e2e-pay"}}, client.RawPatch(types.MergePatchType,
+			[]byte(`{"spec":{"clusterScopedRules":["e2e-storage"],"platformNamespaceRules":["e2e-shared"]}}`)))).Should(Succeed())
+		Eventually(func() bool { return allowed(web, "e2e-shared", "get", "", "configmaps", "x") }, time.Minute).Should(BeTrue())
+		Eventually(func(g Gomega) string {
+			ns := &corev1.Namespace{}
+			g.Expect(hub.Get(ctx, client.ObjectKey{Name: webNS}, ns)).Should(Succeed())
+			return ns.Annotations["tenant.oam.dev/cluster-scoped-rules"]
+		}, time.Minute).Should(Equal("e2e-storage"))
+		Expect(apierrors.IsForbidden(lead.Create(ctx, rules("mine", "cluster-scoped-access", `{"rules":[]}`)))).Should(BeTrue(), "the rules are the Platform's to write")
 	})
 
 	It("answers can-i and why from the CLI", func() {

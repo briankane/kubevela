@@ -1919,6 +1919,16 @@ func (in *TenantSpec) DeepCopyInto(out *TenantSpec) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.ClusterScopedRules != nil {
+		in, out := &in.ClusterScopedRules, &out.ClusterScopedRules
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
+	if in.PlatformNamespaceRules != nil {
+		in, out := &in.PlatformNamespaceRules, &out.PlatformNamespaceRules
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.SelectorGrants != nil {
 		in, out := &in.SelectorGrants, &out.SelectorGrants
 		*out = make([]SelectorGrant, len(*in))

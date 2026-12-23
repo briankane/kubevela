@@ -39,8 +39,12 @@ func PlatformRole(project string) string { return "vela-platform:" + project }
 func NamespaceAnnotations(p *v1alpha1.Project, tenants map[string]*v1alpha1.Tenant) map[string]string {
 	chain := roles.Chain(ProjectTenant(p), tenants)
 	names := make([]string, 0, len(chain))
+	// A project takes the rules it names and those its Tenants take for every project below them.
+	clusterScoped, platform := slices.Clone(p.Spec.ClusterScopedRules), slices.Clone(p.Spec.PlatformNamespaceRules)
 	for i := len(chain) - 1; i >= 0; i-- {
 		names = append(names, chain[i].Name)
+		clusterScoped = append(clusterScoped, chain[i].Spec.ClusterScopedRules...)
+		platform = append(platform, chain[i].Spec.PlatformNamespaceRules...)
 	}
 	sorted := func(l []string) string {
 		out := slices.Clone(l)
@@ -50,8 +54,8 @@ func NamespaceAnnotations(p *v1alpha1.Project, tenants map[string]*v1alpha1.Tena
 	return map[string]string{
 		accessrules.AnnotationProjectRef:             ProjectRef(p),
 		accessrules.AnnotationTenantChain:            strings.Join(names, ","),
-		accessrules.AnnotationClusterScopedRules:     sorted(p.Spec.ClusterScopedRules),
-		accessrules.AnnotationPlatformNamespaceRules: sorted(p.Spec.PlatformNamespaceRules),
+		accessrules.AnnotationClusterScopedRules:     sorted(clusterScoped),
+		accessrules.AnnotationPlatformNamespaceRules: sorted(platform),
 	}
 }
 
@@ -97,7 +101,7 @@ func (pl *planner) platform() {
 }
 
 // platformTakes reports whether r applies to the project marked on hub: named directly, or below a Tenant it
-// names and taken up by the project.
+// names and taken up by the project or a Tenant of its.
 func platformTakes(r accessrules.PlatformNamespaceRule, hub accessrules.Namespace) bool {
 	if slices.Contains(r.Projects, hub.Annotations[accessrules.AnnotationProjectRef]) {
 		return true

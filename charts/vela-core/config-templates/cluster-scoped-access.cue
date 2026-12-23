@@ -22,10 +22,20 @@ template: {
 		rules?: [...{
 			// +usage=Names the rule in logs, Events and the metric
 			name: string
-			// +usage=The namespaces the rule applies to
-			namespaces: #Selector
-			// +usage=Kinds to write, as Kind.version[.group], or *.<group> for every kind in the groups under it (not under k8s.io, oam.dev or kubevela.io)
-			write?: [...string]
+			// +usage=What people choosing the rule read
+			title?: string
+			// +usage=The namespaces the rule applies to; or else tenants or projects
+			namespaces?: #Selector
+			// +usage=Tenants whose projects may take the rule up, those of the Tenants below them included
+			tenants?: [...string]
+			// +usage=Projects given the rule directly, as <tenant>/<project>
+			projects?: [...string]
+			// +usage=The clusters it covers, local being the hub; every cluster the project may deploy to when left out
+			clusters?: [...string]
+			// +usage=Hold every name written to one starting with the project's own Tenant (payments-*)
+			enforceTenantPrefix?: bool
+			// +usage=Kinds to write, as Kind.version[.group], or *.<group> for every kind in the groups under it (not under k8s.io, oam.dev or kubevela.io); a rule for tenants or projects names the objects too, globs included
+			write?: [...(string | {kind: string, names?: [...string]})]
 			// +usage=Kinds to read, in the same format
 			read?: [...string]
 			// +usage=Kinds ref-objects components may refer to, in the same format

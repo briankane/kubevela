@@ -75,3 +75,26 @@ func TestAPlatformNamespaceRuleIsBoundOnTheHub(t *testing.T) {
 		t.Error("a rule narrowed to other clusters writes nothing on the hub")
 	}
 }
+
+func TestAProjectTakesTheRulesItsTenantsTakeForAll(t *testing.T) {
+	s := kepState()
+	s.Tenants["acme"].Spec.ClusterScopedRules = []string{"storage"}
+	s.Tenants["payments"].Spec.ClusterScopedRules = []string{"crossplane", "storage"}
+	s.Tenants["payments"].Spec.PlatformNamespaceRules = []string{"monitoring"}
+	api := s.Projects["payments-api"]
+	api.Spec.ClusterScopedRules = []string{"roles"}
+	got := NamespaceAnnotations(api, s.Tenants)
+	if got[accessrules.AnnotationClusterScopedRules] != "crossplane,roles,storage" || got[accessrules.AnnotationPlatformNamespaceRules] != "monitoring" {
+		t.Errorf("annotations %v", got)
+	}
+	// Taking one is no grant: the Platform's rule has to name the Tenant, or one above it.
+	r := accessrules.PlatformNamespaceRule{Name: "monitoring", TenantSelection: accessrules.TenantSelection{Tenants: []string{"search"}}}
+	hub := accessrules.Namespace{Name: "payments-api", Annotations: got}
+	if platformTakes(r, hub) {
+		t.Error("a rule for another Tenant applies to payments")
+	}
+	r.Tenants = []string{"acme"}
+	if !platformTakes(r, hub) {
+		t.Error("a rule for the Tenant above does not apply")
+	}
+}

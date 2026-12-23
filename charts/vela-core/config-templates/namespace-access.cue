@@ -70,5 +70,24 @@ template: {
 			// +usage=What tenants may share of their Configs through namespace-sharing, apart from the objects limit
 			sharing?: #Limit
 		}
+		// +usage=What the projects of one Tenant may share with those of another; it shares nothing itself
+		connections?: [...{
+			name: string
+			// +usage=The Tenant whose projects share
+			from: string
+			// +usage=The Tenant whose projects are shared with
+			to: string
+			// +usage=Configs may be shared
+			configs?: bool
+			// +usage=ConfigMaps may be shared
+			configMaps?: bool
+			// +usage=Secrets may be shared
+			secrets?: bool
+			// +usage=Further kinds, each as Kind.version[.group], with the verbs allowed
+			rules?: [...{
+				kinds: [...string]
+				verbs: [...string]
+			}]
+		}]
 	}
 }

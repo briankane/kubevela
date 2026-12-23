@@ -125,6 +125,8 @@ type Peers struct {
 type Common struct {
 	// Name identifies the rule in logs, Events and the metric.
 	Name string `json:"name"`
+	// Title is what people choosing the rule read.
+	Title string `json:"title,omitempty"`
 	// Namespaces are the namespaces the rule applies to.
 	Namespaces Selector `json:"namespaces"`
 	// Report logs, records an Event on the Config and counts every use.
@@ -247,7 +249,9 @@ func (k *KindNames) UnmarshalJSON(b []byte) error {
 // PlatformNamespaceRule lets Tenants' projects reach namespaces no project
 // owns. Each switch reads; Rules allow further kinds, each with its verbs.
 type PlatformNamespaceRule struct {
-	Name            string `json:"name"`
+	Name string `json:"name"`
+	// Title is what people choosing the rule read.
+	Title           string `json:"title,omitempty"`
 	TenantSelection `json:",inline"`
 	Namespaces      []string         `json:"namespaces"`
 	Configs         bool             `json:"configs,omitempty"`

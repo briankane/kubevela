@@ -19,6 +19,7 @@ package tenancy
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
@@ -355,13 +356,13 @@ func SpokePolicies(controllers []string) ([]admissionv1.ValidatingAdmissionPolic
 
 // aboveFields are a Tenant's spec fields that only the level above changes: every field but its people, its parent,
 // which moving guards, its blueprints, which need use on each blueprint named, and its sharing rules, which a
-// connection caps.
+// connection caps, and the Platform's rules it takes, which apply only where the Platform names it.
 var aboveFields = func() []string {
 	var out []string
 	t := reflect.TypeOf(v1alpha1.TenantSpec{})
 	for i := 0; i < t.NumField(); i++ {
 		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-		if name != "" && name != "admins" && name != "members" && name != "parent" && name != "blueprints" && name != "sharingRules" && name != "targets" {
+		if name != "" && !slices.Contains([]string{"admins", "members", "parent", "blueprints", "sharingRules", "targets", "clusterScopedRules", "platformNamespaceRules"}, name) {
 			out = append(out, name)
 		}
 	}

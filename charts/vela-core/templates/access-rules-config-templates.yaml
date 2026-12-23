@@ -1,6 +1,6 @@
 {{- if .Values.accessRules.installConfigTemplates }}
 {{- $ns := include "systemDefinitionNamespace" . }}
-{{- /* namespace-access and cluster-scoped-access are namespace-scoped: only Configs
+{{- /* namespace-access, cluster-scoped-access and platform-namespace-access are namespace-scoped: only Configs
        beside them, in the system definition namespace, are honoured. namespace-sharing
        is usable from every namespace, which a system scope allows only in vela-system. */}}
 {{- $templates := list
@@ -8,6 +8,8 @@
         "description" "Lets matched namespaces read and write into other namespaces, and limits what tenants may share.")
   (dict "name" "cluster-scoped-access" "scope" "namespace" "alias" "Cluster-scoped Access"
         "description" "Lets matched namespaces write, read or refer to cluster-scoped kinds.")
+  (dict "name" "platform-namespace-access" "scope" "namespace" "alias" "Platform Namespace Access"
+        "description" "Lets Tenants' projects reach namespaces no project owns.")
   (dict "name" "namespace-sharing" "scope" (ternary "system" "namespace" (eq $ns "vela-system")) "alias" "Namespace Sharing"
         "description" "Lets named namespaces read or write this namespace's objects, or read its Configs.") }}
 {{- range $templates }}
