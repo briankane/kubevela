@@ -342,7 +342,7 @@ func TestAssumedRoles(t *testing.T) {
 			t.Errorf("message %q names the approver", got.Status.Message)
 		}
 
-		s, _ = open(t, "ann-gated-2", "gated", "ann", []string{"api-devs"}, 15*time.Minute, "")
+		open(t, "ann-gated-2", "gated", "ann", []string{"api-devs"}, 15*time.Minute, "")
 		decide(t, "lee-no", "ann-gated-2", accessv1alpha1.DecisionDeny, "lee", "payments-leads")
 		if got := reconcileSession(t, "ann-gated-2"); got.Status.Phase != accessv1alpha1.SessionDenied || !strings.Contains(got.Status.Message, "denied by lee") {
 			t.Errorf("denied: %s %q", got.Status.Phase, got.Status.Message)

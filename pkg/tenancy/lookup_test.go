@@ -45,7 +45,7 @@ func TestProjectIdentityReadsTheHub(t *testing.T) {
 	).Build()
 	// A read naming another cluster goes to that cluster, where the namespace carries no tenant.
 	spoke := fake.NewClientBuilder().WithScheme(s).WithObjects(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-web"}}).Build()
-	routed := interceptor.NewClient(hub.(client.WithWatch), interceptor.Funcs{
+	routed := interceptor.NewClient(hub, interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 			if cluster := multicluster.ClusterNameInContext(ctx); cluster != "" && cluster != multicluster.ClusterLocalName {
 				return spoke.Get(ctx, key, obj, opts...)

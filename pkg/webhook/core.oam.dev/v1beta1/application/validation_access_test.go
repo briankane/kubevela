@@ -45,10 +45,6 @@ import (
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
-func groupSubject(n string) rbacv1.Subject {
-	return rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: n}
-}
-
 // accessHub builds a fake hub holding what vela-access and the Tenant controller would write for payments-api.
 func accessHub(t *testing.T) client.Client {
 	t.Helper()
