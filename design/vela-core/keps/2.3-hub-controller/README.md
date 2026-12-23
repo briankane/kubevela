@@ -54,7 +54,7 @@ This matters for sequencing, because the steps are independently deliverable and
 | Step | Buys | Security? |
 |---|---|---|
 | 1. Ship vela-agent and `Component` CR | status fidelity, partition tolerance | no |
-| 2. Narrow the hub's RBAC to Components | audit legibility, accidental scope | no |
+| 2. Narrow the hub's RBAC to Components | audit legibility, accidental scope; with a pinned trust root and signed status, a compromised cluster-gateway | against the gateway only |
 | 3. Add the spoke's apply policy | **bounded authority** | **yes** |
 | 4. Optionally revisit pull-based delivery | removes the hub credential entirely | marginal, given 3 |
 
@@ -63,6 +63,8 @@ The hub signature ([KEP-2.5](../2.5-credential-model/README.md)) does not change
 PostDispatch outputs are the concrete case. vela-agent renders them on the spoke, so the hub's admission checks never see them.
 
 Step 3 is part delivered: with authentication on, vela-agent applies as the Application's requester (`spec.requester`), so the spoke's RBAC for that identity bounds every Component, PostDispatch outputs included. A GVK allowlist and a policy over what a Component may apply are still to come, and are all there is with authentication off.
+
+Step 2 is security against one attacker: a compromised cluster-gateway. With `vela cluster join --dispatch-only`, the hub's credential on the spoke is a ServiceAccount an admission policy holds to Components and their payload Secrets, since RBAC alone cannot tell a payload Secret from a ServiceAccount token one. Together with a trust root pinned at the join and status vela-agent signs ([KEP-2.5](../2.5-credential-model/README.md#a-compromised-cluster-gateway)), the gateway can no longer act on the spoke beyond what a Component carries. "Narrow grant, unchanged blast radius" still holds for a compromised hub.
 
 Steps 1 and 2 are worth doing on their own merits, and each is useful without the next. Nobody should declare the credential problem solved after step 2.
 
