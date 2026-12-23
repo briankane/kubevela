@@ -40,10 +40,28 @@ type DefinitionSpec struct {
 	Module      string `json:"module,omitempty"`
 	Category    string `json:"category,omitempty"`
 	Description string `json:"description,omitempty"`
+	// APIVersion is the crate line, so with Module and Name it gives what an Application writes as the type.
+	APIVersion string `json:"apiVersion,omitempty"`
+	Version    string `json:"version,omitempty"`
+	// Addon is the addon that installed it.
+	Addon string `json:"addon,omitempty"`
+	// Abstract definitions are only extended, never used by an Application.
+	Abstract bool `json:"abstract,omitempty"`
+	// Workload is what a component runs.
+	Workload *Workload `json:"workload,omitempty"`
+	// AppliesTo is what a trait may be put on.
+	AppliesTo []string `json:"appliesTo,omitempty"`
 	// Granted names what lets the project use it: the binding and role, or the project's own catalogue.
 	Granted string `json:"granted,omitempty"`
 	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.
 	Schema *runtime.RawExtension `json:"schema,omitempty"`
+}
+
+// Workload is what a component runs: a named type, or an API version and kind.
+type Workload struct {
+	Type       string `json:"type,omitempty"`
+	APIVersion string `json:"apiVersion,omitempty"`
+	Kind       string `json:"kind,omitempty"`
 }
 
 // DefinitionList is a list of Definitions.

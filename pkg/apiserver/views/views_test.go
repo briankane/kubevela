@@ -18,6 +18,7 @@ package views_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	apicommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
@@ -188,4 +190,92 @@ func TestAViewReadsAProjectsGrantsOnce(t *testing.T) {
 	_, err := v.Definitions(context.Background(), "payments-api")
 	require.NoError(t, err)
 	require.Equal(t, 1, lists)
+}
+
+// A listing needs what a definition is called and what it is for; its code stays with whoever may read the CRD.
+func TestADefinitionsViewSaysWhatItIsAndNeverItsCode(t *testing.T) {
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	access.AccessMode = access.ModeOff
+	code := &apicommon.Schematic{CUE: &apicommon.CUE{Template: "output: SECRETSAUCE"}}
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain", Labels: map[string]string{"tier": "gold"}}},
+		&v1beta1.ComponentDefinition{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "aws-v1alpha1-rds",
+				OwnerReferences: []metav1.OwnerReference{{APIVersion: "core.oam.dev/v1beta1", Kind: "Application", Name: "addon-aws", UID: "1"}},
+				Labels:          map[string]string{"definition.oam.dev/crate": "aws", "team": "data", "custom.definition.oam.dev/deprecated": "true"},
+				Annotations: map[string]string{
+					"definition.oam.dev/crate-full-name":               "aws-v1alpha1-rds",
+					"definition.oam.dev/deprecated-by":                 "addon/aws@2.0.0",
+					"kubectl.kubernetes.io/last-applied-configuration": "SECRETSAUCE",
+					"example.com/notes":                                "SECRETSAUCE"}},
+			Spec: v1beta1.ComponentDefinitionSpec{Crate: "aws", APIVersion: "v1alpha1", Abstract: true, Version: "1.2.3",
+				Workload: apicommon.WorkloadTypeDescriptor{Definition: apicommon.WorkloadGVK{APIVersion: "apps/v1", Kind: "Deployment"}},
+				Status:   &apicommon.Status{HealthPolicy: "isHealth: SECRETSAUCE"}, Schematic: code}},
+		&v1beta1.TraitDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "scaler"},
+			Spec: v1beta1.TraitDefinitionSpec{AppliesToWorkloads: []string{"deployments.apps"}, Schematic: code}},
+	).Build()
+	v := &views.Views{Client: c, Decider: access.Local{Reader: c}, Packages: pkgs}
+	defs, err := v.Definitions(context.Background(), "plain")
+	require.NoError(t, err)
+	require.Len(t, defs, 2)
+
+	rds := defs[0]
+	require.Equal(t, "v1alpha1", rds.Spec.APIVersion)
+	require.Equal(t, "1.2.3", rds.Spec.Version)
+	require.Equal(t, "aws", rds.Spec.Addon)
+	require.True(t, rds.Spec.Abstract)
+	require.Equal(t, api.Workload{APIVersion: "apps/v1", Kind: "Deployment"}, *rds.Spec.Workload)
+	require.Equal(t, "data", rds.Labels["team"], "vela component --label selects by a definition's own labels")
+	require.Equal(t, "component", rds.Labels[views.LabelKind])
+	require.Equal(t, map[string]string{"definition.oam.dev/crate-full-name": "aws-v1alpha1-rds", "definition.oam.dev/deprecated-by": "addon/aws@2.0.0"}, rds.Annotations)
+	require.Equal(t, []string{"deployments.apps"}, defs[1].Spec.AppliesTo)
+
+	b, err := json.Marshal(defs)
+	require.NoError(t, err)
+	require.NotContains(t, string(b), "SECRETSAUCE")
+}
+
+// Admission refuses a definition whose own restrictions keep it from the namespace, granted or not.
+func TestADefinitionRestrictedFromTheNamespaceIsLeftOut(t *testing.T) {
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	restricted := func(name string, r *apicommon.DefinitionRestrictions) *v1beta1.ComponentDefinition {
+		return &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}, Spec: v1beta1.ComponentDefinitionSpec{Restrictions: r}}
+	}
+	c := hub()
+	for _, d := range []*v1beta1.ComponentDefinition{
+		restricted("elsewhere", &apicommon.DefinitionRestrictions{Namespaces: []string{"other"}}),
+		restricted("by-name", &apicommon.DefinitionRestrictions{Namespaces: []string{"payments-*"}}),
+		restricted("by-label", &apicommon.DefinitionRestrictions{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{tenancy.LabelTenant: "payments"}}}),
+	} {
+		require.NoError(t, c.Create(context.Background(), d))
+	}
+	require.NoError(t, c.Create(context.Background(), use("restricted", "componentdefinitions", "vela-system.elsewhere", "vela-system.by-name", "vela-system.by-label")))
+	require.NoError(t, c.Create(context.Background(), bind("payments-api", "restricted")))
+	v := &views.Views{Client: c, Decider: access.Local{Reader: c}, Packages: pkgs}
+	for ns, want := range map[string][]string{
+		"payments-api": {"payments-api.checkout", "vela-system.by-label", "vela-system.by-name", "vela-system.webservice"},
+		"plain":        {"vela-system.aws-rds", "vela-system.webservice"},
+	} {
+		access.AccessMode = access.ModeEnforce
+		defs, err := v.Definitions(context.Background(), ns)
+		require.NoError(t, err)
+		require.Equal(t, want, names(defs, func(d struct2) string { return d.Name }), ns)
+	}
+}
+
+// A get goes by name, so two kinds sharing one must not answer for each other.
+func TestTwoKindsSharingANameAreToldApart(t *testing.T) {
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	access.AccessMode = access.ModeOff
+	at := metav1.ObjectMeta{Namespace: "vela-system", Name: "backup"}
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
+		&v1beta1.ComponentDefinition{ObjectMeta: at}, &v1beta1.TraitDefinition{ObjectMeta: at},
+		&v1beta1.TraitDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "scaler"}}).Build()
+	v := &views.Views{Client: c, Decider: access.Local{Reader: c}, Packages: pkgs}
+	defs, err := v.Definitions(context.Background(), "plain")
+	require.NoError(t, err)
+	require.Equal(t, []string{"vela-system.backup.component", "vela-system.backup.trait", "vela-system.scaler"}, names(defs, func(d struct2) string { return d.Name }))
 }

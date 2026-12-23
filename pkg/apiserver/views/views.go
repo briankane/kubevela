@@ -25,7 +25,9 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -36,9 +38,11 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	"github.com/oam-dev/kubevela/pkg/definition/nsrestrict"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
 )
 
 // LabelKind selects a Definition by its kind.
@@ -60,6 +64,8 @@ type scope struct {
 	// nothing is a project's namespace the project does not hold: not yet, or no longer.
 	nothing bool
 	decider access.Decider
+	// labels are the namespace's, for a definition restricted by selector.
+	labels map[string]string
 }
 
 func (v *Views) scope(ctx context.Context, ns string) (scope, error) {
@@ -68,14 +74,15 @@ func (v *Views) scope(ctx context.Context, ns string) (scope, error) {
 		return scope{}, err
 	}
 	s := scope{ns: ns, m: m, decider: v.Decider, checked: m.IsProject() && access.AccessMode != access.ModeOff}
-	// What a Tenant lets its projects author is checked where use is: under --access-mode.
-	if !m.IsProject() && access.AccessMode != access.ModeOff {
-		var n corev1.Namespace
-		if err := v.Client.Get(hub(ctx), client.ObjectKey{Name: ns}, &n); err != nil {
-			return scope{}, err
-		}
-		s.nothing = m.Retired || n.Labels[tenancy.LabelProject] != ""
+	var n corev1.Namespace
+	switch err := v.Client.Get(hub(ctx), client.ObjectKey{Name: ns}, &n); {
+	case err == nil:
+		s.labels = n.Labels
+	case !m.IsProject() && access.AccessMode != access.ModeOff, !apierrors.IsNotFound(err):
+		return scope{}, err
 	}
+	// What a Tenant lets its projects author is checked where use is: under --access-mode.
+	s.nothing = !m.IsProject() && access.AccessMode != access.ModeOff && (m.Retired || n.Labels[tenancy.LabelProject] != "")
 	if l, ok := v.Decider.(access.Local); ok && s.checked {
 		if s.decider, err = l.Holding(hub(ctx), m.Subject(), tenancy.ProjectNamespace(m.Project)); err != nil {
 			return scope{}, err
@@ -141,6 +148,9 @@ func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition,
 				return nil, err
 			}
 			for _, o := range items {
+				if !nsrestrict.Allows(nsrestrict.Of(o), ns, s.labels) {
+					continue
+				}
 				granted := ""
 				if home == ns && home != oam.SystemDefinitionNamespace {
 					if s.authorize != nil && !s.authorize[short] {
@@ -157,17 +167,15 @@ func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition,
 					}
 					granted = why
 				}
-				out = append(out, views.Definition{
-					TypeMeta: metav1.TypeMeta{APIVersion: views.SchemeGroupVersion.String(), Kind: "Definition"},
-					ObjectMeta: metav1.ObjectMeta{Name: access.QualifiedName(home, o.GetName()), Namespace: ns,
-						CreationTimestamp: o.GetCreationTimestamp(),
-						Labels:            map[string]string{LabelKind: short, velatypes.LabelDefinitionCrate: o.GetLabels()[velatypes.LabelDefinitionCrate]}},
-					Spec: views.DefinitionSpec{Kind: short, Home: home, Name: o.GetName(), Module: o.GetLabels()[velatypes.LabelDefinitionCrate],
-						Category: o.GetAnnotations()[velaaccess.AnnotationCategory], Description: o.GetAnnotations()[velatypes.AnnoDefinitionDescription], Granted: granted},
-				})
+				d, err := definition(o, short, home, ns, granted)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, d)
 			}
 		}
 	}
+	nameApart(out)
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Spec.Kind != out[j].Spec.Kind {
 			return kindRank(out[i].Spec.Kind) < kindRank(out[j].Spec.Kind)
@@ -175,6 +183,70 @@ func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition,
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// shownAnnotations are the annotations a view carries. Any other could hold the definition whole, as kubectl's
+// last-applied-configuration does.
+var shownAnnotations = []string{
+	velatypes.AnnoDefinitionDescription, velatypes.AnnoDefinitionAlias, velatypes.AnnoDefinitionIcon, velatypes.AnnoDefinitionExampleURL,
+	velatypes.AnnoDefinitionCrateFullName, velatypes.AnnoDefinitionCrateVersion, velatypes.AnnoDefinitionReplaces,
+	oam.AnnotationDefinitionDeprecatedBy, oam.AnnotationAddonPendingReason, velaaccess.AnnotationCategory,
+}
+
+// definition is what ns is told of a definition: what it is, never its code.
+func definition(o client.Object, kind, home, ns, granted string) (views.Definition, error) {
+	raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
+	if err != nil {
+		return views.Definition{}, err
+	}
+	str := func(path ...string) string {
+		s, _, _ := unstructured.NestedString(raw, append([]string{"spec"}, path...)...)
+		return s
+	}
+	labels := map[string]string{}
+	for k, l := range o.GetLabels() {
+		labels[k] = l
+	}
+	labels[LabelKind] = kind
+	annotations := map[string]string{}
+	for _, k := range shownAnnotations {
+		if a, ok := o.GetAnnotations()[k]; ok {
+			annotations[k] = a
+		}
+	}
+	d := views.Definition{
+		TypeMeta: metav1.TypeMeta{APIVersion: views.SchemeGroupVersion.String(), Kind: "Definition"},
+		ObjectMeta: metav1.ObjectMeta{Name: access.QualifiedName(home, o.GetName()), Namespace: ns,
+			CreationTimestamp: o.GetCreationTimestamp(), Labels: labels, Annotations: annotations},
+		Spec: views.DefinitionSpec{Kind: kind, Home: home, Name: o.GetName(), Module: o.GetLabels()[velatypes.LabelDefinitionCrate],
+			APIVersion: str("apiVersion"), Version: str("version"),
+			Category: o.GetAnnotations()[velaaccess.AnnotationCategory], Description: o.GetAnnotations()[velatypes.AnnoDefinitionDescription], Granted: granted},
+	}
+	d.Spec.Abstract, _, _ = unstructured.NestedBool(raw, "spec", "abstract")
+	d.Spec.AppliesTo, _, _ = unstructured.NestedStringSlice(raw, "spec", "appliesToWorkloads")
+	if w := (views.Workload{Type: str("workload", "type"), APIVersion: str("workload", "definition", "apiVersion"), Kind: str("workload", "definition", "kind")}); w != (views.Workload{}) {
+		d.Spec.Workload = &w
+	}
+	for _, owner := range o.GetOwnerReferences() {
+		if addon, ok := strings.CutPrefix(owner.Name, addonutil.AddonAppPrefix); ok {
+			d.Spec.Addon = addon
+			break
+		}
+	}
+	return d, nil
+}
+
+// nameApart ends the names of definitions of different kinds that share one with their kind.
+func nameApart(defs []views.Definition) {
+	n := map[string]int{}
+	for _, d := range defs {
+		n[d.Name]++
+	}
+	for i := range defs {
+		if n[defs[i].Name] > 1 {
+			defs[i].Name += "." + defs[i].Spec.Kind
+		}
+	}
 }
 
 func kindRank(k string) int {
@@ -271,8 +343,8 @@ func (v *Views) aliases(ctx context.Context) map[string]string {
 	return out
 }
 
-func metaItems(list client.ObjectList) ([]metav1.Object, error) {
-	var out []metav1.Object
+func metaItems(list client.ObjectList) ([]client.Object, error) {
+	var out []client.Object
 	switch l := list.(type) {
 	case *v1beta1.ComponentDefinitionList:
 		for i := range l.Items {

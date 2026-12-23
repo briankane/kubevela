@@ -43,6 +43,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Render":          schema_pkg_apiserver_apis_v1alpha1_Render(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderStatus":    schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderedObject":  schema_pkg_apiserver_apis_v1alpha1_RenderedObject(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Workload":        schema_pkg_apiserver_apis_v1alpha1_Workload(ref),
 		v1.APIGroup{}.OpenAPIModelName():                                          schema_pkg_apis_meta_v1_APIGroup(ref),
 		v1.APIGroupList{}.OpenAPIModelName():                                      schema_pkg_apis_meta_v1_APIGroupList(ref),
 		v1.APIResource{}.OpenAPIModelName():                                       schema_pkg_apis_meta_v1_APIResource(ref),
@@ -238,6 +239,53 @@ func schema_pkg_apiserver_apis_v1alpha1_DefinitionSpec(ref common.ReferenceCallb
 							Format: "",
 						},
 					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion is the crate line, so with Module and Name it gives what an Application writes as the type.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"addon": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Addon is the addon that installed it.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"abstract": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Abstract definitions are only extended, never used by an Application.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"workload": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Workload is what a component runs.",
+							Ref:         ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Workload"),
+						},
+					},
+					"appliesTo": {
+						SchemaProps: spec.SchemaProps{
+							Description: "AppliesTo is what a trait may be put on.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
 					"granted": {
 						SchemaProps: spec.SchemaProps{
 							Description: "Granted names what lets the project use it: the binding and role, or the project's own catalogue.",
@@ -256,7 +304,7 @@ func schema_pkg_apiserver_apis_v1alpha1_DefinitionSpec(ref common.ReferenceCallb
 			},
 		},
 		Dependencies: []string{
-			runtime.RawExtension{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Workload", runtime.RawExtension{}.OpenAPIModelName()},
 	}
 }
 
@@ -671,6 +719,37 @@ func schema_pkg_apiserver_apis_v1alpha1_RenderedObject(ref common.ReferenceCallb
 		},
 		Dependencies: []string{
 			runtime.RawExtension{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_Workload(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Workload is what a component runs: a named type, or an API version and kind.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+				},
+			},
+		},
 	}
 }
 
