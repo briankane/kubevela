@@ -34,6 +34,8 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
@@ -295,6 +297,44 @@ func NewMigration(app *v1beta1.Application, name, component, cluster string, mov
 			Retention: &v2alpha1.OperationRetention{TTLSecondsAfterFinished: ptr.To[int32](0)},
 		},
 	}
+}
+
+// stepsThatMigrate are the migrate-component steps of ws that have begun.
+func stepsThatMigrate(ws *v2alpha1.OperationWorkflowStatus) []workflowv1alpha1.StepStatus {
+	var out []workflowv1alpha1.StepStatus
+	for i := range ws.Steps {
+		for _, s := range append([]workflowv1alpha1.StepStatus{ws.Steps[i].StepStatus}, ws.Steps[i].SubStepsStatus...) {
+			if s.Type == MigrateStepType {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// Migrating is the ID of the run of op's migrate-component step that waits for the component to be applied, or "".
+func Migrating(op *v2alpha1.Operation) string {
+	if op.IsTerminal() {
+		return ""
+	}
+	for i := range op.Status.Workflows {
+		for _, s := range stepsThatMigrate(&op.Status.Workflows[i]) {
+			if s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning {
+				return s.ID
+			}
+		}
+	}
+	return ""
+}
+
+// Migrated reports whether op's workflow is past its migrate-component step, so that the component is of its new type. A
+// restart from before the step takes it back.
+func Migrated(op *v2alpha1.Operation) bool {
+	return slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
+		return slices.ContainsFunc(stepsThatMigrate(&ws), func(s workflowv1alpha1.StepStatus) bool {
+			return s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded
+		})
+	})
 }
 
 // MigrationOf reports whether op is a migration that app's rollout started.

@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -207,4 +208,47 @@ func TestEachRolloutHasItsOwnMigration(t *testing.T) {
 	}
 	app.Name = strings.Repeat("long", 20)
 	require.LessOrEqual(t, len(MigrationName(app, "files", "eu", move("shop-v1", "gcp/v1/bucket"), at)), 63)
+}
+
+func TestWhereAMigrationIs(t *testing.T) {
+	step := func(typ string, phase workflowv1alpha1.WorkflowStepPhase, id string) workflowv1alpha1.StepStatus {
+		return workflowv1alpha1.StepStatus{ID: id, Type: typ, Phase: phase}
+	}
+	at := func(s workflowv1alpha1.StepStatus, sub ...workflowv1alpha1.StepStatus) *v2alpha1.Operation {
+		op := &v2alpha1.Operation{}
+		op.Status.Workflows = []v2alpha1.OperationWorkflowStatus{{Steps: []v2alpha1.OperationWorkflowStepStatus{
+			{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: step("export", "succeeded", "x")}},
+			{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: s, SubStepsStatus: sub}},
+		}}}
+		return op
+	}
+	over := at(step(MigrateStepType, "running", "a"))
+	over.Status.Phase = v2alpha1.OperationPhaseCancelled
+	for name, tc := range map[string]struct {
+		op        *v2alpha1.Operation
+		migrating string
+		migrated  bool
+	}{
+		"not begun":          {op: &v2alpha1.Operation{}},
+		"before it":          {op: at(step("export", "running", "a"))},
+		"at it":              {op: at(step(MigrateStepType, "running", "a")), migrating: "a"},
+		"at it, but over":    {op: over},
+		"failed at it":       {op: at(step(MigrateStepType, "failed", "a"))},
+		"skipped it":         {op: at(step(MigrateStepType, "skipped", "a"))},
+		"past it":            {op: at(step(MigrateStepType, "succeeded", "a")), migrated: true},
+		"at it in a group":   {op: at(step("step-group", "running", "g"), step(MigrateStepType, "running", "b")), migrating: "b"},
+		"past it in a group": {op: at(step("step-group", "running", "g"), step(MigrateStepType, "succeeded", "b"), step("note", "running", "c")), migrated: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.migrating, Migrating(tc.op))
+			require.Equal(t, tc.migrated, Migrated(tc.op))
+		})
+	}
+}
+
+func TestOnlyAMigrationReadsWhatItMoves(t *testing.T) {
+	spec := &v2alpha1.OperationTemplateSpec{}
+	require.False(t, StepContext(spec).Offers("migration"))
+	spec.Attach.Migration = &v2alpha1.OperationMigration{}
+	require.True(t, StepContext(spec).Offers("migration"))
 }

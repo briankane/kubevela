@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -53,10 +54,16 @@ var _ = Describe("An Application whose component migrates", func() {
 			Spec: v1beta1.ComponentDefinitionSpec{Workload: common.WorkloadTypeDescriptor{Definition: common.WorkloadGVK{APIVersion: "v1", Kind: "ConfigMap"}},
 				Schematic: &common.Schematic{CUE: &common.CUE{Template: fmt.Sprintf(`
 output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name, data: {of: %[1]q, size: parameter.size}}
-outputs: own: {apiVersion: "v1", kind: "ConfigMap", metadata: name: "%[1]s-own"}
+if parameter.size != "less" {
+	outputs: own: {apiVersion: "v1", kind: "ConfigMap", metadata: name: "%[1]s-own"}
+}
+if parameter.size == "broken" {
+	output: data: of: "nothing"
+}
 outputs: kept: {apiVersion: "v1", kind: "ConfigMap", metadata: name: "%[1]s-kept", data: of: %[1]q}
 parameter: size: *"1" | string
-`, name)}}}}
+`, name)}},
+				Status: &common.Status{HealthPolicy: `isHealth: context.output.data.size != "sick"`, CustomStatus: `message: "feels \(context.output.data.size)"`}}}
 	}
 	get := func(obj client.Object) error { return k8sClient.Get(ctx, client.ObjectKeyFromObject(obj), obj) }
 	read := func(name string) *corev1.ConfigMap {
@@ -90,6 +97,16 @@ parameter: size: *"1" | string
 	ends := func(phase v2alpha1.OperationPhase) {
 		op := operations()[0]
 		op.Status.Phase = phase
+		Expect(k8sClient.Status().Update(ctx, &op)).Should(Succeed())
+	}
+
+	// waits has the Operation's migrate-component step in phase, as run session of it.
+	waits := func(session string, phase workflowv1alpha1.WorkflowStepPhase) {
+		op := operations()[0]
+		op.Status.Phase = v2alpha1.OperationPhaseRunning
+		op.Status.Workflows = []v2alpha1.OperationWorkflowStatus{{Cluster: "local", Steps: []v2alpha1.OperationWorkflowStepStatus{{
+			WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{
+				ID: session, Name: "migrate", Type: "migrate-component", Phase: phase}}}}}}
 		Expect(k8sClient.Status().Update(ctx, &op)).Should(Succeed())
 	}
 
@@ -158,6 +175,82 @@ parameter: size: *"1" | string
 		settle()
 		Expect(read("files").Data).Should(HaveKeyWithValue("size", "4"))
 		Expect(operations()).Should(HaveLen(1))
+	})
+
+	It("is applied when the step says, and again only when it is asked to", func() {
+		waits("one", workflowv1alpha1.WorkflowStepPhaseRunning)
+		settle()
+		Expect(read("files").Data).Should(Equal(map[string]string{"of": "new-files", "size": "2"}))
+		Expect(read("new-files-own")).ShouldNot(BeNil())
+		Expect(read("old-files-own")).ShouldNot(BeNil(), "what only the old type had is there until the whole Operation has succeeded")
+		Expect(operations()[0].Status.Migration).Should(Equal(&v2alpha1.OperationMigrationStatus{StepSession: "one", Healthy: true}))
+		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunningWorkflow))
+		Expect(app.Status.Services[0].Healthy).Should(BeFalse())
+		Expect(app.Status.Services[0].Message).Should(ContainSubstring("is applied as new-files, and waits for Operation"))
+
+		By("an edit after the step is not applied under the steps that follow it")
+		waits("one", workflowv1alpha1.WorkflowStepPhaseSucceeded)
+		change("new-files", "3")
+		settle()
+		Expect(read("files").Data).Should(HaveKeyWithValue("size", "2"))
+
+		By("a restart of the step applies it")
+		waits("two", workflowv1alpha1.WorkflowStepPhaseRunning)
+		settle()
+		Expect(read("files").Data).Should(HaveKeyWithValue("size", "3"))
+		Expect(operations()[0].Status.Migration.StepSession).Should(Equal("two"))
+
+		ends(v2alpha1.OperationPhaseSucceeded)
+		settle()
+		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning))
+		Expect(read("old-files-own")).Should(BeNil())
+	})
+
+	It("tells the step why it is not healthy", func() {
+		change("new-files", "sick")
+		waits("one", workflowv1alpha1.WorkflowStepPhaseRunning)
+		settle()
+		Expect(operations()[0].Status.Migration).Should(Equal(&v2alpha1.OperationMigrationStatus{StepSession: "one", Message: "feels sick"}))
+
+		change("new-files", "5")
+		settle()
+		Expect(operations()[0].Status.Migration).Should(Equal(&v2alpha1.OperationMigrationStatus{StepSession: "one", Healthy: true}))
+	})
+
+	It("tells the step why it cannot be applied", func() {
+		change("new-files", "broken")
+		waits("one", workflowv1alpha1.WorkflowStepPhaseRunning)
+		settle()
+		Expect(operations()[0].Status.Migration.Healthy).Should(BeFalse())
+		Expect(operations()[0].Status.Migration.Message).Should(ContainSubstring("conflicting values"))
+	})
+
+	Context("by a template that keeps what is left over", func() {
+		BeforeEach(func() {
+			// The outer BeforeEach made the template with Delete.
+			tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "old-to-new"}}
+			Expect(get(tmpl)).Should(Succeed())
+			op := operations()[0]
+			op.Status.Template = &v2alpha1.OperationTemplateSnapshot{Name: tmpl.Name, Namespace: tmpl.Namespace, Spec: *tmpl.Spec.DeepCopy()}
+			op.Status.Template.Spec.Attach.Migration.Leftovers = v2alpha1.OperationLeftoversKeep
+			op.Status.Phase = v2alpha1.OperationPhaseSucceeded
+			Expect(k8sClient.Status().Update(ctx, &op)).Should(Succeed())
+			settle()
+			Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning))
+		})
+
+		It("lets go of the old type's, and goes on collecting the new type's", func() {
+			left := read("old-files-own")
+			Expect(left).ShouldNot(BeNil())
+			Expect(left.Labels).ShouldNot(HaveKey("app.oam.dev/name"))
+			Expect(read("files").Labels).Should(HaveKey("app.oam.dev/name"))
+
+			change("new-files", "less")
+			settle()
+			Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning))
+			Expect(read("new-files-own")).Should(BeNil())
+			Expect(read("old-files-own")).ShouldNot(BeNil())
+		})
 	})
 
 	It("is left as a failed one left it, until it is put back", func() {

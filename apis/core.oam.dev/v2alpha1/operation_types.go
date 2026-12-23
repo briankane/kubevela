@@ -152,6 +152,19 @@ type OperationMove struct {
 	Revision string `json:"revision"`
 }
 
+// OperationMigrationStatus is how the Component stands as the type it moves to. The Application's rollout writes it, for the
+// migrate-component step that waits on it.
+type OperationMigrationStatus struct {
+	// StepSession is the ID of the run of the step it was applied for.
+	StepSession string `json:"stepSession"`
+	// Healthy is whether it has been healthy since.
+	// +optional
+	Healthy bool `json:"healthy,omitempty"`
+	// Message is why it is not.
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
 // OperationPhase is the terminal/non-terminal phase of an Operation run.
 type OperationPhase string
 
@@ -505,6 +518,10 @@ type OperationStatus struct {
 	// to look.
 	// +optional
 	Starting []OperationStepRef `json:"starting,omitempty"`
+
+	// Migration is what came of applying the Component as the type it moves to.
+	// +optional
+	Migration *OperationMigrationStatus `json:"migration,omitempty"`
 
 	// Request is what somebody asks KubeVela to do to the run. It is the one part of the status a person may write;
 	// KubeVela clears it once done and records it in Attempts.
