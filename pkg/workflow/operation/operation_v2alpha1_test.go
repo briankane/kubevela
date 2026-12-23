@@ -67,7 +67,7 @@ func operationTestClient(t *testing.T) client.Client {
 
 // act does action to op as the controller does, and stores the result.
 func act(ctx context.Context, cli client.Client, op *v2alpha1.Operation, action v2alpha1.OperationAction, step string) error {
-	if err := Apply(ctx, cli, cli, op, &v2alpha1.OperationRequest{Action: action, Step: step}); err != nil {
+	if err := Apply(ctx, cli, cli, op, &v2alpha1.OperationRequest{Action: action, Step: step, Force: action == v2alpha1.OperationActionRestart}); err != nil {
 		return err
 	}
 	return cli.Status().Update(ctx, op)
@@ -655,7 +655,7 @@ func TestWhatMayBeAskedOfARun(t *testing.T) {
 		for _, phase := range phases {
 			op := &v2alpha1.Operation{Status: v2alpha1.OperationStatus{Phase: phase, Workflows: []v2alpha1.OperationWorkflowStatus{{
 				Steps: wrapSteps(workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{Name: "a"}})}}}}
-			if Check(op, &tc.request) == nil {
+			if Check(op, &tc.request, nil) == nil {
 				allowed = append(allowed, phase)
 			}
 		}
@@ -679,4 +679,41 @@ func TestAskingReplacesTheWholeRequest(t *testing.T) {
 	require.NoError(t, Ask(ctx, cli, op, v2alpha1.OperationActionTerminate, "", false))
 	require.Equal(t, &v2alpha1.OperationRequest{Action: "terminate"}, op.Status.Request)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
+}
+
+func TestAnUnsafeStepRunsAgainOnlyByForce(t *testing.T) {
+	step := func(name, typ string, subs ...string) oamv1alpha1.WorkflowStep {
+		s := oamv1alpha1.WorkflowStep{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: name, Type: typ}}
+		for _, sub := range subs {
+			s.SubSteps = append(s.SubSteps, oamv1alpha1.WorkflowStepBase{Name: sub, Type: sub})
+		}
+		return s
+	}
+	ran := func(name string, phase workflowv1alpha1.WorkflowStepPhase, subs ...string) workflowv1alpha1.WorkflowStepStatus {
+		out := workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{Name: name, Phase: phase}}
+		for _, sub := range subs {
+			out.SubStepsStatus = append(out.SubStepsStatus, workflowv1alpha1.StepStatus{Name: sub, Phase: phase})
+		}
+		return out
+	}
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "failover"}, Status: v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed,
+		Template: &v2alpha1.OperationTemplateSnapshot{Spec: v2alpha1.OperationTemplateSpec{Workflow: v2alpha1.OperationWorkflow{WorkflowSpec: oamv1alpha1.WorkflowSpec{
+			Steps: []oamv1alpha1.WorkflowStep{step("promote", "promote"), step("both", "step-group", "read", "write"), step("say", "notify"), step("last", "read")}}}}},
+		Workflows: []v2alpha1.OperationWorkflowStatus{{Steps: wrapSteps(ran("promote", "succeeded"), ran("both", "failed", "read", "write"),
+			ran("say", "skipped"), ran("last", "failed"))}},
+	}}
+	safe := map[string]bool{"read": true, "step-group": true}
+	for from, again := range map[string]string{"": "promote, write", "both": "write", "write": "write", "say": "", "last": ""} {
+		restart := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: from}
+		err := Check(op, restart, safe)
+		if again == "" {
+			assert.NoError(t, err, from)
+			continue
+		}
+		require.Error(t, err, from)
+		assert.Contains(t, err.Error(), "needs force: this runs "+again+" again", from)
+		restart.Force = true
+		assert.NoError(t, Check(op, restart, safe), from)
+	}
+	assert.Len(t, op.Status.Workflows[0].Steps[1].SubStepsStatus, 2, "asking changes nothing")
 }

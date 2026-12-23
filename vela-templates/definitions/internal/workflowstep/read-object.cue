@@ -5,6 +5,7 @@ import (
 
 "read-object": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Resource Management"
 	}

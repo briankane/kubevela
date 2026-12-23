@@ -9,6 +9,7 @@ metadata:
   name: webhook
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  idempotent: false
   #{{ include "definitionRestrictions" (dict "name" "webhook" "kind" "WorkflowStepDefinition" "root" $) }}
   schematic:
     cue:

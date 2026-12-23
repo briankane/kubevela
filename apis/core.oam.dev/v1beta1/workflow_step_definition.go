@@ -54,6 +54,12 @@ type WorkflowStepDefinitionSpec struct {
 	// definition.oam.dev/restrict-namespaces annotation.
 	// +optional
 	Restrictions *common.DefinitionRestrictions `json:"restrictions,omitempty"`
+
+	// Idempotent says the step is safe to run again: doing it twice leaves what
+	// doing it once does. Unset means it is not, and an Operation runs such a step
+	// again only when somebody forces it.
+	// +optional
+	Idempotent *bool `json:"idempotent,omitempty"`
 }
 
 // WorkflowStepDefinitionStatus is the status of WorkflowStepDefinition

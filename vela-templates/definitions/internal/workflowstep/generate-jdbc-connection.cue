@@ -6,6 +6,7 @@ import (
 
 "generate-jdbc-connection": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Terraform"
 	}

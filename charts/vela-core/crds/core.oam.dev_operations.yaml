@@ -239,7 +239,8 @@ spec:
                       and refuses any other value.
                     type: string
                   force:
-                    description: Force restarts an Operation that Succeeded.
+                    description: Force restarts an Operation that Succeeded, or one
+                      whose steps are not all declared safe to run again.
                     type: boolean
                   step:
                     description: Step to act on, or to restart from. Unset acts on
