@@ -1,5 +1,6 @@
-# Test fixture for KEP-2.15 re-execution. Succeeds or fails based on
-# operationParams.shouldFail, so a restart has something to actually retry.
+# Test fixture for KEP-2.15 re-execution. With operationParams.shouldFail "true" it
+# fails until the target's Deployment is annotated e2e.oam.dev/mended: an Operation's
+# parameters are fixed, so what a restart puts right has to be outside it.
 # Pairs with workflowstepdefinition-ok.yaml. Pure CUE, no Job (e2e-only for
 # now; expected to move to envtest).
 apiVersion: core.oam.dev/v1beta1
@@ -8,7 +9,7 @@ metadata:
   name: flaky-step
   namespace: vela-system
   annotations:
-    definition.oam.dev/description: Succeeds or fails based on operationParams.shouldFail -- a test fixture for exercising `vela operation restart`.
+    definition.oam.dev/description: Fails while operationParams.shouldFail is "true" and the target is not mended -- a test fixture for exercising `vela operation restart`.
 spec:
   schematic:
     cue:
@@ -18,7 +19,7 @@ spec:
         )
 
         fail: {
-        	if context.operationParams.shouldFail == "true" {
+        	if context.operationParams.shouldFail == "true" if context.output.metadata.annotations["e2e.oam.dev/mended"] == _|_ {
         		breakWorkflow: builtin.#Fail & {
         			$params: message: "flaky-step failed on purpose (shouldFail=true)"
         		}

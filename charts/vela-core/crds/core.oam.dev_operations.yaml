@@ -164,16 +164,53 @@ spec:
             description: OperationStatus is the status of Operation.
             properties:
               attempts:
-                description: |-
-                  Attempts is how many times this Operation's workflow has been
-                  (re)started, including the original run (starts at 1).
-                format: int64
-                type: integer
+                description: Attempts are what people did to the run, the latest last.
+                  Only the last 50 are kept.
+                items:
+                  description: OperationAttempt records one request and what came
+                    of it.
+                  properties:
+                    action:
+                      description: OperationAction is something a person may do to
+                        a run.
+                      enum:
+                      - restart
+                      - resume
+                      - suspend
+                      - terminate
+                      type: string
+                    by:
+                      description: By is who asked.
+                      type: string
+                    endTime:
+                      description: 'EndTime is when it was over: for a restart or
+                        a resume, when the run next finished.'
+                      format: date-time
+                      type: string
+                    refused:
+                      description: Refused is why KubeVela did not do it.
+                      type: string
+                    startTime:
+                      description: StartTime is when it was asked for.
+                      format: date-time
+                      type: string
+                    step:
+                      description: Step the request named.
+                      type: string
+                  required:
+                  - action
+                  type: object
+                type: array
               completionTime:
                 description: CompletionTime is when the Operation reached a terminal
                   phase.
                 format: date-time
                 type: string
+              droppedAttempts:
+                description: DroppedAttempts is how many earlier attempts are no longer
+                  in Attempts.
+                format: int64
+                type: integer
               message:
                 description: |-
                   Message carries a human-readable explanation, mainly used when Phase
@@ -183,6 +220,38 @@ spec:
               phase:
                 description: Phase is the terminal/non-terminal phase of this Operation.
                 type: string
+              request:
+                description: |-
+                  Request is what somebody asks KubeVela to do to the run. It is the one part of the status a person may write;
+                  KubeVela clears it once done and records it in Attempts.
+                properties:
+                  action:
+                    description: OperationAction is something a person may do to a
+                      run.
+                    enum:
+                    - restart
+                    - resume
+                    - suspend
+                    - terminate
+                    type: string
+                  by:
+                    description: By is who asked. The webhook writes it from the request,
+                      and refuses any other value.
+                    type: string
+                  force:
+                    description: Force restarts an Operation that Succeeded.
+                    type: boolean
+                  step:
+                    description: Step to act on, or to restart from. Unset acts on
+                      the whole workflow.
+                    type: string
+                  time:
+                    description: Time of the request, written by the webhook.
+                    format: date-time
+                    type: string
+                required:
+                - action
+                type: object
               resolved:
                 description: Resolved is what was settled when the Operation started.
                   A restart does not settle it again.
