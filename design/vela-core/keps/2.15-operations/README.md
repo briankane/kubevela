@@ -1584,15 +1584,15 @@ One `Operation` the operator created, two workflows because the application span
 
 ```
 $ vela op status payments-backup-20260806-a3f9
-CLUSTER       PHASE      CHILDREN                 MESSAGE
-eu-west-1     Succeeded  2/2 succeeded            -
-eu-central-1  Failed     1/2 succeeded            child payments-backup-20260806-a3f9-payments-assets-eu-central-1 failed
+CLUSTER       PHASE      STEP             CHILDREN       MESSAGE
+eu-west-1     Succeeded                   2/2 succeeded
+eu-central-1  Failed     back-up-buckets  1/2 succeeded  0 of 1 Operations succeeded; Operation payments-backup-20260806-a3f9-… failed: AccessDenied: archive bucket policy, and 1 must
 
 $ vela op status payments-backup-20260806-a3f9 --cluster eu-central-1
 STEP                PHASE      MESSAGE
 notify-start        succeeded  -
-back-up-databases   succeeded  1/1 succeeded
-back-up-buckets     failed     AccessDenied: archive bucket policy
+back-up-databases   succeeded  1 of 1 Operations succeeded
+back-up-buckets     failed     0 of 1 Operations succeeded; Operation payments-backup-20260806-a3f9-… failed: AccessDenied: archive bucket policy, and 1 must
 
 $ vela op restart payments-backup-20260806-a3f9 --cluster eu-central-1 --failed-only
 ```
@@ -1708,12 +1708,15 @@ $ vela op run dr-failover -a payments --clusters eu-central-1 \
 created operation dr-failover-payments-20260806-c41d
 
 $ vela op status dr-failover-payments-20260806-c41d --tree
-dr-failover-payments-20260806-c41d           Application/payments        Suspended
-└─ eu-central-1                                                          Suspended
-   ├─ pause-writes-in-primary      dispatch-operations           0/1   succeeded  primary unreachable
-   ├─ promote-standby      dispatch-operations           1/1   succeeded
-   ├─ switch-routing       job                                 succeeded
-   └─ await-primary-recovery  suspend                          suspended
+dr-failover-payments-20260806-c41d                  Application/payments        Suspended
+└─ eu-central-1                                                                 Suspended
+   ├─ pause-writes-in-primary                       dispatch-operations    0/1  succeeded
+   │  └─ …-payments-db-eu-west-1-from-eu-central-1  Component/payments-db       Cancelled
+   │     primary unreachable
+   ├─ promote-standby                               dispatch-operations    1/1  succeeded
+   │  └─ …-payments-db-eu-central-1                 Component/payments-db       Succeeded
+   ├─ switch-routing                                job                         succeeded
+   └─ await-primary-recovery                        suspend                     suspended
       Wait for the primary region to recover
 ```
 
@@ -2119,7 +2122,7 @@ vela op run <template> [-a|--app <app> [-C|--component <comp>]] [--clusters <nam
             [--ttl <duration>] [--on-failure Retain|Delete]
 vela op list           [-a|--app <app>] [-C|--component <comp>]
 vela op status  <name> [--step <step>] [--cluster <c>] [-t, --tree]
-vela op logs    <name> [--step <step>]
+vela op logs    <name> [--step <step>] [--cluster <c>] [-o default|raw|json]
 vela op suspend <name>
 vela op resume  <name> [--step <step>]
 vela op restart <name> [--cluster <c>] [--step <step>] [--only] [--failed-only] [--refresh-inputs]
@@ -2201,7 +2204,7 @@ A cluster matching the selector but not running the component is skipped and rep
 
 ### Seeing the whole thing at once
 
-`vela op status <name> --tree` renders the operation, its workflows and its children as one tree. It reuses the `--tree/-t` flag `vela status` already has (`references/cli/status.go`), whose printer already carries a `ClusterNameMapper`, so clusters are not a new concept for it.
+`vela op status <name> --tree` renders the operation, its workflows and its children as one tree. `--tree/-t` is the flag `vela status` already has, and `--cluster` narrows the tree to one cluster.
 
 ```
 $ vela op status payments-backup-20260806-a3f9 --tree
@@ -2221,11 +2224,38 @@ payments-backup-20260806-a3f9                    Application/payments         Fa
          AccessDenied: archive bucket policy
 ```
 
-A child is shown as `…` and the component and cluster its name ends in, since the rest is the parent's name and the step's. Three levels, each of which is a real object or execution rather than a rendering conceit: the `Operation`, its per-cluster workflows, and the child `Operation`s its steps dispatched. Because a child is itself an `Operation`, the tree recurses, bounded by the same [depth cap](#child-status-and-lifecycle) that bounds dispatch.
+A child is shown as `…` and the component and cluster its name ends in, since the rest is the parent's name and the step's; one whose name had to be shortened is shown in full. A message has a line of its own, under what it is about, and a step's is left out where its children have said it all. Three levels, each of which is a real object or execution rather than a rendering conceit: the `Operation`, its per-cluster workflows, and the child `Operation`s its steps dispatched. Because a child is itself an `Operation`, the tree recurses, bounded by the same [depth cap](#child-status-and-lifecycle) that bounds dispatch.
 
-**It renders from status, not from live objects.** Children are [snapshotted when they reach a terminal phase](#child-status-and-lifecycle), so the tree still draws correctly after their own TTL has collected them. A post-mortem an hour later shows what happened rather than an increasingly empty tree, which is the failure mode a purely live view would have.
+**It renders from status, not from live objects.** A child that started others is the one thing read again, to draw what is under it, and is a leaf once it is gone. Children are [snapshotted when they reach a terminal phase](#child-status-and-lifecycle), so the tree still draws correctly after their own TTL has collected them. A post-mortem an hour later shows what happened rather than an increasingly empty tree, which is the failure mode a purely live view would have.
 
 **One command answers "what is going on".** The flat `vela op status` output is better for a single-cluster operation and for scripting; the tree is what an operator wants when a composed operation has partly failed and they need to see where. Both read the same status, so neither can disagree with the other.
+
+**A loop is one line, with a count, and the passes that need looking at.** A `forEach` over two hundred volumes would bury everything else, so the passes that succeeded or were skipped are left out, in the tree and in the flat output:
+
+```
+STEP          PHASE      MESSAGE
+save          failed     2/3 succeeded
+  save-data   failed     no space left on device
+tell          skipped
+```
+
+While the loop is still going the count is only how many are done, since how many there will be isn't in the status yet. The sub-steps of a plain `step-group` are all shown.
+
+**`--step` tells everything about one step**, in each cluster or in the one `--cluster` names: its type, when it started, every pass or sub-step, every child by its full name, and its earlier attempts. It takes a pass or a sub-step by name too.
+
+### Logs
+
+`vela op logs <name>` shows the logs of a step whose definition says where they are, with `util.#Log`: pods, by name or by label and in any cluster, or a URL. Of what KubeVela ships, `vela-cli` and `build-push-image` do. It works as `vela workflow logs` does.
+
+| Asked | What happens |
+|---|---|
+| no `--step`, and one step has logs | It shows them |
+| no `--step`, and several have | It names them |
+| a loop or a group | The same, among its passes or sub-steps |
+| a step that dispatched children | It names the children, whose logs are their own |
+| an operation in several clusters | `--cluster` is needed |
+
+**The logs are read as the person asking.** Reading a pod's logs takes `pods/log` where the pod is. A project's roles give that in its own namespaces and where it deploys to; being allowed to run one template doesn't. What a step prints through KubeVela itself (`util.#Log` with `data`) is in the controller's log, so only a platform admin can read it. A step meant to be followed by its users puts its logs in a pod.
 
 ### Restarting a single cluster
 
