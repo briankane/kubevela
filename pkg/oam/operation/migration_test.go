@@ -59,6 +59,14 @@ func TestWhatAMigrationMaySay(t *testing.T) {
 		"from a type of no crate":   {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "webservice" }, ""},
 		"to a version of a type":    {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "webservice@v2" }, "spec.attach.migration.to: Invalid value"},
 		"from nothing":              {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "" }, "spec.attach.migration.from: Invalid value"},
+		"from some lines":           {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/v[1-2]/bucket" }, ""},
+		"from any line":             {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/*/bucket" }, ""},
+		"to some lines":             {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "gcp/v[1-2]/bucket" }, "spec.attach.migration.to: Invalid value"},
+		"from any crate":            {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "*/v*/bucket" }, "only the line may be a pattern"},
+		"from any definition":       {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/v*/*" }, "only the line may be a pattern"},
+		"from any type of no crate": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "web*" }, "only the line may be a pattern"},
+		"a pattern of no line":      {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/[1-2]/bucket" }, "[1-2] matches no line"},
+		"a broken pattern":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/v[1-/bucket" }, "v[1- matches no line"},
 		"to where it is":            {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "store/v1/bucket" }, "spec.attach.migration.to: Invalid value"},
 		"nothing said of leftovers": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.Leftovers = "" }, "spec.attach.migration.leftovers: Unsupported value"},
 		"of an Application":         {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication }, "it is for scope Component"},
@@ -137,4 +145,37 @@ func TestAMigrationIsNotDispatched(t *testing.T) {
 	parent := templateIn("vela-system", "all", to("up"))
 	_, err := Reach(context.Background(), hubOf(t, migrationNamed("up", "store/v1/bucket", "store/v2/bucket")), parent)
 	require.ErrorContains(t, err, "a migration, which only KubeVela starts")
+}
+
+func TestAMigrationFromSomeLines(t *testing.T) {
+	ctx := context.Background()
+	cli := hubOf(t, migrationNamed("early", "aws/v[1-2]/bucket", "gcp/v1/bucket"), migrationNamed("second", "aws/v2/bucket", "gcp/v1/bucket"),
+		migrationNamed("betas", "aws/v3beta*/bucket", "gcp/v1/bucket"))
+	for from, want := range map[string]string{
+		"aws/v1/bucket": "early", "aws/v1/bucket@v4": "early", "aws/v2/bucket": "second", "aws/v3beta2/bucket": "betas",
+		"aws/v3/bucket": "", "aws/v10/bucket": "", "aws/v1beta1/bucket": "", "aws/v1/queue": "", "other/v1/bucket": "",
+	} {
+		got, err := FindMigration(ctx, cli, from, "gcp/v1/bucket")
+		require.NoError(t, err)
+		if want == "" {
+			require.Nil(t, got, from)
+			continue
+		}
+		require.NotNil(t, got, from)
+		require.Equal(t, want, got.Name, from)
+	}
+	for from, want := range map[string]string{
+		"aws/v[2-5]/bucket": "early", "aws/v*/bucket": "betas", "aws/v2/bucket": "second", "aws/v[4-5]/bucket": "", "aws/v1/bucket": "", "aws/v[1-2]/queue": "", "other/v[1-2]/bucket": "",
+	} {
+		also, err := MigratesAlso(ctx, cli, migrationNamed("new", from, "gcp/v1/bucket"))
+		require.NoError(t, err)
+		require.Equal(t, want, also, from)
+	}
+	also, err := MigratesAlso(ctx, cli, migrationNamed("new", "aws/v[1-2]/bucket", "gcp/v2/bucket"))
+	require.NoError(t, err)
+	require.Empty(t, also, "to another type")
+
+	require.NoError(t, cli.Create(ctx, migrationNamed("late", "aws/v[1-3]/bucket", "gcp/v1/bucket")))
+	_, err = FindMigration(ctx, cli, "aws/v1/bucket", "gcp/v1/bucket")
+	require.ErrorContains(t, err, "more than one OperationTemplate in vela-system migrates aws/v1/bucket to gcp/v1/bucket: early, late")
 }

@@ -22,7 +22,10 @@ package operation
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -35,6 +38,64 @@ import (
 
 // MigrateStepType is the step of a migration that applies the component as its new type renders it.
 const MigrateStepType = "migrate-component"
+
+const writtenOut = "it is a component type without a version: gcp-storage/v1/bucket for a crate's, or a name such as webservice"
+
+// isType reports whether typ is a component type written out, with no version.
+func isType(typ string) bool {
+	if typ == "" || strings.ContainsAny(typ, `@*?[]\`) {
+		return false
+	}
+	_, _, _, ok := naming.ParseReference(typ)
+	return ok || !strings.Contains(typ, "/")
+}
+
+// checkFrom is what is wrong with from as a type, or as one with a pattern for its line.
+func checkFrom(from string) error {
+	if isType(from) {
+		return nil
+	}
+	parts := strings.Split(from, "/")
+	if len(parts) != 3 || !strings.ContainsAny(parts[1], "*?[") || strings.Contains(parts[1], `\`) || !isType(parts[0]) || !isType(parts[2]) {
+		return errors.New(writtenOut + "; only the line may be a pattern, as in aws-storage/v[1-2]/bucket")
+	}
+	if len(linesOf(parts[1])) == 0 {
+		return fmt.Errorf("%s matches no line, which is written as v1, v1beta1 or v1alpha1", parts[1])
+	}
+	return nil
+}
+
+// linesOf are the lines pattern matches, of those a crate is at all likely to have.
+func linesOf(pattern string) []string {
+	var out []string
+	add := func(line string) {
+		if ok, err := path.Match(pattern, line); ok && err == nil {
+			out = append(out, line)
+		}
+	}
+	for major := 1; major <= 20; major++ {
+		line := fmt.Sprintf("v%d", major)
+		add(line)
+		for n := 1; n <= 10; n++ {
+			add(fmt.Sprintf("%salpha%d", line, n))
+			add(fmt.Sprintf("%sbeta%d", line, n))
+		}
+	}
+	return out
+}
+
+// comesFrom reports whether a component of type typ is one that from names, and whether from writes it out.
+func comesFrom(from, typ string) (matches, exact bool) {
+	if SameType(from, typ) {
+		return true, true
+	}
+	if isType(from) {
+		return false, false
+	}
+	name, _, _ := strings.Cut(typ, "@")
+	ok, err := path.Match(from, name)
+	return ok && err == nil, false
+}
 
 // CheckMigration is what is wrong with tmpl as a migration, or with a migrate-component step in one that is not.
 func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
@@ -63,10 +124,11 @@ func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	if tmpl.Namespace != oam.SystemDefinitionNamespace {
 		errs = append(errs, field.Forbidden(at, "a migration is the platform's: it is found in "+oam.SystemDefinitionNamespace+" only"))
 	}
-	for _, side := range []struct{ name, typ string }{{"from", m.From}, {"to", m.To}} {
-		if _, _, _, ok := naming.ParseReference(side.typ); side.typ == "" || strings.Contains(side.typ, "@") || !ok && strings.Contains(side.typ, "/") {
-			errs = append(errs, field.Invalid(at.Child(side.name), side.typ, "it is a component type without a version: aws-storage/v1/bucket for a crate's, or a name such as webservice"))
-		}
+	if err := checkFrom(m.From); err != nil {
+		errs = append(errs, field.Invalid(at.Child("from"), m.From, err.Error()))
+	}
+	if !isType(m.To) {
+		errs = append(errs, field.Invalid(at.Child("to"), m.To, writtenOut))
 	}
 	if m.From == m.To {
 		errs = append(errs, field.Invalid(at.Child("to"), m.To, "it is the type the component has already"))
@@ -101,11 +163,29 @@ func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	return errs
 }
 
-// FindMigration is the template that takes a component from type from to type to, or nil.
+// FindMigration is the template that takes a component from type from to type to, or nil. One that writes from out goes
+// before one with a pattern.
 func FindMigration(ctx context.Context, cli client.Reader, from, to string) (*v2alpha1.OperationTemplate, error) {
-	found, err := migrations(ctx, cli, from, to)
-	if err != nil || len(found) == 0 {
+	all, err := migrations(ctx, cli)
+	if err != nil {
 		return nil, err
+	}
+	var exact, matching []*v2alpha1.OperationTemplate
+	for _, t := range all {
+		m := t.Spec.Attach.Migration
+		if !SameType(m.To, to) {
+			continue
+		}
+		switch ok, written := comesFrom(m.From, from); {
+		case written:
+			exact = append(exact, t)
+		case ok:
+			matching = append(matching, t)
+		}
+	}
+	found := exact
+	if len(found) == 0 {
+		found = matching
 	}
 	if len(found) > 1 {
 		names := make([]string, 0, len(found))
@@ -114,35 +194,57 @@ func FindMigration(ctx context.Context, cli client.Reader, from, to string) (*v2
 		}
 		return nil, fmt.Errorf("more than one OperationTemplate in %s migrates %s to %s: %s", oam.SystemDefinitionNamespace, from, to, strings.Join(names, ", "))
 	}
+	if len(found) == 0 {
+		return nil, nil
+	}
 	return found[0], nil
 }
 
-// MigratesAlso is the name of another template that makes the change tmpl does, or "".
+// MigratesAlso is the name of another template that tmpl could not be told from for some change, or "". One that writes
+// from out can be told from one with a pattern.
 func MigratesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate) (string, error) {
 	m := tmpl.Spec.Attach.Migration
 	if m == nil {
 		return "", nil
 	}
-	found, err := migrations(ctx, cli, m.From, m.To)
+	all, err := migrations(ctx, cli)
 	if err != nil {
 		return "", err
 	}
-	for _, t := range found {
-		if t.Name != tmpl.Name {
+	for _, t := range all {
+		other := t.Spec.Attach.Migration
+		if t.Name != tmpl.Name && other.To == m.To && overlap(m.From, other.From) {
 			return t.Name, nil
 		}
 	}
 	return "", nil
 }
 
-func migrations(ctx context.Context, cli client.Reader, from, to string) ([]*v2alpha1.OperationTemplate, error) {
+// overlap reports whether two templates' from are the same type, or patterns with a line in common.
+func overlap(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if isType(a) || isType(b) {
+		return false
+	}
+	x, y := strings.Split(a, "/"), strings.Split(b, "/")
+	if len(x) != 3 || len(y) != 3 || x[0] != y[0] || x[2] != y[2] {
+		return false
+	}
+	theirs := linesOf(y[1])
+	return slices.ContainsFunc(linesOf(x[1]), func(line string) bool { return slices.Contains(theirs, line) })
+}
+
+// migrations are the templates in vela-system that migrate a component.
+func migrations(ctx context.Context, cli client.Reader) ([]*v2alpha1.OperationTemplate, error) {
 	list := &v2alpha1.OperationTemplateList{}
 	if err := cli.List(ctx, list, client.InNamespace(oam.SystemDefinitionNamespace)); err != nil {
 		return nil, fmt.Errorf("list OperationTemplates in %s: %w", oam.SystemDefinitionNamespace, err)
 	}
 	var out []*v2alpha1.OperationTemplate
 	for i := range list.Items {
-		if m := list.Items[i].Spec.Attach.Migration; m != nil && SameType(m.From, from) && SameType(m.To, to) {
+		if list.Items[i].Spec.Attach.Migration != nil {
 			out = append(out, &list.Items[i])
 		}
 	}
