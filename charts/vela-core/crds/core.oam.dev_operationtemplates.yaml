@@ -142,6 +142,13 @@ spec:
                     items:
                       type: string
                     type: array
+                  runOnce:
+                    description: |-
+                      RunOnce runs one workflow, in the hub, for the Application as a whole: whichever clusters it is in, and before it is
+                      in any. Whoever invokes the template needs operate on each cluster the Application is in all the same. Under
+                      concurrency Wait, it waits only for Operations that run in the hub too. Application scope only, and not with
+                      clusterSelector.
+                    type: boolean
                   scope:
                     default: Component
                     description: Scope is the kind of target this template attaches

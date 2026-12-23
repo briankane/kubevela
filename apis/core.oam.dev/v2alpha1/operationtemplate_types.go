@@ -75,6 +75,13 @@ type OperationAttach struct {
 	// RequiredComponentTypes must each be among the target Application's components. Application scope only.
 	// +optional
 	RequiredComponentTypes []string `json:"requiredComponentTypes,omitempty"`
+
+	// RunOnce runs one workflow, in the hub, for the Application as a whole: whichever clusters it is in, and before it is
+	// in any. Whoever invokes the template needs operate on each cluster the Application is in all the same. Under
+	// concurrency Wait, it waits only for Operations that run in the hub too. Application scope only, and not with
+	// clusterSelector.
+	// +optional
+	RunOnce bool `json:"runOnce,omitempty"`
 }
 
 // OperationClusterFailure is what a failure in one cluster does to the others.
