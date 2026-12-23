@@ -252,6 +252,7 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	dispatcher := &dispatcher{Reconciler: r, ctx: logCtx.GetContext(), op: op, ws: ws, target: target}
 	stepCtx := oamprovidertypes.WithDispatchOperations(logCtx.GetContext(), dispatcher.dispatch)
 	stepCtx = oamprovidertypes.WithControlWorkflow(stepCtx, r.workflowControl(logCtx.GetContext(), op))
+	stepCtx = oamprovidertypes.WithWriteStatus(stepCtx, r.statusWriter(logCtx.GetContext(), op, ws.Cluster))
 	logCtx.SetContext(stepCtx)
 	if gone, err := r.goneFrom(stepCtx, op, target, ws.Cluster); err != nil {
 		return err

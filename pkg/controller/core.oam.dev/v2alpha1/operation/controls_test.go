@@ -49,7 +49,7 @@ func control(t *testing.T, name string) *v2alpha1.OperationTemplate {
 }
 
 // controlling has shop, whose workflow runs, in the clusters east and west, and the control called name as the template
-// "run". refused is what comes of a write to shop as somebody other than KubeVela.
+// "run". refused is as statusOf has it.
 func controlling(t *testing.T, name string, change func(*v2alpha1.OperationTemplate)) (h *hub, refused *error) {
 	t.Helper()
 	h = shopHub(t, func(tmpl *v2alpha1.OperationTemplate) {
@@ -65,6 +65,13 @@ func controlling(t *testing.T, name string, change func(*v2alpha1.OperationTempl
 	app := h.shop(t)
 	app.Status.Workflow = &common.WorkflowStatus{}
 	require.NoError(t, h.Client.Update(context.Background(), app))
+	return h, h.statusOf(t)
+}
+
+// statusOf has h take writes to shop's status, noting who makes each. refused is what comes of one as somebody other than
+// KubeVela.
+func (h *hub) statusOf(t *testing.T) (refused *error) {
+	t.Helper()
 	h.writes, refused = nil, new(error)
 	writes := func(ctx context.Context, obj client.Object) error {
 		if obj.GetName() != "shop" {
@@ -102,7 +109,7 @@ func controlling(t *testing.T, name string, change func(*v2alpha1.OperationTempl
 		},
 	})
 	singleton.KubeClient.Set(h.Client)
-	return h, refused
+	return refused
 }
 
 // save writes obj without noting it.
