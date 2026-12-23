@@ -2516,6 +2516,13 @@ func TestRenderPolicyKeepsOutputNames(t *testing.T) {
 	assert.Equal(t, "test-app", outputs["extra"].GetLabels()[oam.LabelAppName])
 }
 
+func TestWhoChangedATypeIsNotPassedToWhatItRenders(t *testing.T) {
+	af := &Appfile{AppAnnotations: map[string]string{oam.AnnotationComponentTypeChangedBy: `{"db":"ann"}`, "team": "shop"}}
+	obj := &unstructured.Unstructured{}
+	af.filterAndSetAnnotations(obj)
+	assert.Equal(t, map[string]string{"team": "shop"}, obj.GetAnnotations())
+}
+
 func TestFilteredKeysTrimEachEntry(t *testing.T) {
 	annotations := map[string]string{
 		oam.AnnotationFilterLabelKeys:      "a, b",
