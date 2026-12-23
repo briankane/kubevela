@@ -13,7 +13,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 */
-package cli
+package application
 
 import (
 	"bytes"
@@ -22,7 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oam-dev/kubevela/pkg/composition"
-	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
 )
 
@@ -38,8 +37,8 @@ func TestWriteCompositionPlans(t *testing.T) {
 		{Path: "old", Cluster: "local", Type: "dbaas-database", Action: composition.ActionForget},
 	}}
 	var b bytes.Buffer
-	writeCompositionPlans(&b, "shop", []string{"db", "web"},
-		[]application.ComponentPlan{{Component: "db", Cluster: "local", Plan: db}, {Component: "web", Cluster: "local", Plan: &composition.PlanResult{}}, {Plan: gone}})
+	WriteCompositionPlans(&b, "shop", []string{"db", "web"},
+		[]ComponentPlan{{Component: "db", Cluster: "local", Plan: db}, {Component: "web", Cluster: "local", Plan: &composition.PlanResult{}}, {Plan: gone}})
 	require.Equal(t, `---
 # Application(shop) -- Composition(db)
 ---

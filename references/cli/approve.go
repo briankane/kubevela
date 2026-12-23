@@ -64,7 +64,7 @@ func NewApproveCommand(c common.Args, order string, ioStreams cmdutil.IOStreams)
 				return err
 			}
 			_, _ = fmt.Fprintf(ioStreams.Out, "Approved %s at %s (%s): the controller applies it on its next reconcile.\n", held.Component, held.Cluster, held.Planned)
-			writeChanges(ioStreams.Out, "", args[0], &composition.PlanResult{Changes: held.Changes, Waiting: held.Waiting}, map[string]int{})
+			application.WriteChanges(ioStreams.Out, "", args[0], &composition.PlanResult{Changes: held.Changes, Waiting: held.Waiting}, map[string]int{})
 			return nil
 		},
 	}
@@ -83,7 +83,7 @@ func printHeldPlans(w io.Writer, plans []application.HeldPlan, app string) {
 	_, _ = fmt.Fprintf(w, "Waiting for approval:\n\n")
 	for _, p := range plans {
 		_, _ = fmt.Fprintf(w, "  %s at %s (planned %s, approved %s)\n", p.Component, p.Cluster, p.Planned, orNone(p.Approved))
-		writeChanges(w, "  ", app, &composition.PlanResult{Changes: p.Changes, Waiting: p.Waiting}, map[string]int{})
+		application.WriteChanges(w, "  ", app, &composition.PlanResult{Changes: p.Changes, Waiting: p.Waiting}, map[string]int{})
 		_, _ = fmt.Fprintf(w, "    Approve with: vela approve %s %s --cluster %s --planned %s\n\n", app, p.Component, p.Cluster, p.Planned)
 	}
 }
