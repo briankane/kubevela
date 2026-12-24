@@ -266,6 +266,7 @@ spec:
                       - suspend
                       - terminate
                       - approve
+                      - skip
                       type: string
                     by:
                       description: By is who asked.
@@ -1127,6 +1128,7 @@ spec:
                     - suspend
                     - terminate
                     - approve
+                    - skip
                     type: string
                   by:
                     description: By is who asked. The webhook writes it from the request,
@@ -1210,6 +1212,21 @@ spec:
                     description: RunAs is the user the steps act as, throughout the
                       Operation.
                     type: string
+                type: object
+              skipped:
+                description: Skipped is set once the change that waited for the Operation
+                  is let go on without it.
+                properties:
+                  by:
+                    description: By is who skipped it. It is empty where the template's
+                      timeout did.
+                    type: string
+                  time:
+                    description: Time it was.
+                    format: date-time
+                    type: string
+                required:
+                - time
                 type: object
               startTime:
                 description: StartTime is when the Operation began running.

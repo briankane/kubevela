@@ -111,6 +111,9 @@ func (c Config) Validate() error {
 	if Approves(c.DefaultOperations) {
 		return fmt.Errorf("access-roles: defaultOperations %s approves operations, and this is what everybody may run", c.DefaultOperations)
 	}
+	if c.DefaultOperations == RoleOperationsSkip {
+		return fmt.Errorf("access-roles: defaultOperations %s skips operations, and this is what everybody may run", c.DefaultOperations)
+	}
 	for _, s := range c.Sets {
 		if s.Kind != "clusters" {
 			return fmt.Errorf("access-roles: set %s: kind %q is not supported", s.Name, s.Kind)

@@ -204,15 +204,16 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 			return fmt.Sprintf("cannot be migrated %s: %s", what, err)
 		}
 	}
-	switch op.Status.Phase {
-	case v2alpha1.OperationPhaseSucceeded:
+	if op.LetsGo() {
 		return ""
+	}
+	switch op.Status.Phase { //nolint:exhaustive // a Succeeded one lets go
 	case v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled:
 		why := ""
 		if op.Status.Message != "" {
 			why = ": " + op.Status.Message
 		}
-		return fmt.Sprintf("was not migrated %s: Operation %s is %s%s. Restart it, or go back to %s", what, op.Name, op.Status.Phase, why, plan.move.From)
+		return fmt.Sprintf("was not migrated %s: Operation %s is %s%s. Restart it, skip it, or go back to %s", what, op.Name, op.Status.Phase, why, plan.move.From)
 	default:
 		if op.AwaitsApproval() {
 			return fmt.Sprintf("waits for Operation %s, which waits for approval, to migrate it %s", op.Name, what)
@@ -482,7 +483,7 @@ func (m *migrations) has(mr v1beta1.ManagedResource) bool {
 		return err != nil
 	}
 	op := m.ops[plan.name]
-	return op != nil && op.Status.Phase != v2alpha1.OperationPhaseSucceeded
+	return op != nil && !op.LetsGo()
 }
 
 // end has the migrations no step of the workflow, which is done, waited for end, and says which are yet to, or "".
@@ -631,8 +632,7 @@ func (h *AppHandler) leftovers(ctx context.Context) resourcekeeper.KeepGCOption 
 			return nil, err
 		}
 		for name, op := range m.ops {
-			if op.Status.Phase != v2alpha1.OperationPhaseSucceeded || op.Status.Template == nil || op.Status.Template.Spec.Attach.Migration() == nil ||
-				op.Status.Template.Spec.Attach.Migration().Leftovers != v2alpha1.OperationLeftoversKeep {
+			if !op.LetsGo() || !keepsLeftovers(op) {
 				delete(m.ops, name)
 			}
 		}
@@ -659,6 +659,16 @@ func (h *AppHandler) leftovers(ctx context.Context) resourcekeeper.KeepGCOption 
 		}
 		return false, nil
 	}
+}
+
+// keepsLeftovers reports whether op's template keeps what the old type leaves over. One skipped before it had read its
+// template might have, so it is taken to.
+func keepsLeftovers(op *v2alpha1.Operation) bool {
+	if op.Status.Template == nil {
+		return op.Status.Skipped != nil
+	}
+	m := op.Status.Template.Spec.Attach.Migration()
+	return m != nil && m.Leftovers == v2alpha1.OperationLeftoversKeep
 }
 
 // leaves reports whether obj, which rt records as mr, is of the type that op migrated its component from.
@@ -701,6 +711,6 @@ func migrationMoved(e ctrlEvent.UpdateEvent) bool {
 	was, ok := e.ObjectOld.(*v2alpha1.Operation)
 	is, ok2 := e.ObjectNew.(*v2alpha1.Operation)
 	return ok && ok2 && is.Spec.Migration != nil &&
-		(was.Status.Phase != is.Status.Phase || was.Status.Message != is.Status.Message || was.AwaitsApproval() != is.AwaitsApproval() ||
+		(was.Status.Phase != is.Status.Phase || was.Status.Message != is.Status.Message || was.AwaitsApproval() != is.AwaitsApproval() || was.LetsGo() != is.LetsGo() ||
 			operation.Migrating(was) != operation.Migrating(is))
 }

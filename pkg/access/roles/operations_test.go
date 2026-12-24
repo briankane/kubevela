@@ -22,6 +22,7 @@ import (
 	"sort"
 	"testing"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/labels"
 )
 
@@ -79,6 +80,17 @@ func TestApproveRoles(t *testing.T) {
 		"vela:operations:approve:vela-system.pg-failover"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("only what can be held is approved, and only the hub's joins a level:\n got %v\nwant %v", got, want)
+	}
+	skip := roles["vela:operations:skip"]
+	if skip.Name == "" || !reflect.DeepEqual(skip.Rules, []rbacv1.PolicyRule{{APIGroups: []string{GroupCore}, Resources: []string{"operationtemplates"}, Verbs: []string{"skip"}}}) {
+		t.Errorf("one role skips what KubeVela waits for: %+v", skip.Rules)
+	}
+	for name, r := range roles {
+		for _, rule := range r.Rules {
+			if name != skip.Name && slices.Contains(rule.Verbs, "skip") {
+				t.Errorf("%s skips too", name)
+			}
+		}
 	}
 	failover := roles["vela:operations:approve:vela-system.pg-failover"]
 	if failover.Rules[0].ResourceNames[0] != "vela-system.pg-failover" {

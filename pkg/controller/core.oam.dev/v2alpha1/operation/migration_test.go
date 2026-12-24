@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -299,4 +300,94 @@ func TestWhatTheRolloutSaysWakesAMigration(t *testing.T) {
 	require.False(t, asksSomething(event.UpdateEvent{ObjectOld: was, ObjectNew: is}))
 	is.Status.Migration = &v2alpha1.OperationMigrationStatus{StepSession: "s"}
 	require.True(t, asksSomething(event.UpdateEvent{ObjectOld: was, ObjectNew: is}))
+}
+
+// hooked has m's template wait as hook says.
+func (m *move) hooked(t *testing.T, timeout time.Duration, then v2alpha1.OperationOnTimeout) {
+	t.Helper()
+	tmpl := &v2alpha1.OperationTemplate{}
+	require.NoError(t, m.Client.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "run"}, tmpl))
+	tmpl.Spec.Attach.Hook.Timeout, tmpl.Spec.Attach.Hook.OnTimeout = &metav1.Duration{Duration: timeout}, then
+	require.NoError(t, m.Client.Update(context.Background(), tmpl))
+}
+
+// aged has m's Operation be created that long ago.
+func (m *move) aged(t *testing.T, by time.Duration) {
+	t.Helper()
+	require.NoError(t, m.Client.Get(context.Background(), client.ObjectKeyFromObject(m.op), m.op))
+	m.op.CreationTimestamp = metav1.NewTime(time.Now().Add(-by))
+	require.NoError(t, m.Client.Update(context.Background(), m.op))
+}
+
+func TestAChangeWaitsAsLongAsItsTemplateSays(t *testing.T) {
+	for name, then := range map[string]v2alpha1.OperationOnTimeout{"holds": "", "goes on": v2alpha1.OperationOnTimeoutContinue} {
+		t.Run(name, func(t *testing.T) {
+			m := newMove(t)
+			m.hooked(t, time.Hour, then)
+			m.aged(t, 50*time.Minute)
+			m.look(t, m.op, 3)
+			require.Equal(t, v2alpha1.OperationPhaseRunning, m.op.Status.Phase)
+			m.aged(t, 61*time.Minute)
+			m.look(t, m.op, 1)
+			require.Equal(t, v2alpha1.OperationPhaseCancelled, m.op.Status.Phase)
+			require.Equal(t, "did not succeed within 1h0m0s", m.op.Status.Message)
+			require.Equal(t, then == v2alpha1.OperationOnTimeoutContinue, m.op.LetsGo())
+			if m.op.LetsGo() {
+				require.Empty(t, m.op.Status.Skipped.By)
+			}
+		})
+	}
+}
+
+func TestAFailedHookIsGivenTheRestOfItsTime(t *testing.T) {
+	m := newMove(t)
+	m.hooked(t, time.Hour, v2alpha1.OperationOnTimeoutContinue)
+	m.aged(t, 0)
+	m.look(t, m.op, 1)
+	m.op.Status.Phase, m.op.Status.Message = v2alpha1.OperationPhaseFailed, "no such bucket"
+	m.op.Status.CompletionTime = &metav1.Time{Time: time.Now()}
+	require.NoError(t, m.Client.Status().Update(context.Background(), m.op))
+	m.aged(t, 50*time.Minute)
+	require.InDelta(t, 10*time.Minute, m.look(t, m.op, 1).RequeueAfter, float64(time.Minute))
+	require.False(t, m.op.LetsGo())
+
+	m.aged(t, 61*time.Minute)
+	m.look(t, m.op, 1)
+	require.True(t, m.op.LetsGo())
+	require.Equal(t, v2alpha1.OperationPhaseFailed, m.op.Status.Phase)
+	require.Equal(t, "no such bucket", m.op.Status.Message)
+}
+
+func TestARestartStartsTheWaitAgain(t *testing.T) {
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}}
+	at := func(min int) *metav1.Time {
+		return &metav1.Time{Time: op.CreationTimestamp.Add(time.Duration(min) * time.Minute)}
+	}
+	hook := &v2alpha1.OperationHook{Timeout: &metav1.Duration{Duration: time.Hour}}
+	require.Equal(t, at(60).Time, *deadline(op, hook))
+	op.Status.Attempts = []v2alpha1.OperationAttempt{{Action: v2alpha1.OperationActionRestart, StartTime: at(5)}, {Action: v2alpha1.OperationActionRestart, StartTime: at(20)},
+		{Action: v2alpha1.OperationActionRestart, StartTime: at(30), Refused: "no"}, {Action: v2alpha1.OperationActionResume, StartTime: at(40)}}
+	require.Equal(t, at(80).Time, *deadline(op, hook))
+	require.Nil(t, deadline(op, &v2alpha1.OperationHook{}))
+	require.Nil(t, deadline(op, nil))
+}
+
+func TestASkipEndsTheRunAndIsOnRecord(t *testing.T) {
+	m := newMove(t)
+	m.look(t, m.op, 2)
+	m.askAs(t, m.op, "ann", v2alpha1.OperationActionSkip, false)
+	require.Equal(t, v2alpha1.OperationPhaseCancelled, m.op.Status.Phase)
+	require.Equal(t, "ann", m.op.Status.Skipped.By)
+	require.Empty(t, lastAttempt(m.op).Refused)
+	require.Equal(t, v2alpha1.OperationActionSkip, lastAttempt(m.op).Action)
+	require.NotNil(t, lastAttempt(m.op).EndTime)
+}
+
+func TestASkipOfAFailedRunIsOverWhenItIsAskedFor(t *testing.T) {
+	m := newMove(t)
+	m.look(t, m.op, 1)
+	m.op.Status.Phase, m.op.Status.CompletionTime = v2alpha1.OperationPhaseFailed, &metav1.Time{Time: time.Now().Add(-time.Hour)}
+	require.NoError(t, m.Client.Status().Update(context.Background(), m.op))
+	m.askAs(t, m.op, "ann", v2alpha1.OperationActionSkip, false)
+	require.WithinDuration(t, time.Now(), lastAttempt(m.op).EndTime.Time, time.Minute)
 }

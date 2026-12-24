@@ -86,6 +86,7 @@ func NewOperationCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 		NewOperationSuspendCommand(c, ioStreams),
 		NewOperationTerminateCommand(c, ioStreams),
 		NewOperationApproveCommand(c, ioStreams),
+		NewOperationSkipCommand(c, ioStreams),
 	)
 	return cmd
 }
@@ -236,6 +237,44 @@ func NewOperationApproveCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Comma
 			}
 			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionApprove}); err != nil {
 				return errors.Wrap(err, "approve operation")
+			}
+			printOperationStatus(cmd, op)
+			return nil
+		},
+	}
+	addNamespaceAndEnvArg(cmd)
+	return cmd
+}
+
+// NewOperationSkipCommand creates the `vela operation skip` command.
+func NewOperationSkipCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "skip <name>",
+		Short: "Let a change go on without the Operation it waits for.",
+		Long: "Let what waits for an Operation, such as a component's change of type, go on without it. A run that is not over is " +
+			"ended first, wherever it has got to, and none of it is undone. It takes the skip verb on the template, which nobody " +
+			"holds by default, and the Operation keeps a record of who skipped it.",
+		Example: "vela operation skip shop-files-abc123",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := context.Background()
+			ns, err := operationNamespace(cmd, c)
+			if err != nil {
+				return err
+			}
+			k8sClient, err := c.GetClient()
+			if err != nil {
+				return errors.Wrap(err, "failed to get k8s client")
+			}
+			op, err := getOperationByName(ctx, k8sClient, ns, args[0])
+			if err != nil {
+				return err
+			}
+			if !NewUserInput().AskBool(fmt.Sprintf("Operation %s is %s. Go on without it?", op.Name, op.Status.Phase), &UserInputOptions{AssumeYes: assumeYes}) {
+				return nil
+			}
+			if err := askOperation(ctx, k8sClient, op, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSkip}); err != nil {
+				return errors.Wrap(err, "skip operation")
 			}
 			printOperationStatus(cmd, op)
 			return nil
@@ -471,6 +510,11 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 	cmd.Printf("Phase: %s\n", op.Status.Phase)
 	if op.Status.Message != "" {
 		cmd.Printf("Message: %s\n", op.Status.Message)
+	}
+	if s := op.Status.Skipped; s != nil && s.By != "" {
+		cmd.Printf("Skipped by: %s\n", s.By)
+	} else if s != nil {
+		cmd.Println("Skipped: it did not succeed within its template's timeout")
 	}
 	if a := op.Status.Approval; op.AwaitsApproval() {
 		cmd.Printf("Approvals: %d of %d\n", len(a.Approvals), a.Needed)

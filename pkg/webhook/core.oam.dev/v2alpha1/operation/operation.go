@@ -366,14 +366,14 @@ func (v *Validator) mayUse(ctx context.Context, req admission.Request, ask asker
 	return refusal, nil
 }
 
-// approverRefusals are why whoever made req may not approve op. What they may do to its target is not asked: the
-// template's approvers answer for what it does.
-func (v *Validator) approverRefusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+// answererRefusals are why whoever made req does not hold verb, to approve or to skip, on op's template. What they may do to
+// its target is not asked: they answer for what the template does, or for doing without it.
+func (v *Validator) answererRefusals(ctx context.Context, req admission.Request, verb string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
 	ask, err := v.asker(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	refusal, err := v.mayUse(ctx, req, ask, access.VerbApprove, op, tmpl)
+	refusal, err := v.mayUse(ctx, req, ask, verb, op, tmpl)
 	if err != nil || refusal == nil {
 		return nil, err
 	}
