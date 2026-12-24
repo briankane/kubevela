@@ -110,7 +110,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	require.Equal(t, []string{"addon", "app-event", "certificate", "component-event", "config", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret"}, names)
+	require.Equal(t, []string{"addon", "app-event", "certificate", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret"}, names)
 }
 
 func TestBuildDefinitionSources(t *testing.T) {
@@ -522,6 +522,23 @@ func TestTheSecretTriggerRecordsADigestOfItsData(t *testing.T) {
 	require.Equal(t, ev.Output, again.Output, "one data, one digest")
 
 	require.False(t, shape(t, "secret", `{"name":"db"}`, secret("aaa", nil), secret("aaa", map[string]interface{}{"x": "y"})).Fires, "a label is not data")
+}
+
+func TestTheConfigMapTriggerRecordsADigestOfItsData(t *testing.T) {
+	cm := func(v string, labels map[string]interface{}) map[string]interface{} {
+		o := obj("v1", "ConfigMap", "app", map[string]interface{}{"data": map[string]interface{}{"level": v}})
+		if labels != nil {
+			o["metadata"].(map[string]interface{})["labels"] = labels
+		}
+		return o
+	}
+	ev := shape(t, "configmap", `{"name":"app"}`, cm("info", nil), cm("debug", nil))
+	require.True(t, ev.Fires)
+	require.Len(t, ev.Output["digest"], 64)
+	other := shape(t, "configmap", `{"name":"app"}`, cm("info", nil), cm("warn", nil))
+	require.NotEqual(t, ev.Output["digest"], other.Output["digest"], "the digest follows the data")
+
+	require.False(t, shape(t, "configmap", `{"name":"app"}`, cm("info", nil), cm("info", map[string]interface{}{"x": "y"})).Fires, "a label is not data")
 }
 
 func TestTheCertificateTriggerFiresOnReissue(t *testing.T) {
