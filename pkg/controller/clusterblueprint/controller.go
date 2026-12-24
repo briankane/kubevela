@@ -40,6 +40,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/tenancy/planes"
 )
@@ -57,6 +58,8 @@ const (
 type Reconciler struct {
 	Client    client.Client
 	Deliverer Deliverer
+	// InProject reports whether a namespace is a project's. Nil where there are no projects.
+	InProject func(ctx context.Context, namespace string) bool
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -99,6 +102,12 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		if h := sc.Status.Health; h != nil {
 			next.Health.PlanesHealthy, next.Health.PlanesTotal, next.Health.LastPulledAt = h.PlanesHealthy, h.PlanesTotal, h.LastPulledAt
 		}
+		return reconcile.Result{}, r.write(ctx, sc, next)
+	}
+	if sc.Spec.BlueprintRef != nil && r.InProject != nil && r.InProject(ctx, sc.Namespace) {
+		// Planes render and apply as KubeVela, which a project is not.
+		next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded,
+			Message: "namespace " + sc.Namespace + " belongs to a project, and a blueprint is set up only from one of the Platform's"}
 		return reconcile.Result{}, r.write(ctx, sc, next)
 	}
 	pub, err := loadPublished(ctx, r.Client, client.InNamespace(sc.Namespace))
@@ -371,5 +380,12 @@ func Setup(mgr ctrl.Manager) error {
 	if err := (&Publisher{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		return err
 	}
-	return (&Reconciler{Client: mgr.GetClient(), Deliverer: &Push{Client: mgr.GetClient()}}).SetupWithManager(mgr)
+	inProject := func(ctx context.Context, namespace string) bool {
+		if auth.ProjectIdentity == nil {
+			return false
+		}
+		_, yes := auth.ProjectIdentity(ctx, namespace)
+		return yes
+	}
+	return (&Reconciler{Client: mgr.GetClient(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: inProject}).SetupWithManager(mgr)
 }

@@ -530,6 +530,18 @@ func TestPublish(t *testing.T) {
 	require.Contains(t, said(p, &p.Status), "VersionChanged: ")
 }
 
+// A blueprint in a project's namespace is not set up: a plane renders and applies as KubeVela, which the project is not.
+func TestProjectNamespace(t *testing.T) {
+	e := start(t)
+	e.r.InProject = func(_ context.Context, ns string) bool { return ns == e.ns }
+	e.create(e.plane("net", "1.0.0", "", cm("cni", `{}`)), e.blueprint("1.0.0", in("net", "")))
+	e.follow("")
+	e.pass()
+	require.Nil(t, e.cm("cni"))
+	require.Equal(t, v1beta1.SpokeDegraded, e.spoke().Status.Health.Status)
+	require.Contains(t, e.spoke().Status.Health.Message, "belongs to a project")
+}
+
 func TestReadPath(t *testing.T) {
 	obj := map[string]any{"status": map[string]any{"ip": "10.0.0.1", "n": int64(3), "list": []any{"a", "b"}, "conditions": []any{map[string]any{"type": "Ready", "status": "True"}}, "big": strings.Repeat("x", outputLimit+1)}}
 	for path, want := range map[string]string{"status.ip": "10.0.0.1", ".status.n": "3", "status.list": `["a","b"]`, `status.conditions[?(@.type=="Ready")].status`: "True"} {
