@@ -28,13 +28,16 @@ import (
 	authnv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
 )
@@ -112,14 +115,14 @@ func TestTheInvokerIsWhoeverCreatedIt(t *testing.T) {
 			stamped := Stamper{Self: self()}.Handle(ctx, request(t, tc.who, admissionv1.Create, "", nil, tc.ro))
 			require.True(t, stamped.Allowed)
 			require.Equal(t, tc.ro.Spec.Invoker == nil, len(stamped.Patches) > 0, "a name they gave is refused, not replaced")
-			resp := Validator{Self: self()}.Handle(ctx, request(t, tc.who, admissionv1.Create, "", nil, tc.ro))
+			resp := Validator{Self: self(), Reader: hub(t)}.Handle(ctx, request(t, tc.who, admissionv1.Create, "", nil, tc.ro))
 			require.Equal(t, tc.ok, resp.Allowed)
 			if !tc.ok {
 				require.Contains(t, resp.Result.Message, "spec.invoker: Forbidden: KubeVela writes it from the request, which is "+tc.who+"'s")
 			}
 		})
 	}
-	resp = Validator{Self: self()}.Handle(ctx, request(t, "ann", admissionv1.Create, "", nil, rollout(by("ann", "platform"), func(ro *v1beta1.ClusterRollout) {
+	resp = Validator{Self: self(), Reader: hub(t)}.Handle(ctx, request(t, "ann", admissionv1.Create, "", nil, rollout(by("ann", "platform"), func(ro *v1beta1.ClusterRollout) {
 		ro.Spec.ClusterSelector = &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "tier", Operator: "Near"}}}
 	})))
 	require.False(t, resp.Allowed)
@@ -138,7 +141,7 @@ func TestOnlyPausedChanges(t *testing.T) {
 		"the revision": {func(ro *v1beta1.ClusterRollout) { ro.Spec.TargetBlueprint.Revision = "standard-v1.0.0" }, false},
 		"the steps":    {func(ro *v1beta1.ClusterRollout) { ro.Spec.Workflow = &v1beta1.ClusterRolloutWorkflow{} }, false},
 	} {
-		resp := Validator{Self: self()}.Handle(context.Background(), request(t, kubevela, admissionv1.Update, "", was, rollout(by("ann"), tc.change)))
+		resp := Validator{Self: self(), Reader: hub(t)}.Handle(context.Background(), request(t, kubevela, admissionv1.Update, "", was, rollout(by("ann"), tc.change)))
 		require.Equal(t, tc.ok, resp.Allowed, name)
 	}
 }
@@ -213,11 +216,120 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 		"another resume":            {"bob", asking(waiting, resume("approve")), asking(waiting, resume("")), "bob asked for Resume and KubeVela has not done it yet"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp := Validator{Self: self()}.Handle(context.Background(), request(t, tc.who, admissionv1.Update, "status",
+			resp := Validator{Self: self(), Reader: hub(t)}.Handle(context.Background(), request(t, tc.who, admissionv1.Update, "status",
 				rollout(func(ro *v1beta1.ClusterRollout) { ro.Status = tc.was }), rollout(func(ro *v1beta1.ClusterRollout) { ro.Status = tc.is })))
 			require.Equal(t, tc.want == "", resp.Allowed, resp.Result)
 			if tc.want != "" {
 				require.Contains(t, resp.Result.Message, tc.want)
+			}
+		})
+	}
+}
+
+// hub has a rollout of rollouts by ann, and db, which app requires at data ^1.0.
+func hub(t *testing.T) client.Client {
+	t.Helper()
+	s := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(s))
+	at := func(name string) metav1.ObjectMeta {
+		return metav1.ObjectMeta{Namespace: "infra", Name: name, UID: types.UID(name)}
+	}
+	db := &v1beta1.SpokeCluster{ObjectMeta: at("db"), Spec: v1beta1.SpokeClusterSpec{BlueprintRef: &v1beta1.BlueprintReference{Name: "data"}},
+		Status: v1beta1.SpokeClusterStatus{DispatchedRevision: "data-v1.0.0", AssignedBlueprint: &v1beta1.BlueprintReference{Name: "data", Revision: "data-v1.0.0"}}}
+	db.Labels = map[string]string{"region": "eu"}
+	app := &v1beta1.SpokeCluster{ObjectMeta: at("app"), Status: v1beta1.SpokeClusterStatus{DispatchedRevision: "standard-v1.0.0",
+		Requirements: []v1beta1.SpokeClusterRequirement{{Name: "db", Revision: "standard-v1.0.0", Blueprint: "data", Version: "^1.0", Met: true, Clusters: []v1beta1.SpokeRequiredCluster{{Name: "db"}}}}}}
+	parent := &v1beta1.ClusterRollout{ObjectMeta: at("all"), Spec: v1beta1.ClusterRolloutSpec{Invoker: &v1beta1.ClusterRolloutInvoker{User: "ann", Groups: []string{"platform"}}}}
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(db, app, parent,
+		&v1beta1.ClusterBlueprint{ObjectMeta: at("data"), Status: v1alpha1.PublishedStatus{LatestRevision: "data-v2.0.0"}}).Build()
+}
+
+func ownedBy(uid string) func(ro *v1beta1.ClusterRollout) {
+	return func(ro *v1beta1.ClusterRollout) {
+		ro.OwnerReferences = []metav1.OwnerReference{{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: "ClusterRollout", Name: "all", UID: types.UID(uid)}}
+	}
+}
+
+func TestOnlyKubeVelaStartsOneForAnother(t *testing.T) {
+	for name, tc := range map[string]struct {
+		who string
+		ro  *v1beta1.ClusterRollout
+		why string
+	}{
+		"in the name of who created the other": {kubevela, rollout(ownedBy("all"), by("ann", "platform")), ""},
+		"in somebody else's":                   {kubevela, rollout(ownedBy("all"), by("bob", "platform")), "spec.invoker: Forbidden"},
+		"in nobody's":                          {kubevela, rollout(ownedBy("all")), "spec.invoker: Forbidden"},
+		"for one that is gone":                 {kubevela, rollout(ownedBy("gone"), by("ann", "platform")), "spec.invoker: Forbidden"},
+		"by ann":                               {"ann", rollout(ownedBy("all"), by("ann", "platform")), "metadata.ownerReferences: Forbidden"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := Validator{Self: self(), Reader: hub(t)}.Handle(context.Background(), request(t, tc.who, admissionv1.Create, "", nil, tc.ro))
+			require.Equal(t, tc.why == "", resp.Allowed, resp.Result)
+			if tc.why != "" {
+				require.Contains(t, resp.Result.Message, tc.why)
+			}
+		})
+	}
+	update := func(was, is *v1beta1.ClusterRollout) admission.Response {
+		return Validator{Self: self(), Reader: hub(t)}.Handle(context.Background(), request(t, "ann", admissionv1.Update, "", was, is))
+	}
+	require.False(t, update(rollout(), rollout(ownedBy("all"))).Allowed)
+	require.False(t, update(rollout(ownedBy("all")), rollout(ownedBy("other"))).Allowed)
+	require.True(t, update(rollout(ownedBy("all")), rollout(ownedBy("all"))).Allowed)
+	require.True(t, update(rollout(ownedBy("all")), rollout()).Allowed)
+}
+
+func TestStepsThatARolloutCannotHave(t *testing.T) {
+	for name, tc := range map[string]struct {
+		target bool
+		step   string
+		ok     bool
+	}{
+		"moves clusters":               {true, v1beta1.RollClustersStepType, true},
+		"moves clusters to nothing":    {false, v1beta1.RollClustersStepType, false},
+		"starts others":                {false, v1beta1.StartClusterRolloutStepType, true},
+		"starts others, with a target": {true, v1beta1.StartClusterRolloutStepType, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ro := rollout(by("ann", "platform"), func(ro *v1beta1.ClusterRollout) {
+				if !tc.target {
+					ro.Spec.TargetBlueprint = nil
+				}
+				ro.Spec.Workflow = &v1beta1.ClusterRolloutWorkflow{Steps: []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "s", Type: tc.step, Properties: &runtime.RawExtension{Raw: []byte(`{"blueprint":"standard"}`)}}}}}
+			})
+			resp := Validator{Self: self(), Reader: hub(t)}.Handle(context.Background(), request(t, "ann", admissionv1.Create, "", nil, ro))
+			require.Equal(t, tc.ok, resp.Allowed, resp.Result)
+		})
+	}
+}
+
+func TestWhatOthersRequireIsNotRolledAway(t *testing.T) {
+	to := func(revision string, change ...func(ro *v1beta1.ClusterRollout)) *v1beta1.ClusterRollout {
+		return rollout(append(change, by("ann", "platform"), func(ro *v1beta1.ClusterRollout) {
+			ro.Spec.TargetBlueprint = &v1beta1.ClusterRolloutTarget{Name: "data", Revision: revision}
+		})...)
+	}
+	in := func(region string) func(ro *v1beta1.ClusterRollout) {
+		return func(ro *v1beta1.ClusterRollout) {
+			ro.Spec.ClusterSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"region": region}}
+		}
+	}
+	for name, tc := range map[string]struct {
+		ro *v1beta1.ClusterRollout
+		ok bool
+	}{
+		"to the newest, out of range": {to(""), false},
+		"to one out of range":         {to("data-v2.0.0"), false},
+		"to one in range":             {to("data-v1.1.0"), true},
+		"with the cluster picked":     {to("data-v2.0.0", in("eu")), false},
+		"with others picked":          {to("data-v2.0.0", in("us")), true},
+		"on purpose":                  {to("data-v2.0.0", func(ro *v1beta1.ClusterRollout) { ro.Spec.BreakRequirements = true }), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := Validator{Self: self(), Reader: hub(t)}.Handle(context.Background(), request(t, "ann", admissionv1.Create, "", nil, tc.ro))
+			require.Equal(t, tc.ok, resp.Allowed, resp.Result)
+			if !tc.ok {
+				require.Contains(t, resp.Result.Message, "db, as app requires data ^1.0")
 			}
 		})
 	}

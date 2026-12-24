@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -31,7 +32,9 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -39,6 +42,8 @@ import (
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/rolloutsteps"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
 )
 
@@ -54,7 +59,7 @@ const statusSubresource = "status"
 func Register(mgr manager.Manager) {
 	self := &operation.Self{Client: mgr.GetClient()}
 	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Stamper{Self: self}})
-	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Self: self}})
+	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Self: self, Reader: mgr.GetAPIReader()}})
 }
 
 // Stamper records who creates a ClusterRollout in spec.invoker, and who asks something of one in status.request.
@@ -88,9 +93,13 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 	return patched(req, &v1beta1.ClusterRolloutRequest{Action: asked.Action, Step: asked.Step, By: req.UserInfo.Username, Time: &metav1.Time{Time: time.Now()}}, "status", "request")
 }
 
-// Validator refuses a ClusterRollout in somebody else's name, a change to one but for spec.paused, and a status that
-// KubeVela did not write.
-type Validator struct{ Self *operation.Self }
+// Validator refuses a ClusterRollout in somebody else's name, one whose steps it cannot have, one that would break what
+// clusters require of each other, a change to one but for spec.paused, and a status that KubeVela did not write.
+type Validator struct {
+	Self *operation.Self
+	// Reader reads past the cache.
+	Reader client.Reader
+}
 
 // Handle implements admission.Handler.
 func (h Validator) Handle(ctx context.Context, req admission.Request) admission.Response {
@@ -101,7 +110,12 @@ func (h Validator) Handle(ctx context.Context, req admission.Request) admission.
 	why := ""
 	switch {
 	case req.Operation == admissionv1.Create && req.SubResource == "":
-		why = created(ro, req.UserInfo)
+		if ro.Namespace == "" {
+			ro.Namespace = req.Namespace
+		}
+		if why, err = h.created(ctx, ro, req.UserInfo); err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
 	case req.Operation == admissionv1.Update && req.SubResource == "":
 		why = changed(ro, old)
 	case req.Operation == admissionv1.Update && req.SubResource == statusSubresource:
@@ -119,17 +133,102 @@ func (h Validator) Handle(ctx context.Context, req admission.Request) admission.
 	return admission.Allowed("")
 }
 
-func created(ro *v1beta1.ClusterRollout, who authnv1.UserInfo) string {
-	if by := ro.Spec.Invoker; by == nil || by.User != who.Username || !slices.Equal(by.Groups, who.Groups) {
-		return fmt.Sprintf("spec.invoker: Forbidden: KubeVela writes it from the request, which is %s's; leave it out", who.Username)
+func (h Validator) created(ctx context.Context, ro *v1beta1.ClusterRollout, who authnv1.UserInfo) (string, error) {
+	child, why, err := h.child(ctx, ro, who)
+	if err != nil || why != "" {
+		return why, err
+	}
+	if by := ro.Spec.Invoker; !child && (by == nil || by.User != who.Username || !slices.Equal(by.Groups, who.Groups)) {
+		return fmt.Sprintf("spec.invoker: Forbidden: KubeVela writes it from the request, which is %s's; leave it out", who.Username), nil
 	}
 	if _, err := metav1.LabelSelectorAsSelector(ro.Spec.ClusterSelector); err != nil {
-		return "spec.clusterSelector: Invalid value: " + err.Error()
+		return "spec.clusterSelector: Invalid value: " + err.Error(), nil //nolint:nilerr // it is the requester's to fix
 	}
-	return ""
+	if ro.Spec.Workflow != nil {
+		if why := rolloutsteps.Problem(ro.Spec.Workflow.Steps, ro.Spec.TargetBlueprint == nil); why != "" {
+			return "spec.workflow: Invalid value: " + why, nil
+		}
+	}
+	if child {
+		// Its steps say why it cannot start, for the rollout that started it to go by.
+		return "", nil
+	}
+	return h.breaks(ctx, ro)
+}
+
+const ownerForbidden = "metadata.ownerReferences: Forbidden: only KubeVela makes a ClusterRollout part of another"
+
+// child reports whether ro is one that KubeVela starts for another ClusterRollout, on behalf of whoever created that one. It
+// says why where ro only claims to be.
+func (h Validator) child(ctx context.Context, ro *v1beta1.ClusterRollout, who authnv1.UserInfo) (is bool, why string, err error) {
+	by := rolloutsteps.ParentOf(ro)
+	if by == nil {
+		return false, "", nil
+	}
+	if self, err := h.Self.Is(ctx, who); err != nil || !self {
+		return false, ownerForbidden, err
+	}
+	parent := &v1beta1.ClusterRollout{}
+	if err := h.Reader.Get(ctx, client.ObjectKey{Namespace: ro.Namespace, Name: by.Name}, parent); client.IgnoreNotFound(err) != nil {
+		return false, "", err
+	}
+	if parent.UID != by.UID || parent.Spec.TargetBlueprint != nil || parent.Spec.Invoker == nil || !equality.Semantic.DeepEqual(parent.Spec.Invoker, ro.Spec.Invoker) {
+		return false, "spec.invoker: Forbidden: it has to be who created ClusterRollout " + by.Name + ", which starts this one", nil
+	}
+	return true, "", nil
+}
+
+// breaks says which clusters ro would move out of the range of versions that others require them in. The controller looks
+// again as ro starts, and before it moves each.
+func (h Validator) breaks(ctx context.Context, ro *v1beta1.ClusterRollout) (string, error) {
+	target := ro.Spec.TargetBlueprint
+	if target == nil || ro.Spec.BreakRequirements {
+		return "", nil
+	}
+	revision := target.Revision
+	if revision == "" {
+		bp := &v1beta1.ClusterBlueprint{}
+		if err := h.Reader.Get(ctx, client.ObjectKey{Namespace: ro.Namespace, Name: target.Name}, bp); err != nil {
+			return "", client.IgnoreNotFound(err)
+		}
+		if revision = bp.Status.LatestRevision; revision == "" {
+			return "", nil
+		}
+	}
+	selector := labels.Everything()
+	if ro.Spec.ClusterSelector != nil {
+		var err error
+		if selector, err = metav1.LabelSelectorAsSelector(ro.Spec.ClusterSelector); err != nil {
+			return "", err
+		}
+	}
+	fleet, err := clusterrequires.Load(ctx, h.Reader, ro.Namespace)
+	if err != nil {
+		return "", err
+	}
+	var broken []string
+	for i := range fleet.Clusters {
+		sc := &fleet.Clusters[i]
+		ref := sc.Spec.BlueprintRef
+		if sc.DeletionTimestamp != nil || ref == nil || ref.Name != target.Name || ref.Revision != "" || sc.Assigned() == revision || !selector.Matches(labels.Set(sc.Labels)) {
+			continue
+		}
+		if who := clusterrequires.Says(fleet.Broken(sc, target.Name, revision)); who != "" {
+			broken = append(broken, sc.Name+", as "+who)
+		}
+	}
+	if len(broken) == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("spec.targetBlueprint: Forbidden: others require clusters that would go to %s: %s. Set spec.breakRequirements to move them all the same", revision, strings.Join(broken, "; ")), nil
 }
 
 func changed(ro, old *v1beta1.ClusterRollout) string {
+	if is := rolloutsteps.ParentOf(ro); is != nil {
+		if was := rolloutsteps.ParentOf(old); was == nil || was.UID != is.UID || was.Name != is.Name {
+			return ownerForbidden
+		}
+	}
 	was, is := old.Spec.DeepCopy(), ro.Spec.DeepCopy()
 	was.Paused, is.Paused = false, false
 	if !equality.Semantic.DeepEqual(was, is) {
