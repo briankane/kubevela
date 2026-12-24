@@ -244,6 +244,18 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		return result, nil
 	}
 
+	hold, err := r.holdUpgrade(logCtx, app)
+	if err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationStarting)
+	}
+	if hold.Held {
+		again := removalRequeue
+		if hold.Reason == tenancy.RemovalReleased {
+			again = time.Second
+		}
+		return r.result(nil).requeue(again).ret()
+	}
+
 	// A retired definition stops the whole Application before anything
 	// renders, so nothing is dispatched or collected and what it deployed
 	// keeps running. Deletion is handled above and still goes ahead.

@@ -268,7 +268,7 @@ func (m *migrations) plan(comp common.ApplicationComponent, cluster string) (*mi
 // finished.
 func (m *migrations) had(component, typ, cluster string) ([]hadType, error) {
 	applied := m.applied(component, cluster)
-	last, after := lastFinished(m.revisions), int64(-1)
+	last, after := operation.LastFinished(m.revisions), int64(-1)
 	var out []hadType
 	if last != nil {
 		for _, rt := range m.trackers.History {
@@ -394,22 +394,6 @@ func typeOf(rev *v1beta1.ApplicationRevision, component string) (string, bool, e
 	return typ, there, nil
 }
 
-// lastFinished is the revision whose rollout was the last to succeed, or nil. It need not be the newest: an Application
-// put back as it was goes back to the revision it had then.
-func lastFinished(revisions []v1beta1.ApplicationRevision) *v1beta1.ApplicationRevision {
-	var last *v1beta1.ApplicationRevision
-	for i := range revisions {
-		rev := &revisions[i]
-		if !rev.Status.Succeeded || rev.Status.Workflow == nil {
-			continue
-		}
-		if last == nil || last.Status.Workflow.EndTime.Before(&rev.Status.Workflow.EndTime) {
-			last = rev
-		}
-	}
-	return last
-}
-
 func typeIn(rev *v1beta1.ApplicationRevision, component string) (string, bool) {
 	for _, c := range rev.Spec.Application.Spec.Components {
 		if c.Name == component {
@@ -445,22 +429,7 @@ func (m *migrations) start(plan *migrationPlan, component, cluster string) (*v2a
 
 // terminate asks for op, which the Application no longer wants, to end.
 func (m *migrations) terminate(op *v2alpha1.Operation) error {
-	if op.DeletionTimestamp != nil || op.Status.Request != nil && op.Status.Request.Action == v2alpha1.OperationActionTerminate {
-		return nil
-	}
-	was, now := op.DeepCopy(), metav1.Now()
-	asks := op.DeepCopy()
-	asks.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionTerminate, By: "Application " + m.app.Name, Time: &now}
-	err := m.cli.Status().Patch(m.here(), asks, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
-	if kerrors.IsConflict(err) || kerrors.IsNotFound(err) {
-		// The next reconcile sees what it has become.
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("end Operation %s, which is no longer wanted: %w", op.Name, err)
-	}
-	op.Status.Request = asks.Status.Request
-	return nil
+	return endOperation(m.here(), m.cli, m.app, op)
 }
 
 func (m *migrations) here() context.Context {
@@ -697,13 +666,13 @@ func (m *migrations) leaves(op *v2alpha1.Operation, rt *v1beta1.ResourceTracker,
 	return there && sameType(typ, from), err
 }
 
-// migratedApplication is the Application whose component o, an Operation, migrates.
+// migratedApplication is the Application whose component o, an Operation, migrates, or that of the addon it is for.
 func migratedApplication(_ context.Context, o client.Object) []reconcile.Request {
 	op, ok := o.(*v2alpha1.Operation)
 	if !ok || op.Spec.Target == nil {
 		return nil
 	}
-	if op.Spec.Removal != nil && op.Spec.Target.Kind == v2alpha1.OperationTargetAddon {
+	if (op.Spec.Removal != nil || op.Spec.Upgrade != nil) && op.Spec.Target.Kind == v2alpha1.OperationTargetAddon {
 		return []reconcile.Request{{NamespacedName: operation.TargetKey(op.Spec.Target)}}
 	}
 	if op.Spec.Migration == nil {
@@ -718,5 +687,5 @@ func migrationMoved(e ctrlEvent.UpdateEvent) bool {
 	is, ok2 := e.ObjectNew.(*v2alpha1.Operation)
 	return ok && ok2 && is.Hooked() &&
 		(was.Status.Phase != is.Status.Phase || was.Status.Message != is.Status.Message || was.AwaitsApproval() != is.AwaitsApproval() || was.LetsGo() != is.LetsGo() ||
-			operation.Migrating(was) != operation.Migrating(is) || operation.Removing(was) != operation.Removing(is))
+			operation.Migrating(was) != operation.Migrating(is) || operation.Removing(was) != operation.Removing(is) || operation.UpgradeLetGo(was) != operation.UpgradeLetGo(is))
 }

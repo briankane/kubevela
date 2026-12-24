@@ -57,6 +57,9 @@ func (r *Reconciler) holdAddon(ctx context.Context, app *v1beta1.Application) (o
 	if target == nil {
 		return none, nil
 	}
+	if err := r.endUpgrades(ctx, app, ""); err != nil {
+		return none, err
+	}
 	hold, err := operation.HoldRemoval(ctx, r.Client, *target, app.UID, nil, func() (*v2alpha1.OperationRemoved, string) {
 		return &v2alpha1.OperationRemoved{UID: app.UID, Namespace: app.Namespace,
 			Addon: &v2alpha1.OperationRemovedAddon{Version: app.Labels[oam.LabelAddonVersion], Clusters: clustersOf(app)}}, ""
