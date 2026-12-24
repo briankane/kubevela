@@ -60,6 +60,9 @@ const (
 	drainTimeout = 5 * time.Minute
 	// annotationJoined marks a member's Application once the member had a SpokeCluster.
 	annotationJoined = "clusterpool.core.oam.dev/joined"
+	// annotationOpened and annotationClosed say from when a topology finds a member, and no longer does.
+	annotationOpened = "clusterpool.core.oam.dev/opened-at"
+	annotationClosed = "clusterpool.core.oam.dev/closed-at"
 )
 
 // Reconciler keeps the members of ClusterPools.
@@ -331,16 +334,20 @@ func (r *Reconciler) place(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 			return false, nil
 		}
 	}
-	if err := r.placeAgain(ctx, m.name+"-in", func(app *v1beta1.Application) bool { return selects(app, record.Labels) }); err != nil {
+	opened, err := r.stamp(ctx, m, annotationOpened)
+	if err != nil {
+		return false, err
+	}
+	if err := r.placeAgain(ctx, opened, func(app *v1beta1.Application) bool { return selects(app, record.Labels) }); err != nil {
 		return false, err
 	}
 	return true, r.annotate(ctx, m.spoke, v1beta1.AnnotationPoolMemberPlaced, metav1.Now().UTC().Format(time.RFC3339))
 }
 
-// record is what cluster-gateway knows m by, where topologies select clusters.
+// record is what cluster-gateway knows m by, read as topologies read it to select clusters.
 func (r *Reconciler) record(ctx context.Context, name string) (*corev1.Secret, error) {
 	s := &corev1.Secret{}
-	err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: multicluster.ClusterGatewaySecretNamespace, Name: name}, s)
+	err := r.Get(ctx, client.ObjectKey{Namespace: multicluster.ClusterGatewaySecretNamespace, Name: name}, s)
 	if apierrors.IsNotFound(err) {
 		return nil, nil
 	}
@@ -361,28 +368,73 @@ func selects(app *v1beta1.Application, of map[string]string) bool {
 	return false
 }
 
-func on(app *v1beta1.Application, cluster string) bool {
-	return slices.ContainsFunc(app.Status.AppliedResources, func(o common.ClusterObjectReference) bool { return o.Cluster == cluster })
+// holds says whether rt has anything on cluster that is removed when its Application leaves it.
+func holds(rt *v1beta1.ResourceTracker, cluster string) bool {
+	return slices.ContainsFunc(rt.Spec.ManagedResources, func(mr v1beta1.ManagedResource) bool { return mr.Cluster == cluster && !mr.SkipGC })
 }
 
-// placeAgain has the Applications which picks run their workflow for version, once each. They keep the identity they have.
-func (r *Reconciler) placeAgain(ctx context.Context, version string, which func(*v1beta1.Application) bool) error {
+// on is the Applications that have something on cluster. Their trackers say so: an Application's own status starts
+// empty with every run.
+func (r *Reconciler) on(ctx context.Context, cluster string) (map[client.ObjectKey]bool, error) {
+	var trackers v1beta1.ResourceTrackerList
+	if err := r.List(ctx, &trackers); err != nil {
+		return nil, err
+	}
+	apps := map[client.ObjectKey]bool{}
+	for i := range trackers.Items {
+		if rt := &trackers.Items[i]; holds(rt, cluster) {
+			apps[client.ObjectKey{Namespace: rt.Labels[oam.LabelAppNamespace], Name: rt.Labels[oam.LabelAppName]}] = true
+		}
+	}
+	return apps, nil
+}
+
+// placeAgain has the Applications which picks run their workflow, unless they have since at.
+func (r *Reconciler) placeAgain(ctx context.Context, at time.Time, which func(*v1beta1.Application) bool) error {
 	var apps v1beta1.ApplicationList
 	if err := r.List(ctx, &apps); err != nil {
 		return err
 	}
 	for i := range apps.Items {
 		app := &apps.Items[i]
-		if app.DeletionTimestamp != nil || oam.GetPublishVersion(app) == version || !which(app) {
+		if app.DeletionTimestamp != nil || !which(app) {
 			continue
 		}
 		was := app.DeepCopy()
-		oam.SetPublishVersion(app, version)
-		if err := r.Patch(ctx, app, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})); client.IgnoreNotFound(err) != nil {
+		if !runAgain(app, at) {
+			continue
+		}
+		if err := r.Status().Patch(ctx, app, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})); client.IgnoreNotFound(err) != nil {
 			return fmt.Errorf("having Application %s/%s place again: %w", app.Namespace, app.Name, err)
 		}
 	}
 	return nil
+}
+
+// runAgain has app's workflow run again, unless it has started since at, and says whether that changed app. A run that
+// is not over is followed by another. This is all in its status, since a publishVersion would pin it.
+func runAgain(app *v1beta1.Application, at time.Time) bool {
+	run := app.Status.Workflow
+	switch {
+	case run == nil || run.StartTime.After(at):
+		return false
+	case run.Finished:
+		app.Status.Workflow = nil
+		return true
+	case app.Status.WorkflowRestartScheduledAt == nil:
+		app.Status.WorkflowRestartScheduledAt = ptr.To(metav1.Now())
+		return true
+	}
+	return false
+}
+
+// stamp is when m came to what key marks, which is now if it has just done so.
+func (r *Reconciler) stamp(ctx context.Context, m *member, key string) (time.Time, error) {
+	if at, err := time.Parse(time.RFC3339, m.spoke.Annotations[key]); err == nil {
+		return at, nil
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	return now, r.annotate(ctx, m.spoke, key, now.Format(time.RFC3339))
 }
 
 // remove takes m out a step at a time: closed to Applications, left by them, detached, and its cluster deleted.
@@ -448,21 +500,21 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 			}
 		}
 	}
-	var apps v1beta1.ApplicationList
-	if err := r.List(ctx, &apps); err != nil {
+	there, err := r.on(ctx, m.name)
+	if err != nil || len(there) == 0 {
+		return err == nil, err
+	}
+	still := make([]string, 0, len(there))
+	for app := range there {
+		still = append(still, app.String())
+	}
+	slices.Sort(still)
+	m.message = "Applications are leaving it: " + strings.Join(still, ", ")
+	closed, err := r.stamp(ctx, m, annotationClosed)
+	if err != nil {
 		return false, err
 	}
-	var still []string
-	for i := range apps.Items {
-		if on(&apps.Items[i], m.name) {
-			still = append(still, apps.Items[i].Namespace+"/"+apps.Items[i].Name)
-		}
-	}
-	if len(still) == 0 {
-		return true, nil
-	}
-	m.message = "Applications are leaving it: " + strings.Join(still, ", ")
-	return false, r.placeAgain(ctx, m.name+"-out", func(app *v1beta1.Application) bool { return on(app, m.name) })
+	return false, r.placeAgain(ctx, closed, func(app *v1beta1.Application) bool { return there[client.ObjectKeyFromObject(app)] })
 }
 
 func (r *Reconciler) annotate(ctx context.Context, o client.Object, key, value string) error {

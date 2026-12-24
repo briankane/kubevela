@@ -71,6 +71,9 @@ type world struct {
 	events []string
 	// stuck Applications do not come up, and one that is to stay does not leave a cluster.
 	stuck, stay bool
+	// waits has the runs of Applications wait half way, and runs counts them.
+	waits bool
+	runs  map[string]int
 	// lag has cluster-gateway's records of the clusters stay as they are.
 	lag bool
 	// millicores are what the Pods of every member use, and unmeasured has no metrics for them.
@@ -89,7 +92,7 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 	if change != nil {
 		change(pool)
 	}
-	w := &world{T: t}
+	w := &world{T: t, runs: map[string]int{}}
 	w.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(pool,
 		// Anybody's label makes nothing the pool's.
 		&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "theirs", Labels: map[string]string{v1beta1.LabelClusterPool: "web"}}},
@@ -205,13 +208,12 @@ func (w *world) turn(n int) {
 				if !w.stuck {
 					a.Status.Phase = common.ApplicationRunning
 				}
-			} else if v := oam.GetPublishVersion(a); a.Name == "shop" && v != "" && !w.stay {
+			} else if a.Status.Workflow == nil && !w.stay {
 				// It runs on every member that is open when it is had to place again.
-				a.Status.AppliedResources = nil
-				for _, sc := range w.spokes() {
-					if sc.Labels["pool"] == "web" {
-						a.Status.AppliedResources = append(a.Status.AppliedResources, common.ClusterObjectReference{Cluster: sc.Name})
-					}
+				w.runs[a.Name]++
+				a.Status.Workflow = &common.WorkflowStatus{Finished: !w.waits, StartTime: metav1.Now()}
+				if a.Name == "shop" {
+					w.track(a)
 				}
 			}
 			require.NoError(w, w.Status().Update(ctx, a))
@@ -224,7 +226,25 @@ func (w *world) counts() string {
 	return fmt.Sprintf("%d wanted, %d there, %d ready", s.DesiredReplicas, s.Replicas, s.ReadyReplicas)
 }
 
-func (w *world) where() int { return len(w.app("team", "shop").Status.AppliedResources) }
+// track records that a runs on every member that is open.
+func (w *world) track(a *v1beta1.Application) {
+	w.Helper()
+	rt := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: a.Name, Labels: map[string]string{oam.LabelAppName: a.Name, oam.LabelAppNamespace: a.Namespace}}}
+	require.NoError(w, client.IgnoreNotFound(w.Client.Delete(context.Background(), rt.DeepCopy())))
+	for _, sc := range w.spokes() {
+		if sc.Labels["pool"] == "web" {
+			rt.Spec.ManagedResources = append(rt.Spec.ManagedResources, v1beta1.ManagedResource{ClusterObjectReference: common.ClusterObjectReference{Cluster: sc.Name}})
+		}
+	}
+	require.NoError(w, w.Create(context.Background(), rt))
+}
+
+func (w *world) where() int {
+	w.Helper()
+	rt := &v1beta1.ResourceTracker{}
+	require.NoError(w, w.Get(context.Background(), client.ObjectKey{Name: "shop"}, rt))
+	return len(rt.Spec.ManagedResources)
+}
 
 func TestMembersAreMadeAndOpened(t *testing.T) {
 	w := newWorld(t, nil)
@@ -239,27 +259,22 @@ func TestMembersAreMadeAndOpened(t *testing.T) {
 	require.Equal(t, map[string]string{"region": "eu", v1beta1.LabelClusterPool: "web"}, sc.Labels, "not open before its blueprint is healthy")
 	require.JSONEq(t, `{"name":"`+sc.Name+`","namespace":"vcluster-`+sc.Name+`"}`, string(sc.Spec.Credential.CredentialProvider.Config.Raw))
 	require.Contains(t, string(w.app("infra", sc.Name).Spec.Components[0].Properties.Raw), `"namespace":"vcluster-`+sc.Name+`"`)
-	require.Empty(t, oam.GetPublishVersion(w.app("team", "shop")))
+	require.Equal(t, 1, w.runs["shop"])
 	w.turn(1)
 	w.lag = true
 	w.turn(4)
 	require.Equal(t, "web", w.spokes()[0].Labels["pool"])
-	require.Empty(t, oam.GetPublishVersion(w.app("team", "shop")), "a topology would not find it yet")
+	require.Equal(t, 1, w.runs["shop"], "a topology would not find it yet")
 	w.lag = false
 	w.turn(5)
 	require.Equal(t, "2 wanted, 2 there, 2 ready", w.counts())
 	require.Equal(t, "web", w.spokes()[0].Labels["pool"])
 	require.Equal(t, 2, w.where())
 	require.Equal(t, "ann", w.app("team", "shop").Annotations[oam.AnnotationApplicationUsername])
-	require.Empty(t, oam.GetPublishVersion(w.app("team", "other")))
-	require.Empty(t, oam.GetPublishVersion(w.app("team", "named")))
-
-	// Once is enough: what somebody publishes afterwards stands.
-	shop := w.app("team", "shop")
-	oam.SetPublishVersion(shop, "theirs")
-	require.NoError(t, w.Update(context.Background(), shop))
+	require.Equal(t, map[string]int{"shop": 2, "other": 1, "named": 1, "theirs": 1}, w.runs, "once is enough for both members")
 	w.turn(3)
-	require.Equal(t, "theirs", oam.GetPublishVersion(w.app("team", "shop")))
+	require.Equal(t, 2, w.runs["shop"])
+	require.NotContains(t, w.app("team", "shop").Annotations, oam.AnnotationPublishVersion, "pinned, what it is changed to would not run")
 	require.Equal(t, []string{"make Application", "make Application", "make SpokeCluster", "make SpokeCluster"}, w.events)
 }
 
@@ -291,6 +306,58 @@ func TestScale(t *testing.T) {
 	require.Equal(t, first[1].Name, w.spokes()[0].Name, "the oldest stays")
 	require.Subset(t, []string{"delete SpokeCluster", "delete Application"}, w.events)
 	require.Equal(t, "delete SpokeCluster", w.events[0], "it is detached before its cluster goes")
+}
+
+// What an Application has on a member is in its trackers: its status forgets that when its workflow starts again.
+func TestAMemberIsEmptyOnceNothingIsTrackedOnIt(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	w.stay = true
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(6)
+	require.Nil(t, w.app("team", "shop").Status.Workflow, "it was had to run")
+	require.Len(t, w.spokes(), 2)
+	w.stay = false
+	w.turn(6)
+	require.Len(t, w.spokes(), 1)
+
+	rt := func(mr v1beta1.ManagedResource) *v1beta1.ResourceTracker {
+		mr.Cluster = "c"
+		return &v1beta1.ResourceTracker{Spec: v1beta1.ResourceTrackerSpec{ManagedResources: []v1beta1.ManagedResource{mr}}}
+	}
+	require.True(t, holds(rt(v1beta1.ManagedResource{}), "c"))
+	require.False(t, holds(rt(v1beta1.ManagedResource{}), "d"))
+	require.False(t, holds(rt(v1beta1.ManagedResource{SkipGC: true}), "c"), "it is never removed, so there is no waiting for it")
+}
+
+// A run that waits, for an approval say, is not cut short: it is followed by another.
+func TestARunThatWaitsIsFollowedByAnother(t *testing.T) {
+	at := metav1.Now()
+	before, after := metav1.NewTime(at.Add(-time.Minute)), metav1.NewTime(at.Add(time.Minute))
+	for name, c := range map[string]struct {
+		run                 *common.WorkflowStatus
+		planned             *metav1.Time
+		again, follows, was bool
+	}{
+		"about to run":         {},
+		"ran":                  {run: &common.WorkflowStatus{Finished: true, StartTime: before}, again: true},
+		"ran since":            {run: &common.WorkflowStatus{Finished: true, StartTime: after}, was: true},
+		"waits":                {run: &common.WorkflowStatus{StartTime: before}, follows: true, was: true},
+		"waits, with one next": {run: &common.WorkflowStatus{StartTime: before}, planned: &after, was: true},
+		"ran, with one next":   {run: &common.WorkflowStatus{Finished: true, StartTime: before}, planned: &after, again: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := &v1beta1.Application{}
+			app.Status.Workflow, app.Status.WorkflowRestartScheduledAt = c.run, c.planned
+			require.Equal(t, c.again || c.follows, runAgain(app, at.Time))
+			require.Equal(t, c.was, app.Status.Workflow != nil)
+			if c.follows {
+				require.NotNil(t, app.Status.WorkflowRestartScheduledAt)
+			} else {
+				require.Equal(t, c.planned, app.Status.WorkflowRestartScheduledAt)
+			}
+		})
+	}
 }
 
 func TestDrainTimeout(t *testing.T) {
