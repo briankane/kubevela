@@ -60,7 +60,7 @@ func TestClustersArePlatforms(t *testing.T) {
 			&v1beta1.ClusterPlane{ObjectMeta: at, Spec: v1beta1.ClusterPlaneSpec{Components: cm}},
 			&v1beta1.ClusterPlaneRevision{ObjectMeta: at, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: "1.0.0", Hash: "x", Plane: v1beta1.ClusterPlaneSpec{Components: cm}}},
 			&v1beta1.ClusterBlueprint{ObjectMeta: at},
-			&v1beta1.ClusterRollout{ObjectMeta: at, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "x"}}},
+			&v1beta1.ClusterRollout{ObjectMeta: at, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: "x"}}},
 			&v1beta1.ClusterRolloutStrategy{ObjectMeta: at, Spec: v1beta1.ClusterRolloutStrategySpec{Workflow: v1beta1.ClusterRolloutWorkflow{
 				Steps: []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "roll", Type: v1beta1.RollClustersStepType}}}}}},
 			&v1beta1.ClusterBlueprintRevision{ObjectMeta: at, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: "1.0.0", Hash: "x"}},

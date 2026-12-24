@@ -62,7 +62,8 @@ type ClusterPlaneSpec struct {
 	// +optional
 	Parameter string `json:"parameter,omitempty"`
 	// Components are set up in dependsOn order. Their properties may read $(parameter.<name>), $(context.cluster.name),
-	// $(context.cluster.labels.<label>) and $(context.planes.<plane>.<output>), of a plane this one depends on.
+	// $(context.cluster.labels.<label>), $(context.planes.<plane>.<output>), of a plane this one depends on, and
+	// $(context.requires.<name>.planes.<plane>.<output>), of a cluster that the blueprint requires.
 	// A TenantPlane among a k8s-objects component's objects goes to the hub instead, once, when this plane is published, for
 	// TenantBlueprints to name. It is taken as it is written.
 	// +kubebuilder:validation:MinItems=1
@@ -142,6 +143,43 @@ type ClusterBlueprintPlane struct {
 	Values *runtime.RawExtension `json:"values,omitempty"`
 }
 
+// ClusterRequirementUse is how many clusters meet a requirement.
+// +kubebuilder:validation:Enum=one;all
+type ClusterRequirementUse string
+
+const (
+	// RequireOne asks for exactly one cluster.
+	RequireOne ClusterRequirementUse = "one"
+	// RequireAll takes every cluster there is, and asks for at least one.
+	RequireAll ClusterRequirementUse = "all"
+)
+
+// ClusterBlueprintRequirement is another cluster that one following the blueprint cannot do without. A cluster is sent the
+// blueprint once what it requires is there, connected, healthy, at a version in the range, and in no rollout.
+type ClusterBlueprintRequirement struct {
+	// Name is what the planes read it by. With use: one that is $(context.requires.<name>.planes.<plane>.<output>), and with
+	// use: all $(context.requires.<name>) is a list of {cluster, planes}.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z_][A-Za-z0-9_]*$`
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
+	// Blueprint is the ClusterBlueprint, in this one's namespace, that the other cluster follows.
+	// +kubebuilder:validation:MinLength=1
+	Blueprint string `json:"blueprint"`
+	// Version is the range its version has to be in, such as ^1.4.0 or >=1.4.0 <3.0.0.
+	// +kubebuilder:validation:MinLength=1
+	Version string `json:"version"`
+	// SameLabels are the labels whose values both clusters have to share, such as region. A cluster that lacks one of them is
+	// sent nothing.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=16
+	SameLabels []string `json:"sameLabels,omitempty"`
+	// Use is one where exactly one cluster has to match, and all where every one that does is used.
+	// +optional
+	// +kubebuilder:default=one
+	Use ClusterRequirementUse `json:"use,omitempty"`
+}
+
 // ClusterBlueprintSpec is the planes a cluster is made of.
 type ClusterBlueprintSpec struct {
 	// +optional
@@ -152,6 +190,12 @@ type ClusterBlueprintSpec struct {
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=64
 	Planes []ClusterBlueprintPlane `json:"planes,omitempty"`
+	// Requires are the other clusters that one following this blueprint cannot do without.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	Requires []ClusterBlueprintRequirement `json:"requires,omitempty"`
 }
 
 // ClusterBlueprint is what the SpokeClusters that follow it are made of. It sets nothing up itself.

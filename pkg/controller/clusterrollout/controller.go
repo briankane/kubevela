@@ -169,6 +169,8 @@ func (r *Reconciler) advance(logCtx monitorContext.Context, read, ro *v1beta1.Cl
 // start settles what ro runs, and has it take its clusters. It says what ro waits for first, or why it cannot start at all.
 func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (waits, refused string, err error) {
 	switch {
+	case ro.Spec.TargetBlueprint == nil:
+		return "", "it has no targetBlueprint", nil
 	case !r.Admission:
 		return "", "KubeVela's admission webhooks are off, and they are what records who created a ClusterRollout", nil
 	case ro.Spec.Invoker == nil || ro.Spec.Invoker.User == "":

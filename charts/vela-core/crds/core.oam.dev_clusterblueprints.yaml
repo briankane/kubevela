@@ -98,6 +98,58 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              requires:
+                description: Requires are the other clusters that one following this
+                  blueprint cannot do without.
+                items:
+                  description: |-
+                    ClusterBlueprintRequirement is another cluster that one following the blueprint cannot do without. A cluster is sent the
+                    blueprint once what it requires is there, connected, healthy, at a version in the range, and in no rollout.
+                  properties:
+                    blueprint:
+                      description: Blueprint is the ClusterBlueprint, in this one's
+                        namespace, that the other cluster follows.
+                      minLength: 1
+                      type: string
+                    name:
+                      description: |-
+                        Name is what the planes read it by. With use: one that is $(context.requires.<name>.planes.<plane>.<output>), and with
+                        use: all $(context.requires.<name>) is a list of {cluster, planes}.
+                      maxLength: 63
+                      pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                      type: string
+                    sameLabels:
+                      description: |-
+                        SameLabels are the labels whose values both clusters have to share, such as region. A cluster that lacks one of them is
+                        sent nothing.
+                      items:
+                        type: string
+                      maxItems: 16
+                      type: array
+                      x-kubernetes-list-type: set
+                    use:
+                      default: one
+                      description: Use is one where exactly one cluster has to match,
+                        and all where every one that does is used.
+                      enum:
+                      - one
+                      - all
+                      type: string
+                    version:
+                      description: Version is the range its version has to be in,
+                        such as ^1.4.0 or >=1.4.0 <3.0.0.
+                      minLength: 1
+                      type: string
+                  required:
+                  - blueprint
+                  - name
+                  - version
+                  type: object
+                maxItems: 16
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
             type: object
           status:
             description: PublishedStatus is what is published of a plane or a blueprint.

@@ -467,7 +467,7 @@ func TestInsideARollout(t *testing.T) {
 
 func rollout(name string) *v1beta1.ClusterRollout {
 	at, since := metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)), metav1.NewTime(time.Date(2026, 1, 2, 3, 5, 5, 0, time.FixedZone("", 3600)))
-	ro := &v1beta1.ClusterRollout{ObjectMeta: meta(name, nil), Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "standard", Revision: "standard-v2.0.0"},
+	ro := &v1beta1.ClusterRollout{ObjectMeta: meta(name, nil), Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: "standard", Revision: "standard-v2.0.0"},
 		Invoker: &v1beta1.ClusterRolloutInvoker{User: "ann"}}}
 	ro.Status = v1beta1.ClusterRolloutStatus{Phase: v1beta1.RolloutProgressing, Message: "step canary", TargetRevision: "standard-v2.0.0", Clusters: []v1beta1.ClusterRolloutCluster{
 		{Name: "eu-1", UID: "u", Step: "canary", From: "standard-v1.0.0", To: "standard-v2.0.0", MovedAt: &at, HealthySince: &since, PutBack: true, Status: v1beta1.RolloutClusterMoving, Message: "soon"},
@@ -540,7 +540,7 @@ func TestStartingARollout(t *testing.T) {
 	var got Named
 	h.good(plain, &got)
 	require.Equal(t, Named{Name: "nightly-abc", Namespace: "infra"}, got)
-	require.Equal(t, v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "standard"}}, h.rollouts()[0].Spec)
+	require.Equal(t, v1beta1.ClusterRolloutSpec{TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: "standard"}}, h.rollouts()[0].Spec)
 	require.Equal(t, "ClusterRollout nightly-abc started", h.run(plain).says)
 
 	// The webhook writes who created it, and somebody may pause it.
@@ -553,7 +553,7 @@ func TestStartingARollout(t *testing.T) {
 
 	h.good(`do: fleet.#StartRollout & {$params: {name: "mine", blueprint: "edge", revision: "edge-v1.0.0", strategy: "careful", matchLabels: region: "eu"}}`, &got)
 	require.Equal(t, Named{Name: "mine", Namespace: "infra"}, got)
-	require.Equal(t, v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "edge", Revision: "edge-v1.0.0"},
+	require.Equal(t, v1beta1.ClusterRolloutSpec{TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: "edge", Revision: "edge-v1.0.0"},
 		StrategyRef: &v1beta1.ClusterRolloutStrategyReference{Name: "careful"}, ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}}, h.rollouts()[0].Spec)
 
 	require.NoError(t, h.Delete(context.Background(), &ro))

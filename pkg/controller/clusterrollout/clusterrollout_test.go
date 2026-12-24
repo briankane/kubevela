@@ -233,7 +233,7 @@ func (w *world) late() {
 func (w *world) begin(name, steps string, change ...func(ro *v1beta1.ClusterRollout)) *v1beta1.ClusterRollout {
 	w.Helper()
 	ro := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: name, UID: types.UID(name)},
-		Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "standard"}, Invoker: &v1beta1.ClusterRolloutInvoker{User: "ann"}}}
+		Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: "standard"}, Invoker: &v1beta1.ClusterRolloutInvoker{User: "ann"}}}
 	if steps != "" {
 		ro.Spec.Workflow = &v1beta1.ClusterRolloutWorkflow{}
 		require.NoError(w, yaml.UnmarshalStrict([]byte(steps), &ro.Spec.Workflow.Steps))

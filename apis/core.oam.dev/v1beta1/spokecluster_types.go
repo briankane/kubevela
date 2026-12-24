@@ -336,9 +336,73 @@ type SpokeClusterStatus struct {
 	// +listMapKey=name
 	Planes []SpokeClusterPlane `json:"planes,omitempty"`
 
-	// Rollout is the last ClusterRollout that had this cluster. Until that is over, no other may have it.
+	// Rollout is the last ClusterRollout that had this cluster. Until that is over, and any it is part of, no other may
+	// have it.
 	// +optional
 	Rollout *SpokeClusterRollout `json:"rollout,omitempty"`
+
+	// Requirements are the other clusters that this one requires: first those of the revision it is on, then those of the
+	// revision it is to go to.
+	// +optional
+	// +listType=map
+	// +listMapKey=revision
+	// +listMapKey=name
+	Requirements []SpokeClusterRequirement `json:"requirements,omitempty"`
+}
+
+// AnnotationBreakRequirements set to "true" on a SpokeCluster lets it be detached, or given another blueprint or revision,
+// although other clusters require it as it is.
+const AnnotationBreakRequirements = "cluster.oam.dev/break-requirements"
+
+// SpokeClusterRequirement is what one entry of a blueprint's requires came to for a cluster.
+type SpokeClusterRequirement struct {
+	// Name is the entry's.
+	Name string `json:"name"`
+
+	// Revision is the ClusterBlueprintRevision that has it. Where that is status.dispatchedRevision, the cluster runs on what
+	// the requirement gave it, and keeps that whatever becomes of the other cluster.
+	Revision string `json:"revision"`
+
+	// Blueprint, Version and Use are as the entry has them.
+	Blueprint string                `json:"blueprint"`
+	Version   string                `json:"version"`
+	Use       ClusterRequirementUse `json:"use"`
+
+	// Clusters are those it was matched with. Where use is one there is more than one only while it is not settled which.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Clusters []SpokeRequiredCluster `json:"clusters,omitempty"`
+
+	// Met is whether the clusters were all as the entry asks when they were last looked at.
+	Met bool `json:"met"`
+
+	// Message says why it is not met.
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// SpokeRequiredCluster is a cluster that another requires.
+type SpokeRequiredCluster struct {
+	// Name of its SpokeCluster, in the same namespace.
+	Name string `json:"name"`
+
+	// Revision is the ClusterBlueprintRevision it was last seen on.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+
+	// Planes are its planes' outputs as last read, of those planes that the cluster requiring it reads.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Planes []SpokeRequiredPlane `json:"planes,omitempty"`
+}
+
+// SpokeRequiredPlane is the outputs of a plane of a required cluster.
+type SpokeRequiredPlane struct {
+	Name string `json:"name"`
+	// +optional
+	Outputs map[string]string `json:"outputs,omitempty"`
 }
 
 // Assigned is the revision of the blueprint spec.blueprintRef names that the cluster is to be on, or "" where that is not
@@ -376,6 +440,9 @@ type SpokeClusterRollout struct {
 	// PutBack is whether the rollout failed and took it back to From.
 	// +optional
 	PutBack bool `json:"putBack,omitempty"`
+	// BreakRequirements is whether the rollout may take it out of what other clusters require.
+	// +optional
+	BreakRequirements bool `json:"breakRequirements,omitempty"`
 }
 
 // SpokePlanePhase is where a plane is on a spoke.

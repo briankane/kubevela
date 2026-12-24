@@ -60,7 +60,7 @@ func TestAgainstAnAPIServer(t *testing.T) {
 	}
 	w.populate()
 
-	both := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "both"}, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "standard"},
+	both := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "both"}, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: "standard"},
 		StrategyRef: &v1beta1.ClusterRolloutStrategyReference{Name: "x"}, Workflow: &v1beta1.ClusterRolloutWorkflow{}}}
 	require.Error(t, hub.Create(ctx, both), "a strategy or a workflow, not both")
 

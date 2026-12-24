@@ -74,7 +74,7 @@ func values(resp admission.Response) map[string]jsonpatch.Operation {
 }
 
 func rollout(change ...func(ro *v1beta1.ClusterRollout)) *v1beta1.ClusterRollout {
-	ro := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "r"}, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "standard"}}}
+	ro := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "r"}, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: "standard"}}}
 	for _, c := range change {
 		c(ro)
 	}

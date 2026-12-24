@@ -53,7 +53,8 @@ spec:
               components:
                 description: |-
                   Components are set up in dependsOn order. Their properties may read $(parameter.<name>), $(context.cluster.name),
-                  $(context.cluster.labels.<label>) and $(context.planes.<plane>.<output>), of a plane this one depends on.
+                  $(context.cluster.labels.<label>), $(context.planes.<plane>.<output>), of a plane this one depends on, and
+                  $(context.requires.<name>.planes.<plane>.<output>), of a cluster that the blueprint requires.
                   A TenantPlane among a k8s-objects component's objects goes to the hub instead, once, when this plane is published, for
                   TenantBlueprints to name. It is taken as it is written.
                 items:

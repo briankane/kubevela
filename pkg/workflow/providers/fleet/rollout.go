@@ -86,7 +86,11 @@ type FoundRollout struct {
 }
 
 func rolloutOf(ro *v1beta1.ClusterRollout) Rollout {
-	return Rollout{Name: ro.Name, Namespace: ro.Namespace, Blueprint: ro.Spec.TargetBlueprint.Name, Revision: ro.Status.TargetRevision,
+	blueprint := ""
+	if target := ro.Spec.TargetBlueprint; target != nil {
+		blueprint = target.Name
+	}
+	return Rollout{Name: ro.Name, Namespace: ro.Namespace, Blueprint: blueprint, Revision: ro.Status.TargetRevision,
 		Phase: string(ro.Status.Phase), Message: ro.Status.Message, RolloutClusters: clustersOf(ro.Status.Clusters)}
 }
 
@@ -254,7 +258,7 @@ func (c *caller) start(ctx context.Context, v StartVars) (*v1beta1.ClusterRollou
 		return nil, outcome{}, err
 	}
 	want := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}, Spec: v1beta1.ClusterRolloutSpec{
-		TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: v.Blueprint, Revision: v.Revision}}}
+		TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: v.Blueprint, Revision: v.Revision}}}
 	if v.Strategy != "" {
 		want.Spec.StrategyRef = &v1beta1.ClusterRolloutStrategyReference{Name: v.Strategy}
 	}

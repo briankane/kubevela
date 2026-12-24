@@ -40,8 +40,9 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          ClusterRollout moves the SpokeClusters that follow a ClusterBlueprint to one of its revisions, once. It stays as the
-          record of that. Deleting it frees the clusters it has for other rollouts, and leaves each on the revision it is on.
+          ClusterRollout moves the SpokeClusters that follow a ClusterBlueprint to one of its revisions, once, or starts other
+          ClusterRollouts that do, one after another. It stays as the record of that. Deleting it frees the clusters it has for
+          other rollouts, and leaves each on the revision it is on.
         properties:
           apiVersion:
             description: |-
@@ -61,9 +62,15 @@ spec:
           metadata:
             type: object
           spec:
-            description: ClusterRolloutSpec is what to roll out, to which clusters,
-              and how. Only paused may change.
+            description: |-
+              ClusterRolloutSpec is what to roll out, to which clusters, and how. Only paused may change. With no targetBlueprint it is a
+              rollout of others, which its steps start.
             properties:
+              breakRequirements:
+                description: |-
+                  BreakRequirements lets the rollout, and those it starts, take a cluster out of the versions that other clusters require
+                  of it. Without it such a rollout is refused. What was broken is in status.
+                type: boolean
               clusterSelector:
                 description: ClusterSelector picks some of them. Left out, it is all
                   of them.
@@ -142,7 +149,7 @@ spec:
               targetBlueprint:
                 description: |-
                   TargetBlueprint is what the clusters that follow this ClusterBlueprint are moved to. One whose blueprintRef names a
-                  revision is passed over.
+                  revision is passed over. Left out, the steps start other rollouts, and move no cluster themselves.
                 properties:
                   name:
                     description: Name is the ClusterBlueprint, in the rollout's namespace.
@@ -357,16 +364,122 @@ spec:
                 required:
                 - steps
                 type: object
-            required:
-            - targetBlueprint
             type: object
             x-kubernetes-validations:
+            - message: set targetBlueprint, or a strategyRef or workflow whose steps
+                start other rollouts
+              rule: has(self.targetBlueprint) || has(self.strategyRef) || has(self.workflow)
+            - message: clusterSelector picks clusters of targetBlueprint, which is
+                not set
+              rule: has(self.targetBlueprint) || !has(self.clusterSelector)
             - message: set strategyRef or workflow, not both
               rule: '!(has(self.strategyRef) && has(self.workflow))'
           status:
             description: ClusterRolloutStatus is how a rollout stands. Only request
               may be written by anybody but KubeVela.
             properties:
+              brokenRequirements:
+                description: BrokenRequirements are what spec.breakRequirements let
+                  it break.
+                items:
+                  description: ClusterRolloutBrokenRequirement is a requirement of
+                    another cluster that a rollout was let break.
+                  properties:
+                    cluster:
+                      description: Cluster is the one that was moved, and Revision
+                        what to.
+                      type: string
+                    name:
+                      type: string
+                    requiredBy:
+                      description: RequiredBy is the cluster that requires it, by
+                        the entry of its blueprint called Name.
+                      type: string
+                    revision:
+                      type: string
+                    version:
+                      description: Version is the range the entry asks for.
+                      type: string
+                  required:
+                  - cluster
+                  - name
+                  - requiredBy
+                  - revision
+                  - version
+                  type: object
+                type: array
+              children:
+                description: Children are the rollouts that its steps start, in the
+                  order of the steps, those not started yet among them.
+                items:
+                  description: ClusterRolloutChild is a ClusterRollout that a step
+                    of another starts, as that last saw it.
+                  properties:
+                    blueprint:
+                      type: string
+                    completionTime:
+                      format: date-time
+                      type: string
+                    counts:
+                      description: ClusterRolloutCounts counts the clusters of a rollout
+                        by how they stand.
+                      properties:
+                        failed:
+                          format: int32
+                          type: integer
+                        putBack:
+                          description: PutBack were put back.
+                          format: int32
+                          type: integer
+                        total:
+                          format: int32
+                          type: integer
+                        updated:
+                          description: Updated are healthy on the new revision.
+                          format: int32
+                          type: integer
+                      required:
+                      - failed
+                      - putBack
+                      - total
+                      - updated
+                      type: object
+                    message:
+                      type: string
+                    name:
+                      description: Name of the ClusterRollout, which is settled before
+                        it is started.
+                      type: string
+                    phase:
+                      description: Phase is empty until it is started.
+                      type: string
+                    revision:
+                      description: Revision is what it moves clusters to, settled
+                        when the rollout that starts it did.
+                      type: string
+                    startTime:
+                      format: date-time
+                      type: string
+                    step:
+                      description: Step that starts it.
+                      type: string
+                    strategy:
+                      description: Strategy is the ClusterRolloutStrategy it goes
+                        by, if any.
+                      type: string
+                    uid:
+                      description: UID is empty until it is started.
+                      type: string
+                  required:
+                  - blueprint
+                  - name
+                  - revision
+                  - step
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - step
+                x-kubernetes-list-type: map
               clusters:
                 description: Clusters are those it had when it started.
                 items:
@@ -380,6 +493,11 @@ spec:
                     healthySince:
                       description: HealthySince is since when it has been seen healthy
                         on the revision it was last moved to.
+                      format: date-time
+                      type: string
+                    heldSince:
+                      description: HeldSince is since when what its new revision requires
+                        has kept it from being moved.
                       format: date-time
                       type: string
                     message:
@@ -480,8 +598,8 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               counts:
-                description: ClusterRolloutCounts counts the clusters of a rollout
-                  by how they stand.
+                description: Counts are of its clusters or, in a rollout of others,
+                  of all of theirs.
                 properties:
                   failed:
                     format: int32
@@ -507,6 +625,26 @@ spec:
                 description: Message says what it waits for, why it failed, or what
                   it came to.
                 type: string
+              parent:
+                description: Parent is the rollout that started this one. The clusters
+                  of this one stay its own until that is over.
+                properties:
+                  name:
+                    type: string
+                  step:
+                    description: Step of it that did.
+                    type: string
+                  uid:
+                    description: |-
+                      UID is a type that holds unique ID values, including UUIDs.  Because we
+                      don't ONLY use UUIDs, this is an alias to string.  Being a type captures
+                      intent and helps make sure that UIDs and names do not get conflated.
+                    type: string
+                required:
+                - name
+                - step
+                - uid
+                type: object
               phase:
                 description: ClusterRolloutPhase is how far a rollout is.
                 type: string
@@ -781,6 +919,22 @@ spec:
                 description: TargetRevision is what the clusters are moved to, settled
                   when the rollout started.
                 type: string
+              undo:
+                description: Undo is set once the parent undoes it.
+                properties:
+                  completionTime:
+                    format: date-time
+                    type: string
+                  startTime:
+                    format: date-time
+                    type: string
+                  step:
+                    description: Step is the undo-rollout step that does it.
+                    type: string
+                required:
+                - startTime
+                - step
+                type: object
               workflow:
                 description: Workflow is how far the steps are.
                 properties:
