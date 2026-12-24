@@ -146,7 +146,7 @@ apiVersion: config.oam.dev/v1alpha1
 kind: Config
 metadata: {name: access-roles, namespace: vela-system}
 spec:
-  properties: {defaultGrant: none, wildcards: {packages: true}}
+  properties: {defaultGrant: none, wildcards: {packages: true}, visibleClusterLabels: [region]}
 ---
 apiVersion: core.oam.dev/v1alpha1
 kind: Tenant
