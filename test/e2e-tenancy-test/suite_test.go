@@ -161,11 +161,16 @@ func readFile(path string) []*unstructured.Unstructured {
 
 // vela runs the CLI in process against the hub.
 func vela(args ...string) (string, error) {
+	return velaFor(ctx, args...)
+}
+
+// velaFor runs vela until ctx is done, for a command that would go on until it is interrupted.
+func velaFor(ctx context.Context, args ...string) (string, error) {
 	streams, buf := util.NewTestIOStreams()
 	cmd := cli.NewCommandWithIOStreams(streams)
 	cmd.SetArgs(args)
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
-	err := cmd.Execute()
+	err := cmd.ExecuteContext(ctx)
 	return buf.String(), err
 }
