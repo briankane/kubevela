@@ -72,7 +72,7 @@ func Parity() Config {
 	return Config{DefaultGrant: RoleAll, DefaultOperations: "vela:operations:all",
 		Wildcards: Wildcards{All: true, Definitions: true, Packages: true, Clusters: true},
 		Levels:    Levels{Modules: true, Categories: true}, PerThing: PerThing{Destinations: true},
-		Limits: Limits{MaxRulesPerRole: 2000}}
+		Limits: Limits{MaxRulesPerRole: 2000}, VisibleClusterLabels: []string{}}
 }
 
 // FreshInstall is the Config the chart writes on a new hub.
@@ -80,7 +80,7 @@ func FreshInstall() Config {
 	return Config{DefaultGrant: RoleDefinitionsStandard, DefaultOperations: "vela:operations:module:workflow",
 		Wildcards: Wildcards{Definitions: true, Clusters: true},
 		Levels:    Levels{Modules: true, Categories: true}, PerThing: PerThing{Destinations: true},
-		Limits: Limits{MaxRulesPerRole: 2000}}
+		Limits: Limits{MaxRulesPerRole: 2000}, VisibleClusterLabels: []string{}}
 }
 
 // ParseConfig reads a Config's properties over the fresh-install defaults.
