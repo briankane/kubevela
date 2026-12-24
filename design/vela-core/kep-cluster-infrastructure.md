@@ -673,6 +673,20 @@ No edge ever writes from spoke to hub. The hub reads spoke state by querying it,
 | **No status push-back**                  | The spoke never writes hub objects. The hub reads spoke state by querying on demand.                                       |
 | **Rollout controls timing, not state**   | `ClusterRolloutController` gates WHEN the hub dispatches a new revision. It never modifies spec or blueprints.             |
 
+#### Assigned and Pinned Revisions
+
+`spec.blueprintRef` is the user's. The revision a cluster is to be on is in `status.assignedBlueprint`:
+
+| `spec.blueprintRef` | What happens |
+| --- | --- |
+| Names no revision | The cluster starts on the newest published revision, and only a rollout moves it from there. Publishing a revision moves nothing by itself |
+| Names a revision | The cluster is pinned to it. Rollouts pass it over and say how many they passed over. Changing it in Git moves that cluster at once, with no rollout to gate it |
+| Had a revision, and it was taken out | The cluster stays where it is until a rollout moves it |
+
+A rollout writes the assigned revision and never `spec`, so it does not fight GitOps. A cluster pinned while a rollout is moving it is left as it was set, and the rollout fails and puts the others back. An assigned revision that no longer exists is reported, and the cluster is not moved to another.
+
+Where an example in this document names a revision in a `SpokeCluster`'s `blueprintRef` and has a rollout move it, read it without the revision.
+
 #### Migration Path
 
 | Stage                     | Hub object                            | Spoke                                  | Behavior                                                              |
