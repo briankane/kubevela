@@ -65,7 +65,7 @@ func (v *Validator) migration(ctx context.Context, req admission.Request, op *v2
 		return admission.Denied(field.Forbidden(field.NewPath("spec", "template"),
 			fmt.Sprintf("OperationTemplate %s does not migrate %s to %s", tmpl.Name, op.Spec.Migration.From, op.Spec.Migration.To)).Error())
 	}
-	refusals, err := v.identity(ctx, req.Namespace, op, tmpl)
+	refusals, _, err := v.identity(ctx, req.Namespace, op, tmpl)
 	if err == nil && len(refusals) == 0 {
 		refusals, _, err = v.misfits(ctx, req.Namespace, op, tmpl)
 	}

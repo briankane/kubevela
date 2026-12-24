@@ -93,7 +93,7 @@ func (v *Validator) child(ctx context.Context, req admission.Request, op *v2alph
 	}
 	refusals, warnings := underMode(refusals)
 	if len(refusals) == 0 {
-		if refusals, err = v.identity(ctx, req.Namespace, op, tmpl); err != nil {
+		if refusals, _, err = v.identity(ctx, req.Namespace, op, tmpl); err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
 	}

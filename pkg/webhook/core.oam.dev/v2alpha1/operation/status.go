@@ -28,6 +28,7 @@ import (
 	authnv1 "k8s.io/api/authentication/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -159,6 +160,7 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	refusals, warnings := underMode(refusals)
+	var causes []metav1.StatusCause
 	// Someone who may not run it learns nothing of how it stands.
 	if len(refusals) == 0 {
 		steps, err := oamoperation.Assess(ctx, v.Client, op.Status.Template, op.Status.ChildTemplates)
@@ -166,7 +168,7 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
 		if err := workflowoperation.Check(op, asked, steps); err != nil {
-			refusals = field.ErrorList{field.Forbidden(at, err.Error())}
+			refusals, causes = field.ErrorList{field.Forbidden(at, err.Error())}, oamoperation.Causes(err)
 		} else if asked.Action == v2alpha1.OperationActionApprove {
 			why, err := v.ledToBy(ctx, req.Namespace, op, asked.By)
 			if err != nil {
@@ -178,7 +180,7 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 		}
 	}
 	if len(refusals) > 0 {
-		return admission.Denied(refusals.ToAggregate().Error()).WithWarnings(warnings...)
+		return denied(refusals, causes).WithWarnings(warnings...)
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
 }

@@ -224,3 +224,34 @@ func TestARestartThatRefreshesDropsWhatTheRunReadOfItsSources(t *testing.T) {
 		})
 	}
 }
+
+func TestARefusalSaysWhichStepsAreInTheWay(t *testing.T) {
+	op := ranAs(workflowv1alpha1.WorkflowModeStep, phases{"a": "succeeded", "both": "succeeded", "x": "succeeded", "y": "succeeded", "c": "failed"})
+	op.Status.Template.Spec.Workflow.Steps[2].Type = "promote"
+	op.Status.Workflows[0].Cluster = "eu-1.dev"
+	c := v2alpha1.OperationStepRef{Cluster: "eu-1.dev", Step: "c"}
+	restart := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: "a"}
+
+	causes := oamoperation.Causes(Check(op, restart, repeatable))
+	require.Equal(t, []metav1.StatusCause{{Type: oamoperation.CauseNotRepeatable, Field: "status.workflows[eu-1.dev].steps[c]", Message: "no definition says step c is safe to run again"}}, causes)
+	ref, ok := oamoperation.StepOf(causes[0])
+	require.True(t, ok)
+	require.Equal(t, c, ref)
+
+	restart.Only = true
+	require.Equal(t, []metav1.StatusCause{{Type: oamoperation.CauseNotAlone, Field: "status.workflows[eu-1.dev].steps[c]", Message: "c failed"}},
+		oamoperation.Causes(Check(op, restart, repeatable)))
+
+	op.Status.Phase, op.Status.Workflows[0].Phase = v2alpha1.OperationPhaseSucceeded, workflowv1alpha1.WorkflowStateSucceeded
+	op.Status.Workflows[0].Steps[2].Phase = "succeeded"
+	restart.Only = false
+	causes = oamoperation.Causes(Check(op, restart, repeatable))
+	require.Len(t, causes, 2)
+	require.Equal(t, metav1.StatusCause{Type: oamoperation.CauseSucceeded, Field: "status.workflows[eu-1.dev]", Message: "it has Succeeded"}, causes[0])
+	require.Equal(t, oamoperation.CauseNotRepeatable, causes[1].Type)
+	_, ok = oamoperation.StepOf(causes[0])
+	require.False(t, ok, "a cluster is not a step")
+
+	require.Empty(t, oamoperation.Causes(Check(op, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionResume}, repeatable)))
+	require.Empty(t, oamoperation.Causes(nil))
+}

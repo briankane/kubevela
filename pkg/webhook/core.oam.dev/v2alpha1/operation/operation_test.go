@@ -47,6 +47,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/features"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // grants allows the requests it lists, as "<verb> <resource>/<name> in <namespace>", and records every one asked.
@@ -447,6 +448,12 @@ func TestWhoeverStepsRunAsMustHoldWhatTheTemplateRequires(t *testing.T) {
 		require.False(t, resp.Allowed, "%s", mode)
 		require.Contains(t, resp.Result.Message, "OperationTemplate vela-system/failover runs as system:serviceaccount:vela-system:db-admin, which may not in payments-prod: "+
 			"get secrets db-creds, create jobs.batch, get jobs.batch/status, create jobs.batch/status")
+		require.Equal(t, []metav1.StatusCause{
+			{Type: oamoperation.CauseLacksAccess, Field: "spec.template", Message: "get secrets db-creds"},
+			{Type: oamoperation.CauseLacksAccess, Field: "spec.template", Message: "create jobs.batch"},
+			{Type: oamoperation.CauseLacksAccess, Field: "spec.template", Message: "get jobs.batch/status"},
+			{Type: oamoperation.CauseLacksAccess, Field: "spec.template", Message: "create jobs.batch/status"},
+		}, resp.Result.Details.Causes)
 		require.Equal(t, []string{"system:serviceaccounts", "system:serviceaccounts:vela-system", "system:authenticated"}, asked[0].Groups)
 		for _, a := range all {
 			held[a] = true
@@ -454,5 +461,7 @@ func TestWhoeverStepsRunAsMustHoldWhatTheTemplateRequires(t *testing.T) {
 		require.True(t, run(may).Allowed, "%s", mode)
 	}
 	held = nil
-	require.NotContains(t, run(nil).Result.Message, "db-admin", "one who may not invoke it is not told what it runs as")
+	refused := run(nil).Result
+	require.NotContains(t, refused.Message, "db-admin", "one who may not invoke it is not told what it runs as")
+	require.Nil(t, refused.Details)
 }

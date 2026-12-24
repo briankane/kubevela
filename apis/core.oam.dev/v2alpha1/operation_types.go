@@ -521,6 +521,10 @@ type OperationStatus struct {
 	// +listMapKey=cluster
 	Workflows []OperationWorkflowStatus `json:"workflows,omitempty"`
 
+	// WaitsFor is the Operation that has the target, while this one is Pending on it.
+	// +optional
+	WaitsFor *OperationWaitsFor `json:"waitsFor,omitempty"`
+
 	// StartsAt is when the run may take its first step, while it waits out its template's startDelay.
 	// +optional
 	StartsAt *metav1.Time `json:"startsAt,omitempty"`
@@ -551,6 +555,13 @@ type OperationStatus struct {
 	// DroppedAttempts is how many earlier attempts are no longer in Attempts.
 	// +optional
 	DroppedAttempts int64 `json:"droppedAttempts,omitempty"`
+}
+
+// OperationWaitsFor is another Operation in the namespace, with the same target.
+type OperationWaitsFor struct {
+	Operation string `json:"operation"`
+	// Cluster is where it has the target.
+	Cluster string `json:"cluster"`
 }
 
 // OperationAction is something a person may do to a run.

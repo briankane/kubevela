@@ -162,8 +162,11 @@ func setCondition(op *v2alpha1.Operation, kind string, is bool, reason, message 
 	meta.SetStatusCondition(&op.Status.Conditions, metav1.Condition{Type: kind, Status: status, Reason: reason, Message: message, ObservedGeneration: op.Generation})
 }
 
-// summarise sets the conditions that follow from the rest of op's status.
+// summarise sets the conditions that follow from the rest of op's status, and drops what it no longer waits for.
 func summarise(op *v2alpha1.Operation) {
+	if op.Status.Phase != v2alpha1.OperationPhasePending {
+		op.Status.WaitsFor = nil
+	}
 	switch {
 	case op.Status.Template != nil:
 		setCondition(op, v2alpha1.OperationConditionAdmitted, true, "Checked", "")

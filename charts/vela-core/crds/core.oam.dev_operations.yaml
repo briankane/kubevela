@@ -1878,6 +1878,19 @@ spec:
                 - namespace
                 - spec
                 type: object
+              waitsFor:
+                description: WaitsFor is the Operation that has the target, while
+                  this one is Pending on it.
+                properties:
+                  cluster:
+                    description: Cluster is where it has the target.
+                    type: string
+                  operation:
+                    type: string
+                required:
+                - cluster
+                - operation
+                type: object
               workflows:
                 description: Workflows holds one entry for each of spec.clusters.
                 items:
