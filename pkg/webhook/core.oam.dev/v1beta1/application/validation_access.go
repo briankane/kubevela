@@ -200,6 +200,9 @@ func (h *ValidatingHandler) definitionsUsed(ctx context.Context, app *v1beta1.Ap
 }
 
 func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1.Application, m tenancy.Membership, checker access.Checker) ([]accessRefusal, map[hiddenDefinition]bool) {
+	if app.Spec.Template != nil {
+		return h.templateRefusals(ctx, app, m, checker), nil
+	}
 	var errs []accessRefusal
 	hidden := map[hiddenDefinition]bool{}
 	uses, unreadable := h.definitionsUsed(ctx, app)

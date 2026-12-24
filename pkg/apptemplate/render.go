@@ -68,13 +68,6 @@ type Output struct {
 	Policies   []v1beta1.AppPolicy           `json:"policies,omitempty"`
 	Workflow   *v1beta1.Workflow             `json:"workflow,omitempty"`
 	Sources    []v1beta1.ApplicationSource   `json:"sources,omitempty"`
-	Metadata   OutputMetadata                `json:"metadata,omitempty"`
-}
-
-// OutputMetadata is what a template sets on its Application's own metadata.
-type OutputMetadata struct {
-	Labels      map[string]string `json:"labels,omitempty"`
-	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
 // Render renders a template for an install, with the types it writes. A type that requires does not list is refused.

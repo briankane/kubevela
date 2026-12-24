@@ -70,6 +70,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
@@ -242,6 +243,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		return result, nil
 	}
 
+	// What a template makes stands in for the spec from here on, in memory. Where it cannot be rendered nothing below runs,
+	// so what the Application deployed keeps running.
+	if err := apptemplate.Expand(ctx, r.Client, app); err != nil {
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedParse, err))
+		return r.endWithNegativeCondition(logCtx, app, condition.ErrorCondition(templateCondition, err), common.ApplicationRendering)
+	}
+
 	// A retired definition stops the whole Application before anything
 	// renders, so nothing is dispatched or collected and what it deployed
 	// keeps running. Deletion is handled above and still goes ahead.
@@ -297,6 +305,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	if err != nil {
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedParse, err))
 		return r.endWithNegativeCondition(logCtx, app, condition.ErrorCondition("Parsed", err), common.ApplicationRendering)
+	}
+	// Read from the spec that runs, which under a publishVersion pin is its revision's.
+	if app.Status.Template, err = apptemplate.Status(ctx, r.Client, app); err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRendering)
+	}
+	if app.Spec.Template != nil {
+		app.Status.SetConditions(condition.ReadyCondition(templateCondition))
 	}
 	if errs := renderedCUEDepth(app, appFile); len(errs) > 0 {
 		return r.endWithCUEDepthErrors(logCtx, app, errs)
@@ -1138,6 +1153,10 @@ func (r *Reconciler) updateStatus(ctx context.Context, app *v1beta1.Application,
 }
 
 func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app *v1beta1.Application, phase common.ApplicationPhase) error {
+	return keepingRendered(app, func() error { return r.writeStoredStatus(ctx, method, app, phase) })
+}
+
+func (r *Reconciler) writeStoredStatus(ctx context.Context, method method, app *v1beta1.Application, phase common.ApplicationPhase) error {
 	// pre-check if the status is changed
 	app.Status.Phase = phase
 	updateObservedGeneration(app)

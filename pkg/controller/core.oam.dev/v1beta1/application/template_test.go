@@ -1,0 +1,52 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
+)
+
+// A status write answers with the stored spec, which has no components.
+func TestAStatusWriteKeepsWhatTheTemplateMade(t *testing.T) {
+	ctx := context.Background()
+	stored := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "cache", Namespace: "default"},
+		Spec: v1beta1.ApplicationSpec{Template: &v1beta1.ApplicationTemplateRef{Name: "redis", Version: "1.0.0"}}}
+	cli := fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(stored).WithStatusSubresource(stored).Build()
+	for name, m := range map[string]method{"patch": patch, "update": update} {
+		t.Run(name, func(t *testing.T) {
+			app := &v1beta1.Application{}
+			require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(stored), app))
+			app.Spec.Components = []common.ApplicationComponent{{Name: "redis", Type: "redis-cluster@v7"}}
+			require.NoError(t, (&Reconciler{Client: cli}).writeStatusByMethod(ctx, m, app, common.ApplicationRunning))
+			require.Len(t, app.Spec.Components, 1)
+			got := &v1beta1.Application{}
+			require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(stored), got))
+			require.Equal(t, common.ApplicationRunning, got.Status.Phase)
+			require.Empty(t, got.Spec.Components, "and none of it is stored")
+		})
+	}
+}

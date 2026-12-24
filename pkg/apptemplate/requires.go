@@ -137,21 +137,9 @@ func Resolve(ctx context.Context, cli client.Client, r v1alpha1.TemplateRequires
 func pin(ctx context.Context, cli client.Client, d v1alpha1.RequiredDefinition) (v1alpha1.PinnedDefinition, string, error) {
 	what := ranged(string(d.Kind)+" "+d.Name, d.Version)
 	out := v1alpha1.PinnedDefinition{Kind: d.Kind, Name: d.Name}
-	var def client.Object
-	var kind velatypes.CapType
-	switch d.Kind {
-	case v1alpha1.DefinitionComponent:
-		def, kind = &v1beta1.ComponentDefinition{}, velatypes.TypeComponentDefinition
-	case v1alpha1.DefinitionTrait:
-		def, kind = &v1beta1.TraitDefinition{}, velatypes.TypeTrait
-	case v1alpha1.DefinitionPolicy:
-		def, kind = &v1beta1.PolicyDefinition{}, velatypes.TypePolicy
-	case v1alpha1.DefinitionWorkflowStep:
-		def, kind = &v1beta1.WorkflowStepDefinition{}, velatypes.TypeWorkflowStep
-	case v1alpha1.DefinitionSource:
-		def, kind = &v1beta1.SourceDefinition{}, velatypes.TypeSource
-	default:
-		return out, "", fmt.Errorf("requires: %q is not a kind of definition", d.Kind)
+	def, kind, err := definitionOf(d.Kind)
+	if err != nil {
+		return out, "", err
 	}
 	resolved, err := appfile.ResolveType(ctx, cli, d.Name, kind)
 	if err != nil {
@@ -189,6 +177,23 @@ func pin(ctx context.Context, cli client.Client, d v1alpha1.RequiredDefinition) 
 		out.Type = resolved.Name + "@" + strings.TrimPrefix(latest.Name, resolved.Name+"-")
 	}
 	return out, "", nil
+}
+
+// definitionOf is an empty definition of a kind, and what the rest of KubeVela calls the kind.
+func definitionOf(kind v1alpha1.DefinitionKind) (client.Object, velatypes.CapType, error) {
+	switch kind {
+	case v1alpha1.DefinitionComponent:
+		return &v1beta1.ComponentDefinition{}, velatypes.TypeComponentDefinition, nil
+	case v1alpha1.DefinitionTrait:
+		return &v1beta1.TraitDefinition{}, velatypes.TypeTrait, nil
+	case v1alpha1.DefinitionPolicy:
+		return &v1beta1.PolicyDefinition{}, velatypes.TypePolicy, nil
+	case v1alpha1.DefinitionWorkflowStep:
+		return &v1beta1.WorkflowStepDefinition{}, velatypes.TypeWorkflowStep, nil
+	case v1alpha1.DefinitionSource:
+		return &v1beta1.SourceDefinition{}, velatypes.TypeSource, nil
+	}
+	return nil, "", fmt.Errorf("requires: %q is not a kind of definition", kind)
 }
 
 func latestRevision(def client.Object) *common.Revision {

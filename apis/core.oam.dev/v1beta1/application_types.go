@@ -96,7 +96,19 @@ type ApplicationSourceStatusPolicy struct {
 
 // ApplicationSpec is the spec of Application
 type ApplicationSpec struct {
-	Components []common.ApplicationComponent `json:"components"`
+	// Components are what the Application runs. With a template, they are the template's.
+	// +optional
+	Components []common.ApplicationComponent `json:"components,omitempty"`
+
+	// Template makes the Application's components, policies, workflow and sources (KEP-2.9). Topology policies are all that
+	// is written beside it.
+	// +optional
+	Template *ApplicationTemplateRef `json:"template,omitempty"`
+
+	// Parameters are the template's, checked against what it declares.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
 
 	// Sources defines external sources that properties can read with $(source...).
 	Sources []ApplicationSource `json:"sources,omitempty"`

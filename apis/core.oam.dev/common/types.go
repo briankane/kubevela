@@ -398,6 +398,17 @@ type AppliedApplicationPolicy struct {
 	RevisionHash string `json:"revisionHash,omitempty"`
 }
 
+// AppTemplateStatus is the template an Application runs.
+type AppTemplateStatus struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// Revision is the ApplicationTemplateRevision.
+	Revision string `json:"revision"`
+	// Available is the newest version published, where it is newer than the one running.
+	// +optional
+	Available string `json:"available,omitempty"`
+}
+
 // AppStatus defines the observed state of Application
 type AppStatus struct {
 	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
@@ -412,6 +423,10 @@ type AppStatus struct {
 
 	// Components record the related Components created by Application Controller
 	Components []corev1.ObjectReference `json:"components,omitempty"`
+
+	// Template is the template the Application was made from.
+	// +optional
+	Template *AppTemplateStatus `json:"template,omitempty"`
 
 	// Services record the status of the application services
 	Services []ApplicationComponentStatus `json:"services,omitempty"`
