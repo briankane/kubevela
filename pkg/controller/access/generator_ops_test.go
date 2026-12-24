@@ -53,6 +53,9 @@ func TestATemplateThatCanWaitForApprovalIsHeld(t *testing.T) {
 		if typ == "asks" {
 			tmpl.Spec.Workflow.Steps[0].Type, tmpl.Spec.Approval = "safe", &v2alpha1.OperationApproval{}
 		}
+		if typ == "suspend" {
+			tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeAddon
+		}
 		b = b.WithObjects(tmpl)
 	}
 	got, err := operationTemplates(context.Background(), b.Build())
@@ -62,6 +65,9 @@ func TestATemplateThatCanWaitForApprovalIsHeld(t *testing.T) {
 	for _, o := range got {
 		if o.Held != want[o.Name] {
 			t.Errorf("%s: held %v", o.Name, o.Held)
+		}
+		if scope := map[bool]string{true: "Addon", false: "Component"}[o.Name == "suspend"]; o.Scope != scope {
+			t.Errorf("%s: scope %q, not %s", o.Name, o.Scope, scope)
 		}
 	}
 }
