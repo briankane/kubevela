@@ -88,6 +88,8 @@ func TestRender(t *testing.T) {
 		require.Equal(t, "local", oam.GetCluster(o))
 		require.Empty(t, o.GetLabels()[oam.LabelAppName], "no Application is claimed for %s", o.GetName())
 		require.Empty(t, o.GetLabels()[oam.LabelAppNamespace])
+		require.NotContains(t, o.GetLabels(), oam.WorkloadTypeLabel, "nor the definition named, which those who may read it may not know of")
+		require.NotContains(t, o.GetLabels(), oam.TraitTypeLabel)
 	}
 	require.Equal(t, "quota-note", note.GetName())
 

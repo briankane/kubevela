@@ -61,8 +61,9 @@ type Component struct {
 	place Place
 }
 
-// applicationLabels name an Application on what the renderer makes. There is none, and the owner is the Tenant.
-var applicationLabels = []string{oam.LabelAppName, oam.LabelAppNamespace, oam.LabelAppRevision, oam.LabelAppRevisionHash}
+// rendererLabels name an Application on what the renderer makes, where there is none and the owner is the Tenant, and the
+// definition it came from, which a Tenant's people may be let read an object without being told of.
+var rendererLabels = []string{oam.LabelAppName, oam.LabelAppNamespace, oam.LabelAppRevision, oam.LabelAppRevisionHash, oam.WorkloadTypeLabel, oam.TraitTypeLabel}
 
 // Render renders components, their expressions already resolved, for place. ctx carries the identity of home, the
 // namespace the plane lives in.
@@ -105,7 +106,7 @@ func Render(ctx context.Context, cli client.Client, home, plane string, place Pl
 			if !place.Elsewhere && (o.GetKind() != "Namespace" || o.GetAPIVersion() != "v1") {
 				o.SetNamespace(place.Namespace)
 			}
-			util.RemoveLabels(o, applicationLabels)
+			util.RemoveLabels(o, rendererLabels)
 			rendered.Objects = append(rendered.Objects, o)
 		}
 		out = append(out, rendered)
