@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"cuelang.org/go/cue/cuecontext"
@@ -31,11 +32,13 @@ import (
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+	wfexpressions "github.com/kubevela/workflow/pkg/expressions"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/schema"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -155,7 +158,7 @@ func describeSteps(t *views.OperationTemplateSpec, mode *oamv1alpha1.WorkflowExe
 		t.Parallel = mode.Steps == workflowv1alpha1.WorkflowModeDAG
 		groups = cmp.Or(mode.SubSteps, groups)
 	}
-	for _, s := range steps {
+	for _, s := range withWaits(steps, mode, t.Parallel, groups) {
 		step := templateStep(s.WorkflowStepBase)
 		if s.ForEach != nil {
 			step.Loop, step.ParallelPasses = true, s.ForEach.Mode == workflowv1alpha1.WorkflowModeDAG
@@ -166,6 +169,51 @@ func describeSteps(t *views.OperationTemplateSpec, mode *oamv1alpha1.WorkflowExe
 		}
 		t.Steps = append(t.Steps, step)
 	}
+}
+
+// withWaits is steps with every step each waits for in its dependsOn: where they run at the same time, that is also those
+// whose outputs it reads, by an expression or as an input.
+func withWaits(steps []oamv1alpha1.WorkflowStep, mode *oamv1alpha1.WorkflowExecuteMode, parallel bool, groups oamv1alpha1.WorkflowMode) []oamv1alpha1.WorkflowStep {
+	steps = wfexpressions.StepsWithReadDependencies(steps, mode, celexpr.Roots...)
+	type place struct {
+		top int
+		sub string
+	}
+	made := map[string]place{}
+	for i := range steps {
+		for _, o := range steps[i].Outputs {
+			made[o.Name] = place{top: i}
+		}
+		for _, sub := range steps[i].SubSteps {
+			for _, o := range sub.Outputs {
+				made[o.Name] = place{top: i, sub: sub.Name}
+			}
+		}
+	}
+	wait := func(s *oamv1alpha1.WorkflowStepBase, name string) {
+		if name != "" && name != s.Name && !slices.Contains(s.DependsOn, name) {
+			s.DependsOn = append(s.DependsOn, name)
+		}
+	}
+	reads := func(top int, s *oamv1alpha1.WorkflowStepBase, together bool) {
+		for _, in := range s.Inputs {
+			name, _, _ := strings.Cut(in.From, ".")
+			switch from, ok := made[name]; {
+			case !ok:
+			case from.top != top && parallel:
+				wait(&steps[top].WorkflowStepBase, steps[from.top].Name)
+			case from.top == top && together:
+				wait(s, from.sub)
+			}
+		}
+	}
+	for i := range steps {
+		reads(i, &steps[i].WorkflowStepBase, false)
+		for j := range steps[i].SubSteps {
+			reads(i, &steps[i].SubSteps[j], cmp.Or(steps[i].Mode, groups) == workflowv1alpha1.WorkflowModeDAG)
+		}
+	}
+	return steps
 }
 
 func templateStep(s oamv1alpha1.WorkflowStepBase) views.OperationTemplateStep {
