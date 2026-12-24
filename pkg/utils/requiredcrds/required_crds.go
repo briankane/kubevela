@@ -132,6 +132,8 @@ var Optional = []CRD{
 	access("accessroles", "AccessRole"),
 	access("accesssessions", "AccessSession"),
 	access("accessapprovals", "AccessApproval"),
+	// vela-core never watches SpokeCluster; vela-cluster-core reconciles it.
+	core("spokeclusters", "SpokeCluster", "v1beta1"),
 }
 
 // Verify reports every required CRD the cluster does not serve.
