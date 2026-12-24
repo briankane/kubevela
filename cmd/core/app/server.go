@@ -1046,8 +1046,9 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		klog.InfoS("Setting up vela-access")
 		_, opsErr := manager.GetRESTMapper().RESTMapping(velaaccess.OperationTemplateGVK.GroupKind(), velaaccess.OperationTemplateGVK.Version)
+		_, templatesErr := manager.GetRESTMapper().RESTMapping(velaaccess.ApplicationTemplateGVK.GroupKind(), velaaccess.ApplicationTemplateGVK.Version)
 		rolesConfig := &velaaccess.ConfigSource{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace}
-		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true, WithOperations: opsErr == nil, Config: rolesConfig}
+		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true, WithOperations: opsErr == nil, WithTemplates: templatesErr == nil, Config: rolesConfig}
 		if err := gen.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup vela-access")
 			return err

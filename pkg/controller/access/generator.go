@@ -62,6 +62,8 @@ type Generator struct {
 	SystemNamespace string
 	// WithPackages lists cue.oam.dev Packages; off where their CRD is absent.
 	WithPackages bool
+	// WithTemplates lists KEP-2.9 ApplicationTemplates; off where their CRD is absent.
+	WithTemplates bool
 	// WithOperations lists KEP-2.15 OperationTemplates; off where their CRD is absent.
 	WithOperations bool
 	// Config is shared with the Tenant controller; one is made from Client when nil.
@@ -145,6 +147,17 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 			}
 		}
 	}
+	if g.WithTemplates {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(ApplicationTemplateGVK.GroupVersion().WithKind("ApplicationTemplateList"))
+		if err := g.Client.List(ctx, list); err != nil {
+			return in, err
+		}
+		for _, o := range list.Items {
+			category, _, _ := unstructured.NestedString(o.Object, "spec", "category")
+			in.ApplicationTemplates = append(in.ApplicationTemplates, roles.ApplicationTemplate{Namespace: o.GetNamespace(), Name: o.GetName(), Category: category})
+		}
+	}
 	if g.WithOperations {
 		ops, err := operationTemplates(ctx, g.Client)
 		if err != nil {
@@ -163,6 +176,9 @@ func writtenAs(labels map[string]string) string {
 	}
 	return crate + "/" + line + "/" + name
 }
+
+// ApplicationTemplateGVK is KEP-2.9's template, read unstructured until its types are here.
+var ApplicationTemplateGVK = schema.GroupVersionKind{Group: "core.oam.dev", Version: "v1alpha1", Kind: "ApplicationTemplate"}
 
 // OperationTemplateGVK is KEP-2.15's template, read unstructured until its types are on master.
 var OperationTemplateGVK = schema.GroupVersionKind{Group: "core.oam.dev", Version: "v2alpha1", Kind: "OperationTemplate"}
@@ -367,6 +383,11 @@ func (g *Generator) SetupWithManager(mgr ctrl.Manager) error {
 		})))
 	if g.WithPackages {
 		b = b.Watches(&cuev1alpha1.Package{}, all)
+	}
+	if g.WithTemplates {
+		tmpl := &unstructured.Unstructured{}
+		tmpl.SetGroupVersionKind(ApplicationTemplateGVK)
+		b = b.Watches(tmpl, all)
 	}
 	if g.WithOperations {
 		tmpl := &unstructured.Unstructured{}
