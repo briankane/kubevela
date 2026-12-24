@@ -165,6 +165,42 @@ func compile(files map[string]string, in Install) (cue.Value, error) {
 	return filled, nil
 }
 
+// Source is a template's CUE as one file, for what reads a definition's template.
+func Source(files map[string]string) (string, error) {
+	merged, imported := &ast.File{}, map[string]bool{}
+	var body []ast.Decl
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if !isTemplateCUE(name) {
+			continue
+		}
+		f, err := parser.ParseFile(name, files[name], parser.ParseComments)
+		if err != nil {
+			return "", errors.New(details(err))
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.Package:
+			case *ast.ImportDecl:
+				for _, spec := range d.Specs {
+					src, err := format.Node(&ast.ImportDecl{Specs: []*ast.ImportSpec{spec}})
+					if err != nil {
+						return "", err
+					}
+					if !imported[string(src)] {
+						imported[string(src)] = true
+						merged.Decls = append(merged.Decls, &ast.ImportDecl{Specs: []*ast.ImportSpec{spec}})
+					}
+				}
+			default:
+				body = append(body, d)
+			}
+		}
+	}
+	merged.Decls = append(merged.Decls, body...)
+	src, err := format.Node(merged)
+	return string(src), err
+}
+
 // add puts src in inst, in the one package its files share a scope through.
 func add(inst *build.Instance, name, src string) error {
 	f, err := parser.ParseFile(name, "package template\n"+src, parser.ParseComments)

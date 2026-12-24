@@ -22,9 +22,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 
-	"github.com/Masterminds/semver/v3"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chartutil"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -89,30 +89,31 @@ func Known(ctx context.Context, store component.RegistryDataStore, name string) 
 	return err
 }
 
-// Fetch reads template name from a registry, at an exact version or, when that is empty, at the newest release.
-func Fetch(ctx context.Context, store component.RegistryDataStore, registry, name, version string) (*v1alpha1.ApplicationTemplate, error) {
+func resolve(ctx context.Context, store component.RegistryDataStore, registry string) (component.Registry, error) {
 	if err := Known(ctx, store, registry); err != nil {
-		return nil, err
+		return component.Registry{}, err
 	}
 	reg, err := crate.ResolveRegistry(ctx, store, registry)
+	if err == nil && reg.OSS != nil {
+		err = fmt.Errorf("registry %s is an OSS bucket, which keeps no versions: share templates through a Git, Helm or OCI registry", registry)
+	}
+	return reg, err
+}
+
+// Fetch reads template name from a registry, at an exact version or, when that is empty, at the newest release.
+func Fetch(ctx context.Context, store component.RegistryDataStore, registry, name, version string) (*v1alpha1.ApplicationTemplate, error) {
+	if _, err := resolve(ctx, store, registry); err != nil {
+		return nil, err
+	}
+	versions, err := Versions(ctx, store, registry, name)
 	if err != nil {
 		return nil, err
 	}
-	if reg.OSS != nil {
-		return nil, fmt.Errorf("registry %s is an OSS bucket, which keeps no versions: share templates through a Git, Helm or OCI registry", registry)
-	}
-	s, pkg := service.NewService(store), component.TemplatePackage(name)
-	versions, err := s.ListVersions(ctx, registry, pkg)
-	switch {
-	case errors.Is(err, component.ErrPackageNotExist) || err == nil && len(versions) == 0:
-		return nil, fmt.Errorf("registry %s has no template %s (looked for %s)", registry, name, pkg)
-	case err != nil:
-		return nil, err
-	}
+	pkg := component.TemplatePackage(name)
 	if version, err = choose(versions, version); err != nil {
 		return nil, fmt.Errorf("template %s in registry %s: %w", name, registry, err)
 	}
-	fsys, err := s.ReadPackage(ctx, registry, service.KindTemplate, pkg, version)
+	fsys, err := service.NewService(store).ReadPackage(ctx, registry, service.KindTemplate, pkg, version)
 	if err != nil {
 		return nil, err
 	}
@@ -126,15 +127,24 @@ func Fetch(ctx context.Context, store component.RegistryDataStore, registry, nam
 	return t, nil
 }
 
+// Versions lists the versions a registry has of template name, newest first.
+func Versions(ctx context.Context, store component.RegistryDataStore, registry, name string) ([]string, error) {
+	pkg := component.TemplatePackage(name)
+	versions, err := service.NewService(store).ListVersions(ctx, registry, pkg)
+	if errors.Is(err, component.ErrPackageNotExist) || err == nil && len(versions) == 0 {
+		return nil, fmt.Errorf("registry %s has no template %s (looked for %s)", registry, name, pkg)
+	}
+	return versions, err
+}
+
 // choose picks version from versions, newest first, or the newest release when it is empty.
 func choose(versions []string, version string) (string, error) {
-	for _, v := range versions {
-		if v == version {
-			return v, nil
+	if version == "" {
+		if newest, release := Newest(versions); release {
+			return newest, nil
 		}
-		if parsed, err := semver.StrictNewVersion(v); version == "" && err == nil && parsed.Prerelease() == "" {
-			return v, nil
-		}
+	} else if slices.Contains(versions, version) {
+		return version, nil
 	}
 	listed := strings.Join(versions[:min(len(versions), 5)], ", ")
 	if version == "" {

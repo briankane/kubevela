@@ -30,6 +30,12 @@ func TemplatePackage(name string) string {
 	return templatePackagePrefix + name
 }
 
+// TemplateName is the Application template package pkg is named for, if it is named for one.
+func TemplateName(pkg string) (string, bool) {
+	name, ok := strings.CutPrefix(pkg, templatePackagePrefix)
+	return name, ok && name != "" && !strings.Contains(name, "/")
+}
+
 // IsTemplatePackage reports whether package pkg, whose metadata.yaml names itself name, holds an Application template.
 func IsTemplatePackage(pkg, name string) bool {
 	return name != "" && strings.TrimSuffix(pkg, "/") == TemplatePackage(name)

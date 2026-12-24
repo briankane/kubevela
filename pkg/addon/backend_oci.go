@@ -166,6 +166,19 @@ func listOCIRepositories(ctx context.Context, registryURL, username, password st
 	return listOCIRepositoriesWithScheme(ctx, registryURL, username, password, "https")
 }
 
+// ListOCIRepositories enumerates the repositories under reg's prefix, or
+// returns ErrOCICatalogAbsent where the registry has no way to.
+func ListOCIRepositories(ctx context.Context, reg Registry) ([]string, error) {
+	oci := reg.OCIChartSource()
+	if oci == nil {
+		return nil, errors.Errorf("registry %q is not an OCI registry", reg.Name)
+	}
+	if strings.HasPrefix(strings.ToLower(oci.URL), "http://") {
+		return listOCIRepositoriesWithPlainHTTP(ctx, oci.URL, oci.Username, oci.Token)
+	}
+	return listOCIRepositories(ctx, oci.URL, oci.Username, oci.Token)
+}
+
 func listOCIRepositoriesWithPlainHTTP(ctx context.Context, registryURL, username, password string) ([]string, error) {
 	return listOCIRepositoriesWithScheme(ctx, registryURL, username, password, "http")
 }

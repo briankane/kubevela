@@ -111,11 +111,13 @@ func TestTemplateRegistries(t *testing.T) {
 	t.Cleanup(oci.Close)
 	git := gittest.NewServer()
 	t.Cleanup(git.Close)
-	repo := git.Repo("platform")
+	repo, together, alone := git.Repo("platform"), git.Repo("together"), git.Repo("alone")
 	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
 		registryList(t, "vela-crate-registry",
 			pkgcomponent.Registry{Name: "oci", Helm: &pkgcomponent.HelmSource{URL: oci.URL + "/org"}},
-			pkgcomponent.Registry{Name: "git", Git: &pkgcomponent.GitAddonSource{URL: git.RepoURL("platform"), Path: "templates"}}),
+			pkgcomponent.Registry{Name: "git", Git: &pkgcomponent.GitAddonSource{URL: git.RepoURL("platform"), Path: "templates"}},
+			pkgcomponent.Registry{Name: "together", Git: &pkgcomponent.GitAddonSource{URL: git.RepoURL("together"), Path: "templates", TagFormat: "v{version}"}},
+			pkgcomponent.Registry{Name: "alone", Git: &pkgcomponent.GitAddonSource{URL: git.RepoURL("alone"), TagFormat: "v{version}"}}),
 		registryList(t, "vela-addon-registry", pkgcomponent.Registry{Name: "helm", Helm: &pkgcomponent.HelmSource{URL: newMuseum(t).URL}}),
 	).Build()
 	ctx, hub := context.Background(), func() client.Client { return c }
@@ -141,6 +143,33 @@ func TestTemplateRegistries(t *testing.T) {
 		}
 	}
 	repo.Tag("redis-9.0.0", repo.Commit(map[string]string{"crates/redis/_crate.cue": "crate: \"redis\"\nversion: \"9.0.0\""}), false)
+
+	together.Tag("v1.0.0", together.Commit(map[string]string{"templates/app-template-redis/metadata.yaml": redisMetadata("1.0.0"),
+		"templates/app-template-redis/template.cue": webTemplate, "templates/redis/metadata.yaml": "name: redis"}), false)
+	alone.Tag("v1.0.0", alone.Commit(map[string]string{"metadata.yaml": redisMetadata("1.0.0"), "template.cue": webTemplate}), false)
+
+	list := func(reg string) string {
+		var out bytes.Buffer
+		require.NoError(t, listRegistryTemplates(ctx, c, reg, util.IOStreams{Out: &out, ErrOut: io.Discard}))
+		return strings.Join(strings.Fields(out.String()), " ")
+	}
+	t.Run("list", func(t *testing.T) {
+		for _, reg := range []string{"oci", "helm", "git"} {
+			require.Equal(t, "NAME VERSION OTHER VERSIONS redis 1.1.0 2.0.0-rc.1, 1.0.0", list(reg), reg)
+		}
+		for _, reg := range []string{"together", "alone"} {
+			require.Equal(t, "NAME VERSION OTHER VERSIONS redis 1.0.0", list(reg), reg)
+			_, err := read(reg+"/redis", "")
+			require.NoError(t, err, reg)
+		}
+	})
+	t.Run("show", func(t *testing.T) {
+		s, err := findTemplate(ctx, hub, "oci/redis", "1.0.0")
+		require.NoError(t, err)
+		require.Equal(t, []string{"2.0.0-rc.1", "1.1.0", "1.0.0"}, s.versions)
+		require.Equal(t, "1.0.0", s.version)
+		require.Equal(t, "registry oci", s.from)
+	})
 
 	for _, reg := range []string{"oci", "helm", "git"} {
 		t.Run(reg, func(t *testing.T) {

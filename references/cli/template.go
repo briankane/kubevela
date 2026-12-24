@@ -47,11 +47,11 @@ import (
 func NewTemplateCommandGroup(f clientFactory, order string, streams util.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "template",
-		Short:       "Check, share and publish Application templates.",
+		Short:       "Find, check, share and publish Application templates.",
 		Long:        "Work with Application templates: ready-made Applications, each a folder of files, that projects install with a few parameters.",
 		Annotations: map[string]string{types.TagCommandOrder: order, types.TagCommandType: types.TypeExtension},
 	}
-	cmd.AddCommand(newTemplateLintCommand(streams), newTemplatePackageCommand(f, streams), newTemplatePushCommand(f, streams), newTemplatePublishCommand(f, streams))
+	cmd.AddCommand(newTemplateListCommand(f, streams), newTemplateShowCommand(f, streams), newTemplateLintCommand(streams), newTemplatePackageCommand(f, streams), newTemplatePushCommand(f, streams), newTemplatePublishCommand(f, streams))
 	return cmd
 }
 
@@ -158,10 +158,21 @@ type templateSource struct {
 	warn   io.Writer
 }
 
-// read loads and lints ref: a folder, or registry/name, which version means it is. from says where it was read.
+// fromRegistry starts what a templateSource says of a template it read from a registry.
+const fromRegistry = "registry "
+
+// read loads and lints ref, as load does.
 func (s templateSource) read(ctx context.Context, ref, version string) (t *v1alpha1.ApplicationTemplate, from string, err error) {
+	if t, from, err = s.load(ctx, ref, version); err != nil {
+		return nil, "", err
+	}
+	return t, from, checkTemplate(t, s.warn)
+}
+
+// load reads ref: a folder, or registry/name, which version means it is. from says where it was read.
+func (s templateSource) load(ctx context.Context, ref, version string) (t *v1alpha1.ApplicationTemplate, from string, err error) {
 	if info, err := os.Stat(ref); version == "" && err == nil && info.IsDir() {
-		t, err := lintTemplate(ref, s.warn)
+		t, err := apptemplate.Load(ref)
 		return t, "folder " + ref, err
 	}
 	reg, name, ok := strings.Cut(ref, "/")
@@ -174,7 +185,7 @@ func (s templateSource) read(ctx context.Context, ref, version string) (t *v1alp
 	if t, err = registry.Fetch(ctx, crate.NewStore(s.client()), reg, name, version); err != nil {
 		return nil, "", err
 	}
-	return t, "registry " + reg, checkTemplate(t, s.warn)
+	return t, fromRegistry + reg, nil
 }
 
 func newTemplatePublishCommand(f clientFactory, streams util.IOStreams) *cobra.Command {
@@ -240,6 +251,8 @@ func checkTemplate(t *v1alpha1.ApplicationTemplate, warn io.Writer) error {
 	return nil
 }
 
+var errNoTemplates = errors.New("this hub has no Application templates: install their CRDs and turn on the EnableApplicationTemplates feature gate")
+
 // publishSettle is how long the hub is given to answer for the version just applied.
 const publishSettle = 2 * time.Second
 
@@ -251,7 +264,7 @@ func publishTemplate(ctx context.Context, cli client.Client, t *v1alpha1.Applica
 	err := cli.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: name}, rev)
 	switch {
 	case meta.IsNoMatchError(err):
-		return nil, errors.New("this hub has no Application templates: install their CRDs and turn on the EnableApplicationTemplates feature gate")
+		return nil, errNoTemplates
 	case err == nil && rev.Spec.Hash == tenancy.SpecHash(t.Spec):
 		return rev, nil
 	case err == nil:
