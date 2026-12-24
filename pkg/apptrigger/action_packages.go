@@ -95,6 +95,8 @@ type actionScope struct {
 	namespace string
 	owner     engine.Owner
 	ops       *Operations
+	// timestamp is the firing event's.
+	timestamp string
 }
 
 type actionScopeKey struct{}

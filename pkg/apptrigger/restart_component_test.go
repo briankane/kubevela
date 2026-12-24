@@ -108,3 +108,17 @@ func TestRestartComponentRefuses(t *testing.T) {
 	again.UID = "uid-2"
 	require.ErrorContains(t, RestartComponent{Client: restartClient(t, again), Component: "web"}.Run(context.Background(), ev), "deleted and made again")
 }
+
+func TestRestartComponentStampsTheEventsTime(t *testing.T) {
+	a, rt := deployed("web")
+	rt.Spec.ManagedResources = []v1beta1.ManagedResource{managed("web", "apps/v1", "Deployment", "web")}
+	web := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web"}}
+	cli := restartClient(t, a, rt, web)
+	ev := engine.Event{Owner: Owner(a), Context: map[string]interface{}{"timestamp": "2026-12-24T09:00:00Z"}}
+
+	require.NoError(t, RestartComponent{Client: cli, Component: "web"}.Run(context.Background(), ev))
+	got := &appsv1.Deployment{}
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(web), got))
+	require.Equal(t, "2026-12-24T09:00:00Z", got.Spec.Template.Annotations[RestartedAtAnnotation],
+		"a retry of the same event writes the same stamp, so what it already rolled does not roll again")
+}

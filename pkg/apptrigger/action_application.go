@@ -72,7 +72,7 @@ func applicationCall(typ string) func(context.Context, *applicationParams) (*app
 			return nil, fmt.Errorf("vela/application runs in a trigger's action only")
 		}
 		ctx = request.WithUser(ctx, nil)
-		ev := engine.Event{Owner: s.owner}
+		ev := engine.Event{Owner: s.owner, Context: map[string]interface{}{"timestamp": s.timestamp}}
 		var action engine.Action
 		switch typ {
 		case ActionRestartWorkflow:

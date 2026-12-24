@@ -100,8 +100,10 @@ func (a *DefinitionAction) Run(ctx context.Context, ev engine.Event) error {
 		return err
 	}
 
+	stamp, _ := ev.Context["timestamp"].(string)
 	auth.DropUnboundIdentity(app)
-	ctx = withActionScope(auth.ContextWithUserInfo(ctx, app), actionScope{client: a.client, namespace: app.Namespace, owner: ev.Owner, ops: a.ops})
+	ctx = withActionScope(auth.ContextWithUserInfo(ctx, app), actionScope{client: a.client, namespace: app.Namespace, owner: ev.Owner, ops: a.ops,
+		timestamp: stamp})
 	v, err := ActionCompiler.Get().CompileStringWithOptions(ctx, template, opts...)
 	if err != nil {
 		return err

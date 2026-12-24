@@ -70,8 +70,14 @@ func (a RestartComponent) Run(ctx context.Context, ev engine.Event) error {
 	if err != nil {
 		return err
 	}
+	// The event's time, so a retry after one cluster failed writes what the
+	// others already have and rolls them no further.
+	stamp, _ := ev.Context["timestamp"].(string)
+	if stamp == "" {
+		stamp = time.Now().UTC().Format(time.RFC3339)
+	}
 	patch, err := json.Marshal(map[string]interface{}{"spec": map[string]interface{}{"template": map[string]interface{}{
-		"metadata": map[string]interface{}{"annotations": map[string]string{RestartedAtAnnotation: time.Now().UTC().Format(time.RFC3339)}}}}})
+		"metadata": map[string]interface{}{"annotations": map[string]string{RestartedAtAnnotation: stamp}}}}})
 	if err != nil {
 		return err
 	}
