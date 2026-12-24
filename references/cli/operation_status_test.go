@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -33,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
@@ -312,4 +314,51 @@ func TestLogsAreOfTheStepAskedFor(t *testing.T) {
 		func() *v2alpha1.Operation { op := looping("failed"); op.Namespace = "payments"; return op }(), "", "")
 	require.NoError(t, err)
 	require.Equal(t, "id-two", id)
+}
+
+func TestLogsAreReadInTheClusterTheirPodIsIn(t *testing.T) {
+	in := map[string][]string{"": {"hub-pod"}, "eu": {"eu-pod"}, "us": nil}
+	c := interceptor.NewClient(fake.NewClientBuilder().WithScheme(velaargs.Scheme).Build(), interceptor.Funcs{
+		List: func(ctx context.Context, _ client.WithWatch, list client.ObjectList, _ ...client.ListOption) error {
+			cluster, _ := pkgmulticluster.ClusterFrom(ctx)
+			if cluster == "away" {
+				return fmt.Errorf("it is away")
+			}
+			for _, name := range in[cluster] {
+				pods := list.(*corev1.PodList)
+				pods.Items = append(pods.Items, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "payments", Name: name}})
+			}
+			return nil
+		}})
+	from := func(clusters ...string) (out []wfTypes.Resource) {
+		for _, cluster := range clusters {
+			out = append(out, wfTypes.Resource{Cluster: cluster, LabelSelector: map[string]string{"job": "copy"}})
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		clusters  []string
+		want, err string
+	}{
+		"the hub":                 {clusters: []string{""}, want: "hub-pod in "},
+		"a joined one":            {clusters: []string{"eu"}, want: "eu-pod in eu"},
+		"both, and one with none": {clusters: []string{"", "us", "eu"}, want: "hub-pod in , eu-pod in eu"},
+		"none anywhere":           {clusters: []string{"us"}, err: "no pod found"},
+		"one that is away":        {clusters: []string{"", "away"}, err: "it is away"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pods, err := podsOf(context.Background(), c, from(tc.clusters...))
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			var got []string
+			for _, p := range pods {
+				require.Equal(t, "payments", p.Metadata.Namespace)
+				got = append(got, p.Metadata.Name+" in "+p.Cluster)
+			}
+			require.Equal(t, tc.want, strings.Join(got, ", "))
+		})
+	}
 }
