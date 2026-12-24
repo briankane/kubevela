@@ -43,11 +43,11 @@ func NewOperationLogsCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.
 		Use:   "logs <name>",
 		Short: "Show the logs of a step of an Operation.",
 		Long: "Show the logs of a step of an Operation. A step has logs if its definition says where they are, with util.#Log. " +
-			"--step can be left out where only one step has any.",
+			"--step can be left out where only one step has any. A pod's logs are followed until the command is interrupted.",
 		Example: "vela operation logs backup-abc123\nvela operation logs backup-abc123 --step snapshot --cluster eu-central-1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := context.Background()
+			ctx := cmd.Context()
 			ns, err := operationNamespace(cmd, c)
 			if err != nil {
 				return err
