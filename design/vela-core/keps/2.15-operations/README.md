@@ -3391,6 +3391,8 @@ An operator in `sre-tools` therefore gets the template's provisioned identity, w
 
 **VelaUX always acts as the person signed in.** It creates, resumes and terminates Operations by impersonating them, whatever this setting says, so its own role holds `impersonate` and not `create` on `operations`. Otherwise `spec.invoker` would name VelaUX every time, and the approval check would compare an approver against the wrong user.
 
+The removal of an addon has one addition. VelaUX's Administrators enable and disable addons without rights of their own on the hub, so they may also open, restart and skip [the Operation that removes one](#removing-an-addon). VelaUX asks as them first, and where the hub refuses, asks again under their own name in its admin group. They approve nothing that way, and the removal of a Tenant or a Project stays with whoever the hub lets.
+
 `OperationsRunAsInvoker` stays off by default, because forcing every operation to run as its invoker means a developer needs `create` on Jobs and `get` on Secrets before they can trigger a backup, which is the low-level access [requirement 3](#what-this-requires) exists to remove. A template may be stricter than the platform default, never looser.
 
 The existing `skipUsers` list on the handler covers controller and system identities, and applies unchanged.
