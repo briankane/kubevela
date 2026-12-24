@@ -130,14 +130,14 @@ folder ── vela template push ──> Git, Helm or OCI registry
 
 - **They are the registries addons and crates use**, read and signed in to by the same code. `push` goes to Helm and OCI; a Git
   registry is written to with Git. An OSS bucket keeps no versions, so it holds no templates.
-- **A template's package is `<name>-template`**, so an addon and a template can both be called `redis` in one registry, and nothing
+- **A template's package is `app-template-<name>`**, so an addon and a template can both be called `redis` in one registry, and nothing
   that lists addons offers a template as one.
 
 | Registry | `redis` 1.2.0 is |
 |---|---|
-| OCI | `<registry>/redis-template:1.2.0` |
-| Helm | the chart `redis-template` at 1.2.0, a library chart, which Helm will not install |
-| Git | the folder `<path>/redis-template` at the tag `redis-template-1.2.0` |
+| OCI | `<registry>/app-template-redis:1.2.0` |
+| Helm | the chart `app-template-redis` at 1.2.0, a library chart, which Helm will not install |
+| Git | the folder `<path>/app-template-redis` at the tag `app-template-redis-1.2.0` |
 
 - **With no `--version`, the newest release is read**, never a pre-release. The version in `metadata.yaml` must be the one asked
   for, so a Git tag that got ahead of its folder is refused.
