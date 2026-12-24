@@ -398,6 +398,10 @@ status:
 | `vela template list`, `show` | The templates on the hub, or with `--registry` in a registry, and one's needs, parameters and readme |
 | `vela template install`, `upgrade` | Write the Application, or change its version and parameters, with `--dry-run` to see what would change |
 
+An upgrade keeps the parameters it is not told to change, and `--set name=null` takes one out. It goes to the newest release unless
+`--version` names one, never down unless told to. For an Application that sets `publishVersion` it asks for the new one, since nothing
+is deployed until that changes.
+
 `vela delete` removes an install, as it does any Application.
 
 ## Application parameters
