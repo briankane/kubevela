@@ -128,9 +128,19 @@ folder ── vela template push ──> Git, Helm or OCI registry
                                 a project's Library ──> install
 ```
 
-- **They are the registries addons use**, read and signed in to by the same code. `push` goes to Helm and OCI; a Git registry is
-  written to with Git.
-- **A template is its own kind of entry** in a registry's catalog, so nothing that lists addons offers one as an addon.
+- **They are the registries addons and crates use**, read and signed in to by the same code. `push` goes to Helm and OCI; a Git
+  registry is written to with Git. An OSS bucket keeps no versions, so it holds no templates.
+- **A template's package is `<name>-template`**, so an addon and a template can both be called `redis` in one registry, and nothing
+  that lists addons offers a template as one.
+
+| Registry | `redis` 1.2.0 is |
+|---|---|
+| OCI | `<registry>/redis-template:1.2.0` |
+| Helm | the chart `redis-template` at 1.2.0, a library chart, which Helm will not install |
+| Git | the folder `<path>/redis-template` at the tag `redis-template-1.2.0` |
+
+- **With no `--version`, the newest release is read**, never a pre-release. The version in `metadata.yaml` must be the one asked
+  for, so a Git tag that got ahead of its folder is refused.
 - **A new version in a registry reaches nobody** until it is published to the hub, whatever range an install follows.
 - **A package holds no definition revisions.** `redis-cluster@v3` counts the changes made on one hub, and is something else on
   another. It says what it needs as version ranges, and each hub records what it resolved them to.
@@ -463,7 +473,7 @@ This replaces the earlier draft's `ApplicationDefinition`, a single CUE file nam
 | 1 | `ApplicationTemplate`, its revisions, `requires` on the hub (`vela`, `addons`, `definitions`), pinned definitions, collection | M |
 | 2 | `spec.template` and `spec.parameters`: render, admission, revision, status, rollback | L |
 | 3 | `vela template`, the folder format, lint and tests | M |
-| 4 | Registries: OCI and Helm, then Git | M |
+| 4 | Registries: Git, Helm and OCI | M |
 | 5 | `instances`, the Tenant claim, `uniqueName` | M |
 | 6 | Version ranges: following, holding, pacing | M |
 | 7 | `extends` | S |
