@@ -134,14 +134,15 @@ func (h *ValidatingHandler) refuseTemplate(ctx context.Context, app *v1beta1.App
 	if !m.IsProject() {
 		return nil
 	}
-	for _, r := range h.templateRefusals(ctx, app, m, access.Checker{Decider: access.Logged(access.Local{Reader: h.Client})}) {
-		if r.failed || !tenancy.Limited(m.Chain) {
-			return field.ErrorList{r.err}
-		}
-		klog.InfoS("template refused, answered as not published", "app", klog.KObj(app), "reason", r.err.Detail)
-		return field.ErrorList{field.Invalid(templatePath, ref.Name, apptemplate.NotPublished{Name: ref.Name, Version: ref.Version}.Error())}
+	refused := h.templateRefusals(ctx, app, m, access.Checker{Decider: access.Logged(access.Local{Reader: h.Client})})
+	if len(refused) == 0 {
+		return nil
 	}
-	return nil
+	if r := refused[0]; r.failed || !tenancy.Limited(m.Chain) {
+		return field.ErrorList{r.err}
+	}
+	klog.InfoS("template refused, answered as not published", "app", klog.KObj(app), "reason", refused[0].err.Detail)
+	return field.ErrorList{field.Invalid(templatePath, ref.Name, apptemplate.NotPublished{Name: ref.Name, Version: ref.Version}.Error())}
 }
 
 // templateRefusals is what access makes of an Application made from a template: its project needs the use of the template,

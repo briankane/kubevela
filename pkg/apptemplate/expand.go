@@ -38,7 +38,7 @@ import (
 )
 
 // ErrOff is an Application made from a template on a hub where templates are off.
-var ErrOff = errors.New("Application templates are off on this hub: turn on the EnableApplicationTemplates feature gate")
+var ErrOff = errors.New("templates are off on this hub: turn on the EnableApplicationTemplates feature gate")
 
 // NotPublished is a template version that is not on the hub.
 type NotPublished struct{ Name, Version string }
