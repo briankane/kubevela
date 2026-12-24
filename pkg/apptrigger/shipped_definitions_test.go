@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
@@ -68,7 +69,7 @@ func TestEveryInstalledActionHasItsDefinition(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	want := append(slices.Clone(actionTypes), "notify-slack", "notify-webhook")
+	want := append(slices.Clone(actionTypes), "notify-slack", "notify-webhook", "run-workflowrun")
 	slices.Sort(want)
 	require.Equal(t, want, names)
 }
@@ -164,4 +165,32 @@ func TestTheInstalledRestartComponentReachesItsWorkloads(t *testing.T) {
 	require.ErrorContains(t, err, `component "web" runs no Deployment, StatefulSet or DaemonSet`)
 	_, _, err = runShipped(t, stored, ActionRestartComponent, `{}`)
 	require.ErrorContains(t, err, "component")
+}
+
+// A run is named for the event's time, so a retried firing applies the same
+// WorkflowRun rather than starting another.
+func TestTheInstalledRunWorkflowRunStartsARun(t *testing.T) {
+	objs := []client.Object{app()}
+	for _, d := range shippedDefinitions(t) {
+		objs = append(objs, d)
+	}
+	cli := actionClient(t, interceptor.Funcs{}, objs...)
+	run, err := NewDefinitionAction(cli, nil, v1beta1.ApplicationTriggerAction{Type: "run-workflowrun",
+		Properties: &runtime.RawExtension{Raw: []byte(`{"workflow":"backup","context":{"tag":"$(context.data.tag)"}}`)}})
+	require.NoError(t, err)
+	ev := engine.Event{Owner: Owner(app()), Trigger: "x", Context: map[string]interface{}{
+		"event": "update", "data": map[string]interface{}{"tag": "v7"}, "timestamp": "2026-12-24T12:16:04Z"}}
+	require.NoError(t, run.Run(context.Background(), ev))
+	require.NoError(t, run.Run(context.Background(), ev), "a retry")
+
+	runs := &unstructured.UnstructuredList{}
+	runs.SetAPIVersion("core.oam.dev/v1alpha1")
+	runs.SetKind("WorkflowRunList")
+	require.NoError(t, cli.List(context.Background(), runs, client.InNamespace("shop")))
+	require.Len(t, runs.Items, 1)
+	got := runs.Items[0]
+	require.Equal(t, "backup-20261224121604", got.GetName())
+	require.Equal(t, map[string]string{"trigger.oam.dev/application": "shop"}, got.GetLabels())
+	spec, _, _ := unstructured.NestedMap(got.Object, "spec")
+	require.Equal(t, map[string]interface{}{"workflowRef": "backup", "context": map[string]interface{}{"tag": "v7"}}, spec)
 }
