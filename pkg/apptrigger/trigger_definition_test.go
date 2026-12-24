@@ -41,6 +41,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
 	"github.com/kubevela/kube-trigger/pkg/engine"
+	rwtypes "github.com/kubevela/kube-trigger/pkg/source/builtin/k8sresourcewatcher/types"
 	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -110,7 +111,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	require.Equal(t, []string{"addon", "app-event", "certificate", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret", "workflowrun-event"}, names)
+	require.Equal(t, []string{"addon", "app-event", "certificate", "cluster-event", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret", "workflowrun-event"}, names)
 }
 
 func TestBuildDefinitionSources(t *testing.T) {
@@ -617,6 +618,49 @@ func TestTheWorkflowRunTriggerFiresOnTheEventsItNames(t *testing.T) {
 
 	refused := Build(context.Background(), app(registrySource("workflowrun-event", `{"events":["done"]}`)), s, noop, nil)
 	require.NotEmpty(t, refused.Refused, "an event it does not have")
+}
+
+func TestTheClusterEventTriggerSeesOnlyItsOutput(t *testing.T) {
+	cluster := func(name string, labels map[string]interface{}) map[string]interface{} {
+		l := map[string]interface{}{"cluster.core.oam.dev/cluster-credential-type": "X509Certificate"}
+		for k, v := range labels {
+			l[k] = v
+		}
+		o := obj("v1", "Secret", name, map[string]interface{}{"data": map[string]interface{}{"token": "sha256:abc"}})
+		o["metadata"].(map[string]interface{})["namespace"] = "vela-system"
+		o["metadata"].(map[string]interface{})["labels"] = l
+		return o
+	}
+	b := Build(context.Background(), app(registrySource("cluster-event", `{"matchingLabels":{"region":"eu"},"events":["joined","left","labels-changed"]}`)), withSources(t), noop, nil)
+	require.Empty(t, b.Refused)
+	require.Equal(t, "vela-system", b.Triggers[0].Source.Resource.Namespace, "the definition's namespace is kept")
+	eval := func(typ string, old, new map[string]interface{}) engine.Evaluation {
+		ev, err := engine.Evaluate(context.Background(), b.Triggers[0], engine.Input{Resource: &engine.ResourceInput{Type: rwtypes.EventType(typ), Old: old, New: new}})
+		require.NoError(t, err)
+		return ev
+	}
+	eu := map[string]interface{}{"region": "eu"}
+	us := map[string]interface{}{"region": "us"}
+
+	ev := eval("create", nil, cluster("east", eu))
+	require.True(t, ev.Fires)
+	require.Equal(t, map[string]interface{}{"name": "east", "event": "joined", "labels": eu, "selected": true}, ev.Output)
+	require.NotContains(t, ev.Context, "data", "the Secret is hidden")
+	require.NotContains(t, fmt.Sprint(ev.Context), "sha256:abc")
+
+	require.False(t, eval("create", nil, cluster("west", us)).Fires, "not selected")
+	moved := eval("update", cluster("east", eu), cluster("east", us))
+	require.True(t, moved.Fires, "leaving the selector fires")
+	require.Equal(t, false, moved.Output["selected"])
+	require.Equal(t, "left", eval("delete", cluster("east", eu), nil).Output["event"])
+	plain := obj("v1", "Secret", "db", nil)
+	plain["metadata"].(map[string]interface{})["namespace"] = "vela-system"
+	require.False(t, eval("create", nil, plain).Fires, "a Secret that is not a cluster")
+}
+
+func TestOnlyADefinitionWatchesVelaSystem(t *testing.T) {
+	b := Build(context.Background(), app(watch("x", `{"apiVersion":"v1","kind":"Secret","namespace":"vela-system"}`)), withSources(t), noop, nil)
+	require.Contains(t, b.Errors().ToAggregate().Error(), "own namespace only")
 }
 
 func TestPollACrateAndAnAddon(t *testing.T) {

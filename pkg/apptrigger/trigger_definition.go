@@ -210,6 +210,15 @@ func (d DefinitionSources) Source(ctx context.Context, app *v1beta1.Application,
 		if err != nil {
 			return engine.Source{}, nil, fmt.Errorf("TriggerDefinition %s: watch: %w", typ, err)
 		}
+		switch ns := src.Resource.Namespace; ns {
+		case "", app.Namespace:
+		case DefinitionNamespace:
+			// The objects there are KubeVela's own, so the Application sees
+			// only what the definition outputs.
+			run.hide = true
+		default:
+			return engine.Source{}, nil, fmt.Errorf("TriggerDefinition %s: watch: the namespace is the Application's or %s, not %s", typ, DefinitionNamespace, ns)
+		}
 		return src, run, nil
 	case decl.Schedule != nil:
 		src, err := engine.ParseSource(engine.SourceTypeCron, &runtime.RawExtension{Raw: *decl.Schedule})
@@ -306,6 +315,9 @@ type templateRun struct {
 	// user is the Application's, under authentication: a Config outside its
 	// namespace is read only as that user may.
 	user user.Info
+	// hide leaves the Application's filter and action only the output, for a
+	// watch of vela-system.
+	hide bool
 }
 
 var _ engine.Shaper = &templateRun{}
@@ -390,7 +402,7 @@ func (r *templateRun) Shape(ctx context.Context, c map[string]interface{}) (engi
 		in[k] = v
 	}
 	in["appName"], in["namespace"] = r.app, r.namespace
-	s := engine.Shaped{Fire: true}
+	s := engine.Shaped{Fire: true, Hide: r.hide}
 	err := r.withEvent(ctx, in, func(v cue.Value) error {
 		var err error
 		if f := v.LookupPath(cue.ParsePath("fire")); f.Exists() {

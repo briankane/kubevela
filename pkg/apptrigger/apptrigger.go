@@ -225,14 +225,19 @@ func build(ctx context.Context, app *v1beta1.Application, at v1beta1.Application
 			return engine.Trigger{}, field.Invalid(props.Child("kind"), r.APIVersion+"/"+r.Kind,
 				s.refuseKind())
 		}
-		if r.Namespace != "" && r.Namespace != app.Namespace {
+		// A TriggerDefinition, which only an administrator installs, may
+		// watch vela-system; its Shaper then hides the objects it sees.
+		ownNamespace := r.Namespace == "" || r.Namespace == app.Namespace
+		if !ownNamespace && (builtinSource(at.Source.Type) || r.Namespace != DefinitionNamespace || shape == nil) {
 			return engine.Trigger{}, field.Invalid(props.Child("namespace"), r.Namespace,
 				"a trigger watches the Application's own namespace only")
 		}
 		if len(r.Clusters) > 0 {
 			return engine.Trigger{}, field.Forbidden(props.Child("clusters"), "a trigger watches the hub only")
 		}
-		r.Namespace = app.Namespace
+		if ownNamespace {
+			r.Namespace = app.Namespace
+		}
 	}
 	if err := checkAction(app, at.Action, path.Child("action")); err != nil {
 		return engine.Trigger{}, err
