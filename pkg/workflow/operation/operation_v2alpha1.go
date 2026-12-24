@@ -167,7 +167,12 @@ func checkSteps(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, step
 	if request.Only {
 		for _, ws := range acts {
 			if why := notAlone(op, ws, request.Step); len(why) > 0 {
-				return fmt.Errorf("operation %s cannot run step %s alone%s: %s. Restart from it instead", op.Name, request.Step, inCluster(ws.Cluster), strings.Join(why, ", "))
+				said := make([]string, len(why))
+				for i := range why {
+					said[i] = why[i].Message
+				}
+				return &oamoperation.Refusal{Causes: why, Message: fmt.Sprintf("operation %s cannot run step %s alone%s: %s. Restart from it instead",
+					op.Name, request.Step, inCluster(ws.Cluster), strings.Join(said, ", "))}
 			}
 		}
 	}
@@ -182,29 +187,43 @@ func checkSteps(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, step
 		return nil
 	}
 	var why []string
-	if done := succeeded(acts); request.FailedOnly {
+	var causes []metav1.StatusCause
+	done := succeeded(acts)
+	switch {
+	case request.FailedOnly:
 		// What succeeded is left as it is.
-	} else if len(op.Status.Workflows) > 1 && len(done) > 0 {
+	case len(op.Status.Workflows) > 1 && len(done) > 0:
 		why = append(why, "it has Succeeded in "+strings.Join(done, ", "))
-	} else if op.Status.Phase == v2alpha1.OperationPhaseSucceeded {
+	case op.Status.Phase == v2alpha1.OperationPhaseSucceeded:
 		why = append(why, "it has Succeeded")
+	}
+	if len(why) > 0 {
+		for _, c := range done {
+			causes = append(causes, oamoperation.ClusterCause(oamoperation.CauseSucceeded, c, "it has Succeeded"))
+		}
 	}
 	if again := runAgain(op, from, request, steps); len(again) > 0 {
 		why = append(why, fmt.Sprintf("this runs %s again, and no definition says that is safe (idempotent: true)", oamoperation.StepNames(op, again)))
+		for _, ref := range again {
+			causes = append(causes, oamoperation.StepCause(oamoperation.CauseNotRepeatable, ref, "no definition says step "+ref.Step+" is safe to run again"))
+		}
 	}
 	if len(why) > 0 {
-		return fmt.Errorf("restarting operation %s needs force: %s", op.Name, strings.Join(why, "; "))
+		return &oamoperation.Refusal{Causes: causes, Message: fmt.Sprintf("restarting operation %s needs force: %s", op.Name, strings.Join(why, "; "))}
 	}
 	return nil
 }
 
 // notAlone is what keeps step of ws from running with every other step left as it is: one that is not over, which would run
 // too, and one after it that failed, or was skipped because it did, which would stay so.
-func notAlone(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, step string) []string {
+func notAlone(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, step string) []metav1.StatusCause {
+	because := func(name, is string) metav1.StatusCause {
+		return oamoperation.StepCause(oamoperation.CauseNotAlone, v2alpha1.OperationStepRef{Cluster: ws.Cluster, Step: name}, name+is)
+	}
 	written := op.Status.Template.Spec.Workflow.Steps
 	_, follow, _, err := resetSteps(written, ws, loopKeys(written, ws), step, false)
 	if err != nil {
-		return []string{err.Error()}
+		return []metav1.StatusCause{oamoperation.ClusterCause(oamoperation.CauseNotAlone, ws.Cluster, err.Error())}
 	}
 	after, ran, holder := map[string]bool{}, map[string]workflowv1alpha1.StepStatus{}, workflowv1alpha1.WorkflowStepStatus{}
 	for _, s := range follow {
@@ -222,7 +241,8 @@ func notAlone(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, step
 			}
 		}
 	}
-	var why, others []string
+	var why []metav1.StatusCause
+	var others []string
 	for _, s := range written {
 		switch {
 		case s.Name != holder.Name:
@@ -233,7 +253,7 @@ func notAlone(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, step
 			}
 		default:
 			if holder.Reason == wfTypes.StatusReasonTerminate {
-				why = append(why, s.Name+" has not finished")
+				why = append(why, because(s.Name, " has not finished"))
 			}
 			for _, pass := range holder.SubStepsStatus {
 				others = append(others, pass.Name)
@@ -245,11 +265,11 @@ func notAlone(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, step
 		switch {
 		case name == step:
 		case !wfTypes.IsStepFinish(s.Phase, s.Reason):
-			why = append(why, name+" has not finished")
+			why = append(why, because(name, " has not finished"))
 		case after[name] && s.Phase == workflowv1alpha1.WorkflowStepPhaseFailed:
-			why = append(why, name+" failed")
+			why = append(why, because(name, " failed"))
 		case after[name] && s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped && ran[step].Phase == workflowv1alpha1.WorkflowStepPhaseFailed:
-			why = append(why, name+" was skipped when it failed")
+			why = append(why, because(name, " was skipped when it failed"))
 		}
 	}
 	return why

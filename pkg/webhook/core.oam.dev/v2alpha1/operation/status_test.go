@@ -35,6 +35,8 @@ import (
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
@@ -153,6 +155,12 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 			}
 		})
 	}
+	done := with(ran, func(st *v2alpha1.OperationStatus) {
+		st.Phase, st.Workflows[1].Phase = v2alpha1.OperationPhaseFailed, workflowv1alpha1.WorkflowStateSucceeded
+	})
+	resp := (&Validator{Client: c, Decider: &grants{allow: may}, Self: &Self{name: vela}}).Handle(context.Background(), statusWrite("ann", done, asks(done, "restart", "ann")))
+	require.Contains(t, resp.Result.Message, "needs force")
+	require.Equal(t, []metav1.StatusCause{{Type: oamoperation.CauseSucceeded, Field: "status.workflows[prod-eu]", Message: "it has Succeeded"}}, resp.Result.Details.Causes)
 }
 
 func TestWhoeverStartsAnOperationIsToldItWillWait(t *testing.T) {

@@ -137,6 +137,7 @@ func TestOneOperationAtATimeOnATarget(t *testing.T) {
 	res := h.look(t, second, 3)
 	require.Equal(t, v2alpha1.OperationPhasePending, second.Status.Phase)
 	require.Equal(t, "waiting for operation first, which has the same target", second.Status.Message)
+	require.Equal(t, &v2alpha1.OperationWaitsFor{Operation: "first", Cluster: "local"}, second.Status.WaitsFor)
 	require.NotZero(t, res.RequeueAfter)
 	require.True(t, second.Status.StartTime.IsZero(), "it has not started")
 	require.Empty(t, second.Status.Workflows, "it ran nothing")
@@ -150,6 +151,7 @@ func TestOneOperationAtATimeOnATarget(t *testing.T) {
 	h.look(t, second, 3)
 	require.Equal(t, "second", h.holder(t))
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, second.Status.Phase)
+	require.Nil(t, second.Status.WaitsFor)
 	require.EqualValues(t, "succeeded", second.Status.Workflows[0].Steps[0].Phase)
 }
 
@@ -297,4 +299,16 @@ func TestLeaseNames(t *testing.T) {
 		}
 	}
 	require.Len(t, seen, 8)
+}
+
+func TestOneThatIsCalledOffWaitsForNothing(t *testing.T) {
+	h := shopHub(t, approvedBefore("stepb"), "note", "risky")
+	first, second := h.start(t, "first"), h.start(t, "second")
+	h.look(t, first, 3)
+	h.look(t, second, 3)
+	require.NotNil(t, second.Status.WaitsFor)
+	h.request(t, second, "bob", v2alpha1.OperationActionTerminate, false)
+	h.look(t, second, 2)
+	require.Equal(t, v2alpha1.OperationPhaseCancelled, second.Status.Phase)
+	require.Nil(t, second.Status.WaitsFor)
 }

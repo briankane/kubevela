@@ -165,6 +165,7 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 	if heldBy != "" {
 		// Those taken before it are given up when op ends, whether or not it ever starts.
 		setCondition(op, v2alpha1.OperationConditionLeaseHeld, false, "Waiting", "")
+		op.Status.WaitsFor = &v2alpha1.OperationWaitsFor{Operation: heldBy, Cluster: where}
 		why := fmt.Errorf("waiting for operation %s, which has the same target", heldBy)
 		if len(op.Spec.Clusters) > 1 {
 			why = fmt.Errorf("%w in cluster %s", why, where)

@@ -19,6 +19,7 @@ package e2e_tenancy_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -61,6 +62,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	"github.com/oam-dev/kubevela/references/cli"
 )
@@ -1009,7 +1011,13 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(copies(hub)).Should(Equal([]string{"b", "c", "last"}))
 		forget(hub)
 		forget(spoke)
-		restart.Step, restart.Only, restart.Force = "copy-0", true, true
+		restart.Step, restart.Only = "copy-0", true
+		err = veloperation.Ask(ctx, pager, op.DeepCopy(), restart)
+		Expect(err).Should(MatchError(ContainSubstring("needs force")))
+		var refused *apierrors.StatusError
+		Expect(errors.As(err, &refused)).Should(BeTrue())
+		Expect(refused.ErrStatus.Details.Causes).Should(ContainElement(metav1.StatusCause{Type: oamoperation.CauseSucceeded, Field: "status.workflows[local]", Message: "it has Succeeded"}))
+		restart.Force = true
 		Expect(veloperation.Ask(ctx, pager, op.DeepCopy(), restart)).Should(Succeed())
 		Eventually(func() []string { return copies(hub) }, time.Minute).Should(Equal([]string{"a"}))
 		over(op, v2alpha1.OperationPhaseSucceeded)

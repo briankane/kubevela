@@ -16,6 +16,7 @@ limitations under the License.
 package views
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
@@ -141,15 +143,29 @@ func (v *Views) described(ctx context.Context, t *views.OperationTemplate) (*vie
 			t.Spec.Schema = &runtime.RawExtension{Raw: raw}
 		}
 	}
-	for _, s := range is.Spec.Workflow.Steps {
+	describeSteps(&t.Spec, is.Spec.Workflow.Mode, is.Spec.Workflow.Steps)
+	return t, nil
+}
+
+// describeSteps tells t of steps, which run as mode says. The workflow engine runs steps and the passes of a loop in order
+// unless told not to, and those of a group at the same time.
+func describeSteps(t *views.OperationTemplateSpec, mode *oamv1alpha1.WorkflowExecuteMode, steps []oamv1alpha1.WorkflowStep) {
+	groups := workflowv1alpha1.WorkflowModeDAG
+	if mode != nil {
+		t.Parallel = mode.Steps == workflowv1alpha1.WorkflowModeDAG
+		groups = cmp.Or(mode.SubSteps, groups)
+	}
+	for _, s := range steps {
 		step := templateStep(s.WorkflowStepBase)
-		step.Loop = s.ForEach != nil
+		if s.ForEach != nil {
+			step.Loop, step.ParallelPasses = true, s.ForEach.Mode == workflowv1alpha1.WorkflowModeDAG
+		}
+		step.Parallel = len(s.SubSteps) > 0 && cmp.Or(s.Mode, groups) == workflowv1alpha1.WorkflowModeDAG
 		for _, sub := range s.SubSteps {
 			step.Steps = append(step.Steps, templateStep(sub))
 		}
-		t.Spec.Steps = append(t.Spec.Steps, step)
+		t.Steps = append(t.Steps, step)
 	}
-	return t, nil
 }
 
 func templateStep(s oamv1alpha1.WorkflowStepBase) views.OperationTemplateStep {

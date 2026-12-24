@@ -1101,6 +1101,13 @@ func schema_pkg_apiserver_apis_v1alpha1_OperationTemplateSpec(ref common.Referen
 							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
 						},
 					},
+					"parallel": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Parallel is whether steps run at the same time, but for what dependsOn holds back, on get only.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
 					"steps": {
 						SchemaProps: spec.SchemaProps{
 							Description: "Steps are what a run does, on get only.",
@@ -1177,6 +1184,13 @@ func schema_pkg_apiserver_apis_v1alpha1_OperationTemplateStep(ref common.Referen
 							Format:      "",
 						},
 					},
+					"parallelPasses": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ParallelPasses is whether a loop runs for its items at the same time.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
 					"dependsOn": {
 						SchemaProps: spec.SchemaProps{
 							Description: "DependsOn are the steps it waits for, where the steps run in parallel.",
@@ -1189,6 +1203,13 @@ func schema_pkg_apiserver_apis_v1alpha1_OperationTemplateStep(ref common.Referen
 									},
 								},
 							},
+						},
+					},
+					"parallel": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Parallel is whether a group's steps run at the same time, but for what dependsOn holds back.",
+							Type:        []string{"boolean"},
+							Format:      "",
 						},
 					},
 					"steps": {

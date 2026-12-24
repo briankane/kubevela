@@ -222,6 +222,8 @@ type OperationTemplateSpec struct {
 	StartDelay string `json:"startDelay,omitempty"`
 	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.
 	Schema *runtime.RawExtension `json:"schema,omitempty"`
+	// Parallel is whether steps run at the same time, but for what dependsOn holds back, on get only.
+	Parallel bool `json:"parallel,omitempty"`
 	// Steps are what a run does, on get only.
 	Steps []OperationTemplateStep `json:"steps,omitempty"`
 }
@@ -238,8 +240,12 @@ type OperationTemplateStep struct {
 	If string `json:"if,omitempty"`
 	// Loop is whether it runs once for each item of a list.
 	Loop bool `json:"loop,omitempty"`
+	// ParallelPasses is whether a loop runs for its items at the same time.
+	ParallelPasses bool `json:"parallelPasses,omitempty"`
 	// DependsOn are the steps it waits for, where the steps run in parallel.
 	DependsOn []string `json:"dependsOn,omitempty"`
+	// Parallel is whether a group's steps run at the same time, but for what dependsOn holds back.
+	Parallel bool `json:"parallel,omitempty"`
 	// Steps are those of a group.
 	Steps []OperationTemplateStep `json:"steps,omitempty"`
 }
