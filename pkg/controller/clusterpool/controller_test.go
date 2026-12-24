@@ -69,8 +69,10 @@ type world struct {
 	r *Reconciler
 	// events are what happened to the members, in order.
 	events []string
-	// stuck Applications do not come up, stay does not leave a cluster.
+	// stuck Applications do not come up, and one that is to stay does not leave a cluster.
 	stuck, stay bool
+	// lag has cluster-gateway's records of the clusters stay as they are.
+	lag bool
 	// millicores are what the Pods of every member use, and unmeasured has no metrics for them.
 	millicores int
 	unmeasured bool
@@ -182,6 +184,9 @@ func (w *world) turn(n int) {
 				sc.Status.Health.Status = v1beta1.SpokeHealthy
 			}
 			require.NoError(w, w.Status().Update(ctx, &sc))
+			if w.lag {
+				continue
+			}
 			record := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: sc.Name, Labels: sc.Labels}}
 			if err := w.Create(ctx, record.DeepCopy()); err != nil {
 				require.NoError(w, w.Update(ctx, record))
@@ -235,6 +240,12 @@ func TestMembersAreMadeAndOpened(t *testing.T) {
 	require.JSONEq(t, `{"name":"`+sc.Name+`","namespace":"vcluster-`+sc.Name+`"}`, string(sc.Spec.Credential.CredentialProvider.Config.Raw))
 	require.Contains(t, string(w.app("infra", sc.Name).Spec.Components[0].Properties.Raw), `"namespace":"vcluster-`+sc.Name+`"`)
 	require.Empty(t, oam.GetPublishVersion(w.app("team", "shop")))
+	w.turn(1)
+	w.lag = true
+	w.turn(4)
+	require.Equal(t, "web", w.spokes()[0].Labels["pool"])
+	require.Empty(t, oam.GetPublishVersion(w.app("team", "shop")), "a topology would not find it yet")
+	w.lag = false
 	w.turn(5)
 	require.Equal(t, "2 wanted, 2 there, 2 ready", w.counts())
 	require.Equal(t, "web", w.spokes()[0].Labels["pool"])
@@ -334,6 +345,9 @@ func TestACutOffMemberStays(t *testing.T) {
 	sc := w.spokes()[0]
 	sc.Status.Connection = v1beta1.ConnectionStateDisconnected
 	require.NoError(t, w.Status().Update(context.Background(), &sc))
+	oldest := w.app("infra", sc.Name)
+	oldest.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Hour))
+	require.NoError(t, w.Update(context.Background(), oldest))
 	w.turn(4)
 	require.Equal(t, "2 wanted, 2 there, 1 ready", w.counts())
 	require.Empty(t, w.events)
