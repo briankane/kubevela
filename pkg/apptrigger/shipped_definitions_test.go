@@ -68,7 +68,7 @@ func TestEveryInstalledActionHasItsDefinition(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	want := slices.Clone(actionTypes)
+	want := append(slices.Clone(actionTypes), "notify-slack", "notify-webhook")
 	slices.Sort(want)
 	require.Equal(t, want, names)
 }

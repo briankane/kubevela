@@ -53,6 +53,7 @@ func ActionPackages() []cuexruntime.Package {
 	return []cuexruntime.Package{
 		actionKubePackage,
 		actionApplicationPackage,
+		actionNotifyPackage,
 		guardedhttp.Package,
 		base64.Package,
 		cueext.Package,
