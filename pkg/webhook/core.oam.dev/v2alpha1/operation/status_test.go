@@ -30,6 +30,7 @@ import (
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -37,6 +38,7 @@ import (
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
@@ -316,6 +318,17 @@ func TestAFailedMigrationIsRestartedByWhoeverOperatesTheApplication(t *testing.T
 	const app, cluster = "operate applications/payments", "operate virtualclusters/local"
 	require.Empty(t, ask(true, app, cluster))
 	require.Contains(t, ask(true, cluster), "ann may not operate on Application payments")
+	defer func() {
+		rolled := &v1beta1.Application{}
+		require.NoError(t, hub.Get(context.Background(), client.ObjectKey{Namespace: "payments-prod", Name: "payments"}, rolled))
+		rolled.Status.LatestRevision = &common.Revision{Name: "payments-v3"}
+		require.NoError(t, hub.Update(context.Background(), rolled))
+		require.Empty(t, ask(true, app, cluster), "a revision that is not there is no reason to refuse")
+		rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: "payments-v3"}}
+		rev.Spec.Application.Spec.Components = []common.ApplicationComponent{{Name: "db", Type: "mysql"}}
+		require.NoError(t, hub.Create(context.Background(), rev))
+		require.Contains(t, ask(true, app, cluster), "db is no longer to be migrated to postgres: Application payments has it as mysql")
+	}()
 	require.Contains(t, ask(true, app), "ann may not operate on cluster local")
 	require.Contains(t, ask(false, app, cluster), "ann may not invoke OperationTemplate")
 	require.Contains(t, ask(false, app, cluster, "invoke operationtemplates/vela-system.to-postgres"), "may not operate-irreversible")

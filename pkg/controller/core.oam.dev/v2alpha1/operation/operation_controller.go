@@ -312,7 +312,9 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 
 	phase, execErr := executor.New(instance).ExecuteRunners(logCtx, runners)
 	*ws = operationWorkflowStatusFromEngine(instance.Status, *ws)
+	// The engine leaves both to whoever runs it.
 	ws.Phase = phase
+	ws.Finished = opoperation.WorkflowOver(ws)
 	if execErr != nil {
 		logCtx.Error(execErr, "execute operation workflow", "cluster", ws.Cluster)
 		ws.Message = execErr.Error()

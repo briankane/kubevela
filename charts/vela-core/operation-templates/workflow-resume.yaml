@@ -8,6 +8,7 @@ metadata:
   labels:
     definition.oam.dev/crate: workflow
 spec:
+  description: Have the Application's suspended workflow go on, and its rollouts.
   attach:
     scope: Application
     runOnce: true
