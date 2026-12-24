@@ -43,7 +43,7 @@ func redis(version string) *v1alpha1.ApplicationTemplate {
 		Spec: v1alpha1.ApplicationTemplateSpec{
 			Requires: v1alpha1.TemplateRequires{
 				Addons:      []v1alpha1.RequiredAddon{{Name: "redis-operator", Version: ">=2.0"}},
-				Definitions: []v1alpha1.RequiredDefinition{{Kind: v1alpha1.DefinitionComponent, Name: "redis-cluster", Version: ">=1.2 <2"}},
+				Definitions: []v1alpha1.RequiredDefinition{{Kind: v1alpha1.DefinitionKindComponent, Name: "redis-cluster", Version: ">=1.2 <2"}},
 			},
 			Files: map[string]string{"template.cue": `output: components: [{name: "redis", type: "redis-cluster"}]`},
 		},

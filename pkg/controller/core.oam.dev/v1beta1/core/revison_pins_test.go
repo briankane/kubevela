@@ -131,7 +131,7 @@ func TestCleanUpDefinitionRevisionKeepsWhatAPublishedTemplatePins(t *testing.T) 
 			t.Cleanup(func() { velacache.DefinitionPinIndexed = prev })
 			objs := []client.Object{&v1alpha1.ApplicationTemplateRevision{ObjectMeta: metav1.ObjectMeta{Name: "shop-v1.0.0", Namespace: oam.SystemDefinitionNamespace},
 				Spec: v1alpha1.ApplicationTemplateRevisionSpec{Version: "1.0.0", Definitions: []v1alpha1.PinnedDefinition{
-					{Kind: v1alpha1.DefinitionWorkflowStep, Name: "notify", Type: "notify@v1"}, {Kind: v1alpha1.DefinitionTrait, Name: "notify", Type: "notify@v2"}}}}}
+					{Kind: v1alpha1.DefinitionKindWorkflowStep, Name: "notify", Type: "notify@v1"}, {Kind: v1alpha1.DefinitionKindTrait, Name: "notify", Type: "notify@v2"}}}}}
 			for i := 1; i <= 5; i++ {
 				objs = append(objs, &v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("notify-v%d", i), Namespace: oam.SystemDefinitionNamespace,
 					Labels: map[string]string{oam.LabelWorkflowStepDefinitionName: "notify"}},

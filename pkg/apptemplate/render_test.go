@@ -53,7 +53,7 @@ func template(files map[string]string, defs ...v1alpha1.RequiredDefinition) v1al
 }
 
 func component(name string) v1alpha1.RequiredDefinition {
-	return v1alpha1.RequiredDefinition{Kind: v1alpha1.DefinitionComponent, Name: name}
+	return v1alpha1.RequiredDefinition{Kind: v1alpha1.DefinitionKindComponent, Name: name}
 }
 
 func redis() v1alpha1.ApplicationTemplateSpec {
@@ -143,10 +143,10 @@ func TestPin(t *testing.T) {
 output: {
 	components: [{name: "a", type: "web", traits: [{type: "web"}]}]
 	policies: [{name: "g", type: "garbage-collect", properties: {}}]
-}`}, component("web"), v1alpha1.RequiredDefinition{Kind: v1alpha1.DefinitionTrait, Name: "web"})
+}`}, component("web"), v1alpha1.RequiredDefinition{Kind: v1alpha1.DefinitionKindTrait, Name: "web"})
 	out, err := Render(spec, Install{Name: "x"})
 	require.NoError(t, err)
-	out.Pin([]v1alpha1.PinnedDefinition{{Kind: v1alpha1.DefinitionComponent, Name: "web", Type: "web@v3"}, {Kind: v1alpha1.DefinitionTrait, Name: "web", Type: "web@v7"}})
+	out.Pin([]v1alpha1.PinnedDefinition{{Kind: v1alpha1.DefinitionKindComponent, Name: "web", Type: "web@v3"}, {Kind: v1alpha1.DefinitionKindTrait, Name: "web", Type: "web@v7"}})
 	require.Equal(t, "web@v3", out.Components[0].Type)
 	require.Equal(t, "web@v7", out.Components[0].Traits[0].Type, "a trait of the same name has its own")
 	require.Equal(t, "garbage-collect", out.Policies[0].Type)

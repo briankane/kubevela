@@ -44,7 +44,7 @@ func revision(version string, spec v1alpha1.ApplicationTemplateSpec) *v1alpha1.A
 	return &v1alpha1.ApplicationTemplateRevision{
 		ObjectMeta: metav1.ObjectMeta{Name: "redis-v" + version, Namespace: oam.SystemDefinitionNamespace, Labels: map[string]string{oam.LabelTemplateName: "redis"}},
 		Spec: v1alpha1.ApplicationTemplateRevisionSpec{Version: version, Template: spec, Definitions: []v1alpha1.PinnedDefinition{
-			{Kind: v1alpha1.DefinitionComponent, Name: "redis-cluster", Type: "redis-cluster@v7"}}}}
+			{Kind: v1alpha1.DefinitionKindComponent, Name: "redis-cluster", Type: "redis-cluster@v7"}}}}
 }
 
 func on(t *testing.T, objs ...client.Object) client.Client {

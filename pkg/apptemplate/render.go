@@ -267,34 +267,34 @@ func (o *Output) uses() []typeUse {
 	var out []typeUse
 	for i := range o.Components {
 		c := &o.Components[i]
-		out = append(out, typeUse{v1alpha1.DefinitionComponent, "component " + c.Name, &c.Type})
+		out = append(out, typeUse{v1alpha1.DefinitionKindComponent, "component " + c.Name, &c.Type})
 		for j := range c.Traits {
-			out = append(out, typeUse{v1alpha1.DefinitionTrait, "a trait of component " + c.Name, &c.Traits[j].Type})
+			out = append(out, typeUse{v1alpha1.DefinitionKindTrait, "a trait of component " + c.Name, &c.Traits[j].Type})
 		}
 	}
 	for i := range o.Policies {
-		out = append(out, typeUse{v1alpha1.DefinitionPolicy, "policy " + o.Policies[i].Name, &o.Policies[i].Type})
+		out = append(out, typeUse{v1alpha1.DefinitionKindPolicy, "policy " + o.Policies[i].Name, &o.Policies[i].Type})
 	}
 	if o.Workflow != nil {
 		for i := range o.Workflow.Steps {
 			s := &o.Workflow.Steps[i]
-			out = append(out, typeUse{v1alpha1.DefinitionWorkflowStep, "step " + s.Name, &s.Type})
+			out = append(out, typeUse{v1alpha1.DefinitionKindWorkflowStep, "step " + s.Name, &s.Type})
 			for j := range s.SubSteps {
-				out = append(out, typeUse{v1alpha1.DefinitionWorkflowStep, "step " + s.SubSteps[j].Name, &s.SubSteps[j].Type})
+				out = append(out, typeUse{v1alpha1.DefinitionKindWorkflowStep, "step " + s.SubSteps[j].Name, &s.SubSteps[j].Type})
 			}
 		}
 	}
 	for i := range o.Sources {
-		out = append(out, typeUse{v1alpha1.DefinitionSource, "source " + o.Sources[i].Name, &o.Sources[i].Type})
+		out = append(out, typeUse{v1alpha1.DefinitionKindSource, "source " + o.Sources[i].Name, &o.Sources[i].Type})
 	}
 	return out
 }
 
 func builtin(kind v1alpha1.DefinitionKind, typ string) bool {
 	switch kind {
-	case v1alpha1.DefinitionPolicy:
+	case v1alpha1.DefinitionKindPolicy:
 		return appfile.IsBuiltinPolicyType(typ)
-	case v1alpha1.DefinitionWorkflowStep:
+	case v1alpha1.DefinitionKindWorkflowStep:
 		return step.IsBuiltinWorkflowStepType(typ)
 	}
 	return false

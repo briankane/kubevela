@@ -182,15 +182,15 @@ func pin(ctx context.Context, cli client.Client, d v1alpha1.RequiredDefinition) 
 // definitionOf is an empty definition of a kind, and what the rest of KubeVela calls the kind.
 func definitionOf(kind v1alpha1.DefinitionKind) (client.Object, velatypes.CapType, error) {
 	switch kind {
-	case v1alpha1.DefinitionComponent:
+	case v1alpha1.DefinitionKindComponent:
 		return &v1beta1.ComponentDefinition{}, velatypes.TypeComponentDefinition, nil
-	case v1alpha1.DefinitionTrait:
+	case v1alpha1.DefinitionKindTrait:
 		return &v1beta1.TraitDefinition{}, velatypes.TypeTrait, nil
-	case v1alpha1.DefinitionPolicy:
+	case v1alpha1.DefinitionKindPolicy:
 		return &v1beta1.PolicyDefinition{}, velatypes.TypePolicy, nil
-	case v1alpha1.DefinitionWorkflowStep:
+	case v1alpha1.DefinitionKindWorkflowStep:
 		return &v1beta1.WorkflowStepDefinition{}, velatypes.TypeWorkflowStep, nil
-	case v1alpha1.DefinitionSource:
+	case v1alpha1.DefinitionKindSource:
 		return &v1beta1.SourceDefinition{}, velatypes.TypeSource, nil
 	}
 	return nil, "", fmt.Errorf("requires: %q is not a kind of definition", kind)
@@ -214,15 +214,15 @@ func latestRevision(def client.Object) *common.Revision {
 
 func versionIn(kind v1alpha1.DefinitionKind, rev *v1beta1.DefinitionRevision) string {
 	switch kind {
-	case v1alpha1.DefinitionComponent:
+	case v1alpha1.DefinitionKindComponent:
 		return rev.Spec.ComponentDefinition.Spec.Version
-	case v1alpha1.DefinitionTrait:
+	case v1alpha1.DefinitionKindTrait:
 		return rev.Spec.TraitDefinition.Spec.Version
-	case v1alpha1.DefinitionPolicy:
+	case v1alpha1.DefinitionKindPolicy:
 		return rev.Spec.PolicyDefinition.Spec.Version
-	case v1alpha1.DefinitionWorkflowStep:
+	case v1alpha1.DefinitionKindWorkflowStep:
 		return rev.Spec.WorkflowStepDefinition.Spec.Version
-	case v1alpha1.DefinitionSource:
+	case v1alpha1.DefinitionKindSource:
 		return rev.Spec.SourceDefinition.Spec.Version
 	}
 	return ""

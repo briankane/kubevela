@@ -30,11 +30,11 @@ type DefinitionKind string
 
 // The kinds of X-Definition.
 const (
-	DefinitionComponent    DefinitionKind = "component"
-	DefinitionTrait        DefinitionKind = "trait"
-	DefinitionPolicy       DefinitionKind = "policy"
-	DefinitionWorkflowStep DefinitionKind = "workflowstep"
-	DefinitionSource       DefinitionKind = "source"
+	DefinitionKindComponent    DefinitionKind = "component"
+	DefinitionKindTrait        DefinitionKind = "trait"
+	DefinitionKindPolicy       DefinitionKind = "policy"
+	DefinitionKindWorkflowStep DefinitionKind = "workflowstep"
+	DefinitionKindSource       DefinitionKind = "source"
 )
 
 // RequiredAddon is an addon a template needs enabled.
