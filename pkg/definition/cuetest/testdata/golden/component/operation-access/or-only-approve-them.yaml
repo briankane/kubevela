@@ -41,6 +41,7 @@ output:
     - core.oam.dev
     resourceNames:
     - vela-system.failover
+    - payments.drain
     resources:
     - operationtemplates
     verbs:

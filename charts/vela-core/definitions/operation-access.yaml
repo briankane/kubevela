@@ -58,6 +58,10 @@ spec:
         _runs: [if parameter.templates != _|_ for t in parameter.templates for n in t.names {"\(t.namespace).\(n)"}]
         _approves: [if parameter.approves != _|_ for t in parameter.approves for n in t.names {"\(t.namespace).\(n)"}]
 
+        // Whether any Application, and any cluster, is granted: an empty list is none of them, a missing one every one.
+        _anyApplication: [if parameter.applications != _|_ {len(parameter.applications) > 0}, true][0]
+        _anyCluster: [if parameter.clusters != _|_ {len(parameter.clusters) > 0}, true][0]
+
         output: {
         	apiVersion: "\(_rbac)/v1"
         	kind:       "Role"
@@ -90,7 +94,7 @@ spec:
         			resourceNames: _runs
         			verbs: ["invoke"]
         		},
-        		if len(_runs) > 0 {
+        		if len(_runs) > 0 && _anyApplication {
         			apiGroups: [_core]
         			resources: ["applications"]
         			if parameter.applications != _|_ {
@@ -98,7 +102,7 @@ spec:
         			}
         			verbs: ["get", "operate", if parameter.allowIrreversible {"operate-irreversible"}]
         		},
-        		if len(_runs) > 0 {
+        		if len(_runs) > 0 && _anyCluster {
         			apiGroups: ["cluster.\(_core)"]
         			resources: ["virtualclusters"]
         			if parameter.clusters != _|_ {

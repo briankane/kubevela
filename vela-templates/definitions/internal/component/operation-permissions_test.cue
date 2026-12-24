@@ -26,6 +26,12 @@ _binding: {apiVersion: "rbac.authorization.k8s.io/v1", kind: "RoleBinding"}
 	}
 }
 
+"to some objects only, if they are named": test.#ComponentRender & _of & {
+	_secret: {apiGroups: [""], resources: ["secrets"], verbs: ["get"], resourceNames: ["db-creds"]}
+	parameter: {namespaces: ["payments"], rules: [_secret]}
+	expect: outputs: "role-payments": rules: [_secret]
+}
+
 "the account can have a name of its own, and people who may use it": test.#ComponentRender & _of & {
 	parameter: {
 		serviceAccountName: "backups"
