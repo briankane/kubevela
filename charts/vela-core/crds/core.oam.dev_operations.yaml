@@ -225,8 +225,9 @@ spec:
                     format: int32
                     type: integer
                   restartedBy:
-                    description: RestartedBy is who asked for the restart this approval
-                      is for. They may not approve it, nor may the invoker.
+                    description: |-
+                      RestartedBy is who restarted the run last, whether or not it then waits for approval. They may not approve it, nor
+                      may the invoker.
                     type: string
                   since:
                     description: Since is when the run began to wait.

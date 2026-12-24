@@ -8,6 +8,7 @@ metadata:
   labels:
     definition.oam.dev/crate: workflow
 spec:
+  description: Put the Application back to its last revision that succeeded.
   attach:
     scope: Application
     runOnce: true

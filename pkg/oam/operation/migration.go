@@ -385,3 +385,28 @@ func Migrated(op *v2alpha1.Operation) bool {
 func MigrationOf(op *v2alpha1.Operation, app *v1beta1.Application) bool {
 	return op.Spec.Migration != nil && op.Spec.Target != nil && op.Spec.Target.ApplicationName() == app.Name && metav1.IsControlledBy(op, app)
 }
+
+// Abandoned is why op no longer migrates a component of app: the revision app rolls out does not give it the type op
+// migrates it to. It is "" for one that is still wanted, and for an Operation that migrates nothing.
+func Abandoned(ctx context.Context, cli client.Reader, op *v2alpha1.Operation, app *v1beta1.Application) (string, error) {
+	if op.Spec.Migration == nil || app.Status.LatestRevision == nil {
+		return "", nil
+	}
+	rev := &v1beta1.ApplicationRevision{}
+	if err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {
+		return "", fmt.Errorf("get the ApplicationRevision that is rolled out: %w", err)
+	}
+	if err := rev.Spec.DecodeError(); err != nil {
+		return "", fmt.Errorf("read ApplicationRevision %s: %w", rev.Name, err)
+	}
+	name, to, is := op.Spec.Target.Name, op.Spec.Migration.To, "has no such component"
+	for _, c := range rev.Spec.Application.Spec.Components {
+		if c.Name == name && SameType(to, c.Type) {
+			return "", nil
+		}
+		if c.Name == name {
+			is = "has it as " + c.Type
+		}
+	}
+	return fmt.Sprintf("%s is no longer to be migrated to %s: Application %s %s", name, to, app.Name, is), nil
+}
