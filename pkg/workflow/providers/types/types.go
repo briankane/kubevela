@@ -70,6 +70,9 @@ type WriteStatus func(patch []byte) (Outcome, error)
 // session.
 type MigrateComponent func(session string) Outcome
 
+// RemoveTarget says how the Tenant or Project stands that the running Operation removes.
+type RemoveTarget func() (Outcome, error)
+
 // Outcome is what KubeVela did for a step, or why it could not, or what the step waits for.
 type Outcome struct {
 	Failed  bool
@@ -93,6 +96,7 @@ const (
 	controlWorkflowKey      providertypes.ContextKey = "controlWorkflow"
 	writeStatusKey          providertypes.ContextKey = "writeStatus"
 	migrateComponentKey     providertypes.ContextKey = "migrateComponent"
+	removeTargetKey         providertypes.ContextKey = "removeTarget"
 )
 
 // RuntimeParams is the params for runtime
@@ -110,11 +114,12 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
-	// DispatchOperations, ControlWorkflow, WriteStatus and MigrateComponent are there in a step of an Operation only.
+	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent and RemoveTarget are there in a step of an Operation only.
 	DispatchOperations DispatchOperations
 	ControlWorkflow    ControlWorkflow
 	WriteStatus        WriteStatus
 	MigrateComponent   MigrateComponent
+	RemoveTarget       RemoveTarget
 }
 
 // OAMParams is the legacy oam input parameters of a provider.
@@ -224,12 +229,18 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = context.WithValue(ctx, kubeconfigKey, params.KubeConfig)
 
 	ctx = WithControlWorkflow(WithDispatchOperations(ctx, params.DispatchOperations), params.ControlWorkflow)
-	return WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
+	ctx = WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
+	return WithRemoveTarget(ctx, params.RemoveTarget)
 }
 
 // WithMigrateComponent returns a copy of parent whose steps migrate the Operation's component with migrate.
 func WithMigrateComponent(parent context.Context, migrate MigrateComponent) context.Context {
 	return context.WithValue(parent, migrateComponentKey, migrate)
+}
+
+// WithRemoveTarget returns a copy of parent whose steps have the Operation's target go with remove.
+func WithRemoveTarget(parent context.Context, remove RemoveTarget) context.Context {
+	return context.WithValue(parent, removeTargetKey, remove)
 }
 
 // WithWriteStatus returns a copy of parent whose steps record on the Operation's target with write.
@@ -296,6 +307,9 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	}
 	if migrate, ok := ctx.Value(migrateComponentKey).(MigrateComponent); ok {
 		params.MigrateComponent = migrate
+	}
+	if remove, ok := ctx.Value(removeTargetKey).(RemoveTarget); ok {
+		params.RemoveTarget = remove
 	}
 	if kubeConfig, ok := ctx.Value(kubeconfigKey).(*rest.Config); ok {
 		params.KubeConfig = kubeConfig

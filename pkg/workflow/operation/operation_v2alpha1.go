@@ -149,6 +149,9 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, steps *oa
 		if op.Spec.Migration != nil && phase == v2alpha1.OperationPhaseSucceeded {
 			return fmt.Errorf("operation %s has migrated the component to %s, and the type it had is gone", op.Name, op.Spec.Migration.To)
 		}
+		if op.Spec.Removal != nil && phase == v2alpha1.OperationPhaseSucceeded {
+			return fmt.Errorf("operation %s has removed %s %s", op.Name, op.Spec.Target.Kind, op.Spec.Target.Name)
+		}
 		switch phase {
 		case v2alpha1.OperationPhaseSucceeded, v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled, v2alpha1.OperationPhaseSuspended:
 		default:

@@ -70,7 +70,8 @@ func (t *resolvedTarget) in(cluster string) *opoperation.Placement {
 	return nil
 }
 
-// resolveTarget finds what op runs against and checks that the template attaches to it. It is nil under scope None.
+// resolveTarget finds what op runs against and checks that the template attaches to it. It is nil for one with
+// no Application.
 func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplateSpec) (*resolvedTarget, error) {
 	return r.targetAt(ctx, op, tmpl, before(op))
 }
@@ -81,7 +82,7 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 	if err := opoperation.CheckTargetKind(scope, target); err != nil {
 		return nil, err
 	}
-	if target == nil {
+	if !target.OfApplication() {
 		return nil, nil
 	}
 
@@ -207,6 +208,9 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 	pCtx := velaprocess.NewContext(data)
 	if m := op.Spec.Migration; m != nil {
 		pCtx.PushData(velaprocess.ContextMigration, map[string]interface{}{"from": m.From, "to": m.To})
+	}
+	if removed := op.Spec.Removal; removed != nil {
+		pCtx.PushData(velaprocess.ContextRemoval, opoperation.RemovalContext(removed))
 	}
 	return pCtx, target.fill(ctx, pCtx, ws)
 }
