@@ -1102,6 +1102,47 @@ This **pull model** ensures:
 - No orphaned infrastructure (every resource tied to a SpokeCluster)
 - Clear lifecycle (SpokeCluster deletion triggers cleanup)
 
+##### Parameters, Values and Outputs
+
+A plane takes parameters as a definition does, and a blueprint gives them values:
+
+```yaml
+kind: ClusterPlane
+spec:
+  parameter: |
+    replicas: *2 | int
+  components:
+    - name: ingress
+      type: helmchart
+      properties:
+        values: { controller: { replicaCount: $(parameter.replicas) } }
+  outputs:
+    - name: address
+      valueFrom:
+        component: ingress
+        kind: Service
+        fieldPath: status.loadBalancer.ingress[0].hostname
+---
+kind: ClusterBlueprint
+spec:
+  planes:
+    - name: ingress
+      ref: { name: ingress }
+      values: { replicas: 3 }
+    - name: dns
+      ref: { name: dns }
+      dependsOn: [ingress]
+```
+
+| Instead of | Now | Why |
+| --- | --- | --- |
+| A blueprint's `patches` into a plane's components | `values`, checked against the plane's `parameter` | The plane's team decides what may be set, and can change what is inside without breaking blueprints |
+| `inputs` and `{{ inputs.vpcId }}` | `$(context.planes.<plane>.<output>)`, for the planes it depends on | One syntax for every value, and `dependsOn` already gives the order |
+
+A plane also reads `$(context.cluster.name)` and `$(context.cluster.labels.<label>)`, which cover much of what `SpokeCluster.spec.patches` is for. Those are deferred until something needs more.
+
+**TenantPlanes.** A ClusterPlane may have a `TenantPlane` among the objects of a `k8s-objects` component, as it may any other resource. It goes to the hub, not to the clusters, once, when the ClusterPlane is published. Only platform admins do this; a Tenant has no say in it.
+
 ##### GitOps Integration
 
 The SpokeCluster CRD is designed to work seamlessly with GitOps. Since dispatch is triggered by **SpokeCluster CRD changes**, standard GitOps workflows apply:
