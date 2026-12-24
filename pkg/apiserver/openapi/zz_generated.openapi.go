@@ -1095,6 +1095,12 @@ func schema_pkg_apiserver_apis_v1alpha1_OperationTemplateSpec(ref common.Referen
 							Format:      "",
 						},
 					},
+					"runAs": {
+						SchemaProps: spec.SchemaProps{
+							Description: "RunAs is the template's own spec.runAs: whose permissions the steps run with and what they need, on get only.",
+							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
+						},
+					},
 					"schema": {
 						SchemaProps: spec.SchemaProps{
 							Description: "Schema is the parameter schema as OpenAPI v3 JSON, on get only.",
