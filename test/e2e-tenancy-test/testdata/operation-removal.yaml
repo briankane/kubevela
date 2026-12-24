@@ -60,12 +60,12 @@ spec:
           fail: builtin.#Fail & {$params: message: "nothing can be archived"}
         }
         if down.$returns.err != _|_ {
-          orders: kube.#Read & {$params: value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "orders", namespace: parameter.namespace}}}
-          if orders.$returns.value != _|_ {
+          kept: kube.#Read & {$params: value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "orders", namespace: parameter.namespace}}}
+          if kept.$returns.value != _|_ {
             write: kube.#Apply & {$params: value: {
               apiVersion: "v1", kind: "ConfigMap"
               metadata: {name: "e2e-archive-\(parameter.name)", namespace: "vela-system"}
-              data: {orders: orders.$returns.value.data.count, tenant: context.tenant.name, tier: parameter.tier}
+              data: {orders: kept.$returns.value.data.count, tenant: context.tenant.name, tier: parameter.tier}
             }}
           }
         }
@@ -98,6 +98,6 @@ spec:
     steps:
       - name: archive
         type: e2e-archive
-        properties: {name: "$(context.removal.projects[0].name)", namespace: "$(context.removal.projects[0].namespace)", tier: "$(context.tenant.attributes.tier)"}
+        properties: {name: "$(context.removal.projects[0].name)", namespace: "$(context.removal.projects[0].namespace)", tier: "$(has(context.tenant.attributes.tier) ? context.tenant.attributes.tier : 'none')"}
       - {name: remove, type: remove-target}
       - {name: tell, type: e2e-archive-check}
