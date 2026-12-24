@@ -64,18 +64,28 @@ _reads: [
 }
 
 "or only approve them": test.#ComponentRender & _of & {
-	parameter: {subjects: [_oncall], approves: [{names: ["failover"]}]}
+	parameter: {subjects: [_oncall], approves: [{names: ["failover"]}, {namespace: "payments", names: ["drain"]}]}
 	expect: output: rules: [
 		{resources: ["operations"], verbs: ["get", "list", "watch"]},
 		_reads[0],
 		_reads[1],
-		{resources: ["operationtemplates"], resourceNames: ["vela-system.failover"], verbs: ["approve"]},
+		{resources: ["operationtemplates"], resourceNames: ["vela-system.failover", "payments.drain"], verbs: ["approve"]},
 	]
 }
 
 "no templates named is none, not every one": test.#ComponentRender & _of & {
 	parameter: {subjects: [_oncall], templates: [{names: []}]}
 	expect: output: rules: [{resources: ["operations"], verbs: ["get", "list", "watch"]}, _reads[0], _reads[1]]
+}
+
+"nor is an empty list of Applications or clusters every one": test.#ComponentRender & _of & {
+	parameter: {subjects: [_oncall], templates: [{names: ["backup"]}], applications: [], clusters: []}
+	expect: output: rules: [
+		{resources: ["operations"], verbs: ["get", "list", "watch", "create", "delete"]},
+		_reads[0],
+		_reads[1],
+		{resources: ["operationtemplates"], resourceNames: ["vela-system.backup"], verbs: ["invoke"]},
+	]
 }
 
 "only from vela-system": test.#ComponentRender & _of & {
