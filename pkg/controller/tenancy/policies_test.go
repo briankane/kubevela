@@ -22,10 +22,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admissionregistration/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -94,4 +96,26 @@ func TestPoliciesInStepAreNotWritten(t *testing.T) {
 	require.Equal(t, []string{"update " + name}, pass(), "a binding that no longer denies")
 	require.Equal(t, was.Spec, binding().Spec)
 	require.Empty(t, pass())
+}
+
+// A Secret can hold a token for a ServiceAccount that never expires, so nobody makes one for an account KubeVela acts as.
+func TestNoStandingTokens(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}})
+	e.reconcile()
+	token := func(name, account string) *corev1.Secret {
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: name,
+			Annotations: map[string]string{corev1.ServiceAccountNameKey: account}}, Type: corev1.SecretTypeServiceAccountToken}
+	}
+	for _, account := range []string{"vela-role-breakglass", "vela-project", "vela-tenant"} {
+		refused(t, account, "a token that never expires", func() error { return e.admin.Create(ctx, token("t", account)) })
+	}
+	mine := token("mine", "ci")
+	require.NoError(t, e.admin.Create(ctx, mine), "an account of the project's own")
+	mine.Annotations[corev1.ServiceAccountNameKey] = "vela-role-breakglass"
+	require.Error(t, e.admin.Update(ctx, mine), "nor by turning one into it")
+	require.NoError(t, e.admin.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "plain",
+		Annotations: map[string]string{corev1.ServiceAccountNameKey: "vela-project"}}}), "a Secret of another type holds no token")
 }

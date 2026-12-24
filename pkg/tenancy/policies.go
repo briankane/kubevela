@@ -23,10 +23,12 @@ import (
 	"strings"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/accessrules"
@@ -97,6 +99,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		return admissionv1.NamedRuleWithOperations{RuleWithOperations: admissionv1.RuleWithOperations{Operations: o,
 			Rule: admissionv1.Rule{APIGroups: []string{group}, APIVersions: []string{"*"}, Resources: []string{resource}}}}
 	}
+	tokenFor := annotation("object", corev1.ServiceAccountNameKey)
 	type spec struct {
 		name        string
 		selector    *metav1.LabelSelector
@@ -324,6 +327,16 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "object.?spec.?expirationSeconds.orValue(3600) <= " + fmt.Sprint(int64(sessions.MaxDuration.Seconds())),
 					Message: "longer than the hub's session limit"},
 			},
+		},
+		{
+			// A Secret of this type is filled with a token that never expires, past any session, approval or grant that ends.
+			name:  "vela-access-token-secrets",
+			rules: []admissionv1.NamedRuleWithOperations{rule("", "secrets", cu)},
+			conditions: []admissionv1.MatchCondition{{Name: "holds-a-token",
+				Expression: "object.?type.orValue('') == '" + string(corev1.SecretTypeServiceAccountToken) + "'"}},
+			validations: []admissionv1.Validation{{
+				Expression: "!(" + tokenFor + ".startsWith('" + sessions.RolePrefix + "') || " + tokenFor + " in ['" + access.ProjectServiceAccount + "', '" + access.TenantDefinitionAccount + "'])",
+				Message:    "KubeVela acts as this ServiceAccount, and this Secret would hold a token that never expires for it: use an account of your own, or vela access assume for a role"}},
 		},
 		{
 			name:  "vela-access-role-accounts",
