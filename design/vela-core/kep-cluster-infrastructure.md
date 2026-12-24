@@ -43,6 +43,7 @@
     - [ClusterBlueprintRevision CRD](#clusterblueprintrevision-crd)
     - [ClusterRollout (Optional)](#4-clusterrollout-optional---for-emergencymanual-overrides)
     - [ClusterRolloutStrategy](#5-clusterrolloutstrategy)
+    - [ClusterPool](#6-clusterpool)
     - [Maintenance Window Enforcement](#maintenance-window-enforcement)
   - [Cluster Lifecycle Management](#cluster-lifecycle-management)
     - [Mode 1: Provision](#mode-1-provision---create-new-cluster)
@@ -147,6 +148,7 @@ Infrastructure definitions reuse the existing KubeVela definition CRDs (`Compone
 | **`ClusterBlueprintRevision`** | Immutable snapshot of a ClusterBlueprint at a specific version                             |
 | **`ClusterRolloutStrategy`**   | Shared rollout strategy that defines wave-based progression across cluster fleet           |
 | **`ClusterRollout`**           | (Optional) Imperative rollout for emergency/manual overrides                               |
+| **`ClusterPool`**              | A number of clusters made from one template, sized by hand or by load, each a `SpokeCluster` |
 | **`ClusterRolloutCheckpoint`** | Checkpoint state for paused rollouts during maintenance window transitions                 |
 
 **New Definition CRDs (Extensibility):**
@@ -3702,6 +3704,68 @@ Wave order:
 
 ---
 
+#### 6. ClusterPool
+
+A `ClusterPool` keeps a number of clusters made from one template. Each member is an ordinary `SpokeCluster`, so credentials, blueprints, health and rollouts work as they do for any other. A member that goes is replaced.
+
+```yaml
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterPool
+metadata:
+  name: web
+  namespace: vela-system
+spec:
+  # replicas or autoscaling, not both
+  autoscaling:
+    minReplicas: 3
+    maxReplicas: 10
+    scaleDownAfter: 10m
+    metrics:
+      - { type: Utilization, resource: cpu, target: 60 }
+  drainTimeout: 5m
+  template:
+    namePrefix: $(context.cluster.labels.region)-web
+    labels: { region: eu }
+    # On a member only while Applications may be placed there
+    placementLabels: { pool: web }
+    # What makes the cluster: an Application of these on the hub, one for each member
+    components:
+      - name: cluster
+        type: crossplane-eks
+        properties:
+          name: $(context.cluster.name)
+          cidr: 10.$(context.cluster.index).0.0/16
+    # The member's SpokeCluster
+    spec:
+      credential:
+        type: credentialProvider
+        credentialProvider:
+          name: aws
+          config: { clusterName: $(context.cluster.name), region: eu-west-1 }
+      blueprintRef: { name: production-standard }
+```
+
+**Provisioning is a component.** The pool makes no cluster itself: its template's components do, with whatever engine their definitions use (Crossplane, Terraform, Cluster API, vCluster). A new cloud is a new `ComponentDefinition`.
+
+**Names and numbers.** A member is called `<namePrefix>-<random characters>`. The prefix is the pool's name unless it is set, and may be a CEL expression. No name is used again, so a new cluster cannot pick up the DNS, metrics or identity of an old one. `context.cluster.index` is the lowest number no other member has, given again once nothing is left of its member, for what has to be small and not overlap, such as networks and zones. A replacement is made before the old member goes, so numbers pass the pool's size.
+
+**Opening and closing a member.** A member gets its `placementLabels` once it is connected and its blueprint is healthy, and the Applications whose topology selects them run again to be placed there. A member that is to go loses the labels first, is left by its Applications, and only then is detached and deleted. `drainTimeout` bounds the wait.
+
+**Rolling replacement** (agreed, not built yet). A changed template is brought in by replacing members, never by changing one in place:
+
+1. Make a new member from the new template.
+2. Wait until it is good: connected, its blueprint healthy, and the Applications that select the pool healthy on it.
+3. Drain and delete one old member. Repeat.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `maxSurge` | 1 | Members made past the pool's size. The pool's whole size gives blue/green |
+| `maxUnavailable` | 0 | How many good members may be missing meanwhile |
+
+If a new member never becomes good, the replacement stops and the old members are left as they are. Rolling back is replacing members with the template before.
+
+**Open: data.** Volumes do not follow an Application to another cluster. What keeps data in a pool needs replication, or a backup and a restore, and the design has no answer for it yet.
+
 ### Fleet Scale Controls
 
 At scale, reconciling many clusters simultaneously can overwhelm the hub API server or downstream provisioning systems. This section provides guidance on scaling the controller architecture.
@@ -3924,6 +3988,8 @@ The lifecycle phase determines where each ClusterPlane's resources are reconcile
 - **Application workloads**: not part of ClusterPlane. Application-scoped infrastructure (databases, caches, queues) is managed through the existing `Application` CRD using standard `ComponentDefinition` and `TraitDefinition` resources. These depend on cluster-level infrastructure being in place first.
 
 #### Mode 1: Provision - Create New Cluster
+
+> **Open question: is a mode needed for this?** A [ClusterPool](#6-clusterpool) makes clusters with ordinary components and then connects them, so its members are all in `connect` mode. One cluster is a pool of one.
 
 Create a brand new cluster with minimal input. The Cluster CRD is intentionally simple - **all infrastructure configuration (VPC, EKS, node pools) is defined in ClusterPlanes within the blueprint**, not in the Cluster CRD itself.
 
@@ -4361,6 +4427,8 @@ When a SpokeCluster is deleted, phases are cleaned up in reverse order:
 4. **infraProvisioning** consumer count decremented; shared resources remain if other consumers exist.
 
 #### ClusterProviderDefinition
+
+> **Open question: is this CRD needed?** Making a cluster is a component of a [ClusterPool](#6-clusterpool)'s template, so a `ComponentDefinition` already covers what a provider needs.
 
 To support multiple cloud providers, we introduce `ClusterProviderDefinition`:
 
