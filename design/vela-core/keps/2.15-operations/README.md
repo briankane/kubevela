@@ -2524,6 +2524,14 @@ spec:
 
 Three grants, one object: what the account may do, where it may do it, and who may point a template at it. Removing the Application removes all of it, which is the part a hand-rolled set of `RoleBinding`s across four namespaces tends not to get right.
 
+**VelaUX makes the same Application from the Run form.** Where a run is refused because the template's account lacks access, somebody who may change Applications in `vela-system` can grant it there: VelaUX keeps one Application per account, and adds the namespace and whatever `requires` it lacks. It writes as that person, never with its own access. Anyone else gets the YAML to hand to an admin. Three things follow from the component having one list of rules:
+
+- A rule added for one namespace counts in every other the account serves, so the form says which those are before anything is granted.
+- Two templates that name one account share all of its access. Give them an account each where that is too much.
+- VelaUX leaves alone an account or an Application it didn't make, or one a GitOps tool manages, and gives YAML for a separate `Role` and `RoleBinding`.
+
+A template that names no account runs as the project, so what it lacks is a matter for the project's roles.
+
 **Who needs which grant**, since five different subjects need different things and they are easy to conflate:
 
 | Subject | Needs | Resource | For |
