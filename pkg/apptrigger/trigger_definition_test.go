@@ -127,7 +127,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	require.Equal(t, []string{"addon", "app-event", "certificate", "cluster-event", "cluster-health", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "pod-restarts", "secret", "workflowrun-event"}, names)
+	require.Equal(t, []string{"addon", "app-event", "certificate", "cluster-event", "cluster-health", "component-event", "config", "configmap", "crate", "definition-update", "git", "helm-repository", "http", "job", "metric", "oci", "pod-restarts", "secret", "workflowrun-event"}, names)
 }
 
 func TestBuildDefinitionSources(t *testing.T) {
@@ -637,6 +637,34 @@ func TestThePodRestartsTriggerFiresAtItsCount(t *testing.T) {
 
 	every := Build(context.Background(), app(registrySource("pod-restarts", `{}`)), s, noop, nil)
 	require.Contains(t, every.Errors().ToAggregate().Error(), "pod-restarts needs a component or matchingLabels")
+}
+
+func TestTheDefinitionUpdateTriggerFiresForTheDefinitionsItNames(t *testing.T) {
+	rev := func(typ, field, name string, n int64) map[string]interface{} {
+		r := obj("core.oam.dev/v1beta1", "DefinitionRevision", fmt.Sprintf("%s-v%d", name, n), map[string]interface{}{"spec": map[string]interface{}{
+			"revision": n, "definitionType": typ, field: map[string]interface{}{"metadata": map[string]interface{}{"name": name}}}})
+		r["metadata"].(map[string]interface{})["namespace"] = DefinitionNamespace
+		return r
+	}
+	s := withSources(t)
+	s.Kinds = append(s.Kinds, schema.GroupVersionKind{Group: "core.oam.dev", Version: "v1beta1", Kind: "DefinitionRevision"})
+	b := Build(context.Background(), app(registrySource("definition-update", `{"definitions":["webservice","scaler"]}`)), s, noop, nil)
+	require.Empty(t, b.Refused)
+	require.Equal(t, DefinitionNamespace, b.Triggers[0].Source.Resource.Namespace)
+	eval := func(r map[string]interface{}) engine.Evaluation {
+		ev, err := engine.Evaluate(context.Background(), b.Triggers[0], engine.Input{Resource: &engine.ResourceInput{Type: "create", New: r}})
+		require.NoError(t, err)
+		return ev
+	}
+	ev := eval(rev("Trait", "traitDefinition", "scaler", 4))
+	require.True(t, ev.Fires, ev.Skipped)
+	require.Equal(t, map[string]interface{}{"name": "scaler", "type": "Trait", "revision": int64(4)}, ev.Output)
+	require.Nil(t, ev.Context["data"], "the revision itself is hidden")
+	require.True(t, eval(rev("Component", "componentDefinition", "webservice", 2)).Fires)
+	require.False(t, eval(rev("Component", "componentDefinition", "worker", 2)).Fires, "not named")
+
+	none := Build(context.Background(), app(registrySource("definition-update", `{"definitions":[]}`)), s, noop, nil)
+	require.NotEmpty(t, none.Refused, "names no definition")
 }
 
 func TestTheWorkflowRunTriggerFiresOnTheEventsItNames(t *testing.T) {
