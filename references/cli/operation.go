@@ -501,11 +501,11 @@ func NewOperationStatusCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Comman
 // it later" render identically.
 func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 	if t := op.Spec.Target; t != nil {
-		if t.Kind == v2alpha1.OperationTargetComponent {
-			cmd.Printf("Target: Component %s/%s\n", t.Application, t.Name)
-		} else {
-			cmd.Printf("Target: Application %s\n", t.Name)
+		in := t.Application + t.Tenant
+		if in != "" {
+			in += "/"
 		}
+		cmd.Printf("Target: %s %s%s\n", t.Kind, in, t.Name)
 	}
 	cmd.Printf("Phase: %s\n", op.Status.Phase)
 	if op.Status.Message != "" {

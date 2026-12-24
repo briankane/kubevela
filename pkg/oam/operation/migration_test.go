@@ -57,7 +57,7 @@ func TestWhatAMigrationMaySay(t *testing.T) {
 			o.Spec.Workflow.Steps = append(o.Spec.Workflow.Steps, plain("job"))
 		}, ""},
 		"parameters with defaults":  {params(`parameter: {keep: *3 | int}`), ""},
-		"a parameter without one":   {params(`parameter: {keep: int}`), "spec.parameters: Forbidden: nobody gives a migration its parameters"},
+		"a parameter without one":   {params(`parameter: {keep: int}`), "spec.parameters: Forbidden: nobody gives it its parameters"},
 		"outside vela-system":       {func(o *v2alpha1.OperationTemplate) { o.Namespace = "team" }, "it is found in vela-system only"},
 		"a type that is none":       {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "store/bucket" }, "spec.attach.hook.migrate.from: Invalid value"},
 		"to another crate":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().To = "gcp/v1/bucket" }, ""},
@@ -76,10 +76,10 @@ func TestWhatAMigrationMaySay(t *testing.T) {
 		"nothing said of leftovers": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().Leftovers = "" }, "spec.attach.hook.migrate.leftovers: Unsupported value"},
 		"of an Application":         {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication }, "it is for scope Component"},
 		"with component types":      {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.AllowedComponentTypes = []string{"store/v1/bucket"} }, "names the definition itself"},
-		"in some clusters":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.ClusterSelector = &metav1.LabelSelector{} }, "runs in every cluster"},
+		"in some clusters":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.ClusterSelector = &metav1.LabelSelector{} }, "a migration in every cluster the component is in"},
 		"as an invoker": {func(o *v2alpha1.OperationTemplate) {
 			o.Spec.RunAs = &v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsInvoker}
-		}, "nobody invokes a migration"},
+		}, "nobody invokes it"},
 		"that never moves": {func(o *v2alpha1.OperationTemplate) { o.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{plain("job")} }, "spec.workflow.steps: Required value"},
 		"that moves twice": {func(o *v2alpha1.OperationTemplate) {
 			group := plain("step-group")
@@ -99,7 +99,7 @@ func TestWhatAMigrationMaySay(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tmpl := migrationNamed("up", "store/v1/bucket", "store/v2/bucket")
 			tc.change(tmpl)
-			errs := CheckMigration(tmpl)
+			errs := CheckHook(tmpl)
 			if tc.refused == "" {
 				require.Empty(t, errs)
 				return
@@ -108,7 +108,7 @@ func TestWhatAMigrationMaySay(t *testing.T) {
 			require.Contains(t, errs[0].Error(), tc.refused)
 		})
 	}
-	require.Empty(t, CheckMigration(templateIn("team", "backup", plain("job"))))
+	require.Empty(t, CheckHook(templateIn("team", "backup", plain("job"))))
 }
 
 func TestTheMigrationOfAChangeOfType(t *testing.T) {
@@ -157,7 +157,7 @@ func TestTheMigrationOfAChangeOfType(t *testing.T) {
 func TestAMigrationIsNotDispatched(t *testing.T) {
 	parent := templateIn("vela-system", "all", to("up"))
 	_, err := Reach(context.Background(), hubOf(t, migrationNamed("up", "store/v1/bucket", "store/v2/bucket")), parent)
-	require.ErrorContains(t, err, "a migration, which only KubeVela starts")
+	require.ErrorContains(t, err, "a hook, which only KubeVela starts")
 }
 
 func TestAMigrationFromSomeLines(t *testing.T) {

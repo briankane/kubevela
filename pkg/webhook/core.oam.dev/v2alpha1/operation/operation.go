@@ -69,8 +69,8 @@ func RegisterValidatingHandler(mgr manager.Manager, noRevisions bool) {
 // clusters and parameters fit the template. The invoker is checked whether
 // or not the hub has Tenants, and under --access-mode=off too: only audit turns those refusals into warnings.
 //
-// One that another Operation dispatches is checked against that one instead (child), and one that migrates a Component
-// against its Application (migration).
+// One that another Operation dispatches is checked against that one instead (child), one that migrates a Component
+// against its Application (migration), and one that removes a Tenant or a Project against that (removal).
 type Validator struct {
 	Client client.Client
 	// Live reads past the cache: a child is created right after its parent records what it may dispatch.
@@ -102,8 +102,11 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
-	if op.Spec.Migration != nil {
+	if op.Spec.Migration != nil && op.Spec.Removal == nil {
 		return v.migration(ctx, req, op)
+	}
+	if op.Spec.Removal != nil {
+		return v.removal(ctx, req, op)
 	}
 	if oamoperation.IsChild(op) {
 		return v.child(ctx, req, op)
@@ -129,9 +132,9 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	}
 	refusals, warnings := underMode(refusals)
 	var causes []metav1.StatusCause
-	if len(refusals) == 0 && tmpl.Spec.Attach.Migration() != nil {
+	if len(refusals) == 0 && tmpl.Spec.Attach.Hook != nil {
 		refusals = field.ErrorList{field.Forbidden(field.NewPath("spec", "template"),
-			fmt.Sprintf("OperationTemplate %s is a migration: KubeVela runs it when a component changes to the type it migrates to", tmpl.Name))}
+			fmt.Sprintf("OperationTemplate %s is a hook: KubeVela runs it when %s", tmpl.Name, whenRun(&tmpl.Spec.Attach)))}
 	}
 	if len(refusals) == 0 && broken != nil {
 		refusals = field.ErrorList{field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("OperationTemplate %s/%s cannot run: %s", tmpl.Namespace, tmpl.Name, broken))}
@@ -185,6 +188,14 @@ func underMode(refusals field.ErrorList) (field.ErrorList, []string) {
 		warnings = append(warnings, "--access-mode=enforce would refuse "+r.Error())
 	}
 	return nil, warnings
+}
+
+// whenRun is the change that KubeVela runs a template with attach, a hook, for.
+func whenRun(attach *v2alpha1.OperationAttach) string {
+	if attach.Removal() {
+		return fmt.Sprintf("a %s is removed", oamoperation.Scope(attach))
+	}
+	return "a component changes to the type it migrates to"
 }
 
 func noTemplate(ns string, op *v2alpha1.Operation) *field.Error {
@@ -386,6 +397,9 @@ func (v *Validator) answererRefusals(ctx context.Context, req admission.Request,
 // Of a migration only the Application and the clusters are asked about: its template is granted to nobody, and whoever may
 // change the component's type sets off as much.
 func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
+	if op.Spec.Removal != nil {
+		return v.removerRefusals(ctx, req, op)
+	}
 	ns, who, spec := req.Namespace, req.UserInfo.Username, field.NewPath("spec")
 	ask, err := v.asker(ctx, req)
 	if err != nil {

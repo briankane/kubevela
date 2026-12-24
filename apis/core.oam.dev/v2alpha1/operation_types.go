@@ -20,6 +20,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/workflow/api/condition"
@@ -27,7 +28,7 @@ import (
 )
 
 // OperationTargetKind is the kind of thing an Operation runs against.
-// +kubebuilder:validation:Enum=Component;Application
+// +kubebuilder:validation:Enum=Component;Application;Tenant;Project
 type OperationTargetKind string
 
 const (
@@ -35,17 +36,23 @@ const (
 	OperationTargetComponent OperationTargetKind = "Component"
 	// OperationTargetApplication is an Application as a whole.
 	OperationTargetApplication OperationTargetKind = "Application"
+	// OperationTargetTenant is a Tenant that is being removed.
+	OperationTargetTenant OperationTargetKind = "Tenant"
+	// OperationTargetProject is a Project that is being removed.
+	OperationTargetProject OperationTargetKind = "Project"
 )
 
-// OperationTarget names what an Operation runs against, in the Operation's own namespace.
+// OperationTarget names what an Operation runs against: a Component or an Application in the Operation's own namespace, or
+// a Tenant or a Project that is being removed.
 // +kubebuilder:validation:XValidation:rule="self.kind != 'Component' || has(self.application)",message="application is required when kind is Component"
-// +kubebuilder:validation:XValidation:rule="self.kind != 'Application' || !has(self.application)",message="application must be omitted when kind is Application: name is the Application"
+// +kubebuilder:validation:XValidation:rule="self.kind == 'Component' || !has(self.application)",message="application must be omitted unless kind is Component: for kind Application, name is the Application"
+// +kubebuilder:validation:XValidation:rule="(self.kind == 'Project') == has(self.tenant)",message="tenant goes with kind Project, and is required there"
 // +kubebuilder:validation:XValidation:rule="!has(self.cluster)",message="cluster is reserved; use spec.clusters to choose where the Operation runs"
 type OperationTarget struct {
 	// Kind must match the template's attach.scope.
 	Kind OperationTargetKind `json:"kind"`
 
-	// Name of the Component or Application.
+	// Name of the Component, Application, Tenant or Project.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
 
@@ -54,13 +61,23 @@ type OperationTarget struct {
 	// +kubebuilder:validation:MinLength=1
 	Application string `json:"application,omitempty"`
 
+	// Tenant the Project belongs to.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Tenant string `json:"tenant,omitempty"`
+
 	// Cluster is reserved for targets that belong to a cluster, and refused.
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 	Cluster string `json:"cluster,omitempty"`
 }
 
-// ApplicationName is the Application the target is, or belongs to.
+// OfApplication reports whether the target is an Application or a part of one.
+func (t *OperationTarget) OfApplication() bool {
+	return t != nil && (t.Kind == OperationTargetComponent || t.Kind == OperationTargetApplication)
+}
+
+// ApplicationName is the Application the target is, or belongs to, or "".
 func (t *OperationTarget) ApplicationName() string {
 	if t.Kind == OperationTargetApplication {
 		return t.Name
@@ -134,6 +151,10 @@ type OperationSpec struct {
 	// +optional
 	Migration *OperationMove `json:"migration,omitempty"`
 
+	// Removal is what goes when the target Tenant or Project does, as it was when it was deleted. Only KubeVela writes it.
+	// +optional
+	Removal *OperationRemoved `json:"removal,omitempty"`
+
 	// Retention is how long the finished Operation is kept.
 	// +optional
 	Retention *OperationRetention `json:"retention,omitempty"`
@@ -153,6 +174,44 @@ type OperationMove struct {
 	// ChangedBy is who changed it, who may not approve the Operation. It is empty where nobody is on record.
 	// +optional
 	ChangedBy string `json:"changedBy,omitempty"`
+}
+
+// OperationRemoved is a Tenant or a Project that is being removed, with what the steps read of it in context.tenant,
+// context.project and context.removal, also once it is gone.
+type OperationRemoved struct {
+	// UID of the target, since another of its name may come after it.
+	UID types.UID `json:"uid"`
+	// Namespace is the target's own in the hub: the one a Tenant shares with its projects, or the Project's.
+	// +kubebuilder:validation:MinLength=1
+	Namespace string `json:"namespace"`
+	// TenantPath is the Tenant, or the Project's, below those above it.
+	// +kubebuilder:validation:MinItems=1
+	TenantPath []string `json:"tenantPath"`
+	// TenantAttributes are the Tenant's, with those it inherits.
+	// +optional
+	TenantAttributes map[string]string `json:"tenantAttributes,omitempty"`
+	// Projects are those that go: each of the Tenant's, or the Project itself.
+	// +optional
+	Projects []OperationRemovedProject `json:"projects,omitempty"`
+}
+
+// OperationRemovedProject is a Project that is being removed, or whose Tenant is.
+type OperationRemovedProject struct {
+	Name string `json:"name"`
+	// Namespace is its own in the hub.
+	Namespace string `json:"namespace"`
+	// +optional
+	Attributes map[string]string `json:"attributes,omitempty"`
+	// Environments are the project's, by name.
+	// +optional
+	Environments map[string]OperationRemovedEnvironment `json:"environments,omitempty"`
+}
+
+// OperationRemovedEnvironment is where an environment is.
+type OperationRemovedEnvironment struct {
+	Namespace string `json:"namespace"`
+	// +optional
+	Clusters []string `json:"clusters,omitempty"`
 }
 
 // OperationMigrationStatus is how the Component stands as the type it moves to. The Application's rollout writes it, for the
@@ -759,7 +818,7 @@ type OperationList struct {
 
 // Hooked reports whether o is for a change that waits for it.
 func (o *Operation) Hooked() bool {
-	return o.Spec.Migration != nil
+	return o.Spec.Migration != nil || o.Spec.Removal != nil
 }
 
 // LetsGo reports whether the change that waits for o may go on.

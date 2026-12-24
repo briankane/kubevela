@@ -283,6 +283,7 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	stepCtx = oamprovidertypes.WithWriteStatus(stepCtx, r.statusWriter(logCtx.GetContext(), op, ws.Cluster))
 	migrated := false
 	stepCtx = oamprovidertypes.WithMigrateComponent(stepCtx, migration(op, func() { migrated = true }))
+	stepCtx = oamprovidertypes.WithRemoveTarget(stepCtx, r.removal(logCtx.GetContext(), op))
 	logCtx.SetContext(stepCtx)
 	if gone, err := r.goneFrom(stepCtx, op, target, ws.Cluster); err != nil {
 		return err

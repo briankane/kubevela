@@ -1,0 +1,22 @@
+import (
+	"vela/operation"
+)
+
+"remove-target": {
+	type: "workflow-step"
+	attributes: idempotent: true
+	annotations: {
+		"category": "Operations"
+	}
+	labels: {
+		"scope.oam.dev/operation": "true"
+	}
+	description: "Let the Tenant or Project an Operation removes go, and wait until it is gone. In an OperationTemplate with attach.hook.remove only."
+}
+template: {
+	remove: operation.#RemoveTarget & {
+		$params: {}
+	}
+
+	parameter: {}
+}

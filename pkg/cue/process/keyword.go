@@ -119,6 +119,8 @@ const (
 	ContextOperationScope = "operationScope"
 	// ContextMigration is the from and to of an Operation that migrates its component.
 	ContextMigration = "migration"
+	// ContextRemoval is what goes with the Tenant or Project an Operation removes.
+	ContextRemoval = "removal"
 	// ContextStartTime is the start time of the currently executing
 	// Operation, RFC3339-formatted.
 	ContextStartTime = "startTime"

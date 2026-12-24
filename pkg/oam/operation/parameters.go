@@ -83,7 +83,7 @@ func ResolveParameters(declared *v2alpha1.OperationTemplateParameters, given *ru
 }
 
 // StepContext is what a step of a template with spec reads as context in an expression, its operationParams typed as spec
-// declares them, and migration there in a migration only.
+// declares them, and migration or removal there in a hook of that change only.
 func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 	var offers propexpr.ContextSchema
 	switch Scope(&spec.Attach) {
@@ -91,7 +91,7 @@ func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 		offers = propexpr.OperationComponentContext
 	case v2alpha1.OperationAttachScopeApplication:
 		offers = propexpr.OperationApplicationContext
-	case v2alpha1.OperationAttachScopeNone:
+	case v2alpha1.OperationAttachScopeNone, v2alpha1.OperationAttachScopeTenant, v2alpha1.OperationAttachScopeProject:
 		offers = propexpr.OperationClusterContext
 	}
 	schema := cuecontext.New().CompileString("close({})")
@@ -106,6 +106,9 @@ func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 	offers = offers.WithField(velaprocess.ContextOperationParams, schema)
 	if spec.Attach.Migration() != nil {
 		offers = offers.WithField(velaprocess.ContextMigration, cuecontext.New().CompileString("close({from: string, to: string})"))
+	}
+	if spec.Attach.Removal() {
+		offers = offers.WithField(velaprocess.ContextRemoval, cuecontext.New().CompileString(RemovalContextSchema))
 	}
 	return offers
 }

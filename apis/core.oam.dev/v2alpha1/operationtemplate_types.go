@@ -38,6 +38,10 @@ const (
 	// all -- no placement resolution, no OAM context. Parity with
 	// WorkflowRun inside the Operation primitive.
 	OperationAttachScopeNone OperationAttachScope = "None"
+	// OperationAttachScopeTenant is a Tenant that is being removed. It goes with hook.remove.
+	OperationAttachScopeTenant OperationAttachScope = "Tenant"
+	// OperationAttachScopeProject is a Project that is being removed by itself. It goes with hook.remove.
+	OperationAttachScopeProject OperationAttachScope = "Project"
 )
 
 // LabelOperationScope carries an OperationTemplate's attach.scope, so that templates can be listed by it. The webhook
@@ -48,9 +52,10 @@ const LabelOperationScope = "operation.oam.dev/scope"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Component' || !has(self.allowedComponentTypes)",message="allowedComponentTypes applies to scope Component only"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Application' || (!has(self.selector) && !has(self.annotations) && !has(self.requiredComponentTypes))",message="selector, annotations and requiredComponentTypes apply to scope Application only"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.migrate) || (self.scope == 'Component' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))",message="hook.migrate applies to scope Component only, and not with allowedComponentTypes or clusterSelector"
+// +kubebuilder:validation:XValidation:rule="(self.scope in ['Tenant', 'Project']) == (has(self.hook) && has(self.hook.remove))",message="hook.remove goes with scope Tenant or Project, and they with it"
 type OperationAttach struct {
 	// Scope is the kind of target this template attaches to.
-	// +kubebuilder:validation:Enum=Component;Application;None
+	// +kubebuilder:validation:Enum=Component;Application;None;Tenant;Project
 	// +kubebuilder:default=Component
 	Scope OperationAttachScope `json:"scope,omitempty"`
 
@@ -98,13 +103,23 @@ func (a *OperationAttach) Migration() *OperationMigration {
 	return a.Hook.Migrate
 }
 
+// Removal reports whether the change is the removal of what the template attaches to.
+func (a *OperationAttach) Removal() bool {
+	return a.Hook != nil && a.Hook.Remove != nil
+}
+
 // OperationHook is a change that waits for a template, and how long it waits.
-// +kubebuilder:validation:XValidation:rule="has(self.migrate)",message="says no change: give migrate"
+// +kubebuilder:validation:XValidation:rule="has(self.migrate) != has(self.remove)",message="names one change: give migrate or remove"
 // +kubebuilder:validation:XValidation:rule="!has(self.onTimeout) || has(self.timeout)",message="onTimeout says what happens after timeout, which is not given"
 type OperationHook struct {
 	// Migrate is a component's change from one type to another, in an Application.
 	// +optional
 	Migrate *OperationMigration `json:"migrate,omitempty"`
+
+	// Remove is the removal of a Tenant or a Project, whichever attach.scope says. All of it stays as it is until the
+	// template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+	// +optional
+	Remove *OperationRemoval `json:"remove,omitempty"`
 
 	// Timeout is how long the change waits, from when the Operation is created and whatever it is waiting for. Left out, it
 	// waits until the Operation succeeds or somebody skips it.
@@ -155,6 +170,9 @@ type OperationMigration struct {
 	// Leftovers is what becomes of the objects the new type does not render and the steps did not remove.
 	Leftovers OperationLeftovers `json:"leftovers"`
 }
+
+// OperationRemoval is the removal of what a template attaches to.
+type OperationRemoval struct{}
 
 // OperationClusterFailure is what a failure in one cluster does to the others.
 // +kubebuilder:validation:Enum=continue;failFast

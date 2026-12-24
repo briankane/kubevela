@@ -124,6 +124,74 @@ spec:
                   schema.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
+              removal:
+                description: Removal is what goes when the target Tenant or Project
+                  does, as it was when it was deleted. Only KubeVela writes it.
+                properties:
+                  namespace:
+                    description: 'Namespace is the target''s own in the hub: the one
+                      a Tenant shares with its projects, or the Project''s.'
+                    minLength: 1
+                    type: string
+                  projects:
+                    description: 'Projects are those that go: each of the Tenant''s,
+                      or the Project itself.'
+                    items:
+                      description: OperationRemovedProject is a Project that is being
+                        removed, or whose Tenant is.
+                      properties:
+                        attributes:
+                          additionalProperties:
+                            type: string
+                          type: object
+                        environments:
+                          additionalProperties:
+                            description: OperationRemovedEnvironment is where an environment
+                              is.
+                            properties:
+                              clusters:
+                                items:
+                                  type: string
+                                type: array
+                              namespace:
+                                type: string
+                            required:
+                            - namespace
+                            type: object
+                          description: Environments are the project's, by name.
+                          type: object
+                        name:
+                          type: string
+                        namespace:
+                          description: Namespace is its own in the hub.
+                          type: string
+                      required:
+                      - name
+                      - namespace
+                      type: object
+                    type: array
+                  tenantAttributes:
+                    additionalProperties:
+                      type: string
+                    description: TenantAttributes are the Tenant's, with those it
+                      inherits.
+                    type: object
+                  tenantPath:
+                    description: TenantPath is the Tenant, or the Project's, below
+                      those above it.
+                    items:
+                      type: string
+                    minItems: 1
+                    type: array
+                  uid:
+                    description: UID of the target, since another of its name may
+                      come after it.
+                    type: string
+                required:
+                - namespace
+                - tenantPath
+                - uid
+                type: object
               retention:
                 description: Retention is how long the finished Operation is kept.
                 properties:
@@ -163,9 +231,15 @@ spec:
                     enum:
                     - Component
                     - Application
+                    - Tenant
+                    - Project
                     type: string
                   name:
-                    description: Name of the Component or Application.
+                    description: Name of the Component, Application, Tenant or Project.
+                    minLength: 1
+                    type: string
+                  tenant:
+                    description: Tenant the Project belongs to.
                     minLength: 1
                     type: string
                 required:
@@ -175,9 +249,11 @@ spec:
                 x-kubernetes-validations:
                 - message: application is required when kind is Component
                   rule: self.kind != 'Component' || has(self.application)
-                - message: 'application must be omitted when kind is Application:
-                    name is the Application'
-                  rule: self.kind != 'Application' || !has(self.application)
+                - message: 'application must be omitted unless kind is Component:
+                    for kind Application, name is the Application'
+                  rule: self.kind == 'Component' || !has(self.application)
+                - message: tenant goes with kind Project, and is required there
+                  rule: (self.kind == 'Project') == has(self.tenant)
                 - message: cluster is reserved; use spec.clusters to choose where
                     the Operation runs
                   rule: '!has(self.cluster)'
@@ -508,6 +584,11 @@ spec:
                                   - Hold
                                   - Continue
                                   type: string
+                                remove:
+                                  description: |-
+                                    Remove is the removal of a Tenant or a Project, whichever attach.scope says. All of it stays as it is until the
+                                    template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+                                  type: object
                                 timeout:
                                   description: |-
                                     Timeout is how long the change waits, from when the Operation is created and whatever it is waiting for. Left out, it
@@ -518,8 +599,8 @@ spec:
                                     rule: duration(self) > duration('0s')
                               type: object
                               x-kubernetes-validations:
-                              - message: 'says no change: give migrate'
-                                rule: has(self.migrate)
+                              - message: 'names one change: give migrate or remove'
+                                rule: has(self.migrate) != has(self.remove)
                               - message: onTimeout says what happens after timeout,
                                   which is not given
                                 rule: '!has(self.onTimeout) || has(self.timeout)'
@@ -545,6 +626,8 @@ spec:
                               - Component
                               - Application
                               - None
+                              - Tenant
+                              - Project
                               type: string
                             selector:
                               description: Selector is matched against the target
@@ -607,6 +690,10 @@ spec:
                             rule: '!has(self.hook) || !has(self.hook.migrate) || (self.scope
                               == ''Component'' && !has(self.allowedComponentTypes)
                               && !has(self.clusterSelector))'
+                          - message: hook.remove goes with scope Tenant or Project,
+                              and they with it
+                            rule: (self.scope in ['Tenant', 'Project']) == (has(self.hook)
+                              && has(self.hook.remove))
                         concurrency:
                           default: Wait
                           description: |-
@@ -1450,6 +1537,11 @@ spec:
                                 - Hold
                                 - Continue
                                 type: string
+                              remove:
+                                description: |-
+                                  Remove is the removal of a Tenant or a Project, whichever attach.scope says. All of it stays as it is until the
+                                  template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+                                type: object
                               timeout:
                                 description: |-
                                   Timeout is how long the change waits, from when the Operation is created and whatever it is waiting for. Left out, it
@@ -1460,8 +1552,8 @@ spec:
                                   rule: duration(self) > duration('0s')
                             type: object
                             x-kubernetes-validations:
-                            - message: 'says no change: give migrate'
-                              rule: has(self.migrate)
+                            - message: 'names one change: give migrate or remove'
+                              rule: has(self.migrate) != has(self.remove)
                             - message: onTimeout says what happens after timeout,
                                 which is not given
                               rule: '!has(self.onTimeout) || has(self.timeout)'
@@ -1487,6 +1579,8 @@ spec:
                             - Component
                             - Application
                             - None
+                            - Tenant
+                            - Project
                             type: string
                           selector:
                             description: Selector is matched against the target Application's
@@ -1549,6 +1643,10 @@ spec:
                           rule: '!has(self.hook) || !has(self.hook.migrate) || (self.scope
                             == ''Component'' && !has(self.allowedComponentTypes) &&
                             !has(self.clusterSelector))'
+                        - message: hook.remove goes with scope Tenant or Project,
+                            and they with it
+                          rule: (self.scope in ['Tenant', 'Project']) == (has(self.hook)
+                            && has(self.hook.remove))
                       concurrency:
                         default: Wait
                         description: |-

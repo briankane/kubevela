@@ -218,13 +218,13 @@ func PlanePlaces(chain []*v1alpha1.Tenant, f *Following, projects []*v1alpha1.Pr
 	var out []PlanePlace
 	tenant := chain[len(chain)-1].Name
 	if f.Top == tenant {
-		out = append(out, PlanePlace{Scope: v1alpha1.PlaneScopeTenant, Cluster: multicluster.ClusterLocalName, Namespace: shared, Info: chainInfo(chain, nil)})
+		out = append(out, PlanePlace{Scope: v1alpha1.PlaneScopeTenant, Cluster: multicluster.ClusterLocalName, Namespace: shared, Info: ChainInfo(chain, nil)})
 	}
 	for _, p := range projects {
-		if ProjectTenant(p) != tenant || p.DeletionTimestamp != nil || p.Status.Phase != v1alpha1.NamespaceReady {
+		if ProjectTenant(p) != tenant || Going(p) || p.Status.Phase != v1alpha1.NamespaceReady {
 			continue
 		}
-		ns, info := ProjectNamespace(p), chainInfo(chain, p)
+		ns, info := ProjectNamespace(p), ChainInfo(chain, p)
 		out = append(out, PlanePlace{Scope: v1alpha1.PlaneScopeProject, Cluster: multicluster.ClusterLocalName, Namespace: ns, Project: ns, Info: info})
 		// Its own namespace is always somewhere it may deploy to, though its status does not list it.
 		own := multicluster.ClusterLocalName + "/" + ns
@@ -316,8 +316,8 @@ func SpecHash(spec any) string {
 	return hex.EncodeToString(sum[:])[:16]
 }
 
-// chainInfo is the render context of a project of the last Tenant of chain, or of that Tenant itself.
-func chainInfo(chain []*v1alpha1.Tenant, p *v1alpha1.Project) tenancyctx.Info {
+// ChainInfo is the render context of a project of the last Tenant of chain, or of that Tenant itself.
+func ChainInfo(chain []*v1alpha1.Tenant, p *v1alpha1.Project) tenancyctx.Info {
 	m := Membership{Project: p, Chain: chain}
 	if p == nil {
 		m.Project = &v1alpha1.Project{}

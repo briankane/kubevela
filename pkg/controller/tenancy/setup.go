@@ -299,7 +299,7 @@ func (r *Setup) reconcile(ctx context.Context, req reconcile.Request) (reconcile
 	}
 	chain := roles.Chain(t.Name, st.tenants)
 	f := tenancy.Follow(chain, def)
-	if t.DeletionTimestamp != nil {
+	if tenancy.Going(t) {
 		f = nil
 	}
 	if f == nil && owner.trackers.Current == nil {
@@ -912,7 +912,7 @@ func worst(units []*unit) *metav1.Condition {
 // are in place.
 func (r *Setup) projects(ctx context.Context, st *hubState, t *v1alpha1.Tenant, units []*unit, silent *silence) error {
 	for _, p := range st.projects {
-		if tenancy.ProjectTenant(p) != t.Name || p.DeletionTimestamp != nil || p.Status.Phase != v1alpha1.NamespaceReady {
+		if tenancy.ProjectTenant(p) != t.Name || tenancy.Going(p) || p.Status.Phase != v1alpha1.NamespaceReady {
 			continue
 		}
 		ns := tenancy.ProjectNamespace(p)
@@ -1008,11 +1008,11 @@ func (r *Setup) finish(ctx context.Context, st *hubState, t *v1alpha1.Tenant, st
 				return client.IgnoreNotFound(err)
 			}
 		}
-		if t.DeletionTimestamp != nil {
+		if tenancy.Going(t) {
 			return nil
 		}
 		for _, p := range st.projects {
-			if tenancy.ProjectTenant(p) != t.Name || p.Status.SetUp == nil || p.DeletionTimestamp != nil {
+			if tenancy.ProjectTenant(p) != t.Name || p.Status.SetUp == nil || tenancy.Going(p) {
 				continue
 			}
 			patch := client.MergeFrom(p.DeepCopy())
@@ -1052,7 +1052,7 @@ func setsUp(e event.UpdateEvent) bool {
 	a, ok := e.ObjectOld.(*v1alpha1.Project)
 	b, both := e.ObjectNew.(*v1alpha1.Project)
 	return !ok || !both || a.Generation != b.Generation || a.Status.Phase != b.Status.Phase || !maps.Equal(a.Annotations, b.Annotations) ||
-		(a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil) ||
+		(a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil) || tenancy.Going(a) != tenancy.Going(b) ||
 		!slices.Equal(a.Status.Destinations, b.Status.Destinations) || !equality.Semantic.DeepEqual(a.Status.Environments, b.Status.Environments)
 }
 
@@ -1103,7 +1103,7 @@ func (r *Setup) SetupWithManager(mgr ctrl.Manager) error {
 	everyone := behind(func(ctx context.Context) []reconcile.Request { return below(ctx, "") })
 	tenantChanged := predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 		a, b := e.ObjectOld.(*v1alpha1.Tenant), e.ObjectNew.(*v1alpha1.Tenant)
-		return a.Generation != b.Generation || a.Status.Namespace != b.Status.Namespace || (a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil) ||
+		return a.Generation != b.Generation || a.Status.Namespace != b.Status.Namespace || tenancy.Going(a) != tenancy.Going(b) ||
 			!equality.Semantic.DeepEqual(a.Status.Blueprint, b.Status.Blueprint)
 	}}
 	return ctrl.NewControllerManagedBy(mgr).Named("tenancy-setup").

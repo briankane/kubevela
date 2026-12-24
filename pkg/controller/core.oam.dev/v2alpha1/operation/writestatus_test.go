@@ -103,7 +103,7 @@ func TestWhatCannotBeRecordedFailsTheStep(t *testing.T) {
 		require.NoError(t, h.Client.Create(context.Background(), op))
 		h.look(t, op, 4)
 		require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase)
-		require.Contains(t, op.Status.Message, "the Operation has no target to write status on")
+		require.Contains(t, op.Status.Message, "the Operation runs against no Application to write status on")
 	})
 
 	for name, c := range map[string]struct {

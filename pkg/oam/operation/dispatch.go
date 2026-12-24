@@ -198,6 +198,8 @@ func CheckDispatches(spec *v2alpha1.OperationTemplateSpec) error {
 		switch {
 		case Scope(&spec.Attach) == v2alpha1.OperationAttachScopeNone:
 			return wrong("a template of scope None has no components to dispatch to")
+		case Removable(Scope(&spec.Attach)):
+			return wrong("a removal has no one Application whose components it could dispatch to")
 		case d.Template == "":
 			return wrong("template must be written in the step, since its author is asked about it")
 		case holdsExpression(d.Template):
@@ -267,8 +269,8 @@ func Reach(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTempl
 			if scope := Scope(&child.Spec.Attach); scope != v2alpha1.OperationAttachScopeComponent {
 				return nil, &DispatchError{Dispatch: d, Why: fmt.Sprintf("dispatches OperationTemplate %s, whose scope is %s: only one of scope Component can be dispatched", d.Template, scope)}
 			}
-			if child.Spec.Attach.Migration() != nil {
-				return nil, &DispatchError{Dispatch: d, Why: fmt.Sprintf("dispatches OperationTemplate %s, a migration, which only KubeVela starts", d.Template)}
+			if child.Spec.Attach.Hook != nil {
+				return nil, &DispatchError{Dispatch: d, Why: fmt.Sprintf("dispatches OperationTemplate %s, a hook, which only KubeVela starts", d.Template)}
 			}
 			if key := client.ObjectKeyFromObject(child); !seen[key] {
 				if len(out) == MaxReached {

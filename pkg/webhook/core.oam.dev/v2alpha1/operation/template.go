@@ -122,7 +122,7 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 			errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "a template with runOnce runs in the hub"))
 		}
 	}
-	errs = append(errs, oamoperation.CheckMigration(tmpl)...)
+	errs = append(errs, oamoperation.CheckHook(tmpl)...)
 	if tmpl.Spec.Attach.Migration() != nil && v.NoRevisions {
 		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "migrate"), "this hub keeps no ApplicationRevisions (--optimize-disable-application-revision), which say what type a component had"))
 	}
@@ -130,6 +130,11 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 		return admission.Errored(http.StatusInternalServerError, err)
 	} else if other != "" {
 		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "migrate"), fmt.Sprintf("OperationTemplate %s migrates the same type to the same one", other)))
+	}
+	if other, err := oamoperation.RemovesAlso(ctx, v.Client, tmpl); err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	} else if other != "" {
+		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "remove"), fmt.Sprintf("OperationTemplate %s runs when a %s is removed", other, oamoperation.Scope(&tmpl.Spec.Attach))))
 	}
 	runAsErrs, err := v.runAs(ctx, req.UserInfo, tmpl)
 	if err != nil {

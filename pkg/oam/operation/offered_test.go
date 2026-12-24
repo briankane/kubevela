@@ -41,8 +41,9 @@ func TestOfferedAreTheTemplatesARunWouldFind(t *testing.T) {
 	migration := func(o *v2alpha1.OperationTemplate) {
 		o.Spec.Attach.Hook = &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: "a", To: "b"}}
 	}
+	removal := func(o *v2alpha1.OperationTemplate) { o.Spec.Attach = removes(v2alpha1.OperationAttachScopeTenant) }
 	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
-		tmpl("vela-system", "backup"), tmpl("vela-system", "restart"), tmpl("vela-system", "to-v2", migration), tmpl("vela-system", "drain"),
+		tmpl("vela-system", "backup"), tmpl("vela-system", "restart"), tmpl("vela-system", "to-v2", migration), tmpl("vela-system", "drain"), tmpl("vela-system", "goodbye", removal),
 		tmpl("payments", "restart"), tmpl("payments", "audit"), tmpl("other", "theirs"),
 	).Build()
 

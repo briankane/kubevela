@@ -44,7 +44,7 @@ func recordedEnvironments(projects []v1alpha1.Project) map[string]envHolder {
 	out := map[string]envHolder{}
 	for i := range projects {
 		p := &projects[i]
-		if p.DeletionTimestamp != nil && p.Annotations[tenancy.AnnotationMovedTo] == "" {
+		if tenancy.Going(p) && p.Annotations[tenancy.AnnotationMovedTo] == "" {
 			continue
 		}
 		for _, e := range access.ProjectEnvironments(p) {
@@ -87,7 +87,7 @@ func (l *loaded) claimEnvironments(shared map[string]string) map[string][]v1alph
 	}
 	var projects []*v1alpha1.Project
 	for _, ns := range keys(l.projects) {
-		if p := l.projects[ns]; p.DeletionTimestamp == nil {
+		if p := l.projects[ns]; !tenancy.Going(p) {
 			projects = append(projects, p)
 		}
 	}

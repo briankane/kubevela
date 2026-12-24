@@ -5,7 +5,7 @@ kind: WorkflowStepDefinition
 metadata:
   annotations:
     custom.definition.oam.dev/category: Operations
-    definition.oam.dev/description: Apply the component an Operation migrates as the type it moves to, and wait for it to be healthy. In an OperationTemplate with attach.migration only.
+    definition.oam.dev/description: Apply the component an Operation migrates as the type it moves to, and wait for it to be healthy. In an OperationTemplate with attach.hook.migrate only.
   labels:
     scope.oam.dev/operation: "true"
   name: migrate-component

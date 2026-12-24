@@ -34,7 +34,7 @@ import (
 func (r *Reconciler) workflowControl(own context.Context, op *v2alpha1.Operation) oamprovidertypes.ControlWorkflow {
 	return func(ctx context.Context, action, step string) (oamprovidertypes.Outcome, error) {
 		target := op.Spec.Target
-		if target == nil {
+		if !target.OfApplication() {
 			return oamprovidertypes.Outcome{Failed: true, Message: "the Operation runs against no Application"}, nil
 		}
 		kubevela := own
