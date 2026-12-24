@@ -1,0 +1,669 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package clusterpool keeps the members of ClusterPools: clusters made from one template, joined, sized and replaced.
+package clusterpool
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	utilrand "k8s.io/apimachinery/pkg/util/rand"
+	"k8s.io/utils/ptr"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+)
+
+const (
+	// again is how soon a pool with members on their way, or that is sized by load, is looked at.
+	again = 15 * time.Second
+	// drainTimeout is how long Applications have to leave a member, unless the pool says.
+	drainTimeout = 5 * time.Minute
+	// annotationJoined marks a member's Application once the member had a SpokeCluster.
+	annotationJoined = "clusterpool.core.oam.dev/joined"
+)
+
+// Reconciler keeps the members of ClusterPools.
+type Reconciler struct {
+	client.Client
+	// APIReader reads past the cache, so that a member just made is not made again.
+	APIReader client.Reader
+	// InProject says whether a namespace is a project's. Members are made as KubeVela, which a project is not.
+	InProject func(ctx context.Context, namespace string) bool
+}
+
+// member is a cluster of the pool: the Application that makes it, and the SpokeCluster that joins it.
+type member struct {
+	name  string
+	app   *v1beta1.Application
+	spoke *v1beta1.SpokeCluster
+	phase v1beta1.ClusterPoolMemberPhase
+	// message says what it waits for.
+	message string
+}
+
+// Reconcile implements reconcile.Reconciler.
+func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+	pool := &v1beta1.ClusterPool{}
+	if err := r.APIReader.Get(ctx, req.NamespacedName, pool); err != nil {
+		return reconcile.Result{}, client.IgnoreNotFound(err)
+	}
+	was := pool.DeepCopy()
+	pool.Status.Message = ""
+	res, err := r.keep(ctx, pool)
+	if err != nil {
+		pool.Status.Message = err.Error()
+	}
+	pool.Status.ObservedGeneration = pool.Generation
+	if !equality.Semantic.DeepEqual(was.Status, pool.Status) {
+		if werr := r.Status().Patch(ctx, pool, client.MergeFrom(was)); client.IgnoreNotFound(werr) != nil && err == nil {
+			err = werr
+		}
+	}
+	if apierrors.IsConflict(err) {
+		return reconcile.Result{RequeueAfter: time.Second}, nil
+	}
+	return res, err
+}
+
+func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (reconcile.Result, error) {
+	going := pool.DeletionTimestamp != nil
+	if !going && r.InProject != nil && r.InProject(ctx, pool.Namespace) {
+		pool.Status.Message = "namespace " + pool.Namespace + " belongs to a project, and a pool is made only in one of the Platform's"
+		return reconcile.Result{}, nil
+	}
+	if !going && controllerutil.AddFinalizer(pool, v1beta1.ClusterPoolFinalizer) {
+		if err := r.writeMeta(ctx, pool); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+	members, err := r.members(ctx, pool)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	var errs []string
+	left := members[:0:0]
+	for _, m := range members {
+		gone, err := r.advance(ctx, pool, m)
+		if err != nil {
+			m.message = err.Error()
+			errs = append(errs, m.name+": "+err.Error())
+		}
+		if !gone {
+			left = append(left, m)
+		}
+	}
+	members = left
+	staying := slices.DeleteFunc(slices.Clone(members), func(m *member) bool { return m.phase == v1beta1.PoolMemberLeaving })
+
+	desired := int32(0)
+	switch {
+	case going:
+	case pool.Spec.Autoscaling != nil:
+		desired = size(pool.Spec.Autoscaling, &pool.Status, r.loads(ctx, pool.Spec.Autoscaling.Metrics, staying), time.Now())
+	default:
+		desired = ptr.Deref(pool.Spec.Replicas, 0)
+		pool.Status.Metrics, pool.Status.FewerSince, pool.Status.LastScaleTime = nil, nil, nil
+	}
+	pool.Status.DesiredReplicas = desired
+	switch n := int(desired) - len(staying); {
+	case n > 0:
+		for range n {
+			m, err := r.create(ctx, pool)
+			if err != nil {
+				errs = append(errs, "a new member: "+err.Error())
+				break
+			}
+			members, staying = append(members, m), append(staying, m)
+		}
+	case n < 0:
+		picked, busy, err := r.pick(ctx, staying, -n, going)
+		if err != nil {
+			errs = append(errs, err.Error())
+		}
+		if len(busy) > 0 {
+			errs = append(errs, "waiting for a rollout to be over before one goes: "+strings.Join(busy, ", "))
+		}
+		for _, m := range picked {
+			if err := r.leave(ctx, m); err != nil {
+				errs = append(errs, m.name+": "+err.Error())
+				continue
+			}
+			staying = slices.DeleteFunc(staying, func(o *member) bool { return o == m })
+		}
+	}
+	r.report(pool, members, staying)
+	pool.Status.Message = strings.Join(errs, "; ")
+	if going && len(members) == 0 {
+		controllerutil.RemoveFinalizer(pool, v1beta1.ClusterPoolFinalizer)
+		return reconcile.Result{}, client.IgnoreNotFound(r.writeMeta(ctx, pool))
+	}
+	return reconcile.Result{RequeueAfter: again}, nil
+}
+
+// writeMeta writes pool's metadata, and keeps the status worked out so far.
+func (r *Reconciler) writeMeta(ctx context.Context, pool *v1beta1.ClusterPool) error {
+	status := pool.Status.DeepCopy()
+	err := r.Update(ctx, pool)
+	pool.Status = *status
+	return err
+}
+
+func (r *Reconciler) report(pool *v1beta1.ClusterPool, members, staying []*member) {
+	s := &pool.Status
+	s.Replicas, s.ReadyReplicas, s.Members = int32(len(staying)), 0, nil
+	s.Selector = v1beta1.LabelClusterPool + "=" + pool.Name
+	slices.SortFunc(members, func(a, b *member) int { return cmp.Compare(a.name, b.name) })
+	for _, m := range members {
+		if m.phase == v1beta1.PoolMemberReady {
+			s.ReadyReplicas++
+		}
+		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Phase: m.phase, Message: m.message})
+	}
+}
+
+// members are the pool's, by what is there of each.
+func (r *Reconciler) members(ctx context.Context, pool *v1beta1.ClusterPool) ([]*member, error) {
+	opts := []client.ListOption{client.InNamespace(pool.Namespace), client.MatchingLabels{v1beta1.LabelClusterPool: pool.Name}}
+	var apps v1beta1.ApplicationList
+	var spokes v1beta1.SpokeClusterList
+	if err := r.APIReader.List(ctx, &apps, opts...); err != nil {
+		return nil, err
+	}
+	if err := r.APIReader.List(ctx, &spokes, opts...); err != nil {
+		return nil, err
+	}
+	byName := map[string]*member{}
+	of := func(name string) *member {
+		if byName[name] == nil {
+			byName[name] = &member{name: name}
+		}
+		return byName[name]
+	}
+	// The label alone could be put on anything.
+	for i := range apps.Items {
+		if metav1.IsControlledBy(&apps.Items[i], pool) {
+			of(apps.Items[i].Name).app = &apps.Items[i]
+		}
+	}
+	for i := range spokes.Items {
+		if metav1.IsControlledBy(&spokes.Items[i], pool) {
+			of(spokes.Items[i].Name).spoke = &spokes.Items[i]
+		}
+	}
+	out := make([]*member, 0, len(byName))
+	for _, m := range byName {
+		out = append(out, m)
+	}
+	slices.SortFunc(out, func(a, b *member) int { return cmp.Compare(a.name, b.name) })
+	return out, nil
+}
+
+// leaving says whether m is on its way out: it was picked, or a part of it went already.
+func (m *member) leaving() bool {
+	switch {
+	case m.app == nil, m.app.DeletionTimestamp != nil:
+		return true
+	case m.spoke == nil:
+		return m.app.Annotations[annotationJoined] != "" || m.app.Annotations[v1beta1.AnnotationPoolMemberLeaving] != ""
+	}
+	return m.spoke.DeletionTimestamp != nil || m.spoke.Annotations[v1beta1.AnnotationPoolMemberLeaving] != ""
+}
+
+func ready(sc *v1beta1.SpokeCluster) (bool, string) {
+	switch {
+	case sc.Status.Connection != v1beta1.ConnectionStateConnected:
+		return false, "it is not connected"
+	case sc.Spec.BlueprintRef == nil:
+		return true, ""
+	case sc.Status.Health == nil || sc.Status.Health.Status != v1beta1.SpokeHealthy:
+		if h := sc.Status.Health; h != nil && h.Message != "" {
+			return false, h.Message
+		}
+		return false, "its blueprint is not set up yet"
+	}
+	return true, ""
+}
+
+// advance takes m a step further, and says when nothing is left of it.
+func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, m *member) (bool, error) {
+	if m.leaving() {
+		m.phase = v1beta1.PoolMemberLeaving
+		return r.remove(ctx, pool, m)
+	}
+	if m.spoke == nil {
+		m.phase = v1beta1.PoolMemberCreating
+		if m.app.Status.Phase != common.ApplicationRunning {
+			m.message = "Application " + m.name + " is " + string(cmp.Or(m.app.Status.Phase, common.ApplicationStarting))
+			return false, nil
+		}
+		spoke, err := spokeOf(pool, m.name)
+		if err != nil {
+			return false, err
+		}
+		if err := controllerutil.SetControllerReference(pool, spoke, r.Scheme()); err != nil {
+			return false, err
+		}
+		if err := r.Create(ctx, spoke); err != nil {
+			return false, err
+		}
+		m.spoke = spoke
+	}
+	if m.app.Annotations[annotationJoined] == "" {
+		if err := r.annotate(ctx, m.app, annotationJoined, "true"); err != nil {
+			return false, err
+		}
+	}
+	ok, why := ready(m.spoke)
+	if m.spoke.Annotations[v1beta1.AnnotationPoolMemberPlaced] == "" {
+		m.phase, m.message = v1beta1.PoolMemberJoining, why
+		if !ok {
+			return false, nil
+		}
+		placed, err := r.place(ctx, pool, m)
+		if err != nil || !placed {
+			m.message = "it is ready, and is being opened to Applications"
+			return false, err
+		}
+	}
+	m.phase, m.message = v1beta1.PoolMemberReady, ""
+	if !ok {
+		m.phase, m.message = v1beta1.PoolMemberNotReady, why
+	}
+	return false, nil
+}
+
+// place opens m to Applications: it puts the placement labels on, and once cluster-gateway's record of the cluster has
+// them, has those that select it place again.
+func (r *Reconciler) place(ctx context.Context, pool *v1beta1.ClusterPool, m *member) (bool, error) {
+	was := m.spoke.DeepCopy()
+	for k, v := range pool.Spec.Template.PlacementLabels {
+		metav1.SetMetaDataLabel(&m.spoke.ObjectMeta, k, v)
+	}
+	if !equality.Semantic.DeepEqual(was.Labels, m.spoke.Labels) {
+		return false, r.Patch(ctx, m.spoke, client.MergeFrom(was))
+	}
+	record, err := r.record(ctx, m.name)
+	if err != nil || record == nil {
+		return false, err
+	}
+	for k, v := range pool.Spec.Template.PlacementLabels {
+		if record.Labels[k] != v {
+			return false, nil
+		}
+	}
+	if err := r.placeAgain(ctx, m.name+"-in", func(app *v1beta1.Application) bool { return selects(app, record.Labels) }); err != nil {
+		return false, err
+	}
+	return true, r.annotate(ctx, m.spoke, v1beta1.AnnotationPoolMemberPlaced, metav1.Now().UTC().Format(time.RFC3339))
+}
+
+// record is what cluster-gateway knows m by, where topologies select clusters.
+func (r *Reconciler) record(ctx context.Context, name string) (*corev1.Secret, error) {
+	s := &corev1.Secret{}
+	err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: multicluster.ClusterGatewaySecretNamespace, Name: name}, s)
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	return s, err
+}
+
+// selects says whether a topology of app picks a cluster with these labels.
+func selects(app *v1beta1.Application, of map[string]string) bool {
+	for _, p := range app.Spec.Policies {
+		if p.Type != v1alpha1.TopologyPolicyType || p.Properties == nil {
+			continue
+		}
+		var place v1alpha1.Placement
+		if json.Unmarshal(p.Properties.Raw, &place) == nil && place.ClusterLabelSelector != nil && labels.SelectorFromSet(place.ClusterLabelSelector).Matches(labels.Set(of)) {
+			return true
+		}
+	}
+	return false
+}
+
+func on(app *v1beta1.Application, cluster string) bool {
+	return slices.ContainsFunc(app.Status.AppliedResources, func(o common.ClusterObjectReference) bool { return o.Cluster == cluster })
+}
+
+// placeAgain has the Applications which picks run their workflow for version, once each. They keep the identity they have.
+func (r *Reconciler) placeAgain(ctx context.Context, version string, which func(*v1beta1.Application) bool) error {
+	var apps v1beta1.ApplicationList
+	if err := r.List(ctx, &apps); err != nil {
+		return err
+	}
+	for i := range apps.Items {
+		app := &apps.Items[i]
+		if app.DeletionTimestamp != nil || oam.GetPublishVersion(app) == version || !which(app) {
+			continue
+		}
+		was := app.DeepCopy()
+		oam.SetPublishVersion(app, version)
+		if err := r.Patch(ctx, app, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("having Application %s/%s place again: %w", app.Namespace, app.Name, err)
+		}
+	}
+	return nil
+}
+
+// remove takes m out a step at a time: closed to Applications, left by them, detached, and its cluster deleted.
+func (r *Reconciler) remove(ctx context.Context, pool *v1beta1.ClusterPool, m *member) (bool, error) {
+	if sc := m.spoke; sc != nil {
+		if sc.DeletionTimestamp != nil {
+			m.message = "it is being detached"
+			return false, nil
+		}
+		drained, err := r.drain(ctx, pool, m)
+		if err != nil || !drained {
+			return false, err
+		}
+		m.message = "it is being detached"
+		return false, client.IgnoreNotFound(r.Delete(ctx, sc))
+	}
+	if m.app == nil {
+		return true, nil
+	}
+	m.message = "its cluster is being deleted"
+	if m.app.DeletionTimestamp == nil {
+		return false, client.IgnoreNotFound(r.Delete(ctx, m.app))
+	}
+	return false, nil
+}
+
+// drain has Applications leave m, and says when they have, or have had their time.
+func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *member) (bool, error) {
+	sc := m.spoke
+	if sc.Annotations[v1beta1.AnnotationPoolMemberPlaced] == "" {
+		return true, nil
+	}
+	since, err := time.Parse(time.RFC3339, sc.Annotations[v1beta1.AnnotationPoolMemberLeaving])
+	was := sc.DeepCopy()
+	if err != nil {
+		// Its Application went first, or it was marked by hand.
+		since = time.Now()
+		metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationPoolMemberLeaving, since.UTC().Format(time.RFC3339))
+	}
+	for k := range pool.Spec.Template.PlacementLabels {
+		delete(sc.Labels, k)
+	}
+	if !equality.Semantic.DeepEqual(was.ObjectMeta, sc.ObjectMeta) {
+		m.message = "it is being closed to Applications"
+		return false, r.Patch(ctx, sc, client.MergeFrom(was))
+	}
+	timeout := drainTimeout
+	if t := pool.Spec.DrainTimeout; t != nil {
+		timeout = t.Duration
+	}
+	if time.Since(since) > timeout {
+		return true, nil
+	}
+	record, err := r.record(ctx, m.name)
+	if err != nil {
+		return false, err
+	}
+	if record != nil {
+		for k := range pool.Spec.Template.PlacementLabels {
+			if _, still := record.Labels[k]; still {
+				m.message = "it is being closed to Applications"
+				return false, nil
+			}
+		}
+	}
+	var apps v1beta1.ApplicationList
+	if err := r.List(ctx, &apps); err != nil {
+		return false, err
+	}
+	var still []string
+	for i := range apps.Items {
+		if on(&apps.Items[i], m.name) {
+			still = append(still, apps.Items[i].Namespace+"/"+apps.Items[i].Name)
+		}
+	}
+	if len(still) == 0 {
+		return true, nil
+	}
+	m.message = "Applications are leaving it: " + strings.Join(still, ", ")
+	return false, r.placeAgain(ctx, m.name+"-out", func(app *v1beta1.Application) bool { return on(app, m.name) })
+}
+
+func (r *Reconciler) annotate(ctx context.Context, o client.Object, key, value string) error {
+	was := o.DeepCopyObject().(client.Object)
+	a := o.GetAnnotations()
+	if a == nil {
+		a = map[string]string{}
+	}
+	a[key] = value
+	o.SetAnnotations(a)
+	return r.Patch(ctx, o, client.MergeFrom(was))
+}
+
+// leave marks m to go.
+func (r *Reconciler) leave(ctx context.Context, m *member) error {
+	var o client.Object = m.app
+	if m.spoke != nil {
+		o = m.spoke
+	}
+	m.phase, m.message = v1beta1.PoolMemberLeaving, ""
+	return r.annotate(ctx, o, v1beta1.AnnotationPoolMemberLeaving, metav1.Now().UTC().Format(time.RFC3339))
+}
+
+// pick is which n of the members go: those not ready first, then the newest. One in a rollout stays until that is over,
+// unless the whole pool goes.
+func (r *Reconciler) pick(ctx context.Context, from []*member, n int, all bool) ([]*member, []string, error) {
+	rank := map[v1beta1.ClusterPoolMemberPhase]int{v1beta1.PoolMemberCreating: 0, v1beta1.PoolMemberJoining: 1, v1beta1.PoolMemberNotReady: 2, v1beta1.PoolMemberReady: 3}
+	from = slices.Clone(from)
+	slices.SortStableFunc(from, func(a, b *member) int {
+		return cmp.Or(cmp.Compare(rank[a.phase], rank[b.phase]), b.app.CreationTimestamp.Compare(a.app.CreationTimestamp.Time))
+	})
+	var out []*member
+	var busy []string
+	for _, m := range from {
+		if len(out) == n {
+			return out, nil, nil
+		}
+		if !all {
+			in, err := r.inRollout(ctx, m.spoke)
+			if err != nil {
+				return out, nil, err
+			}
+			if in {
+				busy = append(busy, m.name)
+				continue
+			}
+		}
+		out = append(out, m)
+	}
+	if len(out) == n {
+		busy = nil
+	}
+	return out, busy, nil
+}
+
+func (r *Reconciler) inRollout(ctx context.Context, sc *v1beta1.SpokeCluster) (bool, error) {
+	if sc == nil || sc.Status.Rollout == nil {
+		return false, nil
+	}
+	op := &v2alpha1.Operation{}
+	err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: sc.Status.Rollout.Operation}, op)
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil && op.UID == sc.Status.Rollout.OperationUID && (!op.IsTerminal() || op.Status.Request != nil), err
+}
+
+// resolved is the template with its expressions looked up for the member name.
+func resolved(pool *v1beta1.ClusterPool, name string) ([]common.ApplicationComponent, *v1beta1.SpokeClusterSpec, error) {
+	raw, err := json.Marshal(pool.Spec.Template.Spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	all := append(slices.Clone(pool.Spec.Template.Components), common.ApplicationComponent{Name: "spec", Properties: &runtime.RawExtension{Raw: raw}})
+	all, err = tenancy.ResolveComponents(all, map[string]any{"context": map[string]any{
+		"cluster": map[string]any{"name": name}, "pool": map[string]any{"name": pool.Name}}})
+	if err != nil {
+		return nil, nil, fmt.Errorf("the template: %w", err)
+	}
+	last, spec := len(all)-1, &v1beta1.SpokeClusterSpec{}
+	return all[:last], spec, json.Unmarshal(all[last].Properties.Raw, spec)
+}
+
+func spokeOf(pool *v1beta1.ClusterPool, name string) (*v1beta1.SpokeCluster, error) {
+	_, spec, err := resolved(pool, name)
+	if err != nil {
+		return nil, err
+	}
+	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: map[string]string{}}, Spec: *spec}
+	for k, v := range pool.Spec.Template.Labels {
+		sc.Labels[k] = v
+	}
+	sc.Labels[v1beta1.LabelClusterPool] = pool.Name
+	return sc, nil
+}
+
+func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool) (*member, error) {
+	name := pool.Name + "-" + utilrand.String(5)
+	components, _, err := resolved(pool, name)
+	if err != nil {
+		return nil, err
+	}
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: map[string]string{v1beta1.LabelClusterPool: pool.Name}},
+		Spec: v1beta1.ApplicationSpec{Components: components}}
+	if err := controllerutil.SetControllerReference(pool, app, r.Scheme()); err != nil {
+		return nil, err
+	}
+	return &member{name: name, app: app, phase: v1beta1.PoolMemberCreating}, r.Create(ctx, app)
+}
+
+// loads are what the members use, for each metric.
+func (r *Reconciler) loads(ctx context.Context, metrics []v1beta1.ClusterPoolMetric, members []*member) []load {
+	out := make([]load, len(metrics))
+	for _, m := range members {
+		if m.phase == v1beta1.PoolMemberNotReady {
+			for i := range out {
+				out[i].unknown++
+			}
+		}
+		if m.phase != v1beta1.PoolMemberReady {
+			continue
+		}
+		var used corev1.ResourceList
+		var err error
+		asked := false
+		for i, metric := range metrics {
+			if metric.MemberCapacity == "" {
+				if p, ok := nodePercent(m.spoke, metric.Resource); ok {
+					out[i].used, out[i].measured = out[i].used+p, out[i].measured+1
+				} else {
+					out[i].unknown++
+				}
+				continue
+			}
+			if !asked {
+				used, err = r.podUsage(ctx, m.name)
+				asked = true
+			}
+			capacity, bad := resource.ParseQuantity(metric.MemberCapacity)
+			if err != nil || bad != nil || capacity.IsZero() {
+				out[i].unknown++
+				m.message = fmt.Sprintf("its %s use could not be measured: %v", metric.Resource, cmp.Or(err, bad))
+				continue
+			}
+			q := used[corev1.ResourceName(metric.Resource)]
+			out[i].used, out[i].measured = out[i].used+100*q.AsApproximateFloat64()/capacity.AsApproximateFloat64(), out[i].measured+1
+		}
+	}
+	return out
+}
+
+func nodePercent(sc *v1beta1.SpokeCluster, name string) (float64, bool) {
+	info := sc.Status.ClusterInfo
+	if info == nil {
+		return 0, false
+	}
+	of := info.CPU
+	if name == string(corev1.ResourceMemory) {
+		of = info.Memory
+	}
+	if of == nil || of.UsagePercent == nil {
+		return 0, false
+	}
+	return float64(*of.UsagePercent), true
+}
+
+var podMetrics = schema.GroupVersionKind{Group: "metrics.k8s.io", Version: "v1beta1", Kind: "PodMetricsList"}
+
+// podUsage is what the Pods of a cluster use together.
+func (r *Reconciler) podUsage(ctx context.Context, cluster string) (corev1.ResourceList, error) {
+	ctx, cancel := context.WithTimeout(pkgmulticluster.WithCluster(ctx, cluster), again)
+	defer cancel()
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(podMetrics)
+	if err := r.List(ctx, list); err != nil {
+		return nil, err
+	}
+	out := corev1.ResourceList{}
+	for _, pod := range list.Items {
+		containers, _, _ := unstructured.NestedSlice(pod.Object, "containers")
+		for _, c := range containers {
+			usage, _, _ := unstructured.NestedStringMap(c.(map[string]any), "usage")
+			for name, v := range usage {
+				q, err := resource.ParseQuantity(v)
+				if err != nil {
+					return nil, err
+				}
+				sum := out[corev1.ResourceName(name)]
+				sum.Add(q)
+				out[corev1.ResourceName(name)] = sum
+			}
+		}
+	}
+	return out, nil
+}
+
+// SetupWithManager watches pools and the objects of their members.
+func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).Named("clusterpool").
+		For(&v1beta1.ClusterPool{}).
+		Owns(&v1beta1.SpokeCluster{}).
+		Owns(&v1beta1.Application{}).
+		Complete(r)
+}

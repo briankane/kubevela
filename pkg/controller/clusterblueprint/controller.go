@@ -395,12 +395,14 @@ func Setup(mgr ctrl.Manager) error {
 	if err := (&Publisher{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		return err
 	}
-	inProject := func(ctx context.Context, namespace string) bool {
-		if auth.ProjectIdentity == nil {
-			return false
-		}
-		_, yes := auth.ProjectIdentity(ctx, namespace)
-		return yes
+	return (&Reconciler{Client: mgr.GetClient(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: InProject}).SetupWithManager(mgr)
+}
+
+// InProject says whether namespace is a project's.
+func InProject(ctx context.Context, namespace string) bool {
+	if auth.ProjectIdentity == nil {
+		return false
 	}
-	return (&Reconciler{Client: mgr.GetClient(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: inProject}).SetupWithManager(mgr)
+	_, yes := auth.ProjectIdentity(ctx, namespace)
+	return yes
 }

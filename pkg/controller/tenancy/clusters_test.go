@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
@@ -38,7 +39,7 @@ func TestClustersArePlatforms(t *testing.T) {
 	ctx := context.Background()
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	var paths []string
-	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions"} {
+	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterpools"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
 	_, err := envtest.InstallCRDs(e.cfg, envtest.CRDInstallOptions{Paths: paths})
@@ -58,6 +59,8 @@ func TestClustersArePlatforms(t *testing.T) {
 			&v1beta1.ClusterPlaneRevision{ObjectMeta: at, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: "1.0.0", Hash: "x", Plane: v1beta1.ClusterPlaneSpec{Components: cm}}},
 			&v1beta1.ClusterBlueprint{ObjectMeta: at},
 			&v1beta1.ClusterBlueprintRevision{ObjectMeta: at, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: "1.0.0", Hash: "x"}},
+			&v1beta1.ClusterPool{ObjectMeta: at, Spec: v1beta1.ClusterPoolSpec{Replicas: ptr.To(int32(1)), Template: v1beta1.ClusterPoolTemplate{Components: cm,
+				Spec: v1beta1.SpokeClusterSpec{Credential: v1beta1.CredentialSpec{Type: v1beta1.CredentialTypeCredentialProvider, CredentialProvider: &v1beta1.CredentialProviderCredential{Name: "x"}}}}}},
 		}
 	}
 	for _, ns := range []string{"payments-api", "vela-tenant-payments"} {

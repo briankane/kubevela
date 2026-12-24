@@ -75,6 +75,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/cache"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterblueprint"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterpool"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
@@ -1144,6 +1145,10 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
 		if err := clusterblueprint.Setup(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the ClusterBlueprint controllers")
+			return err
+		}
+		if err := (&clusterpool.Reconciler{Client: manager.GetClient(), APIReader: manager.GetAPIReader(), InProject: clusterblueprint.InProject}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the ClusterPool controller")
 			return err
 		}
 	}

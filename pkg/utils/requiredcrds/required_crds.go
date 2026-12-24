@@ -139,6 +139,7 @@ var Optional = []CRD{
 	core("clusterplanerevisions", "ClusterPlaneRevision", "v1beta1"),
 	core("clusterblueprints", "ClusterBlueprint", "v1beta1"),
 	core("clusterblueprintrevisions", "ClusterBlueprintRevision", "v1beta1"),
+	core("clusterpools", "ClusterPool", "v1beta1"),
 }
 
 // Verify reports every required CRD the cluster does not serve.

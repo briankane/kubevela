@@ -1,0 +1,192 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1beta1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+)
+
+const (
+	// LabelClusterPool names, on the SpokeCluster and the Application of a member, the ClusterPool it is in.
+	LabelClusterPool = "clusterpool.core.oam.dev/name"
+	// AnnotationPoolMemberPlaced says when the Applications that select a member were had to place again.
+	AnnotationPoolMemberPlaced = "clusterpool.core.oam.dev/placed-at"
+	// AnnotationPoolMemberLeaving says when a member was picked to go. Set by hand, it has the pool replace that member.
+	AnnotationPoolMemberLeaving = "clusterpool.core.oam.dev/leaving-at"
+	// ClusterPoolFinalizer has a ClusterPool wait for its members to go.
+	ClusterPoolFinalizer = "clusterpool.core.oam.dev/finalizer"
+)
+
+// ClusterPoolSpec is how many clusters there are, and what each is.
+// +kubebuilder:validation:XValidation:rule="has(self.replicas) != has(self.autoscaling)",message="set replicas or autoscaling, not both: with autoscaling, minReplicas and maxReplicas say how many"
+type ClusterPoolSpec struct {
+	// Replicas is how many members there are.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	Replicas *int32 `json:"replicas,omitempty"`
+	// Autoscaling has the load of the members say how many there are.
+	// +optional
+	Autoscaling *ClusterPoolAutoscaling `json:"autoscaling,omitempty"`
+	// DrainTimeout is how long a member that goes is waited for while Applications leave it.
+	// +optional
+	// +kubebuilder:default="5m"
+	DrainTimeout *metav1.Duration `json:"drainTimeout,omitempty"`
+	// Template is what each member is made from. A change is for the members made after it.
+	Template ClusterPoolTemplate `json:"template"`
+}
+
+// ClusterPoolAutoscaling sizes a pool as a HorizontalPodAutoscaler does a Deployment: for as many members as bring what
+// is used, spread over them, to the target. Of several metrics, the one that asks for most counts.
+// +kubebuilder:validation:XValidation:rule="self.minReplicas <= self.maxReplicas",message="minReplicas is more than maxReplicas"
+type ClusterPoolAutoscaling struct {
+	// +kubebuilder:validation:Minimum=1
+	MinReplicas int32 `json:"minReplicas"`
+	// +kubebuilder:validation:Minimum=1
+	MaxReplicas int32 `json:"maxReplicas"`
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=8
+	Metrics []ClusterPoolMetric `json:"metrics"`
+	// ScaleDownAfter is how long fewer members have to be enough before one goes.
+	// +optional
+	// +kubebuilder:default="10m"
+	ScaleDownAfter *metav1.Duration `json:"scaleDownAfter,omitempty"`
+}
+
+// ClusterPoolMetric is one measure of how busy the members are.
+type ClusterPoolMetric struct {
+	// +kubebuilder:validation:Enum=Utilization
+	Type string `json:"type"`
+	// +kubebuilder:validation:Enum=cpu;memory
+	Resource string `json:"resource"`
+	// Target is the percentage of a member to use.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	Target int32 `json:"target"`
+	// MemberCapacity is how much a member has, as a quantity. What its Pods use is then measured against it. Without it
+	// the member's nodes are measured, which for a virtual cluster are its host's.
+	// +optional
+	MemberCapacity string `json:"memberCapacity,omitempty"`
+}
+
+// ClusterPoolTemplate is what a member is made from. Its strings may read $(context.cluster.name), the member's name, and
+// $(context.pool.name).
+type ClusterPoolTemplate struct {
+	// Labels are on the member's SpokeCluster from the start.
+	// +optional
+	Labels map[string]string `json:"labels,omitempty"`
+	// PlacementLabels are on it only while Applications may be placed there: from when it is first ready until it goes.
+	// An Application's topology, and a Tenant's destinations, should select by these.
+	// +optional
+	PlacementLabels map[string]string `json:"placementLabels,omitempty"`
+	// Components make the cluster. Each member has an Application of them on the hub, in the pool's namespace.
+	// +kubebuilder:validation:MinItems=1
+	Components []common.ApplicationComponent `json:"components"`
+	// Spec is the member's SpokeCluster.
+	Spec SpokeClusterSpec `json:"spec"`
+}
+
+// ClusterPoolMemberPhase is how far a member is.
+type ClusterPoolMemberPhase string
+
+const (
+	// PoolMemberCreating has its cluster made.
+	PoolMemberCreating ClusterPoolMemberPhase = "Creating"
+	// PoolMemberJoining connects, and has its blueprint set up.
+	PoolMemberJoining ClusterPoolMemberPhase = "Joining"
+	// PoolMemberReady may have Applications placed on it.
+	PoolMemberReady ClusterPoolMemberPhase = "Ready"
+	// PoolMemberNotReady was ready before.
+	PoolMemberNotReady ClusterPoolMemberPhase = "NotReady"
+	// PoolMemberLeaving goes, once Applications have left it.
+	PoolMemberLeaving ClusterPoolMemberPhase = "Leaving"
+)
+
+// ClusterPoolMember is how one member stands.
+type ClusterPoolMember struct {
+	Name  string                 `json:"name"`
+	Phase ClusterPoolMemberPhase `json:"phase"`
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// ClusterPoolMetricStatus is what was last measured.
+type ClusterPoolMetricStatus struct {
+	Resource string `json:"resource"`
+	// Average is the percentage of a member that is used, over the ready members.
+	Average int32 `json:"average"`
+	Target  int32 `json:"target"`
+}
+
+// ClusterPoolStatus is how the pool stands.
+type ClusterPoolStatus struct {
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+	// Replicas counts the members, less those that are leaving.
+	Replicas int32 `json:"replicas"`
+	// ReadyReplicas counts those that are ready.
+	ReadyReplicas int32 `json:"readyReplicas"`
+	// DesiredReplicas is how many there should be.
+	DesiredReplicas int32 `json:"desiredReplicas"`
+	// Selector picks the members' SpokeClusters.
+	// +optional
+	Selector string `json:"selector,omitempty"`
+	// Metrics are what autoscaling went by last.
+	// +optional
+	Metrics []ClusterPoolMetricStatus `json:"metrics,omitempty"`
+	// FewerSince is since when fewer members would have been enough.
+	// +optional
+	FewerSince *metav1.Time `json:"fewerSince,omitempty"`
+	// LastScaleTime is when autoscaling last changed how many there should be.
+	// +optional
+	LastScaleTime *metav1.Time `json:"lastScaleTime,omitempty"`
+	// Message says what holds the pool up.
+	// +optional
+	Message string `json:"message,omitempty"`
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Members []ClusterPoolMember `json:"members,omitempty"`
+}
+
+// ClusterPool keeps a number of clusters made from one template, each a SpokeCluster. A member that goes is replaced.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Namespaced,categories={oam}
+// +kubebuilder:subresource:status
+// +kubebuilder:subresource:scale:specpath=.spec.replicas,statuspath=.status.replicas,selectorpath=.status.selector
+// +kubebuilder:printcolumn:name="DESIRED",type=integer,JSONPath=".status.desiredReplicas"
+// +kubebuilder:printcolumn:name="CURRENT",type=integer,JSONPath=".status.replicas"
+// +kubebuilder:printcolumn:name="READY",type=integer,JSONPath=".status.readyReplicas"
+// +kubebuilder:printcolumn:name="USED%",type=string,JSONPath=".status.metrics[*].average"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.size() <= 40",message="a ClusterPool's name has at most 40 characters, since its members' names start with it"
+type ClusterPool struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   ClusterPoolSpec   `json:"spec,omitempty"`
+	Status ClusterPoolStatus `json:"status,omitempty"`
+}
+
+// ClusterPoolList is a list of ClusterPools.
+// +kubebuilder:object:root=true
+type ClusterPoolList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ClusterPool `json:"items"`
+}

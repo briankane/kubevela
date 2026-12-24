@@ -1,0 +1,438 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package clusterpool
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/yaml"
+
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/oam"
+)
+
+const poolYAML = `
+metadata: {name: web, namespace: infra, uid: pool}
+spec:
+  replicas: 2
+  template:
+    labels: {region: eu}
+    placementLabels: {pool: web}
+    components:
+    - name: cluster
+      type: helmchart
+      properties: {release: {name: $(context.cluster.name), namespace: "vcluster-$(context.cluster.name)"}}
+    spec:
+      credential: {type: credentialProvider, credentialProvider: {name: vcluster, config: {name: $(context.cluster.name), namespace: "vcluster-$(context.cluster.name)"}}}
+      blueprintRef: {name: standard, revision: standard-v1.0.0}
+`
+
+// world is a hub where the clusters asked for come up, connect, and go.
+type world struct {
+	*testing.T
+	client.Client
+	r *Reconciler
+	// events are what happened to the members, in order.
+	events []string
+	// stuck Applications do not come up, stay does not leave a cluster.
+	stuck, stay bool
+	// millicores are what the Pods of every member use, and unmeasured has no metrics for them.
+	millicores int
+	unmeasured bool
+}
+
+func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
+	t.Helper()
+	s := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(s))
+	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
+	pool := &v1beta1.ClusterPool{}
+	require.NoError(t, yaml.UnmarshalStrict([]byte(poolYAML), pool))
+	if change != nil {
+		change(pool)
+	}
+	w := &world{T: t}
+	w.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(pool,
+		// Anybody's label makes nothing the pool's.
+		&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "theirs", Labels: map[string]string{v1beta1.LabelClusterPool: "web"}}},
+		shop("shop", `{"clusterLabelSelector":{"pool":"web"}}`), shop("other", `{"clusterLabelSelector":{"pool":"batch"}}`), shop("named", `{"clusters":["local"]}`),
+	).WithStatusSubresource(&v1beta1.ClusterPool{}, &v1beta1.SpokeCluster{}, &v1beta1.Application{}).WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
+			w.note("make", o)
+			o.SetUID(types.UID(o.GetName()))
+			o.SetCreationTimestamp(metav1.Now())
+			return c.Create(ctx, o, opts...)
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.DeleteOption) error {
+			w.note("delete", o)
+			return c.Delete(ctx, o, opts...)
+		},
+		List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
+			u, ok := l.(*unstructured.UnstructuredList)
+			if !ok {
+				return c.List(ctx, l, opts...)
+			}
+			cluster, _ := pkgmulticluster.ClusterFrom(ctx)
+			require.True(t, strings.HasPrefix(cluster, "web-"), "metrics are read in the member, not in %q", cluster)
+			if w.unmeasured {
+				return errors.New("no metrics")
+			}
+			u.Items = []unstructured.Unstructured{{Object: map[string]any{"containers": []any{
+				map[string]any{"usage": map[string]any{"cpu": fmt.Sprintf("%dm", w.millicores-1), "memory": "1Mi"}}, map[string]any{"usage": map[string]any{"cpu": "1000000n"}}}}}}
+			return nil
+		},
+	}).Build()
+	w.r = &Reconciler{Client: w.Client, APIReader: w.Client}
+	return w
+}
+
+func shop(name, placement string) *v1beta1.Application {
+	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: name, Annotations: map[string]string{oam.AnnotationApplicationUsername: "ann"}},
+		Spec: v1beta1.ApplicationSpec{Policies: []v1beta1.AppPolicy{{Name: "place", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(placement)}}}}}
+}
+
+func (w *world) note(what string, o client.Object) {
+	if _, record := o.(*corev1.Secret); !record && strings.HasPrefix(o.GetName(), "web-") {
+		w.events = append(w.events, what+" "+strings.TrimPrefix(fmt.Sprintf("%T", o), "*v1beta1."))
+	}
+}
+
+func (w *world) pool() *v1beta1.ClusterPool {
+	w.Helper()
+	p := &v1beta1.ClusterPool{}
+	require.NoError(w, w.Get(context.Background(), client.ObjectKey{Namespace: "infra", Name: "web"}, p))
+	return p
+}
+
+func (w *world) edit(how func(p *v1beta1.ClusterPool)) {
+	w.Helper()
+	p := w.pool()
+	how(p)
+	status := p.Status.DeepCopy()
+	require.NoError(w, w.Update(context.Background(), p))
+	p.Status = *status
+	require.NoError(w, w.Status().Update(context.Background(), p))
+}
+
+func (w *world) app(ns, name string) *v1beta1.Application {
+	w.Helper()
+	a := &v1beta1.Application{}
+	require.NoError(w, w.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: name}, a))
+	return a
+}
+
+func (w *world) spokes() []v1beta1.SpokeCluster {
+	w.Helper()
+	var l v1beta1.SpokeClusterList
+	require.NoError(w, w.Client.List(context.Background(), &l))
+	return l.Items
+}
+
+// turn has the pool looked at n times, and everything else do its part after each.
+func (w *world) turn(n int) {
+	w.Helper()
+	ctx := context.Background()
+	for range n {
+		_, err := w.r.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Namespace: "infra", Name: "web"}})
+		require.NoError(w, err)
+		var secrets corev1.SecretList
+		require.NoError(w, w.Client.List(ctx, &secrets))
+		live := map[string]bool{}
+		for _, sc := range w.spokes() {
+			live[sc.Name] = true
+			if sc.Status.Connection == "" {
+				sc.Status.Connection, sc.Status.Health = v1beta1.ConnectionStateConnected, &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeProgressing}
+			} else if sc.Status.Connection == v1beta1.ConnectionStateConnected {
+				sc.Status.Health.Status = v1beta1.SpokeHealthy
+			}
+			require.NoError(w, w.Status().Update(ctx, &sc))
+			record := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: sc.Name, Labels: sc.Labels}}
+			if err := w.Create(ctx, record.DeepCopy()); err != nil {
+				require.NoError(w, w.Update(ctx, record))
+			}
+		}
+		for i := range secrets.Items {
+			if !live[secrets.Items[i].Name] {
+				require.NoError(w, w.Delete(ctx, &secrets.Items[i]))
+			}
+		}
+		var apps v1beta1.ApplicationList
+		require.NoError(w, w.Client.List(ctx, &apps))
+		for i := range apps.Items {
+			a := &apps.Items[i]
+			if strings.HasPrefix(a.Name, "web-") {
+				if !w.stuck {
+					a.Status.Phase = common.ApplicationRunning
+				}
+			} else if v := oam.GetPublishVersion(a); a.Name == "shop" && v != "" && !w.stay {
+				// It runs on every member that is open when it is had to place again.
+				a.Status.AppliedResources = nil
+				for _, sc := range w.spokes() {
+					if sc.Labels["pool"] == "web" {
+						a.Status.AppliedResources = append(a.Status.AppliedResources, common.ClusterObjectReference{Cluster: sc.Name})
+					}
+				}
+			}
+			require.NoError(w, w.Status().Update(ctx, a))
+		}
+	}
+}
+
+func (w *world) counts() string {
+	s := w.pool().Status
+	return fmt.Sprintf("%d wanted, %d there, %d ready", s.DesiredReplicas, s.Replicas, s.ReadyReplicas)
+}
+
+func (w *world) where() int { return len(w.app("team", "shop").Status.AppliedResources) }
+
+func TestMembersAreMadeAndOpened(t *testing.T) {
+	w := newWorld(t, nil)
+	w.stuck = true
+	w.turn(3)
+	require.Equal(t, "2 wanted, 2 there, 0 ready", w.counts())
+	require.Empty(t, w.spokes(), "it joins once its cluster is there")
+	w.stuck = false
+	w.turn(2)
+	require.Len(t, w.spokes(), 2)
+	sc := w.spokes()[0]
+	require.Equal(t, map[string]string{"region": "eu", v1beta1.LabelClusterPool: "web"}, sc.Labels, "not open before its blueprint is healthy")
+	require.JSONEq(t, `{"name":"`+sc.Name+`","namespace":"vcluster-`+sc.Name+`"}`, string(sc.Spec.Credential.CredentialProvider.Config.Raw))
+	require.Contains(t, string(w.app("infra", sc.Name).Spec.Components[0].Properties.Raw), `"namespace":"vcluster-`+sc.Name+`"`)
+	require.Empty(t, oam.GetPublishVersion(w.app("team", "shop")))
+	w.turn(5)
+	require.Equal(t, "2 wanted, 2 there, 2 ready", w.counts())
+	require.Equal(t, "web", w.spokes()[0].Labels["pool"])
+	require.Equal(t, 2, w.where())
+	require.Equal(t, "ann", w.app("team", "shop").Annotations[oam.AnnotationApplicationUsername])
+	require.Empty(t, oam.GetPublishVersion(w.app("team", "other")))
+	require.Empty(t, oam.GetPublishVersion(w.app("team", "named")))
+
+	// Once is enough: what somebody publishes afterwards stands.
+	shop := w.app("team", "shop")
+	oam.SetPublishVersion(shop, "theirs")
+	require.NoError(t, w.Update(context.Background(), shop))
+	w.turn(3)
+	require.Equal(t, "theirs", oam.GetPublishVersion(w.app("team", "shop")))
+	require.Equal(t, []string{"make Application", "make Application", "make SpokeCluster", "make SpokeCluster"}, w.events)
+}
+
+func TestScale(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	first := w.spokes()
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(3)) })
+	w.turn(8)
+	require.Equal(t, "3 wanted, 3 there, 3 ready", w.counts())
+	require.Equal(t, 3, w.where())
+	for i, sc := range first {
+		a := w.app("infra", sc.Name)
+		a.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Duration(i+1) * time.Hour))
+		require.NoError(t, w.Update(context.Background(), a))
+	}
+
+	w.events, w.stay = nil, true
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(5)
+	require.Equal(t, "1 wanted, 1 there, 1 ready", w.counts())
+	require.Empty(t, w.events, "nothing is taken from under an Application")
+	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "Applications are leaving it: team/shop")
+	w.stay = false
+	w.turn(6)
+	require.Len(t, w.spokes(), 1)
+	require.Len(t, w.pool().Status.Members, 1)
+	require.Equal(t, 1, w.where())
+	require.Equal(t, first[1].Name, w.spokes()[0].Name, "the oldest stays")
+	require.Subset(t, []string{"delete SpokeCluster", "delete Application"}, w.events)
+	require.Equal(t, "delete SpokeCluster", w.events[0], "it is detached before its cluster goes")
+}
+
+func TestDrainTimeout(t *testing.T) {
+	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.DrainTimeout = &metav1.Duration{Duration: time.Minute} })
+	w.turn(8)
+	w.stay = true
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(4)
+	require.Len(t, w.spokes(), 2)
+	for _, sc := range w.spokes() {
+		if sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] != "" {
+			sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] = time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)
+			require.NoError(t, w.Update(context.Background(), &sc))
+		}
+	}
+	w.turn(3)
+	require.Len(t, w.spokes(), 1)
+}
+
+func TestAMemberThatGoesIsReplaced(t *testing.T) {
+	for name, lose := range map[string]func(w *world, sc *v1beta1.SpokeCluster) error{
+		"its SpokeCluster": func(w *world, sc *v1beta1.SpokeCluster) error { return w.Client.Delete(context.Background(), sc) },
+		"its cluster": func(w *world, sc *v1beta1.SpokeCluster) error {
+			return w.Client.Delete(context.Background(), w.app("infra", sc.Name))
+		},
+		"marked by hand": func(w *world, sc *v1beta1.SpokeCluster) error {
+			sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] = "please"
+			return w.Update(context.Background(), sc)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, nil)
+			w.turn(8)
+			gone := w.spokes()[0]
+			require.NoError(t, lose(w, gone.DeepCopy()))
+			w.turn(12)
+			require.Equal(t, "2 wanted, 2 there, 2 ready", w.counts())
+			require.Len(t, w.pool().Status.Members, 2)
+			for _, sc := range w.spokes() {
+				require.NotEqual(t, gone.Name, sc.Name)
+			}
+			require.Error(t, w.Get(context.Background(), client.ObjectKey{Namespace: "infra", Name: gone.Name}, &v1beta1.Application{}))
+		})
+	}
+}
+
+// One that is only cut off keeps what it has: it is not deleted for it.
+func TestACutOffMemberStays(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	w.events = nil
+	sc := w.spokes()[0]
+	sc.Status.Connection = v1beta1.ConnectionStateDisconnected
+	require.NoError(t, w.Status().Update(context.Background(), &sc))
+	w.turn(4)
+	require.Equal(t, "2 wanted, 2 there, 1 ready", w.counts())
+	require.Empty(t, w.events)
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(6)
+	require.NotEqual(t, sc.Name, w.spokes()[0].Name, "it is the first to go when fewer are wanted")
+}
+
+func TestAMemberInARolloutStays(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "roll", UID: "roll"}}
+	require.NoError(t, w.Client.Create(context.Background(), op))
+	op.UID = "roll"
+	require.NoError(t, w.Update(context.Background(), op))
+	for _, sc := range w.spokes() {
+		sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Operation: "roll", OperationUID: "roll"}
+		require.NoError(t, w.Status().Update(context.Background(), &sc))
+	}
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(5)
+	require.Len(t, w.spokes(), 2)
+	require.Contains(t, w.pool().Status.Message, "waiting for a rollout to be over")
+	require.NoError(t, w.Client.Delete(context.Background(), op))
+	w.turn(8)
+	require.Len(t, w.spokes(), 1)
+	require.Empty(t, w.pool().Status.Message)
+}
+
+func TestDeletingAPool(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	require.NoError(t, w.Client.Delete(context.Background(), w.pool()))
+	w.turn(8)
+	require.Empty(t, w.spokes())
+	require.Error(t, w.Get(context.Background(), client.ObjectKey{Namespace: "infra", Name: "web"}, &v1beta1.ClusterPool{}))
+	require.NotNil(t, w.app("infra", "theirs"))
+}
+
+func TestAutoscaling(t *testing.T) {
+	w := newWorld(t, func(p *v1beta1.ClusterPool) {
+		p.Spec.Replicas = nil
+		p.Spec.Autoscaling = &v1beta1.ClusterPoolAutoscaling{MinReplicas: 1, MaxReplicas: 3,
+			Metrics: []v1beta1.ClusterPoolMetric{{Type: "Utilization", Resource: "cpu", Target: 50, MemberCapacity: "1"}}}
+	})
+	w.millicores = 500
+	w.turn(8)
+	require.Equal(t, "1 wanted, 1 there, 1 ready", w.counts())
+	require.Equal(t, []v1beta1.ClusterPoolMetricStatus{{Resource: "cpu", Average: 50, Target: 50}}, w.pool().Status.Metrics)
+	w.millicores = 900
+	w.turn(12)
+	require.Equal(t, "3 wanted, 3 there, 3 ready", w.counts())
+	require.Equal(t, 3, w.where())
+
+	w.millicores = 100
+	w.turn(3)
+	require.NotNil(t, w.pool().Status.FewerSince)
+	late := func() {
+		w.edit(func(p *v1beta1.ClusterPool) { p.Status.FewerSince = &metav1.Time{Time: time.Now().Add(-time.Hour)} })
+	}
+	w.unmeasured = true
+	late()
+	w.turn(3)
+	require.Equal(t, "3 wanted, 3 there, 3 ready", w.counts(), "not on no word at all")
+	require.Contains(t, w.pool().Status.Members[0].Message, "could not be measured: no metrics")
+	w.unmeasured = false
+	w.turn(1)
+	cut := w.spokes()[0]
+	connection := func(to v1beta1.ConnectionState) {
+		require.NoError(t, w.Get(context.Background(), client.ObjectKeyFromObject(&cut), &cut))
+		cut.Status.Connection = to
+		require.NoError(t, w.Status().Update(context.Background(), &cut))
+	}
+	connection(v1beta1.ConnectionStateDisconnected)
+	late()
+	w.turn(3)
+	require.Equal(t, "3 wanted, 3 there, 2 ready", w.counts(), "one that is cut off may be busy")
+	connection(v1beta1.ConnectionStateConnected)
+	w.turn(1)
+	late()
+	w.turn(6)
+	require.Equal(t, "2 wanted, 2 there, 2 ready", w.counts())
+	require.Len(t, w.spokes(), 2)
+}
+
+func TestAProjectHasNoPool(t *testing.T) {
+	w := newWorld(t, nil)
+	w.r.InProject = func(context.Context, string) bool { return true }
+	w.turn(2)
+	require.Empty(t, w.events)
+	require.Contains(t, w.pool().Status.Message, "belongs to a project")
+}
+
+func TestABadTemplate(t *testing.T) {
+	w := newWorld(t, func(p *v1beta1.ClusterPool) {
+		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"a":"$(context.cluster.nme)"}`)}
+	})
+	w.turn(2)
+	require.Empty(t, w.events)
+	require.Contains(t, w.pool().Status.Message, "a new member: the template: ")
+	require.Equal(t, 1, strings.Count(w.pool().Status.Message, "the template"))
+}
