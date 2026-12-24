@@ -282,6 +282,20 @@ parameter: size: *"1" | string
 		stands("")
 	})
 
+	It("goes on without a failed one that somebody skips", func() {
+		ends(v2alpha1.OperationPhaseFailed)
+		settle()
+		asItWas()
+		op := operations()[0]
+		op.Status.Skipped = &v2alpha1.OperationSkipped{By: "ann", Time: metav1.Now()}
+		Expect(k8sClient.Status().Update(ctx, &op)).Should(Succeed())
+		settle()
+		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning))
+		stands("")
+		Expect(read("files").Data).Should(Equal(map[string]string{"of": "new-files", "size": "2"}))
+		Expect(operations()).Should(HaveLen(1))
+	})
+
 	It("is put back after a failure that came once the new type was applied", func() {
 		waits("one", workflowv1alpha1.WorkflowStepPhaseRunning)
 		settle()

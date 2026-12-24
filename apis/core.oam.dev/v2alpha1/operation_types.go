@@ -539,6 +539,10 @@ type OperationStatus struct {
 	// +optional
 	Migration *OperationMigrationStatus `json:"migration,omitempty"`
 
+	// Skipped is set once the change that waited for the Operation is let go on without it.
+	// +optional
+	Skipped *OperationSkipped `json:"skipped,omitempty"`
+
 	// Request is what somebody asks KubeVela to do to the run. It is the one part of the status a person may write;
 	// KubeVela clears it once done and records it in Attempts.
 	// +optional
@@ -557,6 +561,15 @@ type OperationStatus struct {
 	DroppedAttempts int64 `json:"droppedAttempts,omitempty"`
 }
 
+// OperationSkipped is how a change came to go on without its Operation having Succeeded.
+type OperationSkipped struct {
+	// By is who skipped it. It is empty where the template's timeout did.
+	// +optional
+	By string `json:"by,omitempty"`
+	// Time it was.
+	Time metav1.Time `json:"time"`
+}
+
 // OperationWaitsFor is another Operation in the namespace, with the same target.
 type OperationWaitsFor struct {
 	Operation string `json:"operation"`
@@ -565,7 +578,7 @@ type OperationWaitsFor struct {
 }
 
 // OperationAction is something a person may do to a run.
-// +kubebuilder:validation:Enum=restart;resume;suspend;terminate;approve
+// +kubebuilder:validation:Enum=restart;resume;suspend;terminate;approve;skip
 type OperationAction string
 
 const (
@@ -579,6 +592,8 @@ const (
 	OperationActionTerminate OperationAction = "terminate"
 	// OperationActionApprove lets a run go on past the steps it waits for approval of.
 	OperationActionApprove OperationAction = "approve"
+	// OperationActionSkip has the change that waits for a run go on without it, ending the run if it is not over.
+	OperationActionSkip OperationAction = "skip"
 )
 
 // OperationStepRef is a step in one of the run's clusters.
@@ -740,6 +755,16 @@ type OperationList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []Operation `json:"items"`
+}
+
+// Hooked reports whether o is for a change that waits for it.
+func (o *Operation) Hooked() bool {
+	return o.Spec.Migration != nil
+}
+
+// LetsGo reports whether the change that waits for o may go on.
+func (o *Operation) LetsGo() bool {
+	return o.Status.Phase == OperationPhaseSucceeded || o.Status.Skipped != nil
 }
 
 // AwaitsApproval reports whether the run is held until somebody approves it.

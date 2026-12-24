@@ -39,6 +39,8 @@ const (
 	VerbAssume              = "assume"
 	// VerbApprove lets an approver answer someone else's session of a role.
 	VerbApprove = "approve"
+	// VerbSkip lets a change go on without the Operation it waits for (KEP-2.15).
+	VerbSkip = "skip"
 	// VerbExempt lets someone above a role approve a session past the role's limits.
 	VerbExempt = "exempt"
 )

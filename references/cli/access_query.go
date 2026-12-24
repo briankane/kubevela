@@ -474,6 +474,8 @@ func shortRole(r string) string {
 		return "may assume " + strings.TrimPrefix(r, "vela-assume-")
 	case r == roles.RoleOperationsApprove:
 		return "approve all"
+	case r == roles.RoleOperationsSkip:
+		return "skip all"
 	case roles.Approves(r):
 		return "approve " + strings.TrimPrefix(r, roles.RoleOperationsApprove+":")
 	case strings.HasPrefix(r, "vela:operations:"):

@@ -86,6 +86,14 @@ func TestWhatAMigrationMaySay(t *testing.T) {
 			group.SubSteps = []oamv1alpha1.WorkflowStepBase{{Name: "again", Type: MigrateStepType}}
 			o.Spec.Workflow.Steps = append(o.Spec.Workflow.Steps, group)
 		}, "spec.workflow.steps[1].subSteps[0]: Forbidden: a component moves once"},
+		"approval nobody has to give": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.Hook.Timeout, o.Spec.Attach.Hook.OnTimeout = &metav1.Duration{Duration: time.Hour}, v2alpha1.OperationOnTimeoutContinue
+			o.Spec.Approval = &v2alpha1.OperationApproval{}
+		}, "spec.attach.hook.onTimeout: Forbidden: whoever waits long enough would go on without the approval"},
+		"approval in time": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.Hook.Timeout, o.Spec.Attach.Hook.OnTimeout = &metav1.Duration{Duration: time.Hour}, v2alpha1.OperationOnTimeoutHold
+			o.Spec.Approval = &v2alpha1.OperationApproval{}
+		}, ""},
 		"a move that is no migration's": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook = nil }, "spec.workflow.steps[0].type: Forbidden: migrate-component is for a template with attach.hook.migrate"},
 	} {
 		t.Run(name, func(t *testing.T) {
