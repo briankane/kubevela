@@ -86,6 +86,8 @@ const (
 	LabelPlane = "tenant.oam.dev/plane"
 	// LabelScope is the plane's scope an object was made for: tenant, project or destination.
 	LabelScope = "tenant.oam.dev/scope"
+	// AnnotationExpose is how much of an object a plane made the Tenant's own people are shown: Hidden, Name or Detail.
+	AnnotationExpose = "tenant.oam.dev/expose"
 	// LabelInUse marks a revision that a blueprint, a Tenant or the default names, which stays until none does.
 	LabelInUse = "tenant.oam.dev/in-use"
 	// SetupFinalizer keeps a Tenant until what its planes made is removed or let go.

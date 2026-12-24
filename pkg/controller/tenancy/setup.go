@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -104,6 +105,9 @@ type unit struct {
 	// input tells whether anything it was rendered from has changed.
 	input      string
 	components []planes.Component
+	// access lets the Tenant's own people read what the plane shows them in detail.
+	access     []*unstructured.Unstructured
+	warning    string
 	dispatched map[string]bool
 
 	reason, message string
@@ -112,6 +116,15 @@ type unit struct {
 
 func (u *unit) key() string {
 	return u.plane.ID + "|" + string(u.place.Scope) + "|" + u.place.Project + "|" + u.place.String()
+}
+
+// objects are everything the unit makes, what lets it be read included.
+func (u *unit) objects() []*unstructured.Unstructured {
+	out := slices.Clone(u.access)
+	for _, c := range u.components {
+		out = append(out, c.Objects...)
+	}
+	return out
 }
 
 func (u *unit) fail(reason, message string) { u.reason, u.message = reason, message }
@@ -294,7 +307,11 @@ func (r *Setup) reconcile(ctx context.Context, req reconcile.Request) (reconcile
 		}
 		all := pub.For(rev, f)
 		places := tenancy.PlanePlaces(chain, f, st.projects, shared)
-		units = r.render(ctx, all, places, was)
+		people, err := r.people(ctx, st, t.Name)
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+		units = r.render(ctx, all, places, was, people)
 		conflicts(units)
 		above := map[string]v1alpha1.PlaneStatus{}
 		if top := st.tenants[f.Top]; f.Top != t.Name && top != nil && top.Status.Blueprint != nil && top.Status.Blueprint.Revision == rev.Name {
@@ -382,7 +399,7 @@ func (s *silence) on(ctx context.Context, cluster string) error {
 
 // render works out every plane in every place it covers, in the blueprint's order. What has not changed since it was
 // rendered is taken as it was.
-func (r *Setup) render(ctx context.Context, all []tenancy.Plane, places []tenancy.PlanePlace, was *applied) []*unit {
+func (r *Setup) render(ctx context.Context, all []tenancy.Plane, places []tenancy.PlanePlace, was *applied, people map[string][]rbacv1.Subject) []*unit {
 	var out []*unit
 	for _, p := range all {
 		for _, at := range places {
@@ -408,9 +425,13 @@ func (r *Setup) render(ctx context.Context, all []tenancy.Plane, places []tenanc
 				u.fail(reasonValuesInvalid, err.Error())
 				continue
 			}
-			u.input = tenancy.SpecHash([]any{p.Revision.Name, p.Revision.UID, components, at})
+			input := []any{p.Revision.Name, p.Revision.UID, components, at}
+			if slices.Contains(slices.Collect(maps.Values(p.Revision.Spec.Plane.Expose)), v1alpha1.PlaneDetail) {
+				input = append(input, people[at.Project])
+			}
+			u.input = tenancy.SpecHash(input)
 			if old := was.units[u.key()]; old != nil && old.input == u.input && old.components != nil {
-				u.components, u.dispatched = old.components, maps.Clone(old.dispatched)
+				u.components, u.access, u.warning, u.dispatched = old.components, old.access, old.warning, maps.Clone(old.dispatched)
 				continue
 			}
 			u.components, err = planes.Render(asHome(ctx, p.Home), r.Client, p.Home, p.Name, planes.Place{Cluster: at.Cluster, Namespace: at.Namespace, Elsewhere: at.Scope == v1alpha1.PlaneScopeTenant, Info: at.Info}, components)
@@ -429,8 +450,15 @@ func (r *Setup) render(ctx context.Context, all []tenancy.Plane, places []tenanc
 						labels[tenancy.LabelProject] = at.Project
 					}
 					o.SetLabels(labels)
+					notes := o.GetAnnotations()
+					if notes == nil {
+						notes = map[string]string{}
+					}
+					notes[tenancy.AnnotationExpose] = string(p.Revision.Spec.Plane.Exposure(c.Name))
+					o.SetAnnotations(notes)
 				}
 			}
+			u.access, u.warning = r.detail(u, people[at.Project])
 		}
 	}
 	return out
@@ -594,6 +622,18 @@ func (r *Setup) applyUnit(ctx context.Context, keeper resourcekeeper.ResourceKee
 			}
 		}
 	}
+	// Whoever may read them is let in by KubeVela, whatever the plane's home may do.
+	owner.home = oam.SystemDefinitionNamespace
+	if len(u.access) > 0 && !u.dispatched[accessPart] {
+		objects := make([]*unstructured.Unstructured, len(u.access))
+		for i, o := range u.access {
+			objects[i] = o.DeepCopy()
+		}
+		if err := keeper.Dispatch(ctx, objects, []apply.ApplyOption{apply.TakeOverIf(leftBehind(u))}); err != nil {
+			return fmt.Errorf("letting people read what it shows: %w", err)
+		}
+		u.dispatched[accessPart] = true
+	}
 	for _, c := range u.components {
 		if !healthy[c.Name] {
 			if message == "" {
@@ -636,10 +676,8 @@ func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubS
 			unsure[madeFor(u.plane.ID, string(at.Scope), at.Project, at.Cluster, "")] = true
 			continue
 		}
-		for _, c := range u.components {
-			for _, o := range c.Objects {
-				wanted[objectKey(o)] = true
-			}
+		for _, o := range u.objects() {
+			wanted[objectKey(o)] = true
 		}
 	}
 	rt, left := owner.trackers.Current, false
@@ -780,8 +818,12 @@ func planeStatuses(units []*unit) []v1alpha1.PlaneStatus {
 			s := v1alpha1.PlaneStatus{Name: u.plane.Name, Scope: u.place.Scope}
 			if u.plane.Revision != nil {
 				s.Revision = u.plane.Revision.Name
+				s.Hidden = !u.plane.Revision.Spec.Plane.Shows(u.place.Scope)
 			}
 			out = append(out, s)
+		}
+		if out[i].Warning == "" {
+			out[i].Warning = u.warning
 		}
 		out[i].Places++
 		switch {
@@ -824,10 +866,8 @@ func (r *Setup) projects(ctx context.Context, st *hubState, t *v1alpha1.Tenant, 
 			if !u.healthy {
 				pending[u.place.String()], settled = true, false
 			}
-			for _, c := range u.components {
-				for _, o := range c.Objects {
-					wanted[objectKey(o)] = true
-				}
+			for _, o := range u.objects() {
+				wanted[objectKey(o)] = true
 			}
 		}
 		next := p.Status.DeepCopy()
@@ -997,6 +1037,19 @@ func (r *Setup) SetupWithManager(mgr ctrl.Manager) error {
 			}
 			return out
 		}), builder.WithPredicates(predicate.Funcs{UpdateFunc: setsUp})).
+		// Who is in a project, which the Tenant controller writes as its bindings, is who is shown what a plane made for it.
+		Watches(&rbacv1.RoleBinding{}, handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
+			var p v1alpha1.ProjectList
+			if err := r.Client.List(ctx, &p); err != nil {
+				return nil
+			}
+			for i := range p.Items {
+				if tenancy.ProjectNamespace(&p.Items[i]) == o.GetNamespace() {
+					return []reconcile.Request{{NamespacedName: client.ObjectKey{Name: tenancy.ProjectTenant(&p.Items[i])}}}
+				}
+			}
+			return nil
+		}), builder.WithPredicates(predicate.NewPredicateFuncs(isPeople))).
 		Watches(&v1alpha1.TenantPlaneRevision{}, everyone, whenSpecChanges).
 		Watches(&v1alpha1.TenantBlueprintRevision{}, everyone, whenSpecChanges).
 		Watches(&configv1alpha1.Config{}, everyone, theTenancyConfig).

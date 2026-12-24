@@ -861,6 +861,10 @@ spec:
                       properties:
                         healthy:
                           type: integer
+                        hidden:
+                          description: Hidden is set where the plane keeps all it
+                            makes in the scope from the Tenant's own people.
+                          type: boolean
                         name:
                           type: string
                         places:
@@ -886,6 +890,10 @@ spec:
                             - place
                             type: object
                           type: array
+                        warning:
+                          description: Warning says what the plane asked for and did
+                            not get, such as showing a Secret.
+                          type: string
                       required:
                       - healthy
                       - name

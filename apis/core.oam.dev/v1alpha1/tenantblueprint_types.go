@@ -66,6 +66,20 @@ func (s PlaneScopes) Get(name PlaneScopeName) *PlaneScope {
 	}
 }
 
+// PlaneExposure is how much of what a component makes the Tenant's own people are shown.
+// +kubebuilder:validation:Enum=Hidden;Name;Detail
+type PlaneExposure string
+
+// How much is shown. Name is the default.
+const (
+	// PlaneHidden shows nothing of it.
+	PlaneHidden PlaneExposure = "Hidden"
+	// PlaneName shows its name, kind and health.
+	PlaneName PlaneExposure = "Name"
+	// PlaneDetail lets them read the objects themselves. A Secret is never read, whatever it is marked.
+	PlaneDetail PlaneExposure = "Detail"
+)
+
 // TenantPlaneSpec is one team's piece of what Tenants get.
 type TenantPlaneSpec struct {
 	// +optional
@@ -74,6 +88,32 @@ type TenantPlaneSpec struct {
 	// +optional
 	Parameter string      `json:"parameter,omitempty"`
 	Scopes    PlaneScopes `json:"scopes"`
+	// Expose says, by component name, how much the Tenant's own people are shown of what it makes. A parameter is
+	// exposed by a +expose marker on it.
+	// +optional
+	Expose map[string]PlaneExposure `json:"expose,omitempty"`
+}
+
+// Exposure is how much is shown of what a component makes.
+func (s TenantPlaneSpec) Exposure(component string) PlaneExposure {
+	if e := s.Expose[component]; e != "" {
+		return e
+	}
+	return PlaneName
+}
+
+// Shows reports whether the Tenant's own people are shown any of what the plane makes in scope.
+func (s TenantPlaneSpec) Shows(scope PlaneScopeName) bool {
+	at := s.Scopes.Get(scope)
+	if at == nil {
+		return false
+	}
+	for _, c := range at.Components {
+		if s.Exposure(c.Name) != PlaneHidden {
+			return true
+		}
+	}
+	return false
 }
 
 // PublishedStatus is what is published of a plane or a blueprint.

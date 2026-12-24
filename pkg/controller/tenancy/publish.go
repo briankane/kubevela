@@ -21,6 +21,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -82,6 +84,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 		}
 		version := p.Annotations[v1alpha1.AnnotationPlaneVersion]
 		wait, err := r.publish(ctx, p, &p.Status, version, tenancy.SpecHash(p.Spec), versions, held, func(at metav1.ObjectMeta, version, hash string) error {
+			if err := exposesItsOwn(p.Spec); err != nil {
+				return refusedError{err}
+			}
 			spec, err := r.pinned(ctx, p)
 			if err != nil {
 				return err
@@ -195,6 +200,25 @@ func (r *Publisher) publish(ctx context.Context, o client.Object, status *v1alph
 	}
 	*status = *next
 	return wait, client.IgnoreNotFound(r.Client.Status().Update(ctx, o))
+}
+
+// exposesItsOwn checks that a plane says how much is shown of its own components only, so a misspelt one is not taken as
+// hidden.
+func exposesItsOwn(spec v1alpha1.TenantPlaneSpec) error {
+	own := map[string]bool{}
+	for _, scope := range []*v1alpha1.PlaneScope{spec.Scopes.Tenant, spec.Scopes.Project, spec.Scopes.Destination} {
+		if scope != nil {
+			for _, c := range scope.Components {
+				own[c.Name] = true
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(spec.Expose)) {
+		if !own[name] {
+			return fmt.Errorf("expose names %s, which is not one of its components", name)
+		}
+	}
+	return nil
 }
 
 func semantic(version string) bool { _, err := semver.StrictNewVersion(version); return err == nil }

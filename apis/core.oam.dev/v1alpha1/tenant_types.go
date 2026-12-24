@@ -317,8 +317,14 @@ type PlaneStatus struct {
 	Name     string         `json:"name"`
 	Revision string         `json:"revision,omitempty"`
 	Scope    PlaneScopeName `json:"scope"`
-	Places   int            `json:"places"`
-	Healthy  int            `json:"healthy"`
+	// Hidden is set where the plane keeps all it makes in the scope from the Tenant's own people.
+	// +optional
+	Hidden bool `json:"hidden,omitempty"`
+	// Warning says what the plane asked for and did not get, such as showing a Secret.
+	// +optional
+	Warning string `json:"warning,omitempty"`
+	Places  int    `json:"places"`
+	Healthy int    `json:"healthy"`
 	// Unhealthy are the first ten that are not.
 	// +optional
 	Unhealthy []UnhealthyPlace `json:"unhealthy,omitempty"`

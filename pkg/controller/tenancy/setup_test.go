@@ -468,3 +468,86 @@ func TestSetupInANamedNamespace(t *testing.T) {
 	e.pass()
 	require.Nil(t, e.cm("monitoring", "acme-folder"), "and it goes with the Tenant")
 }
+
+func TestSetupExposes(t *testing.T) {
+	e := startSetup(t)
+	ctx := context.Background()
+	secret := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "secret"}, Spec: v1beta1.ComponentDefinitionSpec{
+		Workload:  common.WorkloadTypeDescriptor{Type: "secrets"},
+		Schematic: &common.Schematic{CUE: &common.CUE{Template: `output: {apiVersion: "v1", kind: "Secret", metadata: name: context.name}, parameter: {}`}}}}
+	e.create(secret)
+	e.defRevision(secret, 1)
+	p := plane("quotas", "1.0.0", "", v1alpha1.PlaneScopes{
+		Tenant:  scope(cm("shared", `{"namespace":"monitoring"}`)),
+		Project: scope(cm("open", `{}`), cm("named", `{}`), cm("private", `{}`), common.ApplicationComponent{Name: "token", Type: "secret"}),
+	})
+	p.Spec.Expose = map[string]v1alpha1.PlaneExposure{"open": v1alpha1.PlaneDetail, "shared": v1alpha1.PlaneDetail, "private": v1alpha1.PlaneHidden, "token": v1alpha1.PlaneDetail}
+	quiet := plane("quiet", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("silent", `{}`))})
+	quiet.Spec.Expose = map[string]v1alpha1.PlaneExposure{"silent": v1alpha1.PlaneHidden}
+	wrong := plane("wrong", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("a", `{}`))})
+	wrong.Spec.Expose = map[string]v1alpha1.PlaneExposure{"b": v1alpha1.PlaneDetail}
+	user := func(n string) rbacv1.Subject {
+		return rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: n}
+	}
+	e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "monitoring"}}, p, quiet, wrong,
+		blueprint("standard", "1.0.0", inBlueprint("quotas", "1.0.0"), inBlueprint("quiet", "1.0.0")),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{DeletionPolicy: v1alpha1.DeletionPolicyDelete, AllowedDestinations: anywhere("local")}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "web"}, Spec: v1alpha1.ProjectSpec{Members: []v1alpha1.Member{{Subject: user("vic"), Role: v1alpha1.ProjectRoleViewer}}}},
+	)
+	e.follow("standard")
+	e.pass()
+
+	get := func(who, ns, name string) error {
+		return e.as(who).Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &corev1.ConfigMap{})
+	}
+	// The project's own viewers read ConfigMaps in it anyway, so what is given is looked at itself.
+	var roles rbacv1.RoleList
+	require.NoError(t, e.admin.List(ctx, &roles, client.HasLabels{tenancy.LabelPlane}))
+	given := map[string][]string{}
+	for _, r := range roles.Items {
+		for _, rule := range r.Rules {
+			require.Equal(t, []string{"get"}, rule.Verbs)
+			for _, n := range rule.ResourceNames {
+				given[r.Namespace] = append(given[r.Namespace], rule.Resources[0]+"/"+n)
+			}
+		}
+	}
+	require.Equal(t, map[string][]string{"acme-web": {"configmaps/open"}, "monitoring": {"configmaps/shared"}}, given, "never the Secret, nor what is only named")
+	eventually(t, "a member reads what is shown in a namespace they have nothing else in", func() error { return get("vic", "monitoring", "shared") })
+	require.True(t, apierrors.IsForbidden(get("mallory", "monitoring", "shared")))
+
+	exposed := func(name string) string { return e.cm("acme-web", name).Annotations[tenancy.AnnotationExpose] }
+	require.Equal(t, []string{"Detail", "Name", "Hidden"}, []string{exposed("open"), exposed("named"), exposed("private")})
+	planes := map[string]v1alpha1.PlaneStatus{}
+	for _, s := range e.tenant("acme").Status.Blueprint.Planes {
+		planes[s.Name+"/"+string(s.Scope)] = s
+	}
+	require.Contains(t, planes["quotas/project"].Warning, "Secret token")
+	require.False(t, planes["quotas/project"].Hidden)
+	require.True(t, planes["quiet/project"].Hidden)
+	require.Equal(t, metav1.ConditionTrue, ready(e.tenant("acme")).Status)
+
+	var w v1alpha1.TenantPlane
+	require.NoError(t, e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: "wrong"}, &w))
+	require.Contains(t, findCondition(w.Status.Conditions, "Published").Message, "b, which is not one of its components")
+
+	// Someone who joins is let in, and one who leaves is not.
+	proj := e.project("acme/web")
+	proj.Spec.Members = []v1alpha1.Member{{Subject: user("sue"), Role: v1alpha1.ProjectRoleDeveloper}}
+	require.NoError(t, e.admin.Update(ctx, proj))
+	e.pass()
+	eventually(t, "sue reads it", func() error { return get("sue", "monitoring", "shared") })
+	eventually(t, "vic no longer does", func() error {
+		if err := get("vic", "monitoring", "shared"); !apierrors.IsForbidden(err) {
+			return errString("still reads it")
+		}
+		return nil
+	})
+
+	e.changeTenant("acme", func(a *v1alpha1.Tenant) { a.Spec.BlueprintRef = &v1alpha1.BlueprintRef{Name: "gone"} })
+	require.NoError(t, e.admin.Delete(ctx, proj))
+	require.NoError(t, e.admin.Delete(ctx, e.tenant("acme")))
+	e.pass()
+	require.NoError(t, e.admin.List(ctx, &roles, client.HasLabels{tenancy.LabelPlane}))
+	require.Empty(t, roles.Items, "what it gave goes with it")
+}

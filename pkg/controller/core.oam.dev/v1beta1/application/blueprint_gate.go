@@ -114,7 +114,8 @@ func planesWaiting(chain []*v1alpha1.Tenant, place string) string {
 	}
 	var out []string
 	for _, p := range chain[len(chain)-1].Status.Blueprint.Planes {
-		if !slices.Contains(out, p.Name) && slices.ContainsFunc(p.Unhealthy, func(u v1alpha1.UnhealthyPlace) bool { return u.Place == place }) {
+		// What the plane keeps from them is not named to them.
+		if !p.Hidden && !slices.Contains(out, p.Name) && slices.ContainsFunc(p.Unhealthy, func(u v1alpha1.UnhealthyPlace) bool { return u.Place == place }) {
 			out = append(out, p.Name)
 		}
 	}

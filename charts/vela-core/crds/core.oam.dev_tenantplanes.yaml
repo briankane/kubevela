@@ -51,6 +51,19 @@ spec:
             properties:
               description:
                 type: string
+              expose:
+                additionalProperties:
+                  description: PlaneExposure is how much of what a component makes
+                    the Tenant's own people are shown.
+                  enum:
+                  - Hidden
+                  - Name
+                  - Detail
+                  type: string
+                description: |-
+                  Expose says, by component name, how much the Tenant's own people are shown of what it makes. A parameter is
+                  exposed by a +expose marker on it.
+                type: object
               parameter:
                 description: Parameter is CUE, as a definition's parameter, and all
                   that a blueprint's or a Tenant's values may set.
