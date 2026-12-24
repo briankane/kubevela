@@ -402,6 +402,15 @@ An upgrade keeps the parameters it is not told to change, and `--set name=null` 
 `--version` names one, never down unless told to. For an Application that sets `publishVersion` it asks for the new one, since nothing
 is deployed until that changes.
 
+Somebody with a role in a project and nothing in the hub's own namespace reads templates through the core API server (KEP-2.38), and the
+commands above work for them the same:
+
+| Request | Answers |
+|---|---|
+| `list` `templates.vela.oam.dev` in the project's namespace | The templates the project may install: name, versions, title, description, category, tags, icon and what grants it |
+| `get` `<home>.<name>`, or `<home>.<name>-v<version>` for one version | The same with its parameter schema and readme, never its CUE or the definitions it uses. One the project may not install is not found. |
+| `create` a `render` of an Application with `spec.template` | The objects it would make, which is what an upgrade's `--dry-run` compares |
+
 `vela delete` removes an install, as it does any Application.
 
 ## Application parameters
@@ -470,6 +479,7 @@ Captured as part of `KEP-2.3: Hub application-controller integration`.
 | 2.36 Tenants and projects | Attributes for the filter, the Tenant's namespace as a home, `template` as a kind in `localDefinitions`, and the TenantPlanes that `requires` names. |
 | Cluster infrastructure (draft) | The ClusterPlanes that `requires` names, with the version and health each cluster reports. |
 | 2.37 One access model | `applicationtemplates` as a thing with `use`, and the `vela:templates:*` roles. |
+| 2.38 Core API server | A `templates` view, and `renders` that take an Application made from a template. |
 
 This replaces the earlier draft's `ApplicationDefinition`, a single CUE file named by `spec.definition`.
 
