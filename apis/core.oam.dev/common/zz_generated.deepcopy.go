@@ -296,10 +296,8 @@ func (in *ApplicationTriggerStatus) DeepCopyInto(out *ApplicationTriggerStatus) 
 	}
 	if in.Observed != nil {
 		in, out := &in.Observed, &out.Observed
-		*out = make(map[string]string, len(*in))
-		for key, val := range *in {
-			(*out)[key] = val
-		}
+		*out = new(runtime.RawExtension)
+		(*in).DeepCopyInto(*out)
 	}
 	if in.History != nil {
 		in, out := &in.History, &out.History

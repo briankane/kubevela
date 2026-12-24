@@ -69,7 +69,7 @@ func triggersFixture(ns, name string, paused bool) *v1beta1.Application {
 			{Name: "nightly", NextFire: &next},
 			{Name: "weekend-freeze", Suspended: true},
 			{Name: "new-image", LastFired: &fired, LastResult: "Failed", Message: "registry ghcr is not granted to namespace prod",
-				Observed: map[string]string{"tag": "1.4.0", "digest": "sha256:abc"}},
+				Observed: &runtime.RawExtension{Raw: []byte(`{"tag":"1.4.0","digest":"sha256:abc","sizes":[1,2]}`)}},
 		}},
 	}
 	if paused {
@@ -145,7 +145,7 @@ func TestStatusTriggersShowsHistoryAndWhatWasFound(t *testing.T) {
 	r.Contains(s, "Reconciliation is paused")
 	r.Contains(s, "Last firings:")
 	r.Contains(s, "workflow is terminated")
-	r.Contains(s, "Last found: digest=sha256:abc tag=1.4.0")
+	r.Contains(s, "Last found: digest=sha256:abc sizes=[1,2] tag=1.4.0")
 }
 
 func TestStatusTriggersAsJSON(t *testing.T) {

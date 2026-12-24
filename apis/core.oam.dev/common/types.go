@@ -823,9 +823,11 @@ type ApplicationTriggerStatus struct {
 	// +optional
 	Suspended bool `json:"suspended,omitempty"`
 	// Observed is the last output of the trigger's TriggerDefinition, such as
-	// a version, tag, digest or commit, each field as a string.
+	// a version, tag, digest or commit, or a list of the components that turned.
 	// +optional
-	Observed map[string]string `json:"observed,omitempty"`
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Type=object
+	Observed *runtime.RawExtension `json:"observed,omitempty"`
 	// History is the trigger's last five firings, newest first, those
 	// dropped included.
 	// +optional

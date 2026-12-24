@@ -22,6 +22,7 @@ import (
 
 	"github.com/kubevela/kube-trigger/pkg/engine"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
@@ -62,6 +63,6 @@ func Preview(ctx context.Context, app *v1beta1.Application, a v1beta1.Applicatio
 
 // Reads is what triggers.<name> reads once its TriggerDefinition gives output,
 // as status.triggers[].observed records it.
-func Reads(data map[string]interface{}) map[string]string {
-	return observed(data)
+func Reads(data map[string]interface{}) map[string]interface{} {
+	return ObservedOf(common.ApplicationTriggerStatus{Observed: observed(data)})
 }

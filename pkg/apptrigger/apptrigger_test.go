@@ -339,7 +339,7 @@ func TestBuildHandsTheEngineWhatStatusRecorded(t *testing.T) {
 	next := metav1.NewTime(fired.Add(time.Hour))
 	a.Status.Triggers = []common.ApplicationTriggerStatus{{
 		Name: "on-secret", LastFired: &fired, LastResult: "Failed", Message: "workflow is terminated", NextFire: &next,
-		Observed: map[string]string{"tag": "1.4.0"},
+		Observed: found(`{"tag":"1.4.0"}`),
 		History:  []common.ApplicationTriggerFiring{{Time: fired, Result: "Failed", Message: "workflow is terminated"}},
 	}}
 	b := Build(context.Background(), a, DefaultSettings(), noop, nil)

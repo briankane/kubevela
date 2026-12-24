@@ -373,12 +373,7 @@ func recordedStatus(app *v1beta1.Application, name string) *engine.TriggerStatus
 		if r.LastResult == engine.ResultFailed || r.LastResult == engine.ResultDropped {
 			r.LastError = st.Message
 		}
-		if len(st.Observed) > 0 {
-			r.Observed = make(map[string]interface{}, len(st.Observed))
-			for k, v := range st.Observed {
-				r.Observed[k] = v
-			}
-		}
+		r.Observed = ObservedOf(st)
 		for _, f := range st.History {
 			r.History = append(r.History, engine.Firing{Time: f.Time.Time, Result: engine.Result(f.Result), Error: f.Message})
 		}
@@ -387,7 +382,7 @@ func recordedStatus(app *v1beta1.Application, name string) *engine.TriggerStatus
 	return nil
 }
 
-func priorObserved(app *v1beta1.Application, name string) map[string]string {
+func priorObserved(app *v1beta1.Application, name string) *runtime.RawExtension {
 	for _, st := range app.Status.Triggers {
 		if st.Name == name {
 			return st.Observed
@@ -500,14 +495,27 @@ func SetSuspended(ctx context.Context, c client.Client, key types.NamespacedName
 	return changed, err
 }
 
-// observed is a TriggerDefinition's last output, as status shows it.
-func observed(data map[string]interface{}) map[string]string {
+// observed is a TriggerDefinition's last output, as status shows it. Output
+// is decoded from CUE, so it always encodes.
+func observed(data map[string]interface{}) *runtime.RawExtension {
 	if len(data) == 0 {
 		return nil
 	}
-	out := make(map[string]string, len(data))
-	for k, v := range data {
-		out[k] = fmt.Sprint(v)
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return nil
+	}
+	return &runtime.RawExtension{Raw: raw}
+}
+
+// ObservedOf is what st records its trigger found, nil when nothing.
+func ObservedOf(st common.ApplicationTriggerStatus) map[string]interface{} {
+	if st.Observed == nil || len(st.Observed.Raw) == 0 {
+		return nil
+	}
+	out := map[string]interface{}{}
+	if err := json.Unmarshal(st.Observed.Raw, &out); err != nil || len(out) == 0 {
+		return nil
 	}
 	return out
 }
@@ -517,9 +525,9 @@ func observed(data map[string]interface{}) map[string]string {
 // its first poll. Never nil, so a read of a trigger app does not have is told
 // apart from a render the controller did not hand a scope.
 func Scope(app *v1beta1.Application) map[string]interface{} {
-	found := map[string]map[string]string{}
+	found := map[string]map[string]interface{}{}
 	for _, st := range app.Status.Triggers {
-		found[st.Name] = st.Observed
+		found[st.Name] = ObservedOf(st)
 	}
 	scope := make(map[string]interface{}, len(app.Spec.Triggers))
 	for _, at := range app.Spec.Triggers {
@@ -528,11 +536,7 @@ func Scope(app *v1beta1.Application) map[string]interface{} {
 			scope[at.Name] = nil
 			continue
 		}
-		v := make(map[string]interface{}, len(obs))
-		for k, s := range obs {
-			v[k] = s
-		}
-		scope[at.Name] = v
+		scope[at.Name] = obs
 	}
 	return scope
 }

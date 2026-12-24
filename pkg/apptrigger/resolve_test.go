@@ -71,10 +71,10 @@ func TestAResolutionOfOtherPropertiesIsNotUsed(t *testing.T) {
 
 func TestAWaitingTriggerKeepsWhatItFound(t *testing.T) {
 	a := app(registrySource("helm-repository", chartFromSource))
-	a.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "new-release", Observed: map[string]string{"version": "1.0.0"}}}
+	a.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "new-release", Observed: found(`{"version":"1.0.0"}`)}}
 
 	b := Build(context.Background(), a, withSources(t), noop, Resolutions{"new-release": {Waiting: "waiting"}})
-	require.Equal(t, map[string]string{"version": "1.0.0"}, Status(a, nil, b)[0].Observed)
+	require.Equal(t, map[string]interface{}{"version": "1.0.0"}, ObservedOf(Status(a, nil, b)[0]))
 }
 
 func TestValidateSourceReads(t *testing.T) {

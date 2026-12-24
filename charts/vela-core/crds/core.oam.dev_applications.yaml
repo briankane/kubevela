@@ -1112,12 +1112,11 @@ spec:
                       format: date-time
                       type: string
                     observed:
-                      additionalProperties:
-                        type: string
                       description: |-
                         Observed is the last output of the trigger's TriggerDefinition, such as
-                        a version, tag, digest or commit, each field as a string.
+                        a version, tag, digest or commit, or a list of the components that turned.
                       type: object
+                      x-kubernetes-preserve-unknown-fields: true
                     suspended:
                       description: Suspended is true while spec.triggers[].suspend
                         is.

@@ -321,7 +321,7 @@ func TestTheConfigTriggerShapesItsEvents(t *testing.T) {
 func TestScopeNamesEveryTriggerAndWhatItFound(t *testing.T) {
 	a := &v1beta1.Application{}
 	a.Spec.Triggers = []v1beta1.ApplicationTrigger{{Name: "chart"}, {Name: "repo"}}
-	a.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "chart", Observed: map[string]string{"version": "1.1.0"}}}
+	a.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "chart", Observed: found(`{"version":"1.1.0"}`)}}
 	require.Equal(t, map[string]interface{}{
 		"chart": map[string]interface{}{"version": "1.1.0"},
 		"repo":  nil,
@@ -331,7 +331,7 @@ func TestScopeNamesEveryTriggerAndWhatItFound(t *testing.T) {
 func TestStatusShowsWhatAPollFound(t *testing.T) {
 	a := app(registrySource("helm-repository", `{"registry":"charts","chart":"redis"}`))
 	st := Status(a, []engine.TriggerStatus{{Name: "new-release", Observed: map[string]interface{}{"version": "1.2.0"}}}, Built{})
-	require.Equal(t, map[string]string{"version": "1.2.0"}, st[0].Observed)
+	require.Equal(t, map[string]interface{}{"version": "1.2.0"}, ObservedOf(st[0]))
 }
 
 func TestValidateReads(t *testing.T) {
@@ -715,4 +715,19 @@ func TestAPathUnchangedWithinTheCommitsRead(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "", res.Data["commit"])
 	require.NotEmpty(t, res.Data["tree"])
+}
+
+func found(raw string) *runtime.RawExtension { return &runtime.RawExtension{Raw: []byte(raw)} }
+
+// What a trigger found keeps its shape in status and in the triggers scope, so
+// a read can index into a list such as component-event's components.
+func TestObservedKeepsItsShape(t *testing.T) {
+	a := app(registrySource("component-event", `{"name":"api","events":["unhealthy"]}`))
+	out := map[string]interface{}{"name": "api", "components": []interface{}{
+		map[string]interface{}{"component": "web", "cluster": "local", "event": "unhealthy"}}, "count": float64(2)}
+	st := Status(a, []engine.TriggerStatus{{Name: "new-release", Observed: out}}, Built{})
+	require.Equal(t, out, ObservedOf(st[0]))
+	a.Status.Triggers = st
+	require.Equal(t, out, Scope(a)["new-release"])
+	require.Equal(t, out, recordedStatus(a, "new-release").Observed, "and a restart starts from it")
 }

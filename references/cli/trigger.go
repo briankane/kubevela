@@ -284,22 +284,23 @@ func printAppTriggers(c client.Client, namespace, appName, outputFormat string, 
 			continue
 		}
 		st := v.Status
-		if len(st.History) == 0 && len(st.Observed) == 0 && st.Message == "" {
+		obs := apptrigger.ObservedOf(*st)
+		if len(st.History) == 0 && len(obs) == 0 && st.Message == "" {
 			continue
 		}
 		fmt.Fprintf(out, "\n%s:\n", tl(v.Name))
 		if st.Message != "" {
 			fmt.Fprintf(out, "  Message: %s\n", tb(st.Message))
 		}
-		if len(st.Observed) > 0 {
-			keys := make([]string, 0, len(st.Observed))
-			for k := range st.Observed {
+		if len(obs) > 0 {
+			keys := make([]string, 0, len(obs))
+			for k := range obs {
 				keys = append(keys, k)
 			}
 			sort.Strings(keys)
 			parts := make([]string, 0, len(keys))
 			for _, k := range keys {
-				parts = append(parts, k+"="+st.Observed[k])
+				parts = append(parts, k+"="+foundValue(obs[k]))
 			}
 			fmt.Fprintf(out, "  Last found: %s\n", tl(strings.Join(parts, " ")))
 		}
@@ -529,4 +530,17 @@ func triggerTarget(cmd *cobra.Command, c velacommon.Args) (client.Client, string
 		namespace, err = GetNamespaceFromEnv(cmd, c)
 	}
 	return cli, namespace, err
+}
+
+// foundValue is one field of what a trigger found, as the CLI prints it: a
+// string as it is, anything else as JSON.
+func foundValue(v interface{}) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
 }
