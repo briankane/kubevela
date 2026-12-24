@@ -41,7 +41,8 @@ that uses it.
 - Installing operators, CRDs or definitions. That is an addon.
 - Setting something up for every Tenant without being asked. That is a TenantBlueprint (KEP-2.36).
 - Adding components beside a template's in one Application. They go in another Application.
-- Installing straight from a registry. A template is published to the hub first.
+- Installing straight from a registry. A template is published to the hub first, so the Platform chooses what teams see.
+- Enabling an addon or changing a blueprint to meet what a template needs. It says what is missing and stops there.
 
 ## Writing a template
 
@@ -69,6 +70,10 @@ tags: [cache]
 instances: Many                       # Many | OnePerProject | OnePerTenant
 tenants:                              # leave out for every Tenant that is granted it
   matchAttributes: {tier: [standard, regulated]}
+requires:                             # what has to be there already
+  vela: ">=1.13"
+  addons: [{name: redis-operator, version: ">=2.0"}]
+  definitions: [{kind: component, name: redis-cluster, version: ">=1.2 <2"}]
 ```
 
 ```cue
@@ -110,10 +115,30 @@ Application. A label the team sets on its own Application wins over the template
 A template renders on the hub, the same way each time: it may use CueX packages that only read or compute, and
 none that writes. A component of type `addon` or `crate` is refused, since those extend the Platform.
 
+### Registries
+
+A registry is where templates are shared. The hub is where the Platform decides which of them its teams may use.
+
+```
+folder ── vela template push ──> Git, Helm or OCI registry
+                                        │  vela template publish catalog/redis --version 1.2.0
+                                        ▼
+                        the hub: what it requires is checked, then ApplicationTemplateRevision
+                                        ▼
+                                a project's Library ──> install
+```
+
+- **They are the registries addons use**, read and signed in to by the same code. `push` goes to Helm and OCI; a Git registry is
+  written to with Git.
+- **A template is its own kind of entry** in a registry's catalog, so nothing that lists addons offers one as an addon.
+- **A new version in a registry reaches nobody** until it is published to the hub, whatever range an install follows.
+- **A package holds no definition revisions.** `redis-cluster@v3` counts the changes made on one hub, and is something else on
+  another. It says what it needs as version ranges, and each hub records what it resolved them to.
+
 ### Publishing
 
-`vela template publish ./redis` turns the folder into one `ApplicationTemplate`, and `vela template package ./redis` writes
-the same object as YAML for a Git repository.
+`vela template publish` takes a folder, or a template in a registry, and makes one `ApplicationTemplate` of it. `vela template
+package ./redis` writes the same object as YAML for a Git repository.
 
 ```yaml
 apiVersion: core.oam.dev/v1alpha1
@@ -136,7 +161,43 @@ spec:
 | **A version never changes** | It is an `ApplicationTemplateRevision`. The same version with other content is refused. With no `publishVersion` the template is a draft, which nothing can install. |
 | **Its definitions are fixed with it** | Publishing records the revision of every definition it can use, so an upgraded definition reaches an install with a new template version. One naming a type its home may not `use` is refused. |
 | **In use, it stays** | A revision an install, a retained ApplicationRevision or another template names is not deleted. Others are collected past the newest ten. |
+| **What it requires is there** | Checked before a revision is made ([What it requires](#what-it-requires)). |
 | **The tests go with it** | `vela template publish` runs the folder's tests, and `vela template lint` renders it with its defaults. |
+| **What it opens up is said** | `vela template publish` lists the definitions its installs use with the home's rights, since a project needs no grant on those itself. |
+| **A type is never a parameter** | The type of a component, trait, policy or step may not depend on `parameter` other than by choosing among types written in the template. Every type it can use is known, checked and recorded when it is published. |
+
+### What it requires
+
+```yaml
+requires:
+  vela: ">=1.13"
+  addons:        [{name: redis-operator, version: ">=2.0"}]
+  definitions:   [{kind: component, name: redis-cluster, version: ">=1.2 <2"}]
+  tenantPlanes:  [{name: log-index, version: ">=1.1 <2"}]
+  clusterPlanes: [{name: networking, version: ">=3.0 <4"}]
+```
+
+| Requirement | Checked against | When |
+|---|---|---|
+| `vela`, `addons`, `definitions` | the hub | Publishing. One that is not met is not published, and says what is missing. |
+| `tenantPlanes` | the planes set up for the project's Tenant, by the blueprint it follows or one above it does | Installing and upgrading |
+| `clusterPlanes` | every cluster the install goes to: the version it runs, and that it is healthy | Installing, upgrading, and each deploy |
+
+- **Planes, not blueprints.** A blueprint is one hub's bundle. Requiring one would refuse a Tenant following another blueprint with the
+  same plane, mean nothing on the next hub, and move with every plane it holds.
+- **Every definition it uses is listed.** `vela template lint` fails on one that is not. One with no version of its own is listed by
+  name, and lint warns that only rendering can check it.
+- **A version in range can still not fit**, so publishing also renders the defaults and the test cases against the hub's own definitions.
+- **Publishing cannot settle the planes**, as Tenants and clusters differ. It says how far the template reaches: "Fits 14 of 20
+  Tenants, 6 of 8 clusters".
+- **What is missing is shown**, in the library and when an install is refused: "Needs networking 3.0 on `prod-eu`". A project is told of
+  no cluster that it may not deploy to. This is unlike a filter, which hides the template.
+- **All of the clusters or none.** Where a selector picks five and one lacks the plane, the deploy is held and names that one.
+- **What runs goes on running.** If something required is later removed or goes out of range, installs are reported and their next
+  deploy is held. Planning a blueprint rollout lists the installs it would leave short.
+
+A template that needs a Postgres, whoever provides it, should ask for that and not for a plane. `requires.capabilities` is kept for
+it, once KEP-2.34 has capabilities.
 
 ### One template from another
 
@@ -264,7 +325,10 @@ Publishing a version that lowers `instances` leaves the installs there as they a
 
 ### Upgrades
 
-The version decides whether an install stays put or follows:
+The version decides whether an install stays put or follows. A team that wants staging first follows a range there and keeps an
+exact version in production; the Platform has no way to order everybody's installs, which could be added to the template
+later without changing them.
+
 
 | `version` | Means |
 |---|---|
@@ -279,7 +343,7 @@ drift either way: the controller never writes the version it chose into `spec`, 
 | **It is an ordinary rollout** | A new ApplicationRevision, through the Application's workflow, so approval and suspend steps hold as they do for any change. |
 | **Prereleases are not followed** | Unless the range names one, as `>=2.0.0-beta.1` does. |
 | **It never goes down** | If the version it runs is withdrawn it stays there, and says so. |
-| **One that does not fit is held** | Where the parameters no longer pass, a needed placement is missing or it does not render, the install stays as it is with `TemplateUpgradeHeld` and the reason. |
+| **One that does not fit is held** | Where the parameters no longer pass, a needed placement is missing, something it requires is not there or it does not render, the install stays as it is with `TemplateUpgradeHeld` and the reason. |
 | **One that turns out unhealthy** | Is reported and left where it is, as for any Application. It is not rolled back by itself. |
 | **Not all at once** | Installs of one template are taken a few at a time, so publishing a version does not re-render a hub of 2,000 Applications together. |
 | **An Application that sets `publishVersion`** | Looks for a new version only when that annotation changes, as it does for everything else. |
@@ -316,7 +380,8 @@ status:
 | Command | Does |
 |---|---|
 | `vela template init`, `lint`, `test` | Start, check and test a folder |
-| `vela template publish`, `package` | Publish it, or write the object as YAML |
+| `vela template push` | Put it in a Helm or OCI registry |
+| `vela template publish`, `package` | Publish it to the hub, from a folder or a registry, or write the object as YAML |
 | `vela template list`, `show` | What the project may install, and one's readme and parameters |
 | `vela template install`, `upgrade` | Write the Application, or change its version and parameters, with `--dry-run` to see what would change |
 
@@ -384,7 +449,9 @@ Captured as part of `KEP-2.3: Hub application-controller integration`.
 | 2.15 Operations | An `OperationTemplate` is the same idea for a procedure. The two should share a file layout and publishing rules where they can. |
 | 2.22 Multi-instance addons | Its `tenant-infra` case is a blueprint and its per-team `aws-s3` case is a template with `Many`, so what is left of it is an addon the Platform itself installs twice. |
 | 2.32 One crate model | A crate can carry templates as it does definitions, once an addon is one. |
-| 2.36 Tenants and projects | Attributes for the filter, the Tenant's namespace as a home, and `template` as a kind in `localDefinitions`. |
+| 2.34 Addon interfaces | Capabilities, for `requires.capabilities`. |
+| 2.36 Tenants and projects | Attributes for the filter, the Tenant's namespace as a home, `template` as a kind in `localDefinitions`, and the TenantPlanes that `requires` names. |
+| Cluster infrastructure (draft) | The ClusterPlanes that `requires` names, with the version and health each cluster reports. |
 | 2.37 One access model | `applicationtemplates` as a thing with `use`, and the `vela:templates:*` roles. |
 
 This replaces the earlier draft's `ApplicationDefinition`, a single CUE file named by `spec.definition`.
@@ -393,21 +460,21 @@ This replaces the earlier draft's `ApplicationDefinition`, a single CUE file nam
 
 | # | Piece | Size |
 |---|---|---|
-| 1 | `ApplicationTemplate`, its revisions, publish checks, pinned definitions, collection | M |
+| 1 | `ApplicationTemplate`, its revisions, `requires` on the hub (`vela`, `addons`, `definitions`), pinned definitions, collection | M |
 | 2 | `spec.template` and `spec.parameters`: render, admission, revision, status, rollback | L |
 | 3 | `vela template`, the folder format, lint and tests | M |
-| 4 | `instances`, the Tenant claim, `uniqueName` | M |
-| 5 | Version ranges: following, holding, pacing | M |
-| 6 | `extends` | S |
-| 7 | Grants, filters and Tenants' own templates (after KEP-2.36 and 2.37) | M |
-| 8 | Addons carrying `templates/`, and the first ones in the catalog: Redis, Postgres on CloudNativePG, a preview environment | M |
-| 9 | VelaUX: Library, the install page, Tenant and Platform lists | L |
-| 10 | Docs | M |
+| 4 | Registries: OCI and Helm, then Git | M |
+| 5 | `instances`, the Tenant claim, `uniqueName` | M |
+| 6 | Version ranges: following, holding, pacing | M |
+| 7 | `extends` | S |
+| 8 | Grants, filters and Tenants' own templates (after KEP-2.36 and 2.37) | M |
+| 9 | `requires.tenantPlanes` (after KEP-2.36), then `requires.clusterPlanes` (after cluster infrastructure) | M |
+| 10 | Addons carrying `templates/`, and the first ones in the catalog: Redis, Postgres on CloudNativePG, a preview environment | M |
+| 11 | VelaUX: Library, the install page, Tenant and Platform lists | L |
+| 12 | Docs | M |
 
 ## Open questions
 
-1. **Holding an upgrade for everyone.** The Platform may want a new version to reach staging installs before the rest. A range on each install
-   does not do that. Waves could be added to the template later; are they needed first?
-2. **Size.** The files are in one object, which etcd limits to about 1.5 MB. Images in a readme would have to be links. Is that enough?
-3. **Turning an existing Application into an install.** Setting `spec.template` on one whose components have the same names could adopt what is there.
+1. **Size.** The files are in one object, which etcd limits to about 1.5 MB. Images in a readme would have to be links. Is that enough?
+2. **Turning an existing Application into an install.** Setting `spec.template` on one whose components have the same names could adopt what is there.
    Useful for a team moving to a template, and easy to get wrong.
