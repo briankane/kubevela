@@ -98,7 +98,7 @@ type ApplicationSourceStatusPolicy struct {
 type ApplicationSpec struct {
 	// Components are what the Application runs. With a template, they are the template's.
 	// +optional
-	Components []common.ApplicationComponent `json:"components,omitempty"`
+	Components []common.ApplicationComponent `json:"components,omitzero"`
 
 	// Template makes the Application's components, policies, workflow and sources (KEP-2.9). Topology policies are all that
 	// is written beside it.
