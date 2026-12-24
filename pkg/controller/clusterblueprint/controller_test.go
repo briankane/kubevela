@@ -415,6 +415,32 @@ func TestHold(t *testing.T) {
 	require.NotNil(t, e.cm("keep"))
 }
 
+// What changed or went on the cluster is put back at the resync, with nothing having changed on the hub.
+func TestDrift(t *testing.T) {
+	e := start(t)
+	e.create(e.plane("net", "1.0.0", "", cm("cni", `{"data":{"mtu":"1400"}}`), cm("dns", `{}`, "cni")), e.blueprint("1.0.0", in("net", "")))
+	e.follow("")
+	e.pass()
+	require.Equal(t, "net=Healthy@v1.0.0", e.phases())
+
+	c := e.cm("cni")
+	c.Data["mtu"], c.Data["theirs"] = "9000", "stays"
+	require.NoError(t, admin.Update(context.Background(), c))
+	require.NoError(t, admin.Delete(context.Background(), e.cm("dns")))
+	push := e.r.Deliverer.(*Push)
+	for _, s := range push.sent {
+		s.at = s.at.Add(-resync)
+	}
+	e.pass()
+	require.Equal(t, map[string]string{"mtu": "1400", "theirs": "stays"}, e.cm("cni").Data)
+	require.NotNil(t, e.cm("dns"))
+	require.Equal(t, "net=Healthy@v1.0.0", e.phases())
+
+	applied := e.applied
+	e.pass()
+	require.Equal(t, applied, e.applied, "it is done once")
+}
+
 // Components go in the reverse of the order they came, each once what was made after it has gone.
 func TestRemovalOrder(t *testing.T) {
 	e := start(t)

@@ -282,6 +282,14 @@ func (s *pushPass) components(ctx context.Context, keeper resourcekeeper.Resourc
 				if err := keeper.Dispatch(ctx, objects, nil); err != nil {
 					return "", fmt.Errorf("component %s: %w", c.Name, err)
 				}
+				// Dispatch leaves an object alone while its manifest is the one last applied, whatever became of it since.
+				if err := keeper.StateKeep(ctx, func(mr v1beta1.ManagedResource) bool {
+					return !slices.ContainsFunc(c.Objects, func(o *unstructured.Unstructured) bool {
+						return objectKey(o) == objectKey(mr.ToUnstructured())
+					})
+				}); err != nil {
+					return "", fmt.Errorf("component %s: %w", c.Name, err)
+				}
 				last.components[c.Name] = true
 			}
 			ok, msg, err := c.Health(ctx, s.push.Client)
