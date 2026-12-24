@@ -43,6 +43,8 @@ import (
 type Place struct {
 	Cluster   string
 	Namespace string
+	// Elsewhere lets an object that names a namespace go there. Without it everything goes to Namespace.
+	Elsewhere bool
 	Info      tenancyctx.Info
 }
 
@@ -84,7 +86,10 @@ func Render(ctx context.Context, cli client.Client, home, plane string, place Pl
 		if err != nil {
 			return nil, fmt.Errorf("component %s: %w", comp.Name, err)
 		}
-		if err := af.SetOAMContract(manifest); err != nil {
+		af.Namespace = place.Namespace // where an object that names none goes
+		err = af.SetOAMContract(manifest)
+		af.Namespace = home
+		if err != nil {
 			return nil, fmt.Errorf("component %s: %w", comp.Name, err)
 		}
 		rendered := Component{Name: comp.Name, DependsOn: components[i].DependsOn, comp: comp, place: place}
@@ -97,7 +102,7 @@ func Render(ctx context.Context, cli client.Client, home, plane string, place Pl
 		}
 		for _, o := range objects {
 			oam.SetClusterIfEmpty(o, place.Cluster)
-			if o.GetKind() != "Namespace" || o.GetAPIVersion() != "v1" {
+			if !place.Elsewhere && (o.GetKind() != "Namespace" || o.GetAPIVersion() != "v1") {
 				o.SetNamespace(place.Namespace)
 			}
 			util.RemoveLabels(o, applicationLabels)
@@ -111,7 +116,11 @@ func Render(ctx context.Context, cli client.Client, home, plane string, place Pl
 // Health judges the component from what is running, as its definitions do. The message says what it waits for.
 func (c Component) Health(ctx context.Context, cli client.Client) (bool, string, error) {
 	ctx = pkgmulticluster.WithCluster(ctx, c.place.Cluster)
-	accessor := util.NewApplicationResourceNamespaceAccessor(c.place.Namespace, c.place.Namespace)
+	forced := c.place.Namespace
+	if c.place.Elsewhere {
+		forced = ""
+	}
+	accessor := util.NewApplicationResourceNamespaceAccessor(c.place.Namespace, forced)
 	c.comp.Ctx.SetCtx(ctx)
 	message := ""
 	if !c.comp.SkipApplyWorkload {

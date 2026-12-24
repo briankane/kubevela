@@ -43,8 +43,8 @@ func raw(s string) *runtime.RawExtension { return &runtime.RawExtension{Raw: []b
 
 // cmTemplate makes a ConfigMap, healthy at once unless slow, which waits for an annotation.
 const cmTemplate = `
-output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: parameter.name, data: parameter.data}
-parameter: {name: *context.name | string, data: *{} | {[string]: string}, slow: *false | bool}`
+output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: parameter.name, data: parameter.data, if parameter.namespace != _|_ {metadata: namespace: parameter.namespace}}
+parameter: {namespace?: string, name: *context.name | string, data: *{} | {[string]: string}, slow: *false | bool}`
 
 const cmHealth = `isHealth: parameter.slow == _|_ || context.output.metadata.annotations.ok != _|_`
 
@@ -392,4 +392,57 @@ func TestSetupOrderAndProblems(t *testing.T) {
 	require.NotContains(t, q.Labels, tenancy.LabelPlane)
 	require.NotContains(t, q.Labels, "owner.oam.dev/name")
 	require.Equal(t, metav1.ConditionTrue, ready(e.tenant("team")).Status)
+}
+
+func TestSetupInANamedNamespace(t *testing.T) {
+	e := startSetup(t)
+	ctx := context.Background()
+	dashboards := func(version, folder string) *v1alpha1.TenantPlane {
+		at := `"namespace":"monitoring","slow":true`
+		return plane("dashboards", version, `{folder: string}`, v1alpha1.PlaneScopes{
+			Tenant:      scope(cm("folder", `{"name":"$(context.tenant.name)-folder","data":{"in":"`+folder+`"},`+at+`}`), cm("index", `{}`)),
+			Project:     scope(cm("limits", `{`+at+`}`)),
+			Destination: scope(cm("quota", `{`+at+`}`))})
+	}
+	in := inBlueprint("dashboards", "1.0.0")
+	in.Values = raw(`{"folder":"x"}`)
+	e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "monitoring"}},
+		dashboards("1.0.0", "$(parameter.folder)"), blueprint("standard", "1.0.0", in),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{AllowedDestinations: anywhere("local"), DeletionPolicy: v1alpha1.DeletionPolicyDelete}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "web"}},
+	)
+	e.follow("standard")
+	e.pass()
+
+	require.NotNil(t, e.cm("monitoring", "acme-folder"), "what is set up once may go where the plane says")
+	require.Nil(t, e.cm("vela-tenant-acme", "acme-folder"))
+	require.NotNil(t, e.cm("vela-tenant-acme", "index"), "and with nothing said, to the Tenant's namespace")
+	require.Nil(t, e.cm("monitoring", "limits"), "a project's stays with the project")
+	require.Nil(t, e.cm("monitoring", "quota"))
+	require.NotNil(t, e.cm("acme-web", "limits"))
+	require.NotNil(t, e.cm("acme-web", "quota"))
+
+	unhealthy := func() []v1alpha1.UnhealthyPlace {
+		for _, p := range e.tenant("acme").Status.Blueprint.Planes {
+			if p.Scope == v1alpha1.PlaneScopeTenant {
+				return p.Unhealthy
+			}
+		}
+		return nil
+	}
+	require.NotEmpty(t, unhealthy())
+	e.annotate("monitoring", "acme-folder")
+	e.pass()
+	require.Empty(t, unhealthy(), "health is read where it is")
+
+	// A value that no longer fits leaves it where it is.
+	e.changeTenant("acme", func(a *v1alpha1.Tenant) { a.Spec.Values = raw(`{"dashboards":{"folder":7}}`) })
+	require.Equal(t, reasonValuesInvalid, ready(e.tenant("acme")).Reason)
+	require.NotNil(t, e.cm("monitoring", "acme-folder"))
+	require.NotNil(t, e.cm("acme-web", "quota"))
+
+	require.NoError(t, e.admin.Delete(ctx, e.project("acme/web")))
+	require.NoError(t, e.admin.Delete(ctx, e.tenant("acme")))
+	e.pass()
+	require.Nil(t, e.cm("monitoring", "acme-folder"), "and it goes with the Tenant")
 }

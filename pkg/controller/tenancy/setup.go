@@ -413,7 +413,7 @@ func (r *Setup) render(ctx context.Context, all []tenancy.Plane, places []tenanc
 				u.components, u.dispatched = old.components, maps.Clone(old.dispatched)
 				continue
 			}
-			u.components, err = planes.Render(asHome(ctx, p.Home), r.Client, p.Home, p.Name, planes.Place{Cluster: at.Cluster, Namespace: at.Namespace, Info: at.Info}, components)
+			u.components, err = planes.Render(asHome(ctx, p.Home), r.Client, p.Home, p.Name, planes.Place{Cluster: at.Cluster, Namespace: at.Namespace, Elsewhere: at.Scope == v1alpha1.PlaneScopeTenant, Info: at.Info}, components)
 			if err != nil {
 				u.fail(reasonPlaneUnhealthy, err.Error())
 				continue
@@ -616,13 +616,24 @@ func leftBehind(u *unit) func(client.Object) bool {
 	}
 }
 
+// madeFor identifies what a plane made an object for. Only at a destination does where it is say so.
+func madeFor(plane, scope, project, cluster, namespace string) string {
+	if scope != string(v1alpha1.PlaneScopeDestination) {
+		cluster, namespace = "", ""
+	}
+	return strings.Join([]string{plane, scope, project, cluster, namespace}, "|")
+}
+
 // removeUnwanted takes off the tracker what no plane makes any more, deleting it or letting it go. What a plane that could
 // not be worked out made stays, and so does what is on a cluster that does not answer. It reports whether any is left to do.
 func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubState, t *v1alpha1.Tenant, units []*unit, silent *silence) (bool, error) {
 	wanted, unsure := map[string]bool{}, map[string]bool{}
 	for _, u := range units {
 		if u.components == nil || u.reason == reasonPlaneConflict {
-			unsure[u.plane.ID+"|"+u.place.String()] = true
+			at := u.place
+			unsure[madeFor(u.plane.ID, string(at.Scope), at.Project, at.Cluster, at.Namespace)] = true
+			// A cluster-scoped object does not say which env it was made for.
+			unsure[madeFor(u.plane.ID, string(at.Scope), at.Project, at.Cluster, "")] = true
 			continue
 		}
 		for _, c := range u.components {
@@ -640,7 +651,7 @@ func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubS
 		}
 		oam.SetCluster(rec, mr.Cluster)
 		labels := rec.GetLabels()
-		if wanted[objectKey(rec)] || unsure[labels[tenancy.LabelPlane]+"|"+mr.Cluster+"/"+mr.Namespace] {
+		if wanted[objectKey(rec)] || unsure[madeFor(labels[tenancy.LabelPlane], labels[tenancy.LabelScope], labels[tenancy.LabelProject], mr.Cluster, mr.Namespace)] {
 			continue
 		}
 		if err := silent.on(ctx, mr.Cluster); err != nil {
