@@ -50,6 +50,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/clusterhealth"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/prometheus"
 	cuexregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
@@ -84,6 +85,7 @@ func TriggerPackages() []cuexruntime.Package {
 		guardedhttp.SourcePackage,
 		semver.Package,
 		prometheus.Package,
+		clusterhealth.Package,
 		base64.Package,
 		cueext.Package,
 		cuexutil.Package,

@@ -43,6 +43,8 @@ import (
 	"github.com/kubevela/kube-trigger/pkg/engine"
 	rwtypes "github.com/kubevela/kube-trigger/pkg/source/builtin/k8sresourcewatcher/types"
 	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/clusterhealth"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -111,7 +113,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	require.Equal(t, []string{"addon", "app-event", "certificate", "cluster-event", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret", "workflowrun-event"}, names)
+	require.Equal(t, []string{"addon", "app-event", "certificate", "cluster-event", "cluster-health", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret", "workflowrun-event"}, names)
 }
 
 func TestBuildDefinitionSources(t *testing.T) {
@@ -663,6 +665,43 @@ func TestOnlyADefinitionWatchesVelaSystem(t *testing.T) {
 	require.Contains(t, b.Errors().ToAggregate().Error(), "own namespace only")
 }
 
+func TestTheClusterHealthTriggerWaitsOutItsGracePeriod(t *testing.T) {
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	clusters := map[string]multicluster.ClusterHealth{}
+	probing := true
+	oldRead, oldNow := clusterhealth.Read, clusterhealth.Now
+	clusterhealth.Read = func() (map[string]multicluster.ClusterHealth, bool) { return clusters, probing }
+	clusterhealth.Now = func() time.Time { return now }
+	t.Cleanup(func() { clusterhealth.Read, clusterhealth.Now = oldRead, oldNow })
+	set := func(name string, healthy bool, ago time.Duration, labels map[string]string) {
+		clusters[name] = multicluster.ClusterHealth{Name: name, Healthy: healthy, Since: now.Add(-ago), Labels: labels}
+	}
+	unhealthy := func(props string) interface{} {
+		res, err := pollIn(t, "shop", "cluster-health", props)
+		require.NoError(t, err)
+		return res.Data["unhealthy"]
+	}
+	eu := map[string]string{"region": "eu"}
+	set("east", true, time.Hour, eu)
+	set("west", true, time.Hour, nil)
+	require.Equal(t, []interface{}{}, unhealthy(`{}`))
+
+	set("east", false, time.Minute, eu)
+	require.Equal(t, []interface{}{}, unhealthy(`{}`), "a minute is inside the default two")
+	set("east", false, 3*time.Minute, eu)
+	set("west", false, 3*time.Minute, nil)
+	require.Equal(t, []interface{}{"east", "west"}, unhealthy(`{}`))
+	require.Equal(t, []interface{}{"east"}, unhealthy(`{"matchingLabels":{"region":"eu"}}`))
+	require.Equal(t, []interface{}{"west"}, unhealthy(`{"clusters":["west"]}`))
+	require.Equal(t, []interface{}{}, unhealthy(`{"for":"5m"}`))
+	set("east", true, 0, eu)
+	require.Equal(t, []interface{}{"west"}, unhealthy(`{}`), "a recovery changes the output too")
+
+	probing = false
+	_, err := pollIn(t, "shop", "cluster-health", `{}`)
+	require.ErrorContains(t, err, "--enable-cluster-metrics")
+}
+
 func TestPollACrateAndAnAddon(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `apiVersion: v1
@@ -761,7 +800,7 @@ func TestTriggerPackagesAreDeliberate(t *testing.T) {
 		got = append(got, p.GetPath())
 	}
 	require.ElementsMatch(t, []string{"vela/kube", "vela/registry", "vela/velaconfig", "vela/http", "vela/semver",
-		"vela/prometheus", "vela/base64", "vela/cue", "vela/util"}, got)
+		"vela/prometheus", "vela/cluster", "vela/base64", "vela/cue", "vela/util"}, got)
 }
 
 // Under authentication a template reads Configs as the Application's user, and
