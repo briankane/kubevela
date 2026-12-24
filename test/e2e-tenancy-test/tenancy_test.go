@@ -1373,6 +1373,51 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			Expect(svc.Healthy).Should(BeTrue())
 			Expect(svc.Migration).Should(BeNil())
 		}
+
+		By("one that fails, which only somebody given skip goes on without")
+		loose := app(webNS, "loose", from)
+		loose.Spec.Policies = []v1beta1.AppPolicy{topology("local", webNS)}
+		DeferCleanup(func() { Expect(client.IgnoreNotFound(hub.Delete(ctx, loose))).Should(Succeed()) })
+		Eventually(func() error { return dev.Create(ctx, loose) }, time.Minute).Should(Succeed())
+		runs := func(want common.ApplicationPhase) {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(loose), loose)).Should(Succeed())
+				g.Expect(loose.Status.Phase).Should(Equal(want))
+			}, 2*time.Minute, time.Second).Should(Succeed())
+		}
+		runs(common.ApplicationRunning)
+		Expect(hub.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "export-down"}})).Should(Succeed())
+		Eventually(func() error {
+			if err := dev.Get(ctx, client.ObjectKeyFromObject(loose), loose); err != nil {
+				return err
+			}
+			loose.Spec.Components[0].Type = to
+			return dev.Update(ctx, loose)
+		}, time.Minute).Should(Succeed())
+		op = nil
+		Eventually(func(g Gomega) {
+			list := &v2alpha1.OperationList{}
+			g.Expect(hub.List(ctx, list, client.InNamespace(webNS))).Should(Succeed())
+			for i := range list.Items {
+				if list.Items[i].Spec.Target != nil && list.Items[i].Spec.Target.Application == "loose" {
+					op = &list.Items[i]
+				}
+			}
+			g.Expect(op).ShouldNot(BeNil())
+			g.Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseFailed))
+		}, 2*time.Minute, time.Second).Should(Succeed())
+		skip := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSkip}
+		for _, who := range []client.Client{dev, jo} {
+			Expect(ask(who, op, skip)).Should(MatchError(ContainSubstring("may not skip")))
+		}
+		Expect(read(hub, "loose-gcp")).Should(BeNil())
+		Expect(ask(hub, op, skip)).Should(Succeed())
+		runs(common.ApplicationRunning)
+		Expect(read(hub, "loose-gcp")).ShouldNot(BeNil())
+		Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+		Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseFailed))
+		Expect(op.Status.Skipped.By).ShouldNot(BeEmpty())
 	})
 
 	It("controls an Application's workflow once, whichever clusters it is in", func() {
