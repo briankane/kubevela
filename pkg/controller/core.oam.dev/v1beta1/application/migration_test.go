@@ -105,7 +105,7 @@ func inTracker(component, cluster string) v1beta1.ManagedResource {
 
 func (s *shop) moves(from, to string) *shop {
 	tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "move-" + string(rune('a'+len(s.objs)))}}
-	tmpl.Spec.Attach.Migration = &v2alpha1.OperationMigration{From: from, To: to, Leftovers: v2alpha1.OperationLeftoversKeep}
+	tmpl.Spec.Attach.Hook = &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: from, To: to, Leftovers: v2alpha1.OperationLeftoversKeep}}
 	s.objs = append(s.objs, tmpl)
 	return s
 }
@@ -471,7 +471,7 @@ func TestWhatIsLeftOver(t *testing.T) {
 		"not said for which revision": {entry: entry{"files", "", "", false}},
 		"of the old type, but since":  {entry: entry{"files", "", "v1", true}},
 		"the template deletes them": {entry: left, change: func(op *v2alpha1.Operation, _ *shop) {
-			op.Status.Template.Spec.Attach.Migration.Leftovers = v2alpha1.OperationLeftoversDelete
+			op.Status.Template.Spec.Attach.Migration().Leftovers = v2alpha1.OperationLeftoversDelete
 		}},
 		"one that ran no template":      {entry: left, change: func(op *v2alpha1.Operation, _ *shop) { op.Status.Template = nil }},
 		"the migration did not succeed": {entry: left, change: func(op *v2alpha1.Operation, _ *shop) { op.Status.Phase = v2alpha1.OperationPhaseFailed }},
@@ -491,7 +491,7 @@ func TestWhatIsLeftOver(t *testing.T) {
 			require.NoError(t, cli.Update(context.Background(), &op))
 			op.Status.Phase = v2alpha1.OperationPhaseSucceeded
 			op.Status.Template = &v2alpha1.OperationTemplateSnapshot{}
-			op.Status.Template.Spec.Attach.Migration = &v2alpha1.OperationMigration{From: aws, To: gcp, Leftovers: v2alpha1.OperationLeftoversKeep}
+			op.Status.Template.Spec.Attach.Hook = &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: aws, To: gcp, Leftovers: v2alpha1.OperationLeftoversKeep}}
 			if tc.change != nil {
 				tc.change(&op, s)
 			}

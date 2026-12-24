@@ -39,7 +39,7 @@ import (
 
 func migrationNamed(name, from, to string, steps ...oamv1alpha1.WorkflowStep) *v2alpha1.OperationTemplate {
 	t := templateIn("vela-system", name, append(steps, plain(MigrateStepType))...)
-	t.Spec.Attach = v2alpha1.OperationAttach{Migration: &v2alpha1.OperationMigration{From: from, To: to, Leftovers: v2alpha1.OperationLeftoversKeep}}
+	t.Spec.Attach = v2alpha1.OperationAttach{Hook: &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: from, To: to, Leftovers: v2alpha1.OperationLeftoversKeep}}}
 	return t
 }
 
@@ -59,21 +59,21 @@ func TestWhatAMigrationMaySay(t *testing.T) {
 		"parameters with defaults":  {params(`parameter: {keep: *3 | int}`), ""},
 		"a parameter without one":   {params(`parameter: {keep: int}`), "spec.parameters: Forbidden: nobody gives a migration its parameters"},
 		"outside vela-system":       {func(o *v2alpha1.OperationTemplate) { o.Namespace = "team" }, "it is found in vela-system only"},
-		"a type that is none":       {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "store/bucket" }, "spec.attach.migration.from: Invalid value"},
-		"to another crate":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "gcp/v1/bucket" }, ""},
-		"from a type of no crate":   {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "webservice" }, ""},
-		"to a version of a type":    {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "webservice@v2" }, "spec.attach.migration.to: Invalid value"},
-		"from nothing":              {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "" }, "spec.attach.migration.from: Invalid value"},
-		"from some lines":           {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/v[1-2]/bucket" }, ""},
-		"from any line":             {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/*/bucket" }, ""},
-		"to some lines":             {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "gcp/v[1-2]/bucket" }, "spec.attach.migration.to: Invalid value"},
-		"from any crate":            {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "*/v*/bucket" }, "only the line may be a pattern"},
-		"from any definition":       {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/v*/*" }, "only the line may be a pattern"},
-		"from any type of no crate": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "web*" }, "only the line may be a pattern"},
-		"a pattern of no line":      {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/[1-2]/bucket" }, "[1-2] matches no line"},
-		"a broken pattern":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.From = "aws/v[1-/bucket" }, "v[1- matches no line"},
-		"to where it is":            {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.To = "store/v1/bucket" }, "spec.attach.migration.to: Invalid value"},
-		"nothing said of leftovers": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration.Leftovers = "" }, "spec.attach.migration.leftovers: Unsupported value"},
+		"a type that is none":       {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "store/bucket" }, "spec.attach.hook.migrate.from: Invalid value"},
+		"to another crate":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().To = "gcp/v1/bucket" }, ""},
+		"from a type of no crate":   {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "webservice" }, ""},
+		"to a version of a type":    {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().To = "webservice@v2" }, "spec.attach.hook.migrate.to: Invalid value"},
+		"from nothing":              {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "" }, "spec.attach.hook.migrate.from: Invalid value"},
+		"from some lines":           {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "aws/v[1-2]/bucket" }, ""},
+		"from any line":             {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "aws/*/bucket" }, ""},
+		"to some lines":             {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().To = "gcp/v[1-2]/bucket" }, "spec.attach.hook.migrate.to: Invalid value"},
+		"from any crate":            {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "*/v*/bucket" }, "only the line may be a pattern"},
+		"from any definition":       {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "aws/v*/*" }, "only the line may be a pattern"},
+		"from any type of no crate": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "web*" }, "only the line may be a pattern"},
+		"a pattern of no line":      {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "aws/[1-2]/bucket" }, "[1-2] matches no line"},
+		"a broken pattern":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().From = "aws/v[1-/bucket" }, "v[1- matches no line"},
+		"to where it is":            {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().To = "store/v1/bucket" }, "spec.attach.hook.migrate.to: Invalid value"},
+		"nothing said of leftovers": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration().Leftovers = "" }, "spec.attach.hook.migrate.leftovers: Unsupported value"},
 		"of an Application":         {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication }, "it is for scope Component"},
 		"with component types":      {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.AllowedComponentTypes = []string{"store/v1/bucket"} }, "names the definition itself"},
 		"in some clusters":          {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.ClusterSelector = &metav1.LabelSelector{} }, "runs in every cluster"},
@@ -86,7 +86,7 @@ func TestWhatAMigrationMaySay(t *testing.T) {
 			group.SubSteps = []oamv1alpha1.WorkflowStepBase{{Name: "again", Type: MigrateStepType}}
 			o.Spec.Workflow.Steps = append(o.Spec.Workflow.Steps, group)
 		}, "spec.workflow.steps[1].subSteps[0]: Forbidden: a component moves once"},
-		"a move that is no migration's": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Migration = nil }, "spec.workflow.steps[0].type: Forbidden: migrate-component is for a template with attach.migration"},
+		"a move that is no migration's": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook = nil }, "spec.workflow.steps[0].type: Forbidden: migrate-component is for a template with attach.hook.migrate"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tmpl := migrationNamed("up", "store/v1/bucket", "store/v2/bucket")
@@ -250,7 +250,7 @@ func TestWhereAMigrationIs(t *testing.T) {
 func TestOnlyAMigrationReadsWhatItMoves(t *testing.T) {
 	spec := &v2alpha1.OperationTemplateSpec{}
 	require.False(t, StepContext(spec).Offers("migration"))
-	spec.Attach.Migration = &v2alpha1.OperationMigration{}
+	spec.Attach.Hook = &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{}}
 	require.True(t, StepContext(spec).Offers("migration"))
 }
 

@@ -163,38 +163,65 @@ spec:
                         type: object
                     type: object
                     x-kubernetes-map-type: atomic
-                  migration:
+                  hook:
                     description: |-
-                      Migration is the change of a component's type this template carries out. KubeVela runs it when an Application makes
-                      that change, and nobody else can. It is found in vela-system only.
+                      Hook is the change KubeVela runs this template for. The change waits for it, and nobody else can run it. Such a template
+                      is found in vela-system only.
                     properties:
-                      from:
+                      migrate:
+                        description: Migrate is a component's change from one type
+                          to another, in an Application.
+                        properties:
+                          from:
+                            description: |-
+                              From is the type the component has, as an Application writes it, such as aws-storage/v1/bucket. The line of a crate's
+                              type may be a pattern of *, ? and [ ]: aws-storage/v[1-2]/bucket is v1 and v2, and neither v10 nor v1beta1. A template
+                              that writes the type out goes before one whose pattern matches it.
+                            minLength: 1
+                            type: string
+                          leftovers:
+                            description: Leftovers is what becomes of the objects
+                              the new type does not render and the steps did not remove.
+                            enum:
+                            - Delete
+                            - Keep
+                            type: string
+                          to:
+                            description: To is the type it moves to, written out,
+                              such as gcp-storage/v1/bucket.
+                            minLength: 1
+                            type: string
+                        required:
+                        - from
+                        - leftovers
+                        - to
+                        type: object
+                        x-kubernetes-validations:
+                        - message: from and to are the same type
+                          rule: self.from != self.to
+                      onTimeout:
                         description: |-
-                          From is the type the component has, as an Application writes it, such as aws-storage/v1/bucket. The line of a crate's
-                          type may be a pattern of *, ? and [ ]: aws-storage/v[1-2]/bucket is v1 and v2, and neither v10 nor v1beta1. A template
-                          that writes the type out goes before one whose pattern matches it.
-                        minLength: 1
-                        type: string
-                      leftovers:
-                        description: Leftovers is what becomes of the objects the
-                          new type does not render and the steps did not remove.
+                          OnTimeout is what happens to an Operation that has not succeeded by then. Hold, the default, ends it, and the change
+                          waits for somebody to restart or skip it. Continue ends it, and the change goes on without it.
                         enum:
-                        - Delete
-                        - Keep
+                        - Hold
+                        - Continue
                         type: string
-                      to:
-                        description: To is the type it moves to, written out, such
-                          as gcp-storage/v1/bucket.
-                        minLength: 1
+                      timeout:
+                        description: |-
+                          Timeout is how long the change waits, from when the Operation is created and whatever it is waiting for. Left out, it
+                          waits until the Operation succeeds or somebody skips it.
                         type: string
-                    required:
-                    - from
-                    - leftovers
-                    - to
+                        x-kubernetes-validations:
+                        - message: must be longer than 0s
+                          rule: duration(self) > duration('0s')
                     type: object
                     x-kubernetes-validations:
-                    - message: from and to are the same type
-                      rule: self.from != self.to
+                    - message: 'says no change: give migrate'
+                      rule: has(self.migrate)
+                    - message: onTimeout says what happens after timeout, which is
+                        not given
+                      rule: '!has(self.onTimeout) || has(self.timeout)'
                   requiredComponentTypes:
                     description: RequiredComponentTypes must each be among the target
                       Application's components. Application scope only.
@@ -272,10 +299,10 @@ spec:
                     to scope Application only
                   rule: self.scope == 'Application' || (!has(self.selector) && !has(self.annotations)
                     && !has(self.requiredComponentTypes))
-                - message: migration applies to scope Component only, and not with
+                - message: hook.migrate applies to scope Component only, and not with
                     allowedComponentTypes or clusterSelector
-                  rule: '!has(self.migration) || (self.scope == ''Component'' && !has(self.allowedComponentTypes)
-                    && !has(self.clusterSelector))'
+                  rule: '!has(self.hook) || !has(self.hook.migrate) || (self.scope
+                    == ''Component'' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))'
               concurrency:
                 default: Wait
                 description: |-

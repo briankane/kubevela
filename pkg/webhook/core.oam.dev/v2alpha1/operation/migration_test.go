@@ -39,9 +39,9 @@ func TestOnlyKubeVelaMigrates(t *testing.T) {
 	app := payments()
 	app.UID = "payments"
 	mover := scoped("to-postgres", v2alpha1.OperationAttachScopeComponent)
-	mover.Spec.Attach.Migration = &v2alpha1.OperationMigration{From: "mysql", To: "postgres", Leftovers: v2alpha1.OperationLeftoversKeep}
+	mover.Spec.Attach.Hook = &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: "mysql", To: "postgres", Leftovers: v2alpha1.OperationLeftoversKeep}}
 	mine := mover.DeepCopy()
-	mine.Namespace, mine.Spec.Attach.Migration = "payments-prod", nil
+	mine.Namespace, mine.Spec.Attach.Hook = "payments-prod", nil
 	for name, tc := range map[string]struct {
 		who     string
 		change  func(*v2alpha1.Operation)
@@ -103,7 +103,7 @@ func TestAHubWithoutRevisionsTakesNoMigrations(t *testing.T) {
 		return (&TemplateValidator{Client: migrationHub(t), Decider: everything{}, NoRevisions: none}).Handle(context.Background(), req).Result.Message
 	}
 	require.NotContains(t, says(tmpl, true), refused)
-	tmpl.Spec.Attach.Migration = &v2alpha1.OperationMigration{From: "mysql", To: "postgres", Leftovers: v2alpha1.OperationLeftoversKeep}
+	tmpl.Spec.Attach.Hook = &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: "mysql", To: "postgres", Leftovers: v2alpha1.OperationLeftoversKeep}}
 	require.NotContains(t, says(tmpl, false), refused)
 	require.Contains(t, says(tmpl, true), refused)
 }
