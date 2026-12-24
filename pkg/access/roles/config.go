@@ -39,6 +39,8 @@ type Config struct {
 	Privileged        []string                                              `json:"privileged,omitempty"`
 	ProjectRoles      map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings `json:"projectRoles,omitempty"`
 	Limits            Limits                                                `json:"limits"`
+	// VisibleClusterLabels are the keys of the clusters' labels that a project's members see on their destinations.
+	VisibleClusterLabels []string `json:"visibleClusterLabels,omitempty"`
 }
 
 // Wildcards turns each everything-of-a-kind role on or off.
