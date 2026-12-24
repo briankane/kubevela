@@ -5,7 +5,7 @@ kind: WorkflowStepDefinition
 metadata:
   annotations:
     custom.definition.oam.dev/category: Operations
-    definition.oam.dev/description: Let the Tenant or Project an Operation removes go, and wait until it is gone. In an OperationTemplate with attach.hook.remove only.
+    definition.oam.dev/description: Let the Tenant, Project or addon an Operation removes go, and wait until it is gone. In an OperationTemplate with attach.hook.remove only.
   labels:
     scope.oam.dev/operation: "true"
   name: remove-target

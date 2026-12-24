@@ -161,7 +161,7 @@ func (r *Reconciler) advance(logCtx monitorContext.Context, op *v2alpha1.Operati
 
 // run takes op's target and does what it can of op's steps, which are settled.
 func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
-	defs, err := r.stepDefinitions(logCtx, op.Status.Template.StepDefinitions)
+	defs, err := r.stepDefinitions(logCtx, op)
 	if err != nil {
 		return r.failOrRetry(logCtx, read, op, err)
 	}

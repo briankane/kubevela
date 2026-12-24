@@ -70,7 +70,7 @@ func RegisterValidatingHandler(mgr manager.Manager, noRevisions bool) {
 // or not the hub has Tenants, and under --access-mode=off too: only audit turns those refusals into warnings.
 //
 // One that another Operation dispatches is checked against that one instead (child), one that migrates a Component
-// against its Application (migration), and one that removes a Tenant or a Project against that (removal).
+// against its Application (migration), and one that removes a Tenant, a Project or an addon against that (removal).
 type Validator struct {
 	Client client.Client
 	// Live reads past the cache: a child is created right after its parent records what it may dispatch.
@@ -193,7 +193,7 @@ func underMode(refusals field.ErrorList) (field.ErrorList, []string) {
 // whenRun is the change that KubeVela runs a template with attach, a hook, for.
 func whenRun(attach *v2alpha1.OperationAttach) string {
 	if attach.Removal() {
-		return fmt.Sprintf("a %s is removed", oamoperation.Scope(attach))
+		return oamoperation.RemovalOf(attach) + " is removed"
 	}
 	return "a component changes to the type it migrates to"
 }

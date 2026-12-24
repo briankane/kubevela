@@ -315,8 +315,41 @@ func TestPinStepDefinitions(t *testing.T) {
 	_, err = opoperation.PinStepDefinitions(context.Background(), newHub(t, fresh), hubTemplate("fresh"))
 	require.ErrorIs(t, err, oamutil.ErrDefinitionNotRecorded, "a definition its controller has not reached is waited for")
 
-	_, err = (&Reconciler{Client: newHub(t)}).stepDefinitions(context.Background(), []v2alpha1.OperationStepDefinition{{Type: "a", Namespace: "vela-system", Revision: "a-v1"}})
-	require.ErrorContains(t, err, "DefinitionRevision vela-system/a-v1, which the Operation started with, is gone")
+}
+
+func TestADefinitionThatIsGone(t *testing.T) {
+	step := func(name string, phase workflowv1alpha1.WorkflowStepPhase) v2alpha1.OperationWorkflowStepStatus {
+		return v2alpha1.OperationWorkflowStepStatus{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{Name: name, Phase: phase}}}
+	}
+	const done, skipped, running, failed = workflowv1alpha1.WorkflowStepPhaseSucceeded, workflowv1alpha1.WorkflowStepPhaseSkipped, workflowv1alpha1.WorkflowStepPhaseRunning, workflowv1alpha1.WorkflowStepPhaseFailed
+	in := func(steps ...v2alpha1.OperationWorkflowStepStatus) v2alpha1.OperationWorkflowStatus {
+		return v2alpha1.OperationWorkflowStatus{Steps: steps}
+	}
+	for name, tc := range map[string]struct {
+		workflows []v2alpha1.OperationWorkflowStatus
+		missed    bool
+	}{
+		"nothing has run":              {nil, true},
+		"one of two is over":           {[]v2alpha1.OperationWorkflowStatus{in(step("stepa", done))}, true},
+		"one of two runs":              {[]v2alpha1.OperationWorkflowStatus{in(step("stepa", done), step("group", running))}, true},
+		"one of two failed":            {[]v2alpha1.OperationWorkflowStatus{in(step("stepa", done), step("group", failed))}, true},
+		"both are over":                {[]v2alpha1.OperationWorkflowStatus{in(step("stepa", done), step("group", skipped))}, false},
+		"but not in the other cluster": {[]v2alpha1.OperationWorkflowStatus{in(step("stepa", done), step("group", done)), in(step("stepa", done))}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tmpl := hubTemplate("a", "b")
+			tmpl.Spec.Workflow.Steps[1] = wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "group", Type: "step-group"}, SubSteps: []wfv1alpha1.WorkflowStepBase{{Name: "sub", Type: "a"}}}
+			op := &v2alpha1.Operation{Spec: v2alpha1.OperationSpec{Clusters: []string{"local"}}, Status: v2alpha1.OperationStatus{Workflows: tc.workflows,
+				Template: &v2alpha1.OperationTemplateSnapshot{Spec: tmpl.Spec, StepDefinitions: []v2alpha1.OperationStepDefinition{{Type: "a", Namespace: "vela-system", Revision: "a-v1"}}}}}
+			defs, err := (&Reconciler{Client: newHub(t)}).stepDefinitions(context.Background(), op)
+			if tc.missed {
+				require.ErrorContains(t, err, "DefinitionRevision vela-system/a-v1, which the Operation started with, is gone")
+				return
+			}
+			require.NoError(t, err)
+			require.Contains(t, defs, "a")
+		})
+	}
 }
 
 type countingRunner struct{ wfTypes.TaskRunner }

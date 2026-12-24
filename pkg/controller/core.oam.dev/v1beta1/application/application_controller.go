@@ -1019,6 +1019,13 @@ func (r *Reconciler) handleFinalizers(ctx monitorContext.Context, app *v1beta1.A
 				metrics.AppReconcileStageDurationHistogram.WithLabelValues("remove-finalizer").Observe(v)
 			}))
 			defer subCtx.Commit("finish remove finalizers")
+			hold, err := r.holdAddon(ctx, app)
+			if err != nil {
+				return r.result(err).end(true)
+			}
+			if hold.Held {
+				return r.result(nil).requeue(removalRequeue).end(true)
+			}
 			rootRT, currentRT, historyRTs, crRT, err := appkeeper.ListApplicationResourceTrackers(ctx, r.Client, app)
 			if err != nil {
 				return r.result(err).end(true)

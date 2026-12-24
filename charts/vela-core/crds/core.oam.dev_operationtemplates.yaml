@@ -209,8 +209,14 @@ spec:
                         type: string
                       remove:
                         description: |-
-                          Remove is the removal of a Tenant or a Project, whichever attach.scope says. All of it stays as it is until the
+                          Remove is the removal of a Tenant, a Project or an addon, whichever attach.scope says. All of it stays as it is until the
                           template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+                        properties:
+                          addon:
+                            description: Addon is the name of the addon whose removal
+                              it is. Scope Addon only.
+                            minLength: 1
+                            type: string
                         type: object
                       timeout:
                         description: |-
@@ -250,6 +256,7 @@ spec:
                     - None
                     - Tenant
                     - Project
+                    - Addon
                     type: string
                   selector:
                     description: Selector is matched against the target Application's
@@ -310,10 +317,14 @@ spec:
                     allowedComponentTypes or clusterSelector
                   rule: '!has(self.hook) || !has(self.hook.migrate) || (self.scope
                     == ''Component'' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))'
-                - message: hook.remove goes with scope Tenant or Project, and they
-                    with it
-                  rule: (self.scope in ['Tenant', 'Project']) == (has(self.hook) &&
-                    has(self.hook.remove))
+                - message: hook.remove goes with scope Tenant, Project or Addon, and
+                    they with it
+                  rule: (self.scope in ['Tenant', 'Project', 'Addon']) == (has(self.hook)
+                    && has(self.hook.remove))
+                - message: hook.remove.addon goes with scope Addon, and is required
+                    there
+                  rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope
+                    == ''Addon'') == has(self.hook.remove.addon)'
               concurrency:
                 default: Wait
                 description: |-

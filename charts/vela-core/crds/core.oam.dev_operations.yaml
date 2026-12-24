@@ -125,12 +125,26 @@ spec:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
               removal:
-                description: Removal is what goes when the target Tenant or Project
-                  does, as it was when it was deleted. Only KubeVela writes it.
+                description: Removal is what goes when the target Tenant, Project
+                  or addon does, as it was when it was deleted. Only KubeVela writes
+                  it.
                 properties:
+                  addon:
+                    description: Addon is the addon that goes.
+                    properties:
+                      clusters:
+                        description: Clusters it has objects in.
+                        items:
+                          type: string
+                        type: array
+                      version:
+                        description: Version that was enabled last.
+                        type: string
+                    type: object
                   namespace:
-                    description: 'Namespace is the target''s own in the hub: the one
-                      a Tenant shares with its projects, or the Project''s.'
+                    description: |-
+                      Namespace is the target's own in the hub: the one a Tenant shares with its projects, the Project's, or that of the
+                      addon's Application.
                     minLength: 1
                     type: string
                   projects:
@@ -189,9 +203,12 @@ spec:
                     type: string
                 required:
                 - namespace
-                - tenantPath
                 - uid
                 type: object
+                x-kubernetes-validations:
+                - message: it is of an addon, or of a Tenant or a Project, which have
+                    a tenantPath
+                  rule: has(self.addon) != has(self.tenantPath)
               retention:
                 description: Retention is how long the finished Operation is kept.
                 properties:
@@ -233,9 +250,11 @@ spec:
                     - Application
                     - Tenant
                     - Project
+                    - Addon
                     type: string
                   name:
-                    description: Name of the Component, Application, Tenant or Project.
+                    description: Name of the Component, Application, Tenant, Project
+                      or addon.
                     minLength: 1
                     type: string
                   tenant:
@@ -586,8 +605,14 @@ spec:
                                   type: string
                                 remove:
                                   description: |-
-                                    Remove is the removal of a Tenant or a Project, whichever attach.scope says. All of it stays as it is until the
+                                    Remove is the removal of a Tenant, a Project or an addon, whichever attach.scope says. All of it stays as it is until the
                                     template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+                                  properties:
+                                    addon:
+                                      description: Addon is the name of the addon
+                                        whose removal it is. Scope Addon only.
+                                      minLength: 1
+                                      type: string
                                   type: object
                                 timeout:
                                   description: |-
@@ -628,6 +653,7 @@ spec:
                               - None
                               - Tenant
                               - Project
+                              - Addon
                               type: string
                             selector:
                               description: Selector is matched against the target
@@ -690,10 +716,14 @@ spec:
                             rule: '!has(self.hook) || !has(self.hook.migrate) || (self.scope
                               == ''Component'' && !has(self.allowedComponentTypes)
                               && !has(self.clusterSelector))'
-                          - message: hook.remove goes with scope Tenant or Project,
-                              and they with it
-                            rule: (self.scope in ['Tenant', 'Project']) == (has(self.hook)
-                              && has(self.hook.remove))
+                          - message: hook.remove goes with scope Tenant, Project or
+                              Addon, and they with it
+                            rule: (self.scope in ['Tenant', 'Project', 'Addon']) ==
+                              (has(self.hook) && has(self.hook.remove))
+                          - message: hook.remove.addon goes with scope Addon, and
+                              is required there
+                            rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope
+                              == ''Addon'') == has(self.hook.remove.addon)'
                         concurrency:
                           default: Wait
                           description: |-
@@ -1539,8 +1569,14 @@ spec:
                                 type: string
                               remove:
                                 description: |-
-                                  Remove is the removal of a Tenant or a Project, whichever attach.scope says. All of it stays as it is until the
+                                  Remove is the removal of a Tenant, a Project or an addon, whichever attach.scope says. All of it stays as it is until the
                                   template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+                                properties:
+                                  addon:
+                                    description: Addon is the name of the addon whose
+                                      removal it is. Scope Addon only.
+                                    minLength: 1
+                                    type: string
                                 type: object
                               timeout:
                                 description: |-
@@ -1581,6 +1617,7 @@ spec:
                             - None
                             - Tenant
                             - Project
+                            - Addon
                             type: string
                           selector:
                             description: Selector is matched against the target Application's
@@ -1643,10 +1680,14 @@ spec:
                           rule: '!has(self.hook) || !has(self.hook.migrate) || (self.scope
                             == ''Component'' && !has(self.allowedComponentTypes) &&
                             !has(self.clusterSelector))'
-                        - message: hook.remove goes with scope Tenant or Project,
-                            and they with it
-                          rule: (self.scope in ['Tenant', 'Project']) == (has(self.hook)
-                            && has(self.hook.remove))
+                        - message: hook.remove goes with scope Tenant, Project or
+                            Addon, and they with it
+                          rule: (self.scope in ['Tenant', 'Project', 'Addon']) ==
+                            (has(self.hook) && has(self.hook.remove))
+                        - message: hook.remove.addon goes with scope Addon, and is
+                            required there
+                          rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope
+                            == ''Addon'') == has(self.hook.remove.addon)'
                       concurrency:
                         default: Wait
                         description: |-
