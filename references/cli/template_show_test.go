@@ -39,9 +39,10 @@ func publishedTemplate(name, version, description string) client.Object {
 		ObjectMeta: metav1.ObjectMeta{Name: name + "-v" + version, Namespace: "vela-system", Labels: map[string]string{oam.LabelTemplateName: name}},
 		Spec: v1alpha1.ApplicationTemplateRevisionSpec{Version: version,
 			Definitions: []v1alpha1.PinnedDefinition{{Kind: "component", Name: "webservice", Type: "webservice@v3"}},
-			Template: v1alpha1.ApplicationTemplateSpec{Description: description, Category: "database", Files: map[string]string{
-				"template.cue": "import \"strings\"\n" + `output: components: [{name: strings.ToLower(context.install.name), type: "webservice", properties: size: parameter.size}]`,
-				"parameter.cue": `import "strings"
+			Template: v1alpha1.ApplicationTemplateSpec{Description: description, Category: "database",
+				Requires: v1alpha1.TemplateRequires{Definitions: []v1alpha1.RequiredDefinition{{Kind: "component", Name: "webservice"}}}, Files: map[string]string{
+					"template.cue": "import \"strings\"\n" + `output: components: [{name: strings.ToLower(context.install.name), type: "webservice", properties: size: parameter.size}]`,
+					"parameter.cue": `import "strings"
 parameter: {
 	// +usage=How big it is
 	size: *"small" | "large"

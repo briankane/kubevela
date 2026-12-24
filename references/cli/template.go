@@ -38,20 +38,22 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/apptemplate/registry"
+	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
 // NewTemplateCommandGroup is vela template.
-func NewTemplateCommandGroup(f clientFactory, order string, streams util.IOStreams) *cobra.Command {
+func NewTemplateCommandGroup(f velacmd.Factory, order string, streams util.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "template",
-		Short:       "Find, check, share and publish Application templates.",
+		Short:       "Find, install, check, share and publish Application templates.",
 		Long:        "Work with Application templates: ready-made Applications, each a folder of files, that projects install with a few parameters.",
 		Annotations: map[string]string{types.TagCommandOrder: order, types.TagCommandType: types.TypeExtension},
 	}
-	cmd.AddCommand(newTemplateListCommand(f, streams), newTemplateShowCommand(f, streams), newTemplateLintCommand(streams), newTemplatePackageCommand(f, streams), newTemplatePushCommand(f, streams), newTemplatePublishCommand(f, streams))
+	cmd.AddCommand(newTemplateListCommand(f, streams), newTemplateShowCommand(f, streams), newTemplateLintCommand(streams), newTemplatePackageCommand(f, streams), newTemplatePushCommand(f, streams), newTemplatePublishCommand(f, streams),
+		newTemplateInstallCommand(f, streams), newTemplateUpgradeCommand(f, streams))
 	return cmd
 }
 
