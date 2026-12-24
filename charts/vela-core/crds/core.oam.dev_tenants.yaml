@@ -398,6 +398,12 @@ spec:
                   Namespace is an existing namespace holding the Tenant's shared Configs, Secrets and definitions, in place of
                   vela-tenant-<tenant>, where its Projects and roles stay. It may be one of its own Projects'. A hub admin sets it.
                 type: string
+              operations:
+                description: Operations are the operation templates, by role, that
+                  every project below may run, its roles' impacts allowing.
+                items:
+                  type: string
+                type: array
               parent:
                 description: Parent is the tenant above this one; empty for a top-level
                   tenant.
@@ -419,6 +425,19 @@ spec:
                   description: ProjectRoleSettings is what a project role carries
                     beyond its fixed core.
                   properties:
+                    approveImpact:
+                      description: |-
+                        ApproveImpact is what it approves of them, never one the same person started. Admins approve every impact and nobody
+                        else any, unless this says otherwise.
+                      items:
+                        description: OperationImpact is an operation template's declared
+                          impact.
+                        enum:
+                        - safe
+                        - disruptive
+                        - irreversible
+                        type: string
+                      type: array
                     destinationAccess:
                       items:
                         description: DestinationAccess is direct access to a destination's
@@ -430,6 +449,8 @@ spec:
                         type: string
                       type: array
                     operationImpact:
+                      description: OperationImpact is what the role runs of the operations
+                        its project is given. An empty list is nothing.
                       items:
                         description: OperationImpact is an operation template's declared
                           impact.

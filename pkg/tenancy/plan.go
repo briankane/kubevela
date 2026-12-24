@@ -297,6 +297,11 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 		}
 		pl.bindCluster(TenantGrantBinding(t.Name, g), g, map[string]string{LabelTenant: t.Name}, group)
 	}
+	for _, o := range t.Spec.Operations {
+		if msg := pl.mayRun(o, chain); msg != "" {
+			res.Problems = append(res.Problems, "operation withheld: "+msg)
+		}
+	}
 	account := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: TenantNamespace(t.Name), Name: access.TenantDefinitionAccount}
 	pl.inherited(TenantNamespace(t.Name), chain, map[string]string{LabelTenant: t.Name}, account)
 	pl.defaultWithin(TenantNamespace(t.Name), chain, map[string]string{LabelTenant: t.Name}, account)

@@ -157,3 +157,30 @@ func TestAProjectsMarksAreTheControllers(t *testing.T) {
 	require.NoError(t, made("noted", map[string]string{"example.com/note": "x"}))
 	require.ErrorContains(t, made("marked", map[string]string{tenancy.AnnotationEndWith: "Delete"}), "KubeVela's to write")
 }
+
+// Which operations its projects run is a Tenant's admins' within its ceiling, and who runs and approves them the level above's.
+func TestWhoSetsWhatOfOperations(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	ann := rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "ann"}
+	e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: ann}}}})
+	e.reconcile()
+	change := func(c client.Client, f func(*v1alpha1.Tenant)) error {
+		x := &v1alpha1.Tenant{}
+		if err := c.Get(ctx, client.ObjectKey{Name: "payments"}, x); err != nil {
+			return err
+		}
+		f(x)
+		return c.Update(ctx, x)
+	}
+	approves := func(x *v1alpha1.Tenant) {
+		x.Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{v1alpha1.ProjectRoleAdmin: {ApproveImpact: []v1alpha1.OperationImpact{}}}
+	}
+	refused(t, "its own admin says who approves", "only a hub admin", func() error { return change(e.as("ann"), approves) })
+	require.NoError(t, change(e.as("ann"), func(x *v1alpha1.Tenant) { x.Spec.Operations = []string{"vela:operations:module:postgres"} }))
+	require.NoError(t, change(e.admin, approves))
+	e.reconcile()
+	x := &v1alpha1.Tenant{}
+	require.NoError(t, e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, x))
+	require.NotNil(t, x.Spec.ProjectRoles[v1alpha1.ProjectRoleAdmin].ApproveImpact, "an empty list is kept")
+}

@@ -17,6 +17,7 @@ limitations under the License.
 package tenancy
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -262,14 +263,15 @@ func TestCovers(t *testing.T) {
 func TestPlanOperations(t *testing.T) {
 	st := kepState()
 	st.Config = roles.Config{DefaultOperations: "vela:operations:module:workflow"}
-	st.Tenants["payments"].Spec.Ceiling = append(st.Tenants["payments"].Spec.Ceiling, "vela:operations:module:postgres", "vela:operations:vela-system.pg-failover")
+	st.Tenants["payments"].Spec.Ceiling = append(st.Tenants["payments"].Spec.Ceiling, "vela:operations:module:postgres", "vela:operations:vela-system.pg-failover", "vela:operations:category:database")
 	st.Tenants["payments"].Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{
-		v1alpha1.ProjectRoleOperator: {OperationImpact: []v1alpha1.OperationImpact{"safe"}}}
+		v1alpha1.ProjectRoleOperator: {OperationImpact: []v1alpha1.OperationImpact{"safe"}, ApproveImpact: []v1alpha1.OperationImpact{"safe"}}}
+	st.Tenants["payments"].Spec.Operations = []string{"vela:operations:category:database", "vela:operations:approve", "vela:operations:module:kafka"}
 	api := st.Projects["payments-api"]
-	api.Spec.Operations = []string{"vela:operations:module:postgres", "vela:operations:vela-system.pg-failover", "vela:operations:module:kafka"}
+	api.Spec.Operations = []string{"vela:operations:module:postgres", "vela:operations:vela-system.pg-failover", "vela:operations:module:kafka", "vela:operations:skip"}
 	api.Spec.OperateClusters = map[v1alpha1.ProjectRole][]string{v1alpha1.ProjectRoleAdmin: {"prod-eu"}, v1alpha1.ProjectRoleOperator: {"prod-us"}}
 	byName := map[string]rbacv1.ClusterRole{}
-	for _, n := range []string{"vela:operations:module:postgres", "vela:operations:module:kafka", "vela:operations:module:workflow"} {
+	for _, n := range []string{"vela:operations:module:postgres", "vela:operations:module:kafka", "vela:operations:module:workflow", "vela:operations:category:database"} {
 		byName[n] = rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: n}}
 		for _, i := range roles.Impacts {
 			byName[roles.ImpactRole(n, i)] = rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: roles.ImpactRole(n, i)}}
@@ -279,6 +281,11 @@ func TestPlanOperations(t *testing.T) {
 	byName["vela:operations:vela-system.pg-failover"] = rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "vela:operations:vela-system.pg-failover",
 		Labels: map[string]string{roles.LabelImpact: "irreversible"}}, Rules: []rbacv1.PolicyRule{{Verbs: []string{"invoke"}, APIGroups: []string{"core.oam.dev"},
 		Resources: []string{"operationtemplates"}, ResourceNames: []string{"vela-system.pg-failover"}}}}
+	// Only a template that can be held for approval has a role to approve it, and only the levels with one in them.
+	for _, n := range []string{"vela:operations:approve:module:postgres:impact:safe", "vela:operations:approve:module:postgres:impact:irreversible",
+		"vela:operations:approve:vela-system.pg-failover", "vela:operations:approve", "vela:operations:skip"} {
+		byName[n] = rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: n}}
+	}
 	inner := st.Roles
 	st.Roles = func(n string) (rbacv1.ClusterRole, bool) {
 		if r, ok := byName[n]; ok {
@@ -306,6 +313,19 @@ func TestPlanOperations(t *testing.T) {
 	// The hub's default reaches every project, outside the ceiling, through roles that exist.
 	check("vela-ops:operator:module:workflow:impact:safe", "acme-sre")
 	check("vela-ops:developer:module:workflow:impact:disruptive")
+	// What the Tenant gives reaches the project beside its own.
+	check("vela-ops:developer:category:database:impact:disruptive", "payments-api-devs")
+	// Admins approve every impact unless told otherwise, and nobody else does until a Tenant says so.
+	check("vela-ops:admin:approve:module:postgres:impact:irreversible", "acme-platform", "payments-leads")
+	check("vela-ops:admin:approve:vela-system.pg-failover", "acme-platform", "payments-leads")
+	check("vela-ops:operator:approve:module:postgres:impact:safe", "acme-sre")
+	check("vela-ops:operator:approve:module:postgres:impact:irreversible")
+	check("vela-ops:developer:approve:module:postgres:impact:safe")
+	for name := range got {
+		if strings.HasSuffix(name, ":approve") || strings.HasSuffix(name, ":skip") || strings.Contains(name, "approve:category") {
+			t.Errorf("%s is bound", name)
+		}
+	}
 	// operateClusters narrows prod-eu to admins; dev keeps every operating role.
 	check("vela-operate:admin:prod-eu", "acme-platform", "payments-leads")
 	check("vela-operate:developer:prod-eu")
@@ -317,7 +337,10 @@ func TestPlanOperations(t *testing.T) {
 	for _, pr := range p.Projects["payments-api"].Problems {
 		problems = append(problems, pr.Kind+" "+pr.Name)
 	}
-	if strings.Join(problems, ";") != "Operation vela:operations:module:kafka;OperateCluster prod-us" {
+	if ps := strings.Join(p.Tenants["payments"].Problems, ";"); !strings.Contains(ps, "vela:operations:approve approves") || !strings.Contains(ps, "vela:operations:module:kafka is outside") {
+		t.Errorf("the Tenant is told of its own: %q", ps)
+	}
+	if strings.Join(problems, ";") != "Operation vela:operations:module:kafka;Operation vela:operations:skip;OperateCluster prod-us" {
 		t.Errorf("problems %v: kafka is outside the ceiling, prod-us is not a destination cluster", problems)
 	}
 	for _, b := range p.RoleBindings {
@@ -787,5 +810,32 @@ func TestALimitIsNotCopiedToEachProject(t *testing.T) {
 	}
 	if n := parts("vela:definitions:module:m1"); n == 0 || n > 2 {
 		t.Errorf("one for each role narrowed, whatever the projects: %d", n)
+	}
+}
+
+// An empty list is a role that runs or approves nothing, which is not the same as saying nothing.
+func TestARoleMayBeGivenNoImpactAtAll(t *testing.T) {
+	var in v1alpha1.Tenant
+	if err := json.Unmarshal([]byte(`{"spec":{"projectRoles":{"admin":{"approveImpact":[],"operationImpact":[],"destinationAccess":[]},"operator":{}}}}`), &in); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(&in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"approveImpact":[]`, `"operationImpact":[]`, `"destinationAccess":[]`, `"operator":{}`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("written back without %s: %s", want, raw)
+		}
+	}
+	chain := []*v1alpha1.Tenant{&in}
+	if got := RoleApprovals("admin", chain, roles.Config{}); len(got) != 0 {
+		t.Errorf("admin approves %v", got)
+	}
+	if got := RoleApprovals("operator", chain, roles.Config{}); len(got) != 0 {
+		t.Errorf("operator approves %v", got)
+	}
+	if got := RoleApprovals("admin", nil, roles.Config{}); len(got) != 3 {
+		t.Errorf("by default admin approves %v", got)
 	}
 }

@@ -1007,6 +1007,11 @@ func (in *ProjectRoleSettings) DeepCopyInto(out *ProjectRoleSettings) {
 		*out = make([]OperationImpact, len(*in))
 		copy(*out, *in)
 	}
+	if in.ApproveImpact != nil {
+		in, out := &in.ApproveImpact, &out.ApproveImpact
+		*out = make([]OperationImpact, len(*in))
+		copy(*out, *in)
+	}
 	if in.DestinationAccess != nil {
 		in, out := &in.DestinationAccess, &out.DestinationAccess
 		*out = make([]DestinationAccess, len(*in))
@@ -2164,6 +2169,11 @@ func (in *TenantSpec) DeepCopyInto(out *TenantSpec) {
 	}
 	if in.Grants != nil {
 		in, out := &in.Grants, &out.Grants
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
+	if in.Operations != nil {
+		in, out := &in.Operations, &out.Operations
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}

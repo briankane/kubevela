@@ -55,6 +55,50 @@ func RoleImpacts(role v1alpha1.ProjectRole, chain []*v1alpha1.Tenant, cfg roles.
 	return DefaultImpacts[role]
 }
 
+// RoleApprovals is what a project role may approve under chain, found as RoleImpacts is. By default admins approve every
+// impact and nobody else any.
+func RoleApprovals(role v1alpha1.ProjectRole, chain []*v1alpha1.Tenant, cfg roles.Config) []v1alpha1.OperationImpact {
+	for i := len(chain) - 1; i >= 0; i-- {
+		if s, ok := chain[i].Spec.ProjectRoles[role]; ok && s.ApproveImpact != nil {
+			return s.ApproveImpact
+		}
+	}
+	if s, ok := cfg.ProjectRoles[role]; ok && s.ApproveImpact != nil {
+		return s.ApproveImpact
+	}
+	if role == v1alpha1.ProjectRoleAdmin {
+		return roles.Impacts
+	}
+	return nil
+}
+
+const (
+	operationsPrefix = "vela:operations:"
+	approvesAll      = operationsPrefix + "approve"
+	skipsAll         = operationsPrefix + "skip"
+)
+
+// approveRole is the role that approves what an operation role runs.
+func approveRole(runs string) string {
+	return approvesAll + ":" + strings.TrimPrefix(runs, operationsPrefix)
+}
+
+func (pl *planner) exists(role string) bool {
+	_, ok := pl.s.Roles(role)
+	return ok
+}
+
+// mayRun says why a project under chain may not be given level to run, or "" when it may.
+func (pl *planner) mayRun(level string, chain []*v1alpha1.Tenant) string {
+	switch {
+	case level == approvesAll || strings.HasPrefix(level, approvesAll+":"):
+		return level + " approves operations, and operations names what is run: approveImpact says who approves"
+	case level == skipsAll:
+		return level + " skips operations, and operations names what is run"
+	}
+	return WithinCeiling(level, chain, pl.s.Roles)
+}
+
 // OperationBinding names the binding of one project role to one operation role.
 func OperationBinding(role v1alpha1.ProjectRole, operationRole string) string {
 	return "vela-ops:" + string(role) + ":" + strings.TrimPrefix(operationRole, "vela:operations:")
@@ -71,12 +115,22 @@ func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, sub
 	destinations []string, lbl map[string]string, problem func(kind, name, reason string)) {
 	ns := ProjectNamespace(p)
 	var levels []string
+	for _, t := range chain {
+		for _, l := range t.Spec.Operations {
+			// The Tenant is told of one it may not give.
+			if pl.mayRun(l, chain) == "" && !slices.Contains(levels, l) {
+				levels = append(levels, l)
+			}
+		}
+	}
 	for _, l := range p.Spec.Operations {
-		if msg := WithinCeiling(l, chain, pl.s.Roles); msg != "" {
+		if msg := pl.mayRun(l, chain); msg != "" {
 			problem("Operation", l, msg)
 			continue
 		}
-		levels = append(levels, l)
+		if !slices.Contains(levels, l) {
+			levels = append(levels, l)
+		}
 	}
 	if d := pl.s.Config.DefaultOperations; d != "" && d != "none" {
 		levels = append(levels, d)
@@ -91,10 +145,20 @@ func (pl *planner) operations(p *v1alpha1.Project, chain []*v1alpha1.Tenant, sub
 		for _, i := range RoleImpacts(role, chain, pl.s.Config) {
 			allowed[i] = true
 		}
+		approved := map[v1alpha1.OperationImpact]bool{}
+		for _, i := range RoleApprovals(role, chain, pl.s.Config) {
+			approved[i] = true
+		}
 		for _, l := range levels {
 			for _, combined := range pl.combined(l, allowed, problem) {
 				pl.bind(ns, OperationBinding(role, combined), combined, lbl, who...)
 				controls = controls || pl.invokesControls(combined)
+			}
+			for _, combined := range pl.combined(l, approved, func(string, string, string) {}) {
+				// Only what can be held for approval has a role to approve it.
+				if approve := approveRole(combined); pl.exists(approve) {
+					pl.bind(ns, OperationBinding(role, approve), approve, lbl, who...)
+				}
 			}
 		}
 	}

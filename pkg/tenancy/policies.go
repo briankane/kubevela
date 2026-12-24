@@ -410,14 +410,14 @@ func SpokePolicies(controllers []string) ([]admissionv1.ValidatingAdmissionPolic
 
 // aboveFields are a Tenant's spec fields that only the level above changes: every field but its people, its parent,
 // which moving guards, its blueprint and values, which are a hub admin's, and its sharing rules, which a
-// connection caps, the Platform's rules it takes, which apply only where the Platform names it, and its grants, which
+// connection caps, the Platform's rules it takes, which apply only where the Platform names it, and its grants and operations, which
 // every ceiling from its own up caps, as it does the grants its admins write on each Project.
 var aboveFields = func() []string {
 	var out []string
 	t := reflect.TypeOf(v1alpha1.TenantSpec{})
 	for i := 0; i < t.NumField(); i++ {
 		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-		if name != "" && !slices.Contains([]string{"admins", "members", "parent", "blueprintRef", "values", "sharingRules", "targets", "grants", "clusterScopedRules", "platformNamespaceRules"}, name) {
+		if name != "" && !slices.Contains([]string{"admins", "members", "parent", "blueprintRef", "values", "sharingRules", "targets", "grants", "operations", "clusterScopedRules", "platformNamespaceRules"}, name) {
 			out = append(out, name)
 		}
 	}
