@@ -134,7 +134,7 @@ func TestOneOperationTemplateIsDescribedInFull(t *testing.T) {
 	require.JSONEq(t, `{"type":"object","required":["to"],"properties":{"to":{"type":"string","title":"to","description":"Where to","default":"eu","enum":["eu","us"]}}}`, string(got.Spec.Schema.Raw))
 	require.Equal(t, []api.OperationTemplateStep{
 		{Name: "pause", Type: "dispatch-operations", Loop: true},
-		{Name: "promote", Type: "step-group", Alias: "Promote it", Description: "for good", Impact: "irreversible", If: "$(context.x)", DependsOn: []string{"pause"},
+		{Name: "promote", Type: "step-group", Alias: "Promote it", Description: "for good", Impact: "irreversible", If: "$(context.x)", DependsOn: []string{"pause"}, Parallel: true,
 			Steps: []api.OperationTemplateStep{{Name: "one", Type: "job"}}},
 	}, got.Spec.Steps)
 
