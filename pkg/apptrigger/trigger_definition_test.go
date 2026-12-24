@@ -110,7 +110,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	require.Equal(t, []string{"addon", "app-event", "certificate", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret"}, names)
+	require.Equal(t, []string{"addon", "app-event", "certificate", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret", "workflowrun-event"}, names)
 }
 
 func TestBuildDefinitionSources(t *testing.T) {
@@ -589,6 +589,34 @@ func TestTheJobTriggerFiresWhenAJobFinishes(t *testing.T) {
 	require.Equal(t, map[string]interface{}{"name": "migrate", "result": "Succeeded", "completedAt": "2026-12-23T10:00:00Z"}, ev.Output)
 	require.Equal(t, "Failed", eval(job(), job("FailureTarget", "Failed")).Output["result"])
 	require.False(t, eval(job(), job()).Fires, "still running")
+}
+
+func TestTheWorkflowRunTriggerFiresOnTheEventsItNames(t *testing.T) {
+	run := func(phase, message string) map[string]interface{} {
+		status := map[string]interface{}{"status": phase}
+		if message != "" {
+			status["message"] = message
+		}
+		return obj("core.oam.dev/v1alpha1", "WorkflowRun", "nightly", map[string]interface{}{"status": status})
+	}
+	s := withSources(t)
+	s.Kinds = append(s.Kinds, schema.GroupVersionKind{Group: "core.oam.dev", Version: "v1alpha1", Kind: "WorkflowRun"})
+	b := Build(context.Background(), app(registrySource("workflowrun-event", `{"name":"nightly","events":["failed","succeeded"]}`)), s, noop, nil)
+	require.Empty(t, b.Refused)
+	eval := func(old, new map[string]interface{}) engine.Evaluation {
+		ev, err := engine.Evaluate(context.Background(), b.Triggers[0], engine.Input{Resource: &engine.ResourceInput{Type: "update", Old: old, New: new}})
+		require.NoError(t, err)
+		return ev
+	}
+	ev := eval(run("executing", ""), run("failed", "step deploy failed"))
+	require.True(t, ev.Fires)
+	require.Equal(t, map[string]interface{}{"name": "nightly", "event": "failed", "message": "step deploy failed"}, ev.Output)
+	require.Equal(t, "succeeded", eval(run("executing", ""), run("succeeded", "")).Output["event"])
+	require.False(t, eval(run("executing", ""), run("suspending", "")).Fires, "suspended is not asked for")
+	require.False(t, eval(run("failed", "a"), run("failed", "b")).Fires, "still failed")
+
+	refused := Build(context.Background(), app(registrySource("workflowrun-event", `{"events":["done"]}`)), s, noop, nil)
+	require.NotEmpty(t, refused.Refused, "an event it does not have")
 }
 
 func TestPollACrateAndAnAddon(t *testing.T) {
