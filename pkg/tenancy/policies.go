@@ -150,6 +150,8 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					MessageExpression: "'only Tenant ' + " + tenantOf + " + \"'s admins change a Project's " + strings.Join(tenantOwnedFields, ", ") + "; project admins change description, members and the environments under its name\""},
 				{Expression: "!" + inTenantNS + " || " + newNS + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || " + hubAdmin + " || " + isMove,
 					Message: "spec.namespace adopts an existing namespace, which hands the Tenant whatever runs there: a hub admin sets it, or a move (vela project move) by an admin of both Tenants"},
+				{Expression: "['" + strings.Join([]string{AnnotationEndWith, AnnotationMovedTo, AnnotationReleased}, "', '") + "'].all(k, object.?metadata.annotations[k] == (request.operation == 'UPDATE' ? oldObject.?metadata.annotations[k] : optional.none())) || " + hubAdmin,
+					Message: "how a Project ends, and what a move left, are KubeVela's to write: its Tenant's deletionPolicy says what happens to its namespace"},
 				{Expression: "request.operation != 'UPDATE' || " + annotation("oldObject", AnnotationMovedFrom) + " == '' || " + movedFrom + " == " + annotation("oldObject", AnnotationMovedFrom) + " || " + hubAdmin,
 					Message: "the " + AnnotationMovedFrom + " annotation goes when the move finishes: only a hub admin takes it off sooner"},
 				{Expression: "!" + inTenantNS + " || " + reaching("object") + " == (request.operation == 'UPDATE' ? " + reaching("oldObject") + " : []) || " + hubAdmin + " || " + isMove,

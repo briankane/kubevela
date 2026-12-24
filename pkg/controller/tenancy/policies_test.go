@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -118,4 +119,41 @@ func TestNoStandingTokens(t *testing.T) {
 	require.Error(t, e.admin.Update(ctx, mine), "nor by turning one into it")
 	require.NoError(t, e.admin.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "plain",
 		Annotations: map[string]string{corev1.ServiceAccountNameKey: "vela-project"}}}), "a Secret of another type holds no token")
+}
+
+// How a Project ends is its Tenant's to say, and what a move left is recorded by the controller: a project's own admins may
+// update the Project, and neither.
+func TestAProjectsMarksAreTheControllers(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	lee := rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "lee"}
+	ann := rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "ann"}
+	e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: ann}}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"},
+			Spec: v1alpha1.ProjectSpec{Members: []v1alpha1.Member{{Subject: lee, Role: v1alpha1.ProjectRoleAdmin}}}})
+	e.reconcile()
+	c := e.as("lee")
+	change := func(f func(*v1alpha1.Project)) error {
+		p := &v1alpha1.Project{}
+		if err := c.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-payments", Name: "api"}, p); err != nil {
+			return err
+		}
+		if p.Annotations == nil {
+			p.Annotations = map[string]string{}
+		}
+		f(p)
+		return c.Update(ctx, p)
+	}
+	for key, value := range map[string]string{tenancy.AnnotationEndWith: "Delete", tenancy.AnnotationMovedTo: "elsewhere", tenancy.AnnotationReleased: "[]"} {
+		refused(t, key, "KubeVela's to write", func() error {
+			return change(func(p *v1alpha1.Project) { p.Annotations[key] = value })
+		})
+	}
+	require.NoError(t, change(func(p *v1alpha1.Project) { p.Annotations["example.com/note"], p.Spec.Description = "mine", "ours" }))
+	made := func(name string, notes map[string]string) error {
+		return e.as("ann").Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: name, Annotations: notes}})
+	}
+	require.NoError(t, made("plain", nil), "a Tenant's own admin makes a project")
+	require.NoError(t, made("noted", map[string]string{"example.com/note": "x"}))
+	require.ErrorContains(t, made("marked", map[string]string{tenancy.AnnotationEndWith: "Delete"}), "KubeVela's to write")
 }
