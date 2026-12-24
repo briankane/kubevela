@@ -128,6 +128,7 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	refusals, warnings := underMode(refusals)
+	var causes []metav1.StatusCause
 	if len(refusals) == 0 && tmpl.Spec.Attach.Migration != nil {
 		refusals = field.ErrorList{field.Forbidden(field.NewPath("spec", "template"),
 			fmt.Sprintf("OperationTemplate %s is a migration: KubeVela runs it when a component changes to the type it migrates to", tmpl.Name))}
@@ -136,7 +137,7 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		refusals = field.ErrorList{field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("OperationTemplate %s/%s cannot run: %s", tmpl.Namespace, tmpl.Name, broken))}
 	}
 	if len(refusals) == 0 {
-		if refusals, err = v.identity(ctx, req.Namespace, op, tmpl); err != nil {
+		if refusals, causes, err = v.identity(ctx, req.Namespace, op, tmpl); err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
 	}
@@ -149,7 +150,7 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		warnings = append(warnings, told...)
 	}
 	if len(refusals) > 0 {
-		return admission.Denied(refusals.ToAggregate().Error()).WithWarnings(warnings...)
+		return denied(refusals, causes).WithWarnings(warnings...)
 	}
 	if ahead, err := oamoperation.Ahead(ctx, v.Client, op, &tmpl.Spec); err == nil && len(ahead) > 0 {
 		warnings = append(warnings, fmt.Sprintf("this Operation will wait for %s, which has the same target", strings.Join(ahead, ", ")))
@@ -163,6 +164,15 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		warnings = append(warnings, fmt.Sprintf(says, strings.Join(held, ", "), needed, req.UserInfo.Username))
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
+}
+
+// denied refuses a request for refusals, with what they come down to in status.details.causes.
+func denied(refusals field.ErrorList, causes []metav1.StatusCause) admission.Response {
+	resp := admission.Denied(refusals.ToAggregate().Error())
+	if len(causes) > 0 {
+		resp.Result.Details = &metav1.StatusDetails{Causes: causes}
+	}
+	return resp
 }
 
 // underMode is what is left of refusals under --access-mode, and the warnings audit makes of the rest.
@@ -184,21 +194,25 @@ func noTemplate(ns string, op *v2alpha1.Operation) *field.Error {
 
 // identity is why op has nobody to run as, or what whoever it has lacks of what the template requires. It is refused
 // under audit too: it could not finish.
-func (v *Validator) identity(ctx context.Context, ns string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, error) {
+func (v *Validator) identity(ctx context.Context, ns string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (field.ErrorList, []metav1.StatusCause, error) {
 	at := field.NewPath("spec", "template")
 	who, err := oamoperation.RunsAs(ctx, ns, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
 	if errors.Is(err, oamoperation.ErrProjectNotRead) {
-		return nil, err
+		return nil, nil, err
 	}
 	if err != nil {
-		return field.ErrorList{field.Forbidden(at, err.Error())}, nil
+		return field.ErrorList{field.Forbidden(at, err.Error())}, nil, nil
 	}
 	lacks, err := oamoperation.Lacks(ctx, v.Client, ns, who, tmpl.Spec.RunAs)
 	if err != nil || len(lacks) == 0 {
-		return nil, err
+		return nil, nil, err
+	}
+	causes := make([]metav1.StatusCause, len(lacks))
+	for i, l := range lacks {
+		causes[i] = metav1.StatusCause{Type: oamoperation.CauseLacksAccess, Field: at.String(), Message: l}
 	}
 	return field.ErrorList{field.Forbidden(at, fmt.Sprintf("OperationTemplate %s/%s runs as %s, which may not in %s: %s",
-		tmpl.Namespace, tmpl.Name, who.GetName(), ns, strings.Join(lacks, ", ")))}, nil
+		tmpl.Namespace, tmpl.Name, who.GetName(), ns, strings.Join(lacks, ", ")))}, causes, nil
 }
 
 // misfits are the ways op does not fit tmpl, and what to warn its invoker of if there are none.
