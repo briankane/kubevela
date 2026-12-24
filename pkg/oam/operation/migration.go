@@ -145,6 +145,9 @@ func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	default:
 		errs = append(errs, field.NotSupported(at.Child("leftovers"), m.Leftovers, []v2alpha1.OperationLeftovers{v2alpha1.OperationLeftoversDelete, v2alpha1.OperationLeftoversKeep}))
 	}
+	if tmpl.Spec.Attach.Hook.OnTimeout == v2alpha1.OperationOnTimeoutContinue && tmpl.Spec.Approval != nil {
+		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "onTimeout"), "whoever waits long enough would go on without the approval the template asks for"))
+	}
 	if Scope(&tmpl.Spec.Attach) != v2alpha1.OperationAttachScopeComponent {
 		errs = append(errs, field.Forbidden(at, "it is for scope Component"))
 	}

@@ -869,3 +869,40 @@ func TestWhoeverChangedTheTypeDoesNotApproveItsMigration(t *testing.T) {
 	require.ErrorContains(t, asks("ann"), "ann changed its type, so somebody else must approve it")
 	require.NoError(t, asks("bob"))
 }
+
+func TestOnlyAChangeThatWaitsIsLetGoOnWithoutItsOperation(t *testing.T) {
+	skip := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSkip, By: "ann", Time: &metav1.Time{Time: time.Now()}}
+	run := func(phase v2alpha1.OperationPhase) *v2alpha1.Operation {
+		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "move"}}
+		op.Spec.Migration = &v2alpha1.OperationMove{From: "aws/v1/bucket", To: "gcp/v1/bucket", Revision: "shop-v1"}
+		op.Status.Phase = phase
+		op.Status.Workflows = []v2alpha1.OperationWorkflowStatus{{Cluster: "local"}}
+		return op
+	}
+	for _, phase := range []v2alpha1.OperationPhase{"", v2alpha1.OperationPhasePending, v2alpha1.OperationPhaseRunning, v2alpha1.OperationPhaseSuspended} {
+		op := run(phase)
+		require.False(t, op.LetsGo())
+		require.NoError(t, Apply(context.Background(), nil, nil, op, skip), phase)
+		require.Equal(t, v2alpha1.OperationPhaseCancelled, op.Status.Phase)
+		require.Equal(t, "skipped by ann", op.Status.Message)
+		require.Equal(t, &v2alpha1.OperationSkipped{By: "ann", Time: *skip.Time}, op.Status.Skipped)
+		require.True(t, op.LetsGo())
+	}
+	failed := run(v2alpha1.OperationPhaseFailed)
+	failed.Status.Message = "no such bucket"
+	require.NoError(t, Apply(context.Background(), nil, nil, failed, skip))
+	require.Equal(t, v2alpha1.OperationPhaseFailed, failed.Status.Phase, "it did fail")
+	require.Equal(t, "no such bucket", failed.Status.Message)
+	require.True(t, failed.LetsGo())
+
+	require.ErrorContains(t, Check(failed, skip, nil), "was skipped already")
+	restart := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Force: true}
+	require.ErrorContains(t, Check(failed, restart, nil), "was skipped, and what waited for it has gone on")
+	require.ErrorContains(t, Check(run(v2alpha1.OperationPhaseSucceeded), skip, nil), "has Succeeded")
+	step := *skip
+	step.Step = "copy"
+	require.ErrorContains(t, Check(run(v2alpha1.OperationPhaseRunning), &step, nil), "names no step")
+	plain := run(v2alpha1.OperationPhaseFailed)
+	plain.Spec.Migration = nil
+	require.ErrorContains(t, Check(plain, skip, nil), "nothing waits for operation move")
+}

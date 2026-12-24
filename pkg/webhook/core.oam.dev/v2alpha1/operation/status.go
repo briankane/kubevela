@@ -35,6 +35,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
@@ -110,7 +111,7 @@ func versions(req admission.Request) (op, old *v2alpha1.Operation, err error) {
 }
 
 // status admits a write to op's status: anything from KubeVela, and from anyone else only a request that op's state
-// allows, made by someone who may run the Operation themselves, or for an approval by someone who may approve it.
+// allows, made by someone who may run the Operation themselves, or for an approval or a skip by someone who may give one.
 func (v *Validator) status(ctx context.Context, req admission.Request, op, old *v2alpha1.Operation) admission.Response {
 	self, err := v.Self.Is(ctx, req.UserInfo)
 	if err != nil {
@@ -152,9 +153,12 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 		asks.Spec.Clusters = []string{asked.Cluster}
 	}
 	var refusals field.ErrorList
-	if asked.Action == v2alpha1.OperationActionApprove {
-		refusals, err = v.approverRefusals(ctx, req, asks, tmpl)
-	} else {
+	switch asked.Action { //nolint:exhaustive // the rest are for whoever may run it
+	case v2alpha1.OperationActionApprove:
+		refusals, err = v.answererRefusals(ctx, req, access.VerbApprove, asks, tmpl)
+	case v2alpha1.OperationActionSkip:
+		refusals, err = v.answererRefusals(ctx, req, access.VerbSkip, asks, tmpl)
+	default:
 		refusals, err = v.refusals(ctx, req, asks, tmpl, reached)
 	}
 	if err != nil {

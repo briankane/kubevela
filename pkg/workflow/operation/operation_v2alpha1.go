@@ -140,7 +140,12 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, steps *oa
 		}
 	case v2alpha1.OperationActionApprove:
 		return checkApproval(op, request)
+	case v2alpha1.OperationActionSkip:
+		return checkSkip(op, request)
 	case v2alpha1.OperationActionRestart:
+		if op.Status.Skipped != nil {
+			return fmt.Errorf("operation %s was skipped, and what waited for it has gone on", op.Name)
+		}
 		if op.Spec.Migration != nil && phase == v2alpha1.OperationPhaseSucceeded {
 			return fmt.Errorf("operation %s has migrated the component to %s, and the type it had is gone", op.Name, op.Spec.Migration.To)
 		}
@@ -153,6 +158,32 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, steps *oa
 		return fmt.Errorf("unknown action %q", request.Action)
 	}
 	return checkSteps(op, request, steps)
+}
+
+// checkSkip is why request cannot have the change that waits for op go on without it, or nil.
+func checkSkip(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) error {
+	switch {
+	case !op.Hooked():
+		return fmt.Errorf("nothing waits for operation %s", op.Name)
+	case request.Step != "":
+		return fmt.Errorf("a skip is of the whole run, so it names no step")
+	case op.Status.Phase == v2alpha1.OperationPhaseSucceeded:
+		return fmt.Errorf("operation %s has Succeeded, and what waited for it has gone on", op.Name)
+	case op.Status.Skipped != nil:
+		return fmt.Errorf("operation %s was skipped already", op.Name)
+	}
+	return nil
+}
+
+// skip ends op, if it is not over, and lets the change that waits for it go on.
+func skip(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) {
+	if !op.IsTerminal() {
+		Cancel(op, "skipped by "+request.By)
+	}
+	op.Status.Skipped = &v2alpha1.OperationSkipped{By: request.By, Time: metav1.Now()}
+	if request.Time != nil {
+		op.Status.Skipped.Time = *request.Time
+	}
 }
 
 // checkSteps is why request cannot act on op's steps as they stand, or nil.
@@ -434,6 +465,9 @@ func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alp
 		return nil
 	case v2alpha1.OperationActionApprove:
 		approve(op, request)
+		return nil
+	case v2alpha1.OperationActionSkip:
+		skip(op, request)
 		return nil
 	default:
 		if err := o.restart(ctx, request); err != nil {

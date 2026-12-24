@@ -106,8 +106,24 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return ctrl.Result{}, err
 		}
 	}
-	read := op.DeepCopy()
+	hook, err := r.hookOf(logCtx, op)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	at := deadline(op, hook)
+	res, err := r.advance(logCtx, op, hook, at)
+	if err == nil && at != nil && due(op, hook) {
+		res = sooner(res, *at)
+	}
+	return res, err
+}
 
+// advance takes op, which hook has a change wait for until at, as far as it goes for now.
+func (r *Reconciler) advance(logCtx monitorContext.Context, op *v2alpha1.Operation, hook *v2alpha1.OperationHook, at *time.Time) (ctrl.Result, error) {
+	read := op.DeepCopy()
+	if at != nil && due(op, hook) && !time.Now().Before(*at) {
+		expire(op, hook)
+	}
 	if op.IsTerminal() {
 		return r.finish(logCtx, read, op)
 	}

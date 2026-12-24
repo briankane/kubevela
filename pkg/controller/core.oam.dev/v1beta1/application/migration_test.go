@@ -301,7 +301,7 @@ func TestAComponentWaitsUntilItsMigrationSucceeded(t *testing.T) {
 		"":                               "waits for Operation",
 		v2alpha1.OperationPhaseRunning:   "waits for Operation",
 		v2alpha1.OperationPhaseSuspended: ", which is Suspended (no such bucket), to migrate it from",
-		v2alpha1.OperationPhaseFailed:    "is Failed: no such bucket. Restart it, or go back to aws/v1/bucket",
+		v2alpha1.OperationPhaseFailed:    "is Failed: no such bucket. Restart it, skip it, or go back to aws/v1/bucket",
 		v2alpha1.OperationPhaseCancelled: "is Cancelled: no such bucket. Restart it",
 		v2alpha1.OperationPhaseSucceeded: "",
 	} {
@@ -318,6 +318,24 @@ func TestAComponentWaitsUntilItsMigrationSucceeded(t *testing.T) {
 			require.Equal(t, says != "", m.has(inTracker("files", "")))
 			require.Len(t, operationsIn(t, cli), 1)
 		})
+	}
+}
+
+func TestAComponentIsAppliedOnceItsMigrationIsSkipped(t *testing.T) {
+	for _, phase := range []v2alpha1.OperationPhase{v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled} {
+		s := moving(t)
+		cli := s.hub()
+		s.find(cli).run(s.files(), "")
+		setPhase(t, cli, phase, "no such bucket")
+		op := operationsIn(t, cli)[0]
+		was := op.DeepCopy()
+		op.Status.Skipped = &v2alpha1.OperationSkipped{By: "ann", Time: metav1.Now()}
+		require.True(t, migrationMoved(ctrlEvent.UpdateEvent{ObjectOld: was, ObjectNew: &op}))
+		require.NoError(t, cli.Status().Update(context.Background(), &op))
+		m := s.find(cli)
+		require.Empty(t, m.run(s.files(), ""))
+		require.False(t, m.has(inTracker("files", "")))
+		require.Len(t, operationsIn(t, cli), 1)
 	}
 }
 
@@ -475,6 +493,16 @@ func TestWhatIsLeftOver(t *testing.T) {
 		}},
 		"one that ran no template":      {entry: left, change: func(op *v2alpha1.Operation, _ *shop) { op.Status.Template = nil }},
 		"the migration did not succeed": {entry: left, change: func(op *v2alpha1.Operation, _ *shop) { op.Status.Phase = v2alpha1.OperationPhaseFailed }},
+		"somebody skipped it": {entry: left, keeps: true, change: func(op *v2alpha1.Operation, _ *shop) {
+			op.Status.Phase, op.Status.Skipped = v2alpha1.OperationPhaseFailed, &v2alpha1.OperationSkipped{By: "ann"}
+		}},
+		"skipped, of a template that deletes them": {entry: left, change: func(op *v2alpha1.Operation, _ *shop) {
+			op.Status.Phase, op.Status.Skipped = v2alpha1.OperationPhaseFailed, &v2alpha1.OperationSkipped{By: "ann"}
+			op.Status.Template.Spec.Attach.Migration().Leftovers = v2alpha1.OperationLeftoversDelete
+		}},
+		"skipped before it had read its template": {entry: left, keeps: true, change: func(op *v2alpha1.Operation, _ *shop) {
+			op.Status.Phase, op.Status.Skipped, op.Status.Template = v2alpha1.OperationPhaseCancelled, &v2alpha1.OperationSkipped{By: "ann"}, nil
+		}},
 		"the component is of that type again": {entry: left, change: func(_ *v2alpha1.Operation, s *shop) {
 			s.app.Spec.Components = []common.ApplicationComponent{{Name: "files", Type: aws + "@v2"}}
 		}},

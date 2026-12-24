@@ -59,7 +59,7 @@ func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
 		attempt.Refused, attempt.EndTime = err.Error(), &now
 	} else {
 		switch request.Action {
-		case v2alpha1.OperationActionTerminate:
+		case v2alpha1.OperationActionTerminate, v2alpha1.OperationActionSkip:
 			endAttempts(op)
 			attempt.EndTime = &now
 		case v2alpha1.OperationActionSuspend, v2alpha1.OperationActionApprove:

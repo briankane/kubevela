@@ -334,3 +334,31 @@ func TestAFailedMigrationIsRestartedByWhoeverOperatesTheApplication(t *testing.T
 	require.Contains(t, ask(false, app, cluster, "invoke operationtemplates/vela-system.to-postgres"), "may not operate-irreversible")
 	require.Contains(t, ask(false, app, cluster, "invoke operationtemplates/vela-system.to-postgres", "operate-irreversible applications/payments"), "takes a grant of its own")
 }
+
+func TestASkipTakesAGrantOfItsOwn(t *testing.T) {
+	enforced(t)
+	mover := scoped("to-postgres", v2alpha1.OperationAttachScopeComponent)
+	was := above("move")
+	was.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "payments", Name: "db"}
+	was.Spec.Migration = &v2alpha1.OperationMove{From: "mysql", To: "postgres", Revision: "payments-v1", ChangedBy: "ann"}
+	was.Status = v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Template: taken(mover)}
+	is, now := was.DeepCopy(), metav1.Now().Rfc3339Copy()
+	is.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSkip, By: "ann", Time: &now}
+	ask := func(may ...string) string {
+		req := created("ann", is)
+		req.Operation, req.SubResource, req.OldObject = admissionv1.Update, "status", created("ann", was).Object
+		allow := map[string]bool{}
+		for _, m := range may {
+			allow[m+" in payments-prod"] = true
+		}
+		hub := childHub(t)
+		resp := (&Validator{Client: hub, Live: hub, Decider: &grants{allow: allow}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+		if resp.Allowed {
+			return ""
+		}
+		return resp.Result.Message
+	}
+	const tmpl = "operationtemplates/vela-system.to-postgres"
+	require.Contains(t, ask("operate applications/payments", "operate virtualclusters/local", "invoke "+tmpl, "approve "+tmpl), "ann may not skip OperationTemplate vela-system/to-postgres")
+	require.Empty(t, ask("skip "+tmpl), "whoever it is for: a platform admin answers for it, whether or not they may operate the Application")
+}

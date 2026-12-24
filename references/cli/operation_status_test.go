@@ -26,6 +26,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -360,5 +361,23 @@ func TestLogsAreReadInTheClusterTheirPodIsIn(t *testing.T) {
 			}
 			require.Equal(t, tc.want, strings.Join(got, ", "))
 		})
+	}
+}
+
+func TestASkippedOperationSaysWhoWentOnWithoutIt(t *testing.T) {
+	for want, s := range map[string]*v2alpha1.OperationSkipped{
+		"Skipped by: ann\n": {By: "ann"},
+		"Skipped: it did not succeed within its template's timeout\n": {},
+	} {
+		out := &strings.Builder{}
+		cmd := &cobra.Command{}
+		cmd.SetOut(out)
+		op := &v2alpha1.Operation{Status: v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Skipped: s}}
+		printOperationStatus(cmd, op)
+		require.Contains(t, out.String(), want)
+		op.Status.Skipped = nil
+		out.Reset()
+		printOperationStatus(cmd, op)
+		require.NotContains(t, out.String(), "Skipped")
 	}
 }

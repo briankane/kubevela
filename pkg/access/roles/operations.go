@@ -49,6 +49,8 @@ const (
 	operationsPrefix  = "vela:operations:"
 	// RoleOperationsApprove approves Operations of every template.
 	RoleOperationsApprove = "vela:operations:approve"
+	// RoleOperationsSkip has a change go on without the Operation it waits for, whatever the template. Nothing gathers it.
+	RoleOperationsSkip = "vela:operations:skip"
 )
 
 // Impacts are a template's declared impacts, least first.
@@ -152,6 +154,7 @@ func (b *builder) operations() {
 // such a template in them.
 func (b *builder) approvals() {
 	approve := []string{access.VerbApprove}
+	b.add(RoleOperationsSkip, []rbacv1.PolicyRule{rule([]string{access.VerbSkip}, GroupCore, "operationtemplates")}, nil)
 	b.add(RoleOperationsApprove, []rbacv1.PolicyRule{rule(approve, GroupCore, "operationtemplates")}, nil)
 	level := func(role string, labels map[string]string) {
 		b.aggregate(ApproveRole(role), metav1.LabelSelector{MatchLabels: labels})
