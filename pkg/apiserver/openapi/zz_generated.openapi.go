@@ -1193,7 +1193,7 @@ func schema_pkg_apiserver_apis_v1alpha1_OperationTemplateStep(ref common.Referen
 					},
 					"dependsOn": {
 						SchemaProps: spec.SchemaProps{
-							Description: "DependsOn are the steps it waits for, where the steps run in parallel.",
+							Description: "DependsOn are the steps it waits for: those it names and, where they run at the same time, those whose outputs it reads.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
