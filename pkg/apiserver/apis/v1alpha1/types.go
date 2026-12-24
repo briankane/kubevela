@@ -242,7 +242,7 @@ type OperationTemplateStep struct {
 	Loop bool `json:"loop,omitempty"`
 	// ParallelPasses is whether a loop runs for its items at the same time.
 	ParallelPasses bool `json:"parallelPasses,omitempty"`
-	// DependsOn are the steps it waits for, where the steps run in parallel.
+	// DependsOn are the steps it waits for: those it names and, where they run at the same time, those whose outputs it reads.
 	DependsOn []string `json:"dependsOn,omitempty"`
 	// Parallel is whether a group's steps run at the same time, but for what dependsOn holds back.
 	Parallel bool `json:"parallel,omitempty"`
