@@ -35,6 +35,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
@@ -48,6 +49,10 @@ type fleet struct {
 	ro  *v1beta1.ClusterRollout
 	// mu keeps two steps of a group from picking the same cluster.
 	mu sync.Mutex
+	// all are the clusters of the namespace as last read.
+	all clusterrequires.Fleet
+	// revisions are the blueprint revisions read so far.
+	revisions map[string]*v1beta1.ClusterBlueprintRevision
 }
 
 var _ oamprovidertypes.ClusterRollout = &fleet{}
@@ -71,17 +76,18 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		}
 	}
 	var list v1beta1.SpokeClusterList
-	if err := f.APIReader.List(f.ctx, &list, client.InNamespace(f.ro.Namespace), client.MatchingLabelsSelector{Selector: selector}); err != nil {
+	if err := f.APIReader.List(f.ctx, &list, client.InNamespace(f.ro.Namespace)); err != nil {
 		return "", "", err
 	}
+	f.all = clusterrequires.Of(f.ctx, f.APIReader, list.Items)
 	slices.SortFunc(list.Items, func(x, y v1beta1.SpokeCluster) int { return strings.Compare(x.Name, y.Name) })
 	var to []*v1beta1.SpokeCluster
-	var busy, not []string
+	var busy, not, broken []string
 	there, pinned := 0, 0
 	for i := range list.Items {
 		sc := &list.Items[i]
 		ref := sc.Spec.BlueprintRef
-		if sc.DeletionTimestamp != nil || ref == nil || ref.Name != f.ro.Spec.TargetBlueprint.Name {
+		if sc.DeletionTimestamp != nil || ref == nil || ref.Name != f.ro.Spec.TargetBlueprint.Name || !selector.Matches(labels.Set(sc.Labels)) {
 			continue
 		}
 		if ref.Revision != "" {
@@ -108,17 +114,22 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		if !may {
 			not = append(not, sc.Name)
 		}
+		if who := f.breaks(sc, revision); who != "" {
+			broken = append(broken, sc.Name+", as "+who)
+		}
 		to = append(to, sc)
 	}
 	switch {
 	case len(not) > 0:
 		return "", fmt.Sprintf("%s may not update %s", f.ro.Spec.Invoker.User, strings.Join(not, ", ")), nil
+	case len(broken) > 0:
+		return "", refusal(broken, revision), nil
 	case len(busy) > 0:
 		return "waiting for other rollouts to be over: " + strings.Join(busy, "; "), "", nil
 	}
 	f.ro.Status.Clusters = nil
 	for i, sc := range to {
-		next := &v1beta1.SpokeClusterRollout{Name: f.ro.Name, UID: f.ro.UID, To: revision, From: sc.Assigned()}
+		next := &v1beta1.SpokeClusterRollout{Name: f.ro.Name, UID: f.ro.UID, To: revision, From: sc.Assigned(), BreakRequirements: f.ro.Spec.BreakRequirements}
 		if next.From == "" {
 			next.From = sc.Status.DispatchedRevision
 		}
@@ -212,6 +223,7 @@ func (f *fleet) live() (map[string]*v1beta1.SpokeCluster, error) {
 	if err := f.APIReader.List(f.ctx, &list, client.InNamespace(f.ro.Namespace)); err != nil {
 		return nil, err
 	}
+	f.all = clusterrequires.Of(f.ctx, f.APIReader, list.Items)
 	out := make(map[string]*v1beta1.SpokeCluster, len(list.Items))
 	for i := range list.Items {
 		out[list.Items[i].Name] = &list.Items[i]
@@ -330,7 +342,7 @@ func (f *fleet) stand(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spo
 	return isOut
 }
 
-// send moves c for step, if ro's invoker may.
+// send moves c for step, if ro's invoker may, nobody requires it where it is, and what it requires itself is there.
 func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, step string) (bool, error) {
 	may, err := f.may(sc)
 	if err != nil {
@@ -340,10 +352,22 @@ func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spok
 		w.bad(c, f.ro.Spec.Invoker.User+" may not update it")
 		return false, nil
 	}
+	if who := f.breaks(sc, c.To); who != "" {
+		w.bad(c, "it is required where it is: "+who)
+		return false, nil
+	}
+	why, err := f.unmet(sc, c.To)
+	if err != nil {
+		return false, err
+	}
+	if why != "" {
+		w.hold(c, why)
+		return false, nil
+	}
 	if err := f.move(sc, step, c.To, false); err != nil {
 		return false, err
 	}
-	c.Step, c.HealthySince = step, nil
+	c.Step, c.HealthySince, c.HeldSince = step, nil, nil
 	w.note(c, sc, v1beta1.RolloutClusterMoving, "")
 	return true, nil
 }
@@ -361,7 +385,7 @@ func (f *fleet) Select(step string, pick oamprovidertypes.RolloutPick) (answered
 }
 
 // Move implements oamprovidertypes.ClusterRollout.
-func (f *fleet) Move(step string, names []string) (answered, error) {
+func (f *fleet) Move(step string, names []string, timeout time.Duration) (answered, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	live, err := f.live()
@@ -372,7 +396,7 @@ func (f *fleet) Move(step string, names []string) (answered, error) {
 	if err != nil {
 		return answered{Outcome: failed("%s", err)}, nil
 	}
-	w := &wave{}
+	w := &wave{RolloutGood: oamprovidertypes.RolloutGood{Timeout: timeout}}
 	for _, c := range of {
 		sc := live[c.Name]
 		switch f.stand(w, c, sc) {
@@ -492,6 +516,10 @@ func (f *fleet) Undo(names []string, timeout time.Duration) (answered, error) {
 				w.bad(c, "somebody changed its blueprint meanwhile, so it is left as it is")
 				continue
 			}
+			if who := f.breaks(sc, in.From); who != "" {
+				w.bad(c, "it is left as it is, because "+who)
+				continue
+			}
 			if err := f.move(sc, in.Step, in.From, true); err != nil {
 				got, err := retried(err)
 				return result(got, of), err
@@ -555,7 +583,10 @@ func (w *wave) look(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, 
 		why = "it is not connected"
 	case sc.Status.DispatchedRevision != revision:
 		why = "it has not been sent " + revision + " yet"
-		if h != nil && h.Status == v1beta1.SpokeDegraded && h.Message != "" {
+		switch holds := holdsBack(sc, revision); {
+		case holds != "":
+			why += ": " + holds
+		case h != nil && h.Status == v1beta1.SpokeDegraded && h.Message != "":
 			why += ": " + h.Message
 		}
 	case h == nil || h.Status != v1beta1.SpokeHealthy:
@@ -630,8 +661,8 @@ func (l lasting) Select(step string, pick oamprovidertypes.RolloutPick) (answere
 }
 
 // Move implements oamprovidertypes.ClusterRollout.
-func (l lasting) Move(step string, names []string) (answered, error) {
-	return settle(l.fleet.Move(step, names))
+func (l lasting) Move(step string, names []string, timeout time.Duration) (answered, error) {
+	return settle(l.fleet.Move(step, names, timeout))
 }
 
 // Wait implements oamprovidertypes.ClusterRollout.

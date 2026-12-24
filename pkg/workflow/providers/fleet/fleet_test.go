@@ -423,8 +423,8 @@ func (a *asked) Select(step string, pick oamprovidertypes.RolloutPick) (oamprovi
 	return a.got, a.err
 }
 
-func (a *asked) Move(step string, names []string) (oamprovidertypes.RolloutClusters, error) {
-	a.what, a.step, a.names = "move", step, names
+func (a *asked) Move(step string, names []string, timeout time.Duration) (oamprovidertypes.RolloutClusters, error) {
+	a.what, a.step, a.names, a.good.Timeout = "move", step, names, timeout
 	return a.got, a.err
 }
 
@@ -448,7 +448,8 @@ func TestInsideARollout(t *testing.T) {
 	for call, want := range map[string]asked{
 		`#SelectClusters & {$params: {matchLabels: tier: "canary", maxClusters: 3}}`:                                              {what: "select", step: "one", pick: canary},
 		`#SelectClusters & {$params: {}}`:                                                                                         {what: "select", step: "one"},
-		`#MoveClusters & {$params: clusters: ["a", "b"]}`:                                                                         {what: "move", step: "one", names: []string{"a", "b"}},
+		`#MoveClusters & {$params: clusters: ["a", "b"]}`:                                                                         {what: "move", step: "one", names: []string{"a", "b"}, good: oamprovidertypes.RolloutGood{Timeout: 10 * time.Minute}},
+		`#MoveClusters & {$params: {clusters: ["a"], timeout: "3m"}}`:                                                             {what: "move", step: "one", names: []string{"a"}, good: oamprovidertypes.RolloutGood{Timeout: 3 * time.Minute}},
 		`#WaitClusters & {$params: {timeout: "5m", healthyFor: "1m"}}`:                                                            {what: "wait", good: oamprovidertypes.RolloutGood{Timeout: 5 * time.Minute, HealthyFor: time.Minute}},
 		`#WaitClusters & {$params: {timeout: "5m", clusters: []}}`:                                                                {what: "wait", names: []string{}, good: oamprovidertypes.RolloutGood{Timeout: 5 * time.Minute}},
 		`#UndoRollout & {$params: timeout: "7m"}`:                                                                                 {what: "undo", good: oamprovidertypes.RolloutGood{Timeout: 7 * time.Minute}},

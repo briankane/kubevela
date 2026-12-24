@@ -1,0 +1,87 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package clusterrollout
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+)
+
+// unmet says what sc requires of others to be sent revision, and does not have yet.
+func (f *fleet) unmet(sc *v1beta1.SpokeCluster, revision string) (string, error) {
+	rev, ok := f.revisions[revision]
+	if !ok {
+		rev = &v1beta1.ClusterBlueprintRevision{}
+		if err := f.APIReader.Get(f.ctx, client.ObjectKey{Namespace: f.ro.Namespace, Name: revision}, rev); client.IgnoreNotFound(err) != nil {
+			return "", err
+		}
+		if f.revisions == nil {
+			f.revisions = map[string]*v1beta1.ClusterBlueprintRevision{}
+		}
+		f.revisions[revision] = rev
+	}
+	entries, err := f.all.Resolve(sc, revision, rev.Spec.Blueprint.Requires, nil)
+	return clusterrequires.Unmet(entries), err
+}
+
+// breaks says who requires sc to stay where it is rather than go to revision. Where ro is to break that, it is put on record
+// instead.
+func (f *fleet) breaks(sc *v1beta1.SpokeCluster, revision string) string {
+	broken := f.all.Broken(sc, f.ro.Spec.TargetBlueprint.Name, revision)
+	if !f.ro.Spec.BreakRequirements {
+		return clusterrequires.Says(broken)
+	}
+	for _, b := range broken {
+		was := v1beta1.ClusterRolloutBrokenRequirement{Cluster: sc.Name, Revision: revision, RequiredBy: b.By, Name: b.Name, Version: b.Version}
+		if !slices.Contains(f.ro.Status.BrokenRequirements, was) {
+			f.ro.Status.BrokenRequirements = append(f.ro.Status.BrokenRequirements, was)
+		}
+	}
+	return ""
+}
+
+// hold has c wait where it is, for as long as it could take to get healthy.
+func (w *wave) hold(c *v1beta1.ClusterRolloutCluster, why string) {
+	if c.HeldSince == nil {
+		c.HeldSince = ptr.To(metav1.Now())
+	}
+	if time.Since(c.HeldSince.Time) > w.Timeout {
+		w.bad(c, fmt.Sprintf("after %s it cannot be moved: %s", w.Timeout, why))
+		return
+	}
+	c.Status, c.Message = v1beta1.RolloutClusterWaiting, why
+	w.waiting = append(w.waiting, c.Name+": "+why)
+}
+
+// holdsBack is what keeps a cluster that was moved to revision from being sent it, or "".
+func holdsBack(sc *v1beta1.SpokeCluster, revision string) string {
+	return clusterrequires.Unmet(slices.DeleteFunc(slices.Clone(sc.Status.Requirements), func(e v1beta1.SpokeClusterRequirement) bool { return e.Revision != revision }))
+}
+
+// refusal is what claim says where the clusters in broken cannot go, each with who needs it where it is.
+func refusal(broken []string, revision string) string {
+	return fmt.Sprintf("others require clusters that would go to %s: %s. With spec.breakRequirements they go all the same", revision, strings.Join(broken, "; "))
+}

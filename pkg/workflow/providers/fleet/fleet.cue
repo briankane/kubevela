@@ -176,8 +176,9 @@
 	$returns?: #RolloutClusters
 }
 
-// Moves clusters of the running ClusterRollout to its revision, and does not wait for them. It fails when one is not of the
-// rollout. In a step of a ClusterRollout only.
+// Moves clusters of the running ClusterRollout to its revision, and does not wait for them to be healthy. One whose blueprint
+// requires another cluster that is not ready is moved once it is. It fails when one is not of the rollout. In a step of a
+// ClusterRollout only.
 #MoveClusters: {
 	#provider: "fleet"
 	#do:       "move-clusters"
@@ -185,6 +186,8 @@
 	$params: {
 		// Their names, such as #SelectClusters returns.
 		clusters: [...string]
+		// How long each may wait for the clusters it requires. 10m, if left out.
+		timeout?: string
 	}
 
 	$returns?: #RolloutClusters

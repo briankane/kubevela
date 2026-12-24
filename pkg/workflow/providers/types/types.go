@@ -81,8 +81,9 @@ type ClusterRollout interface {
 	Current() *v1beta1.ClusterRollout
 	// Select has step take clusters that no step before it has. Asked again, it is those step has already.
 	Select(step string, pick RolloutPick) (RolloutClusters, error)
-	// Move assigns the rollout's revision to the clusters named, and does not wait.
-	Move(step string, names []string) (RolloutClusters, error)
+	// Move assigns the rollout's revision to the clusters named, and does not wait for them to be healthy. One that requires
+	// what is not there yet has timeout to be moved.
+	Move(step string, names []string, timeout time.Duration) (RolloutClusters, error)
 	// Wait waits until each cluster named is healthy on the revision.
 	Wait(names []string, good RolloutGood) (RolloutClusters, error)
 	// Roll is Select, Move and Wait, batchSize clusters at a time, where 0 is all of them.

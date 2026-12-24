@@ -17,6 +17,7 @@ limitations under the License.
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -103,7 +104,11 @@ type PickVars struct {
 // MoveVars are the parameters of #MoveClusters.
 type MoveVars struct {
 	Clusters []string `json:"clusters"`
+	Timeout  string   `json:"timeout,omitempty"`
 }
+
+// heldFor is how long a cluster may wait for what it requires where the step does not say.
+const heldFor = "10m"
 
 // GoodVars say when a moved cluster is good.
 type GoodVars struct {
@@ -189,7 +194,11 @@ func SelectClusters(ctx context.Context, params *oamprovidertypes.Params[PickVar
 // MoveClusters assigns the rollout's revision to clusters of it.
 func MoveClusters(ctx context.Context, params *oamprovidertypes.Params[MoveVars]) (*oamprovidertypes.Returns[RolloutClusters], error) {
 	return within(ctx, params, "#MoveClusters", func(ro oamprovidertypes.ClusterRollout, step string) (oamprovidertypes.RolloutClusters, error) {
-		return ro.Move(step, params.Params.Clusters)
+		timeout, err := duration("timeout", cmp.Or(params.Params.Timeout, heldFor), 1)
+		if err != nil {
+			return oamprovidertypes.RolloutClusters{}, err
+		}
+		return ro.Move(step, params.Params.Clusters, timeout)
 	})
 }
 
