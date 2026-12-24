@@ -17,8 +17,11 @@ limitations under the License.
 package application_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -39,6 +42,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -51,8 +55,12 @@ import (
 	commontypes "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/addon"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/utils/apply"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
@@ -1029,6 +1037,101 @@ parameter: {}
 		Expect(theBroker()).Should(BeNil())
 		Expect(read(client.ObjectKeyFromObject(app), app)).Should(BeNil())
 		Expect(read(client.ObjectKey{Namespace: system, Name: op.Spec.Template}, &v2alpha1.OperationTemplate{})).Should(BeNil(), "its hook goes with it")
+	})
+
+	It("has an addon stay at its version until what comes before the upgrade has succeeded", func() {
+		system := "vela-system"
+		down := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: system, Name: "e2e-mover-down"}}
+		key := client.ObjectKey{Namespace: system, Name: "addon-e2e-mover"}
+		cfg := config.GetConfigOrDie()
+		dc, err := discovery.NewDiscoveryClientForConfig(cfg)
+		Expect(err).ShouldNot(HaveOccurred())
+		enable := func(version string) {
+			dir := filepath.Join(GinkgoT().TempDir(), "e2e-mover")
+			Expect(os.CopyFS(dir, os.DirFS(testDataPath("operation/addon-mover")))).Should(Succeed())
+			for _, name := range []string{"metadata.yaml", "template.yaml", "definitions/e2e-mover.cue"} {
+				raw, err := os.ReadFile(filepath.Join(dir, name))
+				Expect(err).ShouldNot(HaveOccurred())
+				Expect(os.WriteFile(filepath.Join(dir, name), bytes.ReplaceAll(raw, []byte("VERSION"), []byte(version)), 0o600)).Should(Succeed())
+			}
+			_, err := addon.EnableAddonByLocalDir(ctx, "e2e-mover", dir, k8sClient, dc, apply.NewAPIApplicator(k8sClient), cfg, nil, false, addon.SkipValidateVersion)
+			ExpectWithOffset(1, err).ShouldNot(HaveOccurred())
+		}
+		// installed is the version of what the addon runs, and of the definition it installs.
+		installed := func(g Gomega) []string {
+			cm, def := &corev1.ConfigMap{}, &v1beta1.TraitDefinition{}
+			g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: system, Name: "e2e-mover"}, cm)).Should(Succeed())
+			g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: system, Name: "e2e-mover"}, def)).Should(Succeed())
+			return []string{cm.Data["version"], def.Annotations["definition.oam.dev/description"]}
+		}
+		runs := func(version string) {
+			EventuallyWithOffset(1, func(g Gomega) {
+				app := &v1beta1.Application{}
+				g.Expect(k8sClient.Get(ctx, key, app)).Should(Succeed())
+				raw, _ := json.Marshal(app.Status)
+				g.Expect(installed(g)).Should(Equal([]string{version, "of version " + version}), string(raw))
+				g.Expect(app.Status.Phase).Should(Equal(commontypes.ApplicationRunning), string(raw))
+				g.Expect(app.Annotations).ShouldNot(HaveKey(oam.AnnotationAddonStaged))
+			}, 2*time.Minute, time.Second).Should(Succeed())
+		}
+		upgrades := func() []v2alpha1.Operation {
+			all, out := &v2alpha1.OperationList{}, []v2alpha1.Operation(nil)
+			ExpectWithOffset(1, k8sClient.List(ctx, all, client.InNamespace(system))).Should(Succeed())
+			for _, op := range all.Items {
+				if op.Spec.Upgrade != nil && op.Spec.Target.Name == "e2e-mover" {
+					out = append(out, op)
+				}
+			}
+			return out
+		}
+		DeferCleanup(func() {
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, down))).Should(Succeed())
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: system, Name: key.Name}}))).Should(Succeed())
+			Eventually(func() bool { return kerrors.IsNotFound(k8sClient.Get(ctx, key, &v1beta1.Application{})) }, 2*time.Minute, time.Second).Should(BeTrue())
+		})
+
+		By("installing it, and moving to a version its hook is not for")
+		enable("1.0.0")
+		runs("1.0.0")
+		enable("1.1.0")
+		runs("1.1.0")
+		Expect(upgrades()).Should(BeEmpty())
+
+		By("moving to one it is for, which fails at first")
+		Expect(k8sClient.Create(ctx, down.DeepCopy())).Should(Succeed())
+		enable("2.0.0")
+		app := &v1beta1.Application{}
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, key, app)).Should(Succeed())
+			held := app.Status.GetCondition(operation.ConditionUpgradeHeld)
+			g.Expect(string(held.Reason)).Should(Equal(tenancy.RemovalOperationFailed), held.Message)
+		}, 2*time.Minute, time.Second).Should(Succeed())
+		Consistently(installed, 10*time.Second, time.Second).Should(Equal([]string{"1.1.0", "of version 1.1.0"}))
+		ops := upgrades()
+		Expect(ops).Should(HaveLen(1))
+		op := &ops[0]
+		Expect(op.Spec.Upgrade.From).Should(Equal("1.1.0"))
+		Expect(op.Spec.Upgrade.To).Should(Equal("2.0.0"))
+		Expect(op.Spec.Upgrade.Clusters).Should(Equal([]string{"local"}))
+
+		By("running it again, once it can move")
+		Expect(k8sClient.Delete(ctx, down)).Should(Succeed())
+		askOperation(ctx, op, v2alpha1.OperationActionRestart, "", true)
+		runs("2.0.0")
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+			raw, _ := json.Marshal(op.Status.Workflows)
+			g.Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded), "%s: %s", op.Status.Message, raw)
+		}, 2*time.Minute, time.Second).Should(Succeed())
+		secrets := &corev1.SecretList{}
+		Expect(k8sClient.List(ctx, secrets, client.InNamespace(system))).Should(Succeed())
+		for _, s := range secrets.Items {
+			Expect(s.Name).ShouldNot(HavePrefix(key.Name + "-staged-"))
+		}
+
+		By("removing it, which its hook for upgrades has no say in")
+		Expect(k8sClient.Delete(ctx, app)).Should(Succeed())
+		Eventually(func() bool { return kerrors.IsNotFound(k8sClient.Get(ctx, key, app)) }, 2*time.Minute, time.Second).Should(BeTrue())
 	})
 
 	It("refuses at apply what its invoker may not run, and what does not fit the template", func() {
