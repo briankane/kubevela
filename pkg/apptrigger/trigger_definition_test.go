@@ -127,7 +127,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 		require.True(t, strings.HasSuffix(string(chart), string(source)), "%s: run vela-templates/gen_definitions.sh", d.Name)
 	}
 	slices.Sort(names)
-	require.Equal(t, []string{"addon", "app-event", "certificate", "cluster-event", "cluster-health", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "secret", "workflowrun-event"}, names)
+	require.Equal(t, []string{"addon", "app-event", "certificate", "cluster-event", "cluster-health", "component-event", "config", "configmap", "crate", "git", "helm-repository", "http", "job", "metric", "oci", "pod-restarts", "secret", "workflowrun-event"}, names)
 }
 
 func TestBuildDefinitionSources(t *testing.T) {
@@ -606,6 +606,37 @@ func TestTheJobTriggerFiresWhenAJobFinishes(t *testing.T) {
 	require.Equal(t, map[string]interface{}{"name": "migrate", "result": "Succeeded", "completedAt": "2026-12-23T10:00:00Z"}, ev.Output)
 	require.Equal(t, "Failed", eval(job(), job("FailureTarget", "Failed")).Output["result"])
 	require.False(t, eval(job(), job()).Fires, "still running")
+}
+
+// It fires once for each container whose restarts reach the count.
+func TestThePodRestartsTriggerFiresAtItsCount(t *testing.T) {
+	pod := func(restarts int64, reason string) map[string]interface{} {
+		st := map[string]interface{}{"name": "main", "restartCount": restarts}
+		if reason != "" {
+			st["state"] = map[string]interface{}{"waiting": map[string]interface{}{"reason": reason}}
+		}
+		p := obj("v1", "Pod", "web-1", map[string]interface{}{"status": map[string]interface{}{"containerStatuses": []interface{}{st}}})
+		p["metadata"].(map[string]interface{})["labels"] = map[string]interface{}{"app.oam.dev/name": "shop", "app.oam.dev/component": "web"}
+		return p
+	}
+	s := withSources(t)
+	s.Kinds = append(s.Kinds, schema.GroupVersionKind{Version: "v1", Kind: "Pod"})
+	b := Build(context.Background(), app(registrySource("pod-restarts", `{"component":"web","restarts":3}`)), s, noop, nil)
+	require.Empty(t, b.Refused)
+	require.Equal(t, map[string]string{"app.oam.dev/name": "shop", "app.oam.dev/component": "web"}, b.Triggers[0].Source.Resource.MatchingLabels)
+	eval := func(old, new map[string]interface{}) engine.Evaluation {
+		ev, err := engine.Evaluate(context.Background(), b.Triggers[0], engine.Input{Resource: &engine.ResourceInput{Type: "update", Old: old, New: new}})
+		require.NoError(t, err)
+		return ev
+	}
+	ev := eval(pod(2, ""), pod(3, "CrashLoopBackOff"))
+	require.True(t, ev.Fires, "%s %v", ev.Skipped, ev.Output)
+	require.Equal(t, map[string]interface{}{"pod": "web-1", "container": "main", "restarts": int64(3), "reason": "CrashLoopBackOff"}, ev.Output)
+	require.False(t, eval(pod(1, ""), pod(2, "")).Fires, "under the count")
+	require.False(t, eval(pod(3, ""), pod(4, "")).Fires, "past it already")
+
+	every := Build(context.Background(), app(registrySource("pod-restarts", `{}`)), s, noop, nil)
+	require.Contains(t, every.Errors().ToAggregate().Error(), "pod-restarts needs a component or matchingLabels")
 }
 
 func TestTheWorkflowRunTriggerFiresOnTheEventsItNames(t *testing.T) {
