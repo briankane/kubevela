@@ -46,6 +46,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/clusterhealth"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -98,6 +99,19 @@ func withSources(t *testing.T) Settings {
 	s := DefaultSettings()
 	s.Sources = triggerSources(t)
 	return s
+}
+
+func TestATriggerTakesAWholeNumber(t *testing.T) {
+	def := &triggerv1alpha1.TriggerDefinition{
+		ObjectMeta: metav1.ObjectMeta{Namespace: DefinitionNamespace, Name: "counted"},
+		Spec: triggerv1alpha1.TriggerDefinitionSpec{Templates: map[string]string{"main.cue": `
+parameter: n: int
+watch: {apiVersion: "v1", kind: "ConfigMap"}
+`}},
+	}
+	d := DefinitionSources{Client: actionClient(t, interceptor.Funcs{}, def)}
+	_, _, err := d.Source(context.Background(), app(), "counted", &runtime.RawExtension{Raw: []byte(`{"n":3}`)})
+	require.NoError(t, err)
 }
 
 func TestEveryShippedTriggerIsInTheChart(t *testing.T) {

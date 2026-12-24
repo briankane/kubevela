@@ -192,6 +192,13 @@ func TestADefinitionActionFails(t *testing.T) {
 	}
 }
 
+func TestADefinitionActionTakesAWholeNumber(t *testing.T) {
+	cli := actionClient(t, interceptor.Funcs{}, app(), actionDefinition("counted", "parameter: n: int\n"))
+	require.NoError(t, act(t, cli, "counted", `{"n":3}`))
+	require.Nil(t, CheckDefinition(context.Background(), cli, v1beta1.ApplicationTriggerAction{Type: "counted",
+		Properties: &runtime.RawExtension{Raw: []byte(`{"n":3}`)}}, field.NewPath("action")))
+}
+
 func TestCheckDefinition(t *testing.T) {
 	usesEvent := actionDefinition("uses-event", "x: context.data.release\nparameter: name: string\n")
 	cli := actionClient(t, interceptor.Funcs{}, actionDefinition("stamp", stamp), usesEvent)

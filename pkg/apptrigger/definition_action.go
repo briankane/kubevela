@@ -18,7 +18,6 @@ package apptrigger
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"strings"
@@ -31,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -184,5 +184,6 @@ func decodeProperties(raw *runtime.RawExtension) (map[string]interface{}, error)
 		return nil, nil
 	}
 	out := map[string]interface{}{}
-	return out, json.Unmarshal(raw.Raw, &out)
+	// Whole numbers stay int64, so an int parameter takes them.
+	return out, utiljson.Unmarshal(raw.Raw, &out)
 }
