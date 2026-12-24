@@ -277,9 +277,12 @@ func (b *blueprintRollout) Roll(clusters []string, timeout time.Duration) (outco
 		}
 		in, ref := sc.Status.Rollout, sc.Spec.BlueprintRef
 		switch {
-		case err != nil || sc.DeletionTimestamp != nil || in == nil:
+		case err != nil || sc.DeletionTimestamp != nil || (in == nil && sc.CreationTimestamp.After(b.op.CreationTimestamp.Time)):
 			// Detached, or detached and joined again.
 			w.left = append(w.left, name)
+			continue
+		case in == nil:
+			w.bad(name, "its status.rollout was removed, so what it was on before is not known")
 			continue
 		case !b.mine(sc):
 			w.bad(name, "it is not in this rollout")

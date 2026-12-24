@@ -279,10 +279,23 @@ func TestAClusterThatLeavesIsPassedOver(t *testing.T) {
 	// It joined again, which is another cluster to the rollout.
 	require.NoError(t, f.Client.Delete(context.Background(), f.get("p2")))
 	f.join("p2", "prod", "standard", "standard-v1.0.0")
+	f.change("p2", func(sc *v1beta1.SpokeCluster) { sc.CreationTimestamp = metav1.Now() })
 	f.until(op)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 	require.Contains(t, wavesOn(op, "roll-rest"), "detached meanwhile: p1, p2")
 	require.Equal(t, "standard-v1.0.0", f.get("p2").Spec.BlueprintRef.Revision)
+}
+
+// A controller from before status.rollout drops it when it writes the rest, which is not the cluster having left.
+func TestAClusterThatLosesItsPlaceFails(t *testing.T) {
+	f := newFleet(t)
+	op := f.begin("r", twoWaves)
+	f.look(t, op, 4)
+	f.change("c1", func(sc *v1beta1.SpokeCluster) { sc.Status.Rollout = nil })
+	f.until(op)
+	require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase, op.Status.Message)
+	require.Contains(t, op.Status.Message, "c1: its status.rollout was removed")
+	require.Equal(t, "2 1 1", f.on(), "the waves after it are not moved")
 }
 
 func TestAClusterThatLosesItsConnectionFails(t *testing.T) {
