@@ -35,11 +35,13 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/client-go/util/workqueue"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/controller/priorityqueue"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -64,6 +66,8 @@ const (
 	setupResync = 5 * time.Minute
 	// setupRetry is how soon a plane that is not healthy yet is looked at again.
 	setupRetry = 10 * time.Second
+	// setupRetryMost is what that grows to while it stays as it is, so Tenants that are stuck leave room for the others.
+	setupRetryMost = time.Minute
 	// tenantsAtOnce bounds the Tenants worked on together.
 	tenantsAtOnce = 4
 	// unhealthyShown bounds the places a plane's status names.
@@ -96,6 +100,23 @@ type Setup struct {
 type applied struct {
 	units map[string]*unit
 	kept  time.Time
+	// retry is how soon the Tenant was to be looked at again, for what was wrong with it then.
+	retry time.Duration
+	wrong string
+}
+
+// again is how soon to look again at a Tenant with something wrong: longer each time while nothing about it changes.
+func (a *applied) again(was *applied, units []*unit) time.Duration {
+	for _, u := range units {
+		if !u.healthy {
+			a.wrong += u.key() + " " + u.reason + " " + u.message + "\n"
+		}
+	}
+	a.retry = setupRetry
+	if was.retry > 0 && was.wrong == a.wrong {
+		a.retry = min(2*was.retry, setupRetryMost)
+	}
+	return a.retry
 }
 
 // unit is a plane in one place.
@@ -161,6 +182,21 @@ func (o *tenantOwner) Release(obj *unstructured.Unstructured) {
 		delete(labels, l)
 	}
 	obj.SetLabels(labels)
+	leftBy(obj, o.Name())
+}
+
+// leftBy marks an object as what a Tenant's planes made and left, for them to take up again if they come to make it.
+func leftBy(o client.Object, tenant string) {
+	// An apply is skipped where this has not changed, and taking it up again has to write who owns it.
+	labels := o.GetLabels()
+	delete(labels, apply.LabelRenderHash)
+	o.SetLabels(labels)
+	notes := o.GetAnnotations()
+	if notes == nil {
+		notes = map[string]string{}
+	}
+	notes[tenancy.AnnotationLeftBy] = tenant
+	o.SetAnnotations(notes)
 }
 
 var planeLabels = []string{tenancy.LabelPlane, tenancy.LabelScope, tenancy.LabelTenant, tenancy.LabelProject}
@@ -356,7 +392,7 @@ func (r *Setup) reconcile(ctx context.Context, req reconcile.Request) (reconcile
 		return reconcile.Result{}, err
 	}
 	if problem != nil || left {
-		return reconcile.Result{RequeueAfter: setupRetry}, nil
+		return reconcile.Result{RequeueAfter: now.again(was, units)}, nil
 	}
 	return reconcile.Result{RequeueAfter: setupResync}, nil
 }
@@ -652,7 +688,11 @@ func (r *Setup) applyUnit(ctx context.Context, keeper resourcekeeper.ResourceKee
 func leftBehind(u *unit) func(client.Object) bool {
 	return func(o client.Object) bool {
 		l := o.GetLabels()
-		return u.place.Project != "" && l[tenancy.LabelPlane] != "" && l[tenancy.LabelProject] == u.place.Project && !resourcetracker.HasAnyOwnerLabel(l)
+		if resourcetracker.HasAnyOwnerLabel(l) {
+			return false
+		}
+		return o.GetAnnotations()[tenancy.AnnotationLeftBy] == u.place.Info.Tenant.Name ||
+			u.place.Project != "" && l[tenancy.LabelPlane] != "" && l[tenancy.LabelProject] == u.place.Project
 	}
 }
 
@@ -662,6 +702,12 @@ func madeFor(plane, scope, project, cluster, namespace string) string {
 		cluster, namespace = "", ""
 	}
 	return strings.Join([]string{plane, scope, project, cluster, namespace}, "|")
+}
+
+// forgotten reports a cluster the hub no longer has. The cluster's own error does not always say so.
+func (r *Setup) forgotten(ctx context.Context, cluster string) bool {
+	_, err := multicluster.GetVirtualCluster(ctx, r.Client, cluster)
+	return err != nil && multicluster.IsClusterNotExists(err)
 }
 
 // removeUnwanted takes off the tracker what no plane makes any more, deleting it or letting it go. What a plane that could
@@ -681,57 +727,67 @@ func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubS
 		}
 	}
 	rt, left := owner.trackers.Current, false
-	released := map[string][]v1alpha1.ObjectRef{}
-	for _, mr := range slices.Clone(rt.Spec.ManagedResources) {
-		rec, err := mr.ToUnstructuredWithData()
-		if err != nil {
-			rec = mr.ToUnstructured()
-		}
-		oam.SetCluster(rec, mr.Cluster)
-		labels := rec.GetLabels()
-		if wanted[objectKey(rec)] || unsure[madeFor(labels[tenancy.LabelPlane], labels[tenancy.LabelScope], labels[tenancy.LabelProject], mr.Cluster, mr.Namespace)] {
-			continue
-		}
-		if err := silent.on(ctx, mr.Cluster); err != nil {
-			left = true
-			continue
-		}
-		owner.orphan, owner.moving = t.DeletionPolicyOrDefault() != v1alpha1.DeletionPolicyDelete, false
-		if project := labels[tenancy.LabelProject]; project != "" {
-			moved, to := st.movedTo(project, t.Name)
-			if moved && to == nil {
+	// What is dealt with comes off the tracker, in one write: a record left there marked deleted would have what was let go
+	// deleted. One that is not written off is found let go, or gone, on the next pass.
+	var dealtWith []*unstructured.Unstructured
+	err := func() error {
+		released := map[string][]v1alpha1.ObjectRef{}
+		for _, mr := range slices.Clone(rt.Spec.ManagedResources) {
+			rec, err := mr.ToUnstructuredWithData()
+			if err != nil {
+				rec = mr.ToUnstructured()
+			}
+			oam.SetCluster(rec, mr.Cluster)
+			labels := rec.GetLabels()
+			if wanted[objectKey(rec)] || unsure[madeFor(labels[tenancy.LabelPlane], labels[tenancy.LabelScope], labels[tenancy.LabelProject], mr.Cluster, mr.Namespace)] {
+				continue
+			}
+			if err := silent.on(ctx, mr.Cluster); err != nil && r.forgotten(ctx, mr.Cluster) {
+				// Nothing there can be reached again, as an Application's collection has it too.
+				dealtWith = append(dealtWith, rec)
+				continue
+			} else if err != nil {
 				left = true
 				continue
 			}
-			owner.moving = moved
-		}
-		if isAccess(rec) {
-			// Leaving what a plane made behind does not leave the right to read it.
-			owner.orphan, owner.moving = false, false
-		}
-		cctx := multicluster.ContextWithClusterName(ctx, mr.Cluster)
-		live := &unstructured.Unstructured{}
-		live.SetGroupVersionKind(rec.GroupVersionKind())
-		err = r.Client.Get(cctx, client.ObjectKey{Namespace: mr.Namespace, Name: mr.Name}, live)
-		if client.IgnoreNotFound(err) != nil && !meta.IsNoMatchError(err) {
-			return true, err
-		}
-		if err == nil && resourcekeeper.IsResourceManaged(live, owner) {
-			if owner.moving {
-				project := labels[tenancy.LabelProject]
-				released[project] = append(released[project], v1alpha1.ObjectRef{Cluster: mr.Cluster, APIVersion: mr.APIVersion, Kind: mr.Kind, Namespace: mr.Namespace, Name: mr.Name})
-				if err := r.noteReleased(ctx, st, project, t.Name, released[project]); err != nil {
-					return true, err
+			owner.orphan, owner.moving = t.DeletionPolicyOrDefault() != v1alpha1.DeletionPolicyDelete, false
+			if project := labels[tenancy.LabelProject]; project != "" {
+				moved, to := st.movedTo(project, t.Name)
+				if moved && to == nil {
+					left = true
+					continue
+				}
+				owner.moving = moved
+			}
+			if isAccess(rec) {
+				// Leaving what a plane made behind does not leave the right to read it.
+				owner.orphan, owner.moving = false, false
+			}
+			cctx := multicluster.ContextWithClusterName(ctx, mr.Cluster)
+			live := &unstructured.Unstructured{}
+			live.SetGroupVersionKind(rec.GroupVersionKind())
+			err = r.Client.Get(cctx, client.ObjectKey{Namespace: mr.Namespace, Name: mr.Name}, live)
+			if client.IgnoreNotFound(err) != nil && !meta.IsNoMatchError(err) {
+				return err
+			}
+			if err == nil && resourcekeeper.IsResourceManaged(live, owner) {
+				if owner.moving {
+					project := labels[tenancy.LabelProject]
+					released[project] = append(released[project], v1alpha1.ObjectRef{Cluster: mr.Cluster, APIVersion: mr.APIVersion, Kind: mr.Kind, Namespace: mr.Namespace, Name: mr.Name})
+					if err := r.noteReleased(ctx, st, project, t.Name, released[project]); err != nil {
+						return err
+					}
+				}
+				if err := resourcekeeper.DeleteManagedResource(ctx, r.Client, mr, live, owner, nil); err != nil {
+					return err
 				}
 			}
-			if err := resourcekeeper.DeleteManagedResource(ctx, r.Client, mr, live, owner, nil); err != nil {
-				return true, err
-			}
+			dealtWith = append(dealtWith, rec)
 		}
-		// Off the tracker once it is dealt with: a record left there marked deleted would have what was let go deleted.
-		if err := resourcetracker.DeletedManifestInResourceTracker(ctx, r.Client, rt, rec, true); err != nil {
-			return true, err
-		}
+		return nil
+	}()
+	if err := errors.Join(err, resourcetracker.Forget(ctx, r.Client, rt, dealtWith)); err != nil {
+		return true, err
 	}
 	return left, nil
 }
@@ -898,7 +954,7 @@ func (r *Setup) projects(ctx context.Context, st *hubState, t *v1alpha1.Tenant, 
 					waiting = true
 					continue
 				}
-				if err := r.unmark(ctx, o, ref.Cluster); err != nil {
+				if err := r.unmark(ctx, o, ref.Cluster, t.Name); err != nil {
 					return err
 				}
 				left = append(left, ref)
@@ -924,7 +980,7 @@ func (r *Setup) projects(ctx context.Context, st *hubState, t *v1alpha1.Tenant, 
 }
 
 // unmark takes the plane's labels off an object a move left behind, so a Tenant admin may keep or remove it.
-func (r *Setup) unmark(ctx context.Context, o *unstructured.Unstructured, cluster string) error {
+func (r *Setup) unmark(ctx context.Context, o *unstructured.Unstructured, cluster, tenant string) error {
 	cctx := multicluster.ContextWithClusterName(ctx, cluster)
 	live := &unstructured.Unstructured{}
 	live.SetGroupVersionKind(o.GroupVersionKind())
@@ -940,6 +996,7 @@ func (r *Setup) unmark(ctx context.Context, o *unstructured.Unstructured, cluste
 		delete(labels, l)
 	}
 	live.SetLabels(labels)
+	leftBy(live, tenant)
 	return client.IgnoreNotFound(r.Client.Patch(cctx, live, patch))
 }
 
@@ -999,6 +1056,28 @@ func setsUp(e event.UpdateEvent) bool {
 		!slices.Equal(a.Status.Destinations, b.Status.Destinations) || !equality.Semantic.DeepEqual(a.Status.Environments, b.Status.Environments)
 }
 
+// behind enqueues a change that is every Tenant's after what is there for one of them, so a new Tenant or project does not
+// wait for a blueprint to have gone out to the rest.
+func behind(all func(context.Context) []reconcile.Request) handler.EventHandler {
+	add := func(ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
+		requests := all(ctx)
+		if pq, ok := q.(priorityqueue.PriorityQueue[reconcile.Request]); ok {
+			pq.AddWithOpts(priorityqueue.AddOpts{Priority: ptr.To(handler.LowPriority)}, requests...)
+			return
+		}
+		for _, r := range requests {
+			q.Add(r)
+		}
+	}
+	type queue = workqueue.TypedRateLimitingInterface[reconcile.Request]
+	return handler.Funcs{
+		CreateFunc:  func(ctx context.Context, _ event.CreateEvent, q queue) { add(ctx, q) },
+		UpdateFunc:  func(ctx context.Context, _ event.UpdateEvent, q queue) { add(ctx, q) },
+		DeleteFunc:  func(ctx context.Context, _ event.DeleteEvent, q queue) { add(ctx, q) },
+		GenericFunc: func(ctx context.Context, _ event.GenericEvent, q queue) { add(ctx, q) },
+	}
+}
+
 // SetupWithManager watches what each Tenant's setup is worked out from.
 func (r *Setup) SetupWithManager(mgr ctrl.Manager) error {
 	below := func(ctx context.Context, name string) []reconcile.Request {
@@ -1021,7 +1100,7 @@ func (r *Setup) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		return out
 	}
-	everyone := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, _ client.Object) []reconcile.Request { return below(ctx, "") })
+	everyone := behind(func(ctx context.Context) []reconcile.Request { return below(ctx, "") })
 	tenantChanged := predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 		a, b := e.ObjectOld.(*v1alpha1.Tenant), e.ObjectNew.(*v1alpha1.Tenant)
 		return a.Generation != b.Generation || a.Status.Namespace != b.Status.Namespace || (a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil) ||

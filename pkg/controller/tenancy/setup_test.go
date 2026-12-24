@@ -515,6 +515,42 @@ func TestSetupTakesAccessBack(t *testing.T) {
 	require.Empty(t, access())
 }
 
+// What a Tenant's planes left behind is theirs to carry on with, and nobody else's.
+func TestSetupComesBack(t *testing.T) {
+	e := startSetup(t)
+	ctx := context.Background()
+	tenant := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{AllowedDestinations: anywhere("local")}}
+	e.create(plane("quotas", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("made", `{}`)), Tenant: scope(cm("once", `{}`))}),
+		blueprint("standard", "1.0.0", inBlueprint("quotas", "1.0.0")), blueprint("none", "1.0.0"),
+		tenant, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "web"}})
+	e.follow("standard")
+	e.pass()
+	healthy := func() {
+		t.Helper()
+		c := ready(e.tenant("acme"))
+		require.Equal(t, metav1.ConditionTrue, c.Status, c.Message)
+	}
+	healthy()
+	e.changeTenant("acme", func(o *v1alpha1.Tenant) { o.Spec.BlueprintRef = &v1alpha1.BlueprintRef{Name: "none"} })
+	left := e.cm("acme-web", "made")
+	require.NotNil(t, left, "deletionPolicy Retain")
+	require.Empty(t, left.Labels[tenancy.LabelPlane], "it is the project's to change or remove")
+	r, err := CheckBlueprint(ctx, e.admin, CheckOptions{Ref: v1alpha1.BlueprintRef{Name: "standard"}, Tenants: []string{"acme"}})
+	require.NoError(t, err)
+	require.Empty(t, r.Findings)
+
+	e.changeTenant("acme", func(o *v1alpha1.Tenant) { o.Spec.BlueprintRef = nil })
+	healthy()
+	require.NotEmpty(t, e.cm("acme-web", "made").Labels[tenancy.LabelPlane])
+	require.Equal(t, left.UID, e.cm("acme-web", "made").UID)
+
+	// One that says another Tenant left it is not taken.
+	e.create(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "acme-web", Name: "other", Annotations: map[string]string{tenancy.AnnotationLeftBy: "globex"}}},
+		plane("more", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("other", `{}`))}), blueprint("standard2", "1.0.0", inBlueprint("more", "1.0.0")))
+	e.changeTenant("acme", func(o *v1alpha1.Tenant) { o.Spec.BlueprintRef = &v1alpha1.BlueprintRef{Name: "standard2"} })
+	require.Equal(t, metav1.ConditionFalse, ready(e.tenant("acme")).Status)
+}
+
 func TestSetupExposes(t *testing.T) {
 	e := startSetup(t)
 	ctx := context.Background()

@@ -86,6 +86,9 @@ const (
 	LabelPlane = "tenant.oam.dev/plane"
 	// LabelScope is the plane's scope an object was made for: tenant, project or destination.
 	LabelScope = "tenant.oam.dev/scope"
+	// AnnotationLeftBy is, on an object a plane made and was told to leave, the Tenant it was for, whose planes may take it
+	// up again.
+	AnnotationLeftBy = "tenant.oam.dev/left-by"
 	// AnnotationExpose is how much of an object a plane made the Tenant's own people are shown: Hidden, Name or Detail.
 	AnnotationExpose = "tenant.oam.dev/expose"
 	// LabelInUse marks a revision that a blueprint, a Tenant or the default names, which stays until none does.

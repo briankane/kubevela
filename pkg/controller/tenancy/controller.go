@@ -44,6 +44,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -1185,8 +1186,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return o.GetLabels()[tenancy.LabelManaged] == "true"
 	}))
 	return ctrl.NewControllerManagedBy(mgr).Named("tenancy").
-		Watches(&v1alpha1.Tenant{}, all).
-		Watches(&v1alpha1.Project{}, all).
+		Watches(&v1alpha1.Tenant{}, all, notJustSetUp).
+		Watches(&v1alpha1.Project{}, all, notJustSetUp).
 		Watches(&corev1.Namespace{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			if _, ok := o.GetLabels()[tenancy.LabelTenant]; ok {
 				return true
@@ -1211,6 +1212,33 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(reconcile.Func(func(ctx context.Context, _ reconcile.Request) (reconcile.Result, error) {
 			return r.Reconcile(ctx, everything)
 		}))
+}
+
+// notJustSetUp leaves out an update of nothing but what the setup controller records of a Tenant's planes, which no part of
+// the plan is computed from. It writes that several times for each Tenant, and a pass here is over every Tenant.
+var notJustSetUp = builder.WithPredicates(predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+	return !equalButSetUp(e.ObjectOld, e.ObjectNew)
+}})
+
+func equalButSetUp(a, b client.Object) bool {
+	return equality.Semantic.DeepEqual(withoutSetUp(a), withoutSetUp(b))
+}
+
+func withoutSetUp(o client.Object) client.Object {
+	o = o.DeepCopyObject().(client.Object)
+	o.SetResourceVersion("")
+	o.SetManagedFields(nil)
+	switch x := o.(type) {
+	case *v1alpha1.Tenant:
+		x.Status.Blueprint = nil
+		meta.RemoveStatusCondition(&x.Status.Conditions, "BlueprintReady")
+		if len(x.Status.Conditions) == 0 {
+			x.Status.Conditions = nil
+		}
+	case *v1alpha1.Project:
+		x.Status.SetUp, x.Status.LeftByMove = nil, nil
+	}
+	return o
 }
 
 func isNamespaceAccess(cfg *configv1alpha1.Config) bool { return tenancy.PlatformTemplate(cfg) != "" }

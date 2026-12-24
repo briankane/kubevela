@@ -245,7 +245,7 @@ func (r *Setup) checkTaken(ctx context.Context, out *Report, u *unit, away map[s
 			case err != nil:
 				away[u.place.Cluster] = true
 				out.add(false, "", "", "", fmt.Sprintf("cluster %s does not answer, so what is there already was not looked at: %s", u.place.Cluster, err.Error()))
-			case live.GetLabels()[tenancy.LabelPlane] == "":
+			case live.GetLabels()[tenancy.LabelPlane] == "" && !leftBehind(u)(live):
 				out.add(true, tenant, u.plane.Name, u.place.String(), fmt.Sprintf("the %s %s is there already and is not a plane's, so it is not taken over", o.GetKind(), o.GetName()))
 			}
 		}

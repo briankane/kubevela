@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -27,6 +28,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
+	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
+	clusterv1 "open-cluster-management.io/api/cluster/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -134,4 +140,57 @@ func (e *setupEnv) watching() client.WithWatch {
 	c, err := client.NewWithWatch(e.cfg, client.Options{Scheme: e.scheme})
 	require.NoError(e.t, err)
 	return c
+}
+
+// Letting go is one write of the tracker however much there is, and a cluster that is no longer known holds nobody up.
+func TestSetupLetsGo(t *testing.T) {
+	e := startSetup(t)
+	ctx := context.Background()
+	e.create(plane("many", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("a", `{}`), cm("b", `{}`), cm("c", `{}`))}),
+		blueprint("standard", "1.0.0", inBlueprint("many", "1.0.0")),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{AllowedDestinations: anywhere("local"), BlueprintRef: &v1alpha1.BlueprintRef{Name: "standard"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "web"}})
+	e.pass()
+	rts := &v1beta1.ResourceTrackerList{}
+	require.NoError(t, e.admin.List(ctx, rts))
+	require.Len(t, rts.Items, 1)
+	rt := &rts.Items[0]
+	lost := *rt.Spec.ManagedResources[0].DeepCopy()
+	lost.Cluster, lost.Name = "sold", "x"
+	rt.Spec.ManagedResources = append(rt.Spec.ManagedResources, lost)
+	require.NoError(t, e.admin.Update(ctx, rt))
+
+	require.NoError(t, clusterv1.Install(e.scheme))
+	joined := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "sold", Labels: map[string]string{clustercommon.LabelKeyClusterCredentialType: "X509Certificate"}}}
+	e.create(joined)
+	writes := 0
+	c := interceptor.NewClient(e.watching(), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+			if name, _ := pkgmulticluster.ClusterFrom(ctx); name == "sold" {
+				return errors.New(`failed to get server groups: an error on the server ("unknown") has prevented the request from succeeding`)
+			}
+			return c.Get(ctx, key, o, opts...)
+		},
+		Update: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.UpdateOption) error {
+			if _, ok := o.(*v1beta1.ResourceTracker); ok {
+				writes++
+			}
+			return c.Update(ctx, o, opts...)
+		}})
+	e.setup.Client, e.setup.Clusters = c, &Reconciler{Client: c}
+	o := e.tenant("acme")
+	o.Spec.BlueprintRef = nil
+	require.NoError(t, e.admin.Update(ctx, o))
+	_, err := e.setup.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Name: "acme"}})
+	require.NoError(t, err)
+	require.Equal(t, 1, writes)
+	require.NoError(t, e.admin.Get(ctx, client.ObjectKeyFromObject(rt), rt))
+	require.Len(t, rt.Spec.ManagedResources, 1, "one that does not answer may yet")
+
+	require.NoError(t, e.admin.Delete(ctx, joined))
+	_, err = e.setup.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Name: "acme"}})
+	require.NoError(t, err)
+	require.NoError(t, e.admin.List(ctx, rts))
+	require.Empty(t, rts.Items)
+	require.Nil(t, e.tenant("acme").Status.Blueprint)
 }
