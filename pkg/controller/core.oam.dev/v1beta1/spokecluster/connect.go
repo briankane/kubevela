@@ -29,7 +29,9 @@ package spokecluster
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -147,6 +149,43 @@ func setOwnerLabels(sc *v1beta1.SpokeCluster, secret *corev1.Secret) {
 	} else {
 		delete(secret.Labels, multicluster.SpokeClusterNameLabel)
 	}
+}
+
+// annotationCopiedLabels names, on the gateway Secret, the labels copied from the SpokeCluster.
+const annotationCopiedLabels = "cluster.oam.dev/copied-labels"
+
+// syncLabels copies the SpokeCluster's labels to the gateway Secret, which is where an
+// Application's topology and a Tenant's destinations select clusters by label. One taken
+// off the SpokeCluster is taken off the Secret. KubeVela's own keys, any under oam.dev, are
+// not copied: cluster-gateway and this controller read theirs on the Secret. A label that
+// others set on the Secret stays, unless the SpokeCluster sets the same one.
+func syncLabels(sc *v1beta1.SpokeCluster, secret *corev1.Secret) {
+	for _, key := range strings.Split(secret.Annotations[annotationCopiedLabels], ",") {
+		if _, still := sc.Labels[key]; !still && !reservedLabel(key) {
+			delete(secret.Labels, key)
+		}
+	}
+	var copied []string
+	for _, key := range slices.Sorted(maps.Keys(sc.Labels)) {
+		if reservedLabel(key) {
+			continue
+		}
+		secret.Labels[key] = sc.Labels[key]
+		copied = append(copied, key)
+	}
+	if len(copied) == 0 {
+		delete(secret.Annotations, annotationCopiedLabels)
+		return
+	}
+	if secret.Annotations == nil {
+		secret.Annotations = map[string]string{}
+	}
+	secret.Annotations[annotationCopiedLabels] = strings.Join(copied, ",")
+}
+
+func reservedLabel(key string) bool {
+	domain, _, ok := strings.Cut(key, "/")
+	return ok && (domain == "oam.dev" || strings.HasSuffix(domain, ".oam.dev"))
 }
 
 // syncSettingAnnotations copies the provider spoke settings (credential.SettingAnnotations)
@@ -459,6 +498,7 @@ func (r *Reconciler) upsertGatewaySecret(ctx context.Context, sc *v1beta1.SpokeC
 	}
 	_ = k8s.AddLabel(secret, clustercommon.LabelKeyClusterCredentialType, credType)
 	markOwner(sc, secret)
+	syncLabels(sc, secret)
 	syncSettingAnnotations(sc, secret, credType == credential.GatewayCredentialTypeProvider)
 
 	if err := r.reconcileOwnership(sc, secret); err != nil {

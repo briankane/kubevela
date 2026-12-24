@@ -124,11 +124,9 @@ type SpokeClusterSpec struct {
 	// +optional
 	InfraProvisioning *InfraProvisioning `json:"infraProvisioning,omitempty"`
 
-	// BlueprintRef references the ClusterBlueprint revision to dispatch to the
-	// cluster.
-	//
-	// Phase 2 stub: accepted by admission and ignored. No Phase 1 controller
-	// dispatches it.
+	// BlueprintRef references the ClusterBlueprint, in the SpokeCluster's namespace,
+	// that the cluster is made of. With no revision the cluster follows the newest
+	// published. Taking the reference away removes what its planes made.
 	// +optional
 	BlueprintRef *BlueprintReference `json:"blueprintRef,omitempty"`
 
@@ -318,21 +316,63 @@ type SpokeClusterStatus struct {
 	Cloud *SpokeClusterCloudStatus `json:"cloud,omitempty"`
 
 	// DispatchedRevision is the blueprint revision the hub last dispatched to the
-	// spoke. The dispatch controller advances a spoke when this differs from
-	// spec.blueprintRef.revision.
-	//
-	// Phase 2 stub: written by the dispatch controller once blueprint dispatch is
-	// built; empty in connect-only Phase 1.
+	// spoke. Health and planes are of this revision.
 	// +optional
 	DispatchedRevision string `json:"dispatchedRevision,omitempty"`
 
-	// Health is the spoke's blueprint health, pulled from the spoke Cluster on
-	// demand while connected. The spoke never pushes it to the hub.
-	//
-	// Phase 2 stub: populated once blueprint dispatch and spoke-side health
-	// aggregation exist; nil in connect-only Phase 1.
+	// Health is the spoke's blueprint health, read from the spoke while connected.
+	// The spoke never pushes it to the hub.
 	// +optional
 	Health *SpokeClusterHealth `json:"health,omitempty"`
+
+	// Planes are the blueprint's planes on the spoke, each after those it depends
+	// on, then any plane that has still to go.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Planes []SpokeClusterPlane `json:"planes,omitempty"`
+}
+
+// SpokePlanePhase is where a plane is on a spoke.
+// +kubebuilder:validation:Enum=Waiting;Progressing;Healthy;Degraded;Failed;Held;Removing
+type SpokePlanePhase string
+
+const (
+	// SpokePlaneWaiting means a plane it depends on is not healthy yet.
+	SpokePlaneWaiting SpokePlanePhase = "Waiting"
+	// SpokePlaneProgressing means its revision was sent and is not healthy yet.
+	SpokePlaneProgressing SpokePlanePhase = "Progressing"
+	// SpokePlaneHealthy means it is healthy at its revision.
+	SpokePlaneHealthy SpokePlanePhase = "Healthy"
+	// SpokePlaneDegraded means it was healthy at its revision and no longer is.
+	SpokePlaneDegraded SpokePlanePhase = "Degraded"
+	// SpokePlaneFailed means it could not be worked out or applied.
+	SpokePlaneFailed SpokePlanePhase = "Failed"
+	// SpokePlaneHeld means the blueprint no longer has it and something still uses it.
+	SpokePlaneHeld SpokePlanePhase = "Held"
+	// SpokePlaneRemoving means what it made is being removed. Nothing new may use it.
+	SpokePlaneRemoving SpokePlanePhase = "Removing"
+)
+
+// SpokeClusterPlane is one plane on a spoke.
+type SpokeClusterPlane struct {
+	// Name is the plane's in the blueprint.
+	Name string `json:"name"`
+
+	// Revision is the ClusterPlaneRevision last sent to the spoke, in the
+	// SpokeCluster's namespace. Empty until one is.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+
+	Phase SpokePlanePhase `json:"phase"`
+
+	// Message says what it waits for or what went wrong.
+	// +optional
+	Message string `json:"message,omitempty"`
+
+	// Outputs are the plane's outputs as last read. They never hold a credential.
+	// +optional
+	Outputs map[string]string `json:"outputs,omitempty"`
 }
 
 // SpokeCloudPhase is the state of a spoke's control plane as the cloud reports it.
@@ -391,16 +431,30 @@ type SpokeClusterCloudIssue struct {
 	Severity string `json:"severity,omitempty"`
 }
 
-// SpokeClusterHealth is the blueprint health the hub pulls from the spoke
-// Cluster on demand. It summarizes how many of the dispatched blueprint's planes
-// are healthy at the time of the last pull.
-//
-// Phase 2 stub: no controller pulls this in Phase 1.
+// The aggregate blueprint health of a spoke.
+const (
+	// SpokeHealthy means every plane is healthy at the dispatched revision.
+	SpokeHealthy = "Healthy"
+	// SpokeProgressing means some planes are still on their way.
+	SpokeProgressing = "Progressing"
+	// SpokeDegraded means a plane failed, or was healthy and no longer is.
+	SpokeDegraded = "Degraded"
+	// SpokeHealthUnknown means the spoke cannot be read.
+	SpokeHealthUnknown = "Unknown"
+)
+
+// SpokeClusterHealth is the blueprint health the hub reads from the spoke. It
+// summarizes how many of the dispatched blueprint's planes are healthy at the
+// time of the last pull.
 type SpokeClusterHealth struct {
-	// Status is the aggregate blueprint health of the spoke (for example Healthy
-	// or Degraded).
+	// Status is the aggregate blueprint health of the spoke: Healthy, Progressing,
+	// Degraded or Unknown.
 	// +optional
 	Status string `json:"status,omitempty"`
+
+	// Message says why it is not Healthy.
+	// +optional
+	Message string `json:"message,omitempty"`
 
 	// PlanesHealthy is the number of blueprint planes reporting healthy.
 	// +optional

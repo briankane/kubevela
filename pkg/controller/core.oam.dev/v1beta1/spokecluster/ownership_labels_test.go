@@ -26,6 +26,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/spokecluster/credential"
@@ -87,6 +90,56 @@ var _ = Describe("Gateway Secret ownership labels", func() {
 		expectOwnerLabels(secret, sc)
 		Expect(secret.Labels).To(HaveKeyWithValue("gwcp.guidewire.com/tenant", "keep"))
 		Expect(secret.Labels).To(HaveKeyWithValue("example.com/added-by-someone", "keep"))
+	})
+
+	It("come with the SpokeCluster's own, which go again with them", func() {
+		sc := providerSpoke("spoke-p")
+		sc.Labels = map[string]string{"region": "eu", "example.com/tier": "canary",
+			clustercommon.LabelKeyClusterCredentialType: "X509Certificate", multicluster.SpokeClusterNameLabel: "other"}
+		r := providerReconciler(GinkgoT(), sc, nil)
+		_, secret := registerProvider(r, sc)
+		expectOwnerLabels(secret, sc)
+		Expect(secret.Labels).To(HaveKeyWithValue("region", "eu"))
+		Expect(secret.Labels).To(HaveKeyWithValue("example.com/tier", "canary"))
+		Expect(secret.Labels).To(HaveKeyWithValue(clustercommon.LabelKeyClusterCredentialType, credential.GatewayCredentialTypeProvider))
+
+		secret.Labels["added-by-someone"] = "keep"
+		Expect(r.Update(context.Background(), secret)).To(Succeed())
+		sc.Labels = map[string]string{"region": "us"}
+		_, secret = registerProvider(r, sc)
+		Expect(secret.Labels).To(HaveKeyWithValue("region", "us"))
+		Expect(secret.Labels).NotTo(HaveKey("example.com/tier"))
+		Expect(secret.Labels).To(HaveKeyWithValue("added-by-someone", "keep"))
+		sc.Labels = nil
+		_, secret = registerProvider(r, sc)
+		Expect(secret.Labels).NotTo(HaveKey("region"))
+		Expect(secret.Annotations).NotTo(HaveKey(annotationCopiedLabels))
+		expectOwnerLabels(secret, sc)
+	})
+
+	It("bring a pass when they change", func() {
+		was, is := providerSpoke("spoke-p"), providerSpoke("spoke-p")
+		is.Labels = map[string]string{"region": "eu"}
+		Expect(ignoreOwnStatusWrites.Update(event.UpdateEvent{ObjectOld: was, ObjectNew: is})).To(BeTrue())
+	})
+
+	It("leave the blueprint's status to its own controller", func() {
+		sc := providerSpoke("spoke-p")
+		r := providerReconciler(GinkgoT(), sc, nil)
+		mine := sc.Status.DeepCopy() // read before the blueprint's controller wrote
+		mine.Connection = v1beta1.ConnectionStateConnected
+		live := &v1beta1.SpokeCluster{}
+		Expect(r.Get(context.Background(), client.ObjectKeyFromObject(sc), live)).To(Succeed())
+		live.Status.DispatchedRevision = "std-v1.0.0"
+		live.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+		live.Status.Planes = []v1beta1.SpokeClusterPlane{{Name: "net", Phase: v1beta1.SpokePlaneHealthy}}
+		Expect(r.Status().Update(context.Background(), live)).To(Succeed())
+		Expect(r.updateStatus(context.Background(), sc, mine)).To(Succeed())
+		Expect(r.Get(context.Background(), client.ObjectKeyFromObject(sc), live)).To(Succeed())
+		Expect(live.Status.Connection).To(Equal(v1beta1.ConnectionStateConnected))
+		Expect(live.Status.DispatchedRevision).To(Equal("std-v1.0.0"))
+		Expect(live.Status.Health).NotTo(BeNil())
+		Expect(live.Status.Planes).To(HaveLen(1))
 	})
 
 	It("are added to a pre-existing Secret that lacks them", func() {

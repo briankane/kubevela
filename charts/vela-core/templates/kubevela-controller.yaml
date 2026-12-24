@@ -521,6 +521,7 @@ spec:
             - "--feature-gates=ValidateResourcesExist={{- .Values.featureGates.validateResourcesExist | toString -}}"
             - "--feature-gates=EnableApplicationScopedPolicies={{- .Values.featureGates.enableApplicationScopedPolicies | toString -}}"
             - "--feature-gates=EnableGlobalPolicies={{- .Values.featureGates.enableGlobalPolicies | toString -}}"
+            - "--feature-gates=EnableClusterInfrastructure={{- .Values.featureGates.enableClusterInfrastructure | toString -}}"
             - "--feature-gates=EnableAddonComponent={{- .Values.featureGates.enableAddonComponent | toString -}}"
             - "--feature-gates=EnableCrateComponent={{- .Values.featureGates.enableCrateComponent | toString -}}"
             - "--feature-gates=RestrictDefinitionNamespaces={{- .Values.featureGates.restrictDefinitionNamespaces | toString -}}"

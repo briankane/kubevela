@@ -113,11 +113,9 @@ spec:
             properties:
               blueprintRef:
                 description: |-
-                  BlueprintRef references the ClusterBlueprint revision to dispatch to the
-                  cluster.
-
-                  Phase 2 stub: accepted by admission and ignored. No Phase 1 controller
-                  dispatches it.
+                  BlueprintRef references the ClusterBlueprint, in the SpokeCluster's namespace,
+                  that the cluster is made of. With no revision the cluster follows the newest
+                  published. Taking the reference away removes what its planes made.
                 properties:
                   name:
                     description: Name of the referenced object.
@@ -580,24 +578,20 @@ spec:
               dispatchedRevision:
                 description: |-
                   DispatchedRevision is the blueprint revision the hub last dispatched to the
-                  spoke. The dispatch controller advances a spoke when this differs from
-                  spec.blueprintRef.revision.
-
-                  Phase 2 stub: written by the dispatch controller once blueprint dispatch is
-                  built; empty in connect-only Phase 1.
+                  spoke. Health and planes are of this revision.
                 type: string
               health:
                 description: |-
-                  Health is the spoke's blueprint health, pulled from the spoke Cluster on
-                  demand while connected. The spoke never pushes it to the hub.
-
-                  Phase 2 stub: populated once blueprint dispatch and spoke-side health
-                  aggregation exist; nil in connect-only Phase 1.
+                  Health is the spoke's blueprint health, read from the spoke while connected.
+                  The spoke never pushes it to the hub.
                 properties:
                   lastPulledAt:
                     description: LastPulledAt is when the hub last pulled health from
                       the spoke.
                     format: date-time
+                    type: string
+                  message:
+                    description: Message says why it is not Healthy.
                     type: string
                   planesHealthy:
                     description: PlanesHealthy is the number of blueprint planes reporting
@@ -609,8 +603,8 @@ spec:
                     type: integer
                   status:
                     description: |-
-                      Status is the aggregate blueprint health of the spoke (for example Healthy
-                      or Degraded).
+                      Status is the aggregate blueprint health of the spoke: Healthy, Progressing,
+                      Degraded or Unknown.
                     type: string
                 type: object
               lastProbeTime:
@@ -628,6 +622,49 @@ spec:
                   by the controller.
                 format: int64
                 type: integer
+              planes:
+                description: |-
+                  Planes are the blueprint's planes on the spoke, each after those it depends
+                  on, then any plane that has still to go.
+                items:
+                  description: SpokeClusterPlane is one plane on a spoke.
+                  properties:
+                    message:
+                      description: Message says what it waits for or what went wrong.
+                      type: string
+                    name:
+                      description: Name is the plane's in the blueprint.
+                      type: string
+                    outputs:
+                      additionalProperties:
+                        type: string
+                      description: Outputs are the plane's outputs as last read. They
+                        never hold a credential.
+                      type: object
+                    phase:
+                      description: SpokePlanePhase is where a plane is on a spoke.
+                      enum:
+                      - Waiting
+                      - Progressing
+                      - Healthy
+                      - Degraded
+                      - Failed
+                      - Held
+                      - Removing
+                      type: string
+                    revision:
+                      description: |-
+                        Revision is the ClusterPlaneRevision last sent to the spoke, in the
+                        SpokeCluster's namespace. Empty until one is.
+                      type: string
+                  required:
+                  - name
+                  - phase
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
             type: object
         type: object
         x-kubernetes-validations:

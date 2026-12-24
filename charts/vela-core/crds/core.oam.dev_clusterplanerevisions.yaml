@@ -1,0 +1,208 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: clusterplanerevisions.core.oam.dev
+spec:
+  group: core.oam.dev
+  names:
+    categories:
+    - oam
+    kind: ClusterPlaneRevision
+    listKind: ClusterPlaneRevisionList
+    plural: clusterplanerevisions
+    singular: clusterplanerevision
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.version
+      name: VERSION
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: ClusterPlaneRevision is a published version of a ClusterPlane,
+          which never changes.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ClusterPlaneRevisionSpec is a plane as published, each component
+              and trait type at the revision it had then.
+            properties:
+              hash:
+                description: Hash is of the plane as it was written, to tell another
+                  spec under the same version.
+                type: string
+              plane:
+                description: ClusterPlaneSpec is one team's piece of what a cluster
+                  is made of.
+                properties:
+                  components:
+                    description: |-
+                      Components are set up in dependsOn order. Their properties may read $(parameter.<name>), $(context.cluster.name),
+                      $(context.cluster.labels.<label>) and $(context.planes.<plane>.<output>), of a plane this one depends on.
+                    items:
+                      description: ApplicationComponent describe the component of
+                        application
+                      properties:
+                        dependsOn:
+                          items:
+                            type: string
+                          type: array
+                        externalRevision:
+                          description: ExternalRevision specified the component revisionName
+                          type: string
+                        inputs:
+                          description: StepInputs defines variable input of WorkflowStep
+                          items:
+                            description: InputItem defines an input variable of WorkflowStep
+                            properties:
+                              from:
+                                type: string
+                              parameterKey:
+                                type: string
+                            required:
+                            - from
+                            type: object
+                          type: array
+                        name:
+                          type: string
+                        outputs:
+                          description: StepOutputs defines output variable of WorkflowStep
+                          items:
+                            description: OutputItem defines an output variable of
+                              WorkflowStep
+                            properties:
+                              name:
+                                type: string
+                              valueFrom:
+                                type: string
+                            required:
+                            - name
+                            - valueFrom
+                            type: object
+                          type: array
+                        properties:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        scopes:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            scopes in ApplicationComponent defines the component-level scopes
+                            the format is <scope-type:scope-instance-name> pairs, the key represents type of `ScopeDefinition` while the value represent the name of scope instance.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        traits:
+                          description: Traits define the trait of one component, the
+                            type must be array to keep the order.
+                          items:
+                            description: ApplicationTrait defines the trait of application
+                            properties:
+                              properties:
+                                type: object
+                                x-kubernetes-preserve-unknown-fields: true
+                              type:
+                                type: string
+                            required:
+                            - type
+                            type: object
+                          type: array
+                        type:
+                          type: string
+                      required:
+                      - name
+                      - type
+                      type: object
+                    minItems: 1
+                    type: array
+                  description:
+                    type: string
+                  namespace:
+                    default: vela-system
+                    description: Namespace is where what names no namespace goes.
+                      It is made on the cluster if it is not there.
+                    type: string
+                  outputs:
+                    items:
+                      description: ClusterPlaneOutput is a value read from what a
+                        plane made on a cluster, once the plane is healthy there.
+                      properties:
+                        name:
+                          maxLength: 63
+                          pattern: ^[A-Za-z0-9]([-_A-Za-z0-9]*[A-Za-z0-9])?$
+                          type: string
+                        valueFrom:
+                          description: |-
+                            ClusterPlaneOutputFrom is where an output is read. It is never a Secret: outputs are kept in status, for anyone who may
+                            read the SpokeCluster.
+                          properties:
+                            component:
+                              type: string
+                            fieldPath:
+                              description: FieldPath is a JSONPath in the object,
+                                such as status.loadBalancer.ingress[0].ip.
+                              minLength: 1
+                              type: string
+                            kind:
+                              description: Kind picks one of the component's objects.
+                                Without it the output is read from its workload.
+                              type: string
+                              x-kubernetes-validations:
+                              - message: an output is kept in status, so it cannot
+                                  come from a Secret
+                                rule: self != 'Secret'
+                          required:
+                          - component
+                          - fieldPath
+                          type: object
+                      required:
+                      - name
+                      - valueFrom
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  parameter:
+                    description: Parameter is CUE, as a definition's parameter, and
+                      all that a blueprint's values may set.
+                    type: string
+                required:
+                - components
+                type: object
+              version:
+                type: string
+            required:
+            - hash
+            - plane
+            - version
+            type: object
+        type: object
+        x-kubernetes-validations:
+        - message: 'a published revision never changes: publish another version'
+          rule: self.spec == oldSelf.spec
+    served: true
+    storage: true
+    subresources: {}

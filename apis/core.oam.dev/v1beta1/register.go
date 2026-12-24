@@ -164,6 +164,8 @@ func init() {
 	SchemeBuilder.Register(&ApplicationRevision{}, &ApplicationRevisionList{})
 	SchemeBuilder.Register(&ResourceTracker{}, &ResourceTrackerList{})
 	SchemeBuilder.Register(&SpokeCluster{}, &SpokeClusterList{})
+	SchemeBuilder.Register(&ClusterPlane{}, &ClusterPlaneList{}, &ClusterPlaneRevision{}, &ClusterPlaneRevisionList{})
+	SchemeBuilder.Register(&ClusterBlueprint{}, &ClusterBlueprintList{}, &ClusterBlueprintRevision{}, &ClusterBlueprintRevisionList{})
 	_ = SchemeBuilder.AddToScheme(k8sscheme.Scheme)
 }
 

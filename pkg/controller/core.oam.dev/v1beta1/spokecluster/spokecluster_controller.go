@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	recorder "github.com/crossplane/crossplane-runtime/v2/pkg/event"
@@ -549,16 +550,18 @@ func (r *Reconciler) finish(ctx context.Context, sc *v1beta1.SpokeCluster, statu
 	return ctrl.Result{RequeueAfter: requeue}, nil
 }
 
-// updateStatus replaces status wholesale through the status subresource, retrying on
-// conflict. Replacing rather than merging is safe because this controller is the only
-// writer of SpokeCluster status: the hub pulls spoke state, the spoke pushes nothing.
+// updateStatus replaces status through the status subresource, retrying on conflict, all
+// but the blueprint's fields, which vela-core writes. Replacing the rest is safe because
+// this controller is its only writer: the hub pulls spoke state, the spoke pushes nothing.
 func (r *Reconciler) updateStatus(ctx context.Context, sc *v1beta1.SpokeCluster, status *v1beta1.SpokeClusterStatus) error {
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		latest := &v1beta1.SpokeCluster{}
 		if err := r.Get(ctx, client.ObjectKeyFromObject(sc), latest); err != nil {
 			return err
 		}
+		dispatched, health, planes := latest.Status.DispatchedRevision, latest.Status.Health, latest.Status.Planes
 		latest.Status = *status
+		latest.Status.DispatchedRevision, latest.Status.Health, latest.Status.Planes = dispatched, health, planes
 		return r.Status().Update(ctx, latest)
 	})
 }
@@ -688,6 +691,10 @@ var ignoreOwnStatusWrites = predicate.Funcs{
 		// The provider spoke settings are annotations, so a change to them moves no
 		// generation. They are copied to the gateway Secret, which needs a pass.
 		if credential.SettingAnnotationsChanged(e.ObjectOld.GetAnnotations(), e.ObjectNew.GetAnnotations()) {
+			return true
+		}
+		// Its labels are copied to the gateway Secret as well.
+		if !maps.Equal(e.ObjectOld.GetLabels(), e.ObjectNew.GetLabels()) {
 			return true
 		}
 		// Compare whether the object is deleting, not the timestamp pointers: old and new

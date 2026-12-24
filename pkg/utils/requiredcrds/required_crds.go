@@ -132,8 +132,13 @@ var Optional = []CRD{
 	access("accessroles", "AccessRole"),
 	access("accesssessions", "AccessSession"),
 	access("accessapprovals", "AccessApproval"),
-	// vela-core never watches SpokeCluster; vela-cluster-core reconciles it.
+	// Watched only with the EnableClusterInfrastructure gate on. vela-cluster-core connects a
+	// SpokeCluster; vela-core sets up its blueprint.
 	core("spokeclusters", "SpokeCluster", "v1beta1"),
+	core("clusterplanes", "ClusterPlane", "v1beta1"),
+	core("clusterplanerevisions", "ClusterPlaneRevision", "v1beta1"),
+	core("clusterblueprints", "ClusterBlueprint", "v1beta1"),
+	core("clusterblueprintrevisions", "ClusterBlueprintRevision", "v1beta1"),
 }
 
 // Verify reports every required CRD the cluster does not serve.

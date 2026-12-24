@@ -1,0 +1,204 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1beta1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+)
+
+// AnnotationHoldPlanesPrefix, with the holder's name after it, keeps planes on a SpokeCluster once its blueprint no longer
+// has them. Its value is their names, separated by commas. A holder sets it before it uses a plane and takes it off when it
+// is done.
+const AnnotationHoldPlanesPrefix = "hold.plane.oam.dev/"
+
+// ClusterPlaneOutput is a value read from what a plane made on a cluster, once the plane is healthy there.
+type ClusterPlaneOutput struct {
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]([-_A-Za-z0-9]*[A-Za-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	Name      string                 `json:"name"`
+	ValueFrom ClusterPlaneOutputFrom `json:"valueFrom"`
+}
+
+// ClusterPlaneOutputFrom is where an output is read. It is never a Secret: outputs are kept in status, for anyone who may
+// read the SpokeCluster.
+type ClusterPlaneOutputFrom struct {
+	Component string `json:"component"`
+	// Kind picks one of the component's objects. Without it the output is read from its workload.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self != 'Secret'",message="an output is kept in status, so it cannot come from a Secret"
+	Kind string `json:"kind,omitempty"`
+	// FieldPath is a JSONPath in the object, such as status.loadBalancer.ingress[0].ip.
+	// +kubebuilder:validation:MinLength=1
+	FieldPath string `json:"fieldPath"`
+}
+
+// ClusterPlaneSpec is one team's piece of what a cluster is made of.
+type ClusterPlaneSpec struct {
+	// +optional
+	Description string `json:"description,omitempty"`
+	// Namespace is where what names no namespace goes. It is made on the cluster if it is not there.
+	// +optional
+	// +kubebuilder:default=vela-system
+	Namespace string `json:"namespace,omitempty"`
+	// Parameter is CUE, as a definition's parameter, and all that a blueprint's values may set.
+	// +optional
+	Parameter string `json:"parameter,omitempty"`
+	// Components are set up in dependsOn order. Their properties may read $(parameter.<name>), $(context.cluster.name),
+	// $(context.cluster.labels.<label>) and $(context.planes.<plane>.<output>), of a plane this one depends on.
+	// +kubebuilder:validation:MinItems=1
+	Components []common.ApplicationComponent `json:"components"`
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Outputs []ClusterPlaneOutput `json:"outputs,omitempty"`
+}
+
+// ClusterPlane is a template of what one team sets up on clusters, as part of a ClusterBlueprint. It sets nothing up itself.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Namespaced,categories={oam}
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="LATEST",type=string,JSONPath=".status.latestRevision"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+type ClusterPlane struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   ClusterPlaneSpec         `json:"spec,omitempty"`
+	Status v1alpha1.PublishedStatus `json:"status,omitempty"`
+}
+
+// ClusterPlaneList is a list of ClusterPlanes.
+// +kubebuilder:object:root=true
+type ClusterPlaneList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ClusterPlane `json:"items"`
+}
+
+// ClusterPlaneRevisionSpec is a plane as published, each component and trait type at the revision it had then.
+type ClusterPlaneRevisionSpec struct {
+	Version string `json:"version"`
+	// Hash is of the plane as it was written, to tell another spec under the same version.
+	Hash  string           `json:"hash"`
+	Plane ClusterPlaneSpec `json:"plane"`
+}
+
+// ClusterPlaneRevision is a published version of a ClusterPlane, which never changes.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Namespaced,categories={oam}
+// +kubebuilder:validation:XValidation:rule="self.spec == oldSelf.spec",message="a published revision never changes: publish another version"
+// +kubebuilder:printcolumn:name="VERSION",type=string,JSONPath=".spec.version"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+type ClusterPlaneRevision struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec ClusterPlaneRevisionSpec `json:"spec,omitempty"`
+}
+
+// ClusterPlaneRevisionList is a list of ClusterPlaneRevisions.
+// +kubebuilder:object:root=true
+type ClusterPlaneRevisionList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ClusterPlaneRevision `json:"items"`
+}
+
+// ClusterBlueprintPlane is a plane in a blueprint.
+type ClusterBlueprintPlane struct {
+	// Name is what the blueprint, and the planes after this one, know it by.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
+	// Ref names the ClusterPlane, in the blueprint's namespace, and its ClusterPlaneRevision. With no revision, publishing
+	// the blueprint takes the newest there is.
+	Ref BlueprintReference `json:"ref"`
+	// DependsOn names planes of this blueprint that are healthy on a cluster before this one is set up there.
+	// +optional
+	DependsOn []string `json:"dependsOn,omitempty"`
+	// Values are for every cluster following the blueprint, over the plane's own defaults.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Values *runtime.RawExtension `json:"values,omitempty"`
+}
+
+// ClusterBlueprintSpec is the planes a cluster is made of.
+type ClusterBlueprintSpec struct {
+	// +optional
+	Description string `json:"description,omitempty"`
+	// Planes with no order between them are set up at once. A blueprint with none sets nothing up.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=64
+	Planes []ClusterBlueprintPlane `json:"planes,omitempty"`
+}
+
+// ClusterBlueprint is what the SpokeClusters that follow it are made of. It sets nothing up itself.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Namespaced,categories={oam}
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="LATEST",type=string,JSONPath=".status.latestRevision"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+type ClusterBlueprint struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   ClusterBlueprintSpec     `json:"spec,omitempty"`
+	Status v1alpha1.PublishedStatus `json:"status,omitempty"`
+}
+
+// ClusterBlueprintList is a list of ClusterBlueprints.
+// +kubebuilder:object:root=true
+type ClusterBlueprintList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ClusterBlueprint `json:"items"`
+}
+
+// ClusterBlueprintRevisionSpec is a blueprint as published, each plane at the revision it had then.
+type ClusterBlueprintRevisionSpec struct {
+	Version string `json:"version"`
+	// Hash is of the blueprint as it was written, to tell another spec under the same version.
+	Hash      string               `json:"hash"`
+	Blueprint ClusterBlueprintSpec `json:"blueprint"`
+}
+
+// ClusterBlueprintRevision is a published version of a ClusterBlueprint, which never changes.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Namespaced,categories={oam}
+// +kubebuilder:validation:XValidation:rule="self.spec == oldSelf.spec",message="a published revision never changes: publish another version"
+// +kubebuilder:printcolumn:name="VERSION",type=string,JSONPath=".spec.version"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+type ClusterBlueprintRevision struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec ClusterBlueprintRevisionSpec `json:"spec,omitempty"`
+}
+
+// ClusterBlueprintRevisionList is a list of ClusterBlueprintRevisions.
+// +kubebuilder:object:root=true
+type ClusterBlueprintRevisionList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ClusterBlueprintRevision `json:"items"`
+}

@@ -1,0 +1,299 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package clusterblueprint
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/jsonpath"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+)
+
+// publishRetry is how soon a template that names something not there yet is looked at again.
+const publishRetry = 20 * time.Second
+
+// everything is the one request there is: a pass covers every template.
+var everything = reconcile.Request{NamespacedName: client.ObjectKey{Name: "all"}}
+
+// published are the revisions the hub holds, by <namespace>/<name>.
+type published struct {
+	planes     map[string]*v1beta1.ClusterPlaneRevision
+	blueprints map[string]*v1beta1.ClusterBlueprintRevision
+}
+
+func loadPublished(ctx context.Context, c client.Reader, opts ...client.ListOption) (published, error) {
+	pub := published{planes: map[string]*v1beta1.ClusterPlaneRevision{}, blueprints: map[string]*v1beta1.ClusterBlueprintRevision{}}
+	var planes v1beta1.ClusterPlaneRevisionList
+	if err := c.List(ctx, &planes, opts...); err != nil {
+		return pub, err
+	}
+	for i := range planes.Items {
+		pub.planes[planes.Items[i].Namespace+"/"+planes.Items[i].Name] = &planes.Items[i]
+	}
+	var blueprints v1beta1.ClusterBlueprintRevisionList
+	if err := c.List(ctx, &blueprints, opts...); err != nil {
+		return pub, err
+	}
+	for i := range blueprints.Items {
+		pub.blueprints[blueprints.Items[i].Namespace+"/"+blueprints.Items[i].Name] = &blueprints.Items[i]
+	}
+	return pub, nil
+}
+
+// planeVersions are the hashes of a plane's revisions, by version.
+func (p published) planeVersions(namespace, name string) map[string]string {
+	out := map[string]string{}
+	for _, r := range p.planes {
+		if r.Namespace == namespace && r.Name == tenancy.RevisionName(name, r.Spec.Version) {
+			out[r.Spec.Version] = r.Spec.Hash
+		}
+	}
+	return out
+}
+
+// blueprintVersions are the hashes of a blueprint's revisions, by version.
+func (p published) blueprintVersions(namespace, name string) map[string]string {
+	out := map[string]string{}
+	for _, r := range p.blueprints {
+		if r.Namespace == namespace && r.Name == tenancy.RevisionName(name, r.Spec.Version) {
+			out[r.Spec.Version] = r.Spec.Hash
+		}
+	}
+	return out
+}
+
+// plane finds the revision ref names, or the newest published.
+func (p published) plane(namespace string, ref v1beta1.BlueprintReference) (*v1beta1.ClusterPlaneRevision, error) {
+	name, err := revisionName("ClusterPlane", ref, p.planeVersions(namespace, ref.Name))
+	if err != nil {
+		return nil, err
+	}
+	return p.planes[namespace+"/"+name], nil
+}
+
+// blueprint finds the revision ref names, or the newest published.
+func (p published) blueprint(namespace string, ref v1beta1.BlueprintReference) (*v1beta1.ClusterBlueprintRevision, error) {
+	name, err := revisionName("ClusterBlueprint", ref, p.blueprintVersions(namespace, ref.Name))
+	if err != nil {
+		return nil, err
+	}
+	return p.blueprints[namespace+"/"+name], nil
+}
+
+func revisionName(kind string, ref v1beta1.BlueprintReference, versions map[string]string) (string, error) {
+	all := make([]string, 0, len(versions))
+	for v := range versions {
+		if name := tenancy.RevisionName(ref.Name, v); name == ref.Revision {
+			return name, nil
+		}
+		all = append(all, v)
+	}
+	if ref.Revision != "" {
+		return "", fmt.Errorf("%s %s has no revision %s", kind, ref.Name, ref.Revision)
+	}
+	newest := tenancy.Newest(all)
+	if newest == "" {
+		return "", fmt.Errorf("%s %s has no published revision", kind, ref.Name)
+	}
+	return tenancy.RevisionName(ref.Name, newest), nil
+}
+
+// Publisher writes a revision of each ClusterPlane and ClusterBlueprint published.
+type Publisher struct {
+	Client client.Client
+}
+
+// Reconcile implements reconcile.Reconciler.
+func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconcile.Result, error) {
+	pub, err := loadPublished(ctx, r.Client)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	waiting := false
+	var planes v1beta1.ClusterPlaneList
+	if err := r.Client.List(ctx, &planes); err != nil {
+		return reconcile.Result{}, err
+	}
+	for i := range planes.Items {
+		p := &planes.Items[i]
+		wait, err := tenancyctrl.Publish(ctx, r.Client, tenancyctrl.Publication{Object: p, Status: &p.Status,
+			Version: p.Annotations[v1alpha1.AnnotationPlaneVersion], Hash: tenancy.SpecHash(p.Spec), Published: pub.planeVersions(p.Namespace, p.Name),
+			Create: func(at metav1.ObjectMeta, version, hash string) error {
+				if err := planeProblem(p.Spec); err != nil {
+					return tenancyctrl.Refused(err)
+				}
+				spec := *p.Spec.DeepCopy()
+				var err error
+				if spec.Components, err = tenancyctrl.Pinned(ctx, r.Client, p.Namespace, spec.Components); err != nil {
+					return err
+				}
+				rev := &v1beta1.ClusterPlaneRevision{ObjectMeta: at, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: version, Hash: hash, Plane: spec}}
+				if err := r.Client.Create(ctx, rev); err != nil {
+					return err
+				}
+				pub.planes[rev.Namespace+"/"+rev.Name] = rev
+				return nil
+			}})
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+		waiting = waiting || wait
+	}
+	var blueprints v1beta1.ClusterBlueprintList
+	if err := r.Client.List(ctx, &blueprints); err != nil {
+		return reconcile.Result{}, err
+	}
+	for i := range blueprints.Items {
+		b := &blueprints.Items[i]
+		wait, err := tenancyctrl.Publish(ctx, r.Client, tenancyctrl.Publication{Object: b, Status: &b.Status,
+			Version: b.Annotations[v1alpha1.AnnotationBlueprintVersion], Hash: tenancy.SpecHash(b.Spec), Published: pub.blueprintVersions(b.Namespace, b.Name),
+			Create: func(at metav1.ObjectMeta, version, hash string) error {
+				if err := blueprintProblem(b.Spec); err != nil {
+					return tenancyctrl.Refused(err)
+				}
+				spec := *b.Spec.DeepCopy()
+				for i := range spec.Planes {
+					rev, err := pub.plane(b.Namespace, spec.Planes[i].Ref)
+					if err != nil {
+						return tenancyctrl.WaitsFor("%s", err.Error())
+					}
+					spec.Planes[i].Ref.Revision = rev.Name
+				}
+				return r.Client.Create(ctx, &v1beta1.ClusterBlueprintRevision{ObjectMeta: at, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: version, Hash: hash, Blueprint: spec}})
+			}})
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+		waiting = waiting || wait
+	}
+	if waiting {
+		return reconcile.Result{RequeueAfter: publishRetry}, nil
+	}
+	return reconcile.Result{}, nil
+}
+
+// planeProblem says what is wrong with a plane as written: components that depend on one that is not there or on each
+// other, or an output that cannot be read.
+func planeProblem(spec v1beta1.ClusterPlaneSpec) error {
+	depends := map[string][]string{}
+	for _, c := range spec.Components {
+		if _, twice := depends[c.Name]; twice {
+			return fmt.Errorf("component %s is there twice", c.Name)
+		}
+		depends[c.Name] = c.DependsOn
+	}
+	if err := orderProblem("component", depends); err != nil {
+		return err
+	}
+	for _, o := range spec.Outputs {
+		if _, ok := depends[o.ValueFrom.Component]; !ok {
+			return fmt.Errorf("output %s is read from %s, which is not one of its components", o.Name, o.ValueFrom.Component)
+		}
+		if err := jsonpath.New(o.Name).Parse(pathTemplate(o.ValueFrom.FieldPath)); err != nil {
+			return fmt.Errorf("output %s: %w", o.Name, err)
+		}
+	}
+	return nil
+}
+
+// blueprintProblem says what is wrong with a blueprint's planes: one there twice, or an order that cannot be followed.
+func blueprintProblem(spec v1beta1.ClusterBlueprintSpec) error {
+	depends, refs := map[string][]string{}, map[string]string{}
+	for _, p := range spec.Planes {
+		depends[p.Name] = p.DependsOn
+		if other, ok := refs[p.Ref.Name]; ok {
+			return fmt.Errorf("planes %s and %s are the same plane, %s", other, p.Name, p.Ref.Name)
+		}
+		refs[p.Ref.Name] = p.Name
+	}
+	return orderProblem("plane", depends)
+}
+
+// orderProblem says which name depends on one that is not there, or on itself through others.
+func orderProblem(what string, depends map[string][]string) error {
+	done := map[string]bool{}
+	var visit func(name string, path []string) error
+	visit = func(name string, path []string) error {
+		if slices.Contains(path, name) {
+			return fmt.Errorf("%s %s depends on itself, through %v", what, name, path[slices.Index(path, name):])
+		}
+		if done[name] {
+			return nil
+		}
+		for _, d := range depends[name] {
+			if _, ok := depends[d]; !ok {
+				return fmt.Errorf("%s %s depends on %s, which is not there", what, name, d)
+			}
+			if err := visit(d, append(slices.Clone(path), name)); err != nil {
+				return err
+			}
+		}
+		done[name] = true
+		return nil
+	}
+	for name := range depends {
+		if err := visit(name, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// inOrder are the planes with each after those it depends on. A published blueprint has no cycle.
+func inOrder(all []v1beta1.ClusterBlueprintPlane) []v1beta1.ClusterBlueprintPlane {
+	out, done := make([]v1beta1.ClusterBlueprintPlane, 0, len(all)), map[string]bool{}
+	var visit func(p v1beta1.ClusterBlueprintPlane)
+	visit = func(p v1beta1.ClusterBlueprintPlane) {
+		if done[p.Name] {
+			return
+		}
+		done[p.Name] = true
+		for _, o := range all {
+			if slices.Contains(p.DependsOn, o.Name) {
+				visit(o)
+			}
+		}
+		out = append(out, p)
+	}
+	for _, p := range all {
+		visit(p)
+	}
+	return out
+}
+
+// SetupWithManager watches the templates and their revisions.
+func (r *Publisher) SetupWithManager(mgr ctrl.Manager) error {
+	all := velaaccess.OnePass(everything)
+	return ctrl.NewControllerManagedBy(mgr).Named("clusterblueprint-publish").
+		Watches(&v1beta1.ClusterPlane{}, all).
+		Watches(&v1beta1.ClusterBlueprint{}, all).
+		Watches(&v1beta1.ClusterPlaneRevision{}, all).
+		Watches(&v1beta1.ClusterBlueprintRevision{}, all).
+		Complete(r)
+}

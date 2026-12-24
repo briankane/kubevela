@@ -1,0 +1,375 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package clusterblueprint publishes ClusterPlanes and ClusterBlueprints and sets up what a SpokeCluster's blueprintRef names
+// on that cluster.
+package clusterblueprint
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/tenancy/planes"
+)
+
+const (
+	// Finalizer lets what a cluster was given be let go before its SpokeCluster goes.
+	Finalizer = "cluster.oam.dev/blueprint"
+	// retry is how soon a cluster with planes on their way is looked at again.
+	retry = 10 * time.Second
+	// clustersAtOnce bounds the clusters worked on together.
+	clustersAtOnce = 8
+)
+
+// Reconciler brings each SpokeCluster to the blueprint it names.
+type Reconciler struct {
+	Client    client.Client
+	Deliverer Deliverer
+}
+
+// Reconcile implements reconcile.Reconciler.
+func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+	res, err := r.reconcile(ctx, req)
+	if apierrors.IsConflict(err) {
+		// The connect controller wrote the same SpokeCluster meanwhile.
+		return reconcile.Result{RequeueAfter: time.Second}, nil
+	}
+	return res, err
+}
+
+func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+	sc := &v1beta1.SpokeCluster{}
+	if err := r.Client.Get(ctx, req.NamespacedName, sc); err != nil {
+		return reconcile.Result{}, client.IgnoreNotFound(err)
+	}
+	if sc.DeletionTimestamp != nil {
+		// Letting go of a cluster leaves it running as it is.
+		if !controllerutil.ContainsFinalizer(sc, Finalizer) {
+			return reconcile.Result{}, nil
+		}
+		if err := r.Deliverer.Forget(ctx, sc); err != nil {
+			return reconcile.Result{}, err
+		}
+		controllerutil.RemoveFinalizer(sc, Finalizer)
+		return reconcile.Result{}, client.IgnoreNotFound(r.Client.Update(ctx, sc))
+	}
+	if sc.Spec.BlueprintRef == nil && !controllerutil.ContainsFinalizer(sc, Finalizer) {
+		return reconcile.Result{}, nil
+	}
+	if controllerutil.AddFinalizer(sc, Finalizer) {
+		if err := r.Client.Update(ctx, sc); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+	next := sc.Status.DeepCopy()
+	if sc.Status.Connection != v1beta1.ConnectionStateConnected {
+		next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthUnknown, Message: "the cluster is not connected: what it was sent stays as it is"}
+		if h := sc.Status.Health; h != nil {
+			next.Health.PlanesHealthy, next.Health.PlanesTotal, next.Health.LastPulledAt = h.PlanesHealthy, h.PlanesTotal, h.LastPulledAt
+		}
+		return reconcile.Result{}, r.write(ctx, sc, next)
+	}
+	pub, err := loadPublished(ctx, r.Client, client.InNamespace(sc.Namespace))
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	var want []v1beta1.ClusterBlueprintPlane
+	revision := ""
+	if ref := sc.Spec.BlueprintRef; ref != nil {
+		rev, err := pub.blueprint(sc.Namespace, *ref)
+		if err != nil {
+			// What it was sent stays as it is.
+			next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded, Message: err.Error()}
+			return reconcile.Result{}, r.write(ctx, sc, next)
+		}
+		revision, want = rev.Name, inOrder(rev.Spec.Blueprint.Planes)
+	}
+	pass, err := r.Deliverer.Open(ctx, sc)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	statuses, err := r.deliver(ctx, sc, pub, pass, want)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	healthy := 0
+	for _, s := range statuses {
+		if s.Phase == v1beta1.SpokePlaneHealthy {
+			healthy++
+		}
+	}
+	leaving, err := r.remove(ctx, sc, pass, want, healthy == len(want))
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if sc.Spec.BlueprintRef == nil && len(leaving) == 0 {
+		if err := r.Deliverer.Forget(ctx, sc); err != nil {
+			return reconcile.Result{}, err
+		}
+		next.DispatchedRevision, next.Health, next.Planes = "", nil, nil
+		if err := r.write(ctx, sc, next); err != nil {
+			return reconcile.Result{}, err
+		}
+		controllerutil.RemoveFinalizer(sc, Finalizer)
+		return reconcile.Result{}, client.IgnoreNotFound(r.Client.Update(ctx, sc))
+	}
+	next.DispatchedRevision, next.Planes = revision, append(statuses, leaving...)
+	next.Health = health(statuses, healthy)
+	now := metav1.Now()
+	next.Health.LastPulledAt = &now
+	if err := r.write(ctx, sc, next); err != nil {
+		return reconcile.Result{}, err
+	}
+	if healthy < len(want) || len(leaving) > 0 {
+		return reconcile.Result{RequeueAfter: retry}, nil
+	}
+	return reconcile.Result{RequeueAfter: resync}, nil
+}
+
+// deliver brings the wanted planes to the cluster in order, each once those it depends on are healthy there.
+func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, pass Pass, want []v1beta1.ClusterBlueprintPlane) ([]v1beta1.SpokeClusterPlane, error) {
+	out := make([]v1beta1.SpokeClusterPlane, 0, len(want))
+	healthy, outputs := map[string]bool{}, map[string]any{}
+	for _, p := range want {
+		was := planeStatus(sc.Status.Planes, p.Name)
+		// Until another revision is sent, what is there is what was sent last.
+		s := v1beta1.SpokeClusterPlane{Name: p.Name, Revision: was.Revision, Outputs: was.Outputs}
+		if i := slices.IndexFunc(p.DependsOn, func(d string) bool { return !healthy[d] }); i >= 0 {
+			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, "waiting for plane "+p.DependsOn[i]
+			out = append(out, s)
+			continue
+		}
+		reads := map[string]any{}
+		for _, d := range p.DependsOn {
+			reads[d] = outputs[d]
+		}
+		d, err := r.workOut(ctx, sc, pub, p, reads)
+		if err != nil {
+			s.Phase, s.Message = v1beta1.SpokePlaneFailed, err.Error()
+			out = append(out, s)
+			continue
+		}
+		got, err := pass.Deliver(ctx, d)
+		if isRefusedRecord(err) {
+			return nil, err
+		}
+		s.Revision, s.Message = d.Revision, got.Message
+		switch {
+		case err != nil:
+			s.Phase, s.Message = v1beta1.SpokePlaneFailed, err.Error()
+		case got.Healthy:
+			s.Phase, s.Outputs = v1beta1.SpokePlaneHealthy, got.Outputs
+			healthy[p.Name], outputs[p.Name] = true, asAny(got.Outputs)
+		case was.Revision == d.Revision && (was.Phase == v1beta1.SpokePlaneHealthy || was.Phase == v1beta1.SpokePlaneDegraded):
+			s.Phase = v1beta1.SpokePlaneDegraded
+		default:
+			s.Phase = v1beta1.SpokePlaneProgressing
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// workOut renders a plane for the cluster. reads are the outputs of the planes it depends on.
+func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, p v1beta1.ClusterBlueprintPlane, reads map[string]any) (Delivery, error) {
+	rev, err := pub.plane(sc.Namespace, p.Ref)
+	if err != nil {
+		return Delivery{}, err
+	}
+	spec := rev.Spec.Plane
+	var values []byte
+	if p.Values != nil {
+		values = p.Values.Raw
+	}
+	params, err := tenancy.PlaneParameter(spec.Parameter, values)
+	if err != nil {
+		return Delivery{}, err
+	}
+	components, err := tenancy.ResolveComponents(spec.Components, map[string]any{"parameter": params, "context": map[string]any{
+		"cluster": map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
+		"planes":  reads,
+	}})
+	if err != nil {
+		return Delivery{}, err
+	}
+	rendered, err := planes.Render(ctx, r.Client, sc.Namespace, p.Name, planes.Place{Cluster: sc.Name, Namespace: spec.Namespace, Elsewhere: true}, components)
+	if err != nil {
+		return Delivery{}, err
+	}
+	return Delivery{Plane: p.Name, Revision: rev.Name, Namespace: spec.Namespace, Components: rendered, Outputs: spec.Outputs}, nil
+}
+
+// remove takes off the planes the blueprint no longer has, the last delivered first and one at a time, once every plane it
+// has is healthy. It returns those that have still to go.
+func (r *Reconciler) remove(ctx context.Context, sc *v1beta1.SpokeCluster, pass Pass, want []v1beta1.ClusterBlueprintPlane, settled bool) ([]v1beta1.SpokeClusterPlane, error) {
+	var out []v1beta1.SpokeClusterPlane
+	blocked := ""
+	if !settled {
+		blocked = "goes once the blueprint's own planes are healthy"
+	}
+	for _, name := range slices.Backward(pass.Planes()) {
+		if slices.ContainsFunc(want, func(p v1beta1.ClusterBlueprintPlane) bool { return p.Name == name }) {
+			continue
+		}
+		s := planeStatus(sc.Status.Planes, name)
+		s.Name = name
+		switch by := holders(sc, name); {
+		case len(by) > 0 && s.Phase != v1beta1.SpokePlaneRemoving:
+			s.Phase, s.Message = v1beta1.SpokePlaneHeld, "still used by "+strings.Join(by, ", ")
+			blocked = "goes after plane " + name
+		case blocked != "":
+			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, blocked
+		case s.Phase != v1beta1.SpokePlaneRemoving:
+			// Said before anything goes, so nobody starts using it.
+			s.Phase, s.Message = v1beta1.SpokePlaneRemoving, ""
+			blocked = "goes after plane " + name
+		default:
+			gone, err := pass.Remove(ctx, name)
+			if err != nil {
+				s.Message = err.Error()
+			} else if gone {
+				continue
+			} else {
+				s.Message = "waiting for what it made to go"
+			}
+			blocked = "goes after plane " + name
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// holders are who still uses a plane on sc.
+func holders(sc *v1beta1.SpokeCluster, plane string) []string {
+	var out []string
+	for _, key := range slices.Sorted(maps.Keys(sc.Annotations)) {
+		who, ok := strings.CutPrefix(key, v1beta1.AnnotationHoldPlanesPrefix)
+		if ok && slices.ContainsFunc(strings.Split(sc.Annotations[key], ","), func(p string) bool { return strings.TrimSpace(p) == plane }) {
+			out = append(out, who)
+		}
+	}
+	return out
+}
+
+func planeStatus(all []v1beta1.SpokeClusterPlane, name string) v1beta1.SpokeClusterPlane {
+	for _, s := range all {
+		if s.Name == name {
+			return *s.DeepCopy()
+		}
+	}
+	return v1beta1.SpokeClusterPlane{}
+}
+
+func asAny(in map[string]string) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// health sums the blueprint's planes up.
+func health(all []v1beta1.SpokeClusterPlane, healthy int) *v1beta1.SpokeClusterHealth {
+	out := &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy, PlanesHealthy: healthy, PlanesTotal: len(all)}
+	for _, s := range all {
+		bad := s.Phase == v1beta1.SpokePlaneFailed || s.Phase == v1beta1.SpokePlaneDegraded
+		if s.Phase == v1beta1.SpokePlaneHealthy || out.Status == v1beta1.SpokeDegraded || (out.Status == v1beta1.SpokeProgressing && !bad) {
+			continue
+		}
+		out.Status, out.Message = v1beta1.SpokeProgressing, fmt.Sprintf("plane %s: %s", s.Name, s.Message)
+		if bad {
+			out.Status = v1beta1.SpokeDegraded
+		}
+	}
+	return out
+}
+
+// write puts next's blueprint fields on sc, and only those: the connect controller writes the rest of the status. The time
+// of the last look alone is written once in a resync.
+func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *v1beta1.SpokeClusterStatus) error {
+	was := sc.DeepCopy()
+	sc.Status.DispatchedRevision, sc.Status.Health, sc.Status.Planes = next.DispatchedRevision, next.Health, next.Planes
+	if a, b := was.Status.Health, sc.Status.Health; a != nil && b != nil && a.LastPulledAt != nil && b.LastPulledAt != nil && b.LastPulledAt.Sub(a.LastPulledAt.Time) < resync-time.Minute {
+		same := was.Status.DeepCopy()
+		same.Health.LastPulledAt = b.LastPulledAt
+		if equality.Semantic.DeepEqual(same, &sc.Status) {
+			sc.Status = was.Status
+			return nil
+		}
+	}
+	if equality.Semantic.DeepEqual(was.Status, sc.Status) {
+		return nil
+	}
+	return client.IgnoreNotFound(r.Client.Status().Patch(ctx, sc, client.MergeFrom(was)))
+}
+
+// worthALook lets through the changes to a SpokeCluster that bear on its blueprint. Its probe times change all the while.
+var worthALook = predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+	a, ok := e.ObjectOld.(*v1beta1.SpokeCluster)
+	b, ok2 := e.ObjectNew.(*v1beta1.SpokeCluster)
+	return !ok || !ok2 || a.Generation != b.Generation || a.Status.Connection != b.Status.Connection ||
+		!maps.Equal(a.Labels, b.Labels) || !maps.Equal(a.Annotations, b.Annotations) || (a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil)
+}}
+
+// SetupWithManager watches the clusters and the revisions they follow.
+func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
+	following := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
+		var list v1beta1.SpokeClusterList
+		if err := r.Client.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
+			return nil
+		}
+		var out []reconcile.Request
+		for i := range list.Items {
+			if list.Items[i].Spec.BlueprintRef != nil {
+				out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+			}
+		}
+		return out
+	})
+	return ctrl.NewControllerManagedBy(mgr).Named("clusterblueprint").
+		WithOptions(controller.Options{MaxConcurrentReconciles: clustersAtOnce}).
+		For(&v1beta1.SpokeCluster{}, builder.WithPredicates(worthALook)).
+		Watches(&v1beta1.ClusterBlueprintRevision{}, following).
+		Watches(&v1beta1.ClusterPlaneRevision{}, following).
+		Complete(r)
+}
+
+// Setup adds the controllers to the manager.
+func Setup(mgr ctrl.Manager) error {
+	if err := (&Publisher{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		return err
+	}
+	return (&Reconciler{Client: mgr.GetClient(), Deliverer: &Push{Client: mgr.GetClient()}}).SetupWithManager(mgr)
+}

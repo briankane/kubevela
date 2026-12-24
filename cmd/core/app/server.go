@@ -74,6 +74,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/auth/signature"
 	"github.com/oam-dev/kubevela/pkg/cache"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterblueprint"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
@@ -1137,6 +1138,12 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
 		if err := oamv2alpha1.Setup(manager, coreOptions.Controller.Args); err != nil {
 			klog.ErrorS(err, "Unable to setup the Operation controller")
+			return err
+		}
+	}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
+		if err := clusterblueprint.Setup(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the ClusterBlueprint controllers")
 			return err
 		}
 	}
