@@ -387,7 +387,9 @@ func TestExamples(t *testing.T) {
 			ro := rollout("standard-v2")
 			ro.Spec.TargetBlueprint.Revision = ""
 			h := newHub(t, append(poolWith(2), cluster("eu-1"), ro, &v1beta1.ClusterBlueprint{ObjectMeta: meta("standard", nil)})...)
-			h.rollout = &asked{got: oamprovidertypes.RolloutClusters{Clusters: ro.Status.Clusters}}
+			if !strings.Contains(string(src), "#StartRollout") && !strings.Contains(string(src), "#RunRollout") {
+				h.rollout = &asked{got: oamprovidertypes.RolloutClusters{Clusters: ro.Status.Clusters}}
+			}
 			a := h.run(string(src))
 			require.NoError(t, a.err)
 			require.NotEqual(t, "Fail", a.phase, a.says)
@@ -409,6 +411,7 @@ type asked struct {
 	got    oamprovidertypes.RolloutClusters
 	err    error
 	within *v1beta1.ClusterRollout
+	start  oamprovidertypes.RolloutStart
 }
 
 func (a *asked) Current() *v1beta1.ClusterRollout {
@@ -438,9 +441,38 @@ func (a *asked) Roll(step string, pick oamprovidertypes.RolloutPick, batch int, 
 	return a.got, a.err
 }
 
-func (a *asked) Undo(names []string, timeout time.Duration) (oamprovidertypes.RolloutClusters, error) {
-	a.what, a.names, a.good.Timeout = "undo", names, timeout
+func (a *asked) Undo(step string, names []string, timeout time.Duration) (oamprovidertypes.RolloutClusters, error) {
+	a.what, a.step, a.names, a.good.Timeout = "undo", step, names, timeout
 	return a.got, a.err
+}
+
+func (a *asked) Start(step string, what oamprovidertypes.RolloutStart) (*v1beta1.ClusterRollout, oamprovidertypes.Outcome, error) {
+	a.what, a.step, a.start = "start", step, what
+	if a.got.Failed {
+		return nil, a.got.Outcome, a.err
+	}
+	return a.within, a.got.Outcome, a.err
+}
+
+// A rollout starts others itself: the step only says what.
+func TestStartingARolloutInAnother(t *testing.T) {
+	h := newHub(t)
+	child := rollout("r-data-1")
+	child.Status.Phase = v1beta1.RolloutSucceeded
+	a := &asked{within: child}
+	h.rollout = a
+	var got FoundRollout
+	h.good(`do: fleet.#RunRollout & {$params: {blueprint: "data", revision: "data-v1.0.0", strategy: "careful", matchLabels: region: "eu", breakRequirements: true}}`, &got)
+	require.Equal(t, "r-data-1", got.Name)
+	require.Equal(t, []any{"start", "one"}, []any{a.what, a.step})
+	require.Equal(t, oamprovidertypes.RolloutStart{Blueprint: "data", Revision: "data-v1.0.0", Strategy: "careful", MatchLabels: map[string]string{"region": "eu"}, BreakRequirements: true}, a.start)
+	require.Empty(t, h.rollouts(), "the step creates none")
+	h.ends(`do: fleet.#RunRollout & {$params: {blueprint: "data", name: "mine"}}`, "Fail", "a ClusterRollout names those it starts itself, and starts them in its own namespace")
+	h.ends(`do: fleet.#StartRollout & {$params: {blueprint: "data", namespace: "infra-2"}}`, "Fail", "a ClusterRollout names those it starts itself, and starts them in its own namespace")
+	child.Status.Phase = v1beta1.RolloutProgressing
+	h.ends(`do: fleet.#RunRollout & {$params: blueprint: "data"}`, "Wait", "ClusterRollout r-data-1 is Progressing: step canary")
+	a.got.Outcome = oamprovidertypes.Outcome{Failed: true, Message: "no"}
+	h.ends(`do: fleet.#RunRollout & {$params: blueprint: "data"}`, "Fail", "no")
 }
 
 func TestInsideARollout(t *testing.T) {
@@ -452,8 +484,8 @@ func TestInsideARollout(t *testing.T) {
 		`#MoveClusters & {$params: {clusters: ["a"], timeout: "3m"}}`:                                                             {what: "move", step: "one", names: []string{"a"}, good: oamprovidertypes.RolloutGood{Timeout: 3 * time.Minute}},
 		`#WaitClusters & {$params: {timeout: "5m", healthyFor: "1m"}}`:                                                            {what: "wait", good: oamprovidertypes.RolloutGood{Timeout: 5 * time.Minute, HealthyFor: time.Minute}},
 		`#WaitClusters & {$params: {timeout: "5m", clusters: []}}`:                                                                {what: "wait", names: []string{}, good: oamprovidertypes.RolloutGood{Timeout: 5 * time.Minute}},
-		`#UndoRollout & {$params: timeout: "7m"}`:                                                                                 {what: "undo", good: oamprovidertypes.RolloutGood{Timeout: 7 * time.Minute}},
-		`#UndoRollout & {$params: {timeout: "7m", clusters: ["a"]}}`:                                                              {what: "undo", names: []string{"a"}, good: oamprovidertypes.RolloutGood{Timeout: 7 * time.Minute}},
+		`#UndoRollout & {$params: timeout: "7m"}`:                                                                                 {what: "undo", step: "one", good: oamprovidertypes.RolloutGood{Timeout: 7 * time.Minute}},
+		`#UndoRollout & {$params: {timeout: "7m", clusters: ["a"]}}`:                                                              {what: "undo", step: "one", names: []string{"a"}, good: oamprovidertypes.RolloutGood{Timeout: 7 * time.Minute}},
 		`#RollClusters & {$params: {matchLabels: tier: "canary", maxClusters: 3, batchSize: 2, timeout: "5m", healthyFor: "0s"}}`: {what: "roll", step: "one", pick: canary, batch: 2, good: oamprovidertypes.RolloutGood{Timeout: 5 * time.Minute}},
 	} {
 		h := newHub(t)

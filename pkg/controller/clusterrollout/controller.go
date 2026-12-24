@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -63,6 +65,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
+	"github.com/oam-dev/kubevela/pkg/oam/rolloutsteps"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
@@ -118,14 +121,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			return reconcile.Result{}, client.IgnoreNotFound(err)
 		}
 	}
-	if ro.Over() {
-		return reconcile.Result{}, nil
-	}
 	read := ro.DeepCopy()
+	if ro.Over() {
+		return r.settle(ctx, read, ro)
+	}
 	res, err := r.advance(logCtx, read, ro)
 	if err != nil && !opoperation.Passing(err) {
 		finish(ro, v1beta1.RolloutFailed, err.Error())
 		res, err = reconcile.Result{}, nil
+		if len(ro.Status.Children) > 0 {
+			res.RequeueAfter = again
+		}
 	}
 	if werr := r.record(ctx, read, ro); err == nil {
 		err = werr
@@ -133,10 +139,65 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	return res, err
 }
 
+// settle has a parent that is over go on recording its children until they are over too.
+func (r *Reconciler) settle(ctx context.Context, read, ro *v1beta1.ClusterRollout) (reconcile.Result, error) {
+	if !slices.ContainsFunc(ro.Status.Children, func(c v1beta1.ClusterRolloutChild) bool { return c.UID != "" && c.CompletionTime == nil }) {
+		return reconcile.Result{}, nil
+	}
+	all, err := r.children(ctx, ro)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	ro.Status.Counts = count(ro)
+	if err := r.record(ctx, read, ro); err != nil || !all.going {
+		return reconcile.Result{}, err
+	}
+	return reconcile.Result{RequeueAfter: again}, nil
+}
+
+// heeds has ro do as the rollout that started it. done is whether that is all there is to do for now.
+func (r *Reconciler) heeds(ctx context.Context, ro *v1beta1.ClusterRollout) (done bool, res reconcile.Result, err error) {
+	if ro.Status.Parent == nil {
+		return false, reconcile.Result{}, nil
+	}
+	parent, err := parentOf(ctx, r.APIReader, ro)
+	switch {
+	case err != nil:
+		return true, reconcile.Result{}, err
+	case parent == nil:
+		finish(ro, v1beta1.RolloutFailed, ro.Status.Parent.Name+", which started it, is over: each cluster is left on the revision it is on")
+		return true, reconcile.Result{}, nil
+	case ro.Status.Phase == v1beta1.RolloutRollingBack:
+		return true, reconcile.Result{RequeueAfter: again}, nil
+	case parent.Spec.Paused:
+		say(ro, v1beta1.RolloutPaused, parent.Name+", which started it, is paused")
+		return true, reconcile.Result{RequeueAfter: again}, nil
+	}
+	return false, reconcile.Result{}, nil
+}
+
 // advance takes ro as far as it goes for now, leaving its status to be recorded.
 func (r *Reconciler) advance(logCtx monitorContext.Context, read, ro *v1beta1.ClusterRollout) (reconcile.Result, error) {
+	if ro.Status.Parent == nil && ro.Status.StartTime == nil {
+		if refused, err := r.adopted(logCtx, ro); err != nil {
+			return reconcile.Result{}, err
+		} else if refused != "" {
+			finish(ro, v1beta1.RolloutFailed, refused)
+			return reconcile.Result{}, nil
+		}
+	}
+	if done, res, err := r.heeds(logCtx, ro); done || err != nil {
+		return res, err
+	}
 	if ro.Spec.Paused {
+		all, err := r.children(logCtx, ro)
+		if err != nil {
+			return reconcile.Result{}, err
+		}
 		say(ro, v1beta1.RolloutPaused, "spec.paused is set")
+		if all.going || ro.Status.Parent != nil {
+			return reconcile.Result{RequeueAfter: again}, nil
+		}
 		return reconcile.Result{}, nil
 	}
 	if ro.Status.StartTime == nil {
@@ -150,7 +211,7 @@ func (r *Reconciler) advance(logCtx monitorContext.Context, read, ro *v1beta1.Cl
 		case waits != "":
 			say(ro, v1beta1.RolloutPending, waits)
 			return reconcile.Result{RequeueAfter: later}, nil
-		case len(ro.Status.Clusters) == 0:
+		case len(ro.Status.Clusters) == 0 && !isParent(ro):
 			finish(ro, v1beta1.RolloutSucceeded, ro.Status.Message)
 			return reconcile.Result{}, nil
 		}
@@ -163,14 +224,19 @@ func (r *Reconciler) advance(logCtx monitorContext.Context, read, ro *v1beta1.Cl
 	if err := r.run(logCtx, ro); err != nil {
 		return reconcile.Result{}, err
 	}
-	return reconcile.Result{RequeueAfter: conclude(ro)}, nil
+	all, err := r.children(logCtx, ro)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if after := conclude(ro, all); after > 0 || !all.going {
+		return reconcile.Result{RequeueAfter: after}, nil
+	}
+	return reconcile.Result{RequeueAfter: again}, nil
 }
 
 // start settles what ro runs, and has it take its clusters. It says what ro waits for first, or why it cannot start at all.
 func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (waits, refused string, err error) {
 	switch {
-	case ro.Spec.TargetBlueprint == nil:
-		return "", "it has no targetBlueprint", nil
 	case !r.Admission:
 		return "", "KubeVela's admission webhooks are off, and they are what records who created a ClusterRollout", nil
 	case ro.Spec.Invoker == nil || ro.Spec.Invoker.User == "":
@@ -178,15 +244,20 @@ func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (wai
 	case r.InProject != nil && r.InProject(ctx, ro.Namespace):
 		return "", "namespace " + ro.Namespace + " belongs to a project, and clusters are rolled out only in one of the Platform's", nil
 	}
-	revision, waits, err := r.revision(ctx, ro)
-	if err != nil || waits != "" {
-		return waits, "", err
+	revision := ""
+	if !isParent(ro) {
+		if revision, waits, err = r.revision(ctx, ro.Namespace, ro.Spec.TargetBlueprint); err != nil || waits != "" {
+			return waits, "", err
+		}
 	}
 	steps, waits, err := r.steps(ctx, ro)
 	if err != nil || waits != "" {
 		return waits, "", err
 	}
 	if refused := nameSteps(steps); refused != "" {
+		return "", refused, nil
+	}
+	if refused := rolloutsteps.Problem(steps, isParent(ro)); refused != "" {
 		return "", refused, nil
 	}
 	pins, err := opoperation.PinSteps(ctx, r.Client, ro.Namespace, ro.Annotations, steps)
@@ -196,7 +267,12 @@ func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (wai
 	if err != nil {
 		return "", "", err
 	}
-	if waits, refused, err := (&fleet{Reconciler: r, ctx: ctx, ro: ro}).claim(revision); err != nil || waits != "" || refused != "" {
+	if isParent(ro) {
+		if ro.Status.Children, waits, err = r.plan(ctx, ro, steps); err != nil || waits != "" {
+			return waits, "", err
+		}
+		ro.Status.Message = fmt.Sprintf("%d to start", len(ro.Status.Children))
+	} else if waits, refused, err := (&fleet{Reconciler: r, ctx: ctx, ro: ro}).claim(revision); err != nil || waits != "" || refused != "" {
 		return waits, refused, err
 	}
 	ro.Status.TargetRevision, ro.Status.Steps, ro.Status.StepDefinitions = revision, steps, nil
@@ -208,26 +284,25 @@ func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (wai
 	return "", "", nil
 }
 
-// revision is the published revision to roll out, or what ro waits for.
-func (r *Reconciler) revision(ctx context.Context, ro *v1beta1.ClusterRollout) (revision, waits string, err error) {
-	target := ro.Spec.TargetBlueprint
+// revision is the published revision of target to roll out, or what there is to wait for.
+func (r *Reconciler) revision(ctx context.Context, namespace string, target *v1beta1.ClusterRolloutTarget) (revision, waits string, err error) {
 	if target.Revision == "" {
 		bp := &v1beta1.ClusterBlueprint{}
-		if err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: ro.Namespace, Name: target.Name}, bp); client.IgnoreNotFound(err) != nil {
+		if err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: target.Name}, bp); client.IgnoreNotFound(err) != nil {
 			return "", "", err
 		}
 		if bp.Status.LatestRevision == "" {
-			return "", fmt.Sprintf("waiting for a published revision of ClusterBlueprint %s in %s", target.Name, ro.Namespace), nil
+			return "", fmt.Sprintf("waiting for a published revision of ClusterBlueprint %s in %s", target.Name, namespace), nil
 		}
 		return bp.Status.LatestRevision, "", nil
 	}
 	rev := &v1beta1.ClusterBlueprintRevision{}
-	if err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: ro.Namespace, Name: target.Revision}, rev); client.IgnoreNotFound(err) != nil {
+	if err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: target.Revision}, rev); client.IgnoreNotFound(err) != nil {
 		return "", "", err
 	}
 	// Version is empty where there is no such revision.
 	if target.Revision != target.Name+"-v"+rev.Spec.Version {
-		return "", fmt.Sprintf("waiting for revision %s of ClusterBlueprint %s in %s", target.Revision, target.Name, ro.Namespace), nil
+		return "", fmt.Sprintf("waiting for revision %s of ClusterBlueprint %s in %s", target.Revision, target.Name, namespace), nil
 	}
 	return target.Revision, "", nil
 }
@@ -238,17 +313,22 @@ func (r *Reconciler) steps(ctx context.Context, ro *v1beta1.ClusterRollout) (ste
 	case ro.Spec.Workflow != nil:
 		return ro.Spec.Workflow.DeepCopy().Steps, "", nil
 	case ro.Spec.StrategyRef != nil:
-		strategy := &v1beta1.ClusterRolloutStrategy{}
-		err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: ro.Namespace, Name: ro.Spec.StrategyRef.Name}, strategy)
-		if kerrors.IsNotFound(err) {
-			return nil, fmt.Sprintf("waiting for ClusterRolloutStrategy %s in %s", ro.Spec.StrategyRef.Name, ro.Namespace), nil
-		}
-		return strategy.Spec.Workflow.Steps, "", err
+		return r.strategy(ctx, ro.Namespace, ro.Spec.StrategyRef.Name)
 	}
 	return []wfv1alpha1.WorkflowStep{
 		{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "roll", Type: v1beta1.RollClustersStepType}},
 		{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "undo", Type: v1beta1.UndoRolloutStepType, If: "status.roll.failed"}},
 	}, "", nil
+}
+
+// strategy is the steps of a ClusterRolloutStrategy, or what there is to wait for.
+func (r *Reconciler) strategy(ctx context.Context, namespace, name string) (steps []wfv1alpha1.WorkflowStep, waits string, err error) {
+	strategy := &v1beta1.ClusterRolloutStrategy{}
+	err = r.APIReader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, strategy)
+	if kerrors.IsNotFound(err) {
+		return nil, fmt.Sprintf("waiting for ClusterRolloutStrategy %s in %s", name, namespace), nil
+	}
+	return strategy.Spec.Workflow.Steps, "", err
 }
 
 // nameSteps checks that each step has a name of its own, since what a step picked is found by it.
@@ -366,8 +446,8 @@ func ended(phase workflowv1alpha1.WorkflowRunPhase) bool {
 	return phase == workflowv1alpha1.WorkflowStateSucceeded || phase == workflowv1alpha1.WorkflowStateFailed || phase == workflowv1alpha1.WorkflowStateTerminated
 }
 
-// conclude gives ro the phase its steps come to, and says how soon to look again.
-func conclude(ro *v1beta1.ClusterRollout) time.Duration {
+// conclude gives ro the phase its steps come to, and says how soon to look again. all is how its children stand.
+func conclude(ro *v1beta1.ClusterRollout, all family) time.Duration {
 	ws := ro.Status.Workflow
 	switch {
 	case ws.Phase == workflowv1alpha1.WorkflowStateSuspending:
@@ -376,6 +456,9 @@ func conclude(ro *v1beta1.ClusterRollout) time.Duration {
 	case !ended(ws.Phase):
 		say(ro, v1beta1.RolloutProgressing, atWork(ws))
 		return again
+	case isParent(ro):
+		concludeFamily(ro, all)
+		return 0
 	}
 	var back, forward int
 	var left, passed, returned []string
@@ -497,6 +580,19 @@ func answer(ro *v1beta1.ClusterRollout) {
 // say puts ro in phase, and says why.
 func say(ro *v1beta1.ClusterRollout, phase v1beta1.ClusterRolloutPhase, message string) {
 	ro.Status.Phase, ro.Status.Message = phase, message
+	ro.Status.Counts = count(ro)
+	is := metav1.ConditionUnknown
+	if ro.Over() {
+		is = metav1.ConditionFalse
+		if phase == v1beta1.RolloutSucceeded {
+			is = metav1.ConditionTrue
+		}
+	}
+	meta.SetStatusCondition(&ro.Status.Conditions, metav1.Condition{Type: v1beta1.ConditionRolloutSucceeded, Status: is, Reason: string(phase), Message: message, ObservedGeneration: ro.Generation})
+}
+
+// count counts the clusters of ro, or those of its children.
+func count(ro *v1beta1.ClusterRollout) *v1beta1.ClusterRolloutCounts {
 	n := v1beta1.ClusterRolloutCounts{Total: int32(len(ro.Status.Clusters))} //nolint:gosec // a fleet is smaller
 	for _, c := range ro.Status.Clusters {
 		switch {
@@ -508,15 +604,12 @@ func say(ro *v1beta1.ClusterRollout, phase v1beta1.ClusterRolloutPhase, message 
 			n.Updated++
 		}
 	}
-	ro.Status.Counts = &n
-	is := metav1.ConditionUnknown
-	if ro.Over() {
-		is = metav1.ConditionFalse
-		if phase == v1beta1.RolloutSucceeded {
-			is = metav1.ConditionTrue
+	for _, c := range ro.Status.Children {
+		if of := c.Counts; of != nil {
+			n.Total, n.Updated, n.PutBack, n.Failed = n.Total+of.Total, n.Updated+of.Updated, n.PutBack+of.PutBack, n.Failed+of.Failed
 		}
 	}
-	meta.SetStatusCondition(&ro.Status.Conditions, metav1.Condition{Type: v1beta1.ConditionRolloutSucceeded, Status: is, Reason: string(phase), Message: message, ObservedGeneration: ro.Generation})
+	return &n
 }
 
 // finish ends ro in phase.
@@ -566,5 +659,7 @@ func Setup(mgr ctrl.Manager, inProject func(ctx context.Context, namespace strin
 		InProject: inProject, Admission: admission}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1beta1.ClusterRollout{}, builder.WithPredicates(predicate.Funcs{UpdateFunc: asksSomething})).
+		// One at a time: a rollout writes the status of those it undoes, and rollouts take clusters from one another.
+		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(r)
 }

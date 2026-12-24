@@ -18,6 +18,7 @@ package clusterrollout
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"reflect"
 	"regexp"
@@ -68,6 +69,8 @@ type world struct {
 	denied map[string]bool
 	// wrote is who wrote each ConfigMap that a step wrote.
 	wrote map[string]string
+	// made is how many rollouts were created without a UID.
+	made int
 }
 
 const (
@@ -108,7 +111,7 @@ func published(t *testing.T) []client.Object {
 	for name, version := range map[string]string{"standard-v1.0.0": "1.0.0", "standard-v2.0.0": "2.0.0", "edge-v1.0.0": "1.0.0"} {
 		objs = append(objs, &v1beta1.ClusterBlueprintRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: name}, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: version, Hash: "x"}})
 	}
-	for _, name := range []string{v1beta1.RollClustersStepType, v1beta1.UndoRolloutStepType} {
+	for _, name := range []string{v1beta1.RollClustersStepType, v1beta1.UndoRolloutStepType, v1beta1.StartClusterRolloutStepType} {
 		raw, err := os.ReadFile("../../../charts/vela-core/definitions/" + name + ".yaml")
 		require.NoError(t, err)
 		def := struct {
@@ -137,6 +140,10 @@ func newWorld(t *testing.T) *world {
 					who = u.GetName()
 				}
 				w.wrote[o.GetName()] = who
+			}
+			if ro, ok := o.(*v1beta1.ClusterRollout); ok && ro.UID == "" {
+				w.made++
+				ro.UID = types.UID(fmt.Sprintf("%s-%d", ro.Name, w.made))
 			}
 			return c.Create(ctx, o, opts...)
 		}}).Build()
@@ -1025,7 +1032,7 @@ func TestWhatAnotherStepHas(t *testing.T) {
 	}
 	require.Equal(t, []string{"p1", "p2"}, names)
 	// Nor is it left behind by an undo.
-	got, err := f.Undo(nil, time.Minute)
+	got, err := f.Undo("undo", nil, time.Minute)
 	require.NoError(t, err)
 	require.Equal(t, outcome{Message: "1 back on the revision they were on"}, got.Outcome, "it had not been sent the new one")
 	require.Equal(t, "1 1 1", w.on())
@@ -1164,11 +1171,11 @@ func TestAnUndoGoesOnWithTheOthers(t *testing.T) {
 	w.obey()
 	w.change("c1", func(sc *v1beta1.SpokeCluster) { sc.Status.Rollout = nil })
 	f := &fleet{Reconciler: w.r, ctx: context.Background(), ro: ro}
-	got, err := f.Undo(nil, time.Minute)
+	got, err := f.Undo("undo", nil, time.Minute)
 	require.NoError(t, err)
 	require.True(t, got.Waiting, got.Message)
 	w.obey()
-	got, err = f.Undo(nil, time.Minute)
+	got, err = f.Undo("undo", nil, time.Minute)
 	require.NoError(t, err)
 	require.True(t, got.Failed)
 	require.Equal(t, "c1: its status.rollout was removed, so it is left as it is; 2 back on the revision they were on", got.Message)

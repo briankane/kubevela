@@ -88,8 +88,18 @@ type ClusterRollout interface {
 	Wait(names []string, good RolloutGood) (RolloutClusters, error)
 	// Roll is Select, Move and Wait, batchSize clusters at a time, where 0 is all of them.
 	Roll(step string, pick RolloutPick, batchSize int, good RolloutGood) (RolloutClusters, error)
-	// Undo puts back the clusters named that were moved, giving each timeout to be healthy again.
-	Undo(names []string, timeout time.Duration) (RolloutClusters, error)
+	// Undo puts back the clusters named that were moved, giving each timeout to be healthy again. In a rollout of others it
+	// undoes those, the last started first.
+	Undo(step string, names []string, timeout time.Duration) (RolloutClusters, error)
+	// Start starts the rollout that step of a rollout of others stands for, or finds it.
+	Start(step string, what RolloutStart) (*v1beta1.ClusterRollout, Outcome, error)
+}
+
+// RolloutStart is what a step says of the rollout to start.
+type RolloutStart struct {
+	Blueprint, Revision, Strategy string
+	MatchLabels                   map[string]string
+	BreakRequirements             bool
 }
 
 // RolloutPick is which clusters of a rollout a step takes, from those no step before it has.

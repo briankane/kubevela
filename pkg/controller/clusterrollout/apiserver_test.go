@@ -97,4 +97,34 @@ func TestAgainstAnAPIServer(t *testing.T) {
 		require.NotNil(t, c.MovedAt)
 	}
 	require.Equal(t, []string{"succeeded", "succeeded", "succeeded"}, []string{string(ro.Status.Workflow.Steps[0].Phase), string(ro.Status.Workflow.Steps[1].Phase), string(ro.Status.Workflow.Steps[2].Phase)})
+
+	neither := w.begin("neither", "", mayAll)
+	w.until(neither)
+	neither.ResourceVersion, neither.UID, neither.Name = "", "", "nothing"
+	neither.Spec.TargetBlueprint = nil
+	require.Error(t, hub.Create(ctx, neither), "a rollout with no target has steps that start others")
+
+	w.publish("3.0.0")
+	w.broken["p2"] = false
+	all := w.parent("all", chain, mayAll)
+	w.look(all, 1)
+	require.Equal(t, "canary=Pending prod", children(all))
+	require.Equal(t, "standard-v3.0.0", all.Status.Children[1].Revision)
+	require.True(t, metav1.IsControlledBy(w.child(all, "canary"), all))
+	for i := 0; i < 20 && w.on() != "3 3 3"; i++ {
+		w.everyone(all, 1)
+	}
+	w.change("p2", func(sc *v1beta1.SpokeCluster) { sc.Status.Health.Status = v1beta1.SpokeProgressing })
+	w.reread(all)
+	w.late()
+	for i := 0; i < 5; i++ {
+		w.look(w.child(all, "prod"), 1)
+	}
+	w.untilOver(all)
+	require.Equal(t, v1beta1.RolloutRolledBack, all.Status.Phase, all.Status.Message)
+	require.Equal(t, "2 2 2", w.on())
+	require.Equal(t, "canary=RolledBack prod=RolledBack", children(all))
+	require.Equal(t, &v1beta1.ClusterRolloutCounts{Total: 3, PutBack: 3}, all.Status.Counts)
+	require.Equal(t, all.UID, w.child(all, "prod").Status.Parent.UID)
+	require.NotNil(t, w.child(all, "canary").Status.Undo.CompletionTime)
 }

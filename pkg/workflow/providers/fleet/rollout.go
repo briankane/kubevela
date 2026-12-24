@@ -226,12 +226,12 @@ func RollClusters(ctx context.Context, params *oamprovidertypes.Params[RollVars]
 
 // UndoRollout puts back clusters that were moved, and has the step wait until they are healthy.
 func UndoRollout(ctx context.Context, params *oamprovidertypes.Params[UndoVars]) (*oamprovidertypes.Returns[RolloutClusters], error) {
-	return within(ctx, params, "#UndoRollout", func(ro oamprovidertypes.ClusterRollout, _ string) (oamprovidertypes.RolloutClusters, error) {
+	return within(ctx, params, "#UndoRollout", func(ro oamprovidertypes.ClusterRollout, step string) (oamprovidertypes.RolloutClusters, error) {
 		timeout, err := duration("timeout", params.Params.Timeout, 1)
 		if err != nil {
 			return oamprovidertypes.RolloutClusters{}, err
 		}
-		return ro.Undo(params.Params.Clusters, timeout)
+		return ro.Undo(step, params.Params.Clusters, timeout)
 	})
 }
 
@@ -244,6 +244,21 @@ type StartVars struct {
 	Revision    string            `json:"revision,omitempty"`
 	Strategy    string            `json:"strategy,omitempty"`
 	MatchLabels map[string]string `json:"matchLabels,omitempty"`
+	// BreakRequirements is spec.breakRequirements of the ClusterRollout.
+	BreakRequirements bool `json:"breakRequirements,omitempty"`
+}
+
+// starts is start or, in a step of a ClusterRollout, has that one start the rollout as its own.
+func starts(ctx context.Context, params *oamprovidertypes.Params[StartVars], do string) (*v1beta1.ClusterRollout, outcome, error) {
+	c, v := callerOf(ctx, params.RuntimeParams, do), params.Params
+	switch {
+	case params.ClusterRollout == nil:
+		return c.start(ctx, v)
+	case v.Name != "" || v.Namespace != "" && v.Namespace != c.namespace:
+		return nil, failed("a ClusterRollout names those it starts itself, and starts them in its own namespace"), nil
+	}
+	return params.ClusterRollout.Start(c.step, oamprovidertypes.RolloutStart{Blueprint: v.Blueprint, Revision: v.Revision, Strategy: v.Strategy,
+		MatchLabels: v.MatchLabels, BreakRequirements: v.BreakRequirements})
 }
 
 // start creates the rollout that v asks for, or finds the one that this call of the step created. It returns nil and says why
@@ -267,7 +282,7 @@ func (c *caller) start(ctx context.Context, v StartVars) (*v1beta1.ClusterRollou
 		return nil, outcome{}, err
 	}
 	want := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}, Spec: v1beta1.ClusterRolloutSpec{
-		TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: v.Blueprint, Revision: v.Revision}}}
+		TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: v.Blueprint, Revision: v.Revision}, BreakRequirements: v.BreakRequirements}}
 	if v.Strategy != "" {
 		want.Spec.StrategyRef = &v1beta1.ClusterRolloutStrategyReference{Name: v.Strategy}
 	}
@@ -301,7 +316,7 @@ func (c *caller) start(ctx context.Context, v StartVars) (*v1beta1.ClusterRollou
 
 // StartRollout creates a ClusterRollout.
 func StartRollout(ctx context.Context, params *oamprovidertypes.Params[StartVars]) (*oamprovidertypes.Returns[Named], error) {
-	ro, got, err := callerOf(ctx, params.RuntimeParams, "#StartRollout").start(ctx, params.Params)
+	ro, got, err := starts(ctx, params, "#StartRollout")
 	out := Named{}
 	if ro != nil {
 		out = Named{Name: ro.Name, Namespace: ro.Namespace}
@@ -358,7 +373,7 @@ func WaitRollout(ctx context.Context, params *oamprovidertypes.Params[Named]) (*
 
 // RunRollout creates a ClusterRollout, and has the step wait until it is over.
 func RunRollout(ctx context.Context, params *oamprovidertypes.Params[StartVars]) (*oamprovidertypes.Returns[FoundRollout], error) {
-	ro, got, err := callerOf(ctx, params.RuntimeParams, "#RunRollout").start(ctx, params.Params)
+	ro, got, err := starts(ctx, params, "#RunRollout")
 	if ro == nil {
 		return returns(params, got, FoundRollout{Rollout: rolloutOf(&v1beta1.ClusterRollout{})}, err)
 	}

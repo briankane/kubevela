@@ -249,7 +249,7 @@ func TestHealthyForAWhile(t *testing.T) {
 	require.Equal(t, outcome{Message: "1 on standard-v2.0.0"}, roll().Outcome)
 	require.Equal(t, v1beta1.RolloutClusterMoved, ro.Status.Clusters[0].Status)
 
-	_, err := f.Undo(nil, time.Minute)
+	_, err := f.Undo("undo", nil, time.Minute)
 	require.NoError(t, err)
 	require.Nil(t, ro.Status.Clusters[0].HealthySince, "how long it was healthy on the other revision says nothing")
 }
@@ -259,10 +259,10 @@ func TestPuttingSomeBack(t *testing.T) {
 	f, ro := started(w)
 	_, err := f.Move("a", []string{"c1", "p1"}, time.Minute)
 	require.NoError(t, err)
-	got, err := f.Undo([]string{"p9"}, time.Minute)
+	got, err := f.Undo("undo", []string{"p9"}, time.Minute)
 	require.NoError(t, err)
 	require.Equal(t, failed("not in this rollout: p9"), got.Outcome)
-	got, err = f.Undo([]string{"c1", "p2"}, time.Minute)
+	got, err = f.Undo("undo", []string{"c1", "p2"}, time.Minute)
 	require.NoError(t, err)
 	require.Equal(t, []string{"c1"}, names(got), "one that was not moved has nowhere to go back to")
 	require.Equal(t, "1 2 1", w.on())
@@ -297,7 +297,7 @@ func TestWhatAnotherRolloutMovedIsNotPutBack(t *testing.T) {
 	w.change("p1", func(sc *v1beta1.SpokeCluster) {
 		sc.Status.Rollout.UID, sc.Status.Rollout.MovedAt = "another", &metav1.Time{Time: time.Now()}
 	})
-	got, err := f.Undo(nil, time.Minute)
+	got, err := f.Undo("undo", nil, time.Minute)
 	require.NoError(t, err)
 	require.Empty(t, got.Clusters)
 }
@@ -322,7 +322,7 @@ func TestHowLongItWasHealthyIsOfTheRevisionItIsOn(t *testing.T) {
 	require.Nil(t, ro.Status.Clusters[0].HealthySince, "moved again")
 	healthy()
 	w.change("c1", func(sc *v1beta1.SpokeCluster) { sc.Status.Connection = v1beta1.ConnectionStateDisconnected })
-	_, err = f.Undo(nil, time.Minute)
+	_, err = f.Undo("undo", nil, time.Minute)
 	require.NoError(t, err)
 	require.Equal(t, "1 1 1", w.on())
 	require.Nil(t, ro.Status.Clusters[0].HealthySince, "put back, and not connected")

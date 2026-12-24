@@ -235,6 +235,7 @@
 }
 
 // Puts back clusters that the running ClusterRollout moved, and has the step wait until each that is connected is healthy again.
+// Where it starts others, it undoes those, the last started first, and its clusters cannot be named.
 // In a step of a ClusterRollout only.
 #UndoRollout: {
 	#provider: "fleet"
@@ -251,7 +252,8 @@
 }
 
 // Creates a ClusterRollout, once for as long as the step runs, and does not wait for it. It moves the clusters that whoever the
-// step runs for may update.
+// step runs for may update. In a step of a ClusterRollout with no targetBlueprint, that one starts it as its own, and a name may
+// not be given.
 #StartRollout: {
 	#provider: "fleet"
 	#do:       "start-rollout"
@@ -270,6 +272,8 @@
 		strategy?: string
 		// The labels of the clusters to move. All that follow the blueprint, if left out.
 		matchLabels?: [string]: string
+		// Whether it may take a cluster out of the versions that other clusters require of it.
+		breakRequirements?: bool
 	}
 
 	$returns?: {
@@ -317,7 +321,8 @@
 }
 
 // Creates a ClusterRollout and has the step wait until it has ended. It fails where the rollout failed or was rolled back.
-// #StartRollout and #WaitRollout in one.
+// #StartRollout and #WaitRollout in one. In a step of a ClusterRollout with no targetBlueprint, that one starts it as its own,
+// and a name may not be given.
 #RunRollout: {
 	#provider: "fleet"
 	#do:       "run-rollout"
@@ -336,6 +341,8 @@
 		strategy?: string
 		// The labels of the clusters to move. All that follow the blueprint, if left out.
 		matchLabels?: [string]: string
+		// Whether it may take a cluster out of the versions that other clusters require of it.
+		breakRequirements?: bool
 	}
 
 	$returns?: {

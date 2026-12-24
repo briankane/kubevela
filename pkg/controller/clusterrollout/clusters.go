@@ -128,7 +128,9 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		return "waiting for other rollouts to be over: " + strings.Join(busy, "; "), "", nil
 	}
 	f.ro.Status.Clusters = nil
+	had := make([]*v1beta1.SpokeClusterRollout, len(to))
 	for i, sc := range to {
+		had[i] = sc.Status.Rollout
 		next := &v1beta1.SpokeClusterRollout{Name: f.ro.Name, UID: f.ro.UID, To: revision, From: sc.Assigned(), BreakRequirements: f.ro.Spec.BreakRequirements}
 		if next.From == "" {
 			next.From = sc.Status.DispatchedRevision
@@ -138,8 +140,9 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 			f.ro.Status.Clusters = append(f.ro.Status.Clusters, v1beta1.ClusterRolloutCluster{Name: sc.Name, UID: sc.UID, From: next.From, To: next.To, Status: v1beta1.RolloutClusterWaiting})
 			continue
 		}
-		for _, taken := range to[:i] {
-			if err := client.IgnoreNotFound(f.mark(taken, nil)); err != nil {
+		for j, taken := range to[:i] {
+			// It may be one that another child of the same rollout moved, and has to be able to put back.
+			if err := client.IgnoreNotFound(f.mark(taken, had[j])); err != nil {
 				return "", "", err
 			}
 		}
@@ -177,28 +180,49 @@ func (f *fleet) may(sc *v1beta1.SpokeCluster) (bool, error) {
 		Verb: "update", Group: v1beta1.Group, Version: v1beta1.Version, Resource: "spokeclusters", Namespace: sc.Namespace, Name: sc.Name})
 }
 
-// busy is the other rollout sc is in, or "".
+// busy is the other rollout sc is in, or "". One that is over leaves it to those that the same rollout started after it.
 func (f *fleet) busy(sc *v1beta1.SpokeCluster) (string, error) {
 	if f.mine(sc) {
 		return "", nil
 	}
-	in, err := InRollout(f.ctx, f.APIReader, sc)
-	if err != nil || !in {
+	in, err := holder(f.ctx, f.APIReader, sc)
+	if err != nil || in == nil {
 		return "", err
 	}
-	return sc.Status.Rollout.Name, nil
+	if a, b := in.Status.Parent, f.ro.Status.Parent; in.Over() && a != nil && b != nil && a.UID == b.UID {
+		return "", nil
+	}
+	return in.Name, nil
 }
 
-// InRollout reports whether a rollout has sc. One that is over, or gone, no longer does.
+// InRollout reports whether a rollout has sc. One that is over, or gone, no longer does, unless the one that started it goes on
+// and may yet undo it.
 func InRollout(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (bool, error) {
+	ro, err := holder(ctx, cli, sc)
+	return ro != nil, err
+}
+
+// holder is the rollout that has sc, or nil.
+func holder(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (*v1beta1.ClusterRollout, error) {
 	if sc == nil || sc.Status.Rollout == nil {
-		return false, nil
+		return nil, nil
 	}
 	ro := &v1beta1.ClusterRollout{}
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: sc.Status.Rollout.Name}, ro); err != nil {
-		return false, client.IgnoreNotFound(err)
+		return nil, client.IgnoreNotFound(err)
 	}
-	return ro.UID == sc.Status.Rollout.UID && ro.DeletionTimestamp == nil && !ro.Over(), nil
+	if ro.UID != sc.Status.Rollout.UID || ro.DeletionTimestamp != nil {
+		return nil, nil
+	}
+	if ro.Over() {
+		if ro.Status.Parent == nil {
+			return nil, nil
+		}
+		if parent, err := parentOf(ctx, cli, ro); err != nil || parent == nil {
+			return nil, err
+		}
+	}
+	return ro, nil
 }
 
 // mark writes sc's place in a rollout, and nothing else of its status. It is refused where sc has changed since it was read,
@@ -483,9 +507,16 @@ func (f *fleet) Roll(step string, pick oamprovidertypes.RolloutPick, batchSize i
 }
 
 // Undo implements oamprovidertypes.ClusterRollout.
-func (f *fleet) Undo(names []string, timeout time.Duration) (answered, error) {
+func (f *fleet) Undo(step string, names []string, timeout time.Duration) (answered, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if isParent(f.ro) {
+		if names != nil {
+			return answered{Outcome: failed("this rollout moves no cluster itself, so it undoes those it started whole")}, nil
+		}
+		got, err := f.undoChildren(step, timeout)
+		return answered{Outcome: got}, err
+	}
 	live, err := f.live()
 	if err != nil {
 		return answered{}, err
@@ -655,27 +686,42 @@ func settle(got answered, err error) (answered, error) {
 	return answered{Outcome: failed("%s", err)}, nil
 }
 
+// moves has do move clusters, which a parent leaves to those it starts.
+func (l lasting) moves(do func() (answered, error)) (answered, error) {
+	if isParent(l.ro) {
+		return answered{Outcome: failed("this rollout has no targetBlueprint, so it moves no cluster itself")}, nil
+	}
+	return settle(do())
+}
+
 // Select implements oamprovidertypes.ClusterRollout.
 func (l lasting) Select(step string, pick oamprovidertypes.RolloutPick) (answered, error) {
-	return settle(l.fleet.Select(step, pick))
+	return l.moves(func() (answered, error) { return l.fleet.Select(step, pick) })
 }
 
 // Move implements oamprovidertypes.ClusterRollout.
 func (l lasting) Move(step string, names []string, timeout time.Duration) (answered, error) {
-	return settle(l.fleet.Move(step, names, timeout))
+	return l.moves(func() (answered, error) { return l.fleet.Move(step, names, timeout) })
 }
 
 // Wait implements oamprovidertypes.ClusterRollout.
 func (l lasting) Wait(names []string, good oamprovidertypes.RolloutGood) (answered, error) {
-	return settle(l.fleet.Wait(names, good))
+	return l.moves(func() (answered, error) { return l.fleet.Wait(names, good) })
 }
 
 // Roll implements oamprovidertypes.ClusterRollout.
 func (l lasting) Roll(step string, pick oamprovidertypes.RolloutPick, batchSize int, good oamprovidertypes.RolloutGood) (answered, error) {
-	return settle(l.fleet.Roll(step, pick, batchSize, good))
+	return l.moves(func() (answered, error) { return l.fleet.Roll(step, pick, batchSize, good) })
 }
 
 // Undo implements oamprovidertypes.ClusterRollout.
-func (l lasting) Undo(names []string, timeout time.Duration) (answered, error) {
-	return settle(l.fleet.Undo(names, timeout))
+func (l lasting) Undo(step string, names []string, timeout time.Duration) (answered, error) {
+	return settle(l.fleet.Undo(step, names, timeout))
+}
+
+// Start implements oamprovidertypes.ClusterRollout.
+func (l lasting) Start(step string, what oamprovidertypes.RolloutStart) (*v1beta1.ClusterRollout, outcome, error) {
+	ro, got, err := l.fleet.Start(step, what)
+	settled, err := settle(answered{Outcome: got}, err)
+	return ro, settled.Outcome, err
 }
