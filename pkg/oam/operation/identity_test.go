@@ -92,17 +92,19 @@ func TestRunsAs(t *testing.T) {
 	}
 }
 
-func TestActsAwayAs(t *testing.T) {
+func TestRunsAwayAs(t *testing.T) {
 	for name, tc := range map[string]struct {
 		in                       string
 		operations, apps, tenant bool
-		want                     bool
+		want                     string
 		refused                  string
 	}{
 		"as KubeVela, as components do":               {in: "payments"},
-		"as the run, with Operations authenticated":   {in: "payments", operations: true, want: true},
-		"as the run, with Applications authenticated": {in: "payments", apps: true, want: true},
-		"as the run, in a project":                    {in: "payments", tenant: true, want: true},
+		"as the run, with Operations authenticated":   {in: "payments", operations: true, want: "runner"},
+		"as the run, with Applications authenticated": {in: "payments", apps: true, want: "runner"},
+		"as the project, in one":                      {in: "payments", tenant: true, want: "system:serviceaccount:payments:vela-project"},
+		"as the project, whatever Applications do":    {in: "payments", tenant: true, apps: true, want: "system:serviceaccount:payments:vela-project"},
+		"as the run in a project, authenticated":      {in: "payments", tenant: true, operations: true, want: "runner"},
 		"as KubeVela, outside every project":          {in: "team", tenant: true},
 		"as nobody, with the project unread":          {in: "unread", tenant: true, refused: ErrProjectNotRead.Error()},
 	} {
@@ -120,13 +122,18 @@ func TestActsAwayAs(t *testing.T) {
 					return &user.DefaultInfo{Name: "system:serviceaccount:" + ns + ":vela-project"}, ns == "payments"
 				}
 			}
-			got, err := ActsAwayAs(context.Background(), tc.in)
+			got, err := RunsAwayAs(context.Background(), tc.in, &user.DefaultInfo{Name: "runner"})
 			if tc.refused != "" {
 				require.ErrorContains(t, err, tc.refused)
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
+			if tc.want == "" {
+				require.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			require.Equal(t, tc.want, got.GetName())
 		})
 	}
 }
