@@ -705,6 +705,10 @@ func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubS
 			}
 			owner.moving = moved
 		}
+		if isAccess(rec) {
+			// Leaving what a plane made behind does not leave the right to read it.
+			owner.orphan, owner.moving = false, false
+		}
 		cctx := multicluster.ContextWithClusterName(ctx, mr.Cluster)
 		live := &unstructured.Unstructured{}
 		live.SetGroupVersionKind(rec.GroupVersionKind())

@@ -19,6 +19,7 @@ package tenancy
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -467,6 +468,51 @@ func TestSetupInANamedNamespace(t *testing.T) {
 	require.NoError(t, e.admin.Delete(ctx, e.tenant("acme")))
 	e.pass()
 	require.Nil(t, e.cm("monitoring", "acme-folder"), "and it goes with the Tenant")
+}
+
+// What a plane made may be left behind, but never the right to read it.
+func TestSetupTakesAccessBack(t *testing.T) {
+	e := startSetup(t)
+	ctx := context.Background()
+	p := plane("quotas", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("open", `{}`))})
+	p.Spec.Expose = map[string]v1alpha1.PlaneExposure{"open": v1alpha1.PlaneDetail}
+	member := v1alpha1.Member{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "vic"}, Role: v1alpha1.ProjectRoleViewer}
+	tenant := func(name string) *v1alpha1.Tenant {
+		return &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.TenantSpec{AllowedDestinations: anywhere("local")}}
+	}
+	e.create(p, blueprint("standard", "1.0.0", inBlueprint("quotas", "1.0.0")), blueprint("none", "1.0.0"), tenant("acme"), tenant("other"),
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "web"}, Spec: v1alpha1.ProjectSpec{Members: []v1alpha1.Member{member}}})
+	e.follow("standard")
+	e.pass()
+	access := func() (out []string) {
+		var roles rbacv1.RoleList
+		require.NoError(t, e.admin.List(ctx, &roles, client.InNamespace("acme-web")))
+		var binds rbacv1.RoleBindingList
+		require.NoError(t, e.admin.List(ctx, &binds, client.InNamespace("acme-web")))
+		for _, r := range roles.Items {
+			if strings.HasPrefix(r.Name, "vela:plane:") {
+				out = append(out, "Role "+r.Labels["owner.oam.dev/name"])
+			}
+		}
+		for _, b := range binds.Items {
+			if strings.HasPrefix(b.Name, "vela:plane:") {
+				out = append(out, "RoleBinding "+b.Labels["owner.oam.dev/name"])
+			}
+		}
+		return out
+	}
+	require.Equal(t, []string{"Role acme", "RoleBinding acme"}, access())
+
+	spec := *e.project("acme/web").Spec.DeepCopy()
+	spec.Namespace = "acme-web"
+	e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-other", Name: "web", Annotations: map[string]string{tenancy.AnnotationMovedFrom: "acme"}}, Spec: spec})
+	e.pass()
+	e.pass()
+	require.Equal(t, []string{"Role other", "RoleBinding other"}, access(), "the project's new Tenant gives it anew")
+
+	e.changeTenant("other", func(o *v1alpha1.Tenant) { o.Spec.BlueprintRef = &v1alpha1.BlueprintRef{Name: "none"} })
+	require.NotNil(t, e.cm("acme-web", "open"), "deletionPolicy Retain")
+	require.Empty(t, access())
 }
 
 func TestSetupExposes(t *testing.T) {

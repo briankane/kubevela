@@ -38,6 +38,13 @@ import (
 // accessPart is what of a unit is dispatched to let people read it, apart from its components, whose names are DNS labels.
 const accessPart = "access/"
 
+// accessPrefix starts the name of every role and binding that lets people read what a plane shows.
+const accessPrefix = "vela:plane:"
+
+func isAccess(o *unstructured.Unstructured) bool {
+	return o.GroupVersionKind().Group == rbacv1.GroupName && strings.HasPrefix(o.GetName(), accessPrefix)
+}
+
 // isPeople is a binding of a project role to people, in the project's own namespace.
 func isPeople(o client.Object) bool {
 	return o.GetLabels()[tenancy.LabelManaged] == "true" && strings.HasPrefix(o.GetName(), tenancy.RoleProjectPrefix)
@@ -121,7 +128,7 @@ func (r *Setup) detail(u *unit, people []rbacv1.Subject) ([]*unstructured.Unstru
 	if u.place.Project != "" {
 		whose = u.place.Project
 	}
-	name := "vela:plane:" + u.plane.ID + ":" + string(u.place.Scope) + ":" + whose
+	name := accessPrefix + u.plane.ID + ":" + string(u.place.Scope) + ":" + whose
 	if u.place.Scope == v1alpha1.PlaneScopeDestination {
 		// A cluster-scoped object is given by a ClusterRole, which another env on the cluster has one of too.
 		name += ":" + u.place.Namespace
