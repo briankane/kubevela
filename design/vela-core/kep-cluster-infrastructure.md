@@ -599,6 +599,8 @@ KubeVela currently uses **cluster-gateway** (`github.com/oam-dev/cluster-gateway
 
 #### Proposed Architecture: Spoke-Reconciled Cluster
 
+> This is where the design ends up. A first release has the hub apply the planes: see [Cluster](#1-cluster).
+
 **Key Architectural Decision:** the hub does not reconcile spoke infrastructure. The hub owns a `SpokeCluster` that wraps the desired `ClusterBlueprint` revision for a spoke and dispatches it. The spoke runs `vela-cluster-core`, which reconciles that blueprint into a self-sufficient `Cluster` and keeps it converged locally. The hub never receives a status push from the spoke; when it needs live state it queries the spoke on demand.
 
 ```
@@ -836,6 +838,10 @@ status:
 The `credential` field is a discriminated union keyed by `type`, the method the hub uses to authenticate to the spoke. `kubeconfig` is for clusters whose kubeconfig is supplied directly, which covers k3s, kind, and any cluster already reachable by a kubeconfig. The cloud-native arms (`aws`, `azure`, `gcp`) reach the cluster through the provider's workload identity and store no static credentials. Auth modes are scoped to their provider so an unrelated mode cannot attach to the wrong one: `aws` offers `podIdentity` and `irsa`, `azure` offers `workloadIdentity` and `managedIdentity`, `gcp` offers `workloadIdentity`. The cluster's flavour (eks, gke, aks, kind, k3s) is discovered and reported in status, it is not a credential type. New providers extend this set the same way the provisioning side extends `ClusterProviderDefinition`.
 
 #### 1. Cluster
+
+> **Deferred.** The spoke-side `Cluster` is not needed for a first release. Until it is built the hub applies the planes itself through cluster-gateway, and looks at them again regularly, so a plane changed by hand on a connected spoke is put back. `SpokeCluster.status` has the health of each plane.
+>
+> What that costs: a spoke cut off from the hub keeps running what it has, but nothing there repairs it until it is back, and the hub does the work for the whole fleet. Delivery sits behind one interface in the hub's controller, so that moving it to the spoke changes neither planes nor blueprints. Where this document says `vela-cluster-core` reconciles a blueprint on the spoke, it describes that later step.
 
 The `Cluster` CRD is the **spoke-side, self-reconciling representation** of a managed cluster. It lives on the spoke, where `vela-cluster-core` reconciles it from the dispatched `ClusterBlueprint`, and it is the local source of truth for cluster state, inventory, and applied infrastructure. The hub does not host a `Cluster`; it hosts the `SpokeCluster` summarized above.
 
