@@ -1688,6 +1688,27 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		}
 	}
 
+	auxiliaryOutputs = append(auxiliaryOutputs, defs...)
+	auxiliaryOutputs = append(auxiliaryOutputs, templates...)
+	auxiliaryOutputs = append(auxiliaryOutputs, schemas...)
+	auxiliaryOutputs = append(auxiliaryOutputs, views...)
+
+	// What an Operation holds back is kept for the Application controller.
+	held, was := false, ""
+	if !h.dryRun {
+		var installed *v1beta1.Application
+		if installed, held, err = upgradeIsHeld(h.ctx, h.cli, app); err == nil && held {
+			err = stage(h.ctx, h.cli, app, installed, &staged{By: oam.DeprecatedByAddon(addon.Name, addon.Version), Plan: addon.Plan,
+				Rendered: renderedAs(renderedDefs), Outputs: outputsFor(app, auxiliaryOutputs)})
+		}
+		if err != nil {
+			return h.withoutPending(app, err)
+		}
+		if installed != nil {
+			was = installed.Annotations[oam.AnnotationAddonStaged]
+		}
+	}
+
 	if h.dryRun {
 		if err := h.writeRenderChange(app); err != nil {
 			return err
@@ -1701,13 +1722,15 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 	} else {
 		updated, err := h.createOrUpdate(app)
 		if err != nil {
-			if _, cleanErr := removeUnownedPending(h.ctx, h.cli, app.Name); cleanErr != nil {
-				return fmt.Errorf("%w; and removing the definitions applied ahead of it: %w", err, cleanErr)
-			}
-			return err
+			return h.withoutPending(app, err)
 		}
 		if updated {
 			h.installerRuntime["upgrade"] = true
+		}
+		if was != "" && was != app.Annotations[oam.AnnotationAddonStaged] {
+			if err := dropStaged(h.ctx, h.cli, app, was); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -1718,10 +1741,10 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		}
 	}
 
-	auxiliaryOutputs = append(auxiliaryOutputs, defs...)
-	auxiliaryOutputs = append(auxiliaryOutputs, templates...)
-	auxiliaryOutputs = append(auxiliaryOutputs, schemas...)
-	auxiliaryOutputs = append(auxiliaryOutputs, views...)
+	if held {
+		h.upgrade = upgrade
+		return h.applyArgsSecret(addon, app)
+	}
 
 	if err := h.applyAuxiliaryOutputs(app, auxiliaryOutputs); err != nil {
 		return err
@@ -1742,18 +1765,34 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 	return h.applyArgsSecret(addon, app)
 }
 
+// withoutPending is err, once the definitions applied ahead of app, which was
+// not written, are gone again.
+func (h *Installer) withoutPending(app *v1beta1.Application, err error) error {
+	if _, cleanErr := removeUnownedPending(h.ctx, h.cli, app.Name); cleanErr != nil {
+		return fmt.Errorf("%w; and removing the definitions applied ahead of it: %w", err, cleanErr)
+	}
+	return err
+}
+
+// outputsFor are outputs without the objects bound to a component app does
+// not have.
+func outputsFor(app *v1beta1.Application, outputs []*unstructured.Unstructured) []*unstructured.Unstructured {
+	out := make([]*unstructured.Unstructured, 0, len(outputs))
+	for _, o := range outputs {
+		if checkBondComponentExist(*o, *app) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // applyAuxiliaryOutputs applies what an addon renders beside its Application,
 // owned by it, or writes it to the dry-run output. Objects bound to a
-// component the Application does not have are left out, and definitions
-// applied ahead of the Application are only given their owner.
+// component the Application does not have are left out.
 func (h *Installer) applyAuxiliaryOutputs(app *v1beta1.Application, outputs []*unstructured.Unstructured) error {
-	for _, o := range outputs {
-		// bind-component means the content is related with the component
-		// if component not exists, the resources shouldn't be applied
-		if !checkBondComponentExist(*o, *app) {
-			continue
-		}
-		if h.dryRun {
+	outputs = outputsFor(app, outputs)
+	if h.dryRun {
+		for _, o := range outputs {
 			result, err := yaml.Marshal(o)
 			if err != nil {
 				return errors.Wrapf(err, "dry-run marshal auxiliary object into yaml %s", o.GetName())
@@ -1761,16 +1800,24 @@ func (h *Installer) applyAuxiliaryOutputs(app *v1beta1.Application, outputs []*u
 			h.dryRunBuff.WriteString("---\n")
 			h.dryRunBuff.Write(result)
 			h.dryRunBuff.WriteString("\n")
-			continue
 		}
+		return nil
+	}
+	return applyOutputs(h.ctx, h.cli, h.apply, app, outputs)
+}
+
+// applyOutputs applies outputs, owned by app. Definitions applied ahead of app
+// are only given their owner.
+func applyOutputs(ctx context.Context, cli client.Client, applicator apply.Applicator, app *v1beta1.Application, outputs []*unstructured.Unstructured) error {
+	for _, o := range outputs {
 		if appliedAhead(o) {
-			if err := ownDefinitionAppliedAhead(h.ctx, h.cli, o, app); err != nil {
+			if err := ownDefinitionAppliedAhead(ctx, cli, o, app); err != nil {
 				return err
 			}
 			continue
 		}
 		addOwner(o, app)
-		if err := h.apply.Apply(h.ctx, o, apply.DisableUpdateAnnotation()); err != nil {
+		if err := applicator.Apply(ctx, o, apply.DisableUpdateAnnotation()); err != nil {
 			return err
 		}
 	}
