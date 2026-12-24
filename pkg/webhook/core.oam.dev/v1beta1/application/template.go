@@ -109,6 +109,12 @@ func (h *ValidatingHandler) expandTemplate(ctx context.Context, app, oldApp *v1b
 	return newer, older, false, nil
 }
 
+// ExpandTemplate is app as its template makes it, checked as on a write, for a render that no write comes with.
+func (h *ValidatingHandler) ExpandTemplate(ctx context.Context, app *v1beta1.Application) (*v1beta1.Application, field.ErrorList) {
+	expanded, _, _, errs := h.expandTemplate(ctx, app, nil, admission.Request{})
+	return expanded, errs
+}
+
 // refuseTemplate refuses a template that whoever asks, or the project, may not use, before it is looked for, so a refusal
 // says nothing of whether it is there. A project under a ceiling is told only that it is not.
 func (h *ValidatingHandler) refuseTemplate(ctx context.Context, app *v1beta1.Application, req admission.Request) field.ErrorList {

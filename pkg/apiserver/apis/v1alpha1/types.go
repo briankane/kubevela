@@ -272,6 +272,44 @@ type RenderedObject struct {
 	Object runtime.RawExtension `json:"object"`
 }
 
+// Template is an Application template the namespace's project may install, named <home>.<name>. One of its versions is
+// also got as <home>.<name>-v<version>.
+type Template struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              TemplateSpec `json:"spec"`
+}
+
+// TemplateSpec says what the template is and what to fill in, and never its code.
+type TemplateSpec struct {
+	// Home is the namespace it is published in.
+	Home string `json:"home"`
+	Name string `json:"name"`
+	// Version is the one described here: the newest release, unless another was asked for.
+	Version string `json:"version"`
+	// Versions are all there are to install, newest first.
+	Versions    []string `json:"versions"`
+	Title       string   `json:"title,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Category    string   `json:"category,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	// Icon is a URL.
+	Icon string `json:"icon,omitempty"`
+	// Granted names what lets the project install it.
+	Granted string `json:"granted,omitempty"`
+	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.
+	Schema *runtime.RawExtension `json:"schema,omitempty"`
+	// Readme is markdown, on get only.
+	Readme string `json:"readme,omitempty"`
+}
+
+// TemplateList is a list of Templates.
+type TemplateList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Template `json:"items"`
+}
+
 func deepCopy[T any](in *T) *T {
 	if in == nil {
 		return nil
@@ -328,3 +366,9 @@ func (in *ApplicationResourceTrackerList) DeepCopyObject() runtime.Object { retu
 
 // DeepCopyObject implements runtime.Object.
 func (in *Config) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *Template) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *TemplateList) DeepCopyObject() runtime.Object { return deepCopy(in) }
