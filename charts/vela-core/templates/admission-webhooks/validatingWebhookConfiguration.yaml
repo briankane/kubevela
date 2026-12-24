@@ -295,6 +295,28 @@ webhooks:
         resources:
           - sourcedefinitions
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1alpha1.applicationtemplaterevisions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1alpha1-applicationtemplaterevisions
+    {{- include "kubevela.webhookFailurePolicy" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1alpha1.applicationtemplaterevisions" "policy" "Fail") | nindent 4 }}
+    name: validating.core.oam.dev.v1alpha1.applicationtemplaterevisions
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1alpha1
+        operations:
+          - DELETE
+        resources:
+          - applicationtemplaterevisions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
 {{- if .Values.tenancy.enabled }}
   - clientConfig:
       {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v2alpha1.operations") | nindent 6 }}
