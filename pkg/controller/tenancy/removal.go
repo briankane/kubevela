@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -29,6 +30,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -108,7 +111,7 @@ func (r *Reconciler) tenantRemoval(ctx context.Context, st *loaded, t *v1alpha1.
 		return released, nil
 	}
 	target := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: t.Name}
-	return r.removal(ctx, target, t.UID, func() (*v2alpha1.OperationRemoved, string) {
+	return r.removal(ctx, target, t, func() (*v2alpha1.OperationRemoved, string) {
 		var first []string
 		for _, name := range keys(st.tenants) {
 			if st.tenants[name].Spec.Parent == t.Name {
@@ -138,14 +141,15 @@ func (r *Reconciler) projectRemoval(ctx context.Context, st *loaded, p *v1alpha1
 		return released, nil
 	}
 	target := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetProject, Tenant: name, Name: p.Name}
-	return r.removal(ctx, target, p.UID, func() (*v2alpha1.OperationRemoved, string) {
+	return r.removal(ctx, target, p, func() (*v2alpha1.OperationRemoved, string) {
 		return describeRemoved(p.UID, tenancy.ProjectNamespace(p), roles.Chain(name, st.tenants), p), ""
 	})
 }
 
-// removal is how target's removal stands with its Operation, which it starts if there is a template for one. describe says
-// what goes with target, and what has to go before it.
-func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarget, uid types.UID, describe func() (*v2alpha1.OperationRemoved, string)) (decision, error) {
+// removal is how the removal of o, which is target, stands with its Operation, which it starts if there is a template for
+// one. describe says what goes with target, and what has to go before it.
+func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarget, o client.Object, describe func() (*v2alpha1.OperationRemoved, string)) (decision, error) {
+	uid := o.GetUID()
 	op := operation.NewRemoval("", target, v2alpha1.OperationRemoved{UID: uid})
 	refused := func(err error) decision {
 		return decision{held: true, reason: tenancy.RemovalOperationRefused, message: err.Error()}
@@ -157,6 +161,9 @@ func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarge
 	case op.Spec.Removal == nil || op.Spec.Removal.UID != uid:
 		return refused(fmt.Errorf("Operation %s/%s has the name of the one that removes it, and is another: delete it", op.Namespace, op.Name)), nil
 	default:
+		if err := r.restart(ctx, o, op); err != nil {
+			return decision{}, err
+		}
 		return standing(op), nil
 	}
 	tmpl, err := operation.FindRemoval(ctx, r.Client, v2alpha1.OperationAttachScope(target.Kind))
@@ -177,12 +184,57 @@ func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarge
 	return standing(op), nil
 }
 
-// standing is what op, as it is, makes of the removal that waits for it.
+// restart has op, which holds the removal of o, run again for whoever asked that of o, from the step that failed. The mark
+// comes off after op is asked: if that is cut short, the next pass finds op asked, or running, and only takes it off.
+func (r *Reconciler) restart(ctx context.Context, o client.Object, op *v2alpha1.Operation) error {
+	by := o.GetAnnotations()[tenancy.AnnotationRestartRemoval]
+	if by == "" {
+		return nil
+	}
+	if op.IsTerminal() && !letsGo(op) && op.Status.Request == nil {
+		now := metav1.Now()
+		raw, err := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"resourceVersion": op.ResourceVersion},
+			"status": map[string]interface{}{"request": v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: failedStep(op), By: by, Time: &now}}})
+		if err != nil {
+			return err
+		}
+		if err := r.Client.Status().Patch(ctx, op, client.RawPatch(types.MergePatchType, raw)); err != nil {
+			return err
+		}
+	}
+	raw, err := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"resourceVersion": o.GetResourceVersion(),
+		"annotations": map[string]interface{}{tenancy.AnnotationRestartRemoval: nil}}})
+	if err != nil {
+		return err
+	}
+	return client.IgnoreNotFound(r.Client.Patch(ctx, o, client.RawPatch(types.MergePatchType, raw)))
+}
+
+// failedStep is the step op failed at, or "" to start over.
+func failedStep(op *v2alpha1.Operation) string {
+	for _, w := range op.Status.Workflows {
+		for _, s := range w.Steps {
+			if s.Phase == workflowv1alpha1.WorkflowStepPhaseFailed {
+				return s.Name
+			}
+		}
+	}
+	return ""
+}
+
+func letsGo(op *v2alpha1.Operation) bool { return op.LetsGo() || operation.Removing(op) }
+
+// standing is what op, as it is, makes of the removal that waits for it. A Tenant's own admins read it, so it says nothing of
+// what op holds.
 func standing(op *v2alpha1.Operation) decision {
 	name := op.Namespace + "/" + op.Name
-	switch {
-	case op.LetsGo() || operation.Removing(op):
+	switch last := len(op.Status.Attempts) - 1; {
+	case letsGo(op):
 		return released
+	case op.IsTerminal() && op.Status.Request != nil && op.Status.Request.Action == v2alpha1.OperationActionRestart:
+		return decision{held: true, reason: tenancy.RemovalWaitingForOperation, message: "waits for Operation " + name + " to run again"}
+	case op.IsTerminal() && last >= 0 && op.Status.Attempts[last].Action == v2alpha1.OperationActionRestart && op.Status.Attempts[last].Refused != "":
+		return decision{held: true, reason: tenancy.RemovalRestartRefused, message: fmt.Sprintf("Operation %s did not succeed, and KubeVela could not restart it: a hub admin has to restart or skip it", name)}
 	case op.IsTerminal():
 		return decision{held: true, reason: tenancy.RemovalOperationFailed, message: fmt.Sprintf("Operation %s did not succeed: restart it, or skip it to go on without it", name)}
 	}

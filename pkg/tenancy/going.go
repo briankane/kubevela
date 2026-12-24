@@ -38,6 +38,8 @@ const (
 	RemovalWaitingForOperation = "WaitingForOperation"
 	// RemovalOperationFailed is that its Operation is over, and somebody has to restart or skip it.
 	RemovalOperationFailed = "OperationFailed"
+	// RemovalRestartRefused is that its Operation is over, and could not be run again for whoever asked last.
+	RemovalRestartRefused = "RestartRefused"
 	// RemovalOperationRefused is that its Operation could not be created.
 	RemovalOperationRefused = "OperationRefused"
 	// RemovalReleased is that nothing holds it any more.

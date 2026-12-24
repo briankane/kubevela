@@ -16,18 +16,19 @@ metadata: {name: e2e-offboarding}
 subjects: [{kind: ServiceAccount, name: e2e-offboarding, namespace: vela-system}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: e2e-offboarding}
 ---
-# e2e-closer and e2e-bystander may both ask something of an Operation in vela-system. Only e2e-closer may delete the Tenant.
+# e2e-closer may delete the Tenant, and has no access to an Operation in vela-system. e2e-bystander may ask something of one,
+# and change the Tenant, but not delete it.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: {name: e2e-asker}
 rules:
   - {apiGroups: [core.oam.dev], resources: [operations, operations/status], verbs: [get, list, update, patch]}
+  - {apiGroups: [core.oam.dev], resources: [tenants], verbs: [get, update, patch], resourceNames: [e2e-leaving]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata: {name: e2e-asker}
 subjects:
-  - {kind: User, apiGroup: rbac.authorization.k8s.io, name: e2e-closer}
   - {kind: User, apiGroup: rbac.authorization.k8s.io, name: e2e-bystander}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: e2e-asker}
 ---
@@ -35,7 +36,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: {name: e2e-closer}
 rules:
-  - {apiGroups: [core.oam.dev], resources: [tenants], verbs: [get, delete], resourceNames: [e2e-leaving]}
+  - {apiGroups: [core.oam.dev], resources: [tenants], verbs: [get, update, patch, delete], resourceNames: [e2e-leaving]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

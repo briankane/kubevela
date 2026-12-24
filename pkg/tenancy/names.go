@@ -56,7 +56,10 @@ const (
 	// LabelTenantNamespace marks a Tenant's own namespace with the Tenant's name.
 	LabelTenantNamespace = "tenant.oam.dev/tenant-namespace"
 	AnnotationEndWith    = "tenant.oam.dev/deletion-policy"
-	Finalizer            = "tenant.oam.dev/finalizer"
+	// AnnotationRestartRemoval, on a Tenant or a Project whose removal's Operation failed, asks for that to run again. It is
+	// the name of whoever asks; the Tenant controller takes it off once it has asked the Operation for them.
+	AnnotationRestartRemoval = "tenant.oam.dev/restart-removal"
+	Finalizer                = "tenant.oam.dev/finalizer"
 )
 
 // MaxDepth bounds a tenant chain.
