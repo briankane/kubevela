@@ -241,3 +241,20 @@ func TestChartClusterGatewayRefusesAGatewayThatIgnoresPenetration(t *testing.T) 
 		require.NoError(t, renderClusterGatewayTag(t, tag, nil), "tag %s", tag)
 	}
 }
+
+// Where callers' identities reach the clusters, vela-cluster-core still reaches them as the hub, to read their inventory.
+func TestChartClusterCoreReachesClustersAsTheHub(t *testing.T) {
+	const user = "user: system:serviceaccount:vela-system:kubevela-vela-core-cluster-core"
+	on := map[string]interface{}{"enabled": true}
+	infra := map[string]interface{}{"enableClusterInfrastructure": true}
+	for name, values := range map[string]map[string]interface{}{
+		"tenancy":        {"tenancy": on, "featureGates": infra},
+		"authentication": {"authentication": on, "featureGates": infra},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Contains(t, clusterGatewayProxyConfig(t, renderClusterGatewayChart(t, values, nil)), user)
+		})
+	}
+	// Nothing runs as it otherwise.
+	require.NotContains(t, clusterGatewayProxyConfig(t, renderClusterGatewayChart(t, map[string]interface{}{"tenancy": on}, nil)), user)
+}

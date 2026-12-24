@@ -15,6 +15,13 @@ spec:
           user: system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubevela.serviceAccountName" . }}
         type: PrivilegedIdentityExchanger
       {{- end }}
+      {{- if and .Values.featureGates.enableClusterInfrastructure (or .Values.tenancy.enabled .Values.authentication.enabled) }}
+      # vela-cluster-core reads each cluster's inventory as the hub's credential.
+      - name: vela-cluster-core
+        source:
+          user: system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubevela.fullname" . }}-cluster-core
+        type: PrivilegedIdentityExchanger
+      {{- end }}
   {{- if ne (toString .Values.multicluster.clusterGateway.clientGroupIdentityPenetration) "false" }}
   # Requests from users in kubevela:client (user kubeconfigs from vela auth
   # gen-kubeconfig) reach managed clusters as those users.
