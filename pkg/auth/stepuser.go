@@ -27,8 +27,9 @@ import (
 )
 
 type (
-	stepUserKey    struct{}
-	hubStepUserKey struct{}
+	stepUserKey     struct{}
+	awayStepUserKey struct{}
+	awayStepUser    struct{ user.Info }
 )
 
 // WithStepUser records who a workflow's steps act as. The workflow keeps its own records as the controller, so only a
@@ -37,10 +38,10 @@ func WithStepUser(ctx context.Context, u user.Info) context.Context {
 	return context.WithValue(ctx, stepUserKey{}, u)
 }
 
-// WithHubStepUser is WithStepUser for steps that act as u on the hub only. On a joined cluster they have KubeVela's own
-// access, as an Application's components have.
-func WithHubStepUser(ctx context.Context, u user.Info) context.Context {
-	return context.WithValue(WithStepUser(ctx, u), hubStepUserKey{}, true)
+// WithHubStepUser is WithStepUser for steps that act as u on the hub only. On a joined cluster they act as away, or, where
+// it is nil, with KubeVela's own access, as an Application's components do.
+func WithHubStepUser(ctx context.Context, u, away user.Info) context.Context {
+	return context.WithValue(WithStepUser(ctx, u), awayStepUserKey{}, awayStepUser{away})
 }
 
 // StepUserFrom is who WithStepUser recorded.
@@ -71,8 +72,11 @@ func leavesHub(p string) bool {
 	return !multicluster.IsLocal(cluster) && (rest == "proxy" || strings.HasPrefix(rest, "proxy/"))
 }
 
-// asKubeVela reports whether a request to p with ctx is made with KubeVela's own access (WithHubStepUser).
-func asKubeVela(ctx context.Context, p string) bool {
-	hubOnly, _ := ctx.Value(hubStepUserKey{}).(bool)
-	return hubOnly && leavesHub(p)
+// userFor is who a request to p with ctx is made as, and false for one made with KubeVela's own access.
+func userFor(ctx context.Context, p string) (user.Info, bool) {
+	u, named := NamedUserFrom(ctx)
+	if away, ok := ctx.Value(awayStepUserKey{}).(awayStepUser); ok && named && leavesHub(p) {
+		return away.Info, away.Info != nil
+	}
+	return u, named
 }

@@ -29,6 +29,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apiserver/pkg/authentication/user"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"k8s.io/utils/ptr"
@@ -224,16 +225,22 @@ func TestAnOperationKeepsTheAccountItStartedAs(t *testing.T) {
 func TestStepsReachOtherClustersAsComponentsDo(t *testing.T) {
 	away := "/apis/cluster.core.oam.dev/v1alpha1/clustergateways/east/proxy/api/v1/namespaces/team/configmaps"
 	for name, c := range map[string]struct {
-		authenticate bool
-		want         string
+		authenticate, project bool
+		want                  string
 	}{
 		"with KubeVela's own access":      {want: ""},
 		"as their account, authenticated": {authenticate: true, want: "system:serviceaccount:vela-system:vela-operations"},
+		"as the project, in one":          {project: true, want: "system:serviceaccount:team:vela-project"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHub(t)
 			h.prepare(t)
 			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateOperation, c.authenticate)
+			was := auth.ProjectIdentity
+			t.Cleanup(func() { auth.ProjectIdentity = was })
+			auth.ProjectIdentity = func(_ context.Context, ns string) (user.Info, bool) {
+				return &user.DefaultInfo{Name: "system:serviceaccount:" + ns + ":vela-project"}, c.project
+			}
 			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "run-1"}}
 			op.Status.Template = &v2alpha1.OperationTemplateSnapshot{Namespace: oam.SystemDefinitionNamespace}
 			ctx, err := (&Reconciler{Client: h}).stepContext(context.Background(), op, nil, nil)

@@ -115,15 +115,11 @@ func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, ta
 			ctx = tenancyctx.With(ctx, m.Info())
 		}
 	}
-	away, err := opoperation.ActsAwayAs(ctx, op.Namespace)
+	away, err := opoperation.RunsAwayAs(ctx, op.Namespace, who)
 	if err != nil {
 		return nil, errors.Wrap(err, "find who the steps run as in other clusters")
 	}
-	if away {
-		ctx = auth.WithStepUser(ctx, who)
-	} else {
-		ctx = auth.WithHubStepUser(ctx, who)
-	}
+	ctx = auth.WithHubStepUser(ctx, who, away)
 	ctx = oamprovidertypes.WithRuntimeParams(ctx, oamprovidertypes.RuntimeParams{
 		KubeClient:    r.StepClient,
 		KubeConfig:    r.StepConfig,

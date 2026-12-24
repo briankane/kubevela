@@ -119,7 +119,8 @@ func TestStepUserOnAJoinedCluster(t *testing.T) {
 	const proxy = "/apis/cluster.core.oam.dev/v1alpha1/clustergateways/"
 	who := &user.DefaultInfo{Name: "runner", Groups: []string{"ops"}}
 	carried := WithStepUser(context.Background(), who)
-	hubOnly := WithHubStepUser(context.Background(), who)
+	hubOnly := WithHubStepUser(context.Background(), who, nil)
+	project := WithHubStepUser(context.Background(), who, &user.DefaultInfo{Name: "project", Groups: []string{"projects"}})
 	for name, c := range map[string]struct {
 		ctx  context.Context
 		path string
@@ -129,6 +130,8 @@ func TestStepUserOnAJoinedCluster(t *testing.T) {
 		"carried to a joined cluster":           {carried, proxy + "spoke/proxy/api/v1/secrets", "runner"},
 		"the hub's own objects":                 {hubOnly, "/api/v1/namespaces/a/secrets/b", "runner"},
 		"a joined cluster":                      {hubOnly, proxy + "spoke/proxy/api/v1/secrets", ""},
+		"the hub, of somebody else away":        {project, "/api/v1/namespaces/a/secrets/b", "runner"},
+		"somebody else on a joined cluster":     {project, proxy + "spoke/proxy/api/v1/secrets", "project"},
 		"the root of a joined cluster":          {hubOnly, proxy + "spoke/proxy", ""},
 		"the gateway object itself":             {hubOnly, proxy + "spoke", "runner"},
 		"the list of gateways":                  {hubOnly, proxy, "runner"},
