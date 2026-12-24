@@ -414,7 +414,7 @@ The broader question, whether KubeVela should declare OpenAPI generally rather t
 
 **Two of the three scopes attach to different kinds of thing, which is worth noticing.** Component scope binds to a component *type*, so a template written against an `aws-s3-bucket` is applicable wherever that definition is used and nowhere else. Application scope has no type to bind to, so it selects Application *instances* by label. The third scope, `None`, attaches to nothing at all; see [below](#scope-none-the-unattached-case).
 
-Two more scopes, `Tenant` and `Project`, are for [hooks](#removing-a-tenant-or-a-project) only. Nobody can run a template of either, so what follows is about the three.
+Three more scopes, `Tenant`, `Project` and `Addon`, are for [hooks](#hooks) only. Nobody can run a template of one of them, so what follows is about the other three.
 
 That asymmetry follows from what exists. A `ComponentDefinition` is the contract a component-scoped template is written against, and reading its status shape is the whole point. There is no equivalent contract for an Application: two Applications carrying the same label may contain entirely different components. So an application-scoped template can assert what must be present (`requiredComponentTypes`) but cannot be written against a declared shape the way a component-scoped one is, and its steps [dispatch to components](#composition-and-fan-out) rather than reading the Application directly.
 
@@ -1071,7 +1071,7 @@ surfaces: {
     operationCluster:     {#OperationIdentity, #TenancyIdentity, #ClusterIdentity}      // attach.scope: None
     operationApplication: {surfaces.operationCluster, #AppIdentity}
     operationComponent:   {surfaces.operationApplication, #OperationTarget}
-    operationRemoval:     {surfaces.operationCluster, removal: #Removed}                // attach.scope: Tenant or Project
+    operationRemoval:     {surfaces.operationCluster, removal: #Removed}                // attach.scope: Tenant, Project or Addon
 }
 ```
 
@@ -1761,7 +1761,7 @@ The resumer is often not the person who started it, which is the point of an app
 
 | | |
 |---|---|
-| Who writes one | the platform: only a template in `vela-system` counts, and it is never offered to anybody to run |
+| Who writes one | the platform, or an addon it installs: only a template in `vela-system` counts, and it is never offered to anybody to run |
 | Who runs it | KubeVela alone creates the Operation, and records whose change set it off |
 | Which change | `attach.hook` names it, with `scope` saying what it is a change to |
 | Who makes the change | a step of the template, named for it, `migrate-component` or `remove-target`. A template that uses another change's step is refused |
@@ -1775,6 +1775,7 @@ The changes that can have one:
 |---|---|
 | A component moves to another type | `scope: Component`, `hook: {migrate: {from, to, leftovers}}`: [Component Migrations](#stretch-goal-component-migrations) |
 | A Tenant or a project is removed | `scope: Tenant` or `scope: Project`, `hook: {remove: {}}`: [Removing a Tenant or a Project](#removing-a-tenant-or-a-project) |
+| An addon is removed | `scope: Addon`, `hook: {remove: {addon}}`: [Removing an addon](#removing-an-addon) |
 
 **What belongs here is wider than one component and has to wait.** A component's own setup and teardown belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39).
 
@@ -1905,6 +1906,42 @@ sequenceDiagram
 - The CLI, `kubectl annotate` and VelaUX all go this way, so none of them needs rights of its own.
 
 The platform's own Tenant (KEP-2.36) is never held. If Operations is turned off, whatever is held goes as it would without a hook.
+
+### Removing an addon
+
+An addon's operator is often the only thing that can clean up after it. Take the addon away in one go and the operator goes with the rest: a custom resource whose finalizer it would have cleared is then stuck for good, and the addon with it. The hook runs while the operator is still up:
+
+```yaml
+kind: OperationTemplate
+metadata: {name: drain-kafka, namespace: vela-system}
+spec:
+  attach: {scope: Addon, hook: {remove: {addon: kafka}}}    # which addon is required
+  runAs: {serviceAccountName: kafka-drain}
+  workflow:
+    steps:
+      - {name: drain, type: delete-and-wait, properties: {kind: Kafka}}   # the operator clears each one
+      - {name: remove, type: remove-target}                               # now the addon goes
+```
+
+It works as a [Tenant's](#removing-a-tenant-or-a-project) does: nothing goes before `remove-target`, one that was let go isn't held again, the template names its account, and the Operation is kept. What differs:
+
+| | An addon |
+|---|---|
+| Where it is held | its Application, `addon-<name>` in `vela-system`, before KubeVela collects anything. The CLI, VelaUX, `kubectl`, GitOps and the `addon` component all remove an addon by deleting that, so none of them is a way round |
+| Where it says so | `RemovalHeld` on the Application, with [those reasons](#removing-a-tenant-or-a-project) that apply, and `vela addon status`. The Application's phase is `deleting` meanwhile |
+| What the steps read | `context.removal`: `addon`, `version`, `namespace`, and the `clusters` it has objects in. Its parameters are left out, as they may hold credentials |
+| Who may restart it | whoever may delete that Application, with `vela op restart`. There is no `restart-removal`: somebody who manages addons works in `vela-system` already |
+
+**In use comes first.** `vela addon disable` still refuses while something uses the addon, and so will the guard of KEP-2.34, so the hook never clears the data of an addon that is staying. `--force` skips those checks and not the hook: "I know it's in use" isn't "leave the data behind". Going on without the hook is `vela op skip`, as for any other.
+
+**The platform or the addon may supply it.** One the addon ships is installed, and removed, with it. A second for the same addon is refused, whoever wrote it, and if both are there all the same, the removal is held until one is deleted. An addon's own has one limit: **whatever follows `remove-target` can't be the addon's.** Its step definitions and its account went in that step, so a later one needs both to be the platform's, or the run ends `Failed`, though the addon is gone.
+
+**KubeVela can't be uninstalled from under one.** `vela uninstall --force` removes every addon and then KubeVela, which would leave nothing to run a hook. So it stops, names the addons that have one, and says what to do: disable each first, or delete its template to go without it.
+
+**Two things it doesn't cover:**
+
+- An addon installed long ago under another Application name isn't recognised, and goes as it always has.
+- A foreground delete (`kubectl delete --cascade=foreground`) has Kubernetes itself remove what the Application owns, which is the addon's definitions and its parameters Secret, without asking KubeVela. The rest is held.
 
 ## Stretch Goal: Component Migrations
 
