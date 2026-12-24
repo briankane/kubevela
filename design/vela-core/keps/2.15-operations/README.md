@@ -2056,6 +2056,9 @@ status:
       rules:
         - {rule: 0, cluster: eu-west-1}
 
+  # only while Pending behind another Operation: which one, and the cluster where it has the target
+  waitsFor: null
+
   # only while the template's startDelay runs out: when the first step may start
   startsAt: null
 
@@ -2149,7 +2152,7 @@ promote-replica   Promote a read replica to primary            (none)
 rotate-creds      Rotate the instance's generated credentials  notifyChannel
 ```
 
-**It lists what the person asking may invoke**, not what their project may. The answer comes from `operationtemplates.vela.oam.dev`, a view beside those of KEP-2.38, which gives each template's name, home, description, `attach`, impact, parameters, and what a run waits for (`approval`, `startSuspended`, `startDelay`). Getting one template adds its parameters' OpenAPI schema and its steps: name, type, alias, impact, condition and dependencies, but not the properties they are given. That is what a form is drawn from. A plain access review can't give it, as it misses what the hub grants everybody by default. The view answers under every access mode, as admission does. A template of the namespace hides the one of the same name in `vela-system`, and migration templates are left out, since only KubeVela runs those. Where the view isn't served, the CLI reads the templates and asks the API server about each one.
+**It lists what the person asking may invoke**, not what their project may. The answer comes from `operationtemplates.vela.oam.dev`, a view beside those of KEP-2.38, which gives each template's name, home, description, `attach`, impact, parameters, and what a run waits for (`approval`, `startSuspended`, `startDelay`). Getting one template adds its parameters' OpenAPI schema and its steps: name, type, alias, impact, condition and dependencies, and which of them run at the same time (`parallel`, and `parallelPasses` for a loop), but not the properties they are given. That is what a form is drawn from. A plain access review can't give it, as it misses what the hub grants everybody by default. The view answers under every access mode, as admission does. A template of the namespace hides the one of the same name in `vela-system`, and migration templates are left out, since only KubeVela runs those. Where the view isn't served, the CLI reads the templates and asks the API server about each one.
 
 **`run` waits until the run is over, or until it needs somebody.** It exits zero only when the run Succeeded. At an approval, or a suspension with no end of its own, it stops, says which command goes on with it, and exits non-zero, so a pipeline never takes a run that is waiting for one that is done. A `startDelay`, or a suspend step with a duration, is waited out.
 
@@ -2324,6 +2327,17 @@ status:
 ```
 
 **A person asks through one field.** `vela op restart` and the rest write `status.request`, with the action, the cluster, the step, `force`, `failedOnly`, `only` and `refreshInputs`. The webhook refuses one the run's state doesn't allow, or from someone who may not invoke the template (for an approval, may not `approve` it), and refuses any other write to the status that isn't KubeVela's. The controller answers the request before it runs anything, clears it, and records it in `attempts[]`. One that no longer fits by then is recorded with `refused` and the reason.
+
+**A refusal says what is in the way, one cause at a time.** The message is for reading, and `status.details.causes` in the API server's answer is for a client that wants to list the steps or word them its own way:
+
+| `type` | `field` | Given when |
+|---|---|---|
+| `OperationSucceeded` | `status.workflows[<cluster>]` | A restart needs `force`, as the run has Succeeded there |
+| `OperationStepNotRepeatable` | `status.workflows[<cluster>].steps[<step>]` | A restart needs `force`, as it runs this step again and nothing says that is safe |
+| `OperationStepNotAlone` | `status.workflows[<cluster>].steps[<step>]` | `only` is refused, because of how this other step stands |
+| `OperationLacksAccess` | `spec.template` | The account the template runs as may not do this, given as `<verb> <resource>`, which `runAs.requires` lists |
+
+Someone who may not run the operation gets no causes, only that they may not.
 
 The Operation's list holds the last 50, with `droppedAttempts` counting the rest. `by` comes from the request and a client cannot set it. Progress also goes out as Kubernetes Events, and the API server's audit log stays the system of record.
 
