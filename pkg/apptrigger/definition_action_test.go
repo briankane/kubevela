@@ -223,5 +223,5 @@ func TestActionPackagesAreDeliberate(t *testing.T) {
 	for _, p := range ActionPackages() {
 		names = append(names, p.GetName())
 	}
-	require.ElementsMatch(t, []string{"kube", "application", "http", "base64", "cue", "util"}, names)
+	require.ElementsMatch(t, []string{"kube", "application", "notify", "http", "base64", "cue", "util"}, names)
 }
