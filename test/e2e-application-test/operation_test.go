@@ -663,8 +663,8 @@ parameter: {}
 		Expect(op.Status.Template.StepDefinitions).Should(ConsistOf(v2alpha1.OperationStepDefinition{Type: "record", Namespace: namespaceName, Revision: "record-v1"}))
 	})
 
-	It("waits before a step no definition says is safe to repeat, until somebody else approves it", func() {
-		By("a step that says nothing of running twice, after one that says it is safe to")
+	It("waits before the step its template says, until somebody else approves it", func() {
+		By("the step before it having run")
 		applyOkStepWorkflowStepDefinition(ctx)
 		def := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "once"}}
 		def.Spec.Schematic = &commontypes.Schematic{CUE: &commontypes.CUE{Template: "nop: {}"}}
@@ -673,6 +673,7 @@ parameter: {}
 		tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeNone
 		tmpl.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "look", Type: "ok-step"}},
 			{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "act", Type: "once"}}}
+		tmpl.Spec.Approval = &v2alpha1.OperationApproval{Before: "act"}
 		createTemplate(ctx, tmpl)
 		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "guarded-1"}, Spec: v2alpha1.OperationSpec{Template: "guarded"}}
 		Eventually(func() error { return k8sClient.Create(ctx, op) }, 30*time.Second, time.Second).Should(Succeed())
