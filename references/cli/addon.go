@@ -452,7 +452,7 @@ func NewAddonDisableCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("Successfully disable addon:%s\n", name)
+			fmt.Println(disabledMessage(context.Background(), k8sClient, name))
 			return nil
 		},
 	}
@@ -1013,6 +1013,11 @@ func generateAddonInfo(c client.Client, name string, opts ...pkgaddon.StatusOpti
 		res += fmt.Sprintf("(%s)", tl(status.InstalledVersion))
 	}
 	res += "\n"
+
+	if held := removalHeld(status.AppStatus); held != "" {
+		res += color.New(color.FgHiBlue).Sprint("==> ") + color.New(color.Bold).Sprintln("Removal Held")
+		res += fmt.Sprintln(tl(held))
+	}
 
 	// Description
 	// Skip this if addon is installed from local sources.

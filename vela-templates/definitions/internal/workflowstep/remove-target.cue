@@ -11,7 +11,7 @@ import (
 	labels: {
 		"scope.oam.dev/operation": "true"
 	}
-	description: "Let the Tenant or Project an Operation removes go, and wait until it is gone. In an OperationTemplate with attach.hook.remove only."
+	description: "Let the Tenant, Project or addon an Operation removes go, and wait until it is gone. In an OperationTemplate with attach.hook.remove only."
 }
 template: {
 	remove: operation.#RemoveTarget & {

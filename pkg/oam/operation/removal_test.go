@@ -21,12 +21,15 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
@@ -36,6 +39,23 @@ import (
 func removes(scope v2alpha1.OperationAttachScope) v2alpha1.OperationAttach {
 	return v2alpha1.OperationAttach{Scope: scope, Hook: &v2alpha1.OperationHook{Remove: &v2alpha1.OperationRemoval{}}}
 }
+
+func removesAddon(addon string) v2alpha1.OperationAttach {
+	attach := removes(v2alpha1.OperationAttachScopeAddon)
+	attach.Hook.Remove.Addon = addon
+	return attach
+}
+
+func addonRemoval(name, addon string) *v2alpha1.OperationTemplate {
+	t := removalNamed(name, v2alpha1.OperationAttachScopeAddon)
+	t.Spec.Attach = removesAddon(addon)
+	return t
+}
+
+var (
+	tenantAcme = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: "acme"}
+	addonKafka = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "kafka"}
+)
 
 func removalNamed(name string, scope v2alpha1.OperationAttachScope) *v2alpha1.OperationTemplate {
 	t := templateIn("vela-system", name, plain("job"), plain(RemoveStepType))
@@ -51,10 +71,15 @@ func TestWhatARemovalMaySay(t *testing.T) {
 		"of a Tenant":  {func(*v2alpha1.OperationTemplate) {}, ""},
 		"of a Project": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeProject }, ""},
 		"of an Application": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication },
-			"attach.hook.remove is for scope Tenant or Project"},
+			"attach.hook.remove is for scope Tenant, Project or Addon"},
 		"scope of a Tenant with no hook": {func(o *v2alpha1.OperationTemplate) {
 			o.Spec.Attach.Hook, o.Spec.Workflow.Steps = nil, o.Spec.Workflow.Steps[:1]
 		}, "give attach.hook.remove"},
+		"of an addon": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach = removesAddon("kafka") }, ""},
+		"of an addon it does not name": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach = removesAddon("") },
+			"spec.attach.hook.remove.addon: Required"},
+		"of a Tenant and an addon": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook.Remove.Addon = "kafka" },
+			"spec.attach.hook.remove.addon: Forbidden: it is for scope Addon"},
 		"with no account":     {func(o *v2alpha1.OperationTemplate) { o.Spec.RunAs = nil }, "spec.runAs.serviceAccountName: Required"},
 		"outside vela-system": {func(o *v2alpha1.OperationTemplate) { o.Namespace = "team" }, "found in vela-system only"},
 		"with nothing that removes": {func(o *v2alpha1.OperationTemplate) { o.Spec.Workflow.Steps = o.Spec.Workflow.Steps[:1] },
@@ -82,7 +107,7 @@ func TestWhatARemovalMaySay(t *testing.T) {
 	require.Contains(t, CheckHook(stray).ToAggregate().Error(), "remove-target is for a template with attach.hook.remove")
 	dispatches := removalNamed("goodbye", v2alpha1.OperationAttachScopeTenant)
 	dispatches.Spec.Workflow.Steps = append(dispatches.Spec.Workflow.Steps, plain(DispatchStepType))
-	require.ErrorContains(t, CheckDispatches(&dispatches.Spec), "a removal has no one Application")
+	require.ErrorContains(t, CheckDispatches(&dispatches.Spec), "a removal is of no component")
 }
 
 func TestTheTemplateOfARemoval(t *testing.T) {
@@ -94,13 +119,13 @@ func TestTheTemplateOfARemoval(t *testing.T) {
 		return fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objs...).Build()
 	}
 	c := hub(tenant, project, theirs, migrationNamed("up", "a", "b"))
-	got, err := FindRemoval(ctx, c, v2alpha1.OperationAttachScopeTenant)
+	got, err := FindRemoval(ctx, c, tenantAcme)
 	require.NoError(t, err)
 	require.Equal(t, "vela-system/goodbye", got.Namespace+"/"+got.Name)
-	got, err = FindRemoval(ctx, c, v2alpha1.OperationAttachScopeProject)
+	got, err = FindRemoval(ctx, c, &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"})
 	require.NoError(t, err)
 	require.Equal(t, "bye", got.Name)
-	got, err = FindRemoval(ctx, hub(project), v2alpha1.OperationAttachScopeTenant)
+	got, err = FindRemoval(ctx, hub(project), tenantAcme)
 	require.NoError(t, err)
 	require.Nil(t, got)
 
@@ -111,7 +136,7 @@ func TestTheTemplateOfARemoval(t *testing.T) {
 	other, err = RemovesAlso(ctx, c, tenant)
 	require.NoError(t, err)
 	require.Empty(t, other)
-	_, err = FindRemoval(ctx, hub(tenant, again), v2alpha1.OperationAttachScopeTenant)
+	_, err = FindRemoval(ctx, hub(tenant, again), tenantAcme)
 	require.ErrorContains(t, err, "removal of a Tenant: again, goodbye")
 }
 
@@ -154,7 +179,7 @@ func TestWhatTheStepsOfARemovalRead(t *testing.T) {
 	tenant := NewRemoval("goodbye", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: "acme"}, removed)
 	require.Empty(t, RemovedInfo(tenant).Project.Name, "which project would it be")
 
-	got := RemovalContext(&removed)
+	got := RemovalContext(project.Spec.Target, &removed)
 	require.Equal(t, map[string]interface{}{"namespace": "acme-api", "projects": []interface{}{map[string]interface{}{"name": "api", "namespace": "acme-api",
 		"attributes": map[string]interface{}{}, "environments": map[string]interface{}{"prod": map[string]interface{}{"namespace": "acme-prod", "clusters": []interface{}{"eu"}}}}}}, got)
 
@@ -164,4 +189,83 @@ func TestWhatTheStepsOfARemovalRead(t *testing.T) {
 	}
 	require.True(t, reads(removalNamed("goodbye", v2alpha1.OperationAttachScopeTenant)))
 	require.False(t, reads(templateIn("vela-system", "backup", plain("job"))))
+}
+
+func TestAnAddonsRemovalIsItsOwn(t *testing.T) {
+	ctx := context.Background()
+	drain, empty := addonRemoval("drain", "kafka"), addonRemoval("empty", "redis")
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(drain, empty, removalNamed("goodbye", v2alpha1.OperationAttachScopeTenant)).Build()
+	got, err := FindRemoval(ctx, c, addonKafka)
+	require.NoError(t, err)
+	require.Equal(t, "drain", got.Name)
+	got, err = FindRemoval(ctx, c, &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "nats"})
+	require.NoError(t, err)
+	require.Nil(t, got)
+
+	other, err := RemovesAlso(ctx, c, addonRemoval("again", "kafka"))
+	require.NoError(t, err)
+	require.Equal(t, "drain", other)
+	other, err = RemovesAlso(ctx, c, addonRemoval("again", "nats"))
+	require.NoError(t, err)
+	require.Empty(t, other)
+
+	require.True(t, Removes(&drain.Spec.Attach, addonKafka))
+	require.False(t, Removes(&empty.Spec.Attach, addonKafka))
+	tenants := removes(v2alpha1.OperationAttachScopeTenant)
+	require.False(t, Removes(&tenants, addonKafka))
+	require.True(t, Removes(&tenants, tenantAcme))
+	require.Equal(t, "addon kafka", RemovalOf(&drain.Spec.Attach))
+	require.Equal(t, "a Tenant", RemovalOf(&tenants))
+
+	require.NotEqual(t, NewRemoval("x", *addonKafka, v2alpha1.OperationRemoved{UID: "1"}).Name,
+		NewRemoval("x", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: "kafka"}, v2alpha1.OperationRemoved{UID: "1"}).Name)
+}
+
+func TestWhichApplicationIsAnAddon(t *testing.T) {
+	app := func(namespace, name, addon string) *v1beta1.Application {
+		a := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
+		if addon != "" {
+			a.Labels = map[string]string{"addons.oam.dev/name": addon}
+		}
+		return a
+	}
+	require.Equal(t, addonKafka, AddonTarget(app("vela-system", "addon-kafka", "kafka")))
+	require.Nil(t, AddonTarget(app("vela-system", "addon-kafka", "")), "anybody may call theirs that")
+	require.Nil(t, AddonTarget(app("shop", "addon-kafka", "kafka")))
+	require.Nil(t, AddonTarget(app("vela-system", "mine", "kafka")))
+}
+
+func TestTheTargetIsReadWhereItIs(t *testing.T) {
+	ctx := context.Background()
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "addon-kafka", UID: "a"}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "t"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "api", UID: "p"}},
+	).Build()
+	project := &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"}
+	for uid, target := range map[types.UID]*v2alpha1.OperationTarget{"a": addonKafka, "t": tenantAcme, "p": project} {
+		live, err := ReadTarget(ctx, c, target, uid)
+		require.NoError(t, err)
+		require.NotNil(t, live, target.Kind)
+		live, err = ReadTarget(ctx, c, target, "older")
+		require.NoError(t, err)
+		require.Nil(t, live, "another of the name")
+	}
+	live, err := ReadTarget(ctx, c, &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "redis"}, "a")
+	require.NoError(t, err)
+	require.Nil(t, live)
+	require.Equal(t, "applications", TargetResource(addonKafka).Resource)
+}
+
+func TestWhatTheStepsOfAnAddonsRemovalRead(t *testing.T) {
+	op := NewRemoval("drain", *addonKafka, v2alpha1.OperationRemoved{UID: "1", Namespace: "vela-system", Addon: &v2alpha1.OperationRemovedAddon{Version: "1.2.0", Clusters: []string{"eu", "local"}}})
+	require.Equal(t, map[string]interface{}{"namespace": "vela-system", "addon": "kafka", "version": "1.2.0", "clusters": []interface{}{"eu", "local"}}, RemovalContext(op.Spec.Target, op.Spec.Removal))
+	require.Empty(t, RemovedInfo(op).Tenant.Name)
+	bare := RemovalContext(op.Spec.Target, &v2alpha1.OperationRemoved{Addon: &v2alpha1.OperationRemovedAddon{}})
+	require.Equal(t, []interface{}{}, bare["clusters"], "a step need not ask whether it is there")
+
+	schema, ok := StepContext(&addonRemoval("drain", "kafka").Spec).FieldValue(velaprocess.ContextRemoval)
+	require.True(t, ok)
+	require.NoError(t, schema.Unify(schema.Context().Encode(bare)).Err())
+	require.Error(t, schema.Unify(schema.Context().Encode(RemovalContext(tenantAcme, &v2alpha1.OperationRemoved{}))).Err(), "it has no projects")
 }

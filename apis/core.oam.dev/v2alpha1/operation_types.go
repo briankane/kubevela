@@ -28,7 +28,7 @@ import (
 )
 
 // OperationTargetKind is the kind of thing an Operation runs against.
-// +kubebuilder:validation:Enum=Component;Application;Tenant;Project
+// +kubebuilder:validation:Enum=Component;Application;Tenant;Project;Addon
 type OperationTargetKind string
 
 const (
@@ -40,10 +40,12 @@ const (
 	OperationTargetTenant OperationTargetKind = "Tenant"
 	// OperationTargetProject is a Project that is being removed.
 	OperationTargetProject OperationTargetKind = "Project"
+	// OperationTargetAddon is an addon that is being removed.
+	OperationTargetAddon OperationTargetKind = "Addon"
 )
 
 // OperationTarget names what an Operation runs against: a Component or an Application in the Operation's own namespace, or
-// a Tenant or a Project that is being removed.
+// a Tenant, a Project or an addon that is being removed.
 // +kubebuilder:validation:XValidation:rule="self.kind != 'Component' || has(self.application)",message="application is required when kind is Component"
 // +kubebuilder:validation:XValidation:rule="self.kind == 'Component' || !has(self.application)",message="application must be omitted unless kind is Component: for kind Application, name is the Application"
 // +kubebuilder:validation:XValidation:rule="(self.kind == 'Project') == has(self.tenant)",message="tenant goes with kind Project, and is required there"
@@ -52,7 +54,7 @@ type OperationTarget struct {
 	// Kind must match the template's attach.scope.
 	Kind OperationTargetKind `json:"kind"`
 
-	// Name of the Component, Application, Tenant or Project.
+	// Name of the Component, Application, Tenant, Project or addon.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
 
@@ -151,7 +153,7 @@ type OperationSpec struct {
 	// +optional
 	Migration *OperationMove `json:"migration,omitempty"`
 
-	// Removal is what goes when the target Tenant or Project does, as it was when it was deleted. Only KubeVela writes it.
+	// Removal is what goes when the target Tenant, Project or addon does, as it was when it was deleted. Only KubeVela writes it.
 	// +optional
 	Removal *OperationRemoved `json:"removal,omitempty"`
 
@@ -176,23 +178,39 @@ type OperationMove struct {
 	ChangedBy string `json:"changedBy,omitempty"`
 }
 
-// OperationRemoved is a Tenant or a Project that is being removed, with what the steps read of it in context.tenant,
-// context.project and context.removal, also once it is gone.
+// OperationRemoved is a Tenant, a Project or an addon that is being removed, with what the steps read of it in
+// context.tenant, context.project and context.removal, also once it is gone.
+// +kubebuilder:validation:XValidation:rule="has(self.addon) != has(self.tenantPath)",message="it is of an addon, or of a Tenant or a Project, which have a tenantPath"
 type OperationRemoved struct {
 	// UID of the target, since another of its name may come after it.
 	UID types.UID `json:"uid"`
-	// Namespace is the target's own in the hub: the one a Tenant shares with its projects, or the Project's.
+	// Namespace is the target's own in the hub: the one a Tenant shares with its projects, the Project's, or that of the
+	// addon's Application.
 	// +kubebuilder:validation:MinLength=1
 	Namespace string `json:"namespace"`
 	// TenantPath is the Tenant, or the Project's, below those above it.
+	// +optional
 	// +kubebuilder:validation:MinItems=1
-	TenantPath []string `json:"tenantPath"`
+	TenantPath []string `json:"tenantPath,omitempty"`
 	// TenantAttributes are the Tenant's, with those it inherits.
 	// +optional
 	TenantAttributes map[string]string `json:"tenantAttributes,omitempty"`
 	// Projects are those that go: each of the Tenant's, or the Project itself.
 	// +optional
 	Projects []OperationRemovedProject `json:"projects,omitempty"`
+	// Addon is the addon that goes.
+	// +optional
+	Addon *OperationRemovedAddon `json:"addon,omitempty"`
+}
+
+// OperationRemovedAddon is an addon that is being removed. Its parameters are left out, since they may hold credentials.
+type OperationRemovedAddon struct {
+	// Version that was enabled last.
+	// +optional
+	Version string `json:"version,omitempty"`
+	// Clusters it has objects in.
+	// +optional
+	Clusters []string `json:"clusters,omitempty"`
 }
 
 // OperationRemovedProject is a Project that is being removed, or whose Tenant is.

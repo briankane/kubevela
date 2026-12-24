@@ -24,21 +24,18 @@ import (
 
 	authzv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/kubevela/pkg/multicluster"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
-// removal admits an Operation that removes a Tenant or a Project. Only KubeVela creates one, once somebody has deleted the
+// removal admits an Operation that removes a Tenant, a Project or an addon. Only KubeVela creates one, once somebody has deleted the
 // target, so whether they may was asked of them then.
 func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2alpha1.Operation) admission.Response {
 	at, target := field.NewPath("spec", "removal"), op.Spec.Target
@@ -46,13 +43,13 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	if self, err := v.Self.Is(ctx, req.UserInfo); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	} else if !self {
-		return refuse(field.Forbidden(at, "only KubeVela writes it, when a Tenant or a Project is deleted"))
+		return refuse(field.Forbidden(at, "only KubeVela writes it, when a Tenant, a Project or an addon is deleted"))
 	}
 	if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
 		return resp
 	}
 	if target == nil || !oamoperation.Removable(v2alpha1.OperationAttachScope(target.Kind)) || op.Spec.Migration != nil || oamoperation.IsChild(op) {
-		return refuse(field.Forbidden(at, "it is of a Tenant or a Project"))
+		return refuse(field.Forbidden(at, "it is of a Tenant, a Project or an addon"))
 	}
 	if req.Namespace != oam.SystemDefinitionNamespace {
 		return refuse(field.Forbidden(at, "it runs in "+oam.SystemDefinitionNamespace+", which outlives the target"))
@@ -60,11 +57,12 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	if !slices.Equal(op.Spec.Clusters, []string{multicluster.Local}) {
 		return refuse(field.Forbidden(field.NewPath("spec", "clusters"), "a removal runs in the hub"))
 	}
-	live := &metav1.PartialObjectMetadata{}
-	live.SetGroupVersionKind(schema.GroupVersionKind{Group: v1alpha1.Group, Version: v1alpha1.Version, Kind: string(target.Kind)})
-	if err := v.Live.Get(ctx, oamoperation.TargetKey(target), live); err != nil && !apierrors.IsNotFound(err) {
+	if (op.Spec.Removal.Addon != nil) != (target.Kind == v2alpha1.OperationTargetAddon) {
+		return refuse(field.Forbidden(at.Child("addon"), "it goes with a target of kind Addon"))
+	}
+	if live, err := oamoperation.ReadTarget(ctx, v.Live, target, op.Spec.Removal.UID); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
-	} else if err != nil || live.UID != op.Spec.Removal.UID || live.DeletionTimestamp == nil {
+	} else if live == nil || live.DeletionTimestamp == nil {
 		return refuse(field.Forbidden(field.NewPath("spec", "target"), fmt.Sprintf("%s %s is not being deleted", target.Kind, target.Name)))
 	}
 	tmpl, err := oamoperation.TemplateOf(ctx, v.Client, req.Namespace, op)
@@ -74,8 +72,8 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if !tmpl.Spec.Attach.Removal() || oamoperation.CheckTargetKind(oamoperation.Scope(&tmpl.Spec.Attach), target) != nil {
-		return refuse(field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("OperationTemplate %s is not for the removal of a %s", tmpl.Name, target.Kind)))
+	if !oamoperation.Removes(&tmpl.Spec.Attach, target) {
+		return refuse(field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("OperationTemplate %s is not for the removal of %s %s", tmpl.Name, target.Kind, target.Name)))
 	}
 	// What it requires is asked where the target is, since that is what its steps are for.
 	refusals, causes, err := v.identity(ctx, op.Spec.Removal.Namespace, op, tmpl)
@@ -88,16 +86,13 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	return admission.Allowed("")
 }
 
-// removerRefusals are why whoever made req may not act on op, which removes a Tenant or a Project: whoever may delete the
+// removerRefusals are why whoever made req may not act on op, which removes a Tenant, a Project or an addon: whoever may delete the
 // target sets off as much. Its template is granted to nobody.
 func (v *Validator) removerRefusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation) (field.ErrorList, error) {
 	target := op.Spec.Target
-	key, resource := oamoperation.TargetKey(target), "tenants"
-	if target.Kind == v2alpha1.OperationTargetProject {
-		resource = "projects"
-	}
-	ok, err := auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{Verb: "delete", Group: v1alpha1.Group, Version: v1alpha1.Version,
-		Resource: resource, Namespace: key.Namespace, Name: key.Name})
+	key, gvr := oamoperation.TargetKey(target), oamoperation.TargetResource(target)
+	ok, err := auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{Verb: "delete", Group: gvr.Group, Version: gvr.Version,
+		Resource: gvr.Resource, Namespace: key.Namespace, Name: key.Name})
 	if err != nil || ok {
 		return nil, err
 	}

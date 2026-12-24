@@ -700,7 +700,13 @@ func (m *migrations) leaves(op *v2alpha1.Operation, rt *v1beta1.ResourceTracker,
 // migratedApplication is the Application whose component o, an Operation, migrates.
 func migratedApplication(_ context.Context, o client.Object) []reconcile.Request {
 	op, ok := o.(*v2alpha1.Operation)
-	if !ok || op.Spec.Migration == nil || op.Spec.Target == nil {
+	if !ok || op.Spec.Target == nil {
+		return nil
+	}
+	if op.Spec.Removal != nil && op.Spec.Target.Kind == v2alpha1.OperationTargetAddon {
+		return []reconcile.Request{{NamespacedName: operation.TargetKey(op.Spec.Target)}}
+	}
+	if op.Spec.Migration == nil {
 		return nil
 	}
 	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: op.Namespace, Name: op.Spec.Target.ApplicationName()}}}
@@ -710,7 +716,7 @@ func migratedApplication(_ context.Context, o client.Object) []reconcile.Request
 func migrationMoved(e ctrlEvent.UpdateEvent) bool {
 	was, ok := e.ObjectOld.(*v2alpha1.Operation)
 	is, ok2 := e.ObjectNew.(*v2alpha1.Operation)
-	return ok && ok2 && is.Spec.Migration != nil &&
+	return ok && ok2 && is.Hooked() &&
 		(was.Status.Phase != is.Status.Phase || was.Status.Message != is.Status.Message || was.AwaitsApproval() != is.AwaitsApproval() || was.LetsGo() != is.LetsGo() ||
-			operation.Migrating(was) != operation.Migrating(is))
+			operation.Migrating(was) != operation.Migrating(is) || operation.Removing(was) != operation.Removing(is))
 }

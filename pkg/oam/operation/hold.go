@@ -1,0 +1,110 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package operation
+
+import (
+	"context"
+	"fmt"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+)
+
+// Hold is whether something that is being deleted waits, and why, as its RemovalHeld condition says it.
+type Hold struct {
+	Held            bool
+	Reason, Message string
+}
+
+// HoldRemoval is how the removal of target, whose UID is uid, stands with its Operation, which it starts if there is a
+// template for one. asked, which may be nil, passes on what somebody asked of an Operation there is. describe says what
+// goes with target, and what has to go before it.
+func HoldRemoval(ctx context.Context, cli client.Client, target v2alpha1.OperationTarget, uid types.UID, asked func(*v2alpha1.Operation) error, describe func() (*v2alpha1.OperationRemoved, string)) (Hold, error) {
+	op := NewRemoval("", target, v2alpha1.OperationRemoved{UID: uid})
+	refused := func(err error) Hold {
+		return Hold{Held: true, Reason: tenancy.RemovalOperationRefused, Message: err.Error()}
+	}
+	switch err := cli.Get(ctx, client.ObjectKeyFromObject(op), op); {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		return Hold{}, err
+	case op.Spec.Removal == nil || op.Spec.Removal.UID != uid:
+		return refused(fmt.Errorf("Operation %s/%s has the name of the one that removes it, and is another: delete it", op.Namespace, op.Name)), nil
+	default:
+		if asked != nil {
+			if err := asked(op); err != nil {
+				return Hold{}, err
+			}
+		}
+		return standing(op), nil
+	}
+	tmpl, err := FindRemoval(ctx, cli, &target)
+	if err != nil {
+		return refused(err), nil
+	}
+	if tmpl == nil {
+		return Hold{Reason: tenancy.RemovalReleased}, nil
+	}
+	removed, first := describe()
+	if first != "" {
+		return Hold{Held: true, Reason: tenancy.RemovalWaitingForOthers, Message: "waits for " + first + " to go first"}, nil
+	}
+	op = NewRemoval(tmpl.Name, target, *removed)
+	if err := cli.Create(ctx, op); err != nil && !apierrors.IsAlreadyExists(err) {
+		return refused(fmt.Errorf("OperationTemplate %s holds the removal, and its Operation cannot be created: %w", tmpl.Name, err)), nil
+	}
+	return standing(op), nil
+}
+
+// FailedStep is the step op failed at, or "" to start over.
+func FailedStep(op *v2alpha1.Operation) string {
+	for _, w := range op.Status.Workflows {
+		for _, s := range w.Steps {
+			if s.Phase == workflowv1alpha1.WorkflowStepPhaseFailed {
+				return s.Name
+			}
+		}
+	}
+	return ""
+}
+
+// RemovalLetGo reports whether op, a removal, no longer holds its target: it has got to its remove-target step, or somebody
+// or its timeout went on without it.
+func RemovalLetGo(op *v2alpha1.Operation) bool { return op.LetsGo() || Removing(op) }
+
+// standing is what op, as it is, makes of the removal that waits for it. A Tenant's own admins read it, so it says nothing of
+// what op holds.
+func standing(op *v2alpha1.Operation) Hold {
+	name := op.Namespace + "/" + op.Name
+	switch last := len(op.Status.Attempts) - 1; {
+	case RemovalLetGo(op):
+		return Hold{Reason: tenancy.RemovalReleased}
+	case op.IsTerminal() && op.Status.Request != nil && op.Status.Request.Action == v2alpha1.OperationActionRestart:
+		return Hold{Held: true, Reason: tenancy.RemovalWaitingForOperation, Message: "waits for Operation " + name + " to run again"}
+	case op.IsTerminal() && last >= 0 && op.Status.Attempts[last].Action == v2alpha1.OperationActionRestart && op.Status.Attempts[last].Refused != "":
+		return Hold{Held: true, Reason: tenancy.RemovalRestartRefused, Message: fmt.Sprintf("Operation %s did not succeed, and KubeVela could not restart it: a hub admin has to restart or skip it", name)}
+	case op.IsTerminal():
+		return Hold{Held: true, Reason: tenancy.RemovalOperationFailed, Message: fmt.Sprintf("Operation %s did not succeed: restart it, or skip it to go on without it", name)}
+	}
+	return Hold{Held: true, Reason: tenancy.RemovalWaitingForOperation, Message: "waits for Operation " + name}
+}

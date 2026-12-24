@@ -26,8 +26,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/features"
 )
 
-// ConditionRemovalHeld is on a Tenant or a Project that is being deleted: True while it waits for an Operation, and False
-// once it goes. The Tenant controller writes it.
+// ConditionRemovalHeld is on a Tenant, a Project or an addon's Application that is being deleted: True while it waits for
+// an Operation, and False once it goes. The controller that removes it writes it.
 const ConditionRemovalHeld = "RemovalHeld"
 
 // The reasons of ConditionRemovalHeld.
