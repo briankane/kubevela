@@ -27,6 +27,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
@@ -72,4 +73,43 @@ func TestAStatusWriteClearsWhatTheTemplateStatusLoses(t *testing.T) {
 			require.Equal(t, next, got.Status.Template)
 		})
 	}
+}
+
+func TestATemplateInstallIsHeldFromOlderControllers(t *testing.T) {
+	ctx := context.Background()
+	ref := &v1beta1.ApplicationTemplateRef{Name: "redis", Version: "1.0.0"}
+	for name, c := range map[string]struct {
+		template    *v1beta1.ApplicationTemplateRef
+		given, want string
+	}{
+		"marked":                      {ref, "", oam.ControllerRequirementTemplates},
+		"marked already":              {ref, oam.ControllerRequirementTemplates, oam.ControllerRequirementTemplates},
+		"held to a version by hand":   {ref, "v1.13.0", "v1.13.0"},
+		"no longer from a template":   {nil, oam.ControllerRequirementTemplates, ""},
+		"never was, held by hand":     {nil, "v1.13.0", "v1.13.0"},
+		"never was, with nothing set": {nil, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stored := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "cache", Namespace: "default"}, Spec: v1beta1.ApplicationSpec{Template: c.template}}
+			oam.SetControllerRequirement(stored, c.given)
+			cli := fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(stored).Build()
+			app, got := &v1beta1.Application{}, &v1beta1.Application{}
+			require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(stored), app))
+			app.Status.Phase = common.ApplicationRendering
+			require.NoError(t, (&Reconciler{Client: cli}).holdFromOlderControllers(ctx, app))
+			require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(stored), got))
+			require.Equal(t, c.want, oam.GetControllerRequirement(got))
+			require.Equal(t, c.want, oam.GetControllerRequirement(app))
+			require.Equal(t, got.ResourceVersion, app.ResourceVersion)
+			require.Equal(t, common.ApplicationRendering, app.Status.Phase, "what the reconcile holds in memory stays")
+		})
+	}
+}
+
+func TestTheTemplateMarkIsNoRequirementHere(t *testing.T) {
+	app := &v1beta1.Application{}
+	oam.SetControllerRequirement(app, oam.ControllerRequirementTemplates)
+	require.True(t, (&Reconciler{options: options{controllerVersion: "v1.13.0"}}).matchControllerRequirement(app))
+	require.False(t, (&Reconciler{options: options{controllerVersion: "v1.13.0", ignoreAppNoCtrlReq: true}}).matchControllerRequirement(app),
+		"a controller that leaves Applications with no requirement leaves these too")
 }

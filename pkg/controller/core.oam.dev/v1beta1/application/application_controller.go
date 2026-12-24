@@ -243,6 +243,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		return result, nil
 	}
 
+	if err := r.holdFromOlderControllers(ctx, app); err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationStarting)
+	}
 	// What a template makes stands in for the spec from here on, in memory. Where it cannot be rendered nothing below runs,
 	// so what the Application deployed keeps running.
 	if err := apptemplate.Expand(ctx, r.Client, app); err != nil {
@@ -1810,7 +1813,7 @@ func parseOptions(args core.Args) options {
 
 func (r *Reconciler) matchControllerRequirement(app *v1beta1.Application) bool {
 	if app.Annotations != nil {
-		if requireVersion, ok := app.Annotations[oam.AnnotationControllerRequirement]; ok {
+		if requireVersion, ok := app.Annotations[oam.AnnotationControllerRequirement]; ok && requireVersion != oam.ControllerRequirementTemplates {
 			return requireVersion == r.controllerVersion
 		}
 	}
