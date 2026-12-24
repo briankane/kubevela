@@ -139,6 +139,8 @@ folder ── vela template push ──> Git, Helm or OCI registry
 | Helm | the chart `app-template-redis` at 1.2.0, a library chart, which Helm will not install |
 | Git | the folder `<path>/app-template-redis` at the tag `app-template-redis-1.2.0` |
 
+- **Listing a registry** works for Git, Helm, and the OCI registries that can list what they hold. GHCR, Docker Hub and ECR cannot, so
+  there a template is read by its name.
 - **With no `--version`, the newest release is read**, never a pre-release. The version in `metadata.yaml` must be the one asked
   for, so a Git tag that got ahead of its folder is refused.
 - **A new version in a registry reaches nobody** until it is published to the hub, whatever range an install follows.
@@ -392,7 +394,7 @@ status:
 | `vela template init`, `lint`, `test` | Start, check and test a folder |
 | `vela template push` | Put it in a Helm or OCI registry |
 | `vela template publish`, `package` | Publish it to the hub, from a folder or a registry, or write the object as YAML |
-| `vela template list`, `show` | What the project may install, and one's readme and parameters |
+| `vela template list`, `show` | The templates on the hub, or with `--registry` in a registry, and one's needs, parameters and readme |
 | `vela template install`, `upgrade` | Write the Application, or change its version and parameters, with `--dry-run` to see what would change |
 
 `vela delete` removes an install, as it does any Application.
