@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -265,9 +266,30 @@ func TestSetup(t *testing.T) {
 	t.Run("putting a plane in a blueprint needs use on it", func(t *testing.T) {
 		e.create(&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "composer"}, Rules: []rbacv1.PolicyRule{{Verbs: []string{"*"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"tenantblueprints"}}}},
 			&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "composer"}, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "composer"}, Subjects: []rbacv1.Subject{group("composers")}})
-		refused(t, "a composer without use", "needs use on tenantplanes", func() error {
+		refused(t, "a composer without use", "tenantplanes/vela-system.quotas", func() error {
 			return e.as("cat", "composers").Create(ctx, blueprint("mine", "1.0.0", inBlueprint("quotas", "2.0.0")))
 		})
+	})
+
+	t.Run("a blueprint may have many planes", func(t *testing.T) {
+		many := func(name string, n int) *v1alpha1.TenantBlueprint {
+			b := blueprint(name, "")
+			for i := 0; i < n; i++ {
+				b.Spec.Planes = append(b.Spec.Planes, inBlueprint(fmt.Sprintf("p%d", i), "1.0.0"))
+			}
+			return b
+		}
+		require.NoError(t, e.admin.Create(ctx, many("forty", 40)), "someone who may use every plane")
+		names := []string{}
+		for i := 0; i < 12; i++ {
+			names = append(names, fmt.Sprintf("vela-system.p%d", i))
+		}
+		e.create(&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "some-planes"}, Rules: []rbacv1.PolicyRule{{Verbs: []string{"use"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"tenantplanes"}, ResourceNames: names}}},
+			&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "some-planes"}, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "some-planes"}, Subjects: []rbacv1.Subject{group("composers")}})
+		cat := e.as("cat", "composers")
+		eventually(t, "twelve they may use", func() error { return cat.Create(ctx, many("twelve", 12)) })
+		refused(t, "one they may not", "tenantplanes/vela-system.p12", func() error { return cat.Create(ctx, many("thirteen", 13)) })
+		refused(t, "more than can be checked at once", "20 planes at a time", func() error { return cat.Create(ctx, many("thirty", 30)) })
 	})
 
 	t.Run("a published version does not change, and one in use stays", func(t *testing.T) {

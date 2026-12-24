@@ -102,6 +102,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		selector    *metav1.LabelSelector
 		rules       []admissionv1.NamedRuleWithOperations
 		conditions  []admissionv1.MatchCondition
+		variables   []admissionv1.Variable
 		validations []admissionv1.Validation
 	}
 	cu := ops(admissionv1.Create, admissionv1.Update)
@@ -224,10 +225,11 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			name:       "vela-tenancy-plane-use",
 			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenantblueprints", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
-			validations: []admissionv1.Validation{{
-				Expression: "object.?spec.?planes.orValue([]).all(p, (oldObject != null && oldObject.?spec.?planes.orValue([]).exists(o, o.ref == p.ref)) || " +
-					"authorizer.group('core.oam.dev').resource('tenantplanes').name(p.ref.?namespace.orValue(request.namespace) + '.' + p.ref.name).check('use').allowed())",
-				Message: "putting a plane in a blueprint needs use on tenantplanes/<home>.<name>, since it runs as its home"}},
+			variables: []admissionv1.Variable{
+				{Name: "added", Expression: "object.?spec.?planes.orValue([]).filter(p, oldObject == null || !oldObject.?spec.?planes.orValue([]).exists(o, o.ref == p.ref))" +
+					".map(p, p.ref.?namespace.orValue(request.namespace) + '.' + p.ref.name)"},
+				{Name: "all", Expression: "size(variables.added) == 0 || authorizer.group('core.oam.dev').resource('tenantplanes').check('use').allowed()"}},
+			validations: planeUse(),
 		},
 		{
 			// A published version always means the same thing.
@@ -350,7 +352,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
 			Spec: admissionv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail,
 				MatchConstraints: &admissionv1.MatchResources{ResourceRules: s.rules, ObjectSelector: s.selector},
-				MatchConditions:  append([]admissionv1.MatchCondition{notSystem}, s.conditions...), Validations: s.validations},
+				MatchConditions:  append([]admissionv1.MatchCondition{notSystem}, s.conditions...), Variables: s.variables, Validations: s.validations},
 		})
 		binds = append(binds, admissionv1.ValidatingAdmissionPolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
@@ -359,6 +361,21 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		})
 	}
 	return pols, binds
+}
+
+// planesAtOnce bounds the planes added to a blueprint in one write by someone who may use only some. The API server lets one
+// expression make two authorization checks and one policy 28, so each plane has an expression of its own.
+const planesAtOnce = 20
+
+func planeUse() []admissionv1.Validation {
+	out := []admissionv1.Validation{{Expression: fmt.Sprintf("variables.all || size(variables.added) <= %d", planesAtOnce),
+		Message: fmt.Sprintf("add up to %d planes at a time: each needs its own check that you may use it", planesAtOnce)}}
+	for i := 0; i < planesAtOnce; i++ {
+		out = append(out, admissionv1.Validation{
+			Expression:        fmt.Sprintf("variables.all || size(variables.added) <= %d || authorizer.group('core.oam.dev').resource('tenantplanes').name(variables.added[%d]).check('use').allowed()", i, i),
+			MessageExpression: fmt.Sprintf("'putting a plane in a blueprint needs use on it, since it runs as its home: tenantplanes/' + variables.added[%d]", i)})
+	}
+	return out
 }
 
 // SpokePolicyName is the one policy every spoke holds: what a plane makes there is not the project's.
