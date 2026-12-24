@@ -51,6 +51,8 @@ import (
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 
 	cuev1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
@@ -128,6 +130,7 @@ func Run(ctx context.Context, o *Options) error {
 		check := &calls.Check{Reader: cli, Decider: access.Logged(access.Local{Reader: cli})}
 		velacuex.SetCallCheck(check.Call)
 		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
+		renderscope.DefaultGrants.Shared = tenancy.SharedObjects(cli)
 	}
 	v := &viewspkg.Views{Client: cli, Decider: access.Local{Reader: cli}, Packages: func(ctx context.Context) ([]roles.Package, error) {
 		out := calls.Builtins()

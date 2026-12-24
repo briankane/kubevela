@@ -24,6 +24,21 @@ spec:
         _ns: kube.#Get & {$params: resource: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "e2e-region", namespace: context.namespace}}}
         output: region: _ns.$returns.data.region
 ---
+# A source that reads a ConfigMap in a namespace it is given, as the Application's project.
+apiVersion: core.oam.dev/v1beta1
+kind: SourceDefinition
+metadata: {name: e2e-neighbour, namespace: vela-system}
+spec:
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+        schema: {value: string}
+        $internal: {key: "e2e-neighbour", keyInputs: []}
+        parameter: {namespace: string}
+        _cm: kube.#Get & {$params: resource: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "e2e-rates", namespace: parameter.namespace}}}
+        output: value: _cm.$returns.data.value
+---
 # A cluster-scoped object of the component's name: only a rule of the Platform's lets a project write it.
 apiVersion: core.oam.dev/v1beta1
 kind: ComponentDefinition

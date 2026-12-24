@@ -582,7 +582,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		if verb == access.VerbUse {
 			k8s = RoleProjectUser
 		}
-		pl.bind(to, "vela-share:"+ns+":"+verb, k8s, map[string]string{LabelProject: ns}, sa)
+		pl.bind(to, ReachBinding(ns, verb), k8s, map[string]string{LabelProject: ns}, sa)
 	}
 	for verb, list := range map[string][]string{access.VerbRead: p.Spec.Reads, access.VerbUse: p.Spec.Uses} {
 		for _, to := range list {

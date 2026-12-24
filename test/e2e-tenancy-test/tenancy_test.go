@@ -56,6 +56,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/references/cli"
 )
 
@@ -333,6 +334,44 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "e2e-sourced"}, cm)).Should(Succeed(), string(b))
 			return cm.Data["value"]
 		}, time.Minute).Should(Equal("eu"))
+	})
+
+	It("reads another project's objects once its reads names it", func() {
+		batchNS := "e2e-pay-batch"
+		rates := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: batchNS, Name: "e2e-rates"}, Data: map[string]string{"value": "four"}}
+		Expect(client.IgnoreAlreadyExists(hub.Create(ctx, rates))).Should(Succeed())
+		reading := func(name string) *v1beta1.Application {
+			a := app(webNS, name, "e2e-echo")
+			a.Annotations = map[string]string{"app.oam.dev/cel-expressions": "true"}
+			a.Spec.Sources = []v1beta1.ApplicationSource{{Name: "rates", Type: "e2e-neighbour",
+				Properties: &runtime.RawExtension{Raw: []byte(`{"namespace":"` + batchNS + `"}`)}}}
+			a.Spec.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"value":"$(source.rates.value)"}`)}
+			return a
+		}
+		before := reading("reads-before")
+		Expect(hub.Create(ctx, before)).Should(Succeed())
+		Eventually(func(g Gomega) string {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(before), before)).Should(Succeed())
+			b, _ := json.Marshal(before.Status)
+			return string(b)
+		}, time.Minute).Should(ContainSubstring("may not read ConfigMap " + batchNS + "/e2e-rates"))
+		Expect(hub.Delete(ctx, before)).Should(Succeed())
+
+		p := &v1alpha1.Project{}
+		edit(p, webKey, func() { p.Spec.Reads = []string{"batch"} })
+		Eventually(func() error {
+			return hub.Get(ctx, client.ObjectKey{Namespace: batchNS, Name: tenancy.ReachBinding(webNS, access.VerbRead)}, &rbacv1.RoleBinding{})
+		}, time.Minute).Should(Succeed())
+		after := reading("reads-after")
+		Expect(hub.Create(ctx, after)).Should(Succeed())
+		Eventually(func(g Gomega) string {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(after), after)).Should(Succeed())
+			b, _ := json.Marshal(after.Status)
+			cm := &corev1.ConfigMap{}
+			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "reads-after"}, cm)).Should(Succeed(), string(b))
+			return cm.Data["value"]
+		}, 2*time.Minute).Should(Equal("four"))
+		edit(p, webKey, func() { p.Spec.Reads = nil })
 	})
 
 	It("checks a project's own step's calls as the project, and gives it the tenant and project", func() {

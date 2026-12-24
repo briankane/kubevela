@@ -87,6 +87,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/monitor/watcher"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -1057,6 +1058,7 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		check := &calls.Check{Reader: manager.GetClient(), Decider: access.Logged(access.Local{Reader: manager.GetClient()})}
 		velacuex.SetCallCheck(check.Call)
 		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
+		renderscope.DefaultGrants.Shared = tenancy.SharedObjects(manager.GetClient())
 		tenants := &tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Config: rolesConfig}
 		if err := tenants.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the Tenant controller")
