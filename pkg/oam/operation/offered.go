@@ -49,7 +49,7 @@ func Offered(ctx context.Context, c client.Reader, namespace string, may func(*v
 				continue
 			}
 			seen[t.Name] = true
-			if t.Spec.Attach.Migration != nil {
+			if t.Spec.Attach.Migration() != nil {
 				continue
 			}
 			ok, err := may(t)

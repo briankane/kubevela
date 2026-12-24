@@ -254,7 +254,7 @@ func TestAMigrationIsNotInvoked(t *testing.T) {
 	require.NoError(t, v2alpha1.AddToScheme(s))
 	up := template("vela-system", "up", "Safe")
 	require.NoError(t, unstructured.SetNestedStringMap(up.Object, map[string]string{"from": "aws/v1/bucket", "to": "gcp/v1/bucket", "leftovers": "Keep"},
-		"spec", "attach", "migration"))
+		"spec", "attach", "hook", "migrate"))
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(up, payments(), dispatched("prod-eu")).Build()
 	ask := func(d access.Decider) string {
 		resp := (&Validator{Client: c, Decider: d}).Handle(context.Background(), request(map[string]interface{}{"template": "up",

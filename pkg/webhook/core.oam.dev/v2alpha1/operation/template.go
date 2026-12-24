@@ -123,13 +123,13 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 		}
 	}
 	errs = append(errs, oamoperation.CheckMigration(tmpl)...)
-	if tmpl.Spec.Attach.Migration != nil && v.NoRevisions {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "migration"), "this hub keeps no ApplicationRevisions (--optimize-disable-application-revision), which say what type a component had"))
+	if tmpl.Spec.Attach.Migration() != nil && v.NoRevisions {
+		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "migrate"), "this hub keeps no ApplicationRevisions (--optimize-disable-application-revision), which say what type a component had"))
 	}
 	if other, err := oamoperation.MigratesAlso(ctx, v.Client, tmpl); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	} else if other != "" {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "migration"), fmt.Sprintf("OperationTemplate %s migrates the same type to the same one", other)))
+		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "migrate"), fmt.Sprintf("OperationTemplate %s migrates the same type to the same one", other)))
 	}
 	runAsErrs, err := v.runAs(ctx, req.UserInfo, tmpl)
 	if err != nil {
