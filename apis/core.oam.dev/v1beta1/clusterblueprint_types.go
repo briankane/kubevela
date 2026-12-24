@@ -24,9 +24,9 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 )
 
-// AnnotationHoldPlanesPrefix, with the holder's name after it, keeps planes on a SpokeCluster once its blueprint no longer
-// has them. Its value is their names, separated by commas. A holder sets it before it uses a plane and takes it off when it
-// is done.
+// AnnotationHoldPlanesPrefix and a holder's name make an annotation that keeps planes on a SpokeCluster once its blueprint
+// no longer has them. Its value is their names, separated by commas. A holder sets it before it uses a plane and takes it
+// off when it is done.
 const AnnotationHoldPlanesPrefix = "hold.plane.oam.dev/"
 
 // ClusterPlaneOutput is a value read from what a plane made on a cluster, once the plane is healthy there.

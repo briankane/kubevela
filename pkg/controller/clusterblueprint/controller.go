@@ -139,10 +139,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			healthy++
 		}
 	}
-	leaving, err := r.remove(ctx, sc, pass, want, healthy == len(want))
-	if err != nil {
-		return reconcile.Result{}, err
-	}
+	leaving := r.remove(ctx, sc, pass, want, healthy == len(want))
 	if sc.Spec.BlueprintRef == nil && len(leaving) == 0 {
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
@@ -154,7 +151,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		controllerutil.RemoveFinalizer(sc, Finalizer)
 		return reconcile.Result{}, client.IgnoreNotFound(r.Client.Update(ctx, sc))
 	}
-	next.DispatchedRevision, next.Planes = revision, append(statuses, leaving...)
+	next.DispatchedRevision, next.Planes = revision, slices.Concat(statuses, leaving)
 	next.Health = health(statuses, healthy)
 	now := metav1.Now()
 	next.Health.LastPulledAt = &now
@@ -242,7 +239,7 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 
 // remove takes off the planes the blueprint no longer has, the last delivered first and one at a time, once every plane it
 // has is healthy. It returns those that have still to go.
-func (r *Reconciler) remove(ctx context.Context, sc *v1beta1.SpokeCluster, pass Pass, want []v1beta1.ClusterBlueprintPlane, settled bool) ([]v1beta1.SpokeClusterPlane, error) {
+func (r *Reconciler) remove(ctx context.Context, sc *v1beta1.SpokeCluster, pass Pass, want []v1beta1.ClusterBlueprintPlane, settled bool) []v1beta1.SpokeClusterPlane {
 	var out []v1beta1.SpokeClusterPlane
 	blocked := ""
 	if !settled {
@@ -266,18 +263,18 @@ func (r *Reconciler) remove(ctx context.Context, sc *v1beta1.SpokeCluster, pass 
 			blocked = "goes after plane " + name
 		default:
 			gone, err := pass.Remove(ctx, name)
+			if gone && err == nil {
+				continue
+			}
+			s.Message = "waiting for what it made to go"
 			if err != nil {
 				s.Message = err.Error()
-			} else if gone {
-				continue
-			} else {
-				s.Message = "waiting for what it made to go"
 			}
 			blocked = "goes after plane " + name
 		}
 		out = append(out, s)
 	}
-	return out, nil
+	return out
 }
 
 // holders are who still uses a plane on sc.

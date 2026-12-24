@@ -239,7 +239,7 @@ func (s *pushPass) Deliver(ctx context.Context, d Delivery) (Delivered, error) {
 	}
 	outputs, err := s.outputs(ctx, d)
 	if err != nil {
-		return Delivered{Message: err.Error()}, nil
+		return Delivered{Message: err.Error()}, nil //nolint:nilerr // an output that cannot be read yet is what the plane waits for
 	}
 	if _, err := s.takeOff(ctx, func(rec *unstructured.Unstructured) bool {
 		return rec.GetLabels()[LabelPlane] == d.Plane && !wanted[objectKey(rec)]
