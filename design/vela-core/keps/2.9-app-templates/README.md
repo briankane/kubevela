@@ -164,7 +164,7 @@ spec:
 | **What it requires is there** | Checked before a revision is made ([What it requires](#what-it-requires)). |
 | **The tests go with it** | `vela template publish` runs the folder's tests, and `vela template lint` renders it with its defaults. |
 | **What it opens up is said** | `vela template publish` lists the definitions its installs use with the home's rights, since a project needs no grant on those itself. |
-| **A type is never a parameter** | The type of a component, trait, policy or step may not depend on `parameter` other than by choosing among types written in the template. Every type it can use is known, checked and recorded when it is published. |
+| **A parameter reaches no other type** | Rendering refuses a component, trait, policy, step or source of a type that `requires.definitions` does not list, KubeVela's built-in ones aside. A parameter can choose among those, and nothing else. |
 
 ### What it requires
 
@@ -185,7 +185,7 @@ requires:
 
 - **Planes, not blueprints.** A blueprint is one hub's bundle. Requiring one would refuse a Tenant following another blueprint with the
   same plane, mean nothing on the next hub, and move with every plane it holds.
-- **Every definition it uses is listed.** `vela template lint` fails on one that is not. One with no version of its own is listed by
+- **Every definition it uses is listed.** `vela template lint` fails on one that is not, as rendering does. One with no version of its own is listed by
   name, and lint warns that only rendering can check it.
 - **A version in range can still not fit**, so publishing also renders the defaults and the test cases against the hub's own definitions.
 - **Publishing cannot settle the planes**, as Tenants and clusters differ. It says how far the template reaches: "Fits 14 of 20
