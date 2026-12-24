@@ -45,7 +45,7 @@ func Exclusive(op *v2alpha1.Operation, spec *v2alpha1.OperationTemplateSpec) boo
 func LeaseName(op *v2alpha1.Operation, cluster string) string {
 	t := op.Spec.Target
 	// A slash is in none of them, so no two targets join up into one name.
-	sum := sha256.Sum256([]byte(strings.Join([]string{op.Namespace, string(t.Kind), t.ApplicationName(), t.Name, cluster}, "/")))
+	sum := sha256.Sum256([]byte(strings.Join([]string{op.Namespace, string(t.Kind), t.ApplicationName() + t.Tenant, t.Name, cluster}, "/")))
 	return "op-" + hex.EncodeToString(sum[:])[:16]
 }
 

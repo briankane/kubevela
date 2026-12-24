@@ -90,6 +90,12 @@ func stepDefinition(ns, name string, labels map[string]string) *v1beta1.Workflow
 // authorClient answers a SubjectAccessReview from may, as "<verb> <resource>/<name> in <namespace>".
 func authorClient(t *testing.T, may map[string]bool, objs ...client.Object) client.Client {
 	t.Helper()
+	return reviewing(t, "ann", may, objs...)
+}
+
+// reviewing is a hub on which who, and nobody else, may do what may says.
+func reviewing(t *testing.T, who string, may map[string]bool, objs ...client.Object) client.Client {
+	t.Helper()
 	s := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, rbacv1.AddToScheme, authzv1.AddToScheme, v1alpha1.AddToScheme, v1beta1.AddToScheme, v2alpha1.AddToScheme} {
 		require.NoError(t, add(s))
@@ -98,7 +104,7 @@ func authorClient(t *testing.T, may map[string]bool, objs ...client.Object) clie
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			if r, ok := obj.(*authzv1.SubjectAccessReview); ok {
 				a := r.Spec.ResourceAttributes
-				r.Status.Allowed = r.Spec.User == "ann" && may[a.Verb+" "+a.Resource+"/"+a.Name+" in "+a.Namespace]
+				r.Status.Allowed = r.Spec.User == who && may[a.Verb+" "+a.Resource+"/"+a.Name+" in "+a.Namespace]
 				return nil
 			}
 			return c.Create(ctx, obj, opts...)

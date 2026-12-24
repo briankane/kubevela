@@ -32,8 +32,8 @@ import (
 func (r *Reconciler) statusWriter(own context.Context, op *v2alpha1.Operation, cluster string) oamprovidertypes.WriteStatus {
 	return func(patch []byte) (oamprovidertypes.Outcome, error) {
 		target := op.Spec.Target
-		if target == nil {
-			return oamprovidertypes.Outcome{Failed: true, Message: "the Operation has no target to write status on"}, nil
+		if !target.OfApplication() {
+			return oamprovidertypes.Outcome{Failed: true, Message: "the Operation runs against no Application to write status on"}, nil
 		}
 		component := ""
 		if target.Kind == v2alpha1.OperationTargetComponent {

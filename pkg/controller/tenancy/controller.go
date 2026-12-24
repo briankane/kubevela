@@ -38,6 +38,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -50,9 +51,11 @@ import (
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -90,6 +93,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err != nil {
 		return reconcile.Result{}, err
 	}
+	if err := r.decideRemovals(ctx, st); err != nil {
+		return reconcile.Result{}, err
+	}
 	if err := r.finalize(ctx, st); err != nil {
 		return reconcile.Result{}, err
 	}
@@ -109,7 +115,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	var moving []string
 	for _, name := range keys(st.projects) {
 		p := st.projects[name]
-		if p.DeletionTimestamp != nil {
+		if tenancy.Going(p) {
 			continue
 		}
 		ph, msg, lbls, err := r.namespace(ctx, p, st)
@@ -209,7 +215,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err := r.status(ctx, st, plan, phase, why, spokes, shared, unclaimed, environments); err != nil {
 		return reconcile.Result{}, err
 	}
-	if len(spokes) > 0 || withheld {
+	if len(spokes) > 0 || withheld || st.retry {
 		return reconcile.Result{RequeueAfter: spokeRetry}, nil
 	}
 	if len(platformRules)+len(clusterScoped) > 0 {
@@ -237,6 +243,8 @@ type loaded struct {
 	// arrived are the Projects a move has given their namespace; leaving are those they replaced, still finalizing.
 	arrived map[*v1alpha1.Project]bool
 	leaving []*v1alpha1.Project
+	// retry is that something was refused that nothing here is told of once it no longer would be.
+	retry bool
 }
 
 func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
@@ -336,6 +344,9 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 			}
 			continue
 		}
+		if !tenancy.Going(t) {
+			continue
+		}
 		// What its planes made goes first, while its namespaces and bindings are there to work in.
 		waiting := controllerutil.ContainsFinalizer(t, tenancy.SetupFinalizer)
 		for _, other := range st.tenants {
@@ -388,6 +399,9 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 			}
 			continue
 		}
+		if !tenancy.Going(p) {
+			continue
+		}
 		policy := v1alpha1.DeletionPolicy(p.Annotations[tenancy.AnnotationEndWith])
 		if policy == "" {
 			policy = v1alpha1.DeletionPolicyRetain
@@ -422,7 +436,7 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 // the vela-tenant ServiceAccount its definitions act as.
 func (r *Reconciler) tenantNamespaces(ctx context.Context, st *loaded) error {
 	for _, name := range keys(st.tenants) {
-		if st.tenants[name].DeletionTimestamp != nil || name == tenancy.PlatformTenant() {
+		if tenancy.Going(st.tenants[name]) || name == tenancy.PlatformTenant() {
 			continue
 		}
 		ns := tenancy.TenantNamespaceObject(name)
@@ -461,7 +475,7 @@ func (r *Reconciler) claimShared(ctx context.Context, st *loaded) (map[string]st
 		t := st.tenants[name]
 		claims[name] = tenancy.TenantNamespace(name)
 		want := t.Spec.Namespace
-		if t.DeletionTimestamp != nil || want == "" || want == claims[name] {
+		if tenancy.Going(t) || want == "" || want == claims[name] {
 			continue
 		}
 		if other, ok := by[want]; ok {
@@ -497,7 +511,7 @@ func sharedConditions(t *v1alpha1.Tenant, conds *[]metav1.Condition, shared, why
 		meta.SetStatusCondition(conds, metav1.Condition{Type: "NamespaceConflict", Status: metav1.ConditionTrue, Reason: "NamespaceTaken",
 			Message: why + ": the Tenant's shared objects stay in " + shared, ObservedGeneration: t.Generation})
 	}
-	if holder == nil || holder.DeletionTimestamp != nil || t.Name == tenancy.PlatformTenant() {
+	if holder == nil || tenancy.Going(holder) || t.Name == tenancy.PlatformTenant() {
 		meta.RemoveStatusCondition(conds, "SharedWithProject")
 		return
 	}
@@ -544,7 +558,7 @@ func (r *Reconciler) end(ctx context.Context, st *loaded, p *v1alpha1.Project, p
 		return nil
 	}
 	// The Tenant's shared objects outlive the Project it shares the namespace with.
-	if t := st.tenants[tenancy.ProjectTenant(p)]; t != nil && t.DeletionTimestamp == nil && t.Status.Namespace == ns.Name {
+	if t := st.tenants[tenancy.ProjectTenant(p)]; t != nil && !tenancy.Going(t) && t.Status.Namespace == ns.Name {
 		return r.holdOnTenant(ctx, st, t.Name, ns.Name)
 	}
 	if policy == v1alpha1.DeletionPolicyDelete {
@@ -560,7 +574,7 @@ func (r *Reconciler) end(ctx context.Context, st *loaded, p *v1alpha1.Project, p
 // when the Tenant is going too.
 func (r *Reconciler) holdOnTenant(ctx context.Context, st *loaded, tenant, namespace string) error {
 	t := st.tenants[tenant]
-	if t == nil || t.DeletionTimestamp != nil {
+	if t == nil || tenancy.Going(t) {
 		t = st.tenants[tenancy.PlatformTenant()]
 	}
 	if t == nil || slices.Contains(t.Status.Retired, namespace) {
@@ -1022,7 +1036,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 	var changed []*v1alpha1.Project
 	for _, name := range keys(st.projects) {
 		p := st.projects[name]
-		if p.DeletionTimestamp != nil {
+		if tenancy.Going(p) {
 			continue
 		}
 		next := p.Status.DeepCopy()
@@ -1093,7 +1107,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		sharedConditions(t, &next.Conditions, shared[name], unclaimed[name], st.projects[shared[name]])
 		next.Retired = slices.DeleteFunc(slices.Clone(next.Retired), func(ns string) bool {
 			p, held := st.projects[ns]
-			return held && p.DeletionTimestamp == nil
+			return held && !tenancy.Going(p)
 		})
 		if len(next.Retired) == 0 {
 			next.Retired = nil
@@ -1184,7 +1198,11 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	ours := builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 		return o.GetLabels()[tenancy.LabelManaged] == "true"
 	}))
-	return ctrl.NewControllerManagedBy(mgr).Named("tenancy").
+	b := ctrl.NewControllerManagedBy(mgr).Named("tenancy")
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		b = b.Watches(&v2alpha1.Operation{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(removes)))
+	}
+	return b.
 		Watches(&v1alpha1.Tenant{}, all).
 		Watches(&v1alpha1.Project{}, all).
 		Watches(&corev1.Namespace{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {

@@ -207,6 +207,11 @@ spec:
                         - Hold
                         - Continue
                         type: string
+                      remove:
+                        description: |-
+                          Remove is the removal of a Tenant or a Project, whichever attach.scope says. All of it stays as it is until the
+                          template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+                        type: object
                       timeout:
                         description: |-
                           Timeout is how long the change waits, from when the Operation is created and whatever it is waiting for. Left out, it
@@ -217,8 +222,8 @@ spec:
                           rule: duration(self) > duration('0s')
                     type: object
                     x-kubernetes-validations:
-                    - message: 'says no change: give migrate'
-                      rule: has(self.migrate)
+                    - message: 'names one change: give migrate or remove'
+                      rule: has(self.migrate) != has(self.remove)
                     - message: onTimeout says what happens after timeout, which is
                         not given
                       rule: '!has(self.onTimeout) || has(self.timeout)'
@@ -243,6 +248,8 @@ spec:
                     - Component
                     - Application
                     - None
+                    - Tenant
+                    - Project
                     type: string
                   selector:
                     description: Selector is matched against the target Application's
@@ -303,6 +310,10 @@ spec:
                     allowedComponentTypes or clusterSelector
                   rule: '!has(self.hook) || !has(self.hook.migrate) || (self.scope
                     == ''Component'' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))'
+                - message: hook.remove goes with scope Tenant or Project, and they
+                    with it
+                  rule: (self.scope in ['Tenant', 'Project']) == (has(self.hook) &&
+                    has(self.hook.remove))
               concurrency:
                 default: Wait
                 description: |-

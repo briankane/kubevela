@@ -11,7 +11,7 @@ import (
 	labels: {
 		"scope.oam.dev/operation": "true"
 	}
-	description: "Apply the component an Operation migrates as the type it moves to, and wait for it to be healthy. In an OperationTemplate with attach.migration only."
+	description: "Apply the component an Operation migrates as the type it moves to, and wait for it to be healthy. In an OperationTemplate with attach.hook.migrate only."
 }
 template: {
 	migrate: operation.#MigrateComponent & {

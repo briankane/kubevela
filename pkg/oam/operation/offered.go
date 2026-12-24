@@ -29,8 +29,8 @@ import (
 )
 
 // Offered are the OperationTemplates someone may invoke in namespace, by name. A name the namespace has a template of its
-// own for is only ever that one, as FindTemplate reads it, whether or not may allows it. Migrations are left out, since
-// only KubeVela runs them.
+// own for is only ever that one, as FindTemplate reads it, whether or not may allows it. Those with a
+// hook are left out, since only KubeVela runs them.
 func Offered(ctx context.Context, c client.Reader, namespace string, may func(*v2alpha1.OperationTemplate) (bool, error)) ([]v2alpha1.OperationTemplate, error) {
 	homes := []string{namespace}
 	if namespace != oam.SystemDefinitionNamespace {
@@ -49,7 +49,7 @@ func Offered(ctx context.Context, c client.Reader, namespace string, may func(*v
 				continue
 			}
 			seen[t.Name] = true
-			if t.Spec.Attach.Migration() != nil {
+			if t.Spec.Attach.Hook != nil {
 				continue
 			}
 			ok, err := may(t)
