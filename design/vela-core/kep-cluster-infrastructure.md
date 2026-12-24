@@ -723,7 +723,7 @@ The model runs two controllers on two clusters.
 ## Goals
 
 1. **Enable infrastructure-as-code with OAM patterns** - Components, traits, policies, workflows for cluster infrastructure
-2. **Full cluster lifecycle management** - Provision new clusters, adopt existing ones, or connect to pre-existing clusters
+2. **Full cluster lifecycle management** - Provision new clusters, or connect to pre-existing ones. Adopting a cluster is deferred (see [Mode 2](#mode-2-adopt---connect-to-existing-cluster))
 3. **Team ownership boundaries** - Each ClusterPlane is owned by a team, versioned independently
 4. **Composable blueprints** - Combine planes into complete cluster specifications
 5. **Progressive rollout** - Canary, blue-green, rolling updates for infrastructure changes
@@ -3883,7 +3883,7 @@ MODE 1: PROVISION  -  "create a new cluster from scratch"
          → clusterInit + planeProvisioning (spoke reconciles the dispatched blueprint)
          → healthValidation (spoke; hub reads by pull)  → Cluster ready
 
-MODE 2: ADOPT  -  "take over an existing cluster created elsewhere"
+MODE 2: ADOPT (deferred)  -  "take over an existing cluster created elsewhere"
   input: kubeconfig or Terraform state + blueprint
   flow:  infraProvisioning (hub: IAM, RBAC, discovery / state import)
          → clusterInit + planeProvisioning (spoke)
@@ -4054,6 +4054,10 @@ spec:
 ```
 
 #### Mode 2: Adopt - Connect to Existing Cluster
+
+> **Deferred.** Adopt stays in the design and is not built until a case needs it.
+>
+> **Open question: is it needed at all?** Clusters here are ephemeral: a [ClusterPool](#6-clusterpool) replaces its members and does not repair them. A cluster created elsewhere can be connected as it is, pool members opened beside it, its Applications moved over, and the old cluster retired. What would argue for adopting is a cluster that cannot be replaced that way, such as one whose data cannot be moved. Component discovery, mapping what is installed onto planes, `adoptionStatus` and Terraform state import are deferred with it.
 
 Connect to an existing cluster and bring it under management. The SpokeClusterController manages connectivity through cluster-gateway (hub-initiated).
 
@@ -7133,7 +7137,7 @@ Created when `inProgressUpdateStrategy: checkpoint` is used and maintenance wind
    - Node pool management
    - Kubeconfig generation
 
-3. Cluster adoption workflow
+3. Cluster adoption workflow (deferred, see [Mode 2](#mode-2-adopt---connect-to-existing-cluster))
    - Component discovery
    - Version detection
    - Mapping to planes
