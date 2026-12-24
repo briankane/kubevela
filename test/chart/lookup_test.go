@@ -149,6 +149,8 @@ var _ = Describe("chart against a live cluster", func() {
 				}
 				if tag != "" {
 					g["image"] = map[string]interface{}{"tag": tag}
+					// The chart refuses it with a gateway older than v1.10.0, which would leave no notes to read.
+					g["clientGroupIdentityPenetration"] = false
 				}
 				return map[string]interface{}{"multicluster": map[string]interface{}{"clusterGateway": g}}
 			}
