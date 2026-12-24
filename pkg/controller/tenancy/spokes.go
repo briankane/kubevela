@@ -201,7 +201,7 @@ func (r *Reconciler) syncSpoke(ctx context.Context, envs map[string][]string, ab
 				return err
 			}
 		}
-		// What a blueprint stamps on the spoke is guarded there, past the hub's own admission.
+		// What a plane makes on the spoke is guarded there, past the hub's own admission.
 		review := &authnv1.SelfSubjectReview{}
 		if err := r.Client.Create(ctx, review); err != nil {
 			return fmt.Errorf("finding the hub's identity there: %w", err)

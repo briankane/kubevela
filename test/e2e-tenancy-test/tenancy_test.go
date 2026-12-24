@@ -33,7 +33,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	authnv1 "k8s.io/api/authentication/v1"
-	authorizationv1 "k8s.io/api/authorization/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -743,7 +742,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}, time.Minute).Should(Equal("e2e-storage"))
 
 		Eventually(func(g Gomega) bool {
-			r := &authorizationv1.SubjectAccessReview{Spec: authorizationv1.SubjectAccessReviewSpec{User: web.User, ResourceAttributes: &authorizationv1.ResourceAttributes{
+			r := &authzv1.SubjectAccessReview{Spec: authzv1.SubjectAccessReviewSpec{User: web.User, ResourceAttributes: &authzv1.ResourceAttributes{
 				Verb: "get", Resource: "configmaps", Namespace: "e2e-shared"}}}
 			g.Expect(spoke.Create(ctx, r)).Should(Succeed())
 			return r.Status.Allowed

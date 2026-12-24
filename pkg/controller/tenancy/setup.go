@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -219,6 +220,15 @@ func (st *hubState) movedTo(namespace, tenant string) (bool, *v1alpha1.Project) 
 
 // Reconcile brings what the Tenant's planes make in step.
 func (r *Setup) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+	res, err := r.reconcile(ctx, req)
+	if apierrors.IsConflict(err) {
+		// The Tenant controller wrote the same Tenant or Project meanwhile.
+		return reconcile.Result{RequeueAfter: time.Second}, nil
+	}
+	return res, err
+}
+
+func (r *Setup) reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
 	st, err := r.load(ctx)
 	if err != nil {
 		return reconcile.Result{}, err
