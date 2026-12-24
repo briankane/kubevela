@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/kubevela/pkg/cue/cuex"
@@ -413,6 +414,45 @@ func TestHold(t *testing.T) {
 	require.Nil(t, e.cm("mesh"))
 	require.Nil(t, e.cm("crds"))
 	require.NotNil(t, e.cm("keep"))
+}
+
+// A hold set while a pass is under way counts, although the pass read the cluster before it.
+func TestHoldMeanwhile(t *testing.T) {
+	e := start(t)
+	bp := e.blueprint("1.0.0", in("mesh", ""), in("keep", ""))
+	e.create(e.plane("mesh", "1.0.0", "", cm("mesh", `{}`)), e.plane("keep", "1.0.0", "", cm("keep", `{}`)), bp)
+	e.follow("")
+	e.pass()
+	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "2.0.0", func() { bp.Spec.Planes = bp.Spec.Planes[1:] })
+	held := false
+	e.r.Client = interceptor.NewClient(e.Client.(client.WithWatch), interceptor.Funcs{SubResourcePatch: func(ctx context.Context, c client.Client, sub string, o client.Object, p client.Patch, opts ...client.SubResourcePatchOption) error {
+		if sc, ok := o.(*v1beta1.SpokeCluster); ok && !held && planeStatus(sc.Status.Planes, "mesh").Phase == v1beta1.SpokePlaneRemoving {
+			held = true
+			e.change(func(sc *v1beta1.SpokeCluster) {
+				metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationHoldPlanesPrefix+"tenants", "mesh")
+			})
+		}
+		return c.SubResource(sub).Patch(ctx, o, p, opts...)
+	}})
+	e.pass()
+	require.True(t, held)
+	require.Equal(t, "keep=Healthy@v1.0.0 mesh=Held@v1.0.0", e.phases())
+	require.NotNil(t, e.cm("mesh"))
+}
+
+// Each Tenant on a cluster holds what it uses, so a hold is worth a pass only where it may let a plane go.
+func TestHoldsAreCheap(t *testing.T) {
+	update := func(phase v1beta1.SpokePlanePhase, before, after map[string]string) bool {
+		sc := func(a map[string]string) *v1beta1.SpokeCluster {
+			return &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Annotations: a}, Status: v1beta1.SpokeClusterStatus{Planes: []v1beta1.SpokeClusterPlane{{Name: "mesh", Phase: phase}}}}
+		}
+		return worthALook.Update(event.UpdateEvent{ObjectOld: sc(before), ObjectNew: sc(after)})
+	}
+	hold := map[string]string{v1beta1.AnnotationHoldPlanesPrefix + "retail": "mesh"}
+	require.False(t, update(v1beta1.SpokePlaneHealthy, nil, hold))
+	require.False(t, update(v1beta1.SpokePlaneHealthy, hold, nil))
+	require.False(t, update(v1beta1.SpokePlaneHeld, hold, hold))
+	require.True(t, update(v1beta1.SpokePlaneHeld, hold, nil))
 }
 
 // What changed or went on the cluster is put back at the resync, with nothing having changed on the hub.

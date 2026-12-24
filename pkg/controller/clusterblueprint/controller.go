@@ -338,16 +338,29 @@ func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *
 	if equality.Semantic.DeepEqual(was.Status, sc.Status) {
 		return nil
 	}
-	return client.IgnoreNotFound(r.Client.Status().Patch(ctx, sc, client.MergeFrom(was)))
+	patch := client.MergeFrom(was)
+	if slices.ContainsFunc(sc.Status.Planes, func(p v1beta1.SpokeClusterPlane) bool {
+		return p.Phase == v1beta1.SpokePlaneRemoving && planeStatus(was.Status.Planes, p.Name).Phase != v1beta1.SpokePlaneRemoving
+	}) {
+		// A plane is said to go only where nothing has held it since the cluster was read.
+		patch = client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})
+	}
+	return client.IgnoreNotFound(r.Client.Status().Patch(ctx, sc, patch))
 }
 
-// worthALook lets through the changes to a SpokeCluster that bear on its blueprint. Its probe times change all the while.
+// worthALook lets through the changes to a SpokeCluster that bear on its blueprint. Its probe times change all the while, and
+// so do its annotations where each Tenant holds what it uses: they matter at once only to a plane that waits for its holders.
 var worthALook = predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 	a, ok := e.ObjectOld.(*v1beta1.SpokeCluster)
 	b, ok2 := e.ObjectNew.(*v1beta1.SpokeCluster)
 	return !ok || !ok2 || a.Generation != b.Generation || a.Status.Connection != b.Status.Connection ||
-		!maps.Equal(a.Labels, b.Labels) || !maps.Equal(a.Annotations, b.Annotations) || (a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil)
+		!maps.Equal(a.Labels, b.Labels) || (waitsForHolders(b) && !maps.Equal(a.Annotations, b.Annotations)) ||
+		(a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil)
 }}
+
+func waitsForHolders(sc *v1beta1.SpokeCluster) bool {
+	return slices.ContainsFunc(sc.Status.Planes, func(p v1beta1.SpokeClusterPlane) bool { return p.Phase == v1beta1.SpokePlaneHeld })
+}
 
 // SetupWithManager watches the clusters and the revisions they follow.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
