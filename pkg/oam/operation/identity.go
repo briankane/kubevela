@@ -100,22 +100,25 @@ func RunsAs(ctx context.Context, namespace, templateNamespace string, runAs *v2a
 	return serviceAccount(templateNamespace, DefaultServiceAccount), nil
 }
 
-// ActsAwayAs reports whether the steps of an Operation in namespace act as RunsAs on joined clusters too, rather than
-// with KubeVela's own access. It goes by what an Application there does with its components: they are the project's in a
-// project, and somebody's where Applications are authenticated.
-func ActsAwayAs(ctx context.Context, namespace string) (bool, error) {
-	if utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateOperation) ||
-		utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateApplication) {
-		return true, nil
+// RunsAwayAs is who the steps of an Operation in namespace act as on joined clusters, for one that runs as who on the hub,
+// or nil for KubeVela's own access. It goes by what an Application there does with its components: they are the project's
+// in a project, and somebody's where Applications are authenticated.
+func RunsAwayAs(ctx context.Context, namespace string, who user.Info) (user.Info, error) {
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateOperation) {
+		return who, nil
 	}
-	if auth.ProjectIdentity == nil {
-		return false, nil
+	if auth.ProjectIdentity != nil {
+		if u, ok := auth.ProjectIdentity(ctx, namespace); ok {
+			if u.GetName() == tenancy.UnreadProject {
+				return nil, ErrProjectNotRead
+			}
+			return u, nil
+		}
 	}
-	u, ok := auth.ProjectIdentity(ctx, namespace)
-	if ok && u.GetName() == tenancy.UnreadProject {
-		return false, ErrProjectNotRead
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateApplication) {
+		return who, nil
 	}
-	return ok, nil
+	return nil, nil
 }
 
 func serviceAccount(namespace, name string) user.Info {
