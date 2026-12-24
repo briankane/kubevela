@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -258,36 +259,47 @@ func against(target *v2alpha1.OperationTarget) string {
 }
 
 // clusterLabels are the labels of the clusters in question, by name: of every joined one, or for someone who may not list
-// them, of those the project in ns deploys to.
-func clusterLabels(ctx context.Context, c common.Args, k8sClient client.Client, ns string) (map[string]labels.Set, error) {
+// them, of those the project in ns deploys to. some is that they are only those the platform shows.
+func clusterLabels(ctx context.Context, c common.Args, k8sClient client.Client, ns string) (of map[string]labels.Set, some bool, err error) {
 	out := map[string]labels.Set{}
 	known, err := multicluster.ListVirtualClusters(ctx, k8sClient)
 	if err == nil {
 		for _, vc := range known {
 			out[vc.Name] = vc.Labels
 		}
-		return out, nil
+		return out, false, nil
 	}
 	refused := errors.Wrap(err, "list clusters")
 	if !kerrors.IsForbidden(err) {
-		return nil, refused
+		return nil, false, refused
 	}
 	dc, err := openViews(c)
 	if err != nil {
-		return nil, viewOr(refused, err)
+		return nil, false, viewOr(refused, err)
 	}
 	list, err := dc.Resource(viewsGroupVersion.WithResource("destinations")).Namespace(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for i := range list.Items {
 		var d views.Destination
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(list.Items[i].Object, &d); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		out[d.Spec.Cluster] = d.Spec.Labels
 	}
-	return out, nil
+	return out, true, nil
+}
+
+// unseen is a label selector asks about that no cluster in known has, or "".
+func unseen(selector labels.Selector, known map[string]labels.Set) string {
+	asked, _ := selector.Requirements()
+	for _, r := range asked {
+		if !slices.ContainsFunc(slices.Collect(maps.Values(known)), func(l labels.Set) bool { return l.Has(r.Key()) }) {
+			return r.Key()
+		}
+	}
+	return ""
 }
 
 // resolveOperationClusters are the clusters --clusters asks for: the names in it, or, when it is a label selector, those
@@ -313,9 +325,13 @@ func resolveOperationClusters(ctx context.Context, c common.Args, k8sClient clie
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "--clusters")
 	}
-	known, err := clusterLabels(ctx, c, k8sClient, ns)
+	known, some, err := clusterLabels(ctx, c, k8sClient, ns)
 	if err != nil {
 		return nil, nil, err
+	}
+	// A cluster with a label they are not shown would pass for one without it.
+	if key := unseen(selector, known); some && key != "" {
+		return nil, nil, fmt.Errorf("--clusters %s: none of the clusters %s deploys to has a label %s that you may see; give the clusters' names instead", given, ns, key)
 	}
 	for name, l := range known {
 		if selector.Matches(l) {

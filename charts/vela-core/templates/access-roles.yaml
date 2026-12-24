@@ -12,4 +12,6 @@ spec:
   properties:
     defaultGrant: vela:definitions:standard
     defaultOperations: vela:operations:module:workflow
+    # The keys of the cluster labels a project's members see on the clusters they deploy to, such as region.
+    visibleClusterLabels: []
 {{- end }}

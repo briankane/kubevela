@@ -334,17 +334,18 @@ type clusterInfo struct {
 	labels map[string]string
 }
 
-// clusters are the joined clusters' aliases, and their labels less those cluster-gateway keeps for itself.
+// clusters are the joined clusters' aliases, and those of their labels that the platform shows to projects.
 func (v *Views) clusters(ctx context.Context) map[string]clusterInfo {
 	out := map[string]clusterInfo{}
 	var secrets corev1.SecretList
 	if err := v.Client.List(hub(ctx), &secrets, client.InNamespace(multicluster.ClusterGatewaySecretNamespace)); err != nil {
 		return out
 	}
+	shown := (&velaaccess.ConfigSource{Client: v.Client, SystemNamespace: oam.SystemDefinitionNamespace}).Get(hub(ctx)).VisibleClusterLabels
 	for _, s := range secrets.Items {
 		c := clusterInfo{alias: s.Annotations["cluster.core.oam.dev/cluster-alias"]}
-		for k, l := range s.Labels {
-			if !strings.HasPrefix(k, "cluster.core.oam.dev/") {
+		for _, k := range shown {
+			if l, ok := s.Labels[k]; ok {
 				if c.labels == nil {
 					c.labels = map[string]string{}
 				}

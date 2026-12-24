@@ -828,7 +828,7 @@ func schema_pkg_apiserver_apis_v1alpha1_DestinationSpec(ref common.ReferenceCall
 					},
 					"labels": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Labels are those people gave the cluster, for choosing clusters by them.",
+							Description: "Labels are those of the cluster's that the platform shows to projects, for choosing clusters by them.",
 							Type:        []string{"object"},
 							AdditionalProperties: &spec.SchemaOrBool{
 								Allows: true,
