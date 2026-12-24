@@ -1462,8 +1462,10 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(hub.Delete(ctx, down)).Should(Succeed())
 		restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart}
 		Expect(veloperation.Ask(ctx, bystander, op.DeepCopy(), restart)).Should(MatchError(ContainSubstring("may not delete Tenant e2e-leaving")))
-		Expect(veloperation.Ask(ctx, closer, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSkip})).Should(MatchError(ContainSubstring("may not skip")))
-		Expect(veloperation.Ask(ctx, closer, op.DeepCopy(), restart)).Should(Succeed())
+		Expect(apierrors.IsForbidden(veloperation.Ask(ctx, closer, op.DeepCopy(), restart))).Should(BeTrue(), "the Operation is not theirs to write to")
+		Expect(apierrors.IsForbidden(closer.Get(ctx, client.ObjectKeyFromObject(op), &v2alpha1.Operation{}))).Should(BeTrue())
+		Expect(tenancy.RestartRemoval(ctx, bystander, leaving.DeepCopy())).Should(MatchError(ContainSubstring("may delete it")))
+		Expect(tenancy.RestartRemoval(ctx, closer, leaving.DeepCopy())).Should(Succeed())
 
 		Eventually(func(g Gomega) {
 			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
@@ -1474,6 +1476,9 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}, 3*time.Minute, time.Second).Should(Succeed())
 		Expect(written("e2e-archive-api")).Should(Equal(map[string]string{"orders": "42", "tenant": "e2e-leaving", "tier": "gold"}))
 		Expect(written("e2e-archive-told")).Should(Equal(map[string]string{"of": "e2e-leaving"}))
+		Expect(op.Status.Attempts).Should(HaveLen(1))
+		Expect(op.Status.Attempts[0].By).Should(Equal("e2e-closer"))
+		Expect(op.Status.Attempts[0].Step).Should(Equal("archive"))
 	})
 
 	It("controls an Application's workflow once, whichever clusters it is in", func() {
