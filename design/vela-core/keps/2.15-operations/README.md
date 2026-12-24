@@ -2247,6 +2247,8 @@ While the loop is still going the count is only how many are done, since how man
 
 `vela op logs <name>` shows the logs of a step whose definition says where they are, with `util.#Log`: pods, by name or by label and in any cluster, or a URL. Of what KubeVela ships, `vela-cli` and `build-push-image` do. It works as `vela workflow logs` does.
 
+A pod's logs are read in the cluster the step names, and followed until the command is interrupted.
+
 | Asked | What happens |
 |---|---|
 | no `--step`, and one step has logs | It shows them |
