@@ -110,8 +110,23 @@ func condition(obj client.Object, conds func() []metav1.Condition, t string) fun
 	}
 }
 
+// removeHooks lets go of whatever waits to be removed: the template goes, and so do the Operations it had already started.
+func removeHooks() {
+	for _, obj := range readFile("testdata/operation-removal.yaml") {
+		Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+	}
+	ran := &v2alpha1.OperationList{}
+	Expect(hub.List(ctx, ran, client.InNamespace("vela-system"))).Should(Succeed())
+	for i := range ran.Items {
+		if ran.Items[i].Spec.Removal != nil {
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, &ran.Items[i]))).Should(Succeed())
+		}
+	}
+}
+
 // removeFixtures deletes what a run leaves, what its planes made and namespaces with it, so every run starts from nothing.
 func removeFixtures() {
+	removeHooks()
 	for _, f := range []string{"testdata/projects.yaml", "testdata/operations.yaml", "testdata/base.yaml"} {
 		for _, obj := range readFile(f) {
 			_ = hub.Delete(ctx, obj)
@@ -1397,9 +1412,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			return cm.Data
 		}
 		DeferCleanup(func() {
-			for _, obj := range readFile("testdata/operation-removal.yaml") {
-				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
-			}
+			removeHooks()
 			Expect(client.IgnoreNotFound(hub.Delete(ctx, leaving))).Should(Succeed())
 			Expect(client.IgnoreNotFound(hub.Delete(ctx, down))).Should(Succeed())
 			for _, name := range []string{"e2e-archive-api", "e2e-archive-told"} {
