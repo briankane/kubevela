@@ -17,6 +17,7 @@ limitations under the License.
 package e2e_tenancy_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -441,6 +442,11 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(defs).Should(ContainElements("vela-system.webservice", "vela-system.e2e-db"), "the tenant's grant and the project's")
 		Expect(defs).ShouldNot(ContainElement("vela-system.k8s-objects"), "privileged, granted to neither")
 		Expect(names(viewer, "destinations")).Should(ContainElements("local."+webNS, "local."+devNS))
+
+		to, err := viewer.Resource(gv.WithResource("destinations")).Namespace(webNS).Get(ctx, spokeName+"."+webNS, metav1.GetOptions{})
+		Expect(err).Should(Succeed())
+		labels, _, _ := unstructured.NestedStringMap(to.Object, "spec", "labels")
+		Expect(labels).Should(Equal(map[string]string{"region": "eu"}), "the platform shows its region, and not its team")
 
 		got, err := viewer.Resource(gv.WithResource("definitions")).Namespace(webNS).Get(ctx, "vela-system.webservice", metav1.GetOptions{})
 		Expect(err).Should(Succeed())
@@ -874,6 +880,155 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		By("but for one that takes a grant of its own, which is asked before anything starts")
 		Expect(dev.Create(ctx, whole("careful", "e2e-backup-careful"))).
 			Should(MatchError(ContainSubstring("it dispatches OperationTemplate vela-system/e2e-backup-guarded, which takes a grant of its own")))
+	})
+
+	It("lets in who a component names, to run a loop, look into its passes and restart one", func() {
+		for _, f := range []string{"testdata/operation-clusters.yaml", "testdata/operation-dispatch.yaml", "testdata/operation-loop.yaml"} {
+			DeferCleanup(func() {
+				for _, obj := range readFile(f) {
+					Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+				}
+			})
+			applyFile(f)
+		}
+		clusters := map[string]client.Client{"local": hub, spokeName: spoke}
+		Expect(hub.Create(ctx, app(webNS, "stock", "e2e-db", named("environment", "default")))).Should(Succeed())
+		for name, c := range clusters {
+			Eventually(func() error {
+				return c.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "stock"}, &corev1.ConfigMap{})
+			}, 2*time.Minute).Should(Succeed(), name)
+		}
+		pager := as("e2e-pat", "e2e-pagers", "system:authenticated")
+		pagers := access.Subject{User: "e2e-pat", Groups: []string{"e2e-pagers", "system:authenticated"}}
+		Eventually(func() bool {
+			return allowed(pagers, webNS, access.VerbInvoke, "core.oam.dev", "operationtemplates", "vela-system.e2e-copy-each")
+		}, time.Minute).Should(BeTrue(), "the component's Role is there")
+		authors := access.Subject{User: "e2e-ann", Groups: []string{"e2e-authors", "system:authenticated"}}
+		Expect(allowed(authors, "vela-system", "use", "", "serviceaccounts", "e2e-copier")).Should(BeTrue())
+		Expect(allowed(authors, "vela-system", "get", "", "serviceaccounts", "e2e-copier")).Should(BeFalse())
+
+		over := func(op *v2alpha1.Operation, phase v2alpha1.OperationPhase) {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+				raw, _ := json.Marshal(op.Status.Workflows)
+				g.Expect(op.Status.Phase).Should(Equal(phase), "%s %s", op.Status.Message, raw)
+			}, 3*time.Minute).Should(Succeed())
+		}
+		on := func(name, template, target string) *v2alpha1.Operation {
+			return &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Spec: v2alpha1.OperationSpec{Template: template,
+				Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: target}}}
+		}
+		run := func(name, template string) *v2alpha1.Operation {
+			GinkgoHelper()
+			op := on(name, template, "stock")
+			Eventually(func() error { return pager.Create(ctx, op) }, time.Minute).Should(Succeed())
+			return op
+		}
+		// phases are those of the steps in cluster, and of the passes of its loops.
+		phases := func(op *v2alpha1.Operation, cluster string) map[string]string {
+			out := map[string]string{}
+			for _, ws := range op.Status.Workflows {
+				if ws.Cluster != cluster {
+					continue
+				}
+				for _, s := range ws.Steps {
+					out[s.Name] = string(s.Phase)
+					for _, sub := range s.SubStepsStatus {
+						out[sub.Name] = string(sub.Phase)
+					}
+				}
+			}
+			return out
+		}
+		names := []string{"a", "b", "c", "last"}
+		copies := func(c client.Client) (out []string) {
+			for _, n := range names {
+				if c.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "copy-" + n}, &corev1.ConfigMap{}) == nil {
+					out = append(out, n)
+				}
+			}
+			return out
+		}
+		forget := func(c client.Client) {
+			for _, n := range names {
+				Expect(client.IgnoreNotFound(c.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "copy-" + n}}))).Should(Succeed())
+			}
+		}
+
+		By("what the Run form reads of a template, for those who may run it")
+		cfg := rest.CopyConfig(hubConfig)
+		cfg.Impersonate = rest.ImpersonationConfig{UserName: pagers.User, Groups: pagers.Groups}
+		d, err := dynamic.NewForConfig(cfg)
+		Expect(err).Should(Succeed())
+		templates := d.Resource(schema.GroupVersionResource{Group: "vela.oam.dev", Version: "v1alpha1", Resource: "operationtemplates"}).Namespace(webNS)
+		got, err := templates.Get(ctx, "vela-system.e2e-copy-each", metav1.GetOptions{})
+		Expect(err).Should(Succeed())
+		raw, _ := json.Marshal(got.Object["spec"])
+		Expect(string(raw)).Should(And(ContainSubstring(`"startDelay":"1s"`), ContainSubstring(`"loop":true`), ContainSubstring(`"default":["a","b","c"]`), ContainSubstring("The items to copy")))
+		_, err = templates.Get(ctx, "vela-system.e2e-backup-part", metav1.GetOptions{})
+		Expect(apierrors.IsNotFound(err)).Should(BeTrue(), "%v", err)
+
+		By("and nothing else")
+		Expect(pager.Create(ctx, on("part", "e2e-backup-part", "stock"))).ShouldNot(Succeed())
+		Expect(pager.Create(ctx, on("another", "e2e-copy-each", "ctx"))).Should(MatchError(ContainSubstring("may not operate on Application ctx")))
+
+		By("a loop whose second pass fails on the hub")
+		hold := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "hold-copy-b"}}
+		Expect(hub.Create(ctx, hold)).Should(Succeed())
+		op := run("copying", "e2e-copy-each")
+		over(op, v2alpha1.OperationPhaseFailed)
+		Expect(op.Status.Resolved.RunAs).Should(Equal("system:serviceaccount:vela-system:e2e-copier"))
+		Expect(phases(op, "local")).Should(And(HaveKeyWithValue("copy-0", "succeeded"), HaveKeyWithValue("copy-1", "failed"), HaveKeyWithValue("last", "skipped")))
+		Expect(copies(hub)).Should(Equal([]string{"a"}))
+		Expect(copies(spoke)).Should(Equal(names), func() string { raw, _ := json.Marshal(op.Status.Workflows); return string(raw) })
+		out, err := vela("op", "status", "copying", "-n", webNS, "--tree")
+		Expect(err).Should(Succeed())
+		Expect(out).Should(And(ContainSubstring("copy-1"), ContainSubstring("no room for b"), Not(ContainSubstring("copy-0"))))
+		out, err = vela("op", "status", "copying", "-n", webNS, "--step", "copy", "--cluster", "local")
+		Expect(err).Should(Succeed())
+		Expect(out).Should(And(ContainSubstring("copy-0"), ContainSubstring("copy-1")))
+
+		By("the logs of a pass, in the cluster it ran in")
+		Eventually(func(g Gomega) {
+			for name, says := range map[string]string{"local": "copied a in local", spokeName: "copied a in " + spokeName} {
+				short, cancel := context.WithTimeout(ctx, 5*time.Second)
+				out, err := velaFor(short, "op", "logs", "copying", "-n", webNS, "--cluster", name, "--step", "copy-0", "-o", "raw")
+				cancel()
+				g.Expect(err).Should(Succeed())
+				g.Expect(out).Should(ContainSubstring(says))
+			}
+		}, 2*time.Minute).Should(Succeed())
+
+		By("the failed pass again and what comes after it, and then one that succeeded alone")
+		Expect(hub.Delete(ctx, hold)).Should(Succeed())
+		forget(hub)
+		restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: "local", Step: "copy-1"}
+		Expect(veloperation.Ask(ctx, pager, op.DeepCopy(), restart)).Should(Succeed())
+		over(op, v2alpha1.OperationPhaseSucceeded)
+		Expect(copies(hub)).Should(Equal([]string{"b", "c", "last"}))
+		forget(hub)
+		forget(spoke)
+		restart.Step, restart.Only, restart.Force = "copy-0", true, true
+		Expect(veloperation.Ask(ctx, pager, op.DeepCopy(), restart)).Should(Succeed())
+		Eventually(func() []string { return copies(hub) }, time.Minute).Should(Equal([]string{"a"}))
+		over(op, v2alpha1.OperationPhaseSucceeded)
+		Consistently(func() []string { return copies(hub) }, 5*time.Second).Should(Equal([]string{"a"}))
+		Expect(copies(spoke)).Should(BeEmpty())
+
+		By("a loop that starts an Operation in each pass")
+		rounds := run("rounds", "e2e-backup-rounds")
+		over(rounds, v2alpha1.OperationPhaseSucceeded)
+		for _, ws := range rounds.Status.Workflows {
+			var steps []string
+			for _, c := range ws.Children {
+				steps = append(steps, c.Step)
+			}
+			Expect(steps).Should(ConsistOf("round-0", "round-1"), "a child is told by its pass")
+		}
+		out, err = vela("op", "status", "rounds", "-n", webNS, "--step", "round-1", "--cluster", spokeName)
+		Expect(err).Should(Succeed())
+		Expect(out).Should(And(ContainSubstring("rounds-round-1-stock-"+spokeName), Not(ContainSubstring("rounds-round-0"))))
 	})
 
 	It("fails over from one cluster to another once two people approve, and back once somebody says so", func() {
