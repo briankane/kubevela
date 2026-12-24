@@ -50,7 +50,7 @@ that uses it.
 redis/
   metadata.yaml       # name, version, what it is, how many, who for
   parameter.cue       # what can be set, with +ui: hints
-  template.cue        # components, policies, workflow
+  template.cue        # components, policies, workflow, triggers
   README.md           # shown in the library
   NOTES.cue           # optional, shown after an install
   icon.svg            # optional, or a URL in metadata.yaml
@@ -101,7 +101,7 @@ output: {
 }
 ```
 
-`output` holds `components`, `policies`, `workflow`, `sources`, and `metadata.labels` and `metadata.annotations` for the
+`output` holds `components`, `policies`, `workflow`, `sources`, `triggers`, and `metadata.labels` and `metadata.annotations` for the
 Application. A label the team sets on its own Application wins over the template's.
 
 | Read by a template | Is |
@@ -177,7 +177,7 @@ spec:
 | **What it requires is there** | Checked before a revision is made ([What it requires](#what-it-requires)). |
 | **The tests go with it** | `vela template publish` runs the folder's tests, and `vela template lint` renders it with its defaults. |
 | **What it opens up is said** | `vela template publish` lists the definitions its installs use with the home's rights, since a project needs no grant on those itself. |
-| **A parameter reaches no other type** | Rendering refuses a component, trait, policy, step or source of a type that `requires.definitions` does not list, KubeVela's built-in ones aside. A parameter can choose among those, and nothing else. |
+| **A parameter reaches no other type** | Rendering refuses a component, trait, policy, step, source, trigger or action of a type that `requires.definitions` does not list, KubeVela's built-in ones aside. A parameter can choose among those, and nothing else. |
 
 ### What it requires
 
@@ -200,6 +200,8 @@ requires:
   same plane, mean nothing on the next hub, and move with every plane it holds.
 - **Every definition it uses is listed.** `vela template lint` fails on one that is not, as rendering does. One with no version of its own is listed by
   name, and lint warns that only rendering can check it.
+- **Triggers list what they use too**, as kinds `trigger` (a `TriggerDefinition`) and `action` (an `ActionDefinition`). These have no versions, so they take
+  no range and are not pinned: an install uses them as they are. A hub with triggers turned off does not publish a template that has any.
 - **A version in range can still not fit**, so publishing also renders the defaults and the test cases against the hub's own definitions.
 - **Publishing cannot settle the planes**, as Tenants and clusters differ. It says how far the template reaches: "Fits 14 of 20
   Tenants, 6 of 8 clusters".
@@ -288,6 +290,7 @@ vela template install redis --project payments/api --name cache --version 1.x --
 | `spec.template.version` | required: an exact version, or a range ([Upgrades](#upgrades)) |
 | `spec.parameters` | checked against the template's `parameter` on admission |
 | `spec.policies` | placement alone: `topology` policies. Anything else is the template's. |
+| `spec.triggers` | the team's own, beside the template's ([Triggers](#triggers)) |
 
 `components`, `workflow` and `sources` beside `template` are refused. `components` becomes optional in the CRD, with a rule that
 an Application has one of the two.
@@ -295,6 +298,34 @@ an Application has one of the two.
 The controller renders the template, and what comes out is reconciled as an Application written by hand is: same workflow, health,
 revisions, garbage collection and rollback. The ApplicationRevision holds the rendered spec, the template revision and the
 parameters, so a rollback needs nothing that has since changed.
+
+#### Triggers
+
+A template can make triggers (KEP-2.39), with a parameter for whatever a team may change:
+
+```cue
+// triggers.cue
+output: triggers: [
+	if parameter.refresh.enabled {
+		{
+			name: "refresh"
+			source: {type: "cronjob", properties: schedule: parameter.refresh.schedule}
+			action: type: "restart-workflow"
+		}
+	},
+]
+```
+
+A team adds its own in `spec.triggers`, and they follow the template's.
+
+| Rule | How it holds |
+|---|---|
+| **Names are shared** | A trigger with the name of one the template makes is refused. A new version that takes a name the team uses does not render until the team renames theirs. |
+| **The template's are the template's** | A team cannot suspend or change one, except by a parameter the author gives. `vela trigger suspend` says so. |
+| **Same limits as any trigger** | Checked on admission. Each runs as its Application, in its own namespace. |
+| **Access** | Whoever installs needs no access to the actions a template's triggers run, as with its definitions, and does need it for those they add. |
+| **A rollback puts back only the team's** | The ApplicationRevision holds both, with `fromTemplate` on the template's. Nobody may write that field in an Application. |
+| **They outlive a template that stops rendering** | The triggers that run go on running, as what is deployed does. |
 
 **Where it goes** is the team's choice, not the template's. With no `topology` policy it goes to the project's default environment. A template with
 a workflow of its own names the placements it expects, and an install must bring a `topology` policy for each:
@@ -480,6 +511,7 @@ Captured as part of `KEP-2.3: Hub application-controller integration`.
 | Cluster infrastructure (draft) | The ClusterPlanes that `requires` names, with the version and health each cluster reports. |
 | 2.37 One access model | `applicationtemplates` as a thing with `use`, and the `vela:templates:*` roles. |
 | 2.38 Core API server | A `templates` view, and `renders` that take an Application made from a template. |
+| 2.39 Application triggers | What a template's `triggers` and an install's own are made of. |
 
 This replaces the earlier draft's `ApplicationDefinition`, a single CUE file named by `spec.definition`.
 
