@@ -5,7 +5,7 @@ kind: WorkflowStepDefinition
 metadata:
   annotations:
     custom.definition.oam.dev/category: Cluster Management
-    definition.oam.dev/description: Put every cluster that a ClusterRollout moved back on the blueprint revision it was on, and wait until each that is connected is healthy again. In a ClusterRollout or a ClusterRolloutStrategy only.
+    definition.oam.dev/description: Put every cluster that a ClusterRollout moved back on the blueprint revision it was on, and wait until each that is connected is healthy again. Where the ClusterRollout started others, each of those is undone, the last first. In a ClusterRollout or a ClusterRolloutStrategy only.
   labels:
     scope.oam.dev/cluster-rollout: "true"
   name: undo-rollout

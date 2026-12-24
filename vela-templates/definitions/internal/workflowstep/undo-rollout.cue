@@ -11,7 +11,7 @@ import (
 	labels: {
 		"scope.oam.dev/cluster-rollout": "true"
 	}
-	description: "Put every cluster that a ClusterRollout moved back on the blueprint revision it was on, and wait until each that is connected is healthy again. In a ClusterRollout or a ClusterRolloutStrategy only."
+	description: "Put every cluster that a ClusterRollout moved back on the blueprint revision it was on, and wait until each that is connected is healthy again. Where the ClusterRollout started others, each of those is undone, the last first. In a ClusterRollout or a ClusterRolloutStrategy only."
 }
 template: {
 	undo: fleet.#UndoRollout & {

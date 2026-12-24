@@ -24,6 +24,8 @@ spec:
         strategy: *"" | string
         // +usage=Labels of the clusters to move. All that follow the blueprint, if left empty
         matchLabels: *{} | {[string]: string}
+        // +usage=Move a cluster even where others require it to stay on the version it is on
+        breakRequirements: *false | bool
       }
   workflow:
     steps:
@@ -37,3 +39,4 @@ spec:
           revision: $(context.operationParams.revision)
           strategy: $(context.operationParams.strategy)
           matchLabels: $(context.operationParams.matchLabels)
+          breakRequirements: $(context.operationParams.breakRequirements)

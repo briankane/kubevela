@@ -6,7 +6,7 @@ import "vela/test"
 	mocks: "vela/fleet": "#RunRollout": {}
 	expect: {
 		phase: "succeeded"
-		calls: "vela/fleet": "#RunRollout": [{$params: {blueprint: "standard", name?: _|_, revision?: _|_, strategy?: _|_, matchLabels?: _|_}}]
+		calls: "vela/fleet": "#RunRollout": [{$params: {blueprint: "standard", name?: _|_, revision?: _|_, strategy?: _|_, matchLabels?: _|_, breakRequirements?: _|_}}]
 	}
 }
 
@@ -17,10 +17,11 @@ import "vela/test"
 		revision:  "standard-v2.0.0"
 		strategy:  "canary"
 		matchLabels: region: "eu"
+		breakRequirements: true
 	}
 	mocks: "vela/fleet": "#RunRollout": {}
 	expect: {
 		phase: "succeeded"
-		calls: "vela/fleet": "#RunRollout": [{$params: {blueprint: "standard", revision: "standard-v2.0.0", strategy: "canary", matchLabels: region: "eu"}}]
+		calls: "vela/fleet": "#RunRollout": [{$params: {blueprint: "standard", revision: "standard-v2.0.0", strategy: "canary", matchLabels: region: "eu", breakRequirements: true}}]
 	}
 }
