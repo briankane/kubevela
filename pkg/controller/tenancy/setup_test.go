@@ -470,6 +470,42 @@ func TestSetupInANamedNamespace(t *testing.T) {
 	require.Nil(t, e.cm("monitoring", "acme-folder"), "and it goes with the Tenant")
 }
 
+// A definition that sets spec.version names its revisions by it, and "@v2" is then any 2.x release rather than revision 2.
+func TestPlanePinsAVersionedDefinition(t *testing.T) {
+	e := startSetup(t)
+	ctx := context.Background()
+	release := func(def *v1beta1.ComponentDefinition, version, says string, n int64) {
+		def.Spec.Version = version
+		def.Spec.Schematic = &common.Schematic{CUE: &common.CUE{Template: strings.Replace(cmTemplate, "data: parameter.data", `data: says: "`+says+`"`, 1)}}
+		name := "note-v" + version
+		if n == 1 {
+			e.create(def)
+		} else {
+			require.NoError(t, e.admin.Update(ctx, def))
+		}
+		e.create(&v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Namespace: def.Namespace, Name: name, Labels: map[string]string{"componentdefinition.oam.dev/name": def.Name}},
+			Spec: v1beta1.DefinitionRevisionSpec{Revision: n, DefinitionType: common.ComponentType, ComponentDefinition: v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: def.Name, Namespace: def.Namespace}, Spec: def.Spec}}})
+		def.Status.LatestRevision = &common.Revision{Name: name, Revision: n}
+		require.NoError(t, e.admin.Status().Update(ctx, def))
+	}
+	def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "note"}, Spec: v1beta1.ComponentDefinitionSpec{
+		Workload: common.WorkloadTypeDescriptor{Type: "configmaps"}}}
+	release(def, "1.4.0", "old", 1)
+	note := common.ApplicationComponent{Name: "note", Type: "note", Properties: raw(`{}`)}
+	e.create(plane("notes", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(note)}), blueprint("standard", "1.0.0", inBlueprint("notes", "1.0.0")),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{AllowedDestinations: anywhere("local"), BlueprintRef: &v1alpha1.BlueprintRef{Name: "standard"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "web"}})
+	e.pass()
+	c := ready(e.tenant("acme"))
+	require.Equal(t, metav1.ConditionTrue, c.Status, c.Message)
+
+	release(def, "1.5.0", "new", 2)
+	e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "later"}})
+	e.setup.done = nil
+	e.pass()
+	require.Equal(t, "old", e.cm("acme-later", "note").Data["says"], "the plane was published with 1.4.0")
+}
+
 // What a plane made may be left behind, but never the right to read it.
 func TestSetupTakesAccessBack(t *testing.T) {
 	e := startSetup(t)

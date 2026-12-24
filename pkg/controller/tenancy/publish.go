@@ -234,11 +234,12 @@ func (r *Publisher) pinned(ctx context.Context, p *v1alpha1.TenantPlane) (*v1alp
 			return "", fmt.Errorf("%w: %s: %s", errWaiting, typ, err.Error())
 		}
 		var latest *common.Revision
+		name := typ
 		switch {
 		case tmpl.ComponentDefinition != nil:
-			latest = tmpl.ComponentDefinition.Status.LatestRevision
+			latest, name = tmpl.ComponentDefinition.Status.LatestRevision, tmpl.ComponentDefinition.Name
 		case tmpl.TraitDefinition != nil:
-			latest = tmpl.TraitDefinition.Status.LatestRevision
+			latest, name = tmpl.TraitDefinition.Status.LatestRevision, tmpl.TraitDefinition.Name
 		}
 		// A crate's types name their line, and one already at a revision stays there.
 		if strings.ContainsAny(typ, "@/") {
@@ -247,7 +248,8 @@ func (r *Publisher) pinned(ctx context.Context, p *v1alpha1.TenantPlane) (*v1alp
 		if latest == nil {
 			return "", fmt.Errorf("%w: definition %s has no revision yet", errWaiting, typ)
 		}
-		return fmt.Sprintf("%s@v%d", typ, latest.Revision), nil
+		// As the revision is named, v7 or v1.4.0: a number alone is a range of versions where the definition has its own.
+		return name + "@" + strings.TrimPrefix(latest.Name, name+"-"), nil
 	}
 	var err error
 	for _, scope := range []*v1alpha1.PlaneScope{spec.Scopes.Tenant, spec.Scopes.Project, spec.Scopes.Destination} {
