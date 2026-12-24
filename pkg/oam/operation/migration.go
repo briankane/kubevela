@@ -104,33 +104,11 @@ func comesFrom(from, typ string) (matches, exact bool) {
 	return ok && err == nil, false
 }
 
-// CheckMigration is what is wrong with tmpl as a migration, or with a migrate-component step in one that is not.
-func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
-	spec := field.NewPath("spec")
-	at, steps := spec.Child("attach", "hook", "migrate"), spec.Child("workflow", "steps")
-	var migrates []*field.Path
-	for i, s := range tmpl.Spec.Workflow.Steps {
-		if s.Type == MigrateStepType {
-			migrates = append(migrates, steps.Index(i))
-		}
-		for j, sub := range s.SubSteps {
-			if sub.Type == MigrateStepType {
-				migrates = append(migrates, steps.Index(i).Child("subSteps").Index(j))
-			}
-		}
-	}
-	m := tmpl.Spec.Attach.Migration()
-	if m == nil {
-		var errs field.ErrorList
-		for _, p := range migrates {
-			errs = append(errs, field.Forbidden(p.Child("type"), MigrateStepType+" is for a template with attach.hook.migrate"))
-		}
-		return errs
-	}
+// checkMigration is what is wrong with tmpl, whose hook is a migration, as one.
+func checkMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
+	attach := field.NewPath("spec", "attach")
+	at, m := attach.Child("hook", "migrate"), tmpl.Spec.Attach.Migration()
 	var errs field.ErrorList
-	if tmpl.Namespace != oam.SystemDefinitionNamespace {
-		errs = append(errs, field.Forbidden(at, "a migration is the platform's: it is found in "+oam.SystemDefinitionNamespace+" only"))
-	}
 	if err := checkFrom(m.From); err != nil {
 		errs = append(errs, field.Invalid(at.Child("from"), m.From, err.Error()))
 	}
@@ -145,30 +123,11 @@ func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	default:
 		errs = append(errs, field.NotSupported(at.Child("leftovers"), m.Leftovers, []v2alpha1.OperationLeftovers{v2alpha1.OperationLeftoversDelete, v2alpha1.OperationLeftoversKeep}))
 	}
-	if tmpl.Spec.Attach.Hook.OnTimeout == v2alpha1.OperationOnTimeoutContinue && tmpl.Spec.Approval != nil {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "onTimeout"), "whoever waits long enough would go on without the approval the template asks for"))
-	}
 	if Scope(&tmpl.Spec.Attach) != v2alpha1.OperationAttachScopeComponent {
 		errs = append(errs, field.Forbidden(at, "it is for scope Component"))
 	}
 	if len(tmpl.Spec.Attach.AllowedComponentTypes) > 0 {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "allowedComponentTypes"), "attach.hook.migrate names the definition itself"))
-	}
-	if tmpl.Spec.Attach.ClusterSelector != nil {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "a migration runs in every cluster the component is in"))
-	}
-	if r := tmpl.Spec.RunAs; r != nil && r.Mode == v2alpha1.OperationRunAsInvoker {
-		errs = append(errs, field.Forbidden(spec.Child("runAs", "mode"), "nobody invokes a migration"))
-	}
-	if _, err := ResolveParameters(tmpl.Spec.Parameters, nil); err != nil {
-		errs = append(errs, field.Forbidden(spec.Child("parameters"), "nobody gives a migration its parameters, so each needs a default: "+err.Error()))
-	}
-	switch len(migrates) {
-	case 0:
-		errs = append(errs, field.Required(steps, "a migration needs a "+MigrateStepType+" step, or the component would never move"))
-	case 1:
-	default:
-		errs = append(errs, field.Forbidden(migrates[1], "a component moves once: there is a "+MigrateStepType+" step already"))
+		errs = append(errs, field.Forbidden(attach.Child("allowedComponentTypes"), "attach.hook.migrate names the definition itself"))
 	}
 	return errs
 }
@@ -346,12 +305,12 @@ func NewMigration(app *v1beta1.Application, name, component, cluster string, mov
 	}
 }
 
-// stepsThatMigrate are the migrate-component steps of ws that have begun.
-func stepsThatMigrate(ws *v2alpha1.OperationWorkflowStatus) []workflowv1alpha1.StepStatus {
+// stepsOfType are the steps of ws of type typ that have begun.
+func stepsOfType(ws *v2alpha1.OperationWorkflowStatus, typ string) []workflowv1alpha1.StepStatus {
 	var out []workflowv1alpha1.StepStatus
 	for i := range ws.Steps {
 		for _, s := range append([]workflowv1alpha1.StepStatus{ws.Steps[i].StepStatus}, ws.Steps[i].SubStepsStatus...) {
-			if s.Type == MigrateStepType {
+			if s.Type == typ {
 				out = append(out, s)
 			}
 		}
@@ -361,11 +320,16 @@ func stepsThatMigrate(ws *v2alpha1.OperationWorkflowStatus) []workflowv1alpha1.S
 
 // Migrating is the ID of the run of op's migrate-component step that waits for the component to be applied, or "".
 func Migrating(op *v2alpha1.Operation) string {
+	return waitingStep(op, MigrateStepType)
+}
+
+// waitingStep is the ID of the run of op's step of type typ that waits for KubeVela, or "".
+func waitingStep(op *v2alpha1.Operation, typ string) string {
 	if op.IsTerminal() {
 		return ""
 	}
 	for i := range op.Status.Workflows {
-		for _, s := range stepsThatMigrate(&op.Status.Workflows[i]) {
+		for _, s := range stepsOfType(&op.Status.Workflows[i], typ) {
 			if s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning {
 				return s.ID
 			}
@@ -378,7 +342,7 @@ func Migrating(op *v2alpha1.Operation) string {
 // restart from before the step takes it back.
 func Migrated(op *v2alpha1.Operation) bool {
 	return slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
-		return slices.ContainsFunc(stepsThatMigrate(&ws), func(s workflowv1alpha1.StepStatus) bool {
+		return slices.ContainsFunc(stepsOfType(&ws, MigrateStepType), func(s workflowv1alpha1.StepStatus) bool {
 			return s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded
 		})
 	})

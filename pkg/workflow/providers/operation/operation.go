@@ -123,6 +123,15 @@ func Migrate(ctx context.Context, params *oamprovidertypes.Params[struct{}]) (*s
 	return conclude(params, params.MigrateComponent(session), nil)
 }
 
+// Remove has the target of the running Operation go, and the step wait until it is gone.
+func Remove(_ context.Context, params *oamprovidertypes.Params[struct{}]) (*struct{}, error) {
+	if params.RemoveTarget == nil {
+		return nil, fmt.Errorf("vela/operation.#RemoveTarget works in a step of an Operation only")
+	}
+	got, err := params.RemoveTarget()
+	return conclude(params, got, err)
+}
+
 // conclude ends a step as got says, or has it wait. An error has the step run again.
 func conclude[T any](params *oamprovidertypes.Params[T], got oamprovidertypes.Outcome, err error) (*struct{}, error) {
 	switch {
@@ -150,6 +159,7 @@ func GetProviders() map[string]cuexruntime.ProviderFn {
 		"dispatch":     oamprovidertypes.GenericProviderFn[oamoperation.DispatchProperties, DispatchReturns](Dispatch),
 		"control":      oamprovidertypes.GenericProviderFn[ControlVars, struct{}](Control),
 		"migrate":      oamprovidertypes.GenericProviderFn[struct{}, struct{}](Migrate),
+		"remove":       oamprovidertypes.GenericProviderFn[struct{}, struct{}](Remove),
 		"write-status": oamprovidertypes.GenericProviderFn[StatusVars, struct{}](WriteStatus),
 	}
 }

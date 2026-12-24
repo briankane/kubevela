@@ -45,6 +45,7 @@ import (
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -69,6 +70,7 @@ func start(t *testing.T) *env {
 		filepath.Join(crds, "core.oam.dev_componentdefinitions.yaml"), filepath.Join(crds, "core.oam.dev_definitionrevisions.yaml"), filepath.Join(crds, "core.oam.dev_resourcetrackers.yaml"),
 		filepath.Join(crds, "access.oam.dev_accessroles.yaml"), filepath.Join(crds, "access.oam.dev_accesssessions.yaml"), filepath.Join(crds, "access.oam.dev_accessapprovals.yaml"),
 		filepath.Join(crds, "config.oam.dev_configs.yaml"),
+		filepath.Join(crds, "core.oam.dev_operations.yaml"), filepath.Join(crds, "core.oam.dev_operationtemplates.yaml"),
 	}, ErrorIfPathMissing: true}}
 	cfg, err := te.Start()
 	if err != nil {
@@ -80,6 +82,7 @@ func start(t *testing.T) *env {
 	_ = crdv1.AddToScheme(s)
 	_ = v1alpha1.AddToScheme(s)
 	_ = v1beta1.AddToScheme(s)
+	_ = v2alpha1.AddToScheme(s)
 	_ = accessv1alpha1.AddToScheme(s)
 	_ = configv1alpha1.AddToScheme(s)
 	c, err := client.New(cfg, client.Options{Scheme: s})

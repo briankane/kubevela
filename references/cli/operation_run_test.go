@@ -383,3 +383,21 @@ func TestFollowingAnOperationEndsWhenItIsOverOrWaitsForSomebody(t *testing.T) {
 		})
 	}
 }
+
+func TestARemovalIsNotRunByHand(t *testing.T) {
+	require.EqualError(t, checkOperationTarget("goodbye", v2alpha1.OperationAttachScopeTenant, nil), "goodbye is not run by hand: KubeVela runs it when a Tenant is removed")
+}
+
+func TestStatusNamesWhatIsRemoved(t *testing.T) {
+	for want, target := range map[string]v2alpha1.OperationTarget{
+		"Target: Tenant acme\n":        {Kind: v2alpha1.OperationTargetTenant, Name: "acme"},
+		"Target: Project acme/api\n":   {Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"},
+		"Target: Component shop/web\n": {Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "web"},
+		"Target: Application shop\n":   {Kind: v2alpha1.OperationTargetApplication, Name: "shop"},
+	} {
+		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "run"}, Spec: v2alpha1.OperationSpec{Target: &target}}
+		out, err := opOver(t, []client.Object{op}, "status", "run")
+		require.NoError(t, err)
+		require.Contains(t, out, want)
+	}
+}

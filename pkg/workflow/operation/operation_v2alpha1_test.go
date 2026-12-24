@@ -906,3 +906,14 @@ func TestOnlyAChangeThatWaitsIsLetGoOnWithoutItsOperation(t *testing.T) {
 	plain.Spec.Migration = nil
 	require.ErrorContains(t, Check(plain, skip, nil), "nothing waits for operation move")
 }
+
+func TestARemovalThatSucceededIsNotRunAgain(t *testing.T) {
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "remove-acme"}}
+	op.Spec.Removal = &v2alpha1.OperationRemoved{UID: "live"}
+	op.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: "acme"}
+	force := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Force: true}
+	op.Status.Phase = v2alpha1.OperationPhaseSucceeded
+	require.EqualError(t, Check(op, force, nil), "operation remove-acme has removed Tenant acme")
+	op.Status.Phase = v2alpha1.OperationPhaseFailed
+	require.NoError(t, Check(op, force, nil))
+}

@@ -51,10 +51,19 @@
 }
 
 // Has the component this Operation migrates applied as its new type, and waits for it to be healthy. In a step of an
-// Operation whose template has attach.migration only. The Application's rollout applies it, as it would without a migration.
+// Operation whose template has attach.hook.migrate only. The Application's rollout applies it, as it would without a migration.
 #MigrateComponent: {
 	#provider: "operation"
 	#do:       "migrate"
+
+	$params: {}
+}
+
+// Lets the Tenant or the Project this Operation removes go, and waits until it is gone. In a step of an Operation whose
+// template has attach.hook.remove only.
+#RemoveTarget: {
+	#provider: "operation"
+	#do:       "remove"
 
 	$params: {}
 }

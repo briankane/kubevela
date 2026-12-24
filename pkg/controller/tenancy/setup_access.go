@@ -76,7 +76,7 @@ func (r *Setup) people(ctx context.Context, st *hubState, tenant string) (map[st
 		return nil
 	}
 	for _, p := range st.projects {
-		if tenancy.ProjectTenant(p) != tenant || p.DeletionTimestamp != nil || p.Status.Phase != v1alpha1.NamespaceReady {
+		if tenancy.ProjectTenant(p) != tenant || tenancy.Going(p) || p.Status.Phase != v1alpha1.NamespaceReady {
 			continue
 		}
 		ns := tenancy.ProjectNamespace(p)

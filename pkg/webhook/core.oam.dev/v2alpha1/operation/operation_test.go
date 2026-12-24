@@ -262,7 +262,7 @@ func TestAMigrationIsNotInvoked(t *testing.T) {
 		require.False(t, resp.Allowed)
 		return resp.Result.Message
 	}
-	require.Contains(t, ask(everything{}), "OperationTemplate up is a migration: KubeVela runs it")
+	require.Contains(t, ask(everything{}), "OperationTemplate up is a hook: KubeVela runs it when a component changes")
 	refused := ask(&grants{})
 	require.Contains(t, refused, "may not invoke")
 	require.NotContains(t, refused, "migration")

@@ -107,7 +107,9 @@ func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, ta
 		ctx = target.handler.ContextWithRenderScope(ctx, target.appFile)
 	} else {
 		ctx = renderscope.WithAppNamespace(ctx, op.Namespace)
-		if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		if op.Spec.Removal != nil {
+			ctx = tenancyctx.With(ctx, opoperation.RemovedInfo(op))
+		} else if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 			m, err := tenancy.Lookup(ctx, r.Client, op.Namespace)
 			if err != nil {
 				return nil, errors.Wrap(err, "read the namespace's project")

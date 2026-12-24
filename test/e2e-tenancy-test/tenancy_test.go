@@ -62,6 +62,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	"github.com/oam-dev/kubevela/references/cli"
 )
@@ -109,8 +110,23 @@ func condition(obj client.Object, conds func() []metav1.Condition, t string) fun
 	}
 }
 
+// removeHooks lets go of whatever waits to be removed: the template goes, and so do the Operations it had already started.
+func removeHooks() {
+	for _, obj := range readFile("testdata/operation-removal.yaml") {
+		Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+	}
+	ran := &v2alpha1.OperationList{}
+	Expect(hub.List(ctx, ran, client.InNamespace("vela-system"))).Should(Succeed())
+	for i := range ran.Items {
+		if ran.Items[i].Spec.Removal != nil {
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, &ran.Items[i]))).Should(Succeed())
+		}
+	}
+}
+
 // removeFixtures deletes what a run leaves, what its planes made and namespaces with it, so every run starts from nothing.
 func removeFixtures() {
+	removeHooks()
 	for _, f := range []string{"testdata/projects.yaml", "testdata/operations.yaml", "testdata/base.yaml"} {
 		for _, obj := range readFile(f) {
 			_ = hub.Delete(ctx, obj)
@@ -1373,12 +1389,91 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			Expect(ask(who, op, skip)).Should(MatchError(ContainSubstring("may not skip")))
 		}
 		Expect(read(hub, "loose-gcp")).Should(BeNil())
+		// The new type cannot be applied over it. The export removes it, so whoever goes on without the export does.
+		Expect(hub.Delete(ctx, read(hub, "loose-endpoint"))).Should(Succeed())
 		Expect(ask(hub, op, skip)).Should(Succeed())
 		runs(common.ApplicationRunning)
 		Expect(read(hub, "loose-gcp")).ShouldNot(BeNil())
 		Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
 		Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseFailed))
 		Expect(op.Status.Skipped.By).ShouldNot(BeEmpty())
+	})
+
+	It("has a Tenant that is removed wait for its Operation, which keeps its data", func() {
+		const ns = "e2e-leaving-api"
+		leaving := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "e2e-leaving"}, Spec: v1alpha1.TenantSpec{DeletionPolicy: v1alpha1.DeletionPolicyDelete}}
+		leaving.Spec.Attributes = map[string]string{"tier": "gold"}
+		api := &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: access.TenantNamespace("e2e-leaving"), Name: "api"},
+			Spec: v1alpha1.ProjectSpec{Members: []v1alpha1.Member{{Subject: rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "e2e-devs"}, Role: v1alpha1.ProjectRoleDeveloper}}}}
+		down := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "archive-down"}}
+		written := func(name string) map[string]string {
+			cm := &corev1.ConfigMap{}
+			Expect(client.IgnoreNotFound(hub.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: name}, cm))).Should(Succeed())
+			return cm.Data
+		}
+		DeferCleanup(func() {
+			removeHooks()
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, leaving))).Should(Succeed())
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, down))).Should(Succeed())
+			for _, name := range []string{"e2e-archive-api", "e2e-archive-told"} {
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}}))).Should(Succeed())
+			}
+		})
+		applyFile("testdata/operation-removal.yaml")
+		Expect(hub.Create(ctx, leaving)).Should(Succeed())
+		Eventually(func() error { return client.IgnoreAlreadyExists(hub.Create(ctx, api)) }, time.Minute).Should(Succeed())
+		orders := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "orders"}, Data: map[string]string{"count": "42"}}
+		Eventually(func() error { return client.IgnoreAlreadyExists(hub.Create(ctx, orders)) }, time.Minute).Should(Succeed())
+		dev := access.Subject{User: "e2e-dev", Groups: []string{"e2e-devs", "system:authenticated"}}
+		Eventually(func() bool { return allowed(dev, ns, "create", "core.oam.dev", "applications", "") }, time.Minute).Should(BeTrue())
+
+		By("holding it when the Operation fails")
+		Expect(hub.Create(ctx, down)).Should(Succeed())
+		closer, bystander := as("e2e-closer", "system:authenticated"), as("e2e-bystander", "system:authenticated")
+		Eventually(func() error { return closer.Delete(ctx, leaving.DeepCopy()) }, time.Minute).Should(Succeed())
+		held := func(reason string) {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(leaving), leaving)).Should(Succeed())
+				c := meta.FindStatusCondition(leaving.Status.Conditions, tenancy.ConditionRemovalHeld)
+				g.Expect(c).ShouldNot(BeNil())
+				g.Expect(c.Status).Should(Equal(metav1.ConditionTrue), c.Message)
+				g.Expect(c.Reason).Should(Equal(reason), c.Message)
+			}, 2*time.Minute, time.Second).Should(Succeed())
+		}
+		held(tenancy.RemovalOperationFailed)
+		Expect(hub.Get(ctx, client.ObjectKeyFromObject(api), api)).Should(Succeed())
+		Expect(api.DeletionTimestamp).Should(BeNil())
+		Expect(allowed(dev, ns, "create", "core.oam.dev", "applications", "")).Should(BeTrue(), "people keep their access while it waits")
+		Expect(hub.Get(ctx, client.ObjectKeyFromObject(orders), orders)).Should(Succeed())
+		Expect(written("e2e-archive-api")).Should(BeNil())
+
+		By("running it again for whoever may delete the Tenant, and nobody else")
+		op := &v2alpha1.Operation{}
+		list := &v2alpha1.OperationList{}
+		Expect(hub.List(ctx, list, client.InNamespace("vela-system"))).Should(Succeed())
+		for i := range list.Items {
+			if r := list.Items[i].Spec.Removal; r != nil && r.UID == leaving.UID {
+				op = &list.Items[i]
+			}
+		}
+		Expect(op.Name).Should(HavePrefix("remove-e2e-leaving-"))
+		Expect(op.Spec.Template).Should(Equal("e2e-offboard"))
+		Expect(hub.Delete(ctx, down)).Should(Succeed())
+		restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart}
+		Expect(veloperation.Ask(ctx, bystander, op.DeepCopy(), restart)).Should(MatchError(ContainSubstring("may not delete Tenant e2e-leaving")))
+		Expect(veloperation.Ask(ctx, closer, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSkip})).Should(MatchError(ContainSubstring("may not skip")))
+		Expect(veloperation.Ask(ctx, closer, op.DeepCopy(), restart)).Should(Succeed())
+
+		Eventually(func(g Gomega) {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+			steps, _ := json.Marshal(op.Status.Workflows)
+			g.Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded), "%s %s", op.Status.Message, steps)
+			g.Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKeyFromObject(leaving), leaving))).Should(BeTrue())
+			g.Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}))).Should(BeTrue())
+		}, 3*time.Minute, time.Second).Should(Succeed())
+		Expect(written("e2e-archive-api")).Should(Equal(map[string]string{"orders": "42", "tenant": "e2e-leaving", "tier": "gold"}))
+		Expect(written("e2e-archive-told")).Should(Equal(map[string]string{"of": "e2e-leaving"}))
 	})
 
 	It("controls an Application's workflow once, whichever clusters it is in", func() {
