@@ -137,6 +137,13 @@ func (v *Views) described(ctx context.Context, t *views.OperationTemplate) (*vie
 	if err := v.Client.Get(hub(ctx), client.ObjectKey{Namespace: t.Spec.Home, Name: t.Spec.Name}, is); err != nil {
 		return nil, err
 	}
+	if is.Spec.RunAs != nil {
+		raw, err := json.Marshal(is.Spec.RunAs)
+		if err != nil {
+			return nil, err
+		}
+		t.Spec.RunAs = &runtime.RawExtension{Raw: raw}
+	}
 	if p := is.Spec.Parameters; p != nil {
 		if s, err := schema.ParseValueToSchema(cuecontext.New().CompileString(p.CUE)); err == nil {
 			raw, err := s.MarshalJSON()
