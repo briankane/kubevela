@@ -220,6 +220,8 @@ type OperationTemplateSpec struct {
 	StartSuspended bool `json:"startSuspended,omitempty"`
 	// StartDelay is how long a run waits before its first step, such as 30s.
 	StartDelay string `json:"startDelay,omitempty"`
+	// RunAs is the template's own spec.runAs: whose permissions the steps run with and what they need, on get only.
+	RunAs *runtime.RawExtension `json:"runAs,omitempty"`
 	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.
 	Schema *runtime.RawExtension `json:"schema,omitempty"`
 	// Parallel is whether steps run at the same time, but for what dependsOn holds back, on get only.
