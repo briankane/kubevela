@@ -59,12 +59,15 @@ var (
 var (
 	TenantGroupVersionKind          = SchemeGroupVersion.WithKind("Tenant")
 	ProjectGroupVersionKind         = SchemeGroupVersion.WithKind("Project")
+	TenantPlaneGroupVersionKind     = SchemeGroupVersion.WithKind("TenantPlane")
 	TenantBlueprintGroupVersionKind = SchemeGroupVersion.WithKind("TenantBlueprint")
 )
 
 func init() {
 	SchemeBuilder.Register(&Policy{}, &PolicyList{})
-	SchemeBuilder.Register(&Tenant{}, &TenantList{}, &Project{}, &ProjectList{}, &TenantBlueprint{}, &TenantBlueprintList{})
+	SchemeBuilder.Register(&Tenant{}, &TenantList{}, &Project{}, &ProjectList{},
+		&TenantPlane{}, &TenantPlaneList{}, &TenantPlaneRevision{}, &TenantPlaneRevisionList{},
+		&TenantBlueprint{}, &TenantBlueprintList{}, &TenantBlueprintRevision{}, &TenantBlueprintRevisionList{})
 	SchemeBuilder.Register(&wfTypesv1alpha1.Workflow{}, &wfTypesv1alpha1.WorkflowList{})
 	_ = SchemeBuilder.AddToScheme(k8sscheme.Scheme)
 }

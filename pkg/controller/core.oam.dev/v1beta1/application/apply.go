@@ -90,8 +90,7 @@ type AppHandler struct {
 	// destinationRefusals are the clusters that refused a dispatch as the project (keepDestinationRefusal), reported as
 	// destinationAllowedCondition.
 	destinationRefusals destinationRefusals
-	// blueprintGates are the placements waiting for, or beside a degraded, blueprint stamp (blueprintWaiting),
-	// reported as blueprintsCondition.
+	// blueprintGates are the placements waiting for what the Platform sets up there first (blueprintWaiting).
 	blueprintGates blueprintGates
 	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).
 	madeDestinations sync.Map

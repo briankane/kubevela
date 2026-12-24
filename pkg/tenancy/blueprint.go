@@ -17,156 +17,304 @@ limitations under the License.
 package tenancy
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
 	"github.com/Masterminds/semver/v3"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 )
 
-// Stamp is one Application a blueprint scope wants, in the blueprint's home.
-type Stamp struct {
-	Namespace string
-	Name      string
-	Labels    map[string]string
-	Revision  string
-	Spec      v1beta1.ApplicationSpec
+// FromDefault is where a Tenant's blueprint comes from when no Tenant names one.
+const FromDefault = "default"
+
+// Following is the blueprint a Tenant follows.
+type Following struct {
+	Ref v1alpha1.BlueprintRef
+	// From is the Tenant that names it, or FromDefault.
+	From string
+	// Top is the Tenant its tenant scope is set up for: the one naming it, or the top-level one on the default.
+	Top string
+	// Values are the Tenants', the outermost first.
+	Values []*runtime.RawExtension
 }
 
-// BlueprintProblem is a blueprint a tenant names that cannot be stamped, and why.
-type BlueprintProblem struct {
-	Tenant, Blueprint, Reason string
-}
-
-// Blueprints are the TenantBlueprints a hub holds, by <home>.<name>.
-type Blueprints map[string]*v1alpha1.TenantBlueprint
-
-// BlueprintKey is a blueprint's <home>.<name>.
-func BlueprintKey(b *v1alpha1.TenantBlueprint) string { return b.Namespace + "." + b.Name }
-
-// Revision resolves a ref's version: the one pinned, or the latest published.
-func (bs Blueprints) Revision(ref v1alpha1.BlueprintRef) (*v1alpha1.BlueprintRevision, string) {
-	b, ok := bs[ref.Name]
-	if !ok {
-		return nil, fmt.Sprintf("no TenantBlueprint %s (written <home>.<name>)", ref.Name)
+// Follow is what the last Tenant of chain (root first) follows: the nearest blueprint named, else def. It is nil where
+// there is neither. The Platform is left out of the default.
+func Follow(chain []*v1alpha1.Tenant, def *v1alpha1.BlueprintRef) *Following {
+	if len(chain) == 0 {
+		return nil
 	}
-	var best *v1alpha1.BlueprintRevision
-	var bestV *semver.Version
-	for i := range b.Status.Revisions {
-		r := &b.Status.Revisions[i]
-		if ref.Version != "" {
-			if strings.TrimPrefix(r.Version, "v") == strings.TrimPrefix(ref.Version, "v") {
-				return r, ""
+	at := -1
+	for i, t := range chain {
+		if t.Spec.BlueprintRef != nil {
+			at = i
+		}
+	}
+	f := &Following{From: FromDefault}
+	switch {
+	case at >= 0:
+		f.Ref, f.From = *chain[at].Spec.BlueprintRef, chain[at].Name
+	case def == nil || def.Name == "" || chain[0].Name == PlatformTenant():
+		return nil
+	default:
+		f.Ref, at = *def, 0
+	}
+	f.Ref.Namespace = cmp.Or(f.Ref.Namespace, oam.SystemDefinitionNamespace)
+	f.Top = chain[at].Name
+	for _, t := range chain[at:] {
+		if t.Spec.Values != nil {
+			f.Values = append(f.Values, t.Spec.Values)
+		}
+	}
+	return f
+}
+
+// Published are the revisions a hub holds, by <namespace>/<name>.
+type Published struct {
+	Planes     map[string]*v1alpha1.TenantPlaneRevision
+	Blueprints map[string]*v1alpha1.TenantBlueprintRevision
+}
+
+// RevisionName is the revision of name published at version.
+func RevisionName(name, version string) string { return name + "-v" + strings.TrimPrefix(version, "v") }
+
+// Newest is the highest version by semver, or empty.
+func Newest(versions []string) string {
+	var best *semver.Version
+	out := ""
+	for _, s := range versions {
+		if v, err := semver.NewVersion(s); err == nil && (best == nil || v.GreaterThan(best)) {
+			best, out = v, s
+		}
+	}
+	return out
+}
+
+// Blueprint finds the revision ref names, or the newest published.
+func (p Published) Blueprint(ref v1alpha1.BlueprintRef) (*v1alpha1.TenantBlueprintRevision, error) {
+	if ref.Revision == "" {
+		var versions []string
+		for _, r := range p.Blueprints {
+			if r.Namespace == ref.Namespace && r.Name == RevisionName(ref.Name, r.Spec.Version) {
+				versions = append(versions, r.Spec.Version)
 			}
+		}
+		if ref.Revision = RevisionName(ref.Name, Newest(versions)); len(versions) == 0 {
+			return nil, fmt.Errorf("blueprint %s/%s has no published revision", ref.Namespace, ref.Name)
+		}
+	}
+	if r := p.Blueprints[ref.Namespace+"/"+ref.Revision]; r != nil && r.Name == RevisionName(ref.Name, r.Spec.Version) {
+		return r, nil
+	}
+	return nil, fmt.Errorf("blueprint %s/%s has no revision %s", ref.Namespace, ref.Name, ref.Revision)
+}
+
+// Plane is a plane as a Tenant gets it: its revision, with its values worked out.
+type Plane struct {
+	Name string
+	// ID is the plane as what it makes is labelled, <home>.<name>, and Home the namespace it lives in and acts as.
+	ID, Home  string
+	Revision  *v1alpha1.TenantPlaneRevision
+	DependsOn []string
+	Params    map[string]any
+	// Err is why it cannot be set up: its revision is missing, or its values do not fit.
+	Err error
+}
+
+// For is what a blueprint gives a Tenant that follows it as f, in the blueprint's order.
+func (p Published) For(rev *v1alpha1.TenantBlueprintRevision, f *Following) []Plane {
+	out := make([]Plane, 0, len(rev.Spec.Blueprint.Planes))
+	for _, bp := range rev.Spec.Blueprint.Planes {
+		home := cmp.Or(bp.Ref.Namespace, rev.Namespace)
+		pl := Plane{Name: bp.Name, ID: home + "." + bp.Ref.Name, Home: home, DependsOn: bp.DependsOn}
+		pl.Revision = p.Planes[home+"/"+bp.Ref.Revision]
+		if pl.Revision == nil || pl.Revision.Name != RevisionName(bp.Ref.Name, pl.Revision.Spec.Version) {
+			pl.Revision, pl.Err = nil, fmt.Errorf("plane %s/%s has no revision %s", home, bp.Ref.Name, bp.Ref.Revision)
+			out = append(out, pl)
 			continue
 		}
-		v, err := semver.NewVersion(r.Version)
-		if err == nil && (bestV == nil || v.GreaterThan(bestV)) {
-			best, bestV = r, v
-		}
+		pl.Params, pl.Err = pl.params(bp.Values, f.Values)
+		out = append(out, pl)
 	}
-	if ref.Version != "" {
-		return nil, fmt.Sprintf("%s has no published version %s", ref.Name, ref.Version)
-	}
-	if best == nil {
-		return nil, fmt.Sprintf("%s has no published version yet", ref.Name)
-	}
-	return best, ""
+	return out
 }
 
-// SpecHash identifies a blueprint spec, for telling a republished version from a new one.
-func SpecHash(spec v1alpha1.TenantBlueprintSpec) string {
+// params are the plane's parameters: its defaults, then the blueprint's values, then each Tenant's.
+func (p Plane) params(blueprint *runtime.RawExtension, tenants []*runtime.RawExtension) (map[string]any, error) {
+	var values any = map[string]any{}
+	if blueprint != nil && len(blueprint.Raw) > 0 {
+		if err := json.Unmarshal(blueprint.Raw, &values); err != nil {
+			return nil, fmt.Errorf("the blueprint's values: %w", err)
+		}
+	}
+	for _, t := range tenants {
+		var by map[string]any
+		if err := json.Unmarshal(t.Raw, &by); err != nil {
+			return nil, fmt.Errorf("the Tenant's values: %w", err)
+		}
+		if over, ok := by[p.Name]; ok {
+			values = merged(values, over)
+		}
+	}
+	raw, err := json.Marshal(values)
+	if err != nil {
+		return nil, err
+	}
+	return planeParameter(p.Revision.Spec.Plane.Parameter, raw)
+}
+
+// merged is over laid on base: objects merge, and anything else is replaced.
+func merged(base, over any) any {
+	b, ok := base.(map[string]any)
+	o, both := over.(map[string]any)
+	if !ok || !both {
+		return over
+	}
+	for k, v := range o {
+		if old, there := b[k]; there {
+			v = merged(old, v)
+		}
+		b[k] = v
+	}
+	return b
+}
+
+// PlanePlace is one place a plane's scope is set up in.
+type PlanePlace struct {
+	Scope   v1alpha1.PlaneScopeName
+	Cluster string
+	// Namespace is the Tenant's shared one for the tenant scope, the project's for the project scope, and the env.
+	Namespace string
+	// Project is the project's hub namespace, or empty for the tenant scope.
+	Project string
+	Info    tenancyctx.Info
+}
+
+// String is the place as <cluster>/<namespace>.
+func (p PlanePlace) String() string { return p.Cluster + "/" + p.Namespace }
+
+// PlanePlaces are the places the last Tenant of chain sets up for f: itself, if the blueprint is set on it, and each of its
+// own projects with what each may deploy to. A project whose namespace is not ready yet, or that is going, has none.
+func PlanePlaces(chain []*v1alpha1.Tenant, f *Following, projects []*v1alpha1.Project, shared string) []PlanePlace {
+	var out []PlanePlace
+	tenant := chain[len(chain)-1].Name
+	if f.Top == tenant {
+		out = append(out, PlanePlace{Scope: v1alpha1.PlaneScopeTenant, Cluster: multicluster.ClusterLocalName, Namespace: shared, Info: chainInfo(chain, nil)})
+	}
+	for _, p := range projects {
+		if ProjectTenant(p) != tenant || p.DeletionTimestamp != nil || p.Status.Phase != v1alpha1.NamespaceReady {
+			continue
+		}
+		ns, info := ProjectNamespace(p), chainInfo(chain, p)
+		out = append(out, PlanePlace{Scope: v1alpha1.PlaneScopeProject, Cluster: multicluster.ClusterLocalName, Namespace: ns, Project: ns, Info: info})
+		// Its own namespace is always somewhere it may deploy to, though its status does not list it.
+		own := multicluster.ClusterLocalName + "/" + ns
+		for _, d := range append([]string{own}, slices.DeleteFunc(slices.Clone(p.Status.Destinations), func(d string) bool { return d == own })...) {
+			cluster, env, _ := strings.Cut(d, "/")
+			at := info
+			at.Destination = tenancyctx.Destination{Cluster: cluster, Env: env}
+			out = append(out, PlanePlace{Scope: v1alpha1.PlaneScopeDestination, Cluster: cluster, Namespace: env, Project: ns, Info: at})
+		}
+	}
+	return out
+}
+
+// Components are what the plane sets up at place, its $(context.*) and $(parameter.*) resolved. A string that is one
+// expression takes the value as it is, one with text around it the value as a string.
+func (p Plane) Components(place PlanePlace) ([]common.ApplicationComponent, error) {
+	scope := p.Revision.Spec.Plane.Scopes.Get(place.Scope)
+	if scope == nil {
+		return nil, nil
+	}
+	info := place.Info.Filled()
+	vars := map[string]any{"parameter": p.Params, "context": map[string]any{
+		"tenant":      map[string]any{"name": info.Tenant.Name, "path": info.Tenant.Path, "attributes": info.Tenant.Attributes},
+		"project":     map[string]any{"name": info.Project.Name, "attributes": info.Project.Attributes, "environments": info.Project.Environments},
+		"destination": map[string]any{"cluster": info.Destination.Cluster, "env": info.Destination.Env},
+	}}
+	raw, err := json.Marshal(scope.Components)
+	if err != nil {
+		return nil, err
+	}
+	var tree any
+	if err := json.Unmarshal(raw, &tree); err != nil {
+		return nil, err
+	}
+	resolved, err := resolve(tree, vars)
+	if err != nil {
+		return nil, err
+	}
+	if raw, err = json.Marshal(resolved); err != nil {
+		return nil, err
+	}
+	var out []common.ApplicationComponent
+	return out, json.Unmarshal(raw, &out)
+}
+
+// BlueprintProblem says what is wrong with a blueprint's planes: one twice, or a dependsOn that names none or goes round.
+func BlueprintProblem(spec v1alpha1.TenantBlueprintSpec, home string) error {
+	depends, refs := map[string][]string{}, map[string]string{}
+	for _, p := range spec.Planes {
+		depends[p.Name] = p.DependsOn
+		ref := cmp.Or(p.Ref.Namespace, home) + "/" + p.Ref.Name
+		if other, ok := refs[ref]; ok {
+			return fmt.Errorf("planes %s and %s are the same plane, %s", other, p.Name, ref)
+		}
+		refs[ref] = p.Name
+	}
+	done := map[string]bool{}
+	var visit func(name string, path []string) error
+	visit = func(name string, path []string) error {
+		if slices.Contains(path, name) {
+			return fmt.Errorf("planes depend on each other: %s", strings.Join(append(path[slices.Index(path, name):], name), " > "))
+		}
+		if done[name] {
+			return nil
+		}
+		for _, d := range depends[name] {
+			if _, ok := depends[d]; !ok {
+				return fmt.Errorf("plane %s depends on %s, which is not in the blueprint", name, d)
+			}
+			if err := visit(d, append(slices.Clone(path), name)); err != nil {
+				return err
+			}
+		}
+		done[name] = true
+		return nil
+	}
+	for _, p := range spec.Planes {
+		if err := visit(p.Name, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SpecHash identifies a spec, for telling another one published under the same version.
+func SpecHash(spec any) string {
 	b, _ := json.Marshal(spec)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])[:16]
 }
 
-// Stamps works out every stamp the tenants' blueprints want. destinations are each planned project's allowed destinations
-// as cluster/env; a project not in it (namespace not ready, being retired) gets no stamps. A blueprint's tenant
-// scope is stamped for the tenant naming it; its project and destination scopes for every project at or below it, with
-// the naming tenant's properties, so a child cannot change a parent's.
-func Stamps(tenants map[string]*v1alpha1.Tenant, projects map[string]*v1alpha1.Project, destinations map[string][]string, bs Blueprints) ([]Stamp, []BlueprintProblem) {
-	var out []Stamp
-	var problems []BlueprintProblem
-	for _, tn := range sortedKeys(tenants) {
-		t := tenants[tn]
-		if t.DeletionTimestamp != nil {
-			continue
-		}
-		for _, ref := range t.Spec.Blueprints {
-			rev, why := bs.Revision(ref)
-			if rev == nil {
-				problems = append(problems, BlueprintProblem{tn, ref.Name, why})
-				continue
-			}
-			params, err := blueprintParameter(rev.Spec.Parameter, ref.Properties)
-			if err != nil {
-				problems = append(problems, BlueprintProblem{tn, ref.Name, err.Error()})
-				continue
-			}
-			home := bs[ref.Name].Namespace
-			base := map[string]string{LabelManaged: "true", LabelBlueprint: ref.Name, LabelTenant: tn}
-			add := func(scope v1alpha1.BlueprintScopeName, sc *v1alpha1.BlueprintScope, info tenancyctx.Info, subject string, extra map[string]string, place *v1beta1.AppPolicy) {
-				if sc == nil {
-					return
-				}
-				st, err := stamp(sc, info, params, place, ref.Name)
-				if err != nil {
-					problems = append(problems, BlueprintProblem{tn, ref.Name, fmt.Sprintf("scope %s for %s: %v", scope, subject, err)})
-					return
-				}
-				labels := map[string]string{LabelScope: string(scope)}
-				for k, v := range base {
-					labels[k] = v
-				}
-				for k, v := range extra {
-					labels[k] = v
-				}
-				st.Namespace, st.Labels, st.Revision = home, labels, rev.Version
-				st.Name = stampName(bs[ref.Name].Name, string(scope), tn+"/"+subject)
-				out = append(out, st)
-			}
-			chain := roles.Chain(tn, tenants)
-			add(v1alpha1.BlueprintScopeTenant, rev.Spec.Scopes.Tenant, chainInfo(chain, nil), tn, nil, nil)
-			for _, pn := range sortedKeys(projects) {
-				p := projects[pn]
-				ts, planned := destinations[pn]
-				if !planned || p.DeletionTimestamp != nil || !inChain(roles.Chain(ProjectTenant(p), tenants), tn) {
-					continue
-				}
-				info := chainInfo(roles.Chain(ProjectTenant(p), tenants), p)
-				add(v1alpha1.BlueprintScopeProject, rev.Spec.Scopes.Project, info, pn, map[string]string{LabelProject: pn},
-					topology(multicluster.ClusterLocalName, pn))
-				for _, destination := range ts {
-					cluster, env, _ := strings.Cut(destination, "/")
-					tinfo := info
-					tinfo.Destination = tenancyctx.Destination{Cluster: cluster, Env: env}
-					add(v1alpha1.BlueprintScopeDestination, rev.Spec.Scopes.Destination, tinfo, pn+"/"+destination,
-						map[string]string{LabelProject: pn, LabelDestination: cluster + "." + env}, topology(cluster, env))
-				}
-			}
-		}
-	}
-	return out, problems
-}
-
-// chainInfo is the render context a stamp is resolved with: the project's tenant chain, or the naming tenant's.
+// chainInfo is the render context of a project of the last Tenant of chain, or of that Tenant itself.
 func chainInfo(chain []*v1alpha1.Tenant, p *v1alpha1.Project) tenancyctx.Info {
 	m := Membership{Project: p, Chain: chain}
 	if p == nil {
@@ -179,34 +327,18 @@ func chainInfo(chain []*v1alpha1.Tenant, p *v1alpha1.Project) tenancyctx.Info {
 	return info.Filled()
 }
 
-func topology(cluster, namespace string) *v1beta1.AppPolicy {
-	raw, _ := json.Marshal(map[string]any{"clusters": []string{cluster}, "namespace": namespace})
-	return &v1beta1.AppPolicy{Name: "tenancy-destination", Type: "topology", Properties: &runtime.RawExtension{Raw: raw}}
-}
-
-// stampName is readable where it fits and unique through a hash of what it is for. It stays within 49 characters:
-// KubeVela labels what an Application makes with its revision, <name>-v<N>, and a label value is at most 63.
-func stampName(blueprint, scope, subject string) string {
-	sum := sha256.Sum256([]byte(blueprint + "|" + scope + "|" + subject))
-	readable := strings.ToLower(regexp.MustCompile(`[^a-zA-Z0-9-]+`).ReplaceAllString(blueprint+"-"+scope+"-"+subject, "-"))
-	if len(readable) > 40 {
-		readable = readable[:40]
-	}
-	return strings.Trim(readable, "-") + "-" + hex.EncodeToString(sum[:])[:8]
-}
-
-// blueprintParameter evaluates a blueprint's CUE parameter with a ref's properties, defaults applied.
-func blueprintParameter(parameter string, props *runtime.RawExtension) (map[string]any, error) {
+// planeParameter evaluates a plane's CUE parameter with values, defaults applied.
+func planeParameter(parameter string, values []byte) (map[string]any, error) {
 	if strings.TrimSpace(parameter) == "" {
-		return map[string]any{}, nil
+		parameter = "{}"
 	}
 	cctx := cuecontext.New()
-	v := cctx.CompileString("parameter: " + parameter)
+	v := cctx.CompileString("#parameter: {" + parameter + "}\nparameter: #parameter")
 	if v.Err() != nil {
 		return nil, fmt.Errorf("parameter: %w", v.Err())
 	}
-	if props != nil && len(props.Raw) > 0 {
-		v = v.FillPath(cue.ParsePath("parameter"), cctx.CompileBytes(props.Raw))
+	if len(values) > 0 {
+		v = v.FillPath(cue.ParsePath("parameter"), cctx.CompileBytes(values))
 	}
 	pv := v.LookupPath(cue.ParsePath("parameter"))
 	if err := pv.Validate(cue.Concrete(true)); err != nil {
@@ -221,53 +353,6 @@ func blueprintParameter(parameter string, props *runtime.RawExtension) (map[stri
 }
 
 var expr = regexp.MustCompile(`\$\(((?:context|parameter)(?:\.[A-Za-z0-9_-]+)+)\)`)
-
-// stamp builds a scope's Application spec, resolving $(context.*) and $(parameter.*) in its properties: a string
-// that is one expression takes the value as it is, one with text around it the value as a string.
-func stamp(sc *v1alpha1.BlueprintScope, info tenancyctx.Info, params map[string]any, place *v1beta1.AppPolicy, blueprint string) (Stamp, error) {
-	vars := map[string]any{"parameter": params, "context": map[string]any{
-		"tenant":      map[string]any{"name": info.Tenant.Name, "path": info.Tenant.Path, "attributes": info.Tenant.Attributes},
-		"project":     map[string]any{"name": info.Project.Name, "attributes": info.Project.Attributes, "environments": info.Project.Environments},
-		"destination": map[string]any{"cluster": info.Destination.Cluster, "env": info.Destination.Env},
-	}}
-	raw, err := json.Marshal(struct {
-		Components []common.ApplicationComponent `json:"components"`
-		Policies   []v1alpha1.BlueprintPolicy    `json:"policies,omitempty"`
-		Workflow   *runtime.RawExtension         `json:"workflow,omitempty"`
-	}{sc.Components, sc.Policies, sc.Workflow})
-	if err != nil {
-		return Stamp{}, err
-	}
-	var tree any
-	if err := json.Unmarshal(raw, &tree); err != nil {
-		return Stamp{}, err
-	}
-	resolved, err := resolve(tree, vars)
-	if err != nil {
-		return Stamp{}, err
-	}
-	if raw, err = json.Marshal(resolved); err != nil {
-		return Stamp{}, err
-	}
-	var spec v1beta1.ApplicationSpec
-	if err := json.Unmarshal(raw, &spec); err != nil {
-		return Stamp{}, err
-	}
-	// Everything a stamp makes carries its blueprint, which the admission guard keeps project people off.
-	mark, _ := json.Marshal(map[string]string{LabelBlueprint: blueprint})
-	names := make([]string, 0, len(spec.Components))
-	for i := range spec.Components {
-		names = append(names, spec.Components[i].Name)
-		spec.Components[i].Traits = append(spec.Components[i].Traits, common.ApplicationTrait{Type: "labels", Properties: &runtime.RawExtension{Raw: mark}})
-	}
-	if place != nil {
-		spec.Policies = append(spec.Policies, *place)
-	}
-	// A stamp takes over what it renders, so a project's new tenant adopts what its old one's blueprint made.
-	takeOver, _ := json.Marshal(map[string]any{"rules": []any{map[string]any{"selector": map[string]any{"componentNames": names}}}})
-	spec.Policies = append(spec.Policies, v1beta1.AppPolicy{Name: "tenancy-take-over", Type: "take-over", Properties: &runtime.RawExtension{Raw: takeOver}})
-	return Stamp{Spec: spec}, nil
-}
 
 func resolve(v any, vars map[string]any) (any, error) {
 	switch x := v.(type) {
@@ -334,53 +419,43 @@ func lookupPath(vars map[string]any, path string) (any, error) {
 	return cur, nil
 }
 
-// StampKey is what identifies a stamp across reconciles: namespace and name.
-func StampKey(o metav1.Object) string { return o.GetNamespace() + "/" + o.GetName() }
+// ConfigName is the Config in the system namespace that says what Tenants get by default.
+const ConfigName = "tenancy"
 
-// StampHealthy is a stamp running with every component healthy.
-func StampHealthy(app *v1beta1.Application) bool {
-	if app.Status.Phase != common.ApplicationRunning {
-		return false
+// DefaultBlueprint is the blueprint of Tenants that name none, from the tenancy Config, or nil.
+func DefaultBlueprint(ctx context.Context, c client.Reader) (*v1alpha1.BlueprintRef, error) {
+	cfg := &configv1alpha1.Config{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: ConfigName}, cfg); err != nil {
+		return nil, client.IgnoreNotFound(err)
 	}
-	for _, s := range app.Status.Services {
-		if !s.Healthy {
-			return false
-		}
+	if cfg.Spec.Properties == nil {
+		return nil, nil
 	}
-	return true
+	var props struct {
+		DefaultBlueprint *v1alpha1.BlueprintRef `json:"defaultBlueprint"`
+	}
+	if err := json.Unmarshal(cfg.Spec.Properties.Raw, &props); err != nil {
+		return nil, fmt.Errorf("the %s Config: %w", ConfigName, err)
+	}
+	return props.DefaultBlueprint, nil
 }
 
-// StampInfo is the render context of a stamped Application: its project's (or, for a tenant stamp, its naming
-// tenant's) and its destination. It reports false for anything else, and for a stamp outside its blueprint's home,
-// which only the hub's admins can write.
-func StampInfo(ctx context.Context, c client.Reader, app *v1beta1.Application) (tenancyctx.Info, bool) {
-	bp := app.Labels[LabelBlueprint]
-	home, _, ok := strings.Cut(bp, ".")
-	if !ok || app.Labels[LabelManaged] != "true" || app.Namespace != home {
-		return tenancyctx.Info{}, false
+// LoadPublished reads every revision the hub holds.
+func LoadPublished(ctx context.Context, c client.Reader) (Published, error) {
+	p := Published{Planes: map[string]*v1alpha1.TenantPlaneRevision{}, Blueprints: map[string]*v1alpha1.TenantBlueprintRevision{}}
+	var planes v1alpha1.TenantPlaneRevisionList
+	if err := c.List(ctx, &planes); err != nil {
+		return p, err
 	}
-	var info tenancyctx.Info
-	if pn := app.Labels[LabelProject]; pn != "" {
-		m, err := LookupOnHub(ctx, c, pn)
-		if err != nil || !m.IsProject() {
-			return tenancyctx.Info{}, false
-		}
-		info = m.Info()
-	} else {
-		var tl v1alpha1.TenantList
-		if err := c.List(ctx, &tl); err != nil {
-			return tenancyctx.Info{}, false
-		}
-		tenants := map[string]*v1alpha1.Tenant{}
-		for i := range tl.Items {
-			tenants[tl.Items[i].Name] = &tl.Items[i]
-		}
-		info = chainInfo(roles.Chain(app.Labels[LabelTenant], tenants), nil)
+	for i := range planes.Items {
+		p.Planes[planes.Items[i].Namespace+"/"+planes.Items[i].Name] = &planes.Items[i]
 	}
-	if t := app.Labels[LabelDestination]; t != "" {
-		if i := strings.LastIndex(t, "."); i > 0 {
-			info.Destination = tenancyctx.Destination{Cluster: t[:i], Env: t[i+1:]}
-		}
+	var blueprints v1alpha1.TenantBlueprintRevisionList
+	if err := c.List(ctx, &blueprints); err != nil {
+		return p, err
 	}
-	return info.Filled(), true
+	for i := range blueprints.Items {
+		p.Blueprints[blueprints.Items[i].Namespace+"/"+blueprints.Items[i].Name] = &blueprints.Items[i]
+	}
+	return p, nil
 }

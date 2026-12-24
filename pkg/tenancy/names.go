@@ -82,17 +82,15 @@ const (
 	LabelEnvBinding = "tenant.oam.dev/env-binding"
 	// LabelPlatformRule marks a role or binding a rule of the Platform's gives a project, on the hub or a spoke.
 	LabelPlatformRule = "tenant.oam.dev/platform-rule"
-	// LabelBlueprint marks a stamped Application and everything it makes: the blueprint as <home>.<name>.
-	LabelBlueprint = "tenant.oam.dev/blueprint"
-	// LabelScope is a stamp's blueprint scope: tenant, project or destination.
+	// LabelPlane marks what a blueprint's plane makes, as <home>.<name>. Only KubeVela's controllers may change it.
+	LabelPlane = "tenant.oam.dev/plane"
+	// LabelScope is the plane's scope an object was made for: tenant, project or destination.
 	LabelScope = "tenant.oam.dev/scope"
-	// LabelDestination is a destination stamp's <cluster>.<env>.
-	LabelDestination = "tenant.oam.dev/destination"
-	// AnnotationRevision is the blueprint version a stamp was rendered from.
-	AnnotationRevision = "tenant.oam.dev/blueprint-revision"
-	// AnnotationFirstHealthy is set on a stamp the first time it is healthy; dispatch waits for it.
-	AnnotationFirstHealthy = "tenant.oam.dev/first-healthy"
-	// AnnotationReleased on a Project holds, as JSON, what a previous tenant's stamps made for it.
+	// LabelInUse marks a revision that a blueprint, a Tenant or the default names, which stays until none does.
+	LabelInUse = "tenant.oam.dev/in-use"
+	// SetupFinalizer keeps a Tenant until what its planes made is removed or let go.
+	SetupFinalizer = "tenant.oam.dev/setup"
+	// AnnotationReleased on a Project holds, as JSON, what a previous Tenant's planes made for it.
 	AnnotationReleased = "tenant.oam.dev/released"
 )
 

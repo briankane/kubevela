@@ -23,85 +23,169 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 )
 
-// BlueprintScopeName is where a blueprint scope is stamped.
-type BlueprintScopeName string
-
-// The blueprint scopes.
+// Publishing makes a revision of a plane or a blueprint as it is. Without it they are drafts, which nothing follows.
 const (
-	BlueprintScopeTenant      BlueprintScopeName = "tenant"
-	BlueprintScopeProject     BlueprintScopeName = "project"
-	BlueprintScopeDestination BlueprintScopeName = "destination"
+	AnnotationPlaneVersion     = "plane.oam.dev/publishVersion"
+	AnnotationBlueprintVersion = "blueprint.oam.dev/publishVersion"
 )
 
-// BlueprintPolicy is an Application policy in a blueprint scope.
-type BlueprintPolicy struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
-	// +optional
-	// +kubebuilder:pruning:PreserveUnknownFields
-	Properties *runtime.RawExtension `json:"properties,omitempty"`
-}
+// PlaneScopeName is where a plane's components are set up.
+type PlaneScopeName string
 
-// BlueprintScope is the Application stamped for one scope.
-type BlueprintScope struct {
+// The scopes of a plane, widest first.
+const (
+	PlaneScopeTenant      PlaneScopeName = "tenant"
+	PlaneScopeProject     PlaneScopeName = "project"
+	PlaneScopeDestination PlaneScopeName = "destination"
+)
+
+// PlaneScope is what is set up in each place of a scope: components and their traits, in dependsOn order.
+type PlaneScope struct {
 	Components []common.ApplicationComponent `json:"components"`
-	// +optional
-	Policies []BlueprintPolicy `json:"policies,omitempty"`
-	// Workflow is an Application workflow, kept as written.
-	// +optional
-	// +kubebuilder:pruning:PreserveUnknownFields
-	Workflow *runtime.RawExtension `json:"workflow,omitempty"`
 }
 
-// BlueprintScopes are a blueprint's three scopes: once for the tenant naming it, per project and per env below.
-type BlueprintScopes struct {
+// PlaneScopes are set up once for the Tenant the blueprint is set on, for each project, and for each destination.
+type PlaneScopes struct {
 	// +optional
-	Tenant *BlueprintScope `json:"tenant,omitempty"`
+	Tenant *PlaneScope `json:"tenant,omitempty"`
 	// +optional
-	Project *BlueprintScope `json:"project,omitempty"`
+	Project *PlaneScope `json:"project,omitempty"`
 	// +optional
-	Destination *BlueprintScope `json:"destination,omitempty"`
+	Destination *PlaneScope `json:"destination,omitempty"`
 }
 
-// TenantBlueprintSpec is what a tenant gets set up for it.
-type TenantBlueprintSpec struct {
-	// +kubebuilder:validation:Pattern=`^v?[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$`
-	Version string `json:"version"`
-	// Parameter is CUE, as a definition's parameter.
-	// +optional
-	Parameter string          `json:"parameter,omitempty"`
-	Scopes    BlueprintScopes `json:"scopes"`
+// Get is the named scope, or nil where the plane sets nothing up there.
+func (s PlaneScopes) Get(name PlaneScopeName) *PlaneScope {
+	switch name {
+	case PlaneScopeTenant:
+		return s.Tenant
+	case PlaneScopeProject:
+		return s.Project
+	default:
+		return s.Destination
+	}
 }
 
-// BlueprintRevision is a published version of a blueprint.
-type BlueprintRevision struct {
-	Version   string      `json:"version"`
-	Hash      string      `json:"hash"`
-	CreatedAt metav1.Time `json:"createdAt"`
-	// Spec is the blueprint as published at this version.
-	Spec TenantBlueprintSpec `json:"spec"`
+// TenantPlaneSpec is one team's piece of what Tenants get.
+type TenantPlaneSpec struct {
+	// +optional
+	Description string `json:"description,omitempty"`
+	// Parameter is CUE, as a definition's parameter, and all that a blueprint's or a Tenant's values may set.
+	// +optional
+	Parameter string      `json:"parameter,omitempty"`
+	Scopes    PlaneScopes `json:"scopes"`
 }
 
-// TenantBlueprintStatus keeps the published revisions.
-type TenantBlueprintStatus struct {
+// PublishedStatus is what is published of a plane or a blueprint.
+type PublishedStatus struct {
+	// LatestRevision is the newest published by semver.
 	// +optional
-	Revisions []BlueprintRevision `json:"revisions,omitempty"`
+	LatestRevision string `json:"latestRevision,omitempty"`
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
-// TenantBlueprint is what a tenant, its projects and its envs get set up for them (KEP-2.36).
+// TenantPlane is a template of what one team sets up for Tenants, as part of a TenantBlueprint (KEP-2.36).
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:categories={oam}
 // +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="LATEST",type=string,JSONPath=".status.latestRevision"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+type TenantPlane struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   TenantPlaneSpec `json:"spec,omitempty"`
+	Status PublishedStatus `json:"status,omitempty"`
+}
+
+// TenantPlaneList is a list of TenantPlanes.
+// +kubebuilder:object:root=true
+type TenantPlaneList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []TenantPlane `json:"items"`
+}
+
+// TenantPlaneRevisionSpec is a plane as published, each component and trait type at the revision it had then.
+type TenantPlaneRevisionSpec struct {
+	Version string `json:"version"`
+	// Hash is of the plane as it was written, to tell another spec under the same version.
+	Hash  string          `json:"hash"`
+	Plane TenantPlaneSpec `json:"plane"`
+}
+
+// TenantPlaneRevision is a published version of a TenantPlane, which never changes.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:categories={oam}
 // +kubebuilder:printcolumn:name="VERSION",type=string,JSONPath=".spec.version"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+type TenantPlaneRevision struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec TenantPlaneRevisionSpec `json:"spec,omitempty"`
+}
+
+// TenantPlaneRevisionList is a list of TenantPlaneRevisions.
+// +kubebuilder:object:root=true
+type TenantPlaneRevisionList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []TenantPlaneRevision `json:"items"`
+}
+
+// PlaneRef names a published plane.
+type PlaneRef struct {
+	Name string `json:"name"`
+	// Namespace is the plane's home, or the blueprint's own.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+	// Revision is the TenantPlaneRevision, <name>-v<version>.
+	// +kubebuilder:validation:MinLength=1
+	Revision string `json:"revision"`
+}
+
+// BlueprintPlane is a plane in a blueprint.
+type BlueprintPlane struct {
+	// Name is what the blueprint and Tenants' values know the plane by.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	Name string   `json:"name"`
+	Ref  PlaneRef `json:"ref"`
+	// DependsOn names planes of this blueprint that are healthy in a place before this one is set up there.
+	// +optional
+	DependsOn []string `json:"dependsOn,omitempty"`
+	// Values are for everyone following the blueprint, over the plane's own defaults.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Values *runtime.RawExtension `json:"values,omitempty"`
+}
+
+// TenantBlueprintSpec is the planes a Tenant gets.
+type TenantBlueprintSpec struct {
+	// +optional
+	Description string `json:"description,omitempty"`
+	// Planes with no order between them are set up at once. A blueprint with none sets nothing up.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=64
+	Planes []BlueprintPlane `json:"planes,omitempty"`
+}
+
+// TenantBlueprint is what the Platform sets up for the Tenants that follow it (KEP-2.36).
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:categories={oam}
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="LATEST",type=string,JSONPath=".status.latestRevision"
 // +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
 type TenantBlueprint struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	Spec   TenantBlueprintSpec   `json:"spec,omitempty"`
-	Status TenantBlueprintStatus `json:"status,omitempty"`
+	Spec   TenantBlueprintSpec `json:"spec,omitempty"`
+	Status PublishedStatus     `json:"status,omitempty"`
 }
 
 // TenantBlueprintList is a list of TenantBlueprints.
@@ -110,4 +194,31 @@ type TenantBlueprintList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []TenantBlueprint `json:"items"`
+}
+
+// TenantBlueprintRevisionSpec is a blueprint as published.
+type TenantBlueprintRevisionSpec struct {
+	Version   string              `json:"version"`
+	Hash      string              `json:"hash"`
+	Blueprint TenantBlueprintSpec `json:"blueprint"`
+}
+
+// TenantBlueprintRevision is a published version of a TenantBlueprint, which never changes.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:categories={oam}
+// +kubebuilder:printcolumn:name="VERSION",type=string,JSONPath=".spec.version"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+type TenantBlueprintRevision struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec TenantBlueprintRevisionSpec `json:"spec,omitempty"`
+}
+
+// TenantBlueprintRevisionList is a list of TenantBlueprintRevisions.
+// +kubebuilder:object:root=true
+type TenantBlueprintRevisionList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []TenantBlueprintRevision `json:"items"`
 }

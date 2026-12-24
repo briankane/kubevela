@@ -125,12 +125,12 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 		return in, err
 	}
 	in.Tenants = tenants.Items
-	var blueprints v1alpha1.TenantBlueprintList
-	if err := g.Client.List(ctx, &blueprints); err != nil {
+	var planes v1alpha1.TenantPlaneList
+	if err := g.Client.List(ctx, &planes); err != nil {
 		return in, err
 	}
-	for _, b := range blueprints.Items {
-		in.Blueprints = append(in.Blueprints, access.QualifiedName(b.Namespace, b.Name))
+	for _, b := range planes.Items {
+		in.Planes = append(in.Planes, access.QualifiedName(b.Namespace, b.Name))
 	}
 	in.Packages = calls.Builtins()
 	if g.WithPackages {
@@ -357,7 +357,7 @@ func (g *Generator) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1beta1.SourceDefinition{}, all).
 		Watches(&v1alpha1.Project{}, all).
 		Watches(&v1alpha1.Tenant{}, all).
-		Watches(&v1alpha1.TenantBlueprint{}, all).
+		Watches(&v1alpha1.TenantPlane{}, all).
 		Watches(&configv1alpha1.Config{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			return o.GetNamespace() == g.SystemNamespace && o.GetName() == roles.ConfigName
 		}))).

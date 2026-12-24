@@ -23,12 +23,9 @@ import (
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
-	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -199,8 +196,7 @@ func places(st *loaded, plan tenancy.Plan, cluster string) map[string]*tenancy.P
 
 // ownOn looks at the namespaces projects deploy to on the cluster ctx names. It keeps the labels of those KubeVela
 // made in step, and returns the environments it refuses, since a namespace already there is never taken over, and
-// the namespaces that do not exist yet: a project's first deploy makes them, except where a blueprint sets them up
-// beforehand.
+// the namespaces that do not exist yet: a project's first deploy makes them, or setting up its blueprint there.
 func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan tenancy.Plan) ([]refusedEnvironment, map[string]bool, error) {
 	var refused []refusedEnvironment
 	absent := map[string]bool{}
@@ -225,13 +221,7 @@ func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan
 		}
 		ns := there[name]
 		if ns == nil {
-			if !st.stamped(place) {
-				absent[name] = true
-				continue
-			}
-			if err := r.Client.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: place.Labels()}}); err != nil && !apierrors.IsAlreadyExists(err) {
-				return nil, nil, fmt.Errorf("namespace %s: %w", name, err)
-			}
+			absent[name] = true
 			continue
 		}
 		if why := place.Refuse(ns, cluster); why != "" {
@@ -245,18 +235,6 @@ func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan
 		}
 	}
 	return refused, absent, nil
-}
-
-// stamped reports whether a blueprint of a Tenant above any project deploying to place may set it up.
-func (l *loaded) stamped(place *tenancy.Place) bool {
-	for _, tenant := range place.Projects {
-		for _, t := range roles.Chain(tenant, l.tenants) {
-			if len(t.Spec.Blueprints) > 0 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // withhold takes a refused destination out of the environments and targets that point there. A target loses every

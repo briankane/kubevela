@@ -47,7 +47,7 @@ var ErrAccessRefused = errors.New("refused")
 var thingGroups = map[string]string{
 	"componentdefinitions": roles.GroupCore, "traitdefinitions": roles.GroupCore, "policydefinitions": roles.GroupCore,
 	"workflowstepdefinitions": roles.GroupCore, "sourcedefinitions": roles.GroupCore, "operationtemplates": roles.GroupCore,
-	"tenantblueprints": roles.GroupCore, "projects": roles.GroupCore, "applications": roles.GroupCore, "crates": roles.GroupCore,
+	"tenantplanes": roles.GroupCore, "projects": roles.GroupCore, "applications": roles.GroupCore, "crates": roles.GroupCore,
 	"virtualclusters": roles.GroupCluster, "envs": roles.GroupAccess, "destinations": roles.GroupAccess, "roles": roles.GroupAccess,
 	"packages": roles.GroupCue,
 }
@@ -288,7 +288,7 @@ func tierOf(role string) string {
 	for _, t := range []struct{ prefix, tier string }{
 		{"vela:definitions:", "definitions"}, {"vela:packages:", "packages"}, {"vela:crates:", "crates"},
 		{"vela:operations:", "operations"}, {"vela:clusters:", "clusters"}, {"vela:tenant:", "clusters"},
-		{"vela:envs:", "envs"}, {"vela:destinations:", "destinations"}, {"vela:projects:", "projects"}, {"vela:blueprints:", "blueprints"},
+		{"vela:envs:", "envs"}, {"vela:destinations:", "destinations"}, {"vela:projects:", "projects"}, {"vela:planes:", "planes"},
 		{"vela-project-", "people"},
 	} {
 		if strings.HasPrefix(role, t.prefix) {

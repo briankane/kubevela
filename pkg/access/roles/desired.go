@@ -63,7 +63,7 @@ const (
 	// RoleDefinitionsPrivileged is what RoleDefinitionsStandard leaves out.
 	RoleDefinitionsPrivileged = "vela:definitions:privileged"
 	RolePackagesAll           = "vela:packages:all"
-	RoleBlueprintsAll         = "vela:blueprints:all"
+	RolePlanesAll             = "vela:planes:all"
 	RoleClustersAll           = "vela:clusters:all"
 	DefaultGrantBinding       = "vela:default-grant"
 )
@@ -134,7 +134,7 @@ type Inputs struct {
 	Projects    []v1alpha1.Project
 	Tenants     []v1alpha1.Tenant
 	Packages    []Package
-	Blueprints  []string // <home>.<name>
+	Planes      []string // <home>.<name>
 	// OperationTemplates are KEP-2.15's, where their CRD is installed.
 	OperationTemplates []OperationTemplate
 	// SystemNamespace is where the hub catalog lives, vela-system.
@@ -165,7 +165,7 @@ func Desired(in Inputs) Output {
 	b.projects()
 	b.operations()
 	b.packages()
-	b.named(in.Blueprints, "vela:blueprints:", GroupCore, "tenantblueprints")
+	b.named(in.Planes, "vela:planes:", GroupCore, "tenantplanes")
 	b.defaultGrant()
 	names := make([]string, 0, len(b.roles))
 	for n := range b.roles {
@@ -226,7 +226,7 @@ func (b *builder) wildcards() {
 	if c.Wildcards.Clusters {
 		b.add(RoleClustersAll, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCluster, "virtualclusters")}, nil)
 	}
-	b.add(RoleBlueprintsAll, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCore, "tenantblueprints")}, nil)
+	b.add(RolePlanesAll, []rbacv1.PolicyRule{rule([]string{access.VerbUse}, GroupCore, "tenantplanes")}, nil)
 }
 
 var labelValue = regexp.MustCompile(`[^a-z0-9._-]+`)

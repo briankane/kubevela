@@ -103,7 +103,7 @@ func condition(obj client.Object, conds func() []metav1.Condition, t string) fun
 	}
 }
 
-// removeFixtures deletes what a run leaves, the stamps and namespaces with it, so every run starts from nothing.
+// removeFixtures deletes what a run leaves, what its planes made and namespaces with it, so every run starts from nothing.
 func removeFixtures() {
 	for _, f := range []string{"testdata/projects.yaml", "testdata/operations.yaml", "testdata/base.yaml"} {
 		for _, obj := range readFile(f) {
@@ -113,9 +113,19 @@ func removeFixtures() {
 	// An environment's namespace outlives its project, on the hub as on a spoke.
 	_ = hub.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: devNS}})
 	Eventually(func(g Gomega) {
-		var apps v1beta1.ApplicationList
-		g.Expect(hub.List(ctx, &apps, client.InNamespace("vela-system"), client.HasLabels{"tenant.oam.dev/blueprint"})).Should(Succeed())
-		g.Expect(apps.Items).Should(BeEmpty(), "blueprint stamps")
+		var tenants v1alpha1.TenantList
+		g.Expect(hub.List(ctx, &tenants)).Should(Succeed())
+		for _, t := range tenants.Items {
+			g.Expect(t.Name).ShouldNot(HavePrefix("e2e-"))
+		}
+		// Another run may publish something else under the same version.
+		for _, rev := range []client.Object{&v1alpha1.TenantBlueprintRevision{}, &v1alpha1.TenantPlaneRevision{}} {
+			for _, name := range []string{"e2e-team-v1.0.0", "e2e-limits-v1.0.0", "e2e-quotas-v1.0.0"} {
+				rev.SetNamespace("vela-system")
+				rev.SetName(name)
+				g.Expect(client.IgnoreNotFound(hub.Delete(ctx, rev))).Should(Succeed())
+			}
+		}
 		for _, ns := range []string{webNS, batchNS, devNS} {
 			g.Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}))).Should(BeTrue(), ns)
 		}
@@ -631,19 +641,43 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(func() bool { return allowed(careful, devNS, "create", "", "pods/exec", "") }, time.Minute).Should(BeTrue(), "and its destination access")
 	})
 
-	It("stamps the tenant's blueprint, and guards what it made", func() {
+	It("sets up the Tenant's blueprint with no Application, and guards what it made", func() {
 		Eventually(func() error {
 			return hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "limits"}, &corev1.LimitRange{})
 		}, 3*time.Minute).Should(Succeed())
-		Eventually(func(g Gomega) string {
+		quota := func(g Gomega) string {
 			q := &corev1.ResourceQuota{}
 			g.Expect(spoke.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "quota"}, q)).Should(Succeed())
+			g.Expect(q.Labels).Should(HaveKeyWithValue("tenant.oam.dev/plane", "vela-system.e2e-quotas"))
 			v := q.Spec.Hard[corev1.ResourceLimitsCPU]
 			return v.String()
-		}, 3*time.Minute).Should(Equal("2"))
+		}
+		Eventually(quota, 3*time.Minute).Should(Equal("2"))
+		pay := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "e2e-pay"}}
+		Eventually(condition(pay, func() []metav1.Condition { return pay.Status.Conditions }, "BlueprintReady"), 3*time.Minute).Should(Equal(metav1.ConditionTrue))
+		Expect(pay.Status.Blueprint.Revision).Should(Equal("e2e-team-v1.0.0"))
+		var apps v1beta1.ApplicationList
+		Expect(hub.List(ctx, &apps, client.InNamespace("vela-system"), client.HasLabels{"tenant.oam.dev/managed"})).Should(Succeed())
+		Expect(apps.Items).Should(BeEmpty())
+		var trackers v1beta1.ResourceTrackerList
+		Expect(hub.List(ctx, &trackers, client.MatchingLabels{"owner.oam.dev/kind": "Tenant", "owner.oam.dev/name": "e2e-pay"})).Should(Succeed())
+		Expect(trackers.Items).Should(HaveLen(1))
+
 		lead := as("e2e-lee", "e2e-leads", "system:authenticated")
 		err := lead.Delete(ctx, &corev1.LimitRange{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "limits"}})
 		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%v", err)
+		err = spoke.Delete(ctx, &corev1.ResourceQuota{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "quota"}})
+		Expect(err).Should(MatchError(ContainSubstring("the Platform set this object up")), "nor by the spoke's own admin")
+
+		By("following a changed value")
+		Eventually(func() error {
+			if err := hub.Get(ctx, client.ObjectKeyFromObject(pay), pay); err != nil {
+				return err
+			}
+			pay.Spec.Values = &runtime.RawExtension{Raw: []byte(`{"quotas":{"cpu":"3"}}`)}
+			return hub.Update(ctx, pay)
+		}, time.Minute).Should(Succeed())
+		Eventually(quota, 2*time.Minute).Should(Equal("3"))
 	})
 
 	It("gives projects the Platform's rules their Tenant takes for all", func() {

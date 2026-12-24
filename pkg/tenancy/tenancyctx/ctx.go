@@ -61,7 +61,7 @@ func (p Project) Place(environment, cluster string) (string, string, error) {
 	return cluster, e.Namespace, nil
 }
 
-// Destination is context.destination: the cluster and env a blueprint's destination stamp is for.
+// Destination is context.destination: the cluster and env a plane is set up on.
 type Destination struct {
 	Cluster string `json:"cluster"`
 	Env     string `json:"env"`

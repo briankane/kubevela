@@ -118,14 +118,15 @@ type SharedObjects struct {
 	Verbs []string `json:"verbs"`
 }
 
-// BlueprintRef names a TenantBlueprint as <home>.<name>, at a version or the latest.
+// BlueprintRef names a published TenantBlueprint.
 type BlueprintRef struct {
 	Name string `json:"name"`
+	// Namespace is the blueprint's, or the system namespace.
 	// +optional
-	Version string `json:"version,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	// Revision is the TenantBlueprintRevision, <name>-v<version>, or the newest published where empty.
 	// +optional
-	// +kubebuilder:pruning:PreserveUnknownFields
-	Properties *runtime.RawExtension `json:"properties,omitempty"`
+	Revision string `json:"revision,omitempty"`
 }
 
 // SessionLimits bound a session assuming a project role.
@@ -229,7 +230,7 @@ type TenantSpec struct {
 	// vela-tenant-<tenant>, where its Projects and roles stay. It may be one of its own Projects'. A hub admin sets it.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
-	// Admins change the Tenant's people and blueprints and run its Projects and the Tenants below.
+	// Admins change the Tenant's people and run its Projects and the Tenants below.
 	// +optional
 	Admins []TenantAdmin `json:"admins,omitempty"`
 	// AdminSessions are the session rules for assume-only admins taking tenant-admin, set by the level above.
@@ -277,8 +278,15 @@ type TenantSpec struct {
 	Attributes map[string]string `json:"attributes,omitempty"`
 	// +optional
 	LocalDefinitions []LocalDefinitionKind `json:"localDefinitions,omitempty"`
+	// BlueprintRef is the one blueprint this Tenant and everything below it follows, in place of the nearest Tenant's
+	// above or the hub's default. Only a hub admin sets it.
 	// +optional
-	Blueprints []BlueprintRef `json:"blueprints,omitempty"`
+	BlueprintRef *BlueprintRef `json:"blueprintRef,omitempty"`
+	// Values are for the blueprint's planes, by their name in it, over the blueprint's own and those of the Tenants
+	// above. Only a hub admin sets them.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Values *runtime.RawExtension `json:"values,omitempty"`
 	// +optional
 	ProjectRoles map[ProjectRole]ProjectRoleSettings `json:"projectRoles,omitempty"`
 	// StandingGrants false gives members assume on their role instead of the role.
@@ -297,12 +305,34 @@ type ObjectProblem struct {
 	Reason string `json:"reason"`
 }
 
-// BlueprintStatus is the health of one blueprint's stamps for one scope.
+// UnhealthyPlace is a place a plane is not set up in yet, or no longer healthy in.
+type UnhealthyPlace struct {
+	// Place is <cluster>/<namespace>.
+	Place   string `json:"place"`
+	Message string `json:"message,omitempty"`
+}
+
+// PlaneStatus is how a plane is doing in one of its scopes, over the places this Tenant sets up.
+type PlaneStatus struct {
+	Name     string         `json:"name"`
+	Revision string         `json:"revision,omitempty"`
+	Scope    PlaneScopeName `json:"scope"`
+	Places   int            `json:"places"`
+	Healthy  int            `json:"healthy"`
+	// Unhealthy are the first ten that are not.
+	// +optional
+	Unhealthy []UnhealthyPlace `json:"unhealthy,omitempty"`
+}
+
+// BlueprintStatus is what a Tenant follows and how it is doing.
 type BlueprintStatus struct {
-	Name     string `json:"name"`
-	Revision string `json:"revision,omitempty"`
-	Scope    string `json:"scope"`
-	Healthy  bool   `json:"healthy"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Revision  string `json:"revision,omitempty"`
+	// From is the Tenant that names the blueprint, or default.
+	From string `json:"from"`
+	// +optional
+	Planes []PlaneStatus `json:"planes,omitempty"`
 }
 
 // TenantStatus is what the Tenant controller observed.
@@ -319,7 +349,7 @@ type TenantStatus struct {
 	// +optional
 	OutsideCeiling []ObjectProblem `json:"outsideCeiling,omitempty"`
 	// +optional
-	Blueprints []BlueprintStatus `json:"blueprints,omitempty"`
+	Blueprint *BlueprintStatus `json:"blueprint,omitempty"`
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// +optional

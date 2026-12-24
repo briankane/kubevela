@@ -65,7 +65,7 @@ var applicationLabels = []string{oam.LabelAppName, oam.LabelAppNamespace, oam.La
 // Render renders components, their expressions already resolved, for place. ctx carries the identity of home, the
 // namespace the plane lives in.
 func Render(ctx context.Context, cli client.Client, home, plane string, place Place, components []common.ApplicationComponent) ([]Component, error) {
-	ctx = tenancyctx.With(ctx, place.Info)
+	ctx = util.SetNamespaceInCtx(tenancyctx.With(ctx, place.Info), home)
 	ctx = renderscope.WithPlacements(renderscope.WithAppNamespace(ctx, home), map[string][]string{place.Cluster: {place.Namespace}})
 	ctx = pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local)
 	// The renderer's input is an Application. This one is never stored.

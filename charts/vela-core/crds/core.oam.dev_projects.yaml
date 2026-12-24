@@ -692,6 +692,13 @@ spec:
               phase:
                 description: NamespacePhase is the state of a project's hub namespace.
                 type: string
+              setUp:
+                description: |-
+                  SetUp are the destinations its blueprint has had ready once, which Applications may be dispatched to. One stays
+                  when a plane there degrades or is added.
+                items:
+                  type: string
+                type: array
               targets:
                 items:
                   description: TargetStatus is where a target the project may name

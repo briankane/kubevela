@@ -328,7 +328,7 @@ excluded: {
 	outputSecretName: _
 	// +reason=the properties being substituted; reading them from within is circular
 	parameter: _
-	// +reason=empty but in a blueprint's stamp for one destination, whose own expressions are resolved as it is stamped
+	// +reason=empty but in a Tenant's plane set up on a destination, whose own expressions are resolved first
 	destination: _
 	// +reason=the workflow engine's trace span for one reconcile, for its own tracing
 	spanID: _

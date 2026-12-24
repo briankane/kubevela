@@ -1056,8 +1056,17 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		check := &calls.Check{Reader: manager.GetClient(), Decider: access.Logged(access.Local{Reader: manager.GetClient()})}
 		velacuex.SetCallCheck(check.Call)
 		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
-		if err := (&tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Config: rolesConfig}).SetupWithManager(manager); err != nil {
+		tenants := &tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Config: rolesConfig}
+		if err := tenants.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the Tenant controller")
+			return err
+		}
+		if err := (&tenancyctrl.Publisher{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller publishing Tenant planes and blueprints")
+			return err
+		}
+		if err := (&tenancyctrl.Setup{Client: manager.GetClient(), Clusters: tenants}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller setting Tenants up")
 			return err
 		}
 		if err := (&velaaccess.Roles{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace}).SetupWithManager(manager); err != nil {

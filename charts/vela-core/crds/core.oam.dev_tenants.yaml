@@ -150,8 +150,8 @@ spec:
                     type: boolean
                 type: object
               admins:
-                description: Admins change the Tenant's people and blueprints and
-                  run its Projects and the Tenants below.
+                description: Admins change the Tenant's people and run its Projects
+                  and the Tenants below.
                 items:
                   description: 'TenantAdmin is one of a Tenant''s admins: holding
                     the role, or with Assume, taking tenant-admin for a session.'
@@ -271,22 +271,23 @@ spec:
                   the ancestors'.
                 maxProperties: 32
                 type: object
-              blueprints:
-                items:
-                  description: BlueprintRef names a TenantBlueprint as <home>.<name>,
-                    at a version or the latest.
-                  properties:
-                    name:
-                      type: string
-                    properties:
-                      type: object
-                      x-kubernetes-preserve-unknown-fields: true
-                    version:
-                      type: string
-                  required:
-                  - name
-                  type: object
-                type: array
+              blueprintRef:
+                description: |-
+                  BlueprintRef is the one blueprint this Tenant and everything below it follows, in place of the nearest Tenant's
+                  above or the hub's default. Only a hub admin sets it.
+                properties:
+                  name:
+                    type: string
+                  namespace:
+                    description: Namespace is the blueprint's, or the system namespace.
+                    type: string
+                  revision:
+                    description: Revision is the TenantBlueprintRevision, <name>-v<version>,
+                      or the newest published where empty.
+                    type: string
+                required:
+                - name
+                type: object
               ceiling:
                 description: Ceiling is the most anything below may be granted, as
                   role names. Never bound.
@@ -832,29 +833,73 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              values:
+                description: |-
+                  Values are for the blueprint's planes, by their name in it, over the blueprint's own and those of the Tenants
+                  above. Only a hub admin sets them.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
             type: object
           status:
             description: TenantStatus is what the Tenant controller observed.
             properties:
-              blueprints:
-                items:
-                  description: BlueprintStatus is the health of one blueprint's stamps
-                    for one scope.
-                  properties:
-                    healthy:
-                      type: boolean
-                    name:
-                      type: string
-                    revision:
-                      type: string
-                    scope:
-                      type: string
-                  required:
-                  - healthy
-                  - name
-                  - scope
-                  type: object
-                type: array
+              blueprint:
+                description: BlueprintStatus is what a Tenant follows and how it is
+                  doing.
+                properties:
+                  from:
+                    description: From is the Tenant that names the blueprint, or default.
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  planes:
+                    items:
+                      description: PlaneStatus is how a plane is doing in one of its
+                        scopes, over the places this Tenant sets up.
+                      properties:
+                        healthy:
+                          type: integer
+                        name:
+                          type: string
+                        places:
+                          type: integer
+                        revision:
+                          type: string
+                        scope:
+                          description: PlaneScopeName is where a plane's components
+                            are set up.
+                          type: string
+                        unhealthy:
+                          description: Unhealthy are the first ten that are not.
+                          items:
+                            description: UnhealthyPlace is a place a plane is not
+                              set up in yet, or no longer healthy in.
+                            properties:
+                              message:
+                                type: string
+                              place:
+                                description: Place is <cluster>/<namespace>.
+                                type: string
+                            required:
+                            - place
+                            type: object
+                          type: array
+                      required:
+                      - healthy
+                      - name
+                      - places
+                      - scope
+                      type: object
+                    type: array
+                  revision:
+                    type: string
+                required:
+                - from
+                - name
+                - namespace
+                type: object
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current

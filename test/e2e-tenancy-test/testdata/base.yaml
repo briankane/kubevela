@@ -116,18 +116,31 @@ spec:
         parameter: cpu: string
 ---
 apiVersion: core.oam.dev/v1alpha1
-kind: TenantBlueprint
-metadata: {name: e2e-team, namespace: vela-system}
+kind: TenantPlane
+metadata: {name: e2e-limits, namespace: vela-system, annotations: {plane.oam.dev/publishVersion: "1.0.0"}}
 spec:
-  version: "1.0.0"
-  parameter: '{quotaCpu: *"20" | string}'
   scopes:
     project:
       components:
         - {name: limits, type: e2e-limits}
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: TenantPlane
+metadata: {name: e2e-quotas, namespace: vela-system, annotations: {plane.oam.dev/publishVersion: "1.0.0"}}
+spec:
+  parameter: 'cpu: *"20" | string'
+  scopes:
     destination:
       components:
-        - {name: quota, type: e2e-quota, properties: {cpu: "$(parameter.quotaCpu)"}}
+        - {name: quota, type: e2e-quota, properties: {cpu: "$(parameter.cpu)"}}
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: TenantBlueprint
+metadata: {name: e2e-team, namespace: vela-system, annotations: {blueprint.oam.dev/publishVersion: "1.0.0"}}
+spec:
+  planes:
+    - {name: limits, ref: {name: e2e-limits, revision: e2e-limits-v1.0.0}}
+    - {name: quotas, ref: {name: e2e-quotas, revision: e2e-quotas-v1.0.0}, dependsOn: [limits]}
 ---
 apiVersion: config.oam.dev/v1alpha1
 kind: Config
@@ -154,7 +167,8 @@ spec:
   localDefinitions: [workflowstep]
   allowedDestinations: [{clusters: [local], envs: ["e2e-*"]}, {clusterSelector: {matchLabels: {region: eu}}, envs: ["e2e-*"]}]
   sets: [{name: e2e-eu, kind: clusters, selector: {matchLabels: {team: payments}}}]
-  blueprints: [{name: vela-system.e2e-team, properties: {quotaCpu: "2"}}]
+  blueprintRef: {name: e2e-team}
+  values: {quotas: {cpu: "2"}}
 ---
 apiVersion: core.oam.dev/v1alpha1
 kind: Tenant

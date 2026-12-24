@@ -151,7 +151,7 @@ const (
 	// both directions, and a publishVersion pin suppresses the refresh regardless.
 	EnableSourceAutoUpdate featuregate.Feature = "EnableSourceAutoUpdate"
 
-	// EnableTenants turns on the Tenant, Project, TenantBlueprint, AccessRole and AccessSession
+	// EnableTenants turns on the Tenant, Project, TenantPlane, TenantBlueprint, AccessRole and AccessSession
 	// controllers and their admission checks (KEP-2.36, KEP-2.37).
 	EnableTenants featuregate.Feature = "EnableTenants"
 

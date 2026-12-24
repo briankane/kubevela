@@ -122,7 +122,10 @@ var Optional = []CRD{
 	// Watched only with the EnableTenants feature gate on.
 	core("tenants", "Tenant", "v1alpha1"),
 	core("projects", "Project", "v1alpha1"),
+	core("tenantplanes", "TenantPlane", "v1alpha1"),
+	core("tenantplanerevisions", "TenantPlaneRevision", "v1alpha1"),
 	core("tenantblueprints", "TenantBlueprint", "v1alpha1"),
+	core("tenantblueprintrevisions", "TenantBlueprintRevision", "v1alpha1"),
 	access("accessroles", "AccessRole"),
 	access("accesssessions", "AccessSession"),
 	access("accessapprovals", "AccessApproval"),

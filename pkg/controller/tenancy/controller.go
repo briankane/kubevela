@@ -50,7 +50,6 @@ import (
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
@@ -207,11 +206,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if r.Spokes {
 		spokes, withheld = r.syncSpokes(ctx, st, plan, unread)
 	}
-	bp, err := r.syncBlueprints(ctx, st, plan, spokes)
-	if err != nil {
-		return reconcile.Result{}, err
-	}
-	if err := r.status(ctx, st, plan, phase, why, spokes, bp, shared, unclaimed, environments); err != nil {
+	if err := r.status(ctx, st, plan, phase, why, spokes, shared, unclaimed, environments); err != nil {
 		return reconcile.Result{}, err
 	}
 	if len(spokes) > 0 || withheld {
@@ -341,7 +336,8 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 			}
 			continue
 		}
-		waiting := false
+		// What its planes made goes first, while its namespaces and bindings are there to work in.
+		waiting := controllerutil.ContainsFinalizer(t, tenancy.SetupFinalizer)
 		for _, other := range st.tenants {
 			if other.Spec.Parent == t.Name {
 				waiting = true
@@ -1022,7 +1018,7 @@ func (r *Reconciler) applyAccessRoles(ctx context.Context, want []accessv1alpha1
 	return nil
 }
 
-func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string, spokes map[string]string, bp *blueprintReport, shared, unclaimed map[string]string, environments map[string][]v1alpha1.EnvironmentStatus) error {
+func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, phase map[string]v1alpha1.NamespacePhase, why map[string]string, spokes map[string]string, shared, unclaimed map[string]string, environments map[string][]v1alpha1.EnvironmentStatus) error {
 	var changed []*v1alpha1.Project
 	for _, name := range keys(st.projects) {
 		p := st.projects[name]
@@ -1058,9 +1054,6 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		meta.SetStatusCondition(&next.Conditions, outside)
 		if res != nil && phase[name] == v1alpha1.NamespaceReady {
 			meta.SetStatusCondition(&next.Conditions, destinationsCondition(res.Destinations, spokes, p.Generation))
-		}
-		if left, ok := bp.leftByMove[name]; ok {
-			next.LeftByMove = left
 		}
 		if !equality.Semantic.DeepEqual(&p.Status, next) {
 			p.Status = *next
@@ -1113,8 +1106,6 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 			cond.Message = fmt.Sprint(res.Problems)
 		}
 		meta.SetStatusCondition(&next.Conditions, cond)
-		next.Blueprints = bp.health[name]
-		meta.SetStatusCondition(&next.Conditions, blueprintsCondition(next.Blueprints, bp.problems[name], t.Generation))
 		if !equality.Semantic.DeepEqual(&t.Status, next) {
 			t.Status = *next
 			if err := r.Client.Status().Update(ctx, t); client.IgnoreNotFound(err) != nil {
@@ -1123,25 +1114,6 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		}
 	}
 	return nil
-}
-
-// blueprintsCondition says whether every blueprint the tenant names is stamped and healthy.
-func blueprintsCondition(health []v1alpha1.BlueprintStatus, problems []string, gen int64) metav1.Condition {
-	c := metav1.Condition{Type: "BlueprintsReady", Status: metav1.ConditionTrue, Reason: "Healthy", ObservedGeneration: gen}
-	var unhealthy []string
-	for _, h := range health {
-		if !h.Healthy {
-			unhealthy = append(unhealthy, h.Name+" ("+h.Scope+")")
-		}
-	}
-	switch {
-	case len(problems) > 0:
-		sort.Strings(problems)
-		c.Status, c.Reason, c.Message = metav1.ConditionFalse, "NotStamped", strings.Join(problems, "; ")
-	case len(unhealthy) > 0:
-		c.Status, c.Reason, c.Message = metav1.ConditionFalse, "StampUnhealthy", strings.Join(unhealthy, ", ")
-	}
-	return c
 }
 
 // destinationsCondition says whether every cluster the project has a destination on holds its env bindings.
@@ -1226,16 +1198,11 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&rbacv1.RoleBinding{}, all, ours).
 		Watches(&rbacv1.ClusterRoleBinding{}, all, ours).
 		Watches(&rbacv1.ClusterRole{}, all).
-		Watches(&v1alpha1.TenantBlueprint{}, all).
 		// Every AccessRole: a hand-written one gets its project role's operations and destination access.
 		Watches(&accessv1alpha1.AccessRole{}, all).
 		Watches(&configv1alpha1.Config{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			cfg, ok := o.(*configv1alpha1.Config)
 			return o.GetName() == roles.ConfigName || (ok && isNamespaceAccess(cfg))
-		}))).
-		Watches(&v1beta1.Application{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
-			_, ok := o.GetLabels()[tenancy.LabelBlueprint]
-			return ok
 		}))).
 		Watches(&corev1.Secret{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			_, ok := o.GetLabels()[clustercommon.LabelKeyClusterCredentialType]

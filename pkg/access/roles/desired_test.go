@@ -72,7 +72,7 @@ func paymentsInputs(cfg Config) Inputs {
 		Projects: []v1alpha1.Project{{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Clusters: []string{"set:payments-eu"}, Envs: []string{"payments-api"},
 			AllowedDestinations: []v1alpha1.DestinationSelector{{Clusters: []string{"dev"}, Envs: []string{"payments-api-dev"}}}}}},
-		Blueprints: []string{"vela-system.standard-team"},
+		Planes: []string{"vela-system.quotas"},
 	}
 }
 
@@ -80,12 +80,12 @@ func TestDesiredFreshInstall(t *testing.T) {
 	out := Desired(paymentsInputs(FreshInstall()))
 	roles := index(out)
 	for _, want := range []string{
-		RoleSystem, RoleDefinitionsAll, "vela:definitions:components:all", RoleDefinitionsStandard, RoleClustersAll, RoleBlueprintsAll,
+		RoleSystem, RoleDefinitionsAll, "vela:definitions:components:all", RoleDefinitionsStandard, RoleClustersAll, RolePlanesAll,
 		"vela:definitions:components:vela-system.aws-rds", "vela:definitions:components:payments-api.checkout",
 		"vela:definitions:module:aws", "vela:definitions:components:module:aws", "vela:definitions:category:database",
 		"vela:clusters:prod-eu", "vela:tenant:payments:clusters:set:payments-eu",
 		"vela:envs:payments-api", "vela:destinations:dev.payments-api-dev",
-		"vela:projects:payments-api:read", "vela:projects:payments-api:use", "vela:blueprints:vela-system.standard-team",
+		"vela:projects:payments-api:read", "vela:projects:payments-api:use", "vela:planes:vela-system.quotas",
 	} {
 		if _, ok := roles[want]; !ok {
 			t.Errorf("missing role %s", want)
@@ -441,7 +441,7 @@ func TestTheOrderOfTheInputsDoesNotShow(t *testing.T) {
 		rand.Shuffle(len(in.Clusters), func(i, j int) { in.Clusters[i], in.Clusters[j] = in.Clusters[j], in.Clusters[i] })
 		rand.Shuffle(len(in.Tenants), func(i, j int) { in.Tenants[i], in.Tenants[j] = in.Tenants[j], in.Tenants[i] })
 		rand.Shuffle(len(in.Projects), func(i, j int) { in.Projects[i], in.Projects[j] = in.Projects[j], in.Projects[i] })
-		rand.Shuffle(len(in.Blueprints), func(i, j int) { in.Blueprints[i], in.Blueprints[j] = in.Blueprints[j], in.Blueprints[i] })
+		rand.Shuffle(len(in.Planes), func(i, j int) { in.Planes[i], in.Planes[j] = in.Planes[j], in.Planes[i] })
 		rand.Shuffle(len(in.Packages), func(i, j int) { in.Packages[i], in.Packages[j] = in.Packages[j], in.Packages[i] })
 		require.Equal(t, want, Desired(in))
 	}
@@ -458,7 +458,7 @@ func bigInputs() Inputs {
 		n := fmt.Sprintf("c%d", i)
 		clusters = append(clusters, n)
 		in.Clusters = append(in.Clusters, Cluster{Name: n, Labels: map[string]string{"region": "eu", "tier": "dev"}})
-		in.Blueprints = append(in.Blueprints, "vela-system."+n)
+		in.Planes = append(in.Planes, "vela-system."+n)
 		in.Packages = append(in.Packages, Package{Path: "ext/" + n, Catalog: true, Functions: []Function{{Name: "get"}, {Name: "put"}}})
 	}
 	for i := range 40 {

@@ -171,6 +171,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					Message: "a top-level Tenant is a hub admin's to create; a child needs update on its parent"},
 				{Expression: field("object", "namespace") + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || " + hubAdmin,
 					Message: "spec.namespace hands the Tenant whatever is in an existing namespace: a hub admin sets it"},
+				{Expression: "(" + field("object", "blueprintRef") + " == (request.operation == 'UPDATE' ? " + field("oldObject", "blueprintRef") + " : null) && " +
+					field("object", "values") + " == (request.operation == 'UPDATE' ? " + field("oldObject", "values") + " : null)) || " + hubAdmin,
+					Message: "a Tenant's blueprint and its values are what the Platform sets up for it: a hub admin sets them"},
 				{Expression: field("object", "namespace") + " == null || !(string(object.spec.namespace).startsWith('vela-') || string(object.spec.namespace).startsWith('kube-'))",
 					Message: "namespaces starting vela- and kube- are KubeVela's and Kubernetes': a Tenant keeps its shared objects in another"},
 				{Expression: "request.operation != 'UPDATE' || " + field("object", "parent") + " == " + field("oldObject", "parent") + " || ((" +
@@ -186,7 +189,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
 			validations: []admissionv1.Validation{{
 				Expression:        "(" + strings.Join(aboveUnchanged, " && ") + ") || (" + field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
-				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its people, blueprints, sharing, and what its projects get within its ceiling\""}, {
+				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin changes' : oldObject.spec.parent + \"'s admins change\") + ' what Tenant ' + object.metadata.name + \" may reach; its own admins change its people, sharing, and what its projects get within its ceiling\""}, {
 				// An assume-only admin stays one until the level above says otherwise.
 				Expression: "oldObject.?spec.?admins.orValue([]).filter(o, o.?assume.orValue(false)).all(o, !object.?spec.?admins.orValue([]).exists(a, a.subject == o.subject && !a.?assume.orValue(false))) || (" +
 					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
@@ -217,22 +220,41 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			},
 		},
 		{
-			// Choosing a blueprint borrows its home's power, so naming one is a grant (KEP-2.36, Blueprints).
-			name:       "vela-tenancy-blueprint-use",
-			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", cu)},
+			// A plane renders and applies as its home, so putting one in a blueprint borrows that home's power.
+			name:       "vela-tenancy-plane-use",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenantblueprints", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
 			validations: []admissionv1.Validation{{
-				Expression: "object.?spec.?blueprints.orValue([]).all(b, (oldObject != null && oldObject.?spec.?blueprints.orValue([]).exists(o, o.name == b.name)) || " +
-					"authorizer.group('core.oam.dev').resource('tenantblueprints').name(b.name).check('use').allowed())",
-				Message: "naming a blueprint needs use on tenantblueprints/<home>.<name>"}},
+				Expression: "object.?spec.?planes.orValue([]).all(p, (oldObject != null && oldObject.?spec.?planes.orValue([]).exists(o, o.ref == p.ref)) || " +
+					"authorizer.group('core.oam.dev').resource('tenantplanes').name(p.ref.?namespace.orValue(request.namespace) + '.' + p.ref.name).check('use').allowed())",
+				Message: "putting a plane in a blueprint needs use on tenantplanes/<home>.<name>, since it runs as its home"}},
 		},
 		{
-			// What a blueprint stamps is not the project's to change.
-			name:     "vela-tenancy-blueprint-objects",
-			selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelBlueprint, Operator: metav1.LabelSelectorOpExists}}},
+			// A published version always means the same thing.
+			name:       "vela-tenancy-published",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenantplanes", ops(admissionv1.Update)), rule("core.oam.dev", "tenantblueprints", ops(admissionv1.Update))},
+			conditions: []admissionv1.MatchCondition{{Name: "spec-changed", Expression: "object.?spec.orValue(null) != oldObject.?spec.orValue(null)"}},
+			validations: []admissionv1.Validation{{
+				Expression: "[" + annotation("object", v1alpha1.AnnotationPlaneVersion) + ", " + annotation("object", v1alpha1.AnnotationBlueprintVersion) + "].all(v, v == '' || !(v in [" +
+					annotation("oldObject", v1alpha1.AnnotationPlaneVersion) + ", " + annotation("oldObject", v1alpha1.AnnotationBlueprintVersion) + "]))",
+				Message: "this version is published already, and a published version does not change: raise the publishVersion annotation with the change"}},
+		},
+		{
+			// A revision is the controller's to write, and stays while a blueprint, a Tenant or the default names it.
+			name:       "vela-tenancy-revisions",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenantplanerevisions", cud), rule("core.oam.dev", "tenantblueprintrevisions", cud)},
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			validations: []admissionv1.Validation{
+				{Expression: "request.operation == 'DELETE'", Message: "KubeVela writes a revision when a plane or a blueprint is published, and it does not change"},
+				{Expression: "request.operation != 'DELETE' || " + label("oldObject", LabelInUse) + " != 'true'", Message: "this revision is in use: move the blueprints or Tenants naming it to another first"}},
+		},
+		{
+			// What a plane makes is not the project's to change.
+			name:     "vela-tenancy-plane-objects",
+			selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelPlane, Operator: metav1.LabelSelectorOpExists}}},
 			rules:    []admissionv1.NamedRuleWithOperations{rule("*", "*", cud)},
 			validations: []admissionv1.Validation{{Expression: isController,
-				Message: "this object is a tenant blueprint's (tenant.oam.dev/blueprint); change the blueprint, not the object"}},
+				Message: "the Platform set this object up for the Tenant (tenant.oam.dev/plane): change the plane or the Tenant's values, not the object"}},
 		},
 		{
 			// The minter acts for whoever these name, so only the API server's word for the requester stands.
@@ -339,8 +361,8 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	return pols, binds
 }
 
-// SpokePolicyName is the one policy every spoke holds: what a blueprint stamps there is not the project's.
-const SpokePolicyName = "vela-tenancy-blueprint-objects"
+// SpokePolicyName is the one policy every spoke holds: what a plane makes there is not the project's.
+const SpokePolicyName = "vela-tenancy-plane-objects"
 
 // SpokePolicies is the policy a spoke holds, letting past controllers: the hub's credential there and the spoke's
 // own Kubernetes controllers.
@@ -355,7 +377,7 @@ func SpokePolicies(controllers []string) ([]admissionv1.ValidatingAdmissionPolic
 }
 
 // aboveFields are a Tenant's spec fields that only the level above changes: every field but its people, its parent,
-// which moving guards, its blueprints, which need use on each blueprint named, and its sharing rules, which a
+// which moving guards, its blueprint and values, which are a hub admin's, and its sharing rules, which a
 // connection caps, the Platform's rules it takes, which apply only where the Platform names it, and its grants, which
 // every ceiling from its own up caps, as it does the grants its admins write on each Project.
 var aboveFields = func() []string {
@@ -363,7 +385,7 @@ var aboveFields = func() []string {
 	t := reflect.TypeOf(v1alpha1.TenantSpec{})
 	for i := 0; i < t.NumField(); i++ {
 		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-		if name != "" && !slices.Contains([]string{"admins", "members", "parent", "blueprints", "sharingRules", "targets", "grants", "clusterScopedRules", "platformNamespaceRules"}, name) {
+		if name != "" && !slices.Contains([]string{"admins", "members", "parent", "blueprintRef", "values", "sharingRules", "targets", "grants", "clusterScopedRules", "platformNamespaceRules"}, name) {
 			out = append(out, name)
 		}
 	}

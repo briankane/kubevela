@@ -736,9 +736,6 @@ func withTenancy(ctx context.Context, c client.Client, app *v1beta1.Application)
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) || tenancyctx.Recorded(ctx) {
 		return ctx
 	}
-	if info, ok := tenancy.StampInfo(ctx, c, app); ok {
-		return tenancyctx.With(ctx, info)
-	}
 	m, err := tenancy.Lookup(ctx, c, app.Namespace)
 	if err != nil {
 		klog.ErrorS(err, "reading the Application's tenant for context.tenant", "app", klog.KObj(app))

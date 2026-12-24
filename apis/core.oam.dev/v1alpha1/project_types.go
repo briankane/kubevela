@@ -213,6 +213,10 @@ type ProjectStatus struct {
 	// Destinations are <cluster>/<env> pairs the grants allow now, selectors resolved.
 	// +optional
 	Destinations []string `json:"destinations,omitempty"`
+	// SetUp are the destinations its blueprint has had ready once, which Applications may be dispatched to. One stays
+	// when a plane there degrades or is added.
+	// +optional
+	SetUp []string `json:"setUp,omitempty"`
 	// +optional
 	LeftByMove []ObjectRef `json:"leftByMove,omitempty"`
 	// +optional
