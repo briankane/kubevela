@@ -29,3 +29,8 @@ func TestRemoveTargetIsForAnOperation(t *testing.T) {
 	_, err := Remove(context.Background(), &oamprovidertypes.Params[struct{}]{})
 	require.EqualError(t, err, "vela/operation.#RemoveTarget works in a step of an Operation only")
 }
+
+func TestUpgradeAddonIsForAnOperation(t *testing.T) {
+	_, err := Upgrade(context.Background(), &oamprovidertypes.Params[struct{}]{})
+	require.EqualError(t, err, "vela/operation.#UpgradeAddon works in a step of an Operation only")
+}

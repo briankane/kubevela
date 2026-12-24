@@ -282,6 +282,43 @@ spec:
                   first, then vela-system.
                 minLength: 1
                 type: string
+              upgrade:
+                description: Upgrade is the move of the target addon from one version
+                  to a later one. Only KubeVela writes it.
+                properties:
+                  clusters:
+                    description: Clusters it has objects in.
+                    items:
+                      type: string
+                    type: array
+                  from:
+                    description: From is the version that is installed.
+                    minLength: 1
+                    type: string
+                  namespace:
+                    description: Namespace of the addon's Application.
+                    minLength: 1
+                    type: string
+                  revision:
+                    description: Revision is the ApplicationRevision that installed
+                      From.
+                    minLength: 1
+                    type: string
+                  to:
+                    description: To is the version it moves to.
+                    minLength: 1
+                    type: string
+                  uid:
+                    description: UID of the addon's Application, since another of
+                      its name may come after it.
+                    type: string
+                required:
+                - from
+                - namespace
+                - revision
+                - to
+                - uid
+                type: object
             required:
             - template
             type: object
@@ -622,10 +659,36 @@ spec:
                                   x-kubernetes-validations:
                                   - message: must be longer than 0s
                                     rule: duration(self) > duration('0s')
+                                upgrade:
+                                  description: |-
+                                    Upgrade is the move of an addon to a later version. The version that is installed stays as it is, its definitions too,
+                                    until the template's upgrade-addon step runs.
+                                  properties:
+                                    addon:
+                                      description: Addon is the name of the addon
+                                        whose upgrade it is.
+                                      minLength: 1
+                                      type: string
+                                    from:
+                                      description: |-
+                                        From is a constraint on the version that is installed, such as "<2.0.0" or ">=1.4.0, <2.0.0". A pre-release comes before
+                                        its release. Left out, it is any version.
+                                      minLength: 1
+                                      type: string
+                                    to:
+                                      description: To is a constraint on the version
+                                        it moves to. Left out, it is any later one.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                  - addon
+                                  type: object
                               type: object
                               x-kubernetes-validations:
-                              - message: 'names one change: give migrate or remove'
-                                rule: has(self.migrate) != has(self.remove)
+                              - message: 'names one change: give migrate, remove or
+                                  upgrade'
+                                rule: '[has(self.migrate), has(self.remove), has(self.upgrade)].exists_one(given,
+                                  given)'
                               - message: onTimeout says what happens after timeout,
                                   which is not given
                                 rule: '!has(self.onTimeout) || has(self.timeout)'
@@ -717,9 +780,12 @@ spec:
                               == ''Component'' && !has(self.allowedComponentTypes)
                               && !has(self.clusterSelector))'
                           - message: hook.remove goes with scope Tenant, Project or
-                              Addon, and they with it
+                              Addon, and hook.upgrade with Addon, and they with it
                             rule: (self.scope in ['Tenant', 'Project', 'Addon']) ==
-                              (has(self.hook) && has(self.hook.remove))
+                              (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))
+                          - message: hook.upgrade goes with scope Addon
+                            rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
+                              == ''Addon'''
                           - message: hook.remove.addon goes with scope Addon, and
                               is required there
                             rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope
@@ -1586,10 +1652,36 @@ spec:
                                 x-kubernetes-validations:
                                 - message: must be longer than 0s
                                   rule: duration(self) > duration('0s')
+                              upgrade:
+                                description: |-
+                                  Upgrade is the move of an addon to a later version. The version that is installed stays as it is, its definitions too,
+                                  until the template's upgrade-addon step runs.
+                                properties:
+                                  addon:
+                                    description: Addon is the name of the addon whose
+                                      upgrade it is.
+                                    minLength: 1
+                                    type: string
+                                  from:
+                                    description: |-
+                                      From is a constraint on the version that is installed, such as "<2.0.0" or ">=1.4.0, <2.0.0". A pre-release comes before
+                                      its release. Left out, it is any version.
+                                    minLength: 1
+                                    type: string
+                                  to:
+                                    description: To is a constraint on the version
+                                      it moves to. Left out, it is any later one.
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - addon
+                                type: object
                             type: object
                             x-kubernetes-validations:
-                            - message: 'names one change: give migrate or remove'
-                              rule: has(self.migrate) != has(self.remove)
+                            - message: 'names one change: give migrate, remove or
+                                upgrade'
+                              rule: '[has(self.migrate), has(self.remove), has(self.upgrade)].exists_one(given,
+                                given)'
                             - message: onTimeout says what happens after timeout,
                                 which is not given
                               rule: '!has(self.onTimeout) || has(self.timeout)'
@@ -1681,9 +1773,12 @@ spec:
                             == ''Component'' && !has(self.allowedComponentTypes) &&
                             !has(self.clusterSelector))'
                         - message: hook.remove goes with scope Tenant, Project or
-                            Addon, and they with it
+                            Addon, and hook.upgrade with Addon, and they with it
                           rule: (self.scope in ['Tenant', 'Project', 'Addon']) ==
-                            (has(self.hook) && has(self.hook.remove))
+                            (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))
+                        - message: hook.upgrade goes with scope Addon
+                          rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
+                            == ''Addon'''
                         - message: hook.remove.addon goes with scope Addon, and is
                             required there
                           rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope

@@ -68,6 +68,15 @@
 	$params: {}
 }
 
+// Rolls out the new version of the addon this Operation upgrades, and waits until that has finished. In a step of an
+// Operation whose template has attach.hook.upgrade only.
+#UpgradeAddon: {
+	#provider: "operation"
+	#do:       "upgrade"
+
+	$params: {}
+}
+
 // Records something on the target of this Operation: in status.operationStatus of its Application, in the entry for this
 // component and cluster. In a step of an Operation only. KubeVela writes it, whoever the steps run as, and nowhere else.
 #WriteStatus: {

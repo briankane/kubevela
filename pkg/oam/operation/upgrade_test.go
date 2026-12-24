@@ -1,0 +1,292 @@
+/*
+ Copyright 2026. The KubeVela Authors.
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+*/
+
+package operation
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+
+	apicommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
+)
+
+func upgrades(addon, from, to string) v2alpha1.OperationAttach {
+	return v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeAddon,
+		Hook: &v2alpha1.OperationHook{Upgrade: &v2alpha1.OperationUpgrade{Addon: addon, From: from, To: to}}}
+}
+
+func upgradeNamed(name, from, to string) *v2alpha1.OperationTemplate {
+	t := templateIn("vela-system", name, plain("job"), plain(UpgradeStepType))
+	t.Spec.Attach, t.Spec.RunAs = upgrades("kafka", from, to), &v2alpha1.OperationRunAs{ServiceAccountName: "upgrades"}
+	return t
+}
+
+func addonApp(version string) *v1beta1.Application {
+	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "addon-kafka", UID: "live",
+		Labels: map[string]string{"addons.oam.dev/name": "kafka", "addons.oam.dev/version": version}}}
+}
+
+func addonRevision(name, version string, finished time.Duration) *v1beta1.ApplicationRevision {
+	rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name,
+		Labels: map[string]string{"app.oam.dev/name": "addon-kafka", "addons.oam.dev/version": version}}}
+	rev.Status.Workflow = &apicommon.WorkflowStatus{EndTime: metav1.NewTime(time.Unix(1000, 0).Add(finished))}
+	rev.Status.Succeeded = finished > 0
+	return rev
+}
+
+func TestWhatAnUpgradeMaySay(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change  func(*v2alpha1.OperationTemplate)
+		refused string
+	}{
+		"between ranges":      {func(*v2alpha1.OperationTemplate) {}, ""},
+		"between any version": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach = upgrades("kafka", "", "") }, ""},
+		"of no addon":         {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook.Upgrade.Addon = "" }, "spec.attach.hook.upgrade.addon: Required"},
+		"of a Tenant": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication },
+			"attach.hook.upgrade is for scope Addon"},
+		"from what is no range": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook.Upgrade.From = "old" }, "spec.attach.hook.upgrade.from: Invalid"},
+		"to what is no range":   {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Hook.Upgrade.To = ">=two" }, "spec.attach.hook.upgrade.to: Invalid"},
+		"with a removal": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.Hook.Remove = &v2alpha1.OperationRemoval{Addon: "kafka"}
+		}, "it names one change"},
+		"with no account": {func(o *v2alpha1.OperationTemplate) { o.Spec.RunAs = nil }, "spec.runAs.serviceAccountName: Required"},
+		"with nothing that upgrades": {func(o *v2alpha1.OperationTemplate) { o.Spec.Workflow.Steps = o.Spec.Workflow.Steps[:1] },
+			"an upgrade needs an upgrade-addon step"},
+		"that removes": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Workflow.Steps = append(o.Spec.Workflow.Steps, plain(RemoveStepType))
+		}, "remove-target is for a template with attach.hook.remove"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tmpl := upgradeNamed("up", "<2.0.0", ">=2.0.0")
+			tc.change(tmpl)
+			errs := CheckHook(tmpl)
+			if tc.refused == "" {
+				require.Empty(t, errs)
+				return
+			}
+			require.Contains(t, errs.ToAggregate().Error(), tc.refused)
+		})
+	}
+	none := upgradeNamed("up", "", "")
+	none.Spec.Attach.Hook, none.Spec.Workflow.Steps = nil, none.Spec.Workflow.Steps[:1]
+	require.Contains(t, CheckHook(none).ToAggregate().Error(), "give attach.hook.remove or attach.hook.upgrade")
+	require.Contains(t, CheckHook(templateIn("vela-system", "backup", plain(UpgradeStepType))).ToAggregate().Error(), "upgrade-addon is for a template with attach.hook.upgrade")
+}
+
+func TestWhichUpgradeATemplateIsFor(t *testing.T) {
+	for _, tc := range []struct {
+		from, to, was, is string
+		want              bool
+	}{
+		{"<2.0.0", ">=2.0.0", "1.9.0", "2.0.0", true},
+		{"<2.0.0", ">=2.0.0", "v1.9.0", "v2.1.0", true},
+		{"<2.0.0", ">=2.0.0", "1.8.0", "1.9.0", false},
+		{"<2.0.0", ">=2.0.0", "2.0.0", "2.1.0", false},
+		{"<2.0.0", ">=2.0.0", "1.9.0", "2.0.0-beta.1", false},
+		{"<2.0.0", ">=2.0.0", "2.0.0-beta.1", "2.0.0", true},
+		{"", "", "1.0.0", "1.0.1", true},
+		{"", "", "1.0.0", "2.0.0-beta.1", true},
+		{"", "", "1.0.1", "1.0.0", false},
+		{"", "", "1.0.0", "1.0.0", false},
+		{"", "", "1.0.0", "v1.0.0", false},
+	} {
+		attach := upgrades("kafka", tc.from, tc.to)
+		got, err := Upgrades(&attach, "kafka", tc.was, tc.is)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got, "%q to %q: %s to %s", tc.from, tc.to, tc.was, tc.is)
+		got, err = Upgrades(&attach, "redis", tc.was, tc.is)
+		require.NoError(t, err)
+		require.False(t, got)
+	}
+	attach := upgrades("kafka", "", "")
+	_, err := Upgrades(&attach, "kafka", "main", "1.0.0")
+	require.ErrorContains(t, err, `version "main"`)
+	_, err = Upgrades(&attach, "kafka", "1.0.0", "main")
+	require.ErrorContains(t, err, `version "main"`)
+	drain := removesAddon("kafka")
+	got, err := Upgrades(&drain, "kafka", "1.0.0", "2.0.0")
+	require.NoError(t, err)
+	require.False(t, got)
+}
+
+func TestOneTemplateIsForAnUpgrade(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		from, to string
+		meets    bool
+	}{
+		{"<2.0.0", ">=2.0.0", true},
+		{"", "", true},
+		{"1.4.x", "", true},
+		{"^1.2.0", "2.1.0", true},
+		{"<=1.9.9", ">2.0.0", true},
+		{"<2.0.0", "<2.0.0", false},
+		{">=2.0.0", ">=3.0.0", false},
+		{"~2.1.0", "", false},
+		{"<1.0.0", "<1.5.0", false},
+	} {
+		c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(upgradeNamed("two", "<2.0.0", ">=2.0.0"), addonRemoval("drain", "kafka")).Build()
+		other, err := UpgradesAlso(ctx, c, upgradeNamed("up", tc.from, tc.to))
+		require.NoError(t, err)
+		require.Equal(t, tc.meets, other == "two", "%q to %q", tc.from, tc.to)
+		other, err = UpgradesAlso(ctx, c, upgradeNamed("two", tc.from, tc.to))
+		require.NoError(t, err)
+		require.Empty(t, other, "itself")
+	}
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(upgradeNamed("two", "<2.0.0", ">=2.0.0"), upgradeNamed("three", "<3.0.0", ">=3.0.0")).Build()
+	got, err := FindUpgrade(ctx, c, "kafka", "1.0.0", "2.0.0")
+	require.NoError(t, err)
+	require.Equal(t, "two", got.Name)
+	got, err = FindUpgrade(ctx, c, "kafka", "1.0.0", "1.5.0")
+	require.NoError(t, err)
+	require.Nil(t, got)
+	_, err = FindUpgrade(ctx, c, "kafka", "1.0.0", "3.0.0")
+	require.ErrorContains(t, err, "upgrade of addon kafka from 1.0.0 to 3.0.0: three, two")
+	require.Equal(t, "addon kafka is upgraded from <2.0.0 to >=2.0.0", RunsWhen(ptrTo(upgrades("kafka", "<2.0.0", ">=2.0.0"))))
+	require.Equal(t, "addon kafka is upgraded", RunsWhen(ptrTo(upgrades("kafka", "", ""))))
+	require.Equal(t, "addon kafka is removed", RunsWhen(ptrTo(removesAddon("kafka"))))
+}
+
+func TestRangesMeetOnlyWhereAnUpgradeCanBeOfBoth(t *testing.T) {
+	at := func(from, to string) *v2alpha1.OperationUpgrade {
+		return &v2alpha1.OperationUpgrade{Addon: "kafka", From: from, To: to}
+	}
+	require.False(t, upgradesMeet(at(">=2.0.0", ""), at("", "<=2.0.0")), "going from 2 or later to 2 or earlier is no upgrade")
+	require.True(t, upgradesMeet(at(">=2.0.0", ""), at("", "<=2.0.1")))
+}
+
+func ptrTo[T any](v T) *T { return &v }
+
+func TestAnUpgradeStartsAtTheVersionThatFinishedLast(t *testing.T) {
+	ctx := context.Background()
+	move := func(to string, revisions ...client.Object) *v2alpha1.OperationUpgraded {
+		c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(revisions...).Build()
+		up, err := FindMove(ctx, c, addonApp(to), to)
+		require.NoError(t, err)
+		return up
+	}
+	one, two, broken := addonRevision("r1", "1.0.0", time.Hour), addonRevision("r2", "2.0.0", 2*time.Hour), addonRevision("r3", "3.0.0", 0)
+	require.Nil(t, move("1.0.0"), "it is being installed")
+	require.Nil(t, move("3.0.0", broken), "it never was installed")
+	require.Equal(t, &v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1"}, move("2.0.0", one))
+	require.Equal(t, "2.0.0", move("4.0.0", one, two, broken).From)
+	require.Nil(t, move("2.0.0", one, two))
+}
+
+func TestTheOperationOfAnUpgrade(t *testing.T) {
+	up := v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1", Clusters: []string{"eu", "local"}}
+	op := NewUpgrade("up", addonApp("2.0.0"), *addonKafka, up)
+	require.Regexp(t, "^upgrade-kafka-[0-9a-f]+$", op.Name)
+	require.True(t, op.Hooked())
+	require.True(t, metav1.IsControlledBy(op, addonApp("")))
+	for _, change := range []func(*v2alpha1.OperationUpgraded){
+		func(o *v2alpha1.OperationUpgraded) { o.To = "3.0.0" }, func(o *v2alpha1.OperationUpgraded) { o.From = "1.1.0" },
+		func(o *v2alpha1.OperationUpgraded) { o.Revision = "r3" }, func(o *v2alpha1.OperationUpgraded) { o.UID = "older" }} {
+		other := up
+		change(&other)
+		require.NotEqual(t, op.Name, NewUpgrade("up", addonApp("2.0.0"), *addonKafka, other).Name)
+	}
+	require.Equal(t, map[string]interface{}{"addon": "kafka", "from": "1.0.0", "to": "2.0.0", "namespace": "vela-system", "clusters": []interface{}{"eu", "local"}}, UpgradeContext(addonKafka, &up))
+	schema, ok := StepContext(&upgradeNamed("up", "", "").Spec).FieldValue(velaprocess.ContextUpgrade)
+	require.True(t, ok)
+	require.NoError(t, schema.Unify(schema.Context().Encode(UpgradeContext(addonKafka, &v2alpha1.OperationUpgraded{}))).Err())
+	_, ok = StepContext(&addonRemoval("drain", "kafka").Spec).FieldValue(velaprocess.ContextUpgrade)
+	require.False(t, ok)
+}
+
+func TestWhatHoldsAnUpgrade(t *testing.T) {
+	ctx := context.Background()
+	app := addonApp("2.0.0")
+	up := v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1"}
+	hold := func(objs ...client.Object) (Hold, client.Client) {
+		c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objs...).Build()
+		got, err := HoldUpgrade(ctx, c, app, *addonKafka, up)
+		require.NoError(t, err)
+		return got, c
+	}
+	got, _ := hold(upgradeNamed("up", ">=2.0.0", ""))
+	require.Equal(t, Hold{Reason: tenancy.RemovalReleased}, got)
+	got, _ = hold(upgradeNamed("one", "", ""), upgradeNamed("two", "", ""))
+	require.True(t, got.Held)
+	require.Equal(t, tenancy.RemovalOperationRefused, got.Reason)
+	got, c := hold(upgradeNamed("up", "", ""))
+	require.True(t, got.Held)
+	op := NewUpgrade("", app, *addonKafka, up)
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(op), op))
+	require.Equal(t, "up", op.Spec.Template)
+	require.Equal(t, "waits for Operation vela-system/"+op.Name, got.Message)
+
+	stands := func(phase v2alpha1.OperationPhase, step workflowv1alpha1.WorkflowStepPhase) Hold {
+		op.ResourceVersion, op.Status.Phase = "", phase
+		op.Status.Workflows = []v2alpha1.OperationWorkflowStatus{{Steps: []v2alpha1.OperationWorkflowStepStatus{{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{
+			StepStatus: workflowv1alpha1.StepStatus{ID: "s", Type: UpgradeStepType, Phase: step}}}}}}
+		got, _ := hold(op)
+		return got
+	}
+	require.True(t, stands(v2alpha1.OperationPhaseRunning, workflowv1alpha1.WorkflowStepPhasePending).Held)
+	require.Equal(t, tenancy.RemovalOperationFailed, stands(v2alpha1.OperationPhaseFailed, "").Reason)
+	require.Equal(t, tenancy.RemovalOperationFailed, stands(v2alpha1.OperationPhaseFailed, workflowv1alpha1.WorkflowStepPhaseSkipped).Reason, "what comes before it failed")
+	require.False(t, stands(v2alpha1.OperationPhaseRunning, workflowv1alpha1.WorkflowStepPhaseRunning).Held)
+	require.False(t, stands(v2alpha1.OperationPhaseSucceeded, workflowv1alpha1.WorkflowStepPhaseSucceeded).Held)
+	require.False(t, stands(v2alpha1.OperationPhaseFailed, workflowv1alpha1.WorkflowStepPhaseSucceeded).Held, "the new version is there by then")
+	other := op.DeepCopy()
+	other.OwnerReferences = nil
+	got, _ = hold(other)
+	require.Contains(t, got.Message, "is another: delete it")
+}
+
+func TestATemplateWrittenMidRolloutHoldsNothing(t *testing.T) {
+	ctx := context.Background()
+	up := v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1"}
+	published := func(o client.Object, as string) client.Object {
+		if as != "" {
+			o.SetAnnotations(map[string]string{oam.AnnotationPublishVersion: as})
+		}
+		return o
+	}
+	for name, tc := range map[string]struct {
+		app, revision, version string
+		held                   bool
+	}{
+		"it is being rolled out":      {"p2", "p2", "2.0.0", false},
+		"another go at that version":  {"p3", "p2", "2.0.0", true},
+		"the version that is there":   {"p2", "p2", "1.0.0", true},
+		"neither says which go it is": {"", "", "2.0.0", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := addonApp("2.0.0")
+			published(app, tc.app)
+			c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(upgradeNamed("up", "", ""), published(addonRevision("r2", tc.version, 0), tc.revision)).Build()
+			got, err := HoldUpgrade(ctx, c, app, *addonKafka, up)
+			require.NoError(t, err)
+			require.Equal(t, tc.held, got.Held)
+		})
+	}
+}

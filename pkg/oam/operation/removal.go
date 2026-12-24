@@ -65,6 +65,12 @@ func checkRemoval(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	spec := field.NewPath("spec")
 	at, scope := spec.Child("attach", "scope"), Scope(&tmpl.Spec.Attach)
 	if !tmpl.Spec.Attach.Removal() {
+		if scope == v2alpha1.OperationAttachScopeAddon {
+			if tmpl.Spec.Attach.Upgrade() != nil {
+				return nil
+			}
+			return field.ErrorList{field.Forbidden(at, "a template of scope Addon runs when one is removed or upgraded: give attach.hook.remove or attach.hook.upgrade")}
+		}
 		if Removable(scope) {
 			return field.ErrorList{field.Forbidden(at, fmt.Sprintf("a template of scope %s runs when one is removed: give attach.hook.remove", scope))}
 		}

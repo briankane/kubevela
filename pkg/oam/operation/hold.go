@@ -21,16 +21,23 @@ import (
 	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
-// Hold is whether something that is being deleted waits, and why, as its RemovalHeld condition says it.
+// ConditionUpgradeHeld is the condition of an addon's Application that is True while a new version waits for an Operation, with
+// the reasons ConditionRemovalHeld has.
+const ConditionUpgradeHeld = "UpgradeHeld"
+
+// Hold is whether something that is being deleted or upgraded waits, and why, as its RemovalHeld or UpgradeHeld condition
+// says it.
 type Hold struct {
 	Held            bool
 	Reason, Message string
@@ -76,6 +83,42 @@ func HoldRemoval(ctx context.Context, cli client.Client, target v2alpha1.Operati
 	return standing(op), nil
 }
 
+// HoldUpgrade is how up, an upgrade of app, which is the addon target, stands with its Operation, which it starts if there is
+// a template for one.
+func HoldUpgrade(ctx context.Context, cli client.Client, app *v1beta1.Application, target v2alpha1.OperationTarget, up v2alpha1.OperationUpgraded) (Hold, error) {
+	op := NewUpgrade("", app, target, up)
+	refused := func(err error) Hold {
+		return Hold{Held: true, Reason: tenancy.RemovalOperationRefused, Message: err.Error()}
+	}
+	switch err := cli.Get(ctx, client.ObjectKeyFromObject(op), op); {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		return Hold{}, err
+	case op.Spec.Upgrade == nil || !metav1.IsControlledBy(op, app):
+		return refused(fmt.Errorf("Operation %s/%s has the name of the one that upgrades it, and is another: delete it", op.Namespace, op.Name)), nil
+	default:
+		return standing(op), nil
+	}
+	if begun, err := rolloutBegun(ctx, cli, app, up.To); err != nil {
+		return Hold{}, err
+	} else if begun {
+		// A template written since would hold what is half done.
+		return Hold{Reason: tenancy.RemovalReleased}, nil
+	}
+	tmpl, err := FindUpgrade(ctx, cli, target.Name, up.From, up.To)
+	if err != nil {
+		return refused(err), nil
+	}
+	if tmpl == nil {
+		return Hold{Reason: tenancy.RemovalReleased}, nil
+	}
+	op = NewUpgrade(tmpl.Name, app, target, up)
+	if err := cli.Create(ctx, op); err != nil && !apierrors.IsAlreadyExists(err) {
+		return refused(fmt.Errorf("OperationTemplate %s holds the upgrade, and its Operation cannot be created: %w", tmpl.Name, err)), nil
+	}
+	return standing(op), nil
+}
+
 // FailedStep is the step op failed at, or "" to start over.
 func FailedStep(op *v2alpha1.Operation) string {
 	for _, w := range op.Status.Workflows {
@@ -92,12 +135,20 @@ func FailedStep(op *v2alpha1.Operation) string {
 // or its timeout went on without it.
 func RemovalLetGo(op *v2alpha1.Operation) bool { return op.LetsGo() || Removing(op) }
 
-// standing is what op, as it is, makes of the removal that waits for it. A Tenant's own admins read it, so it says nothing of
+// letGo reports whether the removal or the upgrade that op is for no longer waits.
+func letGo(op *v2alpha1.Operation) bool {
+	if op.Spec.Upgrade != nil {
+		return UpgradeLetGo(op)
+	}
+	return RemovalLetGo(op)
+}
+
+// standing is what op, as it is, makes of the removal or the upgrade that waits for it. A Tenant's own admins read it, so it says nothing of
 // what op holds.
 func standing(op *v2alpha1.Operation) Hold {
 	name := op.Namespace + "/" + op.Name
 	switch last := len(op.Status.Attempts) - 1; {
-	case RemovalLetGo(op):
+	case letGo(op):
 		return Hold{Reason: tenancy.RemovalReleased}
 	case op.IsTerminal() && op.Status.Request != nil && op.Status.Request.Action == v2alpha1.OperationActionRestart:
 		return Hold{Held: true, Reason: tenancy.RemovalWaitingForOperation, Message: "waits for Operation " + name + " to run again"}

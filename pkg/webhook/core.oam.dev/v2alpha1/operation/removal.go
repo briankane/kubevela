@@ -86,15 +86,15 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	return admission.Allowed("")
 }
 
-// removerRefusals are why whoever made req may not act on op, which removes a Tenant, a Project or an addon: whoever may delete the
-// target sets off as much. Its template is granted to nobody.
-func (v *Validator) removerRefusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation) (field.ErrorList, error) {
+// changerRefusals are why whoever made req may not act on op, a hook of the removal of its target or of the target's upgrade:
+// whoever may do verb to the target sets off as much. Its template is granted to nobody.
+func (v *Validator) changerRefusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, verb string) (field.ErrorList, error) {
 	target := op.Spec.Target
 	key, gvr := oamoperation.TargetKey(target), oamoperation.TargetResource(target)
-	ok, err := auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{Verb: "delete", Group: gvr.Group, Version: gvr.Version,
+	ok, err := auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{Verb: verb, Group: gvr.Group, Version: gvr.Version,
 		Resource: gvr.Resource, Namespace: key.Namespace, Name: key.Name})
 	if err != nil || ok {
 		return nil, err
 	}
-	return field.ErrorList{field.Forbidden(field.NewPath("spec", "target"), fmt.Sprintf("%s may not delete %s %s", req.UserInfo.Username, target.Kind, target.Name))}, nil
+	return field.ErrorList{field.Forbidden(field.NewPath("spec", "target"), fmt.Sprintf("%s may not %s %s %s", req.UserInfo.Username, verb, target.Kind, target.Name))}, nil
 }

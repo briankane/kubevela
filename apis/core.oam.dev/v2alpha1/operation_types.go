@@ -157,6 +157,10 @@ type OperationSpec struct {
 	// +optional
 	Removal *OperationRemoved `json:"removal,omitempty"`
 
+	// Upgrade is the move of the target addon from one version to a later one. Only KubeVela writes it.
+	// +optional
+	Upgrade *OperationUpgraded `json:"upgrade,omitempty"`
+
 	// Retention is how long the finished Operation is kept.
 	// +optional
 	Retention *OperationRetention `json:"retention,omitempty"`
@@ -208,6 +212,28 @@ type OperationRemovedAddon struct {
 	// Version that was enabled last.
 	// +optional
 	Version string `json:"version,omitempty"`
+	// Clusters it has objects in.
+	// +optional
+	Clusters []string `json:"clusters,omitempty"`
+}
+
+// OperationUpgraded is an addon that is being upgraded, with what the steps read of it in context.upgrade. Its parameters are
+// left out, since they may hold credentials.
+type OperationUpgraded struct {
+	// UID of the addon's Application, since another of its name may come after it.
+	UID types.UID `json:"uid"`
+	// Namespace of the addon's Application.
+	// +kubebuilder:validation:MinLength=1
+	Namespace string `json:"namespace"`
+	// From is the version that is installed.
+	// +kubebuilder:validation:MinLength=1
+	From string `json:"from"`
+	// To is the version it moves to.
+	// +kubebuilder:validation:MinLength=1
+	To string `json:"to"`
+	// Revision is the ApplicationRevision that installed From.
+	// +kubebuilder:validation:MinLength=1
+	Revision string `json:"revision"`
 	// Clusters it has objects in.
 	// +optional
 	Clusters []string `json:"clusters,omitempty"`
@@ -836,7 +862,7 @@ type OperationList struct {
 
 // Hooked reports whether o is for a change that waits for it.
 func (o *Operation) Hooked() bool {
-	return o.Spec.Migration != nil || o.Spec.Removal != nil
+	return o.Spec.Migration != nil || o.Spec.Removal != nil || o.Spec.Upgrade != nil
 }
 
 // LetsGo reports whether the change that waits for o may go on.

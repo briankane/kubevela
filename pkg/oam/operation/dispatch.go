@@ -199,7 +199,7 @@ func CheckDispatches(spec *v2alpha1.OperationTemplateSpec) error {
 		case Scope(&spec.Attach) == v2alpha1.OperationAttachScopeNone:
 			return wrong("a template of scope None has no components to dispatch to")
 		case Removable(Scope(&spec.Attach)):
-			return wrong("a removal is of no component, and has none to dispatch to")
+			return wrong("a removal or an addon's upgrade is of no component, and has none to dispatch to")
 		case d.Template == "":
 			return wrong("template must be written in the step, since its author is asked about it")
 		case holdsExpression(d.Template):
