@@ -5152,6 +5152,12 @@ spec:
 
 #### Definition Scope Model
 
+> **Changed: a field and an admission check.** Where a definition may be used is a field of its spec, not a label and an annotation: `application`, `cluster` or `both`. An Application that uses a `cluster` definition is refused at admission, and a `ClusterPlane` that uses an `application` one is not published. The label and annotation described below are replaced by it.
+>
+> **Proposed default: `both`.** Planes use the definitions KubeVela already ships, such as `helmchart` and `k8s-objects`, and nothing written before the field stops working.
+>
+> **Open: the field's name.** `PolicyDefinition.spec.scope` exists already and means something else (`Application`: the policy transforms the Application), so the new field needs a name that is free on all four kinds.
+
 The existing KubeVela definition CRDs are extended with a **scope annotation** to distinguish infrastructure definitions from application definitions. The definition system remains a single, unified type system — the scope annotation partitions it by usage context.
 
 **Label and Annotation:** `definition.oam.dev/scope`
