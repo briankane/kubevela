@@ -161,7 +161,7 @@ func TestARemovalIsCheckedWhenItIsWritten(t *testing.T) {
 	require.Contains(t, ask(removalTemplate("again", tenant), removalTemplate("goodbye", tenant)), "OperationTemplate goodbye runs when a Tenant is removed")
 
 	reads := removalTemplate("goodbye", tenant)
-	reads.Spec.Workflow.Steps[0].If = "$(context.removal.projects[0].name == 'api' && context.tenant.name == 'acme')"
+	reads.Spec.Workflow.Steps[0].If = "$(context.removal.projects.map(p, p.namespace).size() > 0 && context.tenant.name == 'acme')"
 	require.Empty(t, ask(reads))
 	reads.Spec.Workflow.Steps[0].If = "$(context.removal.why == 'cost')"
 	require.Contains(t, ask(reads), "why")
