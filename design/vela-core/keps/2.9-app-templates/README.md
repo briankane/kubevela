@@ -171,6 +171,7 @@ spec:
 | Rule | Means |
 |---|---|
 | **A version never changes** | It is an `ApplicationTemplateRevision`. The same version with other content is refused. With no `publishVersion` the template is a draft, which nothing can install. |
+| **Only KubeVela makes one** | An admission policy in the chart refuses a revision from anyone but vela-core, so none skips these checks. Restoring revisions from a backup needs `applicationTemplates.protectVersions=false` first. |
 | **Its definitions are fixed with it** | Publishing records the revision of every definition it can use, so an upgraded definition reaches an install with a new template version. One naming a type its home may not `use` is refused. |
 | **In use, it stays** | A revision an install, a retained ApplicationRevision or another template names is not deleted. Others are collected past the newest ten. |
 | **What it requires is there** | Checked before a revision is made ([What it requires](#what-it-requires)). |
