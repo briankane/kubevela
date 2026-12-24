@@ -1847,7 +1847,8 @@ The `RemovalHeld` condition on the Tenant or project says how it stands:
 |---|---|---|
 | True | `WaitingForOthers` | a Tenant below it, or one of its projects, that is being removed by itself |
 | True | `WaitingForOperation` | the Operation it names |
-| True | `OperationFailed` | somebody to restart or skip it. The condition gives the Operation's name and not what went wrong, since a Tenant's admins can read it |
+| True | `OperationFailed` | somebody to [restart](#restarting-a-failed-removal) or skip it. The condition gives the Operation's name and not what went wrong, since a Tenant's admins can read it |
+| True | `RestartRefused` | the platform. Somebody asked for a restart and KubeVela couldn't do it, because a step isn't safe to run again for instance. The condition doesn't say why; the Operation's `attempts` do |
 | True | `OperationRefused` | the platform to put something right, two templates for the same removal for instance. It is tried again by itself |
 | False | `Released` | nothing: it is going |
 
@@ -1871,9 +1872,37 @@ There is no Application, so none of `context.output` and its like.
 | Who may | |
 |---|---|
 | set it off | whoever may delete the Tenant or project. They need nothing on the template |
-| restart, suspend or terminate it | the same: whoever may delete it |
+| restart it once it has failed | the same, [through the Tenant or project](#restarting-a-failed-removal) |
+| suspend or terminate it, or restart it with `force` | the same, if they may also write to Operations in `vela-system`. As a rule that's a hub admin |
 | approve | who the template [says](#approval-by-somebody-else). KubeVela creates the Operation and Kubernetes doesn't record who deleted an object, so approval can't leave out whoever deleted it, as it does whoever invokes one |
 | skip | holders of `skip`, as for any hook. To be let delete a Tenant isn't to be let do it without the export |
+
+#### Restarting a failed removal
+
+The people who delete Tenants usually have no access to `vela-system`, and shouldn't be given it for this: whoever can write to an Operation is shown all of it, error included. **So a restart is asked of the thing being removed**, which they can already change:
+
+```shell
+vela tenant restart-removal acme
+vela project restart-removal acme/api
+```
+
+```mermaid
+sequenceDiagram
+  participant P as Tenant admin
+  participant A as Admission
+  participant C as Tenant controller
+  participant O as Operation (vela-system)
+  P->>A: tenant.oam.dev/restart-removal: lee, on Tenant acme
+  A->>A: is it lee? may lee delete acme? has its Operation failed?
+  A->>C: admitted
+  C->>O: restart from the step that failed, by lee
+  C->>C: take the annotation off
+```
+
+- **Being able to change it isn't enough.** A project's admins may edit their Project and not delete it, so admission checks for `delete` as well.
+- **It's on the record as theirs.** The annotation has to be the name the API server knows them by, and that is what goes in `by` on the [attempt](#attempts).
+- **It never forces.** Where a restart needs `force`, KubeVela refuses, the reason becomes `RestartRefused`, and a hub admin takes it from there. The change stays held.
+- The CLI, `kubectl annotate` and VelaUX all go this way, so none of them needs rights of its own.
 
 The platform's own Tenant (KEP-2.36) is never held. If Operations is turned off, whatever is held goes as it would without a hook.
 
@@ -2264,6 +2293,9 @@ vela op terminate <name>
 vela op approve <name>
 vela op skip <name>                 # a hook only: let the change go on without it
 vela op render  <template> [the flags of run]                          # dry run
+
+vela tenant restart-removal <tenant>                # by whoever may delete it, without access to the Operation
+vela project restart-removal <tenant>/<project>
 ```
 
 The target is named by flags, `-a|--app` and `-C|--component`, with the component's name alone, since `--app` already says which Application it belongs to. `--app` takes `-a` rather than `-A`, because `-A` means `--all-namespaces` across the vela CLI, as it does in kubectl.
