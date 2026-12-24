@@ -441,12 +441,9 @@ spec:
                         minimum: 1
                         type: integer
                       rolloutStrategyRef:
-                        description: |-
-                          RolloutStrategyRef references the ClusterRolloutStrategy that gates when a
-                          new blueprint revision is dispatched to the cluster.
-
-                          Phase 2 stub: accepted by admission and ignored. No Phase 1 controller
-                          reads it.
+                        description: 'RolloutStrategyRef is accepted and not used:
+                          a ClusterRollout names the ClusterRolloutStrategy it goes
+                          by.'
                         properties:
                           name:
                             description: Name of the referenced object.

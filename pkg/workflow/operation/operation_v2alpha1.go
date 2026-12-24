@@ -607,6 +607,17 @@ func (wo operator) resume(step string) error {
 // suspended at step.
 func resumeIn(ws *v2alpha1.OperationWorkflowStatus, step string) bool {
 	steps := unwrapSteps(ws.Steps)
+	if !ResumeSteps(steps, step) {
+		return false
+	}
+	ws.Suspend = false
+	rewrapSteps(ws.Steps, steps)
+	return true
+}
+
+// ResumeSteps lets steps go on from what is suspended among them, or from step alone when that is given, and reports whether
+// step was suspended.
+func ResumeSteps(steps []workflowv1alpha1.WorkflowStepStatus, step string) bool {
 	found := step == ""
 
 	for i, s := range steps {
@@ -632,10 +643,6 @@ func resumeIn(ws *v2alpha1.OperationWorkflowStatus, step string) bool {
 			found = true
 			break
 		}
-	}
-	if found {
-		ws.Suspend = false
-		rewrapSteps(ws.Steps, steps)
 	}
 	return found
 }

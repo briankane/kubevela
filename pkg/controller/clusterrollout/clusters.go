@@ -1,0 +1,466 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package clusterrollout
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	authenticationv1 "k8s.io/api/authentication/v1"
+	authorizationv1 "k8s.io/api/authorization/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/auth"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
+)
+
+// fleet is what ro's steps move clusters with. KubeVela moves them itself, since no Role can allow one field of the clusters
+// a selector picks: it moves only those ro has, and those ro's invoker may update.
+type fleet struct {
+	*Reconciler
+	// ctx is KubeVela's own.
+	ctx context.Context
+	ro  *v1beta1.ClusterRollout
+	// mu keeps two steps of a group from picking the same cluster.
+	mu sync.Mutex
+}
+
+var _ oamprovidertypes.ClusterRollout = &fleet{}
+
+type outcome = oamprovidertypes.Outcome
+
+func failed(format string, args ...any) outcome {
+	return outcome{Failed: true, Message: fmt.Sprintf(format, args...)}
+}
+
+// claim has ro take every cluster it is for, to go to revision, or none of them. It says why it has to wait, or why it never
+// can.
+func (f *fleet) claim(revision string) (waits, refused string, err error) {
+	selector := labels.Everything()
+	if f.ro.Spec.ClusterSelector != nil {
+		if selector, err = metav1.LabelSelectorAsSelector(f.ro.Spec.ClusterSelector); err != nil {
+			return "", "clusterSelector: " + err.Error(), nil //nolint:nilerr // it is the rollout's to fix
+		}
+	}
+	var list v1beta1.SpokeClusterList
+	if err := f.APIReader.List(f.ctx, &list, client.InNamespace(f.ro.Namespace), client.MatchingLabelsSelector{Selector: selector}); err != nil {
+		return "", "", err
+	}
+	slices.SortFunc(list.Items, func(x, y v1beta1.SpokeCluster) int { return strings.Compare(x.Name, y.Name) })
+	var to []*v1beta1.SpokeCluster
+	var busy, not []string
+	there, pinned := 0, 0
+	for i := range list.Items {
+		sc := &list.Items[i]
+		ref := sc.Spec.BlueprintRef
+		if sc.DeletionTimestamp != nil || ref == nil || ref.Name != f.ro.Spec.TargetBlueprint.Name {
+			continue
+		}
+		if ref.Revision != "" {
+			pinned++
+			continue
+		}
+		// One that is there already counts too: the rollout it is in may yet put it back.
+		other, err := f.busy(sc)
+		if err != nil {
+			return "", "", err
+		}
+		if other != "" {
+			busy = append(busy, sc.Name+" is in "+other)
+			continue
+		}
+		if sc.Assigned() == revision {
+			there++
+			continue
+		}
+		may, err := f.may(sc)
+		if err != nil {
+			return "", "", err
+		}
+		if !may {
+			not = append(not, sc.Name)
+		}
+		to = append(to, sc)
+	}
+	switch {
+	case len(not) > 0:
+		return "", fmt.Sprintf("%s may not update %s", f.ro.Spec.Invoker.User, strings.Join(not, ", ")), nil
+	case len(busy) > 0:
+		return "waiting for other rollouts to be over: " + strings.Join(busy, "; "), "", nil
+	}
+	f.ro.Status.Clusters = nil
+	for i, sc := range to {
+		next := &v1beta1.SpokeClusterRollout{Name: f.ro.Name, UID: f.ro.UID, To: revision, From: sc.Assigned()}
+		if next.From == "" {
+			next.From = sc.Status.DispatchedRevision
+		}
+		err := f.mark(sc, next)
+		if err == nil {
+			f.ro.Status.Clusters = append(f.ro.Status.Clusters, v1beta1.ClusterRolloutCluster{Name: sc.Name, UID: sc.UID, From: next.From, To: next.To, Status: v1beta1.RolloutClusterWaiting})
+			continue
+		}
+		for _, taken := range to[:i] {
+			if err := client.IgnoreNotFound(f.mark(taken, nil)); err != nil {
+				return "", "", err
+			}
+		}
+		f.ro.Status.Clusters = nil
+		if kerrors.IsConflict(err) || kerrors.IsNotFound(err) {
+			return sc.Name + " changed as the rollout was about to start", "", nil
+		}
+		return "", "", err
+	}
+	f.ro.Status.Message = fmt.Sprintf("%s to move to %s", clusters(len(to)), revision)
+	if there > 0 {
+		f.ro.Status.Message += fmt.Sprintf("; %d on it already", there)
+	}
+	if pinned > 0 {
+		f.ro.Status.Message += fmt.Sprintf("; %d passed over, since their blueprintRef names a revision", pinned)
+	}
+	return "", "", nil
+}
+
+func clusters(n int) string {
+	if n == 1 {
+		return "1 cluster"
+	}
+	return fmt.Sprintf("%d clusters", n)
+}
+
+func (f *fleet) mine(sc *v1beta1.SpokeCluster) bool {
+	return sc.Status.Rollout != nil && sc.Status.Rollout.UID == f.ro.UID
+}
+
+// may reports whether ro's invoker may update sc.
+func (f *fleet) may(sc *v1beta1.SpokeCluster) (bool, error) {
+	who := authenticationv1.UserInfo{Username: f.ro.Spec.Invoker.User, Groups: f.ro.Spec.Invoker.Groups}
+	return auth.UserCan(f.ctx, f.Client, who, authorizationv1.ResourceAttributes{
+		Verb: "update", Group: v1beta1.Group, Version: v1beta1.Version, Resource: "spokeclusters", Namespace: sc.Namespace, Name: sc.Name})
+}
+
+// busy is the other rollout sc is in, or "".
+func (f *fleet) busy(sc *v1beta1.SpokeCluster) (string, error) {
+	if f.mine(sc) {
+		return "", nil
+	}
+	in, err := InRollout(f.ctx, f.APIReader, sc)
+	if err != nil || !in {
+		return "", err
+	}
+	return sc.Status.Rollout.Name, nil
+}
+
+// InRollout reports whether a rollout has sc. One that is over, or gone, no longer does.
+func InRollout(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (bool, error) {
+	if sc == nil || sc.Status.Rollout == nil {
+		return false, nil
+	}
+	ro := &v1beta1.ClusterRollout{}
+	if err := cli.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: sc.Status.Rollout.Name}, ro); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return ro.UID == sc.Status.Rollout.UID && ro.DeletionTimestamp == nil && !ro.Over(), nil
+}
+
+// mark writes sc's place in a rollout, and nothing else of its status. It is refused where sc has changed since it was read,
+// so two rollouts cannot both have it.
+func (f *fleet) mark(sc *v1beta1.SpokeCluster, rollout *v1beta1.SpokeClusterRollout) error {
+	was := sc.DeepCopy()
+	sc.Status.Rollout = rollout
+	return f.Client.Status().Patch(f.ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
+}
+
+// move assigns revision to sc for step, and says when.
+func (f *fleet) move(sc *v1beta1.SpokeCluster, step, revision string, back bool) error {
+	was, now := sc.DeepCopy(), metav1.Now()
+	sc.Status.AssignedBlueprint = &v1beta1.BlueprintReference{Name: sc.Spec.BlueprintRef.Name, Revision: revision}
+	sc.Status.Rollout.Step, sc.Status.Rollout.MovedAt, sc.Status.Rollout.PutBack = step, &now, back
+	return f.Client.Status().Patch(f.ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
+}
+
+// live reads the clusters of the namespace, by name.
+func (f *fleet) live() (map[string]*v1beta1.SpokeCluster, error) {
+	var list v1beta1.SpokeClusterList
+	if err := f.APIReader.List(f.ctx, &list, client.InNamespace(f.ro.Namespace)); err != nil {
+		return nil, err
+	}
+	out := make(map[string]*v1beta1.SpokeCluster, len(list.Items))
+	for i := range list.Items {
+		out[list.Items[i].Name] = &list.Items[i]
+	}
+	return out, nil
+}
+
+// picked are the clusters step has: those it picked first, or else those pick finds that no other step has. One that step
+// moved before KubeVela stopped, and could not record, comes first.
+func (f *fleet) picked(step string, pick oamprovidertypes.RolloutPick, live map[string]*v1beta1.SpokeCluster) []*v1beta1.ClusterRolloutCluster {
+	var has, moved, free []*v1beta1.ClusterRolloutCluster
+	for i := range f.ro.Status.Clusters {
+		c := &f.ro.Status.Clusters[i]
+		sc := live[c.Name]
+		switch {
+		case c.Step == step:
+			has = append(has, c)
+		case c.Step != "" || sc == nil || sc.UID != c.UID:
+		case f.mine(sc) && sc.Status.Rollout.Step == step:
+			moved = append(moved, c)
+		case f.mine(sc) && sc.Status.Rollout.Step != "":
+		case labels.SelectorFromSet(pick.MatchLabels).Matches(labels.Set(sc.Labels)):
+			free = append(free, c)
+		}
+	}
+	if len(has) > 0 {
+		return has
+	}
+	if pick.MaxClusters > 0 {
+		free = free[:min(len(free), max(pick.MaxClusters-len(moved), 0))]
+	}
+	has = slices.Concat(moved, free)
+	for _, c := range has {
+		c.Step = step
+	}
+	return has
+}
+
+// Roll implements oamprovidertypes.ClusterRollout.
+func (f *fleet) Roll(step string, pick oamprovidertypes.RolloutPick) (outcome, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	live, err := f.live()
+	if err != nil {
+		return outcome{}, err
+	}
+	w := &wave{timeout: pick.Timeout}
+	var next []*v1beta1.ClusterRolloutCluster
+	for _, c := range f.picked(step, pick, live) {
+		sc := live[c.Name]
+		if sc == nil || sc.UID != c.UID || sc.DeletionTimestamp != nil {
+			w.pass(c, "detached meanwhile")
+			continue
+		}
+		in, ref := sc.Status.Rollout, sc.Spec.BlueprintRef
+		follows := ref != nil && ref.Name == f.ro.Spec.TargetBlueprint.Name && ref.Revision == ""
+		switch {
+		case in == nil:
+			w.bad(c, "its status.rollout was removed")
+		case !f.mine(sc):
+			w.bad(c, "another rollout took it")
+		case in.MovedAt == nil && !follows:
+			w.pass(c, "it no longer follows "+f.ro.Spec.TargetBlueprint.Name+" without naming a revision")
+		case !follows || !slices.Contains([]string{in.From, in.To, ""}, sc.Assigned()):
+			w.bad(c, "somebody changed its blueprint meanwhile")
+		case in.MovedAt == nil || sc.Assigned() != in.To:
+			next = append(next, c)
+		default:
+			w.look(c, sc, in.To)
+		}
+	}
+	for i, c := range next {
+		if len(w.unsuccessful) > 0 || (pick.BatchSize > 0 && len(w.waiting) >= pick.BatchSize) {
+			w.queued = len(next) - i
+			break
+		}
+		sc := live[c.Name]
+		may, err := f.may(sc)
+		if err != nil {
+			return outcome{}, err
+		}
+		if !may {
+			w.bad(c, f.ro.Spec.Invoker.User+" may not update it")
+			continue
+		}
+		if err := f.move(sc, step, c.To, false); err != nil {
+			return retried(err)
+		}
+		w.look(c, sc, c.To)
+	}
+	return w.outcome("on " + f.ro.Status.TargetRevision), nil
+}
+
+// Undo implements oamprovidertypes.ClusterRollout.
+func (f *fleet) Undo(timeout time.Duration) (outcome, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	live, err := f.live()
+	if err != nil {
+		return outcome{}, err
+	}
+	w := &wave{timeout: timeout, undo: true}
+	for i := range f.ro.Status.Clusters {
+		c := &f.ro.Status.Clusters[i]
+		sc := live[c.Name]
+		gone := sc == nil || sc.UID != c.UID || sc.DeletionTimestamp != nil
+		if c.MovedAt == nil && (gone || !f.mine(sc) || sc.Status.Rollout.MovedAt == nil) {
+			continue
+		}
+		if gone {
+			w.pass(c, "detached meanwhile")
+			continue
+		}
+		if !f.mine(sc) {
+			w.bad(c, "its status.rollout was removed, so it is left as it is")
+			continue
+		}
+		in, ref := sc.Status.Rollout, sc.Spec.BlueprintRef
+		if !in.PutBack {
+			if in.From == "" {
+				w.bad(c, "it had been set up at no revision before, so it is left as it is")
+				continue
+			}
+			if ref == nil || ref.Name != f.ro.Spec.TargetBlueprint.Name || ref.Revision != "" || !slices.Contains([]string{in.From, in.To}, sc.Assigned()) {
+				w.bad(c, "somebody changed its blueprint meanwhile, so it is left as it is")
+				continue
+			}
+			if err := f.move(sc, in.Step, in.From, true); err != nil {
+				return retried(err)
+			}
+		}
+		if sc.Status.Connection != v1beta1.ConnectionStateConnected {
+			w.note(c, sc, v1beta1.RolloutClusterMoving, "it is not connected, and will catch up")
+			w.left = append(w.left, c.Name)
+			continue
+		}
+		w.look(c, sc, in.From)
+	}
+	return w.outcome("back on the revision they were on"), nil
+}
+
+// retried has a step look again where something else wrote the cluster meanwhile.
+func retried(err error) (outcome, error) {
+	if kerrors.IsConflict(err) || kerrors.IsNotFound(err) {
+		return outcome{Waiting: true, Message: "a cluster changed meanwhile"}, nil
+	}
+	return outcome{}, err
+}
+
+// unseen is how long past its timeout a cluster that KubeVela has not looked at is waited for.
+const unseen = 5 * time.Minute
+
+// wave is how the clusters of one step stand.
+type wave struct {
+	timeout               time.Duration
+	undo                  bool
+	done, left            []string
+	waiting, unsuccessful []string
+	// queued is how many are to be moved once there is room.
+	queued int
+}
+
+// note writes how c stands into its record, with what sc says of its move.
+func (w *wave) note(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, status v1beta1.ClusterRolloutClusterStatus, message string) {
+	if in := sc.Status.Rollout; in != nil {
+		c.From, c.MovedAt, c.PutBack = in.From, in.MovedAt, in.PutBack
+	}
+	c.Status, c.Message = status, message
+}
+
+func (w *wave) bad(c *v1beta1.ClusterRolloutCluster, why string) {
+	c.Status, c.Message = v1beta1.RolloutClusterFailed, why
+	w.unsuccessful = append(w.unsuccessful, c.Name+": "+why)
+}
+
+func (w *wave) pass(c *v1beta1.ClusterRolloutCluster, why string) {
+	c.Status, c.Message = v1beta1.RolloutClusterPassedOver, why
+	w.left = append(w.left, c.Name)
+}
+
+// look sees whether sc is healthy at revision, and whether it is out of time.
+func (w *wave) look(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, revision string) {
+	h, why := sc.Status.Health, ""
+	switch {
+	case sc.Status.Connection != v1beta1.ConnectionStateConnected:
+		why = "it is not connected"
+	case sc.Status.DispatchedRevision != revision:
+		why = "it has not been sent " + revision + " yet"
+		if h != nil && h.Status == v1beta1.SpokeDegraded && h.Message != "" {
+			why += ": " + h.Message
+		}
+	case h == nil || h.Status != v1beta1.SpokeHealthy:
+		why = "it is not healthy"
+		if h != nil && h.Message != "" {
+			why += ": " + h.Message
+		}
+	default:
+		w.note(c, sc, v1beta1.RolloutClusterMoved, "")
+		w.done = append(w.done, sc.Name)
+		return
+	}
+	if at := sc.Status.Rollout.MovedAt; at != nil && time.Since(at.Time) > w.timeout {
+		if sc.Status.Connection == v1beta1.ConnectionStateConnected && h != nil && h.LastPulledAt != nil && !h.LastPulledAt.After(at.Add(w.timeout)) && time.Since(at.Time) < w.timeout+unseen {
+			// KubeVela was away, so how the cluster is now is not known yet.
+			why = "it has not been looked at since its time ran out"
+		} else {
+			w.note(c, sc, v1beta1.RolloutClusterFailed, "")
+			w.bad(c, fmt.Sprintf("after %s %s", w.timeout, why))
+			return
+		}
+	}
+	w.note(c, sc, v1beta1.RolloutClusterMoving, why)
+	w.waiting = append(w.waiting, sc.Name+": "+why)
+}
+
+func (w *wave) outcome(how string) outcome {
+	message := fmt.Sprintf("%d %s", len(w.done), how)
+	if len(w.left) > 0 {
+		reason := "passed over"
+		if w.undo {
+			reason = "not connected, or detached"
+		}
+		message += fmt.Sprintf("; %s: %s", reason, strings.Join(w.left, ", "))
+	}
+	if w.queued > 0 {
+		message += fmt.Sprintf("; %d not moved yet", w.queued)
+	}
+	// Undo goes on with the others before it says what it could not put back.
+	if len(w.unsuccessful) > 0 && (!w.undo || len(w.waiting) == 0) {
+		return failed("%s; %s", strings.Join(w.unsuccessful, "; "), message)
+	}
+	if len(w.waiting) > 0 {
+		return outcome{Waiting: true, Message: message + "; " + strings.Join(w.waiting, "; ")}
+	}
+	return outcome{Message: message}
+}
+
+// lasting keeps an error that will not pass from being tried for ever.
+type lasting struct{ *fleet }
+
+func settle(got outcome, err error) (outcome, error) {
+	if err == nil || opoperation.Passing(err) || errors.Is(err, context.Canceled) {
+		return got, err
+	}
+	return failed("%s", err), nil
+}
+
+// Roll implements oamprovidertypes.ClusterRollout.
+func (l lasting) Roll(step string, pick oamprovidertypes.RolloutPick) (outcome, error) {
+	return settle(l.fleet.Roll(step, pick))
+}
+
+// Undo implements oamprovidertypes.ClusterRollout.
+func (l lasting) Undo(timeout time.Duration) (outcome, error) {
+	return settle(l.fleet.Undo(timeout))
+}

@@ -315,8 +315,8 @@ func TestPinStepDefinitions(t *testing.T) {
 	_, err = opoperation.PinStepDefinitions(context.Background(), newHub(t, fresh), hubTemplate("fresh"))
 	require.ErrorIs(t, err, oamutil.ErrDefinitionNotRecorded, "a definition its controller has not reached is waited for")
 
-	_, err = (&Reconciler{Client: newHub(t)}).stepDefinitions(context.Background(), []v2alpha1.OperationStepDefinition{{Type: "a", Namespace: "vela-system", Revision: "a-v1"}})
-	require.ErrorContains(t, err, "DefinitionRevision vela-system/a-v1, which the Operation started with, is gone")
+	_, err = opoperation.StepDefinitions(context.Background(), newHub(t), []v2alpha1.OperationStepDefinition{{Type: "a", Namespace: "vela-system", Revision: "a-v1"}})
+	require.ErrorContains(t, err, "DefinitionRevision vela-system/a-v1, which it started with, is gone")
 }
 
 type countingRunner struct{ wfTypes.TaskRunner }

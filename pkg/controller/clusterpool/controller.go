@@ -50,8 +50,8 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -639,7 +639,7 @@ func (r *Reconciler) pick(ctx context.Context, from []*member, n int, all bool) 
 			return out, nil, nil
 		}
 		if !all {
-			in, err := r.inRollout(ctx, m.spoke)
+			in, err := clusterrollout.InRollout(ctx, r.APIReader, m.spoke)
 			if err != nil {
 				return out, nil, err
 			}
@@ -654,18 +654,6 @@ func (r *Reconciler) pick(ctx context.Context, from []*member, n int, all bool) 
 		busy = nil
 	}
 	return out, busy, nil
-}
-
-func (r *Reconciler) inRollout(ctx context.Context, sc *v1beta1.SpokeCluster) (bool, error) {
-	if sc == nil || sc.Status.Rollout == nil {
-		return false, nil
-	}
-	op := &v2alpha1.Operation{}
-	err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: sc.Status.Rollout.Operation}, op)
-	if apierrors.IsNotFound(err) {
-		return false, nil
-	}
-	return err == nil && op.UID == sc.Status.Rollout.OperationUID && (!op.IsTerminal() || op.Status.Request != nil), err
 }
 
 // prefixLength is how long the part of a member's name before the random characters may be: the name goes into others,

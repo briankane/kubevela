@@ -1,0 +1,292 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1beta1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+)
+
+const (
+	// RollClustersStepType is the step type that moves clusters in a ClusterRollout.
+	RollClustersStepType = "roll-clusters"
+	// UndoRolloutStepType is the step type that puts them back.
+	UndoRolloutStepType = "undo-rollout"
+	// ConditionRolloutSucceeded is Unknown until a ClusterRollout is over. Its reason is the phase.
+	ConditionRolloutSucceeded = "Succeeded"
+)
+
+// ClusterRolloutWorkflow is how a rollout goes. A roll-clusters step moves clusters, and an undo-rollout step puts back
+// those moved. The steps between them are any that a workflow has: suspend waits for somebody to resume the rollout.
+type ClusterRolloutWorkflow struct {
+	// Steps run in order.
+	// +kubebuilder:validation:MinItems=1
+	Steps []wfv1alpha1.WorkflowStep `json:"steps"`
+}
+
+// ClusterRolloutStrategySpec is a way to roll out that ClusterRollouts share.
+type ClusterRolloutStrategySpec struct {
+	// +optional
+	Description string `json:"description,omitempty"`
+	// Workflow is taken by each ClusterRollout as it starts. A change is for those that start after it.
+	Workflow ClusterRolloutWorkflow `json:"workflow"`
+}
+
+// ClusterRolloutStrategy is a way to roll out a ClusterBlueprint, for the ClusterRollouts of its namespace.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Namespaced,categories={oam}
+// +kubebuilder:printcolumn:name="DESCRIPTION",type=string,JSONPath=".spec.description"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+type ClusterRolloutStrategy struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec ClusterRolloutStrategySpec `json:"spec"`
+}
+
+// ClusterRolloutStrategyList is a list of ClusterRolloutStrategy.
+// +kubebuilder:object:root=true
+type ClusterRolloutStrategyList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ClusterRolloutStrategy `json:"items"`
+}
+
+// ClusterRolloutTarget is what the clusters are moved to.
+type ClusterRolloutTarget struct {
+	// Name is the ClusterBlueprint, in the rollout's namespace.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Revision is one of its ClusterBlueprintRevisions. Left out, it is the newest published when the rollout starts.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+}
+
+// ClusterRolloutStrategyReference names a ClusterRolloutStrategy in the rollout's namespace.
+type ClusterRolloutStrategyReference struct {
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+}
+
+// ClusterRolloutInvoker is who created a ClusterRollout.
+type ClusterRolloutInvoker struct {
+	User string `json:"user"`
+	// +optional
+	Groups []string `json:"groups,omitempty"`
+}
+
+// ClusterRolloutSpec is what to roll out, to which clusters, and how. Only paused may change.
+// +kubebuilder:validation:XValidation:rule="!(has(self.strategyRef) && has(self.workflow))",message="set strategyRef or workflow, not both"
+type ClusterRolloutSpec struct {
+	// TargetBlueprint is what the clusters that follow this ClusterBlueprint are moved to. One whose blueprintRef names a
+	// revision is passed over.
+	TargetBlueprint ClusterRolloutTarget `json:"targetBlueprint"`
+	// ClusterSelector picks some of them. Left out, it is all of them.
+	// +optional
+	ClusterSelector *metav1.LabelSelector `json:"clusterSelector,omitempty"`
+	// StrategyRef has the rollout go as a ClusterRolloutStrategy says. With neither this nor workflow, every cluster is
+	// moved at once, and those moved are put back if one is not healthy in time.
+	// +optional
+	StrategyRef *ClusterRolloutStrategyReference `json:"strategyRef,omitempty"`
+	// Workflow is how this rollout alone goes.
+	// +optional
+	Workflow *ClusterRolloutWorkflow `json:"workflow,omitempty"`
+	// Paused keeps the rollout from doing more. Clusters already moved carry on.
+	// +optional
+	Paused bool `json:"paused,omitempty"`
+	// Invoker is who created the rollout, who has to be allowed to update every cluster it moves. KubeVela writes it.
+	// +optional
+	Invoker *ClusterRolloutInvoker `json:"invoker,omitempty"`
+}
+
+// ClusterRolloutPhase is how far a rollout is.
+type ClusterRolloutPhase string
+
+const (
+	// RolloutPending waits to start, while another rollout has one of the clusters.
+	RolloutPending ClusterRolloutPhase = "Pending"
+	// RolloutProgressing runs its steps.
+	RolloutProgressing ClusterRolloutPhase = "Progressing"
+	// RolloutPaused waits for somebody: spec.paused is set, or a step is suspended.
+	RolloutPaused ClusterRolloutPhase = "Paused"
+	// RolloutSucceeded has done its steps.
+	RolloutSucceeded ClusterRolloutPhase = "Succeeded"
+	// RolloutFailed did not, and what it moved was not all put back.
+	RolloutFailed ClusterRolloutPhase = "Failed"
+	// RolloutRolledBack put back whatever it moved.
+	RolloutRolledBack ClusterRolloutPhase = "RolledBack"
+)
+
+// ClusterRolloutClusterStatus is how one cluster of a rollout stands.
+type ClusterRolloutClusterStatus string
+
+const (
+	// RolloutClusterWaiting has not been moved.
+	RolloutClusterWaiting ClusterRolloutClusterStatus = "Waiting"
+	// RolloutClusterMoving is not healthy yet on the revision it was moved, or put back, to.
+	RolloutClusterMoving ClusterRolloutClusterStatus = "Moving"
+	// RolloutClusterMoved was healthy on it.
+	RolloutClusterMoved ClusterRolloutClusterStatus = "Moved"
+	// RolloutClusterFailed was not in time, or could not be moved.
+	RolloutClusterFailed ClusterRolloutClusterStatus = "Failed"
+	// RolloutClusterPassedOver was detached, pinned or given another blueprint before it was moved.
+	RolloutClusterPassedOver ClusterRolloutClusterStatus = "PassedOver"
+)
+
+// ClusterRolloutCluster is one cluster of a rollout, as the rollout last saw it.
+type ClusterRolloutCluster struct {
+	Name string `json:"name"`
+	// UID tells it from a cluster that joined later by its name.
+	UID types.UID `json:"uid"`
+	// Step is the roll-clusters step that has it. None has it yet where this is empty.
+	// +optional
+	Step string `json:"step,omitempty"`
+	// From is the revision it was on, which it is put back to.
+	// +optional
+	From string `json:"from,omitempty"`
+	To   string `json:"to"`
+	// MovedAt is when it was moved or, once putBack, when it was put back.
+	// +optional
+	MovedAt *metav1.Time `json:"movedAt,omitempty"`
+	// +optional
+	PutBack bool                        `json:"putBack,omitempty"`
+	Status  ClusterRolloutClusterStatus `json:"status"`
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// ClusterRolloutCounts counts the clusters of a rollout by how they stand.
+type ClusterRolloutCounts struct {
+	Total int32 `json:"total"`
+	// Updated are healthy on the new revision.
+	Updated int32 `json:"updated"`
+	// PutBack were put back.
+	PutBack int32 `json:"putBack"`
+	Failed  int32 `json:"failed"`
+}
+
+// ClusterRolloutStepDefinition is the DefinitionRevision a step type stands for throughout a rollout.
+type ClusterRolloutStepDefinition struct {
+	// Type as the step writes it.
+	Type string `json:"type"`
+	// Namespace of the DefinitionRevision.
+	Namespace string `json:"namespace"`
+	// Revision is the DefinitionRevision's name.
+	Revision string `json:"revision"`
+}
+
+// ClusterRolloutAction is what somebody may ask of a rollout.
+// +kubebuilder:validation:Enum=Resume;Terminate
+type ClusterRolloutAction string
+
+const (
+	// RolloutResume lets a suspended step go on.
+	RolloutResume ClusterRolloutAction = "Resume"
+	// RolloutTerminate ends the rollout, and leaves each cluster as it is.
+	RolloutTerminate ClusterRolloutAction = "Terminate"
+)
+
+// ClusterRolloutRequest is something asked of a rollout.
+type ClusterRolloutRequest struct {
+	Action ClusterRolloutAction `json:"action"`
+	// Step to resume. Left out, it is every one that is suspended.
+	// +optional
+	Step string `json:"step,omitempty"`
+	// By is who asked. KubeVela writes it.
+	// +optional
+	By string `json:"by,omitempty"`
+	// Time is when they did. KubeVela writes it.
+	// +optional
+	Time *metav1.Time `json:"time,omitempty"`
+}
+
+// ClusterRolloutStatus is how a rollout stands. Only request may be written by anybody but KubeVela.
+type ClusterRolloutStatus struct {
+	// +optional
+	Phase ClusterRolloutPhase `json:"phase,omitempty"`
+	// Message says what it waits for, why it failed, or what it came to.
+	// +optional
+	Message string `json:"message,omitempty"`
+	// TargetRevision is what the clusters are moved to, settled when the rollout started.
+	// +optional
+	TargetRevision string `json:"targetRevision,omitempty"`
+	// Steps are those it runs, as they were when it started.
+	// +optional
+	Steps []wfv1alpha1.WorkflowStep `json:"steps,omitempty"`
+	// StepDefinitions are what the types of its steps stood for then.
+	// +optional
+	StepDefinitions []ClusterRolloutStepDefinition `json:"stepDefinitions,omitempty"`
+	// Workflow is how far the steps are.
+	// +optional
+	Workflow *workflowv1alpha1.WorkflowRunStatus `json:"workflow,omitempty"`
+	// +optional
+	Counts *ClusterRolloutCounts `json:"counts,omitempty"`
+	// Clusters are those it had when it started.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Clusters []ClusterRolloutCluster `json:"clusters,omitempty"`
+	// Request is what somebody asked of it, which KubeVela clears once done.
+	// +optional
+	Request *ClusterRolloutRequest `json:"request,omitempty"`
+	// Requests are those that were done, oldest first.
+	// +optional
+	Requests []ClusterRolloutRequest `json:"requests,omitempty"`
+	// +optional
+	StartTime *metav1.Time `json:"startTime,omitempty"`
+	// +optional
+	CompletionTime *metav1.Time `json:"completionTime,omitempty"`
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// ClusterRollout moves the SpokeClusters that follow a ClusterBlueprint to one of its revisions, once. It stays as the
+// record of that. Deleting it frees the clusters it has for other rollouts, and leaves each on the revision it is on.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Namespaced,categories={oam}
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="REVISION",type=string,JSONPath=".status.targetRevision"
+// +kubebuilder:printcolumn:name="PHASE",type=string,JSONPath=".status.phase"
+// +kubebuilder:printcolumn:name="UPDATED",type=integer,JSONPath=".status.counts.updated"
+// +kubebuilder:printcolumn:name="TOTAL",type=integer,JSONPath=".status.counts.total"
+// +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
+// +kubebuilder:printcolumn:name="MESSAGE",type=string,JSONPath=".status.message",priority=1
+type ClusterRollout struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   ClusterRolloutSpec   `json:"spec"`
+	Status ClusterRolloutStatus `json:"status,omitempty"`
+}
+
+// Over reports whether the rollout has ended.
+func (in *ClusterRollout) Over() bool {
+	return in.Status.Phase == RolloutSucceeded || in.Status.Phase == RolloutFailed || in.Status.Phase == RolloutRolledBack
+}
+
+// ClusterRolloutList is a list of ClusterRollout.
+// +kubebuilder:object:root=true
+type ClusterRolloutList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ClusterRollout `json:"items"`
+}

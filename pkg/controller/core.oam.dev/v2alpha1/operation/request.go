@@ -52,7 +52,7 @@ func (r *Reconciler) answer(ctx context.Context, op *v2alpha1.Operation) error {
 		FailedOnly: request.FailedOnly, Only: request.Only, RefreshInputs: request.RefreshInputs, StepSession: request.StepSession, StartTime: request.Time}
 	now := metav1.Now()
 	if err := workflowoperation.Apply(ctx, r.APIReader, r.Client, op, request); err != nil {
-		if passing(err) || kerrors.ReasonForError(err) != metav1.StatusReasonUnknown {
+		if opoperation.Passing(err) || kerrors.ReasonForError(err) != metav1.StatusReasonUnknown {
 			return err
 		}
 		asked.DeepCopyInto(op)
@@ -120,7 +120,7 @@ func (r *Reconciler) record(ctx context.Context, read, op *v2alpha1.Operation) e
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
 	want := op.DeepCopy()
-	return retry.OnError(recordBackoff, passing, func() error {
+	return retry.OnError(recordBackoff, opoperation.Passing, func() error {
 		want.DeepCopyInto(op)
 		return r.Status().Patch(ctx, op, client.MergeFrom(read))
 	})

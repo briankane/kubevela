@@ -43,7 +43,6 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
@@ -89,7 +88,6 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 	s := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(s))
 	require.NoError(t, v1beta1.AddToScheme(s))
-	require.NoError(t, v2alpha1.AddToScheme(s))
 	pool := &v1beta1.ClusterPool{}
 	require.NoError(t, yaml.UnmarshalStrict([]byte(poolYAML), pool))
 	if change != nil {
@@ -473,19 +471,19 @@ func TestACutOffMemberStays(t *testing.T) {
 func TestAMemberInARolloutStays(t *testing.T) {
 	w := newWorld(t, nil)
 	w.turn(8)
-	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "roll", UID: "roll"}}
-	require.NoError(t, w.Client.Create(context.Background(), op))
-	op.UID = "roll"
-	require.NoError(t, w.Update(context.Background(), op))
+	ro := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "roll", UID: "roll"}}
+	require.NoError(t, w.Client.Create(context.Background(), ro))
+	ro.UID = "roll"
+	require.NoError(t, w.Update(context.Background(), ro))
 	for _, sc := range w.spokes() {
-		sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Operation: "roll", OperationUID: "roll"}
+		sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Name: "roll", UID: "roll"}
 		require.NoError(t, w.Status().Update(context.Background(), &sc))
 	}
 	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
 	w.turn(5)
 	require.Len(t, w.spokes(), 2)
 	require.Contains(t, w.pool().Status.Message, "waiting for a rollout to be over")
-	require.NoError(t, w.Client.Delete(context.Background(), op))
+	require.NoError(t, w.Client.Delete(context.Background(), ro))
 	w.turn(8)
 	require.Len(t, w.spokes(), 1)
 	require.Empty(t, w.pool().Status.Message)

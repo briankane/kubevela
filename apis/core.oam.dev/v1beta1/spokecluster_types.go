@@ -133,11 +133,7 @@ type SpokeClusterSpec struct {
 	// +optional
 	BlueprintRef *BlueprintReference `json:"blueprintRef,omitempty"`
 
-	// RolloutStrategyRef references the ClusterRolloutStrategy that gates when a
-	// new blueprint revision is dispatched to the cluster.
-	//
-	// Phase 2 stub: accepted by admission and ignored. No Phase 1 controller
-	// reads it.
+	// RolloutStrategyRef is accepted and not used: a ClusterRollout names the ClusterRolloutStrategy it goes by.
 	// +optional
 	RolloutStrategyRef *BlueprintReference `json:"rolloutStrategyRef,omitempty"`
 }
@@ -340,7 +336,7 @@ type SpokeClusterStatus struct {
 	// +listMapKey=name
 	Planes []SpokeClusterPlane `json:"planes,omitempty"`
 
-	// Rollout is the last rollout this cluster was planned in. While its Operation is not over, no other rollout may plan it.
+	// Rollout is the last ClusterRollout that had this cluster. Until that is over, no other may have it.
 	// +optional
 	Rollout *SpokeClusterRollout `json:"rollout,omitempty"`
 }
@@ -362,13 +358,14 @@ func (in *SpokeCluster) Assigned() string {
 
 // SpokeClusterRollout is a cluster's place in a rollout of a blueprint revision.
 type SpokeClusterRollout struct {
-	// Operation runs the rollout, in the cluster's namespace.
-	Operation string `json:"operation"`
-	// OperationUID tells it from another of its name.
-	OperationUID types.UID `json:"operationUID"`
-	// Wave it is in, by name.
-	Wave string `json:"wave"`
-	// From is the revision it was on, which it goes back to if the rollout fails.
+	// Name of the ClusterRollout, in the cluster's namespace.
+	Name string `json:"name"`
+	// UID tells it from another of its name.
+	UID types.UID `json:"uid"`
+	// Step of it that moved the cluster.
+	// +optional
+	Step string `json:"step,omitempty"`
+	// From is the revision it was on, which it goes back to if the rollout is undone.
 	// +optional
 	From string `json:"from,omitempty"`
 	// To is the revision being rolled out.

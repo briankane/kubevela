@@ -28,6 +28,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -39,7 +41,7 @@ func TestClustersArePlatforms(t *testing.T) {
 	ctx := context.Background()
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	var paths []string
-	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterpools"} {
+	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterpools", "clusterrollouts", "clusterrolloutstrategies"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
 	_, err := envtest.InstallCRDs(e.cfg, envtest.CRDInstallOptions{Paths: paths})
@@ -58,6 +60,9 @@ func TestClustersArePlatforms(t *testing.T) {
 			&v1beta1.ClusterPlane{ObjectMeta: at, Spec: v1beta1.ClusterPlaneSpec{Components: cm}},
 			&v1beta1.ClusterPlaneRevision{ObjectMeta: at, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: "1.0.0", Hash: "x", Plane: v1beta1.ClusterPlaneSpec{Components: cm}}},
 			&v1beta1.ClusterBlueprint{ObjectMeta: at},
+			&v1beta1.ClusterRollout{ObjectMeta: at, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "x"}}},
+			&v1beta1.ClusterRolloutStrategy{ObjectMeta: at, Spec: v1beta1.ClusterRolloutStrategySpec{Workflow: v1beta1.ClusterRolloutWorkflow{
+				Steps: []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "roll", Type: v1beta1.RollClustersStepType}}}}}},
 			&v1beta1.ClusterBlueprintRevision{ObjectMeta: at, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: "1.0.0", Hash: "x"}},
 			&v1beta1.ClusterPool{ObjectMeta: at, Spec: v1beta1.ClusterPoolSpec{Replicas: ptr.To(int32(1)), Template: v1beta1.ClusterPoolTemplate{Components: cm,
 				Spec: v1beta1.SpokeClusterSpec{Credential: v1beta1.CredentialSpec{Type: v1beta1.CredentialTypeCredentialProvider, CredentialProvider: &v1beta1.CredentialProviderCredential{Name: "x"}}}}}},

@@ -381,7 +381,7 @@ func TestLooksAreWrittenForARollout(t *testing.T) {
 		require.Equal(t, rollout != nil, e.spoke().Status.Rollout != nil, "it is not this controller's to write")
 		return e.spoke().Status.Health.LastPulledAt.After(ago.Time)
 	}
-	moved := &v1beta1.SpokeClusterRollout{Operation: "r", OperationUID: "u", Wave: "all", To: "std-v1.0.0", MovedAt: &ago}
+	moved := &v1beta1.SpokeClusterRollout{Name: "r", UID: "u", Step: "all", To: "std-v1.0.0", MovedAt: &ago}
 	require.False(t, look(nil))
 	require.True(t, look(moved))
 	e.ok("cni")

@@ -116,6 +116,7 @@ func TestATemplateIsCheckedAsItsAuthor(t *testing.T) {
 		stepDefinition("vela-system", "snapshot", nil), stepDefinition("vela-system", "wipe", nil), stepDefinition("team", "own", nil),
 		stepDefinition("vela-system", "deploy", map[string]string{"scope": "Application"}),
 		stepDefinition("vela-system", "write-status", map[string]string{"scope.oam.dev/operation": "true"}),
+		stepDefinition("vela-system", "roll-clusters", map[string]string{"scope.oam.dev/cluster-rollout": "true"}),
 		stepDefinition("vela-system", "either", map[string]string{"scope.oam.dev/application": "true", "scope.oam.dev/operation": "true"}),
 	}
 	may := map[string]bool{"get workflowstepdefinitions/snapshot in vela-system": true, "get workflowstepdefinitions/own in team": true,
@@ -134,7 +135,8 @@ func TestATemplateIsCheckedAsItsAuthor(t *testing.T) {
 		"built-in steps have no definition to check":        {tmpl: newTemplate("team", step("a", "suspend"), step("b", "step-group", "snapshot"))},
 		"a step the author may not use":                     {tmpl: newTemplate("team", step("a", "snapshot"), step("b", "wipe")), refused: "spec.workflow.steps[1].type: Forbidden: ann may not use WorkflowStepDefinition wipe"},
 		"nor in a sub-step":                                 {tmpl: newTemplate("team", step("a", "step-group", "snapshot", "wipe")), refused: "spec.workflow.steps[0].subSteps[1].type: Forbidden"},
-		"a step that delivers Applications":                 {tmpl: newTemplate("team", step("a", "deploy")), refused: "WorkflowStepDefinition deploy runs in Applications only"},
+		"a step that delivers Applications":                 {tmpl: newTemplate("team", step("a", "deploy")), refused: "WorkflowStepDefinition deploy does not run in Operations"},
+		"a step that moves the clusters of a rollout":       {tmpl: newTemplate("team", step("a", "roll-clusters")), refused: "WorkflowStepDefinition roll-clusters does not run in Operations"},
 		"a step for operations":                             {tmpl: newTemplate("team", step("a", "write-status"), step("b", "either"))},
 		"a step with no definition":                         {tmpl: newTemplate("team", step("a", "coming-soon")), refused: `spec.workflow.steps[0].type: Not found: "coming-soon"`},
 		"parameters that do not compile": {tmpl: with(func(o *v2alpha1.OperationTemplate) {

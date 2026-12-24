@@ -22,8 +22,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -161,7 +159,7 @@ func (r *Reconciler) advance(logCtx monitorContext.Context, op *v2alpha1.Operati
 
 // run takes op's target and does what it can of op's steps, which are settled.
 func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
-	defs, err := r.stepDefinitions(logCtx, op.Status.Template.StepDefinitions)
+	defs, err := opoperation.StepDefinitions(logCtx, r.Client, op.Status.Template.StepDefinitions)
 	if err != nil {
 		return r.failOrRetry(logCtx, read, op, err)
 	}
@@ -244,7 +242,7 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 			if ws.Message = err.Error(); ws.Phase == "" {
 				ws.Phase = workflowv1alpha1.WorkflowStateInitializing
 			}
-			if !passing(err) {
+			if !opoperation.Passing(err) {
 				workflowoperation.End(op, ws, workflowv1alpha1.WorkflowStateFailed, wfTypes.StatusReasonTerminate, err.Error())
 			}
 		}
@@ -284,7 +282,6 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	migrated := false
 	stepCtx = oamprovidertypes.WithMigrateComponent(stepCtx, migration(op, func() { migrated = true }))
 	stepCtx = oamprovidertypes.WithRemoveTarget(stepCtx, r.removal(logCtx.GetContext(), op))
-	stepCtx = oamprovidertypes.WithBlueprintRollout(stepCtx, passingRollout{&blueprintRollout{Reconciler: r, ctx: logCtx.GetContext(), op: op}})
 	logCtx.SetContext(stepCtx)
 	if gone, err := r.goneFrom(stepCtx, op, target, ws.Cluster); err != nil {
 		return err
@@ -312,7 +309,7 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	runners, err := wfgenerator.GenerateRunners(logCtx, instance, wfTypes.StepGeneratorOptions{
 		Compiler:       providers.DefaultCompiler.Get(),
 		ProcessCtx:     pCtx,
-		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(pinnedDefinitions(op, defs), r.Client.RESTMapper()),
+		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(opoperation.HoldStepDefinitions(op, defs), r.Client.RESTMapper()),
 		Expressions:    expressions,
 	})
 	if err != nil {
@@ -576,22 +573,10 @@ func (r *Reconciler) fail(ctx context.Context, read, op *v2alpha1.Operation, cau
 
 // failOrRetry fails op for a cause that trying again will not mend, and hands the rest back to be retried.
 func (r *Reconciler) failOrRetry(ctx context.Context, read, op *v2alpha1.Operation, cause error) (ctrl.Result, error) {
-	if passing(cause) {
+	if opoperation.Passing(cause) {
 		return ctrl.Result{}, cause
 	}
 	return r.fail(ctx, read, op, cause)
-}
-
-// passing reports whether err is about reaching what KubeVela reads rather than about what was asked of it.
-func passing(err error) bool {
-	var network net.Error
-	var answered kerrors.APIStatus
-	if errors.As(err, &answered) && answered.Status().Code >= http.StatusInternalServerError {
-		return true
-	}
-	return errors.As(err, &network) || errors.Is(err, opoperation.ErrProjectNotRead) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-		kerrors.IsServerTimeout(err) || kerrors.IsTimeout(err) || kerrors.IsTooManyRequests(err) ||
-		kerrors.IsServiceUnavailable(err) || kerrors.IsInternalError(err)
 }
 
 // wait leaves op Pending on why, to be looked at again shortly.

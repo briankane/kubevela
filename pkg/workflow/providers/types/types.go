@@ -74,45 +74,25 @@ type MigrateComponent func(session string) Outcome
 // RemoveTarget says how the Tenant or Project stands that the running Operation removes.
 type RemoveTarget func() (Outcome, error)
 
-// BlueprintRollout moves the SpokeClusters in the running Operation's namespace to another revision of the blueprint they
-// follow. An error may pass; Outcome says what will not.
-type BlueprintRollout interface {
-	// Plan puts clusters in waves, and keeps other rollouts off them until the Operation is over.
-	Plan(what RolloutPlan) (RolloutPlanned, Outcome, error)
-	// Roll moves those named, which Plan returned, and waits until each is healthy.
-	Roll(clusters []string, timeout time.Duration) (Outcome, error)
-	// Undo puts back every cluster the Operation moved.
+// ClusterRollout moves the clusters of the running ClusterRollout, for one of its steps. An error may pass; Outcome says what
+// will not.
+type ClusterRollout interface {
+	// Roll moves the clusters that pick picks for step, and waits until each is healthy.
+	Roll(step string, pick RolloutPick) (Outcome, error)
+	// Undo puts back every cluster the rollout moved, giving each timeout to be healthy again.
 	Undo(timeout time.Duration) (Outcome, error)
 }
 
-// RolloutPlan is a rollout as a step asks for it.
-type RolloutPlan struct {
-	Blueprint string `json:"blueprint"`
-	// Revision is a ClusterBlueprintRevision, or the newest published.
-	Revision string        `json:"revision,omitempty"`
-	Waves    []RolloutWave `json:"waves"`
-}
-
-// RolloutWave picks the clusters of a wave from those no wave before it has.
-type RolloutWave struct {
-	Name string `json:"name"`
+// RolloutPick is which clusters of a rollout a step moves, from those no step before it has.
+type RolloutPick struct {
 	// MatchLabels picks every cluster where it is empty.
-	MatchLabels map[string]string `json:"matchLabels,omitempty"`
-	// MaxClusters leaves the rest to the waves after it. Zero is no limit.
-	MaxClusters int `json:"maxClusters,omitempty"`
-}
-
-// RolloutPlanned is what became of a RolloutPlan.
-type RolloutPlanned struct {
-	Revision string `json:"revision"`
-	// Waves are those with any cluster in them.
-	Waves []RolloutPlannedWave `json:"waves"`
-}
-
-// RolloutPlannedWave is a wave with its clusters.
-type RolloutPlannedWave struct {
-	Name     string   `json:"name"`
-	Clusters []string `json:"clusters"`
+	MatchLabels map[string]string
+	// MaxClusters is how many at most. Zero is no limit.
+	MaxClusters int
+	// BatchSize is how many are on their way at a time. Zero is no limit.
+	BatchSize int
+	// Timeout is how long each has to be healthy.
+	Timeout time.Duration
 }
 
 // Outcome is what KubeVela did for a step, or why it could not, or what the step waits for.
@@ -120,6 +100,21 @@ type Outcome struct {
 	Failed  bool
 	Waiting bool
 	Message string
+}
+
+// Conclude ends the step of params as got says, or has it wait. An error has the step run again.
+func Conclude[T any](params *Params[T], got Outcome, err error) (*struct{}, error) {
+	switch {
+	case err != nil:
+		return nil, err
+	case got.Failed:
+		params.Action.Fail(got.Message)
+	case got.Waiting:
+		params.Action.Wait(got.Message)
+	default:
+		params.Action.Message(got.Message)
+	}
+	return &struct{}{}, nil
 }
 
 // WorkloadRender render application component into workload
@@ -139,7 +134,7 @@ const (
 	writeStatusKey          providertypes.ContextKey = "writeStatus"
 	migrateComponentKey     providertypes.ContextKey = "migrateComponent"
 	removeTargetKey         providertypes.ContextKey = "removeTarget"
-	blueprintRolloutKey     providertypes.ContextKey = "blueprintRollout"
+	clusterRolloutKey       providertypes.ContextKey = "clusterRollout"
 )
 
 // RuntimeParams is the params for runtime
@@ -157,14 +152,15 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
-	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget and BlueprintRollout are there in a step of an
-	// Operation only.
+	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent and RemoveTarget are there in a step of an Operation
+	// only.
 	DispatchOperations DispatchOperations
 	ControlWorkflow    ControlWorkflow
 	WriteStatus        WriteStatus
 	MigrateComponent   MigrateComponent
 	RemoveTarget       RemoveTarget
-	BlueprintRollout   BlueprintRollout
+	// ClusterRollout is there in a step of a ClusterRollout only.
+	ClusterRollout ClusterRollout
 }
 
 // OAMParams is the legacy oam input parameters of a provider.
@@ -275,7 +271,7 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 
 	ctx = WithControlWorkflow(WithDispatchOperations(ctx, params.DispatchOperations), params.ControlWorkflow)
 	ctx = WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
-	return WithBlueprintRollout(WithRemoveTarget(ctx, params.RemoveTarget), params.BlueprintRollout)
+	return WithClusterRollout(WithRemoveTarget(ctx, params.RemoveTarget), params.ClusterRollout)
 }
 
 // WithMigrateComponent returns a copy of parent whose steps migrate the Operation's component with migrate.
@@ -288,9 +284,9 @@ func WithRemoveTarget(parent context.Context, remove RemoveTarget) context.Conte
 	return context.WithValue(parent, removeTargetKey, remove)
 }
 
-// WithBlueprintRollout returns a copy of parent whose steps roll a blueprint out with rollout.
-func WithBlueprintRollout(parent context.Context, rollout BlueprintRollout) context.Context {
-	return context.WithValue(parent, blueprintRolloutKey, rollout)
+// WithClusterRollout returns a copy of parent whose steps move clusters with rollout.
+func WithClusterRollout(parent context.Context, rollout ClusterRollout) context.Context {
+	return context.WithValue(parent, clusterRolloutKey, rollout)
 }
 
 // WithWriteStatus returns a copy of parent whose steps record on the Operation's target with write.
@@ -361,8 +357,8 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	if remove, ok := ctx.Value(removeTargetKey).(RemoveTarget); ok {
 		params.RemoveTarget = remove
 	}
-	if rollout, ok := ctx.Value(blueprintRolloutKey).(BlueprintRollout); ok {
-		params.BlueprintRollout = rollout
+	if rollout, ok := ctx.Value(clusterRolloutKey).(ClusterRollout); ok {
+		params.ClusterRollout = rollout
 	}
 	if kubeConfig, ok := ctx.Value(kubeconfigKey).(*rest.Config); ok {
 		params.KubeConfig = kubeConfig

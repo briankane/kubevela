@@ -76,6 +76,7 @@ import (
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterblueprint"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterpool"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
@@ -1149,6 +1150,10 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		}
 		if err := (&clusterpool.Reconciler{Client: manager.GetClient(), APIReader: manager.GetAPIReader(), InProject: clusterblueprint.InProject}).SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the ClusterPool controller")
+			return err
+		}
+		if err := clusterrollout.Setup(manager, clusterblueprint.InProject, args.UseWebhook); err != nil {
+			klog.ErrorS(err, "Unable to setup the ClusterRollout controller")
 			return err
 		}
 	}

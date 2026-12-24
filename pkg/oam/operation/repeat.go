@@ -22,6 +22,7 @@ import (
 
 	"github.com/pkg/errors"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
@@ -156,20 +157,50 @@ func Unrepeatable(spec *v2alpha1.OperationTemplateSpec, repeatable map[string]bo
 // namespace, where its author was checked against them: an Operation's namespace may hold another definition of the
 // same name, which would run as the template's identity.
 func PinStepDefinitions(ctx context.Context, cli client.Client, tmpl *v2alpha1.OperationTemplate) ([]v2alpha1.OperationStepDefinition, error) {
-	ctx = oamutil.SetNamespaceInCtx(ctx, tmpl.Namespace)
+	return PinSteps(ctx, cli, tmpl.Namespace, tmpl.Annotations, tmpl.Spec.Workflow.Steps)
+}
+
+// PinSteps finds the revision each step type of steps, written in namespace on an object with annotations, stands for.
+func PinSteps(ctx context.Context, cli client.Client, namespace string, annotations map[string]string, steps []oamv1alpha1.WorkflowStep) ([]v2alpha1.OperationStepDefinition, error) {
+	ctx = oamutil.SetNamespaceInCtx(ctx, namespace)
 	var pins []v2alpha1.OperationStepDefinition
-	for _, typ := range stepTypes(tmpl.Spec.Workflow.Steps) {
+	for _, typ := range stepTypes(steps) {
 		resolved, err := appfile.ResolveType(ctx, cli, typ, types.TypeWorkflowStep)
 		if err != nil {
 			return nil, errors.Wrapf(err, "step type %s", typ)
 		}
-		rev, err := oamutil.ResolveWorkflowStepRevision(ctx, cli, resolved.Name, tmpl.Annotations)
+		rev, err := oamutil.ResolveWorkflowStepRevision(ctx, cli, resolved.Name, annotations)
 		if err != nil {
 			return nil, errors.Wrapf(err, "step type %s", typ)
 		}
 		pins = append(pins, v2alpha1.OperationStepDefinition{Type: typ, Namespace: rev.Namespace, Revision: rev.Name})
 	}
 	return pins, nil
+}
+
+// StepDefinitions reads the pinned revisions, by the type the steps write.
+func StepDefinitions(ctx context.Context, cli client.Reader, pins []v2alpha1.OperationStepDefinition) (map[string]*v1beta1.WorkflowStepDefinition, error) {
+	defs := make(map[string]*v1beta1.WorkflowStepDefinition, len(pins))
+	for _, pin := range pins {
+		rev := &v1beta1.DefinitionRevision{}
+		if err := cli.Get(ctx, client.ObjectKey{Namespace: pin.Namespace, Name: pin.Revision}, rev); err != nil {
+			if kerrors.IsNotFound(err) {
+				return nil, errors.Errorf("step type %s: DefinitionRevision %s/%s, which it started with, is gone", pin.Type, pin.Namespace, pin.Revision)
+			}
+			return nil, errors.Wrapf(err, "step type %s", pin.Type)
+		}
+		def := rev.Spec.WorkflowStepDefinition.DeepCopy()
+		def.Namespace = rev.Namespace
+		defs[pin.Type] = def
+	}
+	return defs, nil
+}
+
+// HoldStepDefinitions holds defs, for the steps of obj, as an ApplicationRevision does, which is where the step loader looks.
+func HoldStepDefinitions(obj client.Object, defs map[string]*v1beta1.WorkflowStepDefinition) *v1beta1.ApplicationRevision {
+	rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Namespace: obj.GetNamespace(), Name: obj.GetName()}}
+	rev.Spec.WorkflowStepDefinitions = defs
+	return rev
 }
 
 // PinSourceDefinitions finds the revision each source type of tmpl stands for, looked up as PinStepDefinitions does.

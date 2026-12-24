@@ -268,7 +268,7 @@ the ones for clusters where cluster infrastructure is off.
 {{- end -}}
 {{- if (.Values.operations | default dict).enabled -}}
 {{-   range $path, $_ := .Files.Glob "operation-templates/*.yaml" -}}
-{{-     if or $.Values.featureGates.enableClusterInfrastructure (ne (base $path) "blueprint-rollout.yaml") -}}
+{{-     if or (ne (base $path) "blueprint-rollout.yaml") (and $.Values.featureGates.enableClusterInfrastructure $.Values.operations.authenticate) -}}
 {{-       $paths = append $paths $path -}}
 {{-     end -}}
 {{-   end -}}

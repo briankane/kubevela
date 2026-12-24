@@ -21,11 +21,8 @@ import (
 	"encoding/json"
 
 	"github.com/pkg/errors"
-	kerrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -65,31 +62,6 @@ func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 		op.Status.Resolved.Parameters = &runtime.RawExtension{Raw: raw}
 	}
 	return nil
-}
-
-// stepDefinitions reads the pinned revisions, by the type the steps write.
-func (r *Reconciler) stepDefinitions(ctx context.Context, pins []v2alpha1.OperationStepDefinition) (map[string]*v1beta1.WorkflowStepDefinition, error) {
-	defs := make(map[string]*v1beta1.WorkflowStepDefinition, len(pins))
-	for _, pin := range pins {
-		rev := &v1beta1.DefinitionRevision{}
-		if err := r.Get(ctx, client.ObjectKey{Namespace: pin.Namespace, Name: pin.Revision}, rev); err != nil {
-			if kerrors.IsNotFound(err) {
-				return nil, errors.Errorf("step type %s: DefinitionRevision %s/%s, which the Operation started with, is gone", pin.Type, pin.Namespace, pin.Revision)
-			}
-			return nil, errors.Wrapf(err, "step type %s", pin.Type)
-		}
-		def := rev.Spec.WorkflowStepDefinition.DeepCopy()
-		def.Namespace = rev.Namespace
-		defs[pin.Type] = def
-	}
-	return defs, nil
-}
-
-// pinnedDefinitions holds defs as an ApplicationRevision does, which is where the step loader looks.
-func pinnedDefinitions(op *v2alpha1.Operation, defs map[string]*v1beta1.WorkflowStepDefinition) *v1beta1.ApplicationRevision {
-	rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Namespace: op.Namespace, Name: op.Name}}
-	rev.Spec.WorkflowStepDefinitions = defs
-	return rev
 }
 
 // stepContext is ctx as op's steps run with it: acting as the identity of the template, and confined, as an

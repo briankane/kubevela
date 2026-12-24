@@ -97,7 +97,7 @@ var groupsByFunction = map[string]string{
 	"#GetConnectionStatus": "terraform", "#LoadTerraformComponents": "terraform",
 	"#Render": "registries", "#ReadFile": "registries",
 	"#Dispatch": "operations", "#ControlWorkflow": "operations", "#WriteStatus": "operations", "#MigrateComponent": "operations", "#RemoveTarget": "operations",
-	"#PlanRollout": "clusters", "#RollWave": "clusters", "#UndoRollout": "clusters",
+	"#RollClusters": "clusters", "#UndoRollout": "clusters",
 }
 
 // builtinGroup is the group of a built-in function, or "" for one that reaches nothing.

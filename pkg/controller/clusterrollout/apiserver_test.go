@@ -1,0 +1,100 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package clusterrollout
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+)
+
+// An API server refuses, and drops, what the shipped CRDs do not have.
+func TestAgainstAnAPIServer(t *testing.T) {
+	var paths []string
+	for _, n := range []string{"spokeclusters", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "clusterrolloutstrategies", "workflowstepdefinitions", "definitionrevisions"} {
+		paths = append(paths, filepath.Join("..", "..", "..", "charts", "vela-core", "crds", "core.oam.dev_"+n+".yaml"))
+	}
+	te := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: paths, ErrorIfPathMissing: true}}
+	cfg, err := te.Start()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = te.Stop() })
+	hub, err := client.NewWithWatch(cfg, client.Options{Scheme: newScheme(t)})
+	require.NoError(t, err)
+	ctx := context.Background()
+	w := &world{T: t, Client: hub, broken: map[string]bool{}, denied: map[string]bool{}}
+	for _, ns := range []string{"vela-system", "infra"} {
+		require.NoError(t, client.IgnoreAlreadyExists(hub.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})))
+	}
+	for _, o := range published(t) {
+		status := o.DeepCopyObject().(client.Object)
+		require.NoError(t, hub.Create(ctx, o))
+		status.SetResourceVersion(o.GetResourceVersion())
+		if _, ok := o.(*v1beta1.ClusterBlueprint); ok {
+			require.NoError(t, hub.Status().Update(ctx, status))
+		}
+		if _, ok := o.(*v1beta1.WorkflowStepDefinition); ok {
+			require.NoError(t, hub.Status().Update(ctx, status))
+		}
+	}
+	w.populate()
+
+	both := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "both"}, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "standard"},
+		StrategyRef: &v1beta1.ClusterRolloutStrategyReference{Name: "x"}, Workflow: &v1beta1.ClusterRolloutWorkflow{}}}
+	require.Error(t, hub.Create(ctx, both), "a strategy or a workflow, not both")
+
+	mayAll := func(ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.Groups = []string{"system:masters"} }
+	refused := w.begin("refused", "")
+	w.until(refused)
+	require.Equal(t, v1beta1.RolloutFailed, refused.Status.Phase)
+	require.Contains(t, refused.Status.Message, "ann may not update c1, p1, p2")
+
+	w.broken["p2"] = true
+	bad := w.begin("bad", twoWaves, mayAll)
+	w.pass(bad, 5)
+	require.Equal(t, "2 2 2", w.on(), bad.Status.Message)
+	w.late()
+	w.until(bad)
+	require.Equal(t, v1beta1.RolloutRolledBack, bad.Status.Phase, bad.Status.Message)
+	require.Equal(t, "1 1 1", w.on())
+
+	w.broken["p2"] = false
+	ro := w.begin("good", `
+- {name: canary, type: roll-clusters, properties: {matchLabels: {tier: canary}}}
+- {name: approve, type: suspend}
+- {name: rest, type: roll-clusters, properties: {batchSize: 1}}`, mayAll)
+	w.pass(ro, 4)
+	require.Equal(t, v1beta1.RolloutPaused, ro.Status.Phase, ro.Status.Message)
+	w.ask(ro, v1beta1.RolloutResume, "approve")
+	w.until(ro)
+	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
+	require.Equal(t, "2 2 2", w.on())
+	require.Equal(t, "c1=Moved p1=Moved p2=Moved", stand(ro))
+	require.Equal(t, "bob", ro.Status.Requests[0].By)
+	for _, c := range ro.Status.Clusters {
+		require.Equal(t, w.get(c.Name).UID, c.UID)
+		require.NotNil(t, c.MovedAt)
+	}
+	require.Equal(t, []string{"succeeded", "succeeded", "succeeded"}, []string{string(ro.Status.Workflow.Steps[0].Phase), string(ro.Status.Workflow.Steps[1].Phase), string(ro.Status.Workflow.Steps[2].Phase)})
+}
