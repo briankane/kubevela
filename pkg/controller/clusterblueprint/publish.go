@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
@@ -148,8 +149,22 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				if err := planeProblem(p.Spec); err != nil {
 					return tenancyctrl.Refused(err)
 				}
+				tenantPlanes, rest, err := carried(p.Spec.Components)
+				if err == nil {
+					err = carriedProblem(p.Namespace, tenantPlanes)
+				}
+				if err == nil {
+					err = outputsProblem(p.Spec.Outputs, rest)
+				}
+				if err != nil {
+					return tenancyctrl.Refused(err)
+				}
+				for _, tp := range tenantPlanes {
+					if err := r.carry(ctx, p.Namespace, p.Name, tp); err != nil {
+						return err
+					}
+				}
 				spec := *p.Spec.DeepCopy()
-				var err error
 				if spec.Components, err = tenancyctrl.Pinned(ctx, r.Client, p.Namespace, spec.Components); err != nil {
 					return err
 				}
@@ -211,9 +226,14 @@ func planeProblem(spec v1beta1.ClusterPlaneSpec) error {
 	if err := orderProblem("component", depends); err != nil {
 		return err
 	}
-	for _, o := range spec.Outputs {
-		if _, ok := depends[o.ValueFrom.Component]; !ok {
-			return fmt.Errorf("output %s is read from %s, which is not one of its components", o.Name, o.ValueFrom.Component)
+	return outputsProblem(spec.Outputs, spec.Components)
+}
+
+// outputsProblem says which output cannot be read from components.
+func outputsProblem(outputs []v1beta1.ClusterPlaneOutput, components []common.ApplicationComponent) error {
+	for _, o := range outputs {
+		if !slices.ContainsFunc(components, func(c common.ApplicationComponent) bool { return c.Name == o.ValueFrom.Component }) {
+			return fmt.Errorf("output %s is read from %s, which is not one of its components on a cluster", o.Name, o.ValueFrom.Component)
 		}
 		if err := jsonpath.New(o.Name).Parse(pathTemplate(o.ValueFrom.FieldPath)); err != nil {
 			return fmt.Errorf("output %s: %w", o.Name, err)
@@ -295,5 +315,6 @@ func (r *Publisher) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1beta1.ClusterBlueprint{}, all).
 		Watches(&v1beta1.ClusterPlaneRevision{}, all).
 		Watches(&v1beta1.ClusterBlueprintRevision{}, all).
+		Watches(&v1alpha1.TenantPlaneRevision{}, all).
 		Complete(r)
 }

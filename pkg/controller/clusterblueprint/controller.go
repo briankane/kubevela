@@ -223,7 +223,11 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	if err != nil {
 		return Delivery{}, err
 	}
-	components, err := tenancy.ResolveComponents(spec.Components, map[string]any{"parameter": params, "context": map[string]any{
+	_, forCluster, err := carried(spec.Components)
+	if err != nil {
+		return Delivery{}, err
+	}
+	components, err := tenancy.ResolveComponents(forCluster, map[string]any{"parameter": params, "context": map[string]any{
 		"cluster": map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
 		"planes":  reads,
 	}})

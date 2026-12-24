@@ -198,6 +198,9 @@ func (s *pushPass) Deliver(ctx context.Context, d Delivery) (Delivered, error) {
 	var objects []*unstructured.Unstructured
 	for _, c := range d.Components {
 		for _, o := range c.Objects {
+			if isTenantPlane(o.GroupVersionKind()) {
+				return Delivered{}, fmt.Errorf("component %s: a TenantPlane is for the hub, and is carried there only by a %s component", c.Name, objectsType)
+			}
 			if cluster := cmp.Or(oam.GetCluster(o), s.sc.Name); cluster != s.sc.Name {
 				return Delivered{}, fmt.Errorf("component %s: the %s %s is for cluster %s", c.Name, o.GetKind(), o.GetName(), cluster)
 			}

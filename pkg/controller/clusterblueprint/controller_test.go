@@ -18,6 +18,7 @@ package clusterblueprint
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,9 +41,11 @@ import (
 	"github.com/kubevela/pkg/cue/cuex"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 )
 
 // cmTemplate makes a ConfigMap, healthy at once unless slow, which waits for an annotation.
@@ -66,9 +69,11 @@ func TestMain(m *testing.M) {
 	cuex.EnableExternalPackageForDefaultCompiler = false
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	var paths []string
-	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "resourcetrackers", "componentdefinitions", "definitionrevisions"} {
+	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "resourcetrackers", "componentdefinitions", "definitionrevisions",
+		"tenants", "tenantplanes", "tenantplanerevisions", "tenantblueprints", "tenantblueprintrevisions"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
+	paths = append(paths, filepath.Join(crds, "config.oam.dev_configs.yaml"))
 	te := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: paths, ErrorIfPathMissing: true}}
 	cfg, err := te.Start()
 	if err != nil {
@@ -78,6 +83,7 @@ func TestMain(m *testing.M) {
 	_ = clientgoscheme.AddToScheme(s)
 	_ = v1alpha1.AddToScheme(s)
 	_ = v1beta1.AddToScheme(s)
+	_ = configv1alpha1.AddToScheme(s)
 	if admin, err = client.NewWithWatch(cfg, client.Options{Scheme: s}); err != nil {
 		panic(err)
 	}
@@ -606,6 +612,118 @@ func TestProjectNamespace(t *testing.T) {
 	require.Nil(t, e.cm("cni"))
 	require.Equal(t, v1beta1.SpokeDegraded, e.spoke().Status.Health.Status)
 	require.Contains(t, e.spoke().Status.Health.Message, "belongs to a project")
+}
+
+// objects is a k8s-objects component.
+func objects(name string, all []string, after ...string) common.ApplicationComponent {
+	return common.ApplicationComponent{Name: name, Type: "k8s-objects", Properties: raw(`{"objects":[` + strings.Join(all, ",") + `]}`), DependsOn: after}
+}
+
+func tenantPlane(name, version, data string) string {
+	return fmt.Sprintf(`{"apiVersion":"core.oam.dev/v1alpha1","kind":"TenantPlane","metadata":{"name":%q,"annotations":{"plane.oam.dev/publishVersion":%q}},
+		"spec":{"scopes":{"destination":{"components":[{"name":"c","type":"cm","properties":{"data":{"x":%q,"env":"$(context.destination.env)"}}}]}}}}`, name, version, data)
+}
+
+// A TenantPlane that a ClusterPlane carries goes to the hub once, as it is written and at its own version, and to no cluster.
+func TestCarried(t *testing.T) {
+	e := start(t)
+	e.define("k8s-objects", "autodetects.core.oam.dev", "output: {parameter.objects[0], ...}\nparameter: objects: [...{}]", "")
+	said := func(o client.Object, s *v1alpha1.PublishedStatus) string {
+		require.NoError(t, e.Get(context.Background(), client.ObjectKeyFromObject(o), o))
+		return s.Conditions[0].Reason + ": " + s.Conditions[0].Message
+	}
+	tenants := func() {
+		_, err := (&tenancyctrl.Publisher{Client: admin}).Reconcile(context.Background(), everything)
+		require.NoError(t, err)
+	}
+	revision := func(name string) *v1alpha1.TenantPlaneRevision {
+		rev := &v1alpha1.TenantPlaneRevision{}
+		if err := e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: name}, rev); err != nil {
+			return nil
+		}
+		return rev
+	}
+	conf := `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"conf"},"data":{"at":"$(context.cluster.name)"}}`
+	net := e.plane("net", "1.0.0", "", objects("only", []string{tenantPlane("share", "1.0.0", "a")}), objects("both", []string{tenantPlane("tn", "1.4.0", "a"), conf}, "only"), cm("dns", `{}`, "both"))
+	e.create(net, e.blueprint("1.0.0", in("net", "")))
+	e.follow("")
+	e.pass()
+	require.Equal(t, "Waiting: waiting: TenantPlane share 1.0.0 is not published yet", said(net, &net.Status), "nothing follows the plane before its TenantPlanes can be named")
+	require.Nil(t, e.cm("conf"))
+	tenants()
+	e.pass()
+	tenants()
+	e.pass()
+	require.Equal(t, "Published: version 1.0.0", said(net, &net.Status))
+	require.Equal(t, "net=Healthy@v1.0.0", e.phases())
+	require.Equal(t, e.ns, e.cm("conf").Data["at"])
+	require.NotNil(t, e.cm("dns"))
+	rev := revision("tn-v1.4.0")
+	require.NotNil(t, rev)
+	require.Contains(t, string(rev.Spec.Plane.Scopes.Destination.Components[0].Properties.Raw), "$(context.destination.env)", "its expressions are its own")
+	tp := &v1alpha1.TenantPlane{ObjectMeta: metav1.ObjectMeta{Namespace: e.ns, Name: "tn"}}
+	require.NoError(t, e.Get(context.Background(), client.ObjectKeyFromObject(tp), tp))
+	require.Equal(t, "net", tp.Labels[LabelCarriedBy])
+	require.NotContains(t, tp.Labels, LabelPlane, "it is not what a cluster was given")
+	require.Len(t, e.trackers(), 1)
+
+	// The same version with another spec is refused, and so is the plane carrying it.
+	both := func(version, data string) {
+		net.Spec.Components[1] = objects("both", []string{tenantPlane("tn", version, data), conf}, "only")
+	}
+	e.republish(net, v1alpha1.AnnotationPlaneVersion, "1.1.0", func() { both("1.4.0", "b") })
+	e.pass()
+	require.Equal(t, "Invalid: TenantPlane tn 1.4.0 is published with another spec: a change needs a new version", said(net, &net.Status))
+	e.republish(net, v1alpha1.AnnotationPlaneVersion, "1.1.0", func() { both("1.5.0", "b") })
+	e.pass()
+	tenants()
+	e.pass()
+	require.Equal(t, "Published: version 1.1.0", said(net, &net.Status))
+	require.NotNil(t, revision("tn-v1.4.0"))
+	require.NotNil(t, revision("tn-v1.5.0"))
+
+	// An older one again changes nothing.
+	e.republish(net, v1alpha1.AnnotationPlaneVersion, "1.0.1", func() { both("1.4.0", "a") })
+	e.pass()
+	require.Equal(t, "Published: version 1.0.1", said(net, &net.Status))
+	require.NoError(t, e.Get(context.Background(), client.ObjectKeyFromObject(tp), tp))
+	require.Equal(t, "1.5.0", tp.Annotations[v1alpha1.AnnotationPlaneVersion])
+
+	// What is no longer carried stays, since blueprints may name it.
+	e.republish(net, v1alpha1.AnnotationPlaneVersion, "2.0.0", func() { net.Spec.Components = []common.ApplicationComponent{cm("dns", `{}`)} })
+	e.pass()
+	require.Equal(t, "Published: version 2.0.0", said(net, &net.Status))
+	require.NoError(t, e.Get(context.Background(), client.ObjectKeyFromObject(tp), tp))
+}
+
+func TestCarriedRefused(t *testing.T) {
+	e := start(t)
+	e.define("k8s-objects", "autodetects.core.oam.dev", "output: {parameter.objects[0], ...}\nparameter: objects: [...{}]", "")
+	var theirs v1alpha1.TenantPlane
+	require.NoError(t, json.Unmarshal([]byte(tenantPlane("theirs", "1.0.0", "a")), &theirs))
+	theirs.Namespace = e.ns
+	e.create(&theirs)
+	elsewhere := strings.Replace(tenantPlane("x", "1.0.0", "a"), `"name":"x"`, `"name":"x","namespace":"other"`, 1)
+	for name, tc := range map[string]struct {
+		objects []string
+		want    string
+	}{
+		"theirs":    {[]string{tenantPlane("theirs", "1.0.0", "a")}, "there is a TenantPlane theirs that this ClusterPlane does not carry"},
+		"elsewhere": {[]string{elsewhere}, "is for namespace other"},
+		"draft":     {[]string{tenantPlane("x", "", "a")}, "needs the annotation"},
+		"twice":     {[]string{tenantPlane("x", "1.0.0", "a"), tenantPlane("x", "1.1.0", "a")}, "is there twice"},
+		"misspelt":  {[]string{strings.Replace(tenantPlane("x", "1.0.0", "a"), "destination", "destinations", 1)}, "unknown field"},
+	} {
+		p := e.plane(name, "1.0.0", "", objects("tp", tc.objects))
+		e.create(p)
+		e.pass()
+		require.NoError(t, e.Get(context.Background(), client.ObjectKeyFromObject(p), p))
+		require.Equal(t, "Invalid", p.Status.Conditions[0].Reason, name)
+		require.Contains(t, p.Status.Conditions[0].Message, tc.want, name)
+	}
+	var list v1alpha1.TenantPlaneList
+	require.NoError(t, e.List(context.Background(), &list, client.InNamespace(e.ns)))
+	require.Len(t, list.Items, 1, "nothing of a refused plane is written")
 }
 
 func TestReadPath(t *testing.T) {
