@@ -368,8 +368,9 @@ spec:
                       ServiceAccountName is the account in the template's own namespace the steps run as. It can do in an Operation's
                       namespace only what a RoleBinding there gives it. Whoever writes the template must hold the use verb on it. Unset
                       runs the steps as the project the Operation is in, or else as the account --default-operation-service-account
-                      names in the template's namespace. In other clusters the steps have KubeVela's own access, as an Application's
-                      components do, except in a project or with the AuthenticateOperation or AuthenticateApplication feature gate on.
+                      names in the template's namespace. That is on the hub. In other clusters the steps act as an Application's
+                      components do: as the project in a project, and otherwise with KubeVela's own access. The AuthenticateOperation
+                      feature gate has them run as this account there too, as AuthenticateApplication does outside a project.
                     minLength: 1
                     type: string
                 type: object
