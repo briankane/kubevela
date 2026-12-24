@@ -1072,6 +1072,7 @@ surfaces: {
     operationApplication: {surfaces.operationCluster, #AppIdentity}
     operationComponent:   {surfaces.operationApplication, #OperationTarget}
     operationRemoval:     {surfaces.operationCluster, removal: #Removed}                // attach.scope: Tenant, Project or Addon
+    operationUpgrade:     {surfaces.operationCluster, upgrade: #Upgraded}               // attach.scope: Addon, for an upgrade
 }
 ```
 
@@ -1764,7 +1765,7 @@ The resumer is often not the person who started it, which is the point of an app
 | Who writes one | the platform, or an addon it installs: only a template in `vela-system` counts, and it is never offered to anybody to run |
 | Who runs it | KubeVela alone creates the Operation, and records whose change set it off |
 | Which change | `attach.hook` names it, with `scope` saying what it is a change to |
-| Who makes the change | a step of the template, named for it, `migrate-component` or `remove-target`. A template that uses another change's step is refused |
+| Who makes the change | a step of the template, named for it: `migrate-component`, `remove-target` or `upgrade-addon`. A template that uses another change's step is refused |
 | Approval | only if the template [asks for it](#approval-by-somebody-else) |
 | No template matches | the change goes ahead as it always has |
 | Two match | the second is refused when it is applied, where that can be told |
@@ -1776,6 +1777,7 @@ The changes that can have one:
 | A component moves to another type | `scope: Component`, `hook: {migrate: {from, to, leftovers}}`: [Component Migrations](#stretch-goal-component-migrations) |
 | A Tenant or a project is removed | `scope: Tenant` or `scope: Project`, `hook: {remove: {}}`: [Removing a Tenant or a Project](#removing-a-tenant-or-a-project) |
 | An addon is removed | `scope: Addon`, `hook: {remove: {addon}}`: [Removing an addon](#removing-an-addon) |
+| An addon moves to a later version | `scope: Addon`, `hook: {upgrade: {addon, from, to}}`: [Upgrading an addon](#upgrading-an-addon) |
 
 **What belongs here is wider than one component and has to wait.** A component's own setup and teardown belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39).
 
@@ -1942,6 +1944,69 @@ It works as a [Tenant's](#removing-a-tenant-or-a-project) does: nothing goes bef
 
 - An addon installed long ago under another Application name isn't recognised, and goes as it always has.
 - A foreground delete (`kubectl delete --cascade=foreground`) has Kubernetes itself remove what the Application owns, which is the addon's definitions and its parameters Secret, without asking KubeVela. The rest is held.
+
+### Upgrading an addon
+
+Some upgrades need something done first, while the old version is still running: a backup, an export, custom resources moved to a schema the new operator can read. Afterwards is too late, and a page of upgrade notes is easy to miss. The hook does it, and nothing of the new version is there until it has:
+
+```yaml
+kind: OperationTemplate
+metadata: {name: kafka-to-2, namespace: vela-system}
+spec:
+  attach:
+    scope: Addon
+    hook: {upgrade: {addon: kafka, from: "<2.0.0", to: ">=2.0.0"}}   # from and to may be left out
+  runAs: {serviceAccountName: kafka-upgrade}
+  workflow:
+    steps:
+      - {name: backup, type: backup-topics, properties: {before: $(context.upgrade.to)}}
+      - {name: upgrade, type: upgrade-addon}          # KubeVela rolls 2.x out, and this waits until it has
+      - {name: check, type: check-topics}
+```
+
+```mermaid
+sequenceDiagram
+  participant P as whoever upgrades it
+  participant C as Application controller
+  participant O as Operation (vela-system)
+  P->>C: vela addon upgrade kafka
+  Note over C: UpgradeHeld: True. 1.x stays, definitions and all
+  C->>O: create, with the versions
+  O->>O: backup
+  O->>C: upgrade-addon is running
+  Note over C: apply the 2.x definitions, roll 2.x out
+  C-->>O: a revision of 2.x has finished
+  O->>O: check
+```
+
+**`from` and `to` are ranges of versions**, as an addon's own `system` requirements are, and either may be left out for any version. Write them for the jump and not the step: somebody on 1.4 may go straight to 3.0, which `to: ">=2.0.0, <3.0.0"` would miss. A pre-release counts as coming before its release. Two templates whose ranges overlap are refused when the second is applied. Going back to an earlier version isn't an upgrade, and runs nothing.
+
+**The version it comes from is the one that last finished rolling out**, not the one last asked for. So an upgrade on top of another that is still held, or that failed, starts from what is really there.
+
+**Held means the old version, whole.** The addon's Application is neither rendered nor applied, so its workloads stay as they were, and its definitions do too. Those aren't in the Application: the CLI and VelaUX apply them beside it. Where a hook covers the upgrade they put them in a Secret instead, `addon-<name>-staged-<digest>`, which the controller applies once the hook lets it go, with the access it applies the Application with, and then deletes. Somebody who can't list `OperationTemplate`s can't tell whether a hook covers it, so theirs always go that way, and are applied at once where none does. The Application names the Secret by its digest, so one that was changed is refused.
+
+While it is held, the Application has the condition `UpgradeHeld`, with [those reasons](#removing-a-tenant-or-a-project) that apply. The condition goes once the upgrade does. `vela addon upgrade` says what it waits for and returns, and `vela addon status` shows it.
+
+| | |
+|---|---|
+| Where it is held | the Application `addon-<name>` in `vela-system`, so the CLI, VelaUX and the `addon` component all wait |
+| What the steps read | `context.upgrade`: `addon`, `from`, `to`, `namespace`, and the `clusters` it has objects in |
+| Who may set it off | whoever may upgrade the addon. They need nothing on the template |
+| Once it fails | `vela op restart` or `vela op skip`, or go back to the version that is installed, which ends the Operation |
+| Another version meanwhile | the open Operation is ended, and one for the new move starts if a template covers it |
+| Removing the addon meanwhile | the same: the Operation is ended, and a hook for the removal runs if there is one |
+
+**A failure after `upgrade-addon` holds nothing.** The new version is there by then, so what is left is a failed Operation for somebody to look at. Restarting it from a step before `upgrade-addon` while the rollout is still going holds the rest of the rollout until that step has passed again.
+
+**The hook has to be there before the upgrade is.** It comes from the platform, or from the version that is installed. The new version can't bring the one that guards its own upgrade, since applying it would be the start of the upgrade. An addon author who needs one ships it in a release of the old line first, or gives platforms the template to apply. A template written while a rollout is already going doesn't stop it half way.
+
+**What it doesn't cover:**
+
+- **Definitions applied some other way.** Anything that applies the output of `vela addon enable --dry-run`, a GitOps tool for instance, applies the definitions itself, so only the Application is held. An `addon` component has everything in the Application, and is held whole.
+- **A new version's own workflow steps.** A step type the addon's Application uses and the hub doesn't have is still installed ahead, marked pending. It replaces nothing.
+- **An addon whose versions can't be compared**, with a hook there for it, is held and says why: KubeVela can't tell whether the hook applies.
+- **Drift isn't corrected while it is held.** Nothing about the addon is applied, the old version included.
+- **An addon with no finished revision left**, or installed under another Application name, is taken for a first install and goes as it always has.
 
 ## Stretch Goal: Component Migrations
 
