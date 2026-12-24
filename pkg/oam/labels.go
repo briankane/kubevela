@@ -109,6 +109,11 @@ const (
 	// version its upgrade rules compared when its workflow last succeeded.
 	AnnotationAddonInstalledVersion = "addons.oam.dev/installed-version"
 
+	// AnnotationAddonStaged is the SHA-256, on an addon's Application, of the
+	// definitions of its version that wait, in a Secret, for the Operation
+	// that holds the upgrade.
+	AnnotationAddonStaged = "addons.oam.dev/staged"
+
 	// AnnotationAllowDeprecated lists, comma separated, the deprecated
 	// definitions an Application may start using.
 	AnnotationAllowDeprecated = "app.oam.dev/allow-deprecated"
