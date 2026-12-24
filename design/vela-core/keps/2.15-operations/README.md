@@ -2187,7 +2187,20 @@ An `Operation` runs [one workflow per target cluster](#cluster-targeting), so op
 
 The two are told apart by the `=`, which a cluster name cannot contain. Parameters always sit behind `--param`, so a selector is never mistaken for one.
 
-Someone who may not list the hub's clusters has the selector matched against those their project deploys to, whose labels the `destinations` view carries.
+Someone who may not list the hub's clusters has the selector matched against those their project deploys to, from the `destinations` view.
+
+**A project's members see only the cluster labels the platform shows them.** A label can say something about a cluster that a Tenant shouldn't know, such as whose it is, so none is shown until the platform lists its key in the `access-roles` Config:
+
+```yaml
+apiVersion: config.oam.dev/v1alpha1
+kind: Config
+metadata: {name: access-roles, namespace: vela-system}
+spec:
+  properties:
+    visibleClusterLabels: [region]
+```
+
+A selector on any other label is refused, and asks for the clusters' names instead. To someone who can't see `customer`, `--clusters 'customer!=acme'` would otherwise match the very clusters it is meant to leave out.
 
 Resolving a selector client-side is deliberate: the `Operation` always records the concrete list it targeted. Reading the record in six months tells you which clusters were operated on, rather than a selector that would resolve differently now.
 
