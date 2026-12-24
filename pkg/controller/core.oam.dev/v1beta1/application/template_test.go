@@ -50,3 +50,26 @@ func TestAStatusWriteKeepsWhatTheTemplateMade(t *testing.T) {
 		})
 	}
 }
+
+// A merge patch leaves what the new status no longer has.
+func TestAStatusWriteClearsWhatTheTemplateStatusLoses(t *testing.T) {
+	for name, next := range map[string]*common.AppTemplateStatus{
+		"upgraded to the newest": {Name: "redis", Version: "1.1.0", Revision: "redis-v1.1.0"},
+		"made from none":         nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			stored := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "cache", Namespace: "default"}, Status: common.AppStatus{
+				Template: &common.AppTemplateStatus{Name: "redis", Version: "1.0.0", Revision: "redis-v1.0.0", Available: "1.1.0"}}}
+			cli := fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(stored).WithStatusSubresource(stored).Build()
+			app := &v1beta1.Application{}
+			require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(stored), app))
+			ctx = withOriginalApp(ctx, app.DeepCopy())
+			app.Status.Template = next
+			require.NoError(t, (&Reconciler{Client: cli}).writeStatusByMethod(ctx, patch, app, common.ApplicationRunning))
+			got := &v1beta1.Application{}
+			require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(stored), got))
+			require.Equal(t, next, got.Status.Template)
+		})
+	}
+}

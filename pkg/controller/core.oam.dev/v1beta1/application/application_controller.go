@@ -1166,6 +1166,9 @@ func (r *Reconciler) writeStoredStatus(ctx context.Context, method method, app *
 		if equality.Semantic.DeepEqual(oldApp.Status, app.Status) {
 			return nil
 		}
+		if oldApp.Status.Template != nil && !equality.Semantic.DeepEqual(oldApp.Status.Template, app.Status.Template) {
+			method = update // a merge patch would leave what the template's status no longer has
+		}
 	}
 	ctx, cancel := ctrlrec.NewReconcileTerminationContext(ctx)
 	defer cancel()
