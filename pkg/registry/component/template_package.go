@@ -21,13 +21,13 @@ const (
 	// AnnotationTemplate marks a chart as holding an Application template, and names it.
 	AnnotationTemplate = "template.oam.dev/name"
 
-	templatePackageSuffix = "-template"
+	templatePackagePrefix = "app-template-"
 )
 
 // TemplatePackage is what Application template name is called in a registry: its chart, OCI repository, or directory and
-// tag in Git. The suffix lets an addon or a crate of the same name share the registry.
+// tag in Git. The prefix lets an addon or a crate of the same name share the registry.
 func TemplatePackage(name string) string {
-	return name + templatePackageSuffix
+	return templatePackagePrefix + name
 }
 
 // IsTemplatePackage reports whether package pkg, whose metadata.yaml names itself name, holds an Application template.

@@ -132,9 +132,9 @@ func TestTemplateRegistries(t *testing.T) {
 	}
 
 	for _, v := range []string{"1.0.0", "1.1.0", "2.0.0-rc.1"} {
-		files := map[string]string{"templates/redis-template/metadata.yaml": redisMetadata(v), "templates/redis-template/template.cue": webTemplate + "\n// " + v,
-			"templates/redis-template/README.md": "# Redis", "crates/redis/_crate.cue": "crate: \"redis\""}
-		repo.Tag("redis-template-"+v, repo.Commit(files), false)
+		files := map[string]string{"templates/app-template-redis/metadata.yaml": redisMetadata(v), "templates/app-template-redis/template.cue": webTemplate + "\n// " + v,
+			"templates/app-template-redis/README.md": "# Redis", "crates/redis/_crate.cue": "crate: \"redis\""}
+		repo.Tag("app-template-redis-"+v, repo.Commit(files), false)
 		for _, reg := range []string{"oci", "helm"} {
 			_, err := push(redisFolder(t, v), reg)
 			require.NoError(t, err)
@@ -167,15 +167,15 @@ func TestTemplateRegistries(t *testing.T) {
 	t.Run("an OCI reference", func(t *testing.T) {
 		out, err := push(redisFolder(t, "1.0.0"), oci.URL+"/direct")
 		require.NoError(t, err)
-		require.Contains(t, out, "/direct/redis-template:1.0.0")
+		require.Contains(t, out, "/direct/app-template-redis:1.0.0")
 	})
 	t.Run("Git is written to with Git", func(t *testing.T) {
 		_, err := push(redisFolder(t, "1.2.0"), "git")
-		require.ErrorContains(t, err, "templates/redis-template as redis-template-1.2.0")
+		require.ErrorContains(t, err, "templates/app-template-redis as app-template-redis-1.2.0")
 		require.ErrorContains(t, err, "vela template push")
 	})
 	t.Run("a tag must match the folder's version", func(t *testing.T) {
-		repo.Tag("redis-template-1.5.0", repo.Commit(map[string]string{"templates/redis-template/metadata.yaml": redisMetadata("1.4.0")}), false)
+		repo.Tag("app-template-redis-1.5.0", repo.Commit(map[string]string{"templates/app-template-redis/metadata.yaml": redisMetadata("1.4.0")}), false)
 		_, err := read("git/redis", "1.5.0")
 		require.ErrorContains(t, err, "holds redis 1.4.0")
 	})

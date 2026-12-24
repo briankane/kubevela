@@ -108,8 +108,8 @@ func newTemplatePushCommand(f clientFactory, streams util.IOStreams) *cobra.Comm
 		Use:   "push <folder> <registry | oci-ref>",
 		Short: "Put a template in a Helm or OCI registry.",
 		Long: "Put a version of a template in a Helm chart repository or an OCI registry, one vela addon registry or vela crate registry added. " +
-			"It is stored as <name>-template, so an addon of the same name can share the registry. " +
-			"A Git registry is written to with Git: commit the folder as <name>-template and tag it <name>-template-<version>. " +
+			"It is stored as app-template-<name>, so an addon of the same name can share the registry. " +
+			"A Git registry is written to with Git: commit the folder as app-template-<name> and tag it app-template-<name>-<version>. " +
 			"Nobody can install it until vela template publish puts it on their hub.",
 		Example: `  vela template push ./redis catalog
   vela template push ./redis oci://ghcr.io/org/templates`,

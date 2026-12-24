@@ -78,35 +78,35 @@ func TestAddonListingsLeaveTemplatesOut(t *testing.T) {
 	t.Run("a chart repository", func(t *testing.T) {
 		index := &repo.IndexFile{Entries: map[string]repo.ChartVersions{
 			"redis": {{Metadata: &chart.Metadata{Name: "redis", Version: "1.0.0"}}},
-			"redis-template": {{Metadata: &chart.Metadata{Name: "redis-template", Version: "1.2.0",
+			"app-template-redis": {{Metadata: &chart.Metadata{Name: "app-template-redis", Version: "1.2.0",
 				Annotations: map[string]string{component.AnnotationTemplate: "redis"}}}},
-			"page-template": {{Metadata: &chart.Metadata{Name: "page-template", Version: "1.0.0"}}},
+			"app-template-tools": {{Metadata: &chart.Metadata{Name: "app-template-tools", Version: "1.0.0"}}},
 		}}
-		require.ElementsMatch(t, []string{"redis", "page-template"}, names((&httpHelmBackend{}).resolveAddonListFromIndex(index)))
+		require.ElementsMatch(t, []string{"redis", "app-template-tools"}, names((&httpHelmBackend{}).resolveAddonListFromIndex(index)))
 	})
 
 	t.Run("an OCI registry without a catalog", func(t *testing.T) {
 		archives := map[string][]byte{}
-		for pkg, metadata := range map[string]string{"redis-template": redisTemplateMetadata, "page-template": "name: page-template\nversion: 1.0.0\n"} {
+		for pkg, metadata := range map[string]string{"app-template-redis": redisTemplateMetadata, "app-template-tools": "name: app-template-tools\nversion: 1.0.0\n"} {
 			archives["reg.example.com/addon/"+pkg+":1.0.0"] = chartOf(t, pkg, metadata)
 		}
 		reg := &ociHelmBackend{name: "oci", url: "oci://reg.example.com/addon",
 			tagsFn: func(context.Context, string, string, string, string) ([]string, error) { return []string{"1.0.0"}, nil },
 			pullFn: func(_ context.Context, ref, _, _, _ string) ([]byte, error) { return archives[ref], nil },
 			catalogFn: func(context.Context, string, string, string) ([]string, error) {
-				return []string{"page-template", "redis-template"}, nil
+				return []string{"app-template-tools", "app-template-redis"}, nil
 			}}
 		list, err := ociFacade(reg).ListAddon()
 		require.NoError(t, err)
-		require.Equal(t, []string{"page-template"}, names(list))
+		require.Equal(t, []string{"app-template-tools"}, names(list))
 
-		_, err = ociFacade(reg).GetAddonInstallPackage(context.Background(), "redis-template", "")
+		_, err = ociFacade(reg).GetAddonInstallPackage(context.Background(), "app-template-redis", "")
 		require.ErrorContains(t, err, "Application template")
 	})
 
 	t.Run("a Git repository", func(t *testing.T) {
 		r := packageReader{}
-		for pkg, metadata := range map[string]string{"redis-template": redisTemplateMetadata, "redis": "name: redis\nversion: 1.0.0\n"} {
+		for pkg, metadata := range map[string]string{"app-template-redis": redisTemplateMetadata, "redis": "name: redis\nversion: 1.0.0\n"} {
 			r[pkg] = &component.MemoryReader{Name: pkg, Files: []*loader.BufferedFile{{Name: pkg + "/" + MetadataFileName, Data: []byte(metadata)}}}
 		}
 		metas, err := r.ListAddonMeta()
