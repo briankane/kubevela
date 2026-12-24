@@ -22,6 +22,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -29,6 +30,7 @@ import (
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
+	cueerrors "cuelang.org/go/cue/errors"
 	"github.com/Masterminds/semver/v3"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -342,7 +344,7 @@ func planeParameter(parameter string, values []byte) (map[string]any, error) {
 	}
 	pv := v.LookupPath(cue.ParsePath("parameter"))
 	if err := pv.Validate(cue.Concrete(true)); err != nil {
-		return nil, fmt.Errorf("parameter: %w", err)
+		return nil, valueError(err)
 	}
 	b, err := pv.MarshalJSON()
 	if err != nil {
@@ -350,6 +352,25 @@ func planeParameter(parameter string, values []byte) (map[string]any, error) {
 	}
 	out := map[string]any{}
 	return out, json.Unmarshal(b, &out)
+}
+
+// valueError says which values do not fit and why. CUE's own message counts the ways a default was not met and stops there.
+func valueError(err error) error {
+	var out []string
+	for _, e := range cueerrors.Errors(err) {
+		format, args := e.Msg()
+		msg := fmt.Sprintf(format, args...)
+		if strings.Contains(msg, "empty disjunction") || strings.HasPrefix(msg, "conflicting values") && strings.Contains(msg, `"`) {
+			continue
+		}
+		if line := strings.TrimPrefix(strings.TrimPrefix(strings.Join(e.Path(), "."), "#parameter."), "parameter.") + ": " + msg; !slices.Contains(out, line) {
+			out = append(out, line)
+		}
+	}
+	if len(out) == 0 {
+		return fmt.Errorf("parameter: %w", err)
+	}
+	return errors.New(strings.Join(out, "; "))
 }
 
 var expr = regexp.MustCompile(`\$\(((?:context|parameter)(?:\.[A-Za-z0-9_-]+)+)\)`)

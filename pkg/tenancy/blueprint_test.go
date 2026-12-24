@@ -125,7 +125,8 @@ func TestPlaneValues(t *testing.T) {
 	require.Equal(t, map[string]any{"cpu": "50", "tags": []any{"b", "c"}, "more": map[string]any{"x": 1.0, "y": 2.0}}, got,
 		"the nearest Tenant wins, objects merge, lists replace")
 	_, err = params(`{"quotas":{"cpu":7}}`)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "cpu: ", "which value")
+	require.ErrorContains(t, err, "mismatched types int and string", "and why")
 	_, err = params(`{"quotas":{"cpuu":"7"}}`)
 	require.ErrorContains(t, err, "cpuu", "a value the plane does not have")
 
