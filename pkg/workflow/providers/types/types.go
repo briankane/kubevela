@@ -74,25 +74,43 @@ type MigrateComponent func(session string) Outcome
 // RemoveTarget says how the Tenant or Project stands that the running Operation removes.
 type RemoveTarget func() (Outcome, error)
 
-// ClusterRollout moves the clusters of the running ClusterRollout, for one of its steps. An error may pass; Outcome says what
-// will not.
+// ClusterRollout is the running ClusterRollout, for one of its steps to move clusters with. An error may pass; Outcome says what
+// will not. A nil names is every cluster it moved.
 type ClusterRollout interface {
-	// Roll moves the clusters that pick picks for step, and waits until each is healthy.
-	Roll(step string, pick RolloutPick) (Outcome, error)
-	// Undo puts back every cluster the rollout moved, giving each timeout to be healthy again.
-	Undo(timeout time.Duration) (Outcome, error)
+	// Current is the rollout as it stands.
+	Current() *v1beta1.ClusterRollout
+	// Select has step take clusters that no step before it has. Asked again, it is those step has already.
+	Select(step string, pick RolloutPick) (RolloutClusters, error)
+	// Move assigns the rollout's revision to the clusters named, and does not wait.
+	Move(step string, names []string) (RolloutClusters, error)
+	// Wait waits until each cluster named is healthy on the revision.
+	Wait(names []string, good RolloutGood) (RolloutClusters, error)
+	// Roll is Select, Move and Wait, batchSize clusters at a time, where 0 is all of them.
+	Roll(step string, pick RolloutPick, batchSize int, good RolloutGood) (RolloutClusters, error)
+	// Undo puts back the clusters named that were moved, giving each timeout to be healthy again.
+	Undo(names []string, timeout time.Duration) (RolloutClusters, error)
 }
 
-// RolloutPick is which clusters of a rollout a step moves, from those no step before it has.
+// RolloutPick is which clusters of a rollout a step takes, from those no step before it has.
 type RolloutPick struct {
 	// MatchLabels picks every cluster where it is empty.
 	MatchLabels map[string]string
 	// MaxClusters is how many at most. Zero is no limit.
 	MaxClusters int
-	// BatchSize is how many are on their way at a time. Zero is no limit.
-	BatchSize int
+}
+
+// RolloutGood is when a moved cluster is good.
+type RolloutGood struct {
 	// Timeout is how long each has to be healthy.
 	Timeout time.Duration
+	// HealthyFor is how long each has to stay so.
+	HealthyFor time.Duration
+}
+
+// RolloutClusters is how the clusters stand that a step asked about, and what that makes of the step.
+type RolloutClusters struct {
+	Outcome
+	Clusters []v1beta1.ClusterRolloutCluster
 }
 
 // Outcome is what KubeVela did for a step, or why it could not, or what the step waits for.

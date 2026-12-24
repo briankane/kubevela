@@ -1,5 +1,5 @@
 import (
-	"vela/clusterrollout"
+	"vela/fleet"
 )
 
 "undo-rollout": {
@@ -14,7 +14,7 @@ import (
 	description: "Put every cluster that a ClusterRollout moved back on the blueprint revision it was on, and wait until each that is connected is healthy again. In a ClusterRollout or a ClusterRolloutStrategy only."
 }
 template: {
-	undo: clusterrollout.#UndoRollout & {
+	undo: fleet.#UndoRollout & {
 		$params: timeout: parameter.timeout
 	}
 

@@ -155,7 +155,7 @@ type ClusterRolloutCluster struct {
 	Name string `json:"name"`
 	// UID tells it from a cluster that joined later by its name.
 	UID types.UID `json:"uid"`
-	// Step is the roll-clusters step that has it. None has it yet where this is empty.
+	// Step is the step that has it. None has it yet where this is empty.
 	// +optional
 	Step string `json:"step,omitempty"`
 	// From is the revision it was on, which it is put back to.
@@ -165,6 +165,9 @@ type ClusterRolloutCluster struct {
 	// MovedAt is when it was moved or, once putBack, when it was put back.
 	// +optional
 	MovedAt *metav1.Time `json:"movedAt,omitempty"`
+	// HealthySince is since when it has been seen healthy on the revision it was last moved to.
+	// +optional
+	HealthySince *metav1.Time `json:"healthySince,omitempty"`
 	// +optional
 	PutBack bool                        `json:"putBack,omitempty"`
 	Status  ClusterRolloutClusterStatus `json:"status"`

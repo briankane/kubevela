@@ -162,6 +162,19 @@ func stepScope(ctx context.Context) (context.Context, bool) {
 	return renderscope.WithDefinition(ctx, sd.For(name)), true
 }
 
+// asStep returns fns with the running step's definition recorded in each call's
+// scope, for providers that make their own checks by it.
+func asStep(fns map[string]cuexruntime.ProviderFn) map[string]cuexruntime.ProviderFn {
+	out := make(map[string]cuexruntime.ProviderFn, len(fns))
+	for do, fn := range fns {
+		out[do] = cuexruntime.NativeProviderFn(func(ctx context.Context, v cue.Value) (cue.Value, error) {
+			ctx, _ = stepScope(ctx)
+			return fn.Call(ctx, v)
+		})
+	}
+	return out
+}
+
 // StepDefinition is the definition of the workflow step ctx runs, and whether ctx runs one.
 func StepDefinition(ctx context.Context) (renderscope.DefinitionRef, bool) {
 	if wfprovidertypes.RuntimeParamsFrom(ctx).ProcessContext == nil {

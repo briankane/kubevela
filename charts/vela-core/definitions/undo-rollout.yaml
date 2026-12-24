@@ -17,9 +17,9 @@ spec:
     cue:
       template: |
         import (
-        	"vela/clusterrollout"
+        	"vela/fleet"
         )
-        undo: clusterrollout.#UndoRollout & {
+        undo: fleet.#UndoRollout & {
         	$params: timeout: parameter.timeout
         }
 

@@ -377,6 +377,11 @@ spec:
                       description: From is the revision it was on, which it is put
                         back to.
                       type: string
+                    healthySince:
+                      description: HealthySince is since when it has been seen healthy
+                        on the revision it was last moved to.
+                      format: date-time
+                      type: string
                     message:
                       type: string
                     movedAt:
@@ -393,8 +398,8 @@ spec:
                         of a rollout stands.
                       type: string
                     step:
-                      description: Step is the roll-clusters step that has it. None
-                        has it yet where this is empty.
+                      description: Step is the step that has it. None has it yet where
+                        this is empty.
                       type: string
                     to:
                       type: string

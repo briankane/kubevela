@@ -30,6 +30,7 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -51,7 +52,10 @@ type fleet struct {
 
 var _ oamprovidertypes.ClusterRollout = &fleet{}
 
-type outcome = oamprovidertypes.Outcome
+type (
+	outcome  = oamprovidertypes.Outcome
+	answered = oamprovidertypes.RolloutClusters
+)
 
 func failed(format string, args ...any) outcome {
 	return outcome{Failed: true, Message: fmt.Sprintf(format, args...)}
@@ -246,78 +250,231 @@ func (f *fleet) picked(step string, pick oamprovidertypes.RolloutPick, live map[
 	return has
 }
 
-// Roll implements oamprovidertypes.ClusterRollout.
-func (f *fleet) Roll(step string, pick oamprovidertypes.RolloutPick) (outcome, error) {
+// Current implements oamprovidertypes.ClusterRollout.
+func (f *fleet) Current() *v1beta1.ClusterRollout {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ro.DeepCopy()
+}
+
+// result is got, with how the clusters in of stand.
+func result(got outcome, of []*v1beta1.ClusterRolloutCluster) answered {
+	out := answered{Outcome: got}
+	for _, c := range of {
+		out.Clusters = append(out.Clusters, *c.DeepCopy())
+	}
+	return out
+}
+
+// named are the clusters of ro by these names, or every one it moved where names is nil.
+func (f *fleet) named(names []string, live map[string]*v1beta1.SpokeCluster) ([]*v1beta1.ClusterRolloutCluster, error) {
+	var out []*v1beta1.ClusterRolloutCluster
+	unknown := slices.Clone(names)
+	for i := range f.ro.Status.Clusters {
+		c := &f.ro.Status.Clusters[i]
+		if names == nil && !f.moved(c, live[c.Name]) || names != nil && !slices.Contains(names, c.Name) {
+			continue
+		}
+		out = append(out, c)
+		unknown = slices.DeleteFunc(unknown, func(name string) bool { return name == c.Name })
+	}
+	if len(unknown) > 0 {
+		return nil, fmt.Errorf("not in this rollout: %s", strings.Join(unknown, ", "))
+	}
+	return out, nil
+}
+
+// moved reports whether ro moved c, going by the cluster too, since KubeVela may have stopped before it recorded the move.
+func (f *fleet) moved(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster) bool {
+	return c.MovedAt != nil || !left(c, sc) && f.mine(sc) && sc.Status.Rollout.MovedAt != nil
+}
+
+// left reports whether c is no longer there. One that joined again is another cluster.
+func left(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster) bool {
+	return sc == nil || sc.UID != c.UID || sc.DeletionTimestamp != nil
+}
+
+type stands int
+
+const (
+	// isOut is a cluster that is not to be moved, for a reason w has.
+	isOut stands = iota
+	toMove
+	isMoved
+)
+
+// stand is whether c is still to be moved.
+func (f *fleet) stand(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster) stands {
+	if left(c, sc) {
+		w.pass(c, "detached meanwhile")
+		return isOut
+	}
+	in, ref := sc.Status.Rollout, sc.Spec.BlueprintRef
+	follows := ref != nil && ref.Name == f.ro.Spec.TargetBlueprint.Name && ref.Revision == ""
+	switch {
+	case in == nil:
+		w.bad(c, "its status.rollout was removed")
+	case !f.mine(sc):
+		w.bad(c, "another rollout took it")
+	case in.PutBack:
+		w.left = append(w.left, c.Name)
+	case in.MovedAt == nil && !follows:
+		w.pass(c, "it no longer follows "+f.ro.Spec.TargetBlueprint.Name+" without naming a revision")
+	case !follows || !slices.Contains([]string{in.From, in.To, ""}, sc.Assigned()):
+		w.bad(c, "somebody changed its blueprint meanwhile")
+	case in.MovedAt == nil || sc.Assigned() != in.To:
+		return toMove
+	default:
+		return isMoved
+	}
+	return isOut
+}
+
+// send moves c for step, if ro's invoker may.
+func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, step string) (bool, error) {
+	may, err := f.may(sc)
+	if err != nil {
+		return false, err
+	}
+	if !may {
+		w.bad(c, f.ro.Spec.Invoker.User+" may not update it")
+		return false, nil
+	}
+	if err := f.move(sc, step, c.To, false); err != nil {
+		return false, err
+	}
+	c.Step, c.HealthySince = step, nil
+	w.note(c, sc, v1beta1.RolloutClusterMoving, "")
+	return true, nil
+}
+
+// Select implements oamprovidertypes.ClusterRollout.
+func (f *fleet) Select(step string, pick oamprovidertypes.RolloutPick) (answered, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	live, err := f.live()
 	if err != nil {
-		return outcome{}, err
+		return answered{}, err
 	}
-	w := &wave{timeout: pick.Timeout}
-	var next []*v1beta1.ClusterRolloutCluster
-	for _, c := range f.picked(step, pick, live) {
+	has := f.picked(step, pick, live)
+	return result(outcome{Message: clusters(len(has)) + " selected"}, has), nil
+}
+
+// Move implements oamprovidertypes.ClusterRollout.
+func (f *fleet) Move(step string, names []string) (answered, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	live, err := f.live()
+	if err != nil {
+		return answered{}, err
+	}
+	of, err := f.named(append([]string{}, names...), live)
+	if err != nil {
+		return answered{Outcome: failed("%s", err)}, nil
+	}
+	w := &wave{}
+	for _, c := range of {
 		sc := live[c.Name]
-		if sc == nil || sc.UID != c.UID || sc.DeletionTimestamp != nil {
-			w.pass(c, "detached meanwhile")
-			continue
+		switch f.stand(w, c, sc) {
+		case isOut:
+		case isMoved:
+			w.done = append(w.done, c.Name)
+		case toMove:
+			sent, err := f.send(w, c, sc, step)
+			if err != nil {
+				got, err := retried(err)
+				return result(got, of), err
+			}
+			if sent {
+				w.done = append(w.done, c.Name)
+			}
 		}
-		in, ref := sc.Status.Rollout, sc.Spec.BlueprintRef
-		follows := ref != nil && ref.Name == f.ro.Spec.TargetBlueprint.Name && ref.Revision == ""
-		switch {
-		case in == nil:
-			w.bad(c, "its status.rollout was removed")
-		case !f.mine(sc):
-			w.bad(c, "another rollout took it")
-		case in.MovedAt == nil && !follows:
-			w.pass(c, "it no longer follows "+f.ro.Spec.TargetBlueprint.Name+" without naming a revision")
-		case !follows || !slices.Contains([]string{in.From, in.To, ""}, sc.Assigned()):
-			w.bad(c, "somebody changed its blueprint meanwhile")
-		case in.MovedAt == nil || sc.Assigned() != in.To:
+		if len(w.unsuccessful) > 0 {
+			break
+		}
+	}
+	return result(w.outcome("moved to "+f.ro.Status.TargetRevision), of), nil
+}
+
+// Wait implements oamprovidertypes.ClusterRollout.
+func (f *fleet) Wait(names []string, good oamprovidertypes.RolloutGood) (answered, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	live, err := f.live()
+	if err != nil {
+		return answered{}, err
+	}
+	of, err := f.named(names, live)
+	if err != nil {
+		return answered{Outcome: failed("%s", err)}, nil
+	}
+	w := &wave{RolloutGood: good}
+	for _, c := range of {
+		switch f.stand(w, c, live[c.Name]) {
+		case isOut:
+		case isMoved:
+			w.look(c, live[c.Name], c.To)
+		case toMove:
+			w.unsuccessful = append(w.unsuccessful, c.Name+": it was not moved")
+		}
+	}
+	return result(w.outcome("on "+f.ro.Status.TargetRevision), of), nil
+}
+
+// Roll implements oamprovidertypes.ClusterRollout.
+func (f *fleet) Roll(step string, pick oamprovidertypes.RolloutPick, batchSize int, good oamprovidertypes.RolloutGood) (answered, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	live, err := f.live()
+	if err != nil {
+		return answered{}, err
+	}
+	w := &wave{RolloutGood: good}
+	of := f.picked(step, pick, live)
+	var next []*v1beta1.ClusterRolloutCluster
+	for _, c := range of {
+		switch f.stand(w, c, live[c.Name]) {
+		case isOut:
+		case isMoved:
+			w.look(c, live[c.Name], c.To)
+		case toMove:
 			next = append(next, c)
-		default:
-			w.look(c, sc, in.To)
 		}
 	}
 	for i, c := range next {
-		if len(w.unsuccessful) > 0 || (pick.BatchSize > 0 && len(w.waiting) >= pick.BatchSize) {
+		if len(w.unsuccessful) > 0 || (batchSize > 0 && len(w.waiting) >= batchSize) {
 			w.queued = len(next) - i
 			break
 		}
-		sc := live[c.Name]
-		may, err := f.may(sc)
+		sent, err := f.send(w, c, live[c.Name], step)
 		if err != nil {
-			return outcome{}, err
+			got, err := retried(err)
+			return result(got, of), err
 		}
-		if !may {
-			w.bad(c, f.ro.Spec.Invoker.User+" may not update it")
-			continue
+		if sent {
+			w.look(c, live[c.Name], c.To)
 		}
-		if err := f.move(sc, step, c.To, false); err != nil {
-			return retried(err)
-		}
-		w.look(c, sc, c.To)
 	}
-	return w.outcome("on " + f.ro.Status.TargetRevision), nil
+	return result(w.outcome("on "+f.ro.Status.TargetRevision), of), nil
 }
 
 // Undo implements oamprovidertypes.ClusterRollout.
-func (f *fleet) Undo(timeout time.Duration) (outcome, error) {
+func (f *fleet) Undo(names []string, timeout time.Duration) (answered, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	live, err := f.live()
 	if err != nil {
-		return outcome{}, err
+		return answered{}, err
 	}
-	w := &wave{timeout: timeout, undo: true}
-	for i := range f.ro.Status.Clusters {
-		c := &f.ro.Status.Clusters[i]
+	of, err := f.named(names, live)
+	if err != nil {
+		return answered{Outcome: failed("%s", err)}, nil
+	}
+	of = slices.DeleteFunc(of, func(c *v1beta1.ClusterRolloutCluster) bool { return !f.moved(c, live[c.Name]) })
+	w := &wave{RolloutGood: oamprovidertypes.RolloutGood{Timeout: timeout}, undo: true}
+	for _, c := range of {
 		sc := live[c.Name]
-		gone := sc == nil || sc.UID != c.UID || sc.DeletionTimestamp != nil
-		if c.MovedAt == nil && (gone || !f.mine(sc) || sc.Status.Rollout.MovedAt == nil) {
-			continue
-		}
-		if gone {
+		if left(c, sc) {
 			w.pass(c, "detached meanwhile")
 			continue
 		}
@@ -336,8 +493,10 @@ func (f *fleet) Undo(timeout time.Duration) (outcome, error) {
 				continue
 			}
 			if err := f.move(sc, in.Step, in.From, true); err != nil {
-				return retried(err)
+				got, err := retried(err)
+				return result(got, of), err
 			}
+			c.HealthySince = nil
 		}
 		if sc.Status.Connection != v1beta1.ConnectionStateConnected {
 			w.note(c, sc, v1beta1.RolloutClusterMoving, "it is not connected, and will catch up")
@@ -346,7 +505,7 @@ func (f *fleet) Undo(timeout time.Duration) (outcome, error) {
 		}
 		w.look(c, sc, in.From)
 	}
-	return w.outcome("back on the revision they were on"), nil
+	return result(w.outcome("back on the revision they were on"), of), nil
 }
 
 // retried has a step look again where something else wrote the cluster meanwhile.
@@ -362,7 +521,7 @@ const unseen = 5 * time.Minute
 
 // wave is how the clusters of one step stand.
 type wave struct {
-	timeout               time.Duration
+	oamprovidertypes.RolloutGood
 	undo                  bool
 	done, left            []string
 	waiting, unsuccessful []string
@@ -405,17 +564,27 @@ func (w *wave) look(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, 
 			why += ": " + h.Message
 		}
 	default:
+		if c.HealthySince == nil {
+			c.HealthySince = ptr.To(metav1.Now())
+		}
+		if stays := time.Since(c.HealthySince.Time); stays < w.HealthyFor {
+			why = fmt.Sprintf("it has been healthy for %s of %s", stays.Round(time.Second), w.HealthyFor)
+			w.note(c, sc, v1beta1.RolloutClusterMoving, why)
+			w.waiting = append(w.waiting, sc.Name+": "+why)
+			return
+		}
 		w.note(c, sc, v1beta1.RolloutClusterMoved, "")
 		w.done = append(w.done, sc.Name)
 		return
 	}
-	if at := sc.Status.Rollout.MovedAt; at != nil && time.Since(at.Time) > w.timeout {
-		if sc.Status.Connection == v1beta1.ConnectionStateConnected && h != nil && h.LastPulledAt != nil && !h.LastPulledAt.After(at.Add(w.timeout)) && time.Since(at.Time) < w.timeout+unseen {
+	c.HealthySince = nil
+	if at := sc.Status.Rollout.MovedAt; at != nil && time.Since(at.Time) > w.Timeout {
+		if sc.Status.Connection == v1beta1.ConnectionStateConnected && h != nil && h.LastPulledAt != nil && !h.LastPulledAt.After(at.Add(w.Timeout)) && time.Since(at.Time) < w.Timeout+unseen {
 			// KubeVela was away, so how the cluster is now is not known yet.
 			why = "it has not been looked at since its time ran out"
 		} else {
 			w.note(c, sc, v1beta1.RolloutClusterFailed, "")
-			w.bad(c, fmt.Sprintf("after %s %s", w.timeout, why))
+			w.bad(c, fmt.Sprintf("after %s %s", w.Timeout, why))
 			return
 		}
 	}
@@ -448,19 +617,34 @@ func (w *wave) outcome(how string) outcome {
 // lasting keeps an error that will not pass from being tried for ever.
 type lasting struct{ *fleet }
 
-func settle(got outcome, err error) (outcome, error) {
+func settle(got answered, err error) (answered, error) {
 	if err == nil || opoperation.Passing(err) || errors.Is(err, context.Canceled) {
 		return got, err
 	}
-	return failed("%s", err), nil
+	return answered{Outcome: failed("%s", err)}, nil
+}
+
+// Select implements oamprovidertypes.ClusterRollout.
+func (l lasting) Select(step string, pick oamprovidertypes.RolloutPick) (answered, error) {
+	return settle(l.fleet.Select(step, pick))
+}
+
+// Move implements oamprovidertypes.ClusterRollout.
+func (l lasting) Move(step string, names []string) (answered, error) {
+	return settle(l.fleet.Move(step, names))
+}
+
+// Wait implements oamprovidertypes.ClusterRollout.
+func (l lasting) Wait(names []string, good oamprovidertypes.RolloutGood) (answered, error) {
+	return settle(l.fleet.Wait(names, good))
 }
 
 // Roll implements oamprovidertypes.ClusterRollout.
-func (l lasting) Roll(step string, pick oamprovidertypes.RolloutPick) (outcome, error) {
-	return settle(l.fleet.Roll(step, pick))
+func (l lasting) Roll(step string, pick oamprovidertypes.RolloutPick, batchSize int, good oamprovidertypes.RolloutGood) (answered, error) {
+	return settle(l.fleet.Roll(step, pick, batchSize, good))
 }
 
 // Undo implements oamprovidertypes.ClusterRollout.
-func (l lasting) Undo(timeout time.Duration) (outcome, error) {
-	return settle(l.fleet.Undo(timeout))
+func (l lasting) Undo(names []string, timeout time.Duration) (answered, error) {
+	return settle(l.fleet.Undo(names, timeout))
 }

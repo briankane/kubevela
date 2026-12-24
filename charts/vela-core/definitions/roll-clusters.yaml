@@ -17,9 +17,9 @@ spec:
     cue:
       template: |
         import (
-        	"vela/clusterrollout"
+        	"vela/fleet"
         )
-        roll: clusterrollout.#RollClusters & {
+        roll: fleet.#RollClusters & {
         	$params: {
         		if parameter.matchLabels != _|_ {
         			matchLabels: parameter.matchLabels
@@ -31,6 +31,9 @@ spec:
         			batchSize: parameter.batchSize
         		}
         		timeout: parameter.timeout
+        		if parameter.healthyFor != _|_ {
+        			healthyFor: parameter.healthyFor
+        		}
         	}
         }
 
@@ -43,5 +46,7 @@ spec:
         	batchSize?: int & >0
         	// +usage=How long each cluster has to be healthy after it is moved
         	timeout: *"10m" | string
+        	// +usage=How long each cluster has to stay healthy, such as 5m, before it counts
+        	healthyFor?: string
         }
 

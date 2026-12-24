@@ -945,7 +945,7 @@ func TestAClusterWrittenMeanwhile(t *testing.T) {
 	require.NoError(t, err)
 	w.between(&v1beta1.SpokeClusterList{}, take(t))
 	w.r.Client, w.r.APIReader = w.Client, w.Client
-	got, err := (&fleet{Reconciler: w.r, ctx: context.Background(), ro: ro}).Roll("canary", oamprovidertypes.RolloutPick{MatchLabels: map[string]string{"tier": "canary"}, Timeout: time.Minute})
+	got, err := (&fleet{Reconciler: w.r, ctx: context.Background(), ro: ro}).Roll("canary", oamprovidertypes.RolloutPick{MatchLabels: map[string]string{"tier": "canary"}}, 0, oamprovidertypes.RolloutGood{Timeout: time.Minute})
 	require.NoError(t, err)
 	require.True(t, got.Waiting)
 	require.Equal(t, "standard-v1.0.0", w.get("c1").Assigned())
@@ -1025,9 +1025,9 @@ func TestWhatAnotherStepHas(t *testing.T) {
 	}
 	require.Equal(t, []string{"p1", "p2"}, names)
 	// Nor is it left behind by an undo.
-	got, err := f.Undo(time.Minute)
+	got, err := f.Undo(nil, time.Minute)
 	require.NoError(t, err)
-	require.Equal(t, outcome{Message: "1 back on the revision they were on"}, got, "it had not been sent the new one")
+	require.Equal(t, outcome{Message: "1 back on the revision they were on"}, got.Outcome, "it had not been sent the new one")
 	require.Equal(t, "1 1 1", w.on())
 	require.True(t, ro.Status.Clusters[0].PutBack)
 }
@@ -1164,11 +1164,11 @@ func TestAnUndoGoesOnWithTheOthers(t *testing.T) {
 	w.obey()
 	w.change("c1", func(sc *v1beta1.SpokeCluster) { sc.Status.Rollout = nil })
 	f := &fleet{Reconciler: w.r, ctx: context.Background(), ro: ro}
-	got, err := f.Undo(time.Minute)
+	got, err := f.Undo(nil, time.Minute)
 	require.NoError(t, err)
 	require.True(t, got.Waiting, got.Message)
 	w.obey()
-	got, err = f.Undo(time.Minute)
+	got, err = f.Undo(nil, time.Minute)
 	require.NoError(t, err)
 	require.True(t, got.Failed)
 	require.Equal(t, "c1: its status.rollout was removed, so it is left as it is; 2 back on the revision they were on", got.Message)
@@ -1177,10 +1177,10 @@ func TestAnUndoGoesOnWithTheOthers(t *testing.T) {
 func TestWhatFailsAStep(t *testing.T) {
 	away := kerrors.NewServiceUnavailable("away")
 	for _, err := range []error{away, context.Canceled} {
-		_, got := settle(outcome{}, err)
+		_, got := settle(answered{}, err)
 		require.Equal(t, err, got, "it is tried again")
 	}
-	got, err := settle(outcome{}, kerrors.NewForbidden(schema.GroupResource{Resource: "spokeclusters"}, "c1", nil))
+	got, err := settle(answered{}, kerrors.NewForbidden(schema.GroupResource{Resource: "spokeclusters"}, "c1", nil))
 	require.NoError(t, err)
 	require.True(t, got.Failed)
 }

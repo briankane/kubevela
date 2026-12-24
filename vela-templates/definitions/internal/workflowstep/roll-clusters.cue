@@ -1,5 +1,5 @@
 import (
-	"vela/clusterrollout"
+	"vela/fleet"
 )
 
 "roll-clusters": {
@@ -14,7 +14,7 @@ import (
 	description: "Move clusters of a ClusterRollout to its blueprint revision, and wait until each is healthy. It fails when one is not in time. In a ClusterRollout or a ClusterRolloutStrategy only."
 }
 template: {
-	roll: clusterrollout.#RollClusters & {
+	roll: fleet.#RollClusters & {
 		$params: {
 			if parameter.matchLabels != _|_ {
 				matchLabels: parameter.matchLabels
@@ -26,6 +26,9 @@ template: {
 				batchSize: parameter.batchSize
 			}
 			timeout: parameter.timeout
+			if parameter.healthyFor != _|_ {
+				healthyFor: parameter.healthyFor
+			}
 		}
 	}
 
@@ -38,5 +41,7 @@ template: {
 		batchSize?: int & >0
 		// +usage=How long each cluster has to be healthy after it is moved
 		timeout: *"10m" | string
+		// +usage=How long each cluster has to stay healthy, such as 5m, before it counts
+		healthyFor?: string
 	}
 }
