@@ -66,9 +66,20 @@ func TestHubTemplates(t *testing.T) {
 
 	var out bytes.Buffer
 	streams := util.IOStreams{Out: &out, ErrOut: io.Discard}
-	require.NoError(t, listHubTemplates(ctx, c, streams))
+	require.NoError(t, listHubTemplates(ctx, c, nil, streams))
 	require.Regexp(t, `redis\s+1\.10\.0\s+2\.0\.0-rc\.1, 1\.9\.0\s+database\s+newest`, out.String())
 	require.Contains(t, out.String(), "mysql 1.0.0 is not published: needs addon mysql")
+
+	only := func(name string) mayInstall {
+		return func(_ context.Context, template string) (bool, error) { return template == name, nil }
+	}
+	out.Reset()
+	require.NoError(t, listHubTemplates(ctx, c, only("redis"), streams))
+	require.Contains(t, out.String(), "1.10.0")
+	require.NotContains(t, out.String(), "mysql", "nor why one it may not install is not published")
+	out.Reset()
+	require.NoError(t, listHubTemplates(ctx, c, only("other"), streams))
+	require.Equal(t, "The project may install no template on this hub\n", out.String())
 
 	s, err := findTemplate(ctx, hub, "redis", "")
 	require.NoError(t, err)

@@ -18,6 +18,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -29,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/apptemplate/registry"
 	"github.com/oam-dev/kubevela/pkg/crate"
@@ -38,24 +40,51 @@ import (
 )
 
 func newTemplateListCommand(f clientFactory, streams util.IOStreams) *cobra.Command {
-	var from string
+	var from, project string
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the templates published to the hub, or those in a registry.",
 		Long: "List the templates published to the hub, which are the ones that can be installed, or with --registry those a registry " +
-			"holds. GHCR, Docker Hub and ECR cannot list what they hold.",
+			"holds. GHCR, Docker Hub and ECR cannot list what they hold. With --project it lists what that project may install.",
 		Example: `  vela template list
+  vela template list --project payments/api
   vela template list --registry catalog`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if from != "" && project != "" {
+				return errors.New("a project installs templates from the hub: give --registry or --project, not both")
+			}
 			if from != "" {
 				return listRegistryTemplates(cmd.Context(), f.Client(), from, streams)
 			}
-			return listHubTemplates(cmd.Context(), f.Client(), streams)
+			var may mayInstall
+			if project != "" {
+				may = projectMayInstall(f.Client(), project)
+			}
+			return listHubTemplates(cmd.Context(), f.Client(), may, streams)
 		},
 	}
 	cmd.Flags().StringVar(&from, "registry", "", "List the templates in this registry instead of the hub's.")
+	cmd.Flags().StringVar(&project, "project", "", "List only what this project may install: <tenant>/<project>, or its namespace.")
 	return cmd
+}
+
+// mayInstall says whether a template may be installed. Nil is any of them.
+type mayInstall func(ctx context.Context, template string) (bool, error)
+
+func projectMayInstall(cli client.Client, project string) mayInstall {
+	return func(ctx context.Context, template string) (bool, error) {
+		req, err := (&subjectFlags{project: project}).request(ctx, cli, access.VerbUse,
+			"applicationtemplates/"+access.QualifiedName(oam.SystemDefinitionNamespace, template))
+		if err != nil {
+			return false, err
+		}
+		ok, _, err := decide(ctx, cli, req)
+		if err != nil {
+			return false, fmt.Errorf("asking what project %s may install: %w", project, err)
+		}
+		return ok, nil
+	}
 }
 
 func listRegistryTemplates(ctx context.Context, cli client.Client, from string, streams util.IOStreams) error {
@@ -77,7 +106,7 @@ func listRegistryTemplates(ctx context.Context, cli client.Client, from string, 
 	return nil
 }
 
-func listHubTemplates(ctx context.Context, cli client.Client, streams util.IOStreams) error {
+func listHubTemplates(ctx context.Context, cli client.Client, may mayInstall, streams util.IOStreams) error {
 	revs, templates := &v1alpha1.ApplicationTemplateRevisionList{}, &v1alpha1.ApplicationTemplateList{}
 	if err := listTemplateObjects(ctx, cli, revs); err != nil {
 		return err
@@ -85,18 +114,40 @@ func listHubTemplates(ctx context.Context, cli client.Client, streams util.IOStr
 	if err := listTemplateObjects(ctx, cli, templates); err != nil {
 		return err
 	}
+	allowed := map[string]bool{}
+	if may != nil {
+		for _, rev := range revs.Items {
+			allowed[rev.Labels[oam.LabelTemplateName]] = false
+		}
+		for _, t := range templates.Items {
+			allowed[t.Name] = false
+		}
+		for name := range allowed {
+			ok, err := may(ctx, name)
+			if err != nil {
+				return err
+			}
+			allowed[name] = ok
+		}
+	}
 	published := map[string]map[string]*v1alpha1.ApplicationTemplateRevision{}
 	for i := range revs.Items {
 		rev := &revs.Items[i]
 		name := rev.Labels[oam.LabelTemplateName]
+		if may != nil && !allowed[name] {
+			continue
+		}
 		if published[name] == nil {
 			published[name] = map[string]*v1alpha1.ApplicationTemplateRevision{}
 		}
 		published[name][rev.Spec.Version] = rev
 	}
-	if len(published) == 0 {
+	switch {
+	case len(published) == 0 && may != nil:
+		streams.Info("The project may install no template on this hub")
+	case len(published) == 0:
 		streams.Info("No templates are published to this hub")
-	} else {
+	default:
 		table := newUITable()
 		table.AddRow("NAME", "VERSION", "OTHER VERSIONS", "CATEGORY", "DESCRIPTION")
 		for _, name := range slices.Sorted(maps.Keys(published)) {
@@ -107,7 +158,7 @@ func listHubTemplates(ctx context.Context, cli client.Client, streams util.IOStr
 		streams.Info(table.String())
 	}
 	for _, t := range templates.Items {
-		if why := notPublished(&t); why != "" {
+		if why := notPublished(&t); why != "" && (may == nil || allowed[t.Name]) {
 			streams.Infof("\n%s %s is not published: %s\n", tl(t.Name), tl(t.Annotations[v1alpha1.AnnotationTemplateVersion]), tl(why))
 		}
 	}
