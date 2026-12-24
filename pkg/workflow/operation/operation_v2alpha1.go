@@ -20,12 +20,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -45,19 +47,17 @@ import (
 
 // Ask requests asked of op, for KubeVela to do once its webhook has checked that whoever cli acts as may.
 func Ask(ctx context.Context, cli client.Client, op *v2alpha1.Operation, asked v2alpha1.OperationRequest, opts ...client.SubResourcePatchOption) error {
+	// KubeVela writes these.
+	asked.StepSession, asked.By, asked.Time = "", "", nil
+	given, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&asked)
+	if err != nil {
+		return err
+	}
 	// A merge patch keeps what it does not name, so what the request leaves out is cleared by name.
-	request := map[string]interface{}{"action": asked.Action, "cluster": nil, "step": nil, "force": nil, "failedOnly": nil, "by": nil, "time": nil}
-	if asked.Cluster != "" {
-		request["cluster"] = asked.Cluster
-	}
-	if asked.Step != "" {
-		request["step"] = asked.Step
-	}
-	if asked.Force {
-		request["force"] = true
-	}
-	if asked.FailedOnly {
-		request["failedOnly"] = true
+	request := map[string]interface{}{}
+	for t, i := reflect.TypeOf(asked), 0; i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		request[name] = given[name]
 	}
 	raw, err := json.Marshal(map[string]interface{}{"status": map[string]interface{}{"request": request}})
 	if err != nil {
