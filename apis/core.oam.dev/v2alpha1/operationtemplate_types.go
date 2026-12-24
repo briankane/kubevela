@@ -42,6 +42,8 @@ const (
 	OperationAttachScopeTenant OperationAttachScope = "Tenant"
 	// OperationAttachScopeProject is a Project that is being removed by itself. It goes with hook.remove.
 	OperationAttachScopeProject OperationAttachScope = "Project"
+	// OperationAttachScopeAddon is an addon that is being removed. It goes with hook.remove, which names the addon.
+	OperationAttachScopeAddon OperationAttachScope = "Addon"
 )
 
 // LabelOperationScope carries an OperationTemplate's attach.scope, so that templates can be listed by it. The webhook
@@ -52,10 +54,11 @@ const LabelOperationScope = "operation.oam.dev/scope"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Component' || !has(self.allowedComponentTypes)",message="allowedComponentTypes applies to scope Component only"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Application' || (!has(self.selector) && !has(self.annotations) && !has(self.requiredComponentTypes))",message="selector, annotations and requiredComponentTypes apply to scope Application only"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.migrate) || (self.scope == 'Component' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))",message="hook.migrate applies to scope Component only, and not with allowedComponentTypes or clusterSelector"
-// +kubebuilder:validation:XValidation:rule="(self.scope in ['Tenant', 'Project']) == (has(self.hook) && has(self.hook.remove))",message="hook.remove goes with scope Tenant or Project, and they with it"
+// +kubebuilder:validation:XValidation:rule="(self.scope in ['Tenant', 'Project', 'Addon']) == (has(self.hook) && has(self.hook.remove))",message="hook.remove goes with scope Tenant, Project or Addon, and they with it"
+// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.remove) || (self.scope == 'Addon') == has(self.hook.remove.addon)",message="hook.remove.addon goes with scope Addon, and is required there"
 type OperationAttach struct {
 	// Scope is the kind of target this template attaches to.
-	// +kubebuilder:validation:Enum=Component;Application;None;Tenant;Project
+	// +kubebuilder:validation:Enum=Component;Application;None;Tenant;Project;Addon
 	// +kubebuilder:default=Component
 	Scope OperationAttachScope `json:"scope,omitempty"`
 
@@ -116,7 +119,7 @@ type OperationHook struct {
 	// +optional
 	Migrate *OperationMigration `json:"migrate,omitempty"`
 
-	// Remove is the removal of a Tenant or a Project, whichever attach.scope says. All of it stays as it is until the
+	// Remove is the removal of a Tenant, a Project or an addon, whichever attach.scope says. All of it stays as it is until the
 	// template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
 	// +optional
 	Remove *OperationRemoval `json:"remove,omitempty"`
@@ -172,7 +175,12 @@ type OperationMigration struct {
 }
 
 // OperationRemoval is the removal of what a template attaches to.
-type OperationRemoval struct{}
+type OperationRemoval struct {
+	// Addon is the name of the addon whose removal it is. Scope Addon only.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Addon string `json:"addon,omitempty"`
+}
 
 // OperationClusterFailure is what a failure in one cluster does to the others.
 // +kubebuilder:validation:Enum=continue;failFast

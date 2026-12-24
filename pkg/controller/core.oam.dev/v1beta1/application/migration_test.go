@@ -30,6 +30,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	ctrlEvent "sigs.k8s.io/controller-runtime/pkg/event"
 
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -460,6 +462,16 @@ func TestWhatWakesAnApplicationThatWaits(t *testing.T) {
 	require.Equal(t, "prod/shop", got[0].String())
 	require.False(t, migrationMoved(ctrlEvent.UpdateEvent{ObjectOld: op, ObjectNew: op.DeepCopy()}))
 	require.True(t, migrationMoved(ctrlEvent.UpdateEvent{ObjectOld: op, ObjectNew: over(op)}))
+
+	addon := operation.NewRemoval("drain", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "kafka"}, v2alpha1.OperationRemoved{UID: "1", Addon: &v2alpha1.OperationRemovedAddon{}})
+	got = migratedApplication(context.Background(), addon)
+	require.Len(t, got, 1)
+	require.Equal(t, "vela-system/addon-kafka", got[0].String())
+	removing := addon.DeepCopy()
+	removing.Status.Workflows = []v2alpha1.OperationWorkflowStatus{{Steps: []v2alpha1.OperationWorkflowStepStatus{{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{
+		StepStatus: workflowv1alpha1.StepStatus{ID: "s", Type: operation.RemoveStepType, Phase: workflowv1alpha1.WorkflowStepPhaseRunning}}}}}}
+	require.True(t, migrationMoved(ctrlEvent.UpdateEvent{ObjectOld: addon, ObjectNew: removing}), "it lets the addon go")
+	require.Empty(t, migratedApplication(context.Background(), operation.NewRemoval("goodbye", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: "acme"}, v2alpha1.OperationRemoved{UID: "1"})))
 }
 
 func over(op *v2alpha1.Operation) *v2alpha1.Operation {

@@ -210,7 +210,7 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 		pCtx.PushData(velaprocess.ContextMigration, map[string]interface{}{"from": m.From, "to": m.To})
 	}
 	if removed := op.Spec.Removal; removed != nil {
-		pCtx.PushData(velaprocess.ContextRemoval, opoperation.RemovalContext(removed))
+		pCtx.PushData(velaprocess.ContextRemoval, opoperation.RemovalContext(op.Spec.Target, removed))
 	}
 	return pCtx, target.fill(ctx, pCtx, ws)
 }
