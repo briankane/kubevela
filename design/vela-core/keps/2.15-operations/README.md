@@ -1951,6 +1951,8 @@ status:
 
 Reverting the type string to v1 terminates the Operation, waits for it to end so that the two don't get in each other's way, applies v1 again as it is rendered, and collects what only v2 had. Taking the component out of the Application ends its migration too, and so does a workflow that finishes without applying it. **It puts back v1's objects, not its data**: whatever the migration changed in a database or a bucket stays changed. A `v2` to `v1` migration doesn't run here, since the component never finished becoming v2. It is for going back once the move to v2 is done, and then runs like any other.
 
+**A migration the Application has moved on from can't be restarted.** Once the component's type has gone back, or on to a third one, a restart is refused as it is asked for, saying which type the component is now, so the record of what ran stays as it was. Change the type again to migrate again.
+
 ### A platform act, not an operator's
 
 **The author asked for v2, not for a migration.** Consuming v2 is what the author is permitted or not; moving the data is something the platform must do to honour that, the same way it renders the new line's resources without asking the author whether they may create a GCS bucket. So none of the [invoker checks](#permissions) apply: there is no invoker. For the same reason restarting, suspending or terminating one takes `operate` on the Application and the cluster and nothing on the template: its template is granted to nobody, and whoever may change the type sets off as much. A migration runs unattended, whatever its steps do, unless its template asks for an [approval](#approval-by-somebody-else). Where it does, whoever changed the type can't be the one to give it, nor approve anything the migration [dispatches](#dispatched-children-inherit-the-grant).
@@ -2337,7 +2339,7 @@ status:
 | `OperationStepNotAlone` | `status.workflows[<cluster>].steps[<step>]` | `only` is refused, because of how this other step stands |
 | `OperationLacksAccess` | `spec.template` | The account the template runs as may not do this, given as `<verb> <resource>`, which `runAs.requires` lists |
 
-Someone who may not run the operation gets no causes, only that they may not.
+Someone who may not run the operation gets no causes, only that they may not. Where the template is one their Tenant may not see, the refusal names the Operation and leaves the template out.
 
 The Operation's list holds the last 50, with `droppedAttempts` counting the rest. `by` comes from the request and a client cannot set it. Progress also goes out as Kubernetes Events, and the API server's audit log stays the system of record.
 
