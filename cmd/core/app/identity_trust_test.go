@@ -172,6 +172,12 @@ var _ = Describe("Authentication needs the webhook that stamps identities", func
 			Expect(err).To(MatchError(ContainSubstring("authentication.enabled does not go with admissionWebhooks.failurePolicy=Ignore")))
 		})
 
+		It("refuses Tenants with authentication, which leaves vela-core no right to write what they need", func() {
+			on := map[string]interface{}{"enabled": true}
+			Expect(renderChart(map[string]interface{}{"authentication": on, "tenancy": on})).To(MatchError(ContainSubstring("tenancy.enabled does not go with authentication.enabled yet")))
+			Expect(renderChart(map[string]interface{}{"tenancy": on})).To(Succeed())
+		})
+
 		It("renders that failure policy while authentication is off", func() {
 			Expect(renderChart(map[string]interface{}{"admissionWebhooks": map[string]interface{}{"failurePolicy": "Ignore"}})).To(Succeed())
 		})

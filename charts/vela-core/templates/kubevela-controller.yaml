@@ -514,6 +514,9 @@ spec:
             - "--feature-gates=BlockPrivateHTTPAddresses={{- .Values.featureGates.blockPrivateHTTPAddresses | toString -}}"
             - "--feature-gates=ValidateDefinitionPermissions={{ .Values.authorization.definitionValidationEnabled | toString -}}"
             {{ if .Values.authentication.enabled }}
+            {{- if .Values.tenancy.enabled }}
+            {{- fail "tenancy.enabled does not go with authentication.enabled yet: the Tenant controller writes namespaces, roles and admission policies, which authentication.enabled leaves vela-core no right to. A project's Applications act as the project without it" }}
+            {{- end }}
             {{- if not .Values.admissionWebhooks.enabled }}
             {{- fail "authentication.enabled needs admissionWebhooks.enabled: the mutating webhook records who wrote an Application, and without it anyone who can write an Application chooses the identity it runs as" }}
             {{- end }}
