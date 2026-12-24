@@ -27,6 +27,7 @@ import (
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -268,6 +269,10 @@ func findProject(ctx context.Context, c client.Client, ref string) (*v1alpha1.Pr
 	if t, name, ok := strings.Cut(ref, "/"); ok {
 		var p v1alpha1.Project
 		if err := c.Get(ctx, client.ObjectKey{Namespace: tenancy.TenantNamespace(t), Name: name}, &p); err != nil {
+			if apierrors.IsForbidden(err) {
+				// Its members may not read it there, and one that adopted a namespace is not in the usual one.
+				return nil, fmt.Errorf("you may not look up projects in Tenant %s: name the project by its namespace, which is %s-%s unless it adopted another", t, t, name)
+			}
 			return nil, err
 		}
 		return &p, nil
