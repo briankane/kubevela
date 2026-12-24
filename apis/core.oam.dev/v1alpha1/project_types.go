@@ -118,7 +118,6 @@ type NamespacePhase string
 const (
 	NamespacePending NamespacePhase = "Pending"
 	NamespaceReady   NamespacePhase = "Ready"
-	NamespaceRetired NamespacePhase = "Retired"
 	// NamespaceConflict is a Project naming a namespace an older Project holds.
 	NamespaceConflict NamespacePhase = "Conflict"
 )
