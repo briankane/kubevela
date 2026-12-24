@@ -26,10 +26,12 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	apicommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -75,7 +77,7 @@ func hub() client.Client {
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-new", Labels: map[string]string{tenancy.LabelTenant: "payments", tenancy.LabelProject: "new"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-old", Labels: map[string]string{tenancy.LabelRetired: "true"}}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "spoke", Annotations: map[string]string{"cluster.core.oam.dev/cluster-alias": "Spoke one"},
-			Labels: map[string]string{"region": "eu", "cluster.core.oam.dev/cluster-credential-type": "X509Certificate"}}},
+			Labels: map[string]string{"region": "eu", "customer": "acme", "cluster.core.oam.dev/cluster-credential-type": "X509Certificate"}}},
 		comp("vela-system", "webservice"), comp("vela-system", "aws-rds"), comp("payments-api", "checkout"),
 		&v1beta1.TraitDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "sidecar"}},
 		use("web", "componentdefinitions", "vela-system.webservice"), bind("payments-api", "web"),
@@ -151,7 +153,7 @@ func TestViewsAnswerForTheNamespacesProject(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"local.payments-api", "spoke.payments-api-prod"}, names(ts, func(t destination) string { return t.Name }))
 		require.Equal(t, "Spoke one", ts[1].Spec.Alias)
-		require.Equal(t, map[string]string{"region": "eu"}, ts[1].Spec.Labels)
+		require.Empty(t, ts[1].Spec.Labels, "none are shown until the platform says which")
 		ts, err = v.Destinations(ctx, "plain")
 		require.NoError(t, err)
 		require.Equal(t, []string{"local.plain"}, names(ts, func(t destination) string { return t.Name }))
@@ -280,4 +282,26 @@ func TestTwoKindsSharingANameAreToldApart(t *testing.T) {
 	defs, err := v.Definitions(context.Background(), "plain")
 	require.NoError(t, err)
 	require.Equal(t, []string{"vela-system.backup.component", "vela-system.backup.trait", "vela-system.scaler"}, names(defs, func(d struct2) string { return d.Name }))
+}
+
+func TestDestinationsCarryTheLabelsThePlatformShows(t *testing.T) {
+	for name, tc := range map[string]struct {
+		properties string
+		want       map[string]string
+	}{
+		"those listed":                 {`{"visibleClusterLabels":["region","tier"]}`, map[string]string{"region": "eu"}},
+		"none listed":                  {`{"visibleClusterLabels":[]}`, nil},
+		"a Config that says nothing":   {`{}`, nil},
+		"a Config that cannot be read": {`{"visibleClusterLabels":["region"],"limits":7}`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := hub()
+			require.NoError(t, c.Create(context.Background(), &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: roles.ConfigName},
+				Spec: configv1alpha1.ConfigSpec{Properties: &runtime.RawExtension{Raw: []byte(tc.properties)}}}))
+			ts, err := (&views.Views{Client: c, Decider: access.Local{Reader: c}, Packages: pkgs}).Destinations(context.Background(), "payments-api")
+			require.NoError(t, err)
+			require.Equal(t, "Spoke one", ts[1].Spec.Alias)
+			require.Equal(t, tc.want, ts[1].Spec.Labels)
+		})
+	}
 }

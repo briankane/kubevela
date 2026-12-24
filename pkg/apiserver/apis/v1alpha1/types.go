@@ -110,7 +110,7 @@ type DestinationSpec struct {
 	Cluster string `json:"cluster"`
 	Env     string `json:"env"`
 	Alias   string `json:"alias,omitempty"`
-	// Labels are those people gave the cluster, for choosing clusters by them.
+	// Labels are those of the cluster's that the platform shows to projects, for choosing clusters by them.
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
