@@ -774,7 +774,7 @@ func (wo operator) terminate() {
 // End ends ws, one of op's workflows, in phase and says why. What it was running has failed, for reason.
 func End(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, phase workflowv1alpha1.WorkflowRunPhase, reason, why string) {
 	ws.Phase, ws.Message = phase, why
-	ws.Terminated, ws.Suspend = true, false
+	ws.Terminated, ws.Finished, ws.Suspend = true, true, false
 	endActiveSteps(ws, unstarted(op, ws.Cluster), reason)
 }
 

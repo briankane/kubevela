@@ -224,6 +224,18 @@ func TestALimitedInvokerIsNotToldOfATemplate(t *testing.T) {
 		})
 	}
 	access.AccessMode = access.ModeEnforce
+	t.Run("one who asks something of an Operation is told they may not", func(t *testing.T) {
+		held := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSuspended,
+			Template: &v2alpha1.OperationTemplateSnapshot{Namespace: "vela-system", Name: "s3-backup"}}
+		for _, action := range []v2alpha1.OperationAction{v2alpha1.OperationActionApprove, v2alpha1.OperationActionResume} {
+			is, now := *held.DeepCopy(), metav1.Now().Rfc3339Copy()
+			is.Request = &v2alpha1.OperationRequest{Action: action, By: "ann", Time: &now}
+			resp := (&Validator{Client: c, Live: c, Decider: &grants{}, Self: &Self{name: vela}}).Handle(context.Background(), statusWrite("ann", held, is))
+			require.False(t, resp.Allowed)
+			require.Contains(t, resp.Result.Message, "ann may not "+string(action)+" Operation run")
+			require.NotContains(t, resp.Result.Message, "OperationTemplate")
+		}
+	})
 	t.Run("the project's own is no secret in it", func(t *testing.T) {
 		require.Contains(t, ask("restore").Result.Message, "may not invoke OperationTemplate payments-prod/restore")
 	})

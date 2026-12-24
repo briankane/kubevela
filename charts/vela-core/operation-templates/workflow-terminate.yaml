@@ -8,6 +8,7 @@ metadata:
   labels:
     definition.oam.dev/crate: workflow
 spec:
+  description: End the Application's workflow, as failed.
   attach:
     scope: Application
     runOnce: true

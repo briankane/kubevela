@@ -652,7 +652,8 @@ type OperationApprovalStatus struct {
 	// +optional
 	Approvals []OperationApprovalGiven `json:"approvals,omitempty"`
 
-	// RestartedBy is who asked for the restart this approval is for. They may not approve it, nor may the invoker.
+	// RestartedBy is who restarted the run last, whether or not it then waits for approval. They may not approve it, nor
+	// may the invoker.
 	// +optional
 	RestartedBy string `json:"restartedBy,omitempty"`
 }

@@ -89,8 +89,10 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 	if err != nil {
 		return nil, err
 	}
-	if err := r.stillWanted(ctx, op, app); err != nil {
+	if why, err := opoperation.Abandoned(ctx, r.APIReader, op, app); err != nil {
 		return nil, err
+	} else if why != "" {
+		return nil, errors.New(why)
 	}
 	resolved := &resolvedTarget{app: app, appParser: appParser, appFile: af}
 

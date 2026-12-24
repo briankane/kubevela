@@ -47,8 +47,9 @@ parameter: {
 		"a value replaces its default":              {cue: schema, given: `{"bucket":"backups","days":7}`, want: map[string]interface{}{"days": int64(7), "bucket": "backups"}},
 		"a required one left out":                   {cue: schema, given: `{}`, refused: "bucket: "},
 		"no parameters at all, one required":        {cue: schema, refused: "bucket: "},
-		"the wrong type":                            {cue: schema, given: `{"bucket":"backups","days":"7"}`, refused: "days: "},
-		"out of bounds":                             {cue: schema, given: `{"bucket":"backups","days":0}`, refused: "days: "},
+		"the wrong type":                            {cue: schema, given: `{"bucket":"backups","days":"7"}`, refused: `days: "7" is not allowed: it takes *30 | int & >0`},
+		"out of bounds":                             {cue: schema, given: `{"bucket":"backups","days":0}`, refused: `days: 0 is not allowed: it takes *30 | int & >0`},
+		"none of the choices":                       {cue: `parameter: at: {to: *"eu" | "us"}`, given: `{"at":{"to":"mars"}}`, refused: `at.to: "mars" is not allowed: it takes *"eu" | "us"`},
 		"a key that is not declared":                {cue: schema, given: `{"bucket":"backups","dayz":7}`, refused: "dayz: field not allowed"},
 		"a nested key that is not declared":         {cue: schema, given: `{"bucket":"backups","nested":{"level":1,"lvl":2}}`, refused: "nested.lvl: field not allowed"},
 		"an open struct and a map take any key":     {cue: schema, given: `{"bucket":"backups","labels":{"a":"b"},"extra":{"z":1}}`, want: map[string]interface{}{"days": int64(30), "bucket": "backups", "labels": map[string]interface{}{"a": "b"}, "extra": map[string]interface{}{"z": int64(1)}}},
@@ -71,6 +72,7 @@ parameter: {
 			if tc.refused != "" {
 				require.ErrorContains(t, err, tc.refused)
 				require.NotContains(t, err.Error(), closedParameter)
+				require.NotContains(t, err.Error(), "disjunction")
 				return
 			}
 			require.NoError(t, err)

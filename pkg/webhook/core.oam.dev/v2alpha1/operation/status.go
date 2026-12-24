@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
@@ -159,6 +160,12 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
+	for i, r := range refusals {
+		if r.Type == field.ErrorTypeNotFound {
+			// The Operation is there to be seen, so only what its template is called is kept from them.
+			refusals[i] = field.Forbidden(at, fmt.Sprintf("%s may not %s Operation %s: no role they hold lets them", asked.By, asked.Action, op.Name))
+		}
+	}
 	refusals, warnings := underMode(refusals)
 	var causes []metav1.StatusCause
 	// Someone who may not run it learns nothing of how it stands.
@@ -169,8 +176,14 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 		}
 		if err := workflowoperation.Check(op, asked, steps); err != nil {
 			refusals, causes = field.ErrorList{field.Forbidden(at, err.Error())}, oamoperation.Causes(err)
-		} else if asked.Action == v2alpha1.OperationActionApprove {
-			why, err := v.ledToBy(ctx, req.Namespace, op, asked.By)
+		} else {
+			why := ""
+			switch asked.Action { //nolint:exhaustive // the rest depend on op alone
+			case v2alpha1.OperationActionApprove:
+				why, err = v.ledToBy(ctx, req.Namespace, op, asked.By)
+			case v2alpha1.OperationActionRestart:
+				why, err = v.abandoned(ctx, req.Namespace, op)
+			}
 			if err != nil {
 				return admission.Errored(http.StatusInternalServerError, err)
 			}
@@ -183,6 +196,19 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 		return denied(refusals, causes).WithWarnings(warnings...)
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
+}
+
+// abandoned is why op, which migrates a component, has nothing left to do, or "".
+func (v *Validator) abandoned(ctx context.Context, ns string, op *v2alpha1.Operation) (string, error) {
+	if op.Spec.Migration == nil {
+		return "", nil
+	}
+	app := &v1beta1.Application{}
+	if err := v.Live.Get(ctx, client.ObjectKey{Namespace: ns, Name: op.Spec.Target.ApplicationName()}, app); err != nil {
+		return "", client.IgnoreNotFound(err)
+	}
+	why, err := oamoperation.Abandoned(ctx, v.Live, op, app)
+	return why, client.IgnoreNotFound(err)
 }
 
 // ledToBy is why who may not approve op, which a migration above it dispatched, or "". The migration's invoker is KubeVela,

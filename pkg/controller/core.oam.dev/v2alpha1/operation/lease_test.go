@@ -146,6 +146,7 @@ func TestOneOperationAtATimeOnATarget(t *testing.T) {
 	h.look(t, first, 3)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, first.Status.Phase, first.Status.Message)
 	require.Empty(t, h.holder(t))
+	require.True(t, first.Status.Workflows[0].Finished)
 	require.True(t, meta.IsStatusConditionFalse(first.Status.Conditions, v2alpha1.OperationConditionLeaseHeld))
 
 	h.look(t, second, 3)
@@ -307,6 +308,10 @@ func TestOneThatIsCalledOffWaitsForNothing(t *testing.T) {
 	h.look(t, first, 3)
 	h.look(t, second, 3)
 	require.NotNil(t, second.Status.WaitsFor)
+	require.False(t, first.Status.Workflows[0].Finished, "it waits for approval")
+	h.request(t, first, "bob", v2alpha1.OperationActionTerminate, false)
+	h.look(t, first, 1)
+	require.True(t, first.Status.Workflows[0].Finished)
 	h.request(t, second, "bob", v2alpha1.OperationActionTerminate, false)
 	h.look(t, second, 2)
 	require.Equal(t, v2alpha1.OperationPhaseCancelled, second.Status.Phase)

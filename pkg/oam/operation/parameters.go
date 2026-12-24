@@ -17,6 +17,7 @@
 package operation
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,11 +73,11 @@ func ResolveParameters(declared *v2alpha1.OperationTemplateParameters, given *ru
 		resolved = schema.Unify(schema.Context().CompileBytes(given.Raw))
 	}
 	if err := resolved.Validate(cue.Concrete(true)); err != nil {
-		return nil, parameterError(err)
+		return nil, parameterError(err, schema, values)
 	}
 	params := map[string]interface{}{}
 	if err := resolved.Decode(&params); err != nil {
-		return nil, parameterError(err)
+		return nil, parameterError(err, schema, values)
 	}
 	return params, nil
 }
@@ -128,15 +129,28 @@ func parameterSchema(declared *v2alpha1.OperationTemplateParameters) (cue.Value,
 }
 
 // parameterError names each parameter at fault as the person wrote it.
-func parameterError(err error) error {
+func parameterError(err error, schema cue.Value, given map[string]interface{}) error {
 	var msgs []string
-	for _, e := range cueerrors.Errors(err) {
+	pathOf := func(e cueerrors.Error) []string {
 		path := e.Path()
 		if len(path) > 0 && path[0] == closedParameter {
 			path = path[1:]
 		}
+		return path
+	}
+	choices := map[string]bool{}
+	for _, e := range cueerrors.Errors(err) {
+		if format, _ := e.Msg(); strings.Contains(format, "empty disjunction") {
+			choices[strings.Join(pathOf(e), ".")] = true
+		}
+	}
+	for _, e := range cueerrors.Errors(err) {
+		path := pathOf(e)
 		format, args := e.Msg()
 		msg := fmt.Sprintf(format, args...)
+		if choices[strings.Join(path, ".")] {
+			msg = cmp.Or(notOneOf(schema, given, path), msg)
+		}
 		if len(path) > 0 {
 			msg = strings.Join(path, ".") + ": " + msg
 		}
@@ -145,4 +159,27 @@ func parameterError(err error) error {
 		}
 	}
 	return errors.New(strings.Join(msgs, "; "))
+}
+
+// notOneOf is what is wrong with the value given at path, for a parameter that takes one of several things, or "". CUE
+// says so once for each of them.
+func notOneOf(schema cue.Value, given map[string]interface{}, path []string) string {
+	var value interface{} = given
+	selectors := make([]cue.Selector, len(path))
+	for i, name := range path {
+		in, ok := value.(map[string]interface{})
+		if !ok || in[name] == nil {
+			return ""
+		}
+		value, selectors[i] = in[name], cue.Str(name)
+	}
+	takes := schema.LookupPath(cue.MakePath(selectors...))
+	if takes.IncompleteKind()&(cue.StructKind|cue.ListKind) != 0 {
+		return ""
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s is not allowed: it takes %v", raw, takes)
 }
