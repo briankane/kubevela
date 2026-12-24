@@ -20,6 +20,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
@@ -150,4 +152,17 @@ output: {
 	require.Equal(t, "web@v3", out.Components[0].Type)
 	require.Equal(t, "web@v7", out.Components[0].Traits[0].Type, "a trait of the same name has its own")
 	require.Equal(t, "garbage-collect", out.Policies[0].Type)
+}
+
+// An Application is compared with its last revision by its bytes, and the revision has been through the API server.
+func TestRenderWritesPropertiesAsTheAPIServerDoes(t *testing.T) {
+	out, err := Render(template(map[string]string{"template.cue": `output: components: [{name: "a", type: "web",
+	properties: {image: "nginx", cpu: 0.5, args: ["a<b"], ratio: 1.0, big: 12345678901, env: {z: 1, a: null}}}]`}, component("web")), Install{Name: "x"})
+	require.NoError(t, err)
+	made := out.Components[0].Properties.Raw
+	stored := &unstructured.Unstructured{}
+	require.NoError(t, stored.UnmarshalJSON([]byte(`{"apiVersion":"v1","kind":"X","properties":`+string(made)+`}`)))
+	read, err := utiljson.Marshal(stored.Object["properties"])
+	require.NoError(t, err)
+	require.Equal(t, string(read), string(made))
 }

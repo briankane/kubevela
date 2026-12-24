@@ -35,6 +35,7 @@ import (
 	cueerrors "cuelang.org/go/cue/errors"
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/parser"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -90,6 +91,9 @@ func Render(spec v1alpha1.ApplicationTemplateSpec, in Install) (*Output, error) 
 	if err != nil {
 		return nil, fmt.Errorf("output: %s", details(err))
 	}
+	if raw, err = asStored(raw); err != nil {
+		return nil, fmt.Errorf("output: %w", err)
+	}
 	o := &Output{}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -97,6 +101,16 @@ func Render(spec v1alpha1.ApplicationTemplateSpec, in Install) (*Output, error) 
 		return nil, fmt.Errorf("output: %w", err)
 	}
 	return o, o.check(spec.Requires.Definitions)
+}
+
+// asStored writes JSON as the API server does, with its keys sorted and its numbers in one form. An Application whose
+// properties differ by a byte from its last revision's gets a new one.
+func asStored(raw []byte) ([]byte, error) {
+	var v any
+	if err := utiljson.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	return utiljson.Marshal(v)
 }
 
 // compile builds the template's CUE with the install's parameters and context.
