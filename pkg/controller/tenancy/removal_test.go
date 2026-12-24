@@ -18,6 +18,8 @@ package tenancy
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -317,5 +319,103 @@ func TestARemovalWaitsForItsOperation(t *testing.T) {
 		featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, false)
 		e.pass()
 		e.gone(tenant("last"))
+	})
+}
+
+func TestAFailedRemovalIsRestartedThroughWhatIsRemoved(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, true)
+	e := startSetup(t)
+	ctx := context.Background()
+	e.create(goodbye("bye-project", v2alpha1.OperationAttachScopeProject), goodbye("bye-tenant", v2alpha1.OperationAttachScopeTenant),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: group("leads")}}}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}})
+	api := &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: tenancy.TenantNamespace("acme"), Name: "api"},
+		Spec: v1alpha1.ProjectSpec{Members: []v1alpha1.Member{{Subject: group("owners"), Role: v1alpha1.ProjectRoleAdmin}}}}
+	payments := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}}
+	e.create(api)
+	e.pass()
+	lead, owner := e.as("lee", "leads"), e.as("olu", "owners")
+	fresh := func(o client.Object) client.Object {
+		require.NoError(t, e.admin.Get(ctx, client.ObjectKeyFromObject(o), o))
+		return o
+	}
+	mark := func(c client.Client, o client.Object, by string) error {
+		return c.Patch(ctx, fresh(o), client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+tenancy.AnnotationRestartRemoval+`":"`+by+`"}}}`)))
+	}
+	refuses := func(why string, c client.Client, o client.Object, by string) {
+		t.Helper()
+		eventually(t, "a refusal: "+why, func() error {
+			if err := mark(c, o, by); err == nil || !strings.Contains(err.Error(), why) {
+				return fmt.Errorf("got %v", err)
+			}
+			return nil
+		})
+	}
+	failed := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Workflows: []v2alpha1.OperationWorkflowStatus{{Cluster: "local", Steps: []v2alpha1.OperationWorkflowStepStatus{
+		{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{ID: "a", Name: "warn", Type: "x", Phase: workflowv1alpha1.WorkflowStepPhaseSucceeded}}},
+		{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{ID: "b", Name: "export", Type: "x", Phase: workflowv1alpha1.WorkflowStepPhaseFailed, Message: "no such bucket: s3cret"}}}}}}}
+
+	for name, tc := range map[string]struct {
+		o      client.Object
+		target v2alpha1.OperationTarget
+	}{
+		"a Tenant":  {payments, v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: "payments"}},
+		"a project": {api, v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			refuses("nothing to restart", lead, tc.o, "lee")
+			uid := e.remove(tc.o)
+			refuses("nothing to restart", lead, tc.o, "lee")
+			op := e.removal(tc.target, uid)
+			e.say(op, failed)
+			require.Equal(t, tenancy.RemovalOperationFailed, e.held(tc.o).Reason)
+
+			refuses("their own name", lead, tc.o, "somebody")
+			if tc.target.Kind == v2alpha1.OperationTargetProject {
+				refuses("may delete", owner, tc.o, "olu")
+			}
+			require.Empty(t, fresh(tc.o).GetAnnotations()[tenancy.AnnotationRestartRemoval])
+
+			require.NoError(t, tenancy.RestartRemoval(ctx, lead, tc.o))
+			require.Equal(t, "lee", fresh(tc.o).GetAnnotations()[tenancy.AnnotationRestartRemoval])
+			e.pass()
+			require.Empty(t, fresh(tc.o).GetAnnotations()[tenancy.AnnotationRestartRemoval])
+			asked := e.removal(tc.target, uid).Status.Request
+			require.NotNil(t, asked)
+			require.NotNil(t, asked.Time)
+			asked.Time = nil
+			require.Equal(t, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: "export", By: "lee"}, asked)
+			require.Equal(t, tenancy.RemovalWaitingForOperation, e.held(tc.o).Reason, "it is as good as running")
+
+			again := failed.DeepCopy()
+			again.Attempts = []v2alpha1.OperationAttempt{{Action: v2alpha1.OperationActionRestart, By: "lee", Refused: "step export of s3cret is not safe"}}
+			e.say(op, *again)
+			c := e.held(tc.o)
+			require.Equal(t, metav1.ConditionTrue, c.Status)
+			require.Equal(t, tenancy.RemovalRestartRefused, c.Reason)
+			require.Contains(t, c.Message, op.Name)
+			require.NotContains(t, c.Message, "s3cret", "what the Operation holds is not for them")
+
+			require.NoError(t, tenancy.RestartRemoval(ctx, lead, tc.o), "it may be asked again")
+			e.pass()
+			require.NotNil(t, e.removal(tc.target, uid).Status.Request)
+
+			running := failed.DeepCopy()
+			running.Phase = v2alpha1.OperationPhaseRunning
+			tc.o = fresh(tc.o)
+			tc.o.SetAnnotations(map[string]string{tenancy.AnnotationRestartRemoval: "lee"})
+			require.NoError(t, e.admin.Update(ctx, tc.o))
+			e.say(op, *running)
+			require.Nil(t, e.removal(tc.target, uid).Status.Request, "one that runs is not started over")
+			require.Empty(t, fresh(tc.o).GetAnnotations()[tenancy.AnnotationRestartRemoval])
+
+			e.say(op, v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSucceeded})
+			e.gone(tc.o)
+		})
+	}
+
+	t.Run("one is not made with it", func(t *testing.T) {
+		o := &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: tenancy.TenantNamespace("acme"), Name: "new", Annotations: map[string]string{tenancy.AnnotationRestartRemoval: "lee"}}}
+		require.ErrorContains(t, lead.Create(ctx, o), "nothing to restart")
 	})
 }

@@ -101,7 +101,21 @@ func TenantCommandGroup(f clientFactory, order string, streams util.IOStreams) *
 	adopt.Flags().StringVar(&tenant, "tenant", "", "The Tenant to adopt it into.")
 	adopt.Flags().StringVar(&as, "as", "", "The project's name in the Tenant; the namespace without the Tenant's prefix by default.")
 	_ = adopt.MarkFlagRequired("tenant")
-	cmd.AddCommand(adopt)
+	cmd.AddCommand(adopt, &cobra.Command{
+		Use:   "restart-removal <tenant>",
+		Short: "Run the failed Operation again that a Tenant's removal waits for, from the step that failed.",
+		Long: "Run the failed Operation again that a Tenant's removal waits for, from the step that failed. Whoever may delete the Tenant may, " +
+			"without access to the Operation. The Tenant's RemovalHeld condition says how it goes on.",
+		Example: "  vela tenant restart-removal acme",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			t := &v1alpha1.Tenant{}
+			if err := f.Client().Get(cmd.Context(), client.ObjectKey{Name: args[0]}, t); err != nil {
+				return err
+			}
+			return restartRemoval(cmd.Context(), f.Client(), t, "Tenant "+t.Name, streams)
+		},
+	})
 	cmd.AddCommand(newTenantBlueprintCommand(f, streams))
 	return cmd
 }
@@ -149,7 +163,21 @@ func ProjectCommandGroup(f clientFactory, c common.Args, order string, streams u
 			streams.Infof("Now using project %s (namespace %s).\n", tenancy.ProjectRef(p), ns)
 			return nil
 		},
-	}, newProjectMoveCommand(f, streams))
+	}, newProjectMoveCommand(f, streams), &cobra.Command{
+		Use:   "restart-removal <tenant>/<project>",
+		Short: "Run the failed Operation again that a project's removal waits for, from the step that failed.",
+		Long: "Run the failed Operation again that a project's removal waits for, from the step that failed. Whoever may delete the project may, " +
+			"without access to the Operation. The Project's RemovalHeld condition says how it goes on.",
+		Example: "  vela project restart-removal acme/api",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			p, err := findProject(cmd.Context(), f.Client(), args[0])
+			if err != nil {
+				return err
+			}
+			return restartRemoval(cmd.Context(), f.Client(), p, "project "+tenancy.ProjectRef(p), streams)
+		},
+	})
 	cmd.AddCommand(newProjectViewCommands(c, streams)...)
 	return cmd
 }
@@ -239,6 +267,24 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Only report.")
 	_ = cmd.MarkFlagRequired("to")
 	return cmd
+}
+
+// restartRemoval has the failed Operation run again that the removal of o, called name, waits for.
+func restartRemoval(ctx context.Context, c client.Client, o client.Object, name string, streams util.IOStreams) error {
+	held := meta.FindStatusCondition(*tenancy.RemovalConditions(o), tenancy.ConditionRemovalHeld)
+	switch {
+	case o.GetDeletionTimestamp() == nil:
+		return fmt.Errorf("%s is not being removed", name)
+	case held == nil || held.Status != metav1.ConditionTrue:
+		return fmt.Errorf("nothing holds the removal of %s", name)
+	case held.Reason != tenancy.RemovalOperationFailed && held.Reason != tenancy.RemovalRestartRefused:
+		return fmt.Errorf("the removal of %s has not failed: %s", name, held.Message)
+	}
+	if err := tenancy.RestartRemoval(ctx, c, o); err != nil {
+		return err
+	}
+	streams.Infof("KubeVela will restart the removal of %s. Its %s condition says how it goes on.\n", name, tenancy.ConditionRemovalHeld)
+	return nil
 }
 
 // movedProject is p written into Tenant to, holding its namespace.
