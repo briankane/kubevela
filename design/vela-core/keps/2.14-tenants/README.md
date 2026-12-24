@@ -17,7 +17,7 @@ my-tenant-definition/
   template.cue       # parameter schema + output
   rbac.cue           # RBAC output fragments
   quotas.cue         # ResourceQuota / LimitRange output fragments
-  application.cue    # inline Application or ApplicationDefinition reference
+  application.cue    # inline Application or ApplicationTemplate reference
 ```
 
 The `output` of a `TenantDefinition` is a structured provisioning spec containing:
@@ -25,7 +25,7 @@ The `output` of a `TenantDefinition` is a structured provisioning spec containin
 - **`namespaces`** — list of namespaces to create, with labels and annotations
 - **`rbac`** — Groups, Roles, RoleBindings, and ClusterRoleBindings to provision on the hub; rendered as Kubernetes RBAC resources applied to the hub
 - **`clusterAccess`** — label selectors over `Cluster` CRs (from the Cluster KEP) defining which spoke groups this tenant can dispatch to
-- **`application`** — either an inline `Application` spec or a reference to an `ApplicationDefinition` + parameters; deployed to the hub and continuously reconciled; used to provision shared tenant infrastructure (e.g. Crossplane claims, secrets, monitoring stacks)
+- **`application`** — either an inline `Application` spec or a reference to an `ApplicationTemplate` + parameters; deployed to the hub and continuously reconciled; used to provision shared tenant infrastructure (e.g. Crossplane claims, secrets, monitoring stacks)
 - **`quotas`** — `ResourceQuota` and `LimitRange` objects applied per namespace
 
 ```cue
@@ -114,4 +114,4 @@ spec:
 
 - **Cluster KEP** — `clusterAccess` label selectors are evaluated against `Cluster` CRs; the Cluster KEP must expose spoke group labels for this to work
 - **Definition RBAC KEP** — `TenantDefinition` access control (`access.cue`) gates which platform engineers can create which tenant types
-- **ApplicationDefinition (KEP-2.9)** — the `application` block in a `TenantDefinition` output may reference an `ApplicationDefinition` by name, composing tenant provisioning with the platform's application delivery model
+- **ApplicationTemplate (KEP-2.9)** — the `application` block in a `TenantDefinition` output may reference an `ApplicationTemplate` by name, composing tenant provisioning with the platform's application delivery model

@@ -16,7 +16,7 @@ Each Definition type has a defined testing model:
 | `ComponentDefinition` | Unit test rendering — given parameters, assert rendered outputs |
 | `TraitDefinition` | Unit test rendering — given a component output, assert patched result |
 | `PolicyDefinition` | Unit test structural impact — given an Application spec, assert policy mutations |
-| `ApplicationDefinition` | Integration test — given parameters, assert fully resolved Application spec |
+| `ApplicationTemplate` | Integration test — given parameters, assert fully resolved Application spec |
 | `WorkflowStepDefinition` | E2E harness — mock spoke cluster or real cluster with test fixtures |
 
 ## Directory Layout

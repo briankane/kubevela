@@ -15,7 +15,7 @@
 > - `KEP-2.6`: KubeVela Operator (`KubeVela` CR)
 > - `KEP-2.7`: WorkflowRun controller bundling
 > - `KEP-2.8`: KubeVela v1 → v2 migration tooling
-> - `KEP-2.9`: App Templates (`ApplicationDefinition`)
+> - `KEP-2.9`: Application Templates (`ApplicationTemplate`)
 > - `KEP-2.10`: Compositions — `type: component` outputs compose smaller Definitions into higher-order abstractions
 > - `KEP-2.11`: Definition testing framework
 > - `KEP-2.12`: `ObservabilityDefinition` — fleet-level observability views across Component instances
@@ -40,11 +40,11 @@
 The vNext Roadmap is an ambitious architectural evolution across nine major areas:
 
 ### 1. New API Model (`core.oam.dev/v2alpha1`)
-- **Definition types replace Definitions** — `ComponentDefinition`, `TraitDefinition`, `WorkflowStepDefinition`, `PolicyDefinition`, `ApplicationDefinition` follow a consistent CUE authoring model (metadata block + `template:` at top level, `parameter` and `output` inside `template`)
+- **Definition types replace Definitions** — `ComponentDefinition`, `TraitDefinition`, `WorkflowStepDefinition`, `PolicyDefinition` follow a consistent CUE authoring model (metadata block + `template:` at top level, `parameter` and `output` inside `template`)
 - **`Component` is a first-class instance CR** — can be deployed standalone without an Application
 - **`SourceDefinition`** (KEP-2.16) — platform engineers publish reusable external data resolvers (HTTP/APIs, ConfigMaps, Secrets, cluster metadata); application authors bind them in `spec.sources[]` and read them with `$(source.<binding>.<path>)` property expressions; lazy render-scoped resolution with TTL caching persisted via ConfigTemplate/Config; `fromContext` superseded by purpose-built `SourceDefinition` definitions
 - **Component Exports & `fromDependency`** (KEP-2.17) — `ComponentDefinition` authors declare an explicit `exports` contract; application authors wire component outputs to downstream inputs via `fromDependency`; implicit ordering dependency graph, cycle detection at admission, no workflow steps required
-- **`spec.parameters` on Application** — application-level constants shared across components, traits, policies, and operations; templated apps validated against `ApplicationDefinition` schema; non-templated apps use free-form map with `fromParameter` for inline property substitution; available in Operations as `context.appParams`
+- **`spec.parameters` on Application** — application-level constants shared across components, traits, policies, and operations; templated apps validated against the `ApplicationTemplate`'s `parameter`; non-templated apps use free-form map with `fromParameter` for inline property substitution; available in Operations as `context.appParams`
 - **`outputs: []` replaces `output:`/`outputs:`** — named list with `type` (defaults to `resource`), `value`, and `statusPaths` per entry; supports `type: component` for nested instances
 - **`Dispatcher` is CUE-parameterised** — `dispatch:` and `status:` CUE transforms declare how to deliver and how to retrieve status; schema declared inline in CUE consistent with all Definition types
 - **Annotations as behaviour contract** — `component.oam.dev/apply-strategy`, `component.oam.dev/ownership`, `component.oam.dev/gc-strategy` replace feature flags, policy-driven apply options, and per-manifest cluster routing labels
@@ -85,10 +85,10 @@ The vNext Roadmap is an ambitious architectural evolution across nine major area
 - **Kubernetes Events for audit** — `SpokeRegistered`, `ComponentDispatched`, `SigningKeyRotated`, `WorkflowStarted/Completed/Failed`, `ComponentHealthy/Degraded` etc.; standard log pipelines scrape automatically
 
 ### 7. Platform Engineering
-- **`ApplicationDefinition`** — app platform engineers compose platform primitives into opinionated developer-facing constructs; developers consume via `definition:` + `parameters:` or hand-craft their own Applications from available building blocks
-- **`PolicyDefinition`** — named, reusable policy definitions; referenced by name in `ApplicationDefinition` and `Application` CRs
+- **`ApplicationTemplate`** — platform teams and Tenants publish versioned, ready-made Applications; developers install them via `template:` + `parameters:` or hand-craft their own Applications from available building blocks
+- **`PolicyDefinition`** — named, reusable policy definitions; referenced by name in `ApplicationTemplate` and `Application` CRs
 - **`OperationTemplate`** (KEP-2.15): component authors ship Day 2 runbooks (backup, restore, rotate-credentials) alongside their Definitions; a template attaches to a Component type or to an Application by label, and its `WorkflowStepDefinition` steps execute with the target's OAM context, one workflow per targeted cluster; KubeVela orchestrates rather than executes, so the work itself lands on external tools (Argo Workflows, Crossplane, external APIs); a `write-status` step surfaces operational state back onto Component/Application status. Named `OperationDefinition` if the CUE-authored option is chosen, which is open
-- **`TenantDefinition`** (KEP-2.14) — platform engineers define tenancy archetypes (team, environment, partner); declares namespaces, RBAC, quotas, cluster access label selectors, and an Application or ApplicationDefinition for shared tenant infrastructure; `Tenant` CRs instantiate a type with parameters and pin to a `DefinitionRevision`
+- **`TenantDefinition`** (KEP-2.14) — platform engineers define tenancy archetypes (team, environment, partner); declares namespaces, RBAC, quotas, cluster access label selectors, and an Application or ApplicationTemplate for shared tenant infrastructure; `Tenant` CRs instantiate a type with parameters and pin to a `DefinitionRevision`
 - **`ObservabilityDefinition`** — fleet-level observability views across Component instances; scoped `selector` + `fields` projection keeps queries cheap; multiple teams can define independent views over the same or multiple Definition types; outputs metrics (Prometheus), logs (structured stdout), alerts (Kubernetes Events)
 - **Compositions** (KEP-2.10) — `type: component` outputs compose smaller Definitions into higher-order abstractions; dependency-ordered rollout, health aggregation, parameter surface reduction
 - **Definition testing framework** (KEP-2.11) — CUE-native unit testing for all Definition types; `tests/` directory alongside Definition CUE files; `vela definition test` CLI command
@@ -119,8 +119,8 @@ The core primitives are:
 - `WorkflowStepDefinition` — a reusable workflow step type executed spoke-side with full in-cluster access
 - `Component` — a standalone instance of a ComponentDefinition that manages its own full lifecycle on the spoke
 - `Dispatcher` — a CUE-parameterised delivery mechanism that abstracts how Component CRs are delivered to spokes and how status is retrieved
-- `ApplicationDefinition` — a CUE-parameterised composition of components, traits, and policies into an opinionated application construct
-- `PolicyDefinition` — a named, reusable policy definition that ApplicationDefinitions and Applications reference by name
+- `ApplicationTemplate` — a versioned folder of CUE that renders a whole Application from a few parameters
+- `PolicyDefinition` — a named, reusable policy definition that ApplicationTemplates and Applications reference by name
 - `KubeVela` operator CR — a single resource that describes and reconciles the entire KubeVela installation for a given cluster role
 
 This system is built incrementally on KubeVela v1 foundations, extracting and evolving the component rendering and dispatch stack. KubeVela's Application becomes a thin orchestration layer over `core.oam.dev/v2alpha1` primitives rather than owning the rendering and dispatch stack.
@@ -221,7 +221,7 @@ The `from*` directives are deliberately declarative rather than opaque. This mea
 
 | Directive | Schema source | Validated at admission |
 |---|---|---|
-| `fromParameter` | `spec.parameters` (free-form) or `ApplicationDefinition.parameter{}` schema | Key existence (free-form) or key type match (templated) |
+| `fromParameter` | `spec.parameters` (free-form) or `ApplicationTemplate`'s `parameter` schema | Key existence (free-form) or key type match (templated) |
 | `fromSource` | `SourceDefinition.output{}` schema | Source name exists in `spec.sources`; `path` refers to a declared output field; output field type is compatible with the consuming component's `parameter{}` schema at the given property path |
 | `fromDependency` | `ComponentDefinition.exports{}` schema | Dependency component exists in the Application; `path` refers to a declared `exports` field; exports field type is compatible with the consuming component's `parameter{}` schema at the given property path |
 
@@ -309,7 +309,7 @@ The access expression is evaluated by the hub admission webhook at the point a `
 
 This subsumes the current workaround of maintaining manual RBAC groups per definition and makes access policy a first-class, version-controlled part of the Definition itself.
 
-**Requirement for the Definition RBAC KEP:** Design the `access.cue` evaluation lifecycle (when it runs, what context is available, caching strategy), the failure mode (fail-open vs fail-closed), and how access policies compose when a Definition is referenced transitively via Compositions or `ApplicationDefinition`.
+**Requirement for the Definition RBAC KEP:** Design the `access.cue` evaluation lifecycle (when it runs, what context is available, caching strategy), the failure mode (fail-open vs fail-closed), and how access policies compose when a Definition is referenced transitively via Compositions or `ApplicationTemplate`.
 
 ---
 
@@ -342,7 +342,7 @@ This subsumes the current workaround of maintaining manual RBAC groups per defin
 | KEP-2.6 | KubeVela Operator (`KubeVela` CR) | Core | [2.6-operator/README.md](2.6-operator/README.md) |
 | KEP-2.7 | WorkflowRun controller bundling | Core | [2.7-workflowrun/README.md](2.7-workflowrun/README.md) |
 | KEP-2.8 | KubeVela v1 → v2 migration tooling | Core | [2.8-migration/README.md](2.8-migration/README.md) |
-| KEP-2.9 | App Templates (`ApplicationDefinition`) | High | [2.9-app-templates/README.md](2.9-app-templates/README.md) |
+| KEP-2.9 | Application Templates (`ApplicationTemplate`) | High | [2.9-app-templates/README.md](2.9-app-templates/README.md) |
 | KEP-2.10 | Compositions | High | [2.10-compositions/README.md](2.10-compositions/README.md) |
 | KEP-2.11 | Definition testing framework | High | [2.11-definition-testing/README.md](2.11-definition-testing/README.md) |
 | KEP-2.12 | Definition observability integration | Enhancement | [2.12-observability/README.md](2.12-observability/README.md) |

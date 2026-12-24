@@ -5,7 +5,7 @@
 **Status:** Drafting (Not ready for consumption)
 **Parent:** [vNext Roadmap](../README.md)
 
-Compositions are a first-class pattern for composing multiple ComponentDefinitions into higher-order abstractions. Rather than ApplicationDefinition (which targets platform engineers building developer-facing constructs), Compositions address the common case of combining smaller, well-defined Definitions into a single deployable unit with a unified parameter surface.
+Compositions are a first-class pattern for composing multiple ComponentDefinitions into higher-order abstractions. Rather than ApplicationTemplate (which targets platform engineers building developer-facing constructs), Compositions address the common case of combining smaller, well-defined Definitions into a single deployable unit with a unified parameter surface.
 
 A Composition is itself a ComponentDefinition whose `outputs:` list includes entries of `type: component`. Each `type: component` output declares the child Component — its Definition reference, parameter mapping from the parent's `context.parameters`, and lifecycle relationship.
 

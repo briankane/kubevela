@@ -32,7 +32,7 @@ KEP-2.1 defines `core.oam.dev/v2alpha1` — a new *version* of KubeVela's existi
 
 ### Definition types: carried forward, restructured
 
-`ComponentDefinition`, `TraitDefinition`, `WorkflowStepDefinition`, `PolicyDefinition`, and `ApplicationDefinition` are all CUE-authored, and all use the same input-schema identifier: **`parameter`** (singular), read at evaluation time as **`context.parameter`**. They differ only in packaging shape, not in that convention:
+`ComponentDefinition`, `TraitDefinition`, `WorkflowStepDefinition` and `PolicyDefinition` are all CUE-authored, and all use the same input-schema identifier: **`parameter`** (singular), read at evaluation time as **`context.parameter`**. They differ only in packaging shape, not in that convention:
 
 - **Blueprint shape** (`ComponentDefinition`): a multi-file blueprint referenced via `spec.source` (git/OCI) or `spec.inline`. Input schema lives in `variables.cue` as top-level `parameter`; resources live in `outputs.cue`. See the `ComponentDefinition` example below.
 - **Inline-template shape** (`TraitDefinition`, `WorkflowStepDefinition`, and the simpler definition types): a `spec.template:` CUE block with `parameter` and `output` inside it. See the `TraitDefinition`/`WorkflowStepDefinition` examples below.

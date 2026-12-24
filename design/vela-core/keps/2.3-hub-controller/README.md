@@ -248,7 +248,7 @@ Applications support an optional `spec.parameters` map — a free-form set of va
 
 ### Templated Applications
 
-When an Application is created from an `ApplicationDefinition`, `spec.parameters` is validated against the Definition's `parameter{}` schema at admission time. The Application controller renders the Application spec from the Definition template with `parameter` values injected — component properties, trait properties, and policy properties are all CUE-rendered, so `parameter.*` references resolve naturally.
+When an Application is created from an `ApplicationTemplate`, `spec.parameters` is validated against the template's `parameter{}` schema at admission time. The Application controller renders the Application spec from the template with `parameter` values injected — component properties, trait properties, and policy properties are all CUE-rendered, so `parameter.*` references resolve naturally.
 
 ### Non-Templated Applications
 
@@ -309,16 +309,16 @@ The hub's specific responsibilities in this area:
 
 ---
 
-## ApplicationDefinition Integration
+## ApplicationTemplate Integration
 
-When an Application references an `ApplicationDefinition` via `spec.definition`, the hub:
+When an Application references an `ApplicationTemplate` via `spec.template`, the hub:
 
-1. Resolves the `ApplicationDefinition`
+1. Resolves the `ApplicationTemplate`
 2. Evaluates the CUE template with the provided `spec.parameters`
 3. Gets back a fully-formed Application spec
 4. Reconciles the resolved spec exactly as if the developer had written it by hand
 
-The Application CR becomes minimal — just a definition reference and parameters:
+The Application CR becomes minimal — just a template reference and parameters:
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -327,7 +327,7 @@ metadata:
   name: my-app
   namespace: team-a
 spec:
-  definition: web-service
+  template: {name: web-service, version: 1.x}
   parameters:
     image:    "myapp:v1.2.0"
     replicas: 3
@@ -335,7 +335,7 @@ spec:
     dbSize:   "20Gi"
 ```
 
-> **Cross-KEP note:** `ApplicationDefinition` (App Templates) is detailed in [KEP-2.9](../2.9-app-templates/README.md).
+> **Cross-KEP note:** `ApplicationTemplate` (Application Templates) is detailed in [KEP-2.9](../2.9-app-templates/README.md).
 
 ---
 
@@ -365,6 +365,6 @@ OCM wraps a single `Component` CR in a `ManifestWork`. The spoke component-contr
 - **Spoke reconcile pipeline** — what the spoke does after receiving a Component CR — [KEP-2.2](../2.2-spoke-controller/README.md).
 - **Dispatcher implementations** — local, cluster-gateway, OCM — [KEP-2.4](../2.4-dispatchers/README.md).
 - **Credential model** — AES-256-GCM snapshot encryption, dispatch integrity HMAC, per-spoke signing keys — [KEP-2.5](../2.5-credential-model/README.md).
-- **App Templates (`ApplicationDefinition`)** — [KEP-2.9](../2.9-app-templates/README.md).
+- **Application Templates (`ApplicationTemplate`)** — [KEP-2.9](../2.9-app-templates/README.md).
 - **fromSource** — SourceDefinition and lazy render-scoped resolution — [KEP-2.16](../2.16-source-definition/README.md).
 - **fromDependency** — Component exports and dependency graph — [KEP-2.17](../2.17-component-exports/README.md).

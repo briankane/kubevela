@@ -56,7 +56,7 @@ The `from*` directives are deliberately declarative. This means the *schema* of 
 
 | Directive | Schema source | Validated at admission |
 |---|---|---|
-| `fromParameter` | `spec.parameters` (free-form) or `ApplicationDefinition.parameter{}` schema | Key existence (free-form) or key type match (templated) |
+| `fromParameter` | `spec.parameters` (free-form) or `ApplicationTemplate`'s `parameter` schema | Key existence (free-form) or key type match (templated) |
 | `fromSource` | `SourceDefinition.schema:` block | Source name exists in `spec.sources`; `path` refers to a declared output field; output field type is compatible with the consuming component's `parameter{}` schema at the given property path |
 | `fromDependency` | `ComponentDefinition.exports{}` schema | Dependency component exists in the Application; `path` refers to a declared `exports` field; exports field type is compatible with the consuming component's `parameter{}` schema at the given property path |
 
@@ -124,7 +124,7 @@ spec:
 
 `fromParameter` is valid within `properties` at any depth. It is not valid in `OperationDefinition` templates — Operations use `context.appParams` directly.
 
-For templated Applications (those referencing an `ApplicationDefinition`), `fromParameter` references are validated against the Definition's `parameter{}` schema at admission. For non-templated Applications, key existence is checked.
+For templated Applications (those referencing an `ApplicationTemplate`), `fromParameter` references are validated against the Definition's `parameter{}` schema at admission. For non-templated Applications, key existence is checked.
 
 ## fromSource
 
@@ -171,7 +171,7 @@ components:
 ## Cross-KEP References
 
 - **KEP-2.3** — Hub reconcile pipeline; the resolution pass runs in the hub application-controller
-- **KEP-2.9** — `ApplicationDefinition` & `fromParameter` in templated Applications
+- **KEP-2.9** — `ApplicationTemplate` & `fromParameter` in templated Applications
 - **KEP-2.16** — `SourceDefinition` authoring model; `fromSource` semantics and caching
 - **KEP-2.17** — Component exports; same-topology `fromDependency`
 - **KEP-2.19** — Cross-topology `fromDependency` with named topology groups
