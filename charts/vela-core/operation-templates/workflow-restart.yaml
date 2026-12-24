@@ -8,6 +8,7 @@ metadata:
   labels:
     definition.oam.dev/crate: workflow
 spec:
+  description: Run the Application's workflow again, from the start or from one step.
   attach:
     scope: Application
     runOnce: true

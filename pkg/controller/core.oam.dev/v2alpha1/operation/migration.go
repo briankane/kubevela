@@ -20,11 +20,8 @@ import (
 	"context"
 	"fmt"
 
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
 	"github.com/kubevela/workflow/pkg/cue/process"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -38,31 +35,6 @@ func before(op *v2alpha1.Operation) string {
 		return ""
 	}
 	return op.Spec.Migration.Revision
-}
-
-// stillWanted is an error where op migrates a component of app to a type that the revision app rolls out no longer gives
-// it.
-func (r *Reconciler) stillWanted(ctx context.Context, op *v2alpha1.Operation, app *v1beta1.Application) error {
-	if op.Spec.Migration == nil || app.Status.LatestRevision == nil {
-		return nil
-	}
-	rev := &v1beta1.ApplicationRevision{}
-	if err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {
-		return fmt.Errorf("get the ApplicationRevision that is rolled out: %w", err)
-	}
-	if err := rev.Spec.DecodeError(); err != nil {
-		return fmt.Errorf("read ApplicationRevision %s: %w", rev.Name, err)
-	}
-	name, to, is := op.Spec.Target.Name, op.Spec.Migration.To, "has no such component"
-	for _, c := range rev.Spec.Application.Spec.Components {
-		if c.Name == name && opoperation.SameType(to, c.Type) {
-			return nil
-		}
-		if c.Name == name {
-			is = "has it as " + c.Type
-		}
-	}
-	return fmt.Errorf("%s is no longer to be migrated to %s: Application %s %s", name, to, app.Name, is)
 }
 
 // migration is how a migrate-component step of op has the component applied. The Application's rollout does so once it sees
