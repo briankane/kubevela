@@ -5617,6 +5617,10 @@ rules:
 
 ### Health Checking and Observability
 
+> **Health works as it does for an Application.** A plane's components use ordinary definitions, and a component is healthy when its definition's `healthPolicy` says so. A plane is healthy when its components are, and a cluster when its planes are. There is no second health engine.
+>
+> **Deferred, and questioned:** `ObservabilityProviderDefinition`, `ObservabilityProvider`, health scores and weighted aggregation. A metric that has to hold before a rollout goes on is a workflow step of that rollout.
+
 A critical requirement is understanding the health of clusters at multiple levels, from the overall cluster down to individual resources. Health is local truth on the spoke `Cluster`, aggregated there by `vela-cluster-core`; the hub reads it on demand (pull) and records a snapshot on `SpokeCluster.status.health`, so the spoke never pushes health to the hub. The health model must support:
 
 1. **Hierarchical health aggregation** - the spoke `Cluster` rolls health up from planes, planes from components, components from resources
@@ -7272,6 +7276,8 @@ Created when `inProgressUpdateStrategy: checkpoint` is used and maintenance wind
    - Fleet-wide rollback
 
 ### Phase 5: Health Checking and Observability
+
+Health roll-up comes with planes in Phase 1, from the components' own definitions. The provider CRDs, scoring and aggregation strategies below are deferred.
 
 1. ObservabilityProviderDefinition and ObservabilityProvider CRDs
    - Provider definitions for Prometheus, Datadog, New Relic, CloudWatch
