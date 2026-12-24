@@ -34,6 +34,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/json"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
@@ -94,7 +95,7 @@ func newTemplateInstallCommand(f velacmd.Factory, streams util.IOStreams) *cobra
 			if name == "" {
 				name = args[0]
 			}
-			return o.install(cmd.Context(), f.Client(), args[0], name, streams)
+			return o.install(cmd.Context(), f, args[0], name, streams)
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "The Application's name. Empty means the template's.")
@@ -118,7 +119,7 @@ func newTemplateUpgradeCommand(f velacmd.Factory, streams util.IOStreams) *cobra
 			if err := o.in(cmd, f); err != nil {
 				return err
 			}
-			return o.upgrade(cmd.Context(), f.Client(), args[0], streams)
+			return o.upgrade(cmd.Context(), f, args[0], streams)
 		},
 	}
 	cmd.Flags().StringVar(&o.version, "version", "", "The version to move to. Empty means the newest release.")
@@ -128,11 +129,11 @@ func newTemplateUpgradeCommand(f velacmd.Factory, streams util.IOStreams) *cobra
 	return velacmd.NewCommandBuilder(f, cmd).WithNamespaceFlag().Build()
 }
 
-func (o *templateInstall) install(ctx context.Context, cli client.Client, template, name string, streams util.IOStreams) error {
+func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, template, name string, streams util.IOStreams) error {
 	if strings.Contains(template, "/") {
 		return fmt.Errorf("only a template on the hub can be installed: vela template publish %s first, then install it by its name", template)
 	}
-	version, err := hubVersion(ctx, cli, template, o.version)
+	version, err := hubVersion(ctx, f, o.namespace, template, o.version)
 	if err != nil {
 		return err
 	}
@@ -149,7 +150,7 @@ func (o *templateInstall) install(ctx context.Context, cli client.Client, templa
 	if o.dryRun {
 		opts = append(opts, client.DryRunAll)
 	}
-	switch err := cli.Create(ctx, app, opts...); {
+	switch err := f.Client().Create(ctx, app, opts...); {
 	case kerrors.IsAlreadyExists(err):
 		return fmt.Errorf("namespace %s has an Application %s already: give this one a --name, or change that one with vela template upgrade %s", o.namespace, name, name)
 	case err != nil:
@@ -167,55 +168,22 @@ func (o *templateInstall) install(ctx context.Context, cli client.Client, templa
 	return nil
 }
 
-func (o *templateInstall) upgrade(ctx context.Context, cli client.Client, name string, streams util.IOStreams) error {
-	app := &v1beta1.Application{}
-	if err := cli.Get(ctx, client.ObjectKey{Namespace: o.namespace, Name: name}, app); err != nil {
+func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name string, streams util.IOStreams) error {
+	var before, after *v1beta1.Application
+	var changed bool
+	// The controller writes to the Application too, most of all just after it is installed.
+	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() (err error) {
+		before, after, changed, err = o.change(ctx, f, name)
+		return err
+	}); err != nil {
 		return err
 	}
-	if app.Spec.Template == nil {
-		return fmt.Errorf("the Application %s is not made from a template", name)
-	}
-	before := app.DeepCopy()
-	ref := app.Spec.Template
-	version, err := hubVersion(ctx, cli, ref.Name, o.version)
-	if err != nil {
-		return err
-	}
-	// The newest release can be older than a prerelease somebody chose.
-	if o.version == "" && tenancy.Newest([]string{version, ref.Version}) != version {
-		version = ref.Version
-	}
-	ref.Version = version
-	if app.Spec.Parameters, err = o.parameters(app.Spec.Parameters); err != nil {
-		return err
-	}
-	same, err := sameParameters(before.Spec.Parameters, app.Spec.Parameters)
-	if err != nil {
-		return err
-	}
-	if same {
-		app.Spec.Parameters = before.Spec.Parameters
-	}
-	if same && version == before.Spec.Template.Version {
+	ref, version := before.Spec.Template, after.Spec.Template.Version
+	if !changed {
 		streams.Infof("%s is at %s %s already, with these parameters\n", name, ref.Name, version)
 		return nil
 	}
-	current := oam.GetPublishVersion(app)
-	switch {
-	case current != "" && (o.publishVersion == "" || o.publishVersion == current):
-		return fmt.Errorf("%s is deployed only when its %s annotation changes, which is %s now: give a new one with --publish-version", name, oam.AnnotationPublishVersion, current)
-	case o.publishVersion != "":
-		oam.SetPublishVersion(app, o.publishVersion)
-	}
-	after := app.DeepCopy()
-	var opts []client.UpdateOption
-	if o.dryRun {
-		opts = append(opts, client.DryRunAll)
-	}
-	if err := cli.Update(ctx, app, opts...); err != nil {
-		return err
-	}
-	from, to := ref.Name+" "+before.Spec.Template.Version, ref.Name+" "+version
+	from, to := ref.Name+" "+ref.Version, ref.Name+" "+version
 	if !o.dryRun {
 		if from == to {
 			streams.Infof("Changed the parameters of %s, which stays at %s\n", name, to)
@@ -242,24 +210,67 @@ func (o *templateInstall) upgrade(ctx context.Context, cli client.Client, name s
 		return err
 	}
 	streams.Info("\nWhat it makes")
-	was, err := renderedSpec(ctx, cli, before)
+	was, is, at, err := rendered(ctx, f, before, after)
 	if err != nil {
-		streams.Infof("  cannot be compared: %s: %s\n", from, tb(err.Error()))
-		return nil
-	}
-	is, err := renderedSpec(ctx, cli, after)
-	if err != nil {
-		streams.Infof("  cannot be compared: %s: %s\n", to, tb(err.Error()))
+		streams.Infof("  cannot be compared: %s: %s\n", at, tb(err.Error()))
 		return nil
 	}
 	return printChange(streams, was, is)
 }
 
-// hubVersion is the version of a template to use: the one asked for, if the hub has it, or its newest release. Somebody who
-// may not read templates can still name a version, which admission checks.
-func hubVersion(ctx context.Context, cli client.Client, name, version string) (string, error) {
+// change makes the change to the Application as it is now, and returns it before and after.
+func (o *templateInstall) change(ctx context.Context, f velacmd.Factory, name string) (before, after *v1beta1.Application, changed bool, err error) {
+	app := &v1beta1.Application{}
+	if err := f.Client().Get(ctx, client.ObjectKey{Namespace: o.namespace, Name: name}, app); err != nil {
+		return nil, nil, false, err
+	}
+	if app.Spec.Template == nil {
+		return nil, nil, false, fmt.Errorf("the Application %s is not made from a template", name)
+	}
+	before = app.DeepCopy()
+	ref := app.Spec.Template
+	version, err := hubVersion(ctx, f, o.namespace, ref.Name, o.version)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	// The newest release can be older than a prerelease somebody chose.
+	if o.version == "" && tenancy.Newest([]string{version, ref.Version}) != version {
+		version = ref.Version
+	}
+	ref.Version = version
+	if app.Spec.Parameters, err = o.parameters(app.Spec.Parameters); err != nil {
+		return nil, nil, false, err
+	}
+	same, err := sameParameters(before.Spec.Parameters, app.Spec.Parameters)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if same {
+		app.Spec.Parameters = before.Spec.Parameters
+	}
+	if same && version == before.Spec.Template.Version {
+		return before, app, false, nil
+	}
+	current := oam.GetPublishVersion(app)
+	switch {
+	case current != "" && (o.publishVersion == "" || o.publishVersion == current):
+		return nil, nil, false, fmt.Errorf("%s is deployed only when its %s annotation changes, which is %s now: give a new one with --publish-version", name, oam.AnnotationPublishVersion, current)
+	case o.publishVersion != "":
+		oam.SetPublishVersion(app, o.publishVersion)
+	}
+	after = app.DeepCopy()
+	var opts []client.UpdateOption
+	if o.dryRun {
+		opts = append(opts, client.DryRunAll)
+	}
+	return before, after, true, f.Client().Update(ctx, app, opts...)
+}
+
+// hubVersion is the version of a template to use: the one asked for, if the hub has it, or its newest release. Somebody the
+// hub does not say it to can still name a version, which admission checks.
+func hubVersion(ctx context.Context, f velacmd.Factory, ns, name, version string) (string, error) {
 	version = strings.TrimPrefix(version, "v")
-	t, err := findTemplate(ctx, func() client.Client { return cli }, name, version)
+	t, err := findTemplate(ctx, f, ns, name, version)
 	switch {
 	case kerrors.IsForbidden(err) && version != "":
 		return version, nil
@@ -352,14 +363,44 @@ func dropNulls(values map[string]any) {
 	}
 }
 
+// rendered is what each of two Applications makes: the specs their templates give them, or for someone who may not read
+// those, the objects the hub renders. at is the template the error is of.
+func rendered(ctx context.Context, f velacmd.Factory, before, after *v1beta1.Application) (was, is any, at string, err error) {
+	apps, out := []*v1beta1.Application{before, after}, make([]any, 2)
+	asHub := func(refused error) error {
+		for i, app := range apps {
+			at = app.Spec.Template.Name + " " + app.Spec.Template.Version
+			if out[i], err = renderedObjects(ctx, f, app, refused); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for i, app := range apps {
+		at = app.Spec.Template.Name + " " + app.Spec.Template.Version
+		if out[i], err = renderedSpec(ctx, f, app); err != nil {
+			if errors.Is(err, errWithoutCode) || kerrors.IsForbidden(err) {
+				err = asHub(err)
+			}
+			break
+		}
+	}
+	return out[0], out[1], at, err
+}
+
+var errWithoutCode = errors.New("you may not read the template's code")
+
 // renderedSpec is what app's template makes of it, or an error if whoever asks cannot read what that takes.
-func renderedSpec(ctx context.Context, cli client.Client, app *v1beta1.Application) (*v1beta1.ApplicationSpec, error) {
+func renderedSpec(ctx context.Context, f velacmd.Factory, app *v1beta1.Application) (*v1beta1.ApplicationSpec, error) {
 	ref := app.Spec.Template
-	t, err := findTemplate(ctx, func() client.Client { return cli }, ref.Name, ref.Version)
+	t, err := findTemplate(ctx, f, app.Namespace, ref.Name, ref.Version)
 	if err != nil {
 		return nil, err
 	}
-	m, err := tenancy.Lookup(ctx, cli, app.Namespace)
+	if t.parameters != nil {
+		return nil, errWithoutCode
+	}
+	m, err := tenancy.Lookup(ctx, f.Client(), app.Namespace)
 	if err != nil {
 		return nil, err
 	}

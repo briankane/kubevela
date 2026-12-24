@@ -62,7 +62,7 @@ func TestHubTemplates(t *testing.T) {
 	meta.SetStatusCondition(&refused.Status.Conditions, metav1.Condition{Type: "Published", Status: metav1.ConditionFalse, Reason: "RequirementsNotMet", Message: "needs addon mysql"})
 	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(refused, publishedTemplate("redis", "1.9.0", "older"),
 		publishedTemplate("redis", "1.10.0", "newest"), publishedTemplate("redis", "2.0.0-rc.1", "next")).Build()
-	ctx, hub := context.Background(), func() client.Client { return c }
+	ctx, hub := context.Background(), as(c)
 
 	var out bytes.Buffer
 	streams := util.IOStreams{Out: &out, ErrOut: io.Discard}
@@ -81,10 +81,10 @@ func TestHubTemplates(t *testing.T) {
 	require.NoError(t, listHubTemplates(ctx, c, only("other"), streams))
 	require.Equal(t, "The project may install no template on this hub\n", out.String())
 
-	s, err := findTemplate(ctx, hub, "redis", "")
+	s, err := findTemplate(ctx, hub, "", "redis", "")
 	require.NoError(t, err)
 	require.Equal(t, "1.10.0", s.version)
-	params, err := templateParameters(ctx, s.spec.Files)
+	params, err := s.listParameters(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []templateParameter{
 		{"backup", "object", "", ""},
@@ -99,9 +99,9 @@ func TestHubTemplates(t *testing.T) {
 	require.Contains(t, out.String(), "component webservice@v3")
 
 	for ref, want := range map[string]string{"mysql": "needs addon mysql", "nginx": "vela template list"} {
-		_, err := findTemplate(ctx, hub, ref, "")
+		_, err := findTemplate(ctx, hub, "", ref, "")
 		require.ErrorContains(t, err, want)
 	}
-	_, err = findTemplate(ctx, hub, "redis", "3.0.0")
+	_, err = findTemplate(ctx, hub, "", "redis", "3.0.0")
 	require.ErrorContains(t, err, "2.0.0-rc.1, 1.10.0, 1.9.0")
 }

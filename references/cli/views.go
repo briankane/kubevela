@@ -26,7 +26,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -62,16 +61,7 @@ func viewsClient(cfg *rest.Config) (dynamic.Interface, error) {
 
 // renderOnHub renders app in ns as its project, through the hub, and writes it as dry-run writes a local render.
 func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1beta1.Application, buff *bytes.Buffer) error {
-	spec, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&app.Spec)
-	if err != nil {
-		return err
-	}
-	in := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": viewsGroupVersion.String(), "kind": "Render", "spec": spec}}
-	in.SetName(app.Name)
-	in.SetNamespace(ns)
-	in.SetLabels(app.Labels)
-	in.SetAnnotations(app.Annotations)
-	out, err := dc.Resource(viewsGroupVersion.WithResource("renders")).Namespace(ns).Create(ctx, in, metav1.CreateOptions{})
+	out, err := renderAsProject(ctx, dc, ns, app)
 	if err != nil {
 		return err
 	}

@@ -164,7 +164,7 @@ func TestTemplateRegistries(t *testing.T) {
 		}
 	})
 	t.Run("show", func(t *testing.T) {
-		s, err := findTemplate(ctx, hub, "oci/redis", "1.0.0")
+		s, err := findTemplate(ctx, as(c), "", "oci/redis", "1.0.0")
 		require.NoError(t, err)
 		require.Equal(t, []string{"2.0.0-rc.1", "1.1.0", "1.0.0"}, s.versions)
 		require.Equal(t, "1.0.0", s.version)
