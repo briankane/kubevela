@@ -202,7 +202,7 @@ runs, from the parameters alone, and an optional `schema`:
 
 | Declares | The engine | The template, per event |
 |---|---|---|
-| `watch: {apiVersion, kind, name?, matchingLabels?, events?}` | a resource watch, shared as a `resource-watcher`'s is, and held to the same allowlist and namespace | runs with the event in `context`, an update's `old` object and `changed` patch included, and the Application's `appName` and `namespace`, which the declaration may use too; `fire` (default true) decides whether it reaches the filter, and `output` is recorded either way |
+| `watch: {apiVersion, kind, name?, matchingLabels?, events?, changes?}` | a resource watch, shared as a `resource-watcher`'s is, and held to the same allowlist and namespace | runs with the event in `context`, an update's `old` object and `changed` patch included, and the Application's `appName` and `namespace`, which the declaration may use too; `changes` lists the paths an update must change to be evaluated at all; `fire` (default true) decides whether it reaches the filter, and `output` is recorded either way |
 | `poll: {interval?}` | calls the template every interval (default 5m, at least 1m) | its `output` is the result: a change fires, and the first records without firing |
 | `schedule: {schedule, timeZone?}` | a cron entry | as for `watch` |
 
@@ -263,7 +263,8 @@ would resolve.
 
 ### What a trigger found
 
-A `TriggerDefinition`'s last `output` is recorded in `status.triggers[].observed`, each field as a string, and
+A `TriggerDefinition`'s last `output` is recorded in `status.triggers[].observed`, as the template wrote it (strings,
+numbers, lists, objects), and
 every expression surface may read it as `$(triggers.<name>.<field>)`: components and traits, source properties,
 workflow steps, and every kind of policy. Its `schema` says which fields there are, as a `SourceDefinition`'s does;
 it is optional, but without one admission can only check that the trigger exists. Among the installed ones:
@@ -324,6 +325,22 @@ not survive a hub with thousands of them.
 - **One poll per target**, shared by every trigger in a namespace polling one `TriggerDefinition` with the same properties.
 - **Debounce and cooldown** per trigger, so a rollout's burst of updates fires once.
 - On a kind's first use the informer starts; on its last trigger going, it stops.
+- **A template is built once per trigger** and each event filled into it, rebuilt when its definition changes and
+  every 1000 events, since a CUE context keeps every field name it sees.
+- **A watch names the changes it decides on** (`changes: ["status.status"]`), so an update touching none of them is
+  dropped before the template runs. Every installed watch does.
+
+Cost per event of the installed watch templates, on one core of an M-series Mac:
+
+| Event | Cost |
+|---|---|
+| an Application status write `app-event` does not decide on | 0.04 ms |
+| `app-event` deciding (fires or not) | about 0.4 ms |
+| `secret` | about 0.2 ms |
+| `component-event`, 50 components turned | about 4 ms, 3 MB allocated |
+
+At 4 dispatch workers that is a few thousand evaluated events a second; the controller still has to be profiled under
+load.
 
 The prototype's benchmark: 50 `TriggerService`s watching Secrets went from 50 worker pods and 50 Secret watch
 streams to none and one.
