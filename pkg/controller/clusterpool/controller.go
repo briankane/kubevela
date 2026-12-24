@@ -57,6 +57,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
 
 const (
@@ -175,13 +176,11 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			members, staying = append(members, m), append(staying, m)
 		}
 	case n < 0:
-		picked, busy, err := r.pick(ctx, staying, -n, going)
+		picked, stay, err := r.pick(ctx, pool, staying, -n, going)
 		if err != nil {
 			errs = append(errs, err.Error())
 		}
-		if len(busy) > 0 {
-			errs = append(errs, "waiting for a rollout to be over before one goes: "+strings.Join(busy, ", "))
-		}
+		errs = append(errs, stay...)
 		for _, m := range picked {
 			if err := r.leave(ctx, m); err != nil {
 				errs = append(errs, m.name+": "+err.Error())
@@ -508,6 +507,16 @@ func (r *Reconciler) remove(ctx context.Context, pool *v1beta1.ClusterPool, m *m
 		if err != nil || !drained {
 			return false, err
 		}
+		if !clusterrequires.MayBreak(sc) {
+			fleet, err := clusterrequires.Load(ctx, r.APIReader, pool.Namespace)
+			if err != nil {
+				return false, err
+			}
+			if broken := fleet.Broken(sc, "", ""); len(broken) > 0 {
+				m.message = "it goes once nothing requires it: " + clusterrequires.Says(broken)
+				return false, nil
+			}
+		}
 		m.message = "it is being detached"
 		return false, client.IgnoreNotFound(r.Delete(ctx, sc))
 	}
@@ -596,16 +605,23 @@ func (r *Reconciler) leave(ctx context.Context, m *member) error {
 	return poolmember.Leave(ctx, r.Client, m.app, m.spoke)
 }
 
-// pick is which n of the members go: those not ready first, then the newest. One in a rollout stays until that is over,
-// unless the whole pool goes.
-func (r *Reconciler) pick(ctx context.Context, from []*member, n int, all bool) ([]*member, []string, error) {
+// pick is which n of the members go: those not ready first, then the newest. One in a rollout stays until that is over, and
+// one that another cluster relies on for as long as it does, unless the whole pool goes. Where too few may go, it says why.
+func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from []*member, n int, all bool) ([]*member, []string, error) {
 	rank := map[v1beta1.ClusterPoolMemberPhase]int{v1beta1.PoolMemberCreating: 0, v1beta1.PoolMemberJoining: 1, v1beta1.PoolMemberNotReady: 2, v1beta1.PoolMemberReady: 3}
 	from = slices.Clone(from)
 	slices.SortStableFunc(from, func(a, b *member) int {
 		return cmp.Or(cmp.Compare(rank[a.phase], rank[b.phase]), b.app.CreationTimestamp.Compare(a.app.CreationTimestamp.Time))
 	})
+	fleet := clusterrequires.Fleet{}
+	if !all {
+		var err error
+		if fleet, err = clusterrequires.Load(ctx, r.APIReader, pool.Namespace); err != nil {
+			return nil, nil, err
+		}
+	}
 	var out []*member
-	var busy []string
+	var busy, needed, stay []string
 	for _, m := range from {
 		if len(out) == n {
 			return out, nil, nil
@@ -619,13 +635,25 @@ func (r *Reconciler) pick(ctx context.Context, from []*member, n int, all bool) 
 				busy = append(busy, m.name)
 				continue
 			}
+			if m.spoke != nil && !clusterrequires.MayBreak(m.spoke) {
+				if by := fleet.Needed(m.spoke); len(by) > 0 {
+					needed = append(needed, m.name+", as "+clusterrequires.Says(by))
+					continue
+				}
+			}
 		}
 		out = append(out, m)
 	}
 	if len(out) == n {
-		busy = nil
+		return out, nil, nil
 	}
-	return out, busy, nil
+	if len(busy) > 0 {
+		stay = append(stay, "waiting for a rollout to be over before one goes: "+strings.Join(busy, ", "))
+	}
+	if len(needed) > 0 {
+		stay = append(stay, "others rely on what would go: "+strings.Join(needed, "; "))
+	}
+	return out, stay, nil
 }
 
 // prefixLength is how long the part of a member's name before the random characters may be: the name goes into others,

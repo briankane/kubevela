@@ -45,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 )
 
 const poolYAML = `
@@ -487,6 +488,79 @@ func TestAMemberInARolloutStays(t *testing.T) {
 	w.turn(8)
 	require.Len(t, w.spokes(), 1)
 	require.Empty(t, w.pool().Status.Message)
+}
+
+// A member that another cluster relies on is passed over, and one that is had to go waits until nothing does.
+func TestAMemberThatOthersRequireStays(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	a := w.spokes()[0].Name
+	uses := func(use v1beta1.ClusterRequirementUse, names ...string) {
+		t.Helper()
+		sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "app"}}
+		require.NoError(t, client.IgnoreNotFound(w.Get(context.Background(), client.ObjectKeyFromObject(sc), sc)))
+		if sc.UID == "" {
+			require.NoError(t, w.Create(context.Background(), sc))
+		}
+		sc.Status.Connection, sc.Status.Health = v1beta1.ConnectionStateConnected, &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+		sc.Status.Requirements = []v1beta1.SpokeClusterRequirement{{Name: "db", Blueprint: "standard", Version: "^1.0", Use: use, Met: true}}
+		for _, name := range names {
+			sc.Status.Requirements[0].Clusters = append(sc.Status.Requirements[0].Clusters, v1beta1.SpokeRequiredCluster{Name: name})
+		}
+		require.NoError(t, w.Status().Update(context.Background(), sc))
+	}
+	there := func() []string {
+		var out []string
+		for _, sc := range w.spokes() {
+			if sc.Name != "app" {
+				out = append(out, sc.Name)
+			}
+		}
+		return out
+	}
+	uses(v1beta1.RequireOne, a)
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(12)
+	require.Equal(t, []string{a}, there())
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(0)) })
+	w.turn(6)
+	require.Equal(t, []string{a}, there())
+	require.Equal(t, "others rely on what would go: "+a+", as app requires standard ^1.0", w.pool().Status.Message)
+
+	sc := w.spokes()
+	for i := range sc {
+		if sc[i].Name == a {
+			require.NoError(t, poolmember.Leave(context.Background(), w.Client, nil, &sc[i]))
+		}
+	}
+	w.turn(8)
+	require.Equal(t, []string{a}, there())
+	require.Equal(t, "it goes once nothing requires it: app requires standard ^1.0", w.pool().Status.Members[0].Message)
+	uses(v1beta1.RequireOne)
+	w.turn(6)
+	require.Empty(t, there())
+}
+
+// Where a cluster uses all there are, one of them may go.
+func TestOneOfAllThatAreRequiredMayGo(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	app := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "app"}}
+	members := w.spokes()
+	require.NoError(t, w.Create(context.Background(), app))
+	app.Status.Requirements = []v1beta1.SpokeClusterRequirement{{Name: "db", Blueprint: "standard", Version: "^1.0", Use: v1beta1.RequireAll, Met: true,
+		Clusters: []v1beta1.SpokeRequiredCluster{{Name: members[0].Name}, {Name: members[1].Name}}}}
+	require.NoError(t, w.Status().Update(context.Background(), app))
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(3)
+	require.Empty(t, w.pool().Status.Message)
+	n := 0
+	for _, sc := range w.spokes() {
+		if sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] != "" {
+			n++
+		}
+	}
+	require.Equal(t, 1, n)
 }
 
 func TestDeletingAPool(t *testing.T) {
