@@ -112,7 +112,7 @@ func newHub(t *testing.T, objs ...client.Object) *hub {
 		defer h.Unlock()
 		h.writes = append(h.writes, request{who, obj.GetNamespace() + "/" + obj.GetName()})
 	}
-	h.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&v2alpha1.Operation{}).WithInterceptorFuncs(interceptor.Funcs{
+	h.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&v2alpha1.Operation{}, &v1beta1.SpokeCluster{}).WithInterceptorFuncs(interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			note(ctx, obj)
 			return c.Create(ctx, obj, opts...)

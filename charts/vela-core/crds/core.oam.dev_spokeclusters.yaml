@@ -665,6 +665,41 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              rollout:
+                description: Rollout is the last rollout this cluster was planned
+                  in. While its Operation is not over, no other rollout may plan it.
+                properties:
+                  from:
+                    description: From is the revision it was on, which it goes back
+                      to if the rollout fails.
+                    type: string
+                  movedAt:
+                    description: MovedAt is when it was moved to To or, once PutBack,
+                      back to From.
+                    format: date-time
+                    type: string
+                  operation:
+                    description: Operation runs the rollout, in the cluster's namespace.
+                    type: string
+                  operationUID:
+                    description: OperationUID tells it from another of its name.
+                    type: string
+                  putBack:
+                    description: PutBack is whether the rollout failed and took it
+                      back to From.
+                    type: boolean
+                  to:
+                    description: To is the revision being rolled out.
+                    type: string
+                  wave:
+                    description: Wave it is in, by name.
+                    type: string
+                required:
+                - operation
+                - operationUID
+                - to
+                - wave
+                type: object
             type: object
         type: object
         x-kubernetes-validations:

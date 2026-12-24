@@ -258,7 +258,8 @@ nothing when no restriction applies.
 
 {{/*
 builtinDefinitionFiles lists the files the builtin definitions Job applies: those
-under definitions/, and with operations on those under operation-templates/.
+under definitions/, and with operations on those under operation-templates/, less
+the ones for clusters where cluster infrastructure is off.
 */}}
 {{- define "kubevela.builtinDefinitionFiles" -}}
 {{- $paths := list -}}
@@ -267,7 +268,9 @@ under definitions/, and with operations on those under operation-templates/.
 {{- end -}}
 {{- if (.Values.operations | default dict).enabled -}}
 {{-   range $path, $_ := .Files.Glob "operation-templates/*.yaml" -}}
-{{-     $paths = append $paths $path -}}
+{{-     if or $.Values.featureGates.enableClusterInfrastructure (ne (base $path) "blueprint-rollout.yaml") -}}
+{{-       $paths = append $paths $path -}}
+{{-     end -}}
 {{-   end -}}
 {{- end -}}
 {{- toYaml $paths -}}

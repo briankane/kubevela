@@ -21,6 +21,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/workflow/pkg/cue/model"
@@ -132,6 +133,54 @@ func Remove(_ context.Context, params *oamprovidertypes.Params[struct{}]) (*stru
 	return conclude(params, got, err)
 }
 
+// PlanReturns are the returns of #PlanRollout.
+type PlanReturns = oamprovidertypes.Returns[oamprovidertypes.RolloutPlanned]
+
+// PlanRollout puts the clusters following a blueprint in waves, or fails the step.
+func PlanRollout(_ context.Context, params *oamprovidertypes.Params[oamprovidertypes.RolloutPlan]) (*PlanReturns, error) {
+	if params.BlueprintRollout == nil {
+		return nil, fmt.Errorf("vela/operation.#PlanRollout works in a step of an Operation only")
+	}
+	planned, got, err := params.BlueprintRollout.Plan(params.Params)
+	if _, err := conclude(params, got, err); err != nil {
+		return nil, err
+	}
+	planned.Waves = append([]oamprovidertypes.RolloutPlannedWave{}, planned.Waves...)
+	return &PlanReturns{Returns: planned}, nil
+}
+
+// WaveVars are the parameters of #RollWave and #UndoRollout.
+type WaveVars struct {
+	Clusters []string `json:"clusters,omitempty"`
+	Timeout  string   `json:"timeout"`
+}
+
+// RollWave moves clusters that the running Operation planned, and has the step wait until they are healthy.
+func RollWave(_ context.Context, params *oamprovidertypes.Params[WaveVars]) (*struct{}, error) {
+	return withTimeout(params, "#RollWave", func(timeout time.Duration) (oamprovidertypes.Outcome, error) {
+		return params.BlueprintRollout.Roll(params.Params.Clusters, timeout)
+	})
+}
+
+// UndoRollout puts back the clusters that the running Operation moved, and has the step wait until they are healthy.
+func UndoRollout(_ context.Context, params *oamprovidertypes.Params[WaveVars]) (*struct{}, error) {
+	return withTimeout(params, "#UndoRollout", func(timeout time.Duration) (oamprovidertypes.Outcome, error) {
+		return params.BlueprintRollout.Undo(timeout)
+	})
+}
+
+func withTimeout(params *oamprovidertypes.Params[WaveVars], name string, do func(time.Duration) (oamprovidertypes.Outcome, error)) (*struct{}, error) {
+	if params.BlueprintRollout == nil {
+		return nil, fmt.Errorf("vela/operation.%s works in a step of an Operation only", name)
+	}
+	timeout, err := time.ParseDuration(params.Params.Timeout)
+	if err != nil || timeout <= 0 {
+		return conclude(params, oamprovidertypes.Outcome{Failed: true, Message: fmt.Sprintf("timeout %q is not a duration such as 10m", params.Params.Timeout)}, nil)
+	}
+	got, err := do(timeout)
+	return conclude(params, got, err)
+}
+
 // conclude ends a step as got says, or has it wait. An error has the step run again.
 func conclude[T any](params *oamprovidertypes.Params[T], got oamprovidertypes.Outcome, err error) (*struct{}, error) {
 	switch {
@@ -160,6 +209,9 @@ func GetProviders() map[string]cuexruntime.ProviderFn {
 		"control":      oamprovidertypes.GenericProviderFn[ControlVars, struct{}](Control),
 		"migrate":      oamprovidertypes.GenericProviderFn[struct{}, struct{}](Migrate),
 		"remove":       oamprovidertypes.GenericProviderFn[struct{}, struct{}](Remove),
+		"plan-rollout": oamprovidertypes.GenericProviderFn[oamprovidertypes.RolloutPlan, PlanReturns](PlanRollout),
+		"roll-wave":    oamprovidertypes.GenericProviderFn[WaveVars, struct{}](RollWave),
+		"undo-rollout": oamprovidertypes.GenericProviderFn[WaveVars, struct{}](UndoRollout),
 		"write-status": oamprovidertypes.GenericProviderFn[StatusVars, struct{}](WriteStatus),
 	}
 }

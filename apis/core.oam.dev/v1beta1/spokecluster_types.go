@@ -18,6 +18,7 @@ package v1beta1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
@@ -331,6 +332,31 @@ type SpokeClusterStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	Planes []SpokeClusterPlane `json:"planes,omitempty"`
+
+	// Rollout is the last rollout this cluster was planned in. While its Operation is not over, no other rollout may plan it.
+	// +optional
+	Rollout *SpokeClusterRollout `json:"rollout,omitempty"`
+}
+
+// SpokeClusterRollout is a cluster's place in a rollout of a blueprint revision.
+type SpokeClusterRollout struct {
+	// Operation runs the rollout, in the cluster's namespace.
+	Operation string `json:"operation"`
+	// OperationUID tells it from another of its name.
+	OperationUID types.UID `json:"operationUID"`
+	// Wave it is in, by name.
+	Wave string `json:"wave"`
+	// From is the revision it was on, which it goes back to if the rollout fails.
+	// +optional
+	From string `json:"from,omitempty"`
+	// To is the revision being rolled out.
+	To string `json:"to"`
+	// MovedAt is when it was moved to To or, once PutBack, back to From.
+	// +optional
+	MovedAt *metav1.Time `json:"movedAt,omitempty"`
+	// PutBack is whether the rollout failed and took it back to From.
+	// +optional
+	PutBack bool `json:"putBack,omitempty"`
 }
 
 // SpokePlanePhase is where a plane is on a spoke.

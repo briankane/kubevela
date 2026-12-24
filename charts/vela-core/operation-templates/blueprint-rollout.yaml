@@ -1,0 +1,62 @@
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata:
+  name: blueprint-rollout
+  namespace: '{{ include "systemDefinitionNamespace" . }}'
+  annotations:
+    definition.oam.dev/description: Move the clusters that follow a ClusterBlueprint to one of its revisions, a wave at a time.
+spec:
+  description: Move the clusters that follow a ClusterBlueprint to one of its revisions, a wave at a time. If a cluster is not healthy in time, those moved are put back.
+  attach:
+    scope: None
+  concurrency: Allow
+  parameters:
+    cue: |
+      parameter: {
+        // +usage=The ClusterBlueprint, in the Operation's namespace
+        blueprint: string
+        // +usage=The ClusterBlueprintRevision to move to. The newest published, if left empty
+        revision: *"" | string
+        // +usage=The waves, in order. A cluster is in the first that picks it
+        waves: *[{name: "all"}] | [...{
+          // +usage=What the wave is called
+          name: string
+          // +usage=Labels of the clusters in it. Every cluster left, if left out
+          matchLabels?: [string]: string
+          // +usage=How many clusters at most. The rest are left to the waves after it
+          maxClusters?: int & >0
+        }]
+        // +usage=How long each cluster has to be healthy after it is moved
+        timeout: *"10m" | string
+      }
+  workflow:
+    steps:
+      - name: plan
+        type: plan-blueprint-rollout
+        meta:
+          alias: Plan the waves
+        properties:
+          blueprint: $(context.operationParams.blueprint)
+          revision: $(context.operationParams.revision)
+          waves: $(context.operationParams.waves)
+        outputs:
+          - name: waves
+            valueFrom: plan.$returns.waves
+      - name: roll
+        type: roll-blueprint-wave
+        meta:
+          alias: Move a wave
+          impact: Disruptive
+        forEach:
+          from: waves
+          key: [name]
+        properties:
+          clusters: $(each.item.clusters)
+          timeout: $(context.operationParams.timeout)
+      - name: undo
+        type: undo-blueprint-rollout
+        meta:
+          alias: Put back what was moved
+        if: status.roll.failed
+        properties:
+          timeout: $(context.operationParams.timeout)

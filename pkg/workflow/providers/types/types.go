@@ -19,6 +19,7 @@ package types
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"cuelang.org/go/cue"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -73,6 +74,47 @@ type MigrateComponent func(session string) Outcome
 // RemoveTarget says how the Tenant or Project stands that the running Operation removes.
 type RemoveTarget func() (Outcome, error)
 
+// BlueprintRollout moves the SpokeClusters in the running Operation's namespace to another revision of the blueprint they
+// follow. An error may pass; Outcome says what will not.
+type BlueprintRollout interface {
+	// Plan puts clusters in waves, and keeps other rollouts off them until the Operation is over.
+	Plan(what RolloutPlan) (RolloutPlanned, Outcome, error)
+	// Roll moves those named, which Plan returned, and waits until each is healthy.
+	Roll(clusters []string, timeout time.Duration) (Outcome, error)
+	// Undo puts back every cluster the Operation moved.
+	Undo(timeout time.Duration) (Outcome, error)
+}
+
+// RolloutPlan is a rollout as a step asks for it.
+type RolloutPlan struct {
+	Blueprint string `json:"blueprint"`
+	// Revision is a ClusterBlueprintRevision, or the newest published.
+	Revision string        `json:"revision,omitempty"`
+	Waves    []RolloutWave `json:"waves"`
+}
+
+// RolloutWave picks the clusters of a wave from those no wave before it has.
+type RolloutWave struct {
+	Name string `json:"name"`
+	// MatchLabels picks every cluster where it is empty.
+	MatchLabels map[string]string `json:"matchLabels,omitempty"`
+	// MaxClusters leaves the rest to the waves after it. Zero is no limit.
+	MaxClusters int `json:"maxClusters,omitempty"`
+}
+
+// RolloutPlanned is what became of a RolloutPlan.
+type RolloutPlanned struct {
+	Revision string `json:"revision"`
+	// Waves are those with any cluster in them.
+	Waves []RolloutPlannedWave `json:"waves"`
+}
+
+// RolloutPlannedWave is a wave with its clusters.
+type RolloutPlannedWave struct {
+	Name     string   `json:"name"`
+	Clusters []string `json:"clusters"`
+}
+
 // Outcome is what KubeVela did for a step, or why it could not, or what the step waits for.
 type Outcome struct {
 	Failed  bool
@@ -97,6 +139,7 @@ const (
 	writeStatusKey          providertypes.ContextKey = "writeStatus"
 	migrateComponentKey     providertypes.ContextKey = "migrateComponent"
 	removeTargetKey         providertypes.ContextKey = "removeTarget"
+	blueprintRolloutKey     providertypes.ContextKey = "blueprintRollout"
 )
 
 // RuntimeParams is the params for runtime
@@ -114,12 +157,14 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
-	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent and RemoveTarget are there in a step of an Operation only.
+	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget and BlueprintRollout are there in a step of an
+	// Operation only.
 	DispatchOperations DispatchOperations
 	ControlWorkflow    ControlWorkflow
 	WriteStatus        WriteStatus
 	MigrateComponent   MigrateComponent
 	RemoveTarget       RemoveTarget
+	BlueprintRollout   BlueprintRollout
 }
 
 // OAMParams is the legacy oam input parameters of a provider.
@@ -230,7 +275,7 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 
 	ctx = WithControlWorkflow(WithDispatchOperations(ctx, params.DispatchOperations), params.ControlWorkflow)
 	ctx = WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
-	return WithRemoveTarget(ctx, params.RemoveTarget)
+	return WithBlueprintRollout(WithRemoveTarget(ctx, params.RemoveTarget), params.BlueprintRollout)
 }
 
 // WithMigrateComponent returns a copy of parent whose steps migrate the Operation's component with migrate.
@@ -241,6 +286,11 @@ func WithMigrateComponent(parent context.Context, migrate MigrateComponent) cont
 // WithRemoveTarget returns a copy of parent whose steps have the Operation's target go with remove.
 func WithRemoveTarget(parent context.Context, remove RemoveTarget) context.Context {
 	return context.WithValue(parent, removeTargetKey, remove)
+}
+
+// WithBlueprintRollout returns a copy of parent whose steps roll a blueprint out with rollout.
+func WithBlueprintRollout(parent context.Context, rollout BlueprintRollout) context.Context {
+	return context.WithValue(parent, blueprintRolloutKey, rollout)
 }
 
 // WithWriteStatus returns a copy of parent whose steps record on the Operation's target with write.
@@ -310,6 +360,9 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	}
 	if remove, ok := ctx.Value(removeTargetKey).(RemoveTarget); ok {
 		params.RemoveTarget = remove
+	}
+	if rollout, ok := ctx.Value(blueprintRolloutKey).(BlueprintRollout); ok {
+		params.BlueprintRollout = rollout
 	}
 	if kubeConfig, ok := ctx.Value(kubeconfigKey).(*rest.Config); ok {
 		params.KubeConfig = kubeConfig
