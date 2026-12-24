@@ -24,13 +24,18 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
 func TestCleanUpDefinitionRevisionKeepsPinnedRevisions(t *testing.T) {
@@ -115,4 +120,38 @@ func TestCleanUpDefinitionRevisionWithANegativeLimit(t *testing.T) {
 	require.NoError(t, cli.List(context.Background(), list))
 	require.Len(t, list.Items, 1, "only the revision in use")
 	require.Equal(t, "webservice-v3", list.Items[0].Name)
+}
+
+func TestCleanUpDefinitionRevisionKeepsWhatAPublishedTemplatePins(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		t.Run(fmt.Sprintf("templates=%v", on), func(t *testing.T) {
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTemplates, on)
+			prev := velacache.DefinitionPinIndexed
+			velacache.DefinitionPinIndexed = false
+			t.Cleanup(func() { velacache.DefinitionPinIndexed = prev })
+			objs := []client.Object{&v1alpha1.ApplicationTemplateRevision{ObjectMeta: metav1.ObjectMeta{Name: "shop-v1.0.0", Namespace: oam.SystemDefinitionNamespace},
+				Spec: v1alpha1.ApplicationTemplateRevisionSpec{Version: "1.0.0", Definitions: []v1alpha1.PinnedDefinition{
+					{Kind: v1alpha1.DefinitionWorkflowStep, Name: "notify", Type: "notify@v1"}, {Kind: v1alpha1.DefinitionTrait, Name: "notify", Type: "notify@v2"}}}}}
+			for i := 1; i <= 5; i++ {
+				objs = append(objs, &v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("notify-v%d", i), Namespace: oam.SystemDefinitionNamespace,
+					Labels: map[string]string{oam.LabelWorkflowStepDefinitionName: "notify"}},
+					Spec: v1beta1.DefinitionRevisionSpec{DefinitionType: common.WorkflowStepType, Revision: int64(i)}})
+			}
+			cli := fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(objs...).Build()
+			require.NoError(t, CleanUpDefinitionRevision(context.Background(), cli, &v1beta1.WorkflowStepDefinition{
+				ObjectMeta: metav1.ObjectMeta{Name: "notify", Namespace: oam.SystemDefinitionNamespace},
+				Status:     v1beta1.WorkflowStepDefinitionStatus{LatestRevision: &common.Revision{Name: "notify-v5", Revision: 5}}}, 2))
+			list := &v1beta1.DefinitionRevisionList{}
+			require.NoError(t, cli.List(context.Background(), list))
+			var names []string
+			for _, r := range list.Items {
+				names = append(names, r.Name)
+			}
+			want := []string{"notify-v3", "notify-v4", "notify-v5"}
+			if on {
+				want = append(want, "notify-v1")
+			}
+			require.ElementsMatch(t, want, names)
+		})
+	}
 }
