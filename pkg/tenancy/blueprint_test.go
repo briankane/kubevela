@@ -129,6 +129,10 @@ func TestPlaneValues(t *testing.T) {
 	_, err = params(`{"quotas":{"cpuu":"7"}}`)
 	require.ErrorContains(t, err, "cpuu", "a value the plane does not have")
 
+	got, err = planeParameter("// +usage=CPU\ncpu: *\"20\" | string // for each destination", nil)
+	require.NoError(t, err, "a comment on the last line ends there")
+	require.Equal(t, map[string]any{"cpu": "20"}, got)
+
 	missing := blueprintRevision("1.0.0", v1alpha1.BlueprintPlane{Name: "quotas", Ref: v1alpha1.PlaneRef{Name: "quotas", Revision: "quotas-v9.0.0"}})
 	require.ErrorContains(t, p.For(missing, &Following{})[0].Err, "no revision quotas-v9.0.0")
 }

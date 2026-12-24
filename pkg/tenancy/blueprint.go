@@ -333,7 +333,7 @@ func planeParameter(parameter string, values []byte) (map[string]any, error) {
 		parameter = "{}"
 	}
 	cctx := cuecontext.New()
-	v := cctx.CompileString("#parameter: {" + parameter + "}\nparameter: #parameter")
+	v := cctx.CompileString("#parameter: {\n" + parameter + "\n}\nparameter: #parameter")
 	if v.Err() != nil {
 		return nil, fmt.Errorf("parameter: %w", v.Err())
 	}
