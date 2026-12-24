@@ -70,7 +70,7 @@ func TestMain(m *testing.M) {
 	cuex.EnableExternalPackageForDefaultCompiler = false
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	var paths []string
-	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "resourcetrackers", "componentdefinitions", "definitionrevisions",
+	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "resourcetrackers", "componentdefinitions", "definitionrevisions",
 		"tenants", "tenantplanes", "tenantplanerevisions", "tenantblueprints", "tenantblueprintrevisions"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
@@ -113,7 +113,7 @@ func start(t *testing.T) *env {
 		t.Skip("KUBEBUILDER_ASSETS not set")
 	}
 	t.Parallel()
-	e := &env{T: t, ns: "t-" + strings.ToLower(strings.TrimPrefix(t.Name(), "Test"))}
+	e := &env{T: t, ns: "t-" + strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(t.Name(), "Test"), "/", "-"))}
 	check := func(ctx context.Context, o client.Object) {
 		if o.GetLabels()[LabelPlane] == "" {
 			return

@@ -22,6 +22,7 @@ import (
 	"slices"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/jsonpath"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -189,7 +190,14 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 		wait, err := tenancyctrl.Publish(ctx, r.Client, tenancyctrl.Publication{Object: b, Status: &b.Status,
 			Version: b.Annotations[v1alpha1.AnnotationBlueprintVersion], Hash: tenancy.SpecHash(b.Spec), Published: pub.blueprintVersions(b.Namespace, b.Name),
 			Create: func(at metav1.ObjectMeta, version, hash string) error {
-				if err := blueprintProblem(b.Spec); err != nil {
+				err := blueprintProblem(b.Spec)
+				if err == nil {
+					err = requiresProblem(b.Name, b.Spec.Requires)
+				}
+				if err == nil {
+					err = pub.cycleProblem(b.Namespace, b.Name, b.Spec.Requires)
+				}
+				if err != nil {
 					return tenancyctrl.Refused(err)
 				}
 				spec := *b.Spec.DeepCopy()
@@ -200,7 +208,16 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 					}
 					spec.Planes[i].Ref.Revision = rev.Name
 				}
-				return r.Client.Create(ctx, &v1beta1.ClusterBlueprintRevision{ObjectMeta: at, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: version, Hash: hash, Blueprint: spec}})
+				if _, err := pub.reads(b.Namespace, spec); err != nil {
+					return tenancyctrl.Refused(err)
+				}
+				rev := &v1beta1.ClusterBlueprintRevision{ObjectMeta: at, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: version, Hash: hash, Blueprint: spec}}
+				err = r.Client.Create(ctx, rev)
+				if err == nil || apierrors.IsAlreadyExists(err) {
+					// The next blueprint may require this one.
+					pub.blueprints[rev.Namespace+"/"+rev.Name] = rev
+				}
+				return err
 			}})
 		if err != nil {
 			return reconcile.Result{}, err

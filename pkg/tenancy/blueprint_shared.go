@@ -48,3 +48,16 @@ func ResolveComponents(components []common.ApplicationComponent, vars map[string
 	var out []common.ApplicationComponent
 	return out, json.Unmarshal(raw, &out)
 }
+
+// Expressions are the paths that the $(context.*) and $(parameter.*) in v read.
+func Expressions(v any) ([]string, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, m := range expr.FindAllStringSubmatch(string(raw), -1) {
+		out = append(out, m[1])
+	}
+	return out, nil
+}

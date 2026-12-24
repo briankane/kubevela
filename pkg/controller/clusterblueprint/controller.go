@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -41,6 +42,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/tenancy/planes"
 )
@@ -56,8 +58,11 @@ const (
 
 // Reconciler brings each SpokeCluster to the blueprint it names.
 type Reconciler struct {
-	Client    client.Client
+	Client client.Client
+	// Reader reads the hub past the cache. Nil reads with Client.
+	Reader    client.Reader
 	Deliverer Deliverer
+	Recorder  record.EventRecorder
 	// InProject reports whether a namespace is a project's. Nil where there are no projects.
 	InProject func(ctx context.Context, namespace string) bool
 }
@@ -77,11 +82,20 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	if err := r.Client.Get(ctx, req.NamespacedName, sc); err != nil {
 		return reconcile.Result{}, client.IgnoreNotFound(err)
 	}
+	fleet, err := clusterrequires.Load(ctx, r.Client, sc.Namespace)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
 	if sc.DeletionTimestamp != nil {
-		// Letting go of a cluster leaves it running as it is.
 		if !controllerutil.ContainsFinalizer(sc, Finalizer) {
 			return reconcile.Result{}, nil
 		}
+		if why := r.inUse(sc, fleet, "", ""); why != "" {
+			next := sc.Status.DeepCopy()
+			stays(sc, next, v1beta1.SpokeDegraded, "it is not let go of yet, because "+why)
+			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
+		}
+		// Letting go of a cluster leaves it running as it is.
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -116,6 +130,13 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	}
 	var want []v1beta1.ClusterBlueprintPlane
 	revision := ""
+	requires := map[string]any{}
+	if sc.Spec.BlueprintRef == nil {
+		if why := r.inUse(sc, fleet, "", ""); why != "" {
+			stays(sc, next, v1beta1.SpokeDegraded, "it is not detached from its blueprint, because "+why)
+			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
+		}
+	}
 	if ref := sc.Spec.BlueprintRef; ref != nil {
 		rev, err := pub.blueprint(sc.Namespace, v1beta1.BlueprintReference{Name: ref.Name, Revision: sc.Assigned()})
 		if err != nil {
@@ -124,6 +145,12 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			return reconcile.Result{}, r.write(ctx, sc, next)
 		}
 		revision, want = rev.Name, inOrder(rev.Spec.Blueprint.Planes)
+		if at := sc.Status.DispatchedRevision; at != "" && at != revision {
+			if why := r.inUse(sc, fleet, ref.Name, revision); why != "" {
+				stays(sc, next, v1beta1.SpokeDegraded, "it is not moved to "+revision+", because "+why)
+				return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
+			}
+		}
 		if at := (v1beta1.BlueprintReference{Name: ref.Name, Revision: revision}); sc.Status.AssignedBlueprint == nil || *sc.Status.AssignedBlueprint != at {
 			// Said before anything is sent, and only where no rollout has assigned another since the cluster was read.
 			was := sc.DeepCopy()
@@ -133,12 +160,28 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			}
 			next.AssignedBlueprint = &at
 		}
+		all, held, err := r.requirements(ctx, sc, pub, fleet, rev)
+		if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
+			return reconcile.Result{}, err
+		}
+		if err != nil {
+			next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded, Message: err.Error()}
+			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
+		}
+		next.Requirements = all
+		if held != "" {
+			stays(sc, next, v1beta1.SpokeProgressing, "it waits to be sent "+revision+": "+held)
+			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
+		}
+		// Once it is sent this revision, only what that requires counts.
+		next.Requirements = slices.DeleteFunc(all, func(e v1beta1.SpokeClusterRequirement) bool { return e.Revision != revision })
+		requires = clusterrequires.Values(next.Requirements)
 	}
 	pass, err := r.Deliverer.Open(ctx, sc)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	statuses, err := r.deliver(ctx, sc, pub, pass, want)
+	statuses, err := r.deliver(ctx, sc, pub, pass, want, requires)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
@@ -153,7 +196,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
 		}
-		next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes = nil, "", nil, nil
+		next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes, next.Requirements = nil, "", nil, nil, nil
 		if err := r.write(ctx, sc, next); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -173,8 +216,9 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	return reconcile.Result{RequeueAfter: resync}, nil
 }
 
-// deliver brings the wanted planes to the cluster in order, each once those it depends on are healthy there.
-func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, pass Pass, want []v1beta1.ClusterBlueprintPlane) ([]v1beta1.SpokeClusterPlane, error) {
+// deliver brings the wanted planes to the cluster in order, each once those it depends on are healthy there. requires is what
+// they read of other clusters.
+func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, pass Pass, want []v1beta1.ClusterBlueprintPlane, requires map[string]any) ([]v1beta1.SpokeClusterPlane, error) {
 	out := make([]v1beta1.SpokeClusterPlane, 0, len(want))
 	healthy, outputs := map[string]bool{}, map[string]any{}
 	for _, p := range want {
@@ -190,7 +234,7 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 		for _, d := range p.DependsOn {
 			reads[d] = outputs[d]
 		}
-		d, err := r.workOut(ctx, sc, pub, p, reads)
+		d, err := r.workOut(ctx, sc, pub, p, reads, requires)
 		if err != nil {
 			s.Phase, s.Message = v1beta1.SpokePlaneFailed, err.Error()
 			out = append(out, s)
@@ -217,8 +261,9 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	return out, nil
 }
 
-// workOut renders a plane for the cluster. reads are the outputs of the planes it depends on.
-func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, p v1beta1.ClusterBlueprintPlane, reads map[string]any) (Delivery, error) {
+// workOut renders a plane for the cluster. reads are the outputs of the planes it depends on, requires those of the clusters
+// that this one requires.
+func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, p v1beta1.ClusterBlueprintPlane, reads, requires map[string]any) (Delivery, error) {
 	rev, err := pub.plane(sc.Namespace, p.Ref)
 	if err != nil {
 		return Delivery{}, err
@@ -237,8 +282,9 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 		return Delivery{}, err
 	}
 	components, err := tenancy.ResolveComponents(forCluster, map[string]any{"parameter": params, "context": map[string]any{
-		"cluster": map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
-		"planes":  reads,
+		"cluster":  map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
+		"planes":   reads,
+		"requires": requires,
 	}})
 	if err != nil {
 		return Delivery{}, err
@@ -340,6 +386,7 @@ func health(all []v1beta1.SpokeClusterPlane, healthy int) *v1beta1.SpokeClusterH
 func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *v1beta1.SpokeClusterStatus) error {
 	was := sc.DeepCopy()
 	sc.Status.AssignedBlueprint, sc.Status.DispatchedRevision, sc.Status.Health, sc.Status.Planes = next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes
+	sc.Status.Requirements = next.Requirements
 	waitedFor := sc.Status.Rollout != nil && sc.Status.Rollout.MovedAt != nil && next.Health != nil && next.Health.Status != v1beta1.SpokeHealthy
 	if a, b := was.Status.Health, sc.Status.Health; !waitedFor && a != nil && b != nil && a.LastPulledAt != nil && b.LastPulledAt != nil && b.LastPulledAt.Sub(a.LastPulledAt.Time) < resync-time.Minute {
 		same := was.Status.DeepCopy()
@@ -370,6 +417,7 @@ var worthALook = predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 	return !ok || !ok2 || a.Generation != b.Generation || a.Status.Connection != b.Status.Connection ||
 		a.Assigned() != b.Assigned() ||
 		!maps.Equal(a.Labels, b.Labels) || (waitsForHolders(b) && !maps.Equal(a.Annotations, b.Annotations)) ||
+		a.Annotations[v1beta1.AnnotationBreakRequirements] != b.Annotations[v1beta1.AnnotationBreakRequirements] ||
 		(a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil)
 }}
 
@@ -395,6 +443,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).Named("clusterblueprint").
 		WithOptions(controller.Options{MaxConcurrentReconciles: clustersAtOnce}).
 		For(&v1beta1.SpokeCluster{}, builder.WithPredicates(worthALook)).
+		Watches(&v1beta1.SpokeCluster{}, r.consumers()).
 		Watches(&v1beta1.ClusterBlueprintRevision{}, following).
 		Watches(&v1beta1.ClusterPlaneRevision{}, following).
 		Complete(r)
@@ -405,7 +454,8 @@ func Setup(mgr ctrl.Manager) error {
 	if err := (&Publisher{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		return err
 	}
-	return (&Reconciler{Client: mgr.GetClient(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: InProject}).SetupWithManager(mgr)
+	return (&Reconciler{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: InProject,
+		Recorder: mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr)
 }
 
 // InProject says whether namespace is a project's.
