@@ -2442,7 +2442,7 @@ This is worth having for three reasons that have nothing to do with creating any
 
 It also pairs with the [`use` check](#choosing-the-identity-per-template): that one establishes the author was granted the account, this one establishes the account can actually do the job. Together they answer both halves of "is this the right identity", and both fail at apply time rather than mid-run.
 
-**Provisioning it can be componentised, and that needs nothing from this KEP.** The account, its `Role` and its `RoleBinding`s are ordinary Kubernetes objects, so a platform can deliver them as an `Application` like anything else. A purpose-built `operation-permissions` `ComponentDefinition` taking the same shape as `requires:` would make that tidy:
+**Provisioning it is a component.** The account, its `Role` and its `RoleBinding`s are ordinary Kubernetes objects, so a platform can deliver them as an `Application` like anything else. KubeVela ships an `operation-permissions` `ComponentDefinition` that takes the same shape as `requires:`:
 
 ```yaml
 components:
@@ -2460,7 +2460,7 @@ A service account has no permissions of its own. It is an identity, and what it 
 
 ```
 vela-system                    payments-prod                  reporting-dev
-└── ServiceAccount/op-backup   ├── Role/op-backup-ops         (nothing)
+└── ServiceAccount/op-backup   ├── Role/operation-op-backup   (nothing)
       identity only,           │     get secrets
       zero permissions         │     create jobs                op-backup can
                                └── RoleBinding                  do nothing here
@@ -2470,7 +2470,7 @@ vela-system                    payments-prod                  reporting-dev
 
 That is what the `namespaces` parameter is: the namespaces this account is permitted to operate in, one `Role` and `RoleBinding` pair rendered into each. The alternative is a `ClusterRole` and `ClusterRoleBinding`, which would grant those powers in every namespace including ones that never wanted operations running in them. Listing them is the bounded version, and it is the same mechanism that made a `Local` mode unnecessary: a namespace that is not in the list refuses the operation.
 
-The definition is unremarkable: a `ServiceAccount`, a `Role` and `RoleBinding` pair looped into each listed namespace, and the `use` grant. It is written out in full, alongside its consumer-side sibling, in [Design 03](./design/03-permission-components.md).
+The definition is unremarkable: a `ServiceAccount`, a `Role` and `RoleBinding` pair looped into each listed namespace, and the `use` grant. [Design 03](./design/03-permission-components.md) has all it takes, and its consumer-side sibling.
 
 Applied in `vela-system`, it yields the account there, a `Role` and `RoleBinding` in every namespace it serves, and the `use` grant that lets a named group author templates naming it:
 
@@ -2493,45 +2493,49 @@ spec:
 
 Three grants, one object: what the account may do, where it may do it, and who may point a template at it. Removing the Application removes all of it, which is the part a hand-rolled set of `RoleBinding`s across four namespaces tends not to get right.
 
-**Who needs which grant**, since four different subjects need four different things and they are easy to conflate:
+**Who needs which grant**, since five different subjects need different things and they are easy to conflate:
 
 | Subject | Needs | Resource | For |
 |---|---|---|---|
 | template author | `use` | the `ServiceAccount` | naming it in `runAs`. Checked at template apply. Confers no API access |
 | operator | `invoke` | the `OperationTemplate` | running it. The service account never appears in their RBAC |
 | operator | `operate` | the target `Application` | acting on it, distinct from editing it |
+| operator | `operate` | the clusters it runs in, as `virtualclusters` | running it there |
 | operator | `create` | `operations` in the namespace | the coarse gate, an ordinary API write |
+| approver | `approve` | the `OperationTemplate` | letting somebody else's Operation start, where the template asks for that |
 | the service account | `Role` + `RoleBinding` per namespace | whatever the steps touch | what the operation actually does |
 | the operation-controller | `impersonate` | `serviceaccounts` | assuming the account at run time. Already in the chart when `authentication.enabled` |
 
-Three of those are verbs Kubernetes does not define, and one is not. `create` on `operations` is a real API write and the API server enforces it, so it stays standard. `use`, `invoke` and `operate` are authorization decisions that map to no request, so each gets its own verb and nothing else confers it.
+`invoke`, `operate` and `approve` are all asked in the namespace operated on, a template by its qualified name there.
 
-The operator's three rows are the whole consumer-facing model: `invoke` on the procedure, `operate` on the thing it acts upon, and `create` where the record lands. Everything else is arranged beforehand by people they never have to talk to.
+Four of those are verbs Kubernetes does not define, and `create` is not. `create` on `operations` is a real API write and the API server enforces it, so it stays standard. `use`, `invoke`, `operate` and `approve` are authorization decisions that map to no request, so each gets its own verb and nothing else confers it.
 
-**Those three componentise the same way**, as a sibling that grants rather than provisions:
+The operator's four rows are the whole consumer-facing model: `invoke` on the procedure, `operate` on the thing it acts upon and on where it runs, and `create` where the record lands. Everything else is arranged beforehand by people they never have to talk to.
+
+**Those are a component too**, as a sibling that grants rather than provisions:
 
 ```yaml
 kind: Application
-metadata: {name: payments-oncall, namespace: payments-prod}
+metadata: {name: payments-oncall, namespace: vela-system}
 spec:
   components:
     - name: oncall
       type: operation-access
       properties:
         subjects: [{kind: Group, name: payments-oncall}]
-        templates:                            # invoke, in the template's namespace
-          - {namespace: vela-system, names: [s3-backup, restart-workload, dr-failover]}
-        applications: [payments]              # operate, here
-        allowCreate: true                     # create on operations, here
+        namespace: payments-prod              # where the Applications and Operations are
+        templates:                            # invoke
+          - {names: [s3-backup, restart-workload, dr-failover]}
+        applications: [payments]              # operate
 ```
 
-Which renders a `Role` and `RoleBinding` in `payments-prod` for the target and the `Operation` itself, plus a pair in `vela-system` for the `invoke` grants, since a template's grant has to live where the template does. [Design 03](./design/03-permission-components.md) has both definitions in full, an Application applying the pair together, and the rendered objects laid out side by side.
+Which renders one `Role` and `RoleBinding` in `payments-prod`. `invoke` is asked in the namespace operated on, by the template's qualified name (`vela-system.s3-backup`), so nothing is written beside the template. `approves` grants approval the same way, and `clusters` limits where. It is refused outside `vela-system`, since a team could otherwise grant itself any template. Where [projects](#permissions) are in use their roles already say who may run what, and this is for a grant that fits none. [Design 03](./design/03-permission-components.md) has both components in full.
 
-Two components, split by who owns them. `operation-permissions` is the platform administrator's, changes when a runbook needs a new API, and lives with the crate. `operation-access` is the team's, changes when someone joins the rota, and lives with the team. Rolling them into one would tie an on-call change to a re-review of what the service account may touch.
+Two components, split by who owns them. `operation-permissions` is the platform administrator's, changes when a runbook needs a new API, and lives with the crate. `operation-access` follows the rota: it changes when someone joins it, and says nothing of what the account may touch. Rolling them into one would tie an on-call change to a re-review of what the service account may touch.
 
 The pairing is the point: the template *declares* what it needs, the component *provisions* it, and the two are the same list. A crate can then ship its `ComponentDefinition`, the `OperationTemplate`s that go with it, and the permissions those templates require, as one reviewable unit. That completes the thesis rather than extending it, since today a template travels with its component and the RBAC that makes it work does not.
 
-Two things to be clear about. This is a `ComponentDefinition` somebody writes, not an API this KEP adds. And it is only meaningfully safe under the authenticated posture: Kubernetes prevents a subject creating a `Role` granting more than it holds, which binds the *applier* only when the platform impersonates them. With `authentication.enabled` off, an Application applies with the controller's identity and that check does not bite. That is already true of any Application carrying RBAC objects, so it is a property to know rather than one introduced here.
+It is safest where KubeVela applies as the person or project: Kubernetes prevents a subject creating a `Role` granting more than it holds, which binds the *applier* only when the platform impersonates them. With `authentication.enabled` off, an Application applies with the controller's identity and that check does not bite. So `operation-permissions` itself refuses, outside `vela-system`, to give an account anything in another namespace, or the verbs that lead to more.
 
 **The controller does not create the service account, and should not.** Generating one per operation, binding the declared rules to it, and tearing it down afterwards is the obvious next step and it inverts the security model. Kubernetes prevents privilege escalation through RBAC: a subject cannot create a Role granting permissions it does not itself hold, absent the `escalate` verb. So a controller that mints bindings from template declarations must hold the union of everything any template might ever declare, and anyone able to publish a template can then reach it.
 
@@ -2850,7 +2854,7 @@ kind: Role
 rules:
   - apiGroups: ["core.oam.dev"]
     resources: ["operationtemplates"]
-    resourceNames: ["s3-backup", "rotate-creds"]
+    resourceNames: ["vela-system.s3-backup", "vela-system.rotate-creds"]
     verbs: ["invoke"]
 ```
 

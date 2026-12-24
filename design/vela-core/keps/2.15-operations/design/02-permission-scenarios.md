@@ -46,15 +46,15 @@ payments-prod
 └── (Operations are created here)
 ```
 
-Three roles. Each is really a **pair** of `Role`s, because an RBAC grant lives in the namespace of the resource it protects, and these two resources live in different namespaces:
+Three roles, each one `Role` in `payments-prod`, since that is where all of it is asked. A template goes by its qualified name there, `vela-system.s3-backup`:
 
-| Role | in `vela-system`, `invoke` on `operationtemplates` | in `payments-prod`, on `applications` | Held by |
+| Role | `invoke` on `operationtemplates`, each `vela-system.<name>` | on `applications` | Held by |
 |---|---|---|---|
 | `dev` | `s3-backup`, `restart-workload` | `operate` | Alice |
 | `oncall` | the above, plus `dr-failover` | `operate` | Bob |
-| `oncall-senior` | the above, plus `promote-replica` | `operate` | Carol |
+| `oncall-senior` | the above, plus `promote-replica` | `operate`, `operate-irreversible` | Carol |
 
-The `invoke` half cannot sit in `payments-prod`: the templates are in `vela-system`, so a `Role` in the team's own namespace would match nothing. That split is the administrative cost of publishing templates centrally, and it means a team administrator cannot widen the left column alone. See [Design 03](./03-permission-components.md#the-administrative-shape-this-implies).
+A team administrator who may write `Role`s can't widen the middle column alone, because Kubernetes refuses a `Role` that grants more than its author holds. The platform gives these out with [`operation-access`](./03-permission-components.md#operation-access), from `vela-system`.
 
 **None of the three holds `create` on Jobs or `get` on Secrets.** That is the point of the exercise.
 
@@ -88,7 +88,7 @@ Refused at `kubectl apply`:
 
 ```
 Error: user alice may not invoke OperationTemplate dr-failover
-       (no invoke on operationtemplates/dr-failover in vela-system)
+       (no invoke on operationtemplates vela-system.dr-failover in payments-prod)
 ```
 
 She passes the first gate: she holds `operate` on the Application. **Being able to operate on an application is not being able to fail it over**, and that separation is why there are two gates rather than one. A model that checked only the target would have let this through.
