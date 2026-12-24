@@ -108,3 +108,16 @@ package application
 	// +usage=Takes nothing
 	$params: {}
 }
+
+#RestartComponent: {
+	#do:       "restart-component"
+	#provider: "application"
+
+	// +usage=Returns nothing
+	$returns?: {...}
+
+	$params: {
+		// +usage=The component whose Deployments, StatefulSets and DaemonSets roll their pods
+		component: string
+	}
+}

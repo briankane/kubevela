@@ -67,6 +67,8 @@ const (
 	ActionRestartStep = "restart-step"
 	// ActionRollback goes back to the last revision that succeeded.
 	ActionRollback = "rollback"
+	// ActionRestartComponent rolls the pods of one component's workloads.
+	ActionRestartComponent = "restart-component"
 	// ActionPauseReconciliation stops the controller reconciling the
 	// Application; its triggers keep firing.
 	ActionPauseReconciliation = "pause-reconciliation"
@@ -77,7 +79,8 @@ const (
 // actionTypes are the ActionDefinitions KubeVela installs, each a
 // call of vela/application of the same name.
 var actionTypes = []string{ActionRestartWorkflow, ActionUpdateRevision, ActionSuspend, ActionResume,
-	ActionTerminate, ActionRestartStep, ActionRollback, ActionPauseReconciliation, ActionResumeReconciliation}
+	ActionTerminate, ActionRestartStep, ActionRollback, ActionPauseReconciliation, ActionResumeReconciliation,
+	ActionRestartComponent}
 
 // NewAction makes the action a trigger runs.
 type NewAction func(v1beta1.ApplicationTriggerAction) (engine.Action, error)
@@ -295,6 +298,12 @@ func checkAction(app *v1beta1.Application, a v1beta1.ApplicationTriggerAction, p
 		if hasStep && !sources.HoldsExpression(&runtime.RawExtension{Raw: []byte(strconv.Quote(step))}) &&
 			!workflowHasStep(app, step) {
 			return field.Invalid(path.Child("properties", "step"), step, fmt.Sprintf("the workflow has no step %q", step))
+		}
+	case ActionRestartComponent:
+		component, _ := props["component"].(string)
+		if component != "" && !sources.HoldsExpression(&runtime.RawExtension{Raw: []byte(strconv.Quote(component))}) &&
+			!hasComponent(app, component) {
+			return field.Invalid(path.Child("properties", "component"), component, fmt.Sprintf("the Application has no component %q", component))
 		}
 	case ActionRollback:
 		if _, ok := app.Annotations[oam.AnnotationPublishVersion]; !ok {
@@ -539,4 +548,13 @@ func Scope(app *v1beta1.Application) map[string]interface{} {
 		scope[at.Name] = obs
 	}
 	return scope
+}
+
+func hasComponent(app *v1beta1.Application, name string) bool {
+	for _, c := range app.Spec.Components {
+		if c.Name == name {
+			return true
+		}
+	}
+	return false
 }

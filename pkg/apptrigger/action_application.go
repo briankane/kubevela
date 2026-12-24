@@ -41,8 +41,9 @@ type Operations struct {
 
 // applicationVars is what each vela/application call takes.
 type applicationVars struct {
-	Step    string `json:"step,omitempty"`
-	Version string `json:"version,omitempty"`
+	Step      string `json:"step,omitempty"`
+	Component string `json:"component,omitempty"`
+	Version   string `json:"version,omitempty"`
 }
 
 type applicationParams providers.Params[applicationVars]
@@ -82,6 +83,8 @@ func applicationCall(typ string) func(context.Context, *applicationParams) (*app
 				return nil, err
 			}
 			action = u
+		case ActionRestartComponent:
+			action = RestartComponent{Client: s.ops.Client, Component: p.Params.Component}
 		case ActionPauseReconciliation, ActionResumeReconciliation:
 			action = Reconciliation{Client: s.ops.Client, Pause: typ == ActionPauseReconciliation}
 		default:

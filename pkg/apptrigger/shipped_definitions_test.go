@@ -157,3 +157,11 @@ func TestTheInstalledActionsRefuseWhatTheyDoNotTake(t *testing.T) {
 	require.NotNil(t, check(ActionSuspend, `{"version":"2"}`), "only update-revision takes a version")
 	require.NotNil(t, check(ActionRestartStep, ""), "restart-step needs a step")
 }
+
+func TestTheInstalledRestartComponentReachesItsWorkloads(t *testing.T) {
+	stored := withComponents(app(), "web")
+	_, _, err := runShipped(t, stored, ActionRestartComponent, `{"component":"web"}`)
+	require.ErrorContains(t, err, `component "web" runs no Deployment, StatefulSet or DaemonSet`)
+	_, _, err = runShipped(t, stored, ActionRestartComponent, `{}`)
+	require.ErrorContains(t, err, "component")
+}
