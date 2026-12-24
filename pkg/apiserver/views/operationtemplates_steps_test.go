@@ -60,7 +60,7 @@ func TestAStepSaysAllItWaitsFor(t *testing.T) {
 		{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "both", Type: "step-group"}, SubSteps: []oamv1alpha1.WorkflowStepBase{
 			{Name: "one", Type: "job", Outputs: oamv1alpha1.StepOutputs{{Name: "sum", ValueFrom: "x"}}, Inputs: oamv1alpha1.StepInputs{{From: "endpoint.host", ParameterKey: "to"}}},
 			{Name: "two", Type: "job", Inputs: oamv1alpha1.StepInputs{{From: "sum", ParameterKey: "is"}, {From: "context.name", ParameterKey: "n"}}}}},
-		{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "last", Type: "job", DependsOn: []string{"both"}, Properties: raw(`{"to":"$(steps.find.endpoint)"}`),
+		{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "last", Type: "job", DependsOn: []string{"both"}, Properties: raw(`{"to":"$(steps.find.endpoint + context.name)"}`),
 			Inputs: oamv1alpha1.StepInputs{{From: "sum", ParameterKey: "is"}}}},
 	}
 	waits := func(mode *oamv1alpha1.WorkflowExecuteMode) map[string][]string {
