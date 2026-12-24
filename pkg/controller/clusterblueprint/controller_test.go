@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -354,6 +355,30 @@ func (e *env) cmBreaks(name string) {
 	c := e.cm(name)
 	delete(c.Annotations, "ok")
 	require.NoError(e, admin.Update(context.Background(), c))
+}
+
+// A rollout goes by how recent the last look is, so while it waits for a cluster every look is written.
+func TestLooksAreWrittenForARollout(t *testing.T) {
+	e := start(t)
+	e.create(e.plane("net", "1.0.0", "", cm("cni", slow)), e.blueprint("1.0.0", in("net", "")))
+	e.follow("std-v1.0.0")
+	e.pass()
+	require.Equal(t, "net=Progressing@v1.0.0", e.phases())
+	ago := metav1.NewTime(time.Now().Add(-30 * time.Second)).Rfc3339Copy()
+	look := func(rollout *v1beta1.SpokeClusterRollout) bool {
+		sc := e.spoke()
+		sc.Status.Rollout, sc.Status.Health.LastPulledAt = rollout, &ago
+		require.NoError(t, e.Status().Update(context.Background(), sc))
+		e.once()
+		require.Equal(t, rollout != nil, e.spoke().Status.Rollout != nil, "it is not this controller's to write")
+		return e.spoke().Status.Health.LastPulledAt.After(ago.Time)
+	}
+	moved := &v1beta1.SpokeClusterRollout{Operation: "r", OperationUID: "u", Wave: "all", To: "std-v1.0.0", MovedAt: &ago}
+	require.False(t, look(nil))
+	require.True(t, look(moved))
+	e.ok("cni")
+	e.pass()
+	require.False(t, look(moved), "healthy, so nothing waits for it")
 }
 
 // A cluster pinned to a revision stays on it, and moves plane by plane. What a plane no longer makes goes once the plane is

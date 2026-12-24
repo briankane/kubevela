@@ -355,6 +355,9 @@ func retried(err error) (outcome, error) {
 	return outcome{}, err
 }
 
+// unseen is how long past its timeout a cluster that KubeVela has not looked at is waited for.
+const unseen = 5 * time.Minute
+
 // wave is how the clusters of one stand.
 type wave struct {
 	timeout               time.Duration
@@ -386,6 +389,11 @@ func (w *wave) look(sc *v1beta1.SpokeCluster, revision string) {
 		return
 	}
 	if at := sc.Status.Rollout.MovedAt; at != nil && time.Since(at.Time) > w.timeout {
+		if sc.Status.Connection == v1beta1.ConnectionStateConnected && h != nil && h.LastPulledAt != nil && !h.LastPulledAt.After(at.Add(w.timeout)) && time.Since(at.Time) < w.timeout+unseen {
+			// KubeVela was away, so how the cluster is now is not known yet.
+			w.waiting = append(w.waiting, sc.Name+": it has not been looked at since its time ran out")
+			return
+		}
 		w.bad(sc.Name, fmt.Sprintf("after %s %s", w.timeout, why))
 		return
 	}

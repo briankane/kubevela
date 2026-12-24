@@ -327,11 +327,12 @@ func health(all []v1beta1.SpokeClusterPlane, healthy int) *v1beta1.SpokeClusterH
 }
 
 // write puts next's blueprint fields on sc, and only those: the connect controller writes the rest of the status. The time
-// of the last look alone is written once in a resync.
+// of the last look alone is written once in a resync, or each time where a rollout waits for the cluster to be healthy.
 func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *v1beta1.SpokeClusterStatus) error {
 	was := sc.DeepCopy()
 	sc.Status.DispatchedRevision, sc.Status.Health, sc.Status.Planes = next.DispatchedRevision, next.Health, next.Planes
-	if a, b := was.Status.Health, sc.Status.Health; a != nil && b != nil && a.LastPulledAt != nil && b.LastPulledAt != nil && b.LastPulledAt.Sub(a.LastPulledAt.Time) < resync-time.Minute {
+	waitedFor := sc.Status.Rollout != nil && sc.Status.Rollout.MovedAt != nil && next.Health != nil && next.Health.Status != v1beta1.SpokeHealthy
+	if a, b := was.Status.Health, sc.Status.Health; !waitedFor && a != nil && b != nil && a.LastPulledAt != nil && b.LastPulledAt != nil && b.LastPulledAt.Sub(a.LastPulledAt.Time) < resync-time.Minute {
 		same := was.Status.DeepCopy()
 		same.Health.LastPulledAt = b.LastPulledAt
 		if equality.Semantic.DeepEqual(same, &sc.Status) {

@@ -271,6 +271,27 @@ func TestARefusedWriteIsMadeAgain(t *testing.T) {
 	require.Contains(t, stepOn(op, "undo"), "1 back on the revision they were on")
 }
 
+// KubeVela was away while the time ran out, so what it last saw says nothing of how the cluster is.
+func TestTimeRunsOutOnlyOnceLookedAt(t *testing.T) {
+	f := newFleet(t)
+	op := f.begin("r", twoWaves)
+	f.look(t, op, 4)
+	pulled := func(ago time.Duration) {
+		f.change("c1", func(sc *v1beta1.SpokeCluster) {
+			sc.Status.Rollout.MovedAt = &metav1.Time{Time: time.Now().Add(-11 * time.Minute)}
+			sc.Status.DispatchedRevision = "standard-v2.0.0"
+			sc.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeProgressing, LastPulledAt: &metav1.Time{Time: time.Now().Add(-ago)}}
+		})
+	}
+	pulled(5 * time.Minute)
+	f.look(t, op, 2)
+	require.Equal(t, "2 1 1", f.on())
+	require.Contains(t, wavesOn(op, "roll-canary"), "c1: it has not been looked at since its time ran out")
+	pulled(0)
+	f.look(t, op, 1)
+	require.Contains(t, stepOn(op, "roll"), "c1: after 10m0s it is not healthy")
+}
+
 func TestAClusterThatLeavesIsPassedOver(t *testing.T) {
 	f := newFleet(t)
 	op := f.begin("r", twoWaves)
