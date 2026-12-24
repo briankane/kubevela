@@ -414,6 +414,8 @@ The broader question, whether KubeVela should declare OpenAPI generally rather t
 
 **Two of the three scopes attach to different kinds of thing, which is worth noticing.** Component scope binds to a component *type*, so a template written against an `aws-s3-bucket` is applicable wherever that definition is used and nowhere else. Application scope has no type to bind to, so it selects Application *instances* by label. The third scope, `None`, attaches to nothing at all; see [below](#scope-none-the-unattached-case).
 
+Two more scopes, `Tenant` and `Project`, are for [hooks](#removing-a-tenant-or-a-project) only. Nobody can run a template of either, so what follows is about the three.
+
 That asymmetry follows from what exists. A `ComponentDefinition` is the contract a component-scoped template is written against, and reading its status shape is the whole point. There is no equivalent contract for an Application: two Applications carrying the same label may contain entirely different components. So an application-scoped template can assert what must be present (`requiredComponentTypes`) but cannot be written against a declared shape the way a component-scoped one is, and its steps [dispatch to components](#composition-and-fan-out) rather than reading the Application directly.
 
 **Component scope** restricts by component type:
@@ -1069,6 +1071,7 @@ surfaces: {
     operationCluster:     {#OperationIdentity, #TenancyIdentity, #ClusterIdentity}      // attach.scope: None
     operationApplication: {surfaces.operationCluster, #AppIdentity}
     operationComponent:   {surfaces.operationApplication, #OperationTarget}
+    operationRemoval:     {surfaces.operationCluster, removal: #Removed}                // attach.scope: Tenant or Project
 }
 ```
 
@@ -1761,7 +1764,7 @@ The resumer is often not the person who started it, which is the point of an app
 | Who writes one | the platform: only a template in `vela-system` counts, and it is never offered to anybody to run |
 | Who runs it | KubeVela alone creates the Operation, and records whose change set it off |
 | Which change | `attach.hook` names it, with `scope` saying what it is a change to |
-| Who makes the change | a step of the template, named for it, such as `migrate-component`. A template that uses another change's step is refused |
+| Who makes the change | a step of the template, named for it, `migrate-component` or `remove-target`. A template that uses another change's step is refused |
 | Approval | only if the template [asks for it](#approval-by-somebody-else) |
 | No template matches | the change goes ahead as it always has |
 | Two match | the second is refused when it is applied, where that can be told |
@@ -1771,6 +1774,7 @@ The changes that can have one:
 | Change | `attach` |
 |---|---|
 | A component moves to another type | `scope: Component`, `hook: {migrate: {from, to, leftovers}}`: [Component Migrations](#stretch-goal-component-migrations) |
+| A Tenant or a project is removed | `scope: Tenant` or `scope: Project`, `hook: {remove: {}}`: [Removing a Tenant or a Project](#removing-a-tenant-or-a-project) |
 
 **What belongs here is wider than one component and has to wait.** A component's own setup and teardown belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39).
 
@@ -1800,6 +1804,76 @@ attach:
 - **The timeout runs from when the Operation is created**, whatever it is waiting for, and a restart starts it again. One that fails early is given the rest of its time, so that somebody can still fix it.
 - **`onTimeout: Continue` is refused beside `approval`**: whoever waits long enough would go on without it.
 - A migration that is skipped still treats the old type's [leftovers](#a-handover-not-a-replacement) as its template says. One skipped before it had read its template keeps them.
+
+### Removing a Tenant or a Project
+
+A Tenant that leaves takes its namespaces, its access and whatever its blueprint set up with it. The hook is where the platform gets its data out first, while all of that is still there:
+
+```yaml
+kind: OperationTemplate
+metadata: {name: offboard, namespace: vela-system}
+spec:
+  attach: {scope: Tenant, hook: {remove: {}}}       # or scope: Project
+  runAs: {serviceAccountName: offboarding}
+  workflow:
+    steps:
+      - name: export
+        type: export-namespaces
+        properties: {namespaces: "$(context.removal.projects.map(p, p.namespace))"}
+      - {name: remove, type: remove-target}         # KubeVela lets it go, and this waits until it has
+      - {name: tell, type: notification, properties: {text: "$(context.tenant.name) has left"}}
+```
+
+```mermaid
+sequenceDiagram
+  participant P as Tenant admin
+  participant C as Tenant controller
+  participant O as Operation (vela-system)
+  P->>C: delete Tenant acme
+  Note over C: RemovalHeld: True. Everything stays as it is
+  C->>O: create, with what is going
+  O->>O: export
+  O->>C: remove-target is running
+  Note over C: RemovalHeld: False. Projects, planes, access and namespaces go
+  C-->>O: gone
+  O->>O: tell
+```
+
+**Held means untouched.** Until the Operation reaches `remove-target`, people keep their access, quotas and network policies stay, and nobody else can claim the namespaces. Once let go it isn't held again, even where a later step fails, since some of it is already gone. `deletionPolicy` decides what happens to the namespaces, as it does without a hook.
+
+The `RemovalHeld` condition on the Tenant or project says how it stands:
+
+| Status | Reason | What it waits for |
+|---|---|---|
+| True | `WaitingForOthers` | a Tenant below it, or one of its projects, that is being removed by itself |
+| True | `WaitingForOperation` | the Operation it names |
+| True | `OperationFailed` | somebody to restart or skip it. The condition gives the Operation's name and not what went wrong, since a Tenant's admins can read it |
+| True | `OperationRefused` | the platform to put something right, two templates for the same removal for instance. It is tried again by itself |
+| False | `Released` | nothing: it is going |
+
+**A project that goes with its Tenant runs no hook of its own.** The Tenant's has them all in `context.removal`, and runs after the Tenants below it have gone. A project moved to another Tenant isn't removed, so it runs none either.
+
+**The steps read what was there, not what is left.** KubeVela writes it into the Operation when the removal starts, so a step after `remove-target` can still read it:
+
+| | Tenant | Project |
+|---|---|---|
+| `context.tenant` | its name, path and attributes | those of the Tenant it is in |
+| `context.project` | empty | the project |
+| `context.removal.namespace` | the namespace of its shared objects | the project's own |
+| `context.removal.projects` | every project: name, namespace, attributes, environments and their clusters | the one |
+
+There is no Application, so none of `context.output` and its like.
+
+**It runs in `vela-system`, on the hub, as the account the template names.** The usual answer, the project's own identity, is part of what is going, so `runAs.serviceAccountName` is required. What `runAs.requires` lists is checked in the namespace of what is being removed. The Operation is kept until somebody deletes it: it may be the only record that the Tenant existed.
+
+| Who may | |
+|---|---|
+| set it off | whoever may delete the Tenant or project. They need nothing on the template |
+| restart, suspend or terminate it | the same: whoever may delete it |
+| approve | who the template [says](#approval-by-somebody-else). KubeVela creates the Operation and Kubernetes doesn't record who deleted an object, so approval can't leave out whoever deleted it, as it does whoever invokes one |
+| skip | holders of `skip`, as for any hook. To be let delete a Tenant isn't to be let do it without the export |
+
+The platform's own Tenant (KEP-2.36) is never held. If Operations is turned off, whatever is held goes as it would without a hook.
 
 ## Stretch Goal: Component Migrations
 
