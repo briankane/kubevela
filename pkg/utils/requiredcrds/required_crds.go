@@ -119,6 +119,9 @@ var Optional = []CRD{
 		Plural:           "packages",
 		GroupVersionKind: schema.GroupVersionKind{Group: "cue.oam.dev", Version: "v1alpha1", Kind: "Package"},
 	},
+	// Watched only with the EnableApplicationTemplates feature gate on.
+	core("applicationtemplates", "ApplicationTemplate", "v1alpha1"),
+	core("applicationtemplaterevisions", "ApplicationTemplateRevision", "v1alpha1"),
 	// Watched only with the EnableTenants feature gate on.
 	core("tenants", "Tenant", "v1alpha1"),
 	core("projects", "Project", "v1alpha1"),

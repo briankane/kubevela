@@ -67,7 +67,8 @@ func init() {
 	SchemeBuilder.Register(&Policy{}, &PolicyList{})
 	SchemeBuilder.Register(&Tenant{}, &TenantList{}, &Project{}, &ProjectList{},
 		&TenantPlane{}, &TenantPlaneList{}, &TenantPlaneRevision{}, &TenantPlaneRevisionList{},
-		&TenantBlueprint{}, &TenantBlueprintList{}, &TenantBlueprintRevision{}, &TenantBlueprintRevisionList{})
+		&TenantBlueprint{}, &TenantBlueprintList{}, &TenantBlueprintRevision{}, &TenantBlueprintRevisionList{},
+		&ApplicationTemplate{}, &ApplicationTemplateList{}, &ApplicationTemplateRevision{}, &ApplicationTemplateRevisionList{})
 	SchemeBuilder.Register(&wfTypesv1alpha1.Workflow{}, &wfTypesv1alpha1.WorkflowList{})
 	_ = SchemeBuilder.AddToScheme(k8sscheme.Scheme)
 }

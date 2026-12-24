@@ -76,6 +76,9 @@ const (
 	// LabelControllerRevisionComponent indicate which component the revision belong to
 	LabelControllerRevisionComponent = "controller.oam.dev/component"
 
+	// LabelTemplateName is the ApplicationTemplate something is of
+	LabelTemplateName = "template.oam.dev/name"
+
 	// LabelAddonName indicates the name of the corresponding Addon
 	LabelAddonName = "addons.oam.dev/name"
 

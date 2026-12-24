@@ -151,6 +151,9 @@ const (
 	// both directions, and a publishVersion pin suppresses the refresh regardless.
 	EnableSourceAutoUpdate featuregate.Feature = "EnableSourceAutoUpdate"
 
+	// EnableApplicationTemplates turns on publishing ApplicationTemplates (KEP-2.9).
+	EnableApplicationTemplates featuregate.Feature = "EnableApplicationTemplates"
+
 	// EnableTenants turns on the Tenant, Project, TenantPlane, TenantBlueprint, AccessRole and AccessSession
 	// controllers and their admission checks (KEP-2.36, KEP-2.37).
 	EnableTenants featuregate.Feature = "EnableTenants"
@@ -254,6 +257,7 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	ValidateUndeclaredParameters:                  {Default: false, PreRelease: featuregate.Alpha},
 	EnableAddonComponent:                          {Default: false, PreRelease: featuregate.Alpha},
 	EnableSourceAutoUpdate:                        {Default: false, PreRelease: featuregate.Alpha},
+	EnableApplicationTemplates:                    {Default: false, PreRelease: featuregate.Alpha},
 	EnableTenants:                                 {Default: false, PreRelease: featuregate.Alpha},
 	EnableCelExpressions:                          {Default: false, PreRelease: featuregate.Alpha},
 	RequireCelExpressionOptIn:                     {Default: true, PreRelease: featuregate.Alpha},
