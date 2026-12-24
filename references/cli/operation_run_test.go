@@ -308,6 +308,7 @@ func TestWhichClustersToRunIn(t *testing.T) {
 		want{given: "region=eu", target: db, clusters: []string{"eu-west"}, skipped: []string{"eu-north"}},
 		want{given: "region!=eu", target: db, clusters: []string{"us-east"}, skipped: []string{"ap-south", "local"}},
 		want{given: "region=eu", clusters: []string{"eu-north", "eu-west"}},
+		want{given: "customer!=acme", target: db, clusters: []string{"eu-west", "us-east"}, skipped: []string{"ap-south", "eu-north", "local"}},
 		want{given: "region=ap", target: db, err: "Component db is in none of the clusters --clusters region=ap matches (ap-south)"},
 		want{given: "region=sa", target: db, err: "no cluster matches --clusters region=sa"},
 		want{given: "a,,b", err: "names split by commas"},
@@ -328,7 +329,8 @@ func TestWhichClustersToRunIn(t *testing.T) {
 		was := openViews
 		t.Cleanup(func() { openViews = was })
 		openViews = func(velaargs.Args) (dynamic.Interface, error) { return operationViews(t, to), nil }
-		check(t, member, want{given: "region=eu", target: db, clusters: []string{"eu-west"}}, want{given: "region=us", target: db, err: "no cluster matches"})
+		check(t, member, want{given: "region=eu", target: db, clusters: []string{"eu-west"}}, want{given: "region=us", target: db, err: "no cluster matches"},
+			want{given: "customer!=acme", target: db, err: "--clusters customer!=acme: none of the clusters payments deploys to has a label customer that you may see; give the clusters' names instead"})
 		openViews = func(velaargs.Args) (dynamic.Interface, error) { return nil, errViewsNotServed }
 		check(t, member, want{given: "region=eu", target: db, err: "forbidden"})
 	})
