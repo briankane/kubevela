@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
@@ -50,4 +51,32 @@ func TestATemplateSaysWhatRunsAtTheSameTime(t *testing.T) {
 			require.Equal(t, []bool{tc.steps, tc.group, tc.inPasses}, []bool{out.Parallel, out.Steps[0].Parallel, out.Steps[0].ParallelPasses})
 		})
 	}
+}
+
+func TestAStepSaysAllItWaitsFor(t *testing.T) {
+	raw := func(s string) *runtime.RawExtension { return &runtime.RawExtension{Raw: []byte(s)} }
+	steps := []oamv1alpha1.WorkflowStep{
+		{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "find", Type: "read", Outputs: oamv1alpha1.StepOutputs{{Name: "endpoint", ValueFrom: "x"}}}},
+		{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "both", Type: "step-group"}, SubSteps: []oamv1alpha1.WorkflowStepBase{
+			{Name: "one", Type: "job", Outputs: oamv1alpha1.StepOutputs{{Name: "sum", ValueFrom: "x"}}, Inputs: oamv1alpha1.StepInputs{{From: "endpoint.host", ParameterKey: "to"}}},
+			{Name: "two", Type: "job", Inputs: oamv1alpha1.StepInputs{{From: "sum", ParameterKey: "is"}, {From: "context.name", ParameterKey: "n"}}}}},
+		{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "last", Type: "job", DependsOn: []string{"both"}, Properties: raw(`{"to":"$(steps.find.endpoint)"}`),
+			Inputs: oamv1alpha1.StepInputs{{From: "sum", ParameterKey: "is"}}}},
+	}
+	waits := func(mode *oamv1alpha1.WorkflowExecuteMode) map[string][]string {
+		out := &api.OperationTemplateSpec{}
+		describeSteps(out, mode, steps)
+		found := map[string][]string{}
+		for _, s := range out.Steps {
+			for _, s := range append(s.Steps, s) {
+				if len(s.DependsOn) > 0 {
+					found[s.Name] = s.DependsOn
+				}
+			}
+		}
+		return found
+	}
+	require.Equal(t, map[string][]string{"both": {"find"}, "two": {"one"}, "last": {"both", "find"}}, waits(&oamv1alpha1.WorkflowExecuteMode{Steps: "DAG"}))
+	require.Equal(t, map[string][]string{"two": {"one"}, "last": {"both"}}, waits(nil), "in order, what comes before is over anyway")
+	require.Equal(t, []string{"both"}, steps[2].DependsOn, "the template is left as it is")
 }
