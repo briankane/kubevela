@@ -132,6 +132,15 @@ func Remove(_ context.Context, params *oamprovidertypes.Params[struct{}]) (*stru
 	return conclude(params, got, err)
 }
 
+// Upgrade has the new version of the addon that the running Operation upgrades rolled out, and the step wait until it is.
+func Upgrade(_ context.Context, params *oamprovidertypes.Params[struct{}]) (*struct{}, error) {
+	if params.UpgradeAddon == nil {
+		return nil, fmt.Errorf("vela/operation.#UpgradeAddon works in a step of an Operation only")
+	}
+	got, err := params.UpgradeAddon()
+	return conclude(params, got, err)
+}
+
 // conclude ends a step as got says, or has it wait. An error has the step run again.
 func conclude[T any](params *oamprovidertypes.Params[T], got oamprovidertypes.Outcome, err error) (*struct{}, error) {
 	switch {
@@ -160,6 +169,7 @@ func GetProviders() map[string]cuexruntime.ProviderFn {
 		"control":      oamprovidertypes.GenericProviderFn[ControlVars, struct{}](Control),
 		"migrate":      oamprovidertypes.GenericProviderFn[struct{}, struct{}](Migrate),
 		"remove":       oamprovidertypes.GenericProviderFn[struct{}, struct{}](Remove),
+		"upgrade":      oamprovidertypes.GenericProviderFn[struct{}, struct{}](Upgrade),
 		"write-status": oamprovidertypes.GenericProviderFn[StatusVars, struct{}](WriteStatus),
 	}
 }

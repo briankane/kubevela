@@ -212,6 +212,9 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 	if removed := op.Spec.Removal; removed != nil {
 		pCtx.PushData(velaprocess.ContextRemoval, opoperation.RemovalContext(op.Spec.Target, removed))
 	}
+	if up := op.Spec.Upgrade; up != nil {
+		pCtx.PushData(velaprocess.ContextUpgrade, opoperation.UpgradeContext(op.Spec.Target, up))
+	}
 	return pCtx, target.fill(ctx, pCtx, ws)
 }
 

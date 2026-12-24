@@ -917,3 +917,14 @@ func TestARemovalThatSucceededIsNotRunAgain(t *testing.T) {
 	op.Status.Phase = v2alpha1.OperationPhaseFailed
 	require.NoError(t, Check(op, force, nil))
 }
+
+func TestAnUpgradeThatSucceededIsNotRunAgain(t *testing.T) {
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "upgrade-kafka"}}
+	op.Spec.Upgrade = &v2alpha1.OperationUpgraded{UID: "live", From: "1.0.0", To: "2.0.0"}
+	op.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "kafka"}
+	force := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Force: true}
+	op.Status.Phase = v2alpha1.OperationPhaseSucceeded
+	require.EqualError(t, Check(op, force, nil), "operation upgrade-kafka has upgraded addon kafka to 2.0.0")
+	op.Status.Phase = v2alpha1.OperationPhaseFailed
+	require.NoError(t, Check(op, force, nil))
+}

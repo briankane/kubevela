@@ -39,6 +39,9 @@ var (
 	removeStep = changeStep{typ: RemoveStepType, field: "remove",
 		missing: "a removal needs a " + RemoveStepType + " step, which says when the target goes",
 		twice:   "it goes once: there is a " + RemoveStepType + " step already"}
+	upgradeStep = changeStep{typ: UpgradeStepType, field: "upgrade",
+		missing: "an upgrade needs an " + UpgradeStepType + " step, which says when the new version is rolled out",
+		twice:   "it is rolled out once: there is an " + UpgradeStepType + " step already"}
 )
 
 // CheckHook is what is wrong with tmpl as a hook, or with a step that makes a change in one that is not for that change.
@@ -52,8 +55,13 @@ func CheckHook(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 		errs = append(errs, checkMigration(tmpl)...)
 	}
 	errs = append(errs, checkRemoval(tmpl)...)
+	upgrade := tmpl.Spec.Attach.Upgrade()
+	if upgrade != nil {
+		errs = append(errs, checkUpgrade(tmpl, upgrade)...)
+	}
 	errs = append(errs, checkChangeStep(tmpl, migrateStep, migrates)...)
-	return append(errs, checkChangeStep(tmpl, removeStep, removes)...)
+	errs = append(errs, checkChangeStep(tmpl, removeStep, removes)...)
+	return append(errs, checkChangeStep(tmpl, upgradeStep, upgrade != nil)...)
 }
 
 // checkAnyHook is what is wrong with tmpl whichever change waits for it: KubeVela starts it, and nobody is there to say
@@ -62,8 +70,14 @@ func checkAnyHook(tmpl *v2alpha1.OperationTemplate, hook *v2alpha1.OperationHook
 	spec := field.NewPath("spec")
 	at := spec.Child("attach", "hook")
 	var errs field.ErrorList
-	if (hook.Migrate != nil) == (hook.Remove != nil) {
-		errs = append(errs, field.Required(at, "it names one change: give migrate or remove"))
+	changes := 0
+	for _, given := range []bool{hook.Migrate != nil, hook.Remove != nil, hook.Upgrade != nil} {
+		if given {
+			changes++
+		}
+	}
+	if changes != 1 {
+		errs = append(errs, field.Required(at, "it names one change: give migrate, remove or upgrade"))
 	}
 	if tmpl.Namespace != oam.SystemDefinitionNamespace {
 		errs = append(errs, field.Forbidden(at, "a hook is the platform's: it is found in "+oam.SystemDefinitionNamespace+" only"))
@@ -72,7 +86,7 @@ func checkAnyHook(tmpl *v2alpha1.OperationTemplate, hook *v2alpha1.OperationHook
 		errs = append(errs, field.Forbidden(at.Child("onTimeout"), "whoever waits long enough would go on without the approval the template asks for"))
 	}
 	if tmpl.Spec.Attach.ClusterSelector != nil {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "the change says where it runs: a migration in every cluster the component is in, and a removal in the hub"))
+		errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "the change says where it runs: a migration in every cluster the component is in, and a removal or an addon's upgrade in the hub"))
 	}
 	if r := tmpl.Spec.RunAs; r != nil && r.Mode == v2alpha1.OperationRunAsInvoker {
 		errs = append(errs, field.Forbidden(spec.Child("runAs", "mode"), "nobody invokes it: KubeVela runs it for the change"))

@@ -70,7 +70,8 @@ func RegisterValidatingHandler(mgr manager.Manager, noRevisions bool) {
 // or not the hub has Tenants, and under --access-mode=off too: only audit turns those refusals into warnings.
 //
 // One that another Operation dispatches is checked against that one instead (child), one that migrates a Component
-// against its Application (migration), and one that removes a Tenant, a Project or an addon against that (removal).
+// against its Application (migration), one that removes a Tenant, a Project or an addon against that (removal), and one
+// that upgrades an addon against its Application (upgrade).
 type Validator struct {
 	Client client.Client
 	// Live reads past the cache: a child is created right after its parent records what it may dispatch.
@@ -101,6 +102,9 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	op := &v2alpha1.Operation{}
 	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
+	}
+	if op.Spec.Upgrade != nil {
+		return v.upgrade(ctx, req, op)
 	}
 	if op.Spec.Migration != nil && op.Spec.Removal == nil {
 		return v.migration(ctx, req, op)
@@ -192,8 +196,8 @@ func underMode(refusals field.ErrorList) (field.ErrorList, []string) {
 
 // whenRun is the change that KubeVela runs a template with attach, a hook, for.
 func whenRun(attach *v2alpha1.OperationAttach) string {
-	if attach.Removal() {
-		return oamoperation.RemovalOf(attach) + " is removed"
+	if when := oamoperation.RunsWhen(attach); when != "" {
+		return when
 	}
 	return "a component changes to the type it migrates to"
 }
@@ -398,7 +402,10 @@ func (v *Validator) answererRefusals(ctx context.Context, req admission.Request,
 // change the component's type sets off as much.
 func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
 	if op.Spec.Removal != nil {
-		return v.removerRefusals(ctx, req, op)
+		return v.changerRefusals(ctx, req, op, "delete")
+	}
+	if op.Spec.Upgrade != nil {
+		return v.changerRefusals(ctx, req, op, "update")
 	}
 	ns, who, spec := req.Namespace, req.UserInfo.Username, field.NewPath("spec")
 	ask, err := v.asker(ctx, req)

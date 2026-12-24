@@ -110,6 +110,9 @@ func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 	if spec.Attach.Removal() {
 		offers = offers.WithField(velaprocess.ContextRemoval, cuecontext.New().CompileString(RemovalContextSchema(Scope(&spec.Attach))))
 	}
+	if spec.Attach.Upgrade() != nil {
+		offers = offers.WithField(velaprocess.ContextUpgrade, cuecontext.New().CompileString(UpgradeContextSchema))
+	}
 	return offers
 }
 

@@ -107,7 +107,7 @@ func TestWhatARemovalMaySay(t *testing.T) {
 	require.Contains(t, CheckHook(stray).ToAggregate().Error(), "remove-target is for a template with attach.hook.remove")
 	dispatches := removalNamed("goodbye", v2alpha1.OperationAttachScopeTenant)
 	dispatches.Spec.Workflow.Steps = append(dispatches.Spec.Workflow.Steps, plain(DispatchStepType))
-	require.ErrorContains(t, CheckDispatches(&dispatches.Spec), "a removal is of no component")
+	require.ErrorContains(t, CheckDispatches(&dispatches.Spec), "a removal or an addon's upgrade is of no component")
 }
 
 func TestTheTemplateOfARemoval(t *testing.T) {

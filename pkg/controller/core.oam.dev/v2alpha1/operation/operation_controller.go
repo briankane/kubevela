@@ -284,6 +284,7 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	migrated := false
 	stepCtx = oamprovidertypes.WithMigrateComponent(stepCtx, migration(op, func() { migrated = true }))
 	stepCtx = oamprovidertypes.WithRemoveTarget(stepCtx, r.removal(logCtx.GetContext(), op))
+	stepCtx = oamprovidertypes.WithUpgradeAddon(stepCtx, r.upgrade(logCtx.GetContext(), op))
 	logCtx.SetContext(stepCtx)
 	if gone, err := r.goneFrom(stepCtx, op, target, ws.Cluster); err != nil {
 		return err

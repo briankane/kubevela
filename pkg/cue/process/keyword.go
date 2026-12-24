@@ -121,6 +121,8 @@ const (
 	ContextMigration = "migration"
 	// ContextRemoval is what goes with the Tenant, Project or addon an Operation removes.
 	ContextRemoval = "removal"
+	// ContextUpgrade is the addon an Operation upgrades, and the versions it goes from and to.
+	ContextUpgrade = "upgrade"
 	// ContextStartTime is the start time of the currently executing
 	// Operation, RFC3339-formatted.
 	ContextStartTime = "startTime"

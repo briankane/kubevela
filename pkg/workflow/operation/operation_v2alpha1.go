@@ -152,6 +152,9 @@ func Check(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, steps *oa
 		if op.Spec.Removal != nil && phase == v2alpha1.OperationPhaseSucceeded {
 			return fmt.Errorf("operation %s has removed %s %s", op.Name, op.Spec.Target.Kind, op.Spec.Target.Name)
 		}
+		if up := op.Spec.Upgrade; up != nil && phase == v2alpha1.OperationPhaseSucceeded {
+			return fmt.Errorf("operation %s has upgraded addon %s to %s", op.Name, op.Spec.Target.Name, up.To)
+		}
 		switch phase {
 		case v2alpha1.OperationPhaseSucceeded, v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled, v2alpha1.OperationPhaseSuspended:
 		default:

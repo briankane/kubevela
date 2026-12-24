@@ -42,7 +42,8 @@ const (
 	OperationAttachScopeTenant OperationAttachScope = "Tenant"
 	// OperationAttachScopeProject is a Project that is being removed by itself. It goes with hook.remove.
 	OperationAttachScopeProject OperationAttachScope = "Project"
-	// OperationAttachScopeAddon is an addon that is being removed. It goes with hook.remove, which names the addon.
+	// OperationAttachScopeAddon is an addon that is being removed or upgraded. It goes with hook.remove or hook.upgrade, which
+	// name the addon.
 	OperationAttachScopeAddon OperationAttachScope = "Addon"
 )
 
@@ -54,7 +55,8 @@ const LabelOperationScope = "operation.oam.dev/scope"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Component' || !has(self.allowedComponentTypes)",message="allowedComponentTypes applies to scope Component only"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Application' || (!has(self.selector) && !has(self.annotations) && !has(self.requiredComponentTypes))",message="selector, annotations and requiredComponentTypes apply to scope Application only"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.migrate) || (self.scope == 'Component' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))",message="hook.migrate applies to scope Component only, and not with allowedComponentTypes or clusterSelector"
-// +kubebuilder:validation:XValidation:rule="(self.scope in ['Tenant', 'Project', 'Addon']) == (has(self.hook) && has(self.hook.remove))",message="hook.remove goes with scope Tenant, Project or Addon, and they with it"
+// +kubebuilder:validation:XValidation:rule="(self.scope in ['Tenant', 'Project', 'Addon']) == (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))",message="hook.remove goes with scope Tenant, Project or Addon, and hook.upgrade with Addon, and they with it"
+// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.upgrade) || self.scope == 'Addon'",message="hook.upgrade goes with scope Addon"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.remove) || (self.scope == 'Addon') == has(self.hook.remove.addon)",message="hook.remove.addon goes with scope Addon, and is required there"
 type OperationAttach struct {
 	// Scope is the kind of target this template attaches to.
@@ -111,8 +113,16 @@ func (a *OperationAttach) Removal() bool {
 	return a.Hook != nil && a.Hook.Remove != nil
 }
 
+// Upgrade is the upgrade of an addon the template is run for, or nil.
+func (a *OperationAttach) Upgrade() *OperationUpgrade {
+	if a.Hook == nil {
+		return nil
+	}
+	return a.Hook.Upgrade
+}
+
 // OperationHook is a change that waits for a template, and how long it waits.
-// +kubebuilder:validation:XValidation:rule="has(self.migrate) != has(self.remove)",message="names one change: give migrate or remove"
+// +kubebuilder:validation:XValidation:rule="[has(self.migrate), has(self.remove), has(self.upgrade)].exists_one(given, given)",message="names one change: give migrate, remove or upgrade"
 // +kubebuilder:validation:XValidation:rule="!has(self.onTimeout) || has(self.timeout)",message="onTimeout says what happens after timeout, which is not given"
 type OperationHook struct {
 	// Migrate is a component's change from one type to another, in an Application.
@@ -123,6 +133,11 @@ type OperationHook struct {
 	// template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
 	// +optional
 	Remove *OperationRemoval `json:"remove,omitempty"`
+
+	// Upgrade is the move of an addon to a later version. The version that is installed stays as it is, its definitions too,
+	// until the template's upgrade-addon step runs.
+	// +optional
+	Upgrade *OperationUpgrade `json:"upgrade,omitempty"`
 
 	// Timeout is how long the change waits, from when the Operation is created and whatever it is waiting for. Left out, it
 	// waits until the Operation succeeds or somebody skips it.
@@ -180,6 +195,22 @@ type OperationRemoval struct {
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 	Addon string `json:"addon,omitempty"`
+}
+
+// OperationUpgrade is the move of an addon from one version to a later one.
+type OperationUpgrade struct {
+	// Addon is the name of the addon whose upgrade it is.
+	// +kubebuilder:validation:MinLength=1
+	Addon string `json:"addon"`
+	// From is a constraint on the version that is installed, such as "<2.0.0" or ">=1.4.0, <2.0.0". A pre-release comes before
+	// its release. Left out, it is any version.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	From string `json:"from,omitempty"`
+	// To is a constraint on the version it moves to. Left out, it is any later one.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	To string `json:"to,omitempty"`
 }
 
 // OperationClusterFailure is what a failure in one cluster does to the others.
