@@ -190,7 +190,7 @@ func (s *Service) ListVersions(ctx context.Context, registry, name string) ([]st
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("registry %q: crate %s: list its versions: %w", reg.Name, name, err)
+		return nil, fmt.Errorf("registry %q: list the versions of %s: %w", reg.Name, name, err)
 	}
 	versions := make([]*semver.Version, 0, len(tags))
 	for _, t := range tags {

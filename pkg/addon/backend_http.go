@@ -27,6 +27,7 @@ import (
 	"helm.sh/helm/v3/pkg/repo"
 	"k8s.io/klog/v2"
 
+	"github.com/oam-dev/kubevela/pkg/registry/component"
 	"github.com/oam-dev/kubevela/pkg/utils"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/helm"
@@ -153,6 +154,9 @@ func (b *httpHelmBackend) resolveAddonListFromIndex(index *repo.IndexFile) []*UI
 		}
 		sort.Sort(sort.Reverse(versions))
 		latestVersion := versions[0]
+		if latestVersion.Metadata != nil && latestVersion.Annotations[component.AnnotationTemplate] != "" {
+			continue
+		}
 		var availableVersions []string
 		for _, version := range versions {
 			availableVersions = append(availableVersions, version.Version)

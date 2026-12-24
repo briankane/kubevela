@@ -116,6 +116,21 @@ func (s *Service) fetchCrate(ctx context.Context, registry, crateName, version s
 	return &out, nil
 }
 
+// ReadPackage reads the files of a package at an exact version, uncached. kind
+// names what the package is, for errors.
+func (s *Service) ReadPackage(ctx context.Context, registry, kind, name, version string) (fs.FS, error) {
+	reg, err := crate.ResolveRegistry(ctx, s.store, registry)
+	if err != nil {
+		return nil, redactErr(err)
+	}
+	src, err := s.sourceFor(&reg)
+	if err != nil {
+		return nil, redactErr(err)
+	}
+	fsys, err := src.read(ctx, kind, name, version, "")
+	return fsys, redactErr(err)
+}
+
 // revisionOf names what reg holds for name at version, through the test seam
 // when one is set.
 func (s *Service) revisionOf(ctx context.Context, reg *component.Registry, src packageSource, name, version, lastKnown string) (string, error) {
@@ -319,7 +334,7 @@ type ociChartPuller func(ctx context.Context, reg *component.Registry, crateName
 func pullCrateChart(ctx context.Context, reg *component.Registry, crateName, version string) ([]*loader.BufferedFile, error) {
 	buffered, err := component.PullOCIChartFiles(ctx, *reg, crateName, version)
 	if err != nil {
-		return nil, fmt.Errorf("crate %q: pull OCI chart: %w", crateName, err)
+		return nil, fmt.Errorf("%q: pull OCI chart: %w", crateName, err)
 	}
 	return buffered, nil
 }

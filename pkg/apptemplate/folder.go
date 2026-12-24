@@ -18,8 +18,8 @@ package apptemplate
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -54,7 +54,12 @@ var iconURL = regexp.MustCompile(`^https?://`)
 
 // Load reads a template's folder as the ApplicationTemplate it publishes.
 func Load(dir string) (*v1alpha1.ApplicationTemplate, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, MetadataFile)) // #nosec G304 -- the folder the person names
+	return LoadFS(os.DirFS(dir))
+}
+
+// LoadFS is Load for a template's files wherever they are.
+func LoadFS(fsys fs.FS) (*v1alpha1.ApplicationTemplate, error) {
+	raw, err := fs.ReadFile(fsys, MetadataFile)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +76,7 @@ func Load(dir string) (*v1alpha1.ApplicationTemplate, error) {
 	if m.Icon != "" && !iconURL.MatchString(m.Icon) {
 		return nil, fmt.Errorf("%s: icon is not a URL", MetadataFile)
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +85,7 @@ func Load(dir string) (*v1alpha1.ApplicationTemplate, error) {
 		if !e.Type().IsRegular() || (!isTemplateCUE(e.Name()) && e.Name() != "README.md") {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- as above
+		b, err := fs.ReadFile(fsys, e.Name())
 		if err != nil {
 			return nil, err
 		}

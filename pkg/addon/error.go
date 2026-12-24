@@ -40,6 +40,9 @@ var (
 	// ErrNotExist  means addon not exists
 	ErrNotExist = NewAddonError("addon not exist")
 
+	// ErrIsTemplate means a package holds an Application template
+	ErrIsTemplate = NewAddonError("it is an Application template, not an addon: vela template publish publishes it to the hub")
+
 	// ErrRegistryNotExist means registry not exists
 	ErrRegistryNotExist = component.ErrRegistryNotExist
 

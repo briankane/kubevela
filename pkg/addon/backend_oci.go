@@ -359,7 +359,7 @@ func isOCIFatalError(err error) bool {
 // not exist anywhere -- with the 401 or the malformed archive nowhere in the
 // message. Those surface as themselves.
 func (b *ociHelmBackend) classify(err error) error {
-	if err == nil || errors.Is(err, ErrNotExist) || errors.Is(err, ErrFetch) {
+	if err == nil || errors.Is(err, ErrNotExist) || errors.Is(err, ErrFetch) || errors.Is(err, ErrIsTemplate) {
 		return err
 	}
 	if isOCIFatalError(err) {
@@ -525,6 +525,9 @@ func (b *ociHelmBackend) listUIDataWithOrigin(ctx context.Context) ([]*UIData, c
 			continue
 		}
 		addon, err := b.loadUIData(ctx, name, versions[0])
+		if errors.Is(err, ErrIsTemplate) {
+			continue
+		}
 		if err != nil {
 			return nil, catalogOriginRegistryEnumeration, errors.Wrapf(err, "failed to load metadata for OCI addon %s", name)
 		}
