@@ -1800,7 +1800,7 @@ attach:
 
 - **`skip` is a verb of its own, which nobody holds by default.** Whoever may restart a hook, or approve one, can't skip it. The `vela:operations:skip` role gives it for every template, and no other role gathers it.
 - **A skip is on the record.** `status.skipped` says who and when, and the phase stays as it was: one that `Failed` still says so. A skipped Operation can't be restarted, since what waited for it has gone on.
-- **Nothing is undone.** A run ended half way leaves what it did.
+- **Nothing is undone, and nothing is done in its place.** A run ended half way leaves what it did. What it had yet to do is up to whoever skipped it: a migration that would have removed an object the new type can't patch leaves it there, and the rollout fails on it until somebody does.
 - **The timeout runs from when the Operation is created**, whatever it is waiting for, and a restart starts it again. One that fails early is given the rest of its time, so that somebody can still fix it.
 - **`onTimeout: Continue` is refused beside `approval`**: whoever waits long enough would go on without it.
 - A migration that is skipped still treats the old type's [leftovers](#a-handover-not-a-replacement) as its template says. One skipped before it had read its template keeps them.
