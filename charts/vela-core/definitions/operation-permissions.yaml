@@ -6,7 +6,9 @@ metadata:
   annotations:
     definition.oam.dev/description: The ServiceAccount an OperationTemplate runs as, what it may do in each namespace, and who may write templates that name it.
   name: operation-permissions
+  namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  #{{ include "definitionRestrictions" (dict "name" "operation-permissions" "kind" "ComponentDefinition" "root" $) }}
   schematic:
     cue:
       template: |

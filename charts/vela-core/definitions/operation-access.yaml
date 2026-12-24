@@ -6,7 +6,9 @@ metadata:
   annotations:
     definition.oam.dev/description: Who may run Operations of which templates in a namespace, and against which of its Applications, or approve them. For an Application in vela-system.
   name: operation-access
+  namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  #{{ include "definitionRestrictions" (dict "name" "operation-access" "kind" "ComponentDefinition" "root" $) }}
   schematic:
     cue:
       template: |
