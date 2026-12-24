@@ -1,0 +1,224 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package clusterrollout
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	jsonpatch "gomodules.xyz/jsonpatch/v2"
+	admissionv1 "k8s.io/api/admission/v1"
+	authnv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
+)
+
+const kubevela = "system:serviceaccount:vela-system:kubevela"
+
+func self() *operation.Self {
+	return &operation.Self{Client: fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(_ context.Context, _ client.WithWatch, o client.Object, _ ...client.CreateOption) error {
+			o.(*authnv1.SelfSubjectReview).Status.UserInfo.Username = kubevela
+			return nil
+		}}).Build()}
+}
+
+func request(t *testing.T, who string, op admissionv1.Operation, sub string, was, is *v1beta1.ClusterRollout) admission.Request {
+	t.Helper()
+	req := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{Operation: op, SubResource: sub, UserInfo: authnv1.UserInfo{Username: who, Groups: []string{"platform"}}}}
+	raw := func(ro *v1beta1.ClusterRollout) runtime.RawExtension {
+		out, err := json.Marshal(ro)
+		require.NoError(t, err)
+		return runtime.RawExtension{Raw: out}
+	}
+	req.Object = raw(is)
+	if was != nil {
+		req.OldObject = raw(was)
+	}
+	return req
+}
+
+// values are what the patches of resp add, by path.
+func values(resp admission.Response) map[string]jsonpatch.Operation {
+	out := map[string]jsonpatch.Operation{}
+	for _, p := range resp.Patches {
+		out[p.Path] = p
+	}
+	return out
+}
+
+func rollout(change ...func(ro *v1beta1.ClusterRollout)) *v1beta1.ClusterRollout {
+	ro := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "r"}, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: v1beta1.ClusterRolloutTarget{Name: "standard"}}}
+	for _, c := range change {
+		c(ro)
+	}
+	return ro
+}
+
+func by(user string, groups ...string) func(ro *v1beta1.ClusterRollout) {
+	return func(ro *v1beta1.ClusterRollout) {
+		ro.Spec.Invoker = &v1beta1.ClusterRolloutInvoker{User: user, Groups: groups}
+	}
+}
+
+func TestTheInvokerIsWhoeverCreatedIt(t *testing.T) {
+	ctx := context.Background()
+	resp := Stamper{Self: self()}.Handle(ctx, request(t, "ann", admissionv1.Create, "", nil, rollout()))
+	require.True(t, resp.Allowed)
+	require.Len(t, resp.Patches, 1)
+	require.Equal(t, map[string]any{"user": "ann", "groups": []any{"platform"}}, values(resp)["/spec/invoker"].Value)
+	resp = Stamper{Self: self()}.Handle(ctx, request(t, "ann", admissionv1.Update, "", rollout(), rollout()))
+	require.True(t, resp.Allowed)
+	require.Empty(t, resp.Patches, "it is recorded once")
+
+	for name, tc := range map[string]struct {
+		who string
+		ro  *v1beta1.ClusterRollout
+		ok  bool
+	}{
+		"theirs":              {"ann", rollout(by("ann", "platform")), true},
+		"somebody else's":     {"bob", rollout(by("ann", "platform")), false},
+		"a group they lack":   {"ann", rollout(by("ann", "platform", "system:masters")), false},
+		"nobody's":            {"ann", rollout(), false},
+		"KubeVela for others": {kubevela, rollout(by("ann", "platform")), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stamped := Stamper{Self: self()}.Handle(ctx, request(t, tc.who, admissionv1.Create, "", nil, tc.ro))
+			require.True(t, stamped.Allowed)
+			require.Equal(t, tc.ro.Spec.Invoker == nil, len(stamped.Patches) > 0, "a name they gave is refused, not replaced")
+			resp := Validator{Self: self()}.Handle(ctx, request(t, tc.who, admissionv1.Create, "", nil, tc.ro))
+			require.Equal(t, tc.ok, resp.Allowed)
+			if !tc.ok {
+				require.Contains(t, resp.Result.Message, "spec.invoker: Forbidden: KubeVela writes it from the request, which is "+tc.who+"'s")
+			}
+		})
+	}
+	resp = Validator{Self: self()}.Handle(ctx, request(t, "ann", admissionv1.Create, "", nil, rollout(by("ann", "platform"), func(ro *v1beta1.ClusterRollout) {
+		ro.Spec.ClusterSelector = &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: "tier", Operator: "Near"}}}
+	})))
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "spec.clusterSelector: Invalid value")
+}
+
+func TestOnlyPausedChanges(t *testing.T) {
+	was := rollout(by("ann"))
+	for name, tc := range map[string]struct {
+		change func(ro *v1beta1.ClusterRollout)
+		ok     bool
+	}{
+		"paused":       {func(ro *v1beta1.ClusterRollout) { ro.Spec.Paused = true }, true},
+		"its labels":   {func(ro *v1beta1.ClusterRollout) { ro.Labels = map[string]string{"a": "b"} }, true},
+		"the invoker":  {by("bob"), false},
+		"the revision": {func(ro *v1beta1.ClusterRollout) { ro.Spec.TargetBlueprint.Revision = "standard-v1.0.0" }, false},
+		"the steps":    {func(ro *v1beta1.ClusterRollout) { ro.Spec.Workflow = &v1beta1.ClusterRolloutWorkflow{} }, false},
+	} {
+		resp := Validator{Self: self()}.Handle(context.Background(), request(t, kubevela, admissionv1.Update, "", was, rollout(by("ann"), tc.change)))
+		require.Equal(t, tc.ok, resp.Allowed, name)
+	}
+}
+
+func TestARequestIsStampedWithWhoeverMadeIt(t *testing.T) {
+	ask := func(who, as string, was *v1beta1.ClusterRolloutRequest) admission.Response {
+		return Stamper{Self: self()}.Handle(context.Background(), request(t, who, admissionv1.Update, "status",
+			rollout(func(ro *v1beta1.ClusterRollout) { ro.Status.Request = was }),
+			rollout(func(ro *v1beta1.ClusterRollout) {
+				ro.Status.Request = &v1beta1.ClusterRolloutRequest{Action: v1beta1.RolloutResume, Step: "approve", By: as}
+			})))
+	}
+	for _, as := range []string{"", "bob"} {
+		resp := ask("bob", as, nil)
+		require.True(t, resp.Allowed)
+		got := values(resp)
+		require.NotEmpty(t, got["/status/request/time"].Value)
+		if as == "" {
+			require.Equal(t, "bob", got["/status/request/by"].Value)
+		}
+	}
+	resp := ask("bob", "ann", nil)
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "which is bob's")
+	require.Empty(t, ask(kubevela, "ann", nil).Patches, "KubeVela writes back what it read")
+	pending := &v1beta1.ClusterRolloutRequest{Action: v1beta1.RolloutResume, Step: "approve", By: "ann"}
+	resp = ask("bob", "ann", pending)
+	require.True(t, resp.Allowed, "one that was there is not theirs")
+	require.Empty(t, resp.Patches)
+}
+
+func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
+	now := &metav1.Time{Time: time.Now().Truncate(time.Second)}
+	resume := func(step string) *v1beta1.ClusterRolloutRequest {
+		return &v1beta1.ClusterRolloutRequest{Action: v1beta1.RolloutResume, Step: step, By: "bob", Time: now}
+	}
+	end := &v1beta1.ClusterRolloutRequest{Action: v1beta1.RolloutTerminate, By: "bob", Time: now}
+	step := func(name string, phase workflowv1alpha1.WorkflowStepPhase) workflowv1alpha1.StepStatus {
+		return workflowv1alpha1.StepStatus{Name: name, Phase: phase}
+	}
+	ws := &workflowv1alpha1.WorkflowRunStatus{Steps: []workflowv1alpha1.WorkflowStepStatus{
+		{StepStatus: step("canary", workflowv1alpha1.WorkflowStepPhaseSucceeded)},
+		{StepStatus: step("group", workflowv1alpha1.WorkflowStepPhaseRunning), SubStepsStatus: []workflowv1alpha1.StepStatus{step("approve", workflowv1alpha1.WorkflowStepPhaseSuspending)}},
+	}}
+	type status = v1beta1.ClusterRolloutStatus
+	waiting := status{Phase: v1beta1.RolloutPaused, Workflow: ws}
+	asking := func(s status, r *v1beta1.ClusterRolloutRequest) status {
+		s.Request = r
+		return s
+	}
+	for name, tc := range map[string]struct {
+		who     string
+		was, is status
+		want    string
+	}{
+		"KubeVela":                  {kubevela, waiting, status{Phase: v1beta1.RolloutSucceeded}, ""},
+		"a phase":                   {"bob", waiting, status{Phase: v1beta1.RolloutSucceeded, Workflow: ws}, "status: Forbidden: KubeVela writes it"},
+		"a phase beside a request":  {"bob", waiting, status{Phase: v1beta1.RolloutSucceeded, Workflow: ws, Request: end}, "status: Forbidden: KubeVela writes it"},
+		"nothing":                   {"bob", waiting, waiting, ""},
+		"resume a step":             {"bob", waiting, asking(waiting, resume("approve")), ""},
+		"resume whatever waits":     {"bob", waiting, asking(waiting, resume("")), ""},
+		"resume one that does not":  {"bob", waiting, asking(waiting, resume("canary")), "step canary does not wait to be resumed"},
+		"resume where nothing does": {"bob", status{}, asking(status{}, resume("")), "no step waits to be resumed"},
+		"terminate":                 {"bob", status{}, asking(status{}, end), ""},
+		"in another's name":         {"ann", waiting, asking(waiting, end), "did not record who asked"},
+		"at no time":                {"bob", waiting, asking(waiting, &v1beta1.ClusterRolloutRequest{Action: v1beta1.RolloutTerminate, By: "bob"}), "did not record who asked"},
+		"one that is over":          {"bob", status{Phase: v1beta1.RolloutFailed}, asking(status{Phase: v1beta1.RolloutFailed}, end), "the rollout is over"},
+		"take a request back":       {"bob", asking(waiting, end), waiting, "KubeVela clears it once done"},
+		"terminate over a resume":   {"bob", asking(waiting, resume("approve")), asking(waiting, end), ""},
+		"resume over a terminate":   {"bob", asking(waiting, end), asking(waiting, resume("approve")), "bob asked for Terminate and KubeVela has not done it yet"},
+		"terminate twice":           {"ann", asking(waiting, end), asking(waiting, &v1beta1.ClusterRolloutRequest{Action: v1beta1.RolloutTerminate, By: "ann", Time: now}), "bob asked for Terminate"},
+		"another resume":            {"bob", asking(waiting, resume("approve")), asking(waiting, resume("")), "bob asked for Resume and KubeVela has not done it yet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := Validator{Self: self()}.Handle(context.Background(), request(t, tc.who, admissionv1.Update, "status",
+				rollout(func(ro *v1beta1.ClusterRollout) { ro.Status = tc.was }), rollout(func(ro *v1beta1.ClusterRollout) { ro.Status = tc.is })))
+			require.Equal(t, tc.want == "", resp.Allowed, resp.Result)
+			if tc.want != "" {
+				require.Contains(t, resp.Result.Message, tc.want)
+			}
+		})
+	}
+}

@@ -388,3 +388,47 @@ var _ = Describe("vela-core and vela-cluster-core pod selection", func() {
 		}
 	})
 })
+
+var _ = Describe("ClusterRollouts", func() {
+	const clusterInfraOn = "featureGates.enableClusterInfrastructure=true"
+	ships := func(sets ...string) bool {
+		out, err := render("kubevela", sets...)
+		Expect(err).NotTo(HaveOccurred(), out)
+		return strings.Contains(out, "blueprint-rollout.yaml: |")
+	}
+	const operations, authenticate = "operations.enabled=true", "operations.authenticate=true"
+
+	It("ships the template that starts one only where its steps run as whoever starts it", func() {
+		Expect(ships(clusterInfraOn, operations, authenticate)).To(BeTrue())
+		Expect(ships(clusterInfraOn, operations)).To(BeFalse())
+		Expect(ships(operations, authenticate)).To(BeFalse())
+	})
+
+	It("never admits one that KubeVela's webhooks did not see", func() {
+		for _, kind := range []string{"MutatingWebhookConfiguration", "ValidatingWebhookConfiguration"} {
+			seen := func(sets ...string) []string {
+				var policies []string
+				for _, o := range objects("kubevela", sets...) {
+					if o.kind() != kind {
+						continue
+					}
+					var c struct {
+						Webhooks []struct {
+							Name          string `json:"name"`
+							FailurePolicy string `json:"failurePolicy"`
+						} `json:"webhooks"`
+					}
+					convert(o, &c)
+					for _, w := range c.Webhooks {
+						if strings.HasSuffix(w.Name, ".clusterrollouts") {
+							policies = append(policies, w.FailurePolicy)
+						}
+					}
+				}
+				return policies
+			}
+			Expect(seen(clusterInfraOn)).To(Equal([]string{"Fail"}), kind)
+			Expect(seen()).To(BeEmpty(), kind)
+		}
+	})
+})
