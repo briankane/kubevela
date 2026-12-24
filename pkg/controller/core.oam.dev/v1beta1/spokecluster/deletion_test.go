@@ -426,3 +426,24 @@ var _ = It("ReconcileDeleteScrubsPastAResourceTrackerDeletedMidScrub", func() {
 	Expect(base.Get(context.Background(), client.ObjectKey{Name: "rt-b"}, got)).To(Succeed())
 	Expect(got.Spec.ManagedResources).To(BeEmpty(), "the scrub must reach every ResourceTracker")
 })
+
+var _ = It("ReconcileDeleteWaitsWhileOthersRequireIt", func() {
+	t := GinkgoT()
+	sc := deletingSpoke("spoke", v1beta1.SpokeDeletionPolicyDetach)
+	app := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: sc.Namespace, Name: "app"}}
+	app.Status.Requirements = []v1beta1.SpokeClusterRequirement{{Name: "db", Revision: "app-v1.0.0", Blueprint: "data", Version: "^1.0", Met: true,
+		Clusters: []v1beta1.SpokeRequiredCluster{{Name: sc.Name}}}}
+	r := newTestReconciler(t, sc, app, gatewaySecret(sc.Name))
+
+	res, err := r.reconcileDelete(context.Background(), sc)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(res.RequeueAfter).To(Equal(inUseRetry))
+	Expect(secretExists(t, r.Client, sc.Name)).To(BeTrue())
+	Expect(containsFinalizer(sc)).To(BeTrue())
+
+	sc.Annotations = map[string]string{v1beta1.AnnotationBreakRequirements: "true"}
+	_, err = r.reconcileDelete(context.Background(), sc)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(secretExists(t, r.Client, sc.Name)).To(BeFalse())
+	Expect(containsFinalizer(sc)).To(BeFalse())
+})

@@ -31,6 +31,7 @@ webhooks:
         operations:
           - CREATE
           - UPDATE
+          - DELETE
         resources:
           - spokeclusters
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}

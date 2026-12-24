@@ -43,7 +43,8 @@ import (
 
 var _ admission.Handler = &ValidatingHandler{}
 
-// ValidatingHandler validates SpokeCluster resources on Create and Update.
+// ValidatingHandler validates SpokeCluster resources on Create and Update, and
+// on Delete that no other cluster requires them.
 // Client is an uncached reader (typically mgr.GetAPIReader()) so uniqueness
 // checks see SpokeClusters that were just admitted and are not yet in the
 // informer cache.
@@ -61,6 +62,18 @@ type ValidatingHandler struct {
 func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) admission.Response {
 	if req.Resource.String() != v1beta1.SpokeClusterGVR.String() {
 		return admission.Errored(http.StatusBadRequest, fmt.Errorf("expect resource to be %s", v1beta1.SpokeClusterGVR))
+	}
+
+	if req.Operation == admissionv1.Delete {
+		was := &v1beta1.SpokeCluster{}
+		if req.UserInfo.Username == namespaceController || h.Decoder.DecodeRaw(req.OldObject, was) != nil {
+			return admission.ValidationResponse(true, "")
+		}
+		warnings, err := h.validateInUse(ctx, was, nil)
+		if err != nil {
+			return admission.Denied(err.Error())
+		}
+		return admission.ValidationResponse(true, "").WithWarnings(warnings...)
 	}
 
 	if req.Operation == admissionv1.Create || req.Operation == admissionv1.Update {
@@ -92,11 +105,18 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		if errs := h.validateClusterScopedUniqueness(ctx, sc); len(errs) > 0 {
 			return admission.Denied(errs.ToAggregate().Error())
 		}
+		var broken []string
+		if isUpdate {
+			var err error
+			if broken, err = h.validateInUse(ctx, old, sc); err != nil {
+				return admission.Denied(err.Error())
+			}
+		}
 		// The credential checks read objects that can change after admission.
 		// An update that leaves the credential alone must not fail on them;
 		// reconcile reports such a change instead.
 		if isUpdate && apiequality.Semantic.DeepEqual(old.Spec.Credential, sc.Spec.Credential) {
-			return admission.ValidationResponse(true, "")
+			return admission.ValidationResponse(true, "").WithWarnings(broken...)
 		}
 		validateArm := h.validateProviderConfig
 		if sc.Spec.Credential.Type == v1beta1.CredentialTypeKubeconfig {
@@ -106,7 +126,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		if err != nil {
 			return admission.Denied(err.Error())
 		}
-		return admission.ValidationResponse(true, "").WithWarnings(warnings...)
+		return admission.ValidationResponse(true, "").WithWarnings(append(broken, warnings...)...)
 	}
 
 	return admission.ValidationResponse(true, "")

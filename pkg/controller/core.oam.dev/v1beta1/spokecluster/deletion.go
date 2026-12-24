@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"k8s.io/klog/v2"
@@ -29,7 +30,11 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
+
+// inUseRetry is how soon a SpokeCluster that is being deleted, and that others require, is looked at again.
+const inUseRetry = 10 * time.Second
 
 // reconcileDelete runs finalizer cleanup and then releases the finalizer. Under detach
 // (the default, and an empty policy) it detaches the spoke from cluster-gateway, which
@@ -55,6 +60,18 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeClust
 
 	if !controllerutil.ContainsFinalizer(sc, FinalizerName) {
 		return ctrl.Result{}, nil
+	}
+
+	// Others would lose what they require. The blueprint controller says so in the status.
+	if !clusterrequires.MayBreak(sc) {
+		fleet, err := clusterrequires.Load(ctx, r.Client, sc.Namespace)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if broken := fleet.Broken(sc, "", ""); len(broken) > 0 {
+			klog.InfoS("SpokeCluster is not detached yet, since others require it", "spokecluster", klog.KObj(sc), "by", clusterrequires.Says(broken))
+			return ctrl.Result{RequeueAfter: inUseRetry}, nil
+		}
 	}
 
 	owned, err := r.ownsGatewaySecret(ctx, sc)
