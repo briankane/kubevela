@@ -25,6 +25,8 @@ spec:
         apiVersion: "core.oam.dev/v1beta1"
         kind:       "Application"
         name:       _name
+        // Only an update changing these can fire, so the rest are not evaluated.
+        changes: ["status.status", "status.latestRevision"]
         events: ["update", "delete"]
       }
 

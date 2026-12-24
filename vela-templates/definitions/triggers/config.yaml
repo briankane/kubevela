@@ -17,6 +17,8 @@ spec:
         apiVersion: "config.oam.dev/v1alpha1"
         kind:       "Config"
         name:       parameter.name
+        // Only an update changing these can fire, so the rest are not evaluated.
+        changes: ["spec"]
         events: ["create", "update"]
       }
 

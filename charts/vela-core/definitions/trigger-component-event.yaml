@@ -27,6 +27,8 @@ spec:
         apiVersion: "core.oam.dev/v1beta1"
         kind:       "Application"
         name:       _name
+        // Only an update changing these can fire, so the rest are not evaluated.
+        changes: ["status.services"]
         events: ["update"]
       }
 
@@ -44,16 +46,17 @@ spec:
       _want: [if parameter.component != _|_ {parameter.component}, ""][0]
       _now: [if context.data.status.services != _|_ for s in context.data.status.services if _want == "" || s.name == _want {s}]
       _before: [if context.old.status.services != _|_ for s in context.old.status.services {s}]
-      _key: {
-        #s: _
-        out: "\(#s.name)/\([if #s.cluster != _|_ {#s.cluster}, "local"][0])/\([if #s.namespace != _|_ {#s.namespace}, ""][0])"
+      // One component's copy per cluster and namespace.
+      _was: {
+        for s in _before {
+          "\(s.name)/\(*s.cluster | "local")/\(*s.namespace | "")": s.healthy
+        }
       }
-      _was: {for s in _before {"\((_key & {#s: s}).out)": s.healthy}}
 
       // A component seen for the first time has not turned anything, so only one in both fires.
       _turned: [
         for s in _now
-        let k = (_key & {#s: s}).out
+        let k = "\(s.name)/\(*s.cluster | "local")/\(*s.namespace | "")"
         if _was[k] != _|_
         if _was[k] != s.healthy {
           component: s.name

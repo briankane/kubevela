@@ -21,6 +21,8 @@ spec:
         apiVersion: "cert-manager.io/v1"
         kind:       "Certificate"
         name:       parameter.name
+        // Only an update changing these can fire, so the rest are not evaluated.
+        changes: ["status.revision"]
         events: ["update"]
       }
 

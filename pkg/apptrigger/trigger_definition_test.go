@@ -308,7 +308,7 @@ func TestTheConfigTriggerShapesItsEvents(t *testing.T) {
 	ev, err := engine.Evaluate(ctx, tr, engine.Input{Resource: &engine.ResourceInput{Type: "update", Old: withStatus(config, "a"), New: withStatus(config, "b")}})
 	require.NoError(t, err)
 	require.False(t, ev.Fires, "a status write")
-	require.Equal(t, map[string]interface{}{"name": "db", "generation": "3"}, ev.Output)
+	require.Contains(t, ev.Skipped, "changes none of spec", "and is not evaluated")
 
 	changed := withStatus(config, "a")
 	changed["spec"] = map[string]interface{}{"properties": map[string]interface{}{"password": "hunter3"}}
@@ -435,6 +435,10 @@ func TestAppEvents(t *testing.T) {
 	require.Equal(t, map[string]interface{}{"name": "api", "event": "deployed", "revision": "api-v2", "phase": "running"}, ev.Output)
 	require.Equal(t, "deployed", fires(all, application("api", "running", "api-v2"), application("api", "running", "api-v3")).Output["event"], "a new revision")
 	require.False(t, fires(all, application("api", "running", "api-v2"), application("api", "running", "api-v2")).Fires, "nothing moved")
+	moved := application("api", "running", "api-v2")
+	moved["status"].(map[string]interface{})["workflow"] = map[string]interface{}{"message": "still running"}
+	require.Contains(t, fires(all, application("api", "running", "api-v2"), moved).Skipped, "changes none of status.status",
+		"a write that moves no phase or revision is not evaluated")
 
 	ev = fires(all, application("api", "running", "api-v2", service("web", true, "")), application("api", "unhealthy", "api-v2", service("web", false, "")))
 	require.Equal(t, "unhealthy", ev.Output["event"])

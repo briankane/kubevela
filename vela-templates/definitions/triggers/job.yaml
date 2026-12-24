@@ -26,6 +26,8 @@ spec:
         if parameter.matchingLabels != _|_ {
           matchingLabels: parameter.matchingLabels
         }
+        // Only an update changing these can fire, so the rest are not evaluated.
+        changes: ["status.conditions"]
         events: ["update"]
       }
 
