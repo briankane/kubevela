@@ -194,22 +194,23 @@ func operationTemplates(ctx context.Context, c client.Client) ([]roles.Operation
 	}
 	var out []roles.OperationTemplate
 	for _, o := range list.Items {
+		held, scope := canBeHeld(ctx, c, o.Object)
 		out = append(out, roles.OperationTemplate{Namespace: o.GetNamespace(), Name: o.GetName(),
 			Module: o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory],
-			Impact: TemplateImpact(o.Object), Held: canBeHeld(ctx, c, o.Object)})
+			Impact: TemplateImpact(o.Object), Held: held, Scope: scope})
 	}
 	return out, nil
 }
 
-// canBeHeld reports whether an Operation of the template obj can wait for approval, as the engine decides it. One whose
-// steps cannot be looked up is taken to.
-func canBeHeld(ctx context.Context, c client.Client, obj map[string]interface{}) bool {
+// canBeHeld reports whether an Operation of the template obj can wait for approval, as the engine decides it, and what it runs on.
+// One whose steps cannot be looked up is taken to.
+func canBeHeld(ctx context.Context, c client.Client, obj map[string]interface{}) (bool, string) {
 	tmpl := &v2alpha1.OperationTemplate{}
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj, tmpl); err != nil {
-		return true
+		return true, ""
 	}
 	held, _, err := oamoperation.WouldHold(ctx, c, tmpl)
-	return err != nil || len(held) > 0
+	return err != nil || len(held) > 0, string(oamoperation.Scope(&tmpl.Spec.Attach))
 }
 
 // TemplateImpact is the highest impact its steps' authors declare (meta.impact), sub-steps included; a template

@@ -102,7 +102,7 @@ func TestOperationRoles(t *testing.T) {
 	in := paymentsInputs(Parity())
 	in.OperationTemplates = []OperationTemplate{
 		{Namespace: "vela-system", Name: "pg-backup", Module: "postgres", Category: "database", Impact: "safe"},
-		{Namespace: "vela-system", Name: "pg-failover", Module: "postgres", Category: "database", Impact: "irreversible"},
+		{Namespace: "vela-system", Name: "pg-failover", Module: "postgres", Category: "database", Impact: "irreversible", Scope: "Addon", Held: true},
 		{Namespace: "payments-api", Name: "warm-cache", Module: "postgres", Impact: "disruptive"},
 	}
 	roles := index(Desired(in))
@@ -113,6 +113,15 @@ func TestOperationRoles(t *testing.T) {
 	}
 	if backup.Labels[LabelOperationModule] != "postgres" || backup.Labels[LabelImpact] != "safe" || backup.Labels[LabelModule] != "" {
 		t.Errorf("a template carries its own level labels, never a definition's: %v", backup.Labels)
+	}
+	failover := OperationRole("vela-system", "pg-failover")
+	if got := roles[failover].Labels[LabelOperationScope]; got != "Addon" {
+		t.Errorf("the role says what its template runs on: %q", got)
+	}
+	for _, name := range []string{OperationRole("vela-system", "pg-backup"), ApproveRole(failover)} {
+		if _, ok := roles[name].Labels[LabelOperationScope]; ok || roles[name].Name == "" {
+			t.Errorf("%s says a scope: %v", name, roles[name].Labels)
+		}
 	}
 	own := roles[OperationRole("payments-api", "warm-cache")]
 	if own.Labels[LabelOperation] != "" || own.Labels[LabelOperationModule] != "" {

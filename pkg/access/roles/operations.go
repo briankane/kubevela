@@ -32,6 +32,8 @@ const (
 	LabelOperationModule   = "access.oam.dev/operation-module"
 	LabelOperationCategory = "access.oam.dev/operation-category"
 	LabelImpact            = "access.oam.dev/impact"
+	// LabelOperationScope is the attach.scope of the template that the role runs. No level selects on it.
+	LabelOperationScope = "access.oam.dev/operation-scope"
 )
 
 // Labels on the roles that approve a template's Operations: keys of their own again, so running and approving never
@@ -70,6 +72,8 @@ func ImpactRank(i v1alpha1.OperationImpact) int {
 type OperationTemplate struct {
 	Namespace, Name  string
 	Module, Category string
+	// Scope is what it runs on, its attach.scope, or "" where that could not be read.
+	Scope string
 	// Impact is the highest impact among its steps, as their authors declare.
 	Impact v1alpha1.OperationImpact
 	// Held is whether an Operation of it can wait for approval.
@@ -120,6 +124,9 @@ func (b *builder) operations() {
 	for _, t := range b.in.OperationTemplates {
 		q := access.QualifiedName(t.Namespace, t.Name)
 		lbls := map[string]string{LabelImpact: string(t.Impact)}
+		if t.Scope != "" {
+			lbls[LabelOperationScope] = t.Scope
+		}
 		// As for definitions, only the hub catalog joins the levels.
 		if t.Namespace == b.in.SystemNamespace {
 			lbls[LabelOperation] = "true"
