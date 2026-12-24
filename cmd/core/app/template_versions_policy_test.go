@@ -34,7 +34,7 @@ import (
 
 const templateVersionsPolicy = "vela-core/templates/template-versions-policy.yaml"
 
-var _ = Describe("The chart's policy for published template versions", func() {
+var _ = Describe("The chart's settings for Application templates", func() {
 	served := append(chartutil.VersionSet{admissionPolicyAPI}, chartutil.DefaultVersionSet...)
 
 	It("is there unless declined, with the values of an older release too", func() {
@@ -47,6 +47,17 @@ var _ = Describe("The chart's policy for published template versions", func() {
 		rendered, err := renderFor(map[string]interface{}{"applicationTemplates": map[string]interface{}{"protectVersions": false}}, served)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(strings.TrimSpace(rendered[templateVersionsPolicy])).To(BeEmpty())
+	})
+
+	It("comes with a setting that turns templates on", func() {
+		for enabled, values := range map[string]map[string]interface{}{
+			"false": {"applicationTemplates": nil},
+			"true":  {"applicationTemplates": map[string]interface{}{"enabled": true}},
+		} {
+			rendered, err := renderFor(values, served)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(rendered["vela-core/templates/kubevela-controller.yaml"]).To(ContainSubstring("--feature-gates=EnableApplicationTemplates=" + enabled + `"`))
+		}
 	})
 
 	It("is left out on a cluster that serves no such policies", func() {
