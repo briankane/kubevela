@@ -1,0 +1,43 @@
+{{- /*
+An ApplicationTemplateRevision is what projects install, and publishing checks it first: what the
+template requires, that it renders, that the version is new. This policy holds the creation of one,
+and the label naming its template, to requests made as vela-core's ServiceAccount, so nothing
+written by hand skips those checks. It does not tell vela-core from another pod that runs as the
+same ServiceAccount: keep other workloads off it. The CRD keeps a revision's spec as it was made,
+and the webhook keeps one in use from being deleted.
+*/ -}}
+{{- $served := .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" -}}
+{{- /* On unless set to false: values kept from a release older than this setting do not have it. */ -}}
+{{- $protect := ne (toString (.Values.applicationTemplates | default dict).protectVersions) "false" -}}
+{{- if and $protect $served }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ include "kubevela.fullname" . }}-template-versions
+  labels:
+    {{- include "kubevela.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["core.oam.dev"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["applicationtemplaterevisions"]
+  validations:
+    - expression: >-
+        request.userInfo.username == "system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubevela.serviceAccountName" . }}" ||
+        (request.operation == "UPDATE" &&
+        object.metadata.?labels[?"template.oam.dev/name"].orValue("") == oldObject.metadata.?labels[?"template.oam.dev/name"].orValue(""))
+      message: "only KubeVela writes a template's versions, once they are checked: publish one with vela template publish"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ include "kubevela.fullname" . }}-template-versions
+  labels:
+    {{- include "kubevela.labels" . | nindent 4 }}
+spec:
+  policyName: {{ include "kubevela.fullname" . }}-template-versions
+  validationActions: ["Deny"]
+{{- end }}
