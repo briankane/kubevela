@@ -101,6 +101,7 @@ func TenantCommandGroup(f clientFactory, order string, streams util.IOStreams) *
 	adopt.Flags().StringVar(&as, "as", "", "The project's name in the Tenant; the namespace without the Tenant's prefix by default.")
 	_ = adopt.MarkFlagRequired("tenant")
 	cmd.AddCommand(adopt)
+	cmd.AddCommand(newTenantBlueprintCommand(f, streams))
 	return cmd
 }
 
