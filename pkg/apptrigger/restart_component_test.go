@@ -27,11 +27,16 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -57,7 +62,7 @@ func managed(component, apiVersion, kind, name string) v1beta1.ManagedResource {
 	}
 }
 
-func restartClient(t *testing.T, objs ...client.Object) client.Client {
+func restartClient(t *testing.T, objs ...client.Object) client.WithWatch {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(scheme))
@@ -121,4 +126,33 @@ func TestRestartComponentStampsTheEventsTime(t *testing.T) {
 	require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(web), got))
 	require.Equal(t, "2026-12-24T09:00:00Z", got.Spec.Template.Annotations[RestartedAtAnnotation],
 		"a retry of the same event writes the same stamp, so what it already rolled does not roll again")
+}
+
+// The workloads are the Application's, so it patches them as the Application
+// applies them; reading the Application and its trackers is the controller's.
+func TestRestartComponentPatchesAsTheApplication(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.AuthenticateApplication, true)
+	withUser := auth.AuthenticationWithUser
+	auth.AuthenticationWithUser = true
+	t.Cleanup(func() { auth.AuthenticationWithUser = withUser })
+
+	a, rt := deployed("web")
+	a.Annotations = map[string]string{oam.AnnotationApplicationUsername: "aoife"}
+	rt.Spec.ManagedResources = []v1beta1.ManagedResource{managed("web", "apps/v1", "Deployment", "web")}
+	who := map[string]string{}
+	cli := interceptor.NewClient(restartClient(t, a, rt, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "web"}}), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			u, named := auth.NamedUserFrom(ctx)
+			require.False(t, named, "%T read as %v", obj, u)
+			return c.Get(ctx, key, obj, opts...)
+		},
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+			if u, named := auth.NamedUserFrom(ctx); named {
+				who[obj.GetName()] = u.GetName()
+			}
+			return c.Patch(ctx, obj, p, opts...)
+		},
+	})
+	require.NoError(t, RestartComponent{Client: cli, Component: "web"}.Run(context.Background(), engine.Event{Owner: Owner(a)}))
+	require.Equal(t, map[string]string{"web": "aoife"}, who)
 }

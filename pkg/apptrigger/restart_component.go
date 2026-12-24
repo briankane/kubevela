@@ -31,6 +31,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/auth"
 )
 
 // RestartedAtAnnotation is the pod template annotation kubectl rollout restart
@@ -47,7 +48,7 @@ var restartable = map[schema.GroupKind]bool{
 
 // RestartComponent rolls the pods of one component's Deployments,
 // StatefulSets and DaemonSets, in every cluster the current revision put
-// them in, as kubectl rollout restart does.
+// them in, as kubectl rollout restart does, acting as the Application.
 type RestartComponent struct {
 	Client    client.Client
 	Component string
@@ -81,6 +82,9 @@ func (a RestartComponent) Run(ctx context.Context, ev engine.Event) error {
 	if err != nil {
 		return err
 	}
+	// The workloads are written as the Application writes them when it applies.
+	auth.DropUnboundIdentity(app)
+	asApp := auth.ContextWithUserInfo(ctx, app)
 	stamped := 0
 	if current != nil {
 		for _, mr := range current.Spec.ManagedResources {
@@ -92,7 +96,7 @@ func (a RestartComponent) Run(ctx context.Context, ev engine.Event) error {
 			obj.SetGroupVersionKind(gvk)
 			obj.SetNamespace(mr.Namespace)
 			obj.SetName(mr.Name)
-			if err := a.Client.Patch(pkgmulticluster.WithCluster(ctx, mr.Cluster), obj, client.RawPatch(types.MergePatchType, patch)); err != nil {
+			if err := a.Client.Patch(pkgmulticluster.WithCluster(asApp, mr.Cluster), obj, client.RawPatch(types.MergePatchType, patch)); err != nil {
 				return fmt.Errorf("restart %s %s in cluster %s: %w", mr.Kind, mr.Name, clusterName(mr.Cluster), err)
 			}
 			stamped++
