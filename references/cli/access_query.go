@@ -28,6 +28,7 @@ import (
 	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -203,7 +204,8 @@ func newAccessCanICommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 			}
 			why := ""
 			if !ok && req.Verb == access.VerbUse {
-				if why, err = explain(ctx, c, req); err != nil {
+				// Why is for somebody who may read the hub's roles. A project's member is told no, and nothing else.
+				if why, err = explain(ctx, c, req); err != nil && !apierrors.IsForbidden(err) {
 					return err
 				}
 			}
