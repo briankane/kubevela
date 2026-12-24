@@ -126,8 +126,10 @@ type SpokeClusterSpec struct {
 	InfraProvisioning *InfraProvisioning `json:"infraProvisioning,omitempty"`
 
 	// BlueprintRef references the ClusterBlueprint, in the SpokeCluster's namespace,
-	// that the cluster is made of. With no revision the cluster follows the newest
-	// published. Taking the reference away removes what its planes made.
+	// that the cluster is made of. With no revision the cluster starts on the newest
+	// published, and rollouts move it from there: status.assignedBlueprint says which
+	// it is on. With a revision it is pinned to that, and rollouts pass it over.
+	// Taking the reference away removes what its planes made.
 	// +optional
 	BlueprintRef *BlueprintReference `json:"blueprintRef,omitempty"`
 
@@ -316,6 +318,11 @@ type SpokeClusterStatus struct {
 	// +optional
 	Cloud *SpokeClusterCloudStatus `json:"cloud,omitempty"`
 
+	// AssignedBlueprint is the blueprint, and its revision, that the cluster is to be
+	// on. A rollout changes the revision here, and never spec.blueprintRef.
+	// +optional
+	AssignedBlueprint *BlueprintReference `json:"assignedBlueprint,omitempty"`
+
 	// DispatchedRevision is the blueprint revision the hub last dispatched to the
 	// spoke. Health and planes are of this revision.
 	// +optional
@@ -336,6 +343,21 @@ type SpokeClusterStatus struct {
 	// Rollout is the last rollout this cluster was planned in. While its Operation is not over, no other rollout may plan it.
 	// +optional
 	Rollout *SpokeClusterRollout `json:"rollout,omitempty"`
+}
+
+// Assigned is the revision of the blueprint spec.blueprintRef names that the cluster is to be on, or "" where that is not
+// settled yet.
+func (in *SpokeCluster) Assigned() string {
+	ref, at := in.Spec.BlueprintRef, in.Status.AssignedBlueprint
+	switch {
+	case ref == nil:
+		return ""
+	case ref.Revision != "":
+		return ref.Revision
+	case at == nil || at.Name != ref.Name:
+		return ""
+	}
+	return at.Revision
 }
 
 // SpokeClusterRollout is a cluster's place in a rollout of a blueprint revision.

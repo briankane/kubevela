@@ -114,8 +114,10 @@ spec:
               blueprintRef:
                 description: |-
                   BlueprintRef references the ClusterBlueprint, in the SpokeCluster's namespace,
-                  that the cluster is made of. With no revision the cluster follows the newest
-                  published. Taking the reference away removes what its planes made.
+                  that the cluster is made of. With no revision the cluster starts on the newest
+                  published, and rollouts move it from there: status.assignedBlueprint says which
+                  it is on. With a revision it is pinned to that, and rollouts pass it over.
+                  Taking the reference away removes what its planes made.
                 properties:
                   name:
                     description: Name of the referenced object.
@@ -335,6 +337,21 @@ spec:
           status:
             description: SpokeClusterStatus is the observed state of a managed cluster.
             properties:
+              assignedBlueprint:
+                description: |-
+                  AssignedBlueprint is the blueprint, and its revision, that the cluster is to be
+                  on. A rollout changes the revision here, and never spec.blueprintRef.
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    type: string
+                  revision:
+                    description: Revision pins an immutable revision of the referenced
+                      object.
+                    type: string
+                required:
+                - name
+                type: object
               cloud:
                 description: |-
                   Cloud is the spoke's control plane as the cloud sees it, for a provider

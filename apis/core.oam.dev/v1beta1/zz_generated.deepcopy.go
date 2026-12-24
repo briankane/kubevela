@@ -2043,6 +2043,11 @@ func (in *SpokeClusterStatus) DeepCopyInto(out *SpokeClusterStatus) {
 		*out = new(SpokeClusterCloudStatus)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.AssignedBlueprint != nil {
+		in, out := &in.AssignedBlueprint, &out.AssignedBlueprint
+		*out = new(BlueprintReference)
+		**out = **in
+	}
 	if in.Health != nil {
 		in, out := &in.Health, &out.Health
 		*out = new(SpokeClusterHealth)

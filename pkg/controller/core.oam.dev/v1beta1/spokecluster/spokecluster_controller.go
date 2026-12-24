@@ -559,9 +559,10 @@ func (r *Reconciler) updateStatus(ctx context.Context, sc *v1beta1.SpokeCluster,
 		if err := r.Get(ctx, client.ObjectKeyFromObject(sc), latest); err != nil {
 			return err
 		}
-		dispatched, health, planes, rollout := latest.Status.DispatchedRevision, latest.Status.Health, latest.Status.Planes, latest.Status.Rollout
+		was := latest.Status
 		latest.Status = *status
-		latest.Status.DispatchedRevision, latest.Status.Health, latest.Status.Planes, latest.Status.Rollout = dispatched, health, planes, rollout
+		latest.Status.AssignedBlueprint, latest.Status.DispatchedRevision, latest.Status.Health, latest.Status.Planes, latest.Status.Rollout =
+			was.AssignedBlueprint, was.DispatchedRevision, was.Health, was.Planes, was.Rollout
 		return r.Status().Update(ctx, latest)
 	})
 }

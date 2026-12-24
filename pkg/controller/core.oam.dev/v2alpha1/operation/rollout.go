@@ -94,7 +94,7 @@ func (b *blueprintRollout) Plan(what oamprovidertypes.RolloutPlan) (oamprovidert
 	var places []place
 	// Nothing is taken unless every cluster picked may be.
 	var not []string
-	taken, there := map[string]bool{}, 0
+	taken, there, pinned := map[string]bool{}, 0, 0
 	for _, wave := range what.Waves {
 		in := oamprovidertypes.RolloutPlannedWave{Name: wave.Name}
 		for i := range list.Items {
@@ -103,7 +103,12 @@ func (b *blueprintRollout) Plan(what oamprovidertypes.RolloutPlan) (oamprovidert
 			if taken[sc.Name] || sc.DeletionTimestamp != nil || ref == nil || ref.Name != what.Blueprint || !labels.SelectorFromSet(wave.MatchLabels).Matches(labels.Set(sc.Labels)) {
 				continue
 			}
-			if ref.Revision == revision && !b.mine(sc) {
+			if ref.Revision != "" {
+				taken[sc.Name] = true
+				pinned++
+				continue
+			}
+			if sc.Assigned() == revision && !b.mine(sc) {
 				taken[sc.Name] = true
 				// Another rollout may yet put it back.
 				why, err := b.busy(sc)
@@ -154,6 +159,9 @@ func (b *blueprintRollout) Plan(what oamprovidertypes.RolloutPlan) (oamprovidert
 	message := fmt.Sprintf("%d clusters to move to %s, in %d waves", len(places), revision, len(planned.Waves))
 	if there > 0 {
 		message += fmt.Sprintf("; %d are on it", there)
+	}
+	if pinned > 0 {
+		message += fmt.Sprintf("; %d passed over, since their blueprintRef names a revision", pinned)
 	}
 	return planned, outcome{Message: message}, nil
 }
@@ -223,7 +231,7 @@ func (b *blueprintRollout) busy(sc *v1beta1.SpokeCluster) (string, error) {
 // take marks sc as op's, to go from the revision it is on to another in wave. The write is refused where sc has changed
 // since it was read, so two rollouts cannot both have it.
 func (b *blueprintRollout) take(sc *v1beta1.SpokeCluster, wave, to string) (string, error) {
-	next := &v1beta1.SpokeClusterRollout{Operation: b.op.Name, OperationUID: b.op.UID, Wave: wave, To: to, From: sc.Spec.BlueprintRef.Revision}
+	next := &v1beta1.SpokeClusterRollout{Operation: b.op.Name, OperationUID: b.op.UID, Wave: wave, To: to, From: sc.Assigned()}
 	switch was := sc.Status.Rollout; {
 	case b.mine(sc) && !was.PutBack && was.To == to:
 		// Planned again, after a restart: it may have been moved already.
@@ -249,18 +257,12 @@ func (b *blueprintRollout) mark(sc *v1beta1.SpokeCluster, rollout *v1beta1.Spoke
 	return b.Client.Status().Patch(b.ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
 }
 
-// move has sc follow revision, and says when.
+// move assigns revision to sc, and says when.
 func (b *blueprintRollout) move(sc *v1beta1.SpokeCluster, revision string, back bool) error {
-	if sc.Spec.BlueprintRef.Revision != revision {
-		was := sc.DeepCopy()
-		sc.Spec.BlueprintRef.Revision = revision
-		if err := b.Client.Patch(b.ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})); err != nil {
-			return err
-		}
-	}
-	rollout, now := sc.Status.Rollout.DeepCopy(), metav1.Now()
-	rollout.MovedAt, rollout.PutBack = &now, back
-	return b.mark(sc, rollout)
+	was, now := sc.DeepCopy(), metav1.Now()
+	sc.Status.AssignedBlueprint = &v1beta1.BlueprintReference{Name: sc.Spec.BlueprintRef.Name, Revision: revision}
+	sc.Status.Rollout.MovedAt, sc.Status.Rollout.PutBack = &now, back
+	return b.Client.Status().Patch(b.ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
 }
 
 // Roll implements oamprovidertypes.BlueprintRollout.
@@ -287,11 +289,11 @@ func (b *blueprintRollout) Roll(clusters []string, timeout time.Duration) (outco
 		case !b.mine(sc):
 			w.bad(name, "it is not in this rollout")
 			continue
-		case ref == nil || !slices.Contains([]string{in.From, in.To, ""}, ref.Revision):
+		case ref == nil || ref.Revision != "" || !slices.Contains([]string{in.From, in.To, ""}, sc.Assigned()):
 			w.bad(name, "somebody changed its blueprint meanwhile")
 			continue
 		}
-		if ref.Revision != in.To || in.MovedAt == nil {
+		if sc.Assigned() != in.To || in.MovedAt == nil {
 			why, err := b.unavailable(sc)
 			if err != nil {
 				return outcome{}, err
@@ -321,7 +323,7 @@ func (b *blueprintRollout) Undo(timeout time.Duration) (outcome, error) {
 	w := &wave{timeout: timeout, undo: true}
 	for i := range list.Items {
 		sc := &list.Items[i]
-		if !b.mine(sc) || sc.DeletionTimestamp != nil || (sc.Status.Rollout.MovedAt == nil && (sc.Spec.BlueprintRef == nil || sc.Spec.BlueprintRef.Revision != sc.Status.Rollout.To)) {
+		if !b.mine(sc) || sc.DeletionTimestamp != nil || sc.Status.Rollout.MovedAt == nil {
 			continue
 		}
 		in, ref := sc.Status.Rollout, sc.Spec.BlueprintRef
@@ -330,7 +332,7 @@ func (b *blueprintRollout) Undo(timeout time.Duration) (outcome, error) {
 				w.bad(sc.Name, "it had been set up at no revision before, so it is left as it is")
 				continue
 			}
-			if ref == nil || !slices.Contains([]string{in.From, in.To}, ref.Revision) {
+			if ref == nil || ref.Revision != "" || !slices.Contains([]string{in.From, in.To}, sc.Assigned()) {
 				w.bad(sc.Name, "somebody changed its blueprint meanwhile, so it is left as it is")
 				continue
 			}

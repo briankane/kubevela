@@ -224,6 +224,14 @@ func (e *env) follow(revision string) {
 	})
 }
 
+// assign has the cluster on revision, as a rollout does.
+func (e *env) assign(revision string) {
+	e.Helper()
+	sc := e.spoke()
+	sc.Status.AssignedBlueprint = &v1beta1.BlueprintReference{Name: "std", Revision: revision}
+	require.NoError(e, e.Status().Update(context.Background(), sc))
+}
+
 func (e *env) connected(state v1beta1.ConnectionState) {
 	e.Helper()
 	sc := e.spoke()
@@ -428,6 +436,7 @@ func TestHold(t *testing.T) {
 	})
 	e.pass()
 	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "2.0.0", func() { bp.Spec.Planes = bp.Spec.Planes[2:] })
+	e.assign("std-v2.0.0")
 	e.pass()
 	require.Equal(t, "keep=Healthy@v1.0.0 mesh=Held@v1.0.0 base=Waiting@v1.0.0", e.phases())
 	require.Equal(t, "still used by tenants", e.spoke().Status.Planes[1].Message)
@@ -455,6 +464,7 @@ func TestHoldMeanwhile(t *testing.T) {
 	e.follow("")
 	e.pass()
 	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "2.0.0", func() { bp.Spec.Planes = bp.Spec.Planes[1:] })
+	e.assign("std-v2.0.0")
 	held := false
 	e.r.Client = interceptor.NewClient(e.Client.(client.WithWatch), interceptor.Funcs{SubResourcePatch: func(ctx context.Context, c client.Client, sub string, o client.Object, p client.Patch, opts ...client.SubResourcePatchOption) error {
 		if sc, ok := o.(*v1beta1.SpokeCluster); ok && !held && planeStatus(sc.Status.Planes, "mesh").Phase == v1beta1.SpokePlaneRemoving {
@@ -762,4 +772,58 @@ func TestReadPath(t *testing.T) {
 		_, err := readPath(obj, path)
 		require.ErrorContains(t, err, want, path)
 	}
+}
+
+func TestAssigned(t *testing.T) {
+	e := start(t)
+	e.create(e.plane("base", "1.0.0", "", cm("one", `{"data":"a"}`)), e.blueprint("1.0.0", in("base", "1.0.0")))
+	e.follow("")
+	e.pass()
+	at := func(revision string) {
+		t.Helper()
+		sc := e.spoke()
+		require.Equal(t, &v1beta1.BlueprintReference{Name: "std", Revision: revision}, sc.Status.AssignedBlueprint)
+		require.Equal(t, revision, sc.Status.DispatchedRevision)
+	}
+	at("std-v1.0.0")
+
+	bp := &v1beta1.ClusterBlueprint{}
+	require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "std"}, bp))
+	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.1.0", func() { bp.Spec.Description = "newer" })
+	e.pass()
+	at("std-v1.0.0")
+
+	before := e.spoke()
+	e.assign("std-v1.1.0")
+	require.True(t, worthALook.Update(event.UpdateEvent{ObjectOld: before, ObjectNew: e.spoke()}), "a rollout moved it")
+	e.pass()
+	at("std-v1.1.0")
+	require.Empty(t, e.spoke().Spec.BlueprintRef.Revision)
+
+	e.follow("std-v1.0.0")
+	e.pass()
+	at("std-v1.0.0")
+	e.follow("")
+	e.pass()
+	at("std-v1.0.0")
+
+	e.assign("std-v9.0.0")
+	e.pass()
+	require.Contains(t, e.spoke().Status.Health.Message, "no revision std-v9.0.0", "it is not moved to another by itself")
+	require.Equal(t, "std-v1.0.0", e.spoke().Status.DispatchedRevision)
+}
+
+func TestAnotherBlueprintStartsOnItsNewest(t *testing.T) {
+	e := start(t)
+	alt := e.blueprint("3.0.0", in("base", "1.0.0"))
+	alt.Name = "alt"
+	e.create(e.plane("base", "1.0.0", "", cm("one", `{}`)), e.blueprint("1.0.0", in("base", "1.0.0")), alt)
+	e.follow("")
+	e.pass()
+	require.Equal(t, "std-v1.0.0", e.spoke().Assigned())
+	e.change(func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef.Name = "alt" })
+	require.Empty(t, e.spoke().Assigned(), "it is assigned nothing of this one yet")
+	e.pass()
+	require.Equal(t, "alt-v3.0.0", e.spoke().Assigned())
+	require.Equal(t, "alt-v3.0.0", e.spoke().Status.DispatchedRevision)
 }

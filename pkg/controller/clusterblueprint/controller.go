@@ -117,13 +117,22 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	var want []v1beta1.ClusterBlueprintPlane
 	revision := ""
 	if ref := sc.Spec.BlueprintRef; ref != nil {
-		rev, err := pub.blueprint(sc.Namespace, *ref)
+		rev, err := pub.blueprint(sc.Namespace, v1beta1.BlueprintReference{Name: ref.Name, Revision: sc.Assigned()})
 		if err != nil {
 			// What it was sent stays as it is.
 			next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded, Message: err.Error()}
 			return reconcile.Result{}, r.write(ctx, sc, next)
 		}
 		revision, want = rev.Name, inOrder(rev.Spec.Blueprint.Planes)
+		if at := (v1beta1.BlueprintReference{Name: ref.Name, Revision: revision}); sc.Status.AssignedBlueprint == nil || *sc.Status.AssignedBlueprint != at {
+			// Said before anything is sent, and only where no rollout has assigned another since the cluster was read.
+			was := sc.DeepCopy()
+			sc.Status.AssignedBlueprint = &at
+			if err := r.Client.Status().Patch(ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})); err != nil {
+				return reconcile.Result{}, client.IgnoreNotFound(err)
+			}
+			next.AssignedBlueprint = &at
+		}
 	}
 	pass, err := r.Deliverer.Open(ctx, sc)
 	if err != nil {
@@ -144,7 +153,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
 		}
-		next.DispatchedRevision, next.Health, next.Planes = "", nil, nil
+		next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes = nil, "", nil, nil
 		if err := r.write(ctx, sc, next); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -330,7 +339,7 @@ func health(all []v1beta1.SpokeClusterPlane, healthy int) *v1beta1.SpokeClusterH
 // of the last look alone is written once in a resync, or each time where a rollout waits for the cluster to be healthy.
 func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *v1beta1.SpokeClusterStatus) error {
 	was := sc.DeepCopy()
-	sc.Status.DispatchedRevision, sc.Status.Health, sc.Status.Planes = next.DispatchedRevision, next.Health, next.Planes
+	sc.Status.AssignedBlueprint, sc.Status.DispatchedRevision, sc.Status.Health, sc.Status.Planes = next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes
 	waitedFor := sc.Status.Rollout != nil && sc.Status.Rollout.MovedAt != nil && next.Health != nil && next.Health.Status != v1beta1.SpokeHealthy
 	if a, b := was.Status.Health, sc.Status.Health; !waitedFor && a != nil && b != nil && a.LastPulledAt != nil && b.LastPulledAt != nil && b.LastPulledAt.Sub(a.LastPulledAt.Time) < resync-time.Minute {
 		same := was.Status.DeepCopy()
@@ -359,6 +368,7 @@ var worthALook = predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 	a, ok := e.ObjectOld.(*v1beta1.SpokeCluster)
 	b, ok2 := e.ObjectNew.(*v1beta1.SpokeCluster)
 	return !ok || !ok2 || a.Generation != b.Generation || a.Status.Connection != b.Status.Connection ||
+		a.Assigned() != b.Assigned() ||
 		!maps.Equal(a.Labels, b.Labels) || (waitsForHolders(b) && !maps.Equal(a.Annotations, b.Annotations)) ||
 		(a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil)
 }}

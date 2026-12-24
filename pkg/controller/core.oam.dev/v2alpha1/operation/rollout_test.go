@@ -92,7 +92,8 @@ func newFleet(t *testing.T) *fleet {
 func (f *fleet) join(name, tier, blueprint, revision string) {
 	f.Helper()
 	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: name, UID: types.UID(name), Labels: map[string]string{"tier": tier}}}
-	sc.Spec.BlueprintRef = &v1beta1.BlueprintReference{Name: blueprint, Revision: revision}
+	sc.Spec.BlueprintRef = &v1beta1.BlueprintReference{Name: blueprint}
+	sc.Status.AssignedBlueprint = &v1beta1.BlueprintReference{Name: blueprint, Revision: revision}
 	sc.Status.Connection = v1beta1.ConnectionStateConnected
 	require.NoError(f, f.Client.Create(context.Background(), sc))
 }
@@ -114,7 +115,7 @@ func (f *fleet) change(name string, how func(sc *v1beta1.SpokeCluster)) {
 	require.NoError(f, f.Client.Status().Update(context.Background(), sc))
 }
 
-// obey has every connected cluster sent what its blueprintRef says.
+// obey has every connected cluster sent what it is assigned.
 func (f *fleet) obey() {
 	f.Helper()
 	var list v1beta1.SpokeClusterList
@@ -124,7 +125,7 @@ func (f *fleet) obey() {
 			continue
 		}
 		f.change(list.Items[i].Name, func(sc *v1beta1.SpokeCluster) {
-			sc.Status.DispatchedRevision, sc.Status.Health = sc.Spec.BlueprintRef.Revision, &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+			sc.Status.DispatchedRevision, sc.Status.Health = sc.Assigned(), &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
 			if f.broken[sc.Name] && sc.Status.DispatchedRevision == "standard-v2.0.0" {
 				sc.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeProgressing, Message: "plane network: component edge"}
 			}
@@ -162,12 +163,12 @@ func (f *fleet) until(op *v2alpha1.Operation) {
 	require.True(f, op.IsTerminal(), "%s %+v", op.Status.Message, op.Status.Workflows)
 }
 
-// on is the revision each cluster follows.
+// on is the revision each cluster is to be on.
 func (f *fleet) on() string {
 	f.Helper()
 	var out []string
 	for _, name := range []string{"c1", "p1", "p2"} {
-		out = append(out, strings.TrimSuffix(strings.TrimPrefix(f.get(name).Spec.BlueprintRef.Revision, "standard-v"), ".0.0"))
+		out = append(out, strings.TrimSuffix(strings.TrimPrefix(f.get(name).Assigned(), "standard-v"), ".0.0"))
 	}
 	return strings.Join(out, " ")
 }
@@ -195,9 +196,10 @@ func TestARolloutGoesAWaveAtATime(t *testing.T) {
 	require.Nil(t, in.MovedAt)
 	f.until(op)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %+v", op.Status.Message, op.Status.Workflows)
+	require.Equal(t, v1beta1.BlueprintReference{Name: "standard"}, *f.get("c1").Spec.BlueprintRef, "what it is written to follow is nobody's to change")
 	require.Equal(t, "2 2 2", f.on())
 	require.Contains(t, stepOn(op, "plan"), "3 clusters to move to standard-v2.0.0, in 2 waves")
-	require.Equal(t, "edge-v1.0.0", f.get("other").Spec.BlueprintRef.Revision, "another blueprint is left alone")
+	require.Equal(t, "edge-v1.0.0", f.get("other").Assigned(), "another blueprint is left alone")
 	require.Nil(t, f.get("other").Status.Rollout)
 	names := []string{}
 	for _, s := range op.Status.Workflows[0].Steps[1].SubStepsStatus {
@@ -304,7 +306,7 @@ func TestAClusterThatLeavesIsPassedOver(t *testing.T) {
 	f.until(op)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 	require.Contains(t, wavesOn(op, "roll-rest"), "detached meanwhile: p1, p2")
-	require.Equal(t, "standard-v1.0.0", f.get("p2").Spec.BlueprintRef.Revision)
+	require.Equal(t, "standard-v1.0.0", f.get("p2").Assigned())
 }
 
 // A controller from before status.rollout drops it when it writes the rest, which is not the cluster having left.
@@ -420,4 +422,33 @@ func TestAChangeByHandIsLeft(t *testing.T) {
 	require.True(t, slices.ContainsFunc(op.Status.Workflows[0].Steps, func(s v2alpha1.OperationWorkflowStepStatus) bool {
 		return s.Name == "undo" && strings.Contains(s.Message, "c1: somebody changed its blueprint meanwhile, so it is left as it is")
 	}))
+}
+
+func TestAPinnedClusterIsPassedOver(t *testing.T) {
+	f := newFleet(t)
+	f.change("p1", func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef.Revision = "standard-v1.0.0" })
+	op := f.begin("r", twoWaves)
+	f.until(op)
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+	require.Equal(t, "2 1 2", f.on())
+	require.Nil(t, f.get("p1").Status.Rollout)
+	require.Contains(t, stepOn(op, "plan"), "2 clusters to move to standard-v2.0.0, in 2 waves; 1 passed over, since their blueprintRef names a revision")
+}
+
+// A cluster pinned meanwhile is no longer the rollout's to move, whichever of its two revisions it is pinned to.
+func TestAClusterPinnedMeanwhileIsLeft(t *testing.T) {
+	for _, to := range []string{"standard-v1.0.0", "standard-v2.0.0"} {
+		t.Run(to, func(t *testing.T) {
+			f := newFleet(t)
+			op := f.begin("r", twoWaves)
+			f.look(t, op, 4)
+			f.change("c1", func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef.Revision = to })
+			f.until(op)
+			require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase, op.Status.Message)
+			require.Contains(t, op.Status.Message, "c1: somebody changed its blueprint meanwhile")
+			require.Contains(t, stepOn(op, "undo"), "c1: somebody changed its blueprint meanwhile, so it is left as it is")
+			require.Equal(t, to, f.get("c1").Assigned())
+			require.Equal(t, "standard-v1.0.0", f.get("p1").Assigned())
+		})
+	}
 }
