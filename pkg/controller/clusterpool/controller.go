@@ -56,6 +56,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 )
 
 const (
@@ -63,8 +64,6 @@ const (
 	again = 15 * time.Second
 	// drainTimeout is how long Applications have to leave a member, unless the pool says.
 	drainTimeout = 5 * time.Minute
-	// annotationJoined marks a member's Application once the member had a SpokeCluster.
-	annotationJoined = "clusterpool.core.oam.dev/joined"
 	// annotationOpened and annotationClosed say from when a topology finds a member, and no longer does.
 	annotationOpened = "clusterpool.core.oam.dev/opened-at"
 	annotationClosed = "clusterpool.core.oam.dev/closed-at"
@@ -253,23 +252,15 @@ func (r *Reconciler) members(ctx context.Context, pool *v1beta1.ClusterPool) ([]
 	out := make([]*member, 0, len(byName))
 	for _, m := range byName {
 		if m.app != nil {
-			m.index = indexOf(m.app)
+			m.index = poolmember.Index(m.app)
 		}
 		if m.index == nil && m.spoke != nil {
-			m.index = indexOf(m.spoke)
+			m.index = poolmember.Index(m.spoke)
 		}
 		out = append(out, m)
 	}
 	slices.SortFunc(out, func(a, b *member) int { return cmp.Compare(a.name, b.name) })
 	return out, nil
-}
-
-func indexOf(o client.Object) *int32 {
-	i, err := strconv.ParseInt(o.GetLabels()[v1beta1.LabelClusterPoolIndex], 10, 32)
-	if err != nil || i < 0 {
-		return nil
-	}
-	return ptr.To(int32(i))
 }
 
 // free is the lowest index none of the members has.
@@ -282,15 +273,7 @@ func free(members []*member) int32 {
 }
 
 // leaving says whether m is on its way out: it was picked, or a part of it went already.
-func (m *member) leaving() bool {
-	switch {
-	case m.app == nil, m.app.DeletionTimestamp != nil:
-		return true
-	case m.spoke == nil:
-		return m.app.Annotations[annotationJoined] != "" || m.app.Annotations[v1beta1.AnnotationPoolMemberLeaving] != ""
-	}
-	return m.spoke.DeletionTimestamp != nil || m.spoke.Annotations[v1beta1.AnnotationPoolMemberLeaving] != ""
-}
+func (m *member) leaving() bool { return poolmember.Leaving(m.app, m.spoke) }
 
 func ready(sc *v1beta1.SpokeCluster) (bool, string) {
 	switch {
@@ -331,8 +314,8 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, m *
 		}
 		m.spoke = spoke
 	}
-	if m.app.Annotations[annotationJoined] == "" {
-		if err := r.annotate(ctx, m.app, annotationJoined, "true"); err != nil {
+	if m.app.Annotations[poolmember.AnnotationJoined] == "" {
+		if err := r.annotate(ctx, m.app, poolmember.AnnotationJoined, "true"); err != nil {
 			return false, err
 		}
 	}
@@ -604,24 +587,13 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 }
 
 func (r *Reconciler) annotate(ctx context.Context, o client.Object, key, value string) error {
-	was := o.DeepCopyObject().(client.Object)
-	a := o.GetAnnotations()
-	if a == nil {
-		a = map[string]string{}
-	}
-	a[key] = value
-	o.SetAnnotations(a)
-	return r.Patch(ctx, o, client.MergeFrom(was))
+	return poolmember.Annotate(ctx, r.Client, o, key, value)
 }
 
 // leave marks m to go.
 func (r *Reconciler) leave(ctx context.Context, m *member) error {
-	var o client.Object = m.app
-	if m.spoke != nil {
-		o = m.spoke
-	}
 	m.phase, m.message = v1beta1.PoolMemberLeaving, ""
-	return r.annotate(ctx, o, v1beta1.AnnotationPoolMemberLeaving, metav1.Now().UTC().Format(time.RFC3339))
+	return poolmember.Leave(ctx, r.Client, m.app, m.spoke)
 }
 
 // pick is which n of the members go: those not ready first, then the newest. One in a rollout stays until that is over,
