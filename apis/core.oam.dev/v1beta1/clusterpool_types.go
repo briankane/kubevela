@@ -25,6 +25,9 @@ import (
 const (
 	// LabelClusterPool names, on the SpokeCluster and the Application of a member, the ClusterPool it is in.
 	LabelClusterPool = "clusterpool.core.oam.dev/name"
+	// LabelClusterPoolIndex is the number of a member, on both: the lowest no other member had when it was made. It is
+	// given again once nothing is left of the member, so one made before another goes has a number past the pool's size.
+	LabelClusterPoolIndex = "clusterpool.core.oam.dev/index"
 	// AnnotationPoolMemberPlaced says when the Applications that select a member were had to place again.
 	AnnotationPoolMemberPlaced = "clusterpool.core.oam.dev/placed-at"
 	// AnnotationPoolMemberLeaving says when a member was picked to go. Set by hand, it has the pool replace that member.
@@ -84,9 +87,17 @@ type ClusterPoolMetric struct {
 	MemberCapacity string `json:"memberCapacity,omitempty"`
 }
 
-// ClusterPoolTemplate is what a member is made from. Its strings may read $(context.cluster.name), the member's name, and
-// $(context.pool.name).
+// ClusterPoolTemplate is what a member is made from. Its strings may hold CEL expressions, as $(context.cluster.name), over:
+// the member's name, context.cluster.name; its number, context.cluster.index; the template's labels, context.cluster.labels;
+// and the pool's name, context.pool.name. Write $$( for a $( that is to stay.
 type ClusterPoolTemplate struct {
+	// NamePrefix is what a member's name starts with: the pool's name, unless it is set. A dash and random characters
+	// follow, so no name is used again. It may read what the rest of the template may, but for the member's name. It comes
+	// to at most 40 characters: small letters, digits and dashes. A change is for the members made after it.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	NamePrefix string `json:"namePrefix,omitempty"`
 	// Labels are on the member's SpokeCluster from the start.
 	// +optional
 	Labels map[string]string `json:"labels,omitempty"`
@@ -119,7 +130,10 @@ const (
 
 // ClusterPoolMember is how one member stands.
 type ClusterPoolMember struct {
-	Name  string                 `json:"name"`
+	Name string `json:"name"`
+	// Index is the member's number, which no other member has while anything is left of this one.
+	// +optional
+	Index *int32                 `json:"index,omitempty"`
 	Phase ClusterPoolMemberPhase `json:"phase"`
 	// +optional
 	Message string `json:"message,omitempty"`

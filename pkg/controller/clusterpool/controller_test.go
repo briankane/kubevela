@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -268,7 +269,7 @@ func TestMembersAreMadeAndOpened(t *testing.T) {
 	w.turn(2)
 	require.Len(t, w.spokes(), 2)
 	sc := w.spokes()[0]
-	require.Equal(t, map[string]string{"region": "eu", v1beta1.LabelClusterPool: "web"}, sc.Labels, "not open before its blueprint is healthy")
+	require.Equal(t, map[string]string{"region": "eu", v1beta1.LabelClusterPool: "web", v1beta1.LabelClusterPoolIndex: sc.Labels[v1beta1.LabelClusterPoolIndex]}, sc.Labels, "not open before its blueprint is healthy")
 	require.JSONEq(t, `{"name":"`+sc.Name+`","namespace":"vcluster-`+sc.Name+`"}`, string(sc.Spec.Credential.CredentialProvider.Config.Raw))
 	require.Contains(t, string(w.app("infra", sc.Name).Spec.Components[0].Properties.Raw), `"namespace":"vcluster-`+sc.Name+`"`)
 	require.Equal(t, 1, w.runs["shop"])
@@ -562,4 +563,113 @@ func TestABadTemplate(t *testing.T) {
 	require.Empty(t, w.events)
 	require.Contains(t, w.pool().Status.Message, "a new member: the template: ")
 	require.Equal(t, 1, strings.Count(w.pool().Status.Message, "the template"))
+}
+
+func TestMemberNames(t *testing.T) {
+	for name, tc := range map[string]struct{ prefix, name, refused string }{
+		"the pool's name, unless it says":  {name: `^web-[a-z0-9]{5}$`},
+		"as it is written":                 {prefix: "edge", name: `^edge-[a-z0-9]{5}$`},
+		"worked out":                       {prefix: `$(context.cluster.labels.region)-$(context.pool.name)`, name: `^eu-web-[a-z0-9]{5}$`},
+		"with its number":                  {prefix: "$(context.pool.name)-$(context.cluster.index)", name: `^web-2-[a-z0-9]{5}$`},
+		"another root":                     {prefix: "$(source.x.y)", refused: "only context"},
+		"an expression over a label":       {prefix: `$(context.cluster.labels["region"] == "eu" ? "dublin" : "ohio")`, name: `^dublin-[a-z0-9]{5}$`},
+		"the name is not there to be read": {prefix: "$(context.cluster.name)", refused: "namePrefix"},
+		"a label that is not there":        {prefix: "$(context.cluster.labels.zone)", refused: "namePrefix"},
+		"not a name":                       {prefix: "EU_West", refused: `namePrefix comes to "EU_West"`},
+		"too long":                         {prefix: strings.Repeat("a", 41), refused: "namePrefix"},
+		"reserved":                         {prefix: "cluster-credential-provider", refused: "reserved"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := &v1beta1.ClusterPool{ObjectMeta: metav1.ObjectMeta{Name: "web"}}
+			pool.Spec.Template.Labels, pool.Spec.Template.NamePrefix = map[string]string{"region": "eu"}, tc.prefix
+			got, err := memberName(pool, 2)
+			if tc.refused != "" {
+				require.ErrorContains(t, err, tc.refused)
+				return
+			}
+			require.NoError(t, err)
+			require.Regexp(t, tc.name, got)
+			again, err := memberName(pool, 2)
+			require.NoError(t, err)
+			require.NotEqual(t, got, again)
+		})
+	}
+}
+
+func TestAChangedPrefixIsForNewMembers(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	was := w.spokes()
+	require.NotEmpty(t, was)
+	w.edit(func(p *v1beta1.ClusterPool) {
+		p.Spec.Template.NamePrefix = "web-new"
+		p.Spec.Replicas = ptr.To(int32(len(was) + 1))
+	})
+	w.turn(8)
+	now := w.spokes()
+	require.Len(t, now, len(was)+1)
+	fresh := 0
+	for _, sc := range now {
+		if strings.HasPrefix(sc.Name, "web-new-") {
+			fresh++
+		}
+	}
+	require.Equal(t, 1, fresh)
+}
+
+func TestIndexes(t *testing.T) {
+	w := newWorld(t, func(p *v1beta1.ClusterPool) {
+		p.Spec.Replicas = ptr.To(int32(3))
+		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"cidr":"10.$(context.cluster.index).0.0/16","shell":"$$(date +%s)","zone":"$([\"a\",\"b\"][context.cluster.index % 2])"}`)}
+	})
+	indexes := func() map[string]string {
+		out := map[string]string{}
+		for _, sc := range w.spokes() {
+			i := sc.Labels[v1beta1.LabelClusterPoolIndex]
+			require.NotContains(t, out, i, "no two have the same")
+			out[i] = sc.Name
+			require.Equal(t, i, w.app("infra", sc.Name).Labels[v1beta1.LabelClusterPoolIndex])
+		}
+		return out
+	}
+	w.turn(8)
+	was := indexes()
+	require.Len(t, was, 3)
+	for _, i := range []string{"0", "1", "2"} {
+		require.Contains(t, was, i)
+	}
+	require.JSONEq(t, `{"cidr":"10.1.0.0/16","shell":"$(date +%s)","zone":"b"}`, string(w.app("infra", was["1"]).Spec.Components[0].Properties.Raw))
+	for _, m := range w.pool().Status.Members {
+		require.NotNil(t, m.Index)
+		require.Equal(t, was[strconv.Itoa(int(*m.Index))], m.Name)
+	}
+
+	// Its number is not given while anything is left of it, and is given again after.
+	going := &v1beta1.SpokeCluster{}
+	require.NoError(t, w.Get(context.Background(), client.ObjectKey{Namespace: "infra", Name: was["1"]}, going))
+	metav1.SetMetaDataAnnotation(&going.ObjectMeta, v1beta1.AnnotationPoolMemberLeaving, w.time.UTC().Format(time.RFC3339))
+	require.NoError(t, w.Update(context.Background(), going))
+	w.turn(1)
+	var apps v1beta1.ApplicationList
+	require.NoError(t, w.Client.List(context.Background(), &apps, client.MatchingLabels{v1beta1.LabelClusterPoolIndex: "3"}))
+	require.Len(t, apps.Items, 1, "its replacement is made beside it")
+	w.turn(20)
+	require.NotContains(t, indexes(), "1")
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(4)) })
+	w.turn(8)
+	require.Contains(t, indexes(), "1")
+	require.NotEqual(t, was["1"], indexes()["1"])
+}
+
+func TestASpokeClusterAloneKeepsItsIndex(t *testing.T) {
+	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(8)
+	require.Len(t, w.spokes(), 1)
+	require.Equal(t, "0", w.spokes()[0].Labels[v1beta1.LabelClusterPoolIndex])
+	require.NoError(t, w.Delete(context.Background(), w.app("infra", w.spokes()[0].Name)))
+	w.turn(1)
+	var apps v1beta1.ApplicationList
+	require.NoError(t, w.Client.List(context.Background(), &apps, client.HasLabels{v1beta1.LabelClusterPoolIndex}))
+	require.Len(t, apps.Items, 1)
+	require.Equal(t, "1", apps.Items[0].Labels[v1beta1.LabelClusterPoolIndex])
 }

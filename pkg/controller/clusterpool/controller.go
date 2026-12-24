@@ -22,7 +22,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,15 +35,16 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilrand "k8s.io/apimachinery/pkg/util/rand"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	celengine "github.com/kubevela/pkg/cel"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -49,9 +52,10 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
+	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
-	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
 const (
@@ -87,7 +91,9 @@ func (r *Reconciler) clock() time.Time {
 
 // member is a cluster of the pool: the Application that makes it, and the SpokeCluster that joins it.
 type member struct {
-	name  string
+	name string
+	// index is nil when neither part has one.
+	index *int32
 	app   *v1beta1.Application
 	spoke *v1beta1.SpokeCluster
 	phase v1beta1.ClusterPoolMemberPhase
@@ -162,7 +168,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	switch n := int(desired) - len(staying); {
 	case n > 0:
 		for range n {
-			m, err := r.create(ctx, pool)
+			m, err := r.create(ctx, pool, members)
 			if err != nil {
 				errs = append(errs, "a new member: "+err.Error())
 				break
@@ -211,7 +217,7 @@ func (r *Reconciler) report(pool *v1beta1.ClusterPool, members, staying []*membe
 		if m.phase == v1beta1.PoolMemberReady {
 			s.ReadyReplicas++
 		}
-		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Phase: m.phase, Message: m.message})
+		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Index: m.index, Phase: m.phase, Message: m.message})
 	}
 }
 
@@ -246,10 +252,33 @@ func (r *Reconciler) members(ctx context.Context, pool *v1beta1.ClusterPool) ([]
 	}
 	out := make([]*member, 0, len(byName))
 	for _, m := range byName {
+		if m.app != nil {
+			m.index = indexOf(m.app)
+		}
+		if m.index == nil && m.spoke != nil {
+			m.index = indexOf(m.spoke)
+		}
 		out = append(out, m)
 	}
 	slices.SortFunc(out, func(a, b *member) int { return cmp.Compare(a.name, b.name) })
 	return out, nil
+}
+
+func indexOf(o client.Object) *int32 {
+	i, err := strconv.ParseInt(o.GetLabels()[v1beta1.LabelClusterPoolIndex], 10, 32)
+	if err != nil || i < 0 {
+		return nil
+	}
+	return ptr.To(int32(i))
+}
+
+// free is the lowest index none of the members has.
+func free(members []*member) int32 {
+	for i := int32(0); ; i++ {
+		if !slices.ContainsFunc(members, func(m *member) bool { return m.index != nil && *m.index == i }) {
+			return i
+		}
+	}
 }
 
 // leaving says whether m is on its way out: it was picked, or a part of it went already.
@@ -290,7 +319,7 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, m *
 			m.message = "Application " + m.name + " is " + string(cmp.Or(m.app.Status.Phase, common.ApplicationStarting))
 			return false, nil
 		}
-		spoke, err := spokeOf(pool, m.name)
+		spoke, err := spokeOf(pool, m)
 		if err != nil {
 			return false, err
 		}
@@ -639,47 +668,119 @@ func (r *Reconciler) inRollout(ctx context.Context, sc *v1beta1.SpokeCluster) (b
 	return err == nil && op.UID == sc.Status.Rollout.OperationUID && (!op.IsTerminal() || op.Status.Request != nil), err
 }
 
-// resolved is the template with its expressions looked up for the member name.
-func resolved(pool *v1beta1.ClusterPool, name string) ([]common.ApplicationComponent, *v1beta1.SpokeClusterSpec, error) {
-	raw, err := json.Marshal(pool.Spec.Template.Spec)
-	if err != nil {
-		return nil, nil, err
+// prefixLength is how long the part of a member's name before the random characters may be: the name goes into others,
+// such as a namespace's.
+const prefixLength = 40
+
+// memberName is a name for a new member with this index. No name is used again.
+func memberName(pool *v1beta1.ClusterPool, index int32) (string, error) {
+	prefix := pool.Name
+	if given := pool.Spec.Template.NamePrefix; given != "" {
+		if err := evaluate(given, reads(pool, "", &index), &prefix); err != nil {
+			return "", fmt.Errorf("the template: namePrefix: %w", err)
+		}
 	}
-	all := append(slices.Clone(pool.Spec.Template.Components), common.ApplicationComponent{Name: "spec", Properties: &runtime.RawExtension{Raw: raw}})
-	all, err = tenancy.ResolveComponents(all, map[string]any{"context": map[string]any{
-		"cluster": map[string]any{"name": name}, "pool": map[string]any{"name": pool.Name}}})
-	if err != nil {
-		return nil, nil, fmt.Errorf("the template: %w", err)
+	if problems := validation.IsDNS1123Label(prefix); len(problems) > 0 || len(prefix) > prefixLength {
+		return "", fmt.Errorf("the template: namePrefix comes to %q: it has to be at most %d small letters, digits and dashes, and start and end with a letter or digit", prefix, prefixLength)
 	}
-	last, spec := len(all)-1, &v1beta1.SpokeClusterSpec{}
-	return all[:last], spec, json.Unmarshal(all[last].Properties.Raw, spec)
+	name := prefix + "-" + utilrand.String(5)
+	if strings.HasPrefix(name, "cluster-credential-provider-") {
+		return "", fmt.Errorf("the template: namePrefix comes to %q, which is reserved", prefix)
+	}
+	return name, nil
 }
 
-func spokeOf(pool *v1beta1.ClusterPool, name string) (*v1beta1.SpokeCluster, error) {
-	_, spec, err := resolved(pool, name)
+// reads is what the template may read as context. A member with no name yet cannot read it.
+func reads(pool *v1beta1.ClusterPool, name string, index *int32) map[string]any {
+	labels := map[string]any{}
+	for k, v := range pool.Spec.Template.Labels {
+		labels[k] = v
+	}
+	cluster := map[string]any{"labels": labels}
+	if name != "" {
+		cluster["name"] = name
+	}
+	if index != nil {
+		cluster["index"] = int64(*index)
+	}
+	return map[string]any{"cluster": cluster, "pool": map[string]any{"name": pool.Name}}
+}
+
+// evaluate works out the expressions in what is given, over context, into out.
+func evaluate(given any, over map[string]any, out any) error {
+	raw, err := json.Marshal(given)
+	if err != nil {
+		return err
+	}
+	plan, err := celexpr.Vela.PlanJSON(raw)
+	if err != nil {
+		return err
+	}
+	for _, root := range celexpr.Roots {
+		if other := plan.Reads(root.Name); root.Name != propexpr.ContextIdent && len(other) > 0 {
+			return fmt.Errorf("an expression reads %s, and only context is there to be read", root.Name)
+		}
+	}
+	is, err := plan.Eval(context.Background(), map[string]celengine.Resolver{propexpr.ContextIdent: celengine.Static(over)}, celengine.TreeOptions{})
+	if err != nil {
+		return err
+	}
+	if raw, err = json.Marshal(is); err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// resolved is the template with its expressions worked out for a member.
+func resolved(pool *v1beta1.ClusterPool, name string, index *int32) ([]common.ApplicationComponent, *v1beta1.SpokeClusterSpec, error) {
+	type template struct {
+		Components []common.ApplicationComponent `json:"components"`
+		Spec       v1beta1.SpokeClusterSpec      `json:"spec"`
+	}
+	is := template{}
+	if err := evaluate(template{pool.Spec.Template.Components, pool.Spec.Template.Spec}, reads(pool, name, index), &is); err != nil {
+		return nil, nil, fmt.Errorf("the template: %w", err)
+	}
+	return is.Components, &is.Spec, nil
+}
+
+// labelsOf are what both parts of a member are known by.
+func labelsOf(pool *v1beta1.ClusterPool, index *int32) map[string]string {
+	out := map[string]string{v1beta1.LabelClusterPool: pool.Name}
+	if index != nil {
+		out[v1beta1.LabelClusterPoolIndex] = strconv.Itoa(int(*index))
+	}
+	return out
+}
+
+func spokeOf(pool *v1beta1.ClusterPool, m *member) (*v1beta1.SpokeCluster, error) {
+	_, spec, err := resolved(pool, m.name, m.index)
 	if err != nil {
 		return nil, err
 	}
-	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: map[string]string{}}, Spec: *spec}
-	for k, v := range pool.Spec.Template.Labels {
-		sc.Labels[k] = v
-	}
-	sc.Labels[v1beta1.LabelClusterPool] = pool.Name
+	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: m.name, Labels: map[string]string{}}, Spec: *spec}
+	maps.Copy(sc.Labels, pool.Spec.Template.Labels)
+	maps.Copy(sc.Labels, labelsOf(pool, m.index))
 	return sc, nil
 }
 
-func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool) (*member, error) {
-	name := pool.Name + "-" + utilrand.String(5)
-	components, _, err := resolved(pool, name)
+// create makes one more member than there are.
+func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, members []*member) (*member, error) {
+	index := free(members)
+	name, err := memberName(pool, index)
 	if err != nil {
 		return nil, err
 	}
-	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: map[string]string{v1beta1.LabelClusterPool: pool.Name}},
+	components, _, err := resolved(pool, name, &index)
+	if err != nil {
+		return nil, err
+	}
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: labelsOf(pool, &index)},
 		Spec: v1beta1.ApplicationSpec{Components: components}}
 	if err := controllerutil.SetControllerReference(pool, app, r.Scheme()); err != nil {
 		return nil, err
 	}
-	return &member{name: name, app: app, phase: v1beta1.PoolMemberCreating}, r.Create(ctx, app)
+	return &member{name: name, index: &index, app: app, phase: v1beta1.PoolMemberCreating}, r.Create(ctx, app)
 }
 
 // loads are what the members use, for each metric.

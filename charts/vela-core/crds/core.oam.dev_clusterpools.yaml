@@ -215,6 +215,14 @@ spec:
                     description: Labels are on the member's SpokeCluster from the
                       start.
                     type: object
+                  namePrefix:
+                    description: |-
+                      NamePrefix is what a member's name starts with: the pool's name, unless it is set. A dash and random characters
+                      follow, so no name is used again. It may read what the rest of the template may, but for the member's name. It comes
+                      to at most 40 characters: small letters, digits and dashes. A change is for the members made after it.
+                    maxLength: 256
+                    minLength: 1
+                    type: string
                   placementLabels:
                     additionalProperties:
                       type: string
@@ -483,6 +491,11 @@ spec:
                 items:
                   description: ClusterPoolMember is how one member stands.
                   properties:
+                    index:
+                      description: Index is the member's number, which no other member
+                        has while anything is left of this one.
+                      format: int32
+                      type: integer
                     message:
                       type: string
                     name:
