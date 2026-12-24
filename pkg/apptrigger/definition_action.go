@@ -92,7 +92,10 @@ func (a *DefinitionAction) Run(ctx context.Context, ev engine.Event) error {
 		event = map[string]interface{}{}
 	}
 	event["appName"], event["namespace"] = app.Name, app.Namespace
-	opts := []cuex.CompileOption{cuex.WithExtraData("parameter", props), cuex.WithExtraData("context", event)}
+	// Declared, so both are filled into the built value rather than exported to
+	// CUE text and parsed back.
+	template += "\nparameter: _\ncontext: _\n"
+	opts := []cuex.CompileOption{cuex.WithData("parameter", props), cuex.WithData("context", event)}
 	if err := checkParameter(ctx, template, opts...); err != nil {
 		return err
 	}
@@ -131,7 +134,7 @@ func CheckDefinition(ctx context.Context, cli client.Reader, a v1beta1.Applicati
 		props = &runtime.RawExtension{Raw: []byte("{}")}
 	}
 	// The event is not known yet, so context is left open.
-	if err := checkParameter(ctx, template+"\ncontext: _\n", cuex.WithExtraData("parameter", props)); err != nil {
+	if err := checkParameter(ctx, template+"\nparameter: _\ncontext: _\n", cuex.WithData("parameter", props)); err != nil {
 		return field.Invalid(path.Child("properties"), string(props.Raw), err.Error())
 	}
 	return nil
