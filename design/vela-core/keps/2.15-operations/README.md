@@ -1752,6 +1752,55 @@ Resuming is an act of the same weight as invoking: it releases `promote-replica`
 
 The resumer is often not the person who started it, which is the point of an approval gate. The operation continues to run under the identity resolved at creation, so the change of hands is recorded, in `by` on the [attempt](#attempts), rather than silently changing what the workflow can do. A resumer never changes the identity, which would quietly widen or narrow an operation's reach midway through.
 
+## Hooks
+
+**A hook is a procedure that a change waits for.** KubeVela is about to do something that is hard to undo. It holds the change, runs an `OperationTemplate` the platform wrote for it, then carries on. A person never runs one, and the rules here are the same whatever the change is:
+
+| | |
+|---|---|
+| Who writes one | the platform: only a template in `vela-system` counts, and it is never offered to anybody to run |
+| Who runs it | KubeVela alone creates the Operation, and records whose change set it off |
+| Which change | `attach.hook` names it, with `scope` saying what it is a change to |
+| Who makes the change | a step of the template, named for it, such as `migrate-component`. A template that uses another change's step is refused |
+| Approval | only if the template [asks for it](#approval-by-somebody-else) |
+| No template matches | the change goes ahead as it always has |
+| Two match | the second is refused when it is applied, where that can be told |
+
+The changes that can have one:
+
+| Change | `attach` |
+|---|---|
+| A component moves to another type | `scope: Component`, `hook: {migrate: {from, to, leftovers}}`: [Component Migrations](#stretch-goal-component-migrations) |
+
+**What belongs here is wider than one component and has to wait.** A component's own setup and teardown belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39).
+
+The field is `hook` and not `on`, because YAML as Kubernetes reads it takes a bare `on` for `true`: the key would arrive as `true` and the hook would be dropped.
+
+### A hook that doesn't succeed
+
+**The change stays held until somebody deals with it.** Restarting the Operation is the usual way out. There are two ways to go on without it:
+
+| | Who decides | What happens |
+|---|---|---|
+| `vela op skip <name>` | somebody who holds `skip` on the template | the run is ended if it isn't over, and the change goes on |
+| `hook.timeout` with `onTimeout: Continue` | the template's author, beforehand | the same, once the change has waited that long |
+
+```yaml
+attach:
+  scope: Component
+  hook:
+    migrate: {from: cache/v1/redis, to: cache/v2/valkey, leftovers: Delete}
+    timeout: 2h
+    onTimeout: Continue               # Hold, the default, ends the run and leaves the change waiting
+```
+
+- **`skip` is a verb of its own, which nobody holds by default.** Whoever may restart a hook, or approve one, can't skip it. The `vela:operations:skip` role gives it for every template, and no other role gathers it.
+- **A skip is on the record.** `status.skipped` says who and when, and the phase stays as it was: one that `Failed` still says so. A skipped Operation can't be restarted, since what waited for it has gone on.
+- **Nothing is undone.** A run ended half way leaves what it did.
+- **The timeout runs from when the Operation is created**, whatever it is waiting for, and a restart starts it again. One that fails early is given the rest of its time, so that somebody can still fix it.
+- **`onTimeout: Continue` is refused beside `approval`**: whoever waits long enough would go on without it.
+- A migration that is skipped still treats the old type's [leftovers](#a-handover-not-a-replacement) as its template says. One skipped before it had read its template keeps them.
+
 ## Stretch Goal: Component Migrations
 
 A component moves to another type with one edit: `type: object-store/v1/bucket` becomes `type: object-store/v2/bucket`, or `type: aws-storage/v1/bucket` becomes `type: gcp-storage/v1/bucket`. Today that edit is a re-render: the new type's resources are applied and whatever only the old one had is collected. That is fine when v2 is v1 with a new field, data loss when an S3 bucket becomes a GCS bucket, and an outage when the new type wants the same object in a shape the old one can't be patched into.
@@ -1773,10 +1822,11 @@ metadata:
 spec:
   attach:
     scope: Component
-    migration:
-      from: aws-storage/v1/bucket
-      to: gcp-storage/v1/bucket
-      leftovers: Delete               # or Keep: what only the old type had, once this succeeds
+    hook:
+      migrate:
+        from: aws-storage/v1/bucket
+        to: gcp-storage/v1/bucket
+        leftovers: Delete             # or Keep: what only the old type had, once this succeeds
 
   runAs:
     serviceAccountName: bucket-migrator
@@ -1799,7 +1849,7 @@ spec:
             parameterKey: source
 ```
 
-The same three fields cover every move:
+`attach.hook` is what makes this a [hook](#hooks) rather than something a person runs. The same three fields cover every move:
 
 | From | To |
 |---|---|
@@ -1812,7 +1862,7 @@ The same three fields cover every move:
 
 Only the line may be a pattern, and only in `from`. `to` is written out, because the steps are written for what they move to. `v*` deserves care for the same reason: it also matches lines that don't exist yet, whose data nobody has seen, and for a move within one crate, newer lines than `to`. `v[1-2]` says what was tested.
 
-`migration` replaces `allowedComponentTypes`, since it names the type itself, and the two are rejected together. A type is written without a version, and stands for all of them: a new revision of the same definition is not a migration. Every parameter needs a default, since nobody is there to give it.
+`hook.migrate` replaces `allowedComponentTypes`, since it names the type itself, and the two are rejected together. A type is written without a version, and stands for all of them: a new revision of the same definition is not a migration. Every parameter needs a default, since nobody is there to give it.
 
 The properties change along with the type, in the same edit. The new type's are checked as any component's are, and the steps read the new ones once `migrate-component` has run. The rest of this section says v1 and v2 for the old type and the new one, whichever crates they are from.
 
@@ -1926,7 +1976,7 @@ The Application's rollout is running for as long as the migration is, and steps 
 
 | Fails | Component | Operation | Way out |
 |---|---|---|---|
-| Before `migrate-component` | v1, as the migration left it; v2 not applied | `Failed`, retained | restart it, or revert the type string |
+| Before `migrate-component` | v1, as the migration left it; v2 not applied | `Failed`, retained | restart it, [skip it](#a-hook-that-doesnt-succeed), or revert the type string |
 | At `migrate-component` (v2 unhealthy) | v2 applied, v1's leftovers still there | `Failed`, retained | restart from the step, or revert |
 | After `migrate-component` | v2 applied, v1's leftovers still there | `Failed`, retained | restart from the failed step, or revert |
 
@@ -1965,7 +2015,7 @@ That puts the weight on the template, and three rules keep it there:
 - **Only templates in `vela-system`.** That is where the platform's administrators, and the crates and addons they install, put things. The [two-tier lookup](#templates-resolve-two-tier-identity-does-not) does not apply, so a namespace cannot shadow the platform's migration with its own, nor add one.
 - **Only the Application controller creates them.** An `Operation` naming a migration template is admitted only from the application-controller's identity, and migration templates never appear in `vela op list` or `vela op run`. Offering a migration to a person would be actively wrong.
 
-That is also the answer to [System-Invoked Operations](#system-invoked-operations): what differs is what the template attaches to, not what kind of thing it is, so `attach` grows a field and no `type` discriminator is needed.
+That is also the answer to [System-Invoked Operations](#system-invoked-operations): what differs is what the template attaches to, not what kind of thing it is, so `attach` has a `hook` and no `type` discriminator is needed.
 
 ### Across clusters
 
@@ -2071,6 +2121,9 @@ status:
   # The Application's rollout writes it
   migration: {stepSession: x7vsmh9ucj, healthy: false, message: "waiting for the bucket"}
 
+  # a hook only: who had the change go on without this, or no name where the template's timeout did
+  skipped: null
+
   # what a person asks for, the one field of the status they may write
   request: {action: restart, cluster: eu-central-1, step: backup, force: true}
 
@@ -2133,6 +2186,7 @@ vela op resume  <name> [--step <step>]
 vela op restart <name> [--cluster <c>] [--step <step>] [--only] [--failed-only] [--refresh-inputs]
 vela op terminate <name>
 vela op approve <name>
+vela op skip <name>                 # a hook only: let the change go on without it
 vela op render  <template> [the flags of run]                          # dry run
 ```
 
@@ -2309,7 +2363,7 @@ status:
   phase: Succeeded
   # what people did to the run
   attempts:
-    - action: restart             # restart | resume | suspend | terminate | approve
+    - action: restart             # restart | resume | suspend | terminate | approve | skip
       by: niamh@acme.example      # stamped by the webhook
       startTime: "2026-08-04T03:10:00Z"
       endTime: "2026-08-04T03:14:20Z"
