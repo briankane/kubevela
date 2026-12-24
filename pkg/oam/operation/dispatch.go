@@ -267,7 +267,7 @@ func Reach(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTempl
 			if scope := Scope(&child.Spec.Attach); scope != v2alpha1.OperationAttachScopeComponent {
 				return nil, &DispatchError{Dispatch: d, Why: fmt.Sprintf("dispatches OperationTemplate %s, whose scope is %s: only one of scope Component can be dispatched", d.Template, scope)}
 			}
-			if child.Spec.Attach.Migration != nil {
+			if child.Spec.Attach.Migration() != nil {
 				return nil, &DispatchError{Dispatch: d, Why: fmt.Sprintf("dispatches OperationTemplate %s, a migration, which only KubeVela starts", d.Template)}
 			}
 			if key := client.ObjectKeyFromObject(child); !seen[key] {

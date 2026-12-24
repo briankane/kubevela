@@ -107,7 +107,7 @@ func comesFrom(from, typ string) (matches, exact bool) {
 // CheckMigration is what is wrong with tmpl as a migration, or with a migrate-component step in one that is not.
 func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	spec := field.NewPath("spec")
-	at, steps := spec.Child("attach", "migration"), spec.Child("workflow", "steps")
+	at, steps := spec.Child("attach", "hook", "migrate"), spec.Child("workflow", "steps")
 	var migrates []*field.Path
 	for i, s := range tmpl.Spec.Workflow.Steps {
 		if s.Type == MigrateStepType {
@@ -119,11 +119,11 @@ func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 			}
 		}
 	}
-	m := tmpl.Spec.Attach.Migration
+	m := tmpl.Spec.Attach.Migration()
 	if m == nil {
 		var errs field.ErrorList
 		for _, p := range migrates {
-			errs = append(errs, field.Forbidden(p.Child("type"), MigrateStepType+" is for a template with attach.migration"))
+			errs = append(errs, field.Forbidden(p.Child("type"), MigrateStepType+" is for a template with attach.hook.migrate"))
 		}
 		return errs
 	}
@@ -149,7 +149,7 @@ func CheckMigration(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 		errs = append(errs, field.Forbidden(at, "it is for scope Component"))
 	}
 	if len(tmpl.Spec.Attach.AllowedComponentTypes) > 0 {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "allowedComponentTypes"), "attach.migration names the definition itself"))
+		errs = append(errs, field.Forbidden(spec.Child("attach", "allowedComponentTypes"), "attach.hook.migrate names the definition itself"))
 	}
 	if tmpl.Spec.Attach.ClusterSelector != nil {
 		errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "a migration runs in every cluster the component is in"))
@@ -184,7 +184,7 @@ func FindMigration(ctx context.Context, cli client.Reader, from, to string) (*v2
 func PickMigration(all []*v2alpha1.OperationTemplate, from, to string) (*v2alpha1.OperationTemplate, error) {
 	var exact, matching []*v2alpha1.OperationTemplate
 	for _, t := range all {
-		m := t.Spec.Attach.Migration
+		m := t.Spec.Attach.Migration()
 		if !SameType(m.To, to) {
 			continue
 		}
@@ -215,7 +215,7 @@ func PickMigration(all []*v2alpha1.OperationTemplate, from, to string) (*v2alpha
 // MigratesAlso is the name of another template that tmpl could not be told from for some change, or "". One that writes
 // from out can be told from one with a pattern.
 func MigratesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate) (string, error) {
-	m := tmpl.Spec.Attach.Migration
+	m := tmpl.Spec.Attach.Migration()
 	if m == nil {
 		return "", nil
 	}
@@ -224,7 +224,7 @@ func MigratesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.Operati
 		return "", err
 	}
 	for _, t := range all {
-		other := t.Spec.Attach.Migration
+		other := t.Spec.Attach.Migration()
 		if t.Name != tmpl.Name && other.To == m.To && overlap(m.From, other.From) {
 			return t.Name, nil
 		}
@@ -256,7 +256,7 @@ func Migrations(ctx context.Context, cli client.Reader) ([]*v2alpha1.OperationTe
 	}
 	var out []*v2alpha1.OperationTemplate
 	for i := range list.Items {
-		if list.Items[i].Spec.Attach.Migration != nil {
+		if list.Items[i].Spec.Attach.Migration() != nil {
 			out = append(out, &list.Items[i])
 		}
 	}
@@ -265,7 +265,7 @@ func Migrations(ctx context.Context, cli client.Reader) ([]*v2alpha1.OperationTe
 
 // Migrates reports whether tmpl is for move.
 func Migrates(tmpl *v2alpha1.OperationTemplate, move *v2alpha1.OperationMove) bool {
-	m := tmpl.Spec.Attach.Migration
+	m := tmpl.Spec.Attach.Migration()
 	if m == nil || !SameType(m.To, move.To) {
 		return false
 	}

@@ -117,7 +117,7 @@ parameter: size: *"1" | string
 		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).Should(Succeed())
 		Expect(client.IgnoreAlreadyExists(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "vela-system"}}))).Should(Succeed())
 		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "old-to-new"}}
-		tmpl.Spec.Attach.Migration = &v2alpha1.OperationMigration{From: "old-files", To: "new-files", Leftovers: v2alpha1.OperationLeftoversDelete}
+		tmpl.Spec.Attach.Hook = &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: "old-files", To: "new-files", Leftovers: v2alpha1.OperationLeftoversDelete}}
 		tmpl.Spec.Workflow.Steps = append(tmpl.Spec.Workflow.Steps, workflowStep("migrate", "migrate-component"))
 		app = &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "shop"}, Spec: v1beta1.ApplicationSpec{
 			Components: []common.ApplicationComponent{{Name: "files", Type: "old-files", Properties: &runtime.RawExtension{Raw: []byte(`{}`)}}},
@@ -246,7 +246,7 @@ parameter: size: *"1" | string
 			Expect(get(tmpl)).Should(Succeed())
 			op := operations()[0]
 			op.Status.Template = &v2alpha1.OperationTemplateSnapshot{Name: tmpl.Name, Namespace: tmpl.Namespace, Spec: *tmpl.Spec.DeepCopy()}
-			op.Status.Template.Spec.Attach.Migration.Leftovers = v2alpha1.OperationLeftoversKeep
+			op.Status.Template.Spec.Attach.Migration().Leftovers = v2alpha1.OperationLeftoversKeep
 			op.Status.Phase = v2alpha1.OperationPhaseSucceeded
 			Expect(k8sClient.Status().Update(ctx, &op)).Should(Succeed())
 			settle()

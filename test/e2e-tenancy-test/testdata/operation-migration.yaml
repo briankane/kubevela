@@ -101,7 +101,7 @@ metadata: {name: e2e-aws-to-gcp, namespace: vela-system}
 spec:
   attach:
     scope: Component
-    migration: {from: "e2e-aws/v[1-2]/bucket", to: e2e-gcp/v1/bucket, leftovers: Delete}
+    hook: {migrate: {from: "e2e-aws/v[1-2]/bucket", to: e2e-gcp/v1/bucket, leftovers: Delete}}
   # The hub's asks somebody. Any other runs unattended.
   approval:
     before: import

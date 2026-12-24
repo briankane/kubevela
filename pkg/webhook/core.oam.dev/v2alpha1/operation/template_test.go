@@ -258,7 +258,7 @@ func TestAMigrationIsCheckedWhenItIsWritten(t *testing.T) {
 	migration := func(name string) *v2alpha1.OperationTemplate {
 		tmpl := newTemplate("vela-system", step("a", oamoperation.MigrateStepType))
 		tmpl.Name = name
-		tmpl.Spec.Attach = v2alpha1.OperationAttach{Migration: &v2alpha1.OperationMigration{From: "aws/v1/bucket", To: "gcp/v1/bucket", Leftovers: v2alpha1.OperationLeftoversDelete}}
+		tmpl.Spec.Attach = v2alpha1.OperationAttach{Hook: &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: "aws/v1/bucket", To: "gcp/v1/bucket", Leftovers: v2alpha1.OperationLeftoversDelete}}}
 		return tmpl
 	}
 	may := map[string]bool{"get workflowstepdefinitions/migrate-component in vela-system": true}
@@ -269,8 +269,8 @@ func TestAMigrationIsCheckedWhenItIsWritten(t *testing.T) {
 	resp := ask(migration("up"))
 	require.True(t, resp.Allowed, "%+v", resp.Result)
 	unsaid := migration("up")
-	unsaid.Spec.Attach.Migration.Leftovers = ""
-	require.Contains(t, ask(unsaid).Result.Message, "spec.attach.migration.leftovers")
+	unsaid.Spec.Attach.Migration().Leftovers = ""
+	require.Contains(t, ask(unsaid).Result.Message, "spec.attach.hook.migrate.leftovers")
 	require.Contains(t, ask(migration("again"), migration("up")).Result.Message, "OperationTemplate up migrates the same type to the same one")
 
 	reads := migration("up")

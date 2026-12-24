@@ -47,7 +47,7 @@ const LabelOperationScope = "operation.oam.dev/scope"
 // OperationAttach describes what an OperationTemplate can be invoked against.
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Component' || !has(self.allowedComponentTypes)",message="allowedComponentTypes applies to scope Component only"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Application' || (!has(self.selector) && !has(self.annotations) && !has(self.requiredComponentTypes))",message="selector, annotations and requiredComponentTypes apply to scope Application only"
-// +kubebuilder:validation:XValidation:rule="!has(self.migration) || (self.scope == 'Component' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))",message="migration applies to scope Component only, and not with allowedComponentTypes or clusterSelector"
+// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.migrate) || (self.scope == 'Component' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))",message="hook.migrate applies to scope Component only, and not with allowedComponentTypes or clusterSelector"
 type OperationAttach struct {
 	// Scope is the kind of target this template attaches to.
 	// +kubebuilder:validation:Enum=Component;Application;None
@@ -84,11 +84,50 @@ type OperationAttach struct {
 	// +optional
 	RunOnce bool `json:"runOnce,omitempty"`
 
-	// Migration is the change of a component's type this template carries out. KubeVela runs it when an Application makes
-	// that change, and nobody else can. It is found in vela-system only.
+	// Hook is the change KubeVela runs this template for. The change waits for it, and nobody else can run it. Such a template
+	// is found in vela-system only.
 	// +optional
-	Migration *OperationMigration `json:"migration,omitempty"`
+	Hook *OperationHook `json:"hook,omitempty"`
 }
+
+// Migration is the change of a component's type the template carries out, or nil.
+func (a *OperationAttach) Migration() *OperationMigration {
+	if a.Hook == nil {
+		return nil
+	}
+	return a.Hook.Migrate
+}
+
+// OperationHook is a change that waits for a template, and how long it waits.
+// +kubebuilder:validation:XValidation:rule="has(self.migrate)",message="says no change: give migrate"
+// +kubebuilder:validation:XValidation:rule="!has(self.onTimeout) || has(self.timeout)",message="onTimeout says what happens after timeout, which is not given"
+type OperationHook struct {
+	// Migrate is a component's change from one type to another, in an Application.
+	// +optional
+	Migrate *OperationMigration `json:"migrate,omitempty"`
+
+	// Timeout is how long the change waits, from when the Operation is created and whatever it is waiting for. Left out, it
+	// waits until the Operation succeeds or somebody skips it.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="duration(self) > duration('0s')",message="must be longer than 0s"
+	Timeout *metav1.Duration `json:"timeout,omitempty"`
+
+	// OnTimeout is what happens to an Operation that has not succeeded by then. Hold, the default, ends it, and the change
+	// waits for somebody to restart or skip it. Continue ends it, and the change goes on without it.
+	// +optional
+	OnTimeout OperationOnTimeout `json:"onTimeout,omitempty"`
+}
+
+// OperationOnTimeout is what becomes of a change whose Operation did not succeed in time.
+// +kubebuilder:validation:Enum=Hold;Continue
+type OperationOnTimeout string
+
+const (
+	// OperationOnTimeoutHold leaves the change waiting.
+	OperationOnTimeoutHold OperationOnTimeout = "Hold"
+	// OperationOnTimeoutContinue has it go on.
+	OperationOnTimeoutContinue OperationOnTimeout = "Continue"
+)
 
 // OperationLeftovers is what becomes of the objects only the old type had.
 // +kubebuilder:validation:Enum=Delete;Keep

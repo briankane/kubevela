@@ -158,7 +158,7 @@ func (m *migrations) open() []*v2alpha1.Operation {
 
 // reachable reports whether a template migrates anything to typ.
 func (m *migrations) reachable(typ string) bool {
-	return slices.ContainsFunc(m.templates, func(t *v2alpha1.OperationTemplate) bool { return operation.SameType(t.Spec.Attach.Migration.To, typ) })
+	return slices.ContainsFunc(m.templates, func(t *v2alpha1.OperationTemplate) bool { return operation.SameType(t.Spec.Attach.Migration().To, typ) })
 }
 
 // run is why comp may not be applied in cluster yet, or "". It starts comp's migration there if there is one to start.
@@ -631,8 +631,8 @@ func (h *AppHandler) leftovers(ctx context.Context) resourcekeeper.KeepGCOption 
 			return nil, err
 		}
 		for name, op := range m.ops {
-			if op.Status.Phase != v2alpha1.OperationPhaseSucceeded || op.Status.Template == nil || op.Status.Template.Spec.Attach.Migration == nil ||
-				op.Status.Template.Spec.Attach.Migration.Leftovers != v2alpha1.OperationLeftoversKeep {
+			if op.Status.Phase != v2alpha1.OperationPhaseSucceeded || op.Status.Template == nil || op.Status.Template.Spec.Attach.Migration() == nil ||
+				op.Status.Template.Spec.Attach.Migration().Leftovers != v2alpha1.OperationLeftoversKeep {
 				delete(m.ops, name)
 			}
 		}

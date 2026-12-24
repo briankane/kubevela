@@ -81,7 +81,7 @@ func newMove(t *testing.T) *move {
 	}
 	tmpl := hubTemplate()
 	tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeComponent
-	tmpl.Spec.Attach.Migration = &v2alpha1.OperationMigration{From: "s3", To: "gcs", Leftovers: v2alpha1.OperationLeftoversKeep}
+	tmpl.Spec.Attach.Hook = &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: "s3", To: "gcs", Leftovers: v2alpha1.OperationLeftoversKeep}}
 	tmpl.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{say("before"),
 		{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "migrate", Type: opoperation.MigrateStepType}}, say("after")}
 

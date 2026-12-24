@@ -129,7 +129,7 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	}
 	refusals, warnings := underMode(refusals)
 	var causes []metav1.StatusCause
-	if len(refusals) == 0 && tmpl.Spec.Attach.Migration != nil {
+	if len(refusals) == 0 && tmpl.Spec.Attach.Migration() != nil {
 		refusals = field.ErrorList{field.Forbidden(field.NewPath("spec", "template"),
 			fmt.Sprintf("OperationTemplate %s is a migration: KubeVela runs it when a component changes to the type it migrates to", tmpl.Name))}
 	}
