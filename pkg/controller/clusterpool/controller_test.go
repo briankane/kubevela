@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -71,9 +72,10 @@ type world struct {
 	events []string
 	// stuck Applications do not come up, and one that is to stay does not leave a cluster.
 	stuck, stay bool
-	// waits has the runs of Applications wait half way, and runs counts them.
-	waits bool
-	runs  map[string]int
+	// runs counts the runs of Applications.
+	runs map[string]int
+	// time is a second on after every look.
+	time time.Time
 	// lag has cluster-gateway's records of the clusters stay as they are.
 	lag bool
 	// millicores are what the Pods of every member use, and unmeasured has no metrics for them.
@@ -92,8 +94,10 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 	if change != nil {
 		change(pool)
 	}
-	w := &world{T: t, runs: map[string]int{}}
+	w := &world{T: t, runs: map[string]int{}, time: time.Now()}
 	w.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(pool,
+		// What a blueprint has on a member is no Application's.
+		&v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: "planes"}},
 		// Anybody's label makes nothing the pool's.
 		&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "theirs", Labels: map[string]string{v1beta1.LabelClusterPool: "web"}}},
 		shop("shop", `{"clusterLabelSelector":{"pool":"web"}}`), shop("other", `{"clusterLabelSelector":{"pool":"batch"}}`), shop("named", `{"clusters":["local"]}`),
@@ -123,7 +127,7 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 			return nil
 		},
 	}).Build()
-	w.r = &Reconciler{Client: w.Client, APIReader: w.Client}
+	w.r = &Reconciler{Client: w.Client, APIReader: w.Client, now: func() time.Time { return w.time }}
 	return w
 }
 
@@ -133,7 +137,7 @@ func shop(name, placement string) *v1beta1.Application {
 }
 
 func (w *world) note(what string, o client.Object) {
-	if _, record := o.(*corev1.Secret); !record && strings.HasPrefix(o.GetName(), "web-") {
+	if o.GetNamespace() == "infra" && strings.HasPrefix(o.GetName(), "web-") {
 		w.events = append(w.events, what+" "+strings.TrimPrefix(fmt.Sprintf("%T", o), "*v1beta1."))
 	}
 }
@@ -176,11 +180,16 @@ func (w *world) turn(n int) {
 	for range n {
 		_, err := w.r.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Namespace: "infra", Name: "web"}})
 		require.NoError(w, err)
+		w.time = w.time.Add(time.Second)
 		var secrets corev1.SecretList
 		require.NoError(w, w.Client.List(ctx, &secrets))
 		live := map[string]bool{}
 		for _, sc := range w.spokes() {
 			live[sc.Name] = true
+			planes := &v1beta1.ResourceTracker{}
+			require.NoError(w, w.Get(ctx, client.ObjectKey{Name: "planes"}, planes))
+			planes.Spec.ManagedResources = append(planes.Spec.ManagedResources, v1beta1.ManagedResource{ClusterObjectReference: common.ClusterObjectReference{Cluster: sc.Name}})
+			require.NoError(w, w.Update(ctx, planes))
 			if sc.Status.Connection == "" {
 				sc.Status.Connection, sc.Status.Health = v1beta1.ConnectionStateConnected, &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeProgressing}
 			} else if sc.Status.Connection == v1beta1.ConnectionStateConnected {
@@ -211,7 +220,7 @@ func (w *world) turn(n int) {
 			} else if a.Status.Workflow == nil && !w.stay {
 				// It runs on every member that is open when it is had to place again.
 				w.runs[a.Name]++
-				a.Status.Workflow = &common.WorkflowStatus{Finished: !w.waits, StartTime: metav1.Now()}
+				a.Status.Workflow = &common.WorkflowStatus{Finished: true, StartTime: metav1.NewTime(w.time)}
 				if a.Name == "shop" {
 					w.track(a)
 				}
@@ -226,24 +235,27 @@ func (w *world) counts() string {
 	return fmt.Sprintf("%d wanted, %d there, %d ready", s.DesiredReplicas, s.Replicas, s.ReadyReplicas)
 }
 
-// track records that a runs on every member that is open.
+// track applies what a has to every member that is open, as the same generation of it: nothing is taken off the others.
 func (w *world) track(a *v1beta1.Application) {
 	w.Helper()
-	rt := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: a.Name, Labels: map[string]string{oam.LabelAppName: a.Name, oam.LabelAppNamespace: a.Namespace}}}
-	require.NoError(w, client.IgnoreNotFound(w.Client.Delete(context.Background(), rt.DeepCopy())))
+	keeper, err := appkeeper.New(context.Background(), w.Client, a)
+	require.NoError(w, err)
 	for _, sc := range w.spokes() {
-		if sc.Labels["pool"] == "web" {
-			rt.Spec.ManagedResources = append(rt.Spec.ManagedResources, v1beta1.ManagedResource{ClusterObjectReference: common.ClusterObjectReference{Cluster: sc.Name}})
+		if sc.Labels["pool"] != "web" {
+			continue
 		}
+		o := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"namespace": a.Namespace, "name": sc.Name}}}
+		oam.SetCluster(o, sc.Name)
+		require.NoError(w, keeper.Dispatch(context.Background(), []*unstructured.Unstructured{o}, nil))
 	}
-	require.NoError(w, w.Create(context.Background(), rt))
 }
 
+// where is how many members the shop is on.
 func (w *world) where() int {
 	w.Helper()
-	rt := &v1beta1.ResourceTracker{}
-	require.NoError(w, w.Get(context.Background(), client.ObjectKey{Name: "shop"}, rt))
-	return len(rt.Spec.ManagedResources)
+	var l corev1.ConfigMapList
+	require.NoError(w, w.Client.List(context.Background(), &l, client.InNamespace("team")))
+	return len(l.Items)
 }
 
 func TestMembersAreMadeAndOpened(t *testing.T) {
@@ -317,17 +329,51 @@ func TestAMemberIsEmptyOnceNothingIsTrackedOnIt(t *testing.T) {
 	w.turn(6)
 	require.Nil(t, w.app("team", "shop").Status.Workflow, "it was had to run")
 	require.Len(t, w.spokes(), 2)
+	require.Equal(t, 2, w.where(), "it is not placed anywhere else before it has run")
 	w.stay = false
 	w.turn(6)
 	require.Len(t, w.spokes(), 1)
+	require.Equal(t, 1, w.where())
+}
 
-	rt := func(mr v1beta1.ManagedResource) *v1beta1.ResourceTracker {
-		mr.Cluster = "c"
-		return &v1beta1.ResourceTracker{Spec: v1beta1.ResourceTrackerSpec{ManagedResources: []v1beta1.ManagedResource{mr}}}
+// One whose run waits, for an approval say, keeps what it has there until that is over.
+func TestAMemberWaitsForARunThatWaits(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	shop := w.app("team", "shop")
+	shop.Status.Workflow.Finished = false
+	require.NoError(t, w.Status().Update(context.Background(), shop))
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(8)
+	require.Len(t, w.spokes(), 2)
+	require.Equal(t, 2, w.where())
+}
+
+// What an Application has there that is on its way out, a load balancer say, is waited for.
+func TestAMemberWaitsForWhatIsBeingRemoved(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	var l corev1.ConfigMapList
+	require.NoError(t, w.Client.List(context.Background(), &l, client.InNamespace("team")))
+	hold := func(on bool) {
+		for _, cm := range l.Items {
+			require.NoError(t, client.IgnoreNotFound(w.Get(context.Background(), client.ObjectKeyFromObject(&cm), &cm)))
+			cm.Finalizers = nil
+			if on {
+				cm.Finalizers = []string{"example.com/lb"}
+			}
+			require.NoError(t, client.IgnoreNotFound(w.Update(context.Background(), &cm)))
+		}
 	}
-	require.True(t, holds(rt(v1beta1.ManagedResource{}), "c"))
-	require.False(t, holds(rt(v1beta1.ManagedResource{}), "d"))
-	require.False(t, holds(rt(v1beta1.ManagedResource{SkipGC: true}), "c"), "it is never removed, so there is no waiting for it")
+	hold(true)
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(8)
+	require.Len(t, w.spokes(), 2)
+	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "Applications are leaving it: team/shop")
+	hold(false)
+	w.turn(6)
+	require.Len(t, w.spokes(), 1)
+	require.Equal(t, 1, w.where())
 }
 
 // A run that waits, for an approval say, is not cut short: it is followed by another.
