@@ -2321,7 +2321,9 @@ A cluster counts until what its provisioning planes made is gone: a cloud refuse
 
 **A plane deploys itself, on the engine that runs Applications.** The components, traits, policies, workflow and sources of a plane are an Application's, and the same code renders them, runs the workflow, checks health and cleans up. Only the topology differs: a plane goes to the one cluster whose blueprint lists it, or to the hub. There is no Application object for it. Its state is in the status of the `SpokeCluster` or `SharedInfrastructure`, which also owns the records of what the plane made.
 
-> **Status:** being built. The POC so far makes an Application on the hub for each plane on each cluster. That was proved on k3d clusters: a workflow with an approval, traits, `override` and `garbage-collect` policies, sources, triggers, a rollout that waits for the approval, restart, terminate, another blueprint, and detaching a cluster and adding it again. All of it has to be proved again without the Applications, along with taking over planes that already have one without deploying them again.
+> **Status:** built in the POC and proved on k3d clusters: a workflow with an approval, restart, terminate, sources, triggers, rollouts, shared infrastructure, another blueprint, and detaching a cluster and adding it again. Planes that had an Application from an earlier build were taken over with nothing deployed again. Not tried on this engine: replacing or scaling a pool, pausing, and sharding.
+>
+> **Open:** approving or restarting a plane's workflow needs `patch` on `spokeclusters/status` or `sharedinfrastructures/status`. That is a lot to give for an approval, since the assigned blueprint is in the same status.
 
 ```
 ClusterBlueprint production ─► SpokeCluster prod-us-east-1
