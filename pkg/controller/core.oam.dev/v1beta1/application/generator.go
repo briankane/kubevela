@@ -132,6 +132,9 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 	ctx.SetContext(ctxWithRuntimeParams)
 	steps := af.StepsWithReadDependencies(af.WorkflowSteps)
 	instance := generateWorkflowInstance(af, app, steps)
+	for i, own := range instance.ChildOwnerReferences {
+		instance.ChildOwnerReferences[i] = oam.RecordOwner(ctx, own)
+	}
 	h.stepReads = af.StepReadDependencies(af.WorkflowSteps)
 	executor.InitializeWorkflowInstance(instance)
 	runners, err := generator.GenerateRunners(ctx, instance, wfTypes.StepGeneratorOptions{
