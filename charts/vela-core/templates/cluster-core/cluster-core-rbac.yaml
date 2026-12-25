@@ -21,9 +21,12 @@ rules:
   - apiGroups: ["core.oam.dev"]
     resources: ["spokeclusters"]
     verbs: ["get", "list", "watch", "update"]
-  # Admission reads who requires a SpokeCluster before it goes: shared infrastructure may.
+  # Admission reads who requires a SpokeCluster before it goes, and that no shared infrastructure has its name.
   - apiGroups: ["core.oam.dev"]
-    resources: ["sharedinfrastructures", "clusterpools"]
+    resources: ["sharedinfrastructures"]
+    verbs: ["get", "list"]
+  - apiGroups: ["core.oam.dev"]
+    resources: ["clusterpools"]
     verbs: ["list"]
   # Status is written through Status().Update with conflict retry (never patched).
   - apiGroups: ["core.oam.dev"]

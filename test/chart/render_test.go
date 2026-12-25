@@ -73,6 +73,12 @@ var _ = Describe("vela-cluster-core", func() {
 		Expect(rulesFor(cr, "secrets")).To(ConsistOf(rule{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}}))
 	})
 
+	It("may read the shared infrastructure that admission checks a cluster against", func() {
+		cr := get(objects("kubevela", gateOn), "ClusterRole", "", "kubevela-vela-core:cluster-core")
+		Expect(rulesFor(cr, "sharedinfrastructures")).To(ConsistOf(HaveField("Verbs", ConsistOf("get", "list"))))
+		Expect(rulesFor(cr, "clusterpools")).To(ConsistOf(HaveField("Verbs", ConsistOf("list"))))
+	})
+
 	It("gets Secrets only in the allowlisted namespaces when kubeconfigSecretNamespaces is set", func() {
 		objs := objects("kubevela", gateOn, "clusterCore.kubeconfigSecretNamespaces={team-a}")
 		Expect(rulesFor(get(objs, "ClusterRole", "", "kubevela-vela-core:cluster-core"), "secrets")).To(BeEmpty())
