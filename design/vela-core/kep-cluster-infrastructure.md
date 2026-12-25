@@ -2143,6 +2143,32 @@ ClusterBlueprint workload ─► SpokeCluster web-us-k7x2p, web-us-m4d9q  region
 
 The LLM, persistence and workload clusters of one region are three pools that have to reach each other, so their VPC is the third kind. If it were the LLM pool's, deleting that pool would take the network from the other two.
 
+###### Changing a Property of What Is Running
+
+> **Status:** designed, not built. In the POC every change to `properties` applies at once.
+
+A new address range for a VPC in use would make most providers delete it and make another, under every cluster in it. So a plane says which of its properties can be changed on something that is running, with the same `inPlace` as [for a cluster](#in-place-or-a-new-cluster):
+
+```yaml
+kind: ClusterPlane
+metadata: { name: vpc }
+spec:
+  parameter: |
+    cidr: string
+    natGateways: *1 | int
+  inPlace:
+    parameters: [natGateways]
+```
+
+| The change | What happens |
+| --- | --- |
+| To a property that is listed | Applied at once |
+| To any other | Refused, naming the property and the plane. For another address range, make [a second one and move the clusters to it](#scenarios) |
+| Before it has ever been healthy | Any property can be changed, to put a mistake right |
+| A new version of the blueprint | Moved by a `ClusterRollout`, as before. `inPlace.from` is for clusters: here there is nothing to replace, so the version's author and the rollout's approvals have to answer for it |
+
+It holds for a pool's `shared.properties` too.
+
 ###### Objects That More Than One of Them Makes
 
 > **Status:** designed, not built.
@@ -2277,7 +2303,7 @@ A cluster counts until what its provisioning planes made is gone: a cloud refuse
 
 ###### Limits and open points
 
-- **Values are not rolled out.** A change to `spec.properties` applies at once, as it does for an `Application`. Taking them into the rollout, or refusing changes to a value a plane marks as fixed, is open.
+- **Values are not rolled out.** A change to a property that [may be changed](#changing-a-property-of-what-is-running) applies at once, as it does for an `Application`. Taking such changes into a rollout is open.
 - **Outputs are strings.** A list, such as a VPC's subnets, can't be read as one. Until it can, a cluster's component finds subnets by tag, or each has an output.
 - **One namespace.** `requires` looks in its own namespace, so clusters in another can't use what is in `vela-system`.
 - **The hub's failure.** Shared infrastructure is reconciled by the hub alone. While the hub is down nothing corrects drift in it, and a hub that is rebuilt has to take over what is there.
@@ -6261,7 +6287,7 @@ Infrastructure that several clusters use, set up once on the hub.
 | Field | Type | Description |
 | --- | --- | --- |
 | `spec.blueprintRef` | BlueprintRef | The blueprint it follows. With a `revision` it is pinned, and rollouts skip it |
-| `spec.properties` | map | Values for the planes' parameters, by plane, over the blueprint's |
+| `spec.properties` | map | Values for the planes' parameters, by plane, over the blueprint's. Once it has been healthy, only what a plane's `inPlace.parameters` lists can be changed |
 | `spec.deletionPolicy` | string | `delete` (default) or `orphan`: what becomes of what it made |
 | `status.assignedBlueprint` | BlueprintRef | The blueprint and revision it is to be on |
 | `status.dispatchedRevision` | string | Revision it is on |
@@ -6277,7 +6303,7 @@ Infrastructure that several clusters use, set up once on the hub.
 | `spec.description`                      | string            | Human-readable description                                 |
 | `spec.sources`                          | []PlaneSource     | What it reads from outside: `name`, `type`, `properties`, `autoUpdate` |
 | `spec.triggers`                         | []PlaneTrigger    | Operations started on each cluster: `name`, `source`, `filter`, `cooldown`, `operation` |
-| `spec.inPlace`                          | object            | For a plane that provisions: `from`, the versions a cluster can be moved from, and `parameters`, the values that can be changed, without a new cluster |
+| `spec.inPlace`                          | object            | For a plane that provisions, or one of shared infrastructure (`parameters` only): `from`, the versions a cluster can be moved from, and `parameters`, the values that can be changed, without a new cluster |
 | `spec.components`                       | []PlaneComponent  | Components in this plane                                   |
 | `spec.policies`                         | []AppPolicy       | An Application's policies. `topology`, `env-binding` and `replication` are refused |
 | `spec.workflow`                         | Workflow          | An Application's workflow: `mode` and `steps`. `ref` is refused |
