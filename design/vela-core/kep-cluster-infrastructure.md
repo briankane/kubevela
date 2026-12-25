@@ -1149,13 +1149,14 @@ spec:
 | **Where they are read** | On the hub, with KubeVela's own access, for each cluster. A definition that can read the cluster itself, as `configmap-local` does with `from: placement`, reads it in the plane's namespace |
 | **What their properties may read** | What a component's may, and `$(source.<name>.<field>)` of another source |
 | **When a changed value applies** | When the plane's [workflow](#clusterplane-workflow-and-deployment-order) next runs on the cluster. It is read as the workflow runs, and kept until it runs again. With `autoUpdate: true` on the source, as soon as it is seen, which takes some minutes |
-| **When what it is asked changes** | The workflow runs again, and it is read again: a cluster's label, a value of `SharedInfrastructure`, or the output of another plane is in its properties |
+| **When the workflow runs again** | When anything the cluster is sent changes, a new version of its blueprint included. Every source of the plane is then read again |
+| **What it is called** | Letters, digits and `_`, not starting with a digit. In an expression `$(source.allow-list.x)` would be a subtraction, so a name with a hyphen is refused |
 | **When it can't be read** | What is on the cluster already stays, and the cluster's status says why. A component that needs the value is not set up without it |
 | **Where values are kept** | Where an Application's are. The spec of the plane's Application has `$(source...)` in it, not the value |
 | **Sensitive values** | They are in no status, and an output can't show a field that was set from one |
 | **What it needs** | KubeVela's `EnableCelExpressions` feature gate, as sources do in any Application |
 
-*Why a changed value waits.* Say every cluster reads its registry from one Config, and somebody mistypes the address. If it applied at once, every cluster would break within minutes, with no waves, health checks or undo. Waiting, it is a new version of the plane like any other change: publish the plane again, with nothing else changed, and a blueprint that has it, and roll that out. The first cluster fails and the rollout stops, with the rest still on the address they had.
+*Why a changed value waits.* Say every cluster reads its registry from one Config, and somebody mistypes the address. If it applied at once, every cluster would break within minutes, with no waves, health checks or undo. Waiting, it goes out as any other change does: publish a new version of the blueprint, with nothing else changed, and roll that out. The first cluster fails and the rollout stops, with the rest still on the address they had.
 
 Undoing the rollout does not undo the Config. A cluster that is put back runs its workflow again, so it reads the address as it is now: correct the Config first. A value that has to go back with the version belongs in the blueprint's `values`, not in a source.
 
@@ -2254,7 +2255,7 @@ A pool member counts until its components are gone, not only its `SpokeCluster`:
 
 **A plane on a cluster is an Application, pinned to that one cluster.** For each cluster that a blueprint gives a plane to, the hub has an Application beside the `SpokeCluster`. The plane's components, traits, policies, workflow and sources are that Application's, and KubeVela's own Application controller runs them. What works in an Application works the same way in a plane.
 
-> **Status:** being built for the POC, and not yet proved on clusters. That covers the rest of this section and what [Sources](#parameters-values-and-outputs) says of the workflow.
+> **Status:** built in the POC and proved on k3d clusters: a workflow with an approval, traits, `override` and `garbage-collect` policies, sources, triggers, a rollout that waits for the approval, restart, terminate, another blueprint, and detaching a cluster and adding it again. How many Applications one hub can take is not measured.
 
 ```
 ClusterBlueprint production ─► SpokeCluster prod-us-east-1
@@ -2269,8 +2270,10 @@ ClusterBlueprint production ─► SpokeCluster prod-us-east-1
 | --- | --- |
 | **What the Application is given** | The plane at its published revision, with `$(parameter...)` and `$(context...)` filled in for the cluster. `$(source...)` stays, for the Application to read |
 | **Where it goes** | The cluster, always. A topology, env-binding or replication policy is refused when the plane is published, as is an `apply-component` step that names a cluster |
-| **When its workflow runs** | When what the cluster is sent changes: another revision of the plane, another value, a label it reads, or an output of a plane it depends on |
+| **When its workflow runs** | When what the cluster is sent changes: another revision of the plane, another value, a label it reads, an output of a plane it depends on or, for a plane with sources, another version of the blueprint |
 | **`SharedInfrastructure`** | The same, with the Application's components going to the hub |
+| **Which definitions it uses** | The revisions they had when the plane was published, for components, traits and what an `override` policy names |
+| **What it may write** | What any Application may. From outside `vela-system`, a cluster-scoped object needs `app.oam.dev/allowed-cluster-scoped-types` on the plane's Namespace, and a definition from outside `vela-system` can write to another Namespace only if that one allows it with `definition.oam.dev/writable-from` |
 | **Who changes it** | Only KubeVela. An edit by hand to the Application's spec is put back; change the plane, or the blueprint's `values` |
 
 **With no workflow**, each component has one `apply-component` step, which waits for the components in its `dependsOn` to be healthy. Those that wait for nothing are set up side by side. Given A, then B on A, then C and D on B, the order is A, B, then C and D together. If the plane has an `override` policy there is one `deploy` step for all of them instead, since only `deploy` heeds overrides, and it keeps to `dependsOn` as well.
@@ -2341,7 +2344,7 @@ spec:
 
 | Step | What to know in a plane |
 | --- | --- |
-| `apply-component` | Goes to the cluster, and to the plane's `namespace` unless it names another |
+| `apply-component` | Goes to the cluster, and to the plane's `namespace` unless it names another. It waits for the steps that apply what its component depends on, whatever they are called |
 | `deploy` | Applies all of the plane's components. `policies` may name the plane's `override` policies, and the cluster is added to them. It has no `components` |
 | `suspend` | Waits for somebody to resume the Application's workflow, or for its `duration` |
 | `apply-object`, `read-object` and others that take a `cluster` | Go to the hub unless they say `cluster: $(context.cluster.name)` |
@@ -2356,7 +2359,7 @@ A `workflow.ref` is refused: what it names can change after the plane is publish
 | --- | --- | --- |
 | Its workflow is running | `Progressing` | Waits |
 | Its workflow is suspended | `Progressing`, with the step it is suspended at | Waits until somebody resumes it |
-| Its workflow failed, or was stopped | `Failed`, with the step and why | Stops, as its strategy says |
+| A step failed, or somebody terminated the workflow | `Failed`, with the step and why. The step is tried a few times more. After that the plane stays `Failed` until its workflow is restarted or it gets another version | Stops, as its strategy says |
 | Its workflow is done and its components are healthy | `Healthy` | Goes on |
 | It was healthy on this revision and no longer is | `Degraded`, with the component and why | Counts the cluster as unhealthy |
 
@@ -3004,20 +3007,6 @@ status:
         networking: Synced
         security: Synced
         observability: Updating
-
-  # ResourceTrackers for this blueprint revision (per cluster)
-  resourceTrackers:
-    - cluster: production-us-east-1
-      name: clusterblueprint-production-standard-v2.3.0-root
-      managedResources: 47
-
-    - cluster: production-us-west-2
-      name: clusterblueprint-production-standard-v2.3.0-root
-      managedResources: 47
-
-    - cluster: production-eu-west-1
-      name: clusterblueprint-production-standard-v2.3.0-root
-      managedResources: 45 # Storage plane not applied
 ```
 
 **Updated ClusterBlueprint Status (Lightweight):**
@@ -3062,7 +3051,7 @@ status:
 
 1. **Trigger**: Revision created when `blueprint.oam.dev/publishVersion` annotation is set via kubectl apply, `vela blueprint publish`, or GitOps sync
 2. **Snapshot**: Controller captures current plane revisions, patches, policies, and computes content digest
-3. **Deploy**: Clusters referencing this revision get exact plane versions applied with ResourceTracker updates
+3. **Deploy**: Clusters referencing this revision get exactly those plane versions, each as an Application
 4. **GC**: Revisions older than `revisionHistoryLimit` are deleted if not referenced by any cluster
 
 **CLI Commands:**
@@ -6076,10 +6065,6 @@ Infrastructure that several clusters use, set up once on the hub.
 | Field                                   | Type              | Description                                                |
 | --------------------------------------- | ----------------- | ---------------------------------------------------------- |
 | `spec.description`                      | string            | Human-readable description                                 |
-| `spec.inputs`                           | []PlaneInput      | Inputs from other planes                                   |
-| `spec.inputs[].name`                    | string            | Input name for templating                                  |
-| `spec.inputs[].fromPlane`               | string            | Source plane name                                          |
-| `spec.inputs[].output`                  | string            | Output name from source plane                              |
 | `spec.sources`                          | []PlaneSource     | What it reads from outside: `name`, `type`, `properties`, `autoUpdate` |
 | `spec.triggers`                         | []PlaneTrigger    | Operations started on each cluster: `name`, `source`, `filter`, `cooldown`, `operation` |
 | `spec.components`                       | []PlaneComponent  | Components in this plane                                   |
@@ -6087,9 +6072,10 @@ Infrastructure that several clusters use, set up once on the hub.
 | `spec.workflow`                         | Workflow          | An Application's workflow: `mode` and `steps`. `ref` is refused |
 | `spec.outputs`                          | []PlaneOutput     | Values exposed to other planes                             |
 | `spec.requirements`                     | Requirements      | Compatibility requirements                                 |
-| `status.phase`                          | string            | Current phase                                              |
-| `status.components`                     | []ComponentStatus | Per-component status                                       |
-| `status.outputs`                        | map[string]string | Resolved output values                                     |
+| `status.latestRevision` | string | The newest published revision |
+| `status.conditions` | []Condition | Whether it was published, and why not |
+
+How a plane is on a cluster, with its components and outputs, is in that `SpokeCluster`'s `status.planes[]`.
 
 ### ClusterBlueprint
 
