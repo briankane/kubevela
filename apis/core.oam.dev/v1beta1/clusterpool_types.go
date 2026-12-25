@@ -133,7 +133,9 @@ type ClusterPoolMetric struct {
 // ClusterPoolTemplate is what a member is made from. Its strings may hold CEL expressions, as $(context.cluster.name), over:
 // the member's name, context.cluster.name; its number, context.cluster.index; the template's labels, context.cluster.labels;
 // the pool's name, context.pool.name; and what the blueprint requires, context.requires.<name>.planes.<plane>.<output>, which
-// a member keeps as it was when it was made. Write $$( for a $( that is to stay.
+// a member keeps as it was when it was made. spec.credential may also read what the member's own components have on the hub,
+// component.<name>.output.<field> and component.<name>.outputs.<resource>.<field>, but for Secrets: the member joins once
+// they are healthy and the values are there, and follows them from then on. Write $$( for a $( that is to stay.
 type ClusterPoolTemplate struct {
 	// NamePrefix is what a member's name starts with: the pool's name, unless it is set. A dash and random characters
 	// follow, so no name is used again. It may read what the rest of the template may, but for the member's name. It comes

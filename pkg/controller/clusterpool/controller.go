@@ -21,6 +21,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -355,9 +356,14 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has
 			m.message = "Application " + m.name + " is " + string(cmp.Or(m.app.Status.Phase, common.ApplicationStarting))
 			return false, nil
 		}
-		spoke, err := spokeOf(pool, has, m)
+		spoke, values, err := r.spokeOf(ctx, pool, has, m)
 		if err != nil && has.held != "" {
 			m.message = "waiting to join: " + has.held
+			return false, nil
+		}
+		var wait waits
+		if errors.As(err, &wait) {
+			m.message = "waiting to join: " + wait.Error()
 			return false, nil
 		}
 		if err != nil {
@@ -367,7 +373,7 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has
 			return false, err
 		}
 		if err := r.Create(ctx, spoke); err != nil {
-			return false, err
+			return false, without(values, err)
 		}
 		m.spoke = spoke
 	}
@@ -376,7 +382,11 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has
 			return false, err
 		}
 	}
+	keeps := r.refresh(ctx, pool, has, m)
 	ok, why := ready(m.spoke)
+	if !ok && keeps != "" {
+		why += "; " + keeps
+	}
 	if m.spoke.Annotations[v1beta1.AnnotationPoolMemberPlaced] == "" {
 		m.phase, m.message = v1beta1.PoolMemberJoining, why
 		if !ok {
@@ -388,7 +398,7 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has
 			return false, err
 		}
 	}
-	m.phase, m.message = v1beta1.PoolMemberReady, ""
+	m.phase, m.message = v1beta1.PoolMemberReady, keeps
 	if !ok {
 		m.phase, m.message = v1beta1.PoolMemberNotReady, why
 	}
@@ -760,6 +770,11 @@ func reads(pool *v1beta1.ClusterPool, has given, name string, index *int32) map[
 
 // evaluate works out the expressions in what is given, over context, into out.
 func evaluate(given any, over map[string]any, out any) error {
+	return evaluateWith(context.Background(), given, map[string]celengine.Resolver{propexpr.ContextIdent: celengine.Static(over)}, celengine.TreeOptions{}, out)
+}
+
+// evaluateWith works out the expressions in what is given, which may read what resolvers has, into out.
+func evaluateWith(ctx context.Context, given any, resolvers map[string]celengine.Resolver, opts celengine.TreeOptions, out any) error {
 	raw, err := json.Marshal(given)
 	if err != nil {
 		return err
@@ -769,11 +784,15 @@ func evaluate(given any, over map[string]any, out any) error {
 		return err
 	}
 	for _, root := range celexpr.Roots {
-		if other := plan.Reads(root.Name); root.Name != propexpr.ContextIdent && len(other) > 0 {
-			return fmt.Errorf("an expression reads %s, and only context is there to be read", root.Name)
+		if resolvers[root.Name] != nil || len(plan.Reads(root.Name)) == 0 {
+			continue
 		}
+		if root.Name == propexpr.ComponentIdent {
+			return errors.New("only spec.credential can read component")
+		}
+		return fmt.Errorf("an expression reads %s, and only context is there to be read", root.Name)
 	}
-	is, err := plan.Eval(context.Background(), map[string]celengine.Resolver{propexpr.ContextIdent: celengine.Static(over)}, celengine.TreeOptions{})
+	is, err := plan.Eval(ctx, resolvers, opts)
 	if err != nil {
 		return err
 	}
@@ -789,13 +808,24 @@ type parts struct {
 	Spec       v1beta1.SpokeClusterSpec      `json:"spec"`
 }
 
-// resolved is the template with its expressions worked out for a member.
-func resolved(pool *v1beta1.ClusterPool, has given, name string, index *int32) ([]common.ApplicationComponent, *v1beta1.SpokeClusterSpec, error) {
-	is := parts{}
-	if err := evaluate(parts{pool.Spec.Template.Components, pool.Spec.Template.Spec}, reads(pool, has, name, index), &is); err != nil {
-		return nil, nil, fmt.Errorf("the template: %w", err)
+// resolved is the template with its expressions worked out for a member, but for a credential that reads its components:
+// that is left empty, and own says so.
+func resolved(pool *v1beta1.ClusterPool, has given, name string, index *int32) (is parts, own bool, err error) {
+	all, err := credentialReads(pool)
+	if err != nil {
+		return is, false, fmt.Errorf("the template: %w", err)
 	}
-	return is.Components, &is.Spec, nil
+	over, from := reads(pool, has, name, index), parts{pool.Spec.Template.Components, pool.Spec.Template.Spec}
+	if len(all) > 0 {
+		if err := credentialProblem(pool, over); err != nil {
+			return is, true, fmt.Errorf("the template: %w", err)
+		}
+		from.Spec.Credential = v1beta1.CredentialSpec{}
+	}
+	if err := evaluate(from, over, &is); err != nil {
+		return is, len(all) > 0, fmt.Errorf("the template: %w", err)
+	}
+	return is, len(all) > 0, nil
 }
 
 // labelsOf are what both parts of a member are known by.
@@ -807,15 +837,28 @@ func labelsOf(pool *v1beta1.ClusterPool, index *int32) map[string]string {
 	return out
 }
 
-func spokeOf(pool *v1beta1.ClusterPool, has given, m *member) (*v1beta1.SpokeCluster, error) {
-	_, spec, err := resolved(pool, has, m.name, m.index)
+// spokeOf is the SpokeCluster that has m join, with what its credential read of its components.
+func (r *Reconciler) spokeOf(ctx context.Context, pool *v1beta1.ClusterPool, has given, m *member) (*v1beta1.SpokeCluster, []string, error) {
+	is, own, err := resolved(pool, has, m.name, m.index)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: m.name, Labels: map[string]string{}}, Spec: *spec}
+	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: m.name, Labels: map[string]string{}}, Spec: is.Spec}
+	var values []string
+	if own {
+		var credential *v1beta1.CredentialSpec
+		if credential, values, err = r.credentialOf(ctx, pool, has, m); err != nil {
+			return nil, nil, err
+		}
+		mark, err := markOf(credential)
+		if err != nil {
+			return nil, nil, err
+		}
+		sc.Spec.Credential, sc.Annotations = *credential, map[string]string{annotationCredential: mark}
+	}
 	maps.Copy(sc.Labels, pool.Spec.Template.Labels)
 	maps.Copy(sc.Labels, labelsOf(pool, m.index))
-	return sc, nil
+	return sc, values, nil
 }
 
 // create makes one more member than there are.
@@ -825,7 +868,7 @@ func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, has 
 	if err != nil {
 		return nil, err
 	}
-	components, _, err := resolved(pool, has, name, &index)
+	is, _, err := resolved(pool, has, name, &index)
 	if err != nil {
 		return nil, err
 	}
@@ -835,7 +878,7 @@ func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, has 
 	}
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: labelsOf(pool, &index),
 		Annotations: map[string]string{v1beta1.AnnotationPoolMemberTemplate: template}},
-		Spec: v1beta1.ApplicationSpec{Components: components}}
+		Spec: v1beta1.ApplicationSpec{Components: is.Components}}
 	if has.mark != "" {
 		app.Annotations[v1beta1.AnnotationPoolMemberValues] = has.mark
 	}
