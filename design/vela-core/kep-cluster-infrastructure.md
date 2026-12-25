@@ -1149,6 +1149,7 @@ spec:
 | **Where they are read** | On the hub, with KubeVela's own access, for each cluster. A definition that can read the cluster itself, as `configmap-local` does with `from: placement`, reads it in the plane's namespace |
 | **What their properties may read** | What a component's may, and `$(source.<name>.<field>)` of another source |
 | **When a changed value applies** | When the plane's [workflow](#clusterplane-workflow-and-deployment-order) next runs on the cluster. It is read as the workflow runs, and kept until it runs again. With `autoUpdate: true` on the source, as soon as it is seen, which takes some minutes |
+| **A component that reads both kinds** | When a source with `autoUpdate` changes, each component that reads it is applied again whole, so it takes the waiting values of its other sources too. Keep the two kinds in separate components |
 | **How a waiting value shows** | The source's status says `updateAvailable` until the workflow runs again. A source with `autoUpdate` never says it. An Application's `status.sources[]` says the same |
 | **When the workflow runs again** | When anything the cluster is sent changes, a new version of its blueprint included. Every source of the plane is then read again |
 | **What it is called** | Letters, digits and `_`, not starting with a digit. In an expression `$(source.allow-list.x)` would be a subtraction, so a name with a hyphen is refused |
