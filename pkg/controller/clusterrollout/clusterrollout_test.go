@@ -149,12 +149,12 @@ func published(t *testing.T) []client.Object {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{T: t, broken: map[string]bool{}, denied: map[string]bool{}, wrote: map[string]string{}}
-	w.Client = fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(published(t)...).WithStatusSubresource(&v1beta1.ClusterRollout{}, &v1beta1.SpokeCluster{}).WithInterceptorFuncs(interceptor.Funcs{
+	w.Client = fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(published(t)...).WithStatusSubresource(&v1beta1.ClusterRollout{}, &v1beta1.SpokeCluster{}, &v1beta1.SharedInfrastructure{}).WithInterceptorFuncs(interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
 			switch o := o.(type) {
 			case *authorizationv1.SubjectAccessReview:
 				a := o.Spec.ResourceAttributes
-				o.Status.Allowed = o.Spec.User == "ann" && a.Verb == "update" && a.Resource == "spokeclusters" && a.Namespace == "infra" && !w.denied[a.Name]
+				o.Status.Allowed = o.Spec.User == "ann" && a.Verb == "update" && a.Resource == map[bool]string{true: "sharedinfrastructures", false: "spokeclusters"}[a.Name == "vpc"] && a.Namespace == "infra" && !w.denied[a.Name]
 				return nil
 			default:
 				who := "KubeVela"

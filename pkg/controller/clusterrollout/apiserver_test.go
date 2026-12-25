@@ -33,7 +33,7 @@ import (
 // An API server refuses, and drops, what the shipped CRDs do not have.
 func TestAgainstAnAPIServer(t *testing.T) {
 	var paths []string
-	for _, n := range []string{"spokeclusters", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "clusterrolloutstrategies", "workflowstepdefinitions", "definitionrevisions"} {
+	for _, n := range []string{"spokeclusters", "sharedinfrastructures", "clusterpools", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "clusterrolloutstrategies", "workflowstepdefinitions", "definitionrevisions"} {
 		paths = append(paths, filepath.Join("..", "..", "..", "charts", "vela-core", "crds", "core.oam.dev_"+n+".yaml"))
 	}
 	te := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: paths, ErrorIfPathMissing: true}}

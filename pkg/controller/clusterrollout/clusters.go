@@ -69,13 +69,12 @@ func failed(format string, args ...any) outcome {
 // claim has ro take every cluster it is for, to go to revision, or none of them. It says why it has to wait, or why it never
 // can.
 func (f *fleet) claim(revision string) (waits, refused string, err error) {
-	var list v1beta1.SpokeClusterList
-	if err := f.APIReader.List(f.ctx, &list, client.InNamespace(f.ro.Namespace)); err != nil {
+	if f.all, err = clusterrequires.Load(f.ctx, f.APIReader, f.ro.Namespace); err != nil {
 		return "", "", err
 	}
-	f.all = clusterrequires.Of(f.ctx, f.APIReader, list.Items)
-	slices.SortFunc(list.Items, func(x, y v1beta1.SpokeCluster) int { return strings.Compare(x.Name, y.Name) })
-	of, pinned, err := wanted(f.ro, list.Items)
+	list := f.all.Clusters
+	slices.SortFunc(list, func(x, y v1beta1.SpokeCluster) int { return strings.Compare(x.Name, y.Name) })
+	of, pinned, err := wanted(f.ro, list)
 	if err != nil {
 		return "", err.Error(), nil //nolint:nilerr // it is the rollout's to fix
 	}
@@ -114,7 +113,7 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 	case len(broken) > 0:
 		return "", refusal(broken, revision), nil
 	case len(busy) > 0:
-		if refused, err := f.stuck(list.Items); err != nil || refused != "" {
+		if refused, err := f.stuck(list); err != nil || refused != "" {
 			return "", refused, err
 		}
 		return "waiting for other rollouts to finish: " + strings.Join(busy, "; "), "", nil
@@ -129,7 +128,7 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		}
 		err := f.mark(sc, next)
 		if err == nil {
-			f.ro.Status.Clusters = append(f.ro.Status.Clusters, v1beta1.ClusterRolloutCluster{Name: sc.Name, UID: sc.UID, From: next.From, To: next.To, Status: v1beta1.RolloutClusterWaiting})
+			f.ro.Status.Clusters = append(f.ro.Status.Clusters, v1beta1.ClusterRolloutCluster{Name: sc.Name, Kind: clusterrequires.KindOf(sc), UID: sc.UID, From: next.From, To: next.To, Status: v1beta1.RolloutClusterWaiting})
 			continue
 		}
 		for j, taken := range to[:i] {
@@ -192,8 +191,12 @@ func (f *fleet) mine(sc *v1beta1.SpokeCluster) bool {
 // may reports whether ro's invoker may update sc.
 func (f *fleet) may(sc *v1beta1.SpokeCluster) (bool, error) {
 	who := authenticationv1.UserInfo{Username: f.ro.Spec.Invoker.User, Groups: f.ro.Spec.Invoker.Groups}
+	resource := v1beta1.SpokeClusterGVR.Resource
+	if clusterrequires.IsShared(sc) {
+		resource = v1beta1.SharedInfrastructureGVR.Resource
+	}
 	return auth.UserCan(f.ctx, f.Client, who, authorizationv1.ResourceAttributes{
-		Verb: "update", Group: v1beta1.Group, Version: v1beta1.Version, Resource: "spokeclusters", Namespace: sc.Namespace, Name: sc.Name})
+		Verb: "update", Group: v1beta1.Group, Version: v1beta1.Version, Resource: resource, Namespace: sc.Namespace, Name: sc.Name})
 }
 
 // busy is the other rollout sc is in, or "". One that is over leaves it to those that the same rollout started after it.
@@ -246,7 +249,7 @@ func holder(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (*
 func (f *fleet) mark(sc *v1beta1.SpokeCluster, rollout *v1beta1.SpokeClusterRollout) error {
 	was := sc.DeepCopy()
 	sc.Status.Rollout = rollout
-	return f.Client.Status().Patch(f.ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
+	return clusterrequires.PatchStatus(f.ctx, f.Client, sc, was, true)
 }
 
 // move assigns revision to sc for step, and says when.
@@ -254,19 +257,19 @@ func (f *fleet) move(sc *v1beta1.SpokeCluster, step, revision string, back bool)
 	was, now := sc.DeepCopy(), metav1.Now()
 	sc.Status.AssignedBlueprint = &v1beta1.BlueprintReference{Name: sc.Spec.BlueprintRef.Name, Revision: revision}
 	sc.Status.Rollout.Step, sc.Status.Rollout.MovedAt, sc.Status.Rollout.PutBack = step, &now, back
-	return f.Client.Status().Patch(f.ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
+	return clusterrequires.PatchStatus(f.ctx, f.Client, sc, was, true)
 }
 
 // live reads the clusters of the namespace, by name.
 func (f *fleet) live() (map[string]*v1beta1.SpokeCluster, error) {
-	var list v1beta1.SpokeClusterList
-	if err := f.APIReader.List(f.ctx, &list, client.InNamespace(f.ro.Namespace)); err != nil {
+	all, err := clusterrequires.Load(f.ctx, f.APIReader, f.ro.Namespace)
+	if err != nil {
 		return nil, err
 	}
-	f.all = clusterrequires.Of(f.ctx, f.APIReader, list.Items)
-	out := make(map[string]*v1beta1.SpokeCluster, len(list.Items))
-	for i := range list.Items {
-		out[list.Items[i].Name] = &list.Items[i]
+	f.all = all
+	out := make(map[string]*v1beta1.SpokeCluster, len(all.Clusters))
+	for i := range all.Clusters {
+		out[all.Clusters[i].Name] = &all.Clusters[i]
 	}
 	return out, nil
 }

@@ -63,7 +63,7 @@ func TestAClusterWaitsForWhatItRequires(t *testing.T) {
 	w.pass(ro, 3)
 	require.Equal(t, "1 1 1", w.on())
 	require.Equal(t, v1beta1.RolloutProgressing, ro.Status.Phase)
-	require.Contains(t, ro.Status.Message, "c1: it requires db: no cluster follows data")
+	require.Contains(t, ro.Status.Message, "c1: it requires db: nothing follows data")
 	require.Equal(t, "c1=Waiting p1=Waiting p2=Waiting", stand(ro))
 	require.NotNil(t, ro.Status.Clusters[0].HeldSince)
 	require.Nil(t, ro.Status.Clusters[0].MovedAt)
@@ -84,7 +84,7 @@ func TestAClusterWaitsForWhatItRequires(t *testing.T) {
 	w.heldFor(ro, time.Hour)
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
-	require.Contains(t, ro.Status.Message, "c1: timed out after 10m0s: it requires db: no cluster follows data")
+	require.Contains(t, ro.Status.Message, "c1: timed out after 10m0s: it requires db: nothing follows data")
 	require.Equal(t, "1 1 1", w.on())
 }
 
