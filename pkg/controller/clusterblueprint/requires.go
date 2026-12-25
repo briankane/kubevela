@@ -42,8 +42,6 @@ import (
 const (
 	// calm is how long a change that only bears on how a requirement is reported waits, for others to come with it.
 	calm = 30 * time.Second
-	// requiresPath is what the paths of all requirements start with.
-	requiresPath = "context.requires"
 	// reasonBroken is the reason of the event that says whose requirements were broken on purpose.
 	reasonBroken = "RequirementsBroken"
 )
@@ -109,44 +107,45 @@ func (p published) reads(namespace string, spec v1beta1.ClusterBlueprintSpec) (c
 			return nil, err
 		}
 		for _, path := range paths {
-			if path != requiresPath && !strings.HasPrefix(path, requiresPath+".") {
+			if !clusterrequires.Path(path) {
 				continue
 			}
-			requirement, what, err := readOf(path, spec.Requires)
-			if err != nil {
+			if err := out.Add(path, spec.Requires); err != nil {
 				return nil, fmt.Errorf("plane %s reads $(%s): %w", plane.Name, path, err)
 			}
-			if out[requirement] == nil {
-				out[requirement] = map[string]bool{}
-			}
-			out[requirement][what] = true
 		}
 	}
 	return out, nil
 }
 
-// readOf is the requirement that path reads, and which of its planes: "" for all of them, "." for none.
-func readOf(path string, all []v1beta1.ClusterBlueprintRequirement) (string, string, error) {
-	parts := strings.Split(path, ".")[2:]
-	if len(parts) == 0 {
-		return "", "", fmt.Errorf("name the requirement")
+// Required are the requirements of a blueprint, as they stand for a cluster.
+type Required struct {
+	// Found says that the blueprint has such a revision.
+	Found bool
+	All   []v1beta1.SpokeClusterRequirement
+	// Problem is what somebody has to put right first.
+	Problem string
+}
+
+// RequiredBy works out what the revision that ref names, or the newest, requires for sc, which is not on it. paths are
+// what is read of them.
+func RequiredBy(ctx context.Context, cli client.Reader, fleet clusterrequires.Fleet, sc *v1beta1.SpokeCluster, ref v1beta1.BlueprintReference, paths []string) (Required, error) {
+	pub, err := loadPublished(ctx, cli, client.InNamespace(sc.Namespace))
+	if err != nil {
+		return Required{}, err
 	}
-	i := slices.IndexFunc(all, func(r v1beta1.ClusterBlueprintRequirement) bool { return r.Name == parts[0] })
-	switch {
-	case i < 0:
-		return "", "", fmt.Errorf("the blueprint has no requirement %s", parts[0])
-	case len(parts) == 1:
-		return parts[0], "", nil
-	case all[i].Use == v1beta1.RequireAll:
-		return "", "", fmt.Errorf("%s is a list with one entry per cluster, and can only be read whole", parts[0])
-	case parts[1] == "cluster" && len(parts) == 2:
-		return parts[0], ".", nil
-	case parts[1] == "planes" && len(parts) == 2:
-		return parts[0], "", nil
-	case parts[1] == "planes" && len(parts) <= 4:
-		return parts[0], parts[2], nil
+	rev, err := pub.blueprint(sc.Namespace, ref)
+	if err != nil {
+		return Required{Problem: err.Error()}, nil //nolint:nilerr // it is not there yet
 	}
-	return "", "", fmt.Errorf("a requirement has cluster, and planes.<plane>.<output>")
+	reads := clusterrequires.Reads{}
+	for _, path := range paths {
+		if err := reads.Add(path, rev.Spec.Blueprint.Requires); err != nil {
+			return Required{Found: true, Problem: fmt.Sprintf("$(%s): %s", path, err)}, nil
+		}
+	}
+	all, err := fleet.Resolve(sc, rev.Name, rev.Spec.Blueprint.Requires, reads)
+	return Required{Found: true, All: all}, err
 }
 
 // uncached reads the hub past the cache.

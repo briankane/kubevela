@@ -100,6 +100,49 @@ func InRange(blueprint, revision, what string) bool {
 // Reads are the planes read of each requirement, by its name. The plane "" stands for all of them.
 type Reads map[string]map[string]bool
 
+// root is what the paths of all requirements start with.
+const root = "context.requires"
+
+// Path reports whether path reads requirements.
+func Path(path string) bool { return path == root || strings.HasPrefix(path, root+".") }
+
+// Add adds what path reads of all.
+func (r Reads) Add(path string, all []v1beta1.ClusterBlueprintRequirement) error {
+	requirement, what, err := readOf(path, all)
+	if err != nil {
+		return err
+	}
+	if r[requirement] == nil {
+		r[requirement] = map[string]bool{}
+	}
+	r[requirement][what] = true
+	return nil
+}
+
+// readOf is the requirement that path reads, and which of its planes: "" for all of them, "." for none.
+func readOf(path string, all []v1beta1.ClusterBlueprintRequirement) (string, string, error) {
+	parts := strings.Split(path, ".")[2:]
+	if len(parts) == 0 {
+		return "", "", fmt.Errorf("name the requirement")
+	}
+	i := slices.IndexFunc(all, func(r v1beta1.ClusterBlueprintRequirement) bool { return r.Name == parts[0] })
+	switch {
+	case i < 0:
+		return "", "", fmt.Errorf("the blueprint has no requirement %s", parts[0])
+	case len(parts) == 1:
+		return parts[0], "", nil
+	case all[i].Use == v1beta1.RequireAll:
+		return "", "", fmt.Errorf("%s is a list with one entry per cluster, and can only be read whole", parts[0])
+	case parts[1] == "cluster" && len(parts) == 2:
+		return parts[0], ".", nil
+	case parts[1] == "planes" && len(parts) == 2:
+		return parts[0], "", nil
+	case parts[1] == "planes" && len(parts) <= 4:
+		return parts[0], parts[2], nil
+	}
+	return "", "", fmt.Errorf("a requirement has cluster, and planes.<plane>.<output>")
+}
+
 func (r Reads) plane(requirement, plane string) bool {
 	return r[requirement][plane] || r[requirement][""]
 }
@@ -331,7 +374,10 @@ func (f Fleet) pools() []v1beta1.SpokeCluster {
 	out := make([]v1beta1.SpokeCluster, 0, len(f.Pools))
 	for i := range f.Pools {
 		as := v1beta1.SpokeCluster{}
-		as.Name, as.Status.Requirements = "pool "+f.Pools[i].Name, f.Pools[i].Status.Requirements
+		as.Name, as.Status.Requirements = "pool "+f.Pools[i].Name, slices.DeleteFunc(slices.Clone(f.Pools[i].Status.Requirements), func(e v1beta1.SpokeClusterRequirement) bool {
+			// It waits for all but one of them to go.
+			return e.Use != v1beta1.RequireAll && len(e.Clusters) > 1
+		})
 		if len(as.Status.Requirements) > 0 {
 			as.Status.DispatchedRevision = as.Status.Requirements[0].Revision
 		}
@@ -364,6 +410,28 @@ func (f Fleet) Broken(sc *v1beta1.SpokeCluster, blueprint, revision string) []Br
 			out = append(out, Break{By: by.Name, SpokeClusterRequirement: e})
 		}
 	}
+	if IsShared(sc) && blueprint == "" {
+		out = append(out, f.madeWith(sc, out)...)
+	}
+	return out
+}
+
+// madeWith are the pool members made with sc that are not in known. One has no SpokeCluster while its cluster is being made
+// or deleted, and needs sc all the same.
+func (f Fleet) madeWith(sc *v1beta1.SpokeCluster, known []Break) []Break {
+	var out []Break
+	for i := range f.Pools {
+		for _, m := range f.Pools[i].Status.Members {
+			if !slices.Contains(m.Requires, sc.Name) || slices.ContainsFunc(known, func(b Break) bool { return b.By == m.Name }) {
+				continue
+			}
+			e := v1beta1.SpokeClusterRequirement{}
+			if ref := sc.Spec.BlueprintRef; ref != nil {
+				e.Blueprint = ref.Name
+			}
+			out = append(out, Break{By: m.Name, SpokeClusterRequirement: e})
+		}
+	}
 	return out
 }
 
@@ -377,7 +445,7 @@ func (f Fleet) Needed(sc *v1beta1.SpokeCluster) []Break {
 func Says(all []Break) string {
 	var out []string
 	for _, b := range all {
-		if s := fmt.Sprintf("%s requires %s %s", b.By, b.Blueprint, b.Version); !slices.Contains(out, s) {
+		if s := strings.TrimSpace(fmt.Sprintf("%s requires %s %s", b.By, b.Blueprint, b.Version)); !slices.Contains(out, s) {
 			out = append(out, s)
 		}
 	}

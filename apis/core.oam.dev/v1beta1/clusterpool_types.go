@@ -35,6 +35,10 @@ const (
 	AnnotationPoolMemberLeaving = "clusterpool.core.oam.dev/leaving-at"
 	// AnnotationPoolMemberTemplate marks a member's Application with the template it was made from.
 	AnnotationPoolMemberTemplate = "clusterpool.core.oam.dev/template"
+	// AnnotationPoolMemberValues marks a member's Application with what the template read of context.requires.
+	AnnotationPoolMemberValues = "clusterpool.core.oam.dev/required-values"
+	// AnnotationPoolMemberRequires names, on a member's Application, the shared infrastructure that it was made with.
+	AnnotationPoolMemberRequires = "clusterpool.core.oam.dev/requires"
 	// ClusterPoolFinalizer has a ClusterPool wait for its members to go.
 	ClusterPoolFinalizer = "clusterpool.core.oam.dev/finalizer"
 )
@@ -128,7 +132,8 @@ type ClusterPoolMetric struct {
 
 // ClusterPoolTemplate is what a member is made from. Its strings may hold CEL expressions, as $(context.cluster.name), over:
 // the member's name, context.cluster.name; its number, context.cluster.index; the template's labels, context.cluster.labels;
-// and the pool's name, context.pool.name. Write $$( for a $( that is to stay.
+// the pool's name, context.pool.name; and what the blueprint requires, context.requires.<name>.planes.<plane>.<output>, which
+// a member keeps as it was when it was made. Write $$( for a $( that is to stay.
 type ClusterPoolTemplate struct {
 	// NamePrefix is what a member's name starts with: the pool's name, unless it is set. A dash and random characters
 	// follow, so no name is used again. It may read what the rest of the template may, but for the member's name. It comes
@@ -177,6 +182,10 @@ type ClusterPoolMember struct {
 	// Outdated says that it was made from another template than the pool has now.
 	// +optional
 	Outdated bool `json:"outdated,omitempty"`
+	// Requires names the shared infrastructure it was made with, which stays until nothing is left of the member.
+	// +optional
+	// +listType=set
+	Requires []string `json:"requires,omitempty"`
 	// +optional
 	Message string `json:"message,omitempty"`
 }

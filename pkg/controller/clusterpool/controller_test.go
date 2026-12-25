@@ -106,7 +106,7 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 		// Anybody's label makes nothing the pool's.
 		&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "theirs", Labels: map[string]string{v1beta1.LabelClusterPool: "web"}}},
 		shop("shop", `{"clusterLabelSelector":{"pool":"web"}}`), shop("other", `{"clusterLabelSelector":{"pool":"batch"}}`), shop("named", `{"clusters":["local"]}`),
-	).WithStatusSubresource(&v1beta1.ClusterPool{}, &v1beta1.SpokeCluster{}, &v1beta1.Application{}).WithInterceptorFuncs(interceptor.Funcs{
+	).WithStatusSubresource(&v1beta1.ClusterPool{}, &v1beta1.SpokeCluster{}, &v1beta1.Application{}, &v1beta1.SharedInfrastructure{}).WithInterceptorFuncs(interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
 			w.note("make", o)
 			o.SetUID(types.UID(o.GetName()))

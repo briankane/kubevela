@@ -107,6 +107,8 @@ type member struct {
 	message string
 	// outdated says that it was made from another template than the pool has now.
 	outdated bool
+	// requires names the shared infrastructure it was made with.
+	requires []string
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -148,6 +150,13 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	if err != nil {
 		return reconcile.Result{}, err
 	}
+	// A pool that goes needs what its members were made with until they are gone.
+	var has given
+	if !going {
+		if has, err = r.requirements(ctx, pool); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
 	var errs []string
 	template, err := templateOf(pool)
 	if err != nil {
@@ -161,9 +170,13 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 					return reconcile.Result{}, err
 				}
 			}
-			m.outdated = m.app.Annotations[v1beta1.AnnotationPoolMemberTemplate] != template
+			m.outdated = m.app.Annotations[v1beta1.AnnotationPoolMemberTemplate] != template ||
+				has.held == "" && !going && m.app.Annotations[v1beta1.AnnotationPoolMemberValues] != has.mark
+			if with := m.app.Annotations[v1beta1.AnnotationPoolMemberRequires]; with != "" {
+				m.requires = strings.Split(with, ",")
+			}
 		}
-		gone, err := r.advance(ctx, pool, m)
+		gone, err := r.advance(ctx, pool, has, m)
 		if err != nil {
 			m.message = err.Error()
 			errs = append(errs, m.name+": "+err.Error())
@@ -186,7 +199,13 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	}
 	pool.Status.DesiredReplicas = desired
 	n := int(desired) - len(staying)
-	if !going && slices.ContainsFunc(members, func(m *member) bool { return m.outdated }) {
+	if has.held != "" {
+		// Fewer are always possible. A member that goes for another, or for good, can't be made again.
+		if n > 0 || slices.ContainsFunc(members, func(m *member) bool { return m.outdated }) {
+			errs = append(errs, "waiting to create clusters: "+has.held)
+		}
+		n = min(n, 0)
+	} else if !going && slices.ContainsFunc(members, func(m *member) bool { return m.outdated }) {
 		u, err := r.replace(ctx, pool, members, int(desired))
 		if err != nil {
 			errs = append(errs, err.Error())
@@ -196,7 +215,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	switch {
 	case n > 0:
 		for range n {
-			m, err := r.create(ctx, pool, members)
+			m, err := r.create(ctx, pool, has, members)
 			if err != nil {
 				errs = append(errs, "creating a cluster: "+err.Error())
 				break
@@ -246,7 +265,7 @@ func (r *Reconciler) report(pool *v1beta1.ClusterPool, members, staying []*membe
 		if m.outdated && m.phase != v1beta1.PoolMemberLeaving {
 			s.OutdatedReplicas++
 		}
-		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Index: m.index, Phase: m.phase, Outdated: m.outdated, Message: m.message})
+		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Index: m.index, Phase: m.phase, Outdated: m.outdated, Requires: m.requires, Message: m.message})
 	}
 }
 
@@ -321,7 +340,7 @@ func ready(sc *v1beta1.SpokeCluster) (bool, string) {
 }
 
 // advance takes m a step further, and says when nothing is left of it.
-func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, m *member) (bool, error) {
+func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has given, m *member) (bool, error) {
 	if m.leaving() {
 		m.phase = v1beta1.PoolMemberLeaving
 		return r.remove(ctx, pool, m)
@@ -336,7 +355,11 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, m *
 			m.message = "Application " + m.name + " is " + string(cmp.Or(m.app.Status.Phase, common.ApplicationStarting))
 			return false, nil
 		}
-		spoke, err := spokeOf(pool, m)
+		spoke, err := spokeOf(pool, has, m)
+		if err != nil && has.held != "" {
+			m.message = "waiting to join: " + has.held
+			return false, nil
+		}
 		if err != nil {
 			return false, err
 		}
@@ -700,8 +723,8 @@ const prefixLength = 40
 // memberName is a name for a new member with this index. No name is used again.
 func memberName(pool *v1beta1.ClusterPool, index int32) (string, error) {
 	prefix := pool.Name
-	if given := pool.Spec.Template.NamePrefix; given != "" {
-		if err := evaluate(given, reads(pool, "", &index), &prefix); err != nil {
+	if from := pool.Spec.Template.NamePrefix; from != "" {
+		if err := evaluate(from, reads(pool, given{}, "", &index), &prefix); err != nil {
 			return "", fmt.Errorf("the template: namePrefix: %w", err)
 		}
 	}
@@ -716,7 +739,7 @@ func memberName(pool *v1beta1.ClusterPool, index int32) (string, error) {
 }
 
 // reads is what the template may read as context. A member with no name yet cannot read it.
-func reads(pool *v1beta1.ClusterPool, name string, index *int32) map[string]any {
+func reads(pool *v1beta1.ClusterPool, has given, name string, index *int32) map[string]any {
 	labels := map[string]any{}
 	for k, v := range pool.Spec.Template.Labels {
 		labels[k] = v
@@ -728,7 +751,11 @@ func reads(pool *v1beta1.ClusterPool, name string, index *int32) map[string]any 
 	if index != nil {
 		cluster["index"] = int64(*index)
 	}
-	return map[string]any{"cluster": cluster, "pool": map[string]any{"name": pool.Name}}
+	out := map[string]any{"cluster": cluster, "pool": map[string]any{"name": pool.Name}}
+	if has.values != nil {
+		out["requires"] = has.values
+	}
+	return out
 }
 
 // evaluate works out the expressions in what is given, over context, into out.
@@ -756,14 +783,16 @@ func evaluate(given any, over map[string]any, out any) error {
 	return json.Unmarshal(raw, out)
 }
 
+// parts are what of the template a member is made of.
+type parts struct {
+	Components []common.ApplicationComponent `json:"components"`
+	Spec       v1beta1.SpokeClusterSpec      `json:"spec"`
+}
+
 // resolved is the template with its expressions worked out for a member.
-func resolved(pool *v1beta1.ClusterPool, name string, index *int32) ([]common.ApplicationComponent, *v1beta1.SpokeClusterSpec, error) {
-	type template struct {
-		Components []common.ApplicationComponent `json:"components"`
-		Spec       v1beta1.SpokeClusterSpec      `json:"spec"`
-	}
-	is := template{}
-	if err := evaluate(template{pool.Spec.Template.Components, pool.Spec.Template.Spec}, reads(pool, name, index), &is); err != nil {
+func resolved(pool *v1beta1.ClusterPool, has given, name string, index *int32) ([]common.ApplicationComponent, *v1beta1.SpokeClusterSpec, error) {
+	is := parts{}
+	if err := evaluate(parts{pool.Spec.Template.Components, pool.Spec.Template.Spec}, reads(pool, has, name, index), &is); err != nil {
 		return nil, nil, fmt.Errorf("the template: %w", err)
 	}
 	return is.Components, &is.Spec, nil
@@ -778,8 +807,8 @@ func labelsOf(pool *v1beta1.ClusterPool, index *int32) map[string]string {
 	return out
 }
 
-func spokeOf(pool *v1beta1.ClusterPool, m *member) (*v1beta1.SpokeCluster, error) {
-	_, spec, err := resolved(pool, m.name, m.index)
+func spokeOf(pool *v1beta1.ClusterPool, has given, m *member) (*v1beta1.SpokeCluster, error) {
+	_, spec, err := resolved(pool, has, m.name, m.index)
 	if err != nil {
 		return nil, err
 	}
@@ -790,13 +819,13 @@ func spokeOf(pool *v1beta1.ClusterPool, m *member) (*v1beta1.SpokeCluster, error
 }
 
 // create makes one more member than there are.
-func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, members []*member) (*member, error) {
+func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, has given, members []*member) (*member, error) {
 	index := free(members)
 	name, err := memberName(pool, index)
 	if err != nil {
 		return nil, err
 	}
-	components, _, err := resolved(pool, name, &index)
+	components, _, err := resolved(pool, has, name, &index)
 	if err != nil {
 		return nil, err
 	}
@@ -807,10 +836,16 @@ func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, memb
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: labelsOf(pool, &index),
 		Annotations: map[string]string{v1beta1.AnnotationPoolMemberTemplate: template}},
 		Spec: v1beta1.ApplicationSpec{Components: components}}
+	if has.mark != "" {
+		app.Annotations[v1beta1.AnnotationPoolMemberValues] = has.mark
+	}
+	if len(has.shared) > 0 {
+		app.Annotations[v1beta1.AnnotationPoolMemberRequires] = strings.Join(has.shared, ",")
+	}
 	if err := controllerutil.SetControllerReference(pool, app, r.Scheme()); err != nil {
 		return nil, err
 	}
-	return &member{name: name, index: &index, app: app, phase: v1beta1.PoolMemberCreating}, r.Create(ctx, app)
+	return &member{name: name, index: &index, app: app, phase: v1beta1.PoolMemberCreating, requires: has.shared}, r.Create(ctx, app)
 }
 
 // loads are what the members use, for each metric.

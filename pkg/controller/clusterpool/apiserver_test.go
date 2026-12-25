@@ -46,7 +46,7 @@ import (
 // An API server refuses a status that lacks what the shipped CRD requires.
 func TestAgainstAnAPIServer(t *testing.T) {
 	var paths []string
-	for _, n := range []string{"clusterpools", "spokeclusters", "applications", "resourcetrackers"} {
+	for _, n := range []string{"clusterpools", "spokeclusters", "sharedinfrastructures", "clusterrollouts", "clusterplanerevisions", "clusterblueprintrevisions", "applications", "resourcetrackers"} {
 		paths = append(paths, filepath.Join("..", "..", "..", "charts", "vela-core", "crds", "core.oam.dev_"+n+".yaml"))
 	}
 	te := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: paths, ErrorIfPathMissing: true}}

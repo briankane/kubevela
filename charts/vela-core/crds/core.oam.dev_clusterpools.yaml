@@ -543,6 +543,13 @@ spec:
                     phase:
                       description: ClusterPoolMemberPhase is how far a member is.
                       type: string
+                    requires:
+                      description: Requires names the shared infrastructure it was
+                        made with, which stays until nothing is left of the member.
+                      items:
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
                   required:
                   - name
                   - phase
