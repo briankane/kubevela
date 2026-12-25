@@ -3087,7 +3087,7 @@ rules:
     verbs: ["approve"]
 ```
 
-An approver holds `approve` on the template, as an invoker holds `invoke`, so a platform can say who approves a failover without letting them approve everything. A project's admins hold it by default. The approver is never the invoker: the webhook compares the request against `spec.invoker`. A child carries its parent's invoker, so nobody approves their own work one level down.
+An approver holds `approve` on the template, as an invoker holds `invoke`, so a platform can say who approves a failover without letting them approve everything. By default a project's admins approve what their project may run, given to it or to a Tenant above it, and nothing else: `approveImpact` in the project roles' settings narrows that, or gives it to another role. An Operation that removes a Tenant, a Project or an addon runs in the system namespace, outside any project, so the platform binds its approvers itself. The approver is never the invoker: the webhook compares the request against `spec.invoker`. A child carries its parent's invoker, so nobody approves their own work one level down.
 
 | `spec.approval` | Default | Means |
 |---|---|---|
