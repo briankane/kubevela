@@ -1132,7 +1132,10 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 		}
 
 		// Render traits
-		_, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, svc.Cluster, svc.Namespace)
+		if svc.Namespace != "" && h.forcedNamespace(svc.Namespace) == "" {
+			af.DefaultNamespace(manifest, svc.Namespace)
+		}
+		_, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, svc.Cluster, h.forcedNamespace(svc.Namespace))
 		if err != nil {
 			errs = append(errs, errors.WithMessagef(err, "failed to render PostDispatch traits for component %s", comp.Name))
 			continue
