@@ -1433,7 +1433,7 @@ All cluster infrastructure, including cloud resources like VPC, EKS, and node po
 
 | Job | Runs | Goes to | Listed by the blueprint of | For example |
 | --- | --- | --- | --- | --- |
-| **Shared** | First, once for many clusters | The hub | A [SharedInfrastructure](#shared-infrastructure) | A region's VPC, a DNS zone |
+| **Shared** | First, once for many clusters | The hub | A [pool's `shared`](#what-a-pools-clusters-share), or a [SharedInfrastructure](#shared-infrastructure) | A VPC, a DNS zone |
 | **Provisioning** | Next, once for each cluster | The hub | `SpokeCluster.spec.provision` | IAM, the control plane, node pools |
 | **On the cluster** | Once the cluster is connected | The cluster | `SpokeCluster.spec.blueprintRef` | CNI, ingress, monitoring |
 
@@ -2123,7 +2123,7 @@ ClusterBlueprint workload ─► SpokeCluster web-us-k7x2p, web-us-m4d9q  region
 
 | | How it works |
 | --- | --- |
-| **Which one a cluster uses** | `requires`, unchanged: it names a blueprint and labels, and matches clusters and shared infrastructure alike |
+| **Which one a cluster uses** | `requires`, unchanged: it names a blueprint and labels, and matches clusters and shared infrastructure alike. A pool's own comes [before any other](#what-a-pools-clusters-share) |
 | **Waiting** | A cluster is sent nothing until what it requires is on a version in range, healthy and in no running rollout |
 | **Upgrades** | A `ClusterRollout` for its blueprint, with the same strategies, approvals and undo. A version outside the range of a cluster that uses it is refused |
 | **Clusters that KubeVela makes** | [Provisioning](#mode-1-provision---create-new-cluster) starts once what the provisioning blueprint requires is met, and its planes read `$(context.requires...)`, as a cluster needs its VPC before it exists. A pool makes no member until then |
@@ -2132,6 +2132,33 @@ ClusterBlueprint workload ─► SpokeCluster web-us-k7x2p, web-us-m4d9q  region
 | **What its planes read** | `$(context.infrastructure.name)`, its labels, and `$(parameter...)`. There is no `context.cluster`: a plane that reads it is refused |
 | **Who may make one** | Platform admins, in `vela-system` or another namespace of the platform's. One in a project's namespace is refused. Its planes run on the hub with KubeVela's own rights, so making one is as powerful as any change to the hub |
 | **Its name** | No cluster in its namespace may have the same one, since requirements and rollouts name both |
+
+###### Where Shared Things Go
+
+| Used by | Where it goes |
+| --- | --- |
+| One cluster | [`provision`](#mode-1-provision---create-new-cluster) on the cluster |
+| The clusters of one pool | [`shared`](#what-a-pools-clusters-share) on the pool, which makes a `SharedInfrastructure` and owns it |
+| Several pools, or clusters in no pool | A `SharedInfrastructure` of its own |
+
+The LLM, persistence and workload clusters of one region are three pools that have to reach each other, so their VPC is the third kind. If it were the LLM pool's, deleting that pool would take the network from the other two.
+
+###### Objects That More Than One of Them Makes
+
+> **Status:** designed, not built.
+
+Two networks in two regions may both need the Namespace `networking`, the same cloud `ProviderConfig` and the same DNS zone on the hub. What the planes of shared infrastructure make is therefore shared, in the way the `shared-resource` policy does it for Applications, with no policy to write:
+
+| | What happens |
+| --- | --- |
+| The first to apply an object | Makes it, and owns it |
+| The next | Is added to its `app.oam.dev/shared-by`, and changes nothing else |
+| One of them is deleted | It comes off the list. If it owned the object, the next on the list does now |
+| The last one is deleted | The object goes too |
+
+**They have to want the same thing.** If the second wants an object that differs from what the owner applied, its plane is `Failed`, and says which object, who owns it and which fields differ. The policy ignores such a difference. Here that would be a VPC that looks healthy with the wrong address range, which changes under running clusters on the day its first owner is deleted.
+
+An object that belongs to an Application is refused, unless the Application shares it as well.
 
 ###### Why it is a kind of its own
 
@@ -2150,7 +2177,10 @@ What was considered:
 | **`scope: shared` on the plane** (earlier drafts) | No extra object. Made when first needed, cleaned up when last used | The three points above. It could be given a version, a rollout and values per region, but that is this kind, kept in a template's status |
 | **A `SpokeCluster` that stands for the hub** | Little to build: rollouts and `requires` work on clusters today | Every `SpokeCluster` is a real cluster, and people and code rely on it: placement, pools, metrics, credentials, fleet counts. A region's VPC would be listed as a cluster that no Application may be placed on |
 | **An `Application` on the hub, with its IDs copied by hand** | Works today, and is right for infrastructure that never changes | Nothing ties it to its clusters: no waiting, no version range, no refusal to delete, and a copied ID goes stale silently |
-| **Owned by a cluster, or by a pool** | One object fewer, and a clear owner | Clusters are replaced routinely, and the VPC would go with its owner. Two pools can't both own it |
+| **Owned by a cluster** | One object fewer, and a clear owner | Clusters are replaced routinely, and the VPC would go with its owner |
+| **Owned by a pool, and nothing else** | A pool outlives its clusters | Right where one pool uses it, so [a pool can](#what-a-pools-clusters-share). Two pools can't both own it |
+| **A shared plane in the clusters' blueprint, owned by all that apply it** | No extra kind. The first makes it, and it goes with the last | It has no version of its own. A canary on the new version wants the new VPC while the other clusters want the old one. Either all of them get it with the canary, or the canary waits for a VPC that waits for the clusters behind the canary |
+| **A blueprint marked as shared, with no object for the VPC** | One kind fewer, and a version and a rollout of its own | A blueprint is then sometimes a template and sometimes a real thing. Each region needs a copy, so what was tried in one region is not quite what the next one gets, and an upgrade is published once for each |
 | **`SharedInfrastructure`** | One object for each real thing, with the same versions, health, rollouts and `requires` as a cluster | One more kind. It has to be made before it is needed, and deleted when it isn't |
 
 ###### Scenarios
@@ -2185,16 +2215,16 @@ The cost is extra steps for a breaking change: widen the range in every blueprin
 
 | Before | Now |
 | --- | --- |
-| Earlier drafts had no pools | The member's cluster needs the VPC's ID before it exists. The pool works out what the member's blueprint requires from the template's labels, and gives its components the ID |
+| Earlier drafts had no pools | The cluster needs the VPC's ID before it exists. The pool works out what the member's blueprints require from the template's labels, and makes no member until it is there. The member's provisioning planes then read the ID |
 
 The cost is that **a pool can't add or replace members while its VPC is unhealthy or in a rollout**. A health check on shared infrastructure should therefore report only what would stop a new cluster from working. `status.message` on the pool says what it waits for.
 
 **5. An output changes.** A new version replaces the VPC's endpoint, or the VPC itself.
 
 - *A plane on the cluster reads it:* the plane is applied again with the new value, as for any requirement.
-- *The pool's template reads it:* the member keeps the values it was made with, of which the pool keeps a hash. Applying a new VPC ID to a running cluster would make most providers delete and recreate it. The member counts as outdated instead, and `updateStrategy` replaces it like any other, or leaves it with `OnDelete`.
+- *A provisioning plane reads it:* the cluster keeps the value it was made with, since applying a new VPC ID to a running cluster would make most providers delete and recreate it. In a pool, the member counts as outdated instead, and `updateStrategy` replaces it like any other, or leaves it with `OnDelete`. A cluster in no pool stays as it is, and its status says what has changed.
 
-A template should read only what a cluster is made with. Reading a value that changes often replaces the pool each time.
+A provisioning plane should read only what a cluster is made with. Reading a value that changes often replaces the pool each time.
 
 **6. The pools are scaled to zero overnight, and back up in the morning.**
 
@@ -2227,7 +2257,7 @@ requires:
 | --- | --- |
 | Refused while there are consumers | Refused while anything requires it, naming what does. The override is the one there is: `cluster.oam.dev/break-requirements: "true"` |
 
-A pool member counts until its components are gone, not only its `SpokeCluster`: a cloud refuses to delete a VPC that a cluster is still being removed from. `status.members[].requires` on the pool names what each was made with, so a member of the old VPC still protects it once the pool has moved on to another. The check is made again when the deletion is carried out, as a cluster may have been made in between.
+A cluster counts until what its provisioning planes made is gone: a cloud refuses to delete a VPC that a cluster is still being removed from. `status.members[].requires` on the pool names what each was made with, so a member of the old VPC still protects it once the pool has moved on to another. The check is made again when the deletion is carried out, as a cluster may have been made in between.
 
 **10. The VPC is already there, made by another team.** The clusters still have to read its ID and wait for it. A blueprint `existing-network` has a plane that makes nothing in the cloud: a `ConfigMap` with the ID, given in `properties`, that its output reads. Moving it under KubeVela later means another blueprint, which `requires` would have to name.
 
@@ -2239,11 +2269,11 @@ A pool member counts until its components are gone, not only its `SpokeCluster`:
 | --- | --- |
 | `spec.properties`, by plane | 1, 10 |
 | Upgrades only by `ClusterRollout`, separately from the clusters' | 2, 3 |
-| A pool waits for its requirements, and its template reads them | 4 |
+| A pool waits for its requirements, and its members' provisioning planes read them | 4 |
 | A member keeps the values it was made with, and is outdated when they change | 5 |
 | Never cleaned up for want of users. A pool with no members still counts as one | 6 |
 | Several matches wait, so a second VPC needs a label | 7 |
-| A member counts until its components are gone | 9 |
+| A cluster counts until what its provisioning planes made is gone | 9 |
 
 ###### Limits and open points
 
@@ -3223,7 +3253,7 @@ A cluster does not name a strategy: the rollout does. `SpokeCluster.spec.rollout
 
 A `ClusterPool` keeps a number of clusters made from one template. Each member is an ordinary `SpokeCluster`, so provisioning, credentials, blueprints, health and rollouts work as they do for any other. A member that goes is replaced.
 
-**The pool only scales.** It makes no cluster itself: it stamps out `SpokeCluster`s, and each one provisions itself.
+**The pool only scales.** It makes no cluster itself: it stamps out `SpokeCluster`s, and each one provisions itself. Beside that it can hold [what its clusters share](#what-a-pools-clusters-share).
 
 | The pool decides | Each `SpokeCluster` does for itself |
 | --- | --- |
@@ -3233,7 +3263,7 @@ A `ClusterPool` keeps a number of clusters made from one template. Each member i
 | Which goes when there are too many | Sets up the planes of its blueprint, and says how it is |
 | When a member is drained, and deleted | Takes down its planes, then the real cluster |
 
-> **Status:** scaling, replacement, names and numbers are in the POC. Members provisioning themselves is designed, not built: the POC's template has `components` instead, run on the hub for each member, and `spec.credential` reads what they made with `$(component...)`. Both go once [`spec.provision`](#mode-1-provision---create-new-cluster) is there.
+> **Status:** scaling, replacement, names and numbers are in the POC. Members provisioning themselves is designed, not built: the POC's template has `components` instead, run on the hub for each member, and `spec.credential` reads what they made with `$(component...)`. Both go once [`spec.provision`](#mode-1-provision---create-new-cluster) is there. `shared` is designed, not built.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -3305,6 +3335,53 @@ Any change to the template replaces members, except to `namePrefix`, which is fo
 **A template that does not work stops there.** If the new member is refused, never comes up, or an Application is not healthy on it, no old member is touched and `status.message` says which member waits and for what. An Application that was unhealthy or suspended before the change holds a replacement up in the same way. Putting the former template back removes the new member and keeps the old ones.
 
 **Open: data.** Volumes do not follow an Application to another cluster. What keeps data in a pool needs replication, or a backup and a restore, and the design has no answer for it yet.
+
+##### What a Pool's Clusters Share
+
+> **Status:** designed, not built.
+
+Clusters that are alike often need one network, one DNS zone or one set of IAM roles between them. `shared` names a blueprint for that, set up once for the pool:
+
+```yaml
+kind: ClusterPool
+metadata: { name: llm, namespace: vela-system }
+spec:
+  replicas: 3
+  # Once, for the whole pool
+  shared:
+    blueprintRef: { name: network }
+    properties:
+      vpc: { cidr: 10.20.0.0/16 }
+    # delete (default) or orphan
+    deletionPolicy: delete
+  template:
+    labels: { region: us-east-1 }
+    spec:
+      mode: provision
+      # Once for each cluster. Requires network ^1.0
+      provision:
+        blueprintRef: { name: aws-standard }
+      credential: { ... }
+      # What runs on each
+      blueprintRef: { name: llm-infra }
+```
+
+The pool makes a [SharedInfrastructure](#shared-infrastructure) from it and owns it, as it does its `SpokeCluster`s. So versions, rollouts, health and Operations are those of any other.
+
+| | How it works |
+| --- | --- |
+| **Its name and labels** | `<pool>-shared`, with the template's `labels`, so its planes can read the region |
+| **How the clusters find it** | By the `requires` of their blueprints, as ever. If the pool's `shared` follows the blueprint that is required, it is the one, whatever its labels, and no other is looked for. For anything else that is required, matching is as usual |
+| **Who else can use it** | Nobody. It matches no `requires` from outside the pool |
+| **The order** | `shared`, then the clusters. No member is made until it is healthy |
+| **A new version** | A `ClusterRollout` for its blueprint, apart from the clusters' |
+| **Scaling to zero, or replacing every member** | It stays: it is the pool's |
+| **Deleting the pool** | The clusters go first, then what they shared, as `deletionPolicy` says |
+| **Taking `shared` out of a pool** | New members use what else matches. Those made with it are outdated, and are replaced as `updateStrategy` says. It is deleted once none of them is left. If nothing else matches, no member is made and none is replaced |
+| **Changing it by hand** | The object it makes is put back. Change the pool |
+| **Who may** | Whoever may also create a `SharedInfrastructure` in that namespace, since its planes run on the hub with KubeVela's own rights |
+
+`aws-standard` does not say which of the two it gets. A pool can begin with a network of its own and move to the region's later with the same blueprint: make the regional one, then take `shared` out. The clusters are replaced one by one, since a cluster can't change its VPC, and the pool's network goes with the last of the old ones.
 
 ### Fleet Scale Controls
 
@@ -6075,6 +6152,8 @@ spec:
 **Upgrading the VPC.** Publish `network` 1.1.0 and start a `ClusterRollout` for that blueprint. The clusters aren't part of it. A 2.0.0 is refused while `eks` requires `^1.0`.
 
 **Deleting it.** `network-us-east` can't be deleted while the pool is there, even with no members.
+
+**If `web` were the only pool in the VPC**, step 2 could go, and the pool would have it in [`shared`](#what-a-pools-clusters-share) instead. It is a `SharedInfrastructure` here so that another pool can join.
 
 ---
 
