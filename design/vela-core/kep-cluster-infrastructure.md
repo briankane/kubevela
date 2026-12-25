@@ -1145,7 +1145,7 @@ spec:
 
 | | How it works |
 | --- | --- |
-| **Which sources** | Any `SourceDefinition`. Publishing the plane keeps the revision each has then |
+| **Which sources** | Any `SourceDefinition`. Which version of it is used is [as for any definition](#clusterplane-workflow-and-deployment-order) |
 | **Where they are read** | On the hub, with KubeVela's own access, for each cluster. A definition that can read the cluster itself, as `configmap-local` does with `from: placement`, reads it in the plane's namespace |
 | **What their properties may read** | What a component's may, and `$(source.<name>.<field>)` of another source |
 | **When a changed value applies** | When the plane's [workflow](#clusterplane-workflow-and-deployment-order) next runs on the cluster. It is read as the workflow runs, and kept until it runs again. With `autoUpdate: true` on the source, as soon as it is seen, which takes some minutes |
@@ -2274,7 +2274,7 @@ ClusterBlueprint production ─► SpokeCluster prod-us-east-1
 | **Where it goes** | The cluster, always. A topology, env-binding or replication policy is refused when the plane is published, as is an `apply-component` step that names a cluster |
 | **When its workflow runs** | When what the cluster is sent changes: another revision of the plane, another value, a label it reads, an output of a plane it depends on or, for a plane with sources, another version of the blueprint |
 | **`SharedInfrastructure`** | The same, with the Application's components going to the hub |
-| **Which definitions it uses** | The revisions they had when the plane was published, for components, traits and what an `override` policy names |
+| **Which definitions it uses** | One with a `spec.version` is kept at the version it had when the plane was published. A crate's type names its API line. Any other is the latest, taken when the workflow next runs. A plane never names a definition's revision. This covers components, traits, sources and what an `override` policy names. A cluster put back to an earlier version gets the old definition only where that has a version |
 | **What it may write** | What any Application may. From outside `vela-system`, a cluster-scoped object needs `app.oam.dev/allowed-cluster-scoped-types` on the plane's Namespace, and a definition from outside `vela-system` can write to another Namespace only if that one allows it with `definition.oam.dev/writable-from` |
 | **Who changes it** | Only KubeVela. An edit by hand to the Application's spec is put back; change the plane, or the blueprint's `values` |
 
