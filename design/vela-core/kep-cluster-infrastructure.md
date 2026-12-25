@@ -3300,7 +3300,7 @@ spec:
       blueprintRef: { name: production-standard }
 ```
 
-**The template.** `template.spec` is a `SpokeCluster`'s spec, with every field it has. The pool fills in `$(context.cluster...)` for each member as it makes it: the name, number and labels. `$(provision...)` is left for the member, which knows it only once its cluster exists. When such a value changes later, that member takes it, and no other is made.
+**The template.** `template.spec` is a `SpokeCluster`'s spec, with every field it has. The pool fills in `$(context.cluster...)` for each member as it makes it: the name, number and labels. It does the same with `$(context.shared...)`, for [what its clusters share](#what-a-pools-clusters-share). `$(provision...)` is left for the member, which knows it only once its cluster exists. When such a value changes later, that member takes it, and no other is made.
 
 A member that can't be provisioned stays, and its status says why. The pool counts it as not available, so a replacement goes no further.
 
@@ -3381,7 +3381,26 @@ The pool makes a [SharedInfrastructure](#shared-infrastructure) from it and owns
 | **Changing it by hand** | The object it makes is put back. Change the pool |
 | **Who may** | Whoever may also create a `SharedInfrastructure` in that namespace, since its planes run on the hub with KubeVela's own rights |
 
-`aws-standard` does not say which of the two it gets. A pool can begin with a network of its own and move to the region's later with the same blueprint: make the regional one, then take `shared` out. The clusters are replaced one by one, since a cluster can't change its VPC, and the pool's network goes with the last of the old ones.
+**Reading what it gives.** There are two ways, for two kinds of blueprint:
+
+| | Where | For | What comes with it |
+| --- | --- | --- | --- |
+| `$(context.requires.<name>.planes.<plane>.<output>)` | A plane, of either blueprint | A blueprint that always needs a network, and says so in `requires` | The version is checked. The same blueprint works with a pool's network and a region's |
+| `$(context.shared.<plane>.<output>)` | The pool's `template.spec` | A blueprint that takes the value as a parameter | The wiring is in the pool, for all to see. No version is checked |
+
+```yaml
+# In the pool, for a blueprint whose cluster plane has a vpcId parameter
+template:
+  spec:
+    provision:
+      blueprintRef: { name: aws-standard }
+      properties:
+        cluster: { vpcId: $(context.shared.vpc.vpcId) }
+```
+
+A plane can't read `context.shared`, and one that does is refused when it is published: its blueprint would work only in a pool that has `shared`. The pool fills the value in as it makes a member, so a pool with no `shared` that reads it is refused. When the value changes, the members made with the old one are outdated, unless the plane says that the property [can be changed in place](#in-place-or-a-new-cluster).
+
+A blueprint that `requires` its network does not say which of the two it gets. A pool can begin with a network of its own and move to the region's later with the same blueprint: make the regional one, then take `shared` out, with any `$(context.shared...)` in the template. The clusters are replaced one by one, since a cluster can't change its VPC, and the pool's network goes with the last of the old ones.
 
 ### Fleet Scale Controls
 
