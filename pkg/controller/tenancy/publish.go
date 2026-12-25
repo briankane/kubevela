@@ -36,8 +36,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -259,27 +259,39 @@ func PinnedType(ctx context.Context, cli client.Client, typ string, kind velatyp
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %s", errWaiting, typ, err.Error())
 	}
+	var def client.Object
+	version := ""
 	switch {
 	case tmpl.ComponentDefinition != nil:
-		return AtVersion(typ, tmpl.ComponentDefinition.Spec.Version, tmpl.ComponentDefinition.Status.LatestRevision)
+		def, version = tmpl.ComponentDefinition, tmpl.ComponentDefinition.Spec.Version
 	case tmpl.TraitDefinition != nil:
-		return AtVersion(typ, tmpl.TraitDefinition.Spec.Version, tmpl.TraitDefinition.Status.LatestRevision)
+		def, version = tmpl.TraitDefinition, tmpl.TraitDefinition.Spec.Version
 	}
-	return typ, nil
+	at, err := AtVersion(typ, version)
+	if err != nil || at == typ {
+		return at, err
+	}
+	// Not the definition's latestRevision, which stays at the newer one when a definition goes back to an older version.
+	name := def.GetName() + strings.Replace(at[strings.LastIndex(at, "@"):], "@", "-", 1)
+	err = cli.Get(ctx, client.ObjectKey{Namespace: def.GetNamespace(), Name: name}, &v1beta1.DefinitionRevision{})
+	if apierrors.IsNotFound(err) {
+		return "", fmt.Errorf("%w: definition %s has no revision for its version %s yet", errWaiting, typ, strings.TrimPrefix(name, def.GetName()+"-v"))
+	}
+	if err != nil {
+		return "", err
+	}
+	return at, nil
 }
 
-// AtVersion is typ at version, which its definition sets, where typ names neither a version nor an API line. latest is the
-// newest revision recorded of the definition.
-func AtVersion(typ, version string, latest *common.Revision) (string, error) {
+// AtVersion is typ at version, which its definition sets, where typ names neither a version nor an API line. A pin to it needs
+// the definition's revision for that version to exist.
+func AtVersion(typ, version string) (string, error) {
 	if version == "" || strings.ContainsAny(typ, "@/") {
 		return typ, nil
 	}
 	v, err := semver.NewVersion(version)
 	if err != nil {
 		return "", fmt.Errorf("%w: definition %s has version %q, which is not one", errWaiting, typ, version)
-	}
-	if latest == nil {
-		return "", fmt.Errorf("%w: definition %s has no revision yet", errWaiting, typ)
 	}
 	return typ + "@v" + v.String(), nil
 }

@@ -128,7 +128,8 @@ func sourcesInOrder(all []v1beta1.ClusterPlaneSource) ([]v1beta1.ClusterPlaneSou
 	return out, nil
 }
 
-// pinSources puts each source type at the version its definition has now, as PinnedType does, looked up from namespace.
+// pinSources puts each source type at the version its definition has now, looked up from namespace. The definition is read from
+// a revision, so the one for its version is there.
 func pinSources(ctx context.Context, cli client.Client, namespace string, all []v1beta1.ClusterPlaneSource) error {
 	ctx = oamutil.SetNamespaceInCtx(ctx, namespace)
 	for i := range all {
@@ -136,7 +137,7 @@ func pinSources(ctx context.Context, cli client.Client, namespace string, all []
 		if err != nil {
 			return err
 		}
-		if all[i].Type, err = tenancyctrl.AtVersion(all[i].Type, def.Spec.Version, def.Status.LatestRevision); err != nil {
+		if all[i].Type, err = tenancyctrl.AtVersion(all[i].Type, def.Spec.Version); err != nil {
 			return err
 		}
 	}
@@ -153,9 +154,7 @@ func sourceDefinition(ctx context.Context, cli client.Client, typ string) (*v1be
 	if err != nil {
 		return nil, fmt.Errorf("source type %s: %w", typ, err)
 	}
-	def := rev.Spec.SourceDefinition.DeepCopy()
-	def.Status.LatestRevision = &common.Revision{Name: rev.Name, Revision: rev.Spec.Revision}
-	return def, nil
+	return rev.Spec.SourceDefinition.DeepCopy(), nil
 }
 
 // sourceState is how the Application last read a source.
