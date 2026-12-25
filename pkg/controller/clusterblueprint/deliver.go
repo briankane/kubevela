@@ -70,8 +70,6 @@ const (
 type Delivery struct {
 	// Plane is its name in the blueprint, Revision its ClusterPlaneRevision.
 	Plane, Revision string
-	// Blueprint is the revision whose sending has its sources read again. Empty where it has none.
-	Blueprint string
 	// Namespace is where what names none goes.
 	Namespace string
 	Spec      v1beta1.ApplicationSpec
@@ -305,7 +303,7 @@ func (p *appsPass) wanted(d Delivery) (*v1beta1.Application, error) {
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: p.sc.Namespace, Labels: labelsFor(p.sc)}, Spec: spec}
 	app.Labels[LabelPlane], app.Labels[LabelPlaneRevision] = d.Plane, labelValue(d.Revision)
 	app.Annotations = map[string]string{
-		oam.AnnotationPublishVersion:            "p" + tenancy.SpecHash([]any{d.Revision, d.Blueprint, d.Namespace, spec}),
+		oam.AnnotationPublishVersion:            "p" + tenancy.SpecHash([]any{d.Revision, d.Namespace, spec}),
 		oam.AnnotationPlacementNamespaceDefault: "true",
 	}
 	if d.Expressions {

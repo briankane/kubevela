@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
 
@@ -92,8 +93,9 @@ func (e *env) planeSources() []v1beta1.SpokeClusterPlaneSource {
 	return e.spoke().Status.Planes[0].Sources
 }
 
-// A changed value waits for the next blueprint revision, and one put back reads what there is now.
-func TestSourceValueWaitsForARollout(t *testing.T) {
+// A changed value waits for another version of the plane: one of the blueprint alone leaves the plane as it is. A cluster put
+// back on the version before reads what there is now.
+func TestSourceValueWaitsForThePlane(t *testing.T) {
 	e := start(t)
 	e.facts(map[string]string{"host": "one.example"})
 	p, bp := e.reader(nil)
@@ -121,23 +123,32 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	require.False(t, e.planeSources()[0].UpdateAvailable)
 	e.fact("registry-eu", map[string]string{"host": "two.example"})
 
-	// Another version of the blueprint takes it, with the planes as they were.
+	// Another version of the blueprint, with the plane as it was, does not run it.
+	ran := e.app("app").Annotations[oam.AnnotationPublishVersion]
 	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.0.1", func() {})
+	e.follow("std-v1.0.1")
+	e.pass()
+	e.pass()
+	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
+	require.Equal(t, ran, e.app("app").Annotations[oam.AnnotationPublishVersion])
+	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
+	require.True(t, e.planeSources()[0].UpdateAvailable)
+
+	// Another version of the plane does, with nothing else about it changed.
+	e.republish(p, v1alpha1.AnnotationPlaneVersion, "1.0.1", func() {})
+	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.0.2", func() {})
 	e.pass()
 	require.Equal(t, "one.example/web", e.cm("web").Data["image"], "it is not on it yet")
-	require.True(t, e.planeSources()[0].UpdateAvailable)
-	e.follow("std-v1.0.1")
+	e.follow("std-v1.0.2")
 	e.pass()
 	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
 	e.pass()
 	require.False(t, e.planeSources()[0].UpdateAvailable)
 
-	e.follow("std-v1.0.0")
-	e.pass()
-	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
+	e.fact("registry-eu", map[string]string{"host": "three.example"})
 	e.follow("std-v1.0.1")
 	e.pass()
-	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
+	require.Equal(t, "three.example/web", e.cm("web").Data["image"])
 }
 
 // Running the plane again takes the value, with nothing else changed.

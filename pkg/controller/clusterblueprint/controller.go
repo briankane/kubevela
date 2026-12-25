@@ -327,10 +327,7 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	if d.Spec.Sources, err = applicationSources(rev, vars); err != nil {
 		return Delivery{}, err
 	}
-	if d.Expressions = len(d.Spec.Sources) > 0; d.Expressions {
-		d.Blueprint = sc.Status.AssignedBlueprint.Revision
-	}
-	if d.Expressions && !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableCelExpressions) {
+	if d.Expressions = len(d.Spec.Sources) > 0; d.Expressions && !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableCelExpressions) {
 		return Delivery{}, errors.New("its sources need KubeVela's EnableCelExpressions feature gate")
 	}
 	return d, nil
