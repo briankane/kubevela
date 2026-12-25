@@ -18,12 +18,14 @@ package clusterblueprint
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/util/jsonpath"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,9 +34,11 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/types"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -176,6 +180,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				if spec.Components, err = tenancyctrl.Pinned(ctx, r.Client, p.Namespace, spec.Components); err != nil {
 					return err
 				}
+				if err := pinOverrides(ctx, r.Client, p.Namespace, spec.Policies); err != nil {
+					return err
+				}
 				defs, err := pinSources(ctx, r.Client, p.Namespace, spec.Sources)
 				if err != nil {
 					return tenancyctrl.WaitsFor("%s", err.Error())
@@ -239,6 +246,47 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 		return reconcile.Result{RequeueAfter: publishRetry}, nil
 	}
 	return reconcile.Result{}, nil
+}
+
+// pinOverrides puts each component and trait type that an override policy names at the revision its definition has now,
+// looked up from namespace. An override merges into a component or a trait only where both name the same revision.
+func pinOverrides(ctx context.Context, cli client.Client, namespace string, policies []v1beta1.AppPolicy) error {
+	ctx = oamutil.SetNamespaceInCtx(ctx, namespace)
+	pin := func(of any, kind types.CapType) (err error) {
+		m, _ := of.(map[string]any)
+		if typ, _ := m["type"].(string); typ != "" {
+			m["type"], err = tenancyctrl.PinnedType(ctx, cli, typ, kind)
+		}
+		return err
+	}
+	for i := range policies {
+		if policies[i].Type != v1alpha1.OverridePolicyType || policies[i].Properties == nil {
+			continue
+		}
+		var props map[string]any
+		if err := json.Unmarshal(policies[i].Properties.Raw, &props); err != nil {
+			return tenancyctrl.Refused(fmt.Errorf("policy %s: %w", policies[i].Name, err))
+		}
+		components, _ := props["components"].([]any)
+		for _, c := range components {
+			if err := pin(c, types.TypeComponentDefinition); err != nil {
+				return err
+			}
+			m, _ := c.(map[string]any)
+			traits, _ := m["traits"].([]any)
+			for _, t := range traits {
+				if err := pin(t, types.TypeTrait); err != nil {
+					return err
+				}
+			}
+		}
+		raw, err := json.Marshal(props)
+		if err != nil {
+			return err
+		}
+		policies[i].Properties = &runtime.RawExtension{Raw: raw}
+	}
+	return nil
 }
 
 // planeProblem says what is wrong with a plane as written: components that depend on one that is not there or on each

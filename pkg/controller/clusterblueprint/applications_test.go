@@ -136,7 +136,7 @@ parameter: [string]: string`, "")
 	require.Equal(t, "net", e.cm("web").Labels["team"])
 	require.Equal(t, map[string]string{"at": "eu"}, e.cm("web-extra").Data)
 	require.Equal(t, "app=Progressing@v1.0.0", e.phases(), "it waits for the trait")
-	require.Contains(t, e.spoke().Status.Planes[0].Message, "trait beside")
+	require.Equal(t, "component web: trait beside", e.spoke().Status.Planes[0].Message)
 	e.ok("web-extra")
 	e.pass()
 	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
@@ -155,9 +155,13 @@ func TestPlanePolicies(t *testing.T) {
 	e := start(t)
 	e.create(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: e.ns, Labels: map[string]string{clustercommon.LabelKeyClusterCredentialType: "X509Certificate", clustercommon.LabelKeyClusterEndpointType: "Const"}},
 		Data: map[string][]byte{"endpoint": []byte("https://127.0.0.1:1")}})
+	e.trait("beside", `
+outputs: extra: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name + "-extra", data: parameter}
+parameter: [string]: string`, "")
 	p := e.plane("app", "1.0.0", `size: *"s" | string`, cm("web", `{"data":{"size":"s","v":"1"}}`), cm("kept", `{}`, "web"))
+	p.Spec.Components[0].Traits = []common.ApplicationTrait{{Type: "beside", Properties: raw(`{"a":"1","b":"1"}`)}}
 	p.Spec.Policies = []v1beta1.AppPolicy{
-		policy("sized", "override", `{"components":[{"name":"web","properties":{"data":{"size":"$(parameter.size)"}}}]}`),
+		policy("sized", "override", `{"components":[{"name":"web","type":"cm","properties":{"data":{"size":"$(parameter.size)"}},"traits":[{"type":"beside","properties":{"b":"2"}}]}]}`),
 		policy("keep", "garbage-collect", `{"rules":[{"selector":{"componentNames":["kept"]},"strategy":"never"}]}`)}
 	bp := e.blueprint("1.0.0", in("app", ""))
 	bp.Spec.Planes[0].Values = raw(`{"size":"xl"}`)
@@ -166,6 +170,8 @@ func TestPlanePolicies(t *testing.T) {
 	e.pass()
 	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
 	require.Equal(t, map[string]string{"size": "xl", "v": "1"}, e.cm("web").Data)
+	require.Equal(t, map[string]string{"a": "1", "b": "2"}, e.cm("web-extra").Data)
+	require.Len(t, e.app("app").Status.Services[0].Traits, 1, "it is the trait that is there")
 	e.change(func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef = nil })
 	e.pass()
 	e.pass()

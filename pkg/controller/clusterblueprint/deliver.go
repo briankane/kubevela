@@ -410,7 +410,7 @@ func state(app *v1beta1.Application, d Delivery) Delivered {
 			}
 			for _, t := range at.Traits {
 				if !t.Healthy && at.Message == "" {
-					s.Message = strings.TrimSuffix("trait "+t.Type+": "+t.Message, ": ")
+					s.Message = strings.TrimSuffix("trait "+atRevision.ReplaceAllString(t.Type, "")+": "+t.Message, ": ")
 				}
 			}
 		}
@@ -481,6 +481,9 @@ func unfinished(wf *common.WorkflowStatus) (bool, string) {
 
 // innards are the parts of an Application's messages that name KubeVela's own functions.
 var innards = regexp.MustCompile(`function call error: |GenerateComponentManifest: |evaluate (?:base|trait) template (?:trait=\S+ )?app=\S+(?: in namespace=\S+)?: |Dispatch: |pre-dispatch dryrun failed: |Found \d+ errors\. |cannot apply ApplyOption: `)
+
+// atRevision is what an Application's status adds to the name of a definition pinned to a revision.
+var atRevision = regexp.MustCompile(`-v\d+$`)
 
 // plainly is message without them.
 func plainly(message string) string {

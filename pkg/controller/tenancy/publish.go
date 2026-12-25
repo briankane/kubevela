@@ -228,27 +228,7 @@ func semantic(version string) bool { _, err := semver.StrictNewVersion(version);
 func (r *Publisher) pinned(ctx context.Context, p *v1alpha1.TenantPlane) (*v1alpha1.TenantPlaneSpec, error) {
 	ctx = oamutil.SetNamespaceInCtx(ctx, p.Namespace)
 	spec := p.Spec.DeepCopy()
-	at := func(typ string, kind velatypes.CapType) (string, error) {
-		tmpl, err := appfile.LoadTemplate(ctx, r.Client, typ, kind, nil)
-		if err != nil {
-			return "", fmt.Errorf("%w: %s: %s", errWaiting, typ, err.Error())
-		}
-		var latest *common.Revision
-		switch {
-		case tmpl.ComponentDefinition != nil:
-			latest = tmpl.ComponentDefinition.Status.LatestRevision
-		case tmpl.TraitDefinition != nil:
-			latest = tmpl.TraitDefinition.Status.LatestRevision
-		}
-		// A crate's types name their line, and one already at a revision stays there.
-		if strings.ContainsAny(typ, "@/") {
-			return typ, nil
-		}
-		if latest == nil {
-			return "", fmt.Errorf("%w: definition %s has no revision yet", errWaiting, typ)
-		}
-		return fmt.Sprintf("%s@v%d", typ, latest.Revision), nil
-	}
+	at := func(typ string, kind velatypes.CapType) (string, error) { return PinnedType(ctx, r.Client, typ, kind) }
 	var err error
 	for _, scope := range []*v1alpha1.PlaneScope{spec.Scopes.Tenant, spec.Scopes.Project, spec.Scopes.Destination} {
 		if scope == nil {
@@ -267,6 +247,29 @@ func (r *Publisher) pinned(ctx context.Context, p *v1alpha1.TenantPlane) (*v1alp
 		}
 	}
 	return spec, nil
+}
+
+// PinnedType is typ at the revision its definition has now, looked up from the namespace in ctx.
+func PinnedType(ctx context.Context, cli client.Client, typ string, kind velatypes.CapType) (string, error) {
+	tmpl, err := appfile.LoadTemplate(ctx, cli, typ, kind, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s: %s", errWaiting, typ, err.Error())
+	}
+	var latest *common.Revision
+	switch {
+	case tmpl.ComponentDefinition != nil:
+		latest = tmpl.ComponentDefinition.Status.LatestRevision
+	case tmpl.TraitDefinition != nil:
+		latest = tmpl.TraitDefinition.Status.LatestRevision
+	}
+	// A crate's types name their line, and one already at a revision stays there.
+	if strings.ContainsAny(typ, "@/") {
+		return typ, nil
+	}
+	if latest == nil {
+		return "", fmt.Errorf("%w: definition %s has no revision yet", errWaiting, typ)
+	}
+	return fmt.Sprintf("%s@v%d", typ, latest.Revision), nil
 }
 
 // markInUse labels the revisions that blueprints, Tenants or the default name, which admission then keeps.
