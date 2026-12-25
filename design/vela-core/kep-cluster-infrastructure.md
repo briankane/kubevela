@@ -1148,17 +1148,20 @@ spec:
 | **Which sources** | Any `SourceDefinition`. Publishing the plane keeps the revision each has then |
 | **Where they are read** | On the hub, with KubeVela's own access, for each cluster. A definition that can read the cluster itself, as `configmap-local` does with `from: placement`, reads it in the plane's namespace |
 | **What their properties may read** | What a component's may, and `$(source.<name>.<field>)` of another source |
-| **When a changed value applies** | When the cluster moves to another blueprint revision. With `autoUpdate: true` on the source, as soon as it is seen, which takes some minutes |
-| **When what it is asked changes** | It is read again at once: a cluster's label, a value of `SharedInfrastructure`, or the output of another plane is in its properties |
-| **When it can't be read** | A cluster that has a value keeps it, and says why in status. One that has none yet does not get the plane |
-| **Where values are kept** | In a Secret beside the `SpokeCluster` on the hub, for the revision it is on and the one before |
-| **Sensitive values** | They are in no status, and an output that would show one is refused |
+| **When a changed value applies** | When the plane's [workflow](#clusterplane-workflow-and-deployment-order) next runs on the cluster. It is read as the workflow runs, and kept until it runs again. With `autoUpdate: true` on the source, as soon as it is seen, which takes some minutes |
+| **When what it is asked changes** | The workflow runs again, and it is read again: a cluster's label, a value of `SharedInfrastructure`, or the output of another plane is in its properties |
+| **When it can't be read** | What is on the cluster already stays, and the cluster's status says why. A component that needs the value is not set up without it |
+| **Where values are kept** | Where an Application's are. The spec of the plane's Application has `$(source...)` in it, not the value |
+| **Sensitive values** | They are in no status, and an output can't show a field that was set from one |
+| **What it needs** | KubeVela's `EnableCelExpressions` feature gate, as sources do in any Application |
 
-*Why a changed value waits.* Say every cluster reads its registry from one Config, and somebody mistypes the address. If it applied at once, every cluster would break within minutes, with no waves, health checks or undo. Waiting, it is a new version of the blueprint like any other change: publish one, which may have the same planes, and roll it out. The first cluster fails, the rollout stops, and the cluster is put back with the address it had. Until then `updateAvailable` in the cluster's status says that a newer value is there.
+*Why a changed value waits.* Say every cluster reads its registry from one Config, and somebody mistypes the address. If it applied at once, every cluster would break within minutes, with no waves, health checks or undo. Waiting, it is a new version of the plane like any other change: publish the plane again, with nothing else changed, and a blueprint that has it, and roll that out. The first cluster fails and the rollout stops, with the rest still on the address they had.
+
+Undoing the rollout does not undo the Config. A cluster that is put back runs its workflow again, so it reads the address as it is now: correct the Config first. A value that has to go back with the version belongs in the blueprint's `values`, not in a source.
 
 `autoUpdate` is for values that have to be the same everywhere at once and are safe to change, such as a feature flag.
 
-Each cluster reads its sources when its turn in the rollout comes, so a value changed halfway reaches the clusters still to go. Each of those is still held to the rollout's health checks.
+Each cluster reads its sources when its turn in the rollout comes and its workflow runs, so a value changed halfway reaches the clusters still to go. Each of those is still held to the rollout's health checks.
 
 **Triggers.** A plane can say what is to be done on each cluster that has it, and when. A trigger starts an [Operation](keps/2.15-operations/README.md) from an `OperationTemplate`, in that one cluster:
 
@@ -1193,6 +1196,8 @@ spec:
 *Why a trigger is part of the plane.* The platform team wants a nightly backup of every persistence cluster. As a job somewhere else, it needs its own list of clusters, and a cluster that joins is not backed up until somebody remembers. In the plane, a cluster has the trigger from the moment it has the database, loses it with the database, and a pool's new member needs nothing done. A changed schedule is a new version of the plane, so it is rolled out, and undone, as anything else in it.
 
 *Why an Operation.* A trigger acts while nobody is watching. An Operation has a template somebody reviewed, approvals, a record of who ran what, and an account whose rights can be taken away without publishing the plane again.
+
+*What changes with KEP-2.39.* A plane on a cluster is an Application, so once an Application's own triggers are merged they apply to planes too. Until then a plane's triggers start Operations, as above, and nothing else.
 
 Limits for now: a trigger can't watch objects in the cluster itself, which waits for KEP-2.39's rules for spokes; one missed while KubeVela was down or restarting is not run late; and one schedule fires on every cluster in the same minute, so a large fleet should set the time by a label or a `values` entry.
 
@@ -1340,33 +1345,32 @@ spec:
         version: "1.14.3"
         namespace: external-dns
 
-  # Plane-level policies (applied to all components in this plane)
+  # An Application's policies, for all components in this plane. No topology: a plane goes where its blueprint is used
   policies:
-    - name: health-check
-      type: health
+    - name: keep-crds
+      type: garbage-collect
       properties:
-        probeTimeout: 300s
-        probeInterval: 10s
+        order: dependency
+        rules:
+          - selector:
+              resourceTypes: [CustomResourceDefinition]
+            strategy: never
 
-  # Optional: Explicit workflow for advanced orchestration
-  # If not specified, auto-generates deploy steps using component dependsOn (same as Application)
+  # Optional: an Application's workflow. Without one, each component is set up once those in its dependsOn are healthy.
+  # See "ClusterPlane Workflow and Deployment Order"
   # workflow:
   #   steps:
-  #     - name: deploy-cni
-  #       type: deploy
-  #       properties:
-  #         components: [cilium]
-  #     - name: validate-cni
-  #       type: script
-  #       dependsOn: [deploy-cni]
-  #       properties:
-  #         image: cilium/cilium-cli:latest
-  #         command: ["cilium", "status", "--wait"]
-  #     - name: deploy-rest
-  #       type: deploy
-  #       dependsOn: [validate-cni]
-  #       properties:
-  #         components: [ingress-nginx, external-dns]
+  #     - name: cni
+  #       type: apply-component
+  #       properties: { component: cilium }
+  #     - name: approve
+  #       type: suspend
+  #     - name: ingress
+  #       type: apply-component
+  #       properties: { component: ingress-nginx }
+  #     - name: dns
+  #       type: apply-component
+  #       properties: { component: external-dns }
 
   # Outputs exposed to other planes or blueprints
   outputs:
@@ -1382,8 +1386,8 @@ spec:
 
 status:
   # ClusterPlane is a template — its status reflects publishing state, not runtime.
-  # Runtime state (phase, component health, outputs) lives on the spoke Cluster's
-  # status.planes[], since vela-cluster-core reconciles the plane there.
+  # Runtime state (phase, component health, outputs) is in status.planes[] of each
+  # SpokeCluster, and in the Application that sets the plane up there.
   phase: Published # Draft, Published, Deprecated
 
   # Current published revision
@@ -1906,10 +1910,7 @@ status:
     ingressClass: nginx
     clusterDNS: "cluster.example.com"
 
-  # ResourceTracker reference for garbage collection
-  resourceTrackerRef:
-    name: clusterplane-networking-v2.3.1-root
-    uid: xyz-789-abc
+  # What it made on each cluster is tracked by that cluster's Application for the plane
 ```
 
 **Updated ClusterPlane Status (Lightweight):**
@@ -1945,7 +1946,7 @@ status:
 **Revision Lifecycle:**
 
 1. **Create**: On publishVersion annotation, controller creates immutable ClusterPlaneRevision with spec snapshot, content digest, and OwnerReference
-2. **Deploy**: For each target cluster, create ResourceTracker, deploy components, update `activeInClusters`
+2. **Deploy**: For each target cluster, create or update the plane's Application, which runs its workflow and tracks what it makes, and update `activeInClusters`
 3. **GC**: When `revisionCount > revisionHistoryLimit`, delete oldest revisions where `activeInClusters` is empty and not referenced by blueprints
 
 **CLI Commands:**
@@ -1960,7 +1961,6 @@ Garbage collecting old revisions...
   → Keeping: networking-v2.3.1, networking-v2.3.0, networking-v2.2.0,
              networking-v2.1.0, networking-v2.0.0
   → Deleting: networking-v1.9.0, networking-v1.8.0
-  → Cleaning up ResourceTrackers
 
 ✓ Deleted 2 old revisions
 ```
@@ -2252,28 +2252,30 @@ A pool member counts until its components are gone, not only its `SpokeCluster`:
 
 ##### ClusterPlane Workflow and Deployment Order
 
-ClusterPlane follows the **same workflow model as Application** for consistency. This ensures platform engineers familiar with KubeVela's Application CRD can immediately understand ClusterPlane behavior.
+**A plane on a cluster is an Application, pinned to that one cluster.** For each cluster that a blueprint gives a plane to, the hub has an Application beside the `SpokeCluster`. The plane's components, traits, policies, workflow and sources are that Application's, and KubeVela's own Application controller runs them. What works in an Application works the same way in a plane.
 
-**Default Behavior (No Workflow Specified):**
+> **Status:** being built for the POC, and not yet proved on clusters. That covers the rest of this section and what [Sources](#parameters-values-and-outputs) says of the workflow.
 
-When `spec.workflow` is not defined, the controller auto-generates a workflow:
+```
+ClusterBlueprint production ─► SpokeCluster prod-us-east-1
+                                 ├─ Application prod-us-east-1-networking ──► cluster prod-us-east-1
+                                 └─ Application prod-us-east-1-security   ──► cluster prod-us-east-1
+                               SpokeCluster prod-eu-west-1
+                                 ├─ Application prod-eu-west-1-networking ──► cluster prod-eu-west-1
+                                 └─ Application prod-eu-west-1-security   ──► cluster prod-eu-west-1
+```
 
-1. Creates one `deploy` step per component
-2. Uses each component's `dependsOn` field to establish ordering
-3. Components without `dependsOn` deploy **in parallel**
-4. Components with `dependsOn` wait for their dependencies
+| | How it works |
+| --- | --- |
+| **What the Application is given** | The plane at its published revision, with `$(parameter...)` and `$(context...)` filled in for the cluster. `$(source...)` stays, for the Application to read |
+| **Where it goes** | The cluster, always. A topology, env-binding or replication policy is refused when the plane is published, as is an `apply-component` step that names a cluster |
+| **When its workflow runs** | When what the cluster is sent changes: another revision of the plane, another value, a label it reads, or an output of a plane it depends on |
+| **`SharedInfrastructure`** | The same, with the Application's components going to the hub |
+| **Who changes it** | Only KubeVela. An edit by hand to the Application's spec is put back; change the plane, or the blueprint's `values` |
 
-**Example:** Given components A (no deps), B → A, C → B, D → B, the workflow executes: A → B → (C, D in parallel).
+**With no workflow**, each component has one `apply-component` step, which waits for the components in its `dependsOn` to be healthy. Those that wait for nothing are set up side by side. Given A, then B on A, then C and D on B, the order is A, B, then C and D together. If the plane has an `override` policy there is one `deploy` step for all of them instead, since only `deploy` heeds overrides, and it keeps to `dependsOn` as well.
 
-**Explicit Workflow (Optional):**
-
-For advanced use cases, define an explicit `workflow` to:
-
-- Run validation scripts between deployments
-- Add approval gates for production changes
-- Execute conditional logic based on cluster properties
-- Send notifications on success/failure
-- Implement custom rollback strategies
+**With a workflow**, the steps are an Application's, in the order they are written unless `mode` says otherwise. It is for what `dependsOn` can't say: a check between two components, an approval, or a message when something fails.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -2283,127 +2285,138 @@ metadata:
   annotations:
     plane.oam.dev/publishVersion: "2.4.0"
 spec:
+  namespace: networking
   components:
     - name: gateway-api-crds
-      type: helm-release
+      type: k8s-objects
       properties: { ... }
     - name: cilium
-      type: helm-release
+      type: helmchart
       properties: { ... }
+    - name: cni-check
+      type: task
+      properties:
+        image: quay.io/cilium/cilium-cli:v0.16.0
+        cmd: ["cilium", "status", "--wait"]
     - name: ingress-nginx
-      type: helm-release
+      type: helmchart
       properties: { ... }
 
-  # Explicit workflow overrides default behavior
   workflow:
     steps:
-      # Step 1: Deploy CRDs
-      - name: deploy-crds
-        type: deploy
-        properties:
-          components: [gateway-api-crds]
+      # Each waits until its component is healthy
+      - name: crds
+        type: apply-component
+        properties: { component: gateway-api-crds }
 
-      # Step 2: Wait for CRDs to be established
-      - name: wait-crds
-        type: wait
-        dependsOn: [deploy-crds]
-        properties:
-          resources:
-            - apiVersion: apiextensions.k8s.io/v1
-              kind: CustomResourceDefinition
-              name: gateways.gateway.networking.k8s.io
-          condition:
-            type: Established
-            status: "True"
-          timeout: 2m
+      - name: cni
+        type: apply-component
+        properties: { component: cilium }
 
-      # Step 3: Deploy CNI
-      - name: deploy-cni
-        type: deploy
-        dependsOn: [wait-crds]
-        properties:
-          components: [cilium]
+      # A Job in the cluster, healthy once it succeeds. Without a timeout the step would wait for good
+      - name: check
+        type: apply-component
+        timeout: 5m
+        properties: { component: cni-check }
 
-      # Step 4: Validate CNI connectivity
-      - name: validate-cni
-        type: script
-        dependsOn: [deploy-cni]
-        properties:
-          image: cilium/cilium-cli:latest
-          command: ["cilium", "status", "--wait"]
-          timeout: 5m
-
-      # Step 5: Approval gate (for production)
-      - name: approval-gate
+      # Only production clusters wait for somebody
+      - name: approve
         type: suspend
-        dependsOn: [validate-cni]
-        if: "context.cluster.labels.environment == 'production'"
+        if: '"$(context.cluster.labels.environment)" == "production"'
         properties:
-          message: "CNI validated. Approve to continue with ingress deployment."
-          timeout: 24h
+          message: The CNI is checked. Resume to set up the ingress
 
-      # Step 6: Deploy ingress
-      - name: deploy-ingress
-        type: deploy
-        dependsOn: [approval-gate]
-        properties:
-          components: [ingress-nginx]
+      - name: ingress
+        type: apply-component
+        properties: { component: ingress-nginx }
 
-      # Step 7: Smoke test
-      - name: smoke-test
-        type: http
-        dependsOn: [deploy-ingress]
-        properties:
-          url: "http://ingress-nginx-controller.ingress-nginx.svc/healthz"
-          expectedStatus: 200
-          retries: 5
-          retryInterval: 10s
-
-    # Failure handling
-    onFailure:
-      - name: notify-failure
+      - name: tell-the-team
         type: notification
+        if: status.check.failed
         properties:
           slack:
-            channel: "#platform-alerts"
-            message: "Networking plane deployment failed at step: {{workflow.failedStep}}"
+            url: { secretRef: { name: platform-alerts, key: url } }
+            message: { text: "The CNI check failed on $(context.cluster.name)" }
 ```
 
-**Available Workflow Step Types:**
+| Step | What to know in a plane |
+| --- | --- |
+| `apply-component` | Goes to the cluster, and to the plane's `namespace` unless it names another |
+| `deploy` | Applies all of the plane's components. `policies` may name the plane's `override` policies, and the cluster is added to them. It has no `components` |
+| `suspend` | Waits for somebody to resume the Application's workflow, or for its `duration` |
+| `apply-object`, `read-object` and others that take a `cluster` | Go to the hub unless they say `cluster: $(context.cluster.name)` |
+| `notification`, `request` and other calls | Are made from the hub, so they can't reach a Service in the cluster. A check from inside it is a component, as `cni-check` is |
+| Any other `WorkflowStepDefinition` | Works as in an Application |
 
-| Step Type      | Purpose                       | Example Use Case                       |
-| -------------- | ----------------------------- | -------------------------------------- |
-| `deploy`       | Deploy one or more components | Deploy CRDs before controllers         |
-| `wait`         | Wait for resource condition   | CRD established, Deployment ready      |
-| `health-check` | Verify component health       | Ensure CNI is fully operational        |
-| `script`       | Run container with command    | Connectivity tests, validation scripts |
-| `http`         | HTTP request check            | Smoke test endpoints                   |
-| `webhook`      | Call external service         | Trigger CI/CD, external validation     |
-| `suspend`      | Pause for manual approval     | Production deployment gates            |
-| `notification` | Send alert/message            | Slack, email, PagerDuty                |
+A `workflow.ref` is refused: what it names can change after the plane is published, and a published plane may not.
 
-**Workflow Inputs and Outputs:**
+**What a rollout makes of it.** The plane's phase in the cluster's status comes from its Application:
 
-Components and workflow steps can pass data between each other:
+| The Application | The plane | The rollout |
+| --- | --- | --- |
+| Its workflow is running | `Progressing` | Waits |
+| Its workflow is suspended | `Progressing`, with the step it is suspended at | Waits until somebody resumes it |
+| Its workflow failed, or was stopped | `Failed`, with the step and why | Stops, as its strategy says |
+| Its workflow is done and its components are healthy | `Healthy` | Goes on |
+| It was healthy on this revision and no longer is | `Degraded`, with the component and why | Counts the cluster as unhealthy |
 
 ```yaml
-spec:
-  components:
-    - name: cert-manager
-      type: helm-release
-      outputs:
-        - name: issuerReady
-          valueFrom:
-            fieldPath: status.conditions[?(@.type=="Ready")].status
-
-    - name: ingress-nginx
-      type: helm-release
-      dependsOn: [cert-manager]
-      inputs:
-        - from: cert-manager
-          parameterKey: values.controller.extraArgs.default-ssl-certificate
-          # Use output from cert-manager
+kind: SpokeCluster
+status:
+  planes:
+    - name: networking
+      revision: networking-v2.4.0
+      application: prod-us-east-1-networking
+      phase: Progressing
+      message: "suspended at step approve: The CNI is checked. Resume to set up the ingress"
+      components:
+        - { name: gateway-api-crds, phase: Healthy }
+        - { name: cilium, phase: Healthy }
+        - { name: cni-check, phase: Healthy }
+        - { name: ingress-nginx, phase: Waiting }
 ```
+
+**What goes, and in what order.**
+
+| What happens | What becomes of what it made |
+| --- | --- |
+| A new revision leaves a component out | It is deleted once the new revision's workflow has run |
+| The blueprint leaves the plane out | The Application is deleted, and everything it made with it |
+| Either, in a plane with no `garbage-collect` policy | What depends on something goes before it, by `dependsOn` |
+| Either, in a plane with a `garbage-collect` policy | That policy decides, the order too: say `order: dependency` in it to keep the order |
+| The cluster is detached from its blueprint | Everything stays running. The Applications go, and nothing is asked of the cluster, which may be out of reach |
+
+**Instead of fields of its own.** An earlier draft gave planes their own ways to handle failure and clean up. An Application has both already:
+
+| Instead of | Now |
+| --- | --- |
+| `spec.failurePolicy` | `timeout` and `if` on a step, and the rollout's strategy for what happens to the fleet |
+| `spec.garbageCollection` | A `garbage-collect` policy, whose rules can keep a resource by component, trait or type |
+| `workflow.onFailure` | A step with `if: status.<step>.failed`, or `if: always` |
+| A `health` policy | The health check in each component's and trait's definition, as for any Application |
+
+*Why an Application.* A platform team writes a plane as it writes an Application, and expects it to behave as one. Take three things that teams ask of planes:
+
+- Check the CNI before the ingress goes on, and ask somebody first in production. That is a workflow, with suspend, resume, timeouts and conditions.
+- Leave the CRDs when a plane is removed, so that nobody's custom resources go with them. That is a garbage-collect policy.
+- See why one cluster of fifty is stuck. That is the workflow's steps, the resource tree and the logs, which `vela status` and VelaUX already show for an Application.
+
+It holds for what comes later too. Once pull delivery (Component dispatch) and an Application's own triggers are merged, planes have them with nothing more to build.
+
+*What was turned down.* The blueprint controller could render and apply the components itself, and run steps with a workflow engine of its own. It would make fewer objects on the hub. But it would be a second implementation of ordering, health, garbage collection, sources, suspend and resume, and each would differ from an Application's in small ways that somebody finds out during an incident. Every feature Applications gain would have to be built twice, or be missing from planes.
+
+*What it costs.* The hub has one Application for each plane on each cluster:
+
+| 200 clusters with 8 planes each | On the hub |
+| --- | --- |
+| Applications | 200 × 8 = 1,600 |
+| ApplicationRevisions, with the chart's limit of 2 old ones | Up to 1,600 × 3 = 4,800 |
+| ResourceTrackers | At least 1,600 |
+| Workflow runs, when a new blueprint changes every plane | 1,600, spread over the rollout's waves |
+
+This is not measured yet. It has to be before anybody is told a fleet size that works. Sharding, which spreads Applications over several controllers, is the first thing to try if one is not enough.
+
+These Applications are for KubeVela to manage, so they carry the labels `cluster.oam.dev/plane` and `cluster.oam.dev/cluster` (or `cluster.oam.dev/infrastructure`), by which a list of Applications can leave them out.
 
 #### 3. ClusterBlueprint
 
@@ -4366,7 +4379,7 @@ vela cluster decommission prod-us-east-1 --strategy force --confirm
 
 **Garbage Collection Policy:**
 
-When a Cluster is deleted, ClusterPlanes and their components must be cleaned up in the correct order to respect dependencies. This mirrors KubeVela's existing garbage collection for Applications but adapted for infrastructure.
+When a Cluster is deleted, ClusterPlanes and their components must be cleaned up in the correct order to respect dependencies. Within a plane this is KubeVela's garbage collection for Applications, since [a plane on a cluster is an Application](#clusterplane-workflow-and-deployment-order): what depends on something goes before it, unless the plane has a `garbage-collect` policy of its own. The policy below is for the cluster as a whole.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -4386,7 +4399,7 @@ spec:
     # dependency-aware = Delete in reverse order of dependsOn (safe, slower)
     # parallel         = Delete all planes simultaneously (fast, risky)
 
-    # Component deletion within planes
+    # Component deletion within planes that have no garbage-collect policy
     componentDeletionOrder: dependency-aware # dependency-aware | parallel
 
     # Timeout for each plane deletion
@@ -4467,7 +4480,7 @@ spec:
 
 **Clusters Others Require:**
 
-Deleting a `SpokeCluster` that another cluster [requires](#cross-cluster-dependency-handling) is refused at admission, as detaching it from its blueprint is. Deleting its whole namespace is not.
+Deleting a `SpokeCluster` that another cluster [requires](#cross-cluster-dependency-handling) is refused at admission, as detaching it from its blueprint is. Where detaching is allowed, everything the planes made stays running on the cluster, and only their Applications on the hub go. Deleting its whole namespace is not.
 
 **Shared Infrastructure:**
 
@@ -5973,11 +5986,11 @@ spec:
 | #   | Problem                                                       | Solution                                                                                     |
 | --- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | 1   | **Circular Dependencies**: Plane A → B → A                    | Validation webhook rejects; topological sort detects cycles                                  |
-| 2   | **Partial Plane Failure**: 2/3 components fail                | `failurePolicy: failFast\|continueOnError\|rollbackOnError`; per-component `critical: false` |
+| 2   | **Partial Plane Failure**: 2/3 components fail                | The plane is `Failed` or `Progressing` and says which component; `timeout` and `if` on its workflow's steps; the rollout stops |
 | 3   | **Version Conflicts**: Plane needs K8s 1.28+, cluster is 1.27 | `spec.requirements.kubernetes.minVersion`; validation fails if unmet                         |
 | 4   | **Rollout During Incident**: Metrics skewed                   | `incidentIntegration.pauseOnIncident: [P1, P2]`; baseline comparison mode                    |
 | 5   | **Disruptive Upgrades**: CNI requires node restart            | `upgradeStrategy: nodeByNode` with `maxUnavailable`, PDB awareness                           |
-| 6   | **Orphaned Resources**: Component removal leaves resources    | `garbageCollection.onComponentRemoval: delete\|orphan\|warn`                                 |
+| 6   | **Orphaned Resources**: Component removal leaves resources    | Deleted in dependency order; a `garbage-collect` policy in the plane keeps what must stay     |
 | 7   | **State Drift**: Cluster 3/10 drifts                          | `driftDetection.enabled: true`; auto-remediation with rate limiting                          |
 | 8   | **Multi-Timezone Rollout**: Avoid business hours per region   | Per-cluster `maintenance.windows[]` with IANA timezones; rollout respects windows            |
 | 9   | **Secrets Distribution**: Components need credentials         | `secrets[].distribution.type: perCluster` with templates                                     |
@@ -6014,6 +6027,10 @@ The hub-side fleet object: how to reach the spoke, the dispatched blueprint, rol
 | `status.connection` | string | Connection observed by an on-demand probe: `Connected`, `Disconnected` |
 | `status.assignedBlueprint` | BlueprintRef | Blueprint revision the cluster is to be on, set by rollouts where `spec.blueprintRef` names none |
 | `status.dispatchedRevision` | string | Blueprint revision last dispatched to the spoke |
+| `status.planes[]` | []Plane | Each plane it has: `name`, `revision`, `phase`, `message`, `outputs`, and those below |
+| `status.planes[].application` | string | The Application that sets the plane up, in the `SpokeCluster`'s namespace |
+| `status.planes[].components[]` | []PlaneComponent | How each component is: `name`, `phase` (`Healthy`, `Progressing`, `Degraded`, `Waiting`), `message` |
+| `status.planes[].sources[]` | []PlaneSource | How each source was last read: `name`, `readAt` (left out with `autoUpdate`), `message` when it can't be read |
 | `status.requirements` | []ClusterRequirement | What its blueprint requires of other clusters: `name`, `revision`, `blueprint`, `version`, `use`, `clusters[]`, `met`, `message` |
 | `status.provisioningStatus` | ProvisioningStatus | Infrastructure provisioning progress (provision mode) |
 | `status.adoptionStatus` | AdoptionStatus | Adoption discovery and reconciliation status (adopt mode) |
@@ -6050,7 +6067,7 @@ Infrastructure that several clusters use, set up once on the hub.
 | `status.assignedBlueprint` | BlueprintRef | The blueprint and revision it is to be on |
 | `status.dispatchedRevision` | string | Revision it is on |
 | `status.health` | Health | As on a `SpokeCluster` |
-| `status.planes[]` | []Plane | Its planes, with their outputs |
+| `status.planes[]` | []Plane | Its planes, as on a `SpokeCluster`. Their Applications go to the hub |
 | `status.requirements[]` | []Requirement | What its own blueprint requires, as on a `SpokeCluster` |
 | `status.rollout` | RolloutRef | The rollout it is in |
 
@@ -6066,11 +6083,10 @@ Infrastructure that several clusters use, set up once on the hub.
 | `spec.sources`                          | []PlaneSource     | What it reads from outside: `name`, `type`, `properties`, `autoUpdate` |
 | `spec.triggers`                         | []PlaneTrigger    | Operations started on each cluster: `name`, `source`, `filter`, `cooldown`, `operation` |
 | `spec.components`                       | []PlaneComponent  | Components in this plane                                   |
-| `spec.policies`                         | []PlanePolicy     | Plane-level policies                                       |
+| `spec.policies`                         | []AppPolicy       | An Application's policies. `topology`, `env-binding` and `replication` are refused |
+| `spec.workflow`                         | Workflow          | An Application's workflow: `mode` and `steps`. `ref` is refused |
 | `spec.outputs`                          | []PlaneOutput     | Values exposed to other planes                             |
 | `spec.requirements`                     | Requirements      | Compatibility requirements                                 |
-| `spec.failurePolicy`                    | FailurePolicy     | How to handle component failures                           |
-| `spec.garbageCollection`                | GCPolicy          | Resource cleanup policy                                    |
 | `status.phase`                          | string            | Current phase                                              |
 | `status.components`                     | []ComponentStatus | Per-component status                                       |
 | `status.outputs`                        | map[string]string | Resolved output values                                     |
