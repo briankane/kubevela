@@ -35,7 +35,7 @@
     - [ClusterPlane Versioning Strategy](#clusterplane-versioning-strategy)
     - [ClusterPlaneRevision CRD](#clusterplanerevision-crd)
     - [Cross-Cluster Dependency Handling](#cross-cluster-dependency-handling)
-    - [Shared Infrastructure Planes](#shared-infrastructure-planes)
+    - [Shared Infrastructure](#shared-infrastructure)
     - [ClusterPlane Workflow and Deployment Order](#clusterplane-workflow-and-deployment-order)
     - [ClusterBlueprint](#3-clusterblueprint)
     - [ClusterBlueprint Versioning Strategy](#clusterblueprint-versioning-strategy)
@@ -49,7 +49,7 @@
     - [Mode 1: Provision](#mode-1-provision---create-new-cluster)
     - [Mode 2: Adopt](#mode-2-adopt---connect-to-existing-cluster)
     - [Mode 3: Connect](#mode-3-connect---manage-existing-cluster)
-    - [Cluster Lifecycle Phases: infraProvisioning, clusterInit, planeProvisioning, healthValidation](#cluster-lifecycle-phases-infraprovisioning-clusterinit-planeprovisioning-healthvalidation)
+    - [Cluster Lifecycle Phases: clusterInit, planeProvisioning, healthValidation](#cluster-lifecycle-phases-clusterinit-planeprovisioning-healthvalidation)
     - [ClusterProviderDefinition](#clusterproviderdefinition)
   - [Definition Types](#definition-types)
     - [Definition Scope Model](#definition-scope-model)
@@ -124,11 +124,13 @@ This KEP extends OAM's abstraction model to cluster infrastructure by introducin
 
 - A **SpokeCluster** is the hub-side handle for a managed cluster: the fleet object an operator lists on the hub (`kubectl get spokeclusters`) and the dispatcher that hands a blueprint revision down to a spoke. The hub owns the SpokeCluster and learns spoke state by querying the spoke on demand, not by receiving pushes from it.
 
-- A **Cluster** is the spoke-side, self-reconciling representation of that managed cluster. The spoke runs `vela-cluster-core`, which reconciles the dispatched `ClusterBlueprint` into a `Cluster` and keeps it converged locally. Reconciliation runs entirely on the spoke and never calls back to the hub, so it keeps going even while the hub is offline. Each cluster moves through lifecycle phases: shared cloud infrastructure is prepared on the hub before the cluster exists (`infraProvisioning`), the spoke installs the foundational controllers and charts the planes depend on (`clusterInit`), the spoke applies its blueprint by provisioning each `ClusterPlane` the blueprint declares (`planeProvisioning`), and an acceptance and health gate runs before the cluster is marked ready (`healthValidation`).
+- A **Cluster** is the spoke-side, self-reconciling representation of that managed cluster. The spoke runs `vela-cluster-core`, which reconciles the dispatched `ClusterBlueprint` into a `Cluster` and keeps it converged locally. Reconciliation runs entirely on the spoke and never calls back to the hub, so it keeps going even while the hub is offline. Each cluster moves through lifecycle phases: the spoke installs the foundational controllers and charts the planes depend on (`clusterInit`), the spoke applies its blueprint by provisioning each `ClusterPlane` the blueprint declares (`planeProvisioning`), and an acceptance and health gate runs before the cluster is marked ready (`healthValidation`).
 
-- A **ClusterPlane** is a composable infrastructure layer owned by a team — for example, a networking plane (Cilium, CoreDNS, ingress), a security plane (OPA, cert-manager), or an observability plane (Prometheus, Grafana). Each plane has its own components, versioning, health checks, and outputs. Planes can be scoped as `shared` (created once, consumed by many clusters) or `perCluster` (created for each cluster).
+- A **ClusterPlane** is a composable infrastructure layer owned by a team: for example, a networking plane (Cilium, CoreDNS, ingress), a security plane (OPA, cert-manager), or an observability plane (Prometheus, Grafana). Each plane has its own components, versioning, health checks, and outputs. A plane is a template: it makes nothing until a cluster, or shared infrastructure, follows a blueprint that has it.
 
 - A **ClusterBlueprint** composes multiple ClusterPlanes into a complete cluster specification. It defines which planes a cluster needs, their dependency ordering, and version constraints. Blueprints are immutable once published — changes create new revisions.
+
+- A **SharedInfrastructure** is something that several clusters use and none of them owns, such as a region's VPC. It follows a blueprint, and its planes are set up once, on the hub.
 
 - A **ClusterRollout** moves the clusters that follow a blueprint to one of its versions, or starts other rollouts that do, and keeps the record of it. A **ClusterRolloutStrategy** is how one goes, as workflow steps that many rollouts can use.
 
@@ -149,6 +151,7 @@ Infrastructure definitions reuse the existing KubeVela definition CRDs (`Compone
 | **`ClusterRollout`**           | Moves the clusters that follow a blueprint to a version of it, or starts other rollouts, and keeps the record |
 | **`ClusterRolloutStrategy`**   | Workflow steps that rollouts go by                                                         |
 | **`ClusterPool`**              | A number of clusters made from one template, sized by hand or by load, each a `SpokeCluster` |
+| **`SharedInfrastructure`**     | Infrastructure that several clusters use and none owns, set up once on the hub from a blueprint |
 | **`ClusterRolloutCheckpoint`** | Deferred, with maintenance windows in rollouts                                             |
 
 **New Definition CRDs (Extensibility):**
@@ -348,7 +351,7 @@ A `SpokeCluster` is a hub-role object, one per managed cluster. Because the topo
 
 ### Provisioning Controller Flexibility
 
-This KEP is **agnostic** to which provisioning controller you use. The `SpokeCluster`'s `infraProvisioning` can delegate cluster creation to any of:
+This KEP is **agnostic** to which provisioning controller you use. A [ClusterPool](#6-clusterpool)'s components, and the planes of [shared infrastructure](#shared-infrastructure), can use any of:
 
 | Controller                   | Use Case                            | How It Integrates                                     |
 | ---------------------------- | ----------------------------------- | ----------------------------------------------------- |
@@ -703,13 +706,12 @@ The model runs two controllers on two clusters.
 **Hub `SpokeClusterController` reconcile algorithm:**
 
 1. Establish connectivity to the spoke (using `spec.credential`).
-2. If `spec.infraProvisioning.blueprintRef` is set, reconcile it on the hub against cloud APIs (VPC, IAM, DNS, and for `mode: provision` the cluster itself), consuming existing outputs when another `SpokeCluster` already reconciled the same shared blueprint. This runs before any dispatch and leaves `vela-cluster-core` on the spoke.
-3. If `mode: connect` with no blueprint set, probe the spoke, record connection status, and stop.
-4. If the revision the cluster is to be on (`spec.blueprintRef.revision` where it is pinned, `status.assignedBlueprint` otherwise) differs from `status.dispatchedRevision`:
+2. If `mode: connect` with no blueprint set, probe the spoke, record connection status, and stop.
+3. If the revision the cluster is to be on (`spec.blueprintRef.revision` where it is pinned, `status.assignedBlueprint` otherwise) differs from `status.dispatchedRevision`:
    - Check what the revision [requires of other clusters](#cross-cluster-dependency-handling), and that no other cluster requires the one it is on.
    - If either does not hold: stay on the revision it has, say why, and look again.
    - Otherwise: dispatch the spoke-reconciled blueprints (`clusterInit`, then the main blueprint) to the spoke, then record `status.dispatchedRevision`.
-5. Probe the spoke on demand for `status.connection` and a health summary used for rollout progression.
+4. Probe the spoke on demand for `status.connection` and a health summary used for rollout progression.
 
 **Spoke `vela-cluster-core` reconcile algorithm:**
 
@@ -730,7 +732,7 @@ The model runs two controllers on two clusters.
 
 | Controller                          | Responsibilities                                                                                                                                                                                                  | Does NOT Do                                                                                          |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| **SpokeClusterController** (hub)    | - Owns the `SpokeCluster` fleet object<br>- Reconciles `infraProvisioning` on the hub (cloud infra) before dispatch<br>- Dispatches the blueprint revision to the spoke when rollout permits<br>- Records `status.dispatchedRevision` and `status.connection`<br>- Probes the spoke on demand   | - Never reconciles spoke planes itself<br>- Never requires or receives a status push from the spoke  |
+| **SpokeClusterController** (hub)    | - Owns the `SpokeCluster` fleet object<br>- Dispatches the blueprint revision to the spoke when rollout permits<br>- Records `status.dispatchedRevision` and `status.connection`<br>- Probes the spoke on demand   | - Never reconciles spoke planes itself<br>- Never requires or receives a status push from the spoke  |
 | **vela-cluster-core** (spoke)       | - Reconciles the dispatched `ClusterBlueprint` into the local `Cluster`<br>- Resolves Blueprint to Planes and applies them in order<br>- Keeps the cluster converged with or without the hub<br>- Owns `Cluster.status` as local truth | - Never writes hub objects<br>- Never pushes status to the hub                            |
 | **ClusterPlaneController** (hub)    | - Creates `ClusterPlaneRevision` on publishVersion<br>- Validates inputs/outputs schema                                                                                                                            | - Does NOT create infrastructure resources<br>- Does NOT dispatch to clusters                        |
 | **ClusterBlueprintController** (hub)| - Creates `ClusterBlueprintRevision` on publishVersion<br>- Validates plane composition                                                                                                                            | - Does NOT reconcile spoke infrastructure<br>- Does NOT modify SpokeCluster specs                    |
@@ -767,7 +769,7 @@ The model runs two controllers on two clusters.
 
 #### SpokeCluster (hub-side handle)
 
-The `SpokeCluster` CRD lives on the hub, one per managed cluster. It carries the credential used to reach the spoke, the hub-reconciled `infraProvisioning` blueprint, the desired `blueprintRef` it dispatches, per-cluster `patches`, the rollout reference, and the `maintenance` windows that gate dispatch. It is what an operator lists with `kubectl get spokeclusters`. The hub `SpokeClusterController` reconciles `infraProvisioning` against cloud APIs, dispatches the referenced blueprint revision to the spoke, and records connection, dispatch, and pulled `health` on `status`; it never receives a status push from the spoke.
+The `SpokeCluster` CRD lives on the hub, one per managed cluster. It carries the credential used to reach the spoke, the desired `blueprintRef` it dispatches, per-cluster `patches`, the rollout reference, and the `maintenance` windows that gate dispatch. It is what an operator lists with `kubectl get spokeclusters`. The hub `SpokeClusterController` dispatches the referenced blueprint revision to the spoke, and records connection, dispatch, and pulled `health` on `status`; it never receives a status push from the spoke.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -800,12 +802,6 @@ spec:
     #   authMode: workloadIdentity   # workloadIdentity | managedIdentity
     # gcp:
     #   authMode: workloadIdentity   # workloadIdentity
-
-  # infraProvisioning (hub): shared cloud infrastructure the hub reconciles against
-  # cloud APIs before the cluster exists, plus cluster creation on mode: provision.
-  infraProvisioning:
-    blueprintRef:
-      name: shared-infrastructure-us-east # VPC, IAM, DNS
 
   # Desired blueprint revision to dispatch to the spoke (user/GitOps owned).
   blueprintRef:
@@ -857,7 +853,7 @@ The `credential` field is a discriminated union keyed by `type`, the method the 
 
 The `Cluster` CRD is the **spoke-side, self-reconciling representation** of a managed cluster. It lives on the spoke, where `vela-cluster-core` reconciles it from the dispatched `ClusterBlueprint`, and it is the local source of truth for cluster state, inventory, and applied infrastructure. The hub does not host a `Cluster`; it hosts the `SpokeCluster` summarized above.
 
-> **Hub vs spoke fields.** Everything about how the hub reaches, schedules, or provisions a spoke (`mode`, `credential`, `infraProvisioning`, the dispatched `blueprintRef`, `patches`, `rolloutStrategyRef`, `maintenance`) lives on the hub `SpokeCluster` above. The spoke-side `Cluster` below carries only what the spoke reconciles locally: the `clusterInit`, `planeProvisioning`, and `healthValidation` phases (driven by the dispatched blueprint) plus its observed status. Cluster-level policies are part of the blueprint, not a separate `Cluster` field.
+> **Hub vs spoke fields.** Everything about how the hub reaches, schedules, or provisions a spoke (`mode`, `credential`, the dispatched `blueprintRef`, `patches`, `rolloutStrategyRef`, `maintenance`) lives on the hub `SpokeCluster` above. The spoke-side `Cluster` below carries only what the spoke reconciles locally: the `clusterInit`, `planeProvisioning`, and `healthValidation` phases (driven by the dispatched blueprint) plus its observed status. Cluster-level policies are part of the blueprint, not a separate `Cluster` field.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -875,7 +871,7 @@ spec:
   # The spoke reconciles these phases locally with vela-cluster-core, from the
   # blueprint the hub dispatched (SpokeCluster.blueprintRef). The hub does not
   # reconcile them; it dispatches and then reads status by pull. Fields about
-  # reaching, scheduling, or provisioning the spoke (credential, infraProvisioning,
+  # reaching, scheduling, or provisioning the spoke (credential,
   # patches, rolloutStrategyRef, maintenance) live on the hub SpokeCluster, not here.
 
   # clusterInit: the foundational layer the planes depend on.
@@ -1069,7 +1065,7 @@ A `ClusterPlane` represents a composable infrastructure layer, typically owned b
 | Create ClusterPlane                           | Validates schema, creates ClusterPlaneRevision if publishVersion set | Does NOT create infrastructure |
 | Update ClusterPlane                           | Re-validates, creates new revision if version bumped                 | Does NOT update infrastructure |
 | Cluster references Blueprint containing Plane | **NOW infrastructure is created**                                    | —                              |
-| Delete ClusterPlane                           | Blocked if consumers exist (scope=shared)                            | —                              |
+| Delete ClusterPlane                           | Its revisions stay, and what uses them is not touched                | Does NOT remove infrastructure |
 
 **When is a ClusterPlane reconciled?**
 
@@ -1081,21 +1077,15 @@ ClusterPlane created → Nothing happens (it's just a template)
 SpokeCluster created with blueprintRef → hub dispatches it; vela-cluster-core on the spoke resolves the Blueprint into planes
                        │
                        ▼
-               For each Plane in Blueprint:
-               ┌─────────────────────────────────────────────┐
-               │ scope=shared?                               │
-               │   ├─ Already reconciled? → Consume outputs  │
-               │   └─ First time? → Reconcile NOW            │
-               │                                             │
-               │ scope=perCluster?                           │
-               │   └─ Reconcile for THIS cluster             │
-               └─────────────────────────────────────────────┘
+               Each plane in the blueprint is reconciled for THIS cluster
+
+SharedInfrastructure created with blueprintRef → the hub reconciles each plane once, itself
 ```
 
 This **pull model** ensures:
 
 - ClusterPlanes are reusable templates
-- No orphaned infrastructure (every resource tied to a SpokeCluster)
+- No orphaned infrastructure (every resource tied to a SpokeCluster or a SharedInfrastructure)
 - Clear lifecycle (SpokeCluster deletion triggers cleanup)
 
 ##### Parameters, Values and Outputs
@@ -1152,7 +1142,7 @@ Git repo (spokecluster.yaml, updated)
 Examples:
   • Update spec.blueprintRef.revision → hub dispatches the new revision
   • Create a SpokeCluster             → hub connects or provisions, then dispatches
-  • Delete a SpokeCluster             → phased cleanup on the spoke, consumers decremented
+  • Delete a SpokeCluster             → phased cleanup on the spoke
 ```
 
 **Supported GitOps Tools:**
@@ -1321,18 +1311,6 @@ spec:
         component: external-dns
         fieldPath: status.dnsZone
 
-  # Inputs consumed from other planes reconciled for the same cluster
-  # (including shared planes from infraProvisioning blueprints)
-  inputs:
-    - name: vpcId
-      fromPlane: shared-vpc-us-east-1 # Reference to a shared plane
-      output: vpcId # Output name from that plane
-      required: true # Fail if output not available
-
-    - name: privateSubnets
-      fromPlane: shared-vpc-us-east-1
-      output: privateSubnets
-
 status:
   # ClusterPlane is a template — its status reflects publishing state, not runtime.
   # Runtime state (phase, component health, outputs) lives on the spoke Cluster's
@@ -1369,14 +1347,6 @@ status:
   # How many revisions to keep
   revisionHistoryLimit: 10
 
-  # Which clusters are using this plane (for shared planes)
-  consumers:
-    count: 3
-    clusters:
-      - name: prod-us-east-1-a
-      - name: prod-us-east-1-b
-      - name: prod-us-east-1-c
-    clusterDNS: "cluster.example.com"
   observedGeneration: 3
   lastUpdated: "2024-12-24T10:00:00Z"
 ```
@@ -1979,6 +1949,8 @@ spec:
 
 It names a blueprint and labels, never a cluster, as clusters in a pool are replaced and their names are not used again. It is part of the blueprint's version, so what a version needs is fixed when it is published.
 
+What a requirement matches may also be [shared infrastructure](#shared-infrastructure), such as the region's VPC. The rest of this section holds for both.
+
 **When it is published.** A blueprint is not published if a requirement's range is not valid, if it would require itself, directly or through others, or if one of its planes reads a requirement it does not have.
 
 **What a cluster waits for.** A cluster is sent a revision once what it requires is there: following that blueprint at a version in the range, connected, healthy, and in no running rollout. Until then it stays on the revision it has, and says why. This holds however the revision was assigned: by a rollout, by a pool making a new member, or by a cluster joining. With `use: one`, several matches hold the cluster too: picking one of them would be a guess.
@@ -2021,424 +1993,192 @@ A cluster that waits for its next revision has the entries of both, told apart b
 
 This replaces `crossClusterInputs`, which named a cluster and a plane in each `ClusterPlane`, and had caches and fallbacks of its own. A plane that names a cluster cannot be reused, and a fallback value hides that something is missing.
 
-##### Shared Infrastructure Planes
+##### Shared Infrastructure
 
-In enterprise deployments, infrastructure resources like VPCs, NAT Gateways, and subnets are often **shared across multiple Kubernetes clusters**. Rather than complex component-level sharing semantics, ClusterPlane uses a simple **plane-level scope** model.
+> **Status:** designed, not built. `requires`, pools and rollouts are in the POC, for clusters only.
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                      PLANE SCOPE MODEL                                       │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│  Management Cluster (runs KubeVela)                                         │
-│  ┌───────────────────────────────────────────────────────────────────────┐  │
-│  │                                                                       │  │
-│  │  ┌─────────────────────────┐    ┌─────────────────────────┐           │  │
-│  │  │ ClusterPlane            │    │ ClusterPlane            │           │  │
-│  │  │ name: shared-vpc        │    │ name: eks-cluster       │           │  │
-│  │  │ scope: shared           │    │ scope: perCluster       │           │  │
-│  │  │                         │    │                         │           │  │
-│  │  │ Creates ONE VPC in AWS  │    │ Creates EKS per cluster │           │  │
-│  │  │ used by all clusters    │    │ that uses the blueprint │           │  │
-│  │  └───────────┬─────────────┘    └───────────┬─────────────┘           │  │
-│  │              │                              │                         │  │
-│  │              │ outputs.vpcId                │ inputs.vpcId            │  │
-│  │              └──────────────────────────────┘                         │  │
-│  │                                                                       │  │
-│  │  ┌─────────────────────────────────────────────────────────────────┐  │  │
-│  │  │ ClusterBlueprint: production-standard                           │  │  │
-│  │  │   planes:                                                       │  │  │
-│  │  │     - ref: shared-vpc        ← Created once                     │  │  │
-│  │  │     - ref: eks-cluster       ← Created per cluster              │  │  │
-│  │  │     - ref: networking        ← Deployed to each cluster         │  │  │
-│  │  └─────────────────────────────────────────────────────────────────┘  │  │
-│  │                                                                       │  │
-│  └───────────────────────────────────────────────────────────────────────┘  │
-│                                                                             │
-│  KEY INSIGHT: All ClusterPlane CRDs live on the management cluster.         │
-│  The 'scope' field determines whether resources are created once (shared)   │
-│  or per-cluster (perCluster).                                               │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-**Scope Types:**
-
-| Scope        | Behavior                                                           | Use Case                                            |
-| ------------ | ------------------------------------------------------------------ | --------------------------------------------------- |
-| `perCluster` | Resources created for each cluster using the blueprint (default)   | EKS clusters, node groups, cluster-specific IAM     |
-| `shared`     | Resources created once, outputs available to all clusters in scope | VPCs, NAT Gateways, shared subnets, Transit Gateway |
-
-##### Shared Plane Ownership Model
-
-**The Critical Question:** Who "owns" a shared plane's resources? Since ClusterPlanes are only reconciled when a `SpokeCluster` references them for shared infrastructure (via `infraProvisioning`) or a spoke reconciles a dispatched blueprint, we need clear ownership semantics.
-
-**Ownership Pattern: infraProvisioning Blueprint with Consumer Tracking**
-
-Shared infrastructure is defined in a ClusterBlueprint and referenced via `infraProvisioning.blueprintRef` on each `SpokeCluster` that needs it. The first `SpokeCluster` to reference the blueprint triggers creation; subsequent SpokeClusters consume the existing outputs.
-
-```
-Hub cluster:
-  ClusterBlueprint: shared-infrastructure-us-east
-    - ClusterPlane: shared-vpc         (scope: shared)
-    - ClusterPlane: shared-transit-gw  (scope: shared)
-    - ClusterPlane: shared-dns         (scope: shared)
-
-  Referenced as infraProvisioning by:
-    SpokeCluster prod-us-east-1-a (mode: provision)  → first consumer, triggers creation
-    SpokeCluster prod-us-east-1-b (mode: provision)  → consumes existing outputs
-
-KEY INSIGHT: the first SpokeCluster's infraProvisioning triggers shared-plane
-creation on the hub; later SpokeClusters consume the outputs without re-creating.
-Shared planes are protected from deletion while any consumer exists.
-```
-
-**Example SpokeCluster with infraProvisioning:**
+Some infrastructure belongs to no one cluster: a region's VPC, a transit gateway, a DNS zone. Several clusters use it, it has to be there before the first of them, and it outlives every one. A `SharedInfrastructure` is one such thing. It follows a blueprint, as a cluster does, but its planes are set up once, on the hub.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
-kind: SpokeCluster
+kind: SharedInfrastructure
 metadata:
-  name: prod-us-east-1-a
+  name: network-us-east
   namespace: vela-system
-  labels:
-    region: us-east-1
-    environment: production
+  labels: { region: us-east-1 }
 spec:
-  mode: provision
-  credential:
-    type: aws
-    aws:
-      authMode: podIdentity
-      clusterName: prod-us-east-1-a
-      region: us-east-1
-
-  # infraProvisioning (hub): shared cloud infrastructure, reconciled once and
-  # consumed by every SpokeCluster that references it.
-  infraProvisioning:
-    blueprintRef:
-      name: shared-infrastructure-us-east
-
-  # Blueprint dispatched to the spoke; the spoke reconciles it into its Cluster
-  # (clusterInit, planeProvisioning) and runs healthValidation, read by the hub.
-  blueprintRef:
-    name: production-eks
-```
-
-**Why This Pattern?**
-
-| Benefit                         | Explanation                                                                      |
-| ------------------------------- | -------------------------------------------------------------------------------- |
-| **Implicit Ownership**          | Consumer tracking on shared planes — no separate "owner" resource needed         |
-| **Natural Deletion Protection** | Shared planes blocked from deletion while any Cluster references them            |
-| **No Virtual Clusters**         | Every `SpokeCluster` represents a real cluster, no dual semantics                |
-| **Explicit Lifecycle Phases**   | `infraProvisioning` → `clusterInit` → `planeProvisioning` → `healthValidation` makes ordering unambiguous |
-| **Label-Based Access**          | `sharedWith.clusterSelector` on ClusterPlane controls which clusters can consume |
-
-**Lifecycle Semantics:**
-
-```
-1. Platform team creates SpokeCluster prod-us-east-1-a with infraProvisioning: shared-infrastructure-us-east
-   → SpokeClusterController reconciles the infraProvisioning blueprint on the hub
-   → First consumer → creates shared planes (VPC, DNS, etc.)
-   → Shared plane status.phase = Running, status.consumers.count = 1
-
-2. Platform team creates SpokeCluster prod-us-east-1-b with the same infraProvisioning blueprint
-   → SpokeClusterController sees the shared planes already reconciled
-   → Consumes outputs (vpcId, subnetIds) without re-creating
-   → Updates shared plane status.consumers.count = 2
-
-3. Platform team deletes prod-us-east-1-b
-   → SpokeClusterController decrements shared plane consumers
-   → Shared plane resources REMAIN (still consumed by prod-us-east-1-a)
-
-4. Platform team deletes prod-us-east-1-a (last consumer)
-   → Shared plane consumers = 0 → eligible for cleanup
-   → Cleanup policy determines whether shared resources are deleted or retained
-```
-
-**Shared Plane Definition:**
-
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: ClusterPlane
-metadata:
-  name: shared-vpc-us-east-1
-  namespace: vela-system
-spec:
-  scope: shared # Created once, not per-cluster
-
-  # Which clusters can consume this plane's outputs
-  sharedWith:
-    clusterSelector:
-      matchLabels:
-        region: us-east-1
-        environment: production
-
-  components:
-    - name: vpc
-      type: terraform-module
-      properties:
-        source: "terraform-aws-modules/vpc/aws"
-        version: "5.1.0"
-        values:
-          name: "production-us-east-1-vpc"
-          cidr: "10.0.0.0/16"
-          azs: ["us-east-1a", "us-east-1b", "us-east-1c"]
-          private_subnets: ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
-          public_subnets: ["10.0.101.0/24", "10.0.102.0/24", "10.0.103.0/24"]
-          enable_nat_gateway: true
-          tags:
-            "shared-infrastructure": "true"
-            "managed-by": "kubevela-clusterplane"
-
-  outputs:
-    - name: vpcId
-      valueFrom:
-        component: vpc
-        fieldPath: outputs.vpc_id
-    - name: privateSubnets
-      valueFrom:
-        component: vpc
-        fieldPath: outputs.private_subnets
-    - name: publicSubnets
-      valueFrom:
-        component: vpc
-        fieldPath: outputs.public_subnets
-```
-
-**Per-Cluster Plane Consuming Shared Outputs:**
-
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: ClusterPlane
-metadata:
-  name: eks-cluster
-  namespace: vela-system
-spec:
-  scope: perCluster # Default - created for each cluster
-
-  # Import outputs from shared plane
-  inputs:
-    - name: vpcId
-      fromPlane: shared-vpc-us-east-1
-      output: vpcId
-    - name: privateSubnets
-      fromPlane: shared-vpc-us-east-1
-      output: privateSubnets
-
-  components:
-    - name: eks
-      type: terraform-module
-      properties:
-        source: "terraform-aws-modules/eks/aws"
-        version: "19.21.0"
-        values:
-          cluster_name: "${context.cluster.name}"
-          cluster_version: "1.29"
-          vpc_id: "{{ inputs.vpcId }}"
-          subnet_ids: "{{ inputs.privateSubnets }}"
-          enable_irsa: true
-
-    - name: node-group
-      type: terraform-module
-      properties:
-        source: "terraform-aws-modules/eks/aws//modules/eks-managed-node-group"
-        values:
-          cluster_name: "{{ outputs.eks.cluster_name }}"
-          subnet_ids: "{{ inputs.privateSubnets }}"
-          instance_types: ["m5.large"]
-          min_size: 3
-          max_size: 10
-
-  outputs:
-    - name: clusterEndpoint
-      valueFrom:
-        component: eks
-        fieldPath: outputs.cluster_endpoint
-    - name: clusterName
-      valueFrom:
-        component: eks
-        fieldPath: outputs.cluster_name
-```
-
-**Blueprint Composition:**
-
-```yaml
+  blueprintRef: { name: network }
+  # What differs from one region to the next, by plane. Checked against the plane's parameter
+  values:
+    vpc: { cidr: 10.20.0.0/16 }
+  # delete (default) or orphan: what becomes of what it made when it is deleted
+  deletionPolicy: orphan
+---
 apiVersion: core.oam.dev/v1beta1
 kind: ClusterBlueprint
 metadata:
-  name: production-standard
+  name: workload
+  namespace: vela-system
 spec:
+  requires:
+    - name: net
+      blueprint: network
+      version: ^1.0
+      sameLabels: [region]
   planes:
-    # Shared plane - created once for all clusters
-    - name: shared-vpc
-      ref:
-        name: shared-vpc-us-east-1
-
-    # Per-cluster planes - created for each cluster
-    - name: eks
-      ref:
-        name: eks-cluster
-      dependsOn: [shared-vpc]
-
-    - name: networking
-      ref:
-        name: networking
-      dependsOn: [eks]
+    - name: apps
+      ref: { name: apps }
 ```
 
-The blueprint doesn't need special sharing configuration—the plane's `scope` field determines the behavior.
-
-**Deletion Protection and Lifecycle Semantics:**
-
-##### Deletion Semantics Matrix
-
-| Resource                            | Deletion Behavior        | Blocked When                                                                                               |
-| ----------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| **ClusterPlane (scope=shared)**     | BLOCKED if consumers > 0 | Any SpokeCluster's infraProvisioning (or a dispatched blueprint) consuming its outputs                     |
-| **ClusterPlane (scope=perCluster)** | Allowed                  | Never blocked (per-cluster instances cleaned up)                                                           |
-| **ClusterBlueprint**                | BLOCKED if referenced    | Any SpokeCluster references it via infraProvisioning or blueprintRef                                       |
-| **ClusterBlueprintRevision**        | BLOCKED if active        | Any SpokeCluster using this specific revision                                                              |
-| **SpokeCluster**                    | Allowed with cleanup     | Never blocked (phased cleanup: healthValidation, planeProvisioning, clusterInit, infraProvisioning)        |
-
-##### ClusterPlane Deletion
-
-Shared planes cannot be deleted while clusters are using them:
-
-```bash
-$ kubectl delete clusterplane shared-vpc-us-east-1
-
-Error from server: admission webhook "clusterplane.validation.oam.dev" denied the request:
-  Cannot delete shared ClusterPlane "shared-vpc-us-east-1"
-
-  The following SpokeClusters reference this plane:
-    - production-us-east-1-a (via blueprint: production-standard)
-    - production-us-east-1-b (via blueprint: production-standard)
-    - production-us-east-1-c (via blueprint: production-standard)
-
-  To delete, first remove these SpokeClusters or update their blueprints.
-  Use --force to delete anyway (DANGER: will orphan dependent infrastructure)
-```
-
-##### SpokeCluster Deletion Cascade
-
-When a SpokeCluster is deleted, cleanup follows the reverse of the lifecycle phases:
+A plane reads the VPC's ID as `$(context.requires.net.planes.vpc.vpcId)`, the same way it reads what another cluster gives.
 
 ```
-SpokeCluster deletion triggered. Cleanup runs in reverse phase order:
-
-1. healthValidation: remove validation apps and smoke tests from the spoke.
-2. planeProvisioning: clean up the spoke's planes; for mode: provision, destroy
-   the cloud infrastructure (Terraform/Crossplane cleanup for EKS, nodes) and
-   remove perCluster plane instances and ResourceTrackers.
-3. clusterInit: remove the foundational plane instances from the spoke.
-4. infraProvisioning: decrement status.consumers.count on each shared plane; if
-   consumers reach 0 the shared resources are eligible for cleanup (per policy),
-   otherwise they remain.
+ClusterBlueprint network ──► SharedInfrastructure network-us-east    region=us-east-1, on 1.2.0
+                             SharedInfrastructure network-eu-west    region=eu-west-1, on 1.2.0
+                                        ▲
+                                        │ requires net: network ^1.0, same region
+                                        │
+ClusterBlueprint workload ─► SpokeCluster web-us-k7x2p, web-us-m4d9q  region=us-east-1
 ```
 
-##### Force Deletion
+| | How it works |
+| --- | --- |
+| **Which one a cluster uses** | `requires`, unchanged: it names a blueprint and labels, and matches clusters and shared infrastructure alike |
+| **Waiting** | A cluster is sent nothing until what it requires is on a version in range, healthy and in no running rollout |
+| **Upgrades** | A `ClusterRollout` for its blueprint, with the same strategies, approvals and undo. A version outside the range of a cluster that uses it is refused |
+| **Pools** | A pool makes no member until what its blueprint requires is met, and its template can read `$(context.requires...)`, as a cluster needs its VPC before it exists |
+| **Deletion** | Refused while a cluster, a pool or other shared infrastructure requires it. After that, `deletionPolicy` applies |
+| **On other shared infrastructure** | Its blueprint may have `requires` too: a network that needs the DNS zone for all regions |
+| **What its planes read** | `$(context.infrastructure.name)`, its labels, and `$(parameter...)`. There is no `context.cluster`: a plane that reads it is refused |
+| **Who may make one** | Platform admins, in `vela-system`. Its planes run on the hub with KubeVela's own rights, so making one is as powerful as any change to the hub |
 
-Force deletion bypasses protection but requires explicit acknowledgment:
+###### Why it is a kind of its own
 
-```bash
-# Force delete with explicit confirmation
-$ kubectl delete clusterplane shared-vpc-us-east-1 \
-    --cascade=orphan \
-    --force
+Earlier drafts had a `scope: shared` on the `ClusterPlane`. The first cluster to refer to the plane created it, and the plane's status held its outputs and consumers.
 
-⚠️  WARNING: Force deletion will orphan dependent infrastructure!
-    3 clusters depend on this shared plane.
-    Their resources will NOT be automatically cleaned up.
+**The reason to change that is that a plane is a template, and a VPC is a thing.** A VPC has a version it is on, health, outputs, a place in a rollout and an end. With `scope: shared`, all of those have to live on the template or on the clusters that use it. Each problem in the scenarios below follows from that:
 
-Type 'DELETE shared-vpc-us-east-1' to confirm:
-```
+- One template can be only one VPC, so every region needs its own copy of the plane (`shared-vpc-us-east-1`, `shared-vpc-eu-west-1`, ...).
+- There is nothing for a rollout to move. A new version of the VPC arrives with the clusters' own.
+- There is no one place that says which version is wanted, so two blueprints can ask for different ones.
 
-**Status Tracking:**
+What was considered:
+
+| Option | For | Against |
+| --- | --- | --- |
+| **`scope: shared` on the plane** (earlier drafts) | No extra object. Made when first needed, cleaned up when last used | The three points above. It could be given a version, a rollout and values per region, but that is this kind, kept in a template's status |
+| **A `SpokeCluster` that stands for the hub** | Little to build: rollouts and `requires` work on clusters today | Every `SpokeCluster` is a real cluster, and people and code rely on it: placement, pools, metrics, credentials, fleet counts. A region's VPC would be listed as a cluster that no Application may be placed on |
+| **An `Application` on the hub, with its IDs copied by hand** | Works today, and is right for infrastructure that never changes | Nothing ties it to its clusters: no waiting, no version range, no refusal to delete, and a copied ID goes stale silently |
+| **Owned by a cluster, or by a pool** | One object fewer, and a clear owner | Clusters are replaced routinely, and the VPC would go with its owner. Two pools can't both own it |
+| **`SharedInfrastructure`** | One object for each real thing, with the same versions, health, rollouts and `requires` as a cluster | One more kind. It has to be made before it is needed, and deleted when it isn't |
+
+###### Scenarios
+
+Each has the same setup unless it says otherwise: the VPC and DNS of `us-east-1`, a pool `web` of three clusters in it, and a pool `batch` of two whose blueprint is another team's. "Before" is `scope: shared` as earlier drafts describe it.
+
+**1. The first cluster in a new region.** The platform team opens `eu-west-1`.
+
+| Before | Now |
+| --- | --- |
+| Copy the VPC plane and the blueprint, with the region's name and address range in them. The first cluster creates the VPC. If two start together, which one does is not stated | One more `SharedInfrastructure`, with its label and `values`. Clusters may be made at the same time: they wait, and say `it requires net: network-eu-west is not healthy` |
+
+This is what `values` is for. A region's address range differs, and it can't come from a label, which may not contain a `/`.
+
+**2. A new version of the VPC, under running clusters.** `network` 1.3.0 changes the route tables.
+
+| Before | Now |
+| --- | --- |
+| The new version is part of the clusters' blueprint. The first cluster that a rollout moves applies it, and all five clusters are on the new routes, whatever wave they are in. A canary protects nothing | The VPC has its own rollout: one region, an approval, a check, the next region. No cluster is moved by it, and those that read a changed output are brought up to date |
+
+**This doesn't make a VPC upgrade safe within a region.** There is one VPC, so its clusters all get the change together. The canary is another region, or the second VPC of scenario 7. Undo applies the previous version again, and can't bring back what the cloud has already deleted.
+
+**3. Two teams want different versions.** `web` is ready for `network` 2.0.0, `batch` is not.
+
+| Before | Now |
+| --- | --- |
+| Both blueprints refer to the one plane at different versions. Which wins is not stated | `web` requires `>=1.0 <3.0`, `batch` still requires `^1.0`. A rollout to 2.0.0 is refused, and names the two clusters that need 1.x |
+
+The cost is extra steps for a breaking change: widen the range in every blueprint, move the VPC, then narrow the ranges. It is the usual expand and contract, and here it is enforced.
+
+**4. A pool replaces a member.** A cluster in `web` is lost, or load adds one.
+
+| Before | Now |
+| --- | --- |
+| Earlier drafts had no pools | The member's cluster needs the VPC's ID before it exists. The pool works out what the member's blueprint requires from the template's labels, and gives its components the ID |
+
+The cost is that **a pool can't add or replace members while its VPC is unhealthy or in a rollout**. A health check on shared infrastructure should therefore report only what would stop a new cluster from working. `status.message` on the pool says what it waits for.
+
+**5. An output changes.** A new version replaces the VPC's endpoint, or the VPC itself.
+
+- *A plane on the cluster reads it:* the plane is applied again with the new value, as for any requirement.
+- *The pool's template reads it:* the member keeps the values it was made with. Applying a new VPC ID to a running cluster would make most providers delete and recreate it. The member counts as outdated instead, and `updateStrategy` replaces it like any other, or leaves it with `OnDelete`.
+
+A template should read only what a cluster is made with. Reading a value that changes often replaces the pool each time.
+
+**6. The pools are scaled to zero overnight, and back up in the morning.**
+
+| Before | Now |
+| --- | --- |
+| With no consumers the VPC is eligible for cleanup. The morning's clusters may get a new VPC, with new addresses that peers and firewalls don't know | It stays, and so does its cost. It goes only when someone deletes it |
+
+So a pool with no members still counts: its VPC can't be deleted or moved out of range while the pool is there.
+
+**7. Moving to a new VPC, blue/green.** The address range has to change, and no VPC can change it in place.
+
+| Before | Now |
+| --- | --- |
+| A new plane and a new blueprint, then every cluster's reference | A second `SharedInfrastructure`, then replace each pool's members onto it |
+
+Two in one region with the same labels would leave a new cluster with two matches, and it waits rather than guess. So they are told apart by a label that is in `sameLabels` from the start:
 
 ```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: ClusterPlane
-metadata:
-  name: shared-vpc-us-east-1
-status:
-  phase: Published
-  scope: shared
-
-  # Clusters currently using this shared plane
-  consumers:
-    count: 3
-    clusters:
-      - name: production-us-east-1-a
-        blueprint: production-standard
-        since: "2025-01-03T10:00:00Z"
-      - name: production-us-east-1-b
-        blueprint: production-standard
-        since: "2025-01-03T10:30:00Z"
-      - name: production-us-east-1-c
-        blueprint: production-standard
-        since: "2025-01-03T11:00:00Z"
-
-  # For shared planes, outputs are stored on the ClusterPlane itself since
-  # there is only one materialized instance. Per-cluster planes store outputs
-  # on the Cluster's status.planes[] instead.
-  sharedInstance:
-    phase: Running # Pending, Running, Failed
-    outputs:
-      vpcId: "vpc-0abc123def456"
-      privateSubnets: '["subnet-1a","subnet-1b","subnet-1c"]'
-      publicSubnets: '["subnet-2a","subnet-2b","subnet-2c"]'
-    components:
-      - name: vpc
-        healthy: true
-        message: "VPC created successfully"
+requires:
+  - { name: net, blueprint: network, version: ^1.0, sameLabels: [region, network] }
 ```
 
-**CLI Commands:**
+`network: a` becomes `network: b` in the pool's template. That is a change to the template, so members are replaced one at a time on the new VPC, and drained from the old one. When none is left, the old VPC can be deleted. Clusters that are not in a pool have to be moved by hand.
 
-```bash
-# List shared planes and their consumers
-vela plane list --scope shared
+**8. The VPC is unhealthy, or the hub is down.** Running clusters are left alone, with the values they have, in both cases. New clusters wait. This is what `requires` does already, and it is the same as before.
 
-NAME                    SCOPE    CONSUMERS  VERSION
-shared-vpc-us-east-1    shared   3          v2.1.0
-shared-transit-gw       shared   5          v1.3.0
+**9. The VPC is deleted while in use.**
 
-# Show details of a shared plane
-vela plane status shared-vpc-us-east-1
+| Before | Now |
+| --- | --- |
+| Refused while there are consumers | Refused while anything requires it, naming what does. The override is the one there is: `cluster.oam.dev/break-requirements: "true"` |
 
-SHARED PLANE: shared-vpc-us-east-1
-VERSION: v2.1.0
-SCOPE: shared (3 consumers)
+A pool member counts until its components are gone, not only its `SpokeCluster`: a cloud refuses to delete a VPC that a cluster is still being removed from. The check is made again when the deletion is carried out, as a cluster may have been made in between.
 
-CONSUMERS:
-  Cluster                      Blueprint            Since
-  ─────────────────────────────────────────────────────────
-  production-us-east-1-a       production-standard  2025-01-03
-  production-us-east-1-b       production-standard  2025-01-03
-  production-us-east-1-c       production-standard  2025-01-03
+**10. The VPC is already there, made by another team.** The clusters still have to read its ID and wait for it. A blueprint `existing-network` has a plane that makes nothing in the cloud: a `ConfigMap` with the ID, given in `values`, that its output reads. Moving it under KubeVela later means another blueprint, which `requires` would have to name.
 
-OUTPUTS:
-  vpcId: vpc-0abc123def456
-  privateSubnets: ["subnet-1a","subnet-1b","subnet-1c"]
+**11. A Tenant wants to use it.** Tenants don't see any of this. Their Applications run on clusters that are in the VPC. Which clusters use a VPC is up to the blueprint and its labels, and both are the platform's. `sharedWith` is not needed: a cluster uses what its blueprint requires, and only platform admins write blueprints.
 
-# Check what would happen if a shared plane is deleted
-vela plane delete shared-vpc-us-east-1 --dry-run
+###### What the scenarios decided
 
-⚠️  BLOCKED: 3 clusters depend on this shared plane
-    Cannot delete without --force flag
-```
+| Decision | From |
+| --- | --- |
+| `spec.values`, by plane | 1, 10 |
+| Upgrades only by `ClusterRollout`, separately from the clusters' | 2, 3 |
+| A pool waits for its requirements, and its template reads them | 4 |
+| A member keeps the values it was made with, and is outdated when they change | 5 |
+| Never cleaned up for want of users. A pool with no members still counts as one | 6 |
+| Several matches wait, so a second VPC needs a label | 7 |
+| A member counts until its components are gone | 9 |
 
-**Why This Model is Clean:**
+###### Limits and open points
 
-| Aspect                    | Benefit                                                                 |
-| ------------------------- | ----------------------------------------------------------------------- |
-| **Simple mental model**   | Shared infra = shared plane, per-cluster infra = per-cluster plane      |
-| **No ownership transfer** | Shared planes live on management cluster, not tied to workload clusters |
-| **Clear boundaries**      | Forces good design - separate shared vs per-cluster concerns            |
-| **Easy implementation**   | Just `scope` field + validation webhook for deletion                    |
-| **Familiar pattern**      | Similar to Terraform workspaces or Helm release scopes                  |
+- **Values are not rolled out.** A change to `spec.values` applies at once, as it does for an `Application`. Taking them into the rollout, or refusing changes to a value a plane marks as fixed, is open.
+- **Outputs are strings.** A list, such as a VPC's subnets, can't be read as one. Until it can, a cluster's component finds subnets by tag, or each has an output.
+- **One namespace.** `requires` looks in its own namespace, so clusters in another can't use what is in `vela-system`.
+- **The hub's failure.** Shared infrastructure is reconciled by the hub alone. While the hub is down nothing corrects drift in it, and a hub that is rebuilt has to take over what is there.
+- **To be proven in the cloud.** The POC will use a stand-in for the VPC on k3d. That shows the ordering, the refusals and the rollouts, not how a cloud behaves when a real one changes.
+
+###### What it replaces
+
+| Earlier drafts | Now |
+| --- | --- |
+| `ClusterPlane.spec.scope`, `sharedWith` | Neither. A plane is a template, and the same one may be used on a cluster or in shared infrastructure |
+| `ClusterPlane.status.consumers`, `sharedInstance` | `SharedInfrastructure.status`: revision, health, planes with their outputs, and what requires it |
+| `SpokeCluster.spec.infraProvisioning` | `requires` in the blueprint for what is shared, and a [ClusterPool](#6-clusterpool)'s components for making the cluster. The field is accepted and not used |
 
 ##### ClusterPlane Workflow and Deployment Order
 
@@ -3670,13 +3410,13 @@ CLUSTER LIFECYCLE MODES (set on SpokeCluster.spec.mode)
 
 MODE 1: PROVISION  -  "create a new cluster from scratch"
   input: cloud credential + region + blueprint
-  flow:  infraProvisioning (hub: VPC, IAM, DNS, cluster creation)
+  flow:  the cluster is made on the hub, by a ClusterPool's components
          → clusterInit + planeProvisioning (spoke reconciles the dispatched blueprint)
          → healthValidation (spoke; hub reads by pull)  → Cluster ready
 
 MODE 2: ADOPT (deferred)  -  "take over an existing cluster created elsewhere"
   input: kubeconfig or Terraform state + blueprint
-  flow:  infraProvisioning (hub: IAM, RBAC, discovery / state import)
+  flow:  setup on the hub (IAM, RBAC, discovery / state import)
          → clusterInit + planeProvisioning (spoke)
          → healthValidation (spoke; hub reads by pull)
 
@@ -3684,27 +3424,25 @@ MODE 3: CONNECT  -  "just manage what is already in the cluster"
   input: kubeconfig (+ optional blueprint)
   flow:  healthValidation only (spoke; hub reads by pull)
 
-infraProvisioning runs on the hub; clusterInit, planeProvisioning, and
-healthValidation are reconciled by vela-cluster-core on the spoke. Shared
-infraProvisioning blueprints are reconciled once and reused across
-SpokeClusters (see Lifecycle Phases).
+clusterInit, planeProvisioning, and healthValidation are reconciled by
+vela-cluster-core on the spoke (see Lifecycle Phases).
 ```
 
 **Component Execution Model**
 
-The lifecycle phase determines where each ClusterPlane's resources are reconciled. Only `infraProvisioning` runs on the hub; the rest are reconciled by `vela-cluster-core` on the spoke (see [Cluster Lifecycle Phases](#cluster-lifecycle-phases-infraprovisioning-clusterinit-planeprovisioning-healthvalidation)):
+The lifecycle phase determines where each ClusterPlane's resources are reconciled. Shared infrastructure is reconciled on the hub and has no phases; the rest is reconciled by `vela-cluster-core` on the spoke (see [Cluster Lifecycle Phases](#cluster-lifecycle-phases-clusterinit-planeprovisioning-healthvalidation)):
 
 | Execution Context                         | Lifecycle Phase            | Reconciled On | Resources Land On            | Examples                                                                    |
 | ----------------------------------------- | -------------------------- | ------------- | ---------------------------- | --------------------------------------------------------------------------- |
-| **Shared cloud infrastructure**           | `infraProvisioning`        | Hub           | Cloud provider               | VPC, IAM roles, DNS zones                                                   |
+| **Shared infrastructure**                 | N/A                        | Hub           | Cloud provider               | VPC, IAM roles, DNS zones                                                   |
 | **Foundational layer**                    | `clusterInit`              | Spoke         | Spoke cluster                | CNI, base controllers/operators, Helm runtime, base CRDs                    |
 | **Cluster planes**                        | `planeProvisioning`        | Spoke         | Spoke cluster                | Cilium, cert-manager, ingress controller, monitoring agents                 |
 | **Acceptance and health**                 | `healthValidation`         | Spoke         | Spoke cluster (read by hub)  | Validation apps, smoke tests, readiness checks                              |
 | **Application workloads**                 | N/A, uses Application CRD  | Spoke         | Spoke cluster                | Databases, message queues, application services                             |
 
-- **Shared cloud infrastructure**: the `infraProvisioning` blueprint runs on the hub against cloud APIs (types like `terraform-module` or `crossplane-resource`). The spoke may not exist yet, so no spoke connectivity is needed. If another SpokeCluster references the same blueprint, its outputs are consumed without re-creation (shared plane semantics).
+- **Shared infrastructure**: a [SharedInfrastructure](#shared-infrastructure) follows a blueprint of its own, which the hub reconciles against cloud APIs. It is there before the clusters that require it.
 - **Foundational layer**: `vela-cluster-core` on the spoke reconciles `clusterInit`, the CNI, base operators, Helm runtime, and CRDs that the cluster planes depend on.
-- **Cluster planes**: `vela-cluster-core` reconciles the dispatched blueprint's planes (networking, security, observability) into the local `Cluster`. For mode: provision the cluster was created during infraProvisioning on the hub. The hub only dispatches; it does not render or apply the planes.
+- **Cluster planes**: `vela-cluster-core` reconciles the dispatched blueprint's planes (networking, security, observability) into the local `Cluster`. The hub only dispatches; it does not render or apply the planes.
 - **Acceptance and health**: `healthValidation` runs on the spoke; the hub reads the verdict on demand (pull), never by push.
 - **Application workloads**: not part of ClusterPlane. Application-scoped infrastructure (databases, caches, queues) is managed through the existing `Application` CRD using standard `ComponentDefinition` and `TraitDefinition` resources. These depend on cluster-level infrastructure being in place first.
 
@@ -4031,13 +3769,12 @@ status:
     managedResources: 47
 ```
 
-#### Cluster Lifecycle Phases: infraProvisioning, clusterInit, planeProvisioning, healthValidation
+#### Cluster Lifecycle Phases: clusterInit, planeProvisioning, healthValidation
 
-A managed cluster moves through these lifecycle phases. `infraProvisioning` runs on the hub and prepares shared cloud infrastructure (VPC, IAM, DNS) before the cluster exists, and ensures `vela-cluster-core` is running on the spoke. `clusterInit` runs on the spoke: `vela-cluster-core` installs the foundational layer the planes depend on, such as Kubernetes controllers, operators, Helm charts, and CRDs. `planeProvisioning` also runs on the spoke: once the blueprint is dispatched, `vela-cluster-core` reconciles every plane into the local `Cluster` on top of that foundation and keeps it converged. `healthValidation` gates readiness with acceptance and smoke checks; the hub reads the verdict by probing the spoke on demand.
+A managed cluster moves through these lifecycle phases. What it [shares with other clusters](#shared-infrastructure), and the cluster itself, are made on the hub before the first of them. `clusterInit` runs on the spoke: `vela-cluster-core` installs the foundational layer the planes depend on, such as Kubernetes controllers, operators, Helm charts, and CRDs. `planeProvisioning` also runs on the spoke: once the blueprint is dispatched, `vela-cluster-core` reconciles every plane into the local `Cluster` on top of that foundation and keeps it converged. `healthValidation` gates readiness with acceptance and smoke checks; the hub reads the verdict by probing the spoke on demand.
 
 ```yaml
-# Hub: the SpokeCluster owns the hub-reconciled infraProvisioning and dispatches
-# the blueprint. It does not carry the spoke-reconciled phases.
+# Hub: the SpokeCluster dispatches the blueprint. It does not carry the spoke-reconciled phases.
 apiVersion: core.oam.dev/v1beta1
 kind: SpokeCluster
 metadata:
@@ -4054,12 +3791,6 @@ spec:
       authMode: podIdentity
       clusterName: prod-us-east-1-a
       region: us-east-1
-
-  # infraProvisioning (hub): shared cloud infrastructure and cluster creation,
-  # reconciled on the hub (shared with other SpokeClusters via scope: shared).
-  infraProvisioning:
-    blueprintRef:
-      name: shared-infrastructure-us-east # VPC, IAM, DNS
 
   # Blueprint dispatched to the spoke; the spoke reconciles it locally.
   blueprintRef:
@@ -4087,13 +3818,6 @@ spec:
 **Lifecycle Phases:**
 
 ```
-infraProvisioning  (Hub)
-  - Prepares shared cloud infrastructure (VPC, IAM, DNS) against cloud APIs.
-  - Runs on the hub; no spoke exists yet. Ends with vela-cluster-core running
-    on the spoke so the spoke can reconcile the steps that follow.
-  - If the blueprint is already reconciled by another SpokeCluster, it is a
-    no-op and the existing outputs are consumed (scope: shared semantics).
-
 clusterInit  (Spoke)
   - vela-cluster-core installs the foundational layer the planes depend on:
     Kubernetes controllers, operators, Helm charts, and base CRDs.
@@ -4103,40 +3827,17 @@ clusterInit  (Spoke)
 planeProvisioning  (Spoke)
   - The hub dispatches blueprintRef to the spoke.
   - vela-cluster-core reconciles every plane into the local Cluster and keeps
-    it converged. Consumes infraProvisioning outputs (vpcId, subnetIds, ...).
-  - For mode: provision the cluster was already created during infraProvisioning
-    on the hub; planeProvisioning only reconciles the planes onto it.
+    it converged. Reads what the blueprint requires as $(context.requires...).
 
 healthValidation  (Spoke; hub reads the verdict by pull)
   - vela-cluster-core runs acceptance apps, smoke tests, and readiness checks on
     the spoke; the hub reads the health verdict on demand and never receives a push.
 
 For mode: adopt / connect
-  - infraProvisioning can prepare pre-adoption setup (IAM roles, RBAC) on the hub.
   - clusterInit and blueprintRef are dispatched for the spoke to reconcile.
   - healthValidation runs after the spoke converges.
   - Connectivity is available from the start (credentials provided).
 ```
-
-**Shared infraProvisioning Blueprint Semantics:**
-
-When multiple SpokeClusters reference the same `infraProvisioning.blueprintRef`, the shared plane semantics apply automatically:
-
-```
-spoke-a (infraProvisioning: shared-infrastructure-us-east)
-  -> First consumer -> reconciles blueprint -> creates VPC -> stores outputs
-
-spoke-b (infraProvisioning: shared-infrastructure-us-east)
-  -> Blueprint already reconciled -> consumes outputs -> no-op
-
-spoke-b deleted
-  -> infraProvisioning blueprint still has consumer (spoke-a) -> no-op
-
-spoke-a deleted
-  -> infraProvisioning blueprint has no consumers -> eligible for cleanup
-```
-
-This uses the same `scope: shared` mechanism on ClusterPlanes within the blueprint. The hub tracks consumers via `status.consumers` on shared planes.
 
 **Deletion Order:**
 
@@ -4145,7 +3846,8 @@ When a SpokeCluster is deleted, phases are cleaned up in reverse order:
 1. **healthValidation** resources removed.
 2. **planeProvisioning** resources cleaned up on the spoke (the cluster is deprovisioned if `mode: provision`).
 3. **clusterInit** foundational resources removed from the spoke.
-4. **infraProvisioning** consumer count decremented; shared resources remain if other consumers exist.
+
+What it shared with other clusters is left alone: it is a `SharedInfrastructure`, deleted by itself.
 
 #### ClusterProviderDefinition
 
@@ -4655,7 +4357,6 @@ spec:
 │                                                                             │
 │  1. VALIDATE DELETION                                                       │
 │     ✓ Check that no other cluster requires this one                         │
-│     ✓ Check shared plane consumers (infraProvisioning blueprint references) │
 │                                                                             │
 │  2. DELETE PLANES (reverse dependency order)                                │
 │     ┌──────────────────────────────────────────────────────────────┐        │
@@ -4698,27 +4399,17 @@ spec:
 
 Deleting a `SpokeCluster` that another cluster [requires](#cross-cluster-dependency-handling) is refused at admission, as detaching it from its blueprint is. Deleting its whole namespace is not.
 
-**Shared Plane Protection:**
+**Shared Infrastructure:**
 
-Shared ClusterPlanes cannot be deleted while clusters consume their outputs:
+A [SharedInfrastructure](#shared-infrastructure) can't be deleted while a cluster, a pool or other shared infrastructure requires it.
 
-```bash
-$ kubectl delete clusterplane shared-vpc-us-east-1
+**Everything Else:**
 
-Error from server (Forbidden): admission webhook denied the request:
-  Cannot delete shared ClusterPlane "shared-vpc-us-east-1"
-
-  3 SpokeClusters are consuming this plane's outputs:
-    - prod-us-east-1-a (via infraProvisioning)
-    - prod-us-east-1-b (via infraProvisioning)
-    - prod-us-east-1-c (via infraProvisioning)
-
-  This is protected by finalizer: cluster.oam.dev/shared-plane-consumer-check
-
-  To delete:
-    1. Delete or migrate consumer clusters first
-    2. Or use spec.garbageCollection.policy: orphan (unsafe)
-```
+| Resource | Deletion |
+| --- | --- |
+| `ClusterPlane` | Allowed. Clusters go by its revisions |
+| `ClusterBlueprint` | Refused while a cluster or shared infrastructure follows it |
+| `ClusterBlueprintRevision` | Refused while a cluster or shared infrastructure is on it |
 
 **Orphaned Resource Detection:**
 
@@ -6078,362 +5769,132 @@ A Kubernetes upgrade is a change to a pool's template. The pool makes new member
 
 ### Use Case 5: Multi-Cluster Shared VPC Infrastructure
 
-This use case demonstrates how multiple EKS clusters in the same AWS region can **share foundational infrastructure** (VPC, NAT Gateways, subnets) while maintaining their own cluster-specific resources using the plane-level `scope` model.
+Three production EKS clusters in `us-east-1` share one VPC, and each has its own control plane and nodes. Why it works this way is in [Shared Infrastructure](#shared-infrastructure).
 
-**Scenario:**
-
-- 3 production EKS clusters in `us-east-1` sharing a single VPC
-- Shared: VPC, subnets, NAT Gateways, Internet Gateway
-- Per-cluster: EKS control plane, node groups, IAM OIDC provider
+> **Status:** designed, not built.
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          SHARED VPC ARCHITECTURE                            │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│  AWS Region: us-east-1                                                      │
-│  ┌───────────────────────────────────────────────────────────────────────┐  │
-│  │                     VPC: 10.0.0.0/16 (SHARED)                         │  │
-│  │                     Created by: shared-vpc-us-east-1 plane            │  │
-│  │                                                                       │  │
-│  │  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐        │  │
-│  │  │ Private Subnet  │  │ Private Subnet  │  │ Private Subnet  │        │  │
-│  │  │    (AZ-a)       │  │    (AZ-b)       │  │    (AZ-c)       │        │  │
-│  │  │                 │  │                 │  │                 │        │  │
-│  │  │ ┌─────────────┐ │  │ ┌─────────────┐ │  │ ┌─────────────┐ │        │  │
-│  │  │ │ EKS-A Nodes │ │  │ │ EKS-B Nodes │ │  │ │ EKS-C Nodes │ │        │  │
-│  │  │ │ (perCluster)│ │  │ │ (perCluster)│ │  │ │ (perCluster)│ │        │  │
-│  │  │ └─────────────┘ │  │ └─────────────┘ │  │ └─────────────┘ │        │  │
-│  │  └────────┬────────┘  └────────┬────────┘  └────────┬────────┘        │  │
-│  │           │                    │                    │                 │  │
-│  │           └────────────────────┴────────────────────┘                 │  │
-│  │                                │                                      │  │
-│  │                    ┌───────────▼───────────┐                          │  │
-│  │                    │  NAT Gateways (SHARED) │                         │  │
-│  │                    └───────────┬───────────┘                          │  │
-│  │                                │                                      │  │
-│  │                    ┌───────────▼───────────┐                          │  │
-│  │                    │ Internet GW (SHARED)  │                          │  │
-│  │                    └───────────────────────┘                          │  │
-│  └───────────────────────────────────────────────────────────────────────┘  │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
+us-east-1
+┌──────────────────────────────────────────────────────────────┐
+│ VPC 10.20.0.0/16, subnets, NAT gateways                      │
+│ SharedInfrastructure network-us-east                         │
+│                                                              │
+│  ┌────────────────┐  ┌────────────────┐  ┌────────────────┐  │
+│  │ EKS web-k7x2p  │  │ EKS web-m4d9q  │  │ EKS web-t8w3n  │  │
+│  └────────────────┘  └────────────────┘  └────────────────┘  │
+│  ClusterPool web                                             │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-**Step 1: Define Shared VPC Plane**
+**Step 1: the VPC's plane and blueprint.** Nothing is created yet, and nothing in them names a region.
 
 ```yaml
-# Shared plane - created once, used by all clusters in scope
 apiVersion: core.oam.dev/v1beta1
 kind: ClusterPlane
 metadata:
-  name: shared-vpc-us-east-1
+  name: vpc
   namespace: vela-system
-  labels:
-    plane.oam.dev/category: infrastructure
+  annotations: { plane.oam.dev/publishVersion: "1.0.0" }
 spec:
-  description: "Shared VPC infrastructure for us-east-1 production clusters"
-  scope: shared
-
-  # Restrict which clusters can use this plane
-  sharedWith:
-    clusterSelector:
-      matchLabels:
-        region: us-east-1
-        environment: production
-
+  parameter: |
+    cidr: string
   components:
     - name: vpc
-      type: terraform-module
+      type: crossplane-vpc
       properties:
-        source: "terraform-aws-modules/vpc/aws"
-        version: "5.1.0"
-        values:
-          name: "production-us-east-1-vpc"
-          cidr: "10.0.0.0/16"
-          azs: ["us-east-1a", "us-east-1b", "us-east-1c"]
-          private_subnets: ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
-          public_subnets: ["10.0.101.0/24", "10.0.102.0/24", "10.0.103.0/24"]
-          enable_nat_gateway: true
-          single_nat_gateway: false # HA - one per AZ
-          enable_dns_hostnames: true
-          enable_dns_support: true
-          # Tag for Kubernetes integration
-          private_subnet_tags:
-            "kubernetes.io/role/internal-elb": "1"
-          public_subnet_tags:
-            "kubernetes.io/role/elb": "1"
-          tags:
-            "shared-infrastructure": "true"
-            "managed-by": "kubevela"
-
+        name: $(context.infrastructure.name)
+        region: $(context.infrastructure.labels.region)
+        cidr: $(parameter.cidr)
+        natGateways: true
   outputs:
     - name: vpcId
-      valueFrom:
-        component: vpc
-        fieldPath: outputs.vpc_id
-    - name: privateSubnets
-      valueFrom:
-        component: vpc
-        fieldPath: outputs.private_subnets
-    - name: publicSubnets
-      valueFrom:
-        component: vpc
-        fieldPath: outputs.public_subnets
-    - name: natGatewayIds
-      valueFrom:
-        component: vpc
-        fieldPath: outputs.natgw_ids
+      valueFrom: { component: vpc, fieldPath: status.vpcId }
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterBlueprint
+metadata:
+  name: network
+  namespace: vela-system
+  annotations: { blueprint.oam.dev/publishVersion: "1.0.0" }
+spec:
+  planes:
+    - name: vpc
+      ref: { name: vpc }
 ```
 
-**Step 2: Define Per-Cluster EKS Plane**
+**Step 2: the VPC itself.** Another region is another of these.
 
 ```yaml
-# Per-cluster plane - created for each cluster using the blueprint
 apiVersion: core.oam.dev/v1beta1
-kind: ClusterPlane
+kind: SharedInfrastructure
 metadata:
-  name: eks-cluster
+  name: network-us-east
   namespace: vela-system
+  labels: { region: us-east-1 }
 spec:
-  description: "EKS cluster with node groups"
-  scope: perCluster # Default - each cluster gets its own
-
-  # Import outputs from shared VPC plane
-  inputs:
-    - name: vpcId
-      fromPlane: shared-vpc-us-east-1
-      output: vpcId
-    - name: privateSubnets
-      fromPlane: shared-vpc-us-east-1
-      output: privateSubnets
-
-  components:
-    - name: eks
-      type: terraform-module
-      properties:
-        source: "terraform-aws-modules/eks/aws"
-        version: "19.21.0"
-        values:
-          cluster_name: "${context.cluster.name}"
-          cluster_version: "1.29"
-          vpc_id: "{{ inputs.vpcId }}"
-          subnet_ids: "{{ inputs.privateSubnets }}"
-          cluster_endpoint_public_access: false
-          cluster_endpoint_private_access: true
-          enable_irsa: true
-          # Cluster-specific tags
-          tags:
-            "kubernetes.io/cluster/${context.cluster.name}": "owned"
-
-    - name: node-group-system
-      type: terraform-module
-      dependsOn: [eks]
-      properties:
-        source: "terraform-aws-modules/eks/aws//modules/eks-managed-node-group"
-        values:
-          name: "system"
-          cluster_name: "{{ outputs.eks.cluster_name }}"
-          subnet_ids: "{{ inputs.privateSubnets }}"
-          instance_types: ["m5.large"]
-          min_size: 3
-          max_size: 5
-          labels:
-            role: system
-
-    - name: node-group-workload
-      type: terraform-module
-      dependsOn: [eks]
-      properties:
-        source: "terraform-aws-modules/eks/aws//modules/eks-managed-node-group"
-        values:
-          name: "workload"
-          cluster_name: "{{ outputs.eks.cluster_name }}"
-          subnet_ids: "{{ inputs.privateSubnets }}"
-          instance_types: ["m5.xlarge", "m5.2xlarge"]
-          min_size: 2
-          max_size: 20
-          labels:
-            role: workload
-
-  outputs:
-    - name: clusterEndpoint
-      valueFrom:
-        component: eks
-        fieldPath: outputs.cluster_endpoint
-    - name: clusterName
-      valueFrom:
-        component: eks
-        fieldPath: outputs.cluster_name
-    - name: oidcProviderArn
-      valueFrom:
-        component: eks
-        fieldPath: outputs.oidc_provider_arn
+  blueprintRef: { name: network }
+  values:
+    vpc: { cidr: 10.20.0.0/16 }
 ```
 
-**Step 3: Blueprint for Shared VPC (infraProvisioning)**
+**Step 3: the clusters' blueprint requires a network in the same region.**
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
 kind: ClusterBlueprint
 metadata:
-  name: shared-vpc-us-east-1-blueprint
+  name: production-eks
+  namespace: vela-system
+  annotations: { blueprint.oam.dev/publishVersion: "1.0.0" }
 spec:
-  description: "Shared VPC infrastructure for us-east-1 production clusters"
-
+  requires:
+    - name: net
+      blueprint: network
+      version: ^1.0
+      sameLabels: [region]
   planes:
-    - name: vpc
-      ref:
-        name: shared-vpc-us-east-1
-```
-
-**Step 4: Blueprint for Cluster Provisioning & Infrastructure**
-
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: ClusterBlueprint
-metadata:
-  name: production-eks-standard
-spec:
-  description: "Standard production EKS cluster with networking and observability"
-
-  planes:
-    # Per-cluster EKS - created for each cluster
-    - name: eks
-      ref:
-        name: eks-cluster
-
-    # Per-cluster networking (Cilium, ingress, etc.)
     - name: networking
-      ref:
-        name: networking
-      dependsOn: [eks]
-
-    # Per-cluster observability
+      ref: { name: networking }
     - name: observability
-      ref:
-        name: observability
-      dependsOn: [networking]
+      ref: { name: observability }
 ```
 
-**Step 5: Create Clusters Using infraProvisioning + Blueprint**
+**Step 4: the clusters.** Each is made in the VPC that its blueprint requires.
 
 ```yaml
-# Cluster A
 apiVersion: core.oam.dev/v1beta1
-kind: SpokeCluster
+kind: ClusterPool
 metadata:
-  name: production-us-east-1-a
-  labels:
-    region: us-east-1
-    environment: production
+  name: web
+  namespace: vela-system
 spec:
-  mode: provision
-  infraProvisioning:
-    blueprintRef:
-      name: shared-vpc-us-east-1-blueprint # Shared VPC, created once
-  blueprintRef:
-    name: production-eks-standard # Per-cluster EKS + infrastructure
----
-# Cluster B
-apiVersion: core.oam.dev/v1beta1
-kind: SpokeCluster
-metadata:
-  name: production-us-east-1-b
-  labels:
-    region: us-east-1
-    environment: production
-spec:
-  mode: provision
-  infraProvisioning:
-    blueprintRef:
-      name: shared-vpc-us-east-1-blueprint
-  blueprintRef:
-    name: production-eks-standard
----
-# Cluster C
-apiVersion: core.oam.dev/v1beta1
-kind: SpokeCluster
-metadata:
-  name: production-us-east-1-c
-  labels:
-    region: us-east-1
-    environment: production
-spec:
-  mode: provision
-  infraProvisioning:
-    blueprintRef:
-      name: shared-vpc-us-east-1-blueprint
-  blueprintRef:
-    name: production-eks-standard
+  replicas: 3
+  template:
+    labels: { region: us-east-1, environment: production }
+    components:
+      - name: cluster
+        type: crossplane-eks
+        properties:
+          name: $(context.cluster.name)
+          region: $(context.cluster.labels.region)
+          # Its subnets are found by the VPC's tags
+          vpcId: $(context.requires.net.planes.vpc.vpcId)
+    spec:
+      credential:
+        type: credentialProvider
+        credentialProvider:
+          name: aws
+          config: { clusterName: $(context.cluster.name), region: us-east-1 }
+      blueprintRef: { name: production-eks }
 ```
 
-**Result:**
+`crossplane-vpc` and `crossplane-eks` stand for `ComponentDefinition`s of the platform team's.
 
-When these clusters are created:
+**What happens.** All four steps may be applied together. The pool makes nothing until `network-us-east` is healthy, then makes its three clusters with its VPC's ID.
 
-1. **Phase: infraProvisioning**. The first SpokeCluster to reconcile triggers creation of the `shared-vpc-us-east-1` plane (VPC, subnets, NAT Gateways). Subsequent SpokeClusters find it already reconciled and consume its outputs (no-op).
+**Upgrading the VPC.** Publish `network` 1.1.0 and start a `ClusterRollout` for that blueprint. The clusters aren't part of it. A 2.0.0 is refused while `production-eks` requires `^1.0`.
 
-2. **Phase: blueprintRef** — Each Cluster gets its own `eks-cluster` plane instance, consuming VPC outputs via `{{ inputs.vpcId }}`. Each gets a unique EKS cluster name from `${context.cluster.name}` with its own node groups. Networking and observability planes are then dispatched to the spoke.
-
-**Status After Provisioning:**
-
-```bash
-$ vela plane list --scope shared
-
-NAME                    SCOPE    CONSUMERS  VERSION  OUTPUTS
-shared-vpc-us-east-1    shared   3          v1       vpcId=vpc-0abc123
-
-$ vela plane status shared-vpc-us-east-1
-
-SHARED PLANE: shared-vpc-us-east-1
-SCOPE: shared
-CONSUMERS: 3
-
-CONSUMERS:
-  CLUSTER                      REFERENCED VIA             SINCE
-  production-us-east-1-a       infraProvisioning                  2025-01-03T10:00:00Z
-  production-us-east-1-b       infraProvisioning                  2025-01-03T10:15:00Z
-  production-us-east-1-c       infraProvisioning                  2025-01-03T10:30:00Z
-
-OUTPUTS:
-  vpcId: vpc-0abc123def456
-  privateSubnets: ["subnet-priv-1a", "subnet-priv-1b", "subnet-priv-1c"]
-  publicSubnets: ["subnet-pub-1a", "subnet-pub-1b", "subnet-pub-1c"]
-  natGatewayIds: ["nat-1a", "nat-1b", "nat-1c"]
-```
-
-**Deletion Safety:**
-
-```bash
-# Try to delete the shared VPC plane
-$ kubectl delete clusterplane shared-vpc-us-east-1
-
-Error from server: Cannot delete shared ClusterPlane "shared-vpc-us-east-1"
-  3 clusters are consuming this plane's outputs.
-
-  To delete safely:
-  1. Delete or migrate clusters: production-us-east-1-a, production-us-east-1-b, production-us-east-1-c
-  2. Or update their infraProvisioning references to not use this plane
-
-# Delete a cluster - per-cluster EKS is destroyed, shared VPC remains
-$ kubectl delete cluster production-us-east-1-a
-
-cluster.core.oam.dev "production-us-east-1-a" deleted
-
-# Cluster A's EKS, networking, observability planes are cleaned up
-# infraProvisioning consumer count decremented: shared-vpc-us-east-1 now shows 2 consumers
-```
-
-**Key Benefits of This Approach:**
-
-| Benefit                   | Description                                                                        |
-| ------------------------- | ---------------------------------------------------------------------------------- |
-| **Cost Efficiency**       | Single VPC with NAT Gateways shared across clusters (NAT can cost $30+/month each) |
-| **Simplified Networking** | All clusters in same VPC can communicate directly                                  |
-| **Clear Ownership**       | VPC is owned by the `shared-vpc-us-east-1` plane, not any cluster                  |
-| **Safe Deletion**         | Can't accidentally delete VPC while clusters depend on it                          |
-| **Easy to Understand**    | Shared plane = shared resources, per-cluster plane = cluster-specific resources    |
+**Deleting it.** `network-us-east` can't be deleted while the pool is there, even with no members.
 
 ---
 
@@ -6456,10 +5917,8 @@ cluster.core.oam.dev "production-us-east-1-a" deleted
 | 13  | **Unknown Components**: Custom deployments discovered         | `adoption.unknownComponents.action: discover\|import\|ignore`                                |
 | 14  | **Air-gapped Provisioning**: No internet access               | `networkPolicy.airgapped: true`; private registry/helm repo mirrors                          |
 | 15  | **Cluster Deletion**: Clean up but preserve audit logs        | `deletionPolicy.clusterDeletion: delete`; `retain: [cloudwatchLogs, s3Backups]`              |
-| 16  | **Shared Plane Deletion**: Delete shared plane with consumers | Validation webhook blocks; must delete consumers first or use `--force`                      |
-| 17  | **Unauthorized Consumer**: Cluster doesn't match sharedWith   | Validation rejects; cluster labels must match `sharedWith.clusterSelector`                   |
-| 18  | **Shared Plane Not Ready**: Per-cluster plane needs outputs   | Per-cluster plane blocks with `phase=Waiting`; retries until shared plane outputs available  |
-| 19  | **Scope Change**: Change plane from perCluster to shared      | Validation rejects scope changes on existing planes; create new plane instead                |
+| 16  | **Shared Infrastructure Deletion**: clusters still use it     | Refused, naming what requires it. See [the scenarios](#shared-infrastructure)                |
+| 17  | **Shared Infrastructure Not Ready**: clusters need its values | Clusters and pools wait, and say what for                                                    |
 
 ---
 
@@ -6467,14 +5926,14 @@ cluster.core.oam.dev "production-us-east-1-a" deleted
 
 ### SpokeCluster
 
-The hub-side fleet object: how to reach the spoke, the hub-reconciled `infraProvisioning`, the dispatched blueprint, rollout, and maintenance windows. Listed with `kubectl get spokeclusters`.
+The hub-side fleet object: how to reach the spoke, the dispatched blueprint, rollout, and maintenance windows. Listed with `kubectl get spokeclusters`.
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `spec.mode` | string | Lifecycle mode: `provision`, `adopt`, or `connect` |
 | `spec.credential.type` | string | Auth method: `kubeconfig`, `aws`, `azure`, `gcp` |
 | `spec.credential.<type>` | object | Provider-scoped auth: for `aws`, `authMode` (podIdentity or irsa), `clusterName`, `region`, `roleArn`; for a supplied kubeconfig, `kubeconfig.secretRef` |
-| `spec.infraProvisioning.blueprintRef` | BlueprintRef | Hub-reconciled shared cloud infrastructure (VPC, IAM, DNS) and cluster creation, before the spoke reconciles. Shared across SpokeClusters; consumed without re-creation if already reconciled |
+| `spec.infraProvisioning` | object | Accepted and not used: see [Shared Infrastructure](#shared-infrastructure) |
 | `spec.blueprintRef` | BlueprintRef | Blueprint the hub dispatches to the spoke (desired state) |
 | `spec.patches` | []PlanePatch | Per-cluster overrides applied on top of the dispatched blueprint |
 | `spec.rolloutStrategyRef` | StrategyRef | Accepted and not used: a `ClusterRollout` names its strategy |
@@ -6509,14 +5968,28 @@ The spoke-side, self-reconciling representation. `vela-cluster-core` reconciles 
 | `status.resources` | ResourceUsage | CPU, memory, pod usage |
 | `status.history` | []HistoryEntry | Blueprint application history |
 
+### SharedInfrastructure
+
+Infrastructure that several clusters use, set up once on the hub. Designed, not built.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `spec.blueprintRef` | BlueprintRef | The blueprint it follows. With a `revision` it is pinned, and rollouts skip it |
+| `spec.values` | map | Values for the planes' parameters, by plane, over the blueprint's |
+| `spec.deletionPolicy` | string | `delete` (default) or `orphan`: what becomes of what it made |
+| `status.assignedBlueprint` | string | Revision it is to go to |
+| `status.dispatchedRevision` | string | Revision it is on |
+| `status.health` | Health | As on a `SpokeCluster` |
+| `status.planes[]` | []Plane | Its planes, with their outputs |
+| `status.requirements[]` | []Requirement | What its own blueprint requires, as on a `SpokeCluster` |
+| `status.requiredBy[]` | []Ref | Clusters, pools and shared infrastructure that require it |
+| `status.rollout` | RolloutRef | The rollout it is in |
+
 ### ClusterPlane
 
 | Field                                   | Type              | Description                                                |
 | --------------------------------------- | ----------------- | ---------------------------------------------------------- |
 | `spec.description`                      | string            | Human-readable description                                 |
-| `spec.scope`                            | string            | `perCluster` (default) or `shared`                         |
-| `spec.sharedWith`                       | SharedWithSpec    | Constraints on which clusters can use shared plane         |
-| `spec.sharedWith.clusterSelector`       | LabelSelector     | Labels clusters must have to consume this shared plane     |
 | `spec.inputs`                           | []PlaneInput      | Inputs from other planes                                   |
 | `spec.inputs[].name`                    | string            | Input name for templating                                  |
 | `spec.inputs[].fromPlane`               | string            | Source plane name                                          |
@@ -6528,13 +6001,6 @@ The spoke-side, self-reconciling representation. `vela-cluster-core` reconciles 
 | `spec.failurePolicy`                    | FailurePolicy     | How to handle component failures                           |
 | `spec.garbageCollection`                | GCPolicy          | Resource cleanup policy                                    |
 | `status.phase`                          | string            | Current phase                                              |
-| `status.scope`                          | string            | Effective scope (`perCluster` or `shared`)                 |
-| `status.consumers`                      | ConsumersStatus   | SpokeClusters using this shared plane (scope=shared only)       |
-| `status.consumers.count`                | int               | Number of SpokeClusters consuming this plane                    |
-| `status.consumers.clusters`             | []ConsumerRef     | List of consuming SpokeClusters                                 |
-| `status.consumers.clusters[].name`      | string            | SpokeCluster name                                               |
-| `status.consumers.clusters[].blueprint` | string            | Blueprint the SpokeCluster uses                                 |
-| `status.consumers.clusters[].since`     | Time              | When the SpokeCluster started consuming                         |
 | `status.components`                     | []ComponentStatus | Per-component status                                       |
 | `status.outputs`                        | map[string]string | Resolved output values                                     |
 
@@ -6543,7 +6009,7 @@ The spoke-side, self-reconciling representation. `vela-cluster-core` reconciles 
 | Field                    | Type              | Description                    |
 | ------------------------ | ----------------- | ------------------------------ |
 | `spec.planes`            | []PlaneRef        | Referenced planes with patches |
-| `spec.requires`          | []Requirement     | Other clusters that one following the blueprint needs: `name`, `blueprint`, `version`, `sameLabels`, `use` |
+| `spec.requires`          | []Requirement     | Other clusters, or shared infrastructure, that a cluster following the blueprint needs: `name`, `blueprint`, `version`, `sameLabels`, `use` |
 | `spec.policies`          | []BlueprintPolicy | Blueprint-level policies       |
 | `spec.workflow`          | Workflow          | Deployment workflow            |
 | `status.planes`          | []PlaneStatus     | Per-plane status               |
