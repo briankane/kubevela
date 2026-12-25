@@ -473,6 +473,7 @@ spec:
             description: ClusterPoolStatus is how the pool stands.
             properties:
               desiredReplicas:
+                default: 0
                 description: DesiredReplicas is how many there should be.
                 format: int32
                 type: integer
@@ -538,10 +539,12 @@ spec:
                 format: int64
                 type: integer
               readyReplicas:
+                default: 0
                 description: ReadyReplicas counts those that are ready.
                 format: int32
                 type: integer
               replicas:
+                default: 0
                 description: Replicas counts the members, less those that are leaving.
                 format: int32
                 type: integer

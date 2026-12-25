@@ -152,10 +152,13 @@ type ClusterPoolStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// Replicas counts the members, less those that are leaving.
+	// +kubebuilder:default=0
 	Replicas int32 `json:"replicas"`
 	// ReadyReplicas counts those that are ready.
+	// +kubebuilder:default=0
 	ReadyReplicas int32 `json:"readyReplicas"`
 	// DesiredReplicas is how many there should be.
+	// +kubebuilder:default=0
 	DesiredReplicas int32 `json:"desiredReplicas"`
 	// Selector picks the members' SpokeClusters.
 	// +optional
