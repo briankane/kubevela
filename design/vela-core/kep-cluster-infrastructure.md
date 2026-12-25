@@ -1089,7 +1089,7 @@ This **pull model** ensures:
 
 ##### Parameters, Values and Outputs
 
-A plane takes parameters as a definition does, and a blueprint gives them values:
+A plane takes parameters as a definition does, and a blueprint fills them in with `properties`, as an Application does for a component:
 
 ```yaml
 kind: ClusterPlane
@@ -1113,7 +1113,7 @@ spec:
   planes:
     - name: ingress
       ref: { name: ingress }
-      values: { replicas: 3 }
+      properties: { replicas: 3 }
     - name: dns
       ref: { name: dns }
       dependsOn: [ingress]
@@ -1121,7 +1121,7 @@ spec:
 
 | Instead of | Now | Why |
 | --- | --- | --- |
-| A blueprint's `patches` into a plane's components | `values`, checked against the plane's `parameter` | The plane's team decides what may be set, and can change what is inside without breaking blueprints |
+| A blueprint's `patches` into a plane's components | `properties`, checked against the plane's `parameter` | The plane's team decides what may be set, and can change what is inside without breaking blueprints |
 | `inputs` and `{{ inputs.vpcId }}` | `$(context.planes.<plane>.<output>)`, for the planes it depends on | One syntax for every value, and `dependsOn` already gives the order |
 
 A plane also reads `$(context.cluster.name)` and `$(context.cluster.labels.<label>)`, which cover much of what `SpokeCluster.spec.patches` is for. Those are deferred until something needs more.
@@ -1160,7 +1160,7 @@ spec:
 
 *Why a changed value waits.* Say every cluster reads its registry from one Config, and somebody mistypes the address. If it applied at once, every cluster would break within minutes, with no waves, health checks or undo. Waiting, it goes out as any other change does: publish a new version of the plane, with nothing else changed, and one of the blueprint that has it, and roll that out. The first cluster fails and the rollout stops, with the rest still on the address they had. To take the value on one cluster only, restart the plane's workflow there.
 
-Undoing the rollout does not undo the Config. A cluster that is put back on the plane's version before runs its workflow again, so it reads the address as it is now: correct the Config first. A value that has to go back with the version belongs in the blueprint's `values`, not in a source.
+Undoing the rollout does not undo the Config. A cluster that is put back on the plane's version before runs its workflow again, so it reads the address as it is now: correct the Config first. A value that has to go back with the version belongs in the blueprint's `properties`, not in a source.
 
 `autoUpdate` is for values that have to be the same everywhere at once and are safe to change, such as a feature flag.
 
@@ -1202,7 +1202,7 @@ spec:
 
 *What changes with KEP-2.39.* A plane runs on the same engine as an Application, so an Application's own triggers can be offered in planes once they are merged. Until then a plane's triggers start Operations, as above, and nothing else.
 
-Limits for now: a trigger can't watch objects in the cluster itself, which waits for KEP-2.39's rules for spokes; one missed while KubeVela was down or restarting is not run late; and one schedule fires on every cluster in the same minute, so a large fleet should set the time by a label or a `values` entry.
+Limits for now: a trigger can't watch objects in the cluster itself, which waits for KEP-2.39's rules for spokes; one missed while KubeVela was down or restarting is not run late; and one schedule fires on every cluster in the same minute, so a large fleet should set the time by a label or an entry in `properties`.
 
 **TenantPlanes.** A ClusterPlane may have a `TenantPlane` among the objects of a `k8s-objects` component, as it may any other resource. It goes to the hub, not to the clusters, once, when the ClusterPlane is published. Only platform admins do this; a Tenant has no say in it.
 
@@ -2075,7 +2075,7 @@ This replaces `crossClusterInputs`, which named a cluster and a plane in each `C
 
 ##### Shared Infrastructure
 
-> **Status:** in the POC, apart from the open points below. Proved on k3d with a stand-in for the VPC: waiting, a pool's members made with the VPC's ID, a rollout in range and one refused, `values`, a move to another VPC, and both deletion policies.
+> **Status:** in the POC, apart from the open points below. Proved on k3d with a stand-in for the VPC: waiting, a pool's members made with the VPC's ID, a rollout in range and one refused, `properties`, a move to another VPC, and both deletion policies.
 
 Some infrastructure belongs to no one cluster: a region's VPC, a transit gateway, a DNS zone. Several clusters use it, it has to be there before the first of them, and it outlives every one. A `SharedInfrastructure` is one such thing. It follows a blueprint, as a cluster does, but its planes are set up once, on the hub.
 
@@ -2089,7 +2089,7 @@ metadata:
 spec:
   blueprintRef: { name: network }
   # What differs from one region to the next, by plane. Checked against the plane's parameter
-  values:
+  properties:
     vpc: { cidr: 10.20.0.0/16 }
   # delete (default) or orphan: what becomes of what it made when it is deleted
   deletionPolicy: orphan
@@ -2161,9 +2161,9 @@ Each has the same setup unless it says otherwise: the VPC and DNS of `us-east-1`
 
 | Before | Now |
 | --- | --- |
-| Copy the VPC plane and the blueprint, with the region's name and address range in them. The first cluster creates the VPC. If two start together, which one does is not stated | One more `SharedInfrastructure`, with its label and `values`. Clusters may be made at the same time: they wait, and say `it requires net: network-eu-west is not healthy` |
+| Copy the VPC plane and the blueprint, with the region's name and address range in them. The first cluster creates the VPC. If two start together, which one does is not stated | One more `SharedInfrastructure`, with its label and `properties`. Clusters may be made at the same time: they wait, and say `it requires net: network-eu-west is not healthy` |
 
-This is what `values` is for. A region's address range differs, and it can't come from a label, which may not contain a `/`.
+This is what `properties` are for. A region's address range differs, and it can't come from a label, which may not contain a `/`.
 
 **2. A new version of the VPC, under running clusters.** `network` 1.3.0 changes the route tables.
 
@@ -2229,7 +2229,7 @@ requires:
 
 A pool member counts until its components are gone, not only its `SpokeCluster`: a cloud refuses to delete a VPC that a cluster is still being removed from. `status.members[].requires` on the pool names what each was made with, so a member of the old VPC still protects it once the pool has moved on to another. The check is made again when the deletion is carried out, as a cluster may have been made in between.
 
-**10. The VPC is already there, made by another team.** The clusters still have to read its ID and wait for it. A blueprint `existing-network` has a plane that makes nothing in the cloud: a `ConfigMap` with the ID, given in `values`, that its output reads. Moving it under KubeVela later means another blueprint, which `requires` would have to name.
+**10. The VPC is already there, made by another team.** The clusters still have to read its ID and wait for it. A blueprint `existing-network` has a plane that makes nothing in the cloud: a `ConfigMap` with the ID, given in `properties`, that its output reads. Moving it under KubeVela later means another blueprint, which `requires` would have to name.
 
 **11. A Tenant wants to use it.** Tenants don't see any of this. Their Applications run on clusters that are in the VPC. Which clusters use a VPC is up to the blueprint and its labels, and both are the platform's. `sharedWith` is not needed: a cluster uses what its blueprint requires, and only platform admins write blueprints.
 
@@ -2237,7 +2237,7 @@ A pool member counts until its components are gone, not only its `SpokeCluster`:
 
 | Decision | From |
 | --- | --- |
-| `spec.values`, by plane | 1, 10 |
+| `spec.properties`, by plane | 1, 10 |
 | Upgrades only by `ClusterRollout`, separately from the clusters' | 2, 3 |
 | A pool waits for its requirements, and its template reads them | 4 |
 | A member keeps the values it was made with, and is outdated when they change | 5 |
@@ -2247,7 +2247,7 @@ A pool member counts until its components are gone, not only its `SpokeCluster`:
 
 ###### Limits and open points
 
-- **Values are not rolled out.** A change to `spec.values` applies at once, as it does for an `Application`. Taking them into the rollout, or refusing changes to a value a plane marks as fixed, is open.
+- **Values are not rolled out.** A change to `spec.properties` applies at once, as it does for an `Application`. Taking them into the rollout, or refusing changes to a value a plane marks as fixed, is open.
 - **Outputs are strings.** A list, such as a VPC's subnets, can't be read as one. Until it can, a cluster's component finds subnets by tag, or each has an output.
 - **One namespace.** `requires` looks in its own namespace, so clusters in another can't use what is in `vela-system`.
 - **The hub's failure.** Shared infrastructure is reconciled by the hub alone. While the hub is down nothing corrects drift in it, and a hub that is rebuilt has to take over what is there.
@@ -2284,7 +2284,7 @@ ClusterBlueprint production ─► SpokeCluster prod-us-east-1
 | **On the hub** | The planes of `SharedInfrastructure`, and those that [provision a cluster](#mode-1-provision---create-new-cluster), work the same way, with their components going to the hub |
 | **Which definitions it uses** | One with a `spec.version` is kept at the version it had when the plane was published. A crate's type names its API line. Any other is the latest, taken when the workflow next runs. A plane never names a definition's revision. This covers components, traits, sources and what an `override` policy names. A cluster put back to an earlier version gets the old definition only where that has a version |
 | **What it may write** | What any Application may. From outside `vela-system`, a cluster-scoped object needs `app.oam.dev/allowed-cluster-scoped-types` on the plane's Namespace, and a definition from outside `vela-system` can write to another Namespace only if that one allows it with `definition.oam.dev/writable-from` |
-| **Who changes it** | Whoever may change the plane or the blueprint's `values`. There is no copy for each cluster to edit |
+| **Who changes it** | Whoever may change the plane or the blueprint's `properties`. There is no copy for each cluster to edit |
 | **What is recorded** | ResourceTrackers for what the plane made, ApplicationRevisions for what it was rendered from, and the workflow's context. The cluster's object owns them all |
 
 **With no workflow**, each component has one `apply-component` step, which waits for the components in its `dependsOn` to be healthy. Those that wait for nothing are set up side by side. Given A, then B on A, then C and D on B, the order is A, B, then C and D together. If the plane has an `override` policy there is one `deploy` step for all of them instead, since only `deploy` heeds overrides, and it keeps to `dependsOn` as well.
@@ -3260,7 +3260,7 @@ spec:
       mode: provision
       provision:
         blueprintRef: { name: eks }
-        values:
+        properties:
           cluster: { cidr: 10.$(context.cluster.index).0.0/16 }
       credential:
         type: credentialProvider
@@ -3528,7 +3528,7 @@ spec:
   provision:
     blueprintRef: { name: eks }
     # By plane, over the blueprint's own. Checked against the plane's parameter
-    values:
+    properties:
       node-pools: { nodeCount: 5 }
     # delete or orphan: what becomes of the real cluster. No default
     deletionPolicy: orphan
@@ -5922,7 +5922,7 @@ metadata:
   labels: { region: us-east-1 }
 spec:
   blueprintRef: { name: network }
-  values:
+  properties:
     vpc: { cidr: 10.20.0.0/16 }
 ```
 
@@ -6047,7 +6047,7 @@ The hub-side fleet object: how to reach the spoke, the dispatched blueprint, rol
 | `spec.credential.kubeconfig.secretRef` | SecretKeyRef | The Secret with the kubeconfig, in the `SpokeCluster`'s namespace: `name`, `key` (default `kubeconfig`). May read `$(provision...)` |
 | `spec.credential.credentialProvider` | object | A provider registered with cluster-gateway: `name`, and its settings in `config` or `configFrom`. `config` may read `$(provision...)` |
 | `spec.provision.blueprintRef` | BlueprintRef | The blueprint whose planes make the cluster, run on the hub. In `provision` mode only |
-| `spec.provision.values` | map | Values for those planes' parameters, by plane, over the blueprint's |
+| `spec.provision.properties` | map | Values for those planes' parameters, by plane, over the blueprint's |
 | `spec.provision.deletionPolicy` | string | `delete` or `orphan`: what becomes of the real cluster. Required, except in a pool's template, where it is `delete` |
 | `spec.infraProvisioning` | object | Accepted and not used: see [`spec.provision`](#mode-1-provision---create-new-cluster) and [Shared Infrastructure](#shared-infrastructure) |
 | `spec.blueprintRef` | BlueprintRef | Blueprint the hub dispatches to the spoke (desired state) |
@@ -6095,7 +6095,7 @@ Infrastructure that several clusters use, set up once on the hub.
 | Field | Type | Description |
 | --- | --- | --- |
 | `spec.blueprintRef` | BlueprintRef | The blueprint it follows. With a `revision` it is pinned, and rollouts skip it |
-| `spec.values` | map | Values for the planes' parameters, by plane, over the blueprint's |
+| `spec.properties` | map | Values for the planes' parameters, by plane, over the blueprint's |
 | `spec.deletionPolicy` | string | `delete` (default) or `orphan`: what becomes of what it made |
 | `status.assignedBlueprint` | BlueprintRef | The blueprint and revision it is to be on |
 | `status.dispatchedRevision` | string | Revision it is on |
