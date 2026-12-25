@@ -339,13 +339,12 @@ func (p *planesPass) Remove(ctx context.Context, plane string) (bool, error) {
 		return true, nil
 	}
 	name := state.Name
-	if err := p.look(ctx, plane, run); err != nil {
+	if err := p.look(ctx, plane, run, true); err != nil {
 		return false, err
 	}
 	if run.State() != nil {
 		return false, nil
 	}
-	p.looked.Delete(lookKey{p.sc.UID, plane})
 	return true, p.tidy(ctx, p.sc, name)
 }
 
@@ -362,7 +361,7 @@ func (p *planesPass) Keep(ctx context.Context, plane string) error {
 	if err != nil {
 		return err
 	}
-	return p.look(ctx, plane, run.As(app))
+	return p.look(ctx, plane, run.As(app), false)
 }
 
 // Deliver implements Pass.
@@ -384,7 +383,7 @@ func (p *planesPass) Deliver(ctx context.Context, d Delivery) (Delivered, error)
 		}
 	}
 	run = run.As(want)
-	if err := p.look(ctx, d.Plane, run); err != nil {
+	if err := p.look(ctx, d.Plane, run, false); err != nil {
 		return Delivered{}, err
 	}
 	app, err := run.Application(ctx)
@@ -401,13 +400,14 @@ func (p *planesPass) Deliver(ctx context.Context, d Delivery) (Delivered, error)
 	return out, nil
 }
 
-// look has the engine carry on with a run, unless it was to be left until later and nothing about it has changed. Why it
-// could not is in the run's status, and what is returned is that it could not be written there.
-func (p *planesPass) look(ctx context.Context, plane string, run *clusterplane.Run) error {
+// look has the engine carry on with a run, unless it was to be left until later and nothing about it has changed. One that is
+// leaving is never left: it goes on once its trackers are gone, which its state does not say. Why it could not is in the
+// run's status, and what is returned is that it could not be written there.
+func (p *planesPass) look(ctx context.Context, plane string, run *clusterplane.Run, leaving bool) error {
 	key := lookKey{p.sc.UID, plane}
 	before := run.State()
 	version := clusterplane.Version(before)
-	if last, ok := p.looked.Load(key); ok {
+	if last, ok := p.looked.Load(key); ok && !leaving {
 		if last := last.(look); last.version == version && time.Now().Before(last.next) {
 			p.by(last.next)
 			return nil
@@ -427,7 +427,11 @@ func (p *planesPass) look(ctx context.Context, plane string, run *clusterplane.R
 		}
 		next = time.Now().Add(retry)
 	}
-	p.looked.Store(key, look{version: clusterplane.Version(after), next: next})
+	if leaving {
+		p.looked.Delete(key)
+	} else {
+		p.looked.Store(key, look{version: clusterplane.Version(after), next: next})
+	}
 	p.by(next)
 	return nil
 }

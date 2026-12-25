@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	wfTypesv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
@@ -347,6 +348,26 @@ func TestPlaneKeptWhileItWaits(t *testing.T) {
 	require.Equal(t, "net=Degraded@v1.0.0 app=Waiting@v1.0.0", e.phases())
 	require.NotNil(t, e.cm("web"))
 	require.Equal(t, "1", e.cm("web").Data["v"])
+}
+
+// A plane that was to be looked at again later goes as soon as its blueprint has it no more.
+func TestPlaneGoesAtOnce(t *testing.T) {
+	e := start(t)
+	bp := e.blueprint("1.0.0", in("net", ""), in("app", ""))
+	e.create(e.plane("net", "1.0.0", "", cm("cni", `{}`)), e.plane("app", "1.0.0", "", cm("web", `{}`)), bp)
+	e.follow("")
+	e.pass()
+	e.r.Deliverer.(*eager).patient = true
+	e.pass()
+	require.Equal(t, "net=Healthy@v1.0.0 app=Healthy@v1.0.0", e.phases())
+	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.1.0", func() { bp.Spec.Planes = bp.Spec.Planes[:1] })
+	e.pass()
+	e.assign("std-v1.1.0")
+	require.Eventually(t, func() bool {
+		e.pass()
+		return e.phases() == "net=Healthy@v1.0.0"
+	}, 30*time.Second, 500*time.Millisecond)
+	require.Nil(t, e.cm("web"))
 }
 
 // A plane is refused for what an Application would be, and one that is there stays as it was.
