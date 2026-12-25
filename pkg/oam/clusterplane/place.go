@@ -149,6 +149,9 @@ func placedSteps(spec v1beta1.ClusterPlaneSpec, cluster string) ([]wfTypesv1alph
 	return all, nil
 }
 
+// unset is whether a property is left out, or written empty as a form does.
+func unset(v any) bool { return v == nil || v == "" }
+
 func placeStep(s *wfTypesv1alpha1.WorkflowStepBase, spec v1beta1.ClusterPlaneSpec, cluster string) error {
 	if s.Type != stepDeploy && s.Type != stepApplyComponent {
 		return nil
@@ -163,11 +166,11 @@ func placeStep(s *wfTypesv1alpha1.WorkflowStepBase, spec v1beta1.ClusterPlaneSpe
 		policies, _ := props["policies"].([]any)
 		props["policies"] = append(policies, PlacementPolicy)
 	} else {
-		if props["cluster"] != nil {
+		if !unset(props["cluster"]) {
 			return fmt.Errorf("step %s: it can't name a cluster, since a plane goes to the one its blueprint is used on", s.Name)
 		}
 		props["cluster"] = cluster
-		if props["namespace"] == nil {
+		if unset(props["namespace"]) {
 			props["namespace"] = spec.Namespace
 		}
 	}

@@ -76,3 +76,12 @@ func TestPlace(t *testing.T) {
 	require.Len(t, got.Workflow.Steps, 1)
 	require.JSONEq(t, `{"policies":["big","cluster"]}`, string(got.Workflow.Steps[0].Properties.Raw))
 }
+
+// A form writes a step's defaults, so an empty cluster or namespace is the same as none.
+func TestPlaceTakesEmptyAsUnset(t *testing.T) {
+	plane := v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{Name: "a"}},
+		Workflow: &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{step("s", "apply-component", `{"component":"a","cluster":"","namespace":""}`)}}}
+	got, err := Place(plane, "infra", "eu-1")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"component":"a","cluster":"eu-1","namespace":"infra"}`, string(got.Workflow.Steps[0].Properties.Raw))
+}
