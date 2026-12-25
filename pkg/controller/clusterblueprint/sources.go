@@ -155,6 +155,7 @@ func sourceState(all []common.ApplicationSourceStatus, name string) v1beta1.Spok
 	if i < 0 {
 		return out
 	}
+	out.UpdateAvailable = all[i].UpdateAvailable
 	if all[i].Phase == "Failed" || all[i].Phase == "Stale" {
 		out.Message = cmp.Or(all[i].Message, "it could not be read")
 	}

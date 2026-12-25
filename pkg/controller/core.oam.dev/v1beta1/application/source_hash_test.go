@@ -233,3 +233,38 @@ func TestSourceAutoUpdateDefaultFollowsFeatureGate(t *testing.T) {
 	ok, _ = sourceRefreshEnabled(appWithSources(nil, boolPtr(false)), sourceAutoUpdateDefault())
 	assert.False(t, ok, "an explicit no beats a gate that is on")
 }
+
+// A held source has moved once what a component reads of it is not what its live workload was applied with.
+func TestSourceUpdateAvailable(t *testing.T) {
+	yes := true
+	stamped := func(comp *appfile.Component) *unstructured.Unstructured {
+		wl := &unstructured.Unstructured{Object: map[string]interface{}{}}
+		hashes, _ := resolvedSourceHashes(comp)
+		stampResolvedSourceHashes(wl, hashes)
+		return wl
+	}
+	reads := func(v interface{}) *appfile.Component {
+		return compWithConsumed(map[string]map[string]interface{}{"held": {"v": v}, "auto": {"v": v}})
+	}
+	for name, tc := range map[string]struct {
+		ranBefore bool
+		live      *unstructured.Unstructured
+		want      bool
+	}{
+		"moved":                       {true, stamped(reads(1)), true},
+		"the same":                    {true, stamped(reads(2)), false},
+		"applied in this reconcile":   {false, stamped(reads(1)), false},
+		"nothing recorded":            {true, &unstructured.Unstructured{Object: map[string]interface{}{}}, false},
+		"not recorded for the source": {true, stamped(compWithConsumed(map[string]map[string]interface{}{"other": {"v": 1}})), false},
+		"no workload":                 {true, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := handlerFor(nil, v1beta1.ApplicationSource{Name: "held"}, v1beta1.ApplicationSource{Name: "auto", AutoUpdate: &yes})
+			h.ranBefore = tc.ranBefore
+			h.noteMovedSources(reads(2), tc.live)
+			got := h.sourceStatusList()
+			assert.Equal(t, tc.want, got[0].UpdateAvailable)
+			assert.False(t, got[1].UpdateAvailable, "it is taken at once")
+		})
+	}
+}

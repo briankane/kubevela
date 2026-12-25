@@ -535,6 +535,12 @@ type SpokeClusterPlaneSource struct {
 	// +optional
 	ReadAt *metav1.Time `json:"readAt,omitempty"`
 
+	// UpdateAvailable says that the source has another value now, which the
+	// cluster gets when the plane's workflow next runs. Never so for one that is
+	// updated automatically.
+	// +optional
+	UpdateAvailable bool `json:"updateAvailable,omitempty"`
+
 	// Message says why it could not be read again. The value in use stays.
 	// +optional
 	Message string `json:"message,omitempty"`

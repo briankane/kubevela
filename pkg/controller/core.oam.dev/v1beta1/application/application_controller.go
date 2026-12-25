@@ -469,7 +469,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			_, err = r.gcResourceTrackers(logCtx, handler, common.ApplicationRunningWorkflow, false, workflowUpdated)
 			return r.result(err).requeue(migrationRequeue).ret()
 		}
-		if workflowInstance.Status.EndTime.IsZero() {
+		handler.ranBefore = !workflowInstance.Status.EndTime.IsZero()
+		if !handler.ranBefore {
 			r.doWorkflowFinish(logCtx, app, handler, workflowState)
 		}
 		if err := releasePendingDefinitions(logCtx, r.Client, app); err != nil {

@@ -725,6 +725,12 @@ spec:
                               updated automatically.
                             format: date-time
                             type: string
+                          updateAvailable:
+                            description: |-
+                              UpdateAvailable says that the source has another value now, which the
+                              cluster gets when the plane's workflow next runs. Never so for one that is
+                              updated automatically.
+                            type: boolean
                         required:
                         - name
                         type: object

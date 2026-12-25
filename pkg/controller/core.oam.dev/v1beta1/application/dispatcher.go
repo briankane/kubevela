@@ -547,6 +547,11 @@ func liveResolvedSourceHashes(ctx context.Context, cli client.Client, clusterNam
 	if err := cli.Get(getCtx, client.ObjectKey{Namespace: workload.GetNamespace(), Name: workload.GetName()}, live); err != nil {
 		return nil
 	}
+	return stampedSourceHashes(live)
+}
+
+// stampedSourceHashes are the hashes that stampResolvedSourceHashes put on a workload, by source.
+func stampedSourceHashes(live *unstructured.Unstructured) map[string]string {
 	raw := live.GetAnnotations()[oam.AnnotationSourceResolvedHash]
 	if raw == "" {
 		return nil

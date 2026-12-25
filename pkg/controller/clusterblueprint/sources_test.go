@@ -19,6 +19,7 @@ package clusterblueprint
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,6 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
 
 // factsTemplate reads a ConfigMap beside the cluster.
@@ -103,6 +105,7 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
 	require.Len(t, e.planeSources(), 1)
 	require.NotNil(t, e.planeSources()[0].ReadAt)
+	require.False(t, e.planeSources()[0].UpdateAvailable)
 
 	// The published plane keeps the definition it was published with.
 	rev := &v1beta1.ClusterPlaneRevision{}
@@ -113,6 +116,7 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	e.pass()
 	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
 	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
+	require.True(t, e.planeSources()[0].UpdateAvailable)
 	version := e.spoke().ResourceVersion
 	e.pass()
 	require.Equal(t, version, e.spoke().ResourceVersion, "nothing more to say")
@@ -120,15 +124,19 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	// A field that nothing reads does not matter.
 	e.fact("registry-eu", map[string]string{"host": "one.example", "other": "x"})
 	e.pass()
+	require.False(t, e.planeSources()[0].UpdateAvailable)
 	e.fact("registry-eu", map[string]string{"host": "two.example"})
 
 	// Another version of the blueprint takes it, with the planes as they were.
 	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.0.1", func() {})
 	e.pass()
 	require.Equal(t, "one.example/web", e.cm("web").Data["image"], "it is not on it yet")
+	require.True(t, e.planeSources()[0].UpdateAvailable)
 	e.follow("std-v1.0.1")
 	e.pass()
 	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
+	e.pass()
+	require.False(t, e.planeSources()[0].UpdateAvailable)
 
 	e.follow("std-v1.0.0")
 	e.pass()
@@ -136,7 +144,25 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	e.follow("std-v1.0.1")
 	e.pass()
 	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
+}
 
+// Running the plane again takes the value, with nothing else changed.
+func TestSourceTakenByARestart(t *testing.T) {
+	e := start(t)
+	e.facts(map[string]string{"host": "one.example"})
+	p, bp := e.reader(nil)
+	e.create(p, bp)
+	e.follow("")
+	e.pass()
+	e.fact("registry-eu", map[string]string{"host": "two.example"})
+	e.pass()
+	require.True(t, e.planeSources()[0].UpdateAvailable)
+	app := e.app("app")
+	require.NoError(t, operation.NewApplicationWorkflowOperator(e.Client, io.Discard, app).Restart(context.Background()))
+	e.pass()
+	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
+	e.pass()
+	require.False(t, e.planeSources()[0].UpdateAvailable)
 }
 
 func TestSourceAutoUpdate(t *testing.T) {
@@ -149,6 +175,7 @@ func TestSourceAutoUpdate(t *testing.T) {
 	e.fact("registry-eu", map[string]string{"host": "two.example"})
 	e.pass()
 	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
+	require.False(t, e.planeSources()[0].UpdateAvailable)
 }
 
 // Once a cluster has a value it does without the source. Until then the plane is not set up.
@@ -174,6 +201,7 @@ func TestSourceUnreadable(t *testing.T) {
 			require.Equal(t, "one.example/web", e.cm("web").Data["image"])
 			require.Contains(t, e.planeSources()[0].Message, "not found")
 			require.NotContains(t, e.planeSources()[0].Message, "function call")
+			require.False(t, e.planeSources()[0].UpdateAvailable)
 		})
 	}
 }
@@ -236,6 +264,15 @@ func TestSourceSensitive(t *testing.T) {
 	said, err := json.Marshal(e.spoke())
 	require.NoError(t, err)
 	require.NotContains(t, string(said), "hunter2")
+
+	// A new one is said to be there, and no more than that.
+	e.fact("registry-eu", map[string]string{"host": "one.example", "token": "swordfish"})
+	e.pass()
+	require.True(t, e.planeSources()[0].UpdateAvailable)
+	said, err = json.Marshal([]any{e.spoke(), e.planeApps()})
+	require.NoError(t, err)
+	require.NotContains(t, string(said), "swordfish")
+	require.NotContains(t, string(said), "hunter2")
 }
 
 // Shared infrastructure reads sources as a cluster does.
@@ -251,6 +288,7 @@ func TestSourceOfSharedInfrastructure(t *testing.T) {
 	e.fact("registry-eu", map[string]string{"host": "10.1.0.0/16"})
 	e.settle("eu-net")
 	require.Equal(t, "10.0.0.0/16", e.cm("net").Data["cidr"])
+	require.True(t, e.si("eu-net").Status.Planes[0].Sources[0].UpdateAvailable)
 }
 
 func TestSourcesProblem(t *testing.T) {
