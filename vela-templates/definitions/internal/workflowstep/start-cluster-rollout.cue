@@ -12,7 +12,7 @@ import (
 		"scope.oam.dev/operation":       "true"
 		"scope.oam.dev/cluster-rollout": "true"
 	}
-	description: "Create a ClusterRollout in the namespace of the Operation, or of the ClusterRollout that the step is of, and wait until it is over. It fails when the rollout does. In a ClusterRollout, only one with no targetBlueprint can have it."
+	description: "Create a ClusterRollout in the namespace of the Operation, or of the ClusterRollout that the step is of, and wait until it is over. It fails when the rollout does. A ClusterRollout can start others only where it has no targetBlueprint, and none started it. Where it has targetBlueprints, it starts those of them only."
 }
 template: {
 	rollout: fleet.#RunRollout & {
@@ -34,9 +34,9 @@ template: {
 	}
 
 	parameter: {
-		// +usage=The ClusterBlueprint, in the same namespace. In a ClusterRollout it has to be written out, as do revision and strategy
+		// +usage=The ClusterBlueprint, in the same namespace
 		blueprint: string
-		// +usage=Its ClusterBlueprintRevision. If left empty, the newest published: in a ClusterRollout as that starts, or else as the step does
+		// +usage=Its ClusterBlueprintRevision. If left empty, the one that the ClusterRollout settled for it in targetBlueprints, or else the newest published
 		revision: *"" | string
 		// +usage=The ClusterRolloutStrategy to go by. If left empty, every cluster is moved at once, and put back if one is not healthy in time
 		strategy: *"" | string
