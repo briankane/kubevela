@@ -1983,7 +1983,7 @@ sequenceDiagram
 
 **The version it comes from is the one that last finished rolling out**, not the one last asked for. So an upgrade on top of another that is still held, or that failed, starts from what is really there.
 
-**Held means the old version, whole.** The addon's Application is neither rendered nor applied, so its workloads stay as they were, and its definitions do too. Those aren't in the Application: the CLI and VelaUX apply them beside it. Where a hook covers the upgrade they put them in a Secret instead, `addon-<name>-staged-<digest>`, which the controller applies once the hook lets it go, with the access it applies the Application with, and then deletes. Somebody who can't list `OperationTemplate`s can't tell whether a hook covers it, so theirs always go that way, and are applied at once where none does. The Application names the Secret by its digest, so one that was changed is refused.
+**Held means the old version, whole.** The addon's Application is neither rendered nor applied, so its workloads stay as they were, and its definitions do too. Those aren't in the Application: the CLI and VelaUX apply them beside it. Where a hook covers the upgrade they put them in a Secret instead, with the parameters the new version was given, `addon-<name>-staged-<digest>`, which the controller applies once the hook lets it go, with the access it applies the Application with, and then deletes. Somebody who can't list `OperationTemplate`s can't tell whether a hook covers it, so theirs always go that way, and are applied at once where none does. The Application names the Secret by its digest, so one that was changed is refused. Until then the addon keeps the parameters it is installed with, and its status says the version that is installed.
 
 While it is held, the Application has the condition `UpgradeHeld`, with [those reasons](#removing-a-tenant-or-a-project) that apply. The condition goes once the upgrade does. `vela addon upgrade` says what it waits for and returns, and `vela addon status` shows it.
 
@@ -1992,7 +1992,9 @@ While it is held, the Application has the condition `UpgradeHeld`, with [those r
 | Where it is held | the Application `addon-<name>` in `vela-system`, so the CLI, VelaUX and the `addon` component all wait |
 | What the steps read | `context.upgrade`: `addon`, `from`, `to`, `namespace`, and the `clusters` it has objects in |
 | Who may set it off | whoever may upgrade the addon. They need nothing on the template |
-| Once it fails | `vela op restart` or `vela op skip`, or go back to the version that is installed, which ends the Operation |
+| Once it fails | `vela op restart` or `vela op skip`, or go back to the version that is installed |
+| Cancelling it | VelaUX puts the Application back as its last finished revision has it, so nothing is rolled out and the parameters are the ones it had. `vela addon upgrade --version` with the installed version does it from the CLI, and rolls that out again. An Operation that is still open is ended |
+| Trying again after that | a new Operation, whatever became of the last one |
 | Another version meanwhile | the open Operation is ended, and one for the new move starts if a template covers it |
 | Removing the addon meanwhile | the same: the Operation is ended, and a hook for the removal runs if there is one |
 
