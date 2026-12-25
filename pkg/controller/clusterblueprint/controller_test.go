@@ -606,7 +606,7 @@ func TestSecretOutput(t *testing.T) {
 	e.follow("")
 	e.pass()
 	st := e.spoke().Status
-	require.Equal(t, "output password: an output is kept in status, so it cannot come from a Secret", st.Planes[0].Message)
+	require.Equal(t, "output password: an output can't come from a Secret, because it is stored in status", st.Planes[0].Message)
 	require.Empty(t, st.Planes[0].Outputs)
 }
 
@@ -746,7 +746,7 @@ func TestCarriedRefused(t *testing.T) {
 		"theirs":    {[]string{tenantPlane("theirs", "1.0.0", "a")}, "there is a TenantPlane theirs that this ClusterPlane does not carry"},
 		"elsewhere": {[]string{elsewhere}, "is for namespace other"},
 		"draft":     {[]string{tenantPlane("x", "", "a")}, "needs the annotation"},
-		"twice":     {[]string{tenantPlane("x", "1.0.0", "a"), tenantPlane("x", "1.1.0", "a")}, "is there twice"},
+		"twice":     {[]string{tenantPlane("x", "1.0.0", "a"), tenantPlane("x", "1.1.0", "a")}, "is declared twice"},
 		"misspelt":  {[]string{strings.Replace(tenantPlane("x", "1.0.0", "a"), "destination", "destinations", 1)}, "unknown field"},
 	} {
 		p := e.plane(name, "1.0.0", "", objects("tp", tc.objects))
@@ -809,7 +809,7 @@ func TestAssigned(t *testing.T) {
 
 	e.assign("std-v9.0.0")
 	e.pass()
-	require.Contains(t, e.spoke().Status.Health.Message, "no revision std-v9.0.0", "it is not moved to another by itself")
+	require.Contains(t, e.spoke().Status.Health.Message, "no revision std-v9.0.0", "it is not updated to another by itself")
 	require.Equal(t, "std-v1.0.0", e.spoke().Status.DispatchedRevision)
 }
 

@@ -70,7 +70,7 @@ func TestAClusterWaitsForWhatItRequires(t *testing.T) {
 	w.heldFor(ro, 9*time.Minute)
 	w.join("db", "", "data", "data-v1.4.0")
 	w.pass(ro, 1)
-	require.Equal(t, "1 1 1", w.on(), "it is not healthy yet")
+	require.Equal(t, "1 1 1", w.on(), "not healthy yet")
 	w.pass(ro, 1)
 	require.Equal(t, "2 1 1", w.on())
 	require.Nil(t, ro.Status.Clusters[0].HeldSince)
@@ -84,7 +84,7 @@ func TestAClusterWaitsForWhatItRequires(t *testing.T) {
 	w.heldFor(ro, time.Hour)
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
-	require.Contains(t, ro.Status.Message, "c1: after 10m0s it cannot be moved: it requires db: no cluster follows data")
+	require.Contains(t, ro.Status.Message, "c1: timed out after 10m0s: it requires db: no cluster follows data")
 	require.Equal(t, "1 1 1", w.on())
 }
 
@@ -93,7 +93,7 @@ func TestAHeldClusterTakesAPlaceInItsBatch(t *testing.T) {
 	w.need("standard-v2.0.0")
 	ro := w.begin("r", `- {name: all, type: roll-clusters, properties: {batchSize: 2}}`)
 	w.look(ro, 1)
-	require.Contains(t, ro.Status.Message, "1 not moved yet; c1: it requires db")
+	require.Contains(t, ro.Status.Message, "1 not updated yet; c1: it requires db")
 	require.NotContains(t, ro.Status.Message, "p2:")
 }
 
@@ -106,7 +106,7 @@ func TestWhatHoldsAMovedClusterBack(t *testing.T) {
 		sc.Status.Requirements = []v1beta1.SpokeClusterRequirement{{Name: "db", Revision: "standard-v2.0.0", Message: "db1 is not connected"}}
 	})
 	w.look(ro, 1)
-	require.Contains(t, ro.Status.Message, "c1: it has not been sent standard-v2.0.0 yet: it requires db: db1 is not connected")
+	require.Contains(t, ro.Status.Message, "c1: waiting to receive standard-v2.0.0: it requires db: db1 is not connected")
 }
 
 func TestARolloutThatBreaksWhatOthersRequire(t *testing.T) {
@@ -115,7 +115,7 @@ func TestARolloutThatBreaksWhatOthersRequire(t *testing.T) {
 	ro := w.begin("r", twoWaves)
 	w.look(ro, 1)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
-	require.Equal(t, "others require clusters that would go to standard-v2.0.0: p1, as other requires standard ^1.0. With spec.breakRequirements they go all the same", ro.Status.Message)
+	require.Equal(t, "updating to standard-v2.0.0 breaks clusters that require the current version: p1, as other requires standard ^1.0. Set spec.breakRequirements to override", ro.Status.Message)
 	require.Equal(t, "1 1 1", w.on())
 	require.Nil(t, w.get("c1").Status.Rollout)
 
@@ -143,7 +143,7 @@ func TestAClusterThatIsRequiredMeanwhileIsNotMoved(t *testing.T) {
 	w.obey()
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
-	require.Contains(t, ro.Status.Message, "p1: it is required where it is: other requires standard ^1.0")
+	require.Contains(t, ro.Status.Message, "p1: other clusters require its current version: other requires standard ^1.0")
 	require.Equal(t, "1 1 1", w.on())
 }
 
@@ -165,7 +165,7 @@ func TestAnUndoThatBreaksWhatOthersRequire(t *testing.T) {
 			require.Equal(t, tc.on, w.on())
 			require.Equal(t, tc.phase, ro.Status.Phase, ro.Status.Message)
 			if !tc.breaks {
-				require.Contains(t, says(ro, "undo"), "c1: it is left as it is, because other requires standard ^2.0")
+				require.Contains(t, says(ro, "undo"), "c1: not rolled back: other requires standard ^2.0")
 				return
 			}
 			require.Equal(t, "standard-v1.0.0", ro.Status.BrokenRequirements[0].Revision)

@@ -236,7 +236,7 @@ func planeProblem(spec v1beta1.ClusterPlaneSpec) error {
 	depends := map[string][]string{}
 	for _, c := range spec.Components {
 		if _, twice := depends[c.Name]; twice {
-			return fmt.Errorf("component %s is there twice", c.Name)
+			return fmt.Errorf("component %s is declared twice", c.Name)
 		}
 		depends[c.Name] = c.DependsOn
 	}

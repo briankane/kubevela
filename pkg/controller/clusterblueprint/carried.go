@@ -115,7 +115,7 @@ func carriedProblem(namespace string, all []*v1alpha1.TenantPlane) error {
 		case tp.Name == "":
 			return fmt.Errorf("a TenantPlane has no name")
 		case seen[tp.Name]:
-			return fmt.Errorf("TenantPlane %s is there twice", tp.Name)
+			return fmt.Errorf("TenantPlane %s is declared twice", tp.Name)
 		case cmp.Or(tp.Namespace, namespace) != namespace:
 			return fmt.Errorf("TenantPlane %s is for namespace %s, and one that a ClusterPlane carries goes beside it, in %s", tp.Name, tp.Namespace, namespace)
 		}

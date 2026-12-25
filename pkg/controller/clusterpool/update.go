@@ -159,7 +159,7 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 		}
 	}
 	if len(says) > 0 {
-		says = []string{"replacing members made from another template: " + strings.Join(says, "; ")}
+		says = []string{"updating to the new template: " + strings.Join(says, "; ")}
 	}
 	return update{add: max(min(size-current, size+surge-len(members)), 0), says: says}, nil
 }
@@ -179,7 +179,7 @@ func (r *Reconciler) available(ctx context.Context, m *member) (bool, string, er
 	}
 	record, err := r.record(ctx, m.name)
 	if err != nil || record == nil {
-		return false, "cluster-gateway does not know it yet", err
+		return false, "waiting to be registered with cluster-gateway", err
 	}
 	var apps v1beta1.ApplicationList
 	if err := r.List(ctx, &apps); err != nil {
@@ -215,14 +215,14 @@ func on(app *v1beta1.Application, cluster string) bool {
 func healthyOn(app *v1beta1.Application, cluster string, at time.Time) string {
 	run := app.Status.Workflow
 	if run == nil || !run.Finished || !startedSince(run, at) && !on(app, cluster) {
-		return "is still to be placed on it"
+		return "is not scheduled yet"
 	}
 	if run.Phase == workflowv1alpha1.WorkflowStateFailed || run.Phase == workflowv1alpha1.WorkflowStateTerminated {
 		return "did not finish its workflow: " + string(run.Phase)
 	}
 	for _, s := range app.Status.Services {
 		if s.Cluster == cluster && !s.Healthy {
-			return strings.TrimSuffix("is not healthy on it: component "+s.Name+": "+s.Message, ": ")
+			return strings.TrimSuffix("is not healthy: component "+s.Name+": "+s.Message, ": ")
 		}
 	}
 	return ""

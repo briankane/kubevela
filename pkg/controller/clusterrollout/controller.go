@@ -164,12 +164,12 @@ func (r *Reconciler) heeds(ctx context.Context, ro *v1beta1.ClusterRollout) (don
 	case err != nil:
 		return true, reconcile.Result{}, err
 	case parent == nil:
-		finish(ro, v1beta1.RolloutFailed, ro.Status.Parent.Name+", which started it, is over: each cluster is left on the revision it is on")
+		finish(ro, v1beta1.RolloutFailed, ro.Status.Parent.Name+" has finished. Clusters keep their current version")
 		return true, reconcile.Result{}, nil
 	case ro.Status.Phase == v1beta1.RolloutRollingBack:
 		return true, reconcile.Result{RequeueAfter: again}, nil
 	case parent.Spec.Paused:
-		say(ro, v1beta1.RolloutPaused, parent.Name+", which started it, is paused")
+		say(ro, v1beta1.RolloutPaused, parent.Name+" is paused")
 		return true, reconcile.Result{RequeueAfter: again}, nil
 	}
 	return false, reconcile.Result{}, nil
@@ -239,11 +239,11 @@ func (r *Reconciler) advance(logCtx monitorContext.Context, read, ro *v1beta1.Cl
 func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (waits, refused string, err error) {
 	switch {
 	case !r.Admission:
-		return "", "KubeVela's admission webhooks are off, and they are what records who created a ClusterRollout", nil
+		return "", "ClusterRollouts need KubeVela's admission webhooks, which are disabled", nil
 	case ro.Spec.Invoker == nil || ro.Spec.Invoker.User == "":
-		return "", "spec.invoker names nobody, so the rollout was created while KubeVela's webhook was not asked", nil
+		return "", "spec.invoker is empty: the rollout was created without KubeVela's admission webhook", nil
 	case r.InProject != nil && r.InProject(ctx, ro.Namespace):
-		return "", "namespace " + ro.Namespace + " belongs to a project, and clusters are rolled out only in one of the Platform's", nil
+		return "", "namespace " + ro.Namespace + " belongs to a project: rollouts can only be created in a platform namespace", nil
 	}
 	revision := ""
 	if !isParent(ro) {
@@ -449,13 +449,13 @@ func conclude(ro *v1beta1.ClusterRollout, all family) time.Duration {
 	ws := ro.Status.Workflow
 	switch {
 	case ws.Phase == workflowv1alpha1.WorkflowStateSuspending:
-		say(ro, v1beta1.RolloutPaused, "waiting for somebody to resume it: "+strings.Join(suspended(ws), ", "))
+		say(ro, v1beta1.RolloutPaused, "waiting for approval: "+strings.Join(suspended(ws), ", "))
 		return later
 	case !ended(ws.Phase):
 		say(ro, v1beta1.RolloutProgressing, atWork(ws))
 		return again
 	case isParent(ro) && all.going && ws.Phase == workflowv1alpha1.WorkflowStateSucceeded:
-		say(ro, v1beta1.RolloutProgressing, "waiting for what it started to be over: "+going(ro))
+		say(ro, v1beta1.RolloutProgressing, "waiting for rollouts to finish: "+going(ro))
 		return again
 	case isParent(ro):
 		concludeFamily(ro, all)
@@ -476,20 +476,20 @@ func conclude(ro *v1beta1.ClusterRollout, all family) time.Duration {
 			forward++
 		}
 	}
-	message := fmt.Sprintf("%s moved to %s", clusters(forward), ro.Status.TargetRevision)
+	message := fmt.Sprintf("%s updated to %s", clusters(forward), ro.Status.TargetRevision)
 	if len(left) > 0 {
-		message += "; not moved: " + strings.Join(left, ", ")
+		message += "; not updated: " + strings.Join(left, ", ")
 	}
 	if len(passed) > 0 {
-		message += "; passed over: " + strings.Join(passed, ", ")
+		message += "; skipped: " + strings.Join(passed, ", ")
 	}
 	if len(returned) > 0 {
-		message += "; put back: " + strings.Join(returned, ", ")
+		message += "; rolled back: " + strings.Join(returned, ", ")
 	}
 	why := failure(ws)
 	switch {
 	case back > 0 && forward == 0:
-		message = clusters(back) + " put back"
+		message = clusters(back) + " rolled back"
 		if why != "" {
 			message = why + "; " + message
 		}
@@ -574,7 +574,7 @@ func answer(ro *v1beta1.ClusterRollout) {
 				}
 			})
 		}
-		finish(ro, v1beta1.RolloutFailed, asked.By+" ended it: each cluster is left on the revision it is on")
+		finish(ro, v1beta1.RolloutFailed, asked.By+" terminated the rollout. Clusters keep their current version")
 	}
 }
 

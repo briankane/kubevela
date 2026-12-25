@@ -322,7 +322,7 @@ func (c *caller) start(ctx context.Context, v StartVars) (*v1beta1.ClusterRollou
 	is := ro.Spec.DeepCopy()
 	is.Invoker, is.Paused = nil, false
 	if !equality.Semantic.DeepEqual(is, &want.Spec) {
-		return nil, failed("ClusterRollout %s is there already, and rolls out something else: give this one another name", name), nil
+		return nil, failed("ClusterRollout %s already exists with different settings: use another name", name), nil
 	}
 	c.keep(name, kindRollout, ns, name)
 	return ro, outcome{Message: "ClusterRollout " + name + " started"}, nil

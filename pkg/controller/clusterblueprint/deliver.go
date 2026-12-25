@@ -199,7 +199,7 @@ func (s *pushPass) Deliver(ctx context.Context, d Delivery) (Delivered, error) {
 	for _, c := range d.Components {
 		for _, o := range c.Objects {
 			if isTenantPlane(o.GroupVersionKind()) {
-				return Delivered{}, fmt.Errorf("component %s: a TenantPlane is for the hub, and is carried there only by a %s component", c.Name, objectsType)
+				return Delivered{}, fmt.Errorf("component %s: a TenantPlane can only be delivered to the hub, by a %s component", c.Name, objectsType)
 			}
 			if cluster := cmp.Or(oam.GetCluster(o), s.sc.Name); cluster != s.sc.Name {
 				return Delivered{}, fmt.Errorf("component %s: the %s %s is for cluster %s", c.Name, o.GetKind(), o.GetName(), cluster)
@@ -325,7 +325,7 @@ func (s *pushPass) outputs(ctx context.Context, d Delivery) (map[string]string, 
 		}
 		obj := objects[at]
 		if gvk := obj.GroupVersionKind(); gvk.Group == "" && gvk.Kind == "Secret" {
-			return nil, fmt.Errorf("output %s: an output is kept in status, so it cannot come from a Secret", o.Name)
+			return nil, fmt.Errorf("output %s: an output can't come from a Secret, because it is stored in status", o.Name)
 		}
 		live := &unstructured.Unstructured{}
 		live.SetGroupVersionKind(obj.GroupVersionKind())

@@ -627,7 +627,7 @@ func TestStartingARollout(t *testing.T) {
 	require.NoError(t, h.Update(context.Background(), &ro))
 	h.good(plain, &got)
 	require.Len(t, h.rollouts(), 1)
-	h.ends(`do: fleet.#StartRollout & {$params: blueprint: "edge"}`, "Fail", "ClusterRollout nightly-abc is there already, and rolls out something else: give this one another name")
+	h.ends(`do: fleet.#StartRollout & {$params: blueprint: "edge"}`, "Fail", "ClusterRollout nightly-abc already exists with different settings: use another name")
 
 	h.good(`do: fleet.#StartRollout & {$params: {name: "mine", blueprint: "edge", revision: "edge-v1.0.0", strategy: "careful", matchLabels: region: "eu"}}`, &got)
 	require.Equal(t, Named{Name: "mine", Namespace: "infra"}, got)
@@ -688,7 +688,7 @@ func TestWatchingARollout(t *testing.T) {
 	}
 	h.ends(`do: fleet.#RunRollout & {$params: blueprint: "standard"}`, "Wait", "ClusterRollout nightly-abc is Pending")
 	require.Len(t, h.rollouts(), 2)
-	h.ends(`do: fleet.#RunRollout & {$params: {name: "r", blueprint: "edge"}}`, "Fail", "ClusterRollout r is there already, and rolls out something else: give this one another name")
+	h.ends(`do: fleet.#RunRollout & {$params: {name: "r", blueprint: "edge"}}`, "Fail", "ClusterRollout r already exists with different settings: use another name")
 }
 
 // poolWith is a pool of n members, of which every one is ready, and what somebody else labelled as one.
@@ -782,7 +782,7 @@ func TestScalingAPool(t *testing.T) {
 	})
 	h.writes = nil
 	for _, name := range []string{"#ScalePool", "#ScalePoolAndWait"} {
-		h.ends(`do: fleet.`+name+` & {$params: {name: "web", replicas: 1}}`, "Fail", "ClusterPool web is sized by its load: change spec.autoscaling instead")
+		h.ends(`do: fleet.`+name+` & {$params: {name: "web", replicas: 1}}`, "Fail", "ClusterPool web is autoscaled: change spec.autoscaling instead")
 	}
 	require.Empty(t, h.writes)
 }

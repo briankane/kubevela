@@ -69,7 +69,7 @@ func (w *wave) hold(c *v1beta1.ClusterRolloutCluster, why string) {
 		c.HeldSince = ptr.To(metav1.Now())
 	}
 	if time.Since(c.HeldSince.Time) > w.Timeout {
-		w.bad(c, fmt.Sprintf("after %s it cannot be moved: %s", w.Timeout, why))
+		w.bad(c, fmt.Sprintf("timed out after %s: %s", w.Timeout, why))
 		return
 	}
 	c.Status, c.Message = v1beta1.RolloutClusterWaiting, why
@@ -83,5 +83,5 @@ func holdsBack(sc *v1beta1.SpokeCluster, revision string) string {
 
 // refusal is what claim says where the clusters in broken cannot go, each with who needs it where it is.
 func refusal(broken []string, revision string) string {
-	return fmt.Sprintf("others require clusters that would go to %s: %s. With spec.breakRequirements they go all the same", revision, strings.Join(broken, "; "))
+	return fmt.Sprintf("updating to %s breaks clusters that require the current version: %s. Set spec.breakRequirements to override", revision, strings.Join(broken, "; "))
 }

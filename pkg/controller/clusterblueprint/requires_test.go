@@ -94,7 +94,7 @@ func TestRequires(t *testing.T) {
 		sc := e.spoke()
 		require.Equal(t, "std-v1.0.0", sc.Status.DispatchedRevision)
 		require.Equal(t, v1beta1.SpokeProgressing, sc.Status.Health.Status)
-		require.Equal(t, "it waits to be sent std-v2.0.0: it requires db: "+message, sc.Status.Health.Message)
+		require.Equal(t, "waiting to receive std-v2.0.0: it requires db: "+message, sc.Status.Health.Message)
 		require.Equal(t, []int{1, 1}, []int{sc.Status.Health.PlanesHealthy, sc.Status.Health.PlanesTotal})
 		require.Equal(t, applied, e.applied, "what it was sent is untouched")
 		require.Equal(t, map[string]string{"v": "1"}, e.cm("web").Data)
@@ -232,7 +232,7 @@ func TestInUse(t *testing.T) {
 		e.pass()
 		require.Equal(t, "std-v1.1.0", e.spoke().Status.DispatchedRevision)
 		e.follow("std-v2.0.0")
-		says(e, "it is not moved to std-v2.0.0, because")
+		says(e, "not updated to std-v2.0.0: ")
 		require.Equal(t, "std-v1.1.0", e.spoke().Status.DispatchedRevision)
 		require.Equal(t, "std-v1.1.0", e.spoke().Status.AssignedBlueprint.Revision)
 		e.change(broken)
@@ -244,7 +244,7 @@ func TestInUse(t *testing.T) {
 	t.Run("rollout", func(t *testing.T) {
 		e, _ := begin(t)
 		e.assign("std-v2.0.0")
-		says(e, "it is not moved to std-v2.0.0, because")
+		says(e, "not updated to std-v2.0.0: ")
 		sc := e.spoke()
 		sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Name: "r", UID: "u", To: "std-v2.0.0", BreakRequirements: true}
 		require.NoError(t, e.Status().Update(context.Background(), sc))
@@ -254,7 +254,7 @@ func TestInUse(t *testing.T) {
 	t.Run("detach", func(t *testing.T) {
 		e, _ := begin(t)
 		e.change(func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef = nil })
-		says(e, "it is not detached from its blueprint, because")
+		says(e, "can't detach the blueprint:")
 		e.change(broken)
 		e.pass()
 		e.pass()
@@ -264,7 +264,7 @@ func TestInUse(t *testing.T) {
 	t.Run("delete", func(t *testing.T) {
 		e, _ := begin(t)
 		require.NoError(t, e.Delete(context.Background(), e.spoke()))
-		says(e, "it is not let go of yet, because")
+		says(e, "deletion blocked:")
 		e.other("shop", func(sc *v1beta1.SpokeCluster) { sc.Status.Requirements = nil })
 		e.once()
 		require.True(t, apierrors.IsNotFound(e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: e.ns}, &v1beta1.SpokeCluster{})))
@@ -283,8 +283,8 @@ func TestPublishRequires(t *testing.T) {
 	}{
 		"not there yet": {requires: []v1beta1.ClusterBlueprintRequirement{req("db", "nowhere", ">=1.2 <2", one)}, reads: "$(context.requires.db.planes.pg.host)"},
 		"range":         {requires: []v1beta1.ClusterBlueprintRequirement{req("db", "data", "one", one)}, problem: `requirement db: "one" is not a range`},
-		"itself":        {requires: []v1beta1.ClusterBlueprintRequirement{req("db", "std", "1.x", one)}, problem: "requirement db is of the blueprint itself"},
-		"twice":         {requires: []v1beta1.ClusterBlueprintRequirement{req("db", "data", "1.x", one), req("db", "more", "1.x", one)}, problem: "requirement db is there twice"},
+		"itself":        {requires: []v1beta1.ClusterBlueprintRequirement{req("db", "std", "1.x", one)}, problem: "requirement db refers to its own blueprint"},
+		"twice":         {requires: []v1beta1.ClusterBlueprintRequirement{req("db", "data", "1.x", one), req("db", "more", "1.x", one)}, problem: "requirement db is declared twice"},
 		"undeclared":    {reads: "$(context.requires.db.planes.pg.host)", problem: "plane app reads $(context.requires.db.planes.pg.host): the blueprint has no requirement db"},
 		"in a text":     {reads: "at $(context.requires.db.cluster)", problem: "the blueprint has no requirement db"},
 		"no such thing": {requires: []v1beta1.ClusterBlueprintRequirement{req("db", "data", "1.x", one)}, reads: "$(context.requires.db.host)", problem: "a requirement has cluster, and planes.<plane>.<output>"},

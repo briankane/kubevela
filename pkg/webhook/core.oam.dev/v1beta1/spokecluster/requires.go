@@ -61,8 +61,8 @@ func (h *ValidatingHandler) validateInUse(ctx context.Context, was, next *v1beta
 	}
 	who := clusterrequires.Says(broken)
 	if clusterrequires.MayBreak(by) {
-		return []string{fmt.Sprintf("%s %s breaks what others require: %s", what, client.ObjectKeyFromObject(was), who)}, nil
+		return []string{fmt.Sprintf("%s %s breaks clusters that require it: %s", what, client.ObjectKeyFromObject(was), who)}, nil
 	}
-	return nil, fmt.Errorf("%s SpokeCluster %s would break what others require: %s. Annotate it with %s: \"true\" to do so all the same",
+	return nil, fmt.Errorf("%s SpokeCluster %s breaks clusters that require it: %s. Annotate it with %s: \"true\" to override",
 		what, was.Name, who, v1beta1.AnnotationBreakRequirements)
 }

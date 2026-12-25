@@ -53,9 +53,9 @@ func requiresProblem(name string, all []v1beta1.ClusterBlueprintRequirement) err
 	for _, r := range all {
 		switch {
 		case seen[r.Name]:
-			return fmt.Errorf("requirement %s is there twice", r.Name)
+			return fmt.Errorf("requirement %s is declared twice", r.Name)
 		case r.Blueprint == name:
-			return fmt.Errorf("requirement %s is of the blueprint itself", r.Name)
+			return fmt.Errorf("requirement %s refers to its own blueprint", r.Name)
 		}
 		seen[r.Name] = true
 		if _, err := semver.NewConstraint(r.Version); err != nil || strings.TrimSpace(r.Version) == "" {
@@ -128,7 +128,7 @@ func (p published) reads(namespace string, spec v1beta1.ClusterBlueprintSpec) (c
 func readOf(path string, all []v1beta1.ClusterBlueprintRequirement) (string, string, error) {
 	parts := strings.Split(path, ".")[2:]
 	if len(parts) == 0 {
-		return "", "", fmt.Errorf("it has to say which requirement")
+		return "", "", fmt.Errorf("name the requirement")
 	}
 	i := slices.IndexFunc(all, func(r v1beta1.ClusterBlueprintRequirement) bool { return r.Name == parts[0] })
 	switch {
@@ -137,7 +137,7 @@ func readOf(path string, all []v1beta1.ClusterBlueprintRequirement) (string, str
 	case len(parts) == 1:
 		return parts[0], "", nil
 	case all[i].Use == v1beta1.RequireAll:
-		return "", "", fmt.Errorf("%s is a list, one entry for each cluster, and is read whole", parts[0])
+		return "", "", fmt.Errorf("%s is a list with one entry per cluster, and can only be read whole", parts[0])
 	case parts[1] == "cluster" && len(parts) == 2:
 		return parts[0], ".", nil
 	case parts[1] == "planes" && len(parts) == 2:
@@ -215,11 +215,11 @@ func (r *Reconciler) inUse(sc *v1beta1.SpokeCluster, fleet clusterrequires.Fleet
 	who := clusterrequires.Says(broken)
 	if in := sc.Status.Rollout; clusterrequires.MayBreak(sc) || (blueprint != "" && in != nil && in.BreakRequirements && in.To == revision) {
 		if r.Recorder != nil {
-			r.Recorder.Eventf(sc, corev1.EventTypeWarning, reasonBroken, "%s, and this cluster no longer meets it", who)
+			r.Recorder.Eventf(sc, corev1.EventTypeWarning, reasonBroken, "%s, which this cluster no longer meets", who)
 		}
 		return ""
 	}
-	return fmt.Sprintf("%s: the annotation %s: \"true\" on this SpokeCluster does it all the same", who, v1beta1.AnnotationBreakRequirements)
+	return fmt.Sprintf("%s: the annotation %s: \"true\" on this SpokeCluster overrides this", who, v1beta1.AnnotationBreakRequirements)
 }
 
 // stays has next say why sc stays as it is.

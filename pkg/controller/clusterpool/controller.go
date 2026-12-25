@@ -136,7 +136,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (reconcile.Result, error) {
 	going := pool.DeletionTimestamp != nil
 	if !going && r.InProject != nil && r.InProject(ctx, pool.Namespace) {
-		pool.Status.Message = "namespace " + pool.Namespace + " belongs to a project, and a pool is made only in one of the Platform's"
+		pool.Status.Message = "namespace " + pool.Namespace + " belongs to a project: pools can only be created in a platform namespace"
 		return reconcile.Result{}, nil
 	}
 	if !going && !controllerutil.ContainsFinalizer(pool, v1beta1.ClusterPoolFinalizer) {
@@ -198,7 +198,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		for range n {
 			m, err := r.create(ctx, pool, members)
 			if err != nil {
-				errs = append(errs, "a new member: "+err.Error())
+				errs = append(errs, "creating a cluster: "+err.Error())
 				break
 			}
 			members, staying = append(members, m), append(staying, m)
@@ -308,14 +308,14 @@ func (m *member) leaving() bool { return poolmember.Leaving(m.app, m.spoke) }
 func ready(sc *v1beta1.SpokeCluster) (bool, string) {
 	switch {
 	case sc.Status.Connection != v1beta1.ConnectionStateConnected:
-		return false, "it is not connected"
+		return false, "not connected"
 	case sc.Spec.BlueprintRef == nil:
 		return true, ""
 	case sc.Status.Health == nil || sc.Status.Health.Status != v1beta1.SpokeHealthy:
 		if h := sc.Status.Health; h != nil && h.Message != "" {
 			return false, h.Message
 		}
-		return false, "its blueprint is not set up yet"
+		return false, "blueprint not installed yet"
 	}
 	return true, ""
 }
@@ -361,7 +361,7 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, m *
 		}
 		placed, err := r.place(ctx, pool, m)
 		if err != nil || !placed {
-			m.message = "it is ready, and is being opened to Applications"
+			m.message = "ready, enabling Application scheduling"
 			return false, err
 		}
 	}
@@ -536,7 +536,7 @@ func (r *Reconciler) stamp(ctx context.Context, m *member, key string) (time.Tim
 func (r *Reconciler) remove(ctx context.Context, pool *v1beta1.ClusterPool, m *member) (bool, error) {
 	if sc := m.spoke; sc != nil {
 		if sc.DeletionTimestamp != nil {
-			m.message = "it is being detached"
+			m.message = "detaching the blueprint"
 			return false, nil
 		}
 		drained, err := r.drain(ctx, pool, m)
@@ -549,17 +549,17 @@ func (r *Reconciler) remove(ctx context.Context, pool *v1beta1.ClusterPool, m *m
 				return false, err
 			}
 			if broken := fleet.Broken(sc, "", ""); len(broken) > 0 {
-				m.message = "it goes once nothing requires it: " + clusterrequires.Says(broken)
+				m.message = "waiting, still required by other clusters: " + clusterrequires.Says(broken)
 				return false, nil
 			}
 		}
-		m.message = "it is being detached"
+		m.message = "detaching the blueprint"
 		return false, client.IgnoreNotFound(r.Delete(ctx, sc))
 	}
 	if m.app == nil {
 		return true, nil
 	}
-	m.message = "its cluster is being deleted"
+	m.message = "deleting the cluster"
 	if m.app.DeletionTimestamp == nil {
 		return false, client.IgnoreNotFound(r.Delete(ctx, m.app))
 	}
@@ -584,7 +584,7 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 		delete(sc.Labels, k)
 	}
 	if !equality.Semantic.DeepEqual(was.ObjectMeta, sc.ObjectMeta) {
-		m.message = "it is being closed to Applications"
+		m.message = "disabling Application scheduling"
 		return false, r.Patch(ctx, sc, client.MergeFrom(was))
 	}
 	timeout := drainTimeout
@@ -601,7 +601,7 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	if record != nil {
 		for _, k := range placement {
 			if _, still := record.Labels[k]; still {
-				m.message = "it is being closed to Applications"
+				m.message = "disabling Application scheduling"
 				return false, nil
 			}
 		}
@@ -628,7 +628,7 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 		}
 	}
 	slices.Sort(still)
-	m.message = "Applications are leaving it: " + strings.Join(still, ", ")
+	m.message = "moving Applications off: " + strings.Join(still, ", ")
 	return len(still) == 0, nil
 }
 
@@ -685,10 +685,10 @@ func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from [
 		return out, nil, nil
 	}
 	if len(busy) > 0 {
-		stay = append(stay, "waiting for a rollout to be over before one goes: "+strings.Join(busy, ", "))
+		stay = append(stay, "waiting for rollouts to finish before removing a cluster: "+strings.Join(busy, ", "))
 	}
 	if len(needed) > 0 {
-		stay = append(stay, "others rely on what would go: "+strings.Join(needed, "; "))
+		stay = append(stay, "can't remove clusters that others require: "+strings.Join(needed, "; "))
 	}
 	return out, stay, nil
 }

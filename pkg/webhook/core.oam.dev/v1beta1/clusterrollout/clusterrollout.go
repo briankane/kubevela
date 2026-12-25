@@ -88,7 +88,7 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 		return admission.Allowed("")
 	}
 	if asked.By != "" && asked.By != req.UserInfo.Username {
-		return admission.Denied(fmt.Sprintf("status.request.by: Forbidden: KubeVela writes it from the request, which is %s's; leave it out", req.UserInfo.Username))
+		return admission.Denied(fmt.Sprintf("status.request.by: Forbidden: set by KubeVela from the request (%s); leave it out", req.UserInfo.Username))
 	}
 	return patched(req, &v1beta1.ClusterRolloutRequest{Action: asked.Action, Step: asked.Step, By: req.UserInfo.Username, Time: &metav1.Time{Time: time.Now()}}, "status", "request")
 }
@@ -139,7 +139,7 @@ func (h Validator) created(ctx context.Context, ro *v1beta1.ClusterRollout, who 
 		return why, err
 	}
 	if by := ro.Spec.Invoker; !child && (by == nil || by.User != who.Username || !slices.Equal(by.Groups, who.Groups)) {
-		return fmt.Sprintf("spec.invoker: Forbidden: KubeVela writes it from the request, which is %s's; leave it out", who.Username), nil
+		return fmt.Sprintf("spec.invoker: Forbidden: set by KubeVela from the request (%s); leave it out", who.Username), nil
 	}
 	if _, err := metav1.LabelSelectorAsSelector(ro.Spec.ClusterSelector); err != nil {
 		return "spec.clusterSelector: Invalid value: " + err.Error(), nil //nolint:nilerr // it is the requester's to fix
@@ -151,7 +151,7 @@ func (h Validator) created(ctx context.Context, ro *v1beta1.ClusterRollout, who 
 	return h.breaks(ctx, ro)
 }
 
-const ownerForbidden = "metadata.ownerReferences: Forbidden: only KubeVela makes a ClusterRollout part of another"
+const ownerForbidden = "metadata.ownerReferences: Forbidden: only KubeVela can set a ClusterRollout as owner"
 
 // child reports whether ro is one that KubeVela starts for another ClusterRollout, on behalf of whoever created that one. It
 // says why where ro only claims to be.
@@ -168,7 +168,7 @@ func (h Validator) child(ctx context.Context, ro *v1beta1.ClusterRollout, who au
 		return false, "", err
 	}
 	if parent.UID != by.UID || parent.Spec.TargetBlueprint != nil || parent.Status.Parent != nil || parent.Spec.Invoker == nil || !equality.Semantic.DeepEqual(parent.Spec.Invoker, ro.Spec.Invoker) {
-		return false, "spec.invoker: Forbidden: it has to be who created ClusterRollout " + by.Name + ", which starts this one", nil
+		return false, "spec.invoker: Forbidden: must be the creator of ClusterRollout " + by.Name + ", which starts this rollout", nil
 	}
 	return true, "", nil
 }
@@ -215,7 +215,7 @@ func (h Validator) breaks(ctx context.Context, ro *v1beta1.ClusterRollout) (stri
 	if len(broken) == 0 {
 		return "", nil
 	}
-	return fmt.Sprintf("spec.targetBlueprint: Forbidden: others require clusters that would go to %s: %s. Set spec.breakRequirements to move them all the same", revision, strings.Join(broken, "; ")), nil
+	return fmt.Sprintf("spec.targetBlueprint: Forbidden: updating to %s breaks clusters that require the current version: %s. Set spec.breakRequirements to override", revision, strings.Join(broken, "; ")), nil
 }
 
 func changed(ro, old *v1beta1.ClusterRollout) string {
@@ -239,7 +239,7 @@ func asked(ro, old *v1beta1.ClusterRollout, who authnv1.UserInfo) string {
 	now, pending := ro.Status.Request, old.Status.Request
 	switch {
 	case !equality.Semantic.DeepEqual(was, is):
-		return "status: Forbidden: KubeVela writes it; to act on the rollout set status.request"
+		return "status: Forbidden: written by KubeVela; use status.request to act on the rollout"
 	case equality.Semantic.DeepEqual(now, pending):
 		return ""
 	case now == nil:

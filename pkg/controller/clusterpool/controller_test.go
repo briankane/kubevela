@@ -327,7 +327,7 @@ func TestScale(t *testing.T) {
 	w.turn(5)
 	require.Equal(t, "1 wanted, 1 there, 1 ready", w.counts())
 	require.Empty(t, w.events, "nothing is taken from under an Application")
-	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "Applications are leaving it: team/shop")
+	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "moving Applications off: team/shop")
 	w.stay = false
 	w.turn(6)
 	require.Len(t, w.spokes(), 1)
@@ -387,7 +387,7 @@ func TestAMemberWaitsForWhatIsBeingRemoved(t *testing.T) {
 	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
 	w.turn(8)
 	require.Len(t, w.spokes(), 2)
-	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "Applications are leaving it: team/shop")
+	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "moving Applications off: team/shop")
 	hold(false)
 	w.turn(6)
 	require.Len(t, w.spokes(), 1)
@@ -501,7 +501,7 @@ func TestAMemberInARolloutStays(t *testing.T) {
 	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
 	w.turn(5)
 	require.Len(t, w.spokes(), 2)
-	require.Contains(t, w.pool().Status.Message, "waiting for a rollout to be over")
+	require.Contains(t, w.pool().Status.Message, "waiting for rollouts to finish")
 	require.NoError(t, w.Client.Delete(context.Background(), ro))
 	w.turn(8)
 	require.Len(t, w.spokes(), 1)
@@ -543,7 +543,7 @@ func TestAMemberThatOthersRequireStays(t *testing.T) {
 	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(0)) })
 	w.turn(6)
 	require.Equal(t, []string{a}, there())
-	require.Equal(t, "others rely on what would go: "+a+", as app requires standard ^1.0", w.pool().Status.Message)
+	require.Equal(t, "can't remove clusters that others require: "+a+", as app requires standard ^1.0", w.pool().Status.Message)
 
 	sc := w.spokes()
 	for i := range sc {
@@ -553,7 +553,7 @@ func TestAMemberThatOthersRequireStays(t *testing.T) {
 	}
 	w.turn(8)
 	require.Equal(t, []string{a}, there())
-	require.Equal(t, "it goes once nothing requires it: app requires standard ^1.0", w.pool().Status.Members[0].Message)
+	require.Equal(t, "waiting, still required by other clusters: app requires standard ^1.0", w.pool().Status.Members[0].Message)
 	uses(v1beta1.RequireOne)
 	w.turn(6)
 	require.Empty(t, there())
@@ -651,7 +651,7 @@ func TestABadTemplate(t *testing.T) {
 	})
 	w.turn(2)
 	require.Empty(t, w.events)
-	require.Contains(t, w.pool().Status.Message, "a new member: the template: ")
+	require.Contains(t, w.pool().Status.Message, "creating a cluster: the template: ")
 	require.Equal(t, 1, strings.Count(w.pool().Status.Message, "the template"))
 }
 

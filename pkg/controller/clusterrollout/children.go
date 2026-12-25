@@ -74,7 +74,7 @@ func (r *Reconciler) settled(ctx context.Context, ro *v1beta1.ClusterRollout) (t
 		}
 	}
 	if len(others) > 0 {
-		return nil, "waiting for other rollouts to be over: " + strings.Join(others, "; "), nil
+		return nil, "waiting for other rollouts to finish: " + strings.Join(others, "; "), nil
 	}
 	return targets, "", nil
 }
@@ -110,7 +110,7 @@ func noted(c *v1beta1.ClusterRolloutChild, child *v1beta1.ClusterRollout) {
 	c.StartTime, c.CompletionTime = child.Status.StartTime.DeepCopy(), child.Status.CompletionTime.DeepCopy()
 }
 
-const wasDeleted = "it was deleted: what it moved stays where it is"
+const wasDeleted = "deleted. Updated clusters keep their version"
 
 // family is how the clusters of a parent's children stand.
 type family struct {
@@ -200,17 +200,17 @@ func concludeFamily(ro *v1beta1.ClusterRollout, all family) {
 		message = "nothing rolled out"
 	}
 	if len(not) > 0 {
-		message += "; not: " + strings.Join(not, ", ")
+		message += "; not finished: " + strings.Join(not, ", ")
 	}
 	if len(never) > 0 {
-		message += "; no step started a rollout of " + strings.Join(never, ", ")
+		message += "; not started: " + strings.Join(never, ", ")
 	}
 	if why != "" {
 		message = why + "; " + message
 	}
 	switch {
 	case all.back > 0 && all.forward == 0:
-		finish(ro, v1beta1.RolloutRolledBack, message+"; "+clusters(all.back)+" put back")
+		finish(ro, v1beta1.RolloutRolledBack, message+"; "+clusters(all.back)+" rolled back")
 	case ro.Status.Workflow.Phase == workflowv1alpha1.WorkflowStateSucceeded && len(not) == 0 && len(never) == 0:
 		finish(ro, v1beta1.RolloutSucceeded, message)
 	default:
@@ -232,7 +232,7 @@ func (r *Reconciler) adopted(ctx context.Context, ro *v1beta1.ClusterRollout) (r
 		return c.Name == ro.Name && ro.Spec.TargetBlueprint != nil && c.Blueprint == ro.Spec.TargetBlueprint.Name && c.Revision == ro.Spec.TargetBlueprint.Revision
 	})
 	if parent.UID != by.UID || i < 0 || !equality.Semantic.DeepEqual(parent.Spec.Invoker, ro.Spec.Invoker) {
-		return "ClusterRollout " + by.Name + ", which owns it, did not start it", nil
+		return "ClusterRollout " + by.Name + " owns it but did not start it", nil
 	}
 	ro.Status.Parent = &v1beta1.ClusterRolloutParent{Name: parent.Name, UID: parent.UID, Step: parent.Status.Children[i].Step}
 	return "", nil
@@ -256,9 +256,9 @@ func (f *fleet) Start(step string, what oamprovidertypes.RolloutStart) (*v1beta1
 	defer f.mu.Unlock()
 	switch by := f.ro.Status.Parent; {
 	case by != nil:
-		return nil, failed("ClusterRollout %s started this one, and one that was started cannot start others", by.Name), nil
+		return nil, failed("a rollout started by another (%s) can't start more rollouts", by.Name), nil
 	case !isParent(f.ro):
-		return nil, failed("this rollout has a targetBlueprint, so it moves clusters itself and cannot start others"), nil
+		return nil, failed("a rollout with a targetBlueprint can't start other rollouts"), nil
 	case what.Blueprint == "":
 		return nil, failed("blueprint is required"), nil
 	}
@@ -296,7 +296,7 @@ func (f *fleet) Start(step string, what oamprovidertypes.RolloutStart) (*v1beta1
 	c := &f.ro.Status.Children[i]
 	switch {
 	case c.Step != step:
-		return nil, failed("step %s started ClusterRollout %s: give this one another name", c.Step, name), nil
+		return nil, failed("step %s started ClusterRollout %s: use another name", c.Step, name), nil
 	case there == nil && c.UID != "":
 		return nil, failed("ClusterRollout %s was deleted", name), nil
 	case there == nil && c.CompletionTime != nil:
@@ -309,7 +309,7 @@ func (f *fleet) Start(step string, what oamprovidertypes.RolloutStart) (*v1beta1
 			return nil, outcome{Waiting: true, Message: "ClusterRollout " + name + " was just created"}, nil
 		} else if err != nil {
 			if !opoperation.Passing(err) {
-				c.Phase, c.Message, c.CompletionTime = v1beta1.RolloutFailed, "it could not be created: "+err.Error(), ptr.To(metav1.Now())
+				c.Phase, c.Message, c.CompletionTime = v1beta1.RolloutFailed, "could not be created: "+err.Error(), ptr.To(metav1.Now())
 			}
 			return nil, outcome{}, err
 		}
@@ -320,14 +320,14 @@ func (f *fleet) Start(step string, what oamprovidertypes.RolloutStart) (*v1beta1
 	is := there.Spec.DeepCopy()
 	is.Paused = false
 	if !equality.Semantic.DeepEqual(is, &want.Spec) {
-		return nil, failed("the step asks for something else than ClusterRollout %s, which it started: give this one another name", name), nil
+		return nil, failed("the step no longer matches ClusterRollout %s, which it started: use another name", name), nil
 	}
 	noted(c, there)
 	return there.DeepCopy(), outcome{Message: "ClusterRollout " + name + " started"}, nil
 }
 
 func notOurs(name string) outcome {
-	return failed("there is a ClusterRollout %s that this one did not start", name)
+	return failed("ClusterRollout %s already exists and was not started by this rollout", name)
 }
 
 // expect writes into the status of f's rollout that step is about to start one called name, before that is created: whatever
@@ -445,7 +445,7 @@ func (f *fleet) stuck(list []v1beta1.SpokeCluster) (string, error) {
 		if back, err := waits(p); err != nil {
 			return "", err
 		} else if back {
-			return fmt.Sprintf("ClusterRollouts %s and %s each keep clusters that the other waits for, so neither would ever be over: list what each rolls out in targetBlueprints, and one waits for the other before it starts",
+			return fmt.Sprintf("ClusterRollouts %s and %s are waiting for each other's clusters. List their blueprints in targetBlueprints to run them in turn",
 				f.ro.Status.Parent.Name, p.Name), nil
 		}
 	}
@@ -520,12 +520,12 @@ func (f *fleet) undoChild(step string, child *v1beta1.ClusterRollout, timeout ti
 			if child.Over() {
 				return outcome{}, nil
 			}
-			return end(v1beta1.RolloutFailed, outcome{Message: "it had moved nothing when " + f.ro.Name + " was undone"}), nil
+			return end(v1beta1.RolloutFailed, outcome{Message: "nothing was updated before " + f.ro.Name + " was rolled back"}), nil
 		}
 		// On record before anything moves, so that child's own look keeps out of it.
 		read := child.DeepCopy()
 		s.Undo, s.CompletionTime = &v1beta1.ClusterRolloutUndo{Step: step, StartTime: metav1.Now()}, nil
-		say(child, v1beta1.RolloutRollingBack, "step "+step+" of "+f.ro.Name+" undoes it")
+		say(child, v1beta1.RolloutRollingBack, "step "+step+" of "+f.ro.Name+" is rolling it back")
 		if err := f.Status().Patch(f.ctx, child, client.MergeFrom(read)); err != nil {
 			return outcome{}, err
 		}

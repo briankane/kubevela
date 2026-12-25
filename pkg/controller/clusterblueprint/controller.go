@@ -92,7 +92,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		}
 		if why := r.inUse(sc, fleet, "", ""); why != "" {
 			next := sc.Status.DeepCopy()
-			stays(sc, next, v1beta1.SpokeDegraded, "it is not let go of yet, because "+why)
+			stays(sc, next, v1beta1.SpokeDegraded, "deletion blocked: "+why)
 			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
 		}
 		// Letting go of a cluster leaves it running as it is.
@@ -112,7 +112,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	}
 	next := sc.Status.DeepCopy()
 	if sc.Status.Connection != v1beta1.ConnectionStateConnected {
-		next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthUnknown, Message: "the cluster is not connected: what it was sent stays as it is"}
+		next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthUnknown, Message: "cluster not connected"}
 		if h := sc.Status.Health; h != nil {
 			next.Health.PlanesHealthy, next.Health.PlanesTotal, next.Health.LastPulledAt = h.PlanesHealthy, h.PlanesTotal, h.LastPulledAt
 		}
@@ -121,7 +121,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	if sc.Spec.BlueprintRef != nil && r.InProject != nil && r.InProject(ctx, sc.Namespace) {
 		// Planes render and apply as KubeVela, which a project is not.
 		next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded,
-			Message: "namespace " + sc.Namespace + " belongs to a project, and a blueprint is set up only from one of the Platform's"}
+			Message: "namespace " + sc.Namespace + " belongs to a project: blueprints can only be used from a platform namespace"}
 		return reconcile.Result{}, r.write(ctx, sc, next)
 	}
 	pub, err := loadPublished(ctx, r.Client, client.InNamespace(sc.Namespace))
@@ -133,7 +133,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	requires := map[string]any{}
 	if sc.Spec.BlueprintRef == nil {
 		if why := r.inUse(sc, fleet, "", ""); why != "" {
-			stays(sc, next, v1beta1.SpokeDegraded, "it is not detached from its blueprint, because "+why)
+			stays(sc, next, v1beta1.SpokeDegraded, "can't detach the blueprint: "+why)
 			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
 		}
 	}
@@ -147,7 +147,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		revision, want = rev.Name, inOrder(rev.Spec.Blueprint.Planes)
 		if at := sc.Status.DispatchedRevision; at != "" && at != revision {
 			if why := r.inUse(sc, fleet, ref.Name, revision); why != "" {
-				stays(sc, next, v1beta1.SpokeDegraded, "it is not moved to "+revision+", because "+why)
+				stays(sc, next, v1beta1.SpokeDegraded, "not updated to "+revision+": "+why)
 				return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
 			}
 		}
@@ -170,7 +170,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		}
 		next.Requirements = all
 		if held != "" {
-			stays(sc, next, v1beta1.SpokeProgressing, "it waits to be sent "+revision+": "+held)
+			stays(sc, next, v1beta1.SpokeProgressing, "waiting to receive "+revision+": "+held)
 			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
 		}
 		// Once it is sent this revision, only what that requires counts.
@@ -302,7 +302,7 @@ func (r *Reconciler) remove(ctx context.Context, sc *v1beta1.SpokeCluster, pass 
 	var out []v1beta1.SpokeClusterPlane
 	blocked := ""
 	if !settled {
-		blocked = "goes once the blueprint's own planes are healthy"
+		blocked = "waiting for the blueprint's planes to be healthy"
 	}
 	for _, name := range slices.Backward(pass.Planes()) {
 		if slices.ContainsFunc(want, func(p v1beta1.ClusterBlueprintPlane) bool { return p.Name == name }) {
@@ -313,23 +313,23 @@ func (r *Reconciler) remove(ctx context.Context, sc *v1beta1.SpokeCluster, pass 
 		switch by := holders(sc, name); {
 		case len(by) > 0 && s.Phase != v1beta1.SpokePlaneRemoving:
 			s.Phase, s.Message = v1beta1.SpokePlaneHeld, "still used by "+strings.Join(by, ", ")
-			blocked = "goes after plane " + name
+			blocked = "waiting for removal of plane " + name
 		case blocked != "":
 			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, blocked
 		case s.Phase != v1beta1.SpokePlaneRemoving:
 			// Said before anything goes, so nobody starts using it.
 			s.Phase, s.Message = v1beta1.SpokePlaneRemoving, ""
-			blocked = "goes after plane " + name
+			blocked = "waiting for removal of plane " + name
 		default:
 			gone, err := pass.Remove(ctx, name)
 			if gone && err == nil {
 				continue
 			}
-			s.Message = "waiting for what it made to go"
+			s.Message = "waiting for resources to be deleted"
 			if err != nil {
 				s.Message = err.Error()
 			}
-			blocked = "goes after plane " + name
+			blocked = "waiting for removal of plane " + name
 		}
 		out = append(out, s)
 	}

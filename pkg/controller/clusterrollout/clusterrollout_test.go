@@ -355,7 +355,7 @@ func TestARolloutGoesAStepAtATime(t *testing.T) {
 	w.look(ro, 3)
 	require.Equal(t, "2 1 1", w.on(), "the second step waits for the first's clusters to be healthy")
 	require.Equal(t, v1beta1.RolloutProgressing, ro.Status.Phase)
-	require.Contains(t, ro.Status.Message, "step canary: 0 on standard-v2.0.0; c1: it has not been sent standard-v2.0.0 yet")
+	require.Contains(t, ro.Status.Message, "step canary: 0 on standard-v2.0.0; c1: waiting to receive standard-v2.0.0")
 	require.Equal(t, "standard-v2.0.0", ro.Status.TargetRevision)
 	require.Equal(t, "c1=Moving p1=Waiting p2=Waiting", stand(ro))
 	require.Equal(t, metav1.ConditionUnknown, meta.FindStatusCondition(ro.Status.Conditions, v1beta1.ConditionRolloutSucceeded).Status)
@@ -366,7 +366,7 @@ func TestARolloutGoesAStepAtATime(t *testing.T) {
 	require.Equal(t, "2 2 2", w.on())
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
-	require.Equal(t, "3 clusters moved to standard-v2.0.0", ro.Status.Message)
+	require.Equal(t, "3 clusters updated to standard-v2.0.0", ro.Status.Message)
 	require.Equal(t, "c1=Moved p1=Moved p2=Moved", stand(ro))
 	require.Equal(t, v1beta1.ClusterRolloutCounts{Total: 3, Updated: 3}, *ro.Status.Counts)
 	require.True(t, meta.IsStatusConditionTrue(ro.Status.Conditions, v1beta1.ConditionRolloutSucceeded))
@@ -382,7 +382,7 @@ func TestARolloutGoesAStepAtATime(t *testing.T) {
 	again := w.begin("again", twoWaves)
 	w.look(again, 1)
 	require.Equal(t, v1beta1.RolloutSucceeded, again.Status.Phase)
-	require.Equal(t, "0 clusters to move to standard-v2.0.0; 3 on it already", again.Status.Message)
+	require.Equal(t, "0 clusters to update to standard-v2.0.0; 3 already up to date", again.Status.Message)
 	require.Nil(t, again.Status.Workflow, "no step runs for no cluster")
 }
 
@@ -404,8 +404,8 @@ func TestWithoutAStrategy(t *testing.T) {
 	w.until(bad)
 	require.Equal(t, v1beta1.RolloutRolledBack, bad.Status.Phase)
 	require.Equal(t, "1 1 1", w.on())
-	require.Contains(t, bad.Status.Message, "step roll failed: p2: after 10m0s it is not healthy: plane network: component edge")
-	require.Contains(t, bad.Status.Message, "3 clusters put back")
+	require.Contains(t, bad.Status.Message, "step roll failed: p2: timed out after 10m0s: not healthy: plane network: component edge")
+	require.Contains(t, bad.Status.Message, "3 clusters rolled back")
 }
 
 func TestAStrategyIsTakenAsItIsAtTheStart(t *testing.T) {
@@ -422,7 +422,7 @@ func TestAStrategyIsTakenAsItIsAtTheStart(t *testing.T) {
 	require.NoError(t, w.Create(context.Background(), strategy))
 	w.pass(ro, 3)
 	require.Equal(t, v1beta1.RolloutPaused, ro.Status.Phase, ro.Status.Message)
-	require.Equal(t, "waiting for somebody to resume it: approve", ro.Status.Message)
+	require.Equal(t, "waiting for approval: approve", ro.Status.Message)
 	require.Equal(t, "2 1 1", w.on())
 
 	strategy.Spec.Workflow.Steps = strategy.Spec.Workflow.Steps[:1]
@@ -476,7 +476,7 @@ func TestBatches(t *testing.T) {
 	ro := w.begin("r", `[{name: all, type: roll-clusters, properties: {batchSize: 2}}]`)
 	w.look(ro, 3)
 	require.Equal(t, "2 2 1", w.on())
-	require.Contains(t, says(ro, "all"), "1 not moved yet")
+	require.Contains(t, says(ro, "all"), "1 not updated yet")
 	w.obey()
 	w.change("p1", func(sc *v1beta1.SpokeCluster) { sc.Status.Health.Status = v1beta1.SpokeProgressing })
 	w.look(ro, 1)
@@ -486,7 +486,7 @@ func TestBatches(t *testing.T) {
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase)
 }
 
-// A cluster that fails keeps those not moved yet from being moved.
+// A cluster that fails keeps those not updated yet from being moved.
 func TestABatchThatFailsIsTheLast(t *testing.T) {
 	w := newWorld(t)
 	w.broken["c1"] = true
@@ -495,8 +495,8 @@ func TestABatchThatFailsIsTheLast(t *testing.T) {
 	w.late()
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase, "it has no step to undo it")
-	require.Contains(t, ro.Status.Message, "c1: after 10m0s it is not healthy")
-	require.Contains(t, ro.Status.Message, "2 not moved yet")
+	require.Contains(t, ro.Status.Message, "c1: timed out after 10m0s: not healthy")
+	require.Contains(t, ro.Status.Message, "2 not updated yet")
 	require.Equal(t, "2 1 1", w.on())
 	require.Equal(t, "c1=Failed p1=Waiting p2=Waiting", stand(ro))
 	require.Equal(t, v1beta1.ClusterRolloutCounts{Total: 3, Failed: 1}, *ro.Status.Counts)
@@ -513,9 +513,9 @@ func TestAStepThatFailsIsUndone(t *testing.T) {
 	w.late()
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
-	require.Contains(t, ro.Status.Message, "p1: after 10m0s it is not healthy: plane network: component edge")
+	require.Contains(t, ro.Status.Message, "p1: timed out after 10m0s: not healthy: plane network: component edge")
 	require.Equal(t, "1 1 1", w.on())
-	require.Contains(t, says(ro, "undo"), "3 back on the revision they were on")
+	require.Contains(t, says(ro, "undo"), "3 rolled back")
 	require.True(t, w.get("c1").Status.Rollout.PutBack)
 	require.Equal(t, "c1=Moved/back p1=Moved/back p2=Moved/back", stand(ro))
 	require.Equal(t, v1beta1.ClusterRolloutCounts{Total: 3, PutBack: 3}, *ro.Status.Counts)
@@ -533,7 +533,7 @@ func TestAFailedCanaryStopsThere(t *testing.T) {
 	require.Equal(t, "1 1 1", w.on())
 	require.Nil(t, w.get("p1").Status.Rollout.MovedAt)
 	require.Equal(t, "c1=Moved/back p1=Waiting p2=Waiting", stand(ro))
-	require.Contains(t, says(ro, "undo"), "1 back on the revision they were on")
+	require.Contains(t, says(ro, "undo"), "1 rolled back")
 }
 
 // One that cannot be put back as it was leaves the rollout Failed, not RolledBack.
@@ -572,7 +572,7 @@ func TestARefusedWriteIsMadeAgain(t *testing.T) {
 	w.until(ro)
 	require.Equal(t, map[bool]bool{false: false, true: false}, refuse)
 	require.Equal(t, "1 1 1", w.on())
-	require.Contains(t, says(ro, "undo"), "1 back on the revision they were on")
+	require.Contains(t, says(ro, "undo"), "1 rolled back")
 }
 
 // KubeVela stopped before it could say what a step had moved, which is then on the cluster alone.
@@ -611,10 +611,10 @@ func TestTimeRunsOutOnlyOnceLookedAt(t *testing.T) {
 	pulled(5 * time.Minute)
 	w.look(ro, 2)
 	require.Equal(t, "2 1 1", w.on())
-	require.Contains(t, says(ro, "canary"), "c1: it has not been looked at since its time ran out")
+	require.Contains(t, says(ro, "canary"), "c1: not checked since the timeout")
 	pulled(0)
 	w.look(ro, 1)
-	require.Contains(t, says(ro, "canary"), "c1: after 10m0s it is not healthy")
+	require.Contains(t, says(ro, "canary"), "c1: timed out after 10m0s: not healthy")
 }
 
 func TestAClusterThatLeavesIsPassedOver(t *testing.T) {
@@ -629,7 +629,7 @@ func TestAClusterThatLeavesIsPassedOver(t *testing.T) {
 	w.obey()
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
-	require.Equal(t, "1 cluster moved to standard-v2.0.0; not moved: p1, p2", ro.Status.Message)
+	require.Equal(t, "1 cluster updated to standard-v2.0.0; not updated: p1, p2", ro.Status.Message)
 	require.Equal(t, "standard-v1.0.0", w.get("p2").Assigned())
 }
 
@@ -654,9 +654,9 @@ func TestAClusterThatLosesItsPlaceFails(t *testing.T) {
 	w.look(ro, 3)
 	w.change("c1", func(sc *v1beta1.SpokeCluster) { sc.Status.Rollout = nil })
 	w.until(ro)
-	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase, "c1 is not put back: %s", ro.Status.Message)
-	require.Contains(t, ro.Status.Message, "c1: its status.rollout was removed")
-	require.Contains(t, says(ro, "undo"), "c1: its status.rollout was removed, so it is left as it is")
+	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase, "c1 is not rolled back: %s", ro.Status.Message)
+	require.Contains(t, ro.Status.Message, "c1: status.rollout was removed")
+	require.Contains(t, says(ro, "undo"), "c1: status.rollout was removed, so it was not rolled back")
 	require.Equal(t, "2 1 1", w.on(), "the clusters of the steps after it are not moved")
 }
 
@@ -665,13 +665,13 @@ func TestAClusterThatLosesItsConnectionFails(t *testing.T) {
 	ro := w.begin("r", twoWaves)
 	w.change("c1", func(sc *v1beta1.SpokeCluster) { sc.Status.Connection = v1beta1.ConnectionStateDisconnected })
 	w.look(ro, 3)
-	require.Contains(t, says(ro, "canary"), "c1: it is not connected")
+	require.Contains(t, says(ro, "canary"), "c1: not connected")
 	w.late()
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
 	require.Equal(t, "1 1 1", w.on())
 	require.Contains(t, says(ro, "undo"), "not connected, or detached: c1")
-	require.Equal(t, "it is not connected, and will catch up", ro.Status.Clusters[0].Message)
+	require.Equal(t, "not connected, will update when it reconnects", ro.Status.Clusters[0].Message)
 }
 
 func TestOneRolloutAtATime(t *testing.T) {
@@ -684,7 +684,7 @@ func TestOneRolloutAtATime(t *testing.T) {
 	second := w.begin("second", twoWaves)
 	w.look(second, 2)
 	require.Equal(t, v1beta1.RolloutPending, second.Status.Phase)
-	require.Equal(t, "waiting for other rollouts to be over: p1 is in first; p2 is in first", second.Status.Message)
+	require.Equal(t, "waiting for other rollouts to finish: p1 is in first; p2 is in first", second.Status.Message)
 	require.Nil(t, w.get("c1").Status.Rollout, "every cluster, or none")
 	require.Nil(t, second.Status.StartTime)
 
@@ -692,7 +692,7 @@ func TestOneRolloutAtATime(t *testing.T) {
 	w.until(first)
 	require.Equal(t, v1beta1.RolloutSucceeded, first.Status.Phase)
 	w.until(second)
-	require.Equal(t, "1 cluster moved to standard-v2.0.0", second.Status.Message, "it goes on once the first is over")
+	require.Equal(t, "1 cluster updated to standard-v2.0.0", second.Status.Message, "it goes on once the first is over")
 
 	third := w.begin("third", "", func(ro *v1beta1.ClusterRollout) { ro.Spec.TargetBlueprint.Revision = "standard-v1.0.0" })
 	w.look(third, 1)
@@ -722,7 +722,7 @@ func TestAClusterTakenMeanwhile(t *testing.T) {
 	ro := w.begin("r", twoWaves)
 	w.look(ro, 1)
 	require.Equal(t, v1beta1.RolloutPending, ro.Status.Phase)
-	require.Equal(t, "p1 changed as the rollout was about to start", ro.Status.Message)
+	require.Equal(t, "p1 changed while the rollout was starting", ro.Status.Message)
 	require.Nil(t, w.get("c1").Status.Rollout)
 	require.Empty(t, ro.Status.Clusters)
 	w.until(ro)
@@ -737,12 +737,12 @@ func TestWhatCannotStart(t *testing.T) {
 	}{
 		"may not update one of them": {func(w *world, _ *v1beta1.ClusterRollout) { w.denied["p2"] = true }, v1beta1.RolloutFailed, "ann may not update p2"},
 		"somebody else":              {func(_ *world, ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.User = "bob" }, v1beta1.RolloutFailed, "bob may not update c1, p1, p2"},
-		"nobody on record":           {func(_ *world, ro *v1beta1.ClusterRollout) { ro.Spec.Invoker = nil }, v1beta1.RolloutFailed, "spec.invoker names nobody"},
-		"a group and no user":        {func(_ *world, ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.User = "" }, v1beta1.RolloutFailed, "spec.invoker names nobody"},
+		"nobody on record":           {func(_ *world, ro *v1beta1.ClusterRollout) { ro.Spec.Invoker = nil }, v1beta1.RolloutFailed, "spec.invoker is empty"},
+		"a group and no user":        {func(_ *world, ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.User = "" }, v1beta1.RolloutFailed, "spec.invoker is empty"},
 		"two sub-steps by one name": {func(_ *world, ro *v1beta1.ClusterRollout) {
 			ro.Spec.Workflow.Steps[1].SubSteps = []wfv1alpha1.WorkflowStepBase{{Name: "canary", Type: v1beta1.RollClustersStepType}}
 		}, v1beta1.RolloutFailed, "two steps are called canary"},
-		"nobody to vouch for it": {func(w *world, _ *v1beta1.ClusterRollout) { w.r.Admission = false }, v1beta1.RolloutFailed, "admission webhooks are off"},
+		"nobody to vouch for it": {func(w *world, _ *v1beta1.ClusterRollout) { w.r.Admission = false }, v1beta1.RolloutFailed, "admission webhooks, which are disabled"},
 		"a project's": {func(w *world, _ *v1beta1.ClusterRollout) {
 			w.r.InProject = func(_ context.Context, ns string) bool { return ns == "infra" }
 		}, v1beta1.RolloutFailed, "namespace infra belongs to a project"},
@@ -776,7 +776,7 @@ func TestAccessLostMeanwhile(t *testing.T) {
 	w.denied["p1"] = true
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
-	require.Contains(t, ro.Status.Message, "p1: ann may not update it")
+	require.Contains(t, ro.Status.Message, "p1: ann may not update this cluster")
 	require.Equal(t, "1 1 1", w.on())
 	require.Nil(t, w.get("p2").Status.Rollout.MovedAt)
 }
@@ -787,7 +787,7 @@ func TestAtMostSoMany(t *testing.T) {
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase)
 	require.Equal(t, "1 2 1", w.on())
-	require.Equal(t, "1 cluster moved to standard-v2.0.0; not moved: c1, p2", ro.Status.Message)
+	require.Equal(t, "1 cluster updated to standard-v2.0.0; not updated: c1, p2", ro.Status.Message)
 }
 
 // What somebody sets by hand meanwhile is theirs: the rollout fails, and leaves that cluster as they had it.
@@ -799,7 +799,7 @@ func TestAChangeByHandIsLeft(t *testing.T) {
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
 	require.Equal(t, "3 1 1", w.on())
-	require.Contains(t, says(ro, "undo"), "c1: somebody changed its blueprint meanwhile, so it is left as it is")
+	require.Contains(t, says(ro, "undo"), "c1: its blueprint was changed during the rollout, so it was not rolled back")
 }
 
 func TestAPinnedClusterIsPassedOver(t *testing.T) {
@@ -809,7 +809,7 @@ func TestAPinnedClusterIsPassedOver(t *testing.T) {
 	w.r.Client, w.r.APIReader, w.r.StepClient = w.Client, w.Client, w.Client
 	_, _, err := w.r.start(context.Background(), ro)
 	require.NoError(t, err)
-	require.Equal(t, "2 clusters to move to standard-v2.0.0; 1 passed over, since their blueprintRef names a revision", ro.Status.Message)
+	require.Equal(t, "2 clusters to update to standard-v2.0.0; 1 skipped (pinned to a version)", ro.Status.Message)
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
 	require.Equal(t, "2 1 2", w.on())
@@ -827,8 +827,8 @@ func TestAClusterPinnedMeanwhileIsLeft(t *testing.T) {
 			w.change("c1", func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef.Revision = to })
 			w.until(ro)
 			require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase, ro.Status.Message)
-			require.Contains(t, ro.Status.Message, "c1: somebody changed its blueprint meanwhile")
-			require.Contains(t, says(ro, "undo"), "c1: somebody changed its blueprint meanwhile, so it is left as it is")
+			require.Contains(t, ro.Status.Message, "c1: its blueprint was changed during the rollout")
+			require.Contains(t, says(ro, "undo"), "c1: its blueprint was changed during the rollout, so it was not rolled back")
 			require.Equal(t, to, w.get("c1").Assigned())
 			require.Equal(t, "standard-v1.0.0", w.get("p1").Assigned())
 		})
@@ -845,7 +845,7 @@ func TestAClusterPinnedBeforeItsTurn(t *testing.T) {
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
 	require.Equal(t, "2 1 2", w.on())
-	require.Equal(t, "2 clusters moved to standard-v2.0.0; passed over: p1", ro.Status.Message)
+	require.Equal(t, "2 clusters updated to standard-v2.0.0; skipped: p1", ro.Status.Message)
 }
 
 func TestPaused(t *testing.T) {
@@ -878,7 +878,7 @@ func TestTerminated(t *testing.T) {
 	w.ask(ro, v1beta1.RolloutTerminate, "")
 	w.look(ro, 2)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
-	require.Equal(t, "bob ended it: each cluster is left on the revision it is on", ro.Status.Message)
+	require.Equal(t, "bob terminated the rollout. Clusters keep their current version", ro.Status.Message)
 	require.Equal(t, "2 1 1", w.on())
 	require.True(t, ro.Status.Workflow.Terminated)
 	require.False(t, slices.Contains(suspended(ro.Status.Workflow), "approve"))
@@ -1025,7 +1025,7 @@ func TestWhatAClusterWasOn(t *testing.T) {
 	w.late()
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase, ro.Status.Message)
-	require.Contains(t, says(ro, "undo"), "p1: it had been set up at no revision before, so it is left as it is")
+	require.Contains(t, says(ro, "undo"), "p1: it had no earlier version to roll back to")
 	require.Equal(t, "1 2 1", w.on())
 	require.Equal(t, "standard-v1.0.0", ro.Status.Clusters[0].From)
 }
@@ -1056,7 +1056,7 @@ func TestWhatAnotherStepHas(t *testing.T) {
 	// Nor is it left behind by an undo.
 	got, err := f.Undo("undo", nil, time.Minute)
 	require.NoError(t, err)
-	require.Equal(t, outcome{Message: "1 back on the revision they were on"}, got.Outcome, "it had not been sent the new one")
+	require.Equal(t, outcome{Message: "1 rolled back"}, got.Outcome, "it had not been sent the new one")
 	require.Equal(t, "1 1 1", w.on())
 	require.True(t, ro.Status.Clusters[0].PutBack)
 }
@@ -1085,7 +1085,7 @@ func TestAClusterThatIsNeverLookedAt(t *testing.T) {
 		sc.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeProgressing, LastPulledAt: &metav1.Time{Time: at}}
 	})
 	w.look(ro, 1)
-	require.Contains(t, says(ro, "canary"), "c1: after 10m0s it has not been sent")
+	require.Contains(t, says(ro, "canary"), "c1: timed out after 10m0s: waiting to receive")
 }
 
 // Of the clusters moved, some are back and some are not.
@@ -1104,7 +1104,7 @@ func TestSomePutBack(t *testing.T) {
 	ro = w.begin("tried", `[{name: canary, type: roll-clusters, properties: {matchLabels: {tier: canary}}}, {name: undo, type: undo-rollout}, {name: rest, type: roll-clusters}]`)
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase, "not every cluster is on it")
-	require.Equal(t, "2 clusters moved to standard-v2.0.0; put back: c1", ro.Status.Message)
+	require.Equal(t, "2 clusters updated to standard-v2.0.0; rolled back: c1", ro.Status.Message)
 }
 
 // Somebody ends the rollout as an earlier request of theirs is answered.
@@ -1200,7 +1200,7 @@ func TestAnUndoGoesOnWithTheOthers(t *testing.T) {
 	got, err = f.Undo("undo", nil, time.Minute)
 	require.NoError(t, err)
 	require.True(t, got.Failed)
-	require.Equal(t, "c1: its status.rollout was removed, so it is left as it is; 2 back on the revision they were on", got.Message)
+	require.Equal(t, "c1: status.rollout was removed, so it was not rolled back; 2 rolled back", got.Message)
 }
 
 func TestWhatFailsAStep(t *testing.T) {

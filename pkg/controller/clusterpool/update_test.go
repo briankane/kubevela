@@ -138,9 +138,9 @@ func TestAReplacementThatIsNotGoodStopsThere(t *testing.T) {
 		says  string
 	}{
 		"its cluster never comes up":          {func(w *world, _ func(sc *v1beta1.SpokeCluster) bool) { w.stuck = true }, "is starting"},
-		"its blueprint is not healthy":        {func(w *world, bad func(sc *v1beta1.SpokeCluster) bool) { w.down = bad }, "its blueprint is not set up yet"},
-		"an Application is not healthy on it": {func(w *world, bad func(sc *v1beta1.SpokeCluster) bool) { w.sick = bad }, "Application team/shop is not healthy on it: component shop"},
-		"an Application is not placed there":  {func(w *world, _ func(sc *v1beta1.SpokeCluster) bool) { w.stay = true }, "Application team/shop is still to be placed on it"},
+		"its blueprint is not healthy":        {func(w *world, bad func(sc *v1beta1.SpokeCluster) bool) { w.down = bad }, "blueprint not installed yet"},
+		"an Application is not healthy on it": {func(w *world, bad func(sc *v1beta1.SpokeCluster) bool) { w.sick = bad }, "Application team/shop is not healthy: component shop"},
+		"an Application is not placed there":  {func(w *world, _ func(sc *v1beta1.SpokeCluster) bool) { w.stay = true }, "Application team/shop is not scheduled yet"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t, version("1"))
@@ -307,12 +307,12 @@ func TestHealthyOn(t *testing.T) {
 	}
 	later := at.Add(time.Minute)
 	require.Empty(t, healthyOn(app(later, workflowv1alpha1.WorkflowStateSucceeded, true), "web-1", at))
-	require.Equal(t, "is not healthy on it: component c: 0/1", healthyOn(app(later, workflowv1alpha1.WorkflowStateSucceeded, false), "web-1", at))
+	require.Equal(t, "is not healthy: component c: 0/1", healthyOn(app(later, workflowv1alpha1.WorkflowStateSucceeded, false), "web-1", at))
 	require.Empty(t, healthyOn(app(at, workflowv1alpha1.WorkflowStateSucceeded, true), "web-1", at), "it is there already")
-	require.Equal(t, "is still to be placed on it", healthyOn(app(at, workflowv1alpha1.WorkflowStateSucceeded, true), "web-3", at), "it may have run before the cluster was there")
+	require.Equal(t, "is not scheduled yet", healthyOn(app(at, workflowv1alpha1.WorkflowStateSucceeded, true), "web-3", at), "it may have run before the cluster was there")
 	require.Equal(t, "did not finish its workflow: failed", healthyOn(app(later, workflowv1alpha1.WorkflowStateFailed, true), "web-1", at))
 	require.Equal(t, "did not finish its workflow: terminated", healthyOn(app(later, workflowv1alpha1.WorkflowStateTerminated, true), "web-1", at))
-	require.Equal(t, "is still to be placed on it", healthyOn(&v1beta1.Application{}, "web-1", at))
+	require.Equal(t, "is not scheduled yet", healthyOn(&v1beta1.Application{}, "web-1", at))
 }
 
 // An Application that fails everywhere later does not make a member that has been good any less of one.

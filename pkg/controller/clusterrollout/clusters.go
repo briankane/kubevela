@@ -117,7 +117,7 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		if refused, err := f.stuck(list.Items); err != nil || refused != "" {
 			return "", refused, err
 		}
-		return "waiting for other rollouts to be over: " + strings.Join(busy, "; "), "", nil
+		return "waiting for other rollouts to finish: " + strings.Join(busy, "; "), "", nil
 	}
 	f.ro.Status.Clusters = nil
 	had := make([]*v1beta1.SpokeClusterRollout, len(to))
@@ -140,16 +140,16 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		}
 		f.ro.Status.Clusters = nil
 		if kerrors.IsConflict(err) || kerrors.IsNotFound(err) {
-			return sc.Name + " changed as the rollout was about to start", "", nil
+			return sc.Name + " changed while the rollout was starting", "", nil
 		}
 		return "", "", err
 	}
-	f.ro.Status.Message = fmt.Sprintf("%s to move to %s", clusters(len(to)), revision)
+	f.ro.Status.Message = fmt.Sprintf("%s to update to %s", clusters(len(to)), revision)
 	if there > 0 {
-		f.ro.Status.Message += fmt.Sprintf("; %d on it already", there)
+		f.ro.Status.Message += fmt.Sprintf("; %d already up to date", there)
 	}
 	if pinned > 0 {
-		f.ro.Status.Message += fmt.Sprintf("; %d passed over, since their blueprintRef names a revision", pinned)
+		f.ro.Status.Message += fmt.Sprintf("; %d skipped (pinned to a version)", pinned)
 	}
 	return "", "", nil
 }
@@ -365,15 +365,15 @@ func (f *fleet) stand(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spo
 	follows := ref != nil && ref.Name == f.ro.Spec.TargetBlueprint.Name && ref.Revision == ""
 	switch {
 	case in == nil:
-		w.bad(c, "its status.rollout was removed")
+		w.bad(c, "status.rollout was removed")
 	case !f.mine(sc):
 		w.bad(c, "another rollout took it")
 	case in.PutBack:
 		w.left = append(w.left, c.Name)
 	case in.MovedAt == nil && !follows:
-		w.pass(c, "it no longer follows "+f.ro.Spec.TargetBlueprint.Name+" without naming a revision")
+		w.pass(c, "no longer follows "+f.ro.Spec.TargetBlueprint.Name+", or is now pinned")
 	case !follows || !slices.Contains([]string{in.From, in.To, ""}, sc.Assigned()):
-		w.bad(c, "somebody changed its blueprint meanwhile")
+		w.bad(c, "its blueprint was changed during the rollout")
 	case in.MovedAt == nil || sc.Assigned() != in.To:
 		return toMove
 	default:
@@ -389,11 +389,11 @@ func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spok
 		return false, err
 	}
 	if !may {
-		w.bad(c, f.ro.Spec.Invoker.User+" may not update it")
+		w.bad(c, f.ro.Spec.Invoker.User+" may not update this cluster")
 		return false, nil
 	}
 	if who := f.breaks(sc, c.To); who != "" {
-		w.bad(c, "it is required where it is: "+who)
+		w.bad(c, "other clusters require its current version: "+who)
 		return false, nil
 	}
 	why, err := f.unmet(sc, c.To)
@@ -457,7 +457,7 @@ func (f *fleet) Move(step string, names []string, timeout time.Duration) (answer
 			break
 		}
 	}
-	return result(w.outcome("moved to "+f.ro.Status.TargetRevision), of), nil
+	return result(w.outcome("updated to "+f.ro.Status.TargetRevision), of), nil
 }
 
 // Wait implements oamprovidertypes.ClusterRollout.
@@ -479,7 +479,7 @@ func (f *fleet) Wait(names []string, good oamprovidertypes.RolloutGood) (answere
 		case isMoved:
 			w.look(c, live[c.Name], c.To)
 		case toMove:
-			w.unsuccessful = append(w.unsuccessful, c.Name+": it was not moved")
+			w.unsuccessful = append(w.unsuccessful, c.Name+": not updated")
 		}
 	}
 	return result(w.outcome("on "+f.ro.Status.TargetRevision), of), nil
@@ -528,7 +528,7 @@ func (f *fleet) Undo(step string, names []string, timeout time.Duration) (answer
 	defer f.mu.Unlock()
 	if isParent(f.ro) {
 		if names != nil {
-			return answered{Outcome: failed("this rollout moves no cluster itself, so it undoes those it started whole")}, nil
+			return answered{Outcome: failed("this rollout only starts other rollouts, so it can only undo whole rollouts")}, nil
 		}
 		got, err := f.undoChildren(step, timeout)
 		return answered{Outcome: got}, err
@@ -550,21 +550,21 @@ func (f *fleet) Undo(step string, names []string, timeout time.Duration) (answer
 			continue
 		}
 		if !f.mine(sc) {
-			w.bad(c, "its status.rollout was removed, so it is left as it is")
+			w.bad(c, "status.rollout was removed, so it was not rolled back")
 			continue
 		}
 		in, ref := sc.Status.Rollout, sc.Spec.BlueprintRef
 		if !in.PutBack {
 			if in.From == "" {
-				w.bad(c, "it had been set up at no revision before, so it is left as it is")
+				w.bad(c, "it had no earlier version to roll back to")
 				continue
 			}
 			if ref == nil || ref.Name != f.ro.Spec.TargetBlueprint.Name || ref.Revision != "" || !slices.Contains([]string{in.From, in.To}, sc.Assigned()) {
-				w.bad(c, "somebody changed its blueprint meanwhile, so it is left as it is")
+				w.bad(c, "its blueprint was changed during the rollout, so it was not rolled back")
 				continue
 			}
 			if who := f.breaks(sc, in.From); who != "" {
-				w.bad(c, "it is left as it is, because "+who)
+				w.bad(c, "not rolled back: "+who)
 				continue
 			}
 			if err := f.move(sc, in.Step, in.From, true); err != nil {
@@ -574,19 +574,19 @@ func (f *fleet) Undo(step string, names []string, timeout time.Duration) (answer
 			c.HealthySince = nil
 		}
 		if sc.Status.Connection != v1beta1.ConnectionStateConnected {
-			w.note(c, sc, v1beta1.RolloutClusterMoving, "it is not connected, and will catch up")
+			w.note(c, sc, v1beta1.RolloutClusterMoving, "not connected, will update when it reconnects")
 			w.left = append(w.left, c.Name)
 			continue
 		}
 		w.look(c, sc, in.From)
 	}
-	return result(w.outcome("back on the revision they were on"), of), nil
+	return result(w.outcome("rolled back"), of), nil
 }
 
 // retried has a step look again where something else wrote the cluster meanwhile.
 func retried(err error) (outcome, error) {
 	if kerrors.IsConflict(err) || kerrors.IsNotFound(err) {
-		return outcome{Waiting: true, Message: "a cluster changed meanwhile"}, nil
+		return outcome{Waiting: true, Message: "a cluster changed, retrying"}, nil
 	}
 	return outcome{}, err
 }
@@ -627,9 +627,9 @@ func (w *wave) look(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, 
 	h, why := sc.Status.Health, ""
 	switch {
 	case sc.Status.Connection != v1beta1.ConnectionStateConnected:
-		why = "it is not connected"
+		why = "not connected"
 	case sc.Status.DispatchedRevision != revision:
-		why = "it has not been sent " + revision + " yet"
+		why = "waiting to receive " + revision
 		switch holds := holdsBack(sc, revision); {
 		case holds != "":
 			why += ": " + holds
@@ -637,7 +637,7 @@ func (w *wave) look(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, 
 			why += ": " + h.Message
 		}
 	case h == nil || h.Status != v1beta1.SpokeHealthy:
-		why = "it is not healthy"
+		why = "not healthy"
 		if h != nil && h.Message != "" {
 			why += ": " + h.Message
 		}
@@ -646,7 +646,7 @@ func (w *wave) look(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, 
 			c.HealthySince = ptr.To(metav1.Now())
 		}
 		if stays := time.Since(c.HealthySince.Time); stays < w.HealthyFor {
-			why = fmt.Sprintf("it has been healthy for %s of %s", stays.Round(time.Second), w.HealthyFor)
+			why = fmt.Sprintf("healthy for %s of %s", stays.Round(time.Second), w.HealthyFor)
 			w.note(c, sc, v1beta1.RolloutClusterMoving, why)
 			w.waiting = append(w.waiting, sc.Name+": "+why)
 			return
@@ -659,10 +659,10 @@ func (w *wave) look(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, 
 	if at := sc.Status.Rollout.MovedAt; at != nil && time.Since(at.Time) > w.Timeout {
 		if sc.Status.Connection == v1beta1.ConnectionStateConnected && h != nil && h.LastPulledAt != nil && !h.LastPulledAt.After(at.Add(w.Timeout)) && time.Since(at.Time) < w.Timeout+unseen {
 			// KubeVela was away, so how the cluster is now is not known yet.
-			why = "it has not been looked at since its time ran out"
+			why = "not checked since the timeout"
 		} else {
 			w.note(c, sc, v1beta1.RolloutClusterFailed, "")
-			w.bad(c, fmt.Sprintf("after %s %s", w.Timeout, why))
+			w.bad(c, fmt.Sprintf("timed out after %s: %s", w.Timeout, why))
 			return
 		}
 	}
@@ -673,14 +673,14 @@ func (w *wave) look(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, 
 func (w *wave) outcome(how string) outcome {
 	message := fmt.Sprintf("%d %s", len(w.done), how)
 	if len(w.left) > 0 {
-		reason := "passed over"
+		reason := "skipped"
 		if w.undo {
 			reason = "not connected, or detached"
 		}
 		message += fmt.Sprintf("; %s: %s", reason, strings.Join(w.left, ", "))
 	}
 	if w.queued > 0 {
-		message += fmt.Sprintf("; %d not moved yet", w.queued)
+		message += fmt.Sprintf("; %d not updated yet", w.queued)
 	}
 	// Undo goes on with the others before it says what it could not put back.
 	if len(w.unsuccessful) > 0 && (!w.undo || len(w.waiting) == 0) {
@@ -705,7 +705,7 @@ func settle(got answered, err error) (answered, error) {
 // moves has do move clusters, which a parent leaves to those it starts.
 func (l lasting) moves(do func() (answered, error)) (answered, error) {
 	if isParent(l.ro) {
-		return answered{Outcome: failed("this rollout has no targetBlueprint, so it moves no cluster itself")}, nil
+		return answered{Outcome: failed("this rollout has no targetBlueprint, so it can't update clusters itself")}, nil
 	}
 	return settle(do())
 }

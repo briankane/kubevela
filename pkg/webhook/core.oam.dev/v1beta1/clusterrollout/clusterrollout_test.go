@@ -118,7 +118,7 @@ func TestTheInvokerIsWhoeverCreatedIt(t *testing.T) {
 			resp := Validator{Self: self(), Reader: hub(t)}.Handle(ctx, request(t, tc.who, admissionv1.Create, "", nil, tc.ro))
 			require.Equal(t, tc.ok, resp.Allowed)
 			if !tc.ok {
-				require.Contains(t, resp.Result.Message, "spec.invoker: Forbidden: KubeVela writes it from the request, which is "+tc.who+"'s")
+				require.Contains(t, resp.Result.Message, "spec.invoker: Forbidden: set by KubeVela from the request ("+tc.who+")")
 			}
 		})
 	}
@@ -165,7 +165,7 @@ func TestARequestIsStampedWithWhoeverMadeIt(t *testing.T) {
 	}
 	resp := ask("bob", "ann", nil)
 	require.False(t, resp.Allowed)
-	require.Contains(t, resp.Result.Message, "which is bob's")
+	require.Contains(t, resp.Result.Message, "from the request (bob)")
 	require.Empty(t, ask(kubevela, "ann", nil).Patches, "KubeVela writes back what it read")
 	pending := &v1beta1.ClusterRolloutRequest{Action: v1beta1.RolloutResume, Step: "approve", By: "ann"}
 	resp = ask("bob", "ann", pending)
@@ -198,8 +198,8 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 		want    string
 	}{
 		"KubeVela":                  {kubevela, waiting, status{Phase: v1beta1.RolloutSucceeded}, ""},
-		"a phase":                   {"bob", waiting, status{Phase: v1beta1.RolloutSucceeded, Workflow: ws}, "status: Forbidden: KubeVela writes it"},
-		"a phase beside a request":  {"bob", waiting, status{Phase: v1beta1.RolloutSucceeded, Workflow: ws, Request: end}, "status: Forbidden: KubeVela writes it"},
+		"a phase":                   {"bob", waiting, status{Phase: v1beta1.RolloutSucceeded, Workflow: ws}, "status: Forbidden: written by KubeVela"},
+		"a phase beside a request":  {"bob", waiting, status{Phase: v1beta1.RolloutSucceeded, Workflow: ws, Request: end}, "status: Forbidden: written by KubeVela"},
 		"nothing":                   {"bob", waiting, waiting, ""},
 		"resume a step":             {"bob", waiting, asking(waiting, resume("approve")), ""},
 		"resume whatever waits":     {"bob", waiting, asking(waiting, resume("")), ""},

@@ -181,7 +181,7 @@ func TestAFailedRolloutEndsTheChain(t *testing.T) {
 	require.Equal(t, "1 2 2", w.on(), "the one that failed put its own back, and what went before stays")
 	require.Equal(t, "prod=Succeeded canary=RolledBack", children(ro))
 	require.Contains(t, ro.Status.Message, "step canary failed")
-	require.Contains(t, ro.Status.Message, "rolled out: prod; not: canary (RolledBack)")
+	require.Contains(t, ro.Status.Message, "rolled out: prod; not finished: canary (RolledBack)")
 	require.Equal(t, &v1beta1.ClusterRolloutCounts{Total: 3, Updated: 2, PutBack: 1}, ro.Status.Counts)
 }
 
@@ -208,7 +208,7 @@ func TestAChainIsUndoneFromItsEnd(t *testing.T) {
 	require.Equal(t, []string{"2 2 2", "2 1 1", "1 1 1"}, seen)
 	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
 	require.Equal(t, "canary=RolledBack prod=RolledBack", children(ro))
-	require.Contains(t, ro.Status.Message, "3 clusters put back")
+	require.Contains(t, ro.Status.Message, "3 clusters rolled back")
 	require.Equal(t, "2 undone", says(ro, "undo"))
 	child := w.child(ro, "canary")
 	require.Equal(t, "undo", child.Status.Undo.Step)
@@ -256,9 +256,9 @@ func TestClustersStayWithARolloutUntilTheChainIsOver(t *testing.T) {
 	w.reread(other)
 	w.reread(chained)
 	require.Equal(t, v1beta1.RolloutPending, other.Status.Phase)
-	require.Contains(t, other.Status.Message, "waiting for other rollouts to be over: c1 is in all-canary-")
+	require.Contains(t, other.Status.Message, "waiting for other rollouts to finish: c1 is in all-canary-")
 	require.Equal(t, v1beta1.RolloutPending, chained.Status.Phase, "it lists a blueprint that the other does too")
-	require.Contains(t, chained.Status.Message, "waiting for other rollouts to be over: all rolls out standard")
+	require.Contains(t, chained.Status.Message, "waiting for other rollouts to finish: all rolls out standard")
 	require.Empty(t, chained.Status.Children)
 
 	w.ask(ro, v1beta1.RolloutResume, "approve")
@@ -286,7 +286,7 @@ func TestPausingAChainPausesWhatItRuns(t *testing.T) {
 	require.Equal(t, "1 1 1", w.on())
 	require.Equal(t, v1beta1.RolloutPaused, ro.Status.Phase)
 	require.Equal(t, "canary=Paused", children(ro))
-	require.Contains(t, ro.Status.Children[0].Message, "all, which started it, is paused")
+	require.Contains(t, ro.Status.Children[0].Message, "all is paused")
 	pause(false)
 	w.untilOver(ro)
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
@@ -305,9 +305,9 @@ func TestEndingAChainEndsWhatItRuns(t *testing.T) {
 	w.ask(ro, v1beta1.RolloutTerminate, "")
 	w.everyone(ro, 4)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
-	require.Contains(t, ro.Status.Message, "bob ended it")
+	require.Contains(t, ro.Status.Message, "bob terminated the rollout")
 	require.Equal(t, "every=Failed", children(ro), "the record goes on until what it started is over")
-	require.Contains(t, ro.Status.Children[0].Message, "all, which started it, is over")
+	require.Contains(t, ro.Status.Children[0].Message, "all has finished")
 	require.Equal(t, at, w.on())
 }
 
@@ -339,10 +339,10 @@ func TestAStartedRolloutThatIsDeleted(t *testing.T) {
 	require.NoError(t, w.Delete(context.Background(), w.child(ro, "prod")))
 	w.untilOver(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase, ro.Status.Message)
-	require.Equal(t, "canary=RolledBack prod=Failed", children(ro), "what can be put back is")
-	require.Contains(t, ro.Status.Children[1].Message, "it was deleted")
+	require.Equal(t, "canary=RolledBack prod=Failed", children(ro), "what can be rolled back is")
+	require.Contains(t, ro.Status.Children[1].Message, "deleted.")
 	require.Equal(t, "1 2 2", w.on())
-	require.Contains(t, says(ro, "undo"), "prod: it was deleted")
+	require.Contains(t, says(ro, "undo"), "prod: deleted.")
 }
 
 func TestAChainIsInTheNameOfWhoCreatedIt(t *testing.T) {
@@ -363,14 +363,14 @@ func TestWhatAStepOfARolloutCannotDo(t *testing.T) {
 		phase  v1beta1.ClusterRolloutPhase
 		why    string
 	}{
-		"move clusters": {"[{name: a, type: roll-clusters}]", nil, v1beta1.RolloutFailed, "step a failed: this rollout has no targetBlueprint, so it moves no cluster itself"},
+		"move clusters": {"[{name: a, type: roll-clusters}]", nil, v1beta1.RolloutFailed, "step a failed: this rollout has no targetBlueprint, so it can't update clusters itself"},
 		"start others with its own": {"[{name: a, type: start-cluster-rollout, properties: {blueprint: standard}}]", func(ro *v1beta1.ClusterRollout) {
 			ro.Spec.TargetBlueprint = &v1beta1.ClusterRolloutTarget{Name: "standard"}
-		}, v1beta1.RolloutFailed, "step a failed: this rollout has a targetBlueprint, so it moves clusters itself and cannot start others"},
+		}, v1beta1.RolloutFailed, "step a failed: a rollout with a targetBlueprint can't start other rollouts"},
 		"start one not published":    {"[{name: a, type: start-cluster-rollout, properties: {blueprint: later}}]", nil, v1beta1.RolloutProgressing, "step a: waiting for a published revision of ClusterBlueprint later"},
 		"ask for another revision":   {"[{name: a, type: start-cluster-rollout, properties: {blueprint: standard, revision: standard-v1.0.0}}]", lists("standard"), v1beta1.RolloutFailed, "step a failed: the step asks for standard-v1.0.0, and ClusterRollout all rolls out standard-v2.0.0"},
 		"list one not published":     {"[{name: a, type: suspend}]", lists("standard", "later"), v1beta1.RolloutPending, "waiting for a published revision of ClusterBlueprint later"},
-		"start none of those listed": {"[{name: a, type: start-cluster-rollout, properties: {blueprint: edge, revision: edge-v1.0.0}}]", lists("standard"), v1beta1.RolloutFailed, "nothing rolled out; no step started a rollout of standard"},
+		"start none of those listed": {"[{name: a, type: start-cluster-rollout, properties: {blueprint: edge, revision: edge-v1.0.0}}]", lists("standard"), v1beta1.RolloutFailed, "nothing rolled out; not started: standard"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -414,7 +414,7 @@ func TestOnlyWhatIsListedIsStarted(t *testing.T) {
 	})
 	w.untilOver(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
-	require.Equal(t, "rolled out: canary, prod; no step started a rollout of edge", ro.Status.Message)
+	require.Equal(t, "rolled out: canary, prod; not started: edge", ro.Status.Message)
 	require.Equal(t, "2 2 2", w.on(), "what was moved stays")
 }
 
@@ -482,7 +482,7 @@ func TestWhatNoStepWaitsFor(t *testing.T) {
 	w.look(ro, 2)
 	require.Equal(t, "succeeded", string(ro.Status.Workflow.Steps[0].Phase))
 	require.Equal(t, v1beta1.RolloutProgressing, ro.Status.Phase)
-	require.Contains(t, ro.Status.Message, "waiting for what it started to be over: all-each-")
+	require.Contains(t, ro.Status.Message, "waiting for rollouts to finish: all-each-")
 	w.untilOver(ro)
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
 	require.Equal(t, "2 2 2", w.on())
@@ -492,7 +492,7 @@ func TestWhatNoStepWaitsFor(t *testing.T) {
 	ro = w.parent("all", "[{name: each, type: each-blueprint}]", lists("standard"))
 	w.untilOver(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase, "the step succeeded, and what it started did not")
-	require.Contains(t, ro.Status.Message, "not: each (Failed)")
+	require.Contains(t, ro.Status.Message, "not finished: each (Failed)")
 }
 
 func TestOneLevelOnly(t *testing.T) {
@@ -503,7 +503,7 @@ func TestOneLevelOnly(t *testing.T) {
 	ro := w.parent("all", "[{name: a, type: start-cluster-rollout, properties: {blueprint: standard, strategy: deeper}}]")
 	w.untilOver(ro)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
-	require.Contains(t, ro.Status.Message, "step more failed: ClusterRollout all started this one, and one that was started cannot start others")
+	require.Contains(t, ro.Status.Message, "step more failed: a rollout started by another (all) can't start more rollouts")
 	require.Equal(t, "1 1 1", w.on())
 }
 
@@ -532,15 +532,15 @@ func TestAStepThatStartsAgain(t *testing.T) {
 	require.False(t, got.Failed, got.Message)
 	require.Equal(t, "mine", first.Name)
 	_, got = w.start(ro, "other", mine)
-	require.Contains(t, got.Message, "step own started ClusterRollout mine: give this one another name")
+	require.Contains(t, got.Message, "step own started ClusterRollout mine: use another name")
 	mine.Strategy = "careful"
 	_, got = w.start(ro, "own", mine)
-	require.Contains(t, got.Message, "asks for something else than ClusterRollout mine")
+	require.Contains(t, got.Message, "no longer matches ClusterRollout mine")
 
 	w.begin("theirs", "")
 	mine.Name = "theirs"
 	_, got = w.start(ro, "own", mine)
-	require.Contains(t, got.Message, "there is a ClusterRollout theirs that this one did not start")
+	require.Contains(t, got.Message, "ClusterRollout theirs already exists and was not started by this rollout")
 	require.Len(t, ro.Status.Children, 2, "it is not on record as started")
 
 	// Written down, and then somebody else created one by its name first.
@@ -551,7 +551,7 @@ func TestAStepThatStartsAgain(t *testing.T) {
 		ro.Spec.ClusterSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "canary"}}
 	})
 	_, got = w.start(ro, "own", mine)
-	require.Contains(t, got.Message, "there is a ClusterRollout taken that this one did not start")
+	require.Contains(t, got.Message, "ClusterRollout taken already exists and was not started by this rollout")
 	require.Empty(t, ro.Status.Children[2].UID)
 	ro.Status.Children = ro.Status.Children[:2]
 
@@ -632,7 +632,7 @@ func TestTwoThatWaitForEachOther(t *testing.T) {
 		one, two = two, one
 	}
 	require.Equal(t, v1beta1.RolloutFailed, one.Status.Phase, one.Status.Message)
-	require.Contains(t, one.Status.Message, "ClusterRollouts "+one.Name+" and "+two.Name+" each keep clusters that the other waits for")
+	require.Contains(t, one.Status.Message, "ClusterRollouts "+one.Name+" and "+two.Name+" are waiting for each other's clusters")
 	require.Equal(t, v1beta1.RolloutSucceeded, two.Status.Phase, "one of them goes on: "+two.Status.Message)
 	require.Equal(t, "2 2 2", w.on())
 
@@ -692,7 +692,7 @@ func TestOneThatClaimsToBeStarted(t *testing.T) {
 	w.look(bob, 1)
 	require.Contains(t, bob.Status.Message, "did not start it", "a name made up beforehand does not help")
 	w.untilOver(ro)
-	require.Contains(t, says(ro, "prod"), "there is a ClusterRollout "+is+" that this one did not start")
+	require.Contains(t, says(ro, "prod"), "ClusterRollout "+is+" already exists and was not started by this rollout")
 }
 
 // A provider and those that require it are upgraded by one chain: a provider that is done counts, though the chain is not.
@@ -739,7 +739,7 @@ func TestAClaimThatFailsGivesClustersBack(t *testing.T) {
 	})
 	w.look(second, 1)
 	require.Equal(t, v1beta1.RolloutPending, second.Status.Phase)
-	require.Contains(t, second.Status.Message, "p1 changed as the rollout was about to start")
+	require.Contains(t, second.Status.Message, "p1 changed while the rollout was starting")
 	require.Equal(t, first.UID, w.get("c1").Status.Rollout.UID, "the first may have to put it back yet")
 	w.untilOver(ro)
 	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)

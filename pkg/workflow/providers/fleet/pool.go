@@ -137,7 +137,7 @@ func (c *caller) scale(ctx context.Context, v ScaleVars) (*v1beta1.ClusterPool, 
 	case !found:
 		return p, found, missing(p), nil
 	case p.Spec.Autoscaling != nil:
-		return p, found, failed("ClusterPool %s is sized by its load: change spec.autoscaling instead", p.Name), nil
+		return p, found, failed("ClusterPool %s is autoscaled: change spec.autoscaling instead", p.Name), nil
 	case p.Spec.Replicas != nil && *p.Spec.Replicas == v.Replicas:
 		return p, found, outcome{Message: fmt.Sprintf("ClusterPool %s is to have %d members", p.Name, v.Replicas)}, nil
 	}

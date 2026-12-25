@@ -64,7 +64,7 @@ func TestAStepOfTheSmallerFunctions(t *testing.T) {
 	}
 	w.look(ro, 2)
 	require.Equal(t, "2 2 1", w.on())
-	require.Contains(t, says(ro, "some"), "0 on standard-v2.0.0; c1: it has not been sent standard-v2.0.0 yet")
+	require.Contains(t, says(ro, "some"), "0 on standard-v2.0.0; c1: waiting to receive standard-v2.0.0")
 	_, err := noted()
 	require.Error(t, err, "what comes after a wait does not run before it is over")
 	w.until(ro)
@@ -139,7 +139,7 @@ func TestMoving(t *testing.T) {
 	require.Empty(t, got.Clusters, "no names is no cluster")
 	got, err = f.Move("a", []string{"p1"}, time.Minute)
 	require.NoError(t, err)
-	require.Equal(t, outcome{Message: "1 moved to standard-v2.0.0"}, got.Outcome, "it does not wait")
+	require.Equal(t, outcome{Message: "1 updated to standard-v2.0.0"}, got.Outcome, "it does not wait")
 	require.Equal(t, []string{"a", "Moving"}, []string{ro.Status.Clusters[1].Step, string(got.Clusters[0].Status)})
 	require.Equal(t, "1 2 1", w.on())
 	got, err = f.Move("a", nil, time.Minute)
@@ -148,13 +148,13 @@ func TestMoving(t *testing.T) {
 	at := w.get("p1").Status.Rollout.MovedAt
 	got, err = f.Move("a", []string{"p1"}, time.Minute)
 	require.NoError(t, err)
-	require.Equal(t, "1 moved to standard-v2.0.0", got.Message)
+	require.Equal(t, "1 updated to standard-v2.0.0", got.Message)
 	require.Equal(t, at, w.get("p1").Status.Rollout.MovedAt, "it is moved once")
 
 	w.denied["p2"] = true
 	got, err = f.Move("a", []string{"c1", "p2"}, time.Minute)
 	require.NoError(t, err)
-	require.Equal(t, failed("p2: ann may not update it; 1 moved to standard-v2.0.0"), got.Outcome)
+	require.Equal(t, failed("p2: ann may not update this cluster; 1 updated to standard-v2.0.0"), got.Outcome)
 	require.Equal(t, "2 2 1", w.on())
 }
 
@@ -180,7 +180,7 @@ func TestAMoveOfAClusterWrittenMeanwhile(t *testing.T) {
 	w.r.Client, w.r.APIReader = w.Client, w.Client
 	got, err := f.Move("a", []string{"c1"}, time.Minute)
 	require.NoError(t, err)
-	require.Equal(t, outcome{Waiting: true, Message: "a cluster changed meanwhile"}, got.Outcome)
+	require.Equal(t, outcome{Waiting: true, Message: "a cluster changed, retrying"}, got.Outcome)
 	require.Equal(t, "1 1 1", w.on())
 }
 
@@ -190,7 +190,7 @@ func TestWaiting(t *testing.T) {
 	good := oamprovidertypes.RolloutGood{Timeout: time.Minute}
 	got, err := f.Wait([]string{"p1"}, good)
 	require.NoError(t, err)
-	require.Equal(t, failed("p1: it was not moved; 0 on standard-v2.0.0"), got.Outcome)
+	require.Equal(t, failed("p1: not updated; 0 on standard-v2.0.0"), got.Outcome)
 	got, err = f.Wait(nil, good)
 	require.NoError(t, err)
 	require.Equal(t, outcome{Message: "0 on standard-v2.0.0"}, got.Outcome, "it waits for what was moved")
@@ -212,7 +212,7 @@ func TestWaiting(t *testing.T) {
 	w.late()
 	got, err = f.Wait(nil, good)
 	require.NoError(t, err)
-	require.Equal(t, failed("p1: after 1m0s it is not healthy: plane network: component edge; 1 on standard-v2.0.0"), got.Outcome)
+	require.Equal(t, failed("p1: timed out after 1m0s: not healthy: plane network: component edge; 1 on standard-v2.0.0"), got.Outcome)
 	require.Equal(t, []string{"c1", "p1"}, names(got))
 }
 
@@ -231,7 +231,7 @@ func TestHealthyForAWhile(t *testing.T) {
 	require.Nil(t, ro.Status.Clusters[0].HealthySince)
 	w.obey()
 	got := roll()
-	require.Equal(t, outcome{Waiting: true, Message: "0 on standard-v2.0.0; c1: it has been healthy for 0s of 10m0s"}, got.Outcome)
+	require.Equal(t, outcome{Waiting: true, Message: "0 on standard-v2.0.0; c1: healthy for 0s of 10m0s"}, got.Outcome)
 	require.NotNil(t, ro.Status.Clusters[0].HealthySince)
 	since(9 * time.Minute)
 	w.late()
@@ -271,11 +271,11 @@ func TestPuttingSomeBack(t *testing.T) {
 	w.obey()
 	got, err = f.Move("a", []string{"c1", "p1"}, time.Minute)
 	require.NoError(t, err)
-	require.Equal(t, outcome{Message: "1 moved to standard-v2.0.0; passed over: c1"}, got.Outcome)
+	require.Equal(t, outcome{Message: "1 updated to standard-v2.0.0; skipped: c1"}, got.Outcome)
 	got, err = f.Wait(nil, good)
 	require.NoError(t, err)
-	require.Equal(t, outcome{Message: "1 on standard-v2.0.0; passed over: c1"}, got.Outcome)
-	require.Equal(t, "1 2 1", w.on(), "what was put back stays back")
+	require.Equal(t, outcome{Message: "1 on standard-v2.0.0; skipped: c1"}, got.Outcome)
+	require.Equal(t, "1 2 1", w.on(), "what was rolled back stays back")
 	require.True(t, ro.Status.Clusters[0].PutBack)
 }
 
@@ -286,7 +286,7 @@ func TestAClusterThatIsBeingDetached(t *testing.T) {
 	require.NoError(t, w.Delete(context.Background(), w.get("c1")))
 	got, err := f.Move("a", []string{"c1"}, time.Minute)
 	require.NoError(t, err)
-	require.Equal(t, outcome{Message: "0 moved to standard-v2.0.0; passed over: c1"}, got.Outcome)
+	require.Equal(t, outcome{Message: "0 updated to standard-v2.0.0; skipped: c1"}, got.Outcome)
 	require.Equal(t, "1 1 1", w.on())
 	require.Equal(t, v1beta1.RolloutClusterPassedOver, ro.Status.Clusters[0].Status)
 }
