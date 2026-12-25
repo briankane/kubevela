@@ -3288,6 +3288,26 @@ spec:
 
 **Provisioning is a component.** The pool makes no cluster itself: its template's components do, with whatever engine their definitions use (Crossplane, Terraform, Cluster API, vCluster). A new cloud is a new `ComponentDefinition`.
 
+**What is known only once the cluster exists.** `spec.credential`, and nothing else of the template, can read what the member's own components have on the hub, with the same expressions as an Application:
+
+```yaml
+      credential:
+        type: credentialProvider
+        credentialProvider:
+          name: spire
+          config:
+            endpoint: $(component.cluster.output.status.endpoint)
+            caData: $(component.cluster.outputs.ca.data.bundle)
+```
+
+| | How it works |
+| --- | --- |
+| **What it can read** | `$(component.<name>.output.<field>)` is a field of the component's main object, and `$(component.<name>.outputs.<resource>.<field>)` of one of its others. A whole object can't be read |
+| **When the member joins** | Once the components it reads are healthy and each value is there and not empty. Until then the member is `Creating`, and its message says what it waits for. A read with a fallback, `has(...) ? ... : ...`, does not wait for the value |
+| **When a value changes** | The member's `SpokeCluster` gets the new settings. No other member is made. If a value goes away, or the component is not healthy, the member keeps its last settings and its message says so |
+| **Secrets** | Never read. The settings are stored in the clear, so a credential provider reads the Secret itself, and the template gives it only the Secret's name. The member's message shows no value |
+| **A mistake in the template** | A component that is not in the template, or a read of one anywhere but `spec.credential`, makes no cluster and is said in the pool's `status.message` |
+
 **Names and numbers.** A member is called `<namePrefix>-<random characters>`. The prefix is the pool's name unless it is set, and may be a CEL expression. No name is used again, so a new cluster cannot pick up the DNS, metrics or identity of an old one. `context.cluster.index` is the lowest number no other member has, given again once nothing is left of its member, for what has to be small and not overlap, such as networks and zones. A replacement is made before the old member goes, so numbers pass the pool's size.
 
 **Opening and closing a member.** A member gets its `placementLabels` once it is connected and its blueprint is healthy, and the Applications whose topology selects them run again to be placed there. A member that is to go loses the labels first, is left by its Applications, and only then is detached and deleted. `drainTimeout` bounds the wait.
