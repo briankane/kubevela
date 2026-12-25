@@ -53,6 +53,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -145,12 +146,27 @@ type env struct {
 	ns      string
 	r       *Reconciler
 	publish *Publisher
-	// apps sets up the Applications that planes become.
-	apps *application.Reconciler
 	// astray are what planes made on the wrong cluster.
 	astray []string
 	// hub reconciles SharedInfrastructures.
 	hub *Reconciler
+}
+
+// deployer looks at every plane each time, as if its time had come, until it is patient.
+func deployer(cli client.Client) *eager {
+	return &eager{Deployer: &Deployer{Client: cli, Engine: application.NewReconciler(cli, cli, admin.Scheme(), velaevent.NewNopRecorder(), core.Args{})}}
+}
+
+type eager struct {
+	*Deployer
+	patient bool
+}
+
+func (d *eager) Open(ctx context.Context, sc *v1beta1.SpokeCluster) (Pass, error) {
+	if !d.patient {
+		d.looked.Clear()
+	}
+	return d.Deployer.Open(ctx, sc)
 }
 
 func raw(s string) *runtime.RawExtension { return &runtime.RawExtension{Raw: []byte(s)} }
@@ -189,8 +205,7 @@ func start(t *testing.T) *env {
 			return c.Update(ctx, o, opts...)
 		},
 	})
-	e.r = &Reconciler{Client: e.Client, Deliverer: &Applications{Client: e.Client}}
-	e.apps = &application.Reconciler{Client: e.Client, Scheme: admin.Scheme(), Recorder: velaevent.NewNopRecorder()}
+	e.r = &Reconciler{Client: e.Client, Deliverer: deployer(e.Client)}
 	e.publish = &Publisher{Client: e.Client}
 	e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: e.ns}})
 	e.define("cm", "configmaps", cmTemplate, cmHealth)
@@ -296,25 +311,13 @@ func (e *env) once() {
 	e.Helper()
 	_, err := e.r.Reconcile(context.Background(), reconcile.Request{NamespacedName: client.ObjectKey{Namespace: e.ns, Name: e.ns}})
 	require.NoError(e, err)
-	e.applications()
+	require.Empty(e, e.planeApps(), "a plane is no Application")
 	// No garbage collector runs here to finish a foreground deletion.
 	var list corev1.ConfigMapList
 	require.NoError(e, e.List(context.Background(), &list, client.InNamespace(e.ns)))
 	for i := range list.Items {
 		if c := &list.Items[i]; controllerutil.RemoveFinalizer(c, metav1.FinalizerDeleteDependents) {
 			require.NoError(e, admin.Update(context.Background(), c))
-		}
-	}
-}
-
-// applications runs the Application controller over the planes' Applications.
-func (e *env) applications() {
-	e.Helper()
-	for _, app := range e.planeApps() {
-		// Once to start a workflow or a deletion, and once to carry on with it.
-		for range 2 {
-			_, err := e.apps.Reconcile(context.Background(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&app)})
-			require.True(e, err == nil || apierrors.IsConflict(err) || apierrors.IsNotFound(err), "%s: %v", app.Name, err)
 		}
 	}
 }
@@ -330,7 +333,7 @@ func (e *env) planeApps() []v1beta1.Application {
 func (e *env) pass() {
 	e.Helper()
 	e.published()
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 6; i++ {
 		e.once()
 	}
 }

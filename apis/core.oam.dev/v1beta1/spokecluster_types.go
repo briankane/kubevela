@@ -20,6 +20,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 )
 
 // SpokeClusterMode is the lifecycle mode of a SpokeCluster.
@@ -493,10 +495,10 @@ type SpokeClusterPlane struct {
 	// +optional
 	Message string `json:"message,omitempty"`
 
-	// Application is the Application that sets the plane up, in the
-	// SpokeCluster's namespace. Its status has the workflow's steps.
+	// Run is how setting the plane up is going, its workflow's steps among it.
+	// Nil where nothing of the plane is on the spoke.
 	// +optional
-	Application string `json:"application,omitempty"`
+	Run *SpokeClusterPlaneRun `json:"run,omitempty"`
 
 	// Components are how the plane's components are.
 	// +optional
@@ -513,6 +515,27 @@ type SpokeClusterPlane struct {
 	// +listType=map
 	// +listMapKey=name
 	Sources []SpokeClusterPlaneSource `json:"sources,omitempty"`
+}
+
+// SpokeClusterPlaneRun is a plane as KubeVela deploys it to a spoke, which it does as it would an Application of that
+// name in the SpokeCluster's namespace.
+type SpokeClusterPlaneRun struct {
+	// Name is what the ResourceTrackers, ApplicationRevisions and objects of the plane are labelled with, as
+	// app.oam.dev/name.
+	Name string `json:"name"`
+
+	// Version stands for what is deployed. The workflow runs again when it changes.
+	Version string `json:"version"`
+
+	// Generation counts the versions there have been.
+	Generation int64 `json:"generation"`
+
+	// Order is the plane's place among those the spoke was sent: a later one is removed before an earlier.
+	Order int64 `json:"order"`
+
+	// Status is as an Application's.
+	// +optional
+	Status common.AppStatus `json:"status,omitempty"`
 }
 
 // SpokeClusterPlaneComponent is how a component of a plane is on a cluster.

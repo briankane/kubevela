@@ -54,7 +54,7 @@ func (e *env) shared(name string, change func(si *v1beta1.SharedInfrastructure))
 }
 
 func (e *env) onHub() *env {
-	e.hub = &Reconciler{Shared: true, Client: e.Client, Deliverer: &Applications{Client: e.Client}}
+	e.hub = &Reconciler{Shared: true, Client: e.Client, Deliverer: deployer(e.Client)}
 	return e
 }
 
@@ -78,7 +78,6 @@ func (e *env) settle(names ...string) {
 			_, err := e.hub.Reconcile(context.Background(), reconcile.Request{NamespacedName: client.ObjectKey{Namespace: e.ns, Name: name}})
 			require.NoError(e, err)
 		}
-		e.applications()
 		var list corev1.ConfigMapList
 		require.NoError(e, e.List(context.Background(), &list, client.InNamespace(e.ns)))
 		for i := range list.Items {

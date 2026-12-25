@@ -103,6 +103,7 @@ import (
 	webhookcerts "github.com/oam-dev/kubevela/pkg/webhook/certs"
 	configwebhook "github.com/oam-dev/kubevela/pkg/webhook/config.oam.dev/v1alpha1"
 	oamwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev"
+	applicationwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 	webhookutils "github.com/oam-dev/kubevela/pkg/webhook/utils"
 	"github.com/oam-dev/kubevela/version"
 )
@@ -1144,7 +1145,11 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		}
 	}
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
-		if err := clusterblueprint.Setup(manager, utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), args.UseWebhook); err != nil {
+		var admit clusterblueprint.Admit
+		if args.UseWebhook {
+			admit = applicationwebhook.Admitter(manager)
+		}
+		if err := clusterblueprint.Setup(manager, args, utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), args.UseWebhook, admit); err != nil {
 			klog.ErrorS(err, "Unable to setup the ClusterBlueprint controllers")
 			return err
 		}

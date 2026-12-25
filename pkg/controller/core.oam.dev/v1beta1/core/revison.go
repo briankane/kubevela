@@ -44,6 +44,7 @@ import (
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	"github.com/oam-dev/kubevela/pkg/controller/utils"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 )
 
@@ -501,7 +502,7 @@ func CleanUpDefinitionRevision(ctx context.Context, cli client.Client, def runti
 	return nil
 }
 
-// pinnedRevisions returns the names of revs that an Application pins as <definition>@v<n>. A
+// pinnedRevisions returns the names of revs that an Application or a plane pins as <definition>@v<n>. A
 // definition in the system namespace may be pinned from any namespace, any other only from its
 // own.
 func pinnedRevisions(ctx context.Context, cli client.Client, kind common.DefinitionType, def metav1.Object, revs []v1beta1.DefinitionRevision) (map[string]bool, error) {
@@ -520,6 +521,20 @@ func pinnedRevisions(ctx context.Context, cli client.Client, kind common.Definit
 	}
 
 	pinned := map[string]bool{}
+	in := def.GetNamespace()
+	if in == oam.SystemDefinitionNamespace {
+		in = ""
+	}
+	planes, err := clusterplane.Deployed(ctx, cli, in)
+	if err != nil {
+		return nil, err
+	}
+	keys := map[string]bool{}
+	for i := range planes {
+		for _, k := range velacache.DefinitionPinsOf(&planes[i]) {
+			keys[k] = true
+		}
+	}
 	if indexed {
 		for _, rev := range revs {
 			pin, ok := pinOf(rev)
@@ -531,7 +546,7 @@ func pinnedRevisions(ctx context.Context, cli client.Client, kind common.Definit
 			if err := reader.List(ctx, apps, opts...); err != nil {
 				return nil, err
 			}
-			pinned[rev.Name] = len(apps.Items) > 0
+			pinned[rev.Name] = len(apps.Items) > 0 || keys[velacache.PinKey(kind, pin)]
 		}
 		return pinned, nil
 	}
@@ -540,7 +555,6 @@ func pinnedRevisions(ctx context.Context, cli client.Client, kind common.Definit
 	if err := reader.List(ctx, apps, append([]client.ListOption{client.UnsafeDisableDeepCopy}, scope...)...); err != nil {
 		return nil, err
 	}
-	keys := map[string]bool{}
 	for i := range apps.Items {
 		for _, k := range velacache.DefinitionPinsOf(&apps.Items[i]) {
 			keys[k] = true

@@ -29,7 +29,6 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
 
@@ -113,9 +112,12 @@ func TestSourceValueWaitsForThePlane(t *testing.T) {
 	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
 	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
 	require.True(t, e.planeSources()[0].UpdateAvailable)
+	e.r.Deliverer.(*eager).patient = true
+	e.pass()
 	version := e.spoke().ResourceVersion
 	e.pass()
 	require.Equal(t, version, e.spoke().ResourceVersion, "nothing more to say")
+	e.r.Deliverer.(*eager).patient = false
 
 	// A field that nothing reads does not matter.
 	e.fact("registry-eu", map[string]string{"host": "one.example", "other": "x"})
@@ -124,13 +126,13 @@ func TestSourceValueWaitsForThePlane(t *testing.T) {
 	e.fact("registry-eu", map[string]string{"host": "two.example"})
 
 	// Another version of the blueprint, with the plane as it was, does not run it.
-	ran := e.app("app").Annotations[oam.AnnotationPublishVersion]
+	ran := e.running("app").State().Version
 	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.0.1", func() {})
 	e.follow("std-v1.0.1")
 	e.pass()
 	e.pass()
 	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
-	require.Equal(t, ran, e.app("app").Annotations[oam.AnnotationPublishVersion])
+	require.Equal(t, ran, e.running("app").State().Version)
 	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
 	require.True(t, e.planeSources()[0].UpdateAvailable)
 
@@ -163,7 +165,7 @@ func TestSourceTakenByARestart(t *testing.T) {
 	e.pass()
 	require.True(t, e.planeSources()[0].UpdateAvailable)
 	app := e.app("app")
-	require.NoError(t, operation.NewApplicationWorkflowOperator(e.Client, io.Discard, app).Restart(context.Background()))
+	require.NoError(t, operation.NewApplicationWorkflowOperator(e.running("app"), io.Discard, app).Restart(context.Background()))
 	e.pass()
 	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
 	e.pass()
@@ -294,7 +296,7 @@ func TestSourceSensitive(t *testing.T) {
 	e.fact("registry-eu", map[string]string{"host": "one.example", "token": "swordfish"})
 	e.pass()
 	require.True(t, e.planeSources()[0].UpdateAvailable)
-	said, err = json.Marshal([]any{e.spoke(), e.planeApps()})
+	said, err = json.Marshal(e.spoke())
 	require.NoError(t, err)
 	require.NotContains(t, string(said), "swordfish")
 	require.NotContains(t, string(said), "hunter2")

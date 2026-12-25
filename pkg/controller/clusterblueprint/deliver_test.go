@@ -36,6 +36,8 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
 
@@ -47,14 +49,21 @@ func policy(name, kind, props string) v1beta1.AppPolicy {
 	return v1beta1.AppPolicy{Name: name, Type: kind, Properties: raw(props)}
 }
 
+// running is a plane as someone who is to approve or restart it has it.
+func (e *env) running(plane string) *clusterplane.Run {
+	e.Helper()
+	return clusterplane.NewRun(e.Client, nil, e.spoke(), plane)
+}
+
+// app is a plane as an Application, or nil.
 func (e *env) app(plane string) *v1beta1.Application {
 	e.Helper()
-	for _, app := range e.planeApps() {
-		if app.Labels[LabelPlane] == plane {
-			return &app
-		}
+	app, err := e.running(plane).Application(context.Background())
+	if apierrors.IsNotFound(err) {
+		return nil
 	}
-	return nil
+	require.NoError(e, err)
+	return app
 }
 
 // trait writes a trait definition and the revision its controller would.
@@ -86,12 +95,12 @@ func TestPlaneWorkflow(t *testing.T) {
 	require.Equal(t, "mesh=Progressing@v1.0.0 app=Waiting@", e.phases())
 	st := e.spoke().Status.Planes[0]
 	require.Equal(t, "suspended at step approve: check "+e.ns, st.Message)
-	require.Equal(t, e.ns+"-mesh", st.Application)
+	require.Equal(t, e.ns+"-mesh", st.Run.Name)
 	require.Equal(t, []v1beta1.SpokeClusterPlaneComponent{{Name: "crds", Phase: v1beta1.SpokePlaneHealthy}, {Name: "mesh", Phase: v1beta1.SpokePlaneWaiting}}, st.Components)
 	require.NotNil(t, e.cm("crds"))
 	require.Nil(t, e.cm("mesh"))
 
-	require.NoError(t, operation.ResumeWorkflow(context.Background(), e.Client, e.app("mesh"), ""))
+	require.NoError(t, operation.ResumeWorkflow(context.Background(), e.running("mesh"), e.app("mesh"), ""))
 	e.pass()
 	require.Equal(t, "mesh=Healthy@v1.0.0 app=Healthy@v1.0.0", e.phases())
 	require.Equal(t, "s", e.cm("mesh").Data["size"])
@@ -109,7 +118,7 @@ func TestPlaneWorkflowTerminated(t *testing.T) {
 	e.create(p, e.blueprint("1.0.0", in("mesh", "")))
 	e.follow("")
 	e.pass()
-	require.NoError(t, operation.TerminateWorkflow(context.Background(), e.Client, e.app("mesh")))
+	require.NoError(t, operation.TerminateWorkflow(context.Background(), e.running("mesh"), e.app("mesh")))
 	e.pass()
 	require.Equal(t, "mesh=Failed@v1.0.0", e.phases())
 	require.Equal(t, "its workflow was terminated at step approve", e.spoke().Status.Planes[0].Message)
@@ -223,26 +232,6 @@ parameter: {}`, `isHealth: context.output.data.ok != _|_ && context.outputs.near
 	require.True(t, apierrors.IsNotFound(e.Get(context.Background(), client.ObjectKeyFromObject(far), far)))
 }
 
-// What somebody changes in a plane's Application is put back, and one deleted is made again.
-func TestPlaneApplicationIsKept(t *testing.T) {
-	e := start(t)
-	e.create(e.plane("app", "1.0.0", "", cm("web", `{"data":{"v":"1"}}`)), e.blueprint("1.0.0", in("app", "")))
-	e.follow("")
-	e.pass()
-	app := e.app("app")
-	app.Spec.Components[0].Properties = raw(`{"data":{"v":"9"}}`)
-	app.Annotations["app.oam.dev/publishVersion"] = "mine"
-	require.NoError(t, admin.Update(context.Background(), app))
-	e.pass()
-	require.Equal(t, "1", e.cm("web").Data["v"])
-	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
-	require.NoError(t, admin.Delete(context.Background(), e.app("app")))
-	e.pass()
-	e.pass()
-	require.NotNil(t, e.cm("web"))
-	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
-}
-
 // An Application that has a plane's name already is left as it is.
 func TestPlaneApplicationName(t *testing.T) {
 	e := start(t)
@@ -251,7 +240,7 @@ func TestPlaneApplicationName(t *testing.T) {
 	e.follow("")
 	e.pass()
 	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
-	require.Regexp(t, "^"+e.ns+"-app-[a-z0-9]{6}$", e.spoke().Status.Planes[0].Application)
+	require.Regexp(t, "^"+e.ns+"-app-[a-z0-9]{6}$", e.spoke().Status.Planes[0].Run.Name)
 	version := theirs.ResourceVersion
 	require.NoError(t, e.Get(context.Background(), client.ObjectKeyFromObject(theirs), theirs))
 	require.Equal(t, version, theirs.ResourceVersion)
@@ -259,6 +248,155 @@ func TestPlaneApplicationName(t *testing.T) {
 	long := shortened(strings.Repeat("a", 40)+"-"+strings.Repeat("b", 40), longestName)
 	require.LessOrEqual(t, len(long), longestName)
 	require.NotEqual(t, long, shortened(strings.Repeat("a", 40)+"-"+strings.Repeat("b", 41), longestName))
+}
+
+// The records of a plane are its cluster's, and go with the plane.
+func TestPlaneRecords(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	gate := e.plane("gate", "1.0.0", "", cm("web", `{}`))
+	gate.Spec.Workflow = &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{step("approve", "suspend", `{}`), step("web", "apply-component", `{"component":"web"}`)}}
+	bp := e.blueprint("1.0.0", in("gate", ""), in("base", ""))
+	e.create(gate, e.plane("base", "1.0.0", "", cm("base", `{}`)), bp)
+	e.follow("")
+	e.pass()
+	records := func() []client.Object {
+		var out []client.Object
+		var revs v1beta1.ApplicationRevisionList
+		require.NoError(t, e.List(ctx, &revs, client.InNamespace(e.ns)))
+		for i := range revs.Items {
+			out = append(out, &revs.Items[i])
+		}
+		var maps corev1.ConfigMapList
+		require.NoError(t, e.List(ctx, &maps, client.InNamespace(e.ns)))
+		for i := range maps.Items {
+			if strings.HasPrefix(maps.Items[i].Name, "workflow-") {
+				out = append(out, &maps.Items[i])
+			}
+		}
+		return out
+	}
+	sc := e.spoke()
+	all := records()
+	require.GreaterOrEqual(t, len(all), 3, "two revisions, and the context of the workflow that waits")
+	for _, o := range all {
+		at := metav1.GetControllerOf(o)
+		require.NotNil(t, at, o.GetName())
+		require.Equal(t, []string{"SpokeCluster", sc.Name, string(sc.UID)}, []string{at.Kind, at.Name, string(at.UID)}, o.GetName())
+	}
+	for _, rt := range e.trackers() {
+		require.Equal(t, string(sc.UID), rt.Labels[oam.LabelAppUID])
+	}
+	e.change(func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef = nil })
+	e.pass()
+	e.pass()
+	require.Empty(t, records())
+	require.Empty(t, e.trackers())
+	require.Empty(t, e.spoke().Status.Planes)
+	require.Nil(t, e.cm("base"))
+}
+
+// Whoever wrote a plane's run last is not written over by who read it before, and what others write of the cluster stays.
+func TestPlaneRunWrites(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	p := e.plane("mesh", "1.0.0", "", cm("mesh", `{}`))
+	p.Spec.Workflow = &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{step("approve", "suspend", `{}`), step("mesh", "apply-component", `{"component":"mesh"}`)}}
+	e.create(p, e.blueprint("1.0.0", in("mesh", "")))
+	e.follow("")
+	e.pass()
+	late, was := e.running("mesh"), e.app("mesh")
+	probed := e.spoke()
+	probed.Status.ObservedGeneration = 77
+	require.NoError(t, e.Status().Update(ctx, probed))
+
+	require.NoError(t, operation.ResumeWorkflow(ctx, e.running("mesh"), e.app("mesh"), ""), "another's write of the cluster is no conflict")
+	require.False(t, e.app("mesh").Status.Workflow.Suspend)
+	require.EqualValues(t, 77, e.spoke().Status.ObservedGeneration)
+
+	was.Status.Workflow.Message = "late"
+	require.True(t, apierrors.IsConflict(late.Status().Update(ctx, was)))
+	require.False(t, e.app("mesh").Status.Workflow.Suspend, "it is still approved")
+
+	// What a pass has read of the cluster before that says nothing of the run.
+	next := probed.Status.DeepCopy()
+	next.Health.Message = "from before"
+	next.Planes[0].Message = "from before"
+	require.NoError(t, e.r.write(ctx, probed, next))
+	require.False(t, e.app("mesh").Status.Workflow.Suspend)
+	require.Equal(t, "from before", e.spoke().Status.Planes[0].Message)
+	e.pass()
+	require.Equal(t, "mesh=Healthy@v1.0.0", e.phases())
+}
+
+// A plane that waits again for another is kept as it was meanwhile.
+func TestPlaneKeptWhileItWaits(t *testing.T) {
+	e := start(t)
+	e.create(e.plane("net", "1.0.0", "", cm("cni", slow)), e.plane("app", "1.0.0", "", cm("web", `{"data":{"v":"1"}}`)), e.blueprint("1.0.0", in("net", ""), in("app", "", "net")))
+	e.follow("")
+	e.pass()
+	e.ok("cni")
+	e.pass()
+	require.Equal(t, "net=Healthy@v1.0.0 app=Healthy@v1.0.0", e.phases())
+	cni := e.cm("cni")
+	delete(cni.Annotations, "ok")
+	require.NoError(t, admin.Update(context.Background(), cni))
+	e.pass()
+	require.NoError(t, admin.Delete(context.Background(), e.cm("web")))
+	e.pass()
+	require.Equal(t, "net=Degraded@v1.0.0 app=Waiting@v1.0.0", e.phases())
+	require.NotNil(t, e.cm("web"))
+	require.Equal(t, "1", e.cm("web").Data["v"])
+}
+
+// A plane is refused for what an Application would be, and one that is there stays as it was.
+func TestPlaneAdmission(t *testing.T) {
+	e := start(t)
+	e.r.Deliverer.(*eager).Admit = func(_ context.Context, app, was *v1beta1.Application) error {
+		if strings.Contains(string(app.Spec.Components[0].Properties.Raw), "no") {
+			return fmt.Errorf("refused %s after %t", app.Name, was != nil)
+		}
+		return nil
+	}
+	p := e.plane("app", "1.0.0", `v: *"1" | string`, cm("web", `{"data":{"v":"$(parameter.v)"}}`))
+	bp := e.blueprint("1.0.0", in("app", ""))
+	bp.Spec.Planes[0].Values = raw(`{"v":"no"}`)
+	e.create(p, bp)
+	e.follow("")
+	e.pass()
+	require.Equal(t, "refused "+e.ns+"-app after false", e.spoke().Status.Planes[0].Message)
+	require.Nil(t, e.spoke().Status.Planes[0].Run)
+	require.Nil(t, e.cm("web"))
+	for _, v := range []string{"2", "no"} {
+		e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.0."+strings.Replace(v, "no", "3", 1), func() { bp.Spec.Planes[0].Values = raw(`{"v":"` + v + `"}`) })
+		e.pass()
+		e.assign("std-v1.0." + strings.Replace(v, "no", "3", 1))
+		e.pass()
+		require.Equal(t, "2", e.cm("web").Data["v"])
+	}
+	require.Equal(t, "refused "+e.ns+"-app after true", e.spoke().Status.Planes[0].Message)
+	require.NoError(t, admin.Delete(context.Background(), e.cm("web")))
+	e.pass()
+	require.Equal(t, "2", e.cm("web").Data["v"], "what is there is still looked after")
+}
+
+// Its cluster is looked at at once where somebody approves, stops or restarts a plane, and not for what a pass writes.
+func TestPlaneAsked(t *testing.T) {
+	was := func(change func(wf *common.WorkflowStatus)) []v1beta1.SpokeClusterPlane {
+		run := &v1beta1.SpokeClusterPlaneRun{Name: "a", Status: common.AppStatus{Workflow: &common.WorkflowStatus{Suspend: true}}}
+		if change != nil {
+			change(run.Status.Workflow)
+		}
+		return []v1beta1.SpokeClusterPlane{{Name: "p", Run: run}}
+	}
+	restarted := was(nil)
+	restarted[0].Run.Status.Workflow = nil
+	require.True(t, asked(was(nil), restarted))
+	require.True(t, asked(was(nil), was(func(wf *common.WorkflowStatus) { wf.Suspend = false })))
+	require.True(t, asked(was(nil), was(func(wf *common.WorkflowStatus) { wf.Terminated = true })))
+	require.False(t, asked(was(nil), was(func(wf *common.WorkflowStatus) { wf.Message = "x" })))
+	require.False(t, asked(restarted, was(nil)))
+	require.False(t, asked(nil, was(nil)))
 }
 
 // A cluster that is out of reach for good can still be let go of, and what it runs is left.
@@ -287,11 +425,10 @@ func TestDetachOutOfReach(t *testing.T) {
 			}
 			return c.Delete(ctx, o, opts...)
 		}})
-	e.r.Client, e.r.Deliverer, e.apps.Client = away, &Applications{Client: away}, away
+	e.r.Client, e.r.Deliverer = away, deployer(away)
 	require.NoError(t, e.Delete(context.Background(), e.spoke()))
 	e.once()
 	require.True(t, apierrors.IsNotFound(e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: e.ns}, &v1beta1.SpokeCluster{})))
-	require.Nil(t, e.app("net"))
 	require.Empty(t, e.trackers())
 	require.Nil(t, e.cm("cni").DeletionTimestamp)
 }
