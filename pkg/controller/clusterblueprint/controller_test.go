@@ -41,6 +41,7 @@ import (
 
 	"github.com/kubevela/pkg/cue/cuex"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
+	"github.com/kubevela/pkg/util/singleton"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -70,7 +71,7 @@ func TestMain(m *testing.M) {
 	cuex.EnableExternalPackageForDefaultCompiler = false
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	var paths []string
-	for _, n := range []string{"spokeclusters", "sharedinfrastructures", "clusterpools", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "resourcetrackers", "componentdefinitions", "definitionrevisions",
+	for _, n := range []string{"spokeclusters", "sharedinfrastructures", "clusterpools", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "resourcetrackers", "componentdefinitions", "sourcedefinitions", "definitionrevisions",
 		"tenants", "tenantplanes", "tenantplanerevisions", "tenantblueprints", "tenantblueprintrevisions"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
@@ -88,6 +89,7 @@ func TestMain(m *testing.M) {
 	if admin, err = client.NewWithWatch(cfg, client.Options{Scheme: s}); err != nil {
 		panic(err)
 	}
+	singleton.KubeClient.Set(admin)
 	code := m.Run()
 	_ = te.Stop()
 	os.Exit(code)
@@ -265,6 +267,14 @@ func (e *env) once() {
 // pass runs the controllers until they have had time to settle.
 func (e *env) pass() {
 	e.Helper()
+	e.published()
+	for i := 0; i < 4; i++ {
+		e.once()
+	}
+}
+
+func (e *env) published() {
+	e.Helper()
 	// The publisher covers every test's namespace, so it may meet a template another test is writing.
 	for i := 0; ; i++ {
 		_, err := e.publish.Reconcile(context.Background(), everything)
@@ -272,9 +282,6 @@ func (e *env) pass() {
 			break
 		}
 		require.True(e, i < 50 && (apierrors.IsConflict(err) || apierrors.IsNotFound(err)), "%v", err)
-	}
-	for i := 0; i < 4; i++ {
-		e.once()
 	}
 }
 

@@ -157,6 +157,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				if err == nil {
 					err = outputsProblem(p.Spec.Outputs, rest)
 				}
+				if err == nil {
+					err = sourcesProblem(p.Spec)
+				}
 				if err != nil {
 					return tenancyctrl.Refused(err)
 				}
@@ -169,7 +172,11 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				if spec.Components, err = tenancyctrl.Pinned(ctx, r.Client, p.Namespace, spec.Components); err != nil {
 					return err
 				}
-				rev := &v1beta1.ClusterPlaneRevision{ObjectMeta: at, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: version, Hash: hash, Plane: spec}}
+				defs, err := pinSources(ctx, r.Client, p.Namespace, spec.Sources)
+				if err != nil {
+					return tenancyctrl.WaitsFor("%s", err.Error())
+				}
+				rev := &v1beta1.ClusterPlaneRevision{ObjectMeta: at, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: version, Hash: hash, Plane: spec, SourceDefinitions: defs}}
 				if err := r.Client.Create(ctx, rev); err != nil {
 					return err
 				}

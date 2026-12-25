@@ -18,8 +18,7 @@ package tenancy
 
 import (
 	"encoding/json"
-
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"regexp"
 )
 
 // PlaneParameter evaluates a plane's CUE parameter with values, a JSON object, over its defaults.
@@ -27,36 +26,39 @@ func PlaneParameter(parameter string, values []byte) (map[string]any, error) {
 	return planeParameter(parameter, values)
 }
 
-// ResolveComponents is a copy of components with their $(context.*) and $(parameter.*) looked up in vars. A string that is
-// one expression takes the value as it is, one with text around it the value as a string.
-func ResolveComponents(components []common.ApplicationComponent, vars map[string]any) ([]common.ApplicationComponent, error) {
-	raw, err := json.Marshal(components)
+// planeExpr is what a ClusterPlane may read: what a TenantPlane may, and its sources.
+var planeExpr = regexp.MustCompile(`\$\(((?:context|parameter|source)(?:\.[A-Za-z0-9_-]+)+)\)`)
+
+// ResolvePlane is a copy of v, a part of a ClusterPlane, with its $(context.*), $(parameter.*) and $(source.*) looked up in
+// vars. A string that is one expression takes the value as it is, one with text around it the value as a string.
+func ResolvePlane[T any](v T, vars map[string]any) (T, error) {
+	var out T
+	raw, err := json.Marshal(v)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	var tree any
 	if err := json.Unmarshal(raw, &tree); err != nil {
-		return nil, err
+		return out, err
 	}
-	resolved, err := resolve(tree, vars)
+	resolved, err := resolveExpr(planeExpr, tree, vars)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	if raw, err = json.Marshal(resolved); err != nil {
-		return nil, err
+		return out, err
 	}
-	var out []common.ApplicationComponent
 	return out, json.Unmarshal(raw, &out)
 }
 
-// Expressions are the paths that the $(context.*) and $(parameter.*) in v read.
+// Expressions are the paths that the $(context.*), $(parameter.*) and $(source.*) in v, a part of a ClusterPlane, read.
 func Expressions(v any) ([]string, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, m := range expr.FindAllStringSubmatch(string(raw), -1) {
+	for _, m := range planeExpr.FindAllStringSubmatch(string(raw), -1) {
 		out = append(out, m[1])
 	}
 	return out, nil

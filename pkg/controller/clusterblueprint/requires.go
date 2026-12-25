@@ -102,7 +102,7 @@ func (p published) reads(namespace string, spec v1beta1.ClusterBlueprintSpec) (c
 		if err != nil {
 			return nil, err
 		}
-		paths, err := tenancy.Expressions(forCluster)
+		paths, err := tenancy.Expressions([]any{forCluster, rev.Spec.Plane.Sources})
 		if err != nil {
 			return nil, err
 		}

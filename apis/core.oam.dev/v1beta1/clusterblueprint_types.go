@@ -50,6 +50,24 @@ type ClusterPlaneOutputFrom struct {
 	FieldPath string `json:"fieldPath"`
 }
 
+// ClusterPlaneSource is something outside the plane that it reads, through a SourceDefinition.
+type ClusterPlaneSource struct {
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]([-_A-Za-z0-9]*[A-Za-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
+	// Type is the SourceDefinition. Publishing the plane keeps the revision that it has then.
+	// +kubebuilder:validation:MinLength=1
+	Type string `json:"type"`
+	// Properties may read what a component's may, and $(source.<name>.<field>) of another source.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Properties *runtime.RawExtension `json:"properties,omitempty"`
+	// AutoUpdate applies a changed value to each cluster as soon as it is seen. Without it a cluster keeps the value it read
+	// when it moved to its blueprint revision, until it moves to another.
+	// +optional
+	AutoUpdate bool `json:"autoUpdate,omitempty"`
+}
+
 // ClusterPlaneSpec is one team's piece of what a cluster is made of.
 type ClusterPlaneSpec struct {
 	// +optional
@@ -61,6 +79,12 @@ type ClusterPlaneSpec struct {
 	// Parameter is CUE, as a definition's parameter, and all that a blueprint's values may set.
 	// +optional
 	Parameter string `json:"parameter,omitempty"`
+	// Sources are read on the hub, with KubeVela's own access, for each cluster. Components read them as
+	// $(source.<name>.<field>).
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Sources []ClusterPlaneSource `json:"sources,omitempty"`
 	// Components are set up in dependsOn order. Their properties may read $(parameter.<name>), $(context.cluster.name),
 	// $(context.cluster.labels.<label>), $(context.planes.<plane>.<output>), of a plane this one depends on, and
 	// $(context.requires.<name>.planes.<plane>.<output>), of what the blueprint requires. In shared infrastructure there is
@@ -103,6 +127,16 @@ type ClusterPlaneRevisionSpec struct {
 	// Hash is of the plane as it was written, to tell another spec under the same version.
 	Hash  string           `json:"hash"`
 	Plane ClusterPlaneSpec `json:"plane"`
+	// SourceDefinitions are the revisions that the plane's source types had then.
+	// +optional
+	SourceDefinitions []ClusterPlaneSourceDefinition `json:"sourceDefinitions,omitempty"`
+}
+
+// ClusterPlaneSourceDefinition is the DefinitionRevision a source type stands for in a published plane.
+type ClusterPlaneSourceDefinition struct {
+	Type      string `json:"type"`
+	Namespace string `json:"namespace"`
+	Revision  string `json:"revision"`
 }
 
 // ClusterPlaneRevision is a published version of a ClusterPlane, which never changes.

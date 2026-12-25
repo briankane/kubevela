@@ -69,6 +69,10 @@ type Delivery struct {
 	Namespace       string
 	Components      []planes.Component
 	Outputs         []v1beta1.ClusterPlaneOutput
+	// Sources are how its sources were read.
+	Sources []v1beta1.SpokeClusterPlaneSource
+	// secret are the sensitive values among what they gave, which no output may show.
+	secret []string
 }
 
 // Delivered is how a plane is on a cluster.
@@ -344,6 +348,9 @@ func (s *pushPass) outputs(ctx context.Context, d Delivery) (map[string]string, 
 		value, err := readPath(live.Object, from.FieldPath)
 		if err != nil {
 			return nil, fmt.Errorf("output %s: %w", o.Name, err)
+		}
+		if givesAway(value, d.secret) {
+			return nil, fmt.Errorf("output %s: %w", o.Name, errSensitiveOutput)
 		}
 		out[o.Name] = value
 	}

@@ -183,6 +183,41 @@ spec:
                 description: Parameter is CUE, as a definition's parameter, and all
                   that a blueprint's values may set.
                 type: string
+              sources:
+                description: |-
+                  Sources are read on the hub, with KubeVela's own access, for each cluster. Components read them as
+                  $(source.<name>.<field>).
+                items:
+                  description: ClusterPlaneSource is something outside the plane that
+                    it reads, through a SourceDefinition.
+                  properties:
+                    autoUpdate:
+                      description: |-
+                        AutoUpdate applies a changed value to each cluster as soon as it is seen. Without it a cluster keeps the value it read
+                        when it moved to its blueprint revision, until it moves to another.
+                      type: boolean
+                    name:
+                      maxLength: 63
+                      pattern: ^[A-Za-z0-9]([-_A-Za-z0-9]*[A-Za-z0-9])?$
+                      type: string
+                    properties:
+                      description: Properties may read what a component's may, and
+                        $(source.<name>.<field>) of another source.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    type:
+                      description: Type is the SourceDefinition. Publishing the plane
+                        keeps the revision that it has then.
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
             required:
             - components
             type: object

@@ -172,6 +172,35 @@ spec:
                         Revision is the ClusterPlaneRevision last sent to the spoke, in the
                         SpokeCluster's namespace. Empty until one is.
                       type: string
+                    sources:
+                      description: Sources are how the plane's sources were last read,
+                        never what they gave.
+                      items:
+                        description: SpokeClusterPlaneSource is how a source of a
+                          plane was last read for a cluster.
+                        properties:
+                          message:
+                            description: Message says why it could not be read again.
+                              The value in use stays.
+                            type: string
+                          name:
+                            type: string
+                          readAt:
+                            description: ReadAt is when the value in use was read.
+                            format: date-time
+                            type: string
+                          updateAvailable:
+                            description: UpdateAvailable says that the source has
+                              another value now, which the cluster gets with its next
+                              blueprint revision.
+                            type: boolean
+                        required:
+                        - name
+                        type: object
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
                   required:
                   - name
                   - phase

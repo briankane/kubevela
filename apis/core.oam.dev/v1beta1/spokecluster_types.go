@@ -489,6 +489,29 @@ type SpokeClusterPlane struct {
 	// Outputs are the plane's outputs as last read. They never hold a credential.
 	// +optional
 	Outputs map[string]string `json:"outputs,omitempty"`
+
+	// Sources are how the plane's sources were last read, never what they gave.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Sources []SpokeClusterPlaneSource `json:"sources,omitempty"`
+}
+
+// SpokeClusterPlaneSource is how a source of a plane was last read for a cluster.
+type SpokeClusterPlaneSource struct {
+	Name string `json:"name"`
+
+	// ReadAt is when the value in use was read.
+	// +optional
+	ReadAt *metav1.Time `json:"readAt,omitempty"`
+
+	// UpdateAvailable says that the source has another value now, which the cluster gets with its next blueprint revision.
+	// +optional
+	UpdateAvailable bool `json:"updateAvailable,omitempty"`
+
+	// Message says why it could not be read again. The value in use stays.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // SpokeCloudPhase is the state of a spoke's control plane as the cloud reports it.

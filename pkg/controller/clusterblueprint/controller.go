@@ -42,6 +42,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -68,6 +69,8 @@ type Reconciler struct {
 	Recorder  record.EventRecorder
 	// InProject reports whether a namespace is a project's. Nil where there are no projects.
 	InProject func(ctx context.Context, namespace string) bool
+	// SourceCache is the cache that planes read sources through. Nil reads them each time.
+	SourceCache SourceCache
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -199,7 +202,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	statuses, err := r.deliver(ctx, sc, pub, pass, want, requires)
+	statuses, err := r.deliver(ctx, sc, pub, pass, revision, want, requires)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
@@ -212,6 +215,9 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	leaving := r.remove(ctx, sc, pass, want, healthy == len(want))
 	if sc.Spec.BlueprintRef == nil && len(leaving) == 0 {
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
+			return reconcile.Result{}, err
+		}
+		if err := r.forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
 		}
 		next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes, next.Requirements = nil, "", nil, nil, nil
@@ -234,14 +240,15 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 }
 
 // deliver brings the wanted planes to the cluster in order, each once those it depends on are healthy there. requires is what
-// they read of other clusters.
-func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, pass Pass, want []v1beta1.ClusterBlueprintPlane, requires map[string]any) ([]v1beta1.SpokeClusterPlane, error) {
+// they read of other clusters, revision the blueprint's.
+func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, pass Pass, revision string, want []v1beta1.ClusterBlueprintPlane, requires map[string]any) ([]v1beta1.SpokeClusterPlane, error) {
 	out := make([]v1beta1.SpokeClusterPlane, 0, len(want))
 	healthy, outputs := map[string]bool{}, map[string]any{}
+	kept := r.heldFor(sc, revision)
 	for _, p := range want {
 		was := planeStatus(sc.Status.Planes, p.Name)
 		// Until another revision is sent, what is there is what was sent last.
-		s := v1beta1.SpokeClusterPlane{Name: p.Name, Revision: was.Revision, Outputs: was.Outputs}
+		s := v1beta1.SpokeClusterPlane{Name: p.Name, Revision: was.Revision, Outputs: was.Outputs, Sources: was.Sources}
 		if i := slices.IndexFunc(p.DependsOn, func(d string) bool { return !healthy[d] }); i >= 0 {
 			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, "waiting for plane "+p.DependsOn[i]
 			out = append(out, s)
@@ -251,7 +258,10 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 		for _, d := range p.DependsOn {
 			reads[d] = outputs[d]
 		}
-		d, err := r.workOut(ctx, sc, pub, p, reads, requires)
+		d, err := r.workOut(ctx, sc, pub, p, reads, requires, kept)
+		if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
+			return nil, err
+		}
 		if err != nil {
 			s.Phase, s.Message = v1beta1.SpokePlaneFailed, err.Error()
 			out = append(out, s)
@@ -261,7 +271,7 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 		if isRefusedRecord(err) {
 			return nil, err
 		}
-		s.Revision, s.Message = d.Revision, got.Message
+		s.Revision, s.Message, s.Sources = d.Revision, got.Message, d.Sources
 		switch {
 		case err != nil:
 			s.Phase, s.Message = v1beta1.SpokePlaneFailed, err.Error()
@@ -279,8 +289,8 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 }
 
 // workOut renders a plane for the cluster. reads are the outputs of the planes it depends on, requires those of the clusters
-// that this one requires.
-func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, p v1beta1.ClusterBlueprintPlane, reads, requires map[string]any) (Delivery, error) {
+// that this one requires, and kept what its sources gave before.
+func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, p v1beta1.ClusterBlueprintPlane, reads, requires map[string]any, kept *held) (Delivery, error) {
 	rev, err := pub.plane(sc.Namespace, p.Ref)
 	if err != nil {
 		return Delivery{}, err
@@ -302,11 +312,17 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	if clusterrequires.IsShared(sc) {
 		what, at = "infrastructure", multicluster.ClusterLocalName
 	}
-	components, err := tenancy.ResolveComponents(forCluster, map[string]any{"parameter": params, "context": map[string]any{
+	vars := map[string]any{"parameter": params, "context": map[string]any{
 		what:       map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
 		"planes":   reads,
 		"requires": requires,
-	}})
+	}}
+	from, err := r.readSources(ctx, kept, p.Name, rev, forCluster, vars, at)
+	if err != nil {
+		return Delivery{}, err
+	}
+	vars["source"] = from.values
+	components, err := tenancy.ResolvePlane(forCluster, vars)
 	if err != nil {
 		return Delivery{}, err
 	}
@@ -314,7 +330,7 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	if err != nil {
 		return Delivery{}, err
 	}
-	return Delivery{Plane: p.Name, Revision: rev.Name, Namespace: spec.Namespace, Components: rendered, Outputs: spec.Outputs}, nil
+	return Delivery{Plane: p.Name, Revision: rev.Name, Namespace: spec.Namespace, Components: rendered, Outputs: spec.Outputs, Sources: from.status, secret: from.secret}, nil
 }
 
 // remove takes off the planes the blueprint no longer has, the last delivered first and one at a time, once every plane it
@@ -479,7 +495,8 @@ func Setup(mgr ctrl.Manager) error {
 	}
 	for _, shared := range []bool{false, true} {
 		if err := (&Reconciler{Shared: shared, Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: InProject,
-			Recorder: mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr); err != nil {
+			SourceCache: application.NewSourceCacheStore,
+			Recorder:    mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr); err != nil {
 			return err
 		}
 	}
