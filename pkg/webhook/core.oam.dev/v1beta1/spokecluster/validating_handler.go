@@ -38,6 +38,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/spokecluster/credential"
 )
 
@@ -66,10 +67,13 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 
 	if req.Operation == admissionv1.Delete {
 		was := &v1beta1.SpokeCluster{}
-		if req.UserInfo.Username == namespaceController || h.Decoder.DecodeRaw(req.OldObject, was) != nil {
+		if req.UserInfo.Username == clusterrequires.NamespaceController || h.Decoder.DecodeRaw(req.OldObject, was) != nil {
 			return admission.ValidationResponse(true, "")
 		}
-		warnings, err := h.validateInUse(ctx, was, nil)
+		if h.Client == nil {
+			return admission.ValidationResponse(true, "")
+		}
+		warnings, err := clusterrequires.AdmitChange(ctx, h.Client, was, nil)
 		if err != nil {
 			return admission.Denied(err.Error())
 		}
@@ -106,9 +110,15 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			return admission.Denied(errs.ToAggregate().Error())
 		}
 		var broken []string
-		if isUpdate {
+		switch {
+		case h.Client == nil:
+		case isUpdate:
 			var err error
-			if broken, err = h.validateInUse(ctx, old, sc); err != nil {
+			if broken, err = clusterrequires.AdmitChange(ctx, h.Client, old, sc); err != nil {
+				return admission.Denied(err.Error())
+			}
+		default:
+			if err := clusterrequires.AdmitName(ctx, h.Client, sc); err != nil {
 				return admission.Denied(err.Error())
 			}
 		}

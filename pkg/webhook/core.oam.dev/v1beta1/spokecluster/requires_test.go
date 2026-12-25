@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
 
 var _ = Describe("a SpokeCluster that others require", func() {
@@ -92,7 +93,16 @@ var _ = Describe("a SpokeCluster that others require", func() {
 		}
 	})
 
+	It("has a name that no shared infrastructure has", func() {
+		sc := validKubeconfigSpoke()
+		si := &v1beta1.SharedInfrastructure{ObjectMeta: metav1.ObjectMeta{Namespace: sc.Namespace, Name: sc.Name}}
+		h := &ValidatingHandler{Decoder: decoder, Client: fake.NewClientBuilder().WithScheme(testScheme).WithObjects(si).Build()}
+		resp := h.Handle(context.Background(), newSpokeClusterRequest(sc, admissionv1.Create))
+		gomega.Expect(resp.Allowed).To(gomega.BeFalse())
+		gomega.Expect(resp.Result.Message).To(gomega.ContainSubstring("a SharedInfrastructure in this namespace has the name " + sc.Name))
+	})
+
 	It("goes with its Namespace", func() {
-		gomega.Expect(ask(admissionv1.Delete, namespaceController, same).Allowed).To(gomega.BeTrue())
+		gomega.Expect(ask(admissionv1.Delete, clusterrequires.NamespaceController, same).Allowed).To(gomega.BeTrue())
 	})
 })
