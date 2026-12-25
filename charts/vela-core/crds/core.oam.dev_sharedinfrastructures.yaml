@@ -390,9 +390,24 @@ spec:
                     plane:
                       description: Plane is the plane's name in the blueprint.
                       type: string
+                    schedule:
+                      description: Schedule is when it fires, as cron, and TimeZone
+                        whose time that is in. A trigger that watches an object has
+                        none.
+                      type: string
+                    template:
+                      description: Template is the OperationTemplate it starts.
+                      type: string
+                    timeZone:
+                      type: string
+                    watches:
+                      description: Watches is the kind, and the name where there is
+                        one, of what it watches.
+                      type: string
                   required:
                   - name
                   - plane
+                  - template
                   type: object
                 type: array
                 x-kubernetes-list-map-keys:

@@ -280,12 +280,13 @@ func (t *Triggers) workOut(ctx context.Context, o engine.Owner, sc *v1beta1.Spok
 		}
 		vars, at, err := triggerVars(sc, rev.Spec.Plane, p)
 		for _, spec := range rev.Spec.Plane.Triggers {
-			entry := v1beta1.SpokeClusterTrigger{Plane: p.Name, Name: spec.Name, Message: t.off}
+			entry := v1beta1.SpokeClusterTrigger{Plane: p.Name, Name: spec.Name, Template: spec.Operation.Template, Message: t.off}
 			var ready engine.Trigger
 			if err == nil && t.off == "" {
 				var problem error
 				if ready, problem = t.ready(o, sc, p.Name, at, spec, vars); problem == nil {
 					run = append(run, ready)
+					describe(&entry, ready.Source)
 				} else {
 					entry.Message = problem.Error()
 				}
@@ -296,6 +297,16 @@ func (t *Triggers) workOut(ctx context.Context, o engine.Owner, sc *v1beta1.Spok
 		}
 	}
 	return run, known, nil
+}
+
+// describe has entry say what fires it.
+func describe(entry *v1beta1.SpokeClusterTrigger, source engine.Source) {
+	if s := source.Schedule; s != nil {
+		entry.Schedule, entry.TimeZone = s.Schedule, s.TimeZone
+	}
+	if w := source.Resource; w != nil {
+		entry.Watches = strings.TrimSpace(w.Kind + " " + w.Name)
+	}
 }
 
 // triggerVars is what the triggers of a plane read for sc, and the cluster they start Operations on.

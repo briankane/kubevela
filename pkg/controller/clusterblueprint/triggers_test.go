@@ -165,6 +165,7 @@ func TestTriggerStartsAnOperation(t *testing.T) {
 	require.Len(t, st, 1)
 	require.Equal(t, "db/nightly", st[0].Plane+"/"+st[0].Name)
 	require.Empty(t, st[0].Message)
+	require.Equal(t, "0 2 * * * Europe/Dublin backup", st[0].Schedule+" "+st[0].TimeZone+" "+st[0].Template)
 
 	require.NoError(t, e.fires("2026-12-25T02:00:00Z"))
 	ops := e.operations()
@@ -285,7 +286,10 @@ func TestTriggerWatches(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	e.fact("backup-now", map[string]string{"go": "yes"})
 	require.Eventually(t, func() bool { return len(e.operations()) == 1 }, 25*time.Second, 200*time.Millisecond, "%+v", e.t.engine.Status(engineOwner(false, types.NamespacedName{Namespace: e.ns, Name: e.ns})))
-	require.Eventually(t, func() bool { s := e.status(); return len(s) == 1 && len(s[0].History) == 1 }, 5*time.Second, 200*time.Millisecond)
+	require.Eventually(t, func() bool {
+		s := e.status()
+		return len(s) == 1 && len(s[0].History) == 1 && s[0].Watches == "ConfigMap backup-now"
+	}, 5*time.Second, 200*time.Millisecond)
 }
 
 func TestBadTriggerIsNotPublished(t *testing.T) {

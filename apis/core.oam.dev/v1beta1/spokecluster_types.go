@@ -528,6 +528,19 @@ type SpokeClusterTrigger struct {
 
 	Name string `json:"name"`
 
+	// Schedule is when it fires, as cron, and TimeZone whose time that is in. A trigger that watches an object has none.
+	// +optional
+	Schedule string `json:"schedule,omitempty"`
+	// +optional
+	TimeZone string `json:"timeZone,omitempty"`
+
+	// Watches is the kind, and the name where there is one, of what it watches.
+	// +optional
+	Watches string `json:"watches,omitempty"`
+
+	// Template is the OperationTemplate it starts.
+	Template string `json:"template"`
+
 	// Message says why it can't fire.
 	// +optional
 	Message string `json:"message,omitempty"`
