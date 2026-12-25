@@ -160,6 +160,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				if err == nil {
 					err = sourcesProblem(p.Spec)
 				}
+				if err == nil {
+					err = triggersProblem(p.Spec)
+				}
 				if err != nil {
 					return tenancyctrl.Refused(err)
 				}

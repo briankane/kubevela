@@ -32,6 +32,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -47,6 +48,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 )
 
@@ -61,7 +63,10 @@ const secretTemplate = `
 output: {apiVersion: "v1", kind: "Secret", metadata: name: context.name, stringData: password: "hunter2"}
 parameter: {}`
 
-var admin client.WithWatch
+var (
+	admin      client.WithWatch
+	restConfig *rest.Config
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
@@ -72,7 +77,7 @@ func TestMain(m *testing.M) {
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	var paths []string
 	for _, n := range []string{"spokeclusters", "sharedinfrastructures", "clusterpools", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "resourcetrackers", "componentdefinitions", "sourcedefinitions", "definitionrevisions",
-		"tenants", "tenantplanes", "tenantplanerevisions", "tenantblueprints", "tenantblueprintrevisions"} {
+		"tenants", "tenantplanes", "tenantplanerevisions", "tenantblueprints", "tenantblueprintrevisions", "operations"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
 	paths = append(paths, filepath.Join(crds, "config.oam.dev_configs.yaml"))
@@ -81,10 +86,12 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	restConfig = cfg
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
 	_ = v1alpha1.AddToScheme(s)
 	_ = v1beta1.AddToScheme(s)
+	_ = v2alpha1.AddToScheme(s)
 	_ = configv1alpha1.AddToScheme(s)
 	if admin, err = client.NewWithWatch(cfg, client.Options{Scheme: s}); err != nil {
 		panic(err)

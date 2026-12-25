@@ -73,6 +73,12 @@ type SharedInfrastructureStatus struct {
 	// +listMapKey=revision
 	// +listMapKey=name
 	Requirements []SpokeClusterRequirement `json:"requirements,omitempty"`
+	// Triggers are those of the planes it was sent, and when they fired last.
+	// +optional
+	// +listType=map
+	// +listMapKey=plane
+	// +listMapKey=name
+	Triggers []SpokeClusterTrigger `json:"triggers,omitempty"`
 }
 
 // SharedInfrastructure is infrastructure that several clusters use and none of them owns, such as a region's VPC. It follows a

@@ -228,6 +228,82 @@ spec:
                     x-kubernetes-list-map-keys:
                     - name
                     x-kubernetes-list-type: map
+                  triggers:
+                    description: Triggers start Operations on each cluster that was
+                      sent the plane, for as long as it has it.
+                    items:
+                      description: |-
+                        ClusterPlaneTrigger starts an Operation on a cluster when its source fires, unless the last one it started there has still
+                        to finish.
+                      properties:
+                        cooldown:
+                          description: Cooldown is how long after it fired the trigger
+                            ignores events.
+                          type: string
+                        filter:
+                          description: |-
+                            Filter is a CUE expression, or a CEL one written $( ), over the event, such as context.data.status.phase == "Ready".
+                            The trigger fires where it is true. Without one it fires on every event.
+                          type: string
+                        name:
+                          maxLength: 63
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        operation:
+                          description: Operation is what it starts.
+                          properties:
+                            parameters:
+                              description: |-
+                                Parameters are the template's. They may read what a component's properties may, other than sources, since the Operation
+                                keeps them as they are.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            serviceAccountName:
+                              description: |-
+                                ServiceAccountName is the ServiceAccount, in the plane's namespace, that creates the Operation and is its invoker. It
+                                needs what a person doing so would. Whoever publishes the plane has to hold use on it, and invoke on the template.
+                              minLength: 1
+                              type: string
+                            template:
+                              description: Template is an OperationTemplate with attach.scope
+                                None, in the plane's namespace or vela-system.
+                              minLength: 1
+                              type: string
+                          required:
+                          - serviceAccountName
+                          - template
+                          type: object
+                        source:
+                          description: ClusterPlaneTriggerSource is what fires a trigger.
+                          properties:
+                            properties:
+                              description: |-
+                                Properties are schedule and timeZone for a cronjob, and apiVersion, kind, name, matchingLabels and events for a
+                                resource-watcher, which can't watch Secrets and fires once an object has been quiet for 10 seconds. They may read what a
+                                component's may, other than sources.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            type:
+                              description: ClusterPlaneTriggerSourceType is what kind
+                                of thing fires a trigger.
+                              enum:
+                              - cronjob
+                              - resource-watcher
+                              type: string
+                          required:
+                          - properties
+                          - type
+                          type: object
+                      required:
+                      - name
+                      - operation
+                      - source
+                      type: object
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
                 required:
                 - components
                 type: object

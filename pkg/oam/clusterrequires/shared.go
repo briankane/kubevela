@@ -33,7 +33,7 @@ func Shared(si *v1beta1.SharedInfrastructure) *v1beta1.SpokeCluster {
 	out.Spec.BlueprintRef = &si.Spec.BlueprintRef
 	out.Status = v1beta1.SpokeClusterStatus{Connection: v1beta1.ConnectionStateConnected, AssignedBlueprint: si.Status.AssignedBlueprint,
 		DispatchedRevision: si.Status.DispatchedRevision, Health: si.Status.Health, Planes: si.Status.Planes, Rollout: si.Status.Rollout,
-		Requirements: si.Status.Requirements}
+		Requirements: si.Status.Requirements, Triggers: si.Status.Triggers}
 	return out
 }
 
@@ -41,7 +41,7 @@ func Shared(si *v1beta1.SharedInfrastructure) *v1beta1.SpokeCluster {
 func written(sc *v1beta1.SpokeCluster) *v1beta1.SharedInfrastructure {
 	s := &sc.Status
 	return (&v1beta1.SharedInfrastructure{ObjectMeta: sc.ObjectMeta, Status: v1beta1.SharedInfrastructureStatus{AssignedBlueprint: s.AssignedBlueprint,
-		DispatchedRevision: s.DispatchedRevision, Health: s.Health, Planes: s.Planes, Rollout: s.Rollout, Requirements: s.Requirements}}).DeepCopy()
+		DispatchedRevision: s.DispatchedRevision, Health: s.Health, Planes: s.Planes, Rollout: s.Rollout, Requirements: s.Requirements, Triggers: s.Triggers}}).DeepCopy()
 }
 
 // IsShared reports whether sc is shared infrastructure.

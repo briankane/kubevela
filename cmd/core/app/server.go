@@ -1144,7 +1144,7 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		}
 	}
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
-		if err := clusterblueprint.Setup(manager); err != nil {
+		if err := clusterblueprint.Setup(manager, utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), args.UseWebhook); err != nil {
 			klog.ErrorS(err, "Unable to setup the ClusterBlueprint controllers")
 			return err
 		}

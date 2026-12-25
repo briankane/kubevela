@@ -68,6 +68,61 @@ type ClusterPlaneSource struct {
 	AutoUpdate bool `json:"autoUpdate,omitempty"`
 }
 
+// ClusterPlaneTriggerSourceType is what kind of thing fires a trigger.
+// +kubebuilder:validation:Enum=cronjob;resource-watcher
+type ClusterPlaneTriggerSourceType string
+
+const (
+	// PlaneTriggerSchedule fires on a schedule.
+	PlaneTriggerSchedule ClusterPlaneTriggerSourceType = "cronjob"
+	// PlaneTriggerResource fires when an object on the hub, in the plane's namespace, changes.
+	PlaneTriggerResource ClusterPlaneTriggerSourceType = "resource-watcher"
+)
+
+// ClusterPlaneTriggerSource is what fires a trigger.
+type ClusterPlaneTriggerSource struct {
+	Type ClusterPlaneTriggerSourceType `json:"type"`
+	// Properties are schedule and timeZone for a cronjob, and apiVersion, kind, name, matchingLabels and events for a
+	// resource-watcher, which can't watch Secrets and fires once an object has been quiet for 10 seconds. They may read what a
+	// component's may, other than sources.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Properties *runtime.RawExtension `json:"properties"`
+}
+
+// ClusterPlaneTriggerOperation is the Operation a trigger starts.
+type ClusterPlaneTriggerOperation struct {
+	// Template is an OperationTemplate with attach.scope None, in the plane's namespace or vela-system.
+	// +kubebuilder:validation:MinLength=1
+	Template string `json:"template"`
+	// ServiceAccountName is the ServiceAccount, in the plane's namespace, that creates the Operation and is its invoker. It
+	// needs what a person doing so would. Whoever publishes the plane has to hold use on it, and invoke on the template.
+	// +kubebuilder:validation:MinLength=1
+	ServiceAccountName string `json:"serviceAccountName"`
+	// Parameters are the template's. They may read what a component's properties may, other than sources, since the Operation
+	// keeps them as they are.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
+}
+
+// ClusterPlaneTrigger starts an Operation on a cluster when its source fires, unless the last one it started there has still
+// to finish.
+type ClusterPlaneTrigger struct {
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=63
+	Name   string                    `json:"name"`
+	Source ClusterPlaneTriggerSource `json:"source"`
+	// Filter is a CUE expression, or a CEL one written $( ), over the event, such as context.data.status.phase == "Ready".
+	// The trigger fires where it is true. Without one it fires on every event.
+	// +optional
+	Filter string `json:"filter,omitempty"`
+	// Cooldown is how long after it fired the trigger ignores events.
+	// +optional
+	Cooldown *metav1.Duration `json:"cooldown,omitempty"`
+	// Operation is what it starts.
+	Operation ClusterPlaneTriggerOperation `json:"operation"`
+}
+
 // ClusterPlaneSpec is one team's piece of what a cluster is made of.
 type ClusterPlaneSpec struct {
 	// +optional
@@ -97,6 +152,12 @@ type ClusterPlaneSpec struct {
 	// +listType=map
 	// +listMapKey=name
 	Outputs []ClusterPlaneOutput `json:"outputs,omitempty"`
+	// Triggers start Operations on each cluster that was sent the plane, for as long as it has it.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	Triggers []ClusterPlaneTrigger `json:"triggers,omitempty"`
 }
 
 // ClusterPlane is a template of what one team sets up on clusters, as part of a ClusterBlueprint. It sets nothing up itself.

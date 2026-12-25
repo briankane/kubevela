@@ -346,6 +346,30 @@ clusters as far as whoever this records may. */}}
         resources:
           - sharedinfrastructures
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.clusterplanes") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-clusterplanes
+    failurePolicy: Fail
+    name: validating.core.oam.dev.v1beta1.clusterplanes
+    sideEffects: None
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - v1beta1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterplanes
+          - clusterplanerevisions
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
 {{- end }}
 {{- if or .Values.tenancy.enabled (.Values.operations | default dict).enabled }}
 {{- /* Fail from the start, whatever the other webhooks do while vela-core makes its serving cert: an Operation is

@@ -348,6 +348,13 @@ type SpokeClusterStatus struct {
 	// +listMapKey=revision
 	// +listMapKey=name
 	Requirements []SpokeClusterRequirement `json:"requirements,omitempty"`
+
+	// Triggers are those of the planes it was sent, and when they fired last.
+	// +optional
+	// +listType=map
+	// +listMapKey=plane
+	// +listMapKey=name
+	Triggers []SpokeClusterTrigger `json:"triggers,omitempty"`
 }
 
 // AnnotationBreakRequirements set to "true" on a SpokeCluster lets it be detached, or given another blueprint or revision,
@@ -510,6 +517,54 @@ type SpokeClusterPlaneSource struct {
 	UpdateAvailable bool `json:"updateAvailable,omitempty"`
 
 	// Message says why it could not be read again. The value in use stays.
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// SpokeClusterTrigger is a trigger of a plane that a spoke was sent.
+type SpokeClusterTrigger struct {
+	// Plane is the plane's name in the blueprint.
+	Plane string `json:"plane"`
+
+	Name string `json:"name"`
+
+	// Message says why it can't fire.
+	// +optional
+	Message string `json:"message,omitempty"`
+
+	// NextFire is when a schedule fires next.
+	// +optional
+	NextFire *metav1.Time `json:"nextFire,omitempty"`
+
+	// History is the last five times it fired, the latest first.
+	// +optional
+	// +kubebuilder:validation:MaxItems=5
+	History []SpokeClusterTriggerFiring `json:"history,omitempty"`
+}
+
+// SpokeTriggerResult is what came of a trigger firing.
+// +kubebuilder:validation:Enum=Started;Skipped;Failed
+type SpokeTriggerResult string
+
+const (
+	// SpokeTriggerStarted means it started an Operation.
+	SpokeTriggerStarted SpokeTriggerResult = "Started"
+	// SpokeTriggerSkipped means the last Operation it started had still to finish.
+	SpokeTriggerSkipped SpokeTriggerResult = "Skipped"
+	// SpokeTriggerFailed means it could not start one.
+	SpokeTriggerFailed SpokeTriggerResult = "Failed"
+)
+
+// SpokeClusterTriggerFiring is one time a trigger fired.
+type SpokeClusterTriggerFiring struct {
+	Time   metav1.Time        `json:"time"`
+	Result SpokeTriggerResult `json:"result"`
+
+	// Operation is the one it started, or the one still running, in the SpokeCluster's namespace.
+	// +optional
+	Operation string `json:"operation,omitempty"`
+
+	// Message says why it started none.
 	// +optional
 	Message string `json:"message,omitempty"`
 }

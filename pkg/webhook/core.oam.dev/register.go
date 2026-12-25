@@ -24,6 +24,7 @@ import (
 	appcontroller "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/applicationrevision"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterrollout"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/componentdefinition"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/policydefinition"
@@ -47,6 +48,7 @@ func Register(mgr manager.Manager, args controller.Args) {
 	applicationrevision.RegisterValidatingHandler(mgr)
 	operation.RegisterValidatingHandler(mgr, appcontroller.DisableAllApplicationRevision)
 	operation.RegisterMutatingHandler(mgr)
+	clusterplane.Register(mgr)
 	clusterrollout.Register(mgr)
 	sharedinfrastructure.Register(mgr)
 	server := mgr.GetWebhookServer()

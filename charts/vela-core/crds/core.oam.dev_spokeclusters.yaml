@@ -842,6 +842,65 @@ spec:
                 - to
                 - uid
                 type: object
+              triggers:
+                description: Triggers are those of the planes it was sent, and when
+                  they fired last.
+                items:
+                  description: SpokeClusterTrigger is a trigger of a plane that a
+                    spoke was sent.
+                  properties:
+                    history:
+                      description: History is the last five times it fired, the latest
+                        first.
+                      items:
+                        description: SpokeClusterTriggerFiring is one time a trigger
+                          fired.
+                        properties:
+                          message:
+                            description: Message says why it started none.
+                            type: string
+                          operation:
+                            description: Operation is the one it started, or the one
+                              still running, in the SpokeCluster's namespace.
+                            type: string
+                          result:
+                            description: SpokeTriggerResult is what came of a trigger
+                              firing.
+                            enum:
+                            - Started
+                            - Skipped
+                            - Failed
+                            type: string
+                          time:
+                            format: date-time
+                            type: string
+                        required:
+                        - result
+                        - time
+                        type: object
+                      maxItems: 5
+                      type: array
+                    message:
+                      description: Message says why it can't fire.
+                      type: string
+                    name:
+                      type: string
+                    nextFire:
+                      description: NextFire is when a schedule fires next.
+                      format: date-time
+                      type: string
+                    plane:
+                      description: Plane is the plane's name in the blueprint.
+                      type: string
+                  required:
+                  - name
+                  - plane
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - plane
+                - name
+                x-kubernetes-list-type: map
             type: object
         type: object
         x-kubernetes-validations:

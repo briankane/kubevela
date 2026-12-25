@@ -71,6 +71,8 @@ type Reconciler struct {
 	InProject func(ctx context.Context, namespace string) bool
 	// SourceCache is the cache that planes read sources through. Nil reads them each time.
 	SourceCache SourceCache
+	// Triggers runs the triggers of the planes that clusters were sent. Nil runs none.
+	Triggers *Triggers
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -86,8 +88,19 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
 	sc, shared, err := r.get(ctx, req.NamespacedName)
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			r.Triggers.Remove(r.Shared, req.NamespacedName)
+		}
 		return reconcile.Result{}, client.IgnoreNotFound(err)
 	}
+	letGo := false
+	defer func() {
+		if letGo {
+			r.Triggers.Remove(r.Shared, req.NamespacedName)
+			return
+		}
+		r.Triggers.Sync(ctx, sc, shared)
+	}()
 	fleet, err := clusterrequires.Load(ctx, r.Client, sc.Namespace)
 	if err != nil {
 		return reconcile.Result{}, err
@@ -101,6 +114,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			stays(sc, next, v1beta1.SpokeDegraded, "deletion blocked: "+why)
 			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
 		}
+		letGo = true
 		if shared != nil && shared.Spec.DeletionPolicy != v1beta1.SharedDeletionPolicyOrphan {
 			if left, err := r.takeDown(ctx, sc); err != nil || left {
 				return reconcile.Result{RequeueAfter: retry}, err
@@ -308,15 +322,7 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	if err != nil {
 		return Delivery{}, err
 	}
-	what, at := "cluster", sc.Name
-	if clusterrequires.IsShared(sc) {
-		what, at = "infrastructure", multicluster.ClusterLocalName
-	}
-	vars := map[string]any{"parameter": params, "context": map[string]any{
-		what:       map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
-		"planes":   reads,
-		"requires": requires,
-	}}
+	vars, at := readable(sc, params, reads, requires)
 	from, err := r.readSources(ctx, kept, p.Name, rev, forCluster, vars, at)
 	if err != nil {
 		return Delivery{}, err
@@ -331,6 +337,19 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 		return Delivery{}, err
 	}
 	return Delivery{Plane: p.Name, Revision: rev.Name, Namespace: spec.Namespace, Components: rendered, Outputs: spec.Outputs, Sources: from.status, secret: from.secret}, nil
+}
+
+// readable is what a plane's expressions are looked up in for sc, and the cluster that it is set up on.
+func readable(sc *v1beta1.SpokeCluster, params any, reads, requires map[string]any) (map[string]any, string) {
+	what, at := "cluster", sc.Name
+	if clusterrequires.IsShared(sc) {
+		what, at = "infrastructure", multicluster.ClusterLocalName
+	}
+	return map[string]any{"parameter": params, "context": map[string]any{
+		what:       map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
+		"planes":   reads,
+		"requires": requires,
+	}}, at
 }
 
 // remove takes off the planes the blueprint no longer has, the last delivered first and one at a time, once every plane it
@@ -488,15 +507,26 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-// Setup adds the controllers to the manager.
-func Setup(mgr ctrl.Manager) error {
+// Setup adds the controllers to the manager. Triggers need Operations, and webhooks to say who may start them.
+func Setup(mgr ctrl.Manager, operations, webhooks bool) error {
+	off := ""
+	switch {
+	case !operations:
+		off = "Operations are not enabled in KubeVela"
+	case !webhooks:
+		off = "KubeVela's admission webhooks are not enabled"
+	}
+	triggers, err := NewTriggers(mgr, off)
+	if err != nil {
+		return err
+	}
 	if err := (&Publisher{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		return err
 	}
 	for _, shared := range []bool{false, true} {
 		if err := (&Reconciler{Shared: shared, Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: InProject,
-			SourceCache: application.NewSourceCacheStore,
-			Recorder:    mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr); err != nil {
+			SourceCache: application.NewSourceCacheStore, Triggers: triggers,
+			Recorder: mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr); err != nil {
 			return err
 		}
 	}
