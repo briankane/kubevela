@@ -91,7 +91,7 @@ func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 		offers = propexpr.OperationComponentContext
 	case v2alpha1.OperationAttachScopeApplication:
 		offers = propexpr.OperationApplicationContext
-	case v2alpha1.OperationAttachScopeNone, v2alpha1.OperationAttachScopeTenant, v2alpha1.OperationAttachScopeProject:
+	case v2alpha1.OperationAttachScopeNone, v2alpha1.OperationAttachScopeTenant, v2alpha1.OperationAttachScopeProject, v2alpha1.OperationAttachScopeAddon:
 		offers = propexpr.OperationClusterContext
 	}
 	schema := cuecontext.New().CompileString("close({})")
@@ -108,7 +108,7 @@ func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 		offers = offers.WithField(velaprocess.ContextMigration, cuecontext.New().CompileString("close({from: string, to: string})"))
 	}
 	if spec.Attach.Removal() {
-		offers = offers.WithField(velaprocess.ContextRemoval, cuecontext.New().CompileString(RemovalContextSchema))
+		offers = offers.WithField(velaprocess.ContextRemoval, cuecontext.New().CompileString(RemovalContextSchema(Scope(&spec.Attach))))
 	}
 	return offers
 }

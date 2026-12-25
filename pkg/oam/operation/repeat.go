@@ -27,6 +27,7 @@ import (
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
@@ -178,12 +179,20 @@ func PinSteps(ctx context.Context, cli client.Client, namespace string, annotati
 	return pins, nil
 }
 
-// StepDefinitions reads the pinned revisions, by the type the steps write.
-func StepDefinitions(ctx context.Context, cli client.Reader, pins []v2alpha1.OperationStepDefinition) (map[string]*v1beta1.WorkflowStepDefinition, error) {
+// StepDefinitions reads the pinned revisions, by the type the steps write. One that is gone does not matter once over says that
+// every step of its type is, as those an addon ships are after the step that removes it. Nil says that none are.
+func StepDefinitions(ctx context.Context, cli client.Reader, pins []v2alpha1.OperationStepDefinition, over func(typ string) bool) (map[string]*v1beta1.WorkflowStepDefinition, error) {
 	defs := make(map[string]*v1beta1.WorkflowStepDefinition, len(pins))
 	for _, pin := range pins {
 		rev := &v1beta1.DefinitionRevision{}
 		if err := cli.Get(ctx, client.ObjectKey{Namespace: pin.Namespace, Name: pin.Revision}, rev); err != nil {
+			if kerrors.IsNotFound(err) && over != nil && over(pin.Type) {
+				// The engine loads each step before it finds that it is over.
+				def := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: pin.Namespace, Name: pin.Type}}
+				def.Spec.Schematic = &common.Schematic{CUE: &common.CUE{Template: "parameter: {...}"}}
+				defs[pin.Type] = def
+				continue
+			}
 			if kerrors.IsNotFound(err) {
 				return nil, errors.Errorf("step type %s: DefinitionRevision %s/%s, which it started with, is gone", pin.Type, pin.Namespace, pin.Revision)
 			}

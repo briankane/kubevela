@@ -135,7 +135,7 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 	if other, err := oamoperation.RemovesAlso(ctx, v.Client, tmpl); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	} else if other != "" {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "remove"), fmt.Sprintf("OperationTemplate %s runs when a %s is removed", other, oamoperation.Scope(&tmpl.Spec.Attach))))
+		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "remove"), fmt.Sprintf("OperationTemplate %s runs when %s is removed", other, oamoperation.RemovalOf(&tmpl.Spec.Attach))))
 	}
 	runAsErrs, err := v.runAs(ctx, req.UserInfo, tmpl)
 	if err != nil {

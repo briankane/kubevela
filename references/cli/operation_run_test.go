@@ -386,11 +386,13 @@ func TestFollowingAnOperationEndsWhenItIsOverOrWaitsForSomebody(t *testing.T) {
 
 func TestARemovalIsNotRunByHand(t *testing.T) {
 	require.EqualError(t, checkOperationTarget("goodbye", v2alpha1.OperationAttachScopeTenant, nil), "goodbye is not run by hand: KubeVela runs it when a Tenant is removed")
+	require.EqualError(t, checkOperationTarget("drain", v2alpha1.OperationAttachScopeAddon, nil), "drain is not run by hand: KubeVela runs it when its addon is removed")
 }
 
 func TestStatusNamesWhatIsRemoved(t *testing.T) {
 	for want, target := range map[string]v2alpha1.OperationTarget{
 		"Target: Tenant acme\n":        {Kind: v2alpha1.OperationTargetTenant, Name: "acme"},
+		"Target: Addon kafka\n":        {Kind: v2alpha1.OperationTargetAddon, Name: "kafka"},
 		"Target: Project acme/api\n":   {Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"},
 		"Target: Component shop/web\n": {Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "web"},
 		"Target: Application shop\n":   {Kind: v2alpha1.OperationTargetApplication, Name: "shop"},

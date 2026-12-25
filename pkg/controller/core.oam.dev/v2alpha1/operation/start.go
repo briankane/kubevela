@@ -19,10 +19,14 @@ package operation
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/pkg/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -62,6 +66,26 @@ func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 		op.Status.Resolved.Parameters = &runtime.RawExtension{Raw: raw}
 	}
 	return nil
+}
+
+// overWith reports whether every step of type typ succeeded or was skipped, in each cluster op runs in.
+func overWith(op *v2alpha1.Operation, typ string) bool {
+	if len(op.Status.Workflows) < len(op.Spec.Clusters) {
+		return false
+	}
+	for _, w := range op.Status.Workflows {
+		over := map[string]bool{}
+		for _, s := range w.Steps {
+			over[s.Name] = s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded || s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped
+		}
+		for _, s := range op.Status.Template.Spec.Workflow.Steps {
+			uses := s.Type == typ || slices.ContainsFunc(s.SubSteps, func(sub wfv1alpha1.WorkflowStepBase) bool { return sub.Type == typ })
+			if uses && !over[s.Name] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // stepContext is ctx as op's steps run with it: acting as the identity of the template, and confined, as an

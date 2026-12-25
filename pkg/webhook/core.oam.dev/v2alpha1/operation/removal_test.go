@@ -28,6 +28,7 @@ import (
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
@@ -65,18 +66,19 @@ func TestOnlyKubeVelaRemoves(t *testing.T) {
 		"of one nobody deleted":              {live: deletedTenant(false), refused: "Tenant acme is not being deleted"},
 		"of one there was":                   {change: func(op *v2alpha1.Operation) { op.Spec.Removal.UID = "older" }, refused: "Tenant acme is not being deleted"},
 		"of one there is not":                {change: func(op *v2alpha1.Operation) { op.Spec.Target.Name = "risk" }, refused: "Tenant risk is not being deleted"},
-		"of nothing":                         {change: func(op *v2alpha1.Operation) { op.Spec.Target = nil }, refused: "it is of a Tenant or a Project"},
+		"of nothing":                         {change: func(op *v2alpha1.Operation) { op.Spec.Target = nil }, refused: "it is of a Tenant, a Project or an addon"},
 		"of a component": {change: func(op *v2alpha1.Operation) {
 			op.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "web"}
-		}, refused: "it is of a Tenant or a Project"},
+		}, refused: "it is of a Tenant, a Project or an addon"},
 		"that migrates too": {change: func(op *v2alpha1.Operation) {
 			op.Spec.Migration = &v2alpha1.OperationMove{From: "a", To: "b", Revision: "v1"}
-		}, refused: "it is of a Tenant or a Project"},
-		"in the Tenant":             {change: func(op *v2alpha1.Operation) { op.Namespace = "payments-prod" }, refused: "it runs in vela-system"},
-		"on a joined cluster":       {change: func(op *v2alpha1.Operation) { op.Spec.Clusters = []string{"prod-us"} }, refused: "a removal runs in the hub"},
-		"with a template not there": {change: func(op *v2alpha1.Operation) { op.Spec.Template = "none" }, refused: "no OperationTemplate none"},
-		"with that of a Project":    {change: func(op *v2alpha1.Operation) { op.Spec.Template = "bye" }, refused: "OperationTemplate bye is not for the removal of a Tenant"},
-		"where its account may not": {change: func(op *v2alpha1.Operation) { op.Spec.Removal.Namespace = "elsewhere" }, refused: "which may not in elsewhere"},
+		}, refused: "it is of a Tenant, a Project or an addon"},
+		"in the Tenant":               {change: func(op *v2alpha1.Operation) { op.Namespace = "payments-prod" }, refused: "it runs in vela-system"},
+		"on a joined cluster":         {change: func(op *v2alpha1.Operation) { op.Spec.Clusters = []string{"prod-us"} }, refused: "a removal runs in the hub"},
+		"with a template not there":   {change: func(op *v2alpha1.Operation) { op.Spec.Template = "none" }, refused: "no OperationTemplate none"},
+		"with that of a Project":      {change: func(op *v2alpha1.Operation) { op.Spec.Template = "bye" }, refused: "OperationTemplate bye is not for the removal of Tenant acme"},
+		"that says it is of an addon": {change: func(op *v2alpha1.Operation) { op.Spec.Removal.Addon = &v2alpha1.OperationRemovedAddon{} }, refused: "it goes with a target of kind Addon"},
+		"where its account may not":   {change: func(op *v2alpha1.Operation) { op.Spec.Removal.Namespace = "elsewhere" }, refused: "which may not in elsewhere"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			op := oamoperation.NewRemoval("goodbye", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: "acme"},
@@ -117,6 +119,57 @@ func TestOnlyKubeVelaRemoves(t *testing.T) {
 	require.Contains(t, resp.Result.Message, "a hook: KubeVela runs it when a Tenant is removed")
 }
 
+func TestOnlyKubeVelaRemovesAnAddon(t *testing.T) {
+	enforced(t)
+	drain := removalTemplate("drain", v2alpha1.OperationAttachScopeAddon)
+	drain.Spec.Attach.Hook.Remove.Addon = "kafka"
+	empty := removalTemplate("empty", v2alpha1.OperationAttachScopeAddon)
+	empty.Spec.Attach.Hook.Remove.Addon = "redis"
+	for name, tc := range map[string]struct {
+		who     string
+		kept    bool
+		change  func(*v2alpha1.Operation)
+		refused string
+	}{
+		"as the Application controller starts it": {},
+		"by anyone else":        {who: "alice", refused: "only KubeVela writes it"},
+		"of one nobody deleted": {kept: true, refused: "Addon kafka is not being deleted"},
+		"of one there was":      {change: func(op *v2alpha1.Operation) { op.Spec.Removal.UID = "older" }, refused: "Addon kafka is not being deleted"},
+		"with another addon's":  {change: func(op *v2alpha1.Operation) { op.Spec.Template = "empty" }, refused: "OperationTemplate empty is not for the removal of Addon kafka"},
+		"as a Tenant's": {change: func(op *v2alpha1.Operation) {
+			op.Spec.Removal.Addon, op.Spec.Removal.TenantPath = nil, []string{"acme"}
+		}, refused: "it goes with a target of kind Addon"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "addon-kafka", UID: "live", Finalizers: []string{"app.oam.dev/resource-tracker-finalizer"}}}
+			if !tc.kept {
+				now := metav1.Now()
+				app.DeletionTimestamp = &now
+			}
+			op := oamoperation.NewRemoval("drain", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "kafka"},
+				v2alpha1.OperationRemoved{UID: "live", Namespace: "vela-system", Addon: &v2alpha1.OperationRemovedAddon{Version: "1.0.0"}})
+			who := vela
+			if tc.who != "" {
+				who = tc.who
+			}
+			op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who, Groups: []string{"payments-oncall"}}
+			if tc.change != nil {
+				tc.change(op)
+			}
+			hub := authorClient(t, nil, app, drain, empty)
+			req := created(who, op)
+			req.Namespace = op.Namespace
+			resp := (&Validator{Client: hub, Live: hub, Decider: &grants{}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+			if tc.refused == "" {
+				require.True(t, resp.Allowed, resp.Result)
+				return
+			}
+			require.False(t, resp.Allowed)
+			require.Contains(t, resp.Result.Message, tc.refused)
+		})
+	}
+}
+
 func TestARemovalIsAnsweredForByWhoeverMayDeleteTheTarget(t *testing.T) {
 	enforced(t)
 	project := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"}
@@ -147,6 +200,10 @@ func TestARemovalIsAnsweredForByWhoeverMayDeleteTheTarget(t *testing.T) {
 	require.Empty(t, ask(project, v2alpha1.OperationActionRestart, map[string]bool{"delete projects/api in vela-tenant-acme": true}))
 	require.Contains(t, ask(project, v2alpha1.OperationActionRestart, map[string]bool{"delete projects/api in vela-tenant-risk": true}), "ann may not delete Project api")
 
+	addon := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "kafka"}
+	require.Empty(t, ask(addon, v2alpha1.OperationActionRestart, map[string]bool{"delete applications/addon-kafka in vela-system": true}))
+	require.Contains(t, ask(addon, v2alpha1.OperationActionRestart, map[string]bool{"delete applications/addon-redis in vela-system": true}), "ann may not delete Addon kafka")
+
 	require.NotEmpty(t, ask(tenant, v2alpha1.OperationActionSkip, map[string]bool{"delete tenants/acme in ": true}), "to delete it is not to go on without the Operation")
 }
 
@@ -159,6 +216,19 @@ func TestARemovalIsCheckedWhenItIsWritten(t *testing.T) {
 	tenant, project := v2alpha1.OperationAttachScopeTenant, v2alpha1.OperationAttachScopeProject
 	require.Empty(t, ask(removalTemplate("goodbye", tenant), removalTemplate("bye", project)))
 	require.Contains(t, ask(removalTemplate("again", tenant), removalTemplate("goodbye", tenant)), "OperationTemplate goodbye runs when a Tenant is removed")
+
+	of := func(name, addon string) *v2alpha1.OperationTemplate {
+		tmpl := removalTemplate(name, v2alpha1.OperationAttachScopeAddon)
+		tmpl.Spec.Attach.Hook.Remove.Addon = addon
+		return tmpl
+	}
+	require.Empty(t, ask(of("drain", "kafka"), of("empty", "redis"), removalTemplate("goodbye", tenant)))
+	require.Contains(t, ask(of("again", "kafka"), of("drain", "kafka")), "OperationTemplate drain runs when addon kafka is removed")
+	addon := of("drain", "kafka")
+	addon.Spec.Workflow.Steps[0].If = "$(context.removal.version != '1.0.0' && 'local' in context.removal.clusters)"
+	require.Empty(t, ask(addon))
+	addon.Spec.Workflow.Steps[0].If = "$(context.removal.projects.size() > 0)"
+	require.Contains(t, ask(addon), "projects")
 
 	reads := removalTemplate("goodbye", tenant)
 	reads.Spec.Workflow.Steps[0].If = "$(context.removal.projects.map(p, p.namespace).size() > 0 && context.tenant.name == 'acme')"

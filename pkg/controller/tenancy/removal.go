@@ -18,12 +18,11 @@ package tenancy
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"sort"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/equality"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -38,13 +37,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
-// decision is whether something that is being deleted is held, and why.
-type decision struct {
-	held            bool
-	reason, message string
-}
-
-var released = decision{reason: tenancy.RemovalReleased}
+var released = operation.Hold{Reason: tenancy.RemovalReleased}
 
 // decideRemovals says on each Tenant and Project that is being deleted whether an Operation holds it, and starts the
 // Operation. What is let go is never held again, since some of it may be gone.
@@ -87,14 +80,14 @@ func (r *Reconciler) decideRemovals(ctx context.Context, st *loaded) error {
 	return nil
 }
 
-func (r *Reconciler) decide(ctx context.Context, st *loaded, o client.Object, d decision) error {
+func (r *Reconciler) decide(ctx context.Context, st *loaded, o client.Object, d operation.Hold) error {
 	conditions := tenancy.RemovalConditions(o)
 	was := append([]metav1.Condition{}, *conditions...)
-	cond := metav1.Condition{Type: tenancy.ConditionRemovalHeld, Status: metav1.ConditionFalse, Reason: d.reason, Message: d.message, ObservedGeneration: o.GetGeneration()}
-	if d.held {
+	cond := metav1.Condition{Type: tenancy.ConditionRemovalHeld, Status: metav1.ConditionFalse, Reason: d.Reason, Message: d.Message, ObservedGeneration: o.GetGeneration()}
+	if d.Held {
 		cond.Status = metav1.ConditionTrue
 	}
-	st.retry = st.retry || d.reason == tenancy.RemovalOperationRefused
+	st.retry = st.retry || d.Reason == tenancy.RemovalOperationRefused
 	if meta.SetStatusCondition(conditions, cond); equality.Semantic.DeepEqual(was, *conditions) {
 		return nil
 	}
@@ -103,12 +96,12 @@ func (r *Reconciler) decide(ctx context.Context, st *loaded, o client.Object, d 
 
 // tenantRemoval waits for the Tenants below t and for projects that somebody deleted by themselves, so that t's Operation
 // finds all that is left as it was.
-func (r *Reconciler) tenantRemoval(ctx context.Context, st *loaded, t *v1alpha1.Tenant) (decision, error) {
+func (r *Reconciler) tenantRemoval(ctx context.Context, st *loaded, t *v1alpha1.Tenant) (operation.Hold, error) {
 	if t.Name == tenancy.PlatformTenant() {
 		return released, nil
 	}
 	target := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: t.Name}
-	return r.removal(ctx, target, t.UID, func() (*v2alpha1.OperationRemoved, string) {
+	return r.removal(ctx, target, t, func() (*v2alpha1.OperationRemoved, string) {
 		var first []string
 		for _, name := range keys(st.tenants) {
 			if st.tenants[name].Spec.Parent == t.Name {
@@ -132,61 +125,47 @@ func (r *Reconciler) tenantRemoval(ctx context.Context, st *loaded, t *v1alpha1.
 }
 
 // projectRemoval lets a project go that its Tenant takes with it: the Tenant's Operation ran for it.
-func (r *Reconciler) projectRemoval(ctx context.Context, st *loaded, p *v1alpha1.Project) (decision, error) {
+func (r *Reconciler) projectRemoval(ctx context.Context, st *loaded, p *v1alpha1.Project) (operation.Hold, error) {
 	name := tenancy.ProjectTenant(p)
 	if t := st.tenants[name]; name == tenancy.PlatformTenant() || t != nil && tenancy.Going(t) && p.Annotations[tenancy.AnnotationEndWith] != "" {
 		return released, nil
 	}
 	target := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetProject, Tenant: name, Name: p.Name}
-	return r.removal(ctx, target, p.UID, func() (*v2alpha1.OperationRemoved, string) {
+	return r.removal(ctx, target, p, func() (*v2alpha1.OperationRemoved, string) {
 		return describeRemoved(p.UID, tenancy.ProjectNamespace(p), roles.Chain(name, st.tenants), p), ""
 	})
 }
 
-// removal is how target's removal stands with its Operation, which it starts if there is a template for one. describe says
-// what goes with target, and what has to go before it.
-func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarget, uid types.UID, describe func() (*v2alpha1.OperationRemoved, string)) (decision, error) {
-	op := operation.NewRemoval("", target, v2alpha1.OperationRemoved{UID: uid})
-	refused := func(err error) decision {
-		return decision{held: true, reason: tenancy.RemovalOperationRefused, message: err.Error()}
-	}
-	switch err := r.Client.Get(ctx, client.ObjectKeyFromObject(op), op); {
-	case apierrors.IsNotFound(err):
-	case err != nil:
-		return decision{}, err
-	case op.Spec.Removal == nil || op.Spec.Removal.UID != uid:
-		return refused(fmt.Errorf("Operation %s/%s has the name of the one that removes it, and is another: delete it", op.Namespace, op.Name)), nil
-	default:
-		return standing(op), nil
-	}
-	tmpl, err := operation.FindRemoval(ctx, r.Client, v2alpha1.OperationAttachScope(target.Kind))
-	if err != nil {
-		return refused(err), nil
-	}
-	if tmpl == nil {
-		return released, nil
-	}
-	removed, first := describe()
-	if first != "" {
-		return decision{held: true, reason: tenancy.RemovalWaitingForOthers, message: "waits for " + first + " to go first"}, nil
-	}
-	op = operation.NewRemoval(tmpl.Name, target, *removed)
-	if err := r.Client.Create(ctx, op); err != nil && !apierrors.IsAlreadyExists(err) {
-		return refused(fmt.Errorf("OperationTemplate %s holds the removal, and its Operation cannot be created: %w", tmpl.Name, err)), nil
-	}
-	return standing(op), nil
+// removal is how the removal of o, which is target, stands with its Operation. describe says what goes with target, and what
+// has to go before it.
+func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarget, o client.Object, describe func() (*v2alpha1.OperationRemoved, string)) (operation.Hold, error) {
+	return operation.HoldRemoval(ctx, r.Client, target, o.GetUID(), func(op *v2alpha1.Operation) error { return r.restart(ctx, o, op) }, describe)
 }
 
-// standing is what op, as it is, makes of the removal that waits for it.
-func standing(op *v2alpha1.Operation) decision {
-	name := op.Namespace + "/" + op.Name
-	switch {
-	case op.LetsGo() || operation.Removing(op):
-		return released
-	case op.IsTerminal():
-		return decision{held: true, reason: tenancy.RemovalOperationFailed, message: fmt.Sprintf("Operation %s did not succeed: restart it, or skip it to go on without it", name)}
+// restart has op, which holds the removal of o, run again for whoever asked that of o, from the step that failed. The mark
+// comes off after op is asked: if that is cut short, the next pass finds op asked, or running, and only takes it off.
+func (r *Reconciler) restart(ctx context.Context, o client.Object, op *v2alpha1.Operation) error {
+	by := o.GetAnnotations()[tenancy.AnnotationRestartRemoval]
+	if by == "" {
+		return nil
 	}
-	return decision{held: true, reason: tenancy.RemovalWaitingForOperation, message: "waits for Operation " + name}
+	if op.IsTerminal() && !operation.RemovalLetGo(op) && op.Status.Request == nil {
+		now := metav1.Now()
+		raw, err := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"resourceVersion": op.ResourceVersion},
+			"status": map[string]interface{}{"request": v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: operation.FailedStep(op), By: by, Time: &now}}})
+		if err != nil {
+			return err
+		}
+		if err := r.Client.Status().Patch(ctx, op, client.RawPatch(types.MergePatchType, raw)); err != nil {
+			return err
+		}
+	}
+	raw, err := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"resourceVersion": o.GetResourceVersion(),
+		"annotations": map[string]interface{}{tenancy.AnnotationRestartRemoval: nil}}})
+	if err != nil {
+		return err
+	}
+	return client.IgnoreNotFound(r.Client.Patch(ctx, o, client.RawPatch(types.MergePatchType, raw)))
 }
 
 // tenantShared is the namespace of t's shared objects.

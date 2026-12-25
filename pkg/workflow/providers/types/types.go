@@ -71,7 +71,7 @@ type WriteStatus func(patch []byte) (Outcome, error)
 // session.
 type MigrateComponent func(session string) Outcome
 
-// RemoveTarget says how the Tenant or Project stands that the running Operation removes.
+// RemoveTarget says how the Tenant, Project or addon stands that the running Operation removes.
 type RemoveTarget func() (Outcome, error)
 
 // ClusterRollout is the running ClusterRollout, for one of its steps to move clusters with. An error may pass; Outcome says what

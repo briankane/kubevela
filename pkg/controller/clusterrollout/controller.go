@@ -391,7 +391,7 @@ func (r *Reconciler) run(logCtx monitorContext.Context, ro *v1beta1.ClusterRollo
 	for i, p := range ro.Status.StepDefinitions {
 		pins[i] = v2alpha1.OperationStepDefinition(p)
 	}
-	defs, err := opoperation.StepDefinitions(logCtx, r.Client, pins)
+	defs, err := opoperation.StepDefinitions(logCtx, r.Client, pins, nil)
 	if err != nil {
 		return err
 	}

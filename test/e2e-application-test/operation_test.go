@@ -34,7 +34,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
@@ -50,6 +52,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
@@ -918,6 +921,113 @@ parameter: {}
 			}
 		}, 30*time.Second, time.Second).Should(Succeed())
 		Eventually(noLeases, 30*time.Second, time.Second).Should(Succeed())
+	})
+
+	It("has an addon wait until what it runs is wound down, and leaves it stuck without the hook", func() {
+		system := "vela-system"
+		broker := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "e2e.oam.dev/v1", "kind": "Broker",
+			"metadata": map[string]interface{}{"namespace": namespaceName, "name": "orders", "finalizers": []interface{}{"e2e.oam.dev/drain"}}}}
+		operator := client.ObjectKey{Namespace: system, Name: "e2e-broker-operator"}
+		down := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: system, Name: "e2e-broker-down"}}
+		read := func(key client.ObjectKey, like client.Object) client.Object {
+			o := like.DeepCopyObject().(client.Object)
+			err := k8sClient.Get(ctx, key, o)
+			if meta.IsNoMatchError(err) || kerrors.IsNotFound(err) {
+				return nil
+			}
+			ExpectWithOffset(1, err).ShouldNot(HaveOccurred())
+			return o
+		}
+		theBroker := func() client.Object { return read(client.ObjectKeyFromObject(broker), broker) }
+		drained := func(o client.Object) {
+			Expect(client.IgnoreNotFound(k8sClient.Patch(ctx, o, client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"finalizers":null}}`))))).Should(Succeed())
+		}
+		// operates is the addon's operator: while its ConfigMap is there, it drains a Broker that was deleted a while ago.
+		operates := func() {
+			if o := theBroker(); o != nil && o.GetDeletionTimestamp() != nil && time.Since(o.GetDeletionTimestamp().Time) > 3*time.Second && read(operator, down) != nil {
+				drained(o)
+			}
+		}
+		enable := func(hook bool) *v1beta1.Application {
+			app := &v1beta1.Application{}
+			Expect(common.ReadYamlToObject(testDataPath("operation/addon-broker.yaml"), app)).Should(Succeed())
+			if !hook {
+				app.Spec.Components = app.Spec.Components[:1]
+			}
+			key := client.ObjectKeyFromObject(app)
+			Expect(k8sClient.Create(ctx, app)).Should(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, app)).Should(Succeed())
+				raw, _ := json.Marshal(app.Status)
+				g.Expect(app.Status.Phase).Should(Equal(commontypes.ApplicationRunning), string(raw))
+			}, 2*time.Minute, time.Second).Should(Succeed())
+			Eventually(func() error { return k8sClient.Create(ctx, broker.DeepCopy()) }, time.Minute, time.Second).Should(Succeed())
+			return app
+		}
+		DeferCleanup(func() {
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, down))).Should(Succeed())
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: system, Name: "e2e-broker-drain"}}))).Should(Succeed())
+			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: system, Name: "addon-e2e-broker"}}))).Should(Succeed())
+			ops := &v2alpha1.OperationList{}
+			Expect(k8sClient.List(ctx, ops, client.InNamespace(system))).Should(Succeed())
+			for i := range ops.Items {
+				if r := ops.Items[i].Spec.Removal; r != nil && r.Addon != nil && ops.Items[i].Spec.Target.Name == "e2e-broker" {
+					Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, &ops.Items[i]))).Should(Succeed())
+				}
+			}
+			if o := theBroker(); o != nil {
+				drained(o)
+			}
+			Eventually(func() client.Object {
+				return read(client.ObjectKey{Namespace: system, Name: "addon-e2e-broker"}, &v1beta1.Application{})
+			}, 2*time.Minute, time.Second).Should(BeNil())
+		})
+
+		By("removing it as it is today: its operator goes, and nothing is left to drain the Broker")
+		app := enable(false)
+		Expect(k8sClient.Delete(ctx, app)).Should(Succeed())
+		Eventually(func() client.Object { return read(operator, down) }, time.Minute, time.Second).Should(BeNil())
+		Consistently(func(g Gomega) {
+			operates()
+			g.Expect(theBroker()).ShouldNot(BeNil())
+			g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(app), app)).Should(Succeed())
+		}, 15*time.Second, time.Second).Should(Succeed())
+		drained(theBroker())
+		Eventually(func() client.Object { return read(client.ObjectKeyFromObject(app), app) }, 2*time.Minute, time.Second).Should(BeNil())
+
+		By("removing it with a hook of its own, which fails at first")
+		app = enable(true)
+		Expect(k8sClient.Create(ctx, down.DeepCopy())).Should(Succeed())
+		Expect(k8sClient.Delete(ctx, app)).Should(Succeed())
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(app), app)).Should(Succeed())
+			held := app.Status.GetCondition(tenancy.ConditionRemovalHeld)
+			g.Expect(string(held.Reason)).Should(Equal(tenancy.RemovalOperationFailed), held.Message)
+		}, 2*time.Minute, time.Second).Should(Succeed())
+		Expect(read(operator, down)).ShouldNot(BeNil())
+		Expect(theBroker().GetDeletionTimestamp()).Should(BeNil())
+
+		By("running it again, once it can drain")
+		op, ops := &v2alpha1.Operation{}, &v2alpha1.OperationList{}
+		Expect(k8sClient.List(ctx, ops, client.InNamespace(system))).Should(Succeed())
+		for i := range ops.Items {
+			if r := ops.Items[i].Spec.Removal; r != nil && r.UID == app.UID {
+				op = &ops.Items[i]
+			}
+		}
+		Expect(op.Spec.Removal).ShouldNot(BeNil())
+		Expect(op.Spec.Removal.Addon).Should(Equal(&v2alpha1.OperationRemovedAddon{Version: "1.2.0", Clusters: []string{"local"}}))
+		Expect(k8sClient.Delete(ctx, down)).Should(Succeed())
+		askOperation(ctx, op, v2alpha1.OperationActionRestart, "", true)
+		Eventually(func(g Gomega) {
+			operates()
+			g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+			raw, _ := json.Marshal(op.Status.Workflows)
+			g.Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded), "%s: %s", op.Status.Message, raw)
+		}, 2*time.Minute, time.Second).Should(Succeed())
+		Expect(theBroker()).Should(BeNil())
+		Expect(read(client.ObjectKeyFromObject(app), app)).Should(BeNil())
+		Expect(read(client.ObjectKey{Namespace: system, Name: op.Spec.Template}, &v2alpha1.OperationTemplate{})).Should(BeNil(), "its hook goes with it")
 	})
 
 	It("refuses at apply what its invoker may not run, and what does not fit the template", func() {
