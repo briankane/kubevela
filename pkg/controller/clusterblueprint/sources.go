@@ -163,6 +163,7 @@ func sourceState(all []common.ApplicationSourceStatus, name string) v1beta1.Spok
 			out.Message = r.Message
 		}
 	}
+	out.Message = plainly(out.Message)
 	return out
 }
 

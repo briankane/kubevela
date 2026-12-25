@@ -480,7 +480,7 @@ func unfinished(wf *common.WorkflowStatus) (bool, string) {
 }
 
 // innards are the parts of an Application's messages that name KubeVela's own functions.
-var innards = regexp.MustCompile(`function call error: |GenerateComponentManifest: |evaluate (?:base|trait) template (?:trait=\S+ )?app=\S+(?: in namespace=\S+)?: |Dispatch: |pre-dispatch dryrun failed: |Found \d+ errors\. |cannot apply ApplyOption: `)
+var innards = regexp.MustCompile(`function call error(?: for \S+)?: |GenerateComponentManifest: |evaluate (?:base|trait) template (?:trait=\S+ )?app=\S+(?: in namespace=\S+)?: |Dispatch: |pre-dispatch dryrun failed: |Found \d+ errors\. |cannot apply ApplyOption: `)
 
 // atRevision is what an Application's status adds to the name of a definition pinned to a revision.
 var atRevision = regexp.MustCompile(`-v\d+$`)

@@ -173,6 +173,7 @@ func TestSourceUnreadable(t *testing.T) {
 			require.Equal(t, "app=Healthy@v1.0.0", e.phases())
 			require.Equal(t, "one.example/web", e.cm("web").Data["image"])
 			require.Contains(t, e.planeSources()[0].Message, "not found")
+			require.NotContains(t, e.planeSources()[0].Message, "function call")
 		})
 	}
 }

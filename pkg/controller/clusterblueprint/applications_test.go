@@ -73,7 +73,7 @@ func (e *env) trait(name, template, health string) {
 // A plane's own workflow is followed, and one that waits for somebody says at which step.
 func TestPlaneWorkflow(t *testing.T) {
 	e := start(t)
-	p := e.plane("mesh", "1.0.0", `size: *"s" | string`, cm("crds", `{}`), cm("mesh", `{"data":{"size":"$(parameter.size)"}}`))
+	p := e.plane("mesh", "1.0.0", `size: *"s" | string`, cm("crds", `{}`), cm("mesh", `{"data":{"size":"$(parameter.size)"}}`, "crds"))
 	p.Spec.Workflow = &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{
 		step("first", "apply-component", `{"component":"crds"}`),
 		step("approve", "suspend", `{"message":"check $(context.cluster.name)"}`),
