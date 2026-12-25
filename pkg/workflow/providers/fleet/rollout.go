@@ -74,9 +74,17 @@ type Rollout struct {
 	Blueprint string `json:"blueprint"`
 	// Revision is empty until the rollout starts.
 	Revision string `json:"revision"`
-	Phase    string `json:"phase"`
-	Message  string `json:"message"`
+	// Blueprints are those that a rollout of others is for, each with its revision.
+	Blueprints []Target `json:"blueprints"`
+	Phase      string   `json:"phase"`
+	Message    string   `json:"message"`
 	RolloutClusters
+}
+
+// Target is a blueprint, and the revision of it that clusters are moved to.
+type Target struct {
+	Name     string `json:"name"`
+	Revision string `json:"revision"`
 }
 
 // FoundRollout is what #GetRollout, #WaitRollout and #RunRollout return.
@@ -91,7 +99,11 @@ func rolloutOf(ro *v1beta1.ClusterRollout) Rollout {
 	if target := ro.Spec.TargetBlueprint; target != nil {
 		blueprint = target.Name
 	}
-	return Rollout{Name: ro.Name, Namespace: ro.Namespace, Blueprint: blueprint, Revision: ro.Status.TargetRevision,
+	blueprints := []Target{}
+	for _, b := range ro.Status.TargetBlueprints {
+		blueprints = append(blueprints, Target(b))
+	}
+	return Rollout{Name: ro.Name, Namespace: ro.Namespace, Blueprint: blueprint, Revision: ro.Status.TargetRevision, Blueprints: blueprints,
 		Phase: string(ro.Status.Phase), Message: ro.Status.Message, RolloutClusters: clustersOf(ro.Status.Clusters)}
 }
 
@@ -254,10 +266,12 @@ func starts(ctx context.Context, params *oamprovidertypes.Params[StartVars], do 
 	switch {
 	case params.ClusterRollout == nil:
 		return c.start(ctx, v)
-	case v.Name != "" || v.Namespace != "" && v.Namespace != c.namespace:
-		return nil, failed("a ClusterRollout names those it starts itself, and starts them in its own namespace"), nil
+	case c.step == "":
+		return nil, outcome{}, fmt.Errorf("%s: the step has no name", c.do)
+	case v.Namespace != "" && v.Namespace != c.namespace:
+		return nil, failed("a ClusterRollout starts others in its own namespace"), nil
 	}
-	return params.ClusterRollout.Start(c.step, oamprovidertypes.RolloutStart{Blueprint: v.Blueprint, Revision: v.Revision, Strategy: v.Strategy,
+	return params.ClusterRollout.Start(c.step, oamprovidertypes.RolloutStart{Name: v.Name, Blueprint: v.Blueprint, Revision: v.Revision, Strategy: v.Strategy,
 		MatchLabels: v.MatchLabels, BreakRequirements: v.BreakRequirements})
 }
 
@@ -317,7 +331,7 @@ func (c *caller) start(ctx context.Context, v StartVars) (*v1beta1.ClusterRollou
 // StartRollout creates a ClusterRollout.
 func StartRollout(ctx context.Context, params *oamprovidertypes.Params[StartVars]) (*oamprovidertypes.Returns[Named], error) {
 	ro, got, err := starts(ctx, params, "#StartRollout")
-	out := Named{}
+	out := Named{Namespace: callerOf(ctx, params.RuntimeParams, "#StartRollout").namespace}
 	if ro != nil {
 		out = Named{Name: ro.Name, Namespace: ro.Namespace}
 	}
@@ -326,17 +340,28 @@ func StartRollout(ctx context.Context, params *oamprovidertypes.Params[StartVars
 
 // GetRollout reads a ClusterRollout.
 func GetRollout(ctx context.Context, params *oamprovidertypes.Params[Named]) (*oamprovidertypes.Returns[FoundRollout], error) {
-	out, err := callerOf(ctx, params.RuntimeParams, "#GetRollout").rollout(ctx, params.Params)
+	out, err := callerOf(ctx, params.RuntimeParams, "#GetRollout").rollout(ctx, params.ClusterRollout, params.Params)
 	if err != nil {
 		return nil, err
 	}
 	return &oamprovidertypes.Returns[FoundRollout]{Returns: out}, nil
 }
 
-func (c *caller) rollout(ctx context.Context, what Named) (FoundRollout, error) {
+// rollout reads what. The steps of a rollout need no Role to read those that it started: of says how they stand.
+func (c *caller) rollout(ctx context.Context, of oamprovidertypes.ClusterRollout, what Named) (FoundRollout, error) {
 	ns, err := c.in(what.Namespace)
 	if err != nil {
 		return FoundRollout{}, err
+	}
+	if of != nil && ns == c.namespace {
+		if ro, err := of.Started(what.Name); err != nil {
+			return FoundRollout{}, err
+		} else if ro != nil {
+			return FoundRollout{Rollout: rolloutOf(ro), Found: true, Over: ro.Over()}, nil
+		}
+		if notStarted(of, what) {
+			return FoundRollout{Rollout: rolloutOf(&v1beta1.ClusterRollout{})}, nil
+		}
 	}
 	ro := &v1beta1.ClusterRollout{}
 	found, err := c.get(ctx, kindRollout, ns, what.Name, ro)
@@ -345,6 +370,12 @@ func (c *caller) rollout(ctx context.Context, what Named) (FoundRollout, error) 
 	}
 	ro.Name, ro.Namespace = what.Name, ns
 	return FoundRollout{Rollout: rolloutOf(ro), Found: found, Over: ro.Over()}, nil
+}
+
+// notStarted reports whether what is the empty name that #StartRollout returns where the running rollout is not for the
+// blueprint.
+func notStarted(of oamprovidertypes.ClusterRollout, what Named) bool {
+	return of != nil && what.Name == "" && len(of.Current().Status.TargetBlueprints) > 0
 }
 
 // ends is what ro makes of a step that waits for it.
@@ -367,7 +398,11 @@ func (ro FoundRollout) ends() outcome {
 
 // WaitRollout has the step wait until a ClusterRollout is over, and fail where that did.
 func WaitRollout(ctx context.Context, params *oamprovidertypes.Params[Named]) (*oamprovidertypes.Returns[FoundRollout], error) {
-	out, err := callerOf(ctx, params.RuntimeParams, "#WaitRollout").rollout(ctx, params.Params)
+	out, err := callerOf(ctx, params.RuntimeParams, "#WaitRollout").rollout(ctx, params.ClusterRollout, params.Params)
+	if err == nil && notStarted(params.ClusterRollout, params.Params) {
+		// The step says already why there is nothing to wait for.
+		return &oamprovidertypes.Returns[FoundRollout]{Returns: out}, nil
+	}
 	return returns(params, out.ends(), out, err)
 }
 

@@ -63,8 +63,8 @@ spec:
             type: object
           spec:
             description: |-
-              ClusterRolloutSpec is what to roll out, to which clusters, and how. Only paused may change. With no targetBlueprint it is a
-              rollout of others, which its steps start.
+              ClusterRolloutSpec is what to roll out, to which clusters, and how. Only paused may change. With no targetBlueprint it
+              moves nothing itself, and its steps may start others that do.
             properties:
               breakRequirements:
                 description: |-
@@ -149,7 +149,7 @@ spec:
               targetBlueprint:
                 description: |-
                   TargetBlueprint is what the clusters that follow this ClusterBlueprint are moved to. One whose blueprintRef names a
-                  revision is passed over. Left out, the steps start other rollouts, and move no cluster themselves.
+                  revision is passed over. Left out, the rollout moves no cluster itself.
                 properties:
                   name:
                     description: Name is the ClusterBlueprint, in the rollout's namespace.
@@ -162,6 +162,34 @@ spec:
                 required:
                 - name
                 type: object
+              targetBlueprints:
+                description: |-
+                  TargetBlueprints are what the rollouts that the steps start are for, one or more for each of these, and none for any
+                  other. A step that would start one of another blueprint starts nothing, and the rollout fails where a blueprint here
+                  had none started by the end. Another rollout that lists one of them waits until this one is over. Left out, the steps
+                  start rollouts of whatever they say.
+                items:
+                  description: ClusterRolloutTarget is what the clusters are moved
+                    to.
+                  properties:
+                    name:
+                      description: Name is the ClusterBlueprint, in the rollout's
+                        namespace.
+                      minLength: 1
+                      type: string
+                    revision:
+                      description: Revision is one of its ClusterBlueprintRevisions.
+                        Left out, it is the newest published when the rollout starts.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 64
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               workflow:
                 description: Workflow is how this rollout alone goes.
                 properties:
@@ -369,6 +397,8 @@ spec:
             - message: set targetBlueprint, or a strategyRef or workflow whose steps
                 start other rollouts
               rule: has(self.targetBlueprint) || has(self.strategyRef) || has(self.workflow)
+            - message: set targetBlueprint or targetBlueprints, not both
+              rule: '!(has(self.targetBlueprint) && has(self.targetBlueprints))'
             - message: clusterSelector picks clusters of targetBlueprint, which is
                 not set
               rule: has(self.targetBlueprint) || !has(self.clusterSelector)
@@ -409,11 +439,11 @@ spec:
                   type: object
                 type: array
               children:
-                description: Children are the rollouts that its steps start, in the
-                  order of the steps, those not started yet among them.
+                description: Children are the rollouts that its steps started, the
+                  first first.
                 items:
                   description: ClusterRolloutChild is a ClusterRollout that a step
-                    of another starts, as that last saw it.
+                    of another started, as that last saw it.
                   properties:
                     blueprint:
                       type: string
@@ -447,28 +477,28 @@ spec:
                     message:
                       type: string
                     name:
-                      description: Name of the ClusterRollout, which is settled before
-                        it is started.
+                      description: Name of the ClusterRollout.
                       type: string
                     phase:
-                      description: Phase is empty until it is started.
+                      description: Phase is empty for as long as uid is.
                       type: string
                     revision:
-                      description: Revision is what it moves clusters to, settled
-                        when the rollout that starts it did.
+                      description: 'Revision is what it moves clusters to: the one
+                        in status.targetBlueprints, or else settled as it was started.'
                       type: string
                     startTime:
                       format: date-time
                       type: string
                     step:
-                      description: Step that starts it.
+                      description: Step that started it. One step may start several.
                       type: string
                     strategy:
                       description: Strategy is the ClusterRolloutStrategy it goes
                         by, if any.
                       type: string
                     uid:
-                      description: UID is empty until it is started.
+                      description: UID is empty for the moment between this being
+                        written and the ClusterRollout being created.
                       type: string
                   required:
                   - blueprint
@@ -478,7 +508,7 @@ spec:
                   type: object
                 type: array
                 x-kubernetes-list-map-keys:
-                - step
+                - name
                 x-kubernetes-list-type: map
               clusters:
                 description: Clusters are those it had when it started.
@@ -915,6 +945,30 @@ spec:
                   - type
                   type: object
                 type: array
+              targetBlueprints:
+                description: |-
+                  TargetBlueprints are those of the spec, each with the revision it was settled at when the rollout started. One that no
+                  child is of is still to come.
+                items:
+                  description: ClusterRolloutTarget is what the clusters are moved
+                    to.
+                  properties:
+                    name:
+                      description: Name is the ClusterBlueprint, in the rollout's
+                        namespace.
+                      minLength: 1
+                      type: string
+                    revision:
+                      description: Revision is one of its ClusterBlueprintRevisions.
+                        Left out, it is the newest published when the rollout starts.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               targetRevision:
                 description: TargetRevision is what the clusters are moved to, settled
                   when the rollout started.

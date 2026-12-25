@@ -65,7 +65,6 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
-	"github.com/oam-dev/kubevela/pkg/oam/rolloutsteps"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
@@ -141,7 +140,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 
 // settle has a parent that is over go on recording its children until they are over too.
 func (r *Reconciler) settle(ctx context.Context, read, ro *v1beta1.ClusterRollout) (reconcile.Result, error) {
-	if !slices.ContainsFunc(ro.Status.Children, func(c v1beta1.ClusterRolloutChild) bool { return c.UID != "" && c.CompletionTime == nil }) {
+	if !slices.ContainsFunc(ro.Status.Children, func(c v1beta1.ClusterRolloutChild) bool { return c.CompletionTime == nil }) {
 		return reconcile.Result{}, nil
 	}
 	all, err := r.children(ctx, ro)
@@ -221,8 +220,10 @@ func (r *Reconciler) advance(logCtx monitorContext.Context, read, ro *v1beta1.Cl
 		}
 		ro.DeepCopyInto(read)
 	}
-	if err := r.run(logCtx, ro); err != nil {
-		return reconcile.Result{}, err
+	if ro.Status.Workflow == nil || !ended(ro.Status.Workflow.Phase) {
+		if err := r.run(logCtx, ro); err != nil {
+			return reconcile.Result{}, err
+		}
 	}
 	all, err := r.children(logCtx, ro)
 	if err != nil {
@@ -257,9 +258,6 @@ func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (wai
 	if refused := nameSteps(steps); refused != "" {
 		return "", refused, nil
 	}
-	if refused := rolloutsteps.Problem(steps, isParent(ro)); refused != "" {
-		return "", refused, nil
-	}
 	pins, err := opoperation.PinSteps(ctx, r.Client, ro.Namespace, ro.Annotations, steps)
 	if kerrors.IsNotFound(err) || errors.Is(err, oamutil.ErrDefinitionNotRecorded) {
 		return "waiting for " + err.Error(), "", nil
@@ -268,10 +266,10 @@ func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (wai
 		return "", "", err
 	}
 	if isParent(ro) {
-		if ro.Status.Children, waits, err = r.plan(ctx, ro, steps); err != nil || waits != "" {
+		if ro.Status.TargetBlueprints, waits, err = r.settled(ctx, ro); err != nil || waits != "" {
 			return waits, "", err
 		}
-		ro.Status.Message = fmt.Sprintf("%d to start", len(ro.Status.Children))
+		ro.Status.Message = ""
 	} else if waits, refused, err := (&fleet{Reconciler: r, ctx: ctx, ro: ro}).claim(revision); err != nil || waits != "" || refused != "" {
 		return waits, refused, err
 	}
@@ -455,6 +453,9 @@ func conclude(ro *v1beta1.ClusterRollout, all family) time.Duration {
 		return later
 	case !ended(ws.Phase):
 		say(ro, v1beta1.RolloutProgressing, atWork(ws))
+		return again
+	case isParent(ro) && all.going && ws.Phase == workflowv1alpha1.WorkflowStateSucceeded:
+		say(ro, v1beta1.RolloutProgressing, "waiting for what it started to be over: "+going(ro))
 		return again
 	case isParent(ro):
 		concludeFamily(ro, all)

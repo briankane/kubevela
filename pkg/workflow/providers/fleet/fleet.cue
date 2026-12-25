@@ -62,6 +62,11 @@
 	blueprint: string
 	// The ClusterBlueprintRevision it moves clusters to. Empty until it starts.
 	revision: string
+	// Those that it is for where its steps start others, each with the revision settled as it started. Empty where it says none.
+	blueprints: [...{
+		name:     string
+		revision: string
+	}]
 	// Pending, Progressing, Paused, Succeeded, Failed or RolledBack. Empty until KubeVela has seen it.
 	phase:   string
 	message: string
@@ -252,15 +257,15 @@
 }
 
 // Creates a ClusterRollout, once for as long as the step runs, and does not wait for it. It moves the clusters that whoever the
-// step runs for may update. In a step of a ClusterRollout with no targetBlueprint, that one starts it as its own, and a name may
-// not be given.
+// step runs for may update. In a step of a ClusterRollout with no targetBlueprint, that one starts it as its own. Where it
+// has targetBlueprints and this is of none of them, nothing is started, and name is returned empty.
 #StartRollout: {
 	#provider: "fleet"
 	#do:       "start-rollout"
 
 	$params: {
 		// Of the ClusterRollout. If left out, it is made of the workflow's name and the run of the step, so a step that starts
-		// more than one has to name them.
+		// more than one has to name them. In a step of a ClusterRollout it is made of what is asked too, so none has to be named.
 		name?: string
 		// The running workflow's, if left out.
 		namespace?: string
@@ -303,6 +308,7 @@
 }
 
 // Has the step wait until a ClusterRollout has ended. It fails where the rollout failed or was rolled back, or there is none.
+// The empty name that #StartRollout returns where it starts nothing is nothing to wait for.
 #WaitRollout: {
 	#provider: "fleet"
 	#do:       "wait-rollout"
@@ -321,15 +327,15 @@
 }
 
 // Creates a ClusterRollout and has the step wait until it has ended. It fails where the rollout failed or was rolled back.
-// #StartRollout and #WaitRollout in one. In a step of a ClusterRollout with no targetBlueprint, that one starts it as its own,
-// and a name may not be given.
+// #StartRollout and #WaitRollout in one. In a step of a ClusterRollout with no targetBlueprint, that one starts it as its own.
+// Where it has targetBlueprints and this is of none of them, nothing is started, and found is false.
 #RunRollout: {
 	#provider: "fleet"
 	#do:       "run-rollout"
 
 	$params: {
 		// Of the ClusterRollout. If left out, it is made of the workflow's name and the run of the step, so a step that starts
-		// more than one has to name them.
+		// more than one has to name them. In a step of a ClusterRollout it is made of what is asked too, so none has to be named.
 		name?: string
 		// The running workflow's, if left out.
 		namespace?: string

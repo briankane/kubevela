@@ -91,12 +91,17 @@ type ClusterRollout interface {
 	// Undo puts back the clusters named that were moved, giving each timeout to be healthy again. In a rollout of others it
 	// undoes those, the last started first.
 	Undo(step string, names []string, timeout time.Duration) (RolloutClusters, error)
-	// Start starts the rollout that step of a rollout of others stands for, or finds it.
+	// Start starts a rollout for step, or finds the one that step started for the same before. It is nil where there is none,
+	// which is no failure where the rollout is not for that blueprint.
 	Start(step string, what RolloutStart) (*v1beta1.ClusterRollout, Outcome, error)
+	// Started is the rollout called name that a step started, or nil where none did.
+	Started(name string) (*v1beta1.ClusterRollout, error)
 }
 
 // RolloutStart is what a step says of the rollout to start.
 type RolloutStart struct {
+	// Name is of the rollout. Left empty, it is made of the step's and of the rest.
+	Name                          string
 	Blueprint, Revision, Strategy string
 	MatchLabels                   map[string]string
 	BreakRequirements             bool

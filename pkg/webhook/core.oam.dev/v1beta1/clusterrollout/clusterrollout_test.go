@@ -240,7 +240,11 @@ func hub(t *testing.T) client.Client {
 	app := &v1beta1.SpokeCluster{ObjectMeta: at("app"), Status: v1beta1.SpokeClusterStatus{DispatchedRevision: "standard-v1.0.0",
 		Requirements: []v1beta1.SpokeClusterRequirement{{Name: "db", Revision: "standard-v1.0.0", Blueprint: "data", Version: "^1.0", Met: true, Clusters: []v1beta1.SpokeRequiredCluster{{Name: "db"}}}}}}
 	parent := &v1beta1.ClusterRollout{ObjectMeta: at("all"), Spec: v1beta1.ClusterRolloutSpec{Invoker: &v1beta1.ClusterRolloutInvoker{User: "ann", Groups: []string{"platform"}}}}
-	return fake.NewClientBuilder().WithScheme(s).WithObjects(db, app, parent,
+	one := parent.DeepCopy()
+	one.Name, one.UID, one.Status.Parent = "one", "one", &v1beta1.ClusterRolloutParent{Name: "all", UID: "all", Step: "s"}
+	moves := parent.DeepCopy()
+	moves.Name, moves.UID, moves.Spec.TargetBlueprint = "moves", "moves", &v1beta1.ClusterRolloutTarget{Name: "data"}
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(db, app, parent, one, moves,
 		&v1beta1.ClusterBlueprint{ObjectMeta: at("data"), Status: v1alpha1.PublishedStatus{LatestRevision: "data-v2.0.0"}}).Build()
 }
 
@@ -248,6 +252,10 @@ func ownedBy(uid string) func(ro *v1beta1.ClusterRollout) {
 	return func(ro *v1beta1.ClusterRollout) {
 		ro.OwnerReferences = []metav1.OwnerReference{{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: "ClusterRollout", Name: "all", UID: types.UID(uid)}}
 	}
+}
+
+func named(owner string) func(ro *v1beta1.ClusterRollout) {
+	return func(ro *v1beta1.ClusterRollout) { ro.OwnerReferences[0].Name = owner }
 }
 
 func TestOnlyKubeVelaStartsOneForAnother(t *testing.T) {
@@ -260,6 +268,8 @@ func TestOnlyKubeVelaStartsOneForAnother(t *testing.T) {
 		"in somebody else's":                   {kubevela, rollout(ownedBy("all"), by("bob", "platform")), "spec.invoker: Forbidden"},
 		"in nobody's":                          {kubevela, rollout(ownedBy("all")), "spec.invoker: Forbidden"},
 		"for one that is gone":                 {kubevela, rollout(ownedBy("gone"), by("ann", "platform")), "spec.invoker: Forbidden"},
+		"for one that was started":             {kubevela, rollout(ownedBy("one"), named("one"), by("ann", "platform")), "spec.invoker: Forbidden"},
+		"for one that moves clusters itself":   {kubevela, rollout(ownedBy("moves"), named("moves"), by("ann", "platform")), "spec.invoker: Forbidden"},
 		"by ann":                               {"ann", rollout(ownedBy("all"), by("ann", "platform")), "metadata.ownerReferences: Forbidden"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -279,27 +289,17 @@ func TestOnlyKubeVelaStartsOneForAnother(t *testing.T) {
 	require.True(t, update(rollout(ownedBy("all")), rollout()).Allowed)
 }
 
-func TestStepsThatARolloutCannotHave(t *testing.T) {
-	for name, tc := range map[string]struct {
-		target bool
-		step   string
-		ok     bool
-	}{
-		"moves clusters":               {true, v1beta1.RollClustersStepType, true},
-		"moves clusters to nothing":    {false, v1beta1.RollClustersStepType, false},
-		"starts others":                {false, v1beta1.StartClusterRolloutStepType, true},
-		"starts others, with a target": {true, v1beta1.StartClusterRolloutStepType, false},
-	} {
-		t.Run(name, func(t *testing.T) {
+// What a step can do is found out as it runs, since any type may start a rollout or move clusters.
+func TestAnyStepIsAdmitted(t *testing.T) {
+	for _, target := range []*v1beta1.ClusterRolloutTarget{nil, {Name: "standard"}} {
+		for _, step := range []string{v1beta1.RollClustersStepType, "start-cluster-rollout", "mine"} {
 			ro := rollout(by("ann", "platform"), func(ro *v1beta1.ClusterRollout) {
-				if !tc.target {
-					ro.Spec.TargetBlueprint = nil
-				}
-				ro.Spec.Workflow = &v1beta1.ClusterRolloutWorkflow{Steps: []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "s", Type: tc.step, Properties: &runtime.RawExtension{Raw: []byte(`{"blueprint":"standard"}`)}}}}}
+				ro.Spec.TargetBlueprint = target
+				ro.Spec.Workflow = &v1beta1.ClusterRolloutWorkflow{Steps: []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "s", Type: step}}}}
 			})
 			resp := Validator{Self: self(), Reader: hub(t)}.Handle(context.Background(), request(t, "ann", admissionv1.Create, "", nil, ro))
-			require.Equal(t, tc.ok, resp.Allowed, resp.Result)
-		})
+			require.True(t, resp.Allowed, resp.Result)
+		}
 	}
 }
 

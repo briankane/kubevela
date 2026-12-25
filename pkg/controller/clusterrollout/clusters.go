@@ -69,31 +69,20 @@ func failed(format string, args ...any) outcome {
 // claim has ro take every cluster it is for, to go to revision, or none of them. It says why it has to wait, or why it never
 // can.
 func (f *fleet) claim(revision string) (waits, refused string, err error) {
-	selector := labels.Everything()
-	if f.ro.Spec.ClusterSelector != nil {
-		if selector, err = metav1.LabelSelectorAsSelector(f.ro.Spec.ClusterSelector); err != nil {
-			return "", "clusterSelector: " + err.Error(), nil //nolint:nilerr // it is the rollout's to fix
-		}
-	}
 	var list v1beta1.SpokeClusterList
 	if err := f.APIReader.List(f.ctx, &list, client.InNamespace(f.ro.Namespace)); err != nil {
 		return "", "", err
 	}
 	f.all = clusterrequires.Of(f.ctx, f.APIReader, list.Items)
 	slices.SortFunc(list.Items, func(x, y v1beta1.SpokeCluster) int { return strings.Compare(x.Name, y.Name) })
+	of, pinned, err := wanted(f.ro, list.Items)
+	if err != nil {
+		return "", err.Error(), nil //nolint:nilerr // it is the rollout's to fix
+	}
 	var to []*v1beta1.SpokeCluster
 	var busy, not, broken []string
-	there, pinned := 0, 0
-	for i := range list.Items {
-		sc := &list.Items[i]
-		ref := sc.Spec.BlueprintRef
-		if sc.DeletionTimestamp != nil || ref == nil || ref.Name != f.ro.Spec.TargetBlueprint.Name || !selector.Matches(labels.Set(sc.Labels)) {
-			continue
-		}
-		if ref.Revision != "" {
-			pinned++
-			continue
-		}
+	there := 0
+	for _, sc := range of {
 		// One that is there already counts too: the rollout it is in may yet put it back.
 		other, err := f.busy(sc)
 		if err != nil {
@@ -125,6 +114,9 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 	case len(broken) > 0:
 		return "", refusal(broken, revision), nil
 	case len(busy) > 0:
+		if refused, err := f.stuck(list.Items); err != nil || refused != "" {
+			return "", refused, err
+		}
 		return "waiting for other rollouts to be over: " + strings.Join(busy, "; "), "", nil
 	}
 	f.ro.Status.Clusters = nil
@@ -160,6 +152,30 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		f.ro.Status.Message += fmt.Sprintf("; %d passed over, since their blueprintRef names a revision", pinned)
 	}
 	return "", "", nil
+}
+
+// wanted are the clusters of all that ro, which has a targetBlueprint, is for, and how many it passes over since their
+// blueprintRef names a revision.
+func wanted(ro *v1beta1.ClusterRollout, all []v1beta1.SpokeCluster) (of []*v1beta1.SpokeCluster, pinned int, err error) {
+	selector := labels.Everything()
+	if ro.Spec.ClusterSelector != nil {
+		if selector, err = metav1.LabelSelectorAsSelector(ro.Spec.ClusterSelector); err != nil {
+			return nil, 0, fmt.Errorf("clusterSelector: %w", err)
+		}
+	}
+	for i := range all {
+		sc := &all[i]
+		ref := sc.Spec.BlueprintRef
+		if sc.DeletionTimestamp != nil || ref == nil || ref.Name != ro.Spec.TargetBlueprint.Name || !selector.Matches(labels.Set(sc.Labels)) {
+			continue
+		}
+		if ref.Revision != "" {
+			pinned++
+			continue
+		}
+		of = append(of, sc)
+	}
+	return of, pinned, nil
 }
 
 func clusters(n int) string {

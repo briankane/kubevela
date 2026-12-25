@@ -29,15 +29,13 @@ const (
 	RollClustersStepType = "roll-clusters"
 	// UndoRolloutStepType is the step type that puts them back. In a ClusterRollout of others it undoes those.
 	UndoRolloutStepType = "undo-rollout"
-	// StartClusterRolloutStepType is the step type that starts another ClusterRollout.
-	StartClusterRolloutStepType = "start-cluster-rollout"
 	// ConditionRolloutSucceeded is Unknown until a ClusterRollout is over. Its reason is the phase.
 	ConditionRolloutSucceeded = "Succeeded"
 )
 
 // ClusterRolloutWorkflow is how a rollout goes. A roll-clusters step moves clusters, and an undo-rollout step puts back
 // those moved. The steps between them are any that a workflow has: suspend waits for somebody to resume the rollout. In a
-// rollout with no targetBlueprint, start-cluster-rollout steps start others in place of roll-clusters.
+// rollout with no targetBlueprint, a step may start other rollouts, as start-cluster-rollout does, but none moves clusters.
 type ClusterRolloutWorkflow struct {
 	// Steps run in order.
 	// +kubebuilder:validation:MinItems=1
@@ -95,16 +93,27 @@ type ClusterRolloutInvoker struct {
 	Groups []string `json:"groups,omitempty"`
 }
 
-// ClusterRolloutSpec is what to roll out, to which clusters, and how. Only paused may change. With no targetBlueprint it is a
-// rollout of others, which its steps start.
+// ClusterRolloutSpec is what to roll out, to which clusters, and how. Only paused may change. With no targetBlueprint it
+// moves nothing itself, and its steps may start others that do.
 // +kubebuilder:validation:XValidation:rule="has(self.targetBlueprint) || has(self.strategyRef) || has(self.workflow)",message="set targetBlueprint, or a strategyRef or workflow whose steps start other rollouts"
+// +kubebuilder:validation:XValidation:rule="!(has(self.targetBlueprint) && has(self.targetBlueprints))",message="set targetBlueprint or targetBlueprints, not both"
 // +kubebuilder:validation:XValidation:rule="has(self.targetBlueprint) || !has(self.clusterSelector)",message="clusterSelector picks clusters of targetBlueprint, which is not set"
 // +kubebuilder:validation:XValidation:rule="!(has(self.strategyRef) && has(self.workflow))",message="set strategyRef or workflow, not both"
 type ClusterRolloutSpec struct {
 	// TargetBlueprint is what the clusters that follow this ClusterBlueprint are moved to. One whose blueprintRef names a
-	// revision is passed over. Left out, the steps start other rollouts, and move no cluster themselves.
+	// revision is passed over. Left out, the rollout moves no cluster itself.
 	// +optional
 	TargetBlueprint *ClusterRolloutTarget `json:"targetBlueprint,omitempty"`
+	// TargetBlueprints are what the rollouts that the steps start are for, one or more for each of these, and none for any
+	// other. A step that would start one of another blueprint starts nothing, and the rollout fails where a blueprint here
+	// had none started by the end. Another rollout that lists one of them waits until this one is over. Left out, the steps
+	// start rollouts of whatever they say.
+	// +optional
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=64
+	// +listType=map
+	// +listMapKey=name
+	TargetBlueprints []ClusterRolloutTarget `json:"targetBlueprints,omitempty"`
 	// ClusterSelector picks some of them. Left out, it is all of them.
 	// +optional
 	ClusterSelector *metav1.LabelSelector `json:"clusterSelector,omitempty"`
@@ -244,22 +253,22 @@ type ClusterRolloutParent struct {
 	Step string `json:"step"`
 }
 
-// ClusterRolloutChild is a ClusterRollout that a step of another starts, as that last saw it.
+// ClusterRolloutChild is a ClusterRollout that a step of another started, as that last saw it.
 type ClusterRolloutChild struct {
-	// Step that starts it.
-	Step string `json:"step"`
-	// Name of the ClusterRollout, which is settled before it is started.
+	// Name of the ClusterRollout.
 	Name string `json:"name"`
-	// UID is empty until it is started.
+	// Step that started it. One step may start several.
+	Step string `json:"step"`
+	// UID is empty for the moment between this being written and the ClusterRollout being created.
 	// +optional
 	UID       types.UID `json:"uid,omitempty"`
 	Blueprint string    `json:"blueprint"`
-	// Revision is what it moves clusters to, settled when the rollout that starts it did.
+	// Revision is what it moves clusters to: the one in status.targetBlueprints, or else settled as it was started.
 	Revision string `json:"revision"`
 	// Strategy is the ClusterRolloutStrategy it goes by, if any.
 	// +optional
 	Strategy string `json:"strategy,omitempty"`
-	// Phase is empty until it is started.
+	// Phase is empty for as long as uid is.
 	// +optional
 	Phase ClusterRolloutPhase `json:"phase,omitempty"`
 	// +optional
@@ -303,6 +312,12 @@ type ClusterRolloutStatus struct {
 	// TargetRevision is what the clusters are moved to, settled when the rollout started.
 	// +optional
 	TargetRevision string `json:"targetRevision,omitempty"`
+	// TargetBlueprints are those of the spec, each with the revision it was settled at when the rollout started. One that no
+	// child is of is still to come.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	TargetBlueprints []ClusterRolloutTarget `json:"targetBlueprints,omitempty"`
 	// Steps are those it runs, as they were when it started.
 	// +optional
 	Steps []wfv1alpha1.WorkflowStep `json:"steps,omitempty"`
@@ -320,10 +335,10 @@ type ClusterRolloutStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	Clusters []ClusterRolloutCluster `json:"clusters,omitempty"`
-	// Children are the rollouts that its steps start, in the order of the steps, those not started yet among them.
+	// Children are the rollouts that its steps started, the first first.
 	// +optional
 	// +listType=map
-	// +listMapKey=step
+	// +listMapKey=name
 	Children []ClusterRolloutChild `json:"children,omitempty"`
 	// Parent is the rollout that started this one. The clusters of this one stay its own until that is over.
 	// +optional

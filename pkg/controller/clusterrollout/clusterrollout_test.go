@@ -95,6 +95,26 @@ apply: kube.#Apply & {$params: value: {apiVersion: "v1", kind: "ConfigMap", meta
 parameter: {}
 `
 
+// eachTier starts a rollout for each tier at once, and then waits for all of them.
+const eachTier = `
+import "vela/fleet"
+
+template: {}
+start: {for t in parameter.tiers {(t): fleet.#StartRollout & {$params: {blueprint: parameter.blueprint, matchLabels: tier: t}}}}
+wait: {for t in parameter.tiers {(t): fleet.#WaitRollout & {$params: name: start[t].$returns.name}}}
+parameter: {tiers: [...string], blueprint: *"standard" | string}
+`
+
+// eachBlueprint starts a rollout of each blueprint that the running one lists, and waits for none.
+const eachBlueprint = `
+import "vela/fleet"
+
+template: {}
+of: fleet.#CurrentRollout & {$params: {}}
+start: {for b in of.$returns.blueprints {(b.name): fleet.#StartRollout & {$params: blueprint: b.name}}}
+parameter: {}
+`
+
 func newScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()
@@ -111,7 +131,7 @@ func published(t *testing.T) []client.Object {
 	for name, version := range map[string]string{"standard-v1.0.0": "1.0.0", "standard-v2.0.0": "2.0.0", "edge-v1.0.0": "1.0.0"} {
 		objs = append(objs, &v1beta1.ClusterBlueprintRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: name}, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: version, Hash: "x"}})
 	}
-	for _, name := range []string{v1beta1.RollClustersStepType, v1beta1.UndoRolloutStepType, v1beta1.StartClusterRolloutStepType} {
+	for _, name := range []string{v1beta1.RollClustersStepType, v1beta1.UndoRolloutStepType, "start-cluster-rollout"} {
 		raw, err := os.ReadFile("../../../charts/vela-core/definitions/" + name + ".yaml")
 		require.NoError(t, err)
 		def := struct {
@@ -121,6 +141,8 @@ func published(t *testing.T) []client.Object {
 		require.NoError(t, yaml.Unmarshal(regexp.MustCompile(`(?m)^.*\{\{.*\}\}.*\n`).ReplaceAll(raw, nil), &def))
 		objs = append(objs, installed("vela-system", name, def.Spec.Schematic.CUE.Template)...)
 	}
+	objs = append(objs, installed("vela-system", "each-tier", eachTier)...)
+	objs = append(objs, installed("vela-system", "each-blueprint", eachBlueprint)...)
 	return append(objs, installed("infra", "smoke-test", smokeTest)...)
 }
 

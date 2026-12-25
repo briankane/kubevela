@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -387,7 +388,8 @@ func TestExamples(t *testing.T) {
 			ro := rollout("standard-v2")
 			ro.Spec.TargetBlueprint.Revision = ""
 			h := newHub(t, append(poolWith(2), cluster("eu-1"), ro, &v1beta1.ClusterBlueprint{ObjectMeta: meta("standard", nil)})...)
-			if !strings.Contains(string(src), "#StartRollout") && !strings.Contains(string(src), "#RunRollout") {
+			inside := []string{"current-rollout", "select-clusters", "move-clusters", "wait-clusters", "roll-clusters", "undo-rollout", "start-listed-rollouts"}
+			if slices.Contains(inside, strings.TrimSuffix(filepath.Base(file), ".cue")) {
 				h.rollout = &asked{got: oamprovidertypes.RolloutClusters{Clusters: ro.Status.Clusters}}
 			}
 			a := h.run(string(src))
@@ -412,6 +414,13 @@ type asked struct {
 	err    error
 	within *v1beta1.ClusterRollout
 	start  oamprovidertypes.RolloutStart
+}
+
+func (a *asked) Started(name string) (*v1beta1.ClusterRollout, error) {
+	if a.within == nil || a.within.Name != name {
+		return nil, a.err
+	}
+	return a.within, a.err
 }
 
 func (a *asked) Current() *v1beta1.ClusterRollout {
@@ -448,7 +457,7 @@ func (a *asked) Undo(step string, names []string, timeout time.Duration) (oampro
 
 func (a *asked) Start(step string, what oamprovidertypes.RolloutStart) (*v1beta1.ClusterRollout, oamprovidertypes.Outcome, error) {
 	a.what, a.step, a.start = "start", step, what
-	if a.got.Failed {
+	if a.got.Failed || a.within == nil {
 		return nil, a.got.Outcome, a.err
 	}
 	return a.within, a.got.Outcome, a.err
@@ -467,13 +476,49 @@ func TestStartingARolloutInAnother(t *testing.T) {
 	require.Equal(t, []any{"start", "one"}, []any{a.what, a.step})
 	require.Equal(t, oamprovidertypes.RolloutStart{Blueprint: "data", Revision: "data-v1.0.0", Strategy: "careful", MatchLabels: map[string]string{"region": "eu"}, BreakRequirements: true}, a.start)
 	require.Empty(t, h.rollouts(), "the step creates none")
-	h.ends(`do: fleet.#RunRollout & {$params: {blueprint: "data", name: "mine"}}`, "Fail", "a ClusterRollout names those it starts itself, and starts them in its own namespace")
-	h.ends(`do: fleet.#StartRollout & {$params: {blueprint: "data", namespace: "infra-2"}}`, "Fail", "a ClusterRollout names those it starts itself, and starts them in its own namespace")
+	h.good(`do: fleet.#RunRollout & {$params: {blueprint: "data", name: "mine"}}`, &got)
+	require.Equal(t, "mine", a.start.Name)
+	h.good(`do: fleet.#WaitRollout & {$params: name: "r-data-1"}`, &got)
+	require.True(t, got.Found && got.Over, "no Role is needed to read it")
+	h.good(`do: fleet.#GetRollout & {$params: name: "r-data-1"}`, &got)
+	require.Equal(t, "Succeeded", got.Phase)
+	h.ends(`do: fleet.#WaitRollout & {$params: name: "other"}`, "Fail", "there is no ClusterRollout other in infra")
+	h.ends(`do: fleet.#StartRollout & {$params: {blueprint: "data", namespace: "infra-2"}}`, "Fail", "a ClusterRollout starts others in its own namespace")
 	child.Status.Phase = v1beta1.RolloutProgressing
 	h.ends(`do: fleet.#RunRollout & {$params: blueprint: "data"}`, "Wait", "ClusterRollout r-data-1 is Progressing: step canary")
 	a.got.Outcome = oamprovidertypes.Outcome{Failed: true, Message: "no"}
 	h.ends(`do: fleet.#RunRollout & {$params: blueprint: "data"}`, "Fail", "no")
 }
+
+// Where the running rollout is not for the blueprint nothing is started, and that is no failure.
+func TestNothingToStart(t *testing.T) {
+	h := newHub(t)
+	of := &v1beta1.ClusterRollout{ObjectMeta: meta("all", nil), Status: v1beta1.ClusterRolloutStatus{TargetBlueprints: []v1beta1.ClusterRolloutTarget{{Name: "data", Revision: "data-v1.0.0"}}}}
+	h.rollout = &skips{ClusterRollout: &asked{}, of: of}
+	var started Named
+	h.good(`do: fleet.#StartRollout & {$params: blueprint: "edge"}`, &started)
+	require.Equal(t, Named{Namespace: "infra"}, started)
+	for _, call := range []string{`#RunRollout & {$params: blueprint: "edge"}`, `#WaitRollout & {$params: name: ""}`, `#GetRollout & {$params: name: ""}`} {
+		var got FoundRollout
+		h.good("do: fleet."+call, &got)
+		require.False(t, got.Found || got.Over, call)
+		require.Equal(t, []string{}, got.Names)
+	}
+	var is Rollout
+	h.good(`do: fleet.#CurrentRollout & {$params: {}}`, &is)
+	require.Equal(t, []Target{{Name: "data", Revision: "data-v1.0.0"}}, is.Blueprints)
+
+	of.Status.TargetBlueprints = nil
+	require.ErrorContains(t, h.run(`do: fleet.#WaitRollout & {$params: name: ""}`).err, "name is required")
+}
+
+// skips is of, which starts nothing.
+type skips struct {
+	oamprovidertypes.ClusterRollout
+	of *v1beta1.ClusterRollout
+}
+
+func (s *skips) Current() *v1beta1.ClusterRollout { return s.of }
 
 func TestInsideARollout(t *testing.T) {
 	canary := oamprovidertypes.RolloutPick{MatchLabels: map[string]string{"tier": "canary"}, MaxClusters: 3}
@@ -508,7 +553,7 @@ func rollout(name string) *v1beta1.ClusterRollout {
 	return ro
 }
 
-var stood = Rollout{Name: "r", Namespace: "infra", Blueprint: "standard", Revision: "standard-v2.0.0", Phase: "Progressing", Message: "step canary", RolloutClusters: RolloutClusters{
+var stood = Rollout{Name: "r", Namespace: "infra", Blueprint: "standard", Revision: "standard-v2.0.0", Blueprints: []Target{}, Phase: "Progressing", Message: "step canary", RolloutClusters: RolloutClusters{
 	Names: []string{"eu-1", "eu-2"}, Clusters: []RolloutCluster{
 		{Name: "eu-1", Step: "canary", From: "standard-v1.0.0", To: "standard-v2.0.0", MovedAt: "2026-01-02T03:04:05Z", HealthySince: "2026-01-02T02:05:05Z", PutBack: true, Status: "Moving", Message: "soon"},
 		{Name: "eu-2", To: "standard-v2.0.0", Status: "Waiting"}}}}
@@ -614,7 +659,7 @@ func TestWatchingARollout(t *testing.T) {
 	require.Equal(t, FoundRollout{Found: true, Rollout: stood}, got)
 	got = FoundRollout{}
 	h.good(`do: fleet.#GetRollout & {$params: name: "nope"}`, &got)
-	require.Equal(t, FoundRollout{Rollout: Rollout{Name: "nope", Namespace: "infra", RolloutClusters: RolloutClusters{Names: []string{}, Clusters: []RolloutCluster{}}}}, got)
+	require.Equal(t, FoundRollout{Rollout: Rollout{Name: "nope", Namespace: "infra", Blueprints: []Target{}, RolloutClusters: RolloutClusters{Names: []string{}, Clusters: []RolloutCluster{}}}}, got)
 	h.ends(`do: fleet.#WaitRollout & {$params: name: "nope"}`, "Fail", "there is no ClusterRollout nope in infra")
 
 	wait := `do: fleet.#WaitRollout & {$params: name: "r"}`

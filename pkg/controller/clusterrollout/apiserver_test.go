@@ -64,6 +64,14 @@ func TestAgainstAnAPIServer(t *testing.T) {
 		StrategyRef: &v1beta1.ClusterRolloutStrategyReference{Name: "x"}, Workflow: &v1beta1.ClusterRolloutWorkflow{}}}
 	require.Error(t, hub.Create(ctx, both), "a strategy or a workflow, not both")
 
+	for why, targets := range map[string][]v1beta1.ClusterRolloutTarget{"one blueprint or a list, not both": {{Name: "edge"}}, "each once": {{Name: "edge"}, {Name: "edge", Revision: "edge-v1.0.0"}}} {
+		listed := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "listed"}, Spec: v1beta1.ClusterRolloutSpec{TargetBlueprints: targets, StrategyRef: &v1beta1.ClusterRolloutStrategyReference{Name: "x"}}}
+		if len(targets) == 1 {
+			listed.Spec.TargetBlueprint = &v1beta1.ClusterRolloutTarget{Name: "standard"}
+		}
+		require.Error(t, hub.Create(ctx, listed), why)
+	}
+
 	mayAll := func(ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.Groups = []string{"system:masters"} }
 	refused := w.begin("refused", "")
 	w.until(refused)
@@ -108,8 +116,8 @@ func TestAgainstAnAPIServer(t *testing.T) {
 	w.broken["p2"] = false
 	all := w.parent("all", chain, mayAll)
 	w.look(all, 1)
-	require.Equal(t, "canary=Pending prod", children(all))
-	require.Equal(t, "standard-v3.0.0", all.Status.Children[1].Revision)
+	require.Equal(t, "canary=Pending", children(all))
+	require.Equal(t, "standard-v3.0.0", all.Status.Children[0].Revision)
 	require.True(t, metav1.IsControlledBy(w.child(all, "canary"), all))
 	for i := 0; i < 20 && w.on() != "3 3 3"; i++ {
 		w.everyone(all, 1)
@@ -127,4 +135,12 @@ func TestAgainstAnAPIServer(t *testing.T) {
 	require.Equal(t, &v1beta1.ClusterRolloutCounts{Total: 3, PutBack: 3}, all.Status.Counts)
 	require.Equal(t, all.UID, w.child(all, "prod").Status.Parent.UID)
 	require.NotNil(t, w.child(all, "canary").Status.Undo.CompletionTime)
+
+	w.change("p2", func(sc *v1beta1.SpokeCluster) { sc.Status.Health.Status = v1beta1.SpokeHealthy })
+	tiers := w.parent("tiers", "[{name: tiers, type: each-tier, properties: {tiers: [canary, prod]}}]", mayAll, lists("standard"))
+	w.untilOver(tiers)
+	require.Equal(t, v1beta1.RolloutSucceeded, tiers.Status.Phase, tiers.Status.Message)
+	require.Equal(t, "3 3 3", w.on())
+	require.Equal(t, "tiers=Succeeded tiers=Succeeded", children(tiers), "both are kept, though one step started them")
+	require.Equal(t, []v1beta1.ClusterRolloutTarget{{Name: "standard", Revision: "standard-v3.0.0"}}, tiers.Status.TargetBlueprints)
 }

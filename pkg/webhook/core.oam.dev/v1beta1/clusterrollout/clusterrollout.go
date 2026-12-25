@@ -43,7 +43,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
-	"github.com/oam-dev/kubevela/pkg/oam/rolloutsteps"
+	"github.com/oam-dev/kubevela/pkg/oam/rolloutchild"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
 )
 
@@ -93,7 +93,7 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 	return patched(req, &v1beta1.ClusterRolloutRequest{Action: asked.Action, Step: asked.Step, By: req.UserInfo.Username, Time: &metav1.Time{Time: time.Now()}}, "status", "request")
 }
 
-// Validator refuses a ClusterRollout in somebody else's name, one whose steps it cannot have, one that would break what
+// Validator refuses a ClusterRollout in somebody else's name, one that would break what
 // clusters require of each other, a change to one but for spec.paused, and a status that KubeVela did not write.
 type Validator struct {
 	Self *operation.Self
@@ -144,11 +144,6 @@ func (h Validator) created(ctx context.Context, ro *v1beta1.ClusterRollout, who 
 	if _, err := metav1.LabelSelectorAsSelector(ro.Spec.ClusterSelector); err != nil {
 		return "spec.clusterSelector: Invalid value: " + err.Error(), nil //nolint:nilerr // it is the requester's to fix
 	}
-	if ro.Spec.Workflow != nil {
-		if why := rolloutsteps.Problem(ro.Spec.Workflow.Steps, ro.Spec.TargetBlueprint == nil); why != "" {
-			return "spec.workflow: Invalid value: " + why, nil
-		}
-	}
 	if child {
 		// Its steps say why it cannot start, for the rollout that started it to go by.
 		return "", nil
@@ -161,7 +156,7 @@ const ownerForbidden = "metadata.ownerReferences: Forbidden: only KubeVela makes
 // child reports whether ro is one that KubeVela starts for another ClusterRollout, on behalf of whoever created that one. It
 // says why where ro only claims to be.
 func (h Validator) child(ctx context.Context, ro *v1beta1.ClusterRollout, who authnv1.UserInfo) (is bool, why string, err error) {
-	by := rolloutsteps.ParentOf(ro)
+	by := rolloutchild.ParentOf(ro)
 	if by == nil {
 		return false, "", nil
 	}
@@ -172,7 +167,7 @@ func (h Validator) child(ctx context.Context, ro *v1beta1.ClusterRollout, who au
 	if err := h.Reader.Get(ctx, client.ObjectKey{Namespace: ro.Namespace, Name: by.Name}, parent); client.IgnoreNotFound(err) != nil {
 		return false, "", err
 	}
-	if parent.UID != by.UID || parent.Spec.TargetBlueprint != nil || parent.Spec.Invoker == nil || !equality.Semantic.DeepEqual(parent.Spec.Invoker, ro.Spec.Invoker) {
+	if parent.UID != by.UID || parent.Spec.TargetBlueprint != nil || parent.Status.Parent != nil || parent.Spec.Invoker == nil || !equality.Semantic.DeepEqual(parent.Spec.Invoker, ro.Spec.Invoker) {
 		return false, "spec.invoker: Forbidden: it has to be who created ClusterRollout " + by.Name + ", which starts this one", nil
 	}
 	return true, "", nil
@@ -224,8 +219,8 @@ func (h Validator) breaks(ctx context.Context, ro *v1beta1.ClusterRollout) (stri
 }
 
 func changed(ro, old *v1beta1.ClusterRollout) string {
-	if is := rolloutsteps.ParentOf(ro); is != nil {
-		if was := rolloutsteps.ParentOf(old); was == nil || was.UID != is.UID || was.Name != is.Name {
+	if is := rolloutchild.ParentOf(ro); is != nil {
+		if was := rolloutchild.ParentOf(old); was == nil || was.UID != is.UID || was.Name != is.Name {
 			return ownerForbidden
 		}
 	}
