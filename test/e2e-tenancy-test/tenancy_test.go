@@ -60,7 +60,6 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
-	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
