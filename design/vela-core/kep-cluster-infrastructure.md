@@ -1151,16 +1151,17 @@ spec:
 | **When a changed value applies** | When the plane's [workflow](#clusterplane-workflow-and-deployment-order) next runs on the cluster. It is read as the workflow runs, and kept until it runs again. With `autoUpdate: true` on the source, as soon as it is seen, which takes some minutes |
 | **A component that reads both kinds** | When a source with `autoUpdate` changes, each component that reads it is applied again whole, so it takes the waiting values of its other sources too. Keep the two kinds in separate components |
 | **How a waiting value shows** | The source's status says `updateAvailable` until the workflow runs again. A source with `autoUpdate` never says it. An Application's `status.sources[]` says the same |
-| **When the workflow runs again** | When anything the cluster is sent changes, a new version of its blueprint included. Every source of the plane is then read again |
+| **When the workflow runs again** | When the plane's version changes, or what it is given on the cluster does: its values, labels it reads, or outputs of other planes. Also when somebody restarts it. Every source of the plane is then read again. A new version of the blueprint with the plane as it was does not run it, so its approvals are not asked for again |
+| **How long a value can wait** | Until one of those happens, however long that is. Use `autoUpdate` for a value that should not wait |
 | **What it is called** | Letters, digits and `_`, not starting with a digit. In an expression `$(source.allow-list.x)` would be a subtraction, so a name with a hyphen is refused |
 | **When it can't be read** | What is on the cluster already stays, and the cluster's status says why. A component that needs the value is not set up without it |
 | **Where values are kept** | Where an Application's are. The spec of the plane's Application has `$(source...)` in it, not the value |
 | **Sensitive values** | They are in no status, and an output can't show a field that was set from one |
 | **What it needs** | KubeVela's `EnableCelExpressions` feature gate, as sources do in any Application |
 
-*Why a changed value waits.* Say every cluster reads its registry from one Config, and somebody mistypes the address. If it applied at once, every cluster would break within minutes, with no waves, health checks or undo. Waiting, it goes out as any other change does: publish a new version of the blueprint, with nothing else changed, and roll that out. The first cluster fails and the rollout stops, with the rest still on the address they had.
+*Why a changed value waits.* Say every cluster reads its registry from one Config, and somebody mistypes the address. If it applied at once, every cluster would break within minutes, with no waves, health checks or undo. Waiting, it goes out as any other change does: publish a new version of the plane, with nothing else changed, and one of the blueprint that has it, and roll that out. The first cluster fails and the rollout stops, with the rest still on the address they had. To take the value on one cluster only, restart the plane's workflow there.
 
-Undoing the rollout does not undo the Config. A cluster that is put back runs its workflow again, so it reads the address as it is now: correct the Config first. A value that has to go back with the version belongs in the blueprint's `values`, not in a source.
+Undoing the rollout does not undo the Config. A cluster that is put back on the plane's version before runs its workflow again, so it reads the address as it is now: correct the Config first. A value that has to go back with the version belongs in the blueprint's `values`, not in a source.
 
 `autoUpdate` is for values that have to be the same everywhere at once and are safe to change, such as a feature flag.
 
