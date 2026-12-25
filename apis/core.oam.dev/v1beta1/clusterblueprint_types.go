@@ -52,7 +52,8 @@ type ClusterPlaneOutputFrom struct {
 
 // ClusterPlaneSource is something outside the plane that it reads, through a SourceDefinition.
 type ClusterPlaneSource struct {
-	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9]([-_A-Za-z0-9]*[A-Za-z0-9])?$`
+	// Name is what it is read by, so it has no hyphen, which an expression takes for a minus.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z_][A-Za-z0-9_]*$`
 	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
 	// Type is the SourceDefinition. Publishing the plane keeps the revision that it has then.

@@ -219,8 +219,10 @@ spec:
                         when what it is sent last changed, until that changes again.
                       type: boolean
                     name:
+                      description: Name is what it is read by, so it has no hyphen,
+                        which an expression takes for a minus.
                       maxLength: 63
-                      pattern: ^[A-Za-z0-9]([-_A-Za-z0-9]*[A-Za-z0-9])?$
+                      pattern: ^[A-Za-z_][A-Za-z0-9_]*$
                       type: string
                     properties:
                       description: Properties may read what a component's may, and

@@ -210,7 +210,7 @@ func fillIn[T any](v T, vars map[string]any) (T, error) {
 
 var sourceRead = regexp.MustCompile(`\$\(source\.([A-Za-z0-9_.-]+)\)`)
 
-// readsAsCEL is a copy of v with its $(source...) as the Application reads them: a name with a hyphen needs brackets there.
+// readsAsCEL is a copy of v with its $(source...) as the Application reads them: a field with a hyphen needs brackets there.
 func readsAsCEL[T any](v T) (T, error) {
 	var out T
 	raw, err := json.Marshal(v)

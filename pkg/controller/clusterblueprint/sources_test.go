@@ -182,7 +182,7 @@ func TestSourceAskedAnew(t *testing.T) {
 	e := start(t)
 	e.facts(map[string]string{"host": "eu.example"})
 	e.fact("registry-us", map[string]string{"host": "us.example"})
-	e.create(first(e.reader(nil)), e.blueprint("1.0.0", in("app", "")))
+	e.create(planeOf(e.reader(nil)), e.blueprint("1.0.0", in("app", "")))
 	e.follow("")
 	e.pass()
 	e.change(func(sc *v1beta1.SpokeCluster) { sc.Labels["region"] = "us" })
@@ -190,29 +190,31 @@ func TestSourceAskedAnew(t *testing.T) {
 	require.Equal(t, "us.example/web", e.cm("web").Data["image"])
 }
 
-func first(p *v1beta1.ClusterPlane, _ *v1beta1.ClusterBlueprint) *v1beta1.ClusterPlane { return p }
+func planeOf(p *v1beta1.ClusterPlane, _ *v1beta1.ClusterBlueprint) *v1beta1.ClusterPlane { return p }
 
 // A source reads another, and a value is never read as an expression itself.
 func TestSourceChain(t *testing.T) {
 	e := start(t)
-	e.facts(map[string]string{"next": "facts-b", "bad": "$(source.first-one.data.next)"})
-	e.fact("facts-b", map[string]string{"host": "b.example", "text": "$(context.cluster.name)"})
+	e.facts(map[string]string{"next": "facts-b", "bad": "$(source.first.data.next)"})
+	e.fact("facts-b", map[string]string{"host": "b.example", "text": "$(context.cluster.name)", "with-hyphen": "x"})
 	p, bp := e.reader(func(p *v1beta1.ClusterPlane) {
-		p.Spec.Sources = []v1beta1.ClusterPlaneSource{from("second", `{"name":"$(source.first-one.data.next)"}`), from("first-one", `{"name":"registry-eu"}`)}
-		p.Spec.Components = []common.ApplicationComponent{cm("web", `{"data":{"image":"$(source.second.data.host)","text":"$(source.second.data.text)"}}`)}
+		p.Spec.Sources = []v1beta1.ClusterPlaneSource{from("second", `{"name":"$(source.first.data.next)"}`), from("first", `{"name":"registry-eu"}`)}
+		p.Spec.Components = []common.ApplicationComponent{cm("web", `{"data":{"image":"$(source.second.data.host)","text":"$(source.second.data.text)","more":"$(source.second.data.with-hyphen)"}}`)}
 	})
 	e.create(p, bp)
 	e.follow("")
 	e.pass()
-	require.Equal(t, map[string]string{"image": "b.example", "text": "$(context.cluster.name)"}, e.cm("web").Data, e.spoke().Status.Planes)
+	require.Equal(t, map[string]string{"image": "b.example", "text": "$(context.cluster.name)", "more": "x"}, e.cm("web").Data, e.spoke().Status.Planes)
 
-	e.republish(p, v1alpha1.AnnotationPlaneVersion, "1.0.1", func() { p.Spec.Sources[0].Properties = raw(`{"name":"$(source.first-one.data.bad)"}`) })
+	require.ErrorContains(t, e.Create(context.Background(), planeOf(e.reader(func(p *v1beta1.ClusterPlane) { p.Name, p.Spec.Sources[0].Name = "hyphen", "a-b" }))), "spec.sources[0].name")
+
+	e.republish(p, v1alpha1.AnnotationPlaneVersion, "1.0.1", func() { p.Spec.Sources[0].Properties = raw(`{"name":"$(source.first.data.bad)"}`) })
 	e.pass()
 	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.0.1", func() {})
 	e.pass()
 	e.follow("std-v1.0.1")
 	e.pass()
-	require.Contains(t, e.spoke().Status.Planes[0].Message, "$(source.first-one.data.next)\" not found", "what a source gives is never read as an expression")
+	require.Contains(t, e.spoke().Status.Planes[0].Message, "$(source.first.data.next)\" not found", "what a source gives is never read as an expression")
 }
 
 // What a definition marks sensitive is in no status, and no output gives it away.
