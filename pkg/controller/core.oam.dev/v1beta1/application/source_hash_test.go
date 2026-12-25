@@ -32,6 +32,7 @@ import (
 
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -267,4 +268,12 @@ func TestSourceUpdateAvailable(t *testing.T) {
 			assert.False(t, got[1].UpdateAvailable, "it is taken at once")
 		})
 	}
+}
+
+// A pinned type is written @v1 and rendered as -v1, which is no change.
+func TestPinnedTypeIsNoChange(t *testing.T) {
+	rev := &v1beta1.ApplicationRevision{}
+	rev.Spec.Application.Spec.Components = []common.ApplicationComponent{{Name: "web", Type: "webservice@v1"}}
+	assert.False(t, componentPropertiesChanged(&appfile.Component{Name: "web", Type: "webservice-v1", Reference: "webservice@v1"}, rev))
+	assert.True(t, componentPropertiesChanged(&appfile.Component{Name: "web", Type: "webservice-v2", Reference: "webservice@v2"}, rev))
 }

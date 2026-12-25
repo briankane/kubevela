@@ -105,6 +105,8 @@ type AppHandler struct {
 	// keptSourceReads is, by source, what the current run's steps read as the
 	// last report gave it, for steps that do not read again this reconcile.
 	keptSourceReads map[string]*common.ApplicationSourceStatus
+	// outsideWorkflow is that components are applied between runs of the workflow.
+	outsideWorkflow bool
 	// ranBefore is that the workflow had succeeded before this reconcile, so what is live is what it applied.
 	ranBefore bool
 	// movedSources are those that a component reads another value of than it runs with.

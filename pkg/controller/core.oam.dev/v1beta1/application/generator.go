@@ -513,7 +513,7 @@ func (h *AppHandler) applyRendered(appParser *appfile.Parser, af *appfile.Appfil
 		isHealth := true
 		if utilfeature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {
 			manifestDispatchers, err := h.generateDispatcher(appRev, h.latestAppRev, readyWorkload, readyTraits, overrideNamespace, af.AppAnnotations,
-				autoUpdatingSources(af.Sources, sourceAutoUpdateDefault(), metav1.HasAnnotation(h.app.ObjectMeta, oam.AnnotationPublishVersion)))
+				h.followedSources(af.Sources))
 			if err != nil {
 				return nil, nil, false, "", errors.WithMessage(err, "generateDispatcher")
 			}

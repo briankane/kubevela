@@ -17,6 +17,7 @@ limitations under the License.
 package application
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -32,6 +33,7 @@ import (
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"github.com/pkg/errors"
 	"k8s.io/apimachinery/pkg/api/equality"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -126,7 +128,7 @@ type manifestDispatcher struct {
 }
 
 func (h *AppHandler) generateDispatcher(appRev *v1beta1.ApplicationRevision, previousAppRev *v1beta1.ApplicationRevision, readyWorkload *unstructured.Unstructured, readyTraits []*unstructured.Unstructured, overrideNamespace string, annotations map[string]string,
-	autoUpdating map[string]struct{}) ([]*manifestDispatcher, error) {
+	followed map[string]struct{}) ([]*manifestDispatcher, error) {
 	// One read of the live baseline for the whole component. Every stage compares
 	// against it, so a stage running after the default one - which is where the
 	// new baseline is stamped - still sees the change that stage acted on.
@@ -195,7 +197,7 @@ func (h *AppHandler) generateDispatcher(appRev *v1beta1.ApplicationRevision, pre
 				cluster:   clusterName,
 				baseline:  baselineFor(ctx, clusterName),
 				hashes:    resolvedHashes,
-				updating:  autoUpdating,
+				updating:  followed,
 				consumes:  consumesSource,
 				trackable: !comp.SkipApplyWorkload && readyWorkload != nil,
 				settled:   settled,
@@ -381,8 +383,8 @@ func componentPropertiesChanged(comp *appfile.Component, appRev *v1beta1.Applica
 		return true
 	}
 
-	// Type changed
-	if revComponent.Type != comp.Type {
+	// Type changed. Both are as written: comp.Type names a pinned type by its revision, "webservice-v1".
+	if revComponent.Type != cmp.Or(comp.Reference, comp.Type) {
 		return true
 	}
 
@@ -434,8 +436,8 @@ type sourceRefreshInputs struct {
 	settled bool
 }
 
-// autoUpdatingSourceChanged reports whether a binding this component opted into
-// auto-updating has re-resolved since the live workload was stamped.
+// autoUpdatingSourceChanged reports whether a binding in in.updating (followedSources) that this component reads
+// has re-resolved since the live workload was stamped.
 //
 // Source values are substituted at render time and are invisible to the raw spec
 // comparison the caller does, which still sees only the unresolved expression.
@@ -581,6 +583,19 @@ func sourceAutoUpdateEnabled(src v1beta1.ApplicationSource, defaultOn, pinned bo
 		return *src.AutoUpdate
 	}
 	return defaultOn && !pinned
+}
+
+// followedSources are those whose changed value has a component applied again: every one as the
+// workflow runs, and between runs those that update automatically.
+func (h *AppHandler) followedSources(all []v1beta1.ApplicationSource) map[string]struct{} {
+	if h.outsideWorkflow {
+		return autoUpdatingSources(all, sourceAutoUpdateDefault(), metav1.HasAnnotation(h.app.ObjectMeta, oam.AnnotationPublishVersion))
+	}
+	out := make(map[string]struct{}, len(all))
+	for _, src := range all {
+		out[src.Name] = struct{}{}
+	}
+	return out
 }
 
 // autoUpdatingSources is the set of binding names whose changes re-dispatch.

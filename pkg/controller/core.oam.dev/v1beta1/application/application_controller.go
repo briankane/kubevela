@@ -583,6 +583,8 @@ func (r *Reconciler) refreshSourceDrivenComponents(logCtx monitorContext.Context
 // re-applied and judged in full.
 func (r *Reconciler) reapplyComponents(logCtx monitorContext.Context, handler *AppHandler, appParser *appfile.Parser, af *appfile.Appfile, app *v1beta1.Application, compByName map[string]common.ApplicationComponent) bool {
 	complete := true
+	handler.outsideWorkflow = true
+	defer func() { handler.outsideWorkflow = false }()
 	apply := handler.applyComponentFunc(appParser, af)
 	rendered, incomplete := renderedForPrune(logCtx, app, compByName, apply,
 		func(comp string, cluster string, err error) {

@@ -165,6 +165,26 @@ func TestSourceTakenByARestart(t *testing.T) {
 	require.False(t, e.planeSources()[0].UpdateAvailable)
 }
 
+// A held value waits, whether or not the component that reads it reads an automatic one too.
+func TestSourceHeldBesideAnAutomaticOne(t *testing.T) {
+	e := start(t)
+	e.facts(map[string]string{"host": "one.example"})
+	e.fact("notice", map[string]string{"text": "a"})
+	p, bp := e.reader(func(p *v1beta1.ClusterPlane) {
+		auto := from("notice", `{"name":"notice"}`)
+		auto.AutoUpdate = true
+		p.Spec.Sources = append(p.Spec.Sources, auto)
+		p.Spec.Components = []common.ApplicationComponent{cm("web", `{"data":{"image":"$(source.registry.data.host)","text":"$(source.notice.data.text)"}}`)}
+	})
+	e.create(p, bp)
+	e.follow("")
+	e.pass()
+	e.fact("registry-eu", map[string]string{"host": "two.example"})
+	e.pass()
+	require.Equal(t, "one.example", e.cm("web").Data["image"])
+	require.True(t, e.planeSources()[1].UpdateAvailable)
+}
+
 func TestSourceAutoUpdate(t *testing.T) {
 	e := start(t)
 	e.facts(map[string]string{"host": "one.example"})
