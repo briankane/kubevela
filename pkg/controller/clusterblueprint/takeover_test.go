@@ -87,7 +87,7 @@ func (e *env) takenOver() {
 func (e *env) gated() {
 	p := e.plane("gate", "1.0.0", "", cm("web", `{}`), cm("late", `{}`))
 	p.Spec.Workflow = &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{
-		step("first", "apply-component", `{"component":"web"}`), step("approve", "suspend", `{}`), step("rest", "apply-component", `{"component":"late"}`)}}
+		step("first", "apply-component", `{"component":"web"}`), step("approve", "suspend", `{"message":"Open it?"}`), step("rest", "apply-component", `{"component":"late"}`)}}
 	e.create(e.plane("base", "1.0.0", "", cm("base", `{}`)), p, e.blueprint("1.0.0", in("base", ""), in("gate", "", "base")))
 	e.follow("")
 	e.pass()
@@ -112,7 +112,7 @@ func TestTakeOver(t *testing.T) {
 	require.Equal(t, "base=Healthy@v1.0.0 gate=Progressing@v1.0.0", e.phases())
 	require.Equal(t, []any{base, web}, []any{e.cm("base").UID, e.cm("web").UID})
 	require.Nil(t, e.cm("base").DeletionTimestamp)
-	require.Equal(t, "suspended at step approve", e.spoke().Status.Planes[1].Message)
+	require.Equal(t, "suspended at step approve: Open it?", e.spoke().Status.Planes[1].Message)
 	for plane, app := range was {
 		is := e.app(plane)
 		require.Equal(t, app.Status.Workflow.StartTime, is.Status.Workflow.StartTime, "it has not run again")
