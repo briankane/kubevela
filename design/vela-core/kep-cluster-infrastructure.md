@@ -3064,7 +3064,7 @@ spec:
 
 | `spec` | Meaning |
 | --- | --- |
-| `targetBlueprint` | The blueprint and revision its clusters are moved to |
+| `targetBlueprint` | The blueprint and revision its clusters are moved to. For one that [makes clusters](#in-place-or-a-new-cluster), they are changed in place or replaced |
 | `targetBlueprints` | The same for several, where its steps start a rollout for each. Not together with `targetBlueprint` |
 | `clusterSelector` | Which of the clusters that follow the blueprint. Pinned ones are passed over |
 | `strategyRef` or `workflow` | The strategy it goes by, or steps of its own. With neither, every cluster is moved at once, and put back if one is not healthy in time |
@@ -3300,7 +3300,7 @@ spec:
 
 If both come to 0, one member may be unavailable, or nothing could move.
 
-Any change to the template replaces members, except to `namePrefix`, which is for new members only. So does a new version of the provisioning blueprint, unless it [can be made in place](#in-place-or-a-new-cluster). `status.outdatedReplicas` counts the members still on another template, and `status.members[].outdated` names them.
+Any change to the template replaces members, except to `namePrefix`, which is for new members only. A change to `spec.provision` that [can be made in place](#in-place-or-a-new-cluster) is made on the members, with none replaced. A new version of a blueprint is not a change to the template: a `ClusterRollout` brings it in, and has the pool replace members where the provisioning blueprint needs that. `status.outdatedReplicas` counts the members still on another template, and `status.members[].outdated` names them.
 
 **A template that does not work stops there.** If the new member is refused, never comes up, or an Application is not healthy on it, no old member is touched and `status.message` says which member waits and for what. An Application that was unhealthy or suspended before the change holds a replacement up in the same way. Putting the former template back removes the new member and keeps the old ones.
 
@@ -3586,7 +3586,37 @@ hub, once    hub, once for each cluster                    on the cluster
 
 *Why it is on the cluster and not on the pool.* A pool is for many clusters that are alike. One production cluster that is never replaced has to be made too, and needs the same planes, history, health and Operations. With provisioning on the cluster, both are made the same way, and [a pool only scales](#6-clusterpool).
 
-*Why a blueprint of its own.* The planes that make a cluster could be a second list in `production-standard`. But then what runs on a cluster is tied to what the cluster runs on, and each kind of cluster needs its own copy. Apart, the same `production-standard` goes on an EKS cluster, on a vCluster for tests, and on a cluster that was only connected.
+*Why two blueprints.* One says how a cluster is made, the other what runs on it, and each cluster picks one of each:
+
+| Clusters | Made by, in `provision` | Runs, in `blueprintRef` |
+| --- | --- | --- |
+| LLM | `aws-standard`, with GPU nodes | `llm-infra` |
+| Persistence | `aws-standard`, with storage nodes | `persistence-infra` |
+| Workload | `aws-standard` | `workload-infra` |
+| Workload, on GCP | `gcp-standard` | `workload-infra` |
+| Workload, for tests | `vcluster-dev` | `workload-infra` |
+
+```yaml
+kind: ClusterPool
+metadata: { name: llm }
+spec:
+  replicas: 3
+  template:
+    spec:
+      mode: provision
+      provision:
+        blueprintRef: { name: aws-standard }
+        properties:
+          node-pools: { instanceType: p5.48xlarge, nodeCount: 4 }
+      credential: { ... }
+      blueprintRef: { name: llm-infra }
+```
+
+Three ways to make a cluster and three things to run cover all five. With one blueprint for both, each row needs its own, and the CNI is upgraded in five places. A cluster that was only connected takes `workload-infra` as it is. GPU or storage nodes are `properties`; another provisioning blueprint is for when the planes themselves differ.
+
+*What it replaces.* The first published version of this KEP had it both ways. `infraProvisioning` named a second blueprint, for what is shared and for the cluster itself, while the examples had one blueprint with an `aws-foundation` plane that made the cluster for the others to wait on. Now what is shared is [SharedInfrastructure](#shared-infrastructure), the cluster itself is `provision`, and the single blueprint is gone.
+
+*What it costs.* A cluster is on a version of each, so both have to be shown wherever its version is. And not every pair works: see [what a blueprint needs of the cluster](#what-a-blueprint-needs-of-the-cluster).
 
 *Why a blueprint and not one plane.* A cluster often takes several, in order. IAM, the control plane and node pools can each have their own team and version.
 
@@ -3675,11 +3705,49 @@ spec:
 | --- | --- | --- |
 | One that `inPlace` covers, for every plane it touches | Made on the cluster | Made on the cluster |
 | Any other, to `spec.provision` | Replaced, as the pool's `updateStrategy` says | Refused, with the reason |
-| Any other, from a new version of the blueprint | Replaced, as the pool's `updateStrategy` says | Stays on the version it has, and its status says why |
+| Any other, from a rollout of a new version | Replaced, when the rollout gets to it | Stays on the version it has, and the rollout says why |
 
 The plane's team decides, since only they know what the tool underneath does with a change.
 
-> **Open question:** whether a `ClusterRollout` moves a fleet to a new version of a provisioning blueprint in place, wave by wave, as it does for other blueprints.
+**A new version moves by `ClusterRollout`.** This is the same as for any blueprint: publishing one moves nothing, a new cluster starts on the newest, and a `blueprintRef` with a `revision` is pinned. The revision a cluster is to be on is in `status.provision.assignedBlueprint`.
+
+```
+ClusterRollout aws-standard 1.2 -> 1.3, for each cluster its steps get to
+   ├─ safe in place        ──► the real cluster is changed, and waited for until healthy
+   ├─ not safe, in a pool  ──► the pool makes one on 1.3, and drains and deletes the old one
+   └─ not safe, no pool    ──► left on 1.2, and named in the rollout's status with the reason
+```
+
+- **The rollout says which clusters go and when, the pool how.** Waves, approvals and checks are the rollout's. The pool's `updateStrategy` still bounds how many of its members are replaced at once. With `OnDelete` a member that has to be replaced is left, and named in the same way.
+- **A replacement counts as the cluster it stands for.** The rollout waits for the new one to be healthy, as it would have for the old.
+- **Undo is a move to the earlier version, under the same rules.** The earlier version's `inPlace.from` seldom covers a later one, so an undo usually replaces a pool's clusters. A cluster in no pool that was changed in place can't be put back unless the earlier version says it can: the undo leaves it, says so, and ends as `Failed`. Many clouds can't take a Kubernetes version back at all, so put an approval before those clusters.
+
+*Why not leave it to the pool.* Every pool that uses `aws-standard` would start to replace its clusters as soon as 1.3 was published, with no canary and nobody asked. And a cluster in no pool would have nothing to say when it takes a change that is safe.
+
+##### What a Blueprint Needs of the Cluster
+
+A plane or a blueprint can say which Kubernetes version it needs:
+
+```yaml
+kind: ClusterBlueprint
+metadata: { name: llm-infra }
+spec:
+  requirements:
+    kubernetes: { minVersion: "1.33" }
+```
+
+A blueprint needs the highest that it or any of its planes asks for. It is part of what is published, so a later version can ask for more.
+
+| When | What happens on a cluster that is too old |
+| --- | --- |
+| Its `blueprintRef` is set to the blueprint | Refused, with both versions |
+| A rollout gets to it | It is not moved, and the rollout counts it as failed |
+| It has just been provisioned, or connected for the first time | It is connected, no plane is sent, and its status says why |
+| It can't be reached, so its version is not known | Nothing is sent until it is |
+
+For a `SharedInfrastructure` or a provisioning blueprint it is the hub's version that counts.
+
+> **Open question: what else a blueprint may need.** `llm-infra` on `vcluster-dev` has no GPUs, and its model servers would stay `Pending`. For a cluster that is not made yet, this can only be told from what its provisioning blueprint says it provides, which is not designed.
 
 ##### Deleting a Cluster that Was Provisioned
 
@@ -5854,7 +5922,7 @@ Each team owns their plane's revision history and can publish fixes independentl
 
 ### Use Case 4: Replacing Clusters for a Major Upgrade
 
-A Kubernetes upgrade is a change to a pool's template. The pool makes new members beside the old ones and removes an old one only once a new one is good, as [Rolling replacement](#6-clusterpool) has it. `maxSurge` at the pool's whole size makes all the new ones first, which is blue/green.
+A Kubernetes upgrade is a new version of the blueprint that makes the clusters, moved by a [ClusterRollout](#in-place-or-a-new-cluster), or a change to a property in a pool's template. Where it can't be made in place, the pool makes new members beside the old ones and removes an old one only once a new one is good, as [Rolling replacement](#6-clusterpool) has it. `maxSurge` at the pool's whole size makes all the new ones first, which is blue/green.
 
 ### Use Case 5: Multi-Cluster Shared VPC Infrastructure
 
@@ -6016,7 +6084,7 @@ spec:
 | --- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | 1   | **Circular Dependencies**: Plane A → B → A                    | Validation webhook rejects; topological sort detects cycles                                  |
 | 2   | **Partial Plane Failure**: 2/3 components fail                | The plane is `Failed` or `Progressing` and says which component; `timeout` and `if` on its workflow's steps; the rollout stops |
-| 3   | **Version Conflicts**: Plane needs K8s 1.28+, cluster is 1.27 | `spec.requirements.kubernetes.minVersion`; validation fails if unmet                         |
+| 3   | **Version Conflicts**: Plane needs K8s 1.28+, cluster is 1.27 | `requirements.kubernetes.minVersion` on the plane or blueprint; [refused if unmet](#what-a-blueprint-needs-of-the-cluster)                         |
 | 4   | **Rollout During Incident**: Metrics skewed                   | `incidentIntegration.pauseOnIncident: [P1, P2]`; baseline comparison mode                    |
 | 5   | **Disruptive Upgrades**: CNI requires node restart            | `upgradeStrategy: nodeByNode` with `maxUnavailable`, PDB awareness                           |
 | 6   | **Orphaned Resources**: Component removal leaves resources    | Deleted in dependency order; a `garbage-collect` policy in the plane keeps what must stay     |
@@ -6065,7 +6133,7 @@ The hub-side fleet object: how to reach the spoke, the dispatched blueprint, rol
 | `status.planes[].components[]` | []PlaneComponent | How each component is: `name`, `phase` (`Healthy`, `Progressing`, `Degraded`, `Waiting`), `message` |
 | `status.planes[].sources[]` | []PlaneSource | How each source was last read: `name`, `readAt` (left out with `autoUpdate`), `updateAvailable` when it has another value now, `message` when it can't be read |
 | `status.requirements` | []ClusterRequirement | What its blueprint requires of other clusters: `name`, `revision`, `blueprint`, `version`, `use`, `clusters[]`, `met`, `message` |
-| `status.provision` | ProvisionStatus | In `provision` mode: the provisioning blueprint's `revision`, and its `planes[]`, each as in `status.planes[]` |
+| `status.provision` | ProvisionStatus | In `provision` mode: `assignedBlueprint`, the revision it is to be on, `revision`, the one it is on, and `planes[]`, each as in `status.planes[]` |
 | `status.adoptionStatus` | AdoptionStatus | Adoption discovery and reconciliation status (adopt mode) |
 | `status.clusterInfo` | ClusterInfo | Cluster info pulled from the spoke on demand |
 | `status.health` | HealthStatus | Health snapshot pulled from the spoke `Cluster` while connected |
@@ -6116,7 +6184,7 @@ Infrastructure that several clusters use, set up once on the hub.
 | `spec.policies`                         | []AppPolicy       | An Application's policies. `topology`, `env-binding` and `replication` are refused |
 | `spec.workflow`                         | Workflow          | An Application's workflow: `mode` and `steps`. `ref` is refused |
 | `spec.outputs`                          | []PlaneOutput     | Values exposed to other planes                             |
-| `spec.requirements`                     | Requirements      | Compatibility requirements                                 |
+| `spec.requirements`                     | Requirements      | What it needs of the cluster: `kubernetes.minVersion`      |
 | `status.latestRevision` | string | The newest published revision |
 | `status.conditions` | []Condition | Whether it was published, and why not |
 
@@ -6128,6 +6196,7 @@ How a plane is on a cluster, with its components and outputs, is in that `SpokeC
 | ------------------------ | ----------------- | ------------------------------ |
 | `spec.planes`            | []PlaneRef        | Referenced planes with patches |
 | `spec.requires`          | []Requirement     | Other clusters, or shared infrastructure, that a cluster following the blueprint needs: `name`, `blueprint`, `version`, `sameLabels`, `use` |
+| `spec.requirements`      | Requirements      | What it needs of the cluster: `kubernetes.minVersion`. The highest of its own and its planes' counts |
 | `spec.policies`          | []BlueprintPolicy | Blueprint-level policies       |
 | `spec.workflow`          | Workflow          | Deployment workflow            |
 | `status.planes`          | []PlaneStatus     | Per-plane status               |
