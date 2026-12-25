@@ -55,6 +55,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
+	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/references/cli"
@@ -716,6 +717,29 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			return hub.Update(ctx, pay)
 		}, time.Minute).Should(Succeed())
 		Eventually(quota, 2*time.Minute).Should(Equal("3"))
+	})
+
+	It("keeps a published plane's definitions at their version, and warns of one with none", func() {
+		types := func(name string) string {
+			rev := &v1alpha1.TenantPlaneRevision{}
+			Expect(hub.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: name}, rev)).Should(Succeed())
+			if s := rev.Spec.Plane.Scopes.Project; s != nil {
+				return s.Components[0].Type
+			}
+			return rev.Spec.Plane.Scopes.Destination.Components[0].Type
+		}
+		Expect(types("e2e-quotas-v1.0.0")).Should(Equal("e2e-quota@v1.2.0"))
+		Expect(types("e2e-limits-v1.0.0")).Should(Equal("e2e-limits"))
+		r, err := tenancyctrl.CheckBlueprint(ctx, hub, tenancyctrl.CheckOptions{Ref: v1alpha1.BlueprintRef{Name: "e2e-team"}})
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(r.Problems()).Should(BeZero(), "%v", r.Findings)
+		var keeps []string
+		for _, f := range r.Findings {
+			if strings.Contains(f.Message, "keeps no version") {
+				keeps = append(keeps, f.Message)
+			}
+		}
+		Expect(keeps).Should(ConsistOf(ContainSubstring("plane limits keeps no version of component definition e2e-limits,")))
 	})
 
 	It("gives projects the Platform's rules their Tenant takes for all", func() {

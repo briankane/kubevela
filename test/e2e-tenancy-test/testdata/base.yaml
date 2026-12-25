@@ -123,6 +123,7 @@ apiVersion: core.oam.dev/v1beta1
 kind: ComponentDefinition
 metadata: {name: e2e-quota, namespace: vela-system}
 spec:
+  version: 1.2.0
   workload: {definition: {apiVersion: v1, kind: ResourceQuota}}
   schematic:
     cue:

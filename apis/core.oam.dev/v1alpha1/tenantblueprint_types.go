@@ -147,7 +147,8 @@ type TenantPlaneList struct {
 	Items           []TenantPlane `json:"items"`
 }
 
-// TenantPlaneRevisionSpec is a plane as published, each component and trait type at the revision it had then.
+// TenantPlaneRevisionSpec is a plane as published, each component and trait type at the version its
+// definition had then, where it has one.
 type TenantPlaneRevisionSpec struct {
 	Version string `json:"version"`
 	// Hash is of the plane as it was written, to tell another spec under the same version.

@@ -47,8 +47,9 @@ spec:
           metadata:
             type: object
           spec:
-            description: TenantPlaneRevisionSpec is a plane as published, each component
-              and trait type at the revision it had then.
+            description: |-
+              TenantPlaneRevisionSpec is a plane as published, each component and trait type at the version its
+              definition had then, where it has one.
             properties:
               hash:
                 description: Hash is of the plane as it was written, to tell another

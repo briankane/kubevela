@@ -49,8 +49,18 @@ func TestCheckBlueprint(t *testing.T) {
 	spec: hard: "limits.cpu": parameter.cpu
 }
 parameter: cpu: string`}}}}
+	quota.Spec.Version = "1.0.0"
 	e.create(quota)
-	e.defRevision(quota, 1)
+	e.versioned(quota, "1.0.0", 1)
+	base := &v1beta1.ComponentDefinition{}
+	require.NoError(t, e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: "cm"}, base))
+	base.Spec.Version = "1.0.0"
+	require.NoError(t, e.admin.Update(ctx, base))
+	e.versioned(base, "1.0.0", 2)
+	loose := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "loose"}, Spec: base.Spec}
+	loose.Spec.Version = ""
+	e.create(loose)
+	e.defRevision(loose, 1)
 	tenant := func(name string) *v1alpha1.Tenant {
 		return &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: v1alpha1.TenantSpec{AllowedDestinations: anywhere("local")}}
 	}
@@ -131,6 +141,21 @@ parameter: cpu: string`}}}}
 	require.NoError(t, err)
 	require.Equal(t, []string{"problem other gone local/other-web,vela-tenant-other: plane vela-system/gone has no revision gone-v1.0.0"},
 		[]string{strings.Replace(said(r)[0], "local/vela-tenant-other", "vela-tenant-other", 1)})
+	// A definition with no version changes under a plane, published or in a file. One with a version is kept by publishing.
+	unkept := func(name string) *v1alpha1.TenantPlane {
+		a, b := cm(name, `{}`), cm(name+"-too", `{}`)
+		a.Type, b.Type = "loose", "loose"
+		return plane(name, "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(a, cm(name+"-kept", `{}`)), Destination: scope(b)})
+	}
+	e.create(unkept("out"))
+	e.pass()
+	r, err = CheckBlueprint(ctx, e.admin, CheckOptions{Blueprint: blueprint("loose", "1.0.0", inBlueprint("out", "1.0.0"), inBlueprint("file", "1.0.0")),
+		Planes: []*v1alpha1.TenantPlane{unkept("file")}, Tenants: []string{"acme", "other"}})
+	require.NoError(t, err)
+	keeps := " keeps no version of component definition loose, so a change to it reaches Tenants with no new version of the plane"
+	require.ElementsMatch(t, []string{"warning   : plane out" + keeps, "warning   : plane file" + keeps, "warning acme  : values for nosuch, which is not a plane of the blueprint"}, said(r))
+	require.Zero(t, r.Problems())
+
 	draft.Spec.Planes[0].DependsOn = []string{"nowhere"}
 	_, err = CheckBlueprint(ctx, e.admin, CheckOptions{Blueprint: draft, Tenants: []string{"other"}})
 	require.ErrorContains(t, err, "nowhere, which is not in the blueprint")

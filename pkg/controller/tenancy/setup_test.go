@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -38,6 +39,8 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velatypes "github.com/oam-dev/kubevela/apis/types"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -237,10 +240,10 @@ func TestSetup(t *testing.T) {
 		require.Equal(t, "50", e.cm("payments-api-dev", "quota").Data["cpu"])
 	})
 
-	t.Run("a published plane keeps the definition it was published with", func(t *testing.T) {
+	t.Run("a published plane names no revision of a definition that has no version", func(t *testing.T) {
 		var rev v1alpha1.TenantPlaneRevision
 		require.NoError(t, e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: "quotas-v2.0.0"}, &rev))
-		require.Equal(t, "cm@v1", rev.Spec.Plane.Scopes.Destination.Components[0].Type)
+		require.Equal(t, "cm", rev.Spec.Plane.Scopes.Destination.Components[0].Type)
 	})
 
 	t.Run("what a plane makes is not the project's to change", func(t *testing.T) {
@@ -477,16 +480,12 @@ func TestPlanePinsAVersionedDefinition(t *testing.T) {
 	release := func(def *v1beta1.ComponentDefinition, version, says string, n int64) {
 		def.Spec.Version = version
 		def.Spec.Schematic = &common.Schematic{CUE: &common.CUE{Template: strings.Replace(cmTemplate, "data: parameter.data", `data: says: "`+says+`"`, 1)}}
-		name := "note-v" + version
 		if n == 1 {
 			e.create(def)
 		} else {
 			require.NoError(t, e.admin.Update(ctx, def))
 		}
-		e.create(&v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Namespace: def.Namespace, Name: name, Labels: map[string]string{"componentdefinition.oam.dev/name": def.Name}},
-			Spec: v1beta1.DefinitionRevisionSpec{Revision: n, DefinitionType: common.ComponentType, ComponentDefinition: v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: def.Name, Namespace: def.Namespace}, Spec: def.Spec}}})
-		def.Status.LatestRevision = &common.Revision{Name: name, Revision: n}
-		require.NoError(t, e.admin.Status().Update(ctx, def))
+		e.versioned(def, version, n)
 	}
 	def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "note"}, Spec: v1beta1.ComponentDefinitionSpec{
 		Workload: common.WorkloadTypeDescriptor{Type: "configmaps"}}}
@@ -573,7 +572,7 @@ func TestSetupComesBack(t *testing.T) {
 	require.Empty(t, left.Labels[tenancy.LabelPlane], "it is the project's to change or remove")
 	r, err := CheckBlueprint(ctx, e.admin, CheckOptions{Ref: v1alpha1.BlueprintRef{Name: "standard"}, Tenants: []string{"acme"}})
 	require.NoError(t, err)
-	require.Empty(t, r.Findings)
+	require.Zero(t, r.Problems())
 
 	e.changeTenant("acme", func(o *v1alpha1.Tenant) { o.Spec.BlueprintRef = nil })
 	healthy()
@@ -668,4 +667,69 @@ func TestSetupExposes(t *testing.T) {
 	e.pass()
 	require.NoError(t, e.admin.List(ctx, &roles, client.HasLabels{tenancy.LabelPlane}))
 	require.Empty(t, roles.Items, "what it gave goes with it")
+}
+
+// A version is only kept once its revision is recorded, since until then the pin would name nothing.
+func TestPinnedType(t *testing.T) {
+	e := startSetup(t)
+	ctx := oamutil.SetNamespaceInCtx(context.Background(), "vela-system")
+	pin := func(typ string) (string, error) {
+		return PinnedType(ctx, e.admin, typ, velatypes.TypeComponentDefinition)
+	}
+	got, err := pin("cm")
+	require.NoError(t, err)
+	require.Equal(t, "cm", got, "no version: the latest")
+
+	def := &v1beta1.ComponentDefinition{}
+	require.NoError(t, e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: "cm"}, def))
+	def.Spec.Version = "v1.2"
+	require.NoError(t, e.admin.Update(ctx, def))
+	_, err = pin("cm")
+	require.ErrorIs(t, err, errWaiting)
+	require.ErrorContains(t, err, "definition cm has no revision for its version 1.2.0 yet")
+
+	e.versioned(def, "1.2.0", 2)
+	got, err = pin("cm")
+	require.NoError(t, err)
+	require.Equal(t, "cm@v1.2.0", got)
+
+	// Going back to a version with a revision makes none, so the status goes on naming the newer one.
+	def.Spec.Version = "1.3.0"
+	require.NoError(t, e.admin.Update(ctx, def))
+	e.versioned(def, "1.3.0", 3)
+	def.Spec.Version = "1.2.0"
+	require.NoError(t, e.admin.Update(ctx, def))
+	got, err = pin("cm")
+	require.NoError(t, err)
+	require.Equal(t, "cm@v1.2.0", got)
+
+	got, err = pin("cm@v1")
+	require.NoError(t, err)
+	require.Equal(t, "cm@v1", got, "one written with a version stays as written")
+	_, err = pin("nosuch")
+	require.ErrorIs(t, err, errWaiting)
+}
+
+// versioned writes what the definition controller would of a definition that sets spec.version.
+func (e *env) versioned(def *v1beta1.ComponentDefinition, version string, n int64) {
+	e.t.Helper()
+	name := def.Name + "-v" + version
+	e.create(&v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Namespace: def.Namespace, Name: name, Labels: map[string]string{"componentdefinition.oam.dev/name": def.Name}},
+		Spec: v1beta1.DefinitionRevisionSpec{Revision: n, DefinitionType: common.ComponentType, ComponentDefinition: v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: def.Name, Namespace: def.Namespace}, Spec: def.Spec}}})
+	def.Status.LatestRevision = &common.Revision{Name: name, Revision: n}
+	require.NoError(e.t, e.admin.Status().Update(context.Background(), def))
+}
+
+// A revision that turns up between the read and the create is the latest one, and is read again.
+func TestPublishRevisionExists(t *testing.T) {
+	e := startSetup(t)
+	p := plane("late", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("a", `{}`))})
+	e.create(p)
+	wait, err := e.publish.publish(context.Background(), p, &p.Status, "1.0.0", "h", nil, func(string) string { return "" },
+		func(at metav1.ObjectMeta, _, _ string) error {
+			return apierrors.NewAlreadyExists(schema.GroupResource{Resource: "tenantplanerevisions"}, at.Name)
+		})
+	require.NoError(t, err)
+	require.True(t, wait)
+	require.Equal(t, "late-v1.0.0", p.Status.LatestRevision)
 }

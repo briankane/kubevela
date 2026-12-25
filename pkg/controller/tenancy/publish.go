@@ -36,8 +36,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -187,6 +187,10 @@ func (r *Publisher) publish(ctx context.Context, o client.Object, status *v1alph
 			fail("Invalid", err.Error())
 		case !apierrors.IsAlreadyExists(err):
 			return false, err
+		default:
+			// The revision is newer than what was read here, so its spec is compared on the next pass.
+			versions = append(versions, version)
+			wait = true
 		}
 	}
 	next := status.DeepCopy()
@@ -223,52 +227,71 @@ func exposesItsOwn(spec v1alpha1.TenantPlaneSpec) error {
 
 func semantic(version string) bool { _, err := semver.StrictNewVersion(version); return err == nil }
 
-// pinned is the plane with each component and trait type at the revision its definition has now, so a published version
-// goes on meaning what it did when a definition changes.
+// pinned is the plane with each component and trait type at the version its definition has now, where it has one.
 func (r *Publisher) pinned(ctx context.Context, p *v1alpha1.TenantPlane) (*v1alpha1.TenantPlaneSpec, error) {
 	ctx = oamutil.SetNamespaceInCtx(ctx, p.Namespace)
 	spec := p.Spec.DeepCopy()
-	at := func(typ string, kind velatypes.CapType) (string, error) {
-		tmpl, err := appfile.LoadTemplate(ctx, r.Client, typ, kind, nil)
-		if err != nil {
-			return "", fmt.Errorf("%w: %s: %s", errWaiting, typ, err.Error())
-		}
-		var latest *common.Revision
-		name := typ
-		switch {
-		case tmpl.ComponentDefinition != nil:
-			latest, name = tmpl.ComponentDefinition.Status.LatestRevision, tmpl.ComponentDefinition.Name
-		case tmpl.TraitDefinition != nil:
-			latest, name = tmpl.TraitDefinition.Status.LatestRevision, tmpl.TraitDefinition.Name
-		}
-		// A crate's types name their line, and one already at a revision stays there.
-		if strings.ContainsAny(typ, "@/") {
-			return typ, nil
-		}
-		if latest == nil {
-			return "", fmt.Errorf("%w: definition %s has no revision yet", errWaiting, typ)
-		}
-		// As the revision is named, v7 or v1.4.0: a number alone is a range of versions where the definition has its own.
-		return name + "@" + strings.TrimPrefix(latest.Name, name+"-"), nil
-	}
-	var err error
+	return spec, eachType(spec, func(typ *string, kind velatypes.CapType) (err error) {
+		*typ, err = PinnedType(ctx, r.Client, *typ, kind)
+		return err
+	})
+}
+
+// eachType calls f with each component and trait type of a plane, until one fails.
+func eachType(spec *v1alpha1.TenantPlaneSpec, f func(typ *string, kind velatypes.CapType) error) error {
 	for _, scope := range []*v1alpha1.PlaneScope{spec.Scopes.Tenant, spec.Scopes.Project, spec.Scopes.Destination} {
 		if scope == nil {
 			continue
 		}
 		for i := range scope.Components {
 			c := &scope.Components[i]
-			if c.Type, err = at(c.Type, velatypes.TypeComponentDefinition); err != nil {
-				return nil, err
+			if err := f(&c.Type, velatypes.TypeComponentDefinition); err != nil {
+				return err
 			}
 			for j := range c.Traits {
-				if c.Traits[j].Type, err = at(c.Traits[j].Type, velatypes.TypeTrait); err != nil {
-					return nil, err
+				if err := f(&c.Traits[j].Type, velatypes.TypeTrait); err != nil {
+					return err
 				}
 			}
 		}
 	}
-	return spec, nil
+	return nil
+}
+
+// kept is whether typ names a version, or as a crate's type does, an API line. Any other is the latest.
+func kept(typ string) bool { return strings.ContainsAny(typ, "@/") }
+
+// PinnedType is typ at the version its definition has now, looked up from the namespace in ctx. A type that names a version
+// or an API line stays as written, and so does one whose definition has no version: it is always the latest.
+func PinnedType(ctx context.Context, cli client.Client, typ string, kind velatypes.CapType) (string, error) {
+	tmpl, err := appfile.LoadTemplate(ctx, cli, typ, kind, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s: %s", errWaiting, typ, err.Error())
+	}
+	var def client.Object
+	version := ""
+	switch {
+	case tmpl.ComponentDefinition != nil:
+		def, version = tmpl.ComponentDefinition, tmpl.ComponentDefinition.Spec.Version
+	case tmpl.TraitDefinition != nil:
+		def, version = tmpl.TraitDefinition, tmpl.TraitDefinition.Spec.Version
+	}
+	if version == "" || kept(typ) {
+		return typ, nil
+	}
+	v, err := semver.NewVersion(version)
+	if err != nil {
+		return "", fmt.Errorf("%w: definition %s has version %q, which is not one", errWaiting, typ, version)
+	}
+	// Not the definition's latestRevision, which stays at the newer one when a definition goes back to an older version.
+	err = cli.Get(ctx, client.ObjectKey{Namespace: def.GetNamespace(), Name: def.GetName() + "-v" + v.String()}, &v1beta1.DefinitionRevision{})
+	if apierrors.IsNotFound(err) {
+		return "", fmt.Errorf("%w: definition %s has no revision for its version %s yet", errWaiting, typ, v)
+	}
+	if err != nil {
+		return "", err
+	}
+	return typ + "@v" + v.String(), nil
 }
 
 // markInUse labels the revisions that blueprints, Tenants or the default name, which admission then keeps.

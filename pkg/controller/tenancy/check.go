@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -113,8 +114,14 @@ func CheckBlueprint(ctx context.Context, c client.Client, o CheckOptions) (*Repo
 		if version == "" {
 			return nil, fmt.Errorf("plane %s has no %s annotation, which is what a blueprint names it by", p.Name, v1alpha1.AnnotationPlaneVersion)
 		}
+		p = p.DeepCopy()
+		p.Namespace = cmp.Or(p.Namespace, oam.SystemDefinitionNamespace)
+		// One that cannot be published yet is rendered as written, which says why.
+		if spec, err := (&Publisher{Client: c}).pinned(ctx, p); err == nil {
+			p.Spec = *spec
+		}
 		rev := &v1alpha1.TenantPlaneRevision{Spec: v1alpha1.TenantPlaneRevisionSpec{Version: version, Plane: p.Spec}}
-		rev.Namespace, rev.Name = cmp.Or(p.Namespace, oam.SystemDefinitionNamespace), tenancy.RevisionName(p.Name, version)
+		rev.Namespace, rev.Name = p.Namespace, tenancy.RevisionName(p.Name, version)
 		pub.Planes[rev.Namespace+"/"+rev.Name] = rev
 	}
 	if b := o.Blueprint; b != nil {
@@ -151,6 +158,9 @@ func CheckBlueprint(ctx context.Context, c client.Client, o CheckOptions) (*Repo
 		}
 	}
 	out := &Report{Blueprint: rev.Namespace + "/" + rev.Name, Tenants: names, Planes: len(rev.Spec.Blueprint.Planes), Findings: []Finding{}}
+	for _, p := range rev.Spec.Blueprint.Planes {
+		checkKept(out, p.Name, pub.Planes[cmp.Or(p.Ref.Namespace, rev.Namespace)+"/"+p.Ref.Revision])
+	}
 	away := map[string]bool{}
 	for _, name := range names {
 		t := st.tenants[name]
@@ -199,6 +209,20 @@ func CheckBlueprint(ctx context.Context, c client.Client, o CheckOptions) (*Repo
 		return cmp.Or(strings.Compare(a.Tenant, b.Tenant), strings.Compare(a.Plane, b.Plane))
 	})
 	return out, nil
+}
+
+// checkKept says which definitions a plane takes the latest of, since a change to one then reaches Tenants by itself.
+func checkKept(out *Report, plane string, rev *v1alpha1.TenantPlaneRevision) {
+	if rev == nil {
+		return
+	}
+	_ = eachType(&rev.Spec.Plane, func(typ *string, kind velatypes.CapType) error {
+		if !kept(*typ) {
+			of := map[velatypes.CapType]string{velatypes.TypeComponentDefinition: "component", velatypes.TypeTrait: "trait"}[kind]
+			out.add(false, "", "", "", fmt.Sprintf("plane %s keeps no version of %s definition %s, so a change to it reaches Tenants with no new version of the plane", plane, of, *typ))
+		}
+		return nil
+	})
 }
 
 // strayValues are the names a Tenant sets values for that the blueprint has no plane of.
