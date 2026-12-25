@@ -183,11 +183,10 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				if err := pinOverrides(ctx, r.Client, p.Namespace, spec.Policies); err != nil {
 					return err
 				}
-				defs, err := pinSources(ctx, r.Client, p.Namespace, spec.Sources)
-				if err != nil {
+				if err := pinSources(ctx, r.Client, p.Namespace, spec.Sources); err != nil {
 					return tenancyctrl.WaitsFor("%s", err.Error())
 				}
-				rev := &v1beta1.ClusterPlaneRevision{ObjectMeta: at, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: version, Hash: hash, Plane: spec, SourceDefinitions: defs}}
+				rev := &v1beta1.ClusterPlaneRevision{ObjectMeta: at, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: version, Hash: hash, Plane: spec}}
 				if err := r.Client.Create(ctx, rev); err != nil {
 					return err
 				}
@@ -248,8 +247,8 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 	return reconcile.Result{}, nil
 }
 
-// pinOverrides puts each component and trait type that an override policy names at the revision its definition has now,
-// looked up from namespace. An override merges into a component or a trait only where both name the same revision.
+// pinOverrides puts each component and trait type that an override policy names at the version its definition has now,
+// looked up from namespace. An override merges into a component or a trait only where both name the same type.
 func pinOverrides(ctx context.Context, cli client.Client, namespace string, policies []v1beta1.AppPolicy) error {
 	ctx = oamutil.SetNamespaceInCtx(ctx, namespace)
 	pin := func(of any, kind types.CapType) (err error) {

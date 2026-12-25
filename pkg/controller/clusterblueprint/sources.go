@@ -34,6 +34,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/sources"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -127,25 +128,34 @@ func sourcesInOrder(all []v1beta1.ClusterPlaneSource) ([]v1beta1.ClusterPlaneSou
 	return out, nil
 }
 
-// pinSources are the revisions that the types of all have now, looked up from namespace.
-func pinSources(ctx context.Context, cli client.Client, namespace string, all []v1beta1.ClusterPlaneSource) ([]v1beta1.ClusterPlaneSourceDefinition, error) {
+// pinSources puts each source type at the version its definition has now, as PinnedType does, looked up from namespace.
+func pinSources(ctx context.Context, cli client.Client, namespace string, all []v1beta1.ClusterPlaneSource) error {
 	ctx = oamutil.SetNamespaceInCtx(ctx, namespace)
-	var out []v1beta1.ClusterPlaneSourceDefinition
-	for _, s := range all {
-		if slices.ContainsFunc(out, func(d v1beta1.ClusterPlaneSourceDefinition) bool { return d.Type == s.Type }) {
-			continue
-		}
-		resolved, err := appfile.ResolveType(ctx, cli, s.Type, types.TypeSource)
+	for i := range all {
+		def, err := sourceDefinition(ctx, cli, all[i].Type)
 		if err != nil {
-			return nil, fmt.Errorf("source type %s: %w", s.Type, err)
+			return err
 		}
-		rev, err := oamutil.ResolveSourceRevision(ctx, cli, resolved.Name, nil)
-		if err != nil {
-			return nil, fmt.Errorf("source type %s: %w", s.Type, err)
+		if all[i].Type, err = tenancyctrl.AtVersion(all[i].Type, def.Spec.Version, def.Status.LatestRevision); err != nil {
+			return err
 		}
-		out = append(out, v1beta1.ClusterPlaneSourceDefinition{Type: s.Type, Namespace: rev.Namespace, Revision: rev.Name})
 	}
-	return out, nil
+	return nil
+}
+
+// sourceDefinition is what a source type stands for now, looked up from the namespace in ctx.
+func sourceDefinition(ctx context.Context, cli client.Client, typ string) (*v1beta1.SourceDefinition, error) {
+	resolved, err := appfile.ResolveType(ctx, cli, typ, types.TypeSource)
+	if err != nil {
+		return nil, fmt.Errorf("source type %s: %w", typ, err)
+	}
+	rev, err := oamutil.ResolveSourceRevision(ctx, cli, resolved.Name, nil)
+	if err != nil {
+		return nil, fmt.Errorf("source type %s: %w", typ, err)
+	}
+	def := rev.Spec.SourceDefinition.DeepCopy()
+	def.Status.LatestRevision = &common.Revision{Name: rev.Name, Revision: rev.Spec.Revision}
+	return def, nil
 }
 
 // sourceState is how the Application last read a source.
@@ -168,7 +178,7 @@ func sourceState(all []common.ApplicationSourceStatus, name string) v1beta1.Spok
 	return out
 }
 
-// applicationSources are the plane's as its Application has them: each type at the revision it was published with.
+// applicationSources are the plane's as its Application has them: in the order they read each other.
 func applicationSources(rev *v1beta1.ClusterPlaneRevision, vars map[string]any) ([]v1beta1.ApplicationSource, error) {
 	ordered, err := sourcesInOrder(rev.Spec.Plane.Sources)
 	if err != nil {
@@ -177,11 +187,6 @@ func applicationSources(rev *v1beta1.ClusterPlaneRevision, vars map[string]any) 
 	var out []v1beta1.ApplicationSource
 	for _, s := range ordered {
 		at := v1beta1.ApplicationSource{Name: s.Name, Type: s.Type, AutoUpdate: ptr.To(s.AutoUpdate)}
-		for _, pin := range rev.Spec.SourceDefinitions {
-			if _, version, ok := strings.Cut(pin.Revision, s.Type+"-"); ok && pin.Type == s.Type && !strings.ContainsAny(s.Type, "@/") {
-				at.Type = s.Type + "@" + version
-			}
-		}
 		if at.Properties, err = fillIn(s.Properties, vars); err != nil {
 			return nil, fmt.Errorf("source %s: %w", s.Name, err)
 		}
@@ -233,19 +238,16 @@ func (r *Reconciler) sensitiveReaders(ctx context.Context, rev *v1beta1.ClusterP
 	if len(rev.Spec.Plane.Sources) == 0 || len(rev.Spec.Plane.Outputs) == 0 {
 		return nil, nil
 	}
+	ctx = oamutil.SetNamespaceInCtx(ctx, rev.Namespace)
 	masks := map[string][]string{}
-	for _, pin := range rev.Spec.SourceDefinitions {
-		def := &v1beta1.DefinitionRevision{}
-		if err := r.Client.Get(ctx, client.ObjectKey{Namespace: pin.Namespace, Name: pin.Revision}, def); err != nil {
-			return nil, fmt.Errorf("source type %s: %w", pin.Type, err)
-		}
-		if at := def.Spec.SourceDefinition.Spec.Schematic; at != nil && at.CUE != nil {
-			masks[pin.Type] = sources.ExtractSensitiveOutputPaths(at.CUE.Template)
-		}
-	}
-	types := map[string]string{}
 	for _, s := range rev.Spec.Plane.Sources {
-		types[s.Name] = s.Type
+		def, err := sourceDefinition(ctx, r.Client, s.Type)
+		if err != nil {
+			return nil, err
+		}
+		if at := def.Spec.Schematic; at != nil && at.CUE != nil {
+			masks[s.Name] = sources.ExtractSensitiveOutputPaths(at.CUE.Template)
+		}
 	}
 	out := map[string]bool{}
 	for _, c := range components {
@@ -255,7 +257,7 @@ func (r *Reconciler) sensitiveReaders(ctx context.Context, rev *v1beta1.ClusterP
 		}
 		for name, fields := range reads {
 			for _, f := range fields {
-				for _, mask := range masks[types[name]] {
+				for _, mask := range masks[name] {
 					out[c.Name] = out[c.Name] || f == mask || strings.HasPrefix(f, mask+".") || strings.HasPrefix(mask, f+".")
 				}
 			}

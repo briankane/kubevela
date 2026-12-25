@@ -47,8 +47,9 @@ spec:
           metadata:
             type: object
           spec:
-            description: ClusterPlaneRevisionSpec is a plane as published, each component
-              and trait type at the revision it had then.
+            description: |-
+              ClusterPlaneRevisionSpec is a plane as published, each component, trait and source type at the version its
+              definition had then, where it has one.
             properties:
               hash:
                 description: Hash is of the plane as it was written, to tell another
@@ -240,7 +241,8 @@ spec:
                           x-kubernetes-preserve-unknown-fields: true
                         type:
                           description: Type is the SourceDefinition. Publishing the
-                            plane keeps the revision that it has then.
+                            plane keeps the version that it has then, where it has
+                            one.
                           minLength: 1
                           type: string
                       required:
@@ -555,25 +557,6 @@ spec:
                 required:
                 - components
                 type: object
-              sourceDefinitions:
-                description: SourceDefinitions are the revisions that the plane's
-                  source types had then.
-                items:
-                  description: ClusterPlaneSourceDefinition is the DefinitionRevision
-                    a source type stands for in a published plane.
-                  properties:
-                    namespace:
-                      type: string
-                    revision:
-                      type: string
-                    type:
-                      type: string
-                  required:
-                  - namespace
-                  - revision
-                  - type
-                  type: object
-                type: array
               version:
                 type: string
             required:

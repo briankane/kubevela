@@ -56,7 +56,7 @@ type ClusterPlaneSource struct {
 	// +kubebuilder:validation:Pattern=`^[A-Za-z_][A-Za-z0-9_]*$`
 	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
-	// Type is the SourceDefinition. Publishing the plane keeps the revision that it has then.
+	// Type is the SourceDefinition. Publishing the plane keeps the version that it has then, where it has one.
 	// +kubebuilder:validation:MinLength=1
 	Type string `json:"type"`
 	// Properties may read what a component's may, and $(source.<name>.<field>) of another source.
@@ -192,22 +192,13 @@ type ClusterPlaneList struct {
 	Items           []ClusterPlane `json:"items"`
 }
 
-// ClusterPlaneRevisionSpec is a plane as published, each component and trait type at the revision it had then.
+// ClusterPlaneRevisionSpec is a plane as published, each component, trait and source type at the version its
+// definition had then, where it has one.
 type ClusterPlaneRevisionSpec struct {
 	Version string `json:"version"`
 	// Hash is of the plane as it was written, to tell another spec under the same version.
 	Hash  string           `json:"hash"`
 	Plane ClusterPlaneSpec `json:"plane"`
-	// SourceDefinitions are the revisions that the plane's source types had then.
-	// +optional
-	SourceDefinitions []ClusterPlaneSourceDefinition `json:"sourceDefinitions,omitempty"`
-}
-
-// ClusterPlaneSourceDefinition is the DefinitionRevision a source type stands for in a published plane.
-type ClusterPlaneSourceDefinition struct {
-	Type      string `json:"type"`
-	Namespace string `json:"namespace"`
-	Revision  string `json:"revision"`
 }
 
 // ClusterPlaneRevision is a published version of a ClusterPlane, which never changes.

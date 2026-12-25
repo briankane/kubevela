@@ -19,6 +19,7 @@ package clusterblueprint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -158,7 +159,7 @@ parameter: [string]: string`, "")
 	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
 	rev := &v1beta1.ClusterPlaneRevision{}
 	require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "app-v1.0.0"}, rev))
-	require.Equal(t, "beside@v1", rev.Spec.Plane.Components[0].Traits[0].Type)
+	require.Equal(t, "beside", rev.Spec.Plane.Components[0].Traits[0].Type)
 	e.change(func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef = nil })
 	e.pass()
 	e.pass()
@@ -293,4 +294,52 @@ func TestDetachOutOfReach(t *testing.T) {
 	require.Nil(t, e.app("net"))
 	require.Empty(t, e.trackers())
 	require.Nil(t, e.cm("cni").DeletionTimestamp)
+}
+
+// release writes the definition cm at a version, or at a revision where version is empty, writing wrote into its ConfigMap.
+func (e *env) release(version string, revision int64, wrote string) {
+	e.Helper()
+	ctx := context.Background()
+	def := &v1beta1.ComponentDefinition{}
+	require.NoError(e, e.Get(ctx, client.ObjectKey{Namespace: e.ns, Name: "cm"}, def))
+	def.Spec.Version = version
+	def.Spec.Schematic.CUE.Template = `output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name, data: wrote: "` + wrote + `"}
+parameter: {...}`
+	require.NoError(e, e.Update(ctx, def))
+	name := fmt.Sprintf("cm-v%d", revision)
+	if version != "" {
+		name = "cm-v" + version
+	}
+	e.create(&v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Namespace: e.ns, Name: name, Labels: map[string]string{"componentdefinition.oam.dev/name": "cm"}},
+		Spec: v1beta1.DefinitionRevisionSpec{Revision: revision, DefinitionType: common.ComponentType, ComponentDefinition: v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "cm", Namespace: e.ns}, Spec: def.Spec}}})
+	def.Status.LatestRevision = &common.Revision{Name: name, Revision: revision}
+	require.NoError(e, e.Status().Update(ctx, def))
+}
+
+// A published plane stays on the version of a definition. One with no version is the latest, from the plane's next run.
+func TestDefinitionVersions(t *testing.T) {
+	for name, tc := range map[string]struct{ first, second, typ, then string }{
+		"versioned":   {"1.2.0", "1.3.0", "cm@v1.2.0", "one"},
+		"unversioned": {"", "", "cm", "two"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := start(t)
+			e.release(tc.first, 2, "one")
+			p, bp := e.plane("app", "1.0.0", "", cm("web", `{"region":"$(context.cluster.labels.region)"}`)), e.blueprint("1.0.0", in("app", ""))
+			e.create(p, bp)
+			e.follow("std-v1.0.0")
+			e.pass()
+			rev := &v1beta1.ClusterPlaneRevision{}
+			require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "app-v1.0.0"}, rev))
+			require.Equal(t, tc.typ, rev.Spec.Plane.Components[0].Type)
+			require.Equal(t, "one", e.cm("web").Data["wrote"], e.spoke().Status.Planes)
+
+			e.release(tc.second, 3, "two")
+			e.pass()
+			require.Equal(t, "one", e.cm("web").Data["wrote"], "it has not run again")
+			e.change(func(sc *v1beta1.SpokeCluster) { sc.Labels["region"] = "us" })
+			e.pass()
+			require.Equal(t, tc.then, e.cm("web").Data["wrote"])
+		})
+	}
 }

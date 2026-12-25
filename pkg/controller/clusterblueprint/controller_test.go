@@ -32,6 +32,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
@@ -420,10 +421,10 @@ func TestOrder(t *testing.T) {
 	require.Equal(t, v1beta1.SpokeHealthy, sc.Status.Health.Status)
 	require.Equal(t, []int{2, 2}, []int{sc.Status.Health.PlanesHealthy, sc.Status.Health.PlanesTotal})
 
-	// The revision has the definition's own, and never changes.
+	// The revision never changes.
 	rev := &v1beta1.ClusterPlaneRevision{}
 	require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "net-v1.0.0"}, rev))
-	require.Equal(t, "cm@v1", rev.Spec.Plane.Components[0].Type)
+	require.Equal(t, "cm", rev.Spec.Plane.Components[0].Type)
 	rev.Spec.Plane.Components[0].Name = "other"
 	require.ErrorContains(t, e.Update(context.Background(), rev), "never changes")
 
@@ -713,6 +714,20 @@ func TestPublish(t *testing.T) {
 	e.republish(p, v1alpha1.AnnotationPlaneVersion, "1.0.0", func() { p.Spec.Description = "changed" })
 	e.pass()
 	require.Contains(t, said(p, &p.Status), "VersionChanged: ")
+}
+
+// A revision that turns up between the read and the create is the latest one, and is read again.
+func TestPublishRevisionExists(t *testing.T) {
+	e := start(t)
+	p := e.plane("late", "1.0.0", "", cm("a", `{}`))
+	e.create(p)
+	wait, err := tenancyctrl.Publish(context.Background(), e.Client, tenancyctrl.Publication{Object: p, Status: &p.Status, Version: "1.0.0", Hash: "h",
+		Create: func(at metav1.ObjectMeta, _, _ string) error {
+			return apierrors.NewAlreadyExists(schema.GroupResource{Resource: "clusterplanerevisions"}, at.Name)
+		}})
+	require.NoError(t, err)
+	require.True(t, wait)
+	require.Equal(t, "late-v1.0.0", p.Status.LatestRevision)
 }
 
 // A blueprint in a project's namespace is not set up: a plane renders and applies as KubeVela, which the project is not.

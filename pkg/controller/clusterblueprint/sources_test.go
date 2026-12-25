@@ -25,7 +25,6 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -106,11 +105,6 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	require.Len(t, e.planeSources(), 1)
 	require.NotNil(t, e.planeSources()[0].ReadAt)
 	require.False(t, e.planeSources()[0].UpdateAvailable)
-
-	// The published plane keeps the definition it was published with.
-	rev := &v1beta1.ClusterPlaneRevision{}
-	require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "app-v1.0.0"}, rev))
-	require.Equal(t, []v1beta1.ClusterPlaneSourceDefinition{{Type: "facts", Namespace: e.ns, Revision: "facts-v1"}}, rev.Spec.SourceDefinitions)
 
 	e.fact("registry-eu", map[string]string{"host": "two.example"})
 	e.pass()

@@ -231,7 +231,7 @@ spec:
                       x-kubernetes-preserve-unknown-fields: true
                     type:
                       description: Type is the SourceDefinition. Publishing the plane
-                        keeps the revision that it has then.
+                        keeps the version that it has then, where it has one.
                       minLength: 1
                       type: string
                   required:

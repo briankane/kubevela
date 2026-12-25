@@ -237,10 +237,10 @@ func TestSetup(t *testing.T) {
 		require.Equal(t, "50", e.cm("payments-api-dev", "quota").Data["cpu"])
 	})
 
-	t.Run("a published plane keeps the definition it was published with", func(t *testing.T) {
+	t.Run("a published plane names no revision of a definition that has no version", func(t *testing.T) {
 		var rev v1alpha1.TenantPlaneRevision
 		require.NoError(t, e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: "quotas-v2.0.0"}, &rev))
-		require.Equal(t, "cm@v1", rev.Spec.Plane.Scopes.Destination.Components[0].Type)
+		require.Equal(t, "cm", rev.Spec.Plane.Scopes.Destination.Components[0].Type)
 	})
 
 	t.Run("what a plane makes is not the project's to change", func(t *testing.T) {

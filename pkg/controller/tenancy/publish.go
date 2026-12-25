@@ -187,6 +187,10 @@ func (r *Publisher) publish(ctx context.Context, o client.Object, status *v1alph
 			fail("Invalid", err.Error())
 		case !apierrors.IsAlreadyExists(err):
 			return false, err
+		default:
+			// The revision is newer than what was read here, so its spec is compared on the next pass.
+			versions = append(versions, version)
+			wait = true
 		}
 	}
 	next := status.DeepCopy()
@@ -223,8 +227,7 @@ func exposesItsOwn(spec v1alpha1.TenantPlaneSpec) error {
 
 func semantic(version string) bool { _, err := semver.StrictNewVersion(version); return err == nil }
 
-// pinned is the plane with each component and trait type at the revision its definition has now, so a published version
-// goes on meaning what it did when a definition changes.
+// pinned is the plane with each component and trait type at the version its definition has now, where it has one.
 func (r *Publisher) pinned(ctx context.Context, p *v1alpha1.TenantPlane) (*v1alpha1.TenantPlaneSpec, error) {
 	ctx = oamutil.SetNamespaceInCtx(ctx, p.Namespace)
 	spec := p.Spec.DeepCopy()
@@ -249,27 +252,36 @@ func (r *Publisher) pinned(ctx context.Context, p *v1alpha1.TenantPlane) (*v1alp
 	return spec, nil
 }
 
-// PinnedType is typ at the revision its definition has now, looked up from the namespace in ctx.
+// PinnedType is typ at the version its definition has now, looked up from the namespace in ctx. A crate's type names its
+// API line, and a definition with no version is always the latest: both stay as written, as does a type with a version.
 func PinnedType(ctx context.Context, cli client.Client, typ string, kind velatypes.CapType) (string, error) {
 	tmpl, err := appfile.LoadTemplate(ctx, cli, typ, kind, nil)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s: %s", errWaiting, typ, err.Error())
 	}
-	var latest *common.Revision
 	switch {
 	case tmpl.ComponentDefinition != nil:
-		latest = tmpl.ComponentDefinition.Status.LatestRevision
+		return AtVersion(typ, tmpl.ComponentDefinition.Spec.Version, tmpl.ComponentDefinition.Status.LatestRevision)
 	case tmpl.TraitDefinition != nil:
-		latest = tmpl.TraitDefinition.Status.LatestRevision
+		return AtVersion(typ, tmpl.TraitDefinition.Spec.Version, tmpl.TraitDefinition.Status.LatestRevision)
 	}
-	// A crate's types name their line, and one already at a revision stays there.
-	if strings.ContainsAny(typ, "@/") {
+	return typ, nil
+}
+
+// AtVersion is typ at version, which its definition sets, where typ names neither a version nor an API line. latest is the
+// newest revision recorded of the definition.
+func AtVersion(typ, version string, latest *common.Revision) (string, error) {
+	if version == "" || strings.ContainsAny(typ, "@/") {
 		return typ, nil
+	}
+	v, err := semver.NewVersion(version)
+	if err != nil {
+		return "", fmt.Errorf("%w: definition %s has version %q, which is not one", errWaiting, typ, version)
 	}
 	if latest == nil {
 		return "", fmt.Errorf("%w: definition %s has no revision yet", errWaiting, typ)
 	}
-	return fmt.Sprintf("%s@v%d", typ, latest.Revision), nil
+	return typ + "@v" + v.String(), nil
 }
 
 // markInUse labels the revisions that blueprints, Tenants or the default name, which admission then keeps.
