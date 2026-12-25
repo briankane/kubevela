@@ -68,6 +68,10 @@ const (
 	// annotationOpened and annotationClosed say from when a topology finds a member, and no longer does.
 	annotationOpened = "clusterpool.core.oam.dev/opened-at"
 	annotationClosed = "clusterpool.core.oam.dev/closed-at"
+	// annotationPlacement names the placement labels a member was given.
+	annotationPlacement = "clusterpool.core.oam.dev/placement-labels"
+	// annotationAvailable says from when the Applications that select a member were healthy on it.
+	annotationAvailable = "clusterpool.core.oam.dev/available-at"
 )
 
 // Reconciler keeps the members of ClusterPools.
@@ -99,6 +103,8 @@ type member struct {
 	phase v1beta1.ClusterPoolMemberPhase
 	// message says what it waits for.
 	message string
+	// outdated says that it was made from another template than the pool has now.
+	outdated bool
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -141,8 +147,20 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		return reconcile.Result{}, err
 	}
 	var errs []string
+	template, err := templateOf(pool)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
 	left := members[:0:0]
 	for _, m := range members {
+		if m.app != nil {
+			if m.app.Annotations[v1beta1.AnnotationPoolMemberTemplate] == "" {
+				if err := r.annotate(ctx, m.app, v1beta1.AnnotationPoolMemberTemplate, template); err != nil {
+					return reconcile.Result{}, err
+				}
+			}
+			m.outdated = m.app.Annotations[v1beta1.AnnotationPoolMemberTemplate] != template
+		}
 		gone, err := r.advance(ctx, pool, m)
 		if err != nil {
 			m.message = err.Error()
@@ -153,7 +171,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		}
 	}
 	members = left
-	staying := slices.DeleteFunc(slices.Clone(members), func(m *member) bool { return m.phase == v1beta1.PoolMemberLeaving })
+	staying := stay(members)
 
 	desired := int32(0)
 	switch {
@@ -165,7 +183,15 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		pool.Status.Metrics, pool.Status.FewerSince, pool.Status.LastScaleTime = nil, nil, nil
 	}
 	pool.Status.DesiredReplicas = desired
-	switch n := int(desired) - len(staying); {
+	n := int(desired) - len(staying)
+	if !going && slices.ContainsFunc(members, func(m *member) bool { return m.outdated }) {
+		u, err := r.replace(ctx, pool, members, int(desired))
+		if err != nil {
+			errs = append(errs, err.Error())
+		}
+		errs, staying, n = append(errs, u.says...), stay(members), u.add
+	}
+	switch {
 	case n > 0:
 		for range n {
 			m, err := r.create(ctx, pool, members)
@@ -176,11 +202,11 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			members, staying = append(members, m), append(staying, m)
 		}
 	case n < 0:
-		picked, stay, err := r.pick(ctx, pool, staying, -n, going)
+		picked, held, err := r.pick(ctx, pool, staying, -n, going)
 		if err != nil {
 			errs = append(errs, err.Error())
 		}
-		errs = append(errs, stay...)
+		errs = append(errs, held...)
 		for _, m := range picked {
 			if err := r.leave(ctx, m); err != nil {
 				errs = append(errs, m.name+": "+err.Error())
@@ -208,14 +234,17 @@ func (r *Reconciler) writeMeta(ctx context.Context, pool *v1beta1.ClusterPool) e
 
 func (r *Reconciler) report(pool *v1beta1.ClusterPool, members, staying []*member) {
 	s := &pool.Status
-	s.Replicas, s.ReadyReplicas, s.Members = int32(len(staying)), 0, nil
+	s.Replicas, s.ReadyReplicas, s.OutdatedReplicas, s.Members = int32(len(staying)), 0, 0, nil
 	s.Selector = v1beta1.LabelClusterPool + "=" + pool.Name
 	slices.SortFunc(members, func(a, b *member) int { return cmp.Compare(a.name, b.name) })
 	for _, m := range members {
 		if m.phase == v1beta1.PoolMemberReady {
 			s.ReadyReplicas++
 		}
-		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Index: m.index, Phase: m.phase, Message: m.message})
+		if m.outdated && m.phase != v1beta1.PoolMemberLeaving {
+			s.OutdatedReplicas++
+		}
+		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Index: m.index, Phase: m.phase, Outdated: m.outdated, Message: m.message})
 	}
 }
 
@@ -297,6 +326,10 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, m *
 	}
 	if m.spoke == nil {
 		m.phase = v1beta1.PoolMemberCreating
+		if m.outdated {
+			// It would join as the template says now, and not as it was made.
+			return false, r.leave(ctx, m)
+		}
 		if m.app.Status.Phase != common.ApplicationRunning {
 			m.message = "Application " + m.name + " is " + string(cmp.Or(m.app.Status.Phase, common.ApplicationStarting))
 			return false, nil
@@ -345,6 +378,7 @@ func (r *Reconciler) place(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 		metav1.SetMetaDataLabel(&m.spoke.ObjectMeta, k, v)
 	}
 	if !equality.Semantic.DeepEqual(was.Labels, m.spoke.Labels) {
+		metav1.SetMetaDataAnnotation(&m.spoke.ObjectMeta, annotationPlacement, strings.Join(slices.Sorted(maps.Keys(pool.Spec.Template.PlacementLabels)), ","))
 		return false, r.Patch(ctx, m.spoke, client.MergeFrom(was))
 	}
 	record, err := r.record(ctx, m.name)
@@ -543,7 +577,8 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 		since = time.Now()
 		metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationPoolMemberLeaving, since.UTC().Format(time.RFC3339))
 	}
-	for k := range pool.Spec.Template.PlacementLabels {
+	placement := placementOf(pool, sc)
+	for _, k := range placement {
 		delete(sc.Labels, k)
 	}
 	if !equality.Semantic.DeepEqual(was.ObjectMeta, sc.ObjectMeta) {
@@ -562,7 +597,7 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 		return false, err
 	}
 	if record != nil {
-		for k := range pool.Spec.Template.PlacementLabels {
+		for _, k := range placement {
 			if _, still := record.Labels[k]; still {
 				m.message = "it is being closed to Applications"
 				return false, nil
@@ -763,7 +798,12 @@ func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, memb
 	if err != nil {
 		return nil, err
 	}
-	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: labelsOf(pool, &index)},
+	template, err := templateOf(pool)
+	if err != nil {
+		return nil, err
+	}
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: labelsOf(pool, &index),
+		Annotations: map[string]string{v1beta1.AnnotationPoolMemberTemplate: template}},
 		Spec: v1beta1.ApplicationSpec{Components: components}}
 	if err := controllerutil.SetControllerReference(pool, app, r.Scheme()); err != nil {
 		return nil, err

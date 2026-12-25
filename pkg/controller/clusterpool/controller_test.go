@@ -77,6 +77,11 @@ type world struct {
 	runs map[string]int
 	// time is a second on after every look.
 	time time.Time
+	// sick are the clusters no Application is healthy on, and down those that are not healthy themselves.
+	sick, down func(sc *v1beta1.SpokeCluster) bool
+	// prompt is how many runs start in the second they were asked for, and bare has the shop report nothing of its clusters.
+	prompt int
+	bare   bool
 	// lag has cluster-gateway's records of the clusters stay as they are.
 	lag bool
 	// millicores are what the Pods of every member use, and unmeasured has no metrics for them.
@@ -194,6 +199,9 @@ func (w *world) turn(n int) {
 				sc.Status.Connection, sc.Status.Health = v1beta1.ConnectionStateConnected, &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeProgressing}
 			} else if sc.Status.Connection == v1beta1.ConnectionStateConnected {
 				sc.Status.Health.Status = v1beta1.SpokeHealthy
+				if w.down != nil && w.down(&sc) {
+					sc.Status.Health.Status = v1beta1.SpokeDegraded
+				}
 			}
 			require.NoError(w, w.Status().Update(ctx, &sc))
 			if w.lag {
@@ -221,8 +229,18 @@ func (w *world) turn(n int) {
 				// It runs on every member that is open when it is had to place again.
 				w.runs[a.Name]++
 				a.Status.Workflow = &common.WorkflowStatus{Finished: true, StartTime: metav1.NewTime(w.time)}
+				if w.prompt > 0 {
+					w.prompt--
+					a.Status.Workflow.StartTime = metav1.NewTime(w.time.Add(-time.Second).Truncate(time.Second))
+				}
 				if a.Name == "shop" {
 					w.track(a)
+				}
+			}
+			if a.Name == "shop" && !w.bare {
+				a.Status.Services = nil
+				for _, sc := range w.spokes() {
+					a.Status.Services = append(a.Status.Services, common.ApplicationComponentStatus{Name: "shop", Cluster: sc.Name, Healthy: w.sick == nil || !w.sick(&sc)})
 				}
 			}
 			require.NoError(w, w.Status().Update(ctx, a))

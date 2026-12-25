@@ -72,7 +72,8 @@ func poolOf(p *v1beta1.ClusterPool) Pool {
 	if p.Spec.Replicas != nil {
 		out.Replicas = *p.Spec.Replicas
 	}
-	out.Settled = p.Status.ObservedGeneration == p.Generation && out.Current == out.Replicas && out.Ready == out.Replicas
+	kept := p.Spec.UpdateStrategy != nil && p.Spec.UpdateStrategy.Type == v1beta1.PoolOnDelete
+	out.Settled = p.Status.ObservedGeneration == p.Generation && out.Current == out.Replicas && out.Ready == out.Replicas && (kept || p.Status.OutdatedReplicas == 0)
 	for _, m := range p.Status.Members {
 		out.Members = append(out.Members, PoolMember{Name: m.Name, Index: m.Index, Phase: string(m.Phase), Message: m.Message})
 	}

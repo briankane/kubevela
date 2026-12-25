@@ -83,7 +83,7 @@
 	replicas: int
 	current:  int
 	ready:    int
-	// Whether every member it should have is there and ready.
+	// Whether every member it should have is there and ready, and none is still to be replaced for a changed template.
 	settled: bool
 	message: string
 	members: [...{

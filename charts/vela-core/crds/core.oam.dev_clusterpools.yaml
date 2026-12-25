@@ -26,6 +26,9 @@ spec:
     - jsonPath: .status.readyReplicas
       name: READY
       type: integer
+    - jsonPath: .status.outdatedReplicas
+      name: OUTDATED
+      type: integer
     - jsonPath: .status.metrics[*].average
       name: USED%
       type: string
@@ -128,8 +131,8 @@ spec:
                 minimum: 0
                 type: integer
               template:
-                description: Template is what each member is made from. A change is
-                  for the members made after it.
+                description: 'Template is what each member is made from. A member
+                  is never changed to a new one: updateStrategy has it replaced.'
                 properties:
                   components:
                     description: Components make the cluster. Each member has an Application
@@ -462,6 +465,39 @@ spec:
                 - components
                 - spec
                 type: object
+              updateStrategy:
+                description: UpdateStrategy is how a changed template reaches the
+                  members there are.
+                properties:
+                  maxSurge:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 1
+                    description: |-
+                      MaxSurge is how many clusters there may be past the pool's size, those on their way out included: a number, or a part
+                      of the size such as 100%, rounded up.
+                    pattern: ^[0-9]+%$
+                    x-kubernetes-int-or-string: true
+                  maxUnavailable:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 0
+                    description: |-
+                      MaxUnavailable is how many fewer than the pool's size may be available: a number, or a part of the size, rounded down.
+                      Where both this and maxSurge come to 0, this is 1.
+                    pattern: ^[0-9]+%$
+                    x-kubernetes-int-or-string: true
+                  type:
+                    default: RollingUpdate
+                    description: ClusterPoolUpdateStrategyType is what a changed template
+                      does to the members made from another.
+                    enum:
+                    - RollingUpdate
+                    - OnDelete
+                    type: string
+                type: object
             required:
             - template
             type: object
@@ -500,6 +536,10 @@ spec:
                       type: string
                     name:
                       type: string
+                    outdated:
+                      description: Outdated says that it was made from another template
+                        than the pool has now.
+                      type: boolean
                     phase:
                       description: ClusterPoolMemberPhase is how far a member is.
                       type: string
@@ -537,6 +577,11 @@ spec:
                 type: array
               observedGeneration:
                 format: int64
+                type: integer
+              outdatedReplicas:
+                description: OutdatedReplicas counts, of the members, those made from
+                  another template than the pool has now.
+                format: int32
                 type: integer
               readyReplicas:
                 default: 0

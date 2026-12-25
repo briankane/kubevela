@@ -18,6 +18,7 @@ package v1beta1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 )
@@ -32,6 +33,8 @@ const (
 	AnnotationPoolMemberPlaced = "clusterpool.core.oam.dev/placed-at"
 	// AnnotationPoolMemberLeaving says when a member was picked to go. Set by hand, it has the pool replace that member.
 	AnnotationPoolMemberLeaving = "clusterpool.core.oam.dev/leaving-at"
+	// AnnotationPoolMemberTemplate marks a member's Application with the template it was made from.
+	AnnotationPoolMemberTemplate = "clusterpool.core.oam.dev/template"
 	// ClusterPoolFinalizer has a ClusterPool wait for its members to go.
 	ClusterPoolFinalizer = "clusterpool.core.oam.dev/finalizer"
 )
@@ -50,8 +53,44 @@ type ClusterPoolSpec struct {
 	// +optional
 	// +kubebuilder:default="5m"
 	DrainTimeout *metav1.Duration `json:"drainTimeout,omitempty"`
-	// Template is what each member is made from. A change is for the members made after it.
+	// UpdateStrategy is how a changed template reaches the members there are.
+	// +optional
+	UpdateStrategy *ClusterPoolUpdateStrategy `json:"updateStrategy,omitempty"`
+	// Template is what each member is made from. A member is never changed to a new one: updateStrategy has it replaced.
 	Template ClusterPoolTemplate `json:"template"`
+}
+
+// ClusterPoolUpdateStrategyType is what a changed template does to the members made from another.
+// +kubebuilder:validation:Enum=RollingUpdate;OnDelete
+type ClusterPoolUpdateStrategyType string
+
+const (
+	// PoolRollingUpdate replaces them, a few at a time.
+	PoolRollingUpdate ClusterPoolUpdateStrategyType = "RollingUpdate"
+	// PoolOnDelete leaves them until they go for another reason, such as a workflow step that replaces them.
+	PoolOnDelete ClusterPoolUpdateStrategyType = "OnDelete"
+)
+
+// ClusterPoolUpdateStrategy bounds how members are replaced. A new member counts as available once it is ready and the
+// Applications that select it are healthy on it. While one is not, no more of the others go than maxUnavailable allows.
+type ClusterPoolUpdateStrategy struct {
+	// +optional
+	// +kubebuilder:default=RollingUpdate
+	Type ClusterPoolUpdateStrategyType `json:"type,omitempty"`
+	// MaxSurge is how many clusters there may be past the pool's size, those on their way out included: a number, or a part
+	// of the size such as 100%, rounded up.
+	// +optional
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:XIntOrString
+	// +kubebuilder:validation:Pattern=`^[0-9]+%$`
+	MaxSurge *intstr.IntOrString `json:"maxSurge,omitempty"`
+	// MaxUnavailable is how many fewer than the pool's size may be available: a number, or a part of the size, rounded down.
+	// Where both this and maxSurge come to 0, this is 1.
+	// +optional
+	// +kubebuilder:default=0
+	// +kubebuilder:validation:XIntOrString
+	// +kubebuilder:validation:Pattern=`^[0-9]+%$`
+	MaxUnavailable *intstr.IntOrString `json:"maxUnavailable,omitempty"`
 }
 
 // ClusterPoolAutoscaling sizes a pool as a HorizontalPodAutoscaler does a Deployment: for as many members as bring what
@@ -135,6 +174,9 @@ type ClusterPoolMember struct {
 	// +optional
 	Index *int32                 `json:"index,omitempty"`
 	Phase ClusterPoolMemberPhase `json:"phase"`
+	// Outdated says that it was made from another template than the pool has now.
+	// +optional
+	Outdated bool `json:"outdated,omitempty"`
 	// +optional
 	Message string `json:"message,omitempty"`
 }
@@ -157,6 +199,9 @@ type ClusterPoolStatus struct {
 	// ReadyReplicas counts those that are ready.
 	// +kubebuilder:default=0
 	ReadyReplicas int32 `json:"readyReplicas"`
+	// OutdatedReplicas counts, of the members, those made from another template than the pool has now.
+	// +optional
+	OutdatedReplicas int32 `json:"outdatedReplicas,omitempty"`
 	// DesiredReplicas is how many there should be.
 	// +kubebuilder:default=0
 	DesiredReplicas int32 `json:"desiredReplicas"`
@@ -189,6 +234,7 @@ type ClusterPoolStatus struct {
 // +kubebuilder:printcolumn:name="DESIRED",type=integer,JSONPath=".status.desiredReplicas"
 // +kubebuilder:printcolumn:name="CURRENT",type=integer,JSONPath=".status.replicas"
 // +kubebuilder:printcolumn:name="READY",type=integer,JSONPath=".status.readyReplicas"
+// +kubebuilder:printcolumn:name="OUTDATED",type=integer,JSONPath=".status.outdatedReplicas"
 // +kubebuilder:printcolumn:name="USED%",type=string,JSONPath=".status.metrics[*].average"
 // +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
 // +kubebuilder:validation:XValidation:rule="self.metadata.name.size() <= 40",message="a ClusterPool's name has at most 40 characters, since its members' names start with it"

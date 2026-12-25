@@ -25,7 +25,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -65,4 +67,18 @@ func TestAgainstAnAPIServer(t *testing.T) {
 	require.NoError(t, hub.Get(ctx, at.NamespacedName, pool))
 	require.Equal(t, []int32{2, 0}, []int32{pool.Status.DesiredReplicas, pool.Status.ReadyReplicas})
 	require.Len(t, pool.Status.Members, 2)
+
+	// Every member of every pool would be replaced by a KubeVela that marks this template otherwise, as with a field that has
+	// a new default. Members would have to be marked anew before that changes.
+	var app v1beta1.Application
+	require.NoError(t, hub.Get(ctx, client.ObjectKey{Namespace: "infra", Name: pool.Status.Members[0].Name}, &app))
+	require.Equal(t, "61eca405d79bd7ac", app.Annotations[v1beta1.AnnotationPoolMemberTemplate])
+
+	for _, bad := range []string{"some", "-1", "5.5%"} {
+		pool.Spec.UpdateStrategy = &v1beta1.ClusterPoolUpdateStrategy{MaxSurge: ptr.To(intstr.FromString(bad))}
+		require.Error(t, hub.Update(ctx, pool.DeepCopy()), bad)
+	}
+	pool.Spec.UpdateStrategy = &v1beta1.ClusterPoolUpdateStrategy{MaxSurge: ptr.To(intstr.FromString("100%"))}
+	require.NoError(t, hub.Update(ctx, pool))
+	require.Equal(t, v1beta1.ClusterPoolUpdateStrategy{Type: v1beta1.PoolRollingUpdate, MaxSurge: ptr.To(intstr.FromString("100%")), MaxUnavailable: ptr.To(intstr.FromInt32(0))}, *pool.Spec.UpdateStrategy)
 }
