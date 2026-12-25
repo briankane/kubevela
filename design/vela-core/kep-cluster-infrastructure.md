@@ -1995,7 +1995,7 @@ This replaces `crossClusterInputs`, which named a cluster and a plane in each `C
 
 ##### Shared Infrastructure
 
-> **Status:** designed, not built. `requires`, pools and rollouts are in the POC, for clusters only.
+> **Status:** in the POC, apart from the open points below. Proved on k3d with a stand-in for the VPC: waiting, a pool's members made with the VPC's ID, a rollout in range and one refused, `values`, a move to another VPC, and both deletion policies.
 
 Some infrastructure belongs to no one cluster: a region's VPC, a transit gateway, a DNS zone. Several clusters use it, it has to be there before the first of them, and it outlives every one. A `SharedInfrastructure` is one such thing. It follows a blueprint, as a cluster does, but its planes are set up once, on the hub.
 
@@ -2050,7 +2050,8 @@ ClusterBlueprint workload ─► SpokeCluster web-us-k7x2p, web-us-m4d9q  region
 | **Deletion** | Refused while a cluster, a pool or other shared infrastructure requires it. After that, `deletionPolicy` applies |
 | **On other shared infrastructure** | Its blueprint may have `requires` too: a network that needs the DNS zone for all regions |
 | **What its planes read** | `$(context.infrastructure.name)`, its labels, and `$(parameter...)`. There is no `context.cluster`: a plane that reads it is refused |
-| **Who may make one** | Platform admins, in `vela-system`. Its planes run on the hub with KubeVela's own rights, so making one is as powerful as any change to the hub |
+| **Who may make one** | Platform admins, in `vela-system` or another namespace of the platform's. One in a project's namespace is refused. Its planes run on the hub with KubeVela's own rights, so making one is as powerful as any change to the hub |
+| **Its name** | No cluster in its namespace may have the same one, since requirements and rollouts name both |
 
 ###### Why it is a kind of its own
 
@@ -2111,7 +2112,7 @@ The cost is that **a pool can't add or replace members while its VPC is unhealth
 **5. An output changes.** A new version replaces the VPC's endpoint, or the VPC itself.
 
 - *A plane on the cluster reads it:* the plane is applied again with the new value, as for any requirement.
-- *The pool's template reads it:* the member keeps the values it was made with. Applying a new VPC ID to a running cluster would make most providers delete and recreate it. The member counts as outdated instead, and `updateStrategy` replaces it like any other, or leaves it with `OnDelete`.
+- *The pool's template reads it:* the member keeps the values it was made with, of which the pool keeps a hash. Applying a new VPC ID to a running cluster would make most providers delete and recreate it. The member counts as outdated instead, and `updateStrategy` replaces it like any other, or leaves it with `OnDelete`.
 
 A template should read only what a cluster is made with. Reading a value that changes often replaces the pool each time.
 
@@ -2146,7 +2147,7 @@ requires:
 | --- | --- |
 | Refused while there are consumers | Refused while anything requires it, naming what does. The override is the one there is: `cluster.oam.dev/break-requirements: "true"` |
 
-A pool member counts until its components are gone, not only its `SpokeCluster`: a cloud refuses to delete a VPC that a cluster is still being removed from. The check is made again when the deletion is carried out, as a cluster may have been made in between.
+A pool member counts until its components are gone, not only its `SpokeCluster`: a cloud refuses to delete a VPC that a cluster is still being removed from. `status.members[].requires` on the pool names what each was made with, so a member of the old VPC still protects it once the pool has moved on to another. The check is made again when the deletion is carried out, as a cluster may have been made in between.
 
 **10. The VPC is already there, made by another team.** The clusters still have to read its ID and wait for it. A blueprint `existing-network` has a plane that makes nothing in the cloud: a `ConfigMap` with the ID, given in `values`, that its output reads. Moving it under KubeVela later means another blueprint, which `requires` would have to name.
 
@@ -2170,14 +2171,14 @@ A pool member counts until its components are gone, not only its `SpokeCluster`:
 - **Outputs are strings.** A list, such as a VPC's subnets, can't be read as one. Until it can, a cluster's component finds subnets by tag, or each has an output.
 - **One namespace.** `requires` looks in its own namespace, so clusters in another can't use what is in `vela-system`.
 - **The hub's failure.** Shared infrastructure is reconciled by the hub alone. While the hub is down nothing corrects drift in it, and a hub that is rebuilt has to take over what is there.
-- **To be proven in the cloud.** The POC will use a stand-in for the VPC on k3d. That shows the ordering, the refusals and the rollouts, not how a cloud behaves when a real one changes.
+- **To be proven in the cloud.** The POC uses a stand-in for the VPC on k3d. That shows the ordering, the refusals and the rollouts, not how a cloud behaves when a real one changes.
 
 ###### What it replaces
 
 | Earlier drafts | Now |
 | --- | --- |
 | `ClusterPlane.spec.scope`, `sharedWith` | Neither. A plane is a template, and the same one may be used on a cluster or in shared infrastructure |
-| `ClusterPlane.status.consumers`, `sharedInstance` | `SharedInfrastructure.status`: revision, health, planes with their outputs, and what requires it |
+| `ClusterPlane.status.consumers`, `sharedInstance` | `SharedInfrastructure.status`: revision, health, and planes with their outputs. What requires it is worked out from the clusters and pools, and VelaUX shows it |
 | `SpokeCluster.spec.infraProvisioning` | `requires` in the blueprint for what is shared, and a [ClusterPool](#6-clusterpool)'s components for making the cluster. The field is accepted and not used |
 
 ##### ClusterPlane Workflow and Deployment Order
@@ -5970,19 +5971,18 @@ The spoke-side, self-reconciling representation. `vela-cluster-core` reconciles 
 
 ### SharedInfrastructure
 
-Infrastructure that several clusters use, set up once on the hub. Designed, not built.
+Infrastructure that several clusters use, set up once on the hub.
 
 | Field | Type | Description |
 | --- | --- | --- |
 | `spec.blueprintRef` | BlueprintRef | The blueprint it follows. With a `revision` it is pinned, and rollouts skip it |
 | `spec.values` | map | Values for the planes' parameters, by plane, over the blueprint's |
 | `spec.deletionPolicy` | string | `delete` (default) or `orphan`: what becomes of what it made |
-| `status.assignedBlueprint` | string | Revision it is to go to |
+| `status.assignedBlueprint` | BlueprintRef | The blueprint and revision it is to be on |
 | `status.dispatchedRevision` | string | Revision it is on |
 | `status.health` | Health | As on a `SpokeCluster` |
 | `status.planes[]` | []Plane | Its planes, with their outputs |
 | `status.requirements[]` | []Requirement | What its own blueprint requires, as on a `SpokeCluster` |
-| `status.requiredBy[]` | []Ref | Clusters, pools and shared infrastructure that require it |
 | `status.rollout` | RolloutRef | The rollout it is in |
 
 ### ClusterPlane
