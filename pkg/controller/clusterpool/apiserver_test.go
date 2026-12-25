@@ -18,8 +18,12 @@ package clusterpool
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -28,8 +32,11 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
@@ -81,4 +88,40 @@ func TestAgainstAnAPIServer(t *testing.T) {
 	pool.Spec.UpdateStrategy = &v1beta1.ClusterPoolUpdateStrategy{MaxSurge: ptr.To(intstr.FromString("100%"))}
 	require.NoError(t, hub.Update(ctx, pool))
 	require.Equal(t, v1beta1.ClusterPoolUpdateStrategy{Type: v1beta1.PoolRollingUpdate, MaxSurge: ptr.To(intstr.FromString("100%")), MaxUnavailable: ptr.To(intstr.FromInt32(0))}, *pool.Spec.UpdateStrategy)
+
+	// A refusal names the member, which has another name at every try.
+	refused := &v1beta1.ClusterPool{}
+	require.NoError(t, yaml.Unmarshal([]byte(poolYAML), refused))
+	refused.Name, refused.UID = "refused", ""
+	require.NoError(t, hub.Create(ctx, refused))
+	watching, err := client.NewWithWatch(cfg, client.Options{Scheme: scheme})
+	require.NoError(t, err)
+	var tries atomic.Int32
+	refusing := interceptor.NewClient(watching, interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
+		if o.GetLabels()[v1beta1.LabelClusterPool] != "refused" {
+			return c.Create(ctx, o, opts...)
+		}
+		tries.Add(1)
+		return errors.New(o.GetName() + " is refused")
+	}})
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
+	require.NoError(t, err)
+	require.NoError(t, (&Reconciler{Client: refusing, APIReader: hub}).SetupWithManager(mgr))
+	running, stop := context.WithCancel(ctx)
+	ended := make(chan error, 1)
+	go func() { ended <- mgr.Start(running) }()
+	defer func() { stop(); require.NoError(t, <-ended) }()
+	said := func() string {
+		require.NoError(t, hub.Get(ctx, client.ObjectKeyFromObject(refused), refused))
+		return refused.Status.Message
+	}
+	require.Eventually(t, func() bool { return strings.Contains(said(), "is refused") }, 10*time.Second, 50*time.Millisecond)
+	time.Sleep(3 * time.Second)
+	require.Equal(t, int32(1), tries.Load(), "what a pool says of itself is no reason to try again at once")
+	require.Equal(t, int64(1), refused.Generation, "only the finalizer was written")
+
+	said()
+	refused.Spec.Template.NamePrefix = "other"
+	require.NoError(t, hub.Update(ctx, refused))
+	require.Eventually(t, func() bool { return strings.Contains(said(), "other-") }, 5*time.Second, 50*time.Millisecond, "a changed pool is looked at at once")
 }

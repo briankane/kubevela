@@ -40,8 +40,10 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	celengine "github.com/kubevela/pkg/cel"
@@ -137,8 +139,8 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		pool.Status.Message = "namespace " + pool.Namespace + " belongs to a project, and a pool is made only in one of the Platform's"
 		return reconcile.Result{}, nil
 	}
-	if !going && controllerutil.AddFinalizer(pool, v1beta1.ClusterPoolFinalizer) {
-		if err := r.writeMeta(ctx, pool); err != nil {
+	if !going && !controllerutil.ContainsFinalizer(pool, v1beta1.ClusterPoolFinalizer) {
+		if err := r.finalizer(ctx, pool, controllerutil.AddFinalizer); err != nil {
 			return reconcile.Result{}, err
 		}
 	}
@@ -218,16 +220,16 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	r.report(pool, members, staying)
 	pool.Status.Message = strings.Join(errs, "; ")
 	if going && len(members) == 0 {
-		controllerutil.RemoveFinalizer(pool, v1beta1.ClusterPoolFinalizer)
-		return reconcile.Result{}, client.IgnoreNotFound(r.writeMeta(ctx, pool))
+		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, pool, controllerutil.RemoveFinalizer))
 	}
 	return reconcile.Result{RequeueAfter: again}, nil
 }
 
-// writeMeta writes pool's metadata, and keeps the status worked out so far.
-func (r *Reconciler) writeMeta(ctx context.Context, pool *v1beta1.ClusterPool) error {
-	status := pool.Status.DeepCopy()
-	err := r.Update(ctx, pool)
+// finalizer changes pool's finalizers and nothing else of it, and keeps the status worked out so far.
+func (r *Reconciler) finalizer(ctx context.Context, pool *v1beta1.ClusterPool, change func(o client.Object, finalizer string) bool) error {
+	was, status := pool.DeepCopy(), pool.Status.DeepCopy()
+	change(pool, v1beta1.ClusterPoolFinalizer)
+	err := r.Patch(ctx, pool, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
 	pool.Status = *status
 	return err
 }
@@ -900,7 +902,8 @@ func (r *Reconciler) podUsage(ctx context.Context, cluster string) (corev1.Resou
 // SetupWithManager watches pools and the objects of their members.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).Named("clusterpool").
-		For(&v1beta1.ClusterPool{}).
+		// A pool's own status is no reason to look at it again: what it says of a refused member differs at every try.
+		For(&v1beta1.ClusterPool{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Owns(&v1beta1.SpokeCluster{}).
 		Owns(&v1beta1.Application{}).
 		Complete(r)
