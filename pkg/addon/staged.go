@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/utils/apply"
@@ -56,6 +57,10 @@ type staged struct {
 	// no more of each than PlanUpgrade reads.
 	Rendered []*unstructured.Unstructured `json:"rendered,omitempty"`
 	Outputs  []*unstructured.Unstructured `json:"outputs,omitempty"`
+	// Args is the Secret with the parameters the version is enabled with, or
+	// nil when there are none. Until the upgrade goes ahead the addon keeps
+	// the parameters it is installed with.
+	Args *unstructured.Unstructured `json:"args,omitempty"`
 }
 
 // stagedName is the Secret in which app has what digest is of.
@@ -200,6 +205,9 @@ func ApplyStaged(ctx, own context.Context, reader client.Reader, cli client.Clie
 	if err := applyUpgrade(ctx, cli, s.By, up); err != nil {
 		return true, err
 	}
+	if err := recordArgs(ctx, reader, cli, apply.NewAPIApplicator(cli), app, app.Labels[oam.LabelAddonName], s.Args); err != nil {
+		return true, fmt.Errorf("record the parameters of the new version: %w", err)
+	}
 	// Whoever enables the addon meanwhile names another, which stays.
 	done := app.DeepCopy()
 	delete(done.Annotations, oam.AnnotationAddonStaged)
@@ -227,4 +235,66 @@ func unpack(packed []byte, digest string) (*staged, error) {
 	}
 	s := &staged{}
 	return s, json.Unmarshal(raw, s)
+}
+
+// CancelUpgrade puts the addon called name back to the version that is
+// installed, with the parameters it is installed with, while an Operation
+// holds its upgrade. Its Application is again what last finished rolling out,
+// so nothing is rolled out for it, and the controller ends the Operation.
+func CancelUpgrade(ctx context.Context, cli client.Client, name string) error {
+	app, err := FetchAddonRelatedApp(ctx, cli, name)
+	if err != nil {
+		return err
+	}
+	if app.Status.GetCondition(operation.ConditionUpgradeHeld).Status != corev1.ConditionTrue {
+		return ErrNoUpgradeHeld
+	}
+	last, err := lastFinished(ctx, cli, app)
+	if err != nil {
+		return err
+	}
+	version := app.Labels[oam.LabelAddonVersion]
+	if last == nil {
+		return ErrNoUpgradeHeld
+	}
+	op, err := operation.CurrentUpgrade(ctx, cli, app, operation.MoveFrom(app, last, version))
+	if err != nil && !apierrors.IsForbidden(err) {
+		return err
+	}
+	if op != nil && operation.UpgradeLetGo(op) {
+		return fmt.Errorf("%w: Operation %s has let version %s go ahead", ErrNoUpgradeHeld, op.Name, version)
+	}
+
+	if err := last.Spec.DecodeError(); err != nil {
+		return fmt.Errorf("read what is installed from ApplicationRevision %s: %w", last.Name, err)
+	}
+	was, installed := app.Annotations[oam.AnnotationAddonStaged], last.Spec.Application.DeepCopy()
+	record, recorded := app.Annotations[oam.AnnotationAddonInstalledVersion]
+	app.Spec, app.Labels, app.Annotations = installed.Spec, installed.Labels, installed.Annotations
+	// The revision has what this was before its own rollout succeeded.
+	if recorded {
+		if app.Annotations == nil {
+			app.Annotations = map[string]string{}
+		}
+		app.Annotations[oam.AnnotationAddonInstalledVersion] = record
+	}
+	if err := cli.Update(ctx, app); err != nil {
+		return fmt.Errorf("put addon %s back to version %s: %w", name, app.Labels[oam.LabelAddonVersion], err)
+	}
+	if was != "" {
+		if err := dropStaged(ctx, cli, app, was); err != nil {
+			return err
+		}
+	}
+	_, err = removeUnownedPending(ctx, cli, app.Name)
+	return err
+}
+
+// lastFinished is the revision of app whose rollout finished last, or nil.
+func lastFinished(ctx context.Context, cli client.Client, app *v1beta1.Application) (*v1beta1.ApplicationRevision, error) {
+	revisions, err := appkeeper.ListApplicationRevisions(ctx, cli, app.Name, app.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("list the revisions of Application %s: %w", app.Name, err)
+	}
+	return operation.LastFinished(revisions), nil
 }

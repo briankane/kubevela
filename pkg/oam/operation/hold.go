@@ -84,9 +84,17 @@ func HoldRemoval(ctx context.Context, cli client.Client, target v2alpha1.Operati
 }
 
 // HoldUpgrade is how up, an upgrade of app, which is the addon target, stands with its Operation, which it starts if there is
-// a template for one.
-func HoldUpgrade(ctx context.Context, cli client.Client, app *v1beta1.Application, target v2alpha1.OperationTarget, up v2alpha1.OperationUpgraded) (Hold, error) {
-	op := NewUpgrade("", app, target, up)
+// a template for one. held is whether up, or another upgrade app was in until now, is held already: one that is only starting
+// is not told by an Operation that is over how it went when it was last tried.
+func HoldUpgrade(ctx context.Context, cli client.Client, app *v1beta1.Application, target v2alpha1.OperationTarget, up v2alpha1.OperationUpgraded, held bool) (Hold, error) {
+	last, err := CurrentUpgrade(ctx, cli, app, &up)
+	if err != nil {
+		return Hold{}, err
+	}
+	if last != nil && (UpgradeLetGo(last) || !endedBy(last, app) && (held || !last.IsTerminal())) {
+		return standing(last), nil
+	}
+	op := NewUpgrade("", app, target, up, last)
 	refused := func(err error) Hold {
 		return Hold{Held: true, Reason: tenancy.RemovalOperationRefused, Message: err.Error()}
 	}
@@ -112,7 +120,7 @@ func HoldUpgrade(ctx context.Context, cli client.Client, app *v1beta1.Applicatio
 	if tmpl == nil {
 		return Hold{Reason: tenancy.RemovalReleased}, nil
 	}
-	op = NewUpgrade(tmpl.Name, app, target, up)
+	op = NewUpgrade(tmpl.Name, app, target, up, last)
 	if err := cli.Create(ctx, op); err != nil && !apierrors.IsAlreadyExists(err) {
 		return refused(fmt.Errorf("OperationTemplate %s holds the upgrade, and its Operation cannot be created: %w", tmpl.Name, err)), nil
 	}

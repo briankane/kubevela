@@ -69,7 +69,7 @@ func upgradeHub(t *testing.T) (*hub, *v2alpha1.Operation, *v1beta1.Application) 
 	h := newHub(t, append(objs, shippedStep(t, opoperation.UpgradeStepType)...)...)
 	h.prepare(t)
 	op := opoperation.NewUpgrade("run", app, v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "kafka"},
-		v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1", Clusters: []string{"local"}})
+		v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1", Clusters: []string{"local"}}, nil)
 	op.UID, op.Spec.Invoker = "u", &v2alpha1.OperationInvoker{User: "KubeVela"}
 	require.NoError(t, h.Client.Create(context.Background(), op))
 	return h, op, app

@@ -202,7 +202,7 @@ func TestAnUpgradeStartsAtTheVersionThatFinishedLast(t *testing.T) {
 
 func TestTheOperationOfAnUpgrade(t *testing.T) {
 	up := v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1", Clusters: []string{"eu", "local"}}
-	op := NewUpgrade("up", addonApp("2.0.0"), *addonKafka, up)
+	op := NewUpgrade("up", addonApp("2.0.0"), *addonKafka, up, nil)
 	require.Regexp(t, "^upgrade-kafka-[0-9a-f]+$", op.Name)
 	require.True(t, op.Hooked())
 	require.True(t, metav1.IsControlledBy(op, addonApp("")))
@@ -211,7 +211,7 @@ func TestTheOperationOfAnUpgrade(t *testing.T) {
 		func(o *v2alpha1.OperationUpgraded) { o.Revision = "r3" }, func(o *v2alpha1.OperationUpgraded) { o.UID = "older" }} {
 		other := up
 		change(&other)
-		require.NotEqual(t, op.Name, NewUpgrade("up", addonApp("2.0.0"), *addonKafka, other).Name)
+		require.NotEqual(t, op.Name, NewUpgrade("up", addonApp("2.0.0"), *addonKafka, other, nil).Name)
 	}
 	require.Equal(t, map[string]interface{}{"addon": "kafka", "from": "1.0.0", "to": "2.0.0", "namespace": "vela-system", "clusters": []interface{}{"eu", "local"}}, UpgradeContext(addonKafka, &up))
 	schema, ok := StepContext(&upgradeNamed("up", "", "").Spec).FieldValue(velaprocess.ContextUpgrade)
@@ -227,7 +227,7 @@ func TestWhatHoldsAnUpgrade(t *testing.T) {
 	up := v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1"}
 	hold := func(objs ...client.Object) (Hold, client.Client) {
 		c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objs...).Build()
-		got, err := HoldUpgrade(ctx, c, app, *addonKafka, up)
+		got, err := HoldUpgrade(ctx, c, app, *addonKafka, up, true)
 		require.NoError(t, err)
 		return got, c
 	}
@@ -238,7 +238,7 @@ func TestWhatHoldsAnUpgrade(t *testing.T) {
 	require.Equal(t, tenancy.RemovalOperationRefused, got.Reason)
 	got, c := hold(upgradeNamed("up", "", ""))
 	require.True(t, got.Held)
-	op := NewUpgrade("", app, *addonKafka, up)
+	op := NewUpgrade("", app, *addonKafka, up, nil)
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(op), op))
 	require.Equal(t, "up", op.Spec.Template)
 	require.Equal(t, "waits for Operation vela-system/"+op.Name, got.Message)
@@ -260,6 +260,88 @@ func TestWhatHoldsAnUpgrade(t *testing.T) {
 	other.OwnerReferences = nil
 	got, _ = hold(other)
 	require.Contains(t, got.Message, "is another: delete it")
+}
+
+func TestAnUpgradeTriedAgainHasAnOperationOfItsOwn(t *testing.T) {
+	ctx := context.Background()
+	app := addonApp("2.0.0")
+	up := v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1"}
+	first := func(phase v2alpha1.OperationPhase, asked ...v2alpha1.OperationAttempt) *v2alpha1.Operation {
+		op := NewUpgrade("up", app, *addonKafka, up, nil)
+		op.CreationTimestamp = metav1.NewTime(time.Unix(100, 0))
+		op.Status.Phase, op.Status.Attempts = phase, asked
+		return op
+	}
+	ended := v2alpha1.OperationAttempt{Action: v2alpha1.OperationActionTerminate, By: "Application " + app.Name}
+	ending := first(v2alpha1.OperationPhaseRunning)
+	ending.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionTerminate, By: "Application " + app.Name}
+	skipped := first(v2alpha1.OperationPhaseFailed)
+	skipped.Status.Skipped = &v2alpha1.OperationSkipped{}
+	for name, tc := range map[string]struct {
+		op    *v2alpha1.Operation
+		held  bool
+		again bool
+	}{
+		"one that failed, while it is held":            {op: first(v2alpha1.OperationPhaseFailed), held: true},
+		"one that failed, once it was cancelled":       {op: first(v2alpha1.OperationPhaseFailed), again: true},
+		"one that runs already":                        {op: first(v2alpha1.OperationPhaseRunning)},
+		"one that was let go":                          {op: skipped},
+		"one KubeVela ended for another version":       {op: first(v2alpha1.OperationPhaseCancelled, ended), held: true, again: true},
+		"one KubeVela has asked to end":                {op: ending, again: true},
+		"one somebody ended themselves":                {op: first(v2alpha1.OperationPhaseCancelled, v2alpha1.OperationAttempt{Action: v2alpha1.OperationActionTerminate, By: "jo"}), held: true},
+		"one somebody ran again since KubeVela did so": {op: first(v2alpha1.OperationPhaseRunning, ended, v2alpha1.OperationAttempt{Action: v2alpha1.OperationActionRestart, By: "jo"}), held: true},
+		"one KubeVela would not run again since":       {op: first(v2alpha1.OperationPhaseCancelled, ended, v2alpha1.OperationAttempt{Action: v2alpha1.OperationActionRestart, By: "jo", Refused: "no"}), held: true, again: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(upgradeNamed("up", "", ""), tc.op).Build()
+			got, err := HoldUpgrade(ctx, c, app, *addonKafka, up, tc.held)
+			require.NoError(t, err)
+			ops := &v2alpha1.OperationList{}
+			require.NoError(t, c.List(ctx, ops))
+			current, err := CurrentUpgrade(ctx, c, app, &up)
+			require.NoError(t, err)
+			if !tc.again {
+				require.Len(t, ops.Items, 1)
+				require.Equal(t, tc.op.Name, current.Name)
+				return
+			}
+			require.Len(t, ops.Items, 2)
+			next := NewUpgrade("up", app, *addonKafka, up, tc.op)
+			require.NotEqual(t, tc.op.Name, next.Name)
+			require.Equal(t, "waits for Operation vela-system/"+next.Name, got.Message)
+			// The fake client gives the new one no time, and the API server one that may be the same.
+			next.CreationTimestamp = metav1.NewTime(time.Unix(101, 0))
+			require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(next), next))
+		})
+	}
+}
+
+func TestTheCurrentUpgradeIsTheLastOneStarted(t *testing.T) {
+	ctx := context.Background()
+	app := addonApp("2.0.0")
+	up := v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1"}
+	at := func(op *v2alpha1.Operation, sec int64) *v2alpha1.Operation {
+		op.CreationTimestamp = metav1.NewTime(time.Unix(sec, 0))
+		return op
+	}
+	one := NewUpgrade("up", app, *addonKafka, up, nil)
+	one.Status.Phase = v2alpha1.OperationPhaseCancelled
+	one.Status.Attempts = []v2alpha1.OperationAttempt{{Action: v2alpha1.OperationActionTerminate, By: "Application " + app.Name}}
+	two := NewUpgrade("up", app, *addonKafka, up, one)
+	other := up
+	other.To = "3.0.0"
+	three := at(NewUpgrade("up", app, *addonKafka, other, nil), 900)
+	foreign := at(NewUpgrade("up", app, *addonKafka, up, two), 901)
+	foreign.OwnerReferences = nil
+	for _, times := range [][2]int64{{100, 200}, {100, 100}} {
+		c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(at(one.DeepCopy(), times[0]), at(two.DeepCopy(), times[1]), three, foreign).Build()
+		got, err := CurrentUpgrade(ctx, c, app, &up)
+		require.NoError(t, err)
+		require.Equal(t, two.Name, got.Name)
+	}
+	got, err := CurrentUpgrade(ctx, fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(three.DeepCopy()).Build(), app, &up)
+	require.NoError(t, err)
+	require.Nil(t, got)
 }
 
 func TestATemplateWrittenMidRolloutHoldsNothing(t *testing.T) {
@@ -284,7 +366,7 @@ func TestATemplateWrittenMidRolloutHoldsNothing(t *testing.T) {
 			app := addonApp("2.0.0")
 			published(app, tc.app)
 			c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(upgradeNamed("up", "", ""), published(addonRevision("r2", tc.version, 0), tc.revision)).Build()
-			got, err := HoldUpgrade(ctx, c, app, *addonKafka, up)
+			got, err := HoldUpgrade(ctx, c, app, *addonKafka, up, true)
 			require.NoError(t, err)
 			require.Equal(t, tc.held, got.Held)
 		})

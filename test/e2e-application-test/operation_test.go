@@ -1099,13 +1099,16 @@ parameter: {}
 
 		By("moving to one it is for, which fails at first")
 		Expect(k8sClient.Create(ctx, down.DeepCopy())).Should(Succeed())
-		enable("2.0.0")
 		app := &v1beta1.Application{}
-		Eventually(func(g Gomega) {
-			g.Expect(k8sClient.Get(ctx, key, app)).Should(Succeed())
-			held := app.Status.GetCondition(operation.ConditionUpgradeHeld)
-			g.Expect(string(held.Reason)).Should(Equal(tenancy.RemovalOperationFailed), held.Message)
-		}, 2*time.Minute, time.Second).Should(Succeed())
+		fails := func() {
+			enable("2.0.0")
+			EventuallyWithOffset(1, func(g Gomega) {
+				g.Expect(k8sClient.Get(ctx, key, app)).Should(Succeed())
+				held := app.Status.GetCondition(operation.ConditionUpgradeHeld)
+				g.Expect(string(held.Reason)).Should(Equal(tenancy.RemovalOperationFailed), held.Message)
+			}, 2*time.Minute, time.Second).Should(Succeed())
+		}
+		fails()
 		Consistently(installed, 10*time.Second, time.Second).Should(Equal([]string{"1.1.0", "of version 1.1.0"}))
 		ops := upgrades()
 		Expect(ops).Should(HaveLen(1))
@@ -1113,6 +1116,19 @@ parameter: {}
 		Expect(op.Spec.Upgrade.From).Should(Equal("1.1.0"))
 		Expect(op.Spec.Upgrade.To).Should(Equal("2.0.0"))
 		Expect(op.Spec.Upgrade.Clusters).Should(Equal([]string{"local"}))
+
+		By("cancelling it, and trying again")
+		Expect(addon.CancelUpgrade(ctx, k8sClient, "e2e-mover")).Should(Succeed())
+		runs("1.1.0")
+		Expect(k8sClient.Get(ctx, key, app)).Should(Succeed())
+		Expect(app.Labels[oam.LabelAddonVersion]).Should(Equal("1.1.0"))
+		fails()
+		Expect(upgrades()).Should(HaveLen(2))
+		move, err := operation.FindMove(ctx, k8sClient, app, "2.0.0")
+		Expect(err).ShouldNot(HaveOccurred())
+		op, err = operation.CurrentUpgrade(ctx, k8sClient, app, move)
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(op.Name).ShouldNot(Equal(ops[0].Name))
 
 		By("running it again, once it can move")
 		Expect(k8sClient.Delete(ctx, down)).Should(Succeed())

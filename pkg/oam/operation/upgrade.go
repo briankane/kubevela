@@ -254,7 +254,12 @@ func FindMove(ctx context.Context, cli client.Client, app *v1beta1.Application, 
 	if last == nil || last.Labels[oam.LabelAddonVersion] == to {
 		return nil, nil
 	}
-	return &v2alpha1.OperationUpgraded{UID: app.UID, Namespace: app.Namespace, From: last.Labels[oam.LabelAddonVersion], To: to, Revision: last.Name}, nil
+	return MoveFrom(app, last, to), nil
+}
+
+// MoveFrom is how app, an addon, moves from the version of last, the revision whose rollout finished last, to version to.
+func MoveFrom(app *v1beta1.Application, last *v1beta1.ApplicationRevision, to string) *v2alpha1.OperationUpgraded {
+	return &v2alpha1.OperationUpgraded{UID: app.UID, Namespace: app.Namespace, From: last.Labels[oam.LabelAddonVersion], To: to, Revision: last.Name}
 }
 
 // RolledOut reports whether the rollout of app, an addon, that finished last was of version.
@@ -279,11 +284,53 @@ func rolloutBegun(ctx context.Context, cli client.Client, app *v1beta1.Applicati
 	}), nil
 }
 
+// CurrentUpgrade is the Operation that takes app through up, the last one started where there have been several, or nil.
+func CurrentUpgrade(ctx context.Context, cli client.Reader, app *v1beta1.Application, up *v2alpha1.OperationUpgraded) (*v2alpha1.Operation, error) {
+	ops := &v2alpha1.OperationList{}
+	if err := cli.List(ctx, ops, client.InNamespace(app.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the Operations of Application %s: %w", app.Name, err)
+	}
+	var current *v2alpha1.Operation
+	for i := range ops.Items {
+		op := &ops.Items[i]
+		of := op.Spec.Upgrade
+		if of == nil || !metav1.IsControlledBy(op, app) || of.UID != up.UID || of.Revision != up.Revision || of.From != up.From || of.To != up.To {
+			continue
+		}
+		// Two of the same second are one that is over and the one after it.
+		if current == nil || current.CreationTimestamp.Before(&op.CreationTimestamp) || (current.CreationTimestamp.Equal(&op.CreationTimestamp) && endedBy(current, app)) {
+			current = op
+		}
+	}
+	return current, nil
+}
+
+// EndedFor is who asks for an Operation to end that app no longer wants.
+func EndedFor(app *v1beta1.Application) string { return "Application " + app.Name }
+
+// endedBy reports whether app asked for op to end, and nobody has had it run again since.
+func endedBy(op *v2alpha1.Operation, app *v1beta1.Application) bool {
+	if r := op.Status.Request; r != nil {
+		return r.Action == v2alpha1.OperationActionTerminate && r.By == EndedFor(app)
+	}
+	for _, a := range slices.Backward(op.Status.Attempts) {
+		if a.Refused == "" {
+			return a.Action == v2alpha1.OperationActionTerminate && a.By == EndedFor(app)
+		}
+	}
+	return false
+}
+
 // NewUpgrade is the Operation that takes app, the addon target, through up with the OperationTemplate called template. It goes
-// with app. Another upgrade between the same versions has another Operation, once a revision has finished between the two.
-func NewUpgrade(template string, app *v1beta1.Application, target v2alpha1.OperationTarget, up v2alpha1.OperationUpgraded) *v2alpha1.Operation {
+// with app. Another upgrade between the same versions has another Operation, once a revision has finished between the two, or
+// where after, the one before it, no longer counts.
+func NewUpgrade(template string, app *v1beta1.Application, target v2alpha1.OperationTarget, up v2alpha1.OperationUpgraded, after *v2alpha1.Operation) *v2alpha1.Operation {
+	of := []string{string(up.UID), up.Revision, up.From, up.To}
+	if after != nil {
+		of = append(of, after.Name)
+	}
 	return &v2alpha1.Operation{
-		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: shorten("upgrade-"+target.Name, strings.Join([]string{string(up.UID), up.Revision, up.From, up.To}, "/")),
+		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: shorten("upgrade-"+target.Name, strings.Join(of, "/")),
 			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(app, v1beta1.ApplicationKindVersionKind)}},
 		Spec: v2alpha1.OperationSpec{
 			Template: template,

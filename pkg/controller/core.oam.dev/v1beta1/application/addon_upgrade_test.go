@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -214,9 +215,42 @@ var _ = Describe("Test the upgrade of an addon", Serial, func() {
 			Expect(op.Status.Request.Action).Should(Equal(v2alpha1.OperationActionTerminate))
 		}
 
+		By("Trying again, with an Operation that is not one of those")
+		moveTo(key, "2.0.0", "busybox:2")
+		Expect(operations(key)).Should(HaveLen(3))
+		Expect(string(held(key).Reason)).Should(Equal(tenancy.RemovalWaitingForOperation))
+
 		By("Leaving another addon's alone")
 		Expect(operations(other)).Should(HaveLen(1))
 		Expect(operations(other)[0].Status.Request).Should(BeNil())
+	})
+
+	It("goes back to the version that is installed when it is cancelled", func() {
+		Expect(k8sClient.Create(ctx, template("any", "undone", "", ""))).Should(Succeed())
+		key := installed("undone")
+		reconcile(key)
+		first := get(key)
+		moveTo(key, "2.0.0", "busybox:2")
+		op := operations(key)[0]
+		op.Status.Phase = v2alpha1.OperationPhaseFailed
+		Expect(k8sClient.Status().Update(ctx, &op)).Should(Succeed())
+		reconcile(key)
+		Expect(string(held(key).Reason)).Should(Equal(tenancy.RemovalOperationFailed))
+
+		Expect(pkgaddon.CancelUpgrade(ctx, k8sClient, "undone")).Should(Succeed())
+		reconcile(key)
+		Expect(held(key).Status).Should(Equal(corev1.ConditionUnknown))
+		Expect(get(key).Spec).Should(Equal(first.Spec))
+		Expect(get(key).Labels).Should(Equal(first.Labels))
+		Expect(get(key).Annotations).Should(Equal(first.Annotations))
+		Expect(get(key).Status.LatestRevision.Name).Should(Equal(first.Status.LatestRevision.Name))
+		Expect(image(key)).Should(Equal("busybox"))
+		Expect(pkgaddon.CancelUpgrade(ctx, k8sClient, "undone")).Should(MatchError(pkgaddon.ErrNoUpgradeHeld))
+
+		By("Trying again, which is not told how the last one went")
+		moveTo(key, "2.0.0", "busybox:2")
+		Expect(operations(key)).Should(HaveLen(2))
+		Expect(string(held(key).Reason)).Should(Equal(tenancy.RemovalWaitingForOperation))
 	})
 
 	It("has the definitions kept for it there before the new version is rendered", func() {
