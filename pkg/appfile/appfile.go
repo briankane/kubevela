@@ -736,6 +736,16 @@ func (af *Appfile) setNamespace(obj *unstructured.Unstructured) {
 	}
 }
 
+// DefaultNamespace is where what names no namespace in manifest goes.
+func (af *Appfile) DefaultNamespace(manifest *types.ComponentManifest, namespace string) {
+	at := &Appfile{Namespace: namespace}
+	for _, o := range append([]*unstructured.Unstructured{manifest.ComponentOutput}, manifest.ComponentOutputsAndTraits...) {
+		if o != nil {
+			at.setNamespace(o)
+		}
+	}
+}
+
 func (af *Appfile) assembleWorkload(comp *unstructured.Unstructured, compName string, labels map[string]string) {
 	// use component name as workload name if workload name is not specified
 	// don't override the name set in render phase if exist

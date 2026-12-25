@@ -63,7 +63,7 @@ type ClusterPlaneSource struct {
 	// +kubebuilder:pruning:PreserveUnknownFields
 	Properties *runtime.RawExtension `json:"properties,omitempty"`
 	// AutoUpdate applies a changed value to each cluster as soon as it is seen. Without it a cluster keeps the value it read
-	// when it moved to its blueprint revision, until it moves to another.
+	// when what it is sent last changed, until that changes again.
 	// +optional
 	AutoUpdate bool `json:"autoUpdate,omitempty"`
 }
@@ -148,6 +148,14 @@ type ClusterPlaneSpec struct {
 	// TenantBlueprints to name. It is taken as it is written.
 	// +kubebuilder:validation:MinItems=1
 	Components []common.ApplicationComponent `json:"components"`
+	// Policies are an Application's, for all of the plane's components. A topology is refused: a plane goes where its
+	// blueprint is used.
+	// +optional
+	Policies []AppPolicy `json:"policies,omitempty"`
+	// Workflow is an Application's, run for each cluster when what it is sent changes. A deploy or apply-component step goes
+	// to the cluster. Without a workflow each component is set up as soon as those it depends on are healthy.
+	// +optional
+	Workflow *Workflow `json:"workflow,omitempty"`
 	// +optional
 	// +listType=map
 	// +listMapKey=name
@@ -160,7 +168,8 @@ type ClusterPlaneSpec struct {
 	Triggers []ClusterPlaneTrigger `json:"triggers,omitempty"`
 }
 
-// ClusterPlane is a template of what one team sets up on clusters, as part of a ClusterBlueprint. It sets nothing up itself.
+// ClusterPlane is a template of what one team sets up on clusters, as part of a ClusterBlueprint. It sets nothing up itself:
+// each cluster that is sent it has an Application, on the hub, that does.
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:scope=Namespaced,categories={oam}
 // +kubebuilder:subresource:status

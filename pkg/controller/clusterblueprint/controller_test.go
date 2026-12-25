@@ -26,11 +26,13 @@ import (
 	"testing"
 	"time"
 
+	velaevent "github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -39,6 +41,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/yaml"
 
 	"github.com/kubevela/pkg/cue/cuex"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
@@ -49,7 +52,9 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
+	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // cmTemplate makes a ConfigMap, healthy at once unless slow, which waits for an annotation.
@@ -77,6 +82,7 @@ func TestMain(m *testing.M) {
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	var paths []string
 	for _, n := range []string{"spokeclusters", "sharedinfrastructures", "clusterpools", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "resourcetrackers", "componentdefinitions", "sourcedefinitions", "definitionrevisions",
+		"applications", "applicationrevisions", "policydefinitions", "traitdefinitions", "workflowstepdefinitions", "policies", "workflows",
 		"tenants", "tenantplanes", "tenantplanerevisions", "tenantblueprints", "tenantblueprintrevisions", "operations"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
@@ -97,9 +103,39 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	singleton.KubeClient.Set(admin)
+	singleton.KubeConfig.Set(cfg)
+	if err := utilfeature.DefaultMutableFeatureGate.Set("EnableCelExpressions=true"); err != nil {
+		panic(err)
+	}
+	if err := shipped(); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	_ = te.Stop()
 	os.Exit(code)
+}
+
+// shipped installs the step definitions a plane's Application uses, as KubeVela's chart does.
+func shipped() error {
+	ctx := context.Background()
+	if err := admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "vela-system"}}); err != nil {
+		return err
+	}
+	for _, name := range []string{"deploy", "apply-component", "suspend"} {
+		file, err := os.ReadFile(filepath.Join("..", "..", "..", "charts", "vela-core", "definitions", name+".yaml"))
+		if err != nil {
+			return err
+		}
+		def := &v1beta1.WorkflowStepDefinition{}
+		if err := yaml.Unmarshal(file, def); err != nil {
+			return err
+		}
+		def.Namespace = "vela-system"
+		if err := admin.Create(ctx, def); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type env struct {
@@ -108,13 +144,12 @@ type env struct {
 	ns      string
 	r       *Reconciler
 	publish *Publisher
+	// apps sets up the Applications that planes become.
+	apps *application.Reconciler
 	// astray are what planes made on the wrong cluster.
 	astray []string
-	// applied counts the writes to a cluster.
-	applied int
-	// hub reconciles SharedInfrastructures with hubClient, which sees that they stay on the hub.
-	hub       *Reconciler
-	hubClient client.WithWatch
+	// hub reconciles SharedInfrastructures.
+	hub *Reconciler
 }
 
 func raw(s string) *runtime.RawExtension { return &runtime.RawExtension{Raw: []byte(s)} }
@@ -127,11 +162,15 @@ func start(t *testing.T) *env {
 	t.Parallel()
 	e := &env{T: t, ns: "t-" + strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(t.Name(), "Test"), "/", "-"))}
 	check := func(ctx context.Context, o client.Object) {
-		if o.GetLabels()[LabelPlane] == "" {
+		if o.GetLabels()[oam.LabelAppComponent] == "" {
 			return
 		}
-		e.applied++
-		if at, _ := pkgmulticluster.ClusterFrom(ctx); at != e.ns {
+		want := e.ns
+		if !strings.HasPrefix(o.GetLabels()[oam.LabelAppName], e.ns+"-") {
+			// Shared infrastructure stays on the hub.
+			want = pkgmulticluster.Local
+		}
+		if at, _ := pkgmulticluster.ClusterFrom(ctx); at != want {
 			e.astray = append(e.astray, at+"/"+o.GetName())
 		}
 	}
@@ -149,13 +188,8 @@ func start(t *testing.T) *env {
 			return c.Update(ctx, o, opts...)
 		},
 	})
-	e.hubClient = interceptor.NewClient(admin, interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
-		if at, _ := pkgmulticluster.ClusterFrom(ctx); o.GetLabels()[LabelPlane] != "" && at != pkgmulticluster.Local {
-			e.astray = append(e.astray, at+"/"+o.GetName())
-		}
-		return c.Create(ctx, o, opts...)
-	}})
-	e.r = &Reconciler{Client: e.Client, Deliverer: &Push{Client: e.Client}}
+	e.r = &Reconciler{Client: e.Client, Deliverer: &Applications{Client: e.Client}}
+	e.apps = &application.Reconciler{Client: e.Client, Scheme: admin.Scheme(), Recorder: velaevent.NewNopRecorder()}
 	e.publish = &Publisher{Client: e.Client}
 	e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: e.ns}})
 	e.define("cm", "configmaps", cmTemplate, cmHealth)
@@ -261,6 +295,7 @@ func (e *env) once() {
 	e.Helper()
 	_, err := e.r.Reconcile(context.Background(), reconcile.Request{NamespacedName: client.ObjectKey{Namespace: e.ns, Name: e.ns}})
 	require.NoError(e, err)
+	e.applications()
 	// No garbage collector runs here to finish a foreground deletion.
 	var list corev1.ConfigMapList
 	require.NoError(e, e.List(context.Background(), &list, client.InNamespace(e.ns)))
@@ -269,6 +304,25 @@ func (e *env) once() {
 			require.NoError(e, admin.Update(context.Background(), c))
 		}
 	}
+}
+
+// applications runs the Application controller over the planes' Applications.
+func (e *env) applications() {
+	e.Helper()
+	for _, app := range e.planeApps() {
+		// Once to start a workflow or a deletion, and once to carry on with it.
+		for range 2 {
+			_, err := e.apps.Reconcile(context.Background(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&app)})
+			require.True(e, err == nil || apierrors.IsConflict(err) || apierrors.IsNotFound(err), "%s: %v", app.Name, err)
+		}
+	}
+}
+
+func (e *env) planeApps() []v1beta1.Application {
+	e.Helper()
+	var list v1beta1.ApplicationList
+	require.NoError(e, e.List(context.Background(), &list, client.InNamespace(e.ns), client.HasLabels{LabelPlane}))
+	return list.Items
 }
 
 // pass runs the controllers until they have had time to settle.
@@ -314,6 +368,11 @@ func (e *env) ok(name string) {
 
 func (e *env) phases() string {
 	e.Helper()
+	for _, p := range e.spoke().Status.Planes {
+		if p.Phase != v1beta1.SpokePlaneHealthy {
+			e.Logf("%s: %s: %s", p.Name, p.Phase, p.Message)
+		}
+	}
 	var out []string
 	for _, p := range e.spoke().Status.Planes {
 		out = append(out, p.Name+"="+string(p.Phase)+"@"+strings.TrimPrefix(p.Revision, p.Name+"-"))
@@ -324,7 +383,7 @@ func (e *env) phases() string {
 func (e *env) trackers() []v1beta1.ResourceTracker {
 	e.Helper()
 	var list v1beta1.ResourceTrackerList
-	require.NoError(e, e.List(context.Background(), &list, client.MatchingLabels{"owner.oam.dev/kind": "SpokeCluster", "owner.oam.dev/name": e.ns}))
+	require.NoError(e, e.List(context.Background(), &list, client.MatchingLabels{oam.LabelAppNamespace: e.ns}))
 	return list.Items
 }
 
@@ -368,10 +427,10 @@ func TestOrder(t *testing.T) {
 	rev.Spec.Plane.Components[0].Name = "other"
 	require.ErrorContains(t, e.Update(context.Background(), rev), "never changes")
 
-	// Nothing changed, so nothing is applied, or written, again.
-	applied, version := e.applied, e.spoke().ResourceVersion
+	// Nothing changed, so nothing is written again.
+	given, version := e.cm("cni").ResourceVersion, e.spoke().ResourceVersion
 	e.pass()
-	require.Equal(t, applied, e.applied)
+	require.Equal(t, given, e.cm("cni").ResourceVersion)
 	require.Equal(t, version, e.spoke().ResourceVersion)
 
 	e.cmBreaks("cni")
@@ -531,18 +590,14 @@ func TestDrift(t *testing.T) {
 	c.Data["mtu"], c.Data["theirs"] = "9000", "stays"
 	require.NoError(t, admin.Update(context.Background(), c))
 	require.NoError(t, admin.Delete(context.Background(), e.cm("dns")))
-	push := e.r.Deliverer.(*Push)
-	for _, s := range push.sent {
-		s.at = s.at.Add(-resync)
-	}
 	e.pass()
 	require.Equal(t, map[string]string{"mtu": "1400", "theirs": "stays"}, e.cm("cni").Data)
 	require.NotNil(t, e.cm("dns"))
 	require.Equal(t, "net=Healthy@v1.0.0", e.phases())
 
-	applied := e.applied
+	given := e.cm("cni").ResourceVersion
 	e.pass()
-	require.Equal(t, applied, e.applied, "it is done once")
+	require.Equal(t, given, e.cm("cni").ResourceVersion, "it is done once")
 }
 
 // Components go in the reverse of the order they came, each once what was made after it has gone.
@@ -613,7 +668,7 @@ func TestNotOurs(t *testing.T) {
 	e.follow("")
 	e.pass()
 	require.Equal(t, "a=Healthy@v1.0.0 b=Failed@v1.0.0 c=Failed@v1.0.0", e.phases())
-	require.Equal(t, "plane a makes the ConfigMap same too", e.spoke().Status.Planes[1].Message)
+	require.Contains(t, e.spoke().Status.Planes[1].Message, "is managed by other application "+e.ns+"/"+e.ns+"-a")
 	require.Equal(t, map[string]string{"a": "b"}, e.cm("theirs").Data)
 	require.Equal(t, v1beta1.SpokeDegraded, e.spoke().Status.Health.Status)
 }

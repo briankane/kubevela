@@ -253,6 +253,9 @@ func planeProblem(spec v1beta1.ClusterPlaneSpec) error {
 	if err := orderProblem("component", depends); err != nil {
 		return err
 	}
+	if err := placementProblem(spec); err != nil {
+		return err
+	}
 	return outputsProblem(spec.Outputs, spec.Components)
 }
 

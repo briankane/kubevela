@@ -193,6 +193,27 @@ spec:
                     description: Parameter is CUE, as a definition's parameter, and
                       all that a blueprint's values may set.
                     type: string
+                  policies:
+                    description: |-
+                      Policies are an Application's, for all of the plane's components. A topology is refused: a plane goes where its
+                      blueprint is used.
+                    items:
+                      description: AppPolicy defines a global policy for all components
+                        in the app.
+                      properties:
+                        name:
+                          description: Name is the unique name of the policy.
+                          type: string
+                        properties:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        type:
+                          description: Type is the type of the policy
+                          type: string
+                      required:
+                      - type
+                      type: object
+                    type: array
                   sources:
                     description: |-
                       Sources are read on the hub, with KubeVela's own access, for each cluster. Components read them as
@@ -204,7 +225,7 @@ spec:
                         autoUpdate:
                           description: |-
                             AutoUpdate applies a changed value to each cluster as soon as it is seen. Without it a cluster keeps the value it read
-                            when it moved to its blueprint revision, until it moves to another.
+                            when what it is sent last changed, until that changes again.
                           type: boolean
                         name:
                           maxLength: 63
@@ -304,6 +325,231 @@ spec:
                     x-kubernetes-list-map-keys:
                     - name
                     x-kubernetes-list-type: map
+                  workflow:
+                    description: |-
+                      Workflow is an Application's, run for each cluster when what it is sent changes. A deploy or apply-component step goes
+                      to the cluster. Without a workflow each component is set up as soon as those it depends on are healthy.
+                    properties:
+                      mode:
+                        description: WorkflowExecuteMode defines the mode of workflow
+                          execution
+                        properties:
+                          steps:
+                            description: Steps is the mode of workflow steps execution
+                            type: string
+                          subSteps:
+                            description: SubSteps is the mode of workflow sub steps
+                              execution
+                            type: string
+                        type: object
+                      ref:
+                        description: |-
+                          Ref names a Workflow object to run in place of Steps: the one in the Application's
+                          namespace, else a shared one of that name in the system definition namespace
+                          (vela-system unless set otherwise).
+                          The author needs get on it where definition permissions or AuthenticateApplication
+                          are enforced.
+                        type: string
+                      steps:
+                        items:
+                          description: WorkflowStep defines how to execute a workflow
+                            step.
+                          properties:
+                            dependsOn:
+                              description: DependsOn is the dependency of the step
+                              items:
+                                type: string
+                              type: array
+                            forEach:
+                              description: |-
+                                ForEach runs the step once per item. On a step-group, the whole group runs once
+                                per item.
+                              properties:
+                                from:
+                                  description: |-
+                                    From reads the list from a workflow variable, with the same path syntax as
+                                    inputs[].from.
+                                  type: string
+                                items:
+                                  description: |-
+                                    Items is the list itself. It is any JSON value rather than a list so that a
+                                    KubeVela Application can give a single $( ) expression, resolved to the list
+                                    before the workflow runs.
+                                  x-kubernetes-preserve-unknown-fields: true
+                                key:
+                                  description: |-
+                                    Key names each item's steps by its value instead of its index: paths into the
+                                    item whose values, joined with "-", replace the index in the step names. Each
+                                    value must be a string or an integer, and the joined keys unique in the list.
+                                  items:
+                                    type: string
+                                  maxItems: 8
+                                  minItems: 1
+                                  type: array
+                                mode:
+                                  description: 'Mode is StepByStep (the default: one
+                                    item at a time) or DAG (every item at once).'
+                                  enum:
+                                  - StepByStep
+                                  - DAG
+                                  type: string
+                              type: object
+                            if:
+                              description: If is the if condition of the step
+                              type: string
+                            inputs:
+                              description: Inputs is the inputs of the step
+                              items:
+                                description: InputItem defines an input variable of
+                                  WorkflowStep
+                                properties:
+                                  from:
+                                    type: string
+                                  parameterKey:
+                                    type: string
+                                required:
+                                - from
+                                type: object
+                              type: array
+                            meta:
+                              description: Meta is the meta data of the workflow step.
+                              properties:
+                                alias:
+                                  type: string
+                                description:
+                                  description: Description says what the step is for,
+                                    to people reading a run.
+                                  type: string
+                                impact:
+                                  description: Impact is what the step does to what
+                                    it acts on. Unset reads as Safe.
+                                  enum:
+                                  - Safe
+                                  - Disruptive
+                                  - Irreversible
+                                  type: string
+                              type: object
+                            mode:
+                              description: Mode is only valid for sub steps, it defines
+                                the mode of the sub steps
+                              nullable: true
+                              type: string
+                            name:
+                              description: Name is the unique name of the workflow
+                                step.
+                              type: string
+                            outputs:
+                              description: Outputs is the outputs of the step
+                              items:
+                                description: OutputItem defines an output variable
+                                  of WorkflowStep
+                                properties:
+                                  name:
+                                    type: string
+                                  valueFrom:
+                                    type: string
+                                required:
+                                - name
+                                - valueFrom
+                                type: object
+                              type: array
+                            properties:
+                              description: Properties is the properties of the step
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            subSteps:
+                              items:
+                                description: WorkflowStepBase defines the workflow
+                                  step base
+                                properties:
+                                  dependsOn:
+                                    description: DependsOn is the dependency of the
+                                      step
+                                    items:
+                                      type: string
+                                    type: array
+                                  if:
+                                    description: If is the if condition of the step
+                                    type: string
+                                  inputs:
+                                    description: Inputs is the inputs of the step
+                                    items:
+                                      description: InputItem defines an input variable
+                                        of WorkflowStep
+                                      properties:
+                                        from:
+                                          type: string
+                                        parameterKey:
+                                          type: string
+                                      required:
+                                      - from
+                                      type: object
+                                    type: array
+                                  meta:
+                                    description: Meta is the meta data of the workflow
+                                      step.
+                                    properties:
+                                      alias:
+                                        type: string
+                                      description:
+                                        description: Description says what the step
+                                          is for, to people reading a run.
+                                        type: string
+                                      impact:
+                                        description: Impact is what the step does
+                                          to what it acts on. Unset reads as Safe.
+                                        enum:
+                                        - Safe
+                                        - Disruptive
+                                        - Irreversible
+                                        type: string
+                                    type: object
+                                  name:
+                                    description: Name is the unique name of the workflow
+                                      step.
+                                    type: string
+                                  outputs:
+                                    description: Outputs is the outputs of the step
+                                    items:
+                                      description: OutputItem defines an output variable
+                                        of WorkflowStep
+                                      properties:
+                                        name:
+                                          type: string
+                                        valueFrom:
+                                          type: string
+                                      required:
+                                      - name
+                                      - valueFrom
+                                      type: object
+                                    type: array
+                                  properties:
+                                    description: Properties is the properties of the
+                                      step
+                                    type: object
+                                    x-kubernetes-preserve-unknown-fields: true
+                                  timeout:
+                                    description: Timeout is the timeout of the step
+                                    type: string
+                                  type:
+                                    description: Type is the type of the workflow
+                                      step.
+                                    type: string
+                                required:
+                                - type
+                                type: object
+                              type: array
+                            timeout:
+                              description: Timeout is the timeout of the step
+                              type: string
+                            type:
+                              description: Type is the type of the workflow step.
+                              type: string
+                          required:
+                          - type
+                          type: object
+                        type: array
+                    type: object
                 required:
                 - components
                 type: object

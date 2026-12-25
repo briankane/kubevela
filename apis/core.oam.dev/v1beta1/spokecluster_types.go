@@ -493,6 +493,17 @@ type SpokeClusterPlane struct {
 	// +optional
 	Message string `json:"message,omitempty"`
 
+	// Application is the Application that sets the plane up, in the
+	// SpokeCluster's namespace. Its status has the workflow's steps.
+	// +optional
+	Application string `json:"application,omitempty"`
+
+	// Components are how the plane's components are.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Components []SpokeClusterPlaneComponent `json:"components,omitempty"`
+
 	// Outputs are the plane's outputs as last read. They never hold a credential.
 	// +optional
 	Outputs map[string]string `json:"outputs,omitempty"`
@@ -504,17 +515,25 @@ type SpokeClusterPlane struct {
 	Sources []SpokeClusterPlaneSource `json:"sources,omitempty"`
 }
 
+// SpokeClusterPlaneComponent is how a component of a plane is on a cluster.
+type SpokeClusterPlaneComponent struct {
+	Name string `json:"name"`
+
+	Phase SpokePlanePhase `json:"phase"`
+
+	// Message is what its definition says of it.
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
 // SpokeClusterPlaneSource is how a source of a plane was last read for a cluster.
 type SpokeClusterPlaneSource struct {
 	Name string `json:"name"`
 
-	// ReadAt is when the value in use was read.
+	// ReadAt is when the value in use was read. Left out for one that is
+	// updated automatically.
 	// +optional
 	ReadAt *metav1.Time `json:"readAt,omitempty"`
-
-	// UpdateAvailable says that the source has another value now, which the cluster gets with its next blueprint revision.
-	// +optional
-	UpdateAvailable bool `json:"updateAvailable,omitempty"`
 
 	// Message says why it could not be read again. The value in use stays.
 	// +optional

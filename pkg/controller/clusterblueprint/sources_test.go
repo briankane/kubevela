@@ -20,18 +20,15 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 )
 
 // factsTemplate reads a ConfigMap beside the cluster.
@@ -94,18 +91,7 @@ func (e *env) planeSources() []v1beta1.SpokeClusterPlaneSource {
 	return e.spoke().Status.Planes[0].Sources
 }
 
-func (e *env) secret() *corev1.Secret {
-	e.Helper()
-	s := &corev1.Secret{}
-	err := e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "cluster-sources." + e.ns}, s)
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	require.NoError(e, err)
-	return s
-}
-
-// A changed value waits for the next blueprint revision, and a cluster that is put back gets the value it had.
+// A changed value waits for the next blueprint revision, and one put back reads what there is now.
 func TestSourceValueWaitsForARollout(t *testing.T) {
 	e := start(t)
 	e.facts(map[string]string{"host": "one.example"})
@@ -117,8 +103,6 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
 	require.Len(t, e.planeSources(), 1)
 	require.NotNil(t, e.planeSources()[0].ReadAt)
-	require.False(t, e.planeSources()[0].UpdateAvailable)
-	require.True(t, metav1.IsControlledBy(e.secret(), e.spoke()))
 
 	// The published plane keeps the definition it was published with.
 	rev := &v1beta1.ClusterPlaneRevision{}
@@ -129,7 +113,6 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	e.pass()
 	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
 	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
-	require.True(t, e.planeSources()[0].UpdateAvailable)
 	version := e.spoke().ResourceVersion
 	e.pass()
 	require.Equal(t, version, e.spoke().ResourceVersion, "nothing more to say")
@@ -137,7 +120,6 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	// A field that nothing reads does not matter.
 	e.fact("registry-eu", map[string]string{"host": "one.example", "other": "x"})
 	e.pass()
-	require.False(t, e.planeSources()[0].UpdateAvailable)
 	e.fact("registry-eu", map[string]string{"host": "two.example"})
 
 	// Another version of the blueprint takes it, with the planes as they were.
@@ -147,20 +129,14 @@ func TestSourceValueWaitsForARollout(t *testing.T) {
 	e.follow("std-v1.0.1")
 	e.pass()
 	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
-	require.False(t, e.planeSources()[0].UpdateAvailable)
 
 	e.follow("std-v1.0.0")
 	e.pass()
-	require.Equal(t, "one.example/web", e.cm("web").Data["image"], "as it was")
-	require.True(t, e.planeSources()[0].UpdateAvailable)
+	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
 	e.follow("std-v1.0.1")
 	e.pass()
 	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
 
-	// Following nothing leaves no value behind.
-	e.change(func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef = nil })
-	e.pass()
-	require.Nil(t, e.secret())
 }
 
 func TestSourceAutoUpdate(t *testing.T) {
@@ -173,7 +149,6 @@ func TestSourceAutoUpdate(t *testing.T) {
 	e.fact("registry-eu", map[string]string{"host": "two.example"})
 	e.pass()
 	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
-	require.False(t, e.planeSources()[0].UpdateAvailable)
 }
 
 // Once a cluster has a value it does without the source. Until then the plane is not set up.
@@ -186,8 +161,8 @@ func TestSourceUnreadable(t *testing.T) {
 			e.create(p, bp)
 			e.follow("")
 			e.pass()
-			require.Equal(t, "app=Failed@", e.phases())
-			require.Contains(t, e.spoke().Status.Planes[0].Message, "source registry: it has no data.host")
+			require.Equal(t, "app=Failed@v1.0.0", e.phases())
+			require.Contains(t, e.spoke().Status.Planes[0].Message, `"source.registry.data.host": no such key: host`)
 			require.Nil(t, e.cm("web"))
 
 			e.fact("registry-eu", map[string]string{"host": "one.example"})
@@ -200,40 +175,6 @@ func TestSourceUnreadable(t *testing.T) {
 			require.Contains(t, e.planeSources()[0].Message, "not found")
 		})
 	}
-}
-
-// expired is a source cache in which everything is past its time.
-type expired map[string]map[string]any
-
-func (c expired) Read(_ context.Context, key string, _ time.Duration) (velaprocess.SourceCacheRead, error) {
-	return velaprocess.SourceCacheRead{Data: c[key], Found: c[key] != nil, Stale: true, ExpiresAt: time.Now().Add(-time.Minute)}, nil
-}
-
-func (c expired) Write(_ context.Context, key, _ string, data map[string]any, _ velaprocess.SourceCacheWriteMeta) error {
-	c[key] = data
-	return nil
-}
-
-// A definition may have the cache answer for a source that can't be read, which is not to pass for a read.
-func TestSourceAnsweredFromAnExpiredCache(t *testing.T) {
-	e := start(t)
-	cache := expired{}
-	e.r.SourceCache = func(context.Context, client.Client, string, map[string]*v1beta1.SourceDefinition) velaprocess.SourceCacheStore {
-		return cache
-	}
-	e.facts(map[string]string{"host": "one.example"})
-	p, bp := e.reader(nil)
-	e.create(p, bp)
-	e.follow("")
-	e.pass()
-	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
-	require.NotEmpty(t, cache)
-	require.NoError(t, admin.Delete(context.Background(), e.cm("registry-eu")))
-	e.pass()
-	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
-	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
-	require.Contains(t, e.planeSources()[0].Message, "not found")
-	require.False(t, e.planeSources()[0].UpdateAvailable)
 }
 
 // A source asked with something else is another read, at once, as any other change to what a plane reads is.
@@ -271,7 +212,7 @@ func TestSourceChain(t *testing.T) {
 	e.pass()
 	e.follow("std-v1.0.1")
 	e.pass()
-	require.Contains(t, e.spoke().Status.Planes[0].Message, "source second: its properties can only have")
+	require.Contains(t, e.spoke().Status.Planes[0].Message, "$(source.first-one.data.next)\" not found", "what a source gives is never read as an expression")
 }
 
 // What a definition marks sensitive is in no status, and no output gives it away.
@@ -294,19 +235,6 @@ func TestSourceSensitive(t *testing.T) {
 	require.NotContains(t, string(said), "hunter2")
 }
 
-// The Secret of another owner is not taken for the cluster's.
-func TestSourceSecretOfAnother(t *testing.T) {
-	e := start(t)
-	e.facts(map[string]string{"host": "one.example"})
-	e.create(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: e.ns, Name: "cluster-sources." + e.ns}})
-	p, bp := e.reader(nil)
-	e.create(p, bp)
-	e.follow("")
-	e.pass()
-	require.Contains(t, e.spoke().Status.Planes[0].Message, "is not the one for this SpokeCluster")
-	require.Nil(t, e.cm("web"))
-}
-
 // Shared infrastructure reads sources as a cluster does.
 func TestSourceOfSharedInfrastructure(t *testing.T) {
 	e := start(t).onHub()
@@ -320,7 +248,6 @@ func TestSourceOfSharedInfrastructure(t *testing.T) {
 	e.fact("registry-eu", map[string]string{"host": "10.1.0.0/16"})
 	e.settle("eu-net")
 	require.Equal(t, "10.0.0.0/16", e.cm("net").Data["cidr"])
-	require.True(t, e.si("eu-net").Status.Planes[0].Sources[0].UpdateAvailable)
 }
 
 func TestSourcesProblem(t *testing.T) {
@@ -353,12 +280,4 @@ func TestSourcesProblem(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
-}
-
-func TestGivesAway(t *testing.T) {
-	secret := []string{"eu", "hunter2hunter2"}
-	require.True(t, givesAway("eu", secret))
-	require.False(t, givesAway("neutral", secret), "a short value is in many outputs")
-	require.True(t, givesAway("https://hunter2hunter2@x", secret))
-	require.False(t, givesAway("x", nil))
 }

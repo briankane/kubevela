@@ -20,6 +20,7 @@ package clusterblueprint
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -29,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -42,11 +44,10 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/auth"
-	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
-	"github.com/oam-dev/kubevela/pkg/tenancy/planes"
 )
 
 const (
@@ -69,8 +70,6 @@ type Reconciler struct {
 	Recorder  record.EventRecorder
 	// InProject reports whether a namespace is a project's. Nil where there are no projects.
 	InProject func(ctx context.Context, namespace string) bool
-	// SourceCache is the cache that planes read sources through. Nil reads them each time.
-	SourceCache SourceCache
 	// Triggers runs the triggers of the planes that clusters were sent. Nil runs none.
 	Triggers *Triggers
 }
@@ -216,7 +215,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	statuses, err := r.deliver(ctx, sc, pub, pass, revision, want, requires)
+	statuses, err := r.deliver(ctx, sc, pub, pass, want, requires)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
@@ -229,9 +228,6 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	leaving := r.remove(ctx, sc, pass, want, healthy == len(want))
 	if sc.Spec.BlueprintRef == nil && len(leaving) == 0 {
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
-			return reconcile.Result{}, err
-		}
-		if err := r.forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
 		}
 		next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes, next.Requirements = nil, "", nil, nil, nil
@@ -254,15 +250,14 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 }
 
 // deliver brings the wanted planes to the cluster in order, each once those it depends on are healthy there. requires is what
-// they read of other clusters, revision the blueprint's.
-func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, pass Pass, revision string, want []v1beta1.ClusterBlueprintPlane, requires map[string]any) ([]v1beta1.SpokeClusterPlane, error) {
+// they read of other clusters.
+func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, pass Pass, want []v1beta1.ClusterBlueprintPlane, requires map[string]any) ([]v1beta1.SpokeClusterPlane, error) {
 	out := make([]v1beta1.SpokeClusterPlane, 0, len(want))
 	healthy, outputs := map[string]bool{}, map[string]any{}
-	kept := r.heldFor(sc, revision)
 	for _, p := range want {
 		was := planeStatus(sc.Status.Planes, p.Name)
 		// Until another revision is sent, what is there is what was sent last.
-		s := v1beta1.SpokeClusterPlane{Name: p.Name, Revision: was.Revision, Outputs: was.Outputs, Sources: was.Sources}
+		s := v1beta1.SpokeClusterPlane{Name: p.Name, Revision: was.Revision, Outputs: was.Outputs, Sources: was.Sources, Application: was.Application, Components: was.Components}
 		if i := slices.IndexFunc(p.DependsOn, func(d string) bool { return !healthy[d] }); i >= 0 {
 			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, "waiting for plane "+p.DependsOn[i]
 			out = append(out, s)
@@ -272,7 +267,7 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 		for _, d := range p.DependsOn {
 			reads[d] = outputs[d]
 		}
-		d, err := r.workOut(ctx, sc, pub, p, reads, requires, kept)
+		d, err := r.workOut(ctx, sc, pub, p, reads, requires)
 		if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
 			return nil, err
 		}
@@ -282,29 +277,28 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 			continue
 		}
 		got, err := pass.Deliver(ctx, d)
-		if isRefusedRecord(err) {
+		if apierrors.IsConflict(err) {
 			return nil, err
 		}
-		s.Revision, s.Message, s.Sources = d.Revision, got.Message, d.Sources
-		switch {
-		case err != nil:
+		if err != nil {
 			s.Phase, s.Message = v1beta1.SpokePlaneFailed, err.Error()
-		case got.Healthy:
-			s.Phase, s.Outputs = v1beta1.SpokePlaneHealthy, got.Outputs
+			out = append(out, s)
+			continue
+		}
+		s.Revision, s.Phase, s.Message, s.Sources = d.Revision, got.Phase, got.Message, got.Sources
+		s.Application, s.Components = got.Application, got.Components
+		if got.Phase == v1beta1.SpokePlaneHealthy {
+			s.Outputs = got.Outputs
 			healthy[p.Name], outputs[p.Name] = true, asAny(got.Outputs)
-		case was.Revision == d.Revision && (was.Phase == v1beta1.SpokePlaneHealthy || was.Phase == v1beta1.SpokePlaneDegraded):
-			s.Phase = v1beta1.SpokePlaneDegraded
-		default:
-			s.Phase = v1beta1.SpokePlaneProgressing
 		}
 		out = append(out, s)
 	}
 	return out, nil
 }
 
-// workOut renders a plane for the cluster. reads are the outputs of the planes it depends on, requires those of the clusters
-// that this one requires, and kept what its sources gave before.
-func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, p v1beta1.ClusterBlueprintPlane, reads, requires map[string]any, kept *held) (Delivery, error) {
+// workOut is what a plane comes to on the cluster. reads are the outputs of the planes it depends on, and requires those of
+// the clusters that this one requires.
+func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, p v1beta1.ClusterBlueprintPlane, reads, requires map[string]any) (Delivery, error) {
 	rev, err := pub.plane(sc.Namespace, p.Ref)
 	if err != nil {
 		return Delivery{}, err
@@ -322,21 +316,24 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	if err != nil {
 		return Delivery{}, err
 	}
-	vars, at := readable(sc, params, reads, requires)
-	from, err := r.readSources(ctx, kept, p.Name, rev, forCluster, vars, at)
-	if err != nil {
+	vars, _ := readable(sc, params, reads, requires)
+	d := Delivery{Plane: p.Name, Revision: rev.Name, Namespace: spec.Namespace, Outputs: spec.Outputs}
+	if d.Sensitive, err = r.sensitiveReaders(ctx, rev, forCluster); err != nil {
 		return Delivery{}, err
 	}
-	vars["source"] = from.values
-	components, err := tenancy.ResolvePlane(forCluster, vars)
-	if err != nil {
+	if d.Spec, err = fillIn(v1beta1.ApplicationSpec{Components: forCluster, Policies: spec.Policies, Workflow: spec.Workflow}, vars); err != nil {
 		return Delivery{}, err
 	}
-	rendered, err := planes.Render(ctx, r.Client, sc.Namespace, p.Name, planes.Place{Cluster: at, Namespace: spec.Namespace, Elsewhere: true}, components)
-	if err != nil {
+	if d.Spec.Sources, err = applicationSources(rev, vars); err != nil {
 		return Delivery{}, err
 	}
-	return Delivery{Plane: p.Name, Revision: rev.Name, Namespace: spec.Namespace, Components: rendered, Outputs: spec.Outputs, Sources: from.status, secret: from.secret}, nil
+	if d.Expressions = len(d.Spec.Sources) > 0; d.Expressions {
+		d.Blueprint = sc.Status.AssignedBlueprint.Revision
+	}
+	if d.Expressions && !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableCelExpressions) {
+		return Delivery{}, errors.New("its sources need KubeVela's EnableCelExpressions feature gate")
+	}
+	return d, nil
 }
 
 // readable is what a plane's expressions are looked up in for sc, and the cluster that it is set up on.
@@ -478,6 +475,35 @@ func waitsForHolders(sc *v1beta1.SpokeCluster) bool {
 	return slices.ContainsFunc(sc.Status.Planes, func(p v1beta1.SpokeClusterPlane) bool { return p.Phase == v1beta1.SpokePlaneHeld })
 }
 
+// moved lets through what an Application says of itself, and a change to what it was given.
+var moved = predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+	a, ok := e.ObjectOld.(*v1beta1.Application)
+	b, ok2 := e.ObjectNew.(*v1beta1.Application)
+	return !ok || !ok2 || a.Generation != b.Generation || !maps.Equal(a.Labels, b.Labels) || !maps.Equal(a.Annotations, b.Annotations) ||
+		!equality.Semantic.DeepEqual(a.Status, b.Status)
+}}
+
+// ofPlanes looks again at the cluster that an Application sets a plane up on.
+func (r *Reconciler) ofPlanes() handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
+		if o.GetLabels()[LabelPlane] == "" {
+			return nil
+		}
+		all, err := r.mine(ctx, o.GetNamespace())
+		if err != nil {
+			return nil
+		}
+		for i := range all {
+			for k, v := range labelsFor(&all[i]) {
+				if o.GetLabels()[k] == v {
+					return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(&all[i])}}
+				}
+			}
+		}
+		return nil
+	})
+}
+
 // SetupWithManager watches the clusters and the revisions they follow.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	following := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
@@ -504,6 +530,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1beta1.SharedInfrastructure{}, r.consumers()).
 		Watches(&v1beta1.ClusterBlueprintRevision{}, following).
 		Watches(&v1beta1.ClusterPlaneRevision{}, following).
+		Watches(&v1beta1.Application{}, r.ofPlanes(), builder.WithPredicates(moved)).
 		Complete(r)
 }
 
@@ -524,8 +551,8 @@ func Setup(mgr ctrl.Manager, operations, webhooks bool) error {
 		return err
 	}
 	for _, shared := range []bool{false, true} {
-		if err := (&Reconciler{Shared: shared, Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: InProject,
-			SourceCache: application.NewSourceCacheStore, Triggers: triggers,
+		if err := (&Reconciler{Shared: shared, Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Deliverer: &Applications{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}, InProject: InProject,
+			Triggers: triggers,
 			Recorder: mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr); err != nil {
 			return err
 		}

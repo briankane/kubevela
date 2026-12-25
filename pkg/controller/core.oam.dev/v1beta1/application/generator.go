@@ -338,7 +338,7 @@ func (h *AppHandler) renderComponentFunc(appParser *appfile.Parser, af *appfile.
 			h.recordRenderFailureSourceReads(wl, clusterName, overrideNamespace)
 			return nil, nil, err
 		}
-		return renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, overrideNamespace)
+		return renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, h.forcedNamespace(overrideNamespace))
 	}
 }
 
@@ -366,7 +366,7 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 		}
 		h.renderAsRequester(ctx, wl)
 
-		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, overrideNamespace)
+		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, h.forcedNamespace(overrideNamespace))
 		if err != nil {
 			return false, nil, nil, nil, err
 		}
@@ -450,7 +450,7 @@ func (h *AppHandler) applyRendered(appParser *appfile.Parser, af *appfile.Appfil
 		h.renderAsRequester(ctx, wl)
 		unmarkForTenantStep(baseCtx, af, comp, patcher, manifest)
 
-		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, appRev, clusterName, overrideNamespace)
+		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, appRev, clusterName, h.forcedNamespace(overrideNamespace))
 		if err != nil {
 			return nil, nil, false, "", err
 		}
@@ -665,10 +665,30 @@ func (h *AppHandler) prepareWorkloadAndManifests(ctx context.Context,
 		// collected before giving up, and its callers report them.
 		return wl, nil, errors.WithMessage(err, "GenerateComponentManifest")
 	}
+	if ns, _ := readPlacementFrom(ctx); ns != "" && h.forcedNamespace(ns) == "" {
+		af.DefaultNamespace(manifest, ns)
+	}
 	if err := af.SetOAMContract(manifest); err != nil {
 		return wl, nil, errors.WithMessage(err, "SetOAMContract")
 	}
 	return wl, manifest, nil
+}
+
+// forcedNamespace is where everything placed in namespace goes, or empty where that is only for what names none.
+func (h *AppHandler) forcedNamespace(namespace string) string {
+	if h.app.GetAnnotations()[oam.AnnotationPlacementNamespaceDefault] == "true" {
+		return ""
+	}
+	return namespace
+}
+
+// resourceNamespaces says where what is placed in namespace is.
+func (h *AppHandler) resourceNamespaces(namespace string) util.NamespaceAccessor {
+	forced := h.forcedNamespace(namespace)
+	if forced == "" && namespace != "" {
+		return util.NewApplicationResourceNamespaceAccessor(namespace, "")
+	}
+	return util.NewApplicationResourceNamespaceAccessor(h.app.Namespace, forced)
 }
 
 func renderComponentsAndTraits(manifest *types.ComponentManifest, appRev *v1beta1.ApplicationRevision, clusterName string, overrideNamespace string) (*unstructured.Unstructured, []*unstructured.Unstructured, error) {

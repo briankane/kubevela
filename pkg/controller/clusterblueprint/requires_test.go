@@ -89,14 +89,14 @@ func TestRequires(t *testing.T) {
 	e.assign("std-v2.0.0")
 	held := func(message string, clusters ...string) {
 		t.Helper()
-		applied := e.applied
+		given := e.cm("web").ResourceVersion
 		e.pass()
 		sc := e.spoke()
 		require.Equal(t, "std-v1.0.0", sc.Status.DispatchedRevision)
 		require.Equal(t, v1beta1.SpokeProgressing, sc.Status.Health.Status)
 		require.Equal(t, "waiting to receive std-v2.0.0: it requires db: "+message, sc.Status.Health.Message)
 		require.Equal(t, []int{1, 1}, []int{sc.Status.Health.PlanesHealthy, sc.Status.Health.PlanesTotal})
-		require.Equal(t, applied, e.applied, "what it was sent is untouched")
+		require.Equal(t, given, e.cm("web").ResourceVersion, "what it was sent is untouched")
 		require.Equal(t, map[string]string{"v": "1"}, e.cm("web").Data)
 		require.Len(t, sc.Status.Requirements, 1)
 		got := sc.Status.Requirements[0]
@@ -139,10 +139,10 @@ func TestRequires(t *testing.T) {
 	e.other("db1", func(sc *v1beta1.SpokeCluster) {
 		sc.Status.Connection, sc.Status.Health.Status, sc.Status.Planes = v1beta1.ConnectionStateDisconnected, v1beta1.SpokeHealthUnknown, nil
 	})
-	applied := e.applied
+	given := e.cm("web").ResourceVersion
 	e.pass()
 	sc = e.spoke()
-	require.Equal(t, applied, e.applied)
+	require.Equal(t, given, e.cm("web").ResourceVersion)
 	require.Equal(t, v1beta1.SpokeHealthy, sc.Status.Health.Status)
 	require.Equal(t, "one on db1", e.cm("web").Data["db"])
 	require.False(t, sc.Status.Requirements[0].Met)

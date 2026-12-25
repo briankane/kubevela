@@ -32,6 +32,18 @@ var planeExpr = regexp.MustCompile(`\$\(((?:context|parameter|source)(?:\.[A-Za-
 // ResolvePlane is a copy of v, a part of a ClusterPlane, with its $(context.*), $(parameter.*) and $(source.*) looked up in
 // vars. A string that is one expression takes the value as it is, one with text around it the value as a string.
 func ResolvePlane[T any](v T, vars map[string]any) (T, error) {
+	return resolvePlane(planeExpr, v, vars)
+}
+
+// beforeSources is planeExpr without its sources.
+var beforeSources = regexp.MustCompile(`\$\(((?:context|parameter)(?:\.[A-Za-z0-9_-]+)+)\)`)
+
+// ResolvePlaneBeforeSources is ResolvePlane with every $(source.*) left as it is.
+func ResolvePlaneBeforeSources[T any](v T, vars map[string]any) (T, error) {
+	return resolvePlane(beforeSources, v, vars)
+}
+
+func resolvePlane[T any](re *regexp.Regexp, v T, vars map[string]any) (T, error) {
 	var out T
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -41,7 +53,7 @@ func ResolvePlane[T any](v T, vars map[string]any) (T, error) {
 	if err := json.Unmarshal(raw, &tree); err != nil {
 		return out, err
 	}
-	resolved, err := resolveExpr(planeExpr, tree, vars)
+	resolved, err := resolveExpr(re, tree, vars)
 	if err != nil {
 		return out, err
 	}

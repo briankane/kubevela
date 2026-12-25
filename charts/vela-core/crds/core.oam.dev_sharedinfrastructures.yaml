@@ -144,6 +144,42 @@ spec:
                 items:
                   description: SpokeClusterPlane is one plane on a spoke.
                   properties:
+                    application:
+                      description: |-
+                        Application is the Application that sets the plane up, in the
+                        SpokeCluster's namespace. Its status has the workflow's steps.
+                      type: string
+                    components:
+                      description: Components are how the plane's components are.
+                      items:
+                        description: SpokeClusterPlaneComponent is how a component
+                          of a plane is on a cluster.
+                        properties:
+                          message:
+                            description: Message is what its definition says of it.
+                            type: string
+                          name:
+                            type: string
+                          phase:
+                            description: SpokePlanePhase is where a plane is on a
+                              spoke.
+                            enum:
+                            - Waiting
+                            - Progressing
+                            - Healthy
+                            - Degraded
+                            - Failed
+                            - Held
+                            - Removing
+                            type: string
+                        required:
+                        - name
+                        - phase
+                        type: object
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
                     message:
                       description: Message says what it waits for or what went wrong.
                       type: string
@@ -186,14 +222,11 @@ spec:
                           name:
                             type: string
                           readAt:
-                            description: ReadAt is when the value in use was read.
+                            description: |-
+                              ReadAt is when the value in use was read. Left out for one that is
+                              updated automatically.
                             format: date-time
                             type: string
-                          updateAvailable:
-                            description: UpdateAvailable says that the source has
-                              another value now, which the cluster gets with its next
-                              blueprint revision.
-                            type: boolean
                         required:
                         - name
                         type: object
