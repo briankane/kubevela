@@ -17,6 +17,7 @@ limitations under the License.
 package clusterblueprint
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -399,6 +400,9 @@ func (r *Reconciler) readSource(ctx context.Context, s v1beta1.ClusterPlaneSourc
 	res, err := engine.Resolve(ctx, map[string]any{"value": fmt.Sprintf("$(source[%q])", s.Name)})
 	if err != nil {
 		return nil, err
+	}
+	if at := res.Statuses[s.Name]; at.Stale {
+		return nil, cmp.Or(at.Cause, errors.New(at.Message))
 	}
 	// As it is once kept, so what is read later compares.
 	raw, err := json.Marshal(res.Properties)

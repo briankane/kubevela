@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -30,6 +31,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 )
 
 // factsTemplate reads a ConfigMap beside the cluster.
@@ -198,6 +200,40 @@ func TestSourceUnreadable(t *testing.T) {
 			require.Contains(t, e.planeSources()[0].Message, "not found")
 		})
 	}
+}
+
+// expired is a source cache in which everything is past its time.
+type expired map[string]map[string]any
+
+func (c expired) Read(_ context.Context, key string, _ time.Duration) (velaprocess.SourceCacheRead, error) {
+	return velaprocess.SourceCacheRead{Data: c[key], Found: c[key] != nil, Stale: true, ExpiresAt: time.Now().Add(-time.Minute)}, nil
+}
+
+func (c expired) Write(_ context.Context, key, _ string, data map[string]any, _ velaprocess.SourceCacheWriteMeta) error {
+	c[key] = data
+	return nil
+}
+
+// A definition may have the cache answer for a source that can't be read, which is not to pass for a read.
+func TestSourceAnsweredFromAnExpiredCache(t *testing.T) {
+	e := start(t)
+	cache := expired{}
+	e.r.SourceCache = func(context.Context, client.Client, string, map[string]*v1beta1.SourceDefinition) velaprocess.SourceCacheStore {
+		return cache
+	}
+	e.facts(map[string]string{"host": "one.example"})
+	p, bp := e.reader(nil)
+	e.create(p, bp)
+	e.follow("")
+	e.pass()
+	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
+	require.NotEmpty(t, cache)
+	require.NoError(t, admin.Delete(context.Background(), e.cm("registry-eu")))
+	e.pass()
+	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
+	require.Equal(t, "one.example/web", e.cm("web").Data["image"])
+	require.Contains(t, e.planeSources()[0].Message, "not found")
+	require.False(t, e.planeSources()[0].UpdateAvailable)
 }
 
 // A source asked with something else is another read, at once, as any other change to what a plane reads is.

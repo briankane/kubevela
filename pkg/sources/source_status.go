@@ -71,7 +71,9 @@ type SourceResolutionStatus struct {
 	// A flag and not the expiry timestamp: a value served from the in-process
 	// layer carries the persistent store's expiry while being fresh by that
 	// layer's own rules, so the timestamp does not say what happened.
-	Stale     bool
+	Stale bool
+	// Cause is why the refresh failed that a stale value stands in for. Message leaves it out.
+	Cause     error `json:"-"`
 	Message   string
 	Config    string
 	ExpiresAt string
@@ -242,13 +244,16 @@ type staleFallback struct {
 // Written once because every refresh failure has to make the same decision, and
 // each is also a place where forgetting to record status would leave a binding
 // looking unresolved while its value was in use.
-func (r *sourceResolver) serveStale(f staleFallback, reason string) (map[string]interface{}, bool) {
+func (r *sourceResolver) serveStale(f staleFallback, reason string, cause error) (map[string]interface{}, bool) {
 	if !f.stored.Found || !f.stored.Stale || f.policy.OnStaleFailure != sourceCachePolicyUseStale {
 		return nil, false
 	}
 	r.touchSourceCache(f.policy.Key)
 	r.resolved[f.name] = f.stored.Data
 	r.setStaleStatus(f.name, f.sourceType, reason, f.policy.Key, formatExpiry(f.stored.ExpiresAt))
+	st := r.statuses[f.name]
+	st.Cause = cause
+	r.statuses[f.name] = st
 	return f.stored.Data, true
 }
 
@@ -263,7 +268,7 @@ func (r *sourceResolver) refreshFailed(f staleFallback, reason string, cause err
 	if f.refused != nil && f.refused.Load() {
 		return nil, false
 	}
-	v, servingStale := r.serveStale(f, reason)
+	v, servingStale := r.serveStale(f, reason, cause)
 	now := time.Now()
 	started := f.started
 	if started.IsZero() {
