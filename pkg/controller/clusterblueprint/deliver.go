@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -133,6 +134,10 @@ type Deployer struct {
 	Admit Admit
 	// looked is when each plane is to be looked at again where nothing about it changes before that.
 	looked sync.Map
+	// Settle is how long an Application that a plane is to be deployed without is left before it goes. Zero is settleTime.
+	Settle time.Duration
+	// takenOver are the clusters that have no such Applications.
+	takenOver sync.Map
 }
 
 type lookKey struct {
@@ -148,6 +153,8 @@ type look struct {
 type planesPass struct {
 	*Deployer
 	sc *v1beta1.SpokeCluster
+	// waits is why nothing is to be done with a plane yet.
+	waits map[string]string
 	// next is the first time that any of them is to be looked at again.
 	next time.Time
 }
@@ -187,17 +194,28 @@ func shortened(name string, limit int) string {
 }
 
 // Open implements Deliverer.
-func (a *Deployer) Open(_ context.Context, sc *v1beta1.SpokeCluster) (Pass, error) {
-	return &planesPass{Deployer: a, sc: sc}, nil
+func (a *Deployer) Open(ctx context.Context, sc *v1beta1.SpokeCluster) (Pass, error) {
+	waits, err := a.takeOver(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	p := &planesPass{Deployer: a, sc: sc, waits: waits}
+	if len(waits) > 0 {
+		p.by(time.Now().Add(a.settle()))
+	}
+	return p, nil
 }
 
 // Forget implements Deliverer. Nothing is asked of the cluster, which may be out of reach.
 func (a *Deployer) Forget(ctx context.Context, sc *v1beta1.SpokeCluster) error {
+	if err := a.leave(ctx, sc); err != nil {
+		return err
+	}
 	for _, plane := range slices.Clone(sc.Status.Planes) {
 		if plane.Run == nil {
 			continue
 		}
-		trackers, err := a.trackers(ctx, sc, plane.Run.Name)
+		trackers, err := a.trackers(ctx, plane.Run.Name, sc.Namespace, sc.UID)
 		if err != nil {
 			return err
 		}
@@ -229,12 +247,13 @@ func (a *Deployer) drop(ctx context.Context, o client.Object) error {
 	return client.IgnoreNotFound(a.Client.Delete(ctx, o))
 }
 
-func (a *Deployer) trackers(ctx context.Context, sc *v1beta1.SpokeCluster, name string) ([]v1beta1.ResourceTracker, error) {
+// trackers are those of the Application of that name whose UID is of.
+func (a *Deployer) trackers(ctx context.Context, name, namespace string, of types.UID) ([]v1beta1.ResourceTracker, error) {
 	var list v1beta1.ResourceTrackerList
-	err := a.live().List(ctx, &list, client.MatchingLabels{oam.LabelAppName: name, oam.LabelAppNamespace: sc.Namespace})
+	err := a.live().List(ctx, &list, client.MatchingLabels{oam.LabelAppName: name, oam.LabelAppNamespace: namespace})
 	return slices.DeleteFunc(list.Items, func(rt v1beta1.ResourceTracker) bool {
 		uid := rt.Labels[oam.LabelAppUID]
-		return uid != "" && uid != string(sc.UID)
+		return uid != "" && uid != string(of)
 	}), err
 }
 
@@ -245,8 +264,9 @@ func (a *Deployer) tidy(ctx context.Context, sc *v1beta1.SpokeCluster, name stri
 	if err := a.live().List(ctx, &revisions, of...); err != nil {
 		return err
 	}
-	var maps corev1.ConfigMapList
-	if err := a.live().List(ctx, &maps, of...); err != nil {
+	// A workflow's context has no labels.
+	var contexts corev1.ConfigMapList
+	if err := a.live().List(ctx, &contexts, client.InNamespace(sc.Namespace)); err != nil {
 		return err
 	}
 	var secrets corev1.SecretList
@@ -257,19 +277,13 @@ func (a *Deployer) tidy(ctx context.Context, sc *v1beta1.SpokeCluster, name stri
 	for i := range revisions.Items {
 		all = append(all, &revisions.Items[i])
 	}
-	for i := range maps.Items {
-		all = append(all, &maps.Items[i])
+	for i := range contexts.Items {
+		if o := &contexts.Items[i]; o.Labels[oam.LabelAppName] == name || strings.HasPrefix(o.Name, "workflow-"+name+"-context") {
+			all = append(all, o)
+		}
 	}
 	for i := range secrets.Items {
 		all = append(all, &secrets.Items[i])
-	}
-	// A workflow's context has no labels.
-	at := &corev1.ConfigMap{}
-	switch err := a.live().Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: "workflow-" + name + "-context"}, at); {
-	case err == nil:
-		all = append(all, at)
-	case !apierrors.IsNotFound(err):
-		return err
 	}
 	for _, o := range all {
 		if !metav1.IsControlledBy(o, sc) {
@@ -298,6 +312,11 @@ func (p *planesPass) Planes() []string {
 	for _, s := range there {
 		out = append(out, s.Name)
 	}
+	for _, plane := range slices.Sorted(maps.Keys(p.waits)) {
+		if !slices.Contains(out, plane) {
+			out = append(out, plane)
+		}
+	}
 	return out
 }
 
@@ -311,6 +330,9 @@ func (p *planesPass) Next() time.Duration {
 
 // Remove implements Pass.
 func (p *planesPass) Remove(ctx context.Context, plane string) (bool, error) {
+	if p.waits[plane] != "" {
+		return false, nil
+	}
 	run := p.run(p.sc, plane).Leaving()
 	state := run.State()
 	if state == nil {
@@ -330,7 +352,7 @@ func (p *planesPass) Remove(ctx context.Context, plane string) (bool, error) {
 // Keep implements Pass.
 func (p *planesPass) Keep(ctx context.Context, plane string) error {
 	run := p.run(p.sc, plane)
-	if run.State() == nil {
+	if run.State() == nil || p.waits[plane] != "" {
 		return nil
 	}
 	app, err := run.Application(ctx)
@@ -345,6 +367,9 @@ func (p *planesPass) Keep(ctx context.Context, plane string) error {
 
 // Deliver implements Pass.
 func (p *planesPass) Deliver(ctx context.Context, d Delivery) (Delivered, error) {
+	if why := p.waits[d.Plane]; why != "" {
+		return Delivered{Phase: v1beta1.SpokePlaneProgressing, Message: why}, nil
+	}
 	if err := p.namespace(ctx, d.Namespace); err != nil {
 		return Delivered{}, err
 	}
@@ -649,7 +674,7 @@ func (p *planesPass) outputs(ctx context.Context, app *v1beta1.Application, d De
 	if len(d.Outputs) == 0 {
 		return out, nil
 	}
-	trackers, err := p.trackers(ctx, p.sc, app.Name)
+	trackers, err := p.trackers(ctx, app.Name, p.sc.Namespace, p.sc.UID)
 	if err != nil {
 		return nil, err
 	}

@@ -154,7 +154,7 @@ type env struct {
 
 // deployer looks at every plane each time, as if its time had come, until it is patient.
 func deployer(cli client.Client) *eager {
-	return &eager{Deployer: &Deployer{Client: cli, Engine: application.NewReconciler(cli, cli, admin.Scheme(), velaevent.NewNopRecorder(), core.Args{})}}
+	return &eager{Deployer: &Deployer{Client: cli, Settle: 10 * time.Millisecond, Engine: application.NewReconciler(cli, cli, admin.Scheme(), velaevent.NewNopRecorder(), core.Args{})}}
 }
 
 type eager struct {

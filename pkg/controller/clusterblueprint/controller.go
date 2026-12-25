@@ -28,6 +28,7 @@ import (
 	"time"
 
 	velaevent "github.com/crossplane/crossplane-runtime/v2/pkg/event"
+	ctrlrec "github.com/kubevela/pkg/controller/reconciler"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -137,6 +138,9 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		if err := r.finalizer(ctx, sc, controllerutil.AddFinalizer); err != nil {
 			return reconcile.Result{}, err
 		}
+	}
+	if ctrlrec.IsPaused(sc) {
+		return reconcile.Result{}, nil
 	}
 	next := sc.Status.DeepCopy()
 	if shared != nil && slices.ContainsFunc(fleet.Clusters, func(o v1beta1.SpokeCluster) bool { return o.Name == sc.Name && !clusterrequires.IsShared(&o) }) {

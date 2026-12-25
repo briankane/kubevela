@@ -105,12 +105,7 @@ func (r *Run) Application(ctx context.Context) (*v1beta1.Application, error) {
 // Begin has the run be of version, and named name where it is the first. The Application it is the run of has a new
 // generation.
 func (r *Run) Begin(ctx context.Context, name, version string) error {
-	order := int64(1)
-	for _, p := range r.sc.Status.Planes {
-		if p.Run != nil && p.Run.Order >= order {
-			order = p.Run.Order + 1
-		}
-	}
+	order := r.next()
 	return r.write(ctx, Version(r.State()), func(was *v1beta1.SpokeClusterPlaneRun) *v1beta1.SpokeClusterPlaneRun {
 		if was == nil {
 			was = &v1beta1.SpokeClusterPlaneRun{Name: name, Order: order}
@@ -119,6 +114,23 @@ func (r *Run) Begin(ctx context.Context, name, version string) error {
 		was.Generation++
 		return was
 	})
+}
+
+// Inherit has the run be how app, which was stored, is, as version.
+func (r *Run) Inherit(ctx context.Context, app *v1beta1.Application, version string) error {
+	state := &v1beta1.SpokeClusterPlaneRun{Name: app.Name, Version: version, Generation: app.Generation, Order: r.next(), Status: *app.Status.DeepCopy()}
+	return r.write(ctx, "", func(*v1beta1.SpokeClusterPlaneRun) *v1beta1.SpokeClusterPlaneRun { return state })
+}
+
+// next is the order of a plane that comes after all that are there.
+func (r *Run) next() int64 {
+	order := int64(1)
+	for _, p := range r.sc.Status.Planes {
+		if p.Run != nil && p.Run.Order >= order {
+			order = p.Run.Order + 1
+		}
+	}
+	return order
 }
 
 // Put has the run be state, whatever it was.
