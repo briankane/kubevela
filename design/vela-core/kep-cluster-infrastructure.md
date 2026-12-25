@@ -1160,6 +1160,42 @@ spec:
 
 Each cluster reads its sources when its turn in the rollout comes, so a value changed halfway reaches the clusters still to go. Each of those is still held to the rollout's health checks.
 
+**Triggers.** A plane can say what is to be done on each cluster that has it, and when. A trigger starts an [Operation](keps/2.15-operations/README.md) from an `OperationTemplate`, in that one cluster:
+
+```yaml
+kind: ClusterPlane
+metadata: { name: database }
+spec:
+  parameter: |
+    backupAt: *"0 2 * * *" | string
+  triggers:
+    - name: nightly-backup
+      source:
+        type: cronjob
+        properties: { schedule: $(parameter.backupAt), timeZone: Europe/Dublin }
+      operation:
+        template: etcd-backup
+        serviceAccountName: database-operations
+        parameters: { bucket: "backups-$(context.cluster.labels.region)" }
+```
+
+| | How it works |
+| --- | --- |
+| **What fires one** | `cronjob`, a schedule, or `resource-watcher`, a change to an object on the hub in the plane's own namespace. A Secret can't be watched. Both are as in an Application (KEP-2.39), with the same `filter` and `cooldown` |
+| **What it does** | Creates an Operation beside the `SpokeCluster`, with `spec.clusters` set to that cluster, or to the hub for `SharedInfrastructure`. The template has `attach.scope: None`. There is no other action, so a trigger can't change the plane, its version or the blueprint |
+| **Who it runs as** | The Operation is created as `serviceAccountName`, a ServiceAccount in the plane's namespace, which is then its invoker. It needs what a person would: `create` on Operations, `invoke` on the template, and `operate` on the cluster if access rules are enforced |
+| **Who may publish one** | Somebody who may `use` that ServiceAccount and `invoke` the template. Otherwise anyone who may write a plane could run any template that the account may |
+| **What it may read** | `$(parameter...)` and `$(context...)`, as a component does. It can't read `$(source...)`, since an Operation's parameters are kept in full |
+| **When the last one hasn't finished** | It is skipped, and the skip is recorded |
+| **When the cluster is out of reach** | Nothing is created, and the failure is recorded |
+| **Where to see it** | `status.triggers` of the cluster, by plane and name: when each fires next, and its last five firings, each with the Operation it started or why it started none |
+
+*Why a trigger is part of the plane.* The platform team wants a nightly backup of every persistence cluster. As a job somewhere else, it needs its own list of clusters, and a cluster that joins is not backed up until somebody remembers. In the plane, a cluster has the trigger from the moment it has the database, loses it with the database, and a pool's new member needs nothing done. A changed schedule is a new version of the plane, so it is rolled out, and undone, as anything else in it.
+
+*Why an Operation.* A trigger acts while nobody is watching. An Operation has a template somebody reviewed, approvals, a record of who ran what, and an account whose rights can be taken away without publishing the plane again.
+
+Limits for now: a trigger can't watch objects in the cluster itself, which waits for KEP-2.39's rules for spokes; one missed while KubeVela was down is not run late; and one schedule fires on every cluster in the same minute, so a large fleet should set the time by a label or a `values` entry.
+
 **TenantPlanes.** A ClusterPlane may have a `TenantPlane` among the objects of a `k8s-objects` component, as it may any other resource. It goes to the hub, not to the clusters, once, when the ClusterPlane is published. Only platform admins do this; a Tenant has no say in it.
 
 ##### GitOps Integration
@@ -6028,6 +6064,7 @@ Infrastructure that several clusters use, set up once on the hub.
 | `spec.inputs[].fromPlane`               | string            | Source plane name                                          |
 | `spec.inputs[].output`                  | string            | Output name from source plane                              |
 | `spec.sources`                          | []PlaneSource     | What it reads from outside: `name`, `type`, `properties`, `autoUpdate` |
+| `spec.triggers`                         | []PlaneTrigger    | Operations started on each cluster: `name`, `source`, `filter`, `cooldown`, `operation` |
 | `spec.components`                       | []PlaneComponent  | Components in this plane                                   |
 | `spec.policies`                         | []PlanePolicy     | Plane-level policies                                       |
 | `spec.outputs`                          | []PlaneOutput     | Values exposed to other planes                             |
