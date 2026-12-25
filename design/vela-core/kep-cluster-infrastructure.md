@@ -3478,18 +3478,31 @@ spec:
 
 **Opening and closing a member.** A member gets its `placementLabels` once it is connected and its blueprint is healthy, and the Applications whose topology selects them run again to be placed there. A member that is to go loses the labels first, is left by its Applications, and only then is detached and deleted. `drainTimeout` bounds the wait.
 
-**Rolling replacement** (agreed, not built yet). A changed template is brought in by replacing members, never by changing one in place:
+**Rolling replacement.** A changed template is brought in by replacing members, never by changing one in place:
 
 1. Make a new member from the new template.
-2. Wait until it is good: connected, its blueprint healthy, and the Applications that select the pool healthy on it.
+2. Wait until it is available: connected, its blueprint healthy, and every Application whose topology selects it healthy on it.
 3. Drain and delete one old member. Repeat.
+
+```yaml
+spec:
+  updateStrategy:
+    type: RollingUpdate
+    maxSurge: 1
+    maxUnavailable: 0
+```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `maxSurge` | 1 | Members made past the pool's size. The pool's whole size gives blue/green |
-| `maxUnavailable` | 0 | How many good members may be missing meanwhile |
+| `type` | `RollingUpdate` | `OnDelete` leaves members as they are, and only a member that is replaced for another reason gets the new template |
+| `maxSurge` | 1 | Members past the pool's size, those still leaving included. A number or a percentage, rounded up. `100%` gives blue/green |
+| `maxUnavailable` | 0 | How many available members may be missing meanwhile. A number or a percentage, rounded down |
 
-If a new member never becomes good, the replacement stops and the old members are left as they are. Rolling back is replacing members with the template before.
+If both come to 0, one member may be unavailable, or nothing could move.
+
+Any change to the template replaces members, except to `namePrefix`, which is for new members only. `status.outdatedReplicas` counts the members still on another template, and `status.members[].outdated` names them.
+
+**A template that does not work stops there.** If the new member is refused, never comes up, or an Application is not healthy on it, no old member is touched and `status.message` says which member waits and for what. An Application that was unhealthy or suspended before the change holds a replacement up in the same way. Putting the former template back removes the new member and keeps the old ones.
 
 **Open: data.** Volumes do not follow an Application to another cluster. What keeps data in a pool needs replication, or a backup and a restore, and the design has no answer for it yet.
 
