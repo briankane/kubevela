@@ -1127,6 +1127,39 @@ spec:
 
 A plane also reads `$(context.cluster.name)` and `$(context.cluster.labels.<label>)`, which cover much of what `SpokeCluster.spec.patches` is for. Those are deferred until something needs more.
 
+**Sources.** What a plane needs and nobody should have to copy into a blueprint, such as a registry's address, an account ID or a value in a Config, it reads with `sources`, as an Application does:
+
+```yaml
+kind: ClusterPlane
+spec:
+  sources:
+    - name: registry
+      type: vela-config
+      properties: { name: "registry-$(context.cluster.labels.region)" }
+  components:
+    - name: ingress
+      type: helmchart
+      properties:
+        values: { image: { registry: $(source.registry.properties.host) } }
+```
+
+| | How it works |
+| --- | --- |
+| **Which sources** | Any `SourceDefinition`. Publishing the plane keeps the revision each has then |
+| **Where they are read** | On the hub, with KubeVela's own access, for each cluster. A definition that can read the cluster itself, as `configmap-local` does with `from: placement`, reads it in the plane's namespace |
+| **What their properties may read** | What a component's may, and `$(source.<name>.<field>)` of another source |
+| **When a changed value applies** | When the cluster moves to another blueprint revision. With `autoUpdate: true` on the source, as soon as it is seen, which takes some minutes |
+| **When what it is asked changes** | It is read again at once: a cluster's label, a value of `SharedInfrastructure`, or the output of another plane is in its properties |
+| **When it can't be read** | A cluster that has a value keeps it, and says why in status. One that has none yet does not get the plane |
+| **Where values are kept** | In a Secret beside the `SpokeCluster` on the hub, for the revision it is on and the one before |
+| **Sensitive values** | They are in no status, and an output that would show one is refused |
+
+*Why a changed value waits.* Say every cluster reads its registry from one Config, and somebody mistypes the address. If it applied at once, every cluster would break within minutes, with no waves, health checks or undo. Waiting, it is a new version of the blueprint like any other change: publish one, which may have the same planes, and roll it out. The first cluster fails, the rollout stops, and the cluster is put back with the address it had. Until then `updateAvailable` in the cluster's status says that a newer value is there.
+
+`autoUpdate` is for values that have to be the same everywhere at once and are safe to change, such as a feature flag.
+
+Each cluster reads its sources when its turn in the rollout comes, so a value changed halfway reaches the clusters still to go. Each of those is still held to the rollout's health checks.
+
 **TenantPlanes.** A ClusterPlane may have a `TenantPlane` among the objects of a `k8s-objects` component, as it may any other resource. It goes to the hub, not to the clusters, once, when the ClusterPlane is published. Only platform admins do this; a Tenant has no say in it.
 
 ##### GitOps Integration
@@ -5994,6 +6027,7 @@ Infrastructure that several clusters use, set up once on the hub.
 | `spec.inputs[].name`                    | string            | Input name for templating                                  |
 | `spec.inputs[].fromPlane`               | string            | Source plane name                                          |
 | `spec.inputs[].output`                  | string            | Output name from source plane                              |
+| `spec.sources`                          | []PlaneSource     | What it reads from outside: `name`, `type`, `properties`, `autoUpdate` |
 | `spec.components`                       | []PlaneComponent  | Components in this plane                                   |
 | `spec.policies`                         | []PlanePolicy     | Plane-level policies                                       |
 | `spec.outputs`                          | []PlaneOutput     | Values exposed to other planes                             |
