@@ -99,6 +99,22 @@ func TestPlaneWorkflow(t *testing.T) {
 	require.Equal(t, run, e.app("mesh").Status.Workflow.StartTime, "it runs once")
 }
 
+// A workflow that somebody terminates says at which step, and not what that step asked.
+func TestPlaneWorkflowTerminated(t *testing.T) {
+	e := start(t)
+	p := e.plane("mesh", "1.0.0", "", cm("mesh", `{}`))
+	p.Spec.Workflow = &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{
+		step("approve", "suspend", `{"message":"go on?"}`), step("mesh", "apply-component", `{"component":"mesh"}`)}}
+	e.create(p, e.blueprint("1.0.0", in("mesh", "")))
+	e.follow("")
+	e.pass()
+	require.NoError(t, operation.TerminateWorkflow(context.Background(), e.Client, e.app("mesh")))
+	e.pass()
+	require.Equal(t, "mesh=Failed@v1.0.0", e.phases())
+	require.Equal(t, "its workflow was terminated at step approve", e.spoke().Status.Planes[0].Message)
+	require.Nil(t, e.cm("mesh"))
+}
+
 // A step that fails has its plane fail, and another version of the plane starts afresh.
 func TestPlaneWorkflowFails(t *testing.T) {
 	e := start(t)

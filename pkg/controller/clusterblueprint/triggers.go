@@ -396,7 +396,7 @@ func (t *Triggers) start(ctx context.Context, o engine.Owner, plane, trigger, at
 			// Another KubeVela started it for this same event, before this one took over.
 			return name, v1beta1.SpokeTriggerStarted, nil
 		case !op.IsTerminal():
-			return op.Name, v1beta1.SpokeTriggerSkipped, fmt.Errorf("Operation %s has not finished", op.Name)
+			return op.Name, v1beta1.SpokeTriggerSkipped, fmt.Errorf("the Operation %s has not finished", op.Name)
 		}
 	}
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: o.Namespace, Name: name, Labels: labels},

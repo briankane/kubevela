@@ -41,6 +41,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	wfTypes "github.com/kubevela/workflow/pkg/types"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -469,6 +470,9 @@ func unfinished(wf *common.WorkflowStatus) (bool, string) {
 		said := strings.TrimSuffix("step "+s.Name+": "+plainly(s.Message), ": ")
 		switch s.Phase {
 		case workflowv1alpha1.WorkflowStepPhaseFailed:
+			if s.Reason == wfTypes.StatusReasonTerminate {
+				return true, "its workflow was terminated at step " + s.Name
+			}
 			return true, said
 		case workflowv1alpha1.WorkflowStepPhaseRunning, workflowv1alpha1.WorkflowStepPhasePending:
 			if s.Message != "" {
