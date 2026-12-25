@@ -42,6 +42,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/tenancy/planes"
@@ -56,8 +57,10 @@ const (
 	clustersAtOnce = 8
 )
 
-// Reconciler brings each SpokeCluster to the blueprint it names.
+// Reconciler brings each SpokeCluster, or each SharedInfrastructure, to the blueprint it names.
 type Reconciler struct {
+	// Shared has it reconcile SharedInfrastructures.
+	Shared bool
 	Client client.Client
 	// Reader reads the hub past the cache. Nil reads with Client.
 	Reader    client.Reader
@@ -78,8 +81,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 }
 
 func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
-	sc := &v1beta1.SpokeCluster{}
-	if err := r.Client.Get(ctx, req.NamespacedName, sc); err != nil {
+	sc, shared, err := r.get(ctx, req.NamespacedName)
+	if err != nil {
 		return reconcile.Result{}, client.IgnoreNotFound(err)
 	}
 	fleet, err := clusterrequires.Load(ctx, r.Client, sc.Namespace)
@@ -95,22 +98,31 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			stays(sc, next, v1beta1.SpokeDegraded, "deletion blocked: "+why)
 			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
 		}
+		if shared != nil && shared.Spec.DeletionPolicy != v1beta1.SharedDeletionPolicyOrphan {
+			if left, err := r.takeDown(ctx, sc); err != nil || left {
+				return reconcile.Result{RequeueAfter: retry}, err
+			}
+		}
 		// Letting go of a cluster leaves it running as it is.
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
 		}
-		controllerutil.RemoveFinalizer(sc, Finalizer)
-		return reconcile.Result{}, client.IgnoreNotFound(r.Client.Update(ctx, sc))
+		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, controllerutil.RemoveFinalizer))
 	}
 	if sc.Spec.BlueprintRef == nil && !controllerutil.ContainsFinalizer(sc, Finalizer) {
 		return reconcile.Result{}, nil
 	}
-	if controllerutil.AddFinalizer(sc, Finalizer) {
-		if err := r.Client.Update(ctx, sc); err != nil {
+	if !controllerutil.ContainsFinalizer(sc, Finalizer) {
+		if err := r.finalizer(ctx, sc, controllerutil.AddFinalizer); err != nil {
 			return reconcile.Result{}, err
 		}
 	}
 	next := sc.Status.DeepCopy()
+	if shared != nil && slices.ContainsFunc(fleet.Clusters, func(o v1beta1.SpokeCluster) bool { return o.Name == sc.Name && !clusterrequires.IsShared(&o) }) {
+		// Requirements and rollouts know both by name.
+		stays(sc, next, v1beta1.SpokeDegraded, "a SpokeCluster in this namespace has the same name: use another")
+		return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
+	}
 	if sc.Status.Connection != v1beta1.ConnectionStateConnected {
 		next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthUnknown, Message: "cluster not connected"}
 		if h := sc.Status.Health; h != nil {
@@ -145,6 +157,12 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			return reconcile.Result{}, r.write(ctx, sc, next)
 		}
 		revision, want = rev.Name, inOrder(rev.Spec.Blueprint.Planes)
+		if shared != nil {
+			if want, err = withValues(want, shared.Spec.Values); err != nil {
+				stays(sc, next, v1beta1.SpokeDegraded, err.Error())
+				return reconcile.Result{}, r.write(ctx, sc, next)
+			}
+		}
 		if at := sc.Status.DispatchedRevision; at != "" && at != revision {
 			if why := r.inUse(sc, fleet, ref.Name, revision); why != "" {
 				stays(sc, next, v1beta1.SpokeDegraded, "not updated to "+revision+": "+why)
@@ -155,7 +173,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			// Said before anything is sent, and only where no rollout has assigned another since the cluster was read.
 			was := sc.DeepCopy()
 			sc.Status.AssignedBlueprint = &at
-			if err := r.Client.Status().Patch(ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})); err != nil {
+			if err := clusterrequires.PatchStatus(ctx, r.Client, sc, was, true); err != nil {
 				return reconcile.Result{}, client.IgnoreNotFound(err)
 			}
 			next.AssignedBlueprint = &at
@@ -200,8 +218,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		if err := r.write(ctx, sc, next); err != nil {
 			return reconcile.Result{}, err
 		}
-		controllerutil.RemoveFinalizer(sc, Finalizer)
-		return reconcile.Result{}, client.IgnoreNotFound(r.Client.Update(ctx, sc))
+		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, controllerutil.RemoveFinalizer))
 	}
 	next.DispatchedRevision, next.Planes = revision, slices.Concat(statuses, leaving)
 	next.Health = health(statuses, healthy)
@@ -281,15 +298,19 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	if err != nil {
 		return Delivery{}, err
 	}
+	what, at := "cluster", sc.Name
+	if clusterrequires.IsShared(sc) {
+		what, at = "infrastructure", multicluster.ClusterLocalName
+	}
 	components, err := tenancy.ResolveComponents(forCluster, map[string]any{"parameter": params, "context": map[string]any{
-		"cluster":  map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
+		what:       map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
 		"planes":   reads,
 		"requires": requires,
 	}})
 	if err != nil {
 		return Delivery{}, err
 	}
-	rendered, err := planes.Render(ctx, r.Client, sc.Namespace, p.Name, planes.Place{Cluster: sc.Name, Namespace: spec.Namespace, Elsewhere: true}, components)
+	rendered, err := planes.Render(ctx, r.Client, sc.Namespace, p.Name, planes.Place{Cluster: at, Namespace: spec.Namespace, Elsewhere: true}, components)
 	if err != nil {
 		return Delivery{}, err
 	}
@@ -399,21 +420,18 @@ func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *
 	if equality.Semantic.DeepEqual(was.Status, sc.Status) {
 		return nil
 	}
-	patch := client.MergeFrom(was)
-	if slices.ContainsFunc(sc.Status.Planes, func(p v1beta1.SpokeClusterPlane) bool {
+	// A plane is said to go only where nothing has held it since the cluster was read.
+	locked := slices.ContainsFunc(sc.Status.Planes, func(p v1beta1.SpokeClusterPlane) bool {
 		return p.Phase == v1beta1.SpokePlaneRemoving && planeStatus(was.Status.Planes, p.Name).Phase != v1beta1.SpokePlaneRemoving
-	}) {
-		// A plane is said to go only where nothing has held it since the cluster was read.
-		patch = client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})
-	}
-	return client.IgnoreNotFound(r.Client.Status().Patch(ctx, sc, patch))
+	})
+	return client.IgnoreNotFound(clusterrequires.PatchStatus(ctx, r.Client, sc, was, locked))
 }
 
 // worthALook lets through the changes to a SpokeCluster that bear on its blueprint. Its probe times change all the while, and
 // so do its annotations where each Tenant holds what it uses: they matter at once only to a plane that waits for its holders.
 var worthALook = predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
-	a, ok := e.ObjectOld.(*v1beta1.SpokeCluster)
-	b, ok2 := e.ObjectNew.(*v1beta1.SpokeCluster)
+	a, ok := clusterrequires.As(e.ObjectOld)
+	b, ok2 := clusterrequires.As(e.ObjectNew)
 	return !ok || !ok2 || a.Generation != b.Generation || a.Status.Connection != b.Status.Connection ||
 		a.Assigned() != b.Assigned() ||
 		!maps.Equal(a.Labels, b.Labels) || (waitsForHolders(b) && !maps.Equal(a.Annotations, b.Annotations)) ||
@@ -428,22 +446,27 @@ func waitsForHolders(sc *v1beta1.SpokeCluster) bool {
 // SetupWithManager watches the clusters and the revisions they follow.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	following := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
-		var list v1beta1.SpokeClusterList
-		if err := r.Client.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
+		all, err := r.mine(ctx, o.GetNamespace())
+		if err != nil {
 			return nil
 		}
 		var out []reconcile.Request
-		for i := range list.Items {
-			if list.Items[i].Spec.BlueprintRef != nil {
-				out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+		for i := range all {
+			if all[i].Spec.BlueprintRef != nil {
+				out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&all[i])})
 			}
 		}
 		return out
 	})
-	return ctrl.NewControllerManagedBy(mgr).Named("clusterblueprint").
+	name, of := "clusterblueprint", client.Object(&v1beta1.SpokeCluster{})
+	if r.Shared {
+		name, of = "sharedinfrastructure", &v1beta1.SharedInfrastructure{}
+	}
+	return ctrl.NewControllerManagedBy(mgr).Named(name).
 		WithOptions(controller.Options{MaxConcurrentReconciles: clustersAtOnce}).
-		For(&v1beta1.SpokeCluster{}, builder.WithPredicates(worthALook)).
+		For(of, builder.WithPredicates(worthALook)).
 		Watches(&v1beta1.SpokeCluster{}, r.consumers()).
+		Watches(&v1beta1.SharedInfrastructure{}, r.consumers()).
 		Watches(&v1beta1.ClusterBlueprintRevision{}, following).
 		Watches(&v1beta1.ClusterPlaneRevision{}, following).
 		Complete(r)
@@ -454,8 +477,13 @@ func Setup(mgr ctrl.Manager) error {
 	if err := (&Publisher{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		return err
 	}
-	return (&Reconciler{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: InProject,
-		Recorder: mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr)
+	for _, shared := range []bool{false, true} {
+		if err := (&Reconciler{Shared: shared, Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Deliverer: &Push{Client: mgr.GetClient()}, InProject: InProject,
+			Recorder: mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // InProject says whether namespace is a project's.

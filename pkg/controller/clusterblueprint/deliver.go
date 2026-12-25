@@ -42,6 +42,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -138,7 +139,7 @@ func (o *spokeOwner) LoadTrackers(context.Context, client.Client) (resourcetrack
 func ownerOf(sc *v1beta1.SpokeCluster) *spokeOwner {
 	// One tracker for as long as the cluster follows a blueprint, so it has one generation: what is no longer wanted is
 	// taken off it by name.
-	return &spokeOwner{Base: resourcetracker.NewBase(resourcetracker.Owner{Kind: v1beta1.SpokeClusterKind, Namespace: sc.Namespace, Name: sc.Name, UID: sc.UID, Generation: 1})}
+	return &spokeOwner{Base: resourcetracker.NewBase(resourcetracker.Owner{Kind: cmp.Or(clusterrequires.KindOf(sc), v1beta1.SpokeClusterKind), Namespace: sc.Namespace, Name: sc.Name, UID: sc.UID, Generation: 1})}
 }
 
 // Open implements Deliverer.
@@ -188,8 +189,16 @@ func (p *Push) last(sc *v1beta1.SpokeCluster, plane, hash string) *sent {
 	return p.sent[key]
 }
 
+// cluster is where the planes go: shared infrastructure's stay on the hub.
+func (s *pushPass) cluster() string {
+	if clusterrequires.IsShared(s.sc) {
+		return multicluster.ClusterLocalName
+	}
+	return s.sc.Name
+}
+
 func (s *pushPass) on(ctx context.Context) context.Context {
-	return multicluster.ContextWithClusterName(ctx, s.sc.Name)
+	return multicluster.ContextWithClusterName(ctx, s.cluster())
 }
 
 // Deliver implements Pass.
@@ -201,10 +210,10 @@ func (s *pushPass) Deliver(ctx context.Context, d Delivery) (Delivered, error) {
 			if isTenantPlane(o.GroupVersionKind()) {
 				return Delivered{}, fmt.Errorf("component %s: a TenantPlane can only be delivered to the hub, by a %s component", c.Name, objectsType)
 			}
-			if cluster := cmp.Or(oam.GetCluster(o), s.sc.Name); cluster != s.sc.Name {
+			if cluster := cmp.Or(oam.GetCluster(o), s.cluster()); cluster != s.cluster() {
 				return Delivered{}, fmt.Errorf("component %s: the %s %s is for cluster %s", c.Name, o.GetKind(), o.GetName(), cluster)
 			}
-			oam.SetCluster(o, s.sc.Name)
+			oam.SetCluster(o, s.cluster())
 			key := objectKey(o)
 			if other := s.made[key]; other != "" && other != d.Plane {
 				return Delivered{}, fmt.Errorf("plane %s makes the %s %s too", other, o.GetKind(), o.GetName())

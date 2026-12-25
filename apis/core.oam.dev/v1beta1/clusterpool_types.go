@@ -224,6 +224,12 @@ type ClusterPoolStatus struct {
 	// +listType=map
 	// +listMapKey=name
 	Members []ClusterPoolMember `json:"members,omitempty"`
+	// Requirements are what the template's blueprint requires. No member is made until all are met.
+	// +optional
+	// +listType=map
+	// +listMapKey=revision
+	// +listMapKey=name
+	Requirements []SpokeClusterRequirement `json:"requirements,omitempty"`
 }
 
 // ClusterPool keeps a number of clusters made from one template, each a SpokeCluster. A member that goes is replaced.

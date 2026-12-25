@@ -1,0 +1,319 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: sharedinfrastructures.core.oam.dev
+spec:
+  group: core.oam.dev
+  names:
+    categories:
+    - oam
+    kind: SharedInfrastructure
+    listKind: SharedInfrastructureList
+    plural: sharedinfrastructures
+    singular: sharedinfrastructure
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.blueprintRef.name
+      name: BLUEPRINT
+      type: string
+    - jsonPath: .status.dispatchedRevision
+      name: REVISION
+      type: string
+    - jsonPath: .status.health.status
+      name: HEALTH
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          SharedInfrastructure is infrastructure that several clusters use and none of them owns, such as a region's VPC. It follows a
+          ClusterBlueprint, whose planes are set up once, on the hub. Clusters and ClusterPools find it by their blueprints' requires.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: SharedInfrastructureSpec is the blueprint that shared infrastructure
+              follows.
+            properties:
+              blueprintRef:
+                description: |-
+                  BlueprintRef names the ClusterBlueprint, in the same namespace. With no revision it starts on the newest published, and
+                  rollouts move it from there. With a revision it is pinned to that, and rollouts pass it over.
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    type: string
+                  revision:
+                    description: Revision pins an immutable revision of the referenced
+                      object.
+                    type: string
+                required:
+                - name
+                type: object
+              deletionPolicy:
+                default: delete
+                description: DeletionPolicy is delete unless it is set.
+                enum:
+                - delete
+                - orphan
+                type: string
+              values:
+                description: |-
+                  Values are for the planes' parameters, by the plane's name in the blueprint, over the blueprint's own. A change to them
+                  is applied at once.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+            required:
+            - blueprintRef
+            type: object
+          status:
+            description: SharedInfrastructureStatus is what a SpokeCluster's status
+              says of its blueprint, for shared infrastructure.
+            properties:
+              assignedBlueprint:
+                description: AssignedBlueprint is the blueprint, and its revision,
+                  that it is to be on. A rollout changes the revision here.
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    type: string
+                  revision:
+                    description: Revision pins an immutable revision of the referenced
+                      object.
+                    type: string
+                required:
+                - name
+                type: object
+              dispatchedRevision:
+                description: DispatchedRevision is the blueprint revision last applied.
+                  Health and planes are of this revision.
+                type: string
+              health:
+                description: |-
+                  SpokeClusterHealth is the blueprint health the hub reads from the spoke. It
+                  summarizes how many of the dispatched blueprint's planes are healthy at the
+                  time of the last pull.
+                properties:
+                  lastPulledAt:
+                    description: LastPulledAt is when the hub last pulled health from
+                      the spoke.
+                    format: date-time
+                    type: string
+                  message:
+                    description: Message says why it is not Healthy.
+                    type: string
+                  planesHealthy:
+                    description: PlanesHealthy is the number of blueprint planes reporting
+                      healthy.
+                    type: integer
+                  planesTotal:
+                    description: PlanesTotal is the total number of blueprint planes
+                      on the spoke.
+                    type: integer
+                  status:
+                    description: |-
+                      Status is the aggregate blueprint health of the spoke: Healthy, Progressing,
+                      Degraded or Unknown.
+                    type: string
+                type: object
+              planes:
+                description: Planes are the blueprint's, each after those it depends
+                  on, then any that has still to go.
+                items:
+                  description: SpokeClusterPlane is one plane on a spoke.
+                  properties:
+                    message:
+                      description: Message says what it waits for or what went wrong.
+                      type: string
+                    name:
+                      description: Name is the plane's in the blueprint.
+                      type: string
+                    outputs:
+                      additionalProperties:
+                        type: string
+                      description: Outputs are the plane's outputs as last read. They
+                        never hold a credential.
+                      type: object
+                    phase:
+                      description: SpokePlanePhase is where a plane is on a spoke.
+                      enum:
+                      - Waiting
+                      - Progressing
+                      - Healthy
+                      - Degraded
+                      - Failed
+                      - Held
+                      - Removing
+                      type: string
+                    revision:
+                      description: |-
+                        Revision is the ClusterPlaneRevision last sent to the spoke, in the
+                        SpokeCluster's namespace. Empty until one is.
+                      type: string
+                  required:
+                  - name
+                  - phase
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              requirements:
+                description: Requirements are what its own blueprint requires.
+                items:
+                  description: SpokeClusterRequirement is what one entry of a blueprint's
+                    requires came to for a cluster.
+                  properties:
+                    blueprint:
+                      description: Blueprint, Version and Use are as the entry has
+                        them.
+                      type: string
+                    clusters:
+                      description: Clusters are those it was matched with. Where use
+                        is one there is more than one only while it is not settled
+                        which.
+                      items:
+                        description: SpokeRequiredCluster is a cluster that another
+                          requires.
+                        properties:
+                          kind:
+                            description: Kind is SharedInfrastructure where it is
+                              that, and not set for a cluster.
+                            type: string
+                          name:
+                            description: Name of its SpokeCluster or SharedInfrastructure,
+                              in the same namespace.
+                            type: string
+                          planes:
+                            description: Planes are its planes' outputs as last read,
+                              of those planes that the cluster requiring it reads.
+                            items:
+                              description: SpokeRequiredPlane is the outputs of a
+                                plane of a required cluster.
+                              properties:
+                                name:
+                                  type: string
+                                outputs:
+                                  additionalProperties:
+                                    type: string
+                                  type: object
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          revision:
+                            description: Revision is the ClusterBlueprintRevision
+                              it was last seen on.
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
+                    message:
+                      description: Message says why it is not met.
+                      type: string
+                    met:
+                      description: Met is whether the clusters were all as the entry
+                        asks when they were last looked at.
+                      type: boolean
+                    name:
+                      description: Name is the entry's.
+                      type: string
+                    revision:
+                      description: |-
+                        Revision is the ClusterBlueprintRevision that has it. Where that is status.dispatchedRevision, the cluster runs on what
+                        the requirement gave it, and keeps that whatever becomes of the other cluster.
+                      type: string
+                    use:
+                      description: ClusterRequirementUse is how many clusters meet
+                        a requirement.
+                      enum:
+                      - one
+                      - all
+                      type: string
+                    version:
+                      type: string
+                  required:
+                  - blueprint
+                  - met
+                  - name
+                  - revision
+                  - use
+                  - version
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - revision
+                - name
+                x-kubernetes-list-type: map
+              rollout:
+                description: Rollout is the last ClusterRollout that had it.
+                properties:
+                  breakRequirements:
+                    description: BreakRequirements is whether the rollout may take
+                      it out of what other clusters require.
+                    type: boolean
+                  from:
+                    description: From is the revision it was on, which it goes back
+                      to if the rollout is undone.
+                    type: string
+                  movedAt:
+                    description: MovedAt is when it was moved to To or, once PutBack,
+                      back to From.
+                    format: date-time
+                    type: string
+                  name:
+                    description: Name of the ClusterRollout, in the cluster's namespace.
+                    type: string
+                  putBack:
+                    description: PutBack is whether the rollout failed and took it
+                      back to From.
+                    type: boolean
+                  step:
+                    description: Step of it that moved the cluster.
+                    type: string
+                  to:
+                    description: To is the revision being rolled out.
+                    type: string
+                  uid:
+                    description: UID tells it from another of its name.
+                    type: string
+                required:
+                - name
+                - to
+                - uid
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

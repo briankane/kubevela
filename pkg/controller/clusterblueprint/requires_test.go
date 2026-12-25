@@ -107,7 +107,7 @@ func TestRequires(t *testing.T) {
 		}
 		require.Equal(t, clusters, names)
 	}
-	held("no cluster follows data with region=eu")
+	held("nothing follows data with region=eu")
 	e.other("db1", provides("1.1.0", "one"))
 	held("db1 is on data-v1.1.0, which is not in ^1.2", "db1")
 	e.other("db1", provides("1.2.0", "one"))

@@ -593,6 +593,101 @@ spec:
                 description: Replicas counts the members, less those that are leaving.
                 format: int32
                 type: integer
+              requirements:
+                description: Requirements are what the template's blueprint requires.
+                  No member is made until all are met.
+                items:
+                  description: SpokeClusterRequirement is what one entry of a blueprint's
+                    requires came to for a cluster.
+                  properties:
+                    blueprint:
+                      description: Blueprint, Version and Use are as the entry has
+                        them.
+                      type: string
+                    clusters:
+                      description: Clusters are those it was matched with. Where use
+                        is one there is more than one only while it is not settled
+                        which.
+                      items:
+                        description: SpokeRequiredCluster is a cluster that another
+                          requires.
+                        properties:
+                          kind:
+                            description: Kind is SharedInfrastructure where it is
+                              that, and not set for a cluster.
+                            type: string
+                          name:
+                            description: Name of its SpokeCluster or SharedInfrastructure,
+                              in the same namespace.
+                            type: string
+                          planes:
+                            description: Planes are its planes' outputs as last read,
+                              of those planes that the cluster requiring it reads.
+                            items:
+                              description: SpokeRequiredPlane is the outputs of a
+                                plane of a required cluster.
+                              properties:
+                                name:
+                                  type: string
+                                outputs:
+                                  additionalProperties:
+                                    type: string
+                                  type: object
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          revision:
+                            description: Revision is the ClusterBlueprintRevision
+                              it was last seen on.
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
+                    message:
+                      description: Message says why it is not met.
+                      type: string
+                    met:
+                      description: Met is whether the clusters were all as the entry
+                        asks when they were last looked at.
+                      type: boolean
+                    name:
+                      description: Name is the entry's.
+                      type: string
+                    revision:
+                      description: |-
+                        Revision is the ClusterBlueprintRevision that has it. Where that is status.dispatchedRevision, the cluster runs on what
+                        the requirement gave it, and keeps that whatever becomes of the other cluster.
+                      type: string
+                    use:
+                      description: ClusterRequirementUse is how many clusters meet
+                        a requirement.
+                      enum:
+                      - one
+                      - all
+                      type: string
+                    version:
+                      type: string
+                  required:
+                  - blueprint
+                  - met
+                  - name
+                  - revision
+                  - use
+                  - version
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - revision
+                - name
+                x-kubernetes-list-type: map
               selector:
                 description: Selector picks the members' SpokeClusters.
                 type: string

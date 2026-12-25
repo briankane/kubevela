@@ -698,8 +698,13 @@ spec:
                         description: SpokeRequiredCluster is a cluster that another
                           requires.
                         properties:
+                          kind:
+                            description: Kind is SharedInfrastructure where it is
+                              that, and not set for a cluster.
+                            type: string
                           name:
-                            description: Name of its SpokeCluster, in the same namespace.
+                            description: Name of its SpokeCluster or SharedInfrastructure,
+                              in the same namespace.
                             type: string
                           planes:
                             description: Planes are its planes' outputs as last read,

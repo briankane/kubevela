@@ -175,6 +175,9 @@ const (
 // ClusterRolloutCluster is one cluster of a rollout, as the rollout last saw it.
 type ClusterRolloutCluster struct {
 	Name string `json:"name"`
+	// Kind is SharedInfrastructure where it is that, and not set for a cluster.
+	// +optional
+	Kind string `json:"kind,omitempty"`
 	// UID tells it from a cluster that joined later by its name.
 	UID types.UID `json:"uid"`
 	// Step is the step that has it. None has it yet where this is empty.

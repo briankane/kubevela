@@ -137,6 +137,12 @@ var (
 	SpokeClusterGVR              = SchemeGroupVersion.WithResource("spokeclusters")
 )
 
+// SharedInfrastructureKind is the kind of a SharedInfrastructure.
+const SharedInfrastructureKind = "SharedInfrastructure"
+
+// SharedInfrastructureGVR is the resource of a SharedInfrastructure.
+var SharedInfrastructureGVR = SchemeGroupVersion.WithResource("sharedinfrastructures")
+
 // DefinitionTypeInfo contains the mapping information for a definition type
 type DefinitionTypeInfo struct {
 	GVR  schema.GroupVersionResource
@@ -167,6 +173,7 @@ func init() {
 	SchemeBuilder.Register(&ClusterPlane{}, &ClusterPlaneList{}, &ClusterPlaneRevision{}, &ClusterPlaneRevisionList{})
 	SchemeBuilder.Register(&ClusterBlueprint{}, &ClusterBlueprintList{}, &ClusterBlueprintRevision{}, &ClusterBlueprintRevisionList{})
 	SchemeBuilder.Register(&ClusterPool{}, &ClusterPoolList{})
+	SchemeBuilder.Register(&SharedInfrastructure{}, &SharedInfrastructureList{})
 	SchemeBuilder.Register(&ClusterRollout{}, &ClusterRolloutList{}, &ClusterRolloutStrategy{}, &ClusterRolloutStrategyList{})
 	_ = SchemeBuilder.AddToScheme(k8sscheme.Scheme)
 }

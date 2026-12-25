@@ -140,6 +140,7 @@ var Optional = []CRD{
 	core("clusterblueprints", "ClusterBlueprint", "v1beta1"),
 	core("clusterblueprintrevisions", "ClusterBlueprintRevision", "v1beta1"),
 	core("clusterpools", "ClusterPool", "v1beta1"),
+	core("sharedinfrastructures", "SharedInfrastructure", "v1beta1"),
 	core("clusterrollouts", "ClusterRollout", "v1beta1"),
 	core("clusterrolloutstrategies", "ClusterRolloutStrategy", "v1beta1"),
 }

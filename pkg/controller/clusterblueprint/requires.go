@@ -17,6 +17,7 @@ limitations under the License.
 package clusterblueprint
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -182,7 +183,7 @@ func (r *Reconciler) requirements(ctx context.Context, sc *v1beta1.SpokeCluster,
 	}
 	was := sc.DeepCopy()
 	sc.Status.Requirements = slices.Concat(all, entries)
-	if err := r.Client.Status().Patch(ctx, sc, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})); err != nil {
+	if err := clusterrequires.PatchStatus(ctx, r.Client, sc, was, true); err != nil {
 		return nil, "", err
 	}
 	if fleet, err = clusterrequires.Load(ctx, r.uncached(), sc.Namespace); err != nil {
@@ -215,11 +216,11 @@ func (r *Reconciler) inUse(sc *v1beta1.SpokeCluster, fleet clusterrequires.Fleet
 	who := clusterrequires.Says(broken)
 	if in := sc.Status.Rollout; clusterrequires.MayBreak(sc) || (blueprint != "" && in != nil && in.BreakRequirements && in.To == revision) {
 		if r.Recorder != nil {
-			r.Recorder.Eventf(sc, corev1.EventTypeWarning, reasonBroken, "%s, which this cluster no longer meets", who)
+			r.Recorder.Eventf(self(sc), corev1.EventTypeWarning, reasonBroken, "%s, which this cluster no longer meets", who)
 		}
 		return ""
 	}
-	return fmt.Sprintf("%s: the annotation %s: \"true\" on this SpokeCluster overrides this", who, v1beta1.AnnotationBreakRequirements)
+	return fmt.Sprintf("%s: the annotation %s: \"true\" on this %s overrides this", who, v1beta1.AnnotationBreakRequirements, cmp.Or(clusterrequires.KindOf(sc), v1beta1.SpokeClusterKind))
 }
 
 // stays has next say why sc stays as it is.
@@ -236,18 +237,21 @@ func stays(sc *v1beta1.SpokeCluster, next *v1beta1.SpokeClusterStatus, status, w
 func (r *Reconciler) consumers() handler.EventHandler {
 	type queue = workqueue.TypedRateLimitingInterface[reconcile.Request]
 	enqueue := func(ctx context.Context, q queue, now bool, all ...*v1beta1.SpokeCluster) {
-		var list v1beta1.SpokeClusterList
 		blueprints := map[string]bool{}
 		for _, sc := range all {
 			if ref := sc.Spec.BlueprintRef; ref != nil {
 				blueprints[ref.Name] = true
 			}
 		}
-		if len(blueprints) == 0 || r.Client.List(ctx, &list, client.InNamespace(all[0].Namespace)) != nil {
+		if len(blueprints) == 0 {
 			return
 		}
-		for i := range list.Items {
-			sc := &list.Items[i]
+		own, err := r.mine(ctx, all[0].Namespace)
+		if err != nil {
+			return
+		}
+		for i := range own {
+			sc := &own[i]
 			about, waits := false, false
 			for _, e := range sc.Status.Requirements {
 				if blueprints[e.Blueprint] {
@@ -265,18 +269,18 @@ func (r *Reconciler) consumers() handler.EventHandler {
 	}
 	return handler.Funcs{
 		CreateFunc: func(ctx context.Context, e event.CreateEvent, q queue) {
-			if sc, ok := e.Object.(*v1beta1.SpokeCluster); ok {
+			if sc, ok := clusterrequires.As(e.Object); ok {
 				enqueue(ctx, q, false, sc)
 			}
 		},
 		DeleteFunc: func(ctx context.Context, e event.DeleteEvent, q queue) {
-			if sc, ok := e.Object.(*v1beta1.SpokeCluster); ok {
+			if sc, ok := clusterrequires.As(e.Object); ok {
 				enqueue(ctx, q, true, sc)
 			}
 		},
 		UpdateFunc: func(ctx context.Context, e event.UpdateEvent, q queue) {
-			a, ok := e.ObjectOld.(*v1beta1.SpokeCluster)
-			b, ok2 := e.ObjectNew.(*v1beta1.SpokeCluster)
+			a, ok := clusterrequires.As(e.ObjectOld)
+			b, ok2 := clusterrequires.As(e.ObjectNew)
 			if !ok || !ok2 {
 				return
 			}

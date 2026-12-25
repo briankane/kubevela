@@ -41,7 +41,7 @@ func TestClustersArePlatforms(t *testing.T) {
 	ctx := context.Background()
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	var paths []string
-	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterpools", "clusterrollouts", "clusterrolloutstrategies"} {
+	for _, n := range []string{"spokeclusters", "sharedinfrastructures", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterpools", "clusterrollouts", "clusterrolloutstrategies"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
 	_, err := envtest.InstallCRDs(e.cfg, envtest.CRDInstallOptions{Paths: paths})
@@ -57,6 +57,7 @@ func TestClustersArePlatforms(t *testing.T) {
 		return []client.Object{
 			&v1beta1.SpokeCluster{ObjectMeta: at, Spec: v1beta1.SpokeClusterSpec{Credential: v1beta1.CredentialSpec{Type: v1beta1.CredentialTypeCredentialProvider,
 				CredentialProvider: &v1beta1.CredentialProviderCredential{Name: "x"}}}},
+			&v1beta1.SharedInfrastructure{ObjectMeta: at, Spec: v1beta1.SharedInfrastructureSpec{BlueprintRef: v1beta1.BlueprintReference{Name: "x"}}},
 			&v1beta1.ClusterPlane{ObjectMeta: at, Spec: v1beta1.ClusterPlaneSpec{Components: cm}},
 			&v1beta1.ClusterPlaneRevision{ObjectMeta: at, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: "1.0.0", Hash: "x", Plane: v1beta1.ClusterPlaneSpec{Components: cm}}},
 			&v1beta1.ClusterBlueprint{ObjectMeta: at},

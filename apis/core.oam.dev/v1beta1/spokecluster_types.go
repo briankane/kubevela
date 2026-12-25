@@ -384,8 +384,12 @@ type SpokeClusterRequirement struct {
 
 // SpokeRequiredCluster is a cluster that another requires.
 type SpokeRequiredCluster struct {
-	// Name of its SpokeCluster, in the same namespace.
+	// Name of its SpokeCluster or SharedInfrastructure, in the same namespace.
 	Name string `json:"name"`
+
+	// Kind is SharedInfrastructure where it is that, and not set for a cluster.
+	// +optional
+	Kind string `json:"kind,omitempty"`
 
 	// Revision is the ClusterBlueprintRevision it was last seen on.
 	// +optional

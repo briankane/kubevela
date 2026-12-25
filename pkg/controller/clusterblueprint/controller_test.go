@@ -70,7 +70,7 @@ func TestMain(m *testing.M) {
 	cuex.EnableExternalPackageForDefaultCompiler = false
 	crds := filepath.Join("..", "..", "..", "charts", "vela-core", "crds")
 	var paths []string
-	for _, n := range []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "resourcetrackers", "componentdefinitions", "definitionrevisions",
+	for _, n := range []string{"spokeclusters", "sharedinfrastructures", "clusterpools", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterrollouts", "resourcetrackers", "componentdefinitions", "definitionrevisions",
 		"tenants", "tenantplanes", "tenantplanerevisions", "tenantblueprints", "tenantblueprintrevisions"} {
 		paths = append(paths, filepath.Join(crds, "core.oam.dev_"+n+".yaml"))
 	}
@@ -103,6 +103,9 @@ type env struct {
 	astray []string
 	// applied counts the writes to a cluster.
 	applied int
+	// hub reconciles SharedInfrastructures with hubClient, which sees that they stay on the hub.
+	hub       *Reconciler
+	hubClient client.WithWatch
 }
 
 func raw(s string) *runtime.RawExtension { return &runtime.RawExtension{Raw: []byte(s)} }
@@ -137,6 +140,12 @@ func start(t *testing.T) *env {
 			return c.Update(ctx, o, opts...)
 		},
 	})
+	e.hubClient = interceptor.NewClient(admin, interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
+		if at, _ := pkgmulticluster.ClusterFrom(ctx); o.GetLabels()[LabelPlane] != "" && at != pkgmulticluster.Local {
+			e.astray = append(e.astray, at+"/"+o.GetName())
+		}
+		return c.Create(ctx, o, opts...)
+	}})
 	e.r = &Reconciler{Client: e.Client, Deliverer: &Push{Client: e.Client}}
 	e.publish = &Publisher{Client: e.Client}
 	e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: e.ns}})

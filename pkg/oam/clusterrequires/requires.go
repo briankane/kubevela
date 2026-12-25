@@ -31,18 +31,29 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
-// Fleet is the clusters of one namespace.
+// Fleet is the clusters and the shared infrastructure of one namespace.
 type Fleet struct {
+	// Clusters are both, shared infrastructure as Shared gives it.
 	Clusters []v1beta1.SpokeCluster
+	// Pools are the ClusterPools. They require shared infrastructure for the members they are yet to make.
+	Pools []v1beta1.ClusterPool
 	// Rolling is the running rollout that a cluster is in, or "".
 	Rolling func(sc *v1beta1.SpokeCluster) (string, error)
 }
 
-// Load reads the clusters of namespace.
+// Load reads the fleet of namespace.
 func Load(ctx context.Context, cli client.Reader, namespace string) (Fleet, error) {
-	var list v1beta1.SpokeClusterList
-	err := cli.List(ctx, &list, client.InNamespace(namespace))
-	return Of(ctx, cli, list.Items), err
+	all, err := List(ctx, cli, namespace)
+	if err != nil {
+		return Fleet{}, err
+	}
+	var pools v1beta1.ClusterPoolList
+	if err := cli.List(ctx, &pools, client.InNamespace(namespace)); err != nil {
+		return Fleet{}, err
+	}
+	out := Of(ctx, cli, all)
+	out.Pools = pools.Items
+	return out, nil
 }
 
 // Of is clusters, whose rollouts are read with cli.
@@ -144,7 +155,7 @@ func (f Fleet) matches(sc *v1beta1.SpokeCluster, req v1beta1.ClusterBlueprintReq
 	if len(out) > 0 {
 		return out, ""
 	}
-	why := "no cluster follows " + req.Blueprint
+	why := "nothing follows " + req.Blueprint
 	if len(with) > 0 {
 		why += " with " + strings.Join(with, ", ")
 	}
@@ -231,7 +242,7 @@ func (f Fleet) resolve(sc *v1beta1.SpokeCluster, revision string, req v1beta1.Cl
 		if i := slices.IndexFunc(had, func(h v1beta1.SpokeRequiredCluster) bool { return h.Name == c.Name }); running && i >= 0 {
 			was = had[i].Planes
 		}
-		out.Clusters = append(out.Clusters, v1beta1.SpokeRequiredCluster{Name: c.Name, Revision: c.Status.DispatchedRevision, Planes: outputs(c, was, req.Name, reads)})
+		out.Clusters = append(out.Clusters, v1beta1.SpokeRequiredCluster{Name: c.Name, Kind: KindOf(c), Revision: c.Status.DispatchedRevision, Planes: outputs(c, was, req.Name, reads)})
 		if p := problems[c.Name]; p != "" {
 			why = strings.TrimPrefix(why+"; "+p, "; ")
 		}
@@ -310,17 +321,36 @@ func Unmet(entries []v1beta1.SpokeClusterRequirement) string {
 
 // Break is a requirement that a change to a cluster would break.
 type Break struct {
-	// By is the cluster that has the requirement.
+	// By is the cluster that has the requirement, or the pool, which says that it is one.
 	By string
 	v1beta1.SpokeClusterRequirement
+}
+
+// pools are the pools as clusters that run on what the members they make next require.
+func (f Fleet) pools() []v1beta1.SpokeCluster {
+	out := make([]v1beta1.SpokeCluster, 0, len(f.Pools))
+	for i := range f.Pools {
+		as := v1beta1.SpokeCluster{}
+		as.Name, as.Status.Requirements = "pool "+f.Pools[i].Name, f.Pools[i].Status.Requirements
+		if len(as.Status.Requirements) > 0 {
+			as.Status.DispatchedRevision = as.Status.Requirements[0].Revision
+		}
+		out = append(out, as)
+	}
+	return out
 }
 
 // Broken are the requirements of the other clusters that sc no longer meets once it is on revision of blueprint, or once it
 // is detached where blueprint is "". One that it does not meet now is not broken by that.
 func (f Fleet) Broken(sc *v1beta1.SpokeCluster, blueprint, revision string) []Break {
 	var out []Break
-	for i := range f.Clusters {
-		by := &f.Clusters[i]
+	all := f.Clusters
+	if IsShared(sc) {
+		// A pool replaces a cluster that goes, or waits for the one that takes its place. Nothing takes the place of a VPC.
+		all = slices.Concat(all, f.pools())
+	}
+	for i := range all {
+		by := &all[i]
 		if by.Name == sc.Name || by.DeletionTimestamp != nil {
 			continue
 		}
