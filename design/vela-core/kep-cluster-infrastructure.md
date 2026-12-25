@@ -1183,7 +1183,7 @@ spec:
 | --- | --- |
 | **What fires one** | `cronjob`, a schedule, or `resource-watcher`, a change to an object on the hub in the plane's own namespace. A Secret can't be watched. Both are as in an Application (KEP-2.39), with the same `filter` and `cooldown` |
 | **What it does** | Creates an Operation beside the `SpokeCluster`, with `spec.clusters` set to that cluster, or to the hub for `SharedInfrastructure`. The template has `attach.scope: None`. There is no other action, so a trigger can't change the plane, its version or the blueprint |
-| **Who it runs as** | The Operation is created as `serviceAccountName`, a ServiceAccount in the plane's namespace, which is then its invoker. It needs what a person would: `create` on Operations, `invoke` on the template, and `operate` on the cluster if access rules are enforced |
+| **Who it runs as** | The Operation is created as `serviceAccountName`, a ServiceAccount in the plane's namespace, which is then its invoker. It needs what a person would: `create` on Operations, `invoke` on the template and `operate` on the cluster |
 | **Who may publish one** | Somebody who may `use` that ServiceAccount and `invoke` the template. Otherwise anyone who may write a plane could run any template that the account may |
 | **What it may read** | `$(parameter...)` and `$(context...)`, as a component does. It can't read `$(source...)`, since an Operation's parameters are kept in full |
 | **When the last one hasn't finished** | It is skipped, and the skip is recorded |
@@ -1194,7 +1194,7 @@ spec:
 
 *Why an Operation.* A trigger acts while nobody is watching. An Operation has a template somebody reviewed, approvals, a record of who ran what, and an account whose rights can be taken away without publishing the plane again.
 
-Limits for now: a trigger can't watch objects in the cluster itself, which waits for KEP-2.39's rules for spokes; one missed while KubeVela was down is not run late; and one schedule fires on every cluster in the same minute, so a large fleet should set the time by a label or a `values` entry.
+Limits for now: a trigger can't watch objects in the cluster itself, which waits for KEP-2.39's rules for spokes; one missed while KubeVela was down or restarting is not run late; and one schedule fires on every cluster in the same minute, so a large fleet should set the time by a label or a `values` entry.
 
 **TenantPlanes.** A ClusterPlane may have a `TenantPlane` among the objects of a `k8s-objects` component, as it may any other resource. It goes to the hub, not to the clusters, once, when the ClusterPlane is published. Only platform admins do this; a Tenant has no say in it.
 
