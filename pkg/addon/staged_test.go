@@ -18,6 +18,7 @@ package addon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -35,9 +36,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/utils/apply"
 )
 
@@ -58,6 +61,22 @@ func upgradeHook(from, to string) *v2alpha1.OperationTemplate {
 	tmpl.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeAddon,
 		Hook: &v2alpha1.OperationHook{Upgrade: &v2alpha1.OperationUpgrade{Addon: "x", From: from, To: to}}}
 	return tmpl
+}
+
+// argsOf are the parameters x is recorded to have been enabled with, nil for none.
+func argsOf(t *testing.T, cli client.Client) map[string]interface{} {
+	t.Helper()
+	sec := &corev1.Secret{}
+	if !there(t, cli, sec, "addon-secret-x") {
+		return nil
+	}
+	args, err := FetchArgsFromSecret(sec)
+	require.NoError(t, err)
+	return args
+}
+
+func recordOf(raw string) *corev1.Secret {
+	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "addon-secret-x"}, Data: map[string][]byte{AddonParameterDataKey: []byte(raw)}}
 }
 
 func versionTwo() *InstallPackage {
@@ -114,7 +133,7 @@ func TestAHeldUpgradeKeepsItsDefinitionsUntilItIsLetGo(t *testing.T) {
 	secret := &corev1.Secret{}
 	require.True(t, there(t, cli, secret, stagedSecrets(t, cli)[0]))
 	require.True(t, metav1.IsControlledBy(secret, app), "it goes with the addon")
-	require.True(t, there(t, cli, &corev1.Secret{}, "addon-secret-x"), "the parameters are those of the Application as it is now")
+	require.False(t, there(t, cli, &corev1.Secret{}, "addon-secret-x"), "what is installed was installed with none")
 
 	applied, err := ApplyStaged(ctx, ctx, cli, cli, app)
 	require.NoError(t, err)
@@ -126,6 +145,10 @@ func TestAHeldUpgradeKeepsItsDefinitionsUntilItIsLetGo(t *testing.T) {
 	used, err = getTrait(t, cli, "gone-used")
 	require.NoError(t, err)
 	require.Equal(t, "addon:x@2.0.0", used.Annotations[oam.AnnotationDefinitionDeprecatedBy])
+	require.Equal(t, map[string]interface{}{"size": "big"}, argsOf(t, cli))
+	args := &corev1.Secret{}
+	require.True(t, there(t, cli, args, "addon-secret-x"))
+	require.True(t, metav1.IsControlledBy(args, app))
 	require.Empty(t, stagedSecrets(t, cli))
 	require.NotContains(t, addonX(t, cli).Annotations, oam.AnnotationAddonStaged)
 
@@ -249,4 +272,134 @@ func TestThePlanReadsWhatIsKeptOfADefinition(t *testing.T) {
 	require.Equal(t, types.NamespacedName{Namespace: "vela-system", Name: "aws-v1-bucket"}, types.NamespacedName{Namespace: kept.GetNamespace(), Name: kept.GetName()})
 	require.Equal(t, d.GroupVersionKind(), kept.GroupVersionKind())
 	require.NotContains(t, kept.Object["spec"], "schematic")
+}
+
+func TestAHeldUpgradeKeepsTheParametersThereAre(t *testing.T) {
+	ctx := context.Background()
+	small := map[string]interface{}{"size": "small"}
+	for name, tc := range map[string]struct{ args, then map[string]interface{} }{
+		"for others": {args: map[string]interface{}{"size": "big"}, then: map[string]interface{}{"size": "big"}},
+		"for none":   {args: nil, then: map[string]interface{}{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli := upgradeHub(interceptor.Funcs{}, upgradeHook("", ""), recordOf(`{"size":"small"}`))
+			require.NoError(t, enableTwo(t, cli, tc.args))
+			require.Equal(t, small, argsOf(t, cli))
+			_, err := ApplyStaged(ctx, ctx, cli, cli, addonX(t, cli))
+			require.NoError(t, err)
+			if tc.args == nil {
+				require.Nil(t, argsOf(t, cli))
+				return
+			}
+			require.Equal(t, tc.then, argsOf(t, cli))
+		})
+	}
+}
+
+// heldHub is upgradeHub with what is installed on record, as the revision that finished has it, and an upgrade to 2.0.0 that
+// has been held.
+func heldHub(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) client.Client {
+	t.Helper()
+	ctx := context.Background()
+	cli := upgradeHub(funcs, append(objs, upgradeHook("", ""), recordOf(`{"size":"small"}`))...)
+	app := addonX(t, cli)
+	app.Spec.Components = []common.ApplicationComponent{{Name: "one", Type: "webservice"}}
+	app.Annotations = map[string]string{oam.AnnotationPublishVersion: "first", oam.AnnotationAddonInstalledVersion: "0.9.0"}
+	app.Labels[oam.LabelAddonRegistry] = "old"
+	require.NoError(t, cli.Update(ctx, app))
+	rev := &v1beta1.ApplicationRevision{}
+	require.True(t, there(t, cli, rev, "addon-x-v1"))
+	rev.Spec.Application = *app.DeepCopy()
+	require.NoError(t, cli.Update(ctx, rev))
+	app.Annotations[oam.AnnotationAddonInstalledVersion] = "1.0.0"
+	require.NoError(t, cli.Update(ctx, app))
+	require.NoError(t, enableTwo(t, cli, map[string]interface{}{"size": "big"}))
+	app = addonX(t, cli)
+	require.Equal(t, "2.0.0", app.Labels[oam.LabelAddonVersion])
+	app.Status.SetConditions(condition.Condition{Type: operation.ConditionUpgradeHeld, Status: corev1.ConditionTrue})
+	require.NoError(t, cli.Update(ctx, app))
+	return cli
+}
+
+func TestCancellingAHeldUpgradePutsBackWhatWasThere(t *testing.T) {
+	ctx := context.Background()
+	ahead := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "ahead", Labels: map[string]string{oam.LabelAddonPending: "addon-x"}}}
+	cli := heldHub(t, interceptor.Funcs{}, ahead)
+	require.NoError(t, CancelUpgrade(ctx, cli, "x"))
+	app := addonX(t, cli)
+	require.Equal(t, map[string]string{oam.LabelAddonName: "x", oam.LabelAddonVersion: "1.0.0", oam.LabelAddonRegistry: "old"}, app.Labels)
+	require.Equal(t, map[string]string{oam.AnnotationPublishVersion: "first", oam.AnnotationAddonInstalledVersion: "1.0.0"}, app.Annotations)
+	require.Equal(t, []common.ApplicationComponent{{Name: "one", Type: "webservice"}}, app.Spec.Components)
+	require.Equal(t, map[string]interface{}{"size": "small"}, argsOf(t, cli))
+	require.Empty(t, stagedSecrets(t, cli))
+	require.False(t, there(t, cli, &v1beta1.WorkflowStepDefinition{}, "ahead"))
+	require.True(t, there(t, cli, &v1beta1.TraitDefinition{}, "gone-idle"))
+}
+
+func TestOnlyAnUpgradeThatWaitsIsCancelled(t *testing.T) {
+	ctx := context.Background()
+	require.ErrorIs(t, CancelUpgrade(ctx, upgradeHub(interceptor.Funcs{}), "x"), ErrNoUpgradeHeld)
+	require.True(t, apierrors.IsNotFound(CancelUpgrade(ctx, upgradeHub(interceptor.Funcs{}), "y")))
+
+	cli := heldHub(t, interceptor.Funcs{})
+	app := addonX(t, cli)
+	op := operation.NewUpgrade("up", app, *operation.AddonTarget(app), v2alpha1.OperationUpgraded{UID: app.UID, Namespace: app.Namespace, From: "1.0.0", To: "2.0.0", Revision: "addon-x-v1"}, nil)
+	op.Status.Phase = v2alpha1.OperationPhaseSucceeded
+	require.NoError(t, cli.Create(ctx, op))
+	err := CancelUpgrade(ctx, cli, "x")
+	require.ErrorIs(t, err, ErrNoUpgradeHeld)
+	require.ErrorContains(t, err, "has let version 2.0.0 go ahead")
+	require.Equal(t, "2.0.0", addonX(t, cli).Labels[oam.LabelAddonVersion])
+	require.Len(t, stagedSecrets(t, cli), 1)
+
+	op.Status.Phase = v2alpha1.OperationPhaseFailed
+	require.NoError(t, cli.Update(ctx, op))
+	require.NoError(t, CancelUpgrade(ctx, cli, "x"))
+}
+
+func TestARevisionThatCannotBeReadPutsNothingBack(t *testing.T) {
+	cli := heldHub(t, interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+		err := c.List(ctx, list, opts...)
+		if revs, ok := list.(*v1beta1.ApplicationRevisionList); ok {
+			for i := range revs.Items {
+				require.NoError(t, json.Unmarshal([]byte(`{"compression":{"type":"gzip","data":"bm90IGd6aXA="}}`), &revs.Items[i].Spec))
+			}
+		}
+		return err
+	}})
+	require.ErrorContains(t, CancelUpgrade(context.Background(), cli, "x"), "read what is installed from ApplicationRevision addon-x-v1")
+	require.Equal(t, "2.0.0", addonX(t, cli).Labels[oam.LabelAddonVersion])
+}
+
+func TestParametersThatCannotBeRecordedAreTriedAgain(t *testing.T) {
+	ctx := context.Background()
+	cli := heldHub(t, interceptor.Funcs{Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+		if obj.GetName() == "addon-secret-x" {
+			return fmt.Errorf("the hub is away")
+		}
+		return c.Patch(ctx, obj, patch, opts...)
+	}})
+	_, err := ApplyStaged(ctx, ctx, cli, cli, addonX(t, cli))
+	require.ErrorContains(t, err, "record the parameters of the new version")
+	require.Len(t, stagedSecrets(t, cli), 1)
+	require.Contains(t, addonX(t, cli).Annotations, oam.AnnotationAddonStaged)
+}
+
+func TestTheInstalledVersionIsTheOneThereWhileAnUpgradeIsHeld(t *testing.T) {
+	refuse := false
+	cli := heldHub(t, interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+		if _, ok := list.(*v1beta1.ApplicationRevisionList); ok && refuse {
+			return apierrors.NewForbidden(schema.GroupResource{Resource: "applicationrevisions"}, "", fmt.Errorf("no"))
+		}
+		return c.List(ctx, list, opts...)
+	}})
+	status, _, err := addonStatus(context.Background(), cli, "x")
+	require.NoError(t, err)
+	require.Equal(t, "1.0.0", status.InstalledVersion)
+	require.Equal(t, "old", status.InstalledRegistry)
+	require.Equal(t, map[string]interface{}{"size": "small"}, status.Parameters)
+	refuse = true
+	status, _, err = addonStatus(context.Background(), cli, "x")
+	require.NoError(t, err)
+	require.Equal(t, "2.0.0", status.InstalledVersion, "whoever may not read revisions is told what the Application says")
 }

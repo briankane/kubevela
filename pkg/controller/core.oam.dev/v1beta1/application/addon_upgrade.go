@@ -91,7 +91,7 @@ func (r *Reconciler) upgradeHold(ctx context.Context, app *v1beta1.Application, 
 		return free, err
 	}
 	move.Clusters = clustersOf(app)
-	return operation.HoldUpgrade(ctx, r.Client, app, target, *move)
+	return operation.HoldUpgrade(ctx, r.Client, app, target, *move, was)
 }
 
 // endUpgrades asks for the Operations to end that upgrade app to another version than to.
@@ -119,7 +119,7 @@ func endOperation(ctx context.Context, cli client.Client, app *v1beta1.Applicati
 	}
 	was, now := op.DeepCopy(), metav1.Now()
 	asks := op.DeepCopy()
-	asks.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionTerminate, By: "Application " + app.Name, Time: &now}
+	asks.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionTerminate, By: operation.EndedFor(app), Time: &now}
 	err := cli.Status().Patch(ctx, asks, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
 	if kerrors.IsConflict(err) || kerrors.IsNotFound(err) {
 		// The next reconcile sees what it has become.

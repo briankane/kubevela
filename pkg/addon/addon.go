@@ -805,16 +805,14 @@ func RenderArgsSecret(addon *InstallPackage, args map[string]interface{}) *unstr
 	return u
 }
 
-// deleteArgsSecret delete the addon's args secret file
-func deleteArgsSecret(ctx context.Context, k8sClient client.Client, addonName string) error {
-	var sec v1.Secret
-	if err := k8sClient.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: addonutil.Addon2SecName(addonName)}, &sec); err == nil {
-		// Handle successful get operation
-		return k8sClient.Delete(ctx, &sec)
-	} else if !apierrors.IsNotFound(err) {
-		return err
+// deleteArgsSecret deletes the Secret with the addon's parameters, if there is
+// one. Whoever may not delete Secrets may still enable an addon that has none.
+func deleteArgsSecret(ctx context.Context, reader client.Reader, cli client.Client, addonName string) error {
+	sec := &v1.Secret{}
+	if err := reader.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: addonutil.Addon2SecName(addonName)}, sec); err != nil {
+		return client.IgnoreNotFound(err)
 	}
-	return nil
+	return client.IgnoreNotFound(cli.Delete(ctx, sec))
 }
 
 // FetchArgsFromSecret fetch addon args from secrets
@@ -1699,7 +1697,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		var installed *v1beta1.Application
 		if installed, held, err = upgradeIsHeld(h.ctx, h.cli, app); err == nil && held {
 			err = stage(h.ctx, h.cli, app, installed, &staged{By: oam.DeprecatedByAddon(addon.Name, addon.Version), Plan: addon.Plan,
-				Rendered: renderedAs(renderedDefs), Outputs: outputsFor(app, auxiliaryOutputs)})
+				Rendered: renderedAs(renderedDefs), Outputs: outputsFor(app, auxiliaryOutputs), Args: h.argsSecret(addon)})
 		}
 		if err != nil {
 			return h.withoutPending(app, err)
@@ -1743,7 +1741,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 
 	if held {
 		h.upgrade = upgrade
-		return h.applyArgsSecret(addon, app)
+		return nil
 	}
 
 	if err := h.applyAuxiliaryOutputs(app, auxiliaryOutputs); err != nil {
@@ -1762,7 +1760,7 @@ func (h *Installer) dispatchAddonResource(ctx context.Context, addon *InstallPac
 		h.upgrade = upgrade
 	}
 
-	return h.applyArgsSecret(addon, app)
+	return recordArgs(h.ctx, h.cli, h.cli, h.apply, app, addon.Name, h.argsSecret(addon))
 }
 
 // withoutPending is err, once the definitions applied ahead of app, which was
@@ -1824,16 +1822,24 @@ func applyOutputs(ctx context.Context, cli client.Client, applicator apply.Appli
 	return nil
 }
 
-// applyArgsSecret records the parameters an addon was enabled with, or
-// deletes the record when there are none.
-func (h *Installer) applyArgsSecret(addon *InstallPackage, app *v1beta1.Application) error {
+// argsSecret is the Secret with the parameters addon is enabled with, or nil
+// when there are none.
+func (h *Installer) argsSecret(addon *InstallPackage) *unstructured.Unstructured {
 	InjectSchedulingIntoArgs(h.args, h.scheduling)
 	if len(h.args) == 0 && addon.PreviousParameters == nil {
-		return deleteArgsSecret(h.ctx, h.cli, addon.Name)
+		return nil
 	}
-	sec := RenderArgsSecret(addon, h.args)
+	return RenderArgsSecret(addon, h.args)
+}
+
+// recordArgs applies sec, the parameters the addon that app is was enabled
+// with, or deletes the record there is when sec is nil.
+func recordArgs(ctx context.Context, reader client.Reader, cli client.Client, applicator apply.Applicator, app *v1beta1.Application, addonName string, sec *unstructured.Unstructured) error {
+	if sec == nil {
+		return deleteArgsSecret(ctx, reader, cli, addonName)
+	}
 	addOwner(sec, app)
-	return h.apply.Apply(h.ctx, sec, apply.DisableUpdateAnnotation())
+	return applicator.Apply(ctx, sec, apply.DisableUpdateAnnotation())
 }
 
 func (h *Installer) renderNotes(addon *InstallPackage) (string, error) {

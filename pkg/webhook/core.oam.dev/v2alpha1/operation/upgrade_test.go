@@ -43,7 +43,7 @@ func upgradeTemplate(name, addon, from, to string) *v2alpha1.OperationTemplate {
 
 func kafkaUpgrade(app *v1beta1.Application) *v2alpha1.Operation {
 	return oamoperation.NewUpgrade("two", app, v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "kafka"},
-		v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1"})
+		v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1"}, nil)
 }
 
 func kafkaAt(version string) *v1beta1.Application {
