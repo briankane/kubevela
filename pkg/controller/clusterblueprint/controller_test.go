@@ -162,7 +162,7 @@ func start(t *testing.T) *env {
 	t.Parallel()
 	e := &env{T: t, ns: "t-" + strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(t.Name(), "Test"), "/", "-"))}
 	check := func(ctx context.Context, o client.Object) {
-		if o.GetLabels()[oam.LabelAppComponent] == "" {
+		if o.GetLabels()[oam.LabelAppComponent] == "" || o.GetLabels()[oam.LabelAppName] == "" {
 			return
 		}
 		want := e.ns

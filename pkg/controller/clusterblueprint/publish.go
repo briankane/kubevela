@@ -34,6 +34,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -253,7 +254,7 @@ func planeProblem(spec v1beta1.ClusterPlaneSpec) error {
 	if err := orderProblem("component", depends); err != nil {
 		return err
 	}
-	if err := placementProblem(spec); err != nil {
+	if err := clusterplane.PlacementProblem(spec); err != nil {
 		return err
 	}
 	return outputsProblem(spec.Outputs, spec.Components)

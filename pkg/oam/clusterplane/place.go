@@ -14,7 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package clusterblueprint
+// Package clusterplane works out where a ClusterPlane goes and the steps that set it up there.
+package clusterplane
 
 import (
 	"encoding/json"
@@ -38,8 +39,8 @@ const (
 	stepApplyComponent = "apply-component"
 )
 
-// placementProblem says what of a plane as written would have it go anywhere but where its blueprint is used.
-func placementProblem(spec v1beta1.ClusterPlaneSpec) error {
+// PlacementProblem says what of a plane as written would have it go anywhere but where its blueprint is used.
+func PlacementProblem(spec v1beta1.ClusterPlaneSpec) error {
 	seen := map[string]bool{PlacementPolicy: true, removalPolicy: true}
 	for i, p := range spec.Policies {
 		switch {
@@ -65,10 +66,11 @@ func placementProblem(spec v1beta1.ClusterPlaneSpec) error {
 	return err
 }
 
-// placed is d's Application on cluster: its policies with where it goes, and the steps that set it up there.
-func placed(d Delivery, cluster string) (v1beta1.ApplicationSpec, error) {
-	spec := *d.Spec.DeepCopy()
-	where, err := json.Marshal(map[string]any{"clusters": []string{cluster}, "namespace": d.Namespace})
+// Place is a plane's Application on cluster: its policies with where it goes, and the steps that set it up there. What names
+// no namespace goes to namespace.
+func Place(plane v1beta1.ApplicationSpec, namespace, cluster string) (v1beta1.ApplicationSpec, error) {
+	spec := *plane.DeepCopy()
+	where, err := json.Marshal(map[string]any{"clusters": []string{cluster}, "namespace": namespace})
 	if err != nil {
 		return spec, err
 	}
@@ -81,7 +83,7 @@ func placed(d Delivery, cluster string) (v1beta1.ApplicationSpec, error) {
 	if spec.Workflow != nil {
 		workflow = spec.Workflow
 	}
-	if workflow.Steps, err = placedSteps(v1beta1.ClusterPlaneSpec{Namespace: d.Namespace, Components: spec.Components, Policies: d.Spec.Policies, Workflow: spec.Workflow}, cluster); err != nil {
+	if workflow.Steps, err = placedSteps(v1beta1.ClusterPlaneSpec{Namespace: namespace, Components: spec.Components, Policies: plane.Policies, Workflow: spec.Workflow}, cluster); err != nil {
 		return spec, err
 	}
 	if spec.Workflow == nil {
@@ -91,45 +93,60 @@ func placed(d Delivery, cluster string) (v1beta1.ApplicationSpec, error) {
 	return spec, nil
 }
 
-// placedSteps are the plane's steps, with those that apply its components doing so on cluster. A plane with none has a step
-// for each component, or one for them all where an override, which only a deploy step heeds, is to be made.
-func placedSteps(spec v1beta1.ClusterPlaneSpec, cluster string) ([]wfTypesv1alpha1.WorkflowStep, error) {
-	overrides := []string{}
+// Steps are the steps that set spec up, whether it has a workflow or not, as they are on no cluster in particular.
+func Steps(spec v1beta1.ClusterPlaneSpec) []wfTypesv1alpha1.WorkflowStep {
+	steps, _ := steps(spec)
+	return steps
+}
+
+// steps are the plane's own. One with none has a step for each component, or one for them all where an override, which only a
+// deploy step heeds, is to be made.
+func steps(spec v1beta1.ClusterPlaneSpec) ([]wfTypesv1alpha1.WorkflowStep, error) {
+	if spec.Workflow != nil {
+		return spec.Workflow.DeepCopy().Steps, nil
+	}
+	var overrides []string
 	for _, p := range spec.Policies {
 		if p.Type == v1alpha1.OverridePolicyType {
 			overrides = append(overrides, p.Name)
 		}
 	}
-	var steps []wfTypesv1alpha1.WorkflowStep
-	switch {
-	case spec.Workflow != nil:
-		steps = spec.Workflow.DeepCopy().Steps
-	case len(overrides) > 0:
-		raw, err := json.Marshal(map[string]any{"policies": overrides})
+	step := func(name, kind string, props map[string]any) (wfTypesv1alpha1.WorkflowStep, error) {
+		raw, err := json.Marshal(props)
+		return wfTypesv1alpha1.WorkflowStep{WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{Name: name, Type: kind, Properties: &runtime.RawExtension{Raw: raw}}}, err
+	}
+	if len(overrides) > 0 {
+		deploy, err := step("deploy", stepDeploy, map[string]any{"policies": overrides})
+		return []wfTypesv1alpha1.WorkflowStep{deploy}, err
+	}
+	var out []wfTypesv1alpha1.WorkflowStep
+	for _, c := range spec.Components {
+		apply, err := step(c.Name, stepApplyComponent, map[string]any{"component": c.Name})
 		if err != nil {
 			return nil, err
 		}
-		steps = []wfTypesv1alpha1.WorkflowStep{{WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{Name: "deploy", Type: stepDeploy, Properties: &runtime.RawExtension{Raw: raw}}}}
-	default:
-		for _, c := range spec.Components {
-			raw, err := json.Marshal(map[string]any{"component": c.Name})
-			if err != nil {
-				return nil, err
-			}
-			steps = append(steps, wfTypesv1alpha1.WorkflowStep{WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{Name: c.Name, Type: stepApplyComponent, Properties: &runtime.RawExtension{Raw: raw}}})
-		}
+		out = append(out, apply)
 	}
-	for i := range steps {
-		if err := placeStep(&steps[i].WorkflowStepBase, spec, cluster); err != nil {
+	return out, nil
+}
+
+// placedSteps are the plane's steps, with those that apply its components doing so on cluster.
+func placedSteps(spec v1beta1.ClusterPlaneSpec, cluster string) ([]wfTypesv1alpha1.WorkflowStep, error) {
+	all, err := steps(spec)
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		if err := placeStep(&all[i].WorkflowStepBase, spec, cluster); err != nil {
 			return nil, err
 		}
-		for j := range steps[i].SubSteps {
-			if err := placeStep(&steps[i].SubSteps[j], spec, cluster); err != nil {
+		for j := range all[i].SubSteps {
+			if err := placeStep(&all[i].SubSteps[j], spec, cluster); err != nil {
 				return nil, err
 			}
 		}
 	}
-	return steps, nil
+	return all, nil
 }
 
 func placeStep(s *wfTypesv1alpha1.WorkflowStepBase, spec v1beta1.ClusterPlaneSpec, cluster string) error {

@@ -46,6 +46,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -296,7 +297,7 @@ func (p *appsPass) Deliver(ctx context.Context, d Delivery) (Delivered, error) {
 
 // wanted is the Application of d, all but its name.
 func (p *appsPass) wanted(d Delivery) (*v1beta1.Application, error) {
-	spec, err := placed(d, p.cluster())
+	spec, err := clusterplane.Place(d.Spec, d.Namespace, p.cluster())
 	if err != nil {
 		return nil, err
 	}
