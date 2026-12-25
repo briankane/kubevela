@@ -1337,18 +1337,6 @@ spec:
       fromPlane: shared-vpc-us-east-1
       output: privateSubnets
 
-  # Cross-cluster inputs (from planes in OTHER clusters) - NEW
-  crossClusterInputs:
-    - name: centralVaultEndpoint
-      fromCluster: management-cluster
-      fromPlane: security
-      output: vaultEndpoint
-
-    - name: centralPrometheusEndpoint
-      fromCluster: observability-hub
-      fromPlane: observability
-      output: prometheusEndpoint
-
 status:
   # ClusterPlane is a template — its status reflects publishing state, not runtime.
   # Runtime state (phase, component health, outputs) lives on the spoke Cluster's
@@ -1944,137 +1932,98 @@ Garbage collecting old revisions...
 
 ##### Cross-Cluster Dependency Handling
 
-In large-scale platform deployments, infrastructure components often need to reference outputs from other clusters. For example:
-
-- **Spoke clusters** need the Vault endpoint from a **management cluster**
-- **Edge clusters** need Prometheus remote-write endpoints from a **central observability hub**
-- **Regional clusters** need registry mirrors from a **central artifact cluster**
-
-The `crossClusterInputs` field enables declarative cross-cluster dependencies:
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    CROSS-CLUSTER DEPENDENCY MODEL                           │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│  PROBLEM: Components need config from other clusters                        │
-│  ─────────────────────────────────────────────────────                      │
-│                                                                             │
-│    Management Cluster          Spoke Cluster (production-us-east-1)         │
-│    ┌──────────────────┐         ┌─────────────────────────────────────┐     │
-│    │ security plane   │         │ security plane                      │     │
-│    │   └─ vault       │ ◄────── │   └─ vault-agent                    │     │
-│    │      ↓           │  needs  │       needs: vaultEndpoint          │     │
-│    │   outputs:       │         │                                     │     │
-│    │     vaultEndpoint│         │ How does spoke get this value?      │     │
-│    └──────────────────┘         └─────────────────────────────────────┘     │
-│                                                                             │
-│  SOLUTION: crossClusterInputs with automatic resolution                     │
-│  ─────────────────────────────────────────────────────                      │
-│                                                                             │
-│    Spoke Cluster (production-us-east-1):                                    │
-│    ┌────────────────────────────────────────────────────────────────────┐   │
-│    │ apiVersion: core.oam.dev/v1beta1                                   │   │
-│    │ kind: ClusterPlane                                                 │   │
-│    │ metadata:                                                          │   │
-│    │   name: security                                                   │   │
-│    │ spec:                                                              │   │
-│    │   crossClusterInputs:                                              │   │
-│    │     - name: vaultEndpoint                                          │   │
-│    │       fromCluster: management-cluster     # Source cluster         │   │
-│    │       fromPlane: security                 # Source plane           │   │
-│    │       output: vaultEndpoint               # Output name            │   │
-│    │       required: true                      # Fail if unavailable    │   │
-│    │       cacheTTL: 5m                        # Cache for resilience   │   │
-│    │                                                                    │   │
-│    │   components:                                                      │   │
-│    │     - name: vault-agent                                            │   │
-│    │       properties:                                                  │   │
-│    │         # Reference the cross-cluster input                        │   │
-│    │         vaultAddr: "{{ inputs.vaultEndpoint }}"                    │   │
-│    └────────────────────────────────────────────────────────────────────┘   │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-**CrossClusterInput Spec:**
+Some clusters cannot do their work without others: a workload cluster needs the database its region's persistence cluster runs, and an endpoint of the LLM cluster. A blueprint says so in `requires`:
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
-kind: ClusterPlane
+kind: ClusterBlueprint
 metadata:
-  name: observability
+  name: workload
   namespace: vela-system
   annotations:
-    plane.oam.dev/publishVersion: "1.5.0"
+    blueprint.oam.dev/publishVersion: "3.0.0"
 spec:
-  # Cross-cluster dependencies
-  crossClusterInputs:
-    # Get Prometheus endpoint from central observability hub
-    - name: remoteWriteEndpoint
-      fromCluster: observability-hub # Source cluster name
-      fromPlane: observability # ClusterPlane in source cluster
-      output: prometheusRemoteWrite # Output name from source plane
-      required: true # Block deployment if unavailable
-      cacheTTL: 5m # Cache value to survive transient failures
-      fallback: "" # Optional fallback if not required
-
-    # Get container registry from artifact cluster
-    - name: registryMirror
-      fromCluster: artifact-cluster
-      fromPlane: registry
-      output: mirrorEndpoint
-      required: false
-      fallback: "docker.io" # Use public registry if mirror unavailable
-
-    # Get secrets encryption key from management cluster
-    - name: sealingKey
-      fromCluster: management-cluster
-      fromPlane: security
-      output: clusterSealingKey
-      required: true
-      # Secrets are automatically handled securely
-
+  requires:
+    - name: db
+      blueprint: persistence
+      version: ">=2.0.0 <3.0.0"
+      sameLabels: [region]
+    - name: llm
+      blueprint: llm
+      version: "^1.4.0"
+      use: all
+  planes:
+    - name: apps
+      ref: { name: apps }
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterPlane
+metadata:
+  name: apps
+  namespace: vela-system
+spec:
   components:
-    - name: prometheus-agent
-      type: helm-release
-      properties:
-        values:
-          remoteWrite:
-            - url: "{{ inputs.remoteWriteEndpoint }}"
-
-    - name: containerd-config
+    - name: database-config
       type: k8s-objects
       properties:
         objects:
           - apiVersion: v1
             kind: ConfigMap
-            metadata:
-              name: containerd-hosts
-            data:
-              hosts.toml: |
-                [host."{{ inputs.registryMirror }}"]
-                  capabilities = ["pull", "resolve"]
+            metadata: { name: database, namespace: apps }
+            data: { host: $(context.requires.db.planes.postgres.host) }
 ```
 
-**Resolution Flow:**
+| Field | Meaning |
+| --- | --- |
+| `name` | What the planes read it by. Letters, digits and underscores |
+| `blueprint` | The `ClusterBlueprint`, in the same namespace, that the other cluster follows |
+| `version` | The semver range its version has to be in |
+| `sameLabels` | Labels whose values both clusters have to share. A cluster that lacks one of them is sent nothing |
+| `use` | `one` (default): exactly one cluster has to match. `all`: every one that does is used, and there has to be at least one |
 
-1. **Discover**: List all `crossClusterInputs` from spec
-2. **Resolve**: For each input, use cluster-gateway connectivity (hub-initiated, managed by the hub-role `SpokeClusterController`) to reach the source cluster, read `status.outputs[output]`, cache with TTL
-3. **Validate**: Required inputs must resolve (→ phase=Blocked if not), optional use fallback
-4. **Inject**: Template substitution `{{ inputs.{name} }}`
-5. **Watch**: Re-reconcile when source outputs change
+It names a blueprint and labels, never a cluster, as clusters in a pool are replaced and their names are not used again. It is part of the blueprint's version, so what a version needs is fixed when it is published.
 
-**CLI Commands:**
+**When it is published.** A blueprint is not published if a requirement's range is not valid, if it would require itself, directly or through others, or if one of its planes reads a requirement it does not have.
 
-```bash
-vela plane deps <name>                    # Show dependencies
-vela plane deps --all --graph             # Fleet-wide dependency graph
-vela plane validate <name> --check-deps   # Validate before deploy
-vela plane deps refresh <name>            # Force refresh cache
+**What a cluster waits for.** A cluster is sent a revision once what it requires is there: following that blueprint at a version in the range, connected, healthy, and in no running rollout. Until then it stays on the revision it has, and says why. This holds however the revision was assigned: by a rollout, by a pool making a new member, or by a cluster joining. With `use: one`, several matches hold the cluster too: picking one of them would be a guess.
+
+**What it reads.** `$(context.requires.<name>.planes.<plane>.<output>)` is an output of a plane there. With `use: all`, `$(context.requires.<name>)` is a list of `{cluster, planes}`, read whole. When an output changes, the clusters that read it are brought up to date. Outputs are kept in status, so they are never credentials: an output gives an address and the name of a Secret or identity, and each cluster gets the credential itself from its secret store.
+
+**Once it is running.** A cluster keeps what it was given:
+
+| What happens to the other cluster | The cluster that requires it |
+| --- | --- |
+| It is unhealthy or out of reach | Is left running, with the values it has. An outage in one cluster does not spread by changing others |
+| It is to leave the range, be detached or be deleted | That is refused, naming who requires it |
+| It is on its way out of its pool, and one other cluster meets the requirement | Moves to that one |
+| It is on its way out, and none or several do | Keeps what it has |
+
+**Doing it all the same.** `spec.breakRequirements` on a `ClusterRollout`, or the annotation `cluster.oam.dev/break-requirements: "true"` on the `SpokeCluster`, lets the change through. It is never the default: the rollout lists what it broke in `status.brokenRequirements`, and the cluster gets a `RequirementsBroken` event.
+
+A `SpokeCluster` shows what it was matched with, and what it waits for:
+
+```yaml
+status:
+  requirements:
+    - name: db
+      revision: workload-v3.0.0 # the revision of its own blueprint that asks for it
+      blueprint: persistence
+      version: ">=2.0.0 <3.0.0"
+      use: one
+      clusters:
+        - name: eu-persistence-k7x2p
+          revision: persistence-v2.1.0
+          planes:
+            - name: postgres # only planes that are read
+              outputs: { host: pg.eu.internal }
+      met: true
 ```
 
-**Resilience:** Uses caching with TTL, fallback values for optional deps, circuit breaker (opens after 5 failures, half-open after 30s).
+A cluster that waits for its next revision has the entries of both, told apart by `revision`.
+
+**Not covered.** A requirement is on a blueprint's version, not on that of one plane in it. The order in which several blueprints are rolled out is a `ClusterRollout`'s; `requires` keeps it safe whatever that order is.
+
+This replaces `crossClusterInputs`, which named a cluster and a plane in each `ClusterPlane`, and had caches and fallbacks of its own. A plane that names a cluster cannot be reused, and a fallback value hides that something is missing.
 
 ##### Shared Infrastructure Planes
 
@@ -4841,13 +4790,6 @@ spec:
     snapshotStorageRef:
       name: cluster-snapshots-bucket
 
-    # Cross-cluster dependency handling
-    crossClusterDependencies:
-      action: block # block | warn | ignore (default: block)
-      # block = fail if other clusters have crossClusterInputs referencing this cluster
-      # warn  = proceed but emit warning events
-      # ignore = proceed without checking
-
     # Orphaned resource handling
     orphanedResourceCheck:
       enabled: true
@@ -4879,9 +4821,9 @@ status:
     #   name: budget-service
     #   namespace: production
     #   message: "PDB blocks eviction, minAvailable=3, current=3"
-    # - type: CrossClusterDependency
+    # - type: RequiredByCluster
     #   cluster: prod-us-west-2
-    #   resource: "crossClusterInputs.networking.vpcPeeringId"
+    #   message: "prod-us-west-2 requires persistence >=2.0.0 <3.0.0"
 
     # Orphaned resource warnings
     orphanedResources:
@@ -4911,35 +4853,7 @@ spec:
 
 **Cross-Cluster Dependency Check:**
 
-Before decommissioning, the controller checks if other clusters reference this cluster:
-
-```yaml
-# Example: prod-us-west-2 depends on prod-us-east-1
-apiVersion: core.oam.dev/v1beta1
-kind: SpokeCluster
-metadata:
-  name: prod-us-west-2
-spec:
-  crossClusterInputs:
-    vpcPeering:
-      sourceCluster: prod-us-east-1 # ← Dependency
-      outputPath: "planes.networking.outputs.vpcId"
-```
-
-With `crossClusterDependencies.action: block` (default), decommissioning prod-us-east-1 fails:
-
-```bash
-$ kubectl patch cluster prod-us-east-1 --type=merge -p '{"spec":{"decommission":{"enabled":true}}}'
-
-Error: Cannot decommission cluster "prod-us-east-1"
-
-Dependent clusters found:
-  - prod-us-west-2 (crossClusterInputs.vpcPeering.sourceCluster)
-
-To proceed:
-  1. Migrate dependencies first, OR
-  2. Set spec.decommission.crossClusterDependencies.action: warn
-```
+A cluster that others [require](#cross-cluster-dependency-handling) is not decommissioned while they do. The refusal names those that require it, and the annotation `cluster.oam.dev/break-requirements: "true"` lets it through.
 
 **CLI Commands:**
 
@@ -5012,7 +4926,6 @@ spec:
     # Finalizer behavior
     finalizers:
       - cluster.oam.dev/plane-cleanup
-      - cluster.oam.dev/cross-cluster-ref-cleanup
       - cluster.oam.dev/orphaned-resource-check
 ```
 
@@ -5024,7 +4937,7 @@ spec:
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
 │  1. VALIDATE DELETION                                                       │
-│     ✓ Check cross-cluster dependencies (fail if consumers exist)            │
+│     ✓ Check that no other cluster requires this one                         │
 │     ✓ Check shared plane consumers (infraProvisioning blueprint references) │
 │                                                                             │
 │  2. DELETE PLANES (reverse dependency order)                                │
@@ -5064,27 +4977,9 @@ spec:
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Handling Cross-Cluster References:**
+**Clusters Others Require:**
 
-If another cluster references this cluster via `crossClusterInputs`, the finalizer blocks deletion:
-
-```yaml
-status:
-  conditions:
-    - type: ReadyToDelete
-      status: "False"
-      reason: CrossClusterDependencies
-      message: |
-        Cannot delete cluster prod-us-east-1.
-
-        Dependent clusters:
-          - prod-us-west-2 references planes.networking.outputs.vpcId
-
-        Action required:
-          1. Update prod-us-west-2 to remove crossClusterInputs, OR
-          2. Delete prod-us-west-2 first, OR
-          3. Set spec.garbageCollection.policy: orphan (leaves resources)
-```
+Deleting a `SpokeCluster` that another cluster [requires](#cross-cluster-dependency-handling) is refused at admission, as detaching it from its blueprint is. Deleting its whole namespace is not.
 
 **Shared Plane Protection:**
 
@@ -7010,6 +6905,7 @@ The hub-side fleet object: how to reach the spoke, the hub-reconciled `infraProv
 | `spec.maintenance.allowEmergencyUpdates` | bool | Allow forced dispatch with `--force` |
 | `status.connection` | string | Connection observed by an on-demand probe: `Connected`, `Disconnected` |
 | `status.dispatchedRevision` | string | Blueprint revision last dispatched to the spoke |
+| `status.requirements` | []ClusterRequirement | What its blueprint requires of other clusters: `name`, `revision`, `blueprint`, `version`, `use`, `clusters[]`, `met`, `message` |
 | `status.provisioningStatus` | ProvisioningStatus | Infrastructure provisioning progress (provision mode) |
 | `status.adoptionStatus` | AdoptionStatus | Adoption discovery and reconciliation status (adopt mode) |
 | `status.clusterInfo` | ClusterInfo | Cluster info pulled from the spoke on demand |
@@ -7041,7 +6937,7 @@ The spoke-side, self-reconciling representation. `vela-cluster-core` reconciles 
 | `spec.scope`                            | string            | `perCluster` (default) or `shared`                         |
 | `spec.sharedWith`                       | SharedWithSpec    | Constraints on which clusters can use shared plane         |
 | `spec.sharedWith.clusterSelector`       | LabelSelector     | Labels clusters must have to consume this shared plane     |
-| `spec.inputs`                           | []PlaneInput      | Inputs from other planes (simpler than crossClusterInputs) |
+| `spec.inputs`                           | []PlaneInput      | Inputs from other planes                                   |
 | `spec.inputs[].name`                    | string            | Input name for templating                                  |
 | `spec.inputs[].fromPlane`               | string            | Source plane name                                          |
 | `spec.inputs[].output`                  | string            | Output name from source plane                              |
@@ -7067,6 +6963,7 @@ The spoke-side, self-reconciling representation. `vela-cluster-core` reconciles 
 | Field                    | Type              | Description                    |
 | ------------------------ | ----------------- | ------------------------------ |
 | `spec.planes`            | []PlaneRef        | Referenced planes with patches |
+| `spec.requires`          | []Requirement     | Other clusters that one following the blueprint needs: `name`, `blueprint`, `version`, `sameLabels`, `use` |
 | `spec.policies`          | []BlueprintPolicy | Blueprint-level policies       |
 | `spec.workflow`          | Workflow          | Deployment workflow            |
 | `status.planes`          | []PlaneStatus     | Per-plane status               |
