@@ -41,7 +41,7 @@
     - [ClusterBlueprint Versioning Strategy](#clusterblueprint-versioning-strategy)
     - [Version Constraint Resolution](#version-constraint-resolution)
     - [ClusterBlueprintRevision CRD](#clusterblueprintrevision-crd)
-    - [ClusterRollout (Optional)](#4-clusterrollout-optional---for-emergencymanual-overrides)
+    - [ClusterRollout](#4-clusterrollout)
     - [ClusterRolloutStrategy](#5-clusterrolloutstrategy)
     - [ClusterPool](#6-clusterpool)
     - [Maintenance Window Enforcement](#maintenance-window-enforcement)
@@ -130,7 +130,7 @@ This KEP extends OAM's abstraction model to cluster infrastructure by introducin
 
 - A **ClusterBlueprint** composes multiple ClusterPlanes into a complete cluster specification. It defines which planes a cluster needs, their dependency ordering, and version constraints. Blueprints are immutable once published — changes create new revisions.
 
-- A **ClusterRolloutStrategy** defines how blueprint changes propagate across a fleet of clusters — wave-based progression, maintenance windows, health gates, and automatic rollback on SLO breach.
+- A **ClusterRollout** moves the clusters that follow a blueprint to one of its versions, or starts other rollouts that do, and keeps the record of it. A **ClusterRolloutStrategy** is how one goes, as workflow steps that many rollouts can use.
 
 Infrastructure definitions reuse the existing KubeVela definition CRDs (`ComponentDefinition`, `TraitDefinition`, etc.) with a scope annotation (`definition.oam.dev/scope: cluster`) to distinguish them from application definitions. Existing tooling, RBAC, and the definition revision system work unchanged.
 
@@ -146,10 +146,10 @@ Infrastructure definitions reuse the existing KubeVela definition CRDs (`Compone
 | **`ClusterPlaneRevision`**     | Immutable snapshot of a ClusterPlane at a specific version                                 |
 | **`ClusterBlueprint`**         | A complete cluster specification composed of multiple ClusterPlanes                        |
 | **`ClusterBlueprintRevision`** | Immutable snapshot of a ClusterBlueprint at a specific version                             |
-| **`ClusterRolloutStrategy`**   | Shared rollout strategy that defines wave-based progression across cluster fleet           |
-| **`ClusterRollout`**           | (Optional) Imperative rollout for emergency/manual overrides                               |
+| **`ClusterRollout`**           | Moves the clusters that follow a blueprint to a version of it, or starts other rollouts, and keeps the record |
+| **`ClusterRolloutStrategy`**   | Workflow steps that rollouts go by                                                         |
 | **`ClusterPool`**              | A number of clusters made from one template, sized by hand or by load, each a `SpokeCluster` |
-| **`ClusterRolloutCheckpoint`** | Checkpoint state for paused rollouts during maintenance window transitions                 |
+| **`ClusterRolloutCheckpoint`** | Deferred, with maintenance windows in rollouts                                             |
 
 **New Definition CRDs (Extensibility):**
 
@@ -657,11 +657,11 @@ No edge ever writes from spoke to hub. The hub reads spoke state by querying it,
 
 **The Correct Flow (No Cycle):**
 
-1. User or GitOps sets `SpokeCluster.spec.blueprintRef` to a new revision on the hub.
-2. `SpokeClusterController` asks `ClusterRolloutController` whether it may dispatch (wave ready, maintenance window open).
-3. If denied, it waits and requeues. If approved, it dispatches the blueprint revision to the spoke.
+1. User or GitOps has `SpokeCluster.spec.blueprintRef` name a blueprint on the hub, and creates a `ClusterRollout` to a revision of it.
+2. A `ClusterRollout` assigns the revision to the cluster, in `SpokeCluster.status.assignedBlueprint`, when its steps get to it.
+3. `SpokeClusterController` dispatches the assigned revision to the spoke, once the clusters it requires are ready.
 4. The spoke's `vela-cluster-core` reconciles the blueprint into its `Cluster` and keeps it converged locally.
-5. `SpokeClusterController` records `status.dispatchedRevision` and reads spoke health on demand for wave progression. It never writes the spoke's spec, and the spoke never writes the hub.
+5. `SpokeClusterController` records `status.dispatchedRevision` and reads spoke health on demand, which the steps of a rollout wait for. It never writes the spoke's spec, and the spoke never writes the hub.
 
 **Key Invariants:**
 
@@ -671,7 +671,7 @@ No edge ever writes from spoke to hub. The hub reads spoke state by querying it,
 | **spec.blueprintRef is user-owned**      | Only users or GitOps set the desired revision on the hub `SpokeCluster`. Controllers never modify it.                      |
 | **The spoke owns reconciliation**        | Only the spoke's `vela-cluster-core` reconciles the blueprint into the `Cluster`. The hub does not apply plane resources.  |
 | **No status push-back**                  | The spoke never writes hub objects. The hub reads spoke state by querying on demand.                                       |
-| **Rollout controls timing, not state**   | `ClusterRolloutController` gates WHEN the hub dispatches a new revision. It never modifies spec or blueprints.             |
+| **A rollout assigns, and leaves spec alone** | `ClusterRolloutController` writes only the assigned revision, in status. It never modifies spec or blueprints. |
 
 #### Assigned and Pinned Revisions
 
@@ -705,10 +705,10 @@ The model runs two controllers on two clusters.
 1. Establish connectivity to the spoke (using `spec.credential`).
 2. If `spec.infraProvisioning.blueprintRef` is set, reconcile it on the hub against cloud APIs (VPC, IAM, DNS, and for `mode: provision` the cluster itself), consuming existing outputs when another `SpokeCluster` already reconciled the same shared blueprint. This runs before any dispatch and leaves `vela-cluster-core` on the spoke.
 3. If `mode: connect` with no blueprint set, probe the spoke, record connection status, and stop.
-4. If `spec.blueprintRef.revision` differs from `status.dispatchedRevision`:
-   - Check rollout permission (read-only query to `ClusterRolloutStrategy`).
-   - If denied: requeue and wait.
-   - If approved: dispatch the spoke-reconciled blueprints (`clusterInit`, then the main blueprint) to the spoke, then record `status.dispatchedRevision`.
+4. If the revision the cluster is to be on (`spec.blueprintRef.revision` where it is pinned, `status.assignedBlueprint` otherwise) differs from `status.dispatchedRevision`:
+   - Check what the revision [requires of other clusters](#cross-cluster-dependency-handling), and that no other cluster requires the one it is on.
+   - If either does not hold: stay on the revision it has, say why, and look again.
+   - Otherwise: dispatch the spoke-reconciled blueprints (`clusterInit`, then the main blueprint) to the spoke, then record `status.dispatchedRevision`.
 5. Probe the spoke on demand for `status.connection` and a health summary used for rollout progression.
 
 **Spoke `vela-cluster-core` reconcile algorithm:**
@@ -722,7 +722,7 @@ The model runs two controllers on two clusters.
 
 - The hub `SpokeClusterController` READS `spec.blueprintRef`, WRITES `SpokeCluster.status`, and dispatches the blueprint. It does not write spoke objects beyond delivering the blueprint.
 - The spoke `vela-cluster-core` owns the `Cluster` and its status. It never writes hub objects.
-- `ClusterRolloutController` gates dispatch timing via hub status fields only.
+- `ClusterRolloutController` assigns revisions through hub status fields only.
 
 #### Controller Responsibilities Matrix
 
@@ -734,7 +734,7 @@ The model runs two controllers on two clusters.
 | **vela-cluster-core** (spoke)       | - Reconciles the dispatched `ClusterBlueprint` into the local `Cluster`<br>- Resolves Blueprint to Planes and applies them in order<br>- Keeps the cluster converged with or without the hub<br>- Owns `Cluster.status` as local truth | - Never writes hub objects<br>- Never pushes status to the hub                            |
 | **ClusterPlaneController** (hub)    | - Creates `ClusterPlaneRevision` on publishVersion<br>- Validates inputs/outputs schema                                                                                                                            | - Does NOT create infrastructure resources<br>- Does NOT dispatch to clusters                        |
 | **ClusterBlueprintController** (hub)| - Creates `ClusterBlueprintRevision` on publishVersion<br>- Validates plane composition                                                                                                                            | - Does NOT reconcile spoke infrastructure<br>- Does NOT modify SpokeCluster specs                    |
-| **ClusterRolloutController** (hub)  | - Manages wave progression timing<br>- Enforces maintenance windows<br>- Gates blueprint dispatch                                                                                                                  | - Does NOT dispatch blueprints (only gates timing)<br>- Does NOT modify SpokeCluster specs           |
+| **ClusterRolloutController** (hub)  | - Runs the steps of each `ClusterRollout`<br>- Assigns blueprint revisions to its clusters, and puts them back<br>- Keeps two rollouts off the same cluster | - Does NOT dispatch blueprints<br>- Does NOT modify SpokeCluster specs |
 
 ---
 
@@ -820,10 +820,6 @@ spec:
         values:
           controller:
             replicaCount: 5
-
-  # Rollout strategy that gates WHEN a new revision is dispatched.
-  rolloutStrategyRef:
-    name: production-rollout
 
   # Update windows that gate WHEN a new revision is dispatched to this spoke.
   maintenance:
@@ -3005,10 +3001,9 @@ Cluster                   Current      Target       Status
 production-us-east-1      v2.2.0       v2.3.0       Pending
 production-us-west-2      v2.2.0       v2.3.0       Pending
 
-This CLI command will update each clusters spec.blueprintRef (user-owned).
-ClusterRolloutStrategy 'production-canary' will gate when each update is applied:
-  Wave 1: production-us-west-2 (canary)
-  Wave 2: production-us-east-1 (after validation)
+This creates a ClusterRollout, which goes by ClusterRolloutStrategy 'production-canary':
+  1. canary: production-us-west-2
+  2. rest:   production-us-east-1
 
 Proceed? [y/N]:
 
@@ -3260,451 +3255,179 @@ vela blueprint rollback-plan <name> --to-revision <rev>  # Preview rollback
 
 Multiple SpokeClusters can reference the same ClusterBlueprint. The Blueprint defines WHAT (planes to deploy); each SpokeCluster declares WHICH blueprint the hub dispatches. On the spoke, vela-cluster-core reconciles the actual state.
 
-#### 4. ClusterRollout (Optional - For Emergency/Manual Overrides)
+#### 4. ClusterRollout
 
-> **Note**: With the introduction of `ClusterRolloutStrategy`, the `ClusterRollout` CRD becomes **optional** and is primarily used for:
->
-> - **Emergency rollouts** that bypass normal wave progression
-> - **Manual overrides** for specific clusters or cluster groups
-> - **One-time operations** that don't follow the standard strategy
->
-> For normal operations, SpokeClusters reference a `ClusterRolloutStrategy` via `rolloutStrategyRef`. The strategy controller automatically progresses through waves when **users or GitOps automation update `SpokeCluster.spec.blueprintRef`** to point to a new blueprint version. The `ClusterRolloutController` never modifies `spec.blueprintRef` itself; it only gates WHEN the `SpokeClusterController` dispatches the user-requested update.
-
-A `ClusterRollout` manages **imperative/emergency** progressive delivery of `ClusterBlueprint` changes, overriding the normal `ClusterRolloutStrategy` behavior.
+A `ClusterRollout` moves the clusters that follow a blueprint to one of its versions, once, and stays as the record of it. How it goes is a list of workflow steps: canaries, waves, approvals, checks and undoing are all steps, not fields of their own.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
 kind: ClusterRollout
 metadata:
-  name: production-upgrade-v2.4
+  name: production-standard-2-4
   namespace: vela-system
 spec:
-  # Target blueprint and revision
   targetBlueprint:
     name: production-standard
-    revision: production-standard-v2.4.0
+    revision: production-standard-v2.4.0 # the newest published, if left out
+  clusterSelector: # every cluster that follows the blueprint, if left out
+    matchLabels: { environment: production }
+  strategyRef: { name: canary-then-rest }
+```
 
-  # Source (current state) - auto-detected if not specified
-  sourceBlueprint:
-    name: production-standard
-    revision: production-standard-v2.3.0
+| `spec` | Meaning |
+| --- | --- |
+| `targetBlueprint` | The blueprint and revision its clusters are moved to |
+| `targetBlueprints` | The same for several, where its steps start a rollout for each. Not together with `targetBlueprint` |
+| `clusterSelector` | Which of the clusters that follow the blueprint. Pinned ones are passed over |
+| `strategyRef` or `workflow` | The strategy it goes by, or steps of its own. With neither, every cluster is moved at once, and put back if one is not healthy in time |
+| `paused` | Keeps it from doing more. Clusters already moved carry on |
+| `breakRequirements` | Lets it move a cluster out of the versions [others require](#cross-cluster-dependency-handling) |
+| `invoker` | Who created it. KubeVela writes it, and nobody can write another |
 
-  # Rollout strategy
-  strategy:
-    type: canary # canary, blueGreen, rolling
-    canary:
-      # Cluster-level canary (not pod-level)
-      steps:
-        - weight: 10
-          # Which clusters get this batch
-          clusterSelector:
-            matchLabels:
-              canary: "true"
-          pause:
-            duration: "30m"
+**What is fixed when it starts.** Its revision, clusters, steps and the revisions of the step definitions, all in status. Publishing a blueprint or editing the strategy meanwhile changes nothing that is running.
 
-        - weight: 50
-          clusterSelector:
-            matchLabels:
-              tier: non-critical
-          pause:
-            duration: "2h"
+**Who may.** Every cluster is moved only if whoever created the rollout may update that `SpokeCluster`, asked again as each one is moved. Other steps act as a ServiceAccount of the rollout's namespace.
 
-        - weight: 100
-          # All remaining clusters
+**One rollout to a cluster.** A rollout takes all its clusters when it starts, or none. While another has one of them it stays `Pending` and says which.
 
-  # Analysis and SLO monitoring
-  analysis:
-    # Metrics to monitor during rollout
-    metrics:
-      - name: error-rate
-        provider: prometheus
-        query: |
-          sum(rate(nginx_ingress_controller_requests{status=~"5.."}[5m]))
-          / sum(rate(nginx_ingress_controller_requests[5m])) * 100
-        thresholds:
-          - condition: "< 1" # Must be less than 1%
-            failureLimit: 3 # Allow 3 failures before rollback
+**Steps.** Any workflow step can be used. These work on the fleet:
 
-      - name: p99-latency
-        provider: prometheus
-        query: |
-          histogram_quantile(0.99,
-            sum(rate(nginx_ingress_controller_request_duration_seconds_bucket[5m]))
-            by (le))
-        thresholds:
-          - condition: "< 0.5" # p99 < 500ms
-            failureLimit: 2
+| Step | Does |
+| --- | --- |
+| `roll-clusters` | Moves clusters and waits until they are healthy. `matchLabels` and `maxClusters` say which, `batchSize` how many at a time, `timeout` how long each has to become healthy, `healthyFor` how long it has to stay so |
+| `undo-rollout` | Puts the clusters the rollout moved back on the revision each was on, and waits until they are healthy |
+| `start-cluster-rollout` | Starts another rollout and waits for it |
 
-      - name: pod-restarts
-        provider: kubernetes
-        query: |
-          sum(increase(kube_pod_container_status_restarts_total{namespace=~"ingress-nginx|cert-manager|monitoring"}[10m]))
-        thresholds:
-          - condition: "< 5"
-            failureLimit: 1
+They are thin definitions over the CueX package `vela/fleet`, which a platform team's own steps can use too:
 
-    # How often to check metrics
-    interval: "1m"
+| | Functions |
+| --- | --- |
+| Clusters | `#GetCluster`, `#ListClusters`, `#SelectClusters`, `#MoveClusters`, `#WaitClusters`, `#RollClusters` |
+| Rollouts | `#CurrentRollout`, `#GetRollout`, `#StartRollout`, `#WaitRollout`, `#RunRollout`, `#UndoRollout` |
+| Blueprints and pools | `#GetBlueprint`, `#GetPool`, `#ListPools`, `#ScalePool`, `#WaitPool`, `#ScalePoolAndWait`, `#ReplaceMember`, `#ReplaceMemberAndWait` |
 
-    # Initial delay before starting analysis
-    initialDelay: "5m"
+Only definitions in `vela-system` may use it. A definition in another namespace could otherwise move clusters its author has no access to.
 
-  # Rollback configuration
-  rollback:
-    # Automatic rollback on SLO breach
-    automatic: true
+**Approval.** A `suspend` step holds the rollout until somebody asks it to resume, in `status.request`. Who may is RBAC on `clusterrollouts/status`, and who did and when is kept in `status.requests`.
 
-    # How to rollback
-    strategy: immediate # immediate, gradual
-
-    # Notification on rollback
-    notification:
-      - type: slack
-        channel: "#platform-alerts"
-        template: |
-          :rotating_light: Rollout {{.Name}} automatically rolled back
-          Reason: {{.Reason}}
-          Failed Metric: {{.FailedMetric}}
-          Clusters Affected: {{.AffectedClusters}}
-
-  # Manual controls
-  paused: false
-
-  # Approval gates
-  approvals:
-    - stage: "50%"
-      approvers:
-        - platform-leads
-      timeout: "24h"
-      autoApproveAfter: "48h" # Optional: auto-approve if no response
-
+```yaml
 status:
-  phase: Progressing # Pending, Progressing, Paused, Succeeded, Failed, RolledBack
-
-  currentStep: 1
-  currentWeight: 10
-
+  phase: Progressing
+  targetRevision: production-standard-v2.4.0
+  counts: { total: 5, updated: 1, putBack: 0, failed: 0 }
   clusters:
     - name: production-canary-1
-      status: Updated
-      revision: production-standard-v2.4.0
-      updatedAt: "2024-12-24T10:00:00Z"
+      step: canary
+      from: production-standard-v2.3.0
+      to: production-standard-v2.4.0
+      movedAt: "2026-12-24T10:00:00Z"
+      healthySince: "2026-12-24T10:04:00Z"
+      status: Moved
     - name: production-us-east-1
-      status: Pending
-      revision: production-standard-v2.3.0
-    - name: production-us-west-2
-      status: Pending
-      revision: production-standard-v2.3.0
-
-  analysis:
-    lastAnalysisTime: "2024-12-24T10:30:00Z"
-    metrics:
-      - name: error-rate
-        value: 0.2
-        status: Passing
-      - name: p99-latency
-        value: 0.12
-        status: Passing
-      - name: pod-restarts
-        value: 0
-        status: Passing
-
-  conditions:
-    - type: Progressing
-      status: "True"
-      reason: CanaryStepCompleted
-      message: "Canary step 1 (10%) completed successfully"
-    - type: AnalysisPassing
-      status: "True"
-      reason: AllMetricsHealthy
-      message: "All SLO metrics within thresholds"
-
-  history:
-    - revision: production-standard-v2.3.0
-      phase: Succeeded
-      startTime: "2024-12-20T10:00:00Z"
-      endTime: "2024-12-20T14:00:00Z"
+      from: production-standard-v2.3.0
+      to: production-standard-v2.4.0
+      status: Waiting
 ```
+
+##### Rollouts of Rollouts
+
+Some releases take several blueprints: persistence clusters first, then the LLM and workload clusters that need them. A rollout whose steps start other rollouts does that. It is the same kind, going by the same kind of strategy:
+
+```yaml
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterRolloutStrategy
+metadata: { name: platform, namespace: vela-system }
+spec:
+  workflow:
+    steps:
+      - name: persistence
+        type: start-cluster-rollout
+        properties: { blueprint: persistence, strategy: one-at-a-time }
+      - name: approve
+        type: suspend
+      - name: llm
+        type: start-cluster-rollout
+        properties: { blueprint: llm, strategy: canary-then-rest }
+      - name: workload
+        type: start-cluster-rollout
+        properties: { blueprint: workload, strategy: canary-then-rest }
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterRollout
+metadata: { name: platform-january, namespace: vela-system }
+spec:
+  strategyRef: { name: platform }
+  targetBlueprints:
+    - { name: persistence, revision: persistence-v2.1.0 }
+    - { name: llm, revision: llm-v1.5.0 }
+    - { name: workload, revision: workload-v3.0.0 }
+```
+
+A rollout is nested because it records which rollout and step started it, in `status.parent`, and the one that started it lists it in `status.children`. No step type is special: a definition of the platform team's that starts rollouts nests them in the same way, and one step may start several.
+
+| `targetBlueprints` | |
+| --- | --- |
+| Given | The versions are settled when the rollout starts. A step for a blueprint that is not listed starts nothing and says so. One that is listed but for which nothing was started makes the rollout `Failed`. Another rollout that lists one of the same blueprints waits until this one is over |
+| Left out | Each rollout takes the newest version when it is started, unless its step names one |
+
+| Case | What happens |
+| --- | --- |
+| One fails | It puts its own clusters back, if its steps say so, and the steps after it do not run. Earlier ones stay as they are |
+| All are to be undone | `undo-rollout` in the parent undoes the last one first. What cannot be undone is left, and the parent is `Failed` |
+| The parent is running | The clusters of the rollouts it started stay its own until it is over, so that they can be undone |
+| Two parents each wait for clusters the other has | One of them fails, naming both, and the other goes on |
+| How deep | One level. A rollout that was started by another cannot start more |
+
+The order is a matter of convenience, not of safety: whatever it is, no cluster is sent a revision before what that [requires](#cross-cluster-dependency-handling) is ready.
+
+##### Starting One From an Operation
+
+An `OperationTemplate` can wrap a rollout, to offer it with parameters and access rules of its own. `blueprint-rollout` is one: it creates the `ClusterRollout`, waits, and reports. The state of the fleet stays in the `ClusterRollout`, as an Operation is cleaned up after a while.
 
 #### 5. ClusterRolloutStrategy
 
-A `ClusterRolloutStrategy` defines **when and how blueprint updates are rolled out across a fleet** of clusters. Clusters reference this strategy via `rolloutStrategyRef`, enabling coordinated updates where Cluster B only updates after Cluster A succeeds.
-
-**Critical Distinction:**
-
-| Aspect             | Who Controls                                           | Description                                          |
-| ------------------ | ------------------------------------------------------ | ---------------------------------------------------- |
-| **WHAT** to deploy | User/GitOps → `Cluster.spec.blueprintRef`              | Desired blueprint version                            |
-| **WHEN** to deploy | `ClusterRolloutController` → gates `SpokeClusterController` dispatch | Wave progression, maintenance windows, health checks |
-| **HOW** to deploy  | `ClusterRolloutStrategy.spec`                          | Waves, batching, pauses, approvals                   |
-
-The `ClusterRolloutController` **never modifies** `SpokeCluster.spec.blueprintRef` or `ClusterBlueprint`. It only gates the timing of when the `SpokeClusterController` dispatches user-requested updates. See [Controller Ownership Model](#controller-ownership-model-circular-reference-prevention) for why this separation matters.
-
-This design eliminates conflicts between per-cluster update policies and fleet-wide rollouts by having a **single source of truth** for rollout behavior.
+A `ClusterRolloutStrategy` is workflow steps that rollouts go by. It names no blueprint version, so many rollouts can use it:
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
 kind: ClusterRolloutStrategy
 metadata:
-  name: production-rollout
+  name: canary-then-rest
   namespace: vela-system
 spec:
-  description: "Production fleet rollout strategy with wave-based progression"
-
-  # Wave definitions - clusters are grouped into waves by label selector
-  waves:
-    - name: canary
-      order: 1
-      description: "Canary clusters for initial validation"
-      clusterSelector:
-        matchLabels:
-          tier: canary
-      # Optional: limit how many clusters in this wave
-      maxClusters: 2
-      # Pause after this wave completes
-      pause:
-        duration: "4h"
-        # Or require manual approval
-        # approval:
-        #   required: true
-
-    - name: staging
-      order: 2
-      description: "Staging clusters for extended validation"
-      clusterSelector:
-        matchLabels:
-          tier: staging
-      # Only proceed if previous wave succeeded
-      waitFor:
-        wave: canary
-        # How long canary must be healthy before proceeding
-        healthyDuration: "4h"
-        # What health checks must pass
-        healthChecks:
-          - type: allClustersHealthy
-          - type: analysisPass
-      pause:
-        duration: "12h"
-
-    - name: non-critical
-      order: 3
-      description: "Non-critical production clusters"
-      clusterSelector:
-        matchLabels:
-          tier: non-critical
-      waitFor:
-        wave: staging
-        healthyDuration: "12h"
-      # Batch updates within this wave
-      batching:
-        size: 5 # Update 5 clusters at a time
-        interval: "30m" # Wait 30m between batches
-
-    - name: critical
-      order: 4
-      description: "Critical production clusters - requires approval"
-      clusterSelector:
-        matchLabels:
-          tier: critical
-      waitFor:
-        wave: non-critical
-        healthyDuration: "24h"
-      # Require human approval before proceeding
-      approval:
-        required: true
-        approvers:
-          - group: platform-leads
-          - user: oncall@example.com
-        timeout: "48h"
-        # Auto-approve if no response (optional)
-        # autoApproveAfter: "72h"
-      # Extra strict batching for critical
-      batching:
-        size: 1 # One cluster at a time
-        interval: "2h"
-
-  # Maintenance window behavior
-  # ClusterRolloutController checks SpokeCluster.status.maintenance.inWindow
-  # (computed by SpokeClusterController) before permitting a dispatch
-  maintenanceWindows:
-    # Respect individual cluster maintenance windows
-    respectClusterWindows: true
-    # If true, skip clusters outside their window (proceed with others)
-    # If false, wait for all clusters in wave to be in their window
-    skipIfOutsideWindow: true
-    # Maximum time to wait for a maintenance window
-    maxWaitTime: "168h" # 1 week
-
-    # What to do when window ends during an active update
-    # See "Maintenance Window Enforcement" section for details
-    inProgressUpdateStrategy: continue # continue | graceful | checkpoint
-
-    # Alert configuration for window events
-    alerts:
-      onWindowEndDuringUpdate: true
-      channels:
-        - type: slack
-          target: "#platform-alerts"
-        - type: pagerduty
-          target: "platform-oncall"
-          severity: warning
-
-  # Per-cluster rollout behavior (within each cluster)
-  clusterUpdateBehavior:
-    # How to update components within a single cluster
-    strategy: canary # canary, rolling, blueGreen, allAtOnce
-    canary:
-      steps:
-        - weight: 10
-          pause:
-            duration: "5m"
-        - weight: 50
-          pause:
-            duration: "15m"
-        - weight: 100
-    # Timeout for updating a single cluster
-    timeout: "30m"
-
-  # Analysis configuration for rollout validation
-  analysis:
-    # Default metrics applied to all waves
-    metrics:
-      - name: error-rate
-        provider: prometheus
-        query: |
-          sum(rate(http_requests_total{status=~"5.."}[5m]))
-          / sum(rate(http_requests_total[5m])) * 100
-        thresholds:
-          - condition: "< 1"
-            failureLimit: 3
-      - name: p99-latency
-        provider: prometheus
-        query: |
-          histogram_quantile(0.99, sum(rate(request_duration_seconds_bucket[5m])) by (le))
-        thresholds:
-          - condition: "< 0.5"
-            failureLimit: 2
-      - name: pod-restarts
-        provider: kubernetes
-        query: |
-          sum(increase(kube_pod_container_status_restarts_total[10m]))
-        thresholds:
-          - condition: "< 5"
-    # How often to run analysis
-    interval: "1m"
-    # Delay before starting analysis after update
-    initialDelay: "5m"
-
-  # Rollback configuration
-  rollback:
-    # Automatic rollback on SLO breach
-    automatic: true
-    # How to rollback
-    strategy: immediate # immediate, gradual
-    # Scope of rollback
-    scope: wave # wave, cluster, fleet
-    # Notification on rollback
-    notification:
-      channels:
-        - type: slack
-          target: "#platform-alerts"
-        - type: pagerduty
-          target: "platform-oncall"
-      template: |
-        :rotating_light: Rollout failed in wave {{.Wave}}
-        Cluster: {{.Cluster}}
-        Reason: {{.Reason}}
-        Failed Metric: {{.FailedMetric}}
-        Action: {{.RollbackAction}}
-
-  # Global pausing
-  paused: false
-
-status:
-  # Current state of the strategy
-  phase: Active # Active, Paused, Superseded
-
-  # Current rollout progress (when a blueprint update is in progress)
-  currentRollout:
-    blueprintRevision: production-standard-v2.4.0
-    previousRevision: production-standard-v2.3.0
-    startedAt: "2024-12-24T10:00:00Z"
-    currentWave: staging
-    waveProgress:
-      - wave: canary
-        status: Completed
-        clustersUpdated: 2
-        clustersTotal: 2
-        completedAt: "2024-12-24T14:00:00Z"
-      - wave: staging
-        status: InProgress
-        clustersUpdated: 1
-        clustersTotal: 3
-        startedAt: "2024-12-24T14:00:00Z"
-      - wave: non-critical
-        status: Pending
-        clustersTotal: 8
-      - wave: critical
-        status: Pending
-        clustersTotal: 5
-        awaitingApproval: false
-
-  # Clusters referencing this strategy
-  clusters:
-    total: 18
-    byWave:
-      canary: 2
-      staging: 3
-      non-critical: 8
-      critical: 5
-
-  # Analysis state
-  analysis:
-    lastCheckTime: "2024-12-24T15:00:00Z"
-    passing: true
-    metrics:
-      - name: error-rate
-        value: 0.2
-        status: Passing
-      - name: p99-latency
-        value: 0.12
-        status: Passing
-
-  conditions:
-    - type: Ready
-      status: "True"
-      message: "Strategy is active and being used by 18 clusters"
-    - type: RolloutInProgress
-      status: "True"
-      message: "Rolling out production-standard-v2.4.0, wave 2/4 in progress"
+  description: One canary, then the rest five at a time once somebody approves
+  workflow:
+    steps:
+      - name: canary
+        type: roll-clusters
+        properties:
+          matchLabels: { tier: canary }
+          maxClusters: 1
+          healthyFor: 30m
+      - name: approve
+        type: suspend
+      - name: rest
+        type: roll-clusters
+        properties: { batchSize: 5 }
+      - name: undo
+        type: undo-rollout
+        if: status.canary.failed || status.rest.failed
 ```
 
-**Relationship: SpokeCluster → ClusterRolloutStrategy → ClusterBlueprint**
+`spec` has only a `description` and the `workflow`, whose steps run in order. What earlier drafts had as fields is a step:
 
-```
-CLUSTER-DRIVEN ROLLOUT WITH SHARED STRATEGY
+| Field in earlier drafts | Now |
+| --- | --- |
+| `waves`, `clusterSelector`, `maxClusters`, `waitFor.wave` | `roll-clusters` steps, in order |
+| `batching` | `batchSize` |
+| `waitFor.healthyDuration` | `healthyFor` |
+| `pause.duration`, `approval` | `suspend` steps, with or without a duration |
+| `analysis` | Steps that check, such as `check-metrics`, or a step definition of the platform team's |
+| `rollback` | `undo-rollout`, with an `if` |
+| `notification`, `alerts` | `notification` steps |
+| `blueGreen`, `trafficSwitch` | [Rolling replacement in a pool](#6-clusterpool), and steps of the platform team's for traffic |
 
-ClusterBlueprint "production-standard" (revision v2.4) = "what to deploy"
-  planes: networking, security, observability
-
-ClusterRolloutStrategy "production-rollout" = "how to roll out"
-  waves: 1. canary, 2. staging, 3. non-critical, 4. critical
-  analysis: error-rate < 1%, p99 < 500ms
-
-SpokeClusters selected by the strategy (each references both):
-  SpokeCluster cluster-canary  (tier: canary)    blueprintRef: production-standard,
-    rolloutStrategyRef: production-rollout, maintenance: anytime
-  SpokeCluster cluster-staging (tier: staging)   blueprintRef: production-standard,
-    rolloutStrategyRef: production-rollout, maintenance: weekends
-  SpokeCluster cluster-prod-1  (tier: critical)  blueprintRef: production-standard,
-    rolloutStrategyRef: production-rollout, maintenance: Sat 2-6am
-
-Wave order:
-  WAVE 1 → cluster-canary  dispatched immediately
-  WAVE 2 → cluster-staging waits 4h after canary is healthy
-  WAVE 4 → cluster-prod-1  waits for approval + maintenance window
-```
+A cluster does not name a strategy: the rollout does. `SpokeCluster.spec.rolloutStrategyRef` is accepted and not used.
 
 ---
 
@@ -3844,28 +3567,7 @@ data:
 
 #### Rollout-Level Controls
 
-For ClusterRolloutStrategy, add scale controls to prevent thundering herd during fleet-wide updates:
-
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: ClusterRolloutStrategy
-metadata:
-  name: gradual-fleet-rollout
-spec:
-  scaleControls:
-    # Max clusters updating simultaneously across all waves
-    maxConcurrentUpdates: 20
-
-    # Rate limit: max clusters to start per minute
-    maxUpdatesPerMinute: 5
-
-    # Add jitter to spread reconciliation (reduces API spikes)
-    jitterPercent: 10
-
-  waves:
-    - name: canary
-      # ... wave config
-```
+`batchSize` on a `roll-clusters` step is how many clusters are on their way at a time. A limit across all running rollouts, or on how many start in a minute, is not designed yet.
 
 #### Implementation Notes
 
@@ -3894,6 +3596,8 @@ spec:
 ---
 
 ### Maintenance Window Enforcement
+
+> **Not built, and open:** how a rollout goes by the windows of its clusters. Fields on a strategy, as below, no longer fit now that a strategy is steps. `roll-clusters` could pass over, or wait for, a cluster outside its window. `ClusterRolloutCheckpoint` is deferred with it.
 
 Maintenance windows control **when** a SpokeCluster's updates are dispatched. The SpokeClusterController computes and exposes the window state (`SpokeCluster.status.maintenance.inWindow`), which the ClusterRolloutController checks before permitting a dispatch.
 
@@ -5069,32 +4773,9 @@ spec:
   blueprintRef:
     name: production-standard
   # ... same config as original
-
----
-# Step 2: After v2 is healthy, decommission original
-# The rollout strategy can automate this via cluster selectors
-apiVersion: core.oam.dev/v1beta1
-kind: ClusterRolloutStrategy
-metadata:
-  name: blue-green-replacement
-spec:
-  waves:
-    - name: activate-new
-      clusterSelector:
-        matchLabels:
-          cluster.oam.dev/name: prod-us-east-1-v2
-      # Wait for new cluster to be fully healthy
-
-    - name: decommission-old
-      clusterSelector:
-        matchLabels:
-          cluster.oam.dev/name: prod-us-east-1
-      decommission:
-        enabled: true
-        strategy: graceful
-      waitFor:
-        previousWaveHealthy: true
 ```
+
+Once the new cluster is healthy and its Applications have moved, decommission the original. A [ClusterPool](#6-clusterpool) does this for its members, one at a time.
 
 ---
 
@@ -5464,54 +5145,30 @@ workflow:
 
 #### Rollout State Machine
 
+```mermaid
+stateDiagram-v2
+    [*] --> Pending
+    Pending --> Progressing: its clusters are free
+    Pending --> Failed: it cannot start
+    Progressing --> Paused: paused, or a step is suspended
+    Paused --> Progressing: resumed
+    Progressing --> Succeeded: steps done
+    Progressing --> RolledBack: all it moved is back
+    Progressing --> Failed: a step failed, or it was ended
+    Succeeded --> RollingBack: its parent undoes it
+    Failed --> RollingBack: its parent undoes it
+    RollingBack --> RolledBack
+    RollingBack --> Failed: not all could be put back
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                         CLUSTER ROLLOUT STATE MACHINE                       │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│                              ┌──────────┐                                   │
-│                              │ Pending  │                                   │
-│                              └────┬─────┘                                   │
-│                                   │ Start rollout                           │
-│                                   ▼                                         │
-│                           ┌──────────────┐                                  │
-│                           │ Initializing │                                  │
-│                           └──────┬───────┘                                  │
-│                                  │ Select first batch                       │
-│                                  ▼                                          │
-│     ┌───────────────────────────────────────────────────────────────┐       │
-│     │                      BATCH LOOP                               │       │
-│     │  ┌─────────────┐     ┌─────────────┐     ┌─────────────┐      │       │
-│     │  │   Updating  │────▶│  Analyzing  │────▶│   Paused    │      │       │
-│     │  │   Cluster   │     │   Metrics   │     │ (optional)  │      │       │
-│     │  └─────────────┘     └──────┬──────┘     └──────┬──────┘      │       │
-│     │                             │                    │            │       │
-│     │         ┌───────────────────┼────────────────────┘            │       │
-│     │         │                   │                                 │       │
-│     │         │    SLO Pass       │    SLO Fail                     │       │
-│     │         ▼                   ▼                                 │       │
-│     │  ┌─────────────┐     ┌─────────────┐                          │       │
-│     │  │ Next Batch  │     │ RollingBack │                          │       │
-│     │  └──────┬──────┘     └──────┬──────┘                          │       │
-│     │         │                   │                                 │       │
-│     └─────────┼───────────────────┼─────────────────────────────────┘       │
-│               │                   │                                         │
-│               │ All batches       │                                         │
-│               │ complete          │                                         │
-│               ▼                   ▼                                         │
-│        ┌──────────┐        ┌────────────┐                                   │
-│        │Succeeded │        │ RolledBack │                                   │
-│        └──────────┘        └────────────┘                                   │
-│                                                                             │
-│  Manual Controls:                                                           │
-│  - Pause: Enter Paused state at any batch                                   │
-│  - Resume: Continue from Paused state                                       │
-│  - Abort: Cancel rollout, remain at current state                           │
-│  - Rollback: Manually trigger rollback                                      │
-│  - Promote: Skip remaining batches, apply to all                            │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+
+| Phase | Meaning |
+| --- | --- |
+| `Pending` | Waits for a cluster another rollout has, or for a blueprint, strategy or step type that is not there yet |
+| `RolledBack` | Everything it moved is back on what it was on |
+| `Failed` | It did not get there, and something it moved is still moved |
+| `RollingBack` | It was over, and the rollout that started it is undoing it |
+
+Somebody may pause it, resume it or end it. Ending it leaves each cluster on the revision it is on; to go back, roll out the earlier revision.
 
 ---
 
@@ -6107,56 +5764,21 @@ Dashboards:
 
 #### Health-Based Rollout Integration
 
-The `ClusterRolloutStrategy` uses health for wave progression. It reads the health the hub pulled onto `SpokeCluster.status.health` (the spoke is never asked to push):
+`roll-clusters` waits for each cluster to be healthy, as `SpokeCluster.status.health` has it, and with `healthyFor` to stay so. A metric that has to hold before a rollout goes on is a step between two of them:
 
 ```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: ClusterRolloutStrategy
-metadata:
-  name: production-rollout
-spec:
-  waves:
-    - name: canary
-      clusterSelector:
-        matchLabels:
-          tier: canary
-      waitFor:
-        # No previous wave
-      healthChecks:
-        # All providers can be used for rollout health
-        - providerRef:
-            name: central-prometheus
-          metrics:
-            - name: error-rate
-              query: "sum(rate(http_requests_total{status=~'5..'}[5m])) / sum(rate(http_requests_total[5m])) * 100"
-              threshold:
-                operator: "<"
-                value: 1
-            - name: p99-latency
-              query: "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))"
-              threshold:
-                operator: "<"
-                value: 0.5
-
-        - providerRef:
-            name: datadog-prod
-          metrics:
-            - name: apm-error-rate
-              query: "avg:trace.http.request.errors{*} / avg:trace.http.request.hits{*} * 100"
-              threshold:
-                operator: "<"
-                value: 1
-
-    - name: staging
-      waitFor:
-        wave: canary
-        healthyDuration: "4h"
-        # Require health from multiple providers
-        healthRequirements:
-          - provider: central-prometheus
-            mustPass: [error-rate, p99-latency]
-          - provider: datadog-prod
-            mustPass: [apm-error-rate]
+- name: canary
+  type: roll-clusters
+  properties: { matchLabels: { tier: canary }, healthyFor: 10m }
+- name: error-rate
+  type: check-metrics
+  properties:
+    query: sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))
+    metricEndpoint: http://prometheus-server.o11y-system.svc:9090
+    condition: "< 0.01"
+    duration: 5m
+- name: rest
+  type: roll-clusters
 ```
 
 ---
@@ -6205,7 +5827,7 @@ $ vela cluster drift --all --blueprint production-standard-v2.4.0
 # Output shows upgrade impact summary:
 # - Which clusters are already compliant
 # - Which need updates and what changes are required
-# - Estimated rollout waves based on changes needed
+# - How many clusters a rollout would have to change
 ```
 
 This enables platform teams to assess the impact of a new blueprint version before initiating a rollout.
@@ -6324,29 +5946,17 @@ spec:
   targetBlueprint:
     name: production-standard
 
-  # Only roll out clusters using this blueprint
-  clusterSelector:
-    matchLabels:
-      blueprint: production-standard
-
-  strategy:
-    type: canary
-    canary:
-      steps:
-        - weight: 10
-          pause:
-            duration: "1h"
-        - weight: 100
-
-  analysis:
-    metrics:
-      - name: ingress-error-rate
-        provider: prometheus
-        query: |
-          sum(rate(nginx_ingress_controller_requests{status=~"5.."}[5m]))
-          / sum(rate(nginx_ingress_controller_requests[5m]))
-        thresholds:
-          - condition: "< 0.01"
+  # A canary that has to stay healthy for an hour, then the rest
+  workflow:
+    steps:
+      - name: canary
+        type: roll-clusters
+        properties: { matchLabels: { tier: canary }, healthyFor: 1h }
+      - name: rest
+        type: roll-clusters
+      - name: undo
+        type: undo-rollout
+        if: status.canary.failed || status.rest.failed
 ```
 
 ### Use Case 2: New Cluster Onboarding
@@ -6388,24 +5998,21 @@ status:
 
 ### Use Case 3: Emergency Rollback
 
+A rollout that is over is a record, so going back is another rollout, to the earlier revision. With no strategy, it moves every cluster at once:
+
 ```yaml
-# Manual rollback trigger
 apiVersion: core.oam.dev/v1beta1
 kind: ClusterRollout
 metadata:
-  name: ingress-upgrade-4.9.0
+  name: production-standard-back-to-2-3
+  namespace: vela-system
 spec:
-  # ... existing spec ...
-
-  # Trigger immediate rollback
-  rollback:
-    trigger: manual
-    reason: "Critical bug discovered in ingress-nginx 4.9.0"
-
----
-# Or via CLI
-# vela cluster rollout rollback ingress-upgrade-4.9.0 --reason "Critical bug"
+  targetBlueprint:
+    name: production-standard
+    revision: production-standard-v2.3.0
 ```
+
+A rollout that is still running holds its clusters, so end that one first.
 
 #### Rollback Granularity: Blueprint vs Plane
 
@@ -6414,8 +6021,8 @@ Rollout and rollback operate at the **blueprint level**, not individual planes. 
 **For rollback to a known-good state**, roll back the entire blueprint to a previous revision. This restores the exact combination of plane versions that was previously healthy:
 
 ```bash
-# Rollback the entire blueprint to a known-good revision
-$ vela blueprint rollback production-standard --to-revision production-standard-v2.2.0
+# Roll the clusters that follow it out to a known-good revision
+$ vela rollout create --blueprint production-standard --revision production-standard-v2.2.0
 ```
 
 **When only one plane is at fault** (e.g., networking team's update is bad but security plane is fine), the recommended approach is to **roll forward** with a new blueprint that pins only the problematic plane to its older revision:
@@ -6452,49 +6059,9 @@ This roll-forward approach is preferred because:
 
 Each team owns their plane's revision history and can publish fixes independently. The blueprint owner (typically SRE) composes the known-good versions into new blueprint revisions.
 
-### Use Case 4: Blue-Green for Major Upgrade
+### Use Case 4: Replacing Clusters for a Major Upgrade
 
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: ClusterRollout
-metadata:
-  name: k8s-1.29-upgrade
-spec:
-  targetBlueprint:
-    name: production-standard
-    revision: production-standard-k8s-1.29
-
-  strategy:
-    type: blueGreen
-    blueGreen:
-      # Create parallel "green" environment
-      greenClusters:
-        # Provision new clusters or use standby clusters
-        provision:
-          count: 3
-          template:
-            labels:
-              role: green
-              k8sVersion: "1.29"
-
-      # Traffic switching
-      trafficSwitch:
-        type: dns # or loadBalancer
-        provider: route53
-
-      # Validation before switch
-      preSwitch:
-        - type: smoke-test
-          properties:
-            testSuite: production-smoke
-        - type: load-test
-          properties:
-            rps: 1000
-            duration: "10m"
-
-      # Keep blue for rollback window
-      blueRetention: "72h"
-```
+A Kubernetes upgrade is a change to a pool's template. The pool makes new members beside the old ones and removes an old one only once a new one is good, as [Rolling replacement](#6-clusterpool) has it. `maxSurge` at the pool's whole size makes all the new ones first, which is blue/green.
 
 ### Use Case 5: Multi-Cluster Shared VPC Infrastructure
 
@@ -6897,13 +6464,13 @@ The hub-side fleet object: how to reach the spoke, the hub-reconciled `infraProv
 | `spec.infraProvisioning.blueprintRef` | BlueprintRef | Hub-reconciled shared cloud infrastructure (VPC, IAM, DNS) and cluster creation, before the spoke reconciles. Shared across SpokeClusters; consumed without re-creation if already reconciled |
 | `spec.blueprintRef` | BlueprintRef | Blueprint the hub dispatches to the spoke (desired state) |
 | `spec.patches` | []PlanePatch | Per-cluster overrides applied on top of the dispatched blueprint |
-| `spec.rolloutStrategyRef` | StrategyRef | ClusterRolloutStrategy that gates when a new revision is dispatched |
-| `spec.rolloutStrategyRef.overrides` | OverrideSpec | Per-cluster rollout overrides |
+| `spec.rolloutStrategyRef` | StrategyRef | Accepted and not used: a `ClusterRollout` names its strategy |
 | `spec.maintenance` | MaintenanceSpec | Windows that gate when a new revision is dispatched |
 | `spec.maintenance.windows[]` | []MaintenanceWindow | Scheduled windows (`name`, `start`, `end`, `timezone`, `days`, `dstPolicy`) |
 | `spec.maintenance.enforceWindow` | bool | Block dispatch outside the window |
 | `spec.maintenance.allowEmergencyUpdates` | bool | Allow forced dispatch with `--force` |
 | `status.connection` | string | Connection observed by an on-demand probe: `Connected`, `Disconnected` |
+| `status.assignedBlueprint` | BlueprintRef | Blueprint revision the cluster is to be on, set by rollouts where `spec.blueprintRef` names none |
 | `status.dispatchedRevision` | string | Blueprint revision last dispatched to the spoke |
 | `status.requirements` | []ClusterRequirement | What its blueprint requires of other clusters: `name`, `revision`, `blueprint`, `version`, `use`, `clusters[]`, `met`, `message` |
 | `status.provisioningStatus` | ProvisioningStatus | Infrastructure provisioning progress (provision mode) |
@@ -6971,73 +6538,40 @@ The spoke-side, self-reconciling representation. `vela-cluster-core` reconciles 
 
 ### ClusterRolloutStrategy
 
-| Field                                                    | Type            | Description                                                                      |
-| -------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------- |
-| `spec.description`                                       | string          | Human-readable description                                                       |
-| `spec.waves`                                             | []Wave          | Wave definitions with ordering and selectors                                     |
-| `spec.waves[].name`                                      | string          | Wave identifier                                                                  |
-| `spec.waves[].order`                                     | int             | Wave execution order                                                             |
-| `spec.waves[].clusterSelector`                           | LabelSelector   | Which clusters belong to this wave                                               |
-| `spec.waves[].waitFor`                                   | WaitCondition   | Previous wave dependency                                                         |
-| `spec.waves[].waitFor.wave`                              | string          | Name of wave to wait for                                                         |
-| `spec.waves[].waitFor.healthyDuration`                   | Duration        | How long wave must be healthy                                                    |
-| `spec.waves[].pause`                                     | PauseSpec       | Pause duration after wave                                                        |
-| `spec.waves[].approval`                                  | ApprovalSpec    | Manual approval requirement                                                      |
-| `spec.waves[].batching`                                  | BatchSpec       | Batch size and interval within wave                                              |
-| `spec.maintenanceWindows.respectClusterWindows`          | bool            | Respect per-cluster maintenance windows                                          |
-| `spec.maintenanceWindows.skipIfOutsideWindow`            | bool            | Skip clusters outside their window                                               |
-| `spec.maintenanceWindows.maxWaitTime`                    | Duration        | Maximum time to wait for window                                                  |
-| `spec.maintenanceWindows.inProgressUpdateStrategy`       | string          | Strategy for in-progress updates: `continue` (default), `graceful`, `checkpoint` |
-| `spec.maintenanceWindows.alerts`                         | AlertConfig     | Alert configuration for window events                                            |
-| `spec.maintenanceWindows.alerts.onWindowEndDuringUpdate` | bool            | Send alert when window ends during update                                        |
-| `spec.maintenanceWindows.alerts.channels`                | []AlertChannel  | Alert destinations (slack, pagerduty, email)                                     |
-| `spec.clusterUpdateBehavior`                             | UpdateBehavior  | Per-cluster rollout strategy                                                     |
-| `spec.analysis`                                          | AnalysisSpec    | Metrics and thresholds                                                           |
-| `spec.rollback`                                          | RollbackSpec    | Automatic rollback configuration                                                 |
-| `status.phase`                                           | string          | `Active`, `Paused`, `Superseded`                                                 |
-| `status.currentRollout`                                  | RolloutProgress | Current rollout progress                                                         |
-| `status.currentRollout.currentWave`                      | string          | Currently updating wave                                                          |
-| `status.currentRollout.waveProgress`                     | []WaveStatus    | Per-wave status                                                                  |
-| `status.clusters`                                        | ClusterCounts   | Cluster counts by wave                                                           |
-| `status.analysis`                                        | AnalysisStatus  | Current analysis results                                                         |
+| Field | Type | Description |
+| --- | --- | --- |
+| `spec.description` | string | Human-readable description |
+| `spec.workflow.steps` | []WorkflowStep | Run in order. Each rollout takes them as it starts |
 
-### ClusterRollout (Optional - Emergency/Manual Overrides)
+### ClusterRollout
 
-| Field                   | Type                   | Description                           |
-| ----------------------- | ---------------------- | ------------------------------------- |
-| `spec.targetBlueprint`  | BlueprintRef           | Target blueprint/revision             |
-| `spec.sourceBlueprint`  | BlueprintRef           | Source blueprint (optional)           |
-| `spec.strategy`         | RolloutStrategy        | Canary/BlueGreen/Rolling              |
-| `spec.analysis`         | AnalysisSpec           | Metrics and thresholds                |
-| `spec.rollback`         | RollbackSpec           | Rollback configuration                |
-| `spec.approvals`        | []ApprovalGate         | Manual approval gates                 |
-| `spec.overrideStrategy` | bool                   | Override cluster's rolloutStrategyRef |
-| `status.phase`          | string                 | Current phase                         |
-| `status.currentStep`    | int                    | Current rollout step                  |
-| `status.clusters`       | []ClusterRolloutStatus | Per-cluster status                    |
-| `status.analysis`       | AnalysisStatus         | Current analysis results              |
+| Field | Type | Description |
+| --- | --- | --- |
+| `spec.targetBlueprint` | BlueprintRef | Blueprint and revision its clusters are moved to |
+| `spec.targetBlueprints` | []BlueprintRef | Blueprints and revisions its steps start rollouts for. Not together with `targetBlueprint` |
+| `spec.clusterSelector` | LabelSelector | Which of the clusters that follow the blueprint |
+| `spec.strategyRef` | StrategyRef | The `ClusterRolloutStrategy` it goes by |
+| `spec.workflow` | Workflow | Steps of its own, instead of a strategy |
+| `spec.paused` | bool | Keeps it from doing more |
+| `spec.breakRequirements` | bool | Lets it, and those it starts, break what other clusters require |
+| `spec.invoker` | Invoker | Who created it. Written by KubeVela |
+| `status.phase` | string | `Pending`, `Progressing`, `Paused`, `RollingBack`, `Succeeded`, `Failed`, `RolledBack` |
+| `status.message` | string | What it waits for, why it failed, or what it came to |
+| `status.targetRevision` | string | The revision settled when it started |
+| `status.targetBlueprints` | []BlueprintRef | The same for each of `spec.targetBlueprints` |
+| `status.steps`, `status.stepDefinitions` | | The steps and the revisions of their definitions, as they were when it started |
+| `status.workflow` | WorkflowStatus | How far the steps are |
+| `status.counts` | Counts | `total`, `updated`, `putBack`, `failed`: of its clusters, or of all those of its children |
+| `status.clusters[]` | []RolloutCluster | `name`, `step`, `from`, `to`, `movedAt`, `heldSince`, `healthySince`, `putBack`, `status` (`Waiting`, `Moving`, `Moved`, `Failed`, `PassedOver`), `message` |
+| `status.children[]` | []RolloutChild | Rollouts its steps started: `name`, `step`, `blueprint`, `revision`, `strategy`, `phase`, `message`, `counts`, `startTime`, `completionTime` |
+| `status.parent` | RolloutParent | The rollout and step that started it |
+| `status.undo` | RolloutUndo | How far its parent is with undoing it |
+| `status.brokenRequirements[]` | []BrokenRequirement | What `spec.breakRequirements` let it break: `cluster`, `revision`, `requiredBy`, `name`, `version` |
+| `status.request`, `status.requests[]` | Request | What somebody asked of it (`Resume` or `Terminate`), and those done, with who and when |
 
 ### ClusterRolloutCheckpoint
 
-Created when `inProgressUpdateStrategy: checkpoint` is used and maintenance window ends during an update.
-
-| Field                                 | Type          | Description                                            |
-| ------------------------------------- | ------------- | ------------------------------------------------------ |
-| `spec.clusterRef`                     | ClusterRef    | Reference to the cluster being updated                 |
-| `spec.rolloutState`                   | RolloutState  | State at time of checkpoint                            |
-| `spec.rolloutState.blueprintRevision` | string        | Target blueprint revision                              |
-| `spec.rolloutState.previousRevision`  | string        | Previous blueprint revision                            |
-| `spec.rolloutState.currentWave`       | string        | Wave being processed                                   |
-| `spec.rolloutState.currentStep`       | int           | Current step number                                    |
-| `spec.rolloutState.stepProgress`      | int           | Percentage of current step completed                   |
-| `spec.appliedResources`               | []ResourceRef | Resources already applied                              |
-| `spec.pendingResources`               | []ResourceRef | Resources pending application                          |
-| `spec.createdAt`                      | Time          | When checkpoint was created                            |
-| `spec.reason`                         | string        | Reason for checkpoint (e.g., `MaintenanceWindowEnded`) |
-| `spec.windowDetails`                  | WindowDetails | Details about the ended maintenance window             |
-| `status.phase`                        | string        | `Pending`, `Resuming`, `Resumed`, `Expired`, `Failed`  |
-| `status.resumable`                    | bool          | Whether checkpoint can still be resumed                |
-| `status.expiresAt`                    | Time          | When checkpoint expires (default: 3 days)              |
+Deferred, with [maintenance windows in rollouts](#maintenance-window-enforcement).
 
 ### ObservabilityProviderDefinition
 
@@ -7141,7 +6675,7 @@ Created when `inProgressUpdateStrategy: checkpoint` is used and maintenance wind
    - ClusterPlane
    - ClusterBlueprint
    - ClusterRolloutStrategy
-   - ClusterRollout (optional, for emergency overrides)
+   - ClusterRollout
    - ClusterProviderDefinition
 
 2. Implement Cluster controller
@@ -7206,32 +6740,13 @@ Created when `inProgressUpdateStrategy: checkpoint` is used and maintenance wind
 
 ### Phase 4: Rollout Engine
 
-1. ClusterRolloutStrategy controller
-   - Wave management and progression
-   - Cluster-to-wave assignment via labels
-   - waitFor dependency resolution
-   - Maintenance window enforcement
-   - Approval gate integration
-
-2. Rollout progression logic
-   - Blueprint change detection
-   - Automatic wave progression
-   - Batch processing within waves
-   - Health duration tracking
-
-3. ClusterRollout controller (emergency overrides)
-   - Imperative rollout support
-   - Strategy override capability
-
-4. Analysis and metrics integration
-   - Prometheus integration
-   - Kubernetes metrics
-   - Per-wave and per-cluster analysis
-
-5. Automatic rollback
-   - Wave-scoped rollback
-   - Cluster-scoped rollback
-   - Fleet-wide rollback
+1. `ClusterRollout` controller: runs a rollout's steps in the workflow engine, assigns revisions, puts clusters back, keeps two rollouts off one cluster
+2. `ClusterRolloutStrategy`, taken by a rollout as it starts
+3. `vela/fleet`, and the steps `roll-clusters`, `undo-rollout` and `start-cluster-rollout` over it
+4. Rollouts of rollouts, and `targetBlueprints`
+5. Admission: who created a rollout, and what it would break
+6. The `blueprint-rollout` OperationTemplate
+7. Open: maintenance windows, and limits across rollouts
 
 ### Phase 5: Health Checking and Observability
 
@@ -7280,7 +6795,7 @@ Health roll-up comes with planes in Phase 1, from the components' own definition
 3. What-if blueprint comparison
    - Compare cluster against any blueprint (`--blueprint` flag)
    - Fleet-wide upgrade impact analysis (`--all --blueprint`)
-   - Estimated rollout wave planning
+   - How many clusters a rollout would have to change
 
 4. Drift remediation
    - `vela cluster remediate` for automatic correction
@@ -7897,34 +7412,22 @@ security-patch-dec      production-standard  v2.3.1        Succeeded     100%
 
 vela rollout create --blueprint production-standard --revision v2.4.0
 vela rollout status ingress-upgrade-4.9.0
-Rollout: ingress-upgrade-4.9.0
-  Blueprint: production-standard
-  Target:    production-standard-v2.4.0
-  Source:    production-standard-v2.3.0
-  Strategy:  Canary
+Rollout:   ingress-upgrade-4.9.0
+Target:    production-standard-v2.4.0
+Strategy:  canary-then-rest
+Phase:     Paused, waiting for approval at step approve
+Clusters:  1 of 5 updated
 
-Progress: Step 1/3 (10%)
-  ┌─────────────────────┬───────────────────────┬──────────────────┐
-  │ CLUSTER             │ STATUS                │ REVISION         │
-  ├─────────────────────┼───────────────────────┼──────────────────┤
-  │ production-canary   │ ✓ Updated             │ v2.4.0           │
-  │ production-us-east  │ ○ Pending             │ v2.3.0           │
-  │ production-us-west  │ ○ Pending             │ v2.3.0           │
-  │ production-eu-west  │ ○ Pending             │ v2.3.0           │
-  │ production-ap-south │ ○ Pending             │ v2.3.0           │
-  └─────────────────────┴───────────────────────┴──────────────────┘
-
-Analysis (last 5m):
-  error-rate:   0.2%  ✓ (threshold: <1%)
-  p99-latency:  120ms ✓ (threshold: <500ms)
-  pod-restarts: 0     ✓ (threshold: <5)
-
-Next Step: Waiting 25m before proceeding to 50%
+CLUSTER               STEP     STATUS    FROM     TO
+production-canary     canary   Moved     v2.3.0   v2.4.0
+production-us-east             Waiting   v2.3.0   v2.4.0
+production-us-west             Waiting   v2.3.0   v2.4.0
+production-eu-west             Waiting   v2.3.0   v2.4.0
+production-ap-south            Waiting   v2.3.0   v2.4.0
 
 vela rollout pause ingress-upgrade-4.9.0
 vela rollout resume ingress-upgrade-4.9.0
-vela rollout promote ingress-upgrade-4.9.0  # Skip to 100%
-vela rollout rollback ingress-upgrade-4.9.0 --reason "Critical bug"
+vela rollout end ingress-upgrade-4.9.0      # leaves each cluster where it is
 vela rollout history production-standard
 ```
 
