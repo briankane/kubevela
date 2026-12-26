@@ -33,6 +33,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/placeagain"
 )
 
 // templateOf tells the template of pool from others. A changed namePrefix makes no other template of it: it is for new
@@ -185,7 +186,7 @@ func (r *Reconciler) available(ctx context.Context, m *member) (bool, string, er
 	if err != nil {
 		return false, "", fmt.Errorf("when %s was opened to Applications: %w", m.name, err)
 	}
-	record, err := r.record(ctx, m.name)
+	record, err := placeagain.Record(ctx, r.Client, m.name)
 	if err != nil || record == nil {
 		return false, "waiting to be registered with cluster-gateway", err
 	}
@@ -196,7 +197,7 @@ func (r *Reconciler) available(ctx context.Context, m *member) (bool, string, er
 	var waits []string
 	for i := range apps.Items {
 		app := &apps.Items[i]
-		if app.DeletionTimestamp != nil || !selects(app, record.Labels) {
+		if app.DeletionTimestamp != nil || !placeagain.Selects(app, record.Labels) {
 			continue
 		}
 		if why := healthyOn(app, m.name, opened); why != "" {
@@ -206,8 +207,8 @@ func (r *Reconciler) available(ctx context.Context, m *member) (bool, string, er
 	if len(waits) > 0 {
 		slices.Sort(waits)
 		// A run from the second in which m was opened may not have found it.
-		return false, strings.Join(waits, ", "), r.placeAgain(ctx, opened, func(app *v1beta1.Application) bool {
-			return selects(app, record.Labels) && !on(app, m.name)
+		return false, strings.Join(waits, ", "), placeagain.Run(ctx, r.Client, opened, func(app *v1beta1.Application) bool {
+			return placeagain.Selects(app, record.Labels) && !on(app, m.name)
 		})
 	}
 	_, err = r.stamp(ctx, m, annotationAvailable)
@@ -222,7 +223,7 @@ func on(app *v1beta1.Application, cluster string) bool {
 // healthyOn is why app cannot be said to be healthy on cluster, which it could be placed on since at.
 func healthyOn(app *v1beta1.Application, cluster string, at time.Time) string {
 	run := app.Status.Workflow
-	if run == nil || !run.Finished || !startedSince(run, at) && !on(app, cluster) {
+	if run == nil || !run.Finished || !placeagain.StartedSince(run, at) && !on(app, cluster) {
 		return "is not scheduled yet"
 	}
 	if run.Phase == workflowv1alpha1.WorkflowStateFailed || run.Phase == workflowv1alpha1.WorkflowStateTerminated {

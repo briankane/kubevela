@@ -19,9 +19,15 @@ package clusterblueprint
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -104,4 +110,55 @@ func TestAPlaneThatIsNeededStays(t *testing.T) {
 	e.pass()
 	require.Equal(t, "std-v2.0.0", e.spoke().Status.DispatchedRevision)
 	require.Nil(t, e.cm("vllm"))
+}
+
+// Applications that passed a cluster over for want of a plane are placed again once it has that plane, and no others are.
+func TestApplicationsArePlacedOnceThePlaneIsThere(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	bp := e.blueprint("1.0.0", in("app", ""))
+	e.create(e.plane("app", "1.0.0", "", cm("web", `{}`)), e.plane("serving", "1.0.0", "", cm("vllm", `{}`)), bp)
+	e.create(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: e.ns, Labels: map[string]string{"region": e.ns,
+		clustercommon.LabelKeyClusterCredentialType: "X509Certificate", clustercommon.LabelKeyClusterEndpointType: "Const"}},
+		Data: map[string][]byte{"endpoint": []byte("https://127.0.0.1:1")}})
+	e.follow("")
+	e.pass()
+
+	before := metav1.NewTime(time.Now().Add(-time.Hour).Truncate(time.Second))
+	place := func(name, region, plane string) {
+		app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: e.ns, Name: name}, Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{},
+			Policies: []v1beta1.AppPolicy{{Name: "where", Type: v1alpha1.TopologyPolicyType, Properties: &runtime.RawExtension{Raw: []byte(`{"clusterLabelSelector":{"region":"` + region + `"}}`)}}}}}
+		e.create(app)
+		app.Status.LatestRevision = &common.Revision{Name: name + "-v1", Revision: 1}
+		app.Status.Workflow = &common.WorkflowStatus{Finished: true, StartTime: before}
+		require.NoError(t, e.Status().Update(ctx, app))
+		rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Namespace: e.ns, Name: name + "-v1"}}
+		rev.Spec.Application = *app
+		rev.Spec.ComponentDefinitions = map[string]*v1beta1.ComponentDefinition{"llm-service": {Spec: v1beta1.ComponentDefinitionSpec{Requirements: &v1beta1.DefinitionRequirements{Planes: []string{plane}}}}}
+		e.create(rev)
+	}
+	place("chat", e.ns, "serving")
+	place("elsewhere", "us", "serving")
+	place("other", e.ns, "app")
+	place("there", e.ns, "serving")
+	rt := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: "there-" + e.ns, Labels: map[string]string{oam.LabelAppNamespace: e.ns, oam.LabelAppName: "there", oam.LabelAppUID: "there"}}}
+	rt.Spec.ManagedResources = []v1beta1.ManagedResource{{ClusterObjectReference: common.ClusterObjectReference{Cluster: e.spoke().Name}}}
+	e.create(rt)
+	again := func(name string) bool {
+		app := &v1beta1.Application{}
+		require.NoError(t, e.Get(ctx, client.ObjectKey{Namespace: e.ns, Name: name}, app))
+		return app.Status.Workflow == nil
+	}
+	e.pass()
+	require.False(t, again("chat"))
+
+	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "2.0.0", func() { bp.Spec.Planes = append(bp.Spec.Planes, in("serving", "")) })
+	e.pass()
+	e.assign("std-v2.0.0")
+	e.pass()
+	require.NotNil(t, e.cm("vllm"))
+	require.True(t, again("chat"))
+	require.False(t, again("elsewhere"))
+	require.False(t, again("other"))
+	require.False(t, again("there"))
 }

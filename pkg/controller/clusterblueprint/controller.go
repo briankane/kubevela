@@ -59,6 +59,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/placeagain"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -677,6 +679,10 @@ func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *
 	if equality.Semantic.DeepEqual(was.Status, sc.Status) {
 		return nil
 	}
+	// This comes first, so that one that fails is tried again: the plane is not on record as healthy yet.
+	if err := r.placeWaiting(ctx, was, sc); err != nil {
+		return err
+	}
 	// A plane is said to go only where nothing has held it since the cluster was read.
 	if slices.ContainsFunc(sc.Status.Planes, func(p v1beta1.SpokeClusterPlane) bool {
 		return p.Phase == v1beta1.SpokePlaneRemoving && planeStatus(was.Status.Planes, p.Name).Phase != v1beta1.SpokePlaneRemoving
@@ -707,6 +713,49 @@ func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *
 		sc.Status = now.Status
 		return nil
 	}
+}
+
+// placeWaiting has the Applications placed again that passed the cluster over for want of a plane which is healthy in sc and
+// was not in was. A run that started since the plane was sent has seen that it is there.
+func (r *Reconciler) placeWaiting(ctx context.Context, was, sc *v1beta1.SpokeCluster) error {
+	if clusterrequires.IsShared(sc) {
+		return nil
+	}
+	came := map[string]bool{}
+	var sent time.Time
+	for _, p := range sc.Status.Planes {
+		if p.Phase != v1beta1.SpokePlaneHealthy || planeStatus(was.Status.Planes, p.Name).Phase == v1beta1.SpokePlaneHealthy || p.Run == nil || p.Run.Status.Workflow == nil {
+			continue
+		}
+		came[p.Name] = true
+		if at := p.Run.Status.Workflow.StartTime.Time; at.After(sent) {
+			sent = at
+		}
+	}
+	if len(came) == 0 {
+		return nil
+	}
+	record, err := placeagain.Record(ctx, r.Client, sc.Name)
+	if err != nil || record == nil {
+		return err
+	}
+	there, err := planeneeds.On(ctx, r.Client, sc)
+	if err != nil {
+		return err
+	}
+	var failed error
+	err = placeagain.Run(ctx, r.Client, sent, func(app *v1beta1.Application) bool {
+		if app.Status.LatestRevision == nil || slices.Contains(there, client.ObjectKeyFromObject(app)) || !placeagain.Selects(app, record.Labels) {
+			return false
+		}
+		rev := &v1beta1.ApplicationRevision{}
+		if err := r.Client.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {
+			failed = errors.Join(failed, client.IgnoreNotFound(err))
+			return false
+		}
+		return slices.ContainsFunc(planeneeds.Of(rev), func(n planeneeds.Need) bool { return came[n.Plane] })
+	})
+	return errors.Join(err, failed)
 }
 
 // merge has into say what of the blueprint's fields say has other than was.

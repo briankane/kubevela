@@ -428,36 +428,6 @@ func TestAMemberWaitsForWhatIsBeingRemoved(t *testing.T) {
 	require.Equal(t, 1, w.where())
 }
 
-// A run that waits, for an approval say, is not cut short: it is followed by another.
-func TestARunThatWaitsIsFollowedByAnother(t *testing.T) {
-	at := metav1.Now()
-	before, after := metav1.NewTime(at.Add(-time.Minute)), metav1.NewTime(at.Add(time.Minute))
-	for name, c := range map[string]struct {
-		run                 *common.WorkflowStatus
-		planned             *metav1.Time
-		again, follows, was bool
-	}{
-		"about to run":         {},
-		"ran":                  {run: &common.WorkflowStatus{Finished: true, StartTime: before}, again: true},
-		"ran since":            {run: &common.WorkflowStatus{Finished: true, StartTime: after}, was: true},
-		"waits":                {run: &common.WorkflowStatus{StartTime: before}, follows: true, was: true},
-		"waits, with one next": {run: &common.WorkflowStatus{StartTime: before}, planned: &after, was: true},
-		"ran, with one next":   {run: &common.WorkflowStatus{Finished: true, StartTime: before}, planned: &after, again: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			app := &v1beta1.Application{}
-			app.Status.Workflow, app.Status.WorkflowRestartScheduledAt = c.run, c.planned
-			require.Equal(t, c.again || c.follows, runAgain(app, at.Time))
-			require.Equal(t, c.was, app.Status.Workflow != nil)
-			if c.follows {
-				require.NotNil(t, app.Status.WorkflowRestartScheduledAt)
-			} else {
-				require.Equal(t, c.planned, app.Status.WorkflowRestartScheduledAt)
-			}
-		})
-	}
-}
-
 func TestDrainTimeout(t *testing.T) {
 	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.DrainTimeout = &metav1.Duration{Duration: time.Minute} })
 	w.turn(8)

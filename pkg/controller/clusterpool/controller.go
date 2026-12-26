@@ -35,7 +35,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilrand "k8s.io/apimachinery/pkg/util/rand"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -50,18 +49,16 @@ import (
 	celengine "github.com/kubevela/pkg/cel"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
-	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/placeagain"
 )
 
 const (
@@ -381,7 +378,7 @@ func (r *Reconciler) place(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 		metav1.SetMetaDataAnnotation(&m.spoke.ObjectMeta, annotationPlacement, strings.Join(slices.Sorted(maps.Keys(pool.Spec.Template.PlacementLabels)), ","))
 		return false, r.Patch(ctx, m.spoke, client.MergeFrom(was))
 	}
-	record, err := r.record(ctx, m.name)
+	record, err := placeagain.Record(ctx, r.Client, m.name)
 	if err != nil || record == nil {
 		return false, err
 	}
@@ -394,34 +391,10 @@ func (r *Reconciler) place(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	if err != nil {
 		return false, err
 	}
-	if err := r.placeAgain(ctx, opened, func(app *v1beta1.Application) bool { return selects(app, record.Labels) }); err != nil {
+	if err := placeagain.Run(ctx, r.Client, opened, func(app *v1beta1.Application) bool { return placeagain.Selects(app, record.Labels) }); err != nil {
 		return false, err
 	}
 	return true, r.annotate(ctx, m.spoke, v1beta1.AnnotationPoolMemberPlaced, metav1.Now().UTC().Format(time.RFC3339))
-}
-
-// record is what cluster-gateway knows m by, read as topologies read it to select clusters.
-func (r *Reconciler) record(ctx context.Context, name string) (*corev1.Secret, error) {
-	s := &corev1.Secret{}
-	err := r.Get(ctx, client.ObjectKey{Namespace: multicluster.ClusterGatewaySecretNamespace, Name: name}, s)
-	if apierrors.IsNotFound(err) {
-		return nil, nil
-	}
-	return s, err
-}
-
-// selects says whether a topology of app picks a cluster with these labels.
-func selects(app *v1beta1.Application, of map[string]string) bool {
-	for _, p := range app.Spec.Policies {
-		if p.Type != v1alpha1.TopologyPolicyType || p.Properties == nil {
-			continue
-		}
-		var place v1alpha1.Placement
-		if json.Unmarshal(p.Properties.Raw, &place) == nil && place.ClusterLabelSelector != nil && labels.SelectorFromSet(place.ClusterLabelSelector).Matches(labels.Set(of)) {
-			return true
-		}
-	}
-	return false
 }
 
 // on is what Applications have on sc's cluster, but for what is never removed. Their trackers say so: an Application's own
@@ -455,7 +428,7 @@ func (r *Reconciler) takeOff(ctx context.Context, key client.ObjectKey, has []v1
 		return false, client.IgnoreNotFound(err)
 	}
 	run := app.Status.Workflow
-	if app.DeletionTimestamp != nil || run == nil || !run.Finished || !startedSince(run, at) {
+	if app.DeletionTimestamp != nil || run == nil || !run.Finished || !placeagain.StartedSince(run, at) {
 		return false, nil
 	}
 	gone, left := true, []*unstructured.Unstructured{}
@@ -481,47 +454,6 @@ func (r *Reconciler) takeOff(ctx context.Context, key client.ObjectKey, has []v1
 		return false, err
 	}
 	return false, keeper.Delete(ctx, left)
-}
-
-func startedSince(run *common.WorkflowStatus, at time.Time) bool { return run.StartTime.After(at) }
-
-// placeAgain has the Applications which picks run their workflow, unless they have since at.
-func (r *Reconciler) placeAgain(ctx context.Context, at time.Time, which func(*v1beta1.Application) bool) error {
-	var apps v1beta1.ApplicationList
-	if err := r.List(ctx, &apps); err != nil {
-		return err
-	}
-	for i := range apps.Items {
-		app := &apps.Items[i]
-		if app.DeletionTimestamp != nil || !which(app) {
-			continue
-		}
-		was := app.DeepCopy()
-		if !runAgain(app, at) {
-			continue
-		}
-		if err := r.Status().Patch(ctx, app, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{})); client.IgnoreNotFound(err) != nil {
-			return fmt.Errorf("having Application %s/%s place again: %w", app.Namespace, app.Name, err)
-		}
-	}
-	return nil
-}
-
-// runAgain has app's workflow run again, unless it has started since at, and says whether that changed app. A run that
-// is not over is followed by another. This is all in its status, since a publishVersion would pin it.
-func runAgain(app *v1beta1.Application, at time.Time) bool {
-	run := app.Status.Workflow
-	switch {
-	case run == nil || startedSince(run, at):
-		return false
-	case run.Finished:
-		app.Status.Workflow = nil
-		return true
-	case app.Status.WorkflowRestartScheduledAt == nil:
-		app.Status.WorkflowRestartScheduledAt = ptr.To(metav1.Now())
-		return true
-	}
-	return false
 }
 
 // stamp is when m came to what key marks, which is now if it has just done so.
@@ -593,7 +525,7 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	if time.Since(since) > timeout {
 		return true, nil
 	}
-	record, err := r.record(ctx, m.name)
+	record, err := placeagain.Record(ctx, r.Client, m.name)
 	if err != nil {
 		return false, err
 	}
@@ -613,7 +545,7 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	if err != nil {
 		return false, err
 	}
-	if err := r.placeAgain(ctx, closed, func(app *v1beta1.Application) bool { return there[client.ObjectKeyFromObject(app)] != nil }); err != nil {
+	if err := placeagain.Run(ctx, r.Client, closed, func(app *v1beta1.Application) bool { return there[client.ObjectKeyFromObject(app)] != nil }); err != nil {
 		return false, err
 	}
 	var still []string
