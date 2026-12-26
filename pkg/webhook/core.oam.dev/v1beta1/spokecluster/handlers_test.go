@@ -91,12 +91,31 @@ var _ = Describe("ValidatingHandler", func() {
 		gomega.Expect(resp.Allowed).To(gomega.BeTrue(), "response: %+v", resp.Result)
 	})
 
-	It("denies provision mode on create", func() {
+	It("denies provision mode with nothing to provision with on create", func() {
 		sc := validKubeconfigSpoke()
 		sc.Spec.Mode = v1beta1.SpokeClusterModeProvision
 		req := newSpokeClusterRequest(sc, admissionv1.Create)
 		resp := handler.Handle(context.Background(), req)
 		gomega.Expect(resp.Allowed).To(gomega.BeFalse())
+	})
+
+	It("denies a blueprint that would make a cluster that is there already", func() {
+		sc := validKubeconfigSpoke()
+		sc.Spec.BlueprintRef = &v1beta1.BlueprintReference{Name: "std"}
+		blueprint := &v1beta1.ClusterBlueprintRevision{ObjectMeta: metav1.ObjectMeta{Namespace: sc.Namespace, Name: "std-v1.0.0"}}
+		blueprint.Spec.Version = "1.0.0"
+		blueprint.Spec.Blueprint.Planes = []v1beta1.ClusterBlueprintPlane{{Name: "eks", Ref: v1beta1.BlueprintReference{Name: "eks", Revision: "eks-v1.0.0"}}}
+		plane := &v1beta1.ClusterPlaneRevision{ObjectMeta: metav1.ObjectMeta{Namespace: sc.Namespace, Name: "eks-v1.0.0"}}
+		plane.Spec.Plane.Stage = v1beta1.ClusterPlaneProvision
+		handler.Client = fake.NewClientBuilder().WithScheme(testScheme).WithObjects(blueprint, plane).Build()
+		resp := handler.Handle(context.Background(), newSpokeClusterRequest(sc, admissionv1.Create))
+		gomega.Expect(resp.Allowed).To(gomega.BeFalse())
+		gomega.Expect(resp.Result.Message).To(gomega.ContainSubstring("std-v1.0.0 has Provision planes"))
+
+		made := provisioned()
+		made.Namespace = sc.Namespace
+		resp = handler.Handle(context.Background(), newSpokeClusterRequest(made, admissionv1.Create))
+		gomega.Expect(resp.Allowed).To(gomega.BeTrue(), "response: %+v", resp.Result)
 	})
 
 	It("bad-requests a mismatched resource GVR", func() {

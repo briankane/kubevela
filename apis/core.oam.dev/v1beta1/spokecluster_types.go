@@ -85,14 +85,16 @@ const (
 
 // SpokeClusterSpec is the desired state of a managed cluster on the hub.
 type SpokeClusterSpec struct {
-	// Mode is the cluster lifecycle mode. Defaults to connect when unset.
+	// Mode is the cluster lifecycle mode. Defaults to connect when unset. It can't be changed.
 	// +kubebuilder:validation:Enum=connect;provision;adopt
 	// +kubebuilder:default=connect
 	// +optional
 	Mode SpokeClusterMode `json:"mode,omitempty"`
 
 	// Credential is the hub-to-spoke connectivity credential, a discriminated
-	// union keyed by type.
+	// union keyed by type. It may read $(context.cluster.name), $(context.cluster.labels.<label>),
+	// $(context.shared.<name>.<output>) and, in provision mode, $(context.planes.<plane>.<output>) of a Provision plane. The
+	// hub connects once each of those has a value.
 	Credential CredentialSpec `json:"credential"`
 
 	// ProbeIntervalSeconds is how often the hub probes the spoke for reachability.
@@ -135,6 +137,10 @@ type SpokeClusterSpec struct {
 	// +optional
 	BlueprintRef *BlueprintReference `json:"blueprintRef,omitempty"`
 
+	// Provision is how the cluster is made. It is for provision mode, which needs it.
+	// +optional
+	Provision *SpokeClusterProvision `json:"provision,omitempty"`
+
 	// Properties are for the planes' parameters, by the plane's name in the blueprint, over the blueprint's own. They may read
 	// $(context.cluster.name), $(context.cluster.labels.<label>) and $(context.shared.<name>.<output>). A change to them is
 	// applied at once.
@@ -151,6 +157,28 @@ type SpokeClusterSpec struct {
 	// RolloutStrategyRef is accepted and not used: a ClusterRollout names the ClusterRolloutStrategy it goes by.
 	// +optional
 	RolloutStrategyRef *BlueprintReference `json:"rolloutStrategyRef,omitempty"`
+}
+
+// SpokeClusterProvision is how a cluster that KubeVela makes is made. What makes it is the Provision planes of its blueprint.
+type SpokeClusterProvision struct {
+	// DeletionPolicy is what becomes of the real cluster when its SpokeCluster is deleted.
+	DeletionPolicy ProvisionDeletionPolicy `json:"deletionPolicy"`
+}
+
+// ProvisionDeletionPolicy is what becomes of a cluster that KubeVela made.
+// +kubebuilder:validation:Enum=delete;orphan
+type ProvisionDeletionPolicy string
+
+const (
+	// ProvisionDeletionPolicyDelete destroys the cluster, with everything on it.
+	ProvisionDeletionPolicyDelete ProvisionDeletionPolicy = "delete"
+	// ProvisionDeletionPolicyOrphan leaves the cluster running, and forgets it.
+	ProvisionDeletionPolicyOrphan ProvisionDeletionPolicy = "orphan"
+)
+
+// TakesDown is whether the real cluster goes with the SpokeCluster.
+func (in *SpokeCluster) TakesDown() bool {
+	return in.Spec.Mode == SpokeClusterModeProvision && in.Spec.Provision != nil && in.Spec.Provision.DeletionPolicy == ProvisionDeletionPolicyDelete
 }
 
 // InfraProvisioning is the hub-reconciled shared cloud infrastructure for a
@@ -498,6 +526,10 @@ const (
 type SpokeClusterPlane struct {
 	// Name is the plane's in the blueprint.
 	Name string `json:"name"`
+
+	// Stage is the plane's. The components of a Provision plane are on the hub.
+	// +optional
+	Stage ClusterPlaneStage `json:"stage,omitempty"`
 
 	// Revision is the ClusterPlaneRevision last sent to the spoke, in the
 	// SpokeCluster's namespace. Empty until one is.
@@ -878,7 +910,10 @@ type SpokePodsInfo struct {
 // +kubebuilder:printcolumn:name="AGE",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="self.metadata.name != 'local'",message="name must not be the reserved local cluster name"
 // +kubebuilder:validation:XValidation:rule="!self.metadata.name.startsWith('cluster-credential-provider-')",message="name must not start with cluster-credential-provider-, which is reserved for credential provider registrations"
-// +kubebuilder:validation:XValidation:rule="self.spec.mode == 'connect'",message="mode must be 'connect' in Phase 1 (provision and adopt are not supported yet)"
+// +kubebuilder:validation:XValidation:rule="self.spec.mode != 'adopt'",message="mode adopt is not supported yet"
+// +kubebuilder:validation:XValidation:rule="self.spec.mode == oldSelf.spec.mode",message="mode can't be changed: make another SpokeCluster"
+// +kubebuilder:validation:XValidation:rule="self.spec.mode != 'provision' || (has(self.spec.blueprintRef) && has(self.spec.provision))",message="in provision mode blueprintRef and provision.deletionPolicy are required"
+// +kubebuilder:validation:XValidation:rule="self.spec.mode == 'provision' || !has(self.spec.provision)",message="provision is only for provision mode"
 // +kubebuilder:validation:XValidation:rule="self.spec.mode != 'connect' || !has(self.spec.infraProvisioning)",message="infraProvisioning is not supported in connect mode (Phase 2)"
 // +genclient
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object

@@ -19,6 +19,7 @@ limitations under the License.
 package clusterblueprint
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -124,7 +125,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
 		}
 		letGo = true
-		if shared != nil && shared.Spec.DeletionPolicy != v1beta1.SharedDeletionPolicyOrphan {
+		if (shared != nil && shared.Spec.DeletionPolicy != v1beta1.SharedDeletionPolicyOrphan) || (shared == nil && sc.TakesDown()) {
 			if left, err := r.takeDown(ctx, sc); err != nil || left {
 				return reconcile.Result{RequeueAfter: retry}, err
 			}
@@ -147,7 +148,11 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		return reconcile.Result{}, nil
 	}
 	next := sc.Status.DeepCopy()
-	if sc.Status.Connection != v1beta1.ConnectionStateConnected {
+	if !connected(sc) && sc.Spec.Mode != v1beta1.SpokeClusterModeProvision {
+		if sc.Spec.BlueprintRef != nil {
+			// Its credential may read them.
+			next.Shared = fleet.Uses(sc.Spec.Shared, sc.Status.Shared)
+		}
 		next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthUnknown, Message: "cluster not connected"}
 		if h := sc.Status.Health; h != nil {
 			next.Health.PlanesHealthy, next.Health.PlanesTotal, next.Health.LastPulledAt = h.PlanesHealthy, h.PlanesTotal, h.LastPulledAt
@@ -174,6 +179,9 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	var want []v1beta1.ClusterBlueprintPlane
 	revision := ""
 	reads := others{}
+	find := func(p v1beta1.ClusterBlueprintPlane) (*v1beta1.ClusterPlaneRevision, error) {
+		return pub.plane(sc.Namespace, p.Ref)
+	}
 	if sc.Spec.BlueprintRef == nil {
 		if why := r.inUse(sc, fleet, "", ""); why != "" {
 			stays(sc, next, v1beta1.SpokeDegraded, "can't detach the blueprint: "+why)
@@ -186,7 +194,11 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded, Message: err.Error()}
 			return r.unmoved(ctx, sc, next, 0)
 		}
-		revision, want = rev.Name, inOrder(rev.Spec.Blueprint.Planes)
+		revision, want = rev.Name, inStages(inOrder(rev.Spec.Blueprint.Planes), find)
+		if why := misfit(sc, revision, want, find); why != "" {
+			stays(sc, next, v1beta1.SpokeDegraded, why)
+			return r.unmoved(ctx, sc, next, 0)
+		}
 		if at := sc.Status.DispatchedRevision; at != "" && at != revision {
 			if why := r.inUse(sc, fleet, ref.Name, revision); why != "" {
 				stays(sc, next, v1beta1.SpokeDegraded, "not updated to "+revision+": "+why)
@@ -238,9 +250,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	statuses, err := r.deliver(ctx, sc, func(p v1beta1.ClusterBlueprintPlane) (*v1beta1.ClusterPlaneRevision, error) {
-		return pub.plane(sc.Namespace, p.Ref)
-	}, pass, want, reads)
+	statuses, err := r.deliver(ctx, sc, find, pass, want, reads)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
@@ -250,7 +260,10 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			healthy++
 		}
 	}
-	leaving := r.remove(ctx, sc, pass, want, healthy == len(want))
+	leaving := r.remove(ctx, sc, pass, want, func(stage v1beta1.ClusterPlaneStage) bool {
+		// The planes that go on the cluster wait for it to be connected, and that for what else makes it.
+		return healthy == len(want) || (stage == v1beta1.ClusterPlaneProvision && !everSent(sc) && unmade(statuses) == "")
+	})
 	if sc.Spec.BlueprintRef == nil && len(leaving) == 0 {
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
@@ -263,8 +276,15 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	}
 	next.DispatchedRevision, next.Planes = revision, slices.Concat(statuses, leaving)
 	next.Health = health(statuses, healthy)
-	now := metav1.Now()
-	next.Health.LastPulledAt = &now
+	if connected(sc) {
+		now := metav1.Now()
+		next.Health.LastPulledAt = &now
+	} else if h := sc.Status.Health; h != nil {
+		next.Health.LastPulledAt = h.LastPulledAt
+	}
+	if !connected(sc) && everSent(sc) && unmade(statuses) == "" {
+		next.Health.Status, next.Health.Message = v1beta1.SpokeHealthUnknown, "cluster not connected"
+	}
 	if err := r.write(ctx, sc, next); err != nil {
 		return reconcile.Result{}, err
 	}
@@ -288,10 +308,31 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, find
 	healthy, outputs := map[string]bool{}, map[string]any{}
 	for _, p := range want {
 		was := planeStatus(sc.Status.Planes, p.Name)
+		rev, err := find(p)
+		stage := was.Stage
+		if err == nil && !clusterrequires.IsShared(sc) {
+			stage = rev.Spec.Plane.StageOf()
+		}
 		// Until another revision is sent, what is there is what was sent last.
-		s := v1beta1.SpokeClusterPlane{Name: p.Name, Revision: was.Revision, Outputs: was.Outputs, Sources: was.Sources, Components: was.Components}
-		if i := slices.IndexFunc(p.DependsOn, func(d string) bool { return !healthy[d] }); i >= 0 {
-			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, "waiting for plane "+p.DependsOn[i]
+		s := v1beta1.SpokeClusterPlane{Name: p.Name, Stage: stage, Revision: was.Revision, Outputs: was.Outputs, Sources: was.Sources, Components: was.Components}
+		if !reached(sc, stage) {
+			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, unreached
+			if was.Run != nil {
+				// How it was when the hub last saw it.
+				s.Phase, s.Message = was.Phase, was.Message
+			}
+			out = append(out, s)
+			continue
+		}
+		waits := ""
+		if stage == v1beta1.ClusterPlaneDeploy {
+			waits = unmade(out)
+		}
+		if i := slices.IndexFunc(p.DependsOn, func(d string) bool { return !healthy[d] }); i >= 0 && waits == "" {
+			waits = p.DependsOn[i]
+		}
+		if waits != "" {
+			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, "waiting for plane "+waits
 			if err := pass.Keep(ctx, p.Name); err != nil {
 				return nil, err
 			}
@@ -303,7 +344,6 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, find
 			reads[d] = outputs[d]
 		}
 		d := Delivery{}
-		rev, err := find(p)
 		if err == nil {
 			d, err = r.workOut(ctx, sc, rev, p, reads, from)
 		}
@@ -351,8 +391,8 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, rev 
 	if err != nil {
 		return Delivery{}, err
 	}
-	vars, _ := readable(sc, params, reads, from)
-	d := Delivery{Plane: p.Name, Revision: rev.Name, Namespace: spec.Namespace, Outputs: spec.Outputs}
+	vars, at := readable(sc, spec.StageOf(), params, reads, from)
+	d := Delivery{Plane: p.Name, Revision: rev.Name, Cluster: at, Namespace: spec.Namespace, Outputs: spec.Outputs}
 	if d.Sensitive, err = r.sensitiveReaders(ctx, rev, forCluster); err != nil {
 		return Delivery{}, err
 	}
@@ -369,29 +409,46 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, rev 
 }
 
 // readable is what a plane's expressions are looked up in for sc, and the cluster that it is set up on.
-func readable(sc *v1beta1.SpokeCluster, params any, reads map[string]any, from others) (map[string]any, string) {
+func readable(sc *v1beta1.SpokeCluster, stage v1beta1.ClusterPlaneStage, params any, reads map[string]any, from others) (map[string]any, string) {
 	own := map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)}
 	if clusterrequires.IsShared(sc) {
 		return map[string]any{"context": map[string]any{"infrastructure": own, "shared": from.shared}}, multicluster.ClusterLocalName
 	}
-	return map[string]any{"parameter": params, "context": map[string]any{"cluster": own, "planes": reads, "requires": from.requires}}, sc.Name
+	at := sc.Name
+	if stage == v1beta1.ClusterPlaneProvision {
+		at = multicluster.ClusterLocalName
+	}
+	return map[string]any{"parameter": params, "context": map[string]any{"cluster": own, "planes": reads, "requires": from.requires}}, at
 }
 
-// remove takes off the planes the blueprint no longer has, the last delivered first and one at a time, once every plane it
-// has is healthy. It returns those that have still to go.
-func (r *Reconciler) remove(ctx context.Context, sc *v1beta1.SpokeCluster, pass Pass, want []v1beta1.ClusterBlueprintPlane, settled bool) []v1beta1.SpokeClusterPlane {
+// remove takes off the planes that want does not have, the last delivered first and one at a time, those that make the
+// cluster after those on it. Each goes once those that stay are settled for its stage. It returns those that have still to go.
+func (r *Reconciler) remove(ctx context.Context, sc *v1beta1.SpokeCluster, pass Pass, want []v1beta1.ClusterBlueprintPlane, settled func(stage v1beta1.ClusterPlaneStage) bool) []v1beta1.SpokeClusterPlane {
 	var out []v1beta1.SpokeClusterPlane
 	blocked := ""
-	if !settled {
-		blocked = "waiting for the blueprint's planes to be healthy"
-	}
-	for _, name := range slices.Backward(pass.Planes()) {
+	all := pass.Planes()
+	slices.Reverse(all)
+	slices.SortStableFunc(all, func(a, b string) int { return cmp.Compare(rank(stageOf(sc, a)), rank(stageOf(sc, b))) })
+	for _, name := range all {
 		if slices.ContainsFunc(want, func(p v1beta1.ClusterBlueprintPlane) bool { return p.Name == name }) {
 			continue
 		}
 		s := planeStatus(sc.Status.Planes, name)
 		s.Name = name
-		switch by := holders(sc, name); {
+		var by []string
+		if sc.DeletionTimestamp == nil {
+			// What is still on a cluster that goes, goes with it.
+			by = holders(sc, name)
+		}
+		if blocked == "" && !settled(s.Stage) {
+			blocked = "waiting for the blueprint's planes to be healthy"
+		}
+		if !reached(sc, s.Stage) {
+			s.Message, blocked = unreached, "waiting for removal of plane "+name
+			out = append(out, s)
+			continue
+		}
+		switch {
 		case len(by) > 0 && s.Phase != v1beta1.SpokePlaneRemoving:
 			s.Phase, s.Message = v1beta1.SpokePlaneHeld, "still used by "+strings.Join(by, ", ")
 			blocked = "waiting for removal of plane " + name
@@ -425,6 +482,9 @@ func (r *Reconciler) keep(ctx context.Context, sc *v1beta1.SpokeCluster, pass Pa
 		planes = pass.Planes()
 	}
 	for _, plane := range planes {
+		if !reached(sc, stageOf(sc, plane)) {
+			continue
+		}
 		if err := pass.Keep(ctx, plane); err != nil {
 			klog.ErrorS(err, "Cannot keep a plane as it is", "cluster", klog.KObj(sc), "plane", plane)
 		}

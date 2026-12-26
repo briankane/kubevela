@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 )
 
 // configMapRefIndex indexes SpokeClusters by the "namespace/name" of every ConfigMap their
@@ -53,6 +54,9 @@ func configSecretRefIndexKeys(obj client.Object) []string {
 // that ref picks. A configFrom item always refers to the SpokeCluster's own namespace.
 func configFromIndexKeys(obj client.Object, ref func(v1beta1.ConfigSource) *v1beta1.ConfigKeyRef) []string {
 	sc, ok := obj.(*v1beta1.SpokeCluster)
+	if ok {
+		sc = lookedUp(sc)
+	}
 	if !ok || sc.Spec.Credential.Type != v1beta1.CredentialTypeCredentialProvider || sc.Spec.Credential.CredentialProvider == nil {
 		return nil
 	}
@@ -63,6 +67,17 @@ func configFromIndexKeys(obj client.Object, ref func(v1beta1.ConfigSource) *v1be
 		}
 	}
 	return keys
+}
+
+// lookedUp is sc with its credential as it comes to, or as it is written where that can't be told.
+func lookedUp(sc *v1beta1.SpokeCluster) *v1beta1.SpokeCluster {
+	cred, waits, err := clustercredential.Resolve(sc)
+	if err != nil || waits != "" {
+		return sc
+	}
+	out := *sc
+	out.Spec.Credential = cred
+	return &out
 }
 
 // mapConfigMap enqueues every SpokeCluster whose configFrom refers to the ConfigMap.

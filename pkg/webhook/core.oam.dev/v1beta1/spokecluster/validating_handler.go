@@ -38,6 +38,8 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/spokecluster/credential"
 )
@@ -123,10 +125,23 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			}
 			broken = append(broken, moved...)
 		}
+		if h.Client != nil {
+			was := old
+			if !isUpdate {
+				was = nil
+			}
+			if err := clusterplane.AdmitBlueprint(ctx, h.Client, was, sc); err != nil {
+				return admission.Denied(err.Error())
+			}
+		}
 		// The credential checks read objects that can change after admission.
 		// An update that leaves the credential alone must not fail on them;
 		// reconcile reports such a change instead.
 		if isUpdate && apiequality.Semantic.DeepEqual(old.Spec.Credential, sc.Spec.Credential) {
+			return admission.ValidationResponse(true, "").WithWarnings(broken...)
+		}
+		// What it reads is looked up, and checked, once it is there.
+		if reads, err := clustercredential.Reads(sc.Spec.Credential); err != nil || len(reads) > 0 {
 			return admission.ValidationResponse(true, "").WithWarnings(broken...)
 		}
 		validateArm := h.validateProviderConfig

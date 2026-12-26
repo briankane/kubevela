@@ -157,6 +157,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				if err := planeProblem(p.Spec); err != nil {
 					return tenancyctrl.Refused(err)
 				}
+				if err := pub.stageProblem(p); err != nil {
+					return tenancyctrl.Refused(err)
+				}
 				tenantPlanes, rest, err := carried(p.Spec.Components)
 				if err == nil {
 					err = carriedProblem(p.Namespace, tenantPlanes)
@@ -232,6 +235,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 						return tenancyctrl.WaitsFor("%s", err.Error())
 					}
 					spec.Planes[i].Ref.Revision = rev.Name
+				}
+				if err := pub.stagesProblem(b.Namespace, spec); err != nil {
+					return tenancyctrl.Refused(err)
 				}
 				if _, err := pub.reads(b.Namespace, spec); err != nil {
 					return tenancyctrl.Refused(err)

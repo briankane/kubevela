@@ -79,6 +79,8 @@ const (
 type Delivery struct {
 	// Plane is its name in the blueprint, Revision its ClusterPlaneRevision.
 	Plane, Revision string
+	// Cluster is where the plane goes: the hub for one that makes the cluster, or that is shared.
+	Cluster string
 	// Namespace is where what names none goes.
 	Namespace string
 	Spec      v1beta1.ApplicationSpec
@@ -118,6 +120,8 @@ type Pass interface {
 	Remove(ctx context.Context, plane string) (bool, error)
 	// Keep has a plane that nothing new is to be delivered of stay as it was delivered last.
 	Keep(ctx context.Context, plane string) error
+	// Forget stops keeping a plane, and leaves what it made there.
+	Forget(ctx context.Context, plane string) error
 	// Next is how soon any plane is to be looked at again, or 0 where none said.
 	Next() time.Duration
 }
@@ -213,26 +217,34 @@ func (a *Deployer) Forget(ctx context.Context, sc *v1beta1.SpokeCluster) error {
 		return err
 	}
 	for _, plane := range slices.Clone(sc.Status.Planes) {
-		if plane.Run == nil {
-			continue
-		}
-		trackers, err := a.trackers(ctx, plane.Run.Name, sc.Namespace, sc.UID)
-		if err != nil {
+		if err := a.forget(ctx, sc, plane); err != nil {
 			return err
 		}
-		for i := range trackers {
-			if err := a.drop(ctx, &trackers[i]); err != nil {
-				return err
-			}
-		}
-		if err := a.tidy(ctx, sc, plane.Run.Name); err != nil {
-			return err
-		}
-		if err := a.run(sc, plane.Name).Put(ctx, nil); err != nil {
-			return client.IgnoreNotFound(err)
-		}
-		a.looked.Delete(lookKey{sc.UID, plane.Name})
 	}
+	return nil
+}
+
+func (a *Deployer) forget(ctx context.Context, sc *v1beta1.SpokeCluster, plane v1beta1.SpokeClusterPlane) error {
+	if plane.Run == nil {
+		return nil
+	}
+	name := plane.Run.Name
+	trackers, err := a.trackers(ctx, name, sc.Namespace, sc.UID)
+	if err != nil {
+		return err
+	}
+	for i := range trackers {
+		if err := a.drop(ctx, &trackers[i]); err != nil {
+			return err
+		}
+	}
+	if err := a.tidy(ctx, sc, name); err != nil {
+		return err
+	}
+	if err := a.run(sc, plane.Name).Put(ctx, nil); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	a.looked.Delete(lookKey{sc.UID, plane.Name})
 	return nil
 }
 
@@ -297,12 +309,9 @@ func (a *Deployer) tidy(ctx context.Context, sc *v1beta1.SpokeCluster, name stri
 	return nil
 }
 
-// cluster is where the planes go: shared infrastructure's stay on the hub.
-func (p *planesPass) cluster() string {
-	if clusterrequires.IsShared(p.sc) {
-		return multicluster.ClusterLocalName
-	}
-	return p.sc.Name
+// Forget implements Pass.
+func (p *planesPass) Forget(ctx context.Context, plane string) error {
+	return p.forget(ctx, p.sc, planeStatus(p.sc.Status.Planes, plane))
 }
 
 // Planes implements Pass.
@@ -370,7 +379,7 @@ func (p *planesPass) Deliver(ctx context.Context, d Delivery) (Delivered, error)
 	if why := p.waits[d.Plane]; why != "" {
 		return Delivered{Phase: v1beta1.SpokePlaneProgressing, Message: why}, nil
 	}
-	if err := p.namespace(ctx, d.Namespace); err != nil {
+	if err := p.namespace(ctx, d.Cluster, d.Namespace); err != nil {
 		return Delivered{}, err
 	}
 	want, err := p.wanted(d)
@@ -494,7 +503,7 @@ var sharedPolicy = v1beta1.AppPolicy{Name: "vela-shared", Type: v1alpha1.SharedR
 
 // wanted is the Application of d, all but its name.
 func (p *planesPass) wanted(d Delivery) (*v1beta1.Application, error) {
-	spec, err := clusterplane.Place(d.Spec, d.Namespace, p.cluster())
+	spec, err := clusterplane.Place(d.Spec, d.Namespace, d.Cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -566,8 +575,8 @@ func (p *planesPass) name(ctx context.Context, plane string) (string, error) {
 }
 
 // namespace makes the one a plane's objects go in by default. It is nobody's, and stays.
-func (p *planesPass) namespace(ctx context.Context, name string) error {
-	ctx = multicluster.ContextWithClusterName(ctx, p.cluster())
+func (p *planesPass) namespace(ctx context.Context, cluster, name string) error {
+	ctx = multicluster.ContextWithClusterName(ctx, cluster)
 	err := p.Client.Get(ctx, client.ObjectKey{Name: name}, &corev1.Namespace{})
 	if !apierrors.IsNotFound(err) {
 		return err
@@ -720,7 +729,7 @@ func (p *planesPass) outputs(ctx context.Context, app *v1beta1.Application, d De
 		}
 		live := &unstructured.Unstructured{}
 		live.SetGroupVersionKind(rec.GroupVersionKind())
-		if err := p.Client.Get(multicluster.ContextWithClusterName(ctx, p.cluster()), client.ObjectKeyFromObject(rec), live); err != nil {
+		if err := p.Client.Get(multicluster.ContextWithClusterName(ctx, d.Cluster), client.ObjectKeyFromObject(rec), live); err != nil {
 			return nil, fmt.Errorf("output %s: %w", o.Name, err)
 		}
 		if out[o.Name], err = readPath(live.Object, o.ValueFrom.FieldPath); err != nil {

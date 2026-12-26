@@ -257,7 +257,9 @@ spec:
                       credential:
                         description: |-
                           Credential is the hub-to-spoke connectivity credential, a discriminated
-                          union keyed by type.
+                          union keyed by type. It may read $(context.cluster.name), $(context.cluster.labels.<label>),
+                          $(context.shared.<name>.<output>) and, in provision mode, $(context.planes.<plane>.<output>) of a Provision plane. The
+                          hub connects once each of those has a value.
                         properties:
                           credentialProvider:
                             description: CredentialProvider names a credential provider
@@ -422,7 +424,7 @@ spec:
                       mode:
                         default: connect
                         description: Mode is the cluster lifecycle mode. Defaults
-                          to connect when unset.
+                          to connect when unset. It can't be changed.
                         enum:
                         - connect
                         - provision
@@ -450,6 +452,20 @@ spec:
                           applied at once.
                         type: object
                         x-kubernetes-preserve-unknown-fields: true
+                      provision:
+                        description: Provision is how the cluster is made. It is for
+                          provision mode, which needs it.
+                        properties:
+                          deletionPolicy:
+                            description: DeletionPolicy is what becomes of the real
+                              cluster when its SpokeCluster is deleted.
+                            enum:
+                            - delete
+                            - orphan
+                            type: string
+                        required:
+                        - deletionPolicy
+                        type: object
                       rolloutStrategyRef:
                         description: 'RolloutStrategyRef is accepted and not used:
                           a ClusterRollout names the ClusterRolloutStrategy it goes

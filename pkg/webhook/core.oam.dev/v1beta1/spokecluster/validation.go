@@ -28,15 +28,15 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 	"github.com/oam-dev/kubevela/pkg/spokecluster/credential"
 )
 
-// Validate checks a SpokeCluster against the Phase 1 policy rules that the
-// structural schema cannot express: connect-only mode, the reserved cluster
+// Validate checks a SpokeCluster against the policy rules that the
+// structural schema cannot express: what each mode needs, the reserved cluster
 // names (local, and the provider registration prefix), the credential union's
-// exactly-one-arm and per-provider required fields, same-namespace kubeconfig secretRef, and rejection of
-// infraProvisioning in connect mode. blueprintRef and rolloutStrategyRef are
-// accepted and ignored. It has no client or context dependency so it can run
+// exactly-one-arm and per-provider required fields, same-namespace kubeconfig secretRef, what the credential reads, and
+// rejection of infraProvisioning. It has no client or context dependency so it can run
 // identically in the webhook and in tests.
 //
 // For the credentialProvider arm it checks the envelope only: a name in the
@@ -47,9 +47,23 @@ import (
 func Validate(sc *v1beta1.SpokeCluster) field.ErrorList {
 	var errs field.ErrorList
 
-	if sc.Spec.Mode != v1beta1.SpokeClusterModeConnect {
-		errs = append(errs, field.Invalid(field.NewPath("spec", "mode"), sc.Spec.Mode,
-			"mode must be 'connect' (provision and adopt are not supported in Phase 1)"))
+	provision := field.NewPath("spec", "provision")
+	switch sc.Spec.Mode {
+	case v1beta1.SpokeClusterModeConnect:
+		if sc.Spec.Provision != nil {
+			errs = append(errs, field.Forbidden(provision, "it is only for mode 'provision'"))
+		}
+	case v1beta1.SpokeClusterModeProvision:
+		if sc.Spec.BlueprintRef == nil {
+			errs = append(errs, field.Required(field.NewPath("spec", "blueprintRef"), "a blueprint with Provision planes is what makes the cluster"))
+		}
+		if sc.Spec.Provision == nil || sc.Spec.Provision.DeletionPolicy == "" {
+			errs = append(errs, field.Required(provision.Child("deletionPolicy"),
+				"delete destroys the real cluster with its SpokeCluster, and orphan leaves it running"))
+		}
+	default:
+		errs = append(errs, field.NotSupported(field.NewPath("spec", "mode"), sc.Spec.Mode,
+			[]string{string(v1beta1.SpokeClusterModeConnect), string(v1beta1.SpokeClusterModeProvision)}))
 	}
 
 	if sc.Name == multicluster.ClusterLocalName {
@@ -62,19 +76,21 @@ func Validate(sc *v1beta1.SpokeCluster) field.ErrorList {
 	}
 
 	errs = append(errs, validateCredential(sc.Namespace, sc.Spec.Credential)...)
+	if err := clustercredential.Problem(sc); err != nil {
+		errs = append(errs, field.Invalid(field.NewPath("spec", "credential"), "<credential>", err.Error()))
+	}
 	// Checked for every credential type, although only provider spokes use them: a
 	// kubeconfig spoke that later moves to a provider then carries no invalid value.
 	errs = append(errs, ValidateSettingAnnotations(sc.Annotations)...)
 
-	// infraProvisioning belongs to mode: provision. blueprintRef and
-	// rolloutStrategyRef stay accepted and ignored so GitOps can land the
-	// Phase 2 shape early; no Phase 1 controller reads them.
-	//
-	// The CRD carries the same rule in CEL, so this holds with the webhook off.
-	// Both report the same message, so an operator sees one wording either way.
+	// No controller reads infraProvisioning. The CRD refuses it in connect mode in CEL, with the same message, so an
+	// operator sees one wording either way.
 	if sc.Spec.InfraProvisioning != nil {
-		errs = append(errs, field.Forbidden(field.NewPath("spec", "infraProvisioning"),
-			"infraProvisioning is not supported in connect mode (Phase 2)"))
+		why := "infraProvisioning is not supported in connect mode (Phase 2)"
+		if sc.Spec.Mode == v1beta1.SpokeClusterModeProvision {
+			why = "infraProvisioning is not supported: the blueprint's Provision planes make the cluster"
+		}
+		errs = append(errs, field.Forbidden(field.NewPath("spec", "infraProvisioning"), why))
 	}
 
 	return errs

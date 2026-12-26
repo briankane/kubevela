@@ -47,6 +47,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	oamctrl "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 	"github.com/oam-dev/kubevela/pkg/spokecluster/credential"
 	spokeadmission "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/spokecluster"
 )
@@ -108,6 +109,10 @@ const (
 // reasonConfigRefNotFound reports a credentialProvider config source that cannot be read.
 const reasonConfigRefNotFound = "ConfigRefNotFound"
 
+// reasonWaiting reports a credential that reads what is not there yet: an output of a plane that makes the cluster, or
+// of what it shares with others.
+const reasonWaiting = "WaitingForValues"
+
 // reasonCAMismatch is the cause cluster-gateway names when the spoke's serving certificate
 // does not verify against the CA the provider returned. It goes on Connected, not on
 // CredentialValid: the credential was resolved, the spoke's identity was not.
@@ -163,6 +168,15 @@ func (r *Reconciler) reconcileConnect(ctx context.Context, sc *v1beta1.SpokeClus
 		setCondition(status, v1beta1.SpokeClusterConditionCredentialValid, metav1.ConditionFalse, reasonSpecInvalid, msg)
 		markConnectionUnobserved(status, reasonSpecInvalid, msg)
 		return r.finish(ctx, sc, status, probeInterval(sc), nil)
+	}
+	if reads, err := clustercredential.Reads(sc.Spec.Credential); err != nil || len(reads) > 0 || sc.Spec.Mode == v1beta1.SpokeClusterModeProvision {
+		held, waits, err := r.lookUp(ctx, sc)
+		if err != nil {
+			return r.finish(ctx, sc, status, 0, err)
+		}
+		if waits != "" {
+			return r.reconcileWaiting(ctx, sc, status, held, waits)
+		}
 	}
 
 	// Every failure before the probe reports Unknown rather than Disconnected: the spoke was
@@ -337,6 +351,58 @@ func (r *Reconciler) reconcileConnect(ctx context.Context, sc *v1beta1.SpokeClus
 	r.syncInventory(ctx, sc, status, materialized, latency)
 
 	return r.finish(ctx, sc, status, nextRequeue(sc, materialized), nil)
+}
+
+// lookUp has sc's credential be what it comes to. Until that can be told, waits says what it waits for, and held whether the
+// hub has sc registered with what it came to before.
+func (r *Reconciler) lookUp(ctx context.Context, sc *v1beta1.SpokeCluster) (held bool, waits string, err error) {
+	if held, err = r.ownsGatewaySecret(ctx, sc); err != nil {
+		return false, "", err
+	}
+	if !held {
+		// A cluster that is changed keeps its connection meanwhile.
+		if waits = clustercredential.Unmade(sc); waits != "" {
+			return false, waits, nil
+		}
+	}
+	cred, waits, err := clustercredential.Resolve(sc)
+	if err != nil || waits != "" {
+		if err != nil {
+			waits = err.Error()
+		}
+		return held, waits, nil //nolint:nilerr // what can't be looked up is waited for: only a change to the cluster helps
+	}
+	if !apiequality.Semantic.DeepEqual(cred, sc.Spec.Credential) {
+		// The cache goes by the generation, which stays as it is when a value changes.
+		r.credentials.Invalidate(client.ObjectKeyFromObject(sc))
+		sc.Spec.Credential = cred
+	}
+	return held, "", nil
+}
+
+// reconcileWaiting is a pass over a spoke whose credential can't be told. One that is registered is probed as it is.
+func (r *Reconciler) reconcileWaiting(ctx context.Context, sc *v1beta1.SpokeCluster, status *v1beta1.SpokeClusterStatus, held bool, waits string) (ctrl.Result, error) {
+	if !held {
+		setCondition(status, v1beta1.SpokeClusterConditionCredentialValid, metav1.ConditionUnknown, reasonWaiting, waits)
+		setCondition(status, v1beta1.SpokeClusterConditionRegistered, metav1.ConditionFalse, reasonWaiting, "not registered yet: "+waits)
+		markConnectionUnobserved(status, reasonWaiting, waits)
+		return r.finish(ctx, sc, status, probeInterval(sc), nil)
+	}
+	setCondition(status, v1beta1.SpokeClusterConditionCredentialValid, metav1.ConditionUnknown, reasonWaiting, "using the last credential: "+waits)
+	latency, err := r.probeSpoke(ctx, sc)
+	probedAt := metav1.Now()
+	status.LastProbeTime = &probedAt
+	if err != nil {
+		setCondition(status, v1beta1.SpokeClusterConditionConnected, metav1.ConditionFalse, reasonProbeFailed,
+			describeProbeFailure(sc, "the endpoint it was last registered with", err))
+		status.Connection = v1beta1.ConnectionStateDisconnected
+		return r.finish(ctx, sc, status, probeInterval(sc), nil)
+	}
+	setCondition(status, v1beta1.SpokeClusterConditionConnected, metav1.ConditionTrue, reasonProbeSucceeded, "spoke answered the authenticated probe")
+	status.Connection = v1beta1.ConnectionStateConnected
+	observeProbeLatency(sc, latency)
+	r.syncInventory(ctx, sc, status, nil, latency)
+	return r.finish(ctx, sc, status, probeInterval(sc), nil)
 }
 
 // reconcileProviderConnect is the connect sequence for a provider spoke: register, probe,
@@ -699,11 +765,36 @@ var ignoreOwnStatusWrites = predicate.Funcs{
 		if !maps.Equal(e.ObjectOld.GetLabels(), e.ObjectNew.GetLabels()) {
 			return true
 		}
+		if credentialMoved(e.ObjectOld, e.ObjectNew) {
+			return true
+		}
+		// Whoever else had something to do before it goes may be done.
+		if e.ObjectNew.GetDeletionTimestamp() != nil && len(e.ObjectOld.GetFinalizers()) != len(e.ObjectNew.GetFinalizers()) {
+			return true
+		}
 		// Compare whether the object is deleting, not the timestamp pointers: old and new
 		// are distinct objects, so their pointers never match and comparing them directly
 		// would let every update through once deletion had started.
 		return (e.ObjectOld.GetDeletionTimestamp() != nil) != (e.ObjectNew.GetDeletionTimestamp() != nil)
 	},
+}
+
+// credentialMoved is whether what vela-core wrote to a spoke's status bears on its credential.
+func credentialMoved(before, after client.Object) bool {
+	a, ok := before.(*v1beta1.SpokeCluster)
+	b, ok2 := after.(*v1beta1.SpokeCluster)
+	if !ok || !ok2 {
+		return false
+	}
+	if clustercredential.Unmade(a) != clustercredential.Unmade(b) {
+		return true
+	}
+	if reads, err := clustercredential.Reads(b.Spec.Credential); err != nil || len(reads) == 0 {
+		return false
+	}
+	was, waited, _ := clustercredential.Resolve(a)
+	is, waits, _ := clustercredential.Resolve(b)
+	return waited != waits || !apiequality.Semantic.DeepEqual(was, is)
 }
 
 // SetupWithManager registers the reconciler with the manager.

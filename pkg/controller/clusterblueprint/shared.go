@@ -79,8 +79,18 @@ func (r *Reconciler) takeDown(ctx context.Context, sc *v1beta1.SpokeCluster) (bo
 	if err != nil {
 		return false, err
 	}
+	if !clusterrequires.IsShared(sc) && lost(sc) {
+		// There is nobody to ask, and the cluster goes with all that is on it.
+		for _, p := range slices.Clone(sc.Status.Planes) {
+			if p.Stage != v1beta1.ClusterPlaneProvision {
+				if err := pass.Forget(ctx, p.Name); err != nil {
+					return false, err
+				}
+			}
+		}
+	}
 	next := sc.Status.DeepCopy()
-	if next.Planes = r.remove(ctx, sc, pass, nil, true); len(next.Planes) == 0 {
+	if next.Planes = r.remove(ctx, sc, pass, nil, func(v1beta1.ClusterPlaneStage) bool { return true }); len(next.Planes) == 0 {
 		return false, nil
 	}
 	stays(sc, next, v1beta1.SpokeProgressing, "deleting: plane "+next.Planes[0].Name)
@@ -90,7 +100,11 @@ func (r *Reconciler) takeDown(ctx context.Context, sc *v1beta1.SpokeCluster) (bo
 // wanted says why sc, which is being deleted, has to stay: others require it, or use it.
 func (r *Reconciler) wanted(ctx context.Context, sc *v1beta1.SpokeCluster, fleet clusterrequires.Fleet) (string, error) {
 	if !clusterrequires.IsShared(sc) {
-		return r.inUse(sc, fleet, "", ""), nil
+		if why := r.inUse(sc, fleet, "", ""); why != "" || !sc.TakesDown() || sc.Labels[v1beta1.LabelClusterPool] != "" {
+			// A pool has had Applications leave its member already, or has waited for them long enough.
+			return why, nil
+		}
+		return r.occupied(ctx, sc)
 	}
 	// A pool may have named it a moment ago.
 	fleet, err := clusterrequires.Load(ctx, r.uncached(), sc.Namespace)

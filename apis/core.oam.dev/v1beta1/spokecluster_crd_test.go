@@ -301,7 +301,10 @@ var _ = It("SpokeClusterCRD Phase1CEL", func() {
 		rules[v.Rule] = v.Message
 	}
 	r.Contains(rules, "self.metadata.name != 'local'")
-	r.Contains(rules, "self.spec.mode == 'connect'")
+	r.Contains(rules, "self.spec.mode != 'adopt'")
+	r.Contains(rules, "self.spec.mode == oldSelf.spec.mode")
+	r.Contains(rules, "self.spec.mode != 'provision' || (has(self.spec.blueprintRef) && has(self.spec.provision))")
+	r.Contains(rules, "self.spec.mode == 'provision' || !has(self.spec.provision)")
 	r.Contains(rules, "self.spec.mode != 'connect' || !has(self.spec.infraProvisioning)")
 })
 

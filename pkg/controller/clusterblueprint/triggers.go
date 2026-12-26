@@ -44,6 +44,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -344,7 +345,7 @@ func triggerVars(sc *v1beta1.SpokeCluster, spec v1beta1.ClusterPlaneSpec, p v1be
 	for _, d := range p.DependsOn {
 		reads[d] = asAny(planeStatus(sc.Status.Planes, d).Outputs)
 	}
-	vars, at := readable(sc, params, reads, others{clusterrequires.Values(sc.Status.Requirements), clusterrequires.SharedValues(sc.Status.Shared)})
+	vars, at := readable(sc, spec.StageOf(), params, reads, others{clusterrequires.Values(sc.Status.Requirements), clusterrequires.SharedValues(sc.Status.Shared)})
 	return vars, at, nil
 }
 
@@ -398,7 +399,7 @@ func (t *Triggers) start(ctx context.Context, o engine.Owner, plane, trigger, at
 	if err != nil {
 		return "", v1beta1.SpokeTriggerFailed, err
 	}
-	if sc.Status.Connection != v1beta1.ConnectionStateConnected {
+	if at != multicluster.ClusterLocalName && !connected(sc) {
 		return "", v1beta1.SpokeTriggerFailed, errors.New("the cluster is not connected")
 	}
 	labels := map[string]string{LabelTriggerCluster: o.Name, LabelPlane: plane, LabelTrigger: trigger}

@@ -111,9 +111,31 @@ var _ = Describe("Validate", func() {
 			}
 			gomega.Expect(fields).To(gomega.ContainElement(wantField), "errors: %v", errs.ToAggregate())
 		},
-		Entry("provision mode", validKubeconfigSpoke, func(sc *v1beta1.SpokeCluster) {
-			sc.Spec.Mode = v1beta1.SpokeClusterModeProvision
-		}, "spec.mode"),
+		Entry("provision mode with no blueprint", provisioned, func(sc *v1beta1.SpokeCluster) {
+			sc.Spec.BlueprintRef = nil
+		}, "spec.blueprintRef"),
+		Entry("provision mode with no deletion policy", provisioned, func(sc *v1beta1.SpokeCluster) {
+			sc.Spec.Provision = nil
+		}, "spec.provision.deletionPolicy"),
+		Entry("provision in connect mode", provisioned, func(sc *v1beta1.SpokeCluster) {
+			sc.Spec.Mode = v1beta1.SpokeClusterModeConnect
+			sc.Spec.Credential.Kubeconfig.SecretRef.Name = "x"
+		}, "spec.provision"),
+		Entry("a credential that reads planes in connect mode", validKubeconfigSpoke, func(sc *v1beta1.SpokeCluster) {
+			sc.Spec.Credential.Kubeconfig.SecretRef.Name = "$(context.planes.cluster.secret)"
+		}, "spec.credential"),
+		Entry("a credential that reads what is not shared", provisioned, func(sc *v1beta1.SpokeCluster) {
+			sc.Spec.Credential.Kubeconfig.SecretRef.Name = "$(context.shared.network.secret)"
+		}, "spec.credential"),
+		Entry("a credential that reads what there is nothing of", provisioned, func(sc *v1beta1.SpokeCluster) {
+			sc.Spec.Credential.Kubeconfig.SecretRef.Name = "$(parameter.secret)"
+		}, "spec.credential"),
+		Entry("a credential with more than a path", provisioned, func(sc *v1beta1.SpokeCluster) {
+			sc.Spec.Credential.Kubeconfig.SecretRef.Name = "$(context.planes.cluster.secret + 'x')"
+		}, "spec.credential"),
+		Entry("a kubeconfig in a namespace that a plane gives", provisioned, func(sc *v1beta1.SpokeCluster) {
+			sc.Spec.Credential.Kubeconfig.SecretRef.Namespace = "$(context.planes.cluster.namespace)"
+		}, "spec.credential.kubeconfig.secretRef.namespace"),
 		Entry("adopt mode", validKubeconfigSpoke, func(sc *v1beta1.SpokeCluster) {
 			sc.Spec.Mode = v1beta1.SpokeClusterModeAdopt
 		}, "spec.mode"),
@@ -277,3 +299,13 @@ var _ = Describe("Default", func() {
 		gomega.Expect(func() { Default(sc) }).NotTo(gomega.Panic())
 	})
 })
+
+// provisioned is a SpokeCluster that makes its cluster, and reads where that one's kubeconfig is.
+func provisioned() *v1beta1.SpokeCluster {
+	sc := validKubeconfigSpoke()
+	sc.Spec.Mode = v1beta1.SpokeClusterModeProvision
+	sc.Spec.BlueprintRef = &v1beta1.BlueprintReference{Name: "std"}
+	sc.Spec.Provision = &v1beta1.SpokeClusterProvision{DeletionPolicy: v1beta1.ProvisionDeletionPolicyOrphan}
+	sc.Spec.Credential.Kubeconfig.SecretRef.Name = "$(context.planes.cluster.secret)"
+	return sc
+}

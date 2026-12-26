@@ -104,7 +104,7 @@ func (r *Reconciler) mapKubeconfigSecret(ctx context.Context, obj client.Object)
 	// even though this watch already requeues the SpokeCluster.
 	reqs := make([]reconcile.Request, 0, 1)
 	for i := range list.Items {
-		for _, indexed := range kubeconfigSecretIndexKeys(&list.Items[i]) {
+		for _, indexed := range kubeconfigSecretIndexKeys(lookedUp(&list.Items[i])) {
 			if indexed == key {
 				sc := &list.Items[i]
 				r.credentials.Invalidate(client.ObjectKeyFromObject(sc))

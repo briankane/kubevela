@@ -36,6 +36,9 @@ import (
 // inUseRetry is how soon a SpokeCluster that is being deleted, and that others require, is looked at again.
 const inUseRetry = 10 * time.Second
 
+// finalizerBlueprint is vela-core's, which it removes once the planes are gone.
+const finalizerBlueprint = "cluster.oam.dev/blueprint"
+
 // reconcileDelete runs finalizer cleanup and then releases the finalizer. Under detach
 // (the default, and an empty policy) it detaches the spoke from cluster-gateway, which
 // scrubs ResourceTracker references to it and deletes the gateway Secret. Under orphan it
@@ -50,6 +53,11 @@ const inUseRetry = 10 * time.Second
 // place and so never wrote anything of its own; deleting it must not reach for someone
 // else's Secret just because the names match.
 func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeCluster) (ctrl.Result, error) {
+	if sc.TakesDown() && controllerutil.ContainsFinalizer(sc, FinalizerName) && controllerutil.ContainsFinalizer(sc, finalizerBlueprint) {
+		// vela-core reaches the cluster through its registration, to take down what is there.
+		return r.reconcileConnect(ctx, sc)
+	}
+
 	// Unconditional, and before anything else. A SpokeCluster whose finalizer was already
 	// removed returns below without reaching any cleanup, and a detach that has to be
 	// retried must not leave a live entry between attempts. The purge is an O(1) delete

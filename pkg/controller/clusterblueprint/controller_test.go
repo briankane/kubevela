@@ -150,6 +150,8 @@ type env struct {
 	astray []string
 	// hub reconciles SharedInfrastructures.
 	hub *Reconciler
+	// making are the planes that make the cluster, on the hub.
+	making map[string]bool
 }
 
 // deployer looks at every plane each time, as if its time had come, until it is patient.
@@ -185,6 +187,9 @@ func start(t *testing.T) *env {
 		want := e.ns
 		if !strings.HasPrefix(o.GetLabels()[oam.LabelAppName], e.ns+"-") {
 			// Shared infrastructure stays on the hub.
+			want = pkgmulticluster.Local
+		}
+		if e.making[strings.TrimPrefix(o.GetLabels()[oam.LabelAppName], e.ns+"-")] {
 			want = pkgmulticluster.Local
 		}
 		if at, _ := pkgmulticluster.ClusterFrom(ctx); at != want {

@@ -128,6 +128,10 @@ type ClusterPlaneTrigger struct {
 type ClusterPlaneSpec struct {
 	// +optional
 	Description string `json:"description,omitempty"`
+	// Stage is where the components go, and when. With provision that is the hub, before there is a cluster, to make it. With
+	// deploy, or none, it is the cluster, once that is connected. It is the same in every version of a plane.
+	// +optional
+	Stage ClusterPlaneStage `json:"stage,omitempty"`
 	// Namespace is where what names no namespace goes. It is made on the cluster if it is not there.
 	// +optional
 	// +kubebuilder:default=vela-system
@@ -167,6 +171,25 @@ type ClusterPlaneSpec struct {
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=16
 	Triggers []ClusterPlaneTrigger `json:"triggers,omitempty"`
+}
+
+// ClusterPlaneStage is where a plane's components go, and when.
+// +kubebuilder:validation:Enum=provision;deploy
+type ClusterPlaneStage string
+
+const (
+	// ClusterPlaneProvision planes make the cluster, from the hub.
+	ClusterPlaneProvision ClusterPlaneStage = "provision"
+	// ClusterPlaneDeploy planes are set up on the cluster.
+	ClusterPlaneDeploy ClusterPlaneStage = "deploy"
+)
+
+// StageOf is the stage of the plane, which is deploy where it doesn't say.
+func (in *ClusterPlaneSpec) StageOf() ClusterPlaneStage {
+	if in.Stage == "" {
+		return ClusterPlaneDeploy
+	}
+	return in.Stage
 }
 
 // ClusterPlane is a template of what one team sets up on clusters, as part of a ClusterBlueprint. It sets nothing up itself:

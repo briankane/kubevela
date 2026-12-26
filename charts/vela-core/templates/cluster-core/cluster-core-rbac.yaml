@@ -28,6 +28,10 @@ rules:
   - apiGroups: ["core.oam.dev"]
     resources: ["clusterpools"]
     verbs: ["list"]
+  # Admission reads whether the planes of a blueprint make a cluster or need one that is there.
+  - apiGroups: ["core.oam.dev"]
+    resources: ["clusterblueprintrevisions", "clusterplanerevisions"]
+    verbs: ["get", "list"]
   # Status is written through Status().Update with conflict retry (never patched).
   - apiGroups: ["core.oam.dev"]
     resources: ["spokeclusters/status"]

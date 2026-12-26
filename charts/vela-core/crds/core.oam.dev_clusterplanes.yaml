@@ -242,6 +242,14 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              stage:
+                description: |-
+                  Stage is where the components go, and when. With provision that is the hub, before there is a cluster, to make it. With
+                  deploy, or none, it is the cluster, once that is connected. It is the same in every version of a plane.
+                enum:
+                - provision
+                - deploy
+                type: string
               triggers:
                 description: Triggers start Operations on each cluster that was sent
                   the plane, for as long as it has it.
