@@ -129,9 +129,25 @@ func On(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) ([]typ
 	return out, nil
 }
 
-// TakenAway says which Applications on sc need a plane that it has and revision, a ClusterBlueprintRevision, does not. With
-// no revision it is to have none.
+// Loss is an Application that would lose planes it needs.
+type Loss struct {
+	Application types.NamespacedName
+	Needs       []Need
+}
+
+// TakenAway says what Losses are, each in a line.
 func TakenAway(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster, revision string) ([]string, error) {
+	losses, err := Losses(ctx, cli, sc, revision)
+	var out []string
+	for _, l := range losses {
+		out = append(out, fmt.Sprintf("Application %s: %s", l.Application, Says(l.Needs)))
+	}
+	return out, err
+}
+
+// Losses are the Applications on sc that need a plane that it has and revision, a ClusterBlueprintRevision, does not. With
+// no revision it is to have none.
+func Losses(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster, revision string) ([]Loss, error) {
 	next := &v1beta1.ClusterBlueprintRevision{}
 	if revision != "" {
 		if err := cli.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: revision}, next); err != nil {
@@ -152,7 +168,7 @@ func TakenAway(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster,
 	if err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []Loss
 	for _, key := range apps {
 		app := &v1beta1.Application{}
 		if err := cli.Get(ctx, key, app); err != nil {
@@ -173,7 +189,7 @@ func TakenAway(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster,
 		}
 		needs := slices.DeleteFunc(Of(rev), func(n Need) bool { return !goes[n.Plane] })
 		if len(needs) > 0 {
-			out = append(out, fmt.Sprintf("Application %s: %s", key, Says(needs)))
+			out = append(out, Loss{key, needs})
 		}
 	}
 	return out, nil
