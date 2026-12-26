@@ -65,8 +65,8 @@ func TestClustersArePlatforms(t *testing.T) {
 			&v1beta1.ClusterRolloutStrategy{ObjectMeta: at, Spec: v1beta1.ClusterRolloutStrategySpec{Workflow: v1beta1.ClusterRolloutWorkflow{
 				Steps: []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "roll", Type: v1beta1.RollClustersStepType}}}}}},
 			&v1beta1.ClusterBlueprintRevision{ObjectMeta: at, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: "1.0.0", Hash: "x"}},
-			&v1beta1.ClusterPool{ObjectMeta: at, Spec: v1beta1.ClusterPoolSpec{Replicas: ptr.To(int32(1)), Template: v1beta1.ClusterPoolTemplate{Components: cm,
-				Spec: v1beta1.SpokeClusterSpec{Credential: v1beta1.CredentialSpec{Type: v1beta1.CredentialTypeCredentialProvider, CredentialProvider: &v1beta1.CredentialProviderCredential{Name: "x"}}}}}},
+			&v1beta1.ClusterPool{ObjectMeta: at, Spec: v1beta1.ClusterPoolSpec{Replicas: ptr.To(int32(1)), Template: v1beta1.ClusterPoolTemplate{
+				Spec: v1beta1.SpokeClusterSpec{Mode: v1beta1.SpokeClusterModeProvision, BlueprintRef: &v1beta1.BlueprintReference{Name: "x"}, Credential: v1beta1.CredentialSpec{Type: v1beta1.CredentialTypeCredentialProvider, CredentialProvider: &v1beta1.CredentialProviderCredential{Name: "x"}}}}}},
 		}
 	}
 	for _, ns := range []string{"payments-api", "vela-tenant-payments"} {
