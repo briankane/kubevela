@@ -237,6 +237,10 @@ type TraitDefinitionSpec struct {
 	// definition.oam.dev/restrict-namespaces annotation.
 	// +optional
 	Restrictions *common.DefinitionRestrictions `json:"restrictions,omitempty"`
+
+	// Requirements are what a cluster has to have for this definition to be used there.
+	// +optional
+	Requirements *DefinitionRequirements `json:"requirements,omitempty"`
 }
 
 // StageType describes how the manifests should be dispatched.

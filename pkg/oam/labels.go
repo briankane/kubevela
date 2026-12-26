@@ -229,6 +229,10 @@ const (
 	// AnnotationPublishVersion is annotation that record the application workflow version.
 	AnnotationPublishVersion = "app.oam.dev/publishVersion"
 
+	// AnnotationPlacementNamespaceDefault, when "true", has the namespace of a topology policy or an apply-component step be
+	// where what names none goes. Without it everything placed goes to that namespace, whatever it names.
+	AnnotationPlacementNamespaceDefault = "app.oam.dev/placement-namespace-default"
+
 	// AnnotationAutoUpdate is annotation that let application auto update when it finds definition changes
 	AnnotationAutoUpdate = "app.oam.dev/autoUpdate"
 

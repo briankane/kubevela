@@ -17,6 +17,7 @@ limitations under the License.
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -73,6 +74,9 @@ import (
 	"github.com/oam-dev/kubevela/pkg/auth/signature"
 	"github.com/oam-dev/kubevela/pkg/cache"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterblueprint"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterpool"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
@@ -100,6 +104,7 @@ import (
 	webhookcerts "github.com/oam-dev/kubevela/pkg/webhook/certs"
 	configwebhook "github.com/oam-dev/kubevela/pkg/webhook/config.oam.dev/v1alpha1"
 	oamwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev"
+	applicationwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 	webhookutils "github.com/oam-dev/kubevela/pkg/webhook/utils"
 	"github.com/oam-dev/kubevela/version"
 )
@@ -254,7 +259,16 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 		klog.InfoS("Multi-cluster gateway enabled, setting up multi-cluster capability",
 			"enableMetrics", coreOptions.MultiCluster.EnableClusterMetrics,
 			"metricsInterval", coreOptions.MultiCluster.ClusterMetricsInterval)
-		if err := setupMultiCluster(ctx, kubeConfig, coreOptions.MultiCluster, certClient, restartForNewCA(stop)); err != nil {
+		restart := restartForNewCA(stop)
+		if coreOptions.MultiCluster.ClusterGatewayTLSSecret == "" {
+			// vela-core does not manage the cluster-gateway serving cert, so it cannot tell when
+			// the CA changes: cert-manager or cluster-gateway itself replaces it. The direct-mode
+			// client reads the CA file once, so restart when that file changes.
+			if _, err := startGatewayCAWatcher(ctx, pkgmulticluster.DefaultClusterGatewayClientOptions, restart); err != nil {
+				return err
+			}
+		}
+		if err := setupMultiCluster(ctx, kubeConfig, coreOptions.MultiCluster, certClient, restart); err != nil {
 			klog.ErrorS(err, "Failed to setup multi-cluster")
 			return fmt.Errorf("failed to setup multi-cluster: %w", err)
 		}
@@ -818,6 +832,41 @@ func webhookServerOptions(cfg *config.WebhookConfig) (ctrlwebhook.Options, error
 	return opts, nil
 }
 
+// startGatewayCAWatcher calls restart when the CA file of the direct-mode
+// cluster-gateway client changes. It reports whether it started: only a client
+// with both a gateway URL and a CA file reads the CA. Use it when vela-core does
+// not manage the cluster-gateway serving cert (no --cluster-gateway-tls-secret).
+func startGatewayCAWatcher(ctx context.Context, opts pkgmulticluster.ClusterGatewayClientOptions, restart func()) (bool, error) {
+	if opts.URL == "" || opts.CAFile == "" {
+		return false, nil
+	}
+	if err := watchCAFile(ctx, opts.CAFile, servingCertResyncPeriod, restart); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// watchCAFile reads file now and calls restart when its content changes later.
+// A file that cannot be read is logged and checked again at the next period.
+func watchCAFile(ctx context.Context, file string, period time.Duration, restart func()) error {
+	initial, err := os.ReadFile(file)
+	if err != nil {
+		return errors.Wrap(err, "failed to read the cluster-gateway CA file")
+	}
+	go wait.UntilWithContext(ctx, func(context.Context) {
+		current, err := os.ReadFile(file)
+		if err != nil {
+			klog.ErrorS(err, "Failed to read the cluster-gateway CA file", "file", file)
+			return
+		}
+		if !bytes.Equal(current, initial) {
+			klog.InfoS("The cluster-gateway CA changed, restarting so the direct-mode client trusts it", "file", file)
+			restart()
+		}
+	}, period)
+	return nil
+}
+
 // webhookTLSOptions checks the webhook TLS flags and converts them into the
 // options for webhookcerts.Ensure.
 func webhookTLSOptions(cfg *config.WebhookConfig) (webhookcerts.Options, error) {
@@ -1093,6 +1142,24 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
 		if err := oamv2alpha1.Setup(manager, coreOptions.Controller.Args); err != nil {
 			klog.ErrorS(err, "Unable to setup the Operation controller")
+			return err
+		}
+	}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
+		var admit clusterblueprint.Admit
+		if args.UseWebhook {
+			admit = applicationwebhook.Admitter(manager)
+		}
+		if err := clusterblueprint.Setup(manager, args, utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), args.UseWebhook, admit); err != nil {
+			klog.ErrorS(err, "Unable to setup the ClusterBlueprint controllers")
+			return err
+		}
+		if err := (&clusterpool.Reconciler{Client: manager.GetClient(), APIReader: manager.GetAPIReader(), InProject: clusterblueprint.InProject}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the ClusterPool controller")
+			return err
+		}
+		if err := clusterrollout.Setup(manager, clusterblueprint.InProject, args.UseWebhook); err != nil {
+			klog.ErrorS(err, "Unable to setup the ClusterRollout controller")
 			return err
 		}
 	}

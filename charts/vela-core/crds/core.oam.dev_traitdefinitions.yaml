@@ -182,6 +182,20 @@ spec:
                   the owning controller (Deployment/StatefulSet/CloneSet/...) to roll the pods.
                   Workloads without a `spec.template` (e.g. a bare Service) are unaffected.
                 type: boolean
+              requirements:
+                description: Requirements are what a cluster has to have for this
+                  definition to be used there.
+                properties:
+                  planes:
+                    description: |-
+                      Planes are planes of the cluster's blueprint, by the name each has there. Clusters without one are left out where a
+                      topology picks clusters by labels, and refused where it names them.
+                    items:
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
               restrictions:
                 description: |-
                   Restrictions limits where this definition may be used. Absent or empty means

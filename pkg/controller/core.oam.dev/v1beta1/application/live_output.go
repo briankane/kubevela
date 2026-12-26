@@ -84,9 +84,10 @@ func (h *AppHandler) readTrackedWorkload(ctx context.Context, pctx process.Conte
 	if cluster == "" {
 		cluster = ctxData.Cluster
 	}
+	namespace := h.resourceNamespaces(ctxData.Namespace).For(workload)
 	readCtx := multicluster.ContextWithClusterName(auth.ContextWithUserInfo(ctx, h.app), cluster)
 	read := func() (map[string]interface{}, error) {
-		return util.GetResourceFromObj(readCtx, pctx, workload, h.Client, ctxData.Namespace, map[string]string{
+		return util.GetResourceFromObj(readCtx, pctx, workload, h.Client, namespace, map[string]string{
 			oam.LabelOAMResourceType: oam.ResourceTypeWorkload,
 			oam.LabelAppComponent:    ctxData.CompName,
 			oam.LabelAppName:         ctxData.AppName,
@@ -96,7 +97,7 @@ func (h *AppHandler) readTrackedWorkload(ctx context.Context, pctx process.Conte
 		object, err = read()
 		return object, "", err
 	}
-	mr, tracked := h.trackedWorkload(ctxData.CompName, workload, cluster, ctxData.Namespace)
+	mr, tracked := h.trackedWorkload(ctxData.CompName, workload, cluster, namespace)
 	if !tracked {
 		h.logLiveOutputRefused(liveOutputNotRecorded, workload, cluster, ctxData)
 		return nil, liveOutputNotRecorded, nil

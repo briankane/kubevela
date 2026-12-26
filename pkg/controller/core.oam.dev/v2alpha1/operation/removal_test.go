@@ -165,7 +165,7 @@ func TestAnAddonMayShipTheStepsOfItsRemoval(t *testing.T) {
 		says  string
 	}{
 		"that run before it goes":   {nil, v2alpha1.OperationPhaseSucceeded, ""},
-		"but not those that follow": {[]string{"after"}, v2alpha1.OperationPhaseFailed, "step type note: DefinitionRevision vela-system/note-v1, which the Operation started with, is gone"},
+		"but not those that follow": {[]string{"after"}, v2alpha1.OperationPhaseFailed, "step type note: DefinitionRevision vela-system/note-v1, which it started with, is gone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, op, app := addonHub(t, tc.after...)

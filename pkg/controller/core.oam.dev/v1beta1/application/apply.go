@@ -105,6 +105,12 @@ type AppHandler struct {
 	// keptSourceReads is, by source, what the current run's steps read as the
 	// last report gave it, for steps that do not read again this reconcile.
 	keptSourceReads map[string]*common.ApplicationSourceStatus
+	// outsideWorkflow is that components are applied between runs of the workflow.
+	outsideWorkflow bool
+	// ranBefore is that the workflow had succeeded before this reconcile, so what is live is what it applied.
+	ranBefore bool
+	// movedSources are those that a component reads another value of than it runs with.
+	movedSources map[string]bool
 	// stepReads is, by workflow step, the steps it waits on because a component
 	// it applies reads theirs (appfile.StepReadDependencies).
 	stepReads map[string][]string
@@ -340,7 +346,7 @@ func (h *AppHandler) collectTraitHealthStatus(comp *appfile.Component, tr *appfi
 		traitOverrideNamespace = appRev.GetNamespace()
 		pCtx.SetCtx(pkgmulticluster.WithCluster(pCtx.GetCtx(), pkgmulticluster.Local))
 	}
-	_accessor := util.NewApplicationResourceNamespaceAccessor(h.app.Namespace, traitOverrideNamespace)
+	_accessor := h.resourceNamespaces(traitOverrideNamespace)
 	templateContext, err := tr.GetTemplateContext(pCtx, h.Client, _accessor)
 	if err != nil {
 		return common.ApplicationTraitStatus{}, nil, errors.WithMessagef(err, "app=%s, comp=%s, trait=%s, get template context error", appName, comp.Name, tr.Name)
@@ -418,7 +424,7 @@ func (h *AppHandler) collectWorkloadHealthStatus(ctx context.Context, comp *appf
 func (h *AppHandler) collectHealthStatus(ctx context.Context, comp *appfile.Component, overrideNamespace string, skipWorkload bool, traitFilters ...TraitFilter) (*common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, bool, error) {
 	output := new(unstructured.Unstructured)
 	outputs := make([]*unstructured.Unstructured, 0)
-	accessor := util.NewApplicationResourceNamespaceAccessor(h.app.Namespace, overrideNamespace)
+	accessor := h.resourceNamespaces(overrideNamespace)
 	var (
 		status = common.ApplicationComponentStatus{
 			Name:               comp.Name,
@@ -436,7 +442,10 @@ func (h *AppHandler) collectHealthStatus(ctx context.Context, comp *appfile.Comp
 	// Reported on every path out, including the ones that give up: the resolver
 	// records what it knows before handing an error back, so a render that
 	// failed still has something to say about why.
-	defer func() { h.recordComponentSourceReads(comp, &status) }()
+	defer func() {
+		h.recordComponentSourceReads(comp, &status)
+		h.noteMovedSources(comp, output)
+	}()
 	if !skipWorkload {
 		isHealth, output, outputs, err = h.collectWorkloadHealthStatus(ctx, comp, &status, accessor)
 		if err != nil {
@@ -867,6 +876,7 @@ func (h *AppHandler) sourceStatusList() []common.ApplicationSourceStatus {
 		}
 		effective := sourceAutoUpdateEnabled(src, autoUpdateDefault, pinned)
 		entry.AutoUpdate = &effective
+		entry.UpdateAvailable = !effective && h.movedSources[src.Name]
 		// A bool cannot say why it is false, and one case is worth the words: the
 		// default would have turned it on and a pin took it away. The other two -
 		// the gate is off, or the author set autoUpdate: false - need no message.
@@ -902,6 +912,29 @@ func (h *AppHandler) recordComponentSourceReads(comp *appfile.Component, status 
 		cluster = multicluster.ClusterLocalName
 	}
 	h.recordSourceResolution(sourceKindComponent, status.Name, comp.Type, cluster, status.Namespace, resolvedStatuses)
+}
+
+// noteMovedSources compares what comp read just now with what its live workload was applied with. A source the
+// workload has no hash of is not known to have moved.
+func (h *AppHandler) noteMovedSources(comp *appfile.Component, live *unstructured.Unstructured) {
+	if !h.ranBefore || live == nil {
+		return
+	}
+	hashes, ok := resolvedSourceHashes(comp)
+	if !ok {
+		return
+	}
+	applied := stampedSourceHashes(live)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for name, hash := range hashes {
+		if was := applied[name]; was != "" && was != hash {
+			if h.movedSources == nil {
+				h.movedSources = map[string]bool{}
+			}
+			h.movedSources[name] = true
+		}
+	}
 }
 
 func mapToRawExtension(v map[string]interface{}) (*runtime.RawExtension, error) {
@@ -1101,7 +1134,10 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 		}
 
 		// Render traits
-		_, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, svc.Cluster, svc.Namespace)
+		if svc.Namespace != "" && h.forcedNamespace(svc.Namespace) == "" {
+			af.DefaultNamespace(manifest, svc.Namespace)
+		}
+		_, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, svc.Cluster, h.forcedNamespace(svc.Namespace))
 		if err != nil {
 			errs = append(errs, errors.WithMessagef(err, "failed to render PostDispatch traits for component %s", comp.Name))
 			continue

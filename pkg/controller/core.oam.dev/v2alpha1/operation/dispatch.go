@@ -61,7 +61,7 @@ func (d *dispatcher) dispatch(step string, what opoperation.DispatchProperties) 
 	message, waiting, err := d.advance(step, what)
 	out := oamprovidertypes.Dispatched{Message: message, Waiting: waiting, Children: d.of(step)}
 	if err != nil {
-		out.Message, out.Waiting, out.Failed = err.Error(), passing(err), !passing(err)
+		out.Message, out.Waiting, out.Failed = err.Error(), opoperation.Passing(err), !opoperation.Passing(err)
 	}
 	return out
 }

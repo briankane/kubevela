@@ -17,6 +17,9 @@ spec:
         output: {
           apiVersion: "apps/v1"
           kind:       "Deployment"
+          if parameter.namespace != _|_ {
+            metadata: namespace: parameter.namespace
+          }
           spec: {
             selector: matchLabels: app: context.name
             template: {
@@ -25,4 +28,7 @@ spec:
             }
           }
         }
-        parameter: image: string
+        parameter: {
+          image:      string
+          namespace?: string
+        }

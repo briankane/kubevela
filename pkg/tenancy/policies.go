@@ -282,6 +282,20 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				Message: "the Platform set this object up for the Tenant (tenant.oam.dev/plane): change the plane or the Tenant's values, not the object"}},
 		},
 		{
+			// A project's identity may write anything in its namespace, and what a cluster is made of is applied as KubeVela.
+			// What was there before may still go, and be let go.
+			name: "vela-tenancy-clusters",
+			rules: []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "spokeclusters", cu),
+				rule("core.oam.dev", "clusterplanes", cu), rule("core.oam.dev", "clusterplanerevisions", cu),
+				rule("core.oam.dev", "clusterblueprints", cu), rule("core.oam.dev", "clusterblueprintrevisions", cu),
+				rule("core.oam.dev", "clusterpools", cu), rule("core.oam.dev", "clusterrollouts", cu),
+				rule("core.oam.dev", "clusterrolloutstrategies", cu), rule("core.oam.dev", "sharedinfrastructures", cu)},
+			conditions: []admissionv1.MatchCondition{{Name: "written-or-changed",
+				Expression: "request.operation == 'CREATE' || object.?spec.orValue(null) != oldObject.?spec.orValue(null)"}},
+			validations: []admissionv1.Validation{{Expression: ownerTenant + " in ['', '" + PlatformTenant() + "']",
+				Message: "clusters and what they are made of are the Platform's: they do not go in a Tenant's or a project's namespace"}},
+		},
+		{
 			// The minter acts for whoever these name, so only the API server's word for the requester stands.
 			name:  "vela-access-session-requester",
 			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accesssessions", cud)},

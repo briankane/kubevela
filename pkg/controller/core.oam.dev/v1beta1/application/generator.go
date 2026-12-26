@@ -72,6 +72,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/workflow"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
+	wfstep "github.com/oam-dev/kubevela/pkg/workflow/step"
 	"github.com/oam-dev/kubevela/pkg/workflow/template"
 )
 
@@ -129,7 +130,11 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 	ctxWithRuntimeParams = providers.WithStepDefinitions(ctxWithRuntimeParams,
 		providers.NewStepDefinitions(af.WorkflowSteps, appRev.Spec.WorkflowStepDefinitions))
 	ctx.SetContext(ctxWithRuntimeParams)
-	instance := generateWorkflowInstance(af, app, af.StepsWithReadDependencies(af.WorkflowSteps))
+	steps := af.StepsWithReadDependencies(af.WorkflowSteps)
+	instance := generateWorkflowInstance(af, app, steps)
+	for i, own := range instance.ChildOwnerReferences {
+		instance.ChildOwnerReferences[i] = oam.RecordOwner(ctx, own)
+	}
 	h.stepReads = af.StepReadDependencies(af.WorkflowSteps)
 	executor.InitializeWorkflowInstance(instance)
 	runners, err := generator.GenerateRunners(ctx, instance, wfTypes.StepGeneratorOptions{
@@ -141,7 +146,7 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 		Compiler:       providers.DefaultCompiler.Get(),
 		ProcessCtx:     pCtx,
 		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(appRev, h.Client.RESTMapper()),
-		StepConvertor:  workflowStepConvertors(app, tenancyctx.From(scoped).Project),
+		StepConvertor:  workflowStepConvertors(app, steps, tenancyctx.From(scoped).Project),
 	})
 	if err != nil {
 		return nil, nil, err
@@ -227,12 +232,18 @@ func generateWorkflowInstance(af *appfile.Appfile, app *v1beta1.Application, ste
 // workflowStepConvertors builds an apply-component step's value from the Application's component
 // it names. A step written as builtin-apply-component, the type apply-component becomes once
 // converted, is built the same way, so the component a step applies is always one the
-// Application declares, never one written into the step.
-func workflowStepConvertors(app *v1beta1.Application, environments tenancyctx.Project) map[string]func(step wfTypesv1alpha1.WorkflowStep) (wfTypesv1alpha1.WorkflowStep, error) {
+// Application declares, never one written into the step. steps are all of the workflow's.
+func workflowStepConvertors(app *v1beta1.Application, steps []wfTypesv1alpha1.WorkflowStep, environments tenancyctx.Project) map[string]func(step wfTypesv1alpha1.WorkflowStep) (wfTypesv1alpha1.WorkflowStep, error) {
 	convert := func(lstep wfTypesv1alpha1.WorkflowStep) (wfTypesv1alpha1.WorkflowStep, error) {
 		copierStep := lstep.DeepCopy()
 		if err := convertStepProperties(copierStep, app, environments); err != nil {
 			return lstep, errors.WithMessagef(err, "convert [%s]", lstep.Type)
+		}
+		written := len(lstep.DependsOn)
+		inherited := copierStep.DependsOn[written:]
+		copierStep.DependsOn = lstep.DeepCopy().DependsOn
+		for _, component := range inherited {
+			copierStep.DependsOn = append(copierStep.DependsOn, stepsApplying(component, steps, lstep.Name)...)
 		}
 		copierStep.Type = wfTypes.WorkflowStepTypeBuiltinApplyComponent
 		return *copierStep, nil
@@ -241,6 +252,49 @@ func workflowStepConvertors(app *v1beta1.Application, environments tenancyctx.Pr
 		wfTypes.WorkflowStepTypeApplyComponent:        convert,
 		wfTypes.WorkflowStepTypeBuiltinApplyComponent: convert,
 	}
+}
+
+// stepsApplying names the steps that the step called by waits for when its component depends on component: the one of the
+// component's name, or else those that apply it, or else the deploy steps before it. Where there is none it is component
+// itself, which the workflow then says it waits for.
+func stepsApplying(component string, steps []wfTypesv1alpha1.WorkflowStep, by string) []string {
+	var applying, deploying []string
+	named, before := false, true
+	visit := func(s wfTypesv1alpha1.WorkflowStepBase) {
+		if s.Name == by {
+			before = false
+			return
+		}
+		named = named || s.Name == component
+		switch s.Type {
+		case wfTypes.WorkflowStepTypeApplyComponent, wfTypes.WorkflowStepTypeBuiltinApplyComponent:
+			var o struct {
+				Component string `json:"component"`
+			}
+			if s.Properties != nil && json.Unmarshal(s.Properties.Raw, &o) == nil && o.Component == component {
+				applying = append(applying, s.Name)
+			}
+		case wfstep.DeployWorkflowStep:
+			if before {
+				deploying = append(deploying, s.Name)
+			}
+		}
+	}
+	for _, s := range steps {
+		visit(s.WorkflowStepBase)
+		for _, sub := range s.SubSteps {
+			visit(sub)
+		}
+	}
+	switch {
+	case named:
+		return []string{component}
+	case len(applying) > 0:
+		return applying
+	case len(deploying) > 0:
+		return deploying
+	}
+	return []string{component}
 }
 
 func convertStepProperties(step *wfTypesv1alpha1.WorkflowStep, app *v1beta1.Application, environments tenancyctx.Project) error {
@@ -338,7 +392,7 @@ func (h *AppHandler) renderComponentFunc(appParser *appfile.Parser, af *appfile.
 			h.recordRenderFailureSourceReads(wl, clusterName, overrideNamespace)
 			return nil, nil, err
 		}
-		return renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, overrideNamespace)
+		return renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, h.forcedNamespace(overrideNamespace))
 	}
 }
 
@@ -366,7 +420,7 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 		}
 		h.renderAsRequester(ctx, wl)
 
-		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, overrideNamespace)
+		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, h.forcedNamespace(overrideNamespace))
 		if err != nil {
 			return false, nil, nil, nil, err
 		}
@@ -450,19 +504,22 @@ func (h *AppHandler) applyRendered(appParser *appfile.Parser, af *appfile.Appfil
 		h.renderAsRequester(ctx, wl)
 		unmarkForTenantStep(baseCtx, af, comp, patcher, manifest)
 
-		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, appRev, clusterName, overrideNamespace)
+		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, appRev, clusterName, h.forcedNamespace(overrideNamespace))
 		if err != nil {
 			return nil, nil, false, "", err
 		}
 		if waiting := h.blueprintWaiting(baseCtx, clusterName, overrideNamespace); waiting != "" {
 			return nil, nil, false, waiting, nil
 		}
+		if waiting, err := h.planesWaiting(baseCtx, wl, clusterName); err != nil || waiting != "" {
+			return nil, nil, false, waiting, err
+		}
 		checkSkipApplyWorkload(wl)
 
 		isHealth := true
 		if utilfeature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {
 			manifestDispatchers, err := h.generateDispatcher(appRev, h.latestAppRev, readyWorkload, readyTraits, overrideNamespace, af.AppAnnotations,
-				autoUpdatingSources(af.Sources, sourceAutoUpdateDefault(), metav1.HasAnnotation(h.app.ObjectMeta, oam.AnnotationPublishVersion)))
+				h.followedSources(af.Sources))
 			if err != nil {
 				return nil, nil, false, "", errors.WithMessage(err, "generateDispatcher")
 			}
@@ -665,10 +722,30 @@ func (h *AppHandler) prepareWorkloadAndManifests(ctx context.Context,
 		// collected before giving up, and its callers report them.
 		return wl, nil, errors.WithMessage(err, "GenerateComponentManifest")
 	}
+	if ns, _ := readPlacementFrom(ctx); ns != "" && h.forcedNamespace(ns) == "" {
+		af.DefaultNamespace(manifest, ns)
+	}
 	if err := af.SetOAMContract(manifest); err != nil {
 		return wl, nil, errors.WithMessage(err, "SetOAMContract")
 	}
 	return wl, manifest, nil
+}
+
+// forcedNamespace is where everything placed in namespace goes, or empty where that is only for what names none.
+func (h *AppHandler) forcedNamespace(namespace string) string {
+	if h.app.GetAnnotations()[oam.AnnotationPlacementNamespaceDefault] == "true" {
+		return ""
+	}
+	return namespace
+}
+
+// resourceNamespaces says where what is placed in namespace is.
+func (h *AppHandler) resourceNamespaces(namespace string) util.NamespaceAccessor {
+	forced := h.forcedNamespace(namespace)
+	if forced == "" && namespace != "" {
+		return util.NewApplicationResourceNamespaceAccessor(namespace, "")
+	}
+	return util.NewApplicationResourceNamespaceAccessor(h.app.Namespace, forced)
 }
 
 func renderComponentsAndTraits(manifest *types.ComponentManifest, appRev *v1beta1.ApplicationRevision, clusterName string, overrideNamespace string) (*unstructured.Unstructured, []*unstructured.Unstructured, error) {

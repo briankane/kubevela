@@ -93,7 +93,7 @@ func Control(ctx context.Context, params *ControlParams) (*struct{}, error) {
 		return nil, fmt.Errorf("vela/operation.#ControlWorkflow works in a step of an Operation only")
 	}
 	got, err := params.ControlWorkflow(ctx, params.Params.Action, params.Params.Step)
-	return conclude(params, got, err)
+	return oamprovidertypes.Conclude(params, got, err)
 }
 
 // StatusVars are the parameters of #WriteStatus.
@@ -110,7 +110,7 @@ func WriteStatus(_ context.Context, params *StatusParams) (*struct{}, error) {
 		return nil, fmt.Errorf("vela/operation.#WriteStatus works in a step of an Operation only")
 	}
 	got, err := params.WriteStatus(params.Params.Patch)
-	return conclude(params, got, err)
+	return oamprovidertypes.Conclude(params, got, err)
 }
 
 // Migrate has the component that the running Operation migrates applied as its new type, and the step wait until it is healthy.
@@ -120,7 +120,7 @@ func Migrate(ctx context.Context, params *oamprovidertypes.Params[struct{}]) (*s
 		return nil, fmt.Errorf("vela/operation.#MigrateComponent works in a step of an Operation only")
 	}
 	session, _ := process.GetData(model.ContextStepSessionID).(string)
-	return conclude(params, params.MigrateComponent(session), nil)
+	return oamprovidertypes.Conclude(params, params.MigrateComponent(session), nil)
 }
 
 // Remove has the target of the running Operation go, and the step wait until it is gone.
@@ -129,7 +129,7 @@ func Remove(_ context.Context, params *oamprovidertypes.Params[struct{}]) (*stru
 		return nil, fmt.Errorf("vela/operation.#RemoveTarget works in a step of an Operation only")
 	}
 	got, err := params.RemoveTarget()
-	return conclude(params, got, err)
+	return oamprovidertypes.Conclude(params, got, err)
 }
 
 // Upgrade has the new version of the addon that the running Operation upgrades rolled out, and the step wait until it is.
@@ -138,22 +138,7 @@ func Upgrade(_ context.Context, params *oamprovidertypes.Params[struct{}]) (*str
 		return nil, fmt.Errorf("vela/operation.#UpgradeAddon works in a step of an Operation only")
 	}
 	got, err := params.UpgradeAddon()
-	return conclude(params, got, err)
-}
-
-// conclude ends a step as got says, or has it wait. An error has the step run again.
-func conclude[T any](params *oamprovidertypes.Params[T], got oamprovidertypes.Outcome, err error) (*struct{}, error) {
-	switch {
-	case err != nil:
-		return nil, err
-	case got.Failed:
-		params.Action.Fail(got.Message)
-	case got.Waiting:
-		params.Action.Wait(got.Message)
-	default:
-		params.Action.Message(got.Message)
-	}
-	return &struct{}{}, nil
+	return oamprovidertypes.Conclude(params, got, err)
 }
 
 //go:embed operation.cue

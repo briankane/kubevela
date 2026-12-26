@@ -1,0 +1,695 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: clusterpools.core.oam.dev
+spec:
+  group: core.oam.dev
+  names:
+    categories:
+    - oam
+    kind: ClusterPool
+    listKind: ClusterPoolList
+    plural: clusterpools
+    singular: clusterpool
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.desiredReplicas
+      name: DESIRED
+      type: integer
+    - jsonPath: .status.replicas
+      name: CURRENT
+      type: integer
+    - jsonPath: .status.readyReplicas
+      name: READY
+      type: integer
+    - jsonPath: .status.outdatedReplicas
+      name: OUTDATED
+      type: integer
+    - jsonPath: .status.metrics[*].average
+      name: USED%
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: ClusterPool keeps a number of clusters made from one template,
+          each a SpokeCluster. A member that goes is replaced.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ClusterPoolSpec is how many clusters there are, and what
+              each is.
+            properties:
+              autoscaling:
+                description: Autoscaling has the load of the members say how many
+                  there are.
+                properties:
+                  maxReplicas:
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  metrics:
+                    items:
+                      description: ClusterPoolMetric is one measure of how busy the
+                        members are.
+                      properties:
+                        memberCapacity:
+                          description: |-
+                            MemberCapacity is how much a member has, as a quantity. What its Pods use is then measured against it. Without it
+                            the member's nodes are measured, which for a virtual cluster are its host's.
+                          type: string
+                        resource:
+                          enum:
+                          - cpu
+                          - memory
+                          type: string
+                        target:
+                          description: Target is the percentage of a member to use.
+                          format: int32
+                          maximum: 100
+                          minimum: 1
+                          type: integer
+                        type:
+                          enum:
+                          - Utilization
+                          type: string
+                      required:
+                      - resource
+                      - target
+                      - type
+                      type: object
+                    maxItems: 8
+                    minItems: 1
+                    type: array
+                  minReplicas:
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  scaleDownAfter:
+                    default: 10m
+                    description: ScaleDownAfter is how long fewer members have to
+                      be enough before one goes.
+                    type: string
+                required:
+                - maxReplicas
+                - metrics
+                - minReplicas
+                type: object
+                x-kubernetes-validations:
+                - message: minReplicas is more than maxReplicas
+                  rule: self.minReplicas <= self.maxReplicas
+              drainTimeout:
+                default: 5m
+                description: DrainTimeout is how long a member that goes is waited
+                  for while Applications leave it.
+                type: string
+              replicas:
+                description: Replicas is how many members there are.
+                format: int32
+                minimum: 0
+                type: integer
+              template:
+                description: 'Template is what each member is made from. A member
+                  is never changed to a new one: updateStrategy has it replaced.'
+                properties:
+                  labels:
+                    additionalProperties:
+                      type: string
+                    description: Labels are on the member's SpokeCluster from the
+                      start.
+                    type: object
+                  namePrefix:
+                    description: |-
+                      NamePrefix is what a member's name starts with: the pool's name, unless it is set. A dash and random characters
+                      follow, so no name is used again. It may read what the rest of the template may, but for the member's name. It comes
+                      to at most 40 characters: small letters, digits and dashes. A change is for the members made after it.
+                    maxLength: 256
+                    minLength: 1
+                    type: string
+                  placementLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      PlacementLabels are on it only while Applications may be placed there: from when it is first ready until it goes.
+                      An Application's topology, and a Tenant's destinations, should select by these.
+                    type: object
+                  spec:
+                    description: |-
+                      Spec is the member's SpokeCluster, which makes its own cluster from the Provision planes of its blueprint.
+                      provision may be left out: the cluster of a member that goes is always deleted.
+                    properties:
+                      blueprintRef:
+                        description: |-
+                          BlueprintRef references the ClusterBlueprint, in the SpokeCluster's namespace,
+                          that the cluster is made of. With no revision the cluster starts on the newest
+                          published, and rollouts move it from there: status.assignedBlueprint says which
+                          it is on. With a revision it is pinned to that, and rollouts pass it over.
+                          Taking the reference away removes what its planes made.
+                        properties:
+                          name:
+                            description: Name of the referenced object.
+                            type: string
+                          revision:
+                            description: Revision pins an immutable revision of the
+                              referenced object.
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      credential:
+                        description: |-
+                          Credential is the hub-to-spoke connectivity credential, a discriminated
+                          union keyed by type. It may read $(context.cluster.name), $(context.cluster.labels.<label>),
+                          $(context.shared.<name>.<output>) and, in provision mode, $(context.planes.<plane>.<output>) of a Provision plane. The
+                          hub connects once each of those has a value.
+                        properties:
+                          credentialProvider:
+                            description: CredentialProvider names a credential provider
+                              and carries its config.
+                            properties:
+                              config:
+                                description: |-
+                                  Config is the provider's own configuration for this spoke. Its fields
+                                  are defined by the provider, not by this API. It is merged over the
+                                  configFrom sources, so a key set here wins.
+                                type: object
+                                x-kubernetes-preserve-unknown-fields: true
+                              configFrom:
+                                description: |-
+                                  ConfigFrom lists objects in the SpokeCluster's namespace whose values
+                                  hold provider config. They are merged in list order, then config is
+                                  merged over them. Each source is read on every admission and every
+                                  reconcile, so the list is bounded.
+                                items:
+                                  description: ConfigSource is one source of provider
+                                    config. Exactly one reference is set.
+                                  properties:
+                                    configMapRef:
+                                      description: ConfigMapRef reads the config from
+                                        a ConfigMap key.
+                                      properties:
+                                        key:
+                                          default: config
+                                          description: Key is the data key. Defaults
+                                            to "config".
+                                          maxLength: 253
+                                          type: string
+                                        name:
+                                          description: Name is the object name.
+                                          maxLength: 253
+                                          minLength: 1
+                                          type: string
+                                      required:
+                                      - name
+                                      type: object
+                                    secretRef:
+                                      description: SecretRef reads the config from
+                                        a Secret key.
+                                      properties:
+                                        key:
+                                          default: config
+                                          description: Key is the data key. Defaults
+                                            to "config".
+                                          maxLength: 253
+                                          type: string
+                                        name:
+                                          description: Name is the object name.
+                                          maxLength: 253
+                                          minLength: 1
+                                          type: string
+                                      required:
+                                      - name
+                                      type: object
+                                  type: object
+                                  x-kubernetes-validations:
+                                  - message: exactly one of configMapRef and secretRef
+                                      must be set
+                                    rule: has(self.configMapRef) != has(self.secretRef)
+                                maxItems: 16
+                                type: array
+                              name:
+                                description: |-
+                                  Name is the provider to use, for example aws. It is a DNS label; it is
+                                  valid when a provider with that name is registered with cluster-gateway.
+                                maxLength: 63
+                                minLength: 1
+                                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                                type: string
+                            required:
+                            - name
+                            type: object
+                            x-kubernetes-validations:
+                            - message: kubeconfig is reserved and cannot be a credential
+                                provider name; use type kubeconfig instead
+                              rule: self.name != 'kubeconfig'
+                          kubeconfig:
+                            description: Kubeconfig holds a reference to a kubeconfig
+                              Secret.
+                            properties:
+                              secretRef:
+                                description: SecretRef points at the Secret holding
+                                  the kubeconfig.
+                                properties:
+                                  key:
+                                    description: Key is the data key within the Secret.
+                                      Defaults to "kubeconfig".
+                                    type: string
+                                  name:
+                                    description: Name is the Secret name.
+                                    type: string
+                                  namespace:
+                                    description: |-
+                                      Namespace is the Secret namespace. If set, it must match the
+                                      SpokeCluster namespace. The admission webhook rejects any other
+                                      value. Omit it to use the SpokeCluster's namespace.
+                                    type: string
+                                required:
+                                - name
+                                type: object
+                            required:
+                            - secretRef
+                            type: object
+                          type:
+                            description: Type selects the credential arm.
+                            enum:
+                            - kubeconfig
+                            - credentialProvider
+                            type: string
+                        required:
+                        - type
+                        type: object
+                        x-kubernetes-validations:
+                        - message: when type is 'kubeconfig', the kubeconfig arm is
+                            required and credentialProvider must not be set
+                          rule: self.type != 'kubeconfig' || (has(self.kubeconfig)
+                            && !has(self.credentialProvider))
+                        - message: when type is 'credentialProvider', the credentialProvider
+                            arm is required and kubeconfig must not be set
+                          rule: self.type != 'credentialProvider' || (has(self.credentialProvider)
+                            && !has(self.kubeconfig))
+                      deletionPolicy:
+                        default: detach
+                        description: DeletionPolicy controls the fate of the hub-side
+                          registration on delete.
+                        enum:
+                        - detach
+                        - orphan
+                        type: string
+                      infraProvisioning:
+                        description: |-
+                          InfraProvisioning references the shared cloud infrastructure the hub
+                          reconciles against cloud APIs before the cluster is dispatched to (VPC,
+                          IAM, DNS, and cluster creation when mode is provision).
+
+                          Phase 2 stub: defined so the schema is forward-compatible. No Phase 1
+                          controller reconciles it. Rejected in connect mode by both the CRD's CEL
+                          rules and the admission webhook, because provisioning infrastructure is
+                          what mode: provision is for, and accepting the field would imply the hub
+                          was going to act on it.
+                        properties:
+                          blueprintRef:
+                            description: |-
+                              BlueprintRef references the ClusterBlueprint that describes the shared
+                              infrastructure to reconcile on the hub.
+                            properties:
+                              name:
+                                description: Name of the referenced object.
+                                type: string
+                              revision:
+                                description: Revision pins an immutable revision of
+                                  the referenced object.
+                                type: string
+                            required:
+                            - name
+                            type: object
+                        type: object
+                      mode:
+                        default: connect
+                        description: Mode is the cluster lifecycle mode. Defaults
+                          to connect when unset. It can't be changed.
+                        enum:
+                        - connect
+                        - provision
+                        - adopt
+                        type: string
+                      probeIntervalSeconds:
+                        default: 30
+                        description: ProbeIntervalSeconds is how often the hub probes
+                          the spoke for reachability.
+                        format: int32
+                        maximum: 600
+                        minimum: 10
+                        type: integer
+                      probeTimeoutSeconds:
+                        default: 10
+                        description: ProbeTimeoutSeconds is the per-probe timeout.
+                        format: int32
+                        maximum: 120
+                        minimum: 1
+                        type: integer
+                      properties:
+                        description: |-
+                          Properties are for the planes' parameters, by the plane's name in the blueprint, over the blueprint's own. They may read
+                          $(context.cluster.name), $(context.cluster.labels.<label>) and $(context.shared.<name>.<output>). A change to them is
+                          applied at once.
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
+                      provision:
+                        description: Provision is how the cluster is made. It is for
+                          provision mode, which needs it.
+                        properties:
+                          deletionPolicy:
+                            description: DeletionPolicy is what becomes of the real
+                              cluster when its SpokeCluster is deleted.
+                            enum:
+                            - delete
+                            - orphan
+                            type: string
+                        required:
+                        - deletionPolicy
+                        type: object
+                      rolloutStrategyRef:
+                        description: 'RolloutStrategyRef is accepted and not used:
+                          a ClusterRollout names the ClusterRolloutStrategy it goes
+                          by.'
+                        properties:
+                          name:
+                            description: Name of the referenced object.
+                            type: string
+                          revision:
+                            description: Revision pins an immutable revision of the
+                              referenced object.
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      shared:
+                        additionalProperties:
+                          description: SharedInfrastructureReference names a SharedInfrastructure
+                            in the same namespace.
+                          properties:
+                            name:
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        description: |-
+                          Shared is the SharedInfrastructure that the cluster uses, by the name that Properties and the blueprint's own read it
+                          by. The cluster is sent nothing until all of it is healthy, and none of it can be deleted before the cluster.
+                        type: object
+                    required:
+                    - credential
+                    type: object
+                required:
+                - spec
+                type: object
+                x-kubernetes-validations:
+                - message: 'spec.mode has to be provision, with a blueprintRef: each
+                    cluster of a pool is made for it, by the Provision planes of its
+                    blueprint'
+                  rule: self.spec.mode == 'provision' && has(self.spec.blueprintRef)
+                - message: 'spec.provision.deletionPolicy has to be delete: a pool
+                    leaves no clusters behind'
+                  rule: '!has(self.spec.provision) || self.spec.provision.deletionPolicy
+                    == ''delete'''
+              updateStrategy:
+                description: UpdateStrategy is how a changed template reaches the
+                  members there are.
+                properties:
+                  maxSurge:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 1
+                    description: |-
+                      MaxSurge is how many clusters there may be past the pool's size, those on their way out included: a number, or a part
+                      of the size such as 100%, rounded up.
+                    pattern: ^[0-9]+%$
+                    x-kubernetes-int-or-string: true
+                  maxUnavailable:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 0
+                    description: |-
+                      MaxUnavailable is how many fewer than the pool's size may be available: a number, or a part of the size, rounded down.
+                      Where both this and maxSurge come to 0, this is 1.
+                    pattern: ^[0-9]+%$
+                    x-kubernetes-int-or-string: true
+                  type:
+                    default: RollingUpdate
+                    description: ClusterPoolUpdateStrategyType is what a changed template
+                      does to the members made from another.
+                    enum:
+                    - RollingUpdate
+                    - OnDelete
+                    type: string
+                type: object
+            required:
+            - template
+            type: object
+            x-kubernetes-validations:
+            - message: 'set replicas or autoscaling, not both: with autoscaling, minReplicas
+                and maxReplicas say how many'
+              rule: has(self.replicas) != has(self.autoscaling)
+          status:
+            description: ClusterPoolStatus is how the pool stands.
+            properties:
+              desiredReplicas:
+                default: 0
+                description: DesiredReplicas is how many there should be.
+                format: int32
+                type: integer
+              fewerSince:
+                description: FewerSince is since when fewer members would have been
+                  enough.
+                format: date-time
+                type: string
+              lastScaleTime:
+                description: LastScaleTime is when autoscaling last changed how many
+                  there should be.
+                format: date-time
+                type: string
+              members:
+                items:
+                  description: ClusterPoolMember is how one member stands.
+                  properties:
+                    index:
+                      description: Index is the member's number, which no other member
+                        has while anything is left of this one.
+                      format: int32
+                      type: integer
+                    message:
+                      type: string
+                    name:
+                      type: string
+                    outdated:
+                      description: Outdated says that it was made from another template
+                        than the pool has now.
+                      type: boolean
+                    phase:
+                      description: ClusterPoolMemberPhase is how far a member is.
+                      type: string
+                  required:
+                  - name
+                  - phase
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              message:
+                description: Message says what holds the pool up.
+                type: string
+              metrics:
+                description: Metrics are what autoscaling went by last.
+                items:
+                  description: ClusterPoolMetricStatus is what was last measured.
+                  properties:
+                    average:
+                      description: Average is the percentage of a member that is used,
+                        over the ready members.
+                      format: int32
+                      type: integer
+                    resource:
+                      type: string
+                    target:
+                      format: int32
+                      type: integer
+                  required:
+                  - average
+                  - resource
+                  - target
+                  type: object
+                type: array
+              observedGeneration:
+                format: int64
+                type: integer
+              outdatedReplicas:
+                description: OutdatedReplicas counts, of the members, those made from
+                  another template than the pool has now.
+                format: int32
+                type: integer
+              readyReplicas:
+                default: 0
+                description: ReadyReplicas counts those that are ready.
+                format: int32
+                type: integer
+              replacing:
+                description: Replacing are the members that a rollout wants a new
+                  one for, which is not made yet.
+                items:
+                  description: ClusterPoolReplacement is a member that is to be replaced,
+                    and the blueprint revision that the new one starts on.
+                  properties:
+                    name:
+                      type: string
+                    revision:
+                      type: string
+                  required:
+                  - name
+                  - revision
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              replicas:
+                default: 0
+                description: Replicas counts the members, less those that are leaving.
+                format: int32
+                type: integer
+              requirements:
+                description: Requirements are what the template's blueprint requires.
+                  No member is made until all are met.
+                items:
+                  description: SpokeClusterRequirement is what one entry of a blueprint's
+                    requires came to for a cluster.
+                  properties:
+                    blueprint:
+                      description: Blueprint, Version and Use are as the entry has
+                        them.
+                      type: string
+                    clusters:
+                      description: Clusters are those it was matched with. Where use
+                        is one there is more than one only while it is not settled
+                        which.
+                      items:
+                        description: SpokeRequiredCluster is a cluster that another
+                          requires.
+                        properties:
+                          name:
+                            description: Name of its SpokeCluster, in the same namespace.
+                            type: string
+                          planes:
+                            description: Planes are its planes' outputs as last read,
+                              of those planes that the cluster requiring it reads.
+                            items:
+                              description: SpokeRequiredPlane is the outputs of a
+                                plane of a required cluster.
+                              properties:
+                                name:
+                                  type: string
+                                outputs:
+                                  additionalProperties:
+                                    type: string
+                                  type: object
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          revision:
+                            description: Revision is the ClusterBlueprintRevision
+                              it was last seen on.
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - name
+                      x-kubernetes-list-type: map
+                    message:
+                      description: Message says why it is not met.
+                      type: string
+                    met:
+                      description: Met is whether the clusters were all as the entry
+                        asks when they were last looked at.
+                      type: boolean
+                    name:
+                      description: Name is the entry's.
+                      type: string
+                    revision:
+                      description: |-
+                        Revision is the ClusterBlueprintRevision that has it. Where that is status.dispatchedRevision, the cluster runs on what
+                        the requirement gave it, and keeps that whatever becomes of the other cluster.
+                      type: string
+                    use:
+                      description: ClusterRequirementUse is how many clusters meet
+                        a requirement.
+                      enum:
+                      - one
+                      - all
+                      type: string
+                    version:
+                      type: string
+                  required:
+                  - blueprint
+                  - met
+                  - name
+                  - revision
+                  - use
+                  - version
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - revision
+                - name
+                x-kubernetes-list-type: map
+              selector:
+                description: Selector picks the members' SpokeClusters.
+                type: string
+            required:
+            - desiredReplicas
+            - readyReplicas
+            - replicas
+            type: object
+        type: object
+        x-kubernetes-validations:
+        - message: a ClusterPool's name has at most 40 characters, since its members'
+            names start with it
+          rule: self.metadata.name.size() <= 40
+    served: true
+    storage: true
+    subresources:
+      scale:
+        labelSelectorPath: .status.selector
+        specReplicasPath: .spec.replicas
+        statusReplicasPath: .status.replicas
+      status: {}

@@ -1,0 +1,1229 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: clusterrollouts.core.oam.dev
+spec:
+  group: core.oam.dev
+  names:
+    categories:
+    - oam
+    kind: ClusterRollout
+    listKind: ClusterRolloutList
+    plural: clusterrollouts
+    singular: clusterrollout
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.targetRevision
+      name: REVISION
+      type: string
+    - jsonPath: .status.phase
+      name: PHASE
+      type: string
+    - jsonPath: .status.counts.updated
+      name: UPDATED
+      type: integer
+    - jsonPath: .status.counts.total
+      name: TOTAL
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    - jsonPath: .status.message
+      name: MESSAGE
+      priority: 1
+      type: string
+    name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          ClusterRollout moves the SpokeClusters that follow a ClusterBlueprint to one of its revisions, once, or starts other
+          ClusterRollouts that do, one after another. It stays as the record of that. Deleting it frees the clusters it has for
+          other rollouts, and leaves each on the revision it is on.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              ClusterRolloutSpec is what to roll out, to which clusters, and how. Only paused may change. With no targetBlueprint it
+              moves nothing itself, and its steps may start others that do.
+            properties:
+              breakRequirements:
+                description: |-
+                  BreakRequirements lets the rollout, and those it starts, take a cluster out of the versions that other clusters require
+                  of it. Without it such a rollout is refused. What was broken is in status.
+                type: boolean
+              clusterSelector:
+                description: ClusterSelector picks some of them. Left out, it is all
+                  of them.
+                properties:
+                  matchExpressions:
+                    description: matchExpressions is a list of label selector requirements.
+                      The requirements are ANDed.
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to.
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
+              invoker:
+                description: Invoker is who created the rollout, who has to be allowed
+                  to update every cluster it moves. KubeVela writes it.
+                properties:
+                  groups:
+                    items:
+                      type: string
+                    type: array
+                  user:
+                    type: string
+                required:
+                - user
+                type: object
+              paused:
+                description: Paused keeps the rollout from doing more. Clusters already
+                  moved carry on.
+                type: boolean
+              strategyRef:
+                description: |-
+                  StrategyRef has the rollout go as a ClusterRolloutStrategy says. With neither this nor workflow, every cluster is
+                  moved at once, and those moved are put back if one is not healthy in time.
+                properties:
+                  name:
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              targetBlueprint:
+                description: |-
+                  TargetBlueprint is what the clusters that follow this ClusterBlueprint are moved to. One whose blueprintRef names a
+                  revision is passed over. Left out, the rollout moves no cluster itself.
+                properties:
+                  name:
+                    description: Name is the ClusterBlueprint, in the rollout's namespace.
+                    minLength: 1
+                    type: string
+                  revision:
+                    description: Revision is one of its ClusterBlueprintRevisions.
+                      Left out, it is the newest published when the rollout starts.
+                    type: string
+                required:
+                - name
+                type: object
+              targetBlueprints:
+                description: |-
+                  TargetBlueprints are what the rollouts that the steps start are for, one or more for each of these, and none for any
+                  other. A step that would start one of another blueprint starts nothing, and the rollout fails where a blueprint here
+                  had none started by the end. Another rollout that lists one of them waits until this one is over. Left out, the steps
+                  start rollouts of whatever they say.
+                items:
+                  description: ClusterRolloutTarget is what the clusters are moved
+                    to.
+                  properties:
+                    name:
+                      description: Name is the ClusterBlueprint, in the rollout's
+                        namespace.
+                      minLength: 1
+                      type: string
+                    revision:
+                      description: Revision is one of its ClusterBlueprintRevisions.
+                        Left out, it is the newest published when the rollout starts.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 64
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              workflow:
+                description: Workflow is how this rollout alone goes.
+                properties:
+                  steps:
+                    description: Steps run in order.
+                    items:
+                      description: WorkflowStep defines how to execute a workflow
+                        step.
+                      properties:
+                        dependsOn:
+                          description: DependsOn is the dependency of the step
+                          items:
+                            type: string
+                          type: array
+                        forEach:
+                          description: |-
+                            ForEach runs the step once per item. On a step-group, the whole group runs once
+                            per item.
+                          properties:
+                            from:
+                              description: |-
+                                From reads the list from a workflow variable, with the same path syntax as
+                                inputs[].from.
+                              type: string
+                            items:
+                              description: |-
+                                Items is the list itself. It is any JSON value rather than a list so that a
+                                KubeVela Application can give a single $( ) expression, resolved to the list
+                                before the workflow runs.
+                              x-kubernetes-preserve-unknown-fields: true
+                            key:
+                              description: |-
+                                Key names each item's steps by its value instead of its index: paths into the
+                                item whose values, joined with "-", replace the index in the step names. Each
+                                value must be a string or an integer, and the joined keys unique in the list.
+                              items:
+                                type: string
+                              maxItems: 8
+                              minItems: 1
+                              type: array
+                            mode:
+                              description: 'Mode is StepByStep (the default: one item
+                                at a time) or DAG (every item at once).'
+                              enum:
+                              - StepByStep
+                              - DAG
+                              type: string
+                          type: object
+                        if:
+                          description: If is the if condition of the step
+                          type: string
+                        inputs:
+                          description: Inputs is the inputs of the step
+                          items:
+                            description: InputItem defines an input variable of WorkflowStep
+                            properties:
+                              from:
+                                type: string
+                              parameterKey:
+                                type: string
+                            required:
+                            - from
+                            type: object
+                          type: array
+                        meta:
+                          description: Meta is the meta data of the workflow step.
+                          properties:
+                            alias:
+                              type: string
+                            description:
+                              description: Description says what the step is for,
+                                to people reading a run.
+                              type: string
+                            impact:
+                              description: Impact is what the step does to what it
+                                acts on. Unset reads as Safe.
+                              enum:
+                              - Safe
+                              - Disruptive
+                              - Irreversible
+                              type: string
+                          type: object
+                        mode:
+                          description: Mode is only valid for sub steps, it defines
+                            the mode of the sub steps
+                          nullable: true
+                          type: string
+                        name:
+                          description: Name is the unique name of the workflow step.
+                          type: string
+                        outputs:
+                          description: Outputs is the outputs of the step
+                          items:
+                            description: OutputItem defines an output variable of
+                              WorkflowStep
+                            properties:
+                              name:
+                                type: string
+                              valueFrom:
+                                type: string
+                            required:
+                            - name
+                            - valueFrom
+                            type: object
+                          type: array
+                        properties:
+                          description: Properties is the properties of the step
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        subSteps:
+                          items:
+                            description: WorkflowStepBase defines the workflow step
+                              base
+                            properties:
+                              dependsOn:
+                                description: DependsOn is the dependency of the step
+                                items:
+                                  type: string
+                                type: array
+                              if:
+                                description: If is the if condition of the step
+                                type: string
+                              inputs:
+                                description: Inputs is the inputs of the step
+                                items:
+                                  description: InputItem defines an input variable
+                                    of WorkflowStep
+                                  properties:
+                                    from:
+                                      type: string
+                                    parameterKey:
+                                      type: string
+                                  required:
+                                  - from
+                                  type: object
+                                type: array
+                              meta:
+                                description: Meta is the meta data of the workflow
+                                  step.
+                                properties:
+                                  alias:
+                                    type: string
+                                  description:
+                                    description: Description says what the step is
+                                      for, to people reading a run.
+                                    type: string
+                                  impact:
+                                    description: Impact is what the step does to what
+                                      it acts on. Unset reads as Safe.
+                                    enum:
+                                    - Safe
+                                    - Disruptive
+                                    - Irreversible
+                                    type: string
+                                type: object
+                              name:
+                                description: Name is the unique name of the workflow
+                                  step.
+                                type: string
+                              outputs:
+                                description: Outputs is the outputs of the step
+                                items:
+                                  description: OutputItem defines an output variable
+                                    of WorkflowStep
+                                  properties:
+                                    name:
+                                      type: string
+                                    valueFrom:
+                                      type: string
+                                  required:
+                                  - name
+                                  - valueFrom
+                                  type: object
+                                type: array
+                              properties:
+                                description: Properties is the properties of the step
+                                type: object
+                                x-kubernetes-preserve-unknown-fields: true
+                              timeout:
+                                description: Timeout is the timeout of the step
+                                type: string
+                              type:
+                                description: Type is the type of the workflow step.
+                                type: string
+                            required:
+                            - type
+                            type: object
+                          type: array
+                        timeout:
+                          description: Timeout is the timeout of the step
+                          type: string
+                        type:
+                          description: Type is the type of the workflow step.
+                          type: string
+                      required:
+                      - type
+                      type: object
+                    minItems: 1
+                    type: array
+                required:
+                - steps
+                type: object
+            type: object
+            x-kubernetes-validations:
+            - message: set targetBlueprint, or a strategyRef or workflow whose steps
+                start other rollouts
+              rule: has(self.targetBlueprint) || has(self.strategyRef) || has(self.workflow)
+            - message: set targetBlueprint or targetBlueprints, not both
+              rule: '!(has(self.targetBlueprint) && has(self.targetBlueprints))'
+            - message: clusterSelector picks clusters of targetBlueprint, which is
+                not set
+              rule: has(self.targetBlueprint) || !has(self.clusterSelector)
+            - message: set strategyRef or workflow, not both
+              rule: '!(has(self.strategyRef) && has(self.workflow))'
+          status:
+            description: ClusterRolloutStatus is how a rollout stands. Only request
+              may be written by anybody but KubeVela.
+            properties:
+              brokenRequirements:
+                description: BrokenRequirements are what spec.breakRequirements let
+                  it break.
+                items:
+                  description: ClusterRolloutBrokenRequirement is a requirement of
+                    another cluster that a rollout was let break.
+                  properties:
+                    cluster:
+                      description: Cluster is the one that was moved, and Revision
+                        what to.
+                      type: string
+                    name:
+                      type: string
+                    requiredBy:
+                      description: RequiredBy is the cluster that requires it, by
+                        the entry of its blueprint called Name.
+                      type: string
+                    revision:
+                      type: string
+                    version:
+                      description: Version is the range the entry asks for.
+                      type: string
+                  required:
+                  - cluster
+                  - name
+                  - requiredBy
+                  - revision
+                  - version
+                  type: object
+                type: array
+              children:
+                description: Children are the rollouts that its steps started, the
+                  first first.
+                items:
+                  description: ClusterRolloutChild is a ClusterRollout that a step
+                    of another started, as that last saw it.
+                  properties:
+                    blueprint:
+                      type: string
+                    completionTime:
+                      format: date-time
+                      type: string
+                    counts:
+                      description: ClusterRolloutCounts counts the clusters of a rollout
+                        by how they stand.
+                      properties:
+                        failed:
+                          format: int32
+                          type: integer
+                        putBack:
+                          description: PutBack were put back.
+                          format: int32
+                          type: integer
+                        total:
+                          format: int32
+                          type: integer
+                        updated:
+                          description: Updated are healthy on the new revision.
+                          format: int32
+                          type: integer
+                      required:
+                      - failed
+                      - putBack
+                      - total
+                      - updated
+                      type: object
+                    message:
+                      type: string
+                    name:
+                      description: Name of the ClusterRollout.
+                      type: string
+                    phase:
+                      description: Phase is empty for as long as uid is.
+                      type: string
+                    revision:
+                      description: 'Revision is what it moves clusters to: the one
+                        in status.targetBlueprints, or else settled as it was started.'
+                      type: string
+                    startTime:
+                      format: date-time
+                      type: string
+                    step:
+                      description: Step that started it. One step may start several.
+                      type: string
+                    strategy:
+                      description: Strategy is the ClusterRolloutStrategy it goes
+                        by, if any.
+                      type: string
+                    uid:
+                      description: UID is empty for the moment between this being
+                        written and the ClusterRollout being created.
+                      type: string
+                  required:
+                  - blueprint
+                  - name
+                  - revision
+                  - step
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              clusters:
+                description: Clusters are those it had when it started.
+                items:
+                  description: ClusterRolloutCluster is one cluster of a rollout,
+                    as the rollout last saw it.
+                  properties:
+                    from:
+                      description: From is the revision it was on, which it is put
+                        back to.
+                      type: string
+                    healthySince:
+                      description: HealthySince is since when it has been seen healthy
+                        on the revision it was last moved to.
+                      format: date-time
+                      type: string
+                    heldSince:
+                      description: HeldSince is since when what its new revision requires
+                        has kept it from being moved.
+                      format: date-time
+                      type: string
+                    message:
+                      type: string
+                    movedAt:
+                      description: MovedAt is when it was moved or, once putBack,
+                        when it was put back.
+                      format: date-time
+                      type: string
+                    name:
+                      type: string
+                    putBack:
+                      type: boolean
+                    replace:
+                      description: Replace is whether its pool makes a new cluster
+                        for it, since it can't be updated in place.
+                      type: boolean
+                    replacement:
+                      description: Replacement is the cluster that stands for it now.
+                      type: string
+                    replacementUID:
+                      description: |-
+                        UID is a type that holds unique ID values, including UUIDs.  Because we
+                        don't ONLY use UUIDs, this is an alias to string.  Being a type captures
+                        intent and helps make sure that UIDs and names do not get conflated.
+                      type: string
+                    status:
+                      description: ClusterRolloutClusterStatus is how one cluster
+                        of a rollout stands.
+                      type: string
+                    step:
+                      description: Step is the step that has it. None has it yet where
+                        this is empty.
+                      type: string
+                    to:
+                      type: string
+                    uid:
+                      description: UID tells it from a cluster that joined later by
+                        its name.
+                      type: string
+                  required:
+                  - name
+                  - status
+                  - to
+                  - uid
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              completionTime:
+                format: date-time
+                type: string
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              counts:
+                description: Counts are of its clusters or, in a rollout of others,
+                  of all of theirs.
+                properties:
+                  failed:
+                    format: int32
+                    type: integer
+                  putBack:
+                    description: PutBack were put back.
+                    format: int32
+                    type: integer
+                  total:
+                    format: int32
+                    type: integer
+                  updated:
+                    description: Updated are healthy on the new revision.
+                    format: int32
+                    type: integer
+                required:
+                - failed
+                - putBack
+                - total
+                - updated
+                type: object
+              message:
+                description: Message says what it waits for, why it failed, or what
+                  it came to.
+                type: string
+              parent:
+                description: Parent is the rollout that started this one. The clusters
+                  of this one stay its own until that is over.
+                properties:
+                  name:
+                    type: string
+                  step:
+                    description: Step of it that did.
+                    type: string
+                  uid:
+                    description: |-
+                      UID is a type that holds unique ID values, including UUIDs.  Because we
+                      don't ONLY use UUIDs, this is an alias to string.  Being a type captures
+                      intent and helps make sure that UIDs and names do not get conflated.
+                    type: string
+                required:
+                - name
+                - step
+                - uid
+                type: object
+              phase:
+                description: ClusterRolloutPhase is how far a rollout is.
+                type: string
+              request:
+                description: Request is what somebody asked of it, which KubeVela
+                  clears once done.
+                properties:
+                  action:
+                    description: ClusterRolloutAction is what somebody may ask of
+                      a rollout.
+                    enum:
+                    - Resume
+                    - Terminate
+                    type: string
+                  by:
+                    description: By is who asked. KubeVela writes it.
+                    type: string
+                  step:
+                    description: Step to resume. Left out, it is every one that is
+                      suspended.
+                    type: string
+                  time:
+                    description: Time is when they did. KubeVela writes it.
+                    format: date-time
+                    type: string
+                required:
+                - action
+                type: object
+              requests:
+                description: Requests are those that were done, oldest first.
+                items:
+                  description: ClusterRolloutRequest is something asked of a rollout.
+                  properties:
+                    action:
+                      description: ClusterRolloutAction is what somebody may ask of
+                        a rollout.
+                      enum:
+                      - Resume
+                      - Terminate
+                      type: string
+                    by:
+                      description: By is who asked. KubeVela writes it.
+                      type: string
+                    step:
+                      description: Step to resume. Left out, it is every one that
+                        is suspended.
+                      type: string
+                    time:
+                      description: Time is when they did. KubeVela writes it.
+                      format: date-time
+                      type: string
+                  required:
+                  - action
+                  type: object
+                type: array
+              startTime:
+                format: date-time
+                type: string
+              stepDefinitions:
+                description: StepDefinitions are what the types of its steps stood
+                  for then.
+                items:
+                  description: ClusterRolloutStepDefinition is the DefinitionRevision
+                    a step type stands for throughout a rollout.
+                  properties:
+                    namespace:
+                      description: Namespace of the DefinitionRevision.
+                      type: string
+                    revision:
+                      description: Revision is the DefinitionRevision's name.
+                      type: string
+                    type:
+                      description: Type as the step writes it.
+                      type: string
+                  required:
+                  - namespace
+                  - revision
+                  - type
+                  type: object
+                type: array
+              steps:
+                description: Steps are those it runs, as they were when it started.
+                items:
+                  description: WorkflowStep defines how to execute a workflow step.
+                  properties:
+                    dependsOn:
+                      description: DependsOn is the dependency of the step
+                      items:
+                        type: string
+                      type: array
+                    forEach:
+                      description: |-
+                        ForEach runs the step once per item. On a step-group, the whole group runs once
+                        per item.
+                      properties:
+                        from:
+                          description: |-
+                            From reads the list from a workflow variable, with the same path syntax as
+                            inputs[].from.
+                          type: string
+                        items:
+                          description: |-
+                            Items is the list itself. It is any JSON value rather than a list so that a
+                            KubeVela Application can give a single $( ) expression, resolved to the list
+                            before the workflow runs.
+                          x-kubernetes-preserve-unknown-fields: true
+                        key:
+                          description: |-
+                            Key names each item's steps by its value instead of its index: paths into the
+                            item whose values, joined with "-", replace the index in the step names. Each
+                            value must be a string or an integer, and the joined keys unique in the list.
+                          items:
+                            type: string
+                          maxItems: 8
+                          minItems: 1
+                          type: array
+                        mode:
+                          description: 'Mode is StepByStep (the default: one item
+                            at a time) or DAG (every item at once).'
+                          enum:
+                          - StepByStep
+                          - DAG
+                          type: string
+                      type: object
+                    if:
+                      description: If is the if condition of the step
+                      type: string
+                    inputs:
+                      description: Inputs is the inputs of the step
+                      items:
+                        description: InputItem defines an input variable of WorkflowStep
+                        properties:
+                          from:
+                            type: string
+                          parameterKey:
+                            type: string
+                        required:
+                        - from
+                        type: object
+                      type: array
+                    meta:
+                      description: Meta is the meta data of the workflow step.
+                      properties:
+                        alias:
+                          type: string
+                        description:
+                          description: Description says what the step is for, to people
+                            reading a run.
+                          type: string
+                        impact:
+                          description: Impact is what the step does to what it acts
+                            on. Unset reads as Safe.
+                          enum:
+                          - Safe
+                          - Disruptive
+                          - Irreversible
+                          type: string
+                      type: object
+                    mode:
+                      description: Mode is only valid for sub steps, it defines the
+                        mode of the sub steps
+                      nullable: true
+                      type: string
+                    name:
+                      description: Name is the unique name of the workflow step.
+                      type: string
+                    outputs:
+                      description: Outputs is the outputs of the step
+                      items:
+                        description: OutputItem defines an output variable of WorkflowStep
+                        properties:
+                          name:
+                            type: string
+                          valueFrom:
+                            type: string
+                        required:
+                        - name
+                        - valueFrom
+                        type: object
+                      type: array
+                    properties:
+                      description: Properties is the properties of the step
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    subSteps:
+                      items:
+                        description: WorkflowStepBase defines the workflow step base
+                        properties:
+                          dependsOn:
+                            description: DependsOn is the dependency of the step
+                            items:
+                              type: string
+                            type: array
+                          if:
+                            description: If is the if condition of the step
+                            type: string
+                          inputs:
+                            description: Inputs is the inputs of the step
+                            items:
+                              description: InputItem defines an input variable of
+                                WorkflowStep
+                              properties:
+                                from:
+                                  type: string
+                                parameterKey:
+                                  type: string
+                              required:
+                              - from
+                              type: object
+                            type: array
+                          meta:
+                            description: Meta is the meta data of the workflow step.
+                            properties:
+                              alias:
+                                type: string
+                              description:
+                                description: Description says what the step is for,
+                                  to people reading a run.
+                                type: string
+                              impact:
+                                description: Impact is what the step does to what
+                                  it acts on. Unset reads as Safe.
+                                enum:
+                                - Safe
+                                - Disruptive
+                                - Irreversible
+                                type: string
+                            type: object
+                          name:
+                            description: Name is the unique name of the workflow step.
+                            type: string
+                          outputs:
+                            description: Outputs is the outputs of the step
+                            items:
+                              description: OutputItem defines an output variable of
+                                WorkflowStep
+                              properties:
+                                name:
+                                  type: string
+                                valueFrom:
+                                  type: string
+                              required:
+                              - name
+                              - valueFrom
+                              type: object
+                            type: array
+                          properties:
+                            description: Properties is the properties of the step
+                            type: object
+                            x-kubernetes-preserve-unknown-fields: true
+                          timeout:
+                            description: Timeout is the timeout of the step
+                            type: string
+                          type:
+                            description: Type is the type of the workflow step.
+                            type: string
+                        required:
+                        - type
+                        type: object
+                      type: array
+                    timeout:
+                      description: Timeout is the timeout of the step
+                      type: string
+                    type:
+                      description: Type is the type of the workflow step.
+                      type: string
+                  required:
+                  - type
+                  type: object
+                type: array
+              targetBlueprints:
+                description: |-
+                  TargetBlueprints are those of the spec, each with the revision it was settled at when the rollout started. One that no
+                  child is of is still to come.
+                items:
+                  description: ClusterRolloutTarget is what the clusters are moved
+                    to.
+                  properties:
+                    name:
+                      description: Name is the ClusterBlueprint, in the rollout's
+                        namespace.
+                      minLength: 1
+                      type: string
+                    revision:
+                      description: Revision is one of its ClusterBlueprintRevisions.
+                        Left out, it is the newest published when the rollout starts.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              targetRevision:
+                description: TargetRevision is what the clusters are moved to, settled
+                  when the rollout started.
+                type: string
+              undo:
+                description: Undo is set once the parent undoes it.
+                properties:
+                  completionTime:
+                    format: date-time
+                    type: string
+                  startTime:
+                    format: date-time
+                    type: string
+                  step:
+                    description: Step is the undo-rollout step that does it.
+                    type: string
+                required:
+                - startTime
+                - step
+                type: object
+              workflow:
+                description: Workflow is how far the steps are.
+                properties:
+                  conditions:
+                    description: Conditions of the resource.
+                    items:
+                      description: A Condition that may apply to a resource.
+                      properties:
+                        lastTransitionTime:
+                          description: |-
+                            LastTransitionTime is the last time this condition transitioned from one
+                            status to another.
+                          format: date-time
+                          type: string
+                        message:
+                          description: |-
+                            A Message containing details about this condition's last transition from
+                            one status to another, if any.
+                          type: string
+                        reason:
+                          description: A Reason for this condition's last transition
+                            from one status to another.
+                          type: string
+                        status:
+                          description: Status of this condition; is it currently True,
+                            False, or Unknown?
+                          type: string
+                        type:
+                          description: |-
+                            Type of this condition. At most one of each condition type may apply to
+                            a resource at any point in time.
+                          type: string
+                      required:
+                      - lastTransitionTime
+                      - reason
+                      - status
+                      - type
+                      type: object
+                    type: array
+                  contextBackend:
+                    description: ObjectReference contains enough information to let
+                      you inspect or modify the referred object.
+                    properties:
+                      apiVersion:
+                        description: API version of the referent.
+                        type: string
+                      fieldPath:
+                        description: |-
+                          If referring to a piece of an object instead of an entire object, this string
+                          should contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].
+                          For example, if the object reference is to a container within a pod, this would take on a value like:
+                          "spec.containers{name}" (where "name" refers to the name of the container that triggered
+                          the event) or if no container name is specified "spec.containers[2]" (container with
+                          index 2 in this pod). This syntax is chosen only to have some well-defined way of
+                          referencing a part of an object.
+                        type: string
+                      kind:
+                        description: |-
+                          Kind of the referent.
+                          More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+                        type: string
+                      name:
+                        description: |-
+                          Name of the referent.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                      namespace:
+                        description: |-
+                          Namespace of the referent.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+                        type: string
+                      resourceVersion:
+                        description: |-
+                          Specific resourceVersion to which this reference is made, if any.
+                          More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency
+                        type: string
+                      uid:
+                        description: |-
+                          UID of the referent.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids
+                        type: string
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  dependencies:
+                    description: |-
+                      Dependencies is what each step and sub-step waits on before it starts,
+                      whether named in its dependsOn or read by its expressions.
+                    items:
+                      description: StepDependency is one step a step waits on before
+                        it starts, and why.
+                      properties:
+                        dependsOn:
+                          type: string
+                        source:
+                          description: StepDependencySource is why a step depends
+                            on another.
+                          type: string
+                        step:
+                          type: string
+                      required:
+                      - dependsOn
+                      - source
+                      - step
+                      type: object
+                    type: array
+                  endTime:
+                    format: date-time
+                    type: string
+                  finished:
+                    type: boolean
+                  message:
+                    type: string
+                  mode:
+                    description: WorkflowExecuteMode defines the mode of workflow
+                      execution
+                    properties:
+                      steps:
+                        description: Steps is the mode of workflow steps execution
+                        type: string
+                      subSteps:
+                        description: SubSteps is the mode of workflow sub steps execution
+                        type: string
+                    type: object
+                  startTime:
+                    format: date-time
+                    type: string
+                  status:
+                    description: WorkflowRunPhase is a label for the condition of
+                      a WorkflowRun at the current time
+                    type: string
+                  steps:
+                    items:
+                      description: WorkflowStepStatus record the status of a workflow
+                        step, include step status and subStep status
+                      properties:
+                        firstExecuteTime:
+                          description: FirstExecuteTime is the first time this step
+                            execution.
+                          format: date-time
+                          type: string
+                        id:
+                          type: string
+                        lastExecuteTime:
+                          description: LastExecuteTime is the last time this step
+                            execution.
+                          format: date-time
+                          type: string
+                        message:
+                          description: A human readable message indicating details
+                            about why the workflowStep is in this state.
+                          type: string
+                        name:
+                          type: string
+                        phase:
+                          description: WorkflowStepPhase describes the phase of a
+                            workflow step.
+                          type: string
+                        reason:
+                          description: A brief CamelCase message indicating details
+                            about why the workflowStep is in this state.
+                          type: string
+                        subSteps:
+                          items:
+                            description: StepStatus record the base status of workflow
+                              step, which could be workflow step or subStep
+                            properties:
+                              firstExecuteTime:
+                                description: FirstExecuteTime is the first time this
+                                  step execution.
+                                format: date-time
+                                type: string
+                              id:
+                                type: string
+                              lastExecuteTime:
+                                description: LastExecuteTime is the last time this
+                                  step execution.
+                                format: date-time
+                                type: string
+                              message:
+                                description: A human readable message indicating details
+                                  about why the workflowStep is in this state.
+                                type: string
+                              name:
+                                type: string
+                              phase:
+                                description: WorkflowStepPhase describes the phase
+                                  of a workflow step.
+                                type: string
+                              reason:
+                                description: A brief CamelCase message indicating
+                                  details about why the workflowStep is in this state.
+                                type: string
+                              type:
+                                type: string
+                            required:
+                            - id
+                            type: object
+                          type: array
+                        type:
+                          type: string
+                      required:
+                      - id
+                      type: object
+                    type: array
+                  suspend:
+                    type: boolean
+                  suspendState:
+                    type: string
+                  terminated:
+                    type: boolean
+                required:
+                - finished
+                - mode
+                - status
+                - suspend
+                - terminated
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

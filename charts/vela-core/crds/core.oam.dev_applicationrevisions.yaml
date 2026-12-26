@@ -1112,6 +1112,12 @@ spec:
                                 Type is the SourceDefinition that resolved it, carrying the pinned revision
                                 where one was requested, e.g. "configmap@v2".
                               type: string
+                            updateAvailable:
+                              description: |-
+                                UpdateAvailable says that a component read another value than the one it
+                                runs with, and keeps, since AutoUpdate is false. The next run of the
+                                workflow takes it. It is worked out once the workflow has succeeded.
+                              type: boolean
                           required:
                           - name
                           type: object
@@ -1472,6 +1478,20 @@ spec:
                             PodSpecPath indicates where/if this workload has K8s podSpec field
                             if one workload has podSpec, trait can do lot's of assumption such as port, env, volume fields.
                           type: string
+                        requirements:
+                          description: Requirements are what a cluster has to have
+                            for this definition to be used there.
+                          properties:
+                            planes:
+                              description: |-
+                                Planes are planes of the cluster's blueprint, by the name each has there. Clusters without one are left out where a
+                                topology picks clusters by labels, and refused where it names them.
+                              items:
+                                type: string
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: set
+                          type: object
                         restrictions:
                           description: |-
                             Restrictions limits where this definition may be used. Absent or empty means
@@ -2912,6 +2932,20 @@ spec:
                             the owning controller (Deployment/StatefulSet/CloneSet/...) to roll the pods.
                             Workloads without a `spec.template` (e.g. a bare Service) are unaffected.
                           type: boolean
+                        requirements:
+                          description: Requirements are what a cluster has to have
+                            for this definition to be used there.
+                          properties:
+                            planes:
+                              description: |-
+                                Planes are planes of the cluster's blueprint, by the name each has there. Clusters without one are left out where a
+                                topology picks clusters by labels, and refused where it names them.
+                              items:
+                                type: string
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: set
+                          type: object
                         restrictions:
                           description: |-
                             Restrictions limits where this definition may be used. Absent or empty means

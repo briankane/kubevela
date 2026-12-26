@@ -27,6 +27,7 @@ import (
 	ctrlrec "github.com/kubevela/pkg/controller/reconciler"
 	"github.com/kubevela/pkg/controller/sharding"
 	admissionv1 "k8s.io/api/admission/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -230,6 +231,37 @@ func withoutRouting(app *v1beta1.Application) *v1beta1.Application {
 // RegisterValidatingHandler will register application validate handler to the webhook
 func RegisterValidatingHandler(mgr manager.Manager, _ controller.Args) {
 	server := mgr.GetWebhookServer()
+	handler := newValidatingHandler(mgr)
+	server.Register("/validating-core-oam-dev-v1beta1-applications", &webhook.Admission{Handler: handler})
+	referenced := &webhook.Admission{Handler: &ReferencedObjectHandler{app: handler, Decoder: handler.Decoder}}
+	server.Register("/validating-core-oam-dev-v1alpha1-workflows", referenced)
+	server.Register("/validating-core-oam-dev-v1alpha1-policies", referenced)
+}
+
+// Admitter checks what vela-core deploys without storing it as an Application, as the webhook would if it were stored.
+// was is what it is to replace, or nil.
+func Admitter(mgr manager.Manager) func(ctx context.Context, app, was *v1beta1.Application) error {
+	return newValidatingHandler(mgr).admit
+}
+
+func (h *ValidatingHandler) admit(ctx context.Context, app, was *v1beta1.Application) error {
+	req := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{Operation: admissionv1.Create, Name: app.Name, Namespace: app.Namespace,
+		UserInfo: authenticationv1.UserInfo{Username: h.controllerUsername}}}
+	ctx = util.SetNamespaceInCtx(subproc.WithRequester(ctx, h.controllerUsername), app.Namespace)
+	var errs field.ErrorList
+	if was == nil {
+		errs, _ = h.ValidateCreate(ctx, app, req)
+	} else {
+		req.Operation = admissionv1.Update
+		errs, _ = h.ValidateUpdate(ctx, app, was, req)
+	}
+	if len(errs) == 0 {
+		return nil
+	}
+	return mergeErrors(errs)
+}
+
+func newValidatingHandler(mgr manager.Manager) *ValidatingHandler {
 	handler := &ValidatingHandler{
 		Client:         mgr.GetClient(),
 		APIReader:      mgr.GetAPIReader(),
@@ -239,10 +271,7 @@ func RegisterValidatingHandler(mgr manager.Manager, _ controller.Args) {
 		crateValidator: cratevalidation.NewValidator(mgr.GetClient()),
 	}
 	handler.controllerUsername = resolveControllerUsername(mgr.GetConfig())
-	server.Register("/validating-core-oam-dev-v1beta1-applications", &webhook.Admission{Handler: handler})
-	referenced := &webhook.Admission{Handler: &ReferencedObjectHandler{app: handler, Decoder: handler.Decoder}}
-	server.Register("/validating-core-oam-dev-v1alpha1-workflows", referenced)
-	server.Register("/validating-core-oam-dev-v1alpha1-policies", referenced)
+	return handler
 }
 
 // resolveControllerUsername resolves vela-core's own identity from the
