@@ -194,8 +194,17 @@ type ClusterRolloutCluster struct {
 	// +optional
 	HealthySince *metav1.Time `json:"healthySince,omitempty"`
 	// +optional
-	PutBack bool                        `json:"putBack,omitempty"`
-	Status  ClusterRolloutClusterStatus `json:"status"`
+	PutBack bool `json:"putBack,omitempty"`
+	// Replace is whether its pool makes a new cluster for it, since it can't be updated in place.
+	// +optional
+	Replace bool `json:"replace,omitempty"`
+	// Replacement is the cluster that stands for it now.
+	// +optional
+	Replacement string `json:"replacement,omitempty"`
+	// +optional
+	ReplacementUID types.UID `json:"replacementUID,omitempty"`
+
+	Status ClusterRolloutClusterStatus `json:"status"`
 	// +optional
 	Message string `json:"message,omitempty"`
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
@@ -158,4 +159,73 @@ func TestAMemberThatNeedsReplacementIsReplaced(t *testing.T) {
 	w.watch(40, w.updated(2))
 	require.NotContains(t, names(w.spokes()), was[0])
 	require.Contains(t, names(w.spokes()), was[1])
+}
+
+// wants has a rollout want another cluster in place of name.
+func (w *world) wants(name string, change func(in *v1beta1.SpokeClusterRollout)) {
+	w.Helper()
+	sc := w.spoke(name)
+	if sc.Status.Rollout == nil {
+		sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Name: "r", UID: "r", From: "standard-v1.0.0", To: "standard-v2.0.0"}
+	}
+	change(sc.Status.Rollout)
+	require.NoError(w, w.Status().Update(context.Background(), sc))
+}
+
+// One that a rollout wants replaced is, as the pool's updateStrategy says, by one that starts where the rollout is going.
+func TestAMemberIsReplacedForARollout(t *testing.T) {
+	for name, tc := range map[string]struct {
+		surge, unavailable string
+		back               bool
+		on                 string
+		most               int
+	}{
+		"the new one first": {"1", "0", false, "standard-v2.0.0", 3},
+		"the old one first": {"0", "1", false, "standard-v2.0.0", 2},
+		"an undo":           {"1", "0", true, "standard-v1.0.0", 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := growing(t, strategy(tc.surge, tc.unavailable))
+			w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Template.Spec.BlueprintRef.Revision = "" })
+			w.watch(80, w.updated(2))
+			was := names(w.spokes())
+			w.wants(was[0], func(in *v1beta1.SpokeClusterRollout) { in.Replace, in.PutBack = true, tc.back })
+			w.turn(1)
+			most, _ := w.watch(40, w.updated(2))
+			require.Equal(t, tc.most, most)
+			now := names(w.spokes())
+			require.Contains(t, now, was[1])
+			require.NotContains(t, now, was[0])
+			for _, n := range now {
+				if n == was[1] {
+					continue
+				}
+				require.Equal(t, was[0], w.spoke(n).Annotations[v1beta1.AnnotationPoolMemberReplaces])
+				require.Equal(t, tc.on, w.spoke(n).Assigned())
+			}
+			require.Empty(t, w.pool().Status.Replacing)
+			w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(3)) })
+			w.watch(20, w.updated(3))
+			started := 0
+			for _, sc := range w.spokes() {
+				if sc.Annotations[v1beta1.AnnotationPoolMemberStartsOn] != "" {
+					started++
+				}
+			}
+			require.Equal(t, 1, started, "one more is no replacement")
+		})
+	}
+}
+
+// One that is to stay after all does, and what was made for it goes.
+func TestAReplacementThatIsCalledOff(t *testing.T) {
+	w := growing(t, nil)
+	was := names(w.spokes())
+	w.stuck = true
+	w.wants(was[0], func(in *v1beta1.SpokeClusterRollout) { in.Replace = true })
+	w.turn(4)
+	require.Len(t, w.spokes(), 3)
+	w.wants(was[0], func(in *v1beta1.SpokeClusterRollout) { in.Replace, in.PutBack = false, true })
+	w.watch(20, func() bool { return w.updated(2)() && len(w.spokes()) == 2 })
+	require.Equal(t, was, names(w.spokes()))
 }

@@ -72,26 +72,35 @@ func AdmitBlueprint(ctx context.Context, cli client.Reader, was, sc *v1beta1.Spo
 			return err
 		}
 	}
+	why, err := MisfitAt(ctx, cli, sc, name)
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		return fmt.Errorf("spec.blueprintRef: %s", why)
+	}
+	return nil
+}
+
+// MisfitAt says why sc can't follow the revision called name of a blueprint, or "". It says nothing of one that is not published.
+func MisfitAt(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster, name string) (string, error) {
 	rev := &v1beta1.ClusterBlueprintRevision{}
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: name}, rev); err != nil {
 		if apierrors.IsNotFound(err) {
-			return nil
+			return "", nil
 		}
-		return fmt.Errorf("failed to read ClusterBlueprintRevision %s: %w", name, err)
+		return "", fmt.Errorf("failed to read ClusterBlueprintRevision %s: %w", name, err)
 	}
 	provisions := false
 	for _, p := range rev.Spec.Blueprint.Planes {
 		plane := &v1beta1.ClusterPlaneRevision{}
 		if err := cli.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: p.Ref.Revision}, plane); err != nil {
 			if apierrors.IsNotFound(err) {
-				return nil
+				return "", nil
 			}
-			return fmt.Errorf("failed to read ClusterPlaneRevision %s: %w", p.Ref.Revision, err)
+			return "", fmt.Errorf("failed to read ClusterPlaneRevision %s: %w", p.Ref.Revision, err)
 		}
 		provisions = provisions || plane.Spec.Plane.StageOf() == v1beta1.ClusterPlaneProvision
 	}
-	if why := Misfit(sc.Spec.Mode, name, provisions); why != "" {
-		return fmt.Errorf("spec.blueprintRef: %s", why)
-	}
-	return nil
+	return Misfit(sc.Spec.Mode, name, provisions), nil
 }

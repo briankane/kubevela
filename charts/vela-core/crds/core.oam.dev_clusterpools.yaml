@@ -558,6 +558,25 @@ spec:
                 description: ReadyReplicas counts those that are ready.
                 format: int32
                 type: integer
+              replacing:
+                description: Replacing are the members that a rollout wants a new
+                  one for, which is not made yet.
+                items:
+                  description: ClusterPoolReplacement is a member that is to be replaced,
+                    and the blueprint revision that the new one starts on.
+                  properties:
+                    name:
+                      type: string
+                    revision:
+                      type: string
+                  required:
+                  - name
+                  - revision
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               replicas:
                 default: 0
                 description: Replicas counts the members, less those that are leaving.

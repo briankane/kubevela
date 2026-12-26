@@ -541,6 +541,19 @@ spec:
                       type: string
                     putBack:
                       type: boolean
+                    replace:
+                      description: Replace is whether its pool makes a new cluster
+                        for it, since it can't be updated in place.
+                      type: boolean
+                    replacement:
+                      description: Replacement is the cluster that stands for it now.
+                      type: string
+                    replacementUID:
+                      description: |-
+                        UID is a type that holds unique ID values, including UUIDs.  Because we
+                        don't ONLY use UUIDs, this is an alias to string.  Being a type captures
+                        intent and helps make sure that UIDs and names do not get conflated.
+                      type: string
                     status:
                       description: ClusterRolloutClusterStatus is how one cluster
                         of a rollout stands.

@@ -1820,6 +1820,10 @@ spec:
                     description: PutBack is whether the rollout failed and took it
                       back to From.
                     type: boolean
+                  replace:
+                    description: Replace has its pool make a new cluster for it, on
+                      To or, once PutBack, on From. It stays as it is until it goes.
+                    type: boolean
                   step:
                     description: Step of it that moved the cluster.
                     type: string

@@ -231,3 +231,35 @@ func healthyOn(app *v1beta1.Application, cluster string, at time.Time) string {
 	}
 	return ""
 }
+
+// replaced says whether a rollout wants a new member for sc.
+func replaced(sc *v1beta1.SpokeCluster) bool {
+	return sc.Status.Rollout != nil && sc.Status.Rollout.Replace
+}
+
+// replacements records the members that a rollout wants a new one for, and forgets those that have it, or that are to stay after
+// all. It outlives a member that goes before there is one for it.
+func replacements(pool *v1beta1.ClusterPool, members []*member) {
+	all := pool.Status.Replacing
+	for _, m := range members {
+		if !replaced(m.spoke) {
+			all = slices.DeleteFunc(all, func(p v1beta1.ClusterPoolReplacement) bool { return p.Name == m.name })
+			continue
+		}
+		next := v1beta1.ClusterPoolReplacement{Name: m.name, Revision: m.spoke.Status.Rollout.To}
+		if m.spoke.Status.Rollout.PutBack {
+			next.Revision = m.spoke.Status.Rollout.From
+		}
+		if i := slices.IndexFunc(all, func(p v1beta1.ClusterPoolReplacement) bool { return p.Name == m.name }); i >= 0 {
+			all[i] = next
+		} else {
+			all = append(all, next)
+		}
+	}
+	for _, m := range members {
+		if of := m.spoke.Annotations[v1beta1.AnnotationPoolMemberReplaces]; of != "" && !m.leaving() {
+			all = slices.DeleteFunc(all, func(p v1beta1.ClusterPoolReplacement) bool { return p.Name == of })
+		}
+	}
+	pool.Status.Replacing = all
+}

@@ -17,6 +17,8 @@ limitations under the License.
 package v1beta1
 
 import (
+	"strings"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -476,6 +478,9 @@ func (in *SpokeCluster) Assigned() string {
 	case ref.Revision != "":
 		return ref.Revision
 	case at == nil || at.Name != ref.Name:
+		if from := in.Annotations[AnnotationPoolMemberStartsOn]; strings.HasPrefix(from, ref.Name+"-v") {
+			return from
+		}
 		return ""
 	}
 	return at.Revision
@@ -501,6 +506,9 @@ type SpokeClusterRollout struct {
 	// PutBack is whether the rollout failed and took it back to From.
 	// +optional
 	PutBack bool `json:"putBack,omitempty"`
+	// Replace has its pool make a new cluster for it, on To or, once PutBack, on From. It stays as it is until it goes.
+	// +optional
+	Replace bool `json:"replace,omitempty"`
 	// BreakRequirements is whether the rollout may take it out of what other clusters require.
 	// +optional
 	BreakRequirements bool `json:"breakRequirements,omitempty"`

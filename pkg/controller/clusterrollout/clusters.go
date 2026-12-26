@@ -35,6 +35,8 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
+	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
@@ -53,6 +55,8 @@ type fleet struct {
 	all clusterrequires.Fleet
 	// revisions are the blueprint revisions read so far.
 	revisions map[string]*v1beta1.ClusterBlueprintRevision
+	// awaits are the clusters, by name, that their pool has still to make a new one for.
+	awaits map[string]bool
 }
 
 var _ oamprovidertypes.ClusterRollout = &fleet{}
@@ -165,7 +169,7 @@ func wanted(ro *v1beta1.ClusterRollout, all []v1beta1.SpokeCluster) (of []*v1bet
 	for i := range all {
 		sc := &all[i]
 		ref := sc.Spec.BlueprintRef
-		if sc.DeletionTimestamp != nil || ref == nil || ref.Name != ro.Spec.TargetBlueprint.Name || !selector.Matches(labels.Set(sc.Labels)) {
+		if poolmember.Leaving(sc) || replaced(sc) || ref == nil || ref.Name != ro.Spec.TargetBlueprint.Name || !selector.Matches(labels.Set(sc.Labels)) {
 			continue
 		}
 		if ref.Revision != "" {
@@ -210,7 +214,7 @@ func (f *fleet) busy(sc *v1beta1.SpokeCluster) (string, error) {
 	return in.Name, nil
 }
 
-// InRollout reports whether a rollout has sc. One that is over, or gone, no longer does, unless the one that started it goes on
+// InRollout reports whether a rollout has sc, and does not have its pool replace it. One that is over, or gone, no longer does, unless the one that started it goes on
 // and may yet undo it.
 func InRollout(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (bool, error) {
 	ro, err := holder(ctx, cli, sc)
@@ -219,7 +223,7 @@ func InRollout(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster)
 
 // holder is the rollout that has sc, or nil.
 func holder(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (*v1beta1.ClusterRollout, error) {
-	if sc == nil || sc.Status.Rollout == nil {
+	if sc == nil || sc.Status.Rollout == nil || replaced(sc) {
 		return nil, nil
 	}
 	ro := &v1beta1.ClusterRollout{}
@@ -256,7 +260,7 @@ func (f *fleet) move(sc *v1beta1.SpokeCluster, step, revision string, back bool)
 	return clusterrequires.PatchStatus(f.ctx, f.Client, sc, was, true)
 }
 
-// live reads the clusters of the namespace, by name.
+// live reads the clusters of the namespace, by name. By the name of one of ro that was replaced is the one that stands for it.
 func (f *fleet) live() (map[string]*v1beta1.SpokeCluster, error) {
 	all, err := clusterrequires.Load(f.ctx, f.APIReader, f.ro.Namespace)
 	if err != nil {
@@ -267,7 +271,7 @@ func (f *fleet) live() (map[string]*v1beta1.SpokeCluster, error) {
 	for i := range all.Clusters {
 		out[all.Clusters[i].Name] = &all.Clusters[i]
 	}
-	return out, nil
+	return out, f.standIns(out)
 }
 
 // picked are the clusters step has: those it picked first, or else those pick finds that no other step has. One that step
@@ -280,7 +284,7 @@ func (f *fleet) picked(step string, pick oamprovidertypes.RolloutPick, live map[
 		switch {
 		case c.Step == step:
 			has = append(has, c)
-		case c.Step != "" || sc == nil || sc.UID != c.UID:
+		case c.Step != "" || sc == nil || sc.UID != uidOf(c):
 		case f.mine(sc) && sc.Status.Rollout.Step == step:
 			moved = append(moved, c)
 		case f.mine(sc) && sc.Status.Rollout.Step != "":
@@ -342,7 +346,7 @@ func (f *fleet) moved(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster
 
 // left reports whether c is no longer there. One that joined again is another cluster.
 func left(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster) bool {
-	return sc == nil || sc.UID != c.UID || sc.DeletionTimestamp != nil
+	return sc == nil || sc.UID != uidOf(c) || sc.DeletionTimestamp != nil
 }
 
 type stands int
@@ -352,10 +356,15 @@ const (
 	isOut stands = iota
 	toMove
 	isMoved
+	// isAwaited is a cluster that a new one is still to be made for.
+	isAwaited
 )
 
 // stand is whether c is still to be moved.
 func (f *fleet) stand(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster) stands {
+	if f.awaits[c.Name] {
+		return isAwaited
+	}
 	if left(c, sc) {
 		w.pass(c, "detached meanwhile")
 		return isOut
@@ -395,13 +404,36 @@ func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spok
 		w.bad(c, "other clusters require its current version: "+who)
 		return false, nil
 	}
-	why, err := f.unmet(sc, c.To)
+	misfit, err := clusterplane.MisfitAt(f.ctx, f.APIReader, sc, c.To)
+	if err != nil {
+		return false, err
+	}
+	if misfit != "" {
+		w.pass(c, misfit)
+		return false, nil
+	}
+	why, values, err := f.unmet(sc, c.To)
 	if err != nil {
 		return false, err
 	}
 	if why != "" {
 		w.hold(c, why)
 		return false, nil
+	}
+	needs, pool, err := f.needsNew(sc, c.To, values)
+	if err != nil {
+		return false, err
+	}
+	if needs != "" {
+		if pool == "" {
+			w.pass(c, needs)
+			return false, nil
+		}
+		if err := f.replace(c, sc, step, false); err != nil {
+			return false, err
+		}
+		c.Step, c.HealthySince, c.HeldSince = step, nil, nil
+		return true, nil
 	}
 	if err := f.move(sc, step, c.To, false); err != nil {
 		return false, err
@@ -440,7 +472,7 @@ func (f *fleet) Move(step string, names []string, timeout time.Duration) (answer
 		sc := live[c.Name]
 		switch f.stand(w, c, sc) {
 		case isOut:
-		case isMoved:
+		case isMoved, isAwaited:
 			w.done = append(w.done, c.Name)
 		case toMove:
 			sent, err := f.send(w, c, sc, step)
@@ -477,6 +509,8 @@ func (f *fleet) Wait(names []string, good oamprovidertypes.RolloutGood) (answere
 		case isOut:
 		case isMoved:
 			w.look(c, live[c.Name], c.To)
+		case isAwaited:
+			w.await(c)
 		case toMove:
 			w.unsuccessful = append(w.unsuccessful, c.Name+": not updated")
 		}
@@ -500,6 +534,8 @@ func (f *fleet) Roll(step string, pick oamprovidertypes.RolloutPick, batchSize i
 		case isOut:
 		case isMoved:
 			w.look(c, live[c.Name], c.To)
+		case isAwaited:
+			w.await(c)
 		case toMove:
 			next = append(next, c)
 		}
@@ -514,7 +550,10 @@ func (f *fleet) Roll(step string, pick oamprovidertypes.RolloutPick, batchSize i
 			got, err := retried(err)
 			return result(got, of), err
 		}
-		if sent {
+		switch {
+		case sent && f.awaits[c.Name]:
+			w.await(c)
+		case sent:
 			w.look(c, live[c.Name], c.To)
 		}
 	}
@@ -544,6 +583,20 @@ func (f *fleet) Undo(step string, names []string, timeout time.Duration) (answer
 	w := &wave{RolloutGood: oamprovidertypes.RolloutGood{Timeout: timeout}, undo: true}
 	for _, c := range of {
 		sc := live[c.Name]
+		if c.Replace && !c.PutBack {
+			was, err := f.restore(c, sc)
+			if err != nil {
+				got, err := retried(err)
+				return result(got, of), err
+			}
+			if was != nil {
+				sc = was
+			}
+		}
+		if f.awaits[c.Name] {
+			w.await(c)
+			continue
+		}
 		if left(c, sc) {
 			w.pass(c, "detached meanwhile")
 			continue
@@ -564,6 +617,24 @@ func (f *fleet) Undo(step string, names []string, timeout time.Duration) (answer
 			}
 			if who := f.breaks(sc, in.From); who != "" {
 				w.bad(c, "not rolled back: "+who)
+				continue
+			}
+			needs, pool, err := f.needsNew(sc, in.From, clusterrequires.Values(sc.Status.Requirements))
+			if err != nil {
+				got, err := retried(err)
+				return result(got, of), err
+			}
+			if needs != "" {
+				if pool == "" {
+					w.bad(c, "not rolled back: "+needs)
+					continue
+				}
+				if err := f.replace(c, sc, in.Step, true); err != nil {
+					got, err := retried(err)
+					return result(got, of), err
+				}
+				c.HealthySince = nil
+				w.await(c)
 				continue
 			}
 			if err := f.move(sc, in.Step, in.From, true); err != nil {
@@ -625,6 +696,11 @@ func (w *wave) pass(c *v1beta1.ClusterRolloutCluster, why string) {
 func (w *wave) look(c *v1beta1.ClusterRolloutCluster, sc *v1beta1.SpokeCluster, revision string) {
 	h, why := sc.Status.Health, ""
 	switch {
+	case sc.Spec.Mode == v1beta1.SpokeClusterModeProvision && !clusterplane.Made(sc):
+		why = "being created"
+		if h != nil && h.Message != "" {
+			why += ": " + h.Message
+		}
 	case sc.Status.Connection != v1beta1.ConnectionStateConnected:
 		why = "not connected"
 	case sc.Status.DispatchedRevision != revision:

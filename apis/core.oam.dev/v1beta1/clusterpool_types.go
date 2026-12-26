@@ -40,6 +40,10 @@ const (
 	AnnotationPoolMemberRest = "clusterpool.core.oam.dev/template-rest"
 	// AnnotationPoolMemberChanged says when a member was last brought to a changed template as it is.
 	AnnotationPoolMemberChanged = "clusterpool.core.oam.dev/changed-at"
+	// AnnotationPoolMemberReplaces names the member that a rollout had a new one made for.
+	AnnotationPoolMemberReplaces = "clusterpool.core.oam.dev/replaces"
+	// AnnotationPoolMemberStartsOn is the blueprint revision that such a member starts on.
+	AnnotationPoolMemberStartsOn = "clusterpool.core.oam.dev/starts-on"
 	// AnnotationPoolMemberValues marks a member with what the template read of context.requires.
 	AnnotationPoolMemberValues = "clusterpool.core.oam.dev/required-values"
 	// ClusterPoolFinalizer has a ClusterPool wait for its members to go.
@@ -199,6 +203,12 @@ type ClusterPoolMetricStatus struct {
 	Target  int32 `json:"target"`
 }
 
+// ClusterPoolReplacement is a member that is to be replaced, and the blueprint revision that the new one starts on.
+type ClusterPoolReplacement struct {
+	Name     string `json:"name"`
+	Revision string `json:"revision"`
+}
+
 // ClusterPoolStatus is how the pool stands.
 type ClusterPoolStatus struct {
 	// +optional
@@ -215,6 +225,11 @@ type ClusterPoolStatus struct {
 	// DesiredReplicas is how many there should be.
 	// +kubebuilder:default=0
 	DesiredReplicas int32 `json:"desiredReplicas"`
+	// Replacing are the members that a rollout wants a new one for, which is not made yet.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Replacing []ClusterPoolReplacement `json:"replacing,omitempty"`
 	// Selector picks the members' SpokeClusters.
 	// +optional
 	Selector string `json:"selector,omitempty"`

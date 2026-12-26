@@ -166,6 +166,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	if err != nil {
 		return reconcile.Result{}, err
 	}
+	replacements(pool, members)
 	for _, m := range members {
 		if m.spoke.Annotations[v1beta1.AnnotationPoolMemberTemplate] == "" {
 			if err := r.annotate(ctx, m.spoke, v1beta1.AnnotationPoolMemberTemplate, template); err != nil {
@@ -178,6 +179,9 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			if err := r.asItIs(ctx, pool, has, template, m); err != nil {
 				return reconcile.Result{}, err
 			}
+		}
+		if replaced(m.spoke) {
+			m.outdated, m.inPlace = true, nil
 		}
 		if err := r.advance(ctx, pool, has, m); err != nil {
 			m.message = err.Error()
@@ -238,6 +242,12 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			}
 			staying = slices.DeleteFunc(staying, func(o *member) bool { return o == m })
 		}
+	}
+	if len(staying) >= int(desired) {
+		// Nobody is to be made for those that are gone.
+		pool.Status.Replacing = slices.DeleteFunc(pool.Status.Replacing, func(p v1beta1.ClusterPoolReplacement) bool {
+			return !slices.ContainsFunc(members, func(m *member) bool { return m.name == p.Name })
+		})
 	}
 	r.report(pool, members, staying)
 	pool.Status.Message = strings.Join(errs, "; ")
@@ -628,6 +638,12 @@ func (r *Reconciler) annotate(ctx context.Context, o client.Object, key, value s
 // leave marks m to go.
 func (r *Reconciler) leave(ctx context.Context, m *member) error {
 	m.phase, m.message = v1beta1.PoolMemberLeaving, ""
+	if replaced(m.spoke) {
+		// Its rollout may be about to have it stay after all.
+		was := m.spoke.DeepCopy()
+		metav1.SetMetaDataAnnotation(&m.spoke.ObjectMeta, v1beta1.AnnotationPoolMemberLeaving, metav1.Now().UTC().Format(time.RFC3339))
+		return r.Patch(ctx, m.spoke, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
+	}
 	return poolmember.Leave(ctx, r.Client, m.spoke)
 }
 
@@ -803,10 +819,18 @@ func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, has 
 	if has.mark != "" {
 		sc.Annotations[v1beta1.AnnotationPoolMemberValues] = has.mark
 	}
+	if len(pool.Status.Replacing) > 0 {
+		next := pool.Status.Replacing[0]
+		sc.Annotations[v1beta1.AnnotationPoolMemberReplaces], sc.Annotations[v1beta1.AnnotationPoolMemberStartsOn] = next.Name, next.Revision
+	}
 	if err := controllerutil.SetControllerReference(pool, sc, r.Scheme()); err != nil {
 		return nil, err
 	}
-	return &member{name: name, index: &index, spoke: sc, phase: v1beta1.PoolMemberCreating}, r.Create(ctx, sc)
+	if err := r.Create(ctx, sc); err != nil {
+		return nil, err
+	}
+	pool.Status.Replacing = pool.Status.Replacing[min(len(pool.Status.Replacing), 1):]
+	return &member{name: name, index: &index, spoke: sc, phase: v1beta1.PoolMemberCreating}, nil
 }
 
 // loads are what the members use, for each metric.

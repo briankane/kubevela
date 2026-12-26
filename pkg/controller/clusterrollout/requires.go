@@ -31,13 +31,14 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
 
-// unmet says what sc requires of others, or shares, to be sent revision, and does not have yet.
-func (f *fleet) unmet(sc *v1beta1.SpokeCluster, revision string) (string, error) {
+// unmet says what sc requires of others, or shares, to be sent revision, and does not have yet. Where it has all of it, values
+// are what it reads of those it requires.
+func (f *fleet) unmet(sc *v1beta1.SpokeCluster, revision string) (why string, values map[string]any, err error) {
 	rev, ok := f.revisions[revision]
 	if !ok {
 		rev = &v1beta1.ClusterBlueprintRevision{}
 		if err := f.APIReader.Get(f.ctx, client.ObjectKey{Namespace: f.ro.Namespace, Name: revision}, rev); client.IgnoreNotFound(err) != nil {
-			return "", err
+			return "", nil, err
 		}
 		if f.revisions == nil {
 			f.revisions = map[string]*v1beta1.ClusterBlueprintRevision{}
@@ -45,13 +46,13 @@ func (f *fleet) unmet(sc *v1beta1.SpokeCluster, revision string) (string, error)
 		f.revisions[revision] = rev
 	}
 	if why, err := clusterblueprint.MissingShared(sc.Spec, rev); err != nil || why != "" {
-		return why, err
+		return why, nil, err
 	}
 	if why := clusterrequires.Unready(f.all.Uses(sc.Spec.Shared, sc.Status.Shared), false); why != "" {
-		return why, nil
+		return why, nil, nil
 	}
 	entries, err := f.all.Resolve(sc, revision, rev.Spec.Blueprint.Requires, nil)
-	return clusterrequires.Unmet(entries), err
+	return clusterrequires.Unmet(entries), clusterrequires.Values(entries), err
 }
 
 // breaks says who requires sc to stay where it is rather than go to revision. Where ro is to break that, it is put on record
