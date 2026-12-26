@@ -475,6 +475,39 @@ func TestLooksAreWrittenForARollout(t *testing.T) {
 	require.False(t, look(moved), "healthy, so nothing waits for it")
 }
 
+// A cluster goes back from a revision that never came to be healthy to the one before it, and forward again.
+func TestBackFromAnUnfinishedRevision(t *testing.T) {
+	e := start(t)
+	app := e.plane("app", "1.0.0", "", cm("web", `{"data":{"v":"1"}}`))
+	bp := e.blueprint("1.0.0", in("app", ""))
+	e.create(app, bp)
+	e.follow("std-v1.0.0")
+	e.pass()
+	require.Equal(t, "app=Healthy@v1.0.0", e.phases())
+	e.republish(app, v1alpha1.AnnotationPlaneVersion, "1.1.0", func() {
+		app.Spec.Components = []common.ApplicationComponent{cm("web", `{"data":{"v":"2"}}`), cm("late", slow)}
+	})
+	e.pass()
+	e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.1.0", func() { bp.Spec.Description = "newer" })
+	e.pass()
+
+	for range 2 {
+		e.follow("std-v1.1.0")
+		e.pass()
+		require.Equal(t, "app=Progressing@v1.1.0", e.phases())
+		require.Equal(t, "2", e.cm("web").Data["v"])
+
+		e.follow("std-v1.0.0")
+		e.pass()
+		require.Equal(t, "app=Healthy@v1.0.0", e.phases(), "%+v", e.spoke().Status.Health)
+		require.Equal(t, "1", e.cm("web").Data["v"])
+		require.Nil(t, e.cm("late"))
+	}
+	was := e.running("app").State().Generation
+	e.pass()
+	require.Equal(t, was, e.running("app").State().Generation, "nothing is deployed again")
+}
+
 // A cluster pinned to a revision stays on it, and moves plane by plane. What a plane no longer makes goes once the plane is
 // healthy at its new revision.
 func TestNewRevision(t *testing.T) {

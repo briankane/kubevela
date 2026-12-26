@@ -376,8 +376,10 @@ func (p *planesPass) Deliver(ctx context.Context, d Delivery) (Delivered, error)
 	if err != nil {
 		return Delivered{}, err
 	}
-	run, version := p.run(p.sc, d.Plane), want.Annotations[oam.AnnotationPublishVersion]
-	if state := run.State(); state == nil || state.Version != version {
+	run := p.run(p.sc, d.Plane)
+	version, same := versionAfter(run.State(), want.Annotations[oam.AnnotationPublishVersion])
+	want.Annotations[oam.AnnotationPublishVersion] = version
+	if !same {
 		if err := p.begin(ctx, run, d.Plane, want); err != nil {
 			return Delivered{}, err
 		}
@@ -398,6 +400,18 @@ func (p *planesPass) Deliver(ctx context.Context, d Delivery) (Delivered, error)
 		out.Phase, out.Message = v1beta1.SpokePlaneProgressing, err.Error()
 	}
 	return out, nil
+}
+
+// versionAfter is the version of what hashes to content, and whether the run is of that already. The engine refuses a version
+// older than another it still has records of, so what a plane goes back to has a new one.
+func versionAfter(run *v1beta1.SpokeClusterPlaneRun, content string) (string, bool) {
+	if run == nil {
+		return content, false
+	}
+	if of, _, _ := strings.Cut(run.Version, "-"); of == content {
+		return run.Version, true
+	}
+	return fmt.Sprintf("%s-%d", content, run.Generation+1), false
 }
 
 // look has the engine carry on with a run, unless it was to be left until later and nothing about it has changed. One that is
