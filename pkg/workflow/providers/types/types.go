@@ -19,6 +19,8 @@ package types
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"time"
 
 	"cuelang.org/go/cue"
@@ -36,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/config"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 )
 
 // ComponentApply apply oam component. A non-empty waiting is why the component
@@ -153,6 +156,23 @@ func Conclude[T any](params *Params[T], got Outcome, err error) (*struct{}, erro
 
 // WorkloadRender render application component into workload
 type WorkloadRender func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error)
+
+// PlaneNeeds are the planes a cluster has to have for all of components.
+func (render WorkloadRender) PlaneNeeds(ctx context.Context, components []common.ApplicationComponent) ([]planeneeds.Need, error) {
+	var all []planeneeds.Need
+	for _, c := range components {
+		wl, err := render(ctx, c)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read which planes component %s needs: %w", c.Name, err)
+		}
+		for _, n := range wl.PlaneNeeds() {
+			if !slices.Contains(all, n) {
+				all = append(all, n)
+			}
+		}
+	}
+	return all, nil
+}
 
 const (
 	componentApplyKey       providertypes.ContextKey = "componentApply"

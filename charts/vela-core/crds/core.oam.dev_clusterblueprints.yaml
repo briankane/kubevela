@@ -98,6 +98,22 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              requirements:
+                description: Requirements are what the cluster has to be. What the
+                  Deploy planes need counts too, and the highest version is taken.
+                properties:
+                  kubernetes:
+                    description: KubernetesRequirement is the Kubernetes that is needed.
+                    properties:
+                      minVersion:
+                        description: MinVersion is the lowest that will do, such as
+                          1.33.
+                        pattern: ^v?\d+\.\d+(\.\d+)?$
+                        type: string
+                    required:
+                    - minVersion
+                    type: object
+                type: object
               requires:
                 description: Requires are the other clusters that one following this
                   blueprint cannot do without.

@@ -346,7 +346,7 @@ func triggerVars(sc *v1beta1.SpokeCluster, spec v1beta1.ClusterPlaneSpec, p v1be
 	for _, d := range p.DependsOn {
 		reads[d] = asAny(planeStatus(sc.Status.Planes, d).Outputs)
 	}
-	vars, at := readable(sc, spec.StageOf(), params, reads, others{clusterrequires.Values(sc.Status.Requirements), clusterrequires.SharedValues(sc.Status.Shared)})
+	vars, at := readable(sc, spec.StageOf(), params, reads, others{requires: clusterrequires.Values(sc.Status.Requirements), shared: clusterrequires.SharedValues(sc.Status.Shared)})
 	return vars, at, nil
 }
 

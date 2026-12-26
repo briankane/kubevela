@@ -186,6 +186,9 @@ func (h *ValidatingHandler) ValidateComponents(ctx context.Context, app *v1beta1
 		// cannot generate appfile, no need to validate further
 		return componentErrs
 	}
+	if err := h.planesMissing(ctx, app, af); err != nil {
+		return append(componentErrs, field.Forbidden(field.NewPath("spec"), err.Error()))
+	}
 	af.PolicyContext = h.policyContextView(ctx, rendered, af)
 	// An Application with large parameters is rendered first in the bounded
 	// evaluator; the render below then runs as before.

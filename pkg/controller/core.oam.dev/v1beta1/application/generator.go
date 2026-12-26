@@ -511,6 +511,9 @@ func (h *AppHandler) applyRendered(appParser *appfile.Parser, af *appfile.Appfil
 		if waiting := h.blueprintWaiting(baseCtx, clusterName, overrideNamespace); waiting != "" {
 			return nil, nil, false, waiting, nil
 		}
+		if waiting, err := h.planesWaiting(baseCtx, wl, clusterName); err != nil || waiting != "" {
+			return nil, nil, false, waiting, err
+		}
 		checkSkipApplyWorkload(wl)
 
 		isHealth := true

@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterblueprint"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 )
 
 // unmet says what sc requires of others, or shares, to be sent revision, and does not have yet. Where it has all of it, values
@@ -57,18 +58,31 @@ func (f *fleet) unmet(sc *v1beta1.SpokeCluster, revision string) (why string, va
 
 // breaks says who requires sc to stay where it is rather than go to revision. Where ro is to break that, it is put on record
 // instead.
-func (f *fleet) breaks(sc *v1beta1.SpokeCluster, revision string) string {
+func (f *fleet) breaks(sc *v1beta1.SpokeCluster, revision string) (string, error) {
 	broken := f.all.Broken(sc, f.ro.Spec.TargetBlueprint.Name, revision)
-	if !f.ro.Spec.BreakRequirements {
-		return clusterrequires.Says(broken)
+	apps, err := planeneeds.TakenAway(f.ctx, f.APIReader, sc, revision)
+	if err != nil {
+		return "", err
 	}
-	for _, b := range broken {
-		was := v1beta1.ClusterRolloutBrokenRequirement{Cluster: sc.Name, Revision: revision, RequiredBy: b.By, Name: b.Name, Version: b.Version}
+	if !f.ro.Spec.BreakRequirements {
+		if who := clusterrequires.Says(broken); who != "" {
+			apps = append([]string{who}, apps...)
+		}
+		return strings.Join(apps, ", "), nil
+	}
+	note := func(was v1beta1.ClusterRolloutBrokenRequirement) {
+		was.Cluster, was.Revision = sc.Name, revision
 		if !slices.Contains(f.ro.Status.BrokenRequirements, was) {
 			f.ro.Status.BrokenRequirements = append(f.ro.Status.BrokenRequirements, was)
 		}
 	}
-	return ""
+	for _, b := range broken {
+		note(v1beta1.ClusterRolloutBrokenRequirement{RequiredBy: b.By, Name: b.Name, Version: b.Version})
+	}
+	for _, a := range apps {
+		note(v1beta1.ClusterRolloutBrokenRequirement{RequiredBy: a})
+	}
+	return "", nil
 }
 
 // hold has c wait where it is, for as long as it could take to get healthy.
@@ -94,5 +108,5 @@ func holdsBack(sc *v1beta1.SpokeCluster, revision string) string {
 
 // refusal is what claim says where the clusters in broken cannot go, each with who needs it where it is.
 func refusal(broken []string, revision string) string {
-	return fmt.Sprintf("updating to %s breaks clusters that require the current version: %s. Set spec.breakRequirements to override", revision, strings.Join(broken, "; "))
+	return fmt.Sprintf("updating to %s breaks what requires the current version: %s. Set spec.breakRequirements to override", revision, strings.Join(broken, "; "))
 }

@@ -41,6 +41,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/spokecluster/credential"
 )
 
@@ -119,6 +120,11 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			if broken, err = clusterrequires.AdmitChange(ctx, h.Client, old, sc); err != nil {
 				return admission.Denied(err.Error())
 			}
+			apps, err := planeneeds.AdmitChange(ctx, h.Client, old, sc)
+			if err != nil {
+				return admission.Denied(err.Error())
+			}
+			broken = append(broken, apps...)
 			if sc.Spec.Mode == v1beta1.SpokeClusterModeProvision {
 				if err := clusterplane.AdmitInPlace(ctx, h.Client, old, sc); err != nil {
 					return admission.Denied(err.Error())

@@ -37,6 +37,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -83,6 +84,8 @@ type Reconciler struct {
 	Recorder  record.EventRecorder
 	// InProject reports whether a namespace is a project's. Nil where there are no projects.
 	InProject func(ctx context.Context, namespace string) bool
+	// HubVersion is the hub's Kubernetes.
+	HubVersion string
 	// Triggers runs the triggers of the planes that clusters were sent. Nil runs none.
 	Triggers *Triggers
 }
@@ -193,6 +196,14 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			stays(sc, next, v1beta1.SpokeDegraded, "can't detach the blueprint: "+why)
 			return r.unmoved(ctx, sc, next, retry)
 		}
+		why, err := r.takesAway(ctx, sc, "")
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+		if why != "" {
+			stays(sc, next, v1beta1.SpokeDegraded, "can't detach the blueprint: "+why)
+			return r.unmoved(ctx, sc, next, retry)
+		}
 	}
 	if ref := sc.Spec.BlueprintRef; ref != nil {
 		rev, err := pub.blueprint(sc.Namespace, v1beta1.BlueprintReference{Name: ref.Name, Revision: sc.Assigned()})
@@ -214,6 +225,22 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		}
 		if at := sc.Status.DispatchedRevision; at != "" && at != revision {
 			if why := r.inUse(sc, fleet, ref.Name, revision); why != "" {
+				stays(sc, next, v1beta1.SpokeDegraded, "not updated to "+revision+": "+why)
+				return r.unmoved(ctx, sc, next, retry)
+			}
+			why, err := r.takesAway(ctx, sc, revision)
+			if err != nil {
+				return reconcile.Result{}, err
+			}
+			if why != "" {
+				stays(sc, next, v1beta1.SpokeDegraded, "not updated to "+revision+": "+why)
+				return r.unmoved(ctx, sc, next, retry)
+			}
+		}
+		onCluster, onHub := clusterplane.NeedsKubernetes(rev.Spec.Blueprint, find)
+		reads.old = map[v1beta1.ClusterPlaneStage]string{v1beta1.ClusterPlaneDeploy: onCluster.Problem(clusterplane.VersionOf(sc), "the cluster"), v1beta1.ClusterPlaneProvision: onHub.Problem(r.HubVersion, "the hub")}
+		if at := sc.Status.DispatchedRevision; at != "" && at != revision && connected(sc) {
+			if why := cmp.Or(reads.old[v1beta1.ClusterPlaneProvision], reads.old[v1beta1.ClusterPlaneDeploy]); why != "" {
 				stays(sc, next, v1beta1.SpokeDegraded, "not updated to "+revision+": "+why)
 				return r.unmoved(ctx, sc, next, retry)
 			}
@@ -325,6 +352,8 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 type others struct {
 	// requires is what the clusters that this one requires gave, and shared what the SharedInfrastructure did.
 	requires, shared map[string]any
+	// old says for each stage why the Kubernetes there is too old for its planes, or not known.
+	old map[v1beta1.ClusterPlaneStage]string
 }
 
 // deliver brings the wanted planes to the cluster in order, each once those it depends on are healthy there. find reads what
@@ -348,6 +377,11 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, find
 				// How it was when the hub last saw it.
 				s.Phase, s.Message = was.Phase, was.Message
 			}
+			out = append(out, s)
+			continue
+		}
+		if why := from.old[stage]; why != "" && was.Run == nil {
+			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, why
 			out = append(out, s)
 			continue
 		}
@@ -815,9 +849,17 @@ func Setup(mgr ctrl.Manager, args core.Args, operations, webhooks bool, admit Ad
 	recorder := velaevent.NewAPIRecorder(mgr.GetEventRecorderFor("clusterblueprint"))
 	planes := &Deployer{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Recorder: recorder, Admit: admit,
 		Engine: application.NewReconciler(mgr.GetClient(), mgr.GetAPIReader(), mgr.GetScheme(), recorder, args)}
+	dc, err := discovery.NewDiscoveryClientForConfig(mgr.GetConfig())
+	if err != nil {
+		return err
+	}
+	hub, err := dc.ServerVersion()
+	if err != nil {
+		return fmt.Errorf("failed to read the version of the hub: %w", err)
+	}
 	for _, shared := range []bool{false, true} {
 		if err := (&Reconciler{Shared: shared, Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Deliverer: planes, InProject: InProject,
-			Triggers: triggers,
+			Triggers: triggers, HubVersion: hub.GitVersion,
 			Recorder: mgr.GetEventRecorderFor("clusterblueprint")}).SetupWithManager(mgr); err != nil {
 			return err
 		}

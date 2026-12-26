@@ -106,7 +106,11 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		if !may {
 			not = append(not, sc.Name)
 		}
-		if who := f.breaks(sc, revision); who != "" {
+		who, err := f.breaks(sc, revision)
+		if err != nil {
+			return "", "", err
+		}
+		if who != "" {
 			broken = append(broken, sc.Name+", as "+who)
 		}
 		to = append(to, sc)
@@ -400,8 +404,12 @@ func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spok
 		w.bad(c, f.ro.Spec.Invoker.User+" may not update this cluster")
 		return false, nil
 	}
-	if who := f.breaks(sc, c.To); who != "" {
-		w.bad(c, "other clusters require its current version: "+who)
+	who, err := f.breaks(sc, c.To)
+	if err != nil {
+		return false, err
+	}
+	if who != "" {
+		w.bad(c, "its current version is still required: "+who)
 		return false, nil
 	}
 	misfit, err := clusterplane.MisfitAt(f.ctx, f.APIReader, sc, c.To)
@@ -410,6 +418,14 @@ func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spok
 	}
 	if misfit != "" {
 		w.pass(c, misfit)
+		return false, nil
+	}
+	old, err := clusterplane.TooOldFor(f.ctx, f.APIReader, sc, c.To)
+	if err != nil {
+		return false, err
+	}
+	if old != "" {
+		w.bad(c, old)
 		return false, nil
 	}
 	why, values, err := f.unmet(sc, c.To)
@@ -615,7 +631,12 @@ func (f *fleet) Undo(step string, names []string, timeout time.Duration) (answer
 				w.bad(c, "its blueprint was changed during the rollout, so it was not rolled back")
 				continue
 			}
-			if who := f.breaks(sc, in.From); who != "" {
+			who, err := f.breaks(sc, in.From)
+			if err != nil {
+				got, err := retried(err)
+				return result(got, of), err
+			}
+			if who != "" {
 				w.bad(c, "not rolled back: "+who)
 				continue
 			}

@@ -35,6 +35,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -222,6 +223,23 @@ func (r *Reconciler) inUse(sc *v1beta1.SpokeCluster, fleet clusterrequires.Fleet
 		return ""
 	}
 	return fmt.Sprintf("%s: the annotation %s: \"true\" on this SpokeCluster overrides this", who, v1beta1.AnnotationBreakRequirements)
+}
+
+// takesAway says which Applications on sc need a plane that it won't have on revision, or once it is detached where that is
+// "". One who says so takes it away all the same, which is told by an event.
+func (r *Reconciler) takesAway(ctx context.Context, sc *v1beta1.SpokeCluster, revision string) (string, error) {
+	apps, err := planeneeds.TakenAway(ctx, r.uncached(), sc, revision)
+	if err != nil || len(apps) == 0 {
+		return "", err
+	}
+	who := strings.Join(apps, ", ")
+	if in := sc.Status.Rollout; clusterrequires.MayBreak(sc) || (revision != "" && in != nil && in.BreakRequirements && in.To == revision) {
+		if r.Recorder != nil {
+			r.Recorder.Eventf(self(sc), corev1.EventTypeWarning, reasonBroken, "this cluster no longer has planes that are needed: %s", who)
+		}
+		return "", nil
+	}
+	return fmt.Sprintf("%s: the annotation %s: \"true\" on this SpokeCluster overrides this", who, v1beta1.AnnotationBreakRequirements), nil
 }
 
 // stays has next say why sc stays as it is.

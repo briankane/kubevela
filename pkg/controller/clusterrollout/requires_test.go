@@ -26,7 +26,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // need has a revision of standard require a cluster on data ^1.0.
@@ -142,7 +144,7 @@ func TestARolloutThatBreaksWhatOthersRequire(t *testing.T) {
 	ro := w.begin("r", twoWaves)
 	w.look(ro, 1)
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
-	require.Equal(t, "updating to standard-v2.0.0 breaks clusters that require the current version: p1, as other requires standard ^1.0. Set spec.breakRequirements to override", ro.Status.Message)
+	require.Equal(t, "updating to standard-v2.0.0 breaks what requires the current version: p1, as other requires standard ^1.0. Set spec.breakRequirements to override", ro.Status.Message)
 	require.Equal(t, "1 1 1", w.on())
 	require.Nil(t, w.get("c1").Status.Rollout)
 
@@ -170,7 +172,7 @@ func TestAClusterThatIsRequiredMeanwhileIsNotMoved(t *testing.T) {
 	w.obey()
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
-	require.Contains(t, ro.Status.Message, "p1: other clusters require its current version: other requires standard ^1.0")
+	require.Contains(t, ro.Status.Message, "p1: its current version is still required: other requires standard ^1.0")
 	require.Equal(t, "1 1 1", w.on())
 }
 
@@ -198,4 +200,60 @@ func TestAnUndoThatBreaksWhatOthersRequire(t *testing.T) {
 			require.Equal(t, "standard-v1.0.0", ro.Status.BrokenRequirements[0].Revision)
 		})
 	}
+}
+
+// chat has an Application on cluster that needs the plane serving, which only its current version has.
+func (w *world) chat(cluster string) {
+	w.Helper()
+	ctx := context.Background()
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "chat"}}
+	app.Status.LatestRevision = &common.Revision{Name: "chat-v1"}
+	require.NoError(w, w.Create(ctx, app))
+	rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "chat-v1"}}
+	rev.Spec.ComponentDefinitions = map[string]*v1beta1.ComponentDefinition{"llm-service": {Spec: v1beta1.ComponentDefinitionSpec{Requirements: &v1beta1.DefinitionRequirements{Planes: []string{"serving"}}}}}
+	require.NoError(w, w.Create(ctx, rev))
+	rt := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: "chat", Labels: map[string]string{oam.LabelAppNamespace: "shop", oam.LabelAppName: "chat"}}}
+	rt.Spec.ManagedResources = []v1beta1.ManagedResource{{ClusterObjectReference: common.ClusterObjectReference{Cluster: cluster}}}
+	require.NoError(w, w.Create(ctx, rt))
+	w.change(cluster, func(sc *v1beta1.SpokeCluster) {
+		sc.Status.Planes = append(sc.Status.Planes, v1beta1.SpokeClusterPlane{Name: "serving", Phase: v1beta1.SpokePlaneHealthy})
+	})
+}
+
+func TestARolloutThatTakesAPlaneAway(t *testing.T) {
+	w := newWorld(t)
+	w.chat("p1")
+	ro := w.begin("r", twoWaves)
+	w.look(ro, 1)
+	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
+	require.Contains(t, ro.Status.Message, "p1, as Application shop/chat: llm-service needs the plane serving. Set spec.breakRequirements to override")
+	require.Equal(t, "1 1 1", w.on())
+
+	ro = w.begin("all-the-same", twoWaves, func(ro *v1beta1.ClusterRollout) { ro.Spec.BreakRequirements = true })
+	w.until(ro)
+	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
+	require.Equal(t, []v1beta1.ClusterRolloutBrokenRequirement{{Cluster: "p1", Revision: "standard-v2.0.0", RequiredBy: "Application shop/chat: llm-service needs the plane serving"}}, ro.Status.BrokenRequirements)
+}
+
+func TestAClusterWhoseKubernetesIsTooOld(t *testing.T) {
+	w := newWorld(t)
+	rev := &v1beta1.ClusterBlueprintRevision{}
+	require.NoError(t, w.Get(context.Background(), client.ObjectKey{Namespace: "infra", Name: "standard-v2.0.0"}, rev))
+	rev.Spec.Blueprint.Requirements = &v1beta1.ClusterPlaneRequirements{Kubernetes: &v1beta1.KubernetesRequirement{MinVersion: "1.33"}}
+	require.NoError(t, w.Update(context.Background(), rev))
+	for name, v := range map[string]string{"c1": "v1.33.1", "p1": "v1.31.4", "p2": "v1.34.0"} {
+		w.change(name, func(sc *v1beta1.SpokeCluster) {
+			sc.Status.ClusterInfo = &v1beta1.SpokeClusterInfo{KubernetesVersion: v}
+		})
+	}
+	ro := w.begin("r", twoWaves)
+	w.until(ro)
+	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
+	require.Contains(t, ro.Status.Message, "p1: the blueprint needs Kubernetes 1.33, and the cluster has v1.31.4")
+	for _, c := range ro.Status.Clusters {
+		if c.Name == "p1" {
+			require.Equal(t, v1beta1.RolloutClusterFailed, c.Status)
+		}
+	}
+	require.Equal(t, "standard-v1.0.0", w.get("p1").Status.DispatchedRevision)
 }

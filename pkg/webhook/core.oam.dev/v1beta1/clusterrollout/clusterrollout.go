@@ -43,6 +43,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/oam/rolloutchild"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
 )
@@ -208,14 +209,21 @@ func (h Validator) breaks(ctx context.Context, ro *v1beta1.ClusterRollout) (stri
 		if sc.DeletionTimestamp != nil || ref == nil || ref.Name != target.Name || ref.Revision != "" || sc.Assigned() == revision || !selector.Matches(labels.Set(sc.Labels)) {
 			continue
 		}
-		if who := clusterrequires.Says(fleet.Broken(sc, target.Name, revision)); who != "" {
-			broken = append(broken, sc.Name+", as "+who)
+		who, err := planeneeds.TakenAway(ctx, h.Reader, sc, revision)
+		if err != nil {
+			return "", err
+		}
+		if by := clusterrequires.Says(fleet.Broken(sc, target.Name, revision)); by != "" {
+			who = append([]string{by}, who...)
+		}
+		if len(who) > 0 {
+			broken = append(broken, sc.Name+", as "+strings.Join(who, ", "))
 		}
 	}
 	if len(broken) == 0 {
 		return "", nil
 	}
-	return fmt.Sprintf("spec.targetBlueprint: Forbidden: updating to %s breaks clusters that require the current version: %s. Set spec.breakRequirements to override", revision, strings.Join(broken, "; ")), nil
+	return fmt.Sprintf("spec.targetBlueprint: Forbidden: updating to %s breaks what requires the current version: %s. Set spec.breakRequirements to override", revision, strings.Join(broken, "; ")), nil
 }
 
 func changed(ro, old *v1beta1.ClusterRollout) string {

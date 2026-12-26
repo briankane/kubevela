@@ -19,19 +19,17 @@ package clusterblueprint
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -146,25 +144,19 @@ func (p published) stagesProblem(namespace string, spec v1beta1.ClusterBlueprint
 	return nil
 }
 
-// occupied says which Applications are still on sc, or "". Its own planes have trackers too, with sc's UID.
+// occupied says which Applications are still on sc, or "".
 func (r *Reconciler) occupied(ctx context.Context, sc *v1beta1.SpokeCluster) (string, error) {
 	if clusterrequires.MayBreak(sc) {
 		return "", nil
 	}
-	var trackers v1beta1.ResourceTrackerList
-	if err := r.uncached().List(ctx, &trackers, client.HasLabels{oam.LabelAppName}); err != nil {
+	apps, err := planeneeds.On(ctx, r.uncached(), sc)
+	if err != nil || len(apps) == 0 {
 		return "", err
 	}
-	apps := map[string]bool{}
-	for i := range trackers.Items {
-		rt := &trackers.Items[i]
-		if rt.Labels[oam.LabelAppUID] != string(sc.UID) && slices.ContainsFunc(rt.Spec.ManagedResources, func(mr v1beta1.ManagedResource) bool { return mr.Cluster == sc.Name && !mr.SkipGC }) {
-			apps[rt.Labels[oam.LabelAppNamespace]+"/"+rt.Labels[oam.LabelAppName]] = true
-		}
-	}
-	if len(apps) == 0 {
-		return "", nil
+	names := make([]string, len(apps))
+	for i, a := range apps {
+		names[i] = a.String()
 	}
 	return fmt.Sprintf("Applications are still on it: %s: the annotation %s: \"true\" overrides this",
-		strings.Join(slices.Sorted(maps.Keys(apps)), ", "), v1beta1.AnnotationBreakRequirements), nil
+		strings.Join(names, ", "), v1beta1.AnnotationBreakRequirements), nil
 }

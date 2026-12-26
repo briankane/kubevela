@@ -76,6 +76,12 @@ func AdmitBlueprint(ctx context.Context, cli client.Reader, was, sc *v1beta1.Spo
 	if err != nil {
 		return err
 	}
+	if why == "" {
+		why, err = TooOldFor(ctx, cli, sc, name)
+	}
+	if err != nil {
+		return err
+	}
 	if why != "" {
 		return fmt.Errorf("spec.blueprintRef: %s", why)
 	}

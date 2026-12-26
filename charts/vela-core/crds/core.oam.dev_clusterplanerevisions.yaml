@@ -233,6 +233,23 @@ spec:
                       - type
                       type: object
                     type: array
+                  requirements:
+                    description: Requirements are what the cluster has to be for the
+                      plane, or the hub for a Provision plane.
+                    properties:
+                      kubernetes:
+                        description: KubernetesRequirement is the Kubernetes that
+                          is needed.
+                        properties:
+                          minVersion:
+                            description: MinVersion is the lowest that will do, such
+                              as 1.33.
+                            pattern: ^v?\d+\.\d+(\.\d+)?$
+                            type: string
+                        required:
+                        - minVersion
+                        type: object
+                    type: object
                   sources:
                     description: |-
                       Sources are read on the hub, with KubeVela's own access, for each cluster. Components read them as

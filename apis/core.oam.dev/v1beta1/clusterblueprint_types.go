@@ -136,6 +136,9 @@ type ClusterPlaneSpec struct {
 	// set on a Deploy plane, whose changes are always made on the cluster.
 	// +optional
 	InPlace *ClusterPlaneInPlace `json:"inPlace,omitempty"`
+	// Requirements are what the cluster has to be for the plane, or the hub for a Provision plane.
+	// +optional
+	Requirements *ClusterPlaneRequirements `json:"requirements,omitempty"`
 
 	// Namespace is where what names no namespace goes. It is made on the cluster if it is not there.
 	// +optional
@@ -333,6 +336,9 @@ type ClusterBlueprintSpec struct {
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=16
 	Requires []ClusterBlueprintRequirement `json:"requires,omitempty"`
+	// Requirements are what the cluster has to be. What the Deploy planes need counts too, and the highest version is taken.
+	// +optional
+	Requirements *ClusterPlaneRequirements `json:"requirements,omitempty"`
 }
 
 // ClusterBlueprint is what the SpokeClusters that follow it are made of. It sets nothing up itself.

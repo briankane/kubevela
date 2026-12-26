@@ -32,6 +32,10 @@ rules:
   - apiGroups: ["core.oam.dev"]
     resources: ["clusterblueprintrevisions", "clusterplanerevisions"]
     verbs: ["get", "list"]
+  # Admission reads which planes the Applications on a cluster need, before its blueprint changes.
+  - apiGroups: ["core.oam.dev"]
+    resources: ["applications", "applicationrevisions"]
+    verbs: ["get"]
   # Status is written through Status().Update with conflict retry (never patched).
   - apiGroups: ["core.oam.dev"]
     resources: ["spokeclusters/status"]
