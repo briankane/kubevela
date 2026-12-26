@@ -48,6 +48,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	wfTypes "github.com/kubevela/workflow/pkg/types"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -186,17 +187,17 @@ func labelsFor(sc *v1beta1.SpokeCluster) client.MatchingLabels {
 }
 
 // labelValue is name as a label can hold it.
-func labelValue(name string) string { return shortened(name, longestName) }
+func labelValue(name string) string { return shortened(name) }
 
-// shortened is name within limit, a long one cut and given a hash of the whole.
-func shortened(name string, limit int) string {
-	if len(name) <= limit {
+// shortened is name within longestName, a long one cut and given a hash of the whole.
+func shortened(name string) string {
+	if len(name) <= longestName {
 		return name
 	}
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(name))
 	hash := rand.SafeEncodeString(fmt.Sprint(h.Sum32()))
-	return strings.TrimRight(name[:limit-len(hash)-1], ".-") + "-" + hash
+	return strings.TrimRight(name[:longestName-len(hash)-1], ".-") + "-" + hash
 }
 
 // Open implements Deliverer.
@@ -563,7 +564,7 @@ func (p *planesPass) begin(ctx context.Context, run *clusterplane.Run, plane str
 // name is what a plane goes by: the cluster's name and its own, with a hash where an Application or another plane has that.
 func (p *planesPass) name(ctx context.Context, plane string) (string, error) {
 	name := p.sc.Name + "-" + plane
-	for _, name := range []string{shortened(name, longestName), shortened(name+"-"+tenancy.SpecHash([]string{p.sc.Name, plane})[:6], longestName)} {
+	for _, name := range []string{shortened(name), shortened(name + "-" + tenancy.SpecHash([]string{p.sc.Name, plane})[:6])} {
 		key := client.ObjectKey{Namespace: p.sc.Namespace, Name: name}
 		switch err := p.live().Get(ctx, key, &v1beta1.Application{}); {
 		case err == nil:
@@ -691,6 +692,7 @@ func unfinished(wf *common.WorkflowStatus) (bool, string) {
 			if s.Message != "" {
 				running = cmp.Or(running, said)
 			}
+		default:
 		}
 	}
 	return false, running

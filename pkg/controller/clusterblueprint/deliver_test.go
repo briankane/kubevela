@@ -246,9 +246,9 @@ func TestPlaneApplicationName(t *testing.T) {
 	require.NoError(t, e.Get(context.Background(), client.ObjectKeyFromObject(theirs), theirs))
 	require.Equal(t, version, theirs.ResourceVersion)
 
-	long := shortened(strings.Repeat("a", 40)+"-"+strings.Repeat("b", 40), longestName)
+	long := shortened(strings.Repeat("a", 40) + "-" + strings.Repeat("b", 40))
 	require.LessOrEqual(t, len(long), longestName)
-	require.NotEqual(t, long, shortened(strings.Repeat("a", 40)+"-"+strings.Repeat("b", 41), longestName))
+	require.NotEqual(t, long, shortened(strings.Repeat("a", 40)+"-"+strings.Repeat("b", 41)))
 }
 
 // The records of a plane are its cluster's, and go with the plane.
