@@ -3817,6 +3817,8 @@ ClusterRollout llm 1.2 -> 1.3, for each cluster its steps get to
 
 ##### What a Blueprint Needs of the Cluster
 
+> **Status:** built in the POC. A rollout stopped by a cluster that is too old is proved on k3d, the rest by tests.
+
 A plane or a blueprint can say which Kubernetes version it needs:
 
 ```yaml
@@ -3840,7 +3842,7 @@ What a plane needs of another plane is a `dependsOn` in the blueprint, [as above
 
 ##### What an Application Needs of the Cluster
 
-> **Status:** designed, not built.
+> **Status:** built in the POC and proved on k3d: Applications placed by labels skip a cluster without the plane, one that names it is refused, a rollout that takes the plane away is refused with the Applications named, and a cluster that gains the plane gets them.
 
 An LLM service belongs on a cluster that can serve models. Its definition says so, by naming the plane it needs:
 
@@ -3867,10 +3869,11 @@ Application with an llm-service, placed by region: eu
 | **What is matched** | The plane's `name` in the cluster's blueprint, not the `ClusterPlane` it refers to. On AWS and GCP `model-serving` may be two different planes with one name |
 | **Placed by labels** | Clusters without the plane are skipped. With none left the Application is not deployed, and says what it needs |
 | **A cluster named directly** | Refused, with the plane that is missing |
-| **The plane is not healthy** | Nothing new is placed there until it is. What runs there already is left alone |
-| **A version takes the plane away** | The rollout doesn't move a cluster with Applications that need it, and names them. It can be [done all the same](#cross-cluster-dependency-handling) with `breakRequirements` |
+| **The plane is not healthy** | Nothing new is placed there until it is, and the deploy waits. What runs there already is left alone |
+| **A cluster gets the plane later** | Once it is healthy, the Applications that need it and select the cluster, and have nothing on it, run their workflow again |
+| **A version takes the plane away** | The rollout doesn't move a cluster with Applications that need it, and names them. It can be [done all the same](#cross-cluster-dependency-handling) with `breakRequirements`. What runs there then stays until the Application is next deployed, which skips the cluster |
 | **A cluster with no blueprint** | Has no planes, so nothing that needs one goes there. This includes the hub |
-| **Traits** | A `TraitDefinition` has the same field, and what a component and its traits need is added up |
+| **Traits** | A `TraitDefinition` has the same field, and what a component and its traits need is added up, with what the definitions they extend need |
 
 *Why a plane and not a capability.* The planes are known already, with their health, so there is no second list to agree on. The price is that blueprints have to use the same name for the same thing.
 
