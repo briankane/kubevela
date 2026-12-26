@@ -2080,7 +2080,7 @@ This replaces `crossClusterInputs`, which named a cluster and a plane in each `C
 
 ##### Shared Infrastructure
 
-> **Status:** designed. The POC has a `SharedInfrastructure` that follows a blueprint and is found through `requires`, proved on k3d with a stand-in for the VPC. The plane written inside it, and `shared` on a cluster, are not built.
+> **Status:** built in the POC and proved on k3d, with a stand-in for the VPC: a pool that waits for it, an edit that reaches its clusters with none replaced, deletion refused while it is used, and a pool moved from one VPC to another. Reading `$(context.shared...)` in the `spec.credential` of a cluster in no pool is not built, and nothing here has run against a real cloud.
 
 Some infrastructure belongs to no one cluster: a region's VPC, a transit gateway, a DNS zone. Several clusters use it, it has to be there before the first of them, and it outlives every one. A `SharedInfrastructure` is one such thing. Its plane is written inside it, and is set up once, on the hub:
 
@@ -2215,7 +2215,7 @@ There is one VPC, so every cluster in it gets a change together. A version or a 
 
 ###### Objects That More Than One of Them Makes
 
-> **Status:** designed, not built.
+> **Status:** built in the POC and proved on k3d with a Namespace that two of them make.
 
 Two networks in two regions may both need the Namespace `networking` and the same cloud `ProviderConfig` on the hub. What the planes of shared infrastructure make is therefore shared, in the way the `shared-resource` policy does it for Applications, with no policy to write:
 
@@ -3276,7 +3276,7 @@ A `ClusterPool` keeps a number of clusters made from one template. Each member i
 | Which goes when there are too many | Sets up the planes of its blueprint, and says how it is |
 | When a member is drained, and deleted | Takes down its planes, then the real cluster |
 
-> **Status:** scaling, replacement, names and numbers are in the POC. Members provisioning themselves is designed, not built: the POC's template has `components` instead, run on the hub for each member, and `spec.credential` reads what they made with `$(component...)`. Both go once [Provision planes](#mode-1-provision---create-new-cluster) are there. `shared` is designed, and not built either.
+> **Status:** scaling, replacement, names and numbers are in the POC. Members provisioning themselves is designed, not built: the POC's template has `components` instead, run on the hub for each member, and `spec.credential` reads what they made with `$(component...)`. Both go once [Provision planes](#mode-1-provision---create-new-cluster) are there. `shared` is built.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
