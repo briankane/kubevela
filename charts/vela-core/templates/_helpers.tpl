@@ -332,7 +332,7 @@ alternatives are cert-manager and, with
 multicluster.clusterGateway.manageServingCert, cluster-gateway itself.
 */}}
 {{- define "kubevela.clusterGatewayRuntimeCerts" -}}
-{{- if and .Values.multicluster.enabled .Values.multicluster.clusterGateway.secureTLS.enabled (not .Values.multicluster.clusterGateway.secureTLS.certManager.enabled) (not .Values.multicluster.clusterGateway.manageServingCert) -}}true{{- end -}}
+{{- if and (include "kubevela.multicluster" .) .Values.multicluster.clusterGateway.secureTLS.enabled (not .Values.multicluster.clusterGateway.secureTLS.certManager.enabled) (not .Values.multicluster.clusterGateway.manageServingCert) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -364,7 +364,7 @@ multicluster.clusterGateway.manageServingCert turns on. It needs a
 cluster-gateway build that has that flag.
 */}}
 {{- define "kubevela.clusterGatewaySelfManagedCerts" -}}
-{{- if and .Values.multicluster.enabled .Values.multicluster.clusterGateway.secureTLS.enabled (not .Values.multicluster.clusterGateway.secureTLS.certManager.enabled) .Values.multicluster.clusterGateway.manageServingCert -}}true{{- end -}}
+{{- if and (include "kubevela.multicluster" .) .Values.multicluster.clusterGateway.secureTLS.enabled (not .Values.multicluster.clusterGateway.secureTLS.certManager.enabled) .Values.multicluster.clusterGateway.manageServingCert -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -439,4 +439,12 @@ and on as true, so those map back.
 {{- else if has $v (list "off" "audit" "on") -}}{{ $v }}
 {{- else -}}{{ fail (printf "legacy settings must be off, audit or on; got %q" (toString .)) }}
 {{- end -}}
+{{- end -}}
+
+{{/*
+kubevela.multicluster is "true" when vela-core reaches other clusters through cluster-gateway:
+multicluster is on and this is not vela-agent alone, which never leaves its own cluster.
+*/}}
+{{- define "kubevela.multicluster" -}}
+{{- if and .Values.multicluster.enabled (not .Values.agent.only) -}}true{{- end -}}
 {{- end -}}

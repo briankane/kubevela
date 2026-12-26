@@ -89,6 +89,12 @@ type KubeClusterConfig struct {
 	FilePath        string
 	ClusterName     string
 	CreateNamespace string
+	// DispatchOnly is set once the hub's credential is the dispatch credential (--dispatch-only).
+	DispatchOnly bool
+	// spokeConfig reaches the cluster over the join kubeconfig, for a dispatch-only join.
+	spokeConfig *rest.Config
+	// agentStatusKey is vela-agent's status key, read at a dispatch-only join.
+	agentStatusKey string
 	*clientcmdapi.Config
 	*clientcmdapi.Cluster
 	*clientcmdapi.AuthInfo
@@ -220,6 +226,13 @@ func (clusterConfig *KubeClusterConfig) createOrUpdateClusterSecret(ctx context.
 	secret.Namespace = ClusterGatewaySecretNamespace
 	secret.Type = corev1.SecretTypeOpaque
 	_ = k8s.AddLabel(secret, clustercommon.LabelKeyClusterCredentialType, string(credentialType))
+	if clusterConfig.DispatchOnly {
+		_ = k8s.AddLabel(secret, LabelDispatchOnly, "true")
+		_ = k8s.AddAnnotation(secret, AnnotationAgentStatusKey, clusterConfig.agentStatusKey)
+	} else {
+		_ = k8s.DeleteLabel(secret, LabelDispatchOnly)
+		_ = k8s.DeleteAnnotation(secret, AnnotationAgentStatusKey)
+	}
 	secret.Data = data
 	if secret.ResourceVersion == "" {
 		return cli.Create(ctx, secret)
@@ -495,6 +508,7 @@ type JoinClusterArgs struct {
 	inClusterBootstrap          *bool
 	trackingSpinnerFactory      func(string) *spinner.Spinner
 	clusterAlreadyExistCallback func(string) bool
+	dispatchOnly                bool
 }
 
 func newJoinClusterArgs(options ...JoinClusterOption) *JoinClusterArgs {
@@ -518,6 +532,15 @@ type JoinClusterCreateNamespaceOption string
 // ApplyToArgs apply to args
 func (op JoinClusterCreateNamespaceOption) ApplyToArgs(args *JoinClusterArgs) {
 	args.createNamespace = string(op)
+}
+
+// JoinClusterDispatchOnlyOption has the hub reach the cluster with a credential that may write
+// Components and their payload Secrets alone, set up over the join kubeconfig.
+type JoinClusterDispatchOnlyOption bool
+
+// ApplyToArgs apply to args
+func (op JoinClusterDispatchOnlyOption) ApplyToArgs(args *JoinClusterArgs) {
+	args.dispatchOnly = bool(op)
 }
 
 // JoinClusterEngineOption configure engine for join cluster, either cluster-gateway or ocm
@@ -565,6 +588,11 @@ func JoinClusterByKubeConfig(ctx context.Context, cli client.Client, kubeconfigP
 	clusterConfig.ClusterAlreadyExistCallback = args.clusterAlreadyExistCallback
 	switch args.engine {
 	case ClusterGateWayEngine:
+		if args.dispatchOnly {
+			if err = clusterConfig.provisionDispatchCredential(ctx, cli); err != nil {
+				return nil, err
+			}
+		}
 		if err = clusterConfig.RegisterByVelaSecret(ctx, cli); err != nil {
 			return nil, err
 		}
@@ -577,7 +605,11 @@ func JoinClusterByKubeConfig(ctx context.Context, cli client.Client, kubeconfigP
 			return clusterConfig, err
 		}
 	}
-	if cfg, ok := ctx.Value(KubeConfigContext).(*rest.Config); ok {
+	if cfg, ok := ctx.Value(KubeConfigContext).(*rest.Config); ok && clusterConfig.DispatchOnly {
+		if err = clusterConfig.setVersionFromSpoke(ctx, cfg); err != nil {
+			return nil, err
+		}
+	} else if ok {
 		if err = SetClusterVersionInfo(ctx, cfg, clusterConfig.ClusterName); err != nil {
 			return nil, err
 		}

@@ -52,7 +52,7 @@ func TestWebhookPathsAreRegisteredEverywhere(t *testing.T) {
 		// exists to catch, in the one group it was not looking at.
 		pathRegexp = `/(validating|mutating)-(core|config)-oam-dev-v(1beta1|1alpha1|2alpha1)-[a-z]+`
 	)
-	goSources := []string{"v1beta1", "v2alpha1", "../config.oam.dev/v1alpha1"}
+	goSources := []string{"v1beta1", "v1alpha1", "v2alpha1", "../config.oam.dev/v1alpha1"}
 
 	re := regexp.MustCompile(pathRegexp)
 
