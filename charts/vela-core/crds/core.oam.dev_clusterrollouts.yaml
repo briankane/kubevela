@@ -530,10 +530,6 @@ spec:
                         has kept it from being moved.
                       format: date-time
                       type: string
-                    kind:
-                      description: Kind is SharedInfrastructure where it is that,
-                        and not set for a cluster.
-                      type: string
                     message:
                       type: string
                     movedAt:

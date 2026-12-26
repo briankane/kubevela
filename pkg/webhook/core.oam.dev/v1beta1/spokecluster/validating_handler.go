@@ -117,10 +117,11 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			if broken, err = clusterrequires.AdmitChange(ctx, h.Client, old, sc); err != nil {
 				return admission.Denied(err.Error())
 			}
-		default:
-			if err := clusterrequires.AdmitName(ctx, h.Client, sc); err != nil {
+			moved, err := clusterrequires.AdmitMove(old, sc)
+			if err != nil {
 				return admission.Denied(err.Error())
 			}
+			broken = append(broken, moved...)
 		}
 		// The credential checks read objects that can change after admission.
 		// An update that leaves the credential alone must not fail on them;

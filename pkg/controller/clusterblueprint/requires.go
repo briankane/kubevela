@@ -17,7 +17,6 @@ limitations under the License.
 package clusterblueprint
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -144,6 +143,9 @@ func RequiredBy(ctx context.Context, cli client.Reader, fleet clusterrequires.Fl
 			return Required{Found: true, Problem: fmt.Sprintf("$(%s): %s", path, err)}, nil
 		}
 	}
+	if why, err := MissingShared(sc.Spec, rev); err != nil || why != "" {
+		return Required{Found: true, Problem: why}, err
+	}
 	all, err := fleet.Resolve(sc, rev.Name, rev.Spec.Blueprint.Requires, reads)
 	return Required{Found: true, All: all}, err
 }
@@ -219,7 +221,7 @@ func (r *Reconciler) inUse(sc *v1beta1.SpokeCluster, fleet clusterrequires.Fleet
 		}
 		return ""
 	}
-	return fmt.Sprintf("%s: the annotation %s: \"true\" on this %s overrides this", who, v1beta1.AnnotationBreakRequirements, cmp.Or(clusterrequires.KindOf(sc), v1beta1.SpokeClusterKind))
+	return fmt.Sprintf("%s: the annotation %s: \"true\" on this SpokeCluster overrides this", who, v1beta1.AnnotationBreakRequirements)
 }
 
 // stays has next say why sc stays as it is.
@@ -242,7 +244,8 @@ func (r *Reconciler) consumers() handler.EventHandler {
 				blueprints[ref.Name] = true
 			}
 		}
-		if len(blueprints) == 0 {
+		shared := clusterrequires.IsShared(all[0])
+		if len(blueprints) == 0 && !shared {
 			return
 		}
 		own, err := r.mine(ctx, all[0].Namespace)
@@ -251,6 +254,15 @@ func (r *Reconciler) consumers() handler.EventHandler {
 		}
 		for i := range own {
 			sc := &own[i]
+			if shared {
+				for _, ref := range sc.Spec.Shared {
+					if ref.Name == all[0].Name && !(r.Shared && sc.Name == all[0].Name) {
+						q.Add(reconcile.Request{NamespacedName: client.ObjectKeyFromObject(sc)})
+						break
+					}
+				}
+				continue
+			}
 			about, waits := false, false
 			for _, e := range sc.Status.Requirements {
 				if blueprints[e.Blueprint] {

@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -86,6 +87,32 @@ func TestAClusterWaitsForWhatItRequires(t *testing.T) {
 	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
 	require.Contains(t, ro.Status.Message, "c1: timed out after 10m0s: it requires db: nothing follows data")
 	require.Equal(t, "1 1 1", w.on())
+}
+
+func TestAClusterWaitsForWhatItShares(t *testing.T) {
+	w := newWorld(t)
+	rev := &v1beta1.ClusterBlueprintRevision{}
+	require.NoError(t, w.Get(context.Background(), client.ObjectKey{Namespace: "infra", Name: "standard-v2.0.0"}, rev))
+	rev.Spec.Blueprint.Planes = []v1beta1.ClusterBlueprintPlane{{Name: "app", Properties: &runtime.RawExtension{Raw: []byte(`{"vpc":"$(context.shared.network.id)"}`)}}}
+	require.NoError(t, w.Update(context.Background(), rev))
+	ro := w.begin("r", twoWaves)
+	w.pass(ro, 2)
+	require.Equal(t, "1 1 1", w.on())
+	require.Contains(t, ro.Status.Message, "c1: standard-v2.0.0: $(context.shared.network) is read, and spec.shared does not have network")
+	for _, name := range []string{"c1", "p1", "p2"} {
+		sc := w.get(name)
+		sc.Spec.Shared = map[string]v1beta1.SharedInfrastructureReference{"network": {Name: "vpc"}}
+		require.NoError(t, w.Update(context.Background(), sc))
+	}
+	w.pass(ro, 2)
+	require.Contains(t, ro.Status.Message, "c1: shared.network: there is no SharedInfrastructure vpc")
+	si := &v1beta1.SharedInfrastructure{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "vpc"}}
+	require.NoError(t, w.Create(context.Background(), si))
+	si.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+	require.NoError(t, w.Status().Update(context.Background(), si))
+	w.until(ro)
+	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
+	require.Equal(t, "2 2 2", w.on())
 }
 
 func TestAHeldClusterTakesAPlaceInItsBatch(t *testing.T) {

@@ -128,7 +128,7 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		}
 		err := f.mark(sc, next)
 		if err == nil {
-			f.ro.Status.Clusters = append(f.ro.Status.Clusters, v1beta1.ClusterRolloutCluster{Name: sc.Name, Kind: clusterrequires.KindOf(sc), UID: sc.UID, From: next.From, To: next.To, Status: v1beta1.RolloutClusterWaiting})
+			f.ro.Status.Clusters = append(f.ro.Status.Clusters, v1beta1.ClusterRolloutCluster{Name: sc.Name, UID: sc.UID, From: next.From, To: next.To, Status: v1beta1.RolloutClusterWaiting})
 			continue
 		}
 		for j, taken := range to[:i] {
@@ -191,12 +191,8 @@ func (f *fleet) mine(sc *v1beta1.SpokeCluster) bool {
 // may reports whether ro's invoker may update sc.
 func (f *fleet) may(sc *v1beta1.SpokeCluster) (bool, error) {
 	who := authenticationv1.UserInfo{Username: f.ro.Spec.Invoker.User, Groups: f.ro.Spec.Invoker.Groups}
-	resource := v1beta1.SpokeClusterGVR.Resource
-	if clusterrequires.IsShared(sc) {
-		resource = v1beta1.SharedInfrastructureGVR.Resource
-	}
 	return auth.UserCan(f.ctx, f.Client, who, authorizationv1.ResourceAttributes{
-		Verb: "update", Group: v1beta1.Group, Version: v1beta1.Version, Resource: resource, Namespace: sc.Namespace, Name: sc.Name})
+		Verb: "update", Group: v1beta1.Group, Version: v1beta1.Version, Resource: v1beta1.SpokeClusterGVR.Resource, Namespace: sc.Namespace, Name: sc.Name})
 }
 
 // busy is the other rollout sc is in, or "". One that is over leaves it to those that the same rollout started after it.

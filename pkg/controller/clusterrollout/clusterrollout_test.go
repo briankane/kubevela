@@ -154,7 +154,7 @@ func newWorld(t *testing.T) *world {
 			switch o := o.(type) {
 			case *authorizationv1.SubjectAccessReview:
 				a := o.Spec.ResourceAttributes
-				o.Status.Allowed = o.Spec.User == "ann" && a.Verb == "update" && a.Resource == map[bool]string{true: "sharedinfrastructures", false: "spokeclusters"}[a.Name == "vpc"] && a.Namespace == "infra" && !w.denied[a.Name]
+				o.Status.Allowed = o.Spec.User == "ann" && a.Verb == "update" && a.Resource == "spokeclusters" && a.Namespace == "infra" && !w.denied[a.Name]
 				return nil
 			default:
 				who := "KubeVela"

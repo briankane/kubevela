@@ -35,7 +35,7 @@ import (
 type Fleet struct {
 	// Clusters are both, shared infrastructure as Shared gives it.
 	Clusters []v1beta1.SpokeCluster
-	// Pools are the ClusterPools. They require shared infrastructure for the members they are yet to make.
+	// Pools are the ClusterPools. They use shared infrastructure for the members they are yet to make.
 	Pools []v1beta1.ClusterPool
 	// Rolling is the running rollout that a cluster is in, or "".
 	Rolling func(sc *v1beta1.SpokeCluster) (string, error)
@@ -285,7 +285,7 @@ func (f Fleet) resolve(sc *v1beta1.SpokeCluster, revision string, req v1beta1.Cl
 		if i := slices.IndexFunc(had, func(h v1beta1.SpokeRequiredCluster) bool { return h.Name == c.Name }); running && i >= 0 {
 			was = had[i].Planes
 		}
-		out.Clusters = append(out.Clusters, v1beta1.SpokeRequiredCluster{Name: c.Name, Kind: KindOf(c), Revision: c.Status.DispatchedRevision, Planes: outputs(c, was, req.Name, reads)})
+		out.Clusters = append(out.Clusters, v1beta1.SpokeRequiredCluster{Name: c.Name, Revision: c.Status.DispatchedRevision, Planes: outputs(c, was, req.Name, reads)})
 		if p := problems[c.Name]; p != "" {
 			why = strings.TrimPrefix(why+"; "+p, "; ")
 		}
@@ -364,39 +364,17 @@ func Unmet(entries []v1beta1.SpokeClusterRequirement) string {
 
 // Break is a requirement that a change to a cluster would break.
 type Break struct {
-	// By is the cluster that has the requirement, or the pool, which says that it is one.
+	// By is the cluster that has the requirement.
 	By string
 	v1beta1.SpokeClusterRequirement
-}
-
-// pools are the pools as clusters that run on what the members they make next require.
-func (f Fleet) pools() []v1beta1.SpokeCluster {
-	out := make([]v1beta1.SpokeCluster, 0, len(f.Pools))
-	for i := range f.Pools {
-		as := v1beta1.SpokeCluster{}
-		as.Name, as.Status.Requirements = "pool "+f.Pools[i].Name, slices.DeleteFunc(slices.Clone(f.Pools[i].Status.Requirements), func(e v1beta1.SpokeClusterRequirement) bool {
-			// It waits for all but one of them to go.
-			return e.Use != v1beta1.RequireAll && len(e.Clusters) > 1
-		})
-		if len(as.Status.Requirements) > 0 {
-			as.Status.DispatchedRevision = as.Status.Requirements[0].Revision
-		}
-		out = append(out, as)
-	}
-	return out
 }
 
 // Broken are the requirements of the other clusters that sc no longer meets once it is on revision of blueprint, or once it
 // is detached where blueprint is "". One that it does not meet now is not broken by that.
 func (f Fleet) Broken(sc *v1beta1.SpokeCluster, blueprint, revision string) []Break {
 	var out []Break
-	all := f.Clusters
-	if IsShared(sc) {
-		// A pool replaces a cluster that goes, or waits for the one that takes its place. Nothing takes the place of a VPC.
-		all = slices.Concat(all, f.pools())
-	}
-	for i := range all {
-		by := &all[i]
+	for i := range f.Clusters {
+		by := &f.Clusters[i]
 		if by.Name == sc.Name || by.DeletionTimestamp != nil {
 			continue
 		}
@@ -408,28 +386,6 @@ func (f Fleet) Broken(sc *v1beta1.SpokeCluster, blueprint, revision string) []Br
 				continue
 			}
 			out = append(out, Break{By: by.Name, SpokeClusterRequirement: e})
-		}
-	}
-	if IsShared(sc) && blueprint == "" {
-		out = append(out, f.madeWith(sc, out)...)
-	}
-	return out
-}
-
-// madeWith are the pool members made with sc that are not in known. One has no SpokeCluster while its cluster is being made
-// or deleted, and needs sc all the same.
-func (f Fleet) madeWith(sc *v1beta1.SpokeCluster, known []Break) []Break {
-	var out []Break
-	for i := range f.Pools {
-		for _, m := range f.Pools[i].Status.Members {
-			if !slices.Contains(m.Requires, sc.Name) || slices.ContainsFunc(known, func(b Break) bool { return b.By == m.Name }) {
-				continue
-			}
-			e := v1beta1.SpokeClusterRequirement{}
-			if ref := sc.Spec.BlueprintRef; ref != nil {
-				e.Blueprint = ref.Name
-			}
-			out = append(out, Break{By: m.Name, SpokeClusterRequirement: e})
 		}
 	}
 	return out
@@ -445,7 +401,7 @@ func (f Fleet) Needed(sc *v1beta1.SpokeCluster) []Break {
 func Says(all []Break) string {
 	var out []string
 	for _, b := range all {
-		if s := strings.TrimSpace(fmt.Sprintf("%s requires %s %s", b.By, b.Blueprint, b.Version)); !slices.Contains(out, s) {
+		if s := fmt.Sprintf("%s requires %s %s", b.By, b.Blueprint, b.Version); !slices.Contains(out, s) {
 			out = append(out, s)
 		}
 	}

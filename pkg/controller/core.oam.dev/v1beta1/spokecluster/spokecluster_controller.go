@@ -563,6 +563,7 @@ func (r *Reconciler) updateStatus(ctx context.Context, sc *v1beta1.SpokeCluster,
 		latest.Status = *status
 		latest.Status.AssignedBlueprint, latest.Status.DispatchedRevision, latest.Status.Health, latest.Status.Planes, latest.Status.Rollout =
 			was.AssignedBlueprint, was.DispatchedRevision, was.Health, was.Planes, was.Rollout
+		latest.Status.Requirements, latest.Status.Shared, latest.Status.Triggers = was.Requirements, was.Shared, was.Triggers
 		return r.Status().Update(ctx, latest)
 	})
 }

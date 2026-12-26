@@ -52,8 +52,12 @@ const revisionKind = "ClusterPlaneRevision"
 
 // Register serves ValidatingPath.
 func Register(mgr manager.Manager) {
-	cli := mgr.GetClient()
-	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: &Validator{Client: cli, Self: &operation.Self{Client: cli}, Decider: access.Logged(access.Review{Client: cli})}})
+	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: New(mgr.GetClient())})
+}
+
+// New is a Validator that reads with cli.
+func New(cli client.Client) *Validator {
+	return &Validator{Client: cli, Self: &operation.Self{Client: cli}, Decider: access.Logged(access.Review{Client: cli})}
 }
 
 // Validator refuses triggers from somebody who may not use the ServiceAccount each names or invoke its template, since those
@@ -74,10 +78,15 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
+	return v.Triggers(ctx, req, field.NewPath("spec", "triggers"), triggers)
+}
+
+// Triggers refuses those of triggers, which are at path, that whoever made req may not have.
+func (v *Validator) Triggers(ctx context.Context, req admission.Request, path *field.Path, triggers []v1beta1.ClusterPlaneTrigger) admission.Response {
 	var errs field.ErrorList
 	var warnings []string
 	for i, t := range triggers {
-		at := field.NewPath("spec", "triggers").Index(i).Child("operation")
+		at := path.Index(i).Child("operation")
 		ok, err := auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{
 			Verb: access.VerbUse, Version: "v1", Resource: "serviceaccounts", Namespace: req.Namespace, Name: t.Operation.ServiceAccountName})
 		if err != nil {

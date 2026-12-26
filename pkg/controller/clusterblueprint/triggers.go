@@ -249,42 +249,23 @@ func engineName(plane, trigger string) string { return plane + "/" + trigger }
 
 // workOut returns the triggers of sc that can run, and all it has, which say why where one can't.
 func (t *Triggers) workOut(ctx context.Context, o engine.Owner, sc *v1beta1.SpokeCluster, shared *v1beta1.SharedInfrastructure) ([]engine.Trigger, []v1beta1.SpokeClusterTrigger, error) {
-	if sc.Status.DispatchedRevision == "" {
-		return nil, nil, nil
-	}
-	bp := &v1beta1.ClusterBlueprintRevision{}
-	if err := t.Client.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: sc.Status.DispatchedRevision}, bp); err != nil {
+	planes, err := t.sent(ctx, sc, shared)
+	if err != nil {
 		return nil, nil, err
-	}
-	planes := bp.Spec.Blueprint.Planes
-	if shared != nil {
-		// Values that can't be used are in its health, and it keeps the triggers it has.
-		var err error
-		if planes, err = withProperties(planes, shared.Spec.Properties); err != nil {
-			return nil, nil, err
-		}
 	}
 	var run []engine.Trigger
 	var known []v1beta1.SpokeClusterTrigger
 	for _, p := range planes {
-		sent := planeStatus(sc.Status.Planes, p.Name).Revision
-		if sent == "" {
+		if len(p.spec.Triggers) == 0 {
 			continue
 		}
-		rev := &v1beta1.ClusterPlaneRevision{}
-		if err := t.Client.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: sent}, rev); err != nil {
-			return nil, nil, err
-		}
-		if len(rev.Spec.Plane.Triggers) == 0 {
-			continue
-		}
-		vars, at, err := triggerVars(sc, rev.Spec.Plane, p)
-		for _, spec := range rev.Spec.Plane.Triggers {
-			entry := v1beta1.SpokeClusterTrigger{Plane: p.Name, Name: spec.Name, Template: spec.Operation.Template, Message: t.off}
+		vars, at, err := triggerVars(sc, p.spec, p.in)
+		for _, spec := range p.spec.Triggers {
+			entry := v1beta1.SpokeClusterTrigger{Plane: p.in.Name, Name: spec.Name, Template: spec.Operation.Template, Message: t.off}
 			var ready engine.Trigger
 			if err == nil && t.off == "" {
 				var problem error
-				if ready, problem = t.ready(o, sc, p.Name, at, spec, vars); problem == nil {
+				if ready, problem = t.ready(o, sc, p.in.Name, at, spec, vars); problem == nil {
 					run = append(run, ready)
 					describe(&entry, ready.Source)
 				} else {
@@ -297,6 +278,46 @@ func (t *Triggers) workOut(ctx context.Context, o engine.Owner, sc *v1beta1.Spok
 		}
 	}
 	return run, known, nil
+}
+
+// sentPlane is a plane that a cluster was sent.
+type sentPlane struct {
+	in   v1beta1.ClusterBlueprintPlane
+	spec v1beta1.ClusterPlaneSpec
+}
+
+// sent are the planes that sc was last sent. What can't be worked out is in its health, and it keeps the triggers it has.
+func (t *Triggers) sent(ctx context.Context, sc *v1beta1.SpokeCluster, shared *v1beta1.SharedInfrastructure) ([]sentPlane, error) {
+	if shared != nil {
+		if planeStatus(sc.Status.Planes, v1beta1.SharedInfrastructurePlane).Run == nil {
+			return nil, nil
+		}
+		return []sentPlane{{v1beta1.ClusterBlueprintPlane{Name: v1beta1.SharedInfrastructurePlane}, shared.Spec.Plane.Plane()}}, SharedPlaneProblem(shared)
+	}
+	if sc.Status.DispatchedRevision == "" {
+		return nil, nil
+	}
+	bp := &v1beta1.ClusterBlueprintRevision{}
+	if err := t.Client.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: sc.Status.DispatchedRevision}, bp); err != nil {
+		return nil, err
+	}
+	planes, err := valued(sc, bp.Spec.Blueprint.Planes, sc.Status.Shared)
+	if err != nil {
+		return nil, err
+	}
+	var out []sentPlane
+	for _, p := range planes {
+		at := planeStatus(sc.Status.Planes, p.Name).Revision
+		if at == "" {
+			continue
+		}
+		rev := &v1beta1.ClusterPlaneRevision{}
+		if err := t.Client.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: at}, rev); err != nil {
+			return nil, err
+		}
+		out = append(out, sentPlane{p, rev.Spec.Plane})
+	}
+	return out, nil
 }
 
 // describe has entry say what fires it.
@@ -323,7 +344,7 @@ func triggerVars(sc *v1beta1.SpokeCluster, spec v1beta1.ClusterPlaneSpec, p v1be
 	for _, d := range p.DependsOn {
 		reads[d] = asAny(planeStatus(sc.Status.Planes, d).Outputs)
 	}
-	vars, at := readable(sc, params, reads, clusterrequires.Values(sc.Status.Requirements))
+	vars, at := readable(sc, params, reads, others{clusterrequires.Values(sc.Status.Requirements), clusterrequires.SharedValues(sc.Status.Shared)})
 	return vars, at, nil
 }
 

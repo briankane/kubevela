@@ -49,7 +49,7 @@ func world(t *testing.T) client.Client {
 	return fake.NewClientBuilder().WithScheme(s).WithObjects(
 		&v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "eu", UID: "u1"}, Status: v1beta1.SpokeClusterStatus{Planes: []v1beta1.SpokeClusterPlane{
 			{Name: "net", Run: run("eu-net", "eu-net-v1")}, {Name: "begun", Run: run("eu-begun", "")}, {Name: "behind", Run: run("eu-behind", "eu-behind-v1")}, {Name: "waits"}}}},
-		&v1beta1.SharedInfrastructure{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "vpc", UID: "u2"}, Status: v1beta1.SharedInfrastructureStatus{Planes: []v1beta1.SpokeClusterPlane{{Name: "net", Run: run("vpc-net", "vpc-net-v1")}}}},
+		&v1beta1.SharedInfrastructure{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "vpc", UID: "u2"}, Status: v1beta1.SharedInfrastructureStatus{Run: run("vpc-net", "vpc-net-v1")}},
 		rev("eu-net-v1", "chart@v1", "p1"), rev("eu-behind-v1", "chart@v0", "p0"), rev("vpc-net-v1", "vpc", "p1")).Build()
 }
 

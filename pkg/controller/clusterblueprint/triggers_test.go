@@ -247,11 +247,11 @@ func TestTriggerThatCannotRun(t *testing.T) {
 func TestTriggerOfSharedInfrastructure(t *testing.T) {
 	e := start(t).onHub().triggered("")
 	e.hub.Triggers = e.t
-	vpc, bp := e.network("1.0.0")
-	vpc.Spec.Triggers = []v1beta1.ClusterPlaneTrigger{nightly(func(t *v1beta1.ClusterPlaneTrigger) {
-		t.Source.Properties, t.Operation.Parameters = raw(`{"schedule":"0 2 * * *"}`), raw(`{"range":"$(parameter.cidr)","of":"$(context.infrastructure.name)"}`)
-	})}
-	e.create(vpc, bp, e.shared("vpc-eu", nil))
+	e.create(e.shared("vpc-eu", func(si *v1beta1.SharedInfrastructure) {
+		si.Spec.Plane.Triggers = []v1beta1.ClusterPlaneTrigger{nightly(func(t *v1beta1.ClusterPlaneTrigger) {
+			t.Source.Properties, t.Operation.Parameters = raw(`{"schedule":"0 2 * * *"}`), raw(`{"range":"10.0.0.0/16","of":"$(context.infrastructure.name)"}`)
+		})}
+	}))
 	e.settle("vpc-eu")
 	o := engineOwner(true, types.NamespacedName{Namespace: e.ns, Name: "vpc-eu"})
 	require.NoError(t, e.on(o, engine.CronEvent{TimeFired: metav1.Now()}))

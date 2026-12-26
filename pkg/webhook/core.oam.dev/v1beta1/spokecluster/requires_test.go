@@ -93,13 +93,25 @@ var _ = Describe("a SpokeCluster that others require", func() {
 		}
 	})
 
-	It("has a name that no shared infrastructure has", func() {
-		sc := validKubeconfigSpoke()
-		si := &v1beta1.SharedInfrastructure{ObjectMeta: metav1.ObjectMeta{Namespace: sc.Namespace, Name: sc.Name}}
-		h := &ValidatingHandler{Decoder: decoder, Client: fake.NewClientBuilder().WithScheme(testScheme).WithObjects(si).Build()}
-		resp := h.Handle(context.Background(), newSpokeClusterRequest(sc, admissionv1.Create))
+	It("stays with the shared infrastructure it was made with", func() {
+		ask := func(was, is map[string]v1beta1.SharedInfrastructureReference, annotations map[string]string) admission.Response {
+			old, next := validKubeconfigSpoke(), validKubeconfigSpoke()
+			old.Spec.Shared, next.Spec.Shared, next.Annotations = was, is, annotations
+			req := newSpokeClusterRequest(next, admissionv1.Update)
+			var err error
+			req.OldObject.Raw, err = json.Marshal(old)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			return (&ValidatingHandler{Decoder: decoder, Client: fake.NewClientBuilder().WithScheme(testScheme).Build()}).Handle(context.Background(), req)
+		}
+		blue, green := map[string]v1beta1.SharedInfrastructureReference{"network": {Name: "blue"}}, map[string]v1beta1.SharedInfrastructureReference{"network": {Name: "green"}}
+		resp := ask(blue, green, nil)
 		gomega.Expect(resp.Allowed).To(gomega.BeFalse())
-		gomega.Expect(resp.Result.Message).To(gomega.ContainSubstring("a SharedInfrastructure in this namespace has the name " + sc.Name))
+		gomega.Expect(resp.Result.Message).To(gomega.ContainSubstring("shared.network: a cluster stays with the shared infrastructure it was made with"))
+		resp = ask(blue, green, map[string]string{v1beta1.AnnotationBreakRequirements: "true"})
+		gomega.Expect(resp.Allowed).To(gomega.BeTrue())
+		gomega.Expect(resp.Warnings).To(gomega.ContainElement(gomega.ContainSubstring("shared.network")))
+		gomega.Expect(ask(nil, green, nil).Allowed).To(gomega.BeTrue())
+		gomega.Expect(ask(blue, nil, nil).Allowed).To(gomega.BeTrue())
 	})
 
 	It("goes with its Namespace", func() {

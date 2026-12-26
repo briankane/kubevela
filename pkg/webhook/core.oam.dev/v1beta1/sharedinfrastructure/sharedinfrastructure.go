@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package sharedinfrastructure refuses to take a SharedInfrastructure from those that require it.
+// Package sharedinfrastructure refuses to take a SharedInfrastructure, or what it gives, from those that use it.
 package sharedinfrastructure
 
 import (
@@ -23,6 +23,8 @@ import (
 	"net/http"
 
 	admissionv1 "k8s.io/api/admission/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
@@ -30,6 +32,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterplane"
 )
 
 // ValidatingPath is where the API server sends SharedInfrastructures.
@@ -37,37 +40,46 @@ const ValidatingPath = "/validating-core-oam-dev-v1beta1-sharedinfrastructures"
 
 // Register serves ValidatingPath.
 func Register(mgr manager.Manager) {
-	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Reader: mgr.GetAPIReader()}})
+	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Reader: mgr.GetAPIReader(), Plane: clusterplane.New(mgr.GetClient())}})
 }
 
-// Validator checks a SharedInfrastructure against what else is in its namespace, which Reader reads past the cache.
-type Validator struct{ Reader client.Reader }
+// Validator checks a SharedInfrastructure against what else is in its namespace, which Reader reads past the cache, and holds
+// whoever writes the triggers in it to what Plane does for a ClusterPlane's.
+type Validator struct {
+	Reader client.Reader
+	Plane  *clusterplane.Validator
+}
 
 // Handle implements admission.Handler.
 func (h Validator) Handle(ctx context.Context, req admission.Request) admission.Response {
-	var was, next *v1beta1.SpokeCluster
-	for raw, into := range map[*[]byte]**v1beta1.SpokeCluster{&req.OldObject.Raw: &was, &req.Object.Raw: &next} {
+	var was, next *v1beta1.SharedInfrastructure
+	for raw, into := range map[*[]byte]**v1beta1.SharedInfrastructure{&req.OldObject.Raw: &was, &req.Object.Raw: &next} {
 		if len(*raw) == 0 {
 			continue
 		}
-		si := &v1beta1.SharedInfrastructure{}
-		if err := json.Unmarshal(*raw, si); err != nil {
+		*into = &v1beta1.SharedInfrastructure{}
+		if err := json.Unmarshal(*raw, *into); err != nil {
 			return admission.Errored(http.StatusBadRequest, err)
 		}
-		*into = clusterrequires.Shared(si)
 	}
-	var warnings []string
-	var err error
 	switch {
 	case req.Operation == admissionv1.Create && next != nil:
-		err = clusterrequires.AdmitName(ctx, h.Reader, next)
 	case req.Operation == admissionv1.Update && was != nil && next != nil:
-		warnings, err = clusterrequires.AdmitChange(ctx, h.Reader, was, next)
+		if equality.Semantic.DeepEqual(was.Spec, next.Spec) {
+			return admission.Allowed("")
+		}
 	case req.Operation == admissionv1.Delete && was != nil && req.UserInfo.Username != clusterrequires.NamespaceController:
-		warnings, err = clusterrequires.AdmitChange(ctx, h.Reader, was, nil)
+		next = nil
+	default:
+		return admission.Allowed("")
 	}
+	warnings, err := clusterrequires.AdmitShared(ctx, h.Reader, was, next)
 	if err != nil {
 		return admission.Denied(err.Error())
 	}
-	return admission.Allowed("").WithWarnings(warnings...)
+	if next == nil || was != nil && equality.Semantic.DeepEqual(was.Spec.Plane.Triggers, next.Spec.Plane.Triggers) {
+		return admission.Allowed("").WithWarnings(warnings...)
+	}
+	answer := h.Plane.Triggers(ctx, req, field.NewPath("spec", "plane", "triggers"), next.Spec.Plane.Triggers)
+	return answer.WithWarnings(warnings...)
 }

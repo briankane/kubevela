@@ -27,10 +27,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterblueprint"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
 
-// unmet says what sc requires of others to be sent revision, and does not have yet.
+// unmet says what sc requires of others, or shares, to be sent revision, and does not have yet.
 func (f *fleet) unmet(sc *v1beta1.SpokeCluster, revision string) (string, error) {
 	rev, ok := f.revisions[revision]
 	if !ok {
@@ -42,6 +43,12 @@ func (f *fleet) unmet(sc *v1beta1.SpokeCluster, revision string) (string, error)
 			f.revisions = map[string]*v1beta1.ClusterBlueprintRevision{}
 		}
 		f.revisions[revision] = rev
+	}
+	if why, err := clusterblueprint.MissingShared(sc.Spec, rev); err != nil || why != "" {
+		return why, err
+	}
+	if why := clusterrequires.Unready(f.all.Uses(sc.Spec.Shared, sc.Status.Shared), false); why != "" {
+		return why, nil
 	}
 	entries, err := f.all.Resolve(sc, revision, rev.Spec.Blueprint.Requires, nil)
 	return clusterrequires.Unmet(entries), err
@@ -78,6 +85,9 @@ func (w *wave) hold(c *v1beta1.ClusterRolloutCluster, why string) {
 
 // holdsBack is what keeps a cluster that was moved to revision from being sent it, or "".
 func holdsBack(sc *v1beta1.SpokeCluster, revision string) string {
+	if why := clusterrequires.Unready(sc.Status.Shared, sc.Status.DispatchedRevision == revision); why != "" {
+		return why
+	}
 	return clusterrequires.Unmet(slices.DeleteFunc(slices.Clone(sc.Status.Requirements), func(e v1beta1.SpokeClusterRequirement) bool { return e.Revision != revision }))
 }
 

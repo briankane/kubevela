@@ -19,17 +19,22 @@ package clusterblueprint
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
 // get reads what r reconciles: a cluster, or shared infrastructure in the shape of one and as it is.
@@ -80,6 +85,151 @@ func (r *Reconciler) takeDown(ctx context.Context, sc *v1beta1.SpokeCluster) (bo
 	}
 	stays(sc, next, v1beta1.SpokeProgressing, "deleting: plane "+next.Planes[0].Name)
 	return true, r.write(ctx, sc, next)
+}
+
+// wanted says why sc, which is being deleted, has to stay: others require it, or use it.
+func (r *Reconciler) wanted(ctx context.Context, sc *v1beta1.SpokeCluster, fleet clusterrequires.Fleet) (string, error) {
+	if !clusterrequires.IsShared(sc) {
+		return r.inUse(sc, fleet, "", ""), nil
+	}
+	// A pool may have named it a moment ago.
+	fleet, err := clusterrequires.Load(ctx, r.uncached(), sc.Namespace)
+	if err != nil {
+		return "", err
+	}
+	by := strings.Join(fleet.UsedBy(sc.Name), ", ")
+	if by == "" {
+		return "", nil
+	}
+	if clusterrequires.MayBreak(sc) {
+		if r.Recorder != nil {
+			r.Recorder.Eventf(self(sc), corev1.EventTypeWarning, reasonBroken, "deleted while it is used by %s", by)
+		}
+		return "", nil
+	}
+	return fmt.Sprintf("used by %s: the annotation %s: \"true\" overrides this", by, v1beta1.AnnotationBreakRequirements), nil
+}
+
+// setUp brings the plane of shared infrastructure to what it is written as.
+func (r *Reconciler) setUp(ctx context.Context, sc *v1beta1.SpokeCluster, shared *v1beta1.SharedInfrastructure, fleet clusterrequires.Fleet, next *v1beta1.SpokeClusterStatus) (reconcile.Result, error) {
+	spec := shared.Spec.Plane.Plane()
+	next.Shared = fleet.Uses(sc.Spec.Shared, sc.Status.Shared)
+	if err := SharedPlaneProblem(shared); err != nil {
+		stays(sc, next, v1beta1.SpokeDegraded, "spec.plane: "+err.Error())
+		return r.unmoved(ctx, sc, next, 0)
+	}
+	if held := clusterrequires.Unready(next.Shared, planeStatus(sc.Status.Planes, v1beta1.SharedInfrastructurePlane).Run != nil); held != "" {
+		stays(sc, next, v1beta1.SpokeProgressing, "waiting: "+held)
+		return r.unmoved(ctx, sc, next, retry)
+	}
+	pass, err := r.Deliverer.Open(ctx, sc)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	rev := &v1beta1.ClusterPlaneRevision{Spec: v1beta1.ClusterPlaneRevisionSpec{Plane: spec}}
+	rev.Namespace = sc.Namespace
+	statuses, err := r.deliver(ctx, sc, func(v1beta1.ClusterBlueprintPlane) (*v1beta1.ClusterPlaneRevision, error) { return rev, nil }, pass,
+		[]v1beta1.ClusterBlueprintPlane{{Name: v1beta1.SharedInfrastructurePlane}}, others{shared: clusterrequires.SharedValues(next.Shared)})
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	healthy := 0
+	again := retry
+	if statuses[0].Phase == v1beta1.SpokePlaneHealthy {
+		healthy, again = 1, resync
+	}
+	now := metav1.Now()
+	next.Planes, next.Health = statuses, health(statuses, healthy)
+	next.Health.Message, next.Health.LastPulledAt = statuses[0].Message, &now
+	if err := r.write(ctx, sc, next); err != nil {
+		return reconcile.Result{}, err
+	}
+	return reconcile.Result{RequeueAfter: sooner(again, pass.Next())}, nil
+}
+
+// SharedPlaneProblem says what is wrong with the plane of shared infrastructure as written.
+func SharedPlaneProblem(si *v1beta1.SharedInfrastructure) error {
+	spec := si.Spec.Plane.Plane()
+	if err := planeProblem(spec); err != nil {
+		return err
+	}
+	tenantPlanes, _, err := carried(spec.Components)
+	if err != nil {
+		return err
+	}
+	if len(tenantPlanes) > 0 {
+		return fmt.Errorf("TenantPlane %s: only a ClusterPlane can deliver one", tenantPlanes[0].Name)
+	}
+	if err := sourcesProblem(spec); err != nil {
+		return err
+	}
+	if err := triggersProblem(spec); err != nil {
+		return err
+	}
+	read, err := clusterrequires.SharedReads(spec)
+	if err != nil {
+		return err
+	}
+	if why := clusterrequires.Missing(read, si.Spec.Shared); why != "" {
+		return errors.New(why)
+	}
+	return nil
+}
+
+// MissingShared says what a cluster of spec reads, in its own properties or in those of rev, that it does not name in shared.
+func MissingShared(spec v1beta1.SpokeClusterSpec, rev *v1beta1.ClusterBlueprintRevision) (string, error) {
+	read, err := clusterrequires.SharedReads(spec.Properties)
+	if err != nil {
+		return "", err
+	}
+	if why := clusterrequires.Missing(read, spec.Shared); why != "" {
+		return "spec.properties: " + why, nil
+	}
+	if read, err = clusterrequires.SharedReads(rev.Spec.Blueprint.Planes); err != nil {
+		return "", err
+	}
+	if why := clusterrequires.Missing(read, spec.Shared); why != "" {
+		return rev.Name + ": " + why, nil
+	}
+	return "", nil
+}
+
+// valued is planes with the properties of sc over the blueprint's, and what those read worked out.
+func valued(sc *v1beta1.SpokeCluster, planes []v1beta1.ClusterBlueprintPlane, shared []v1beta1.SharedInfrastructureUse) ([]v1beta1.ClusterBlueprintPlane, error) {
+	planes, err := withProperties(planes, sc.Spec.Properties)
+	if err != nil {
+		return nil, err
+	}
+	vars := map[string]any{"context": map[string]any{
+		"cluster": map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)}, "shared": clusterrequires.SharedValues(shared)}}
+	out := slices.Clone(planes)
+	for i := range out {
+		if out[i].Properties == nil {
+			continue
+		}
+		if out[i].Properties, err = tenancy.ResolvePlane(out[i].Properties, vars); err != nil {
+			return nil, fmt.Errorf("properties of plane %s: %w", out[i].Name, err)
+		}
+	}
+	return out, nil
+}
+
+// propertiesProblem says what the properties of a blueprint's planes read that there is not to be read.
+func propertiesProblem(spec v1beta1.ClusterBlueprintSpec) error {
+	for _, p := range spec.Planes {
+		paths, err := tenancy.Expressions(p.Properties)
+		if err != nil {
+			return err
+		}
+		for _, path := range paths {
+			parts := strings.Split(path, ".")
+			if len(parts) == 4 && parts[0] == "context" && parts[1] == "shared" || strings.HasPrefix(path, "context.cluster.") {
+				continue
+			}
+			return fmt.Errorf("plane %s: properties can read $(context.shared.<name>.<output>) and $(context.cluster...), not $(%s)", p.Name, path)
+		}
+	}
+	return nil
 }
 
 // withProperties is planes with properties, which are by the name of the plane, over the blueprint's own.

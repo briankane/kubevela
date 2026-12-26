@@ -143,6 +143,7 @@ func TestSourceValueWaitsForThePlane(t *testing.T) {
 	require.Equal(t, "one.example/web", e.cm("web").Data["image"], "it is not on it yet")
 	e.follow("std-v1.0.2")
 	e.pass()
+	e.pass()
 	require.Equal(t, "two.example/web", e.cm("web").Data["image"])
 	e.pass()
 	require.False(t, e.planeSources()[0].UpdateAvailable)
@@ -306,16 +307,16 @@ func TestSourceSensitive(t *testing.T) {
 func TestSourceOfSharedInfrastructure(t *testing.T) {
 	e := start(t).onHub()
 	e.facts(map[string]string{"host": "10.0.0.0/16"})
-	vpc, bp := e.network("1.0.0")
-	vpc.Spec.Sources = []v1beta1.ClusterPlaneSource{from("ranges", `{"name":"registry-$(context.infrastructure.labels.region)"}`)}
-	vpc.Spec.Components = []common.ApplicationComponent{cm("net", `{"data":{"id":"vpc","cidr":"$(source.ranges.data.host)"}}`)}
-	e.create(vpc, bp, e.shared("eu-net", nil))
+	e.create(e.shared("eu-net", func(si *v1beta1.SharedInfrastructure) {
+		si.Spec.Plane.Sources = []v1beta1.ClusterPlaneSource{from("ranges", `{"name":"registry-$(context.infrastructure.labels.region)"}`)}
+		si.Spec.Plane.Components = []common.ApplicationComponent{cm("net", `{"data":{"id":"vpc","cidr":"$(source.ranges.data.host)"}}`)}
+	}))
 	e.settle("eu-net")
 	require.Equal(t, "10.0.0.0/16", e.cm("net").Data["cidr"])
 	e.fact("registry-eu", map[string]string{"host": "10.1.0.0/16"})
 	e.settle("eu-net")
 	require.Equal(t, "10.0.0.0/16", e.cm("net").Data["cidr"])
-	require.True(t, e.si("eu-net").Status.Planes[0].Sources[0].UpdateAvailable)
+	require.True(t, e.si("eu-net").Status.Sources[0].UpdateAvailable)
 }
 
 func TestSourcesProblem(t *testing.T) {

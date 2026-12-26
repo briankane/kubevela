@@ -21,7 +21,6 @@ import (
 	"fmt"
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -60,31 +59,6 @@ func AdmitChange(ctx context.Context, cli client.Reader, was, next *v1beta1.Spok
 	if MayBreak(by) {
 		return []string{fmt.Sprintf("%s %s breaks what requires it: %s", what, client.ObjectKeyFromObject(was), who)}, nil
 	}
-	return nil, fmt.Errorf("%s %s %s breaks what requires it: %s. Annotate it with %s: \"true\" to override",
-		what, kind(was), was.Name, who, v1beta1.AnnotationBreakRequirements)
-}
-
-// kind is the kind of sc as people write it.
-func kind(sc *v1beta1.SpokeCluster) string {
-	if IsShared(sc) {
-		return v1beta1.SharedInfrastructureKind
-	}
-	return v1beta1.SpokeClusterKind
-}
-
-// AdmitName refuses sc where the other kind has one of its name: requirements and rollouts know both by name.
-func AdmitName(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) error {
-	var other client.Object = &v1beta1.SharedInfrastructure{}
-	what := v1beta1.SharedInfrastructureKind
-	if IsShared(sc) {
-		other, what = &v1beta1.SpokeCluster{}, v1beta1.SpokeClusterKind
-	}
-	err := cli.Get(ctx, client.ObjectKeyFromObject(sc), other)
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("failed to look for a %s of the same name: %w", what, err)
-	}
-	return fmt.Errorf("a %s in this namespace has the name %s: use another", what, sc.Name)
+	return nil, fmt.Errorf("%s SpokeCluster %s breaks what requires it: %s. Annotate it with %s: \"true\" to override",
+		what, was.Name, who, v1beta1.AnnotationBreakRequirements)
 }

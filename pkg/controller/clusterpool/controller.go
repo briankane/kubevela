@@ -108,8 +108,8 @@ type member struct {
 	message string
 	// outdated says that it was made from another template than the pool has now.
 	outdated bool
-	// requires names the shared infrastructure it was made with.
-	requires []string
+	// shared names the shared infrastructure it was made with.
+	shared []string
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -154,7 +154,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	// A pool that goes needs what its members were made with until they are gone.
 	var has given
 	if !going {
-		if has, err = r.requirements(ctx, pool); err != nil {
+		if has, err = r.given(ctx, pool); err != nil {
 			return reconcile.Result{}, err
 		}
 	}
@@ -173,8 +173,8 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			}
 			m.outdated = m.app.Annotations[v1beta1.AnnotationPoolMemberTemplate] != template ||
 				has.held == "" && !going && m.app.Annotations[v1beta1.AnnotationPoolMemberValues] != has.mark
-			if with := m.app.Annotations[v1beta1.AnnotationPoolMemberRequires]; with != "" {
-				m.requires = strings.Split(with, ",")
+			if with := m.app.Annotations[v1beta1.AnnotationPoolMemberShared]; with != "" {
+				m.shared = strings.Split(with, ",")
 			}
 		}
 		gone, err := r.advance(ctx, pool, has, m)
@@ -266,7 +266,7 @@ func (r *Reconciler) report(pool *v1beta1.ClusterPool, members, staying []*membe
 		if m.outdated && m.phase != v1beta1.PoolMemberLeaving {
 			s.OutdatedReplicas++
 		}
-		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Index: m.index, Phase: m.phase, Outdated: m.outdated, Requires: m.requires, Message: m.message})
+		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Index: m.index, Phase: m.phase, Outdated: m.outdated, Shared: m.shared, Message: m.message})
 	}
 }
 
@@ -765,9 +765,7 @@ func reads(pool *v1beta1.ClusterPool, has given, name string, index *int32) map[
 		cluster["index"] = int64(*index)
 	}
 	out := map[string]any{"cluster": cluster, "pool": map[string]any{"name": pool.Name}}
-	if has.values != nil {
-		out["requires"] = has.values
-	}
+	maps.Copy(out, has.values)
 	return out
 }
 
@@ -825,8 +823,12 @@ func resolved(pool *v1beta1.ClusterPool, has given, name string, index *int32) (
 		}
 		from.Spec.Credential = v1beta1.CredentialSpec{}
 	}
+	from.Spec.Properties = nil
 	if err := evaluate(from, over, &is); err != nil {
 		return is, len(all) > 0, fmt.Errorf("the template: %w", err)
+	}
+	if is.Spec.Properties, err = propertiesOf(pool.Spec.Template.Spec.Properties, over); err != nil {
+		return is, len(all) > 0, fmt.Errorf("the template: properties: %w", err)
 	}
 	return is, len(all) > 0, nil
 }
@@ -886,12 +888,12 @@ func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, has 
 		app.Annotations[v1beta1.AnnotationPoolMemberValues] = has.mark
 	}
 	if len(has.shared) > 0 {
-		app.Annotations[v1beta1.AnnotationPoolMemberRequires] = strings.Join(has.shared, ",")
+		app.Annotations[v1beta1.AnnotationPoolMemberShared] = strings.Join(has.shared, ",")
 	}
 	if err := controllerutil.SetControllerReference(pool, app, r.Scheme()); err != nil {
 		return nil, err
 	}
-	return &member{name: name, index: &index, app: app, phase: v1beta1.PoolMemberCreating, requires: has.shared}, r.Create(ctx, app)
+	return &member{name: name, index: &index, app: app, phase: v1beta1.PoolMemberCreating, shared: has.shared}, r.Create(ctx, app)
 }
 
 // loads are what the members use, for each metric.

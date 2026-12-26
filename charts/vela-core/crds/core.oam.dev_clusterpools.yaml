@@ -443,6 +443,13 @@ spec:
                         maximum: 120
                         minimum: 1
                         type: integer
+                      properties:
+                        description: |-
+                          Properties are for the planes' parameters, by the plane's name in the blueprint, over the blueprint's own. They may read
+                          $(context.cluster.name), $(context.cluster.labels.<label>) and $(context.shared.<name>.<output>). A change to them is
+                          applied at once.
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
                       rolloutStrategyRef:
                         description: 'RolloutStrategyRef is accepted and not used:
                           a ClusterRollout names the ClusterRolloutStrategy it goes
@@ -457,6 +464,21 @@ spec:
                             type: string
                         required:
                         - name
+                        type: object
+                      shared:
+                        additionalProperties:
+                          description: SharedInfrastructureReference names a SharedInfrastructure
+                            in the same namespace.
+                          properties:
+                            name:
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        description: |-
+                          Shared is the SharedInfrastructure that the cluster uses, by the name that Properties and the blueprint's own read it
+                          by. The cluster is sent nothing until all of it is healthy, and none of it can be deleted before the cluster.
                         type: object
                     required:
                     - credential
@@ -543,9 +565,9 @@ spec:
                     phase:
                       description: ClusterPoolMemberPhase is how far a member is.
                       type: string
-                    requires:
-                      description: Requires names the shared infrastructure it was
-                        made with, which stays until nothing is left of the member.
+                    shared:
+                      description: Shared names the SharedInfrastructure it was made
+                        with, which stays until nothing is left of the member.
                       items:
                         type: string
                       type: array
@@ -619,13 +641,8 @@ spec:
                         description: SpokeRequiredCluster is a cluster that another
                           requires.
                         properties:
-                          kind:
-                            description: Kind is SharedInfrastructure where it is
-                              that, and not set for a cluster.
-                            type: string
                           name:
-                            description: Name of its SpokeCluster or SharedInfrastructure,
-                              in the same namespace.
+                            description: Name of its SpokeCluster, in the same namespace.
                             type: string
                           planes:
                             description: Planes are its planes' outputs as last read,

@@ -35,10 +35,11 @@ const (
 	AnnotationPoolMemberLeaving = "clusterpool.core.oam.dev/leaving-at"
 	// AnnotationPoolMemberTemplate marks a member's Application with the template it was made from.
 	AnnotationPoolMemberTemplate = "clusterpool.core.oam.dev/template"
-	// AnnotationPoolMemberValues marks a member's Application with what the template read of context.requires.
+	// AnnotationPoolMemberValues marks a member's Application with what the template read of context.requires and
+	// context.shared.
 	AnnotationPoolMemberValues = "clusterpool.core.oam.dev/required-values"
-	// AnnotationPoolMemberRequires names, on a member's Application, the shared infrastructure that it was made with.
-	AnnotationPoolMemberRequires = "clusterpool.core.oam.dev/requires"
+	// AnnotationPoolMemberShared names, on a member's Application, the shared infrastructure that it was made with.
+	AnnotationPoolMemberShared = "clusterpool.core.oam.dev/shared"
 	// ClusterPoolFinalizer has a ClusterPool wait for its members to go.
 	ClusterPoolFinalizer = "clusterpool.core.oam.dev/finalizer"
 )
@@ -184,10 +185,10 @@ type ClusterPoolMember struct {
 	// Outdated says that it was made from another template than the pool has now.
 	// +optional
 	Outdated bool `json:"outdated,omitempty"`
-	// Requires names the shared infrastructure it was made with, which stays until nothing is left of the member.
+	// Shared names the SharedInfrastructure it was made with, which stays until nothing is left of the member.
 	// +optional
 	// +listType=set
-	Requires []string `json:"requires,omitempty"`
+	Shared []string `json:"shared,omitempty"`
 	// +optional
 	Message string `json:"message,omitempty"`
 }

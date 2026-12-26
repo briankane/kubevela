@@ -114,7 +114,11 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		if !controllerutil.ContainsFinalizer(sc, Finalizer) {
 			return reconcile.Result{}, nil
 		}
-		if why := r.inUse(sc, fleet, "", ""); why != "" {
+		why, err := r.wanted(ctx, sc, fleet)
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+		if why != "" {
 			next := sc.Status.DeepCopy()
 			stays(sc, next, v1beta1.SpokeDegraded, "deletion blocked: "+why)
 			return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
@@ -131,7 +135,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		}
 		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, controllerutil.RemoveFinalizer))
 	}
-	if sc.Spec.BlueprintRef == nil && !controllerutil.ContainsFinalizer(sc, Finalizer) {
+	if sc.Spec.BlueprintRef == nil && shared == nil && !controllerutil.ContainsFinalizer(sc, Finalizer) {
 		return reconcile.Result{}, nil
 	}
 	if !controllerutil.ContainsFinalizer(sc, Finalizer) {
@@ -143,11 +147,6 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		return reconcile.Result{}, nil
 	}
 	next := sc.Status.DeepCopy()
-	if shared != nil && slices.ContainsFunc(fleet.Clusters, func(o v1beta1.SpokeCluster) bool { return o.Name == sc.Name && !clusterrequires.IsShared(&o) }) {
-		// Requirements and rollouts know both by name.
-		stays(sc, next, v1beta1.SpokeDegraded, "a SpokeCluster in this namespace has the same name: use another")
-		return reconcile.Result{RequeueAfter: retry}, r.write(ctx, sc, next)
-	}
 	if sc.Status.Connection != v1beta1.ConnectionStateConnected {
 		next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthUnknown, Message: "cluster not connected"}
 		if h := sc.Status.Health; h != nil {
@@ -155,11 +154,18 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		}
 		return reconcile.Result{}, r.write(ctx, sc, next)
 	}
-	if sc.Spec.BlueprintRef != nil && r.InProject != nil && r.InProject(ctx, sc.Namespace) {
+	if (sc.Spec.BlueprintRef != nil || shared != nil) && r.InProject != nil && r.InProject(ctx, sc.Namespace) {
 		// Planes render and apply as KubeVela, which a project is not.
+		what := "blueprints"
+		if shared != nil {
+			what = "shared infrastructure"
+		}
 		next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded,
-			Message: "namespace " + sc.Namespace + " belongs to a project: blueprints can only be used from a platform namespace"}
+			Message: "namespace " + sc.Namespace + " belongs to a project: " + what + " can only be used from a platform namespace"}
 		return reconcile.Result{}, r.write(ctx, sc, next)
+	}
+	if shared != nil {
+		return r.setUp(ctx, sc, shared, fleet, next)
 	}
 	pub, err := loadPublished(ctx, r.Client, client.InNamespace(sc.Namespace))
 	if err != nil {
@@ -167,7 +173,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	}
 	var want []v1beta1.ClusterBlueprintPlane
 	revision := ""
-	requires := map[string]any{}
+	reads := others{}
 	if sc.Spec.BlueprintRef == nil {
 		if why := r.inUse(sc, fleet, "", ""); why != "" {
 			stays(sc, next, v1beta1.SpokeDegraded, "can't detach the blueprint: "+why)
@@ -181,12 +187,6 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			return r.unmoved(ctx, sc, next, 0)
 		}
 		revision, want = rev.Name, inOrder(rev.Spec.Blueprint.Planes)
-		if shared != nil {
-			if want, err = withProperties(want, shared.Spec.Properties); err != nil {
-				stays(sc, next, v1beta1.SpokeDegraded, err.Error())
-				return r.unmoved(ctx, sc, next, 0)
-			}
-		}
 		if at := sc.Status.DispatchedRevision; at != "" && at != revision {
 			if why := r.inUse(sc, fleet, ref.Name, revision); why != "" {
 				stays(sc, next, v1beta1.SpokeDegraded, "not updated to "+revision+": "+why)
@@ -211,19 +211,36 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			return r.unmoved(ctx, sc, next, retry)
 		}
 		next.Requirements = all
+		next.Shared = fleet.Uses(sc.Spec.Shared, sc.Status.Shared)
+		if why, err := MissingShared(sc.Spec, rev); err != nil || why != "" {
+			if err != nil {
+				why = err.Error()
+			}
+			stays(sc, next, v1beta1.SpokeDegraded, why)
+			return r.unmoved(ctx, sc, next, 0)
+		}
+		if why := clusterrequires.Unready(next.Shared, revision == sc.Status.DispatchedRevision); why != "" {
+			held = strings.TrimPrefix(held+"; "+why, "; ")
+		}
 		if held != "" {
 			stays(sc, next, v1beta1.SpokeProgressing, "waiting to receive "+revision+": "+held)
 			return r.unmoved(ctx, sc, next, retry)
 		}
 		// Once it is sent this revision, only what that requires counts.
 		next.Requirements = slices.DeleteFunc(all, func(e v1beta1.SpokeClusterRequirement) bool { return e.Revision != revision })
-		requires = clusterrequires.Values(next.Requirements)
+		reads.requires = clusterrequires.Values(next.Requirements)
+		if want, err = valued(sc, want, next.Shared); err != nil {
+			stays(sc, next, v1beta1.SpokeDegraded, err.Error())
+			return r.unmoved(ctx, sc, next, 0)
+		}
 	}
 	pass, err := r.Deliverer.Open(ctx, sc)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	statuses, err := r.deliver(ctx, sc, pub, pass, want, requires)
+	statuses, err := r.deliver(ctx, sc, func(p v1beta1.ClusterBlueprintPlane) (*v1beta1.ClusterPlaneRevision, error) {
+		return pub.plane(sc.Namespace, p.Ref)
+	}, pass, want, reads)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
@@ -238,7 +255,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		if err := r.Deliverer.Forget(ctx, sc); err != nil {
 			return reconcile.Result{}, err
 		}
-		next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes, next.Requirements = nil, "", nil, nil, nil
+		next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes, next.Requirements, next.Shared = nil, "", nil, nil, nil, nil
 		if err := r.write(ctx, sc, next); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -258,9 +275,15 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	return reconcile.Result{RequeueAfter: sooner(again, pass.Next())}, nil
 }
 
-// deliver brings the wanted planes to the cluster in order, each once those it depends on are healthy there. requires is what
-// they read of other clusters.
-func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, pass Pass, want []v1beta1.ClusterBlueprintPlane, requires map[string]any) ([]v1beta1.SpokeClusterPlane, error) {
+// others is what planes read that is not the cluster's own.
+type others struct {
+	// requires is what the clusters that this one requires gave, and shared what the SharedInfrastructure did.
+	requires, shared map[string]any
+}
+
+// deliver brings the wanted planes to the cluster in order, each once those it depends on are healthy there. find reads what
+// a plane is.
+func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, find func(p v1beta1.ClusterBlueprintPlane) (*v1beta1.ClusterPlaneRevision, error), pass Pass, want []v1beta1.ClusterBlueprintPlane, from others) ([]v1beta1.SpokeClusterPlane, error) {
 	out := make([]v1beta1.SpokeClusterPlane, 0, len(want))
 	healthy, outputs := map[string]bool{}, map[string]any{}
 	for _, p := range want {
@@ -279,7 +302,11 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 		for _, d := range p.DependsOn {
 			reads[d] = outputs[d]
 		}
-		d, err := r.workOut(ctx, sc, pub, p, reads, requires)
+		d := Delivery{}
+		rev, err := find(p)
+		if err == nil {
+			d, err = r.workOut(ctx, sc, rev, p, reads, from)
+		}
 		if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
 			return nil, err
 		}
@@ -309,13 +336,8 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	return out, nil
 }
 
-// workOut is what a plane comes to on the cluster. reads are the outputs of the planes it depends on, and requires those of
-// the clusters that this one requires.
-func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub published, p v1beta1.ClusterBlueprintPlane, reads, requires map[string]any) (Delivery, error) {
-	rev, err := pub.plane(sc.Namespace, p.Ref)
-	if err != nil {
-		return Delivery{}, err
-	}
+// workOut is what rev, a plane, comes to on the cluster. reads are the outputs of the planes it depends on.
+func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, rev *v1beta1.ClusterPlaneRevision, p v1beta1.ClusterBlueprintPlane, reads map[string]any, from others) (Delivery, error) {
 	spec := rev.Spec.Plane
 	var values []byte
 	if p.Properties != nil {
@@ -329,7 +351,7 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	if err != nil {
 		return Delivery{}, err
 	}
-	vars, _ := readable(sc, params, reads, requires)
+	vars, _ := readable(sc, params, reads, from)
 	d := Delivery{Plane: p.Name, Revision: rev.Name, Namespace: spec.Namespace, Outputs: spec.Outputs}
 	if d.Sensitive, err = r.sensitiveReaders(ctx, rev, forCluster); err != nil {
 		return Delivery{}, err
@@ -347,16 +369,12 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 }
 
 // readable is what a plane's expressions are looked up in for sc, and the cluster that it is set up on.
-func readable(sc *v1beta1.SpokeCluster, params any, reads, requires map[string]any) (map[string]any, string) {
-	what, at := "cluster", sc.Name
+func readable(sc *v1beta1.SpokeCluster, params any, reads map[string]any, from others) (map[string]any, string) {
+	own := map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)}
 	if clusterrequires.IsShared(sc) {
-		what, at = "infrastructure", multicluster.ClusterLocalName
+		return map[string]any{"context": map[string]any{"infrastructure": own, "shared": from.shared}}, multicluster.ClusterLocalName
 	}
-	return map[string]any{"parameter": params, "context": map[string]any{
-		what:       map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)},
-		"planes":   reads,
-		"requires": requires,
-	}}, at
+	return map[string]any{"parameter": params, "context": map[string]any{"cluster": own, "planes": reads, "requires": from.requires}}, sc.Name
 }
 
 // remove takes off the planes the blueprint no longer has, the last delivered first and one at a time, once every plane it
@@ -483,7 +501,7 @@ func health(all []v1beta1.SpokeClusterPlane, healthy int) *v1beta1.SpokeClusterH
 func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *v1beta1.SpokeClusterStatus) error {
 	was := sc.DeepCopy()
 	sc.Status.AssignedBlueprint, sc.Status.DispatchedRevision, sc.Status.Health = next.AssignedBlueprint, next.DispatchedRevision, next.Health
-	sc.Status.Planes, sc.Status.Requirements = withRuns(next.Planes, was.Status.Planes), next.Requirements
+	sc.Status.Planes, sc.Status.Requirements, sc.Status.Shared = withRuns(next.Planes, was.Status.Planes), next.Requirements, next.Shared
 	waitedFor := sc.Status.Rollout != nil && sc.Status.Rollout.MovedAt != nil && next.Health != nil && next.Health.Status != v1beta1.SpokeHealthy
 	if a, b := was.Status.Health, sc.Status.Health; !waitedFor && a != nil && b != nil && a.LastPulledAt != nil && b.LastPulledAt != nil && b.LastPulledAt.Sub(a.LastPulledAt.Time) < resync-time.Minute {
 		same := was.Status.DeepCopy()
@@ -533,7 +551,8 @@ func merge(into, was, say *v1beta1.SpokeClusterStatus) {
 	if !equality.Semantic.DeepEqual(was.AssignedBlueprint, say.AssignedBlueprint) {
 		into.AssignedBlueprint = say.AssignedBlueprint
 	}
-	into.DispatchedRevision, into.Health, into.Planes, into.Requirements = say.DispatchedRevision, say.Health, say.Planes, say.Requirements
+	into.DispatchedRevision, into.Health, into.Planes = say.DispatchedRevision, say.Health, say.Planes
+	into.Requirements, into.Shared = say.Requirements, say.Shared
 }
 
 // withRuns is planes with the runs that is has. One that still has a run stays, whether or not planes has it.

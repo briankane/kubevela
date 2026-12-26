@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -38,6 +39,7 @@ import (
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -168,6 +170,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				if err == nil {
 					err = triggersProblem(p.Spec)
 				}
+				if err == nil {
+					err = readsShared(p.Spec)
+				}
 				if err != nil {
 					return tenancyctrl.Refused(err)
 				}
@@ -208,6 +213,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 			Version: b.Annotations[v1alpha1.AnnotationBlueprintVersion], Hash: tenancy.SpecHash(b.Spec), Published: pub.blueprintVersions(b.Namespace, b.Name),
 			Create: func(at metav1.ObjectMeta, version, hash string) error {
 				err := blueprintProblem(b.Spec)
+				if err == nil {
+					err = propertiesProblem(b.Spec)
+				}
 				if err == nil {
 					err = requiresProblem(b.Name, b.Spec.Requires)
 				}
@@ -305,6 +313,18 @@ func planeProblem(spec v1beta1.ClusterPlaneSpec) error {
 		return err
 	}
 	return outputsProblem(spec.Outputs, spec.Components)
+}
+
+// readsShared refuses a plane that reads what a cluster shares, since not every cluster shares the same.
+func readsShared(spec v1beta1.ClusterPlaneSpec) error {
+	read, err := clusterrequires.SharedReads(spec)
+	if err != nil {
+		return err
+	}
+	if names := slices.Sorted(maps.Keys(read)); len(names) > 0 {
+		return fmt.Errorf("a plane can't read $(context.shared.%s): give it a parameter, for the blueprint or the cluster to set", names[0])
+	}
+	return nil
 }
 
 // outputsProblem says which output cannot be read from components.

@@ -135,6 +135,19 @@ type SpokeClusterSpec struct {
 	// +optional
 	BlueprintRef *BlueprintReference `json:"blueprintRef,omitempty"`
 
+	// Properties are for the planes' parameters, by the plane's name in the blueprint, over the blueprint's own. They may read
+	// $(context.cluster.name), $(context.cluster.labels.<label>) and $(context.shared.<name>.<output>). A change to them is
+	// applied at once.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Type=object
+	Properties *runtime.RawExtension `json:"properties,omitempty"`
+
+	// Shared is the SharedInfrastructure that the cluster uses, by the name that Properties and the blueprint's own read it
+	// by. The cluster is sent nothing until all of it is healthy, and none of it can be deleted before the cluster.
+	// +optional
+	Shared map[string]SharedInfrastructureReference `json:"shared,omitempty"`
+
 	// RolloutStrategyRef is accepted and not used: a ClusterRollout names the ClusterRolloutStrategy it goes by.
 	// +optional
 	RolloutStrategyRef *BlueprintReference `json:"rolloutStrategyRef,omitempty"`
@@ -351,6 +364,12 @@ type SpokeClusterStatus struct {
 	// +listMapKey=name
 	Requirements []SpokeClusterRequirement `json:"requirements,omitempty"`
 
+	// Shared is what spec.shared came to.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Shared []SharedInfrastructureUse `json:"shared,omitempty"`
+
 	// Triggers are those of the planes it was sent, and when they fired last.
 	// +optional
 	// +listType=map
@@ -393,12 +412,8 @@ type SpokeClusterRequirement struct {
 
 // SpokeRequiredCluster is a cluster that another requires.
 type SpokeRequiredCluster struct {
-	// Name of its SpokeCluster or SharedInfrastructure, in the same namespace.
+	// Name of its SpokeCluster, in the same namespace.
 	Name string `json:"name"`
-
-	// Kind is SharedInfrastructure where it is that, and not set for a cluster.
-	// +optional
-	Kind string `json:"kind,omitempty"`
 
 	// Revision is the ClusterBlueprintRevision it was last seen on.
 	// +optional

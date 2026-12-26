@@ -24,36 +24,32 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
-// Shared is si in the shape of a SpokeCluster, which is what delivery, requirements and rollouts work on. Its kind tells it
-// from a cluster, and Patch and PatchStatus write it back as what it is. The hub is always connected to itself.
+// Shared is si in the shape of a SpokeCluster with one plane, which is what delivery works on. Its kind tells it from a
+// cluster, and Patch and PatchStatus write it back as what it is. The hub is always connected to itself.
 func Shared(si *v1beta1.SharedInfrastructure) *v1beta1.SpokeCluster {
 	si = si.DeepCopy()
 	out := &v1beta1.SpokeCluster{ObjectMeta: si.ObjectMeta}
 	out.SetGroupVersionKind(v1beta1.SchemeGroupVersion.WithKind(v1beta1.SharedInfrastructureKind))
-	out.Spec.BlueprintRef = &si.Spec.BlueprintRef
-	out.Status = v1beta1.SpokeClusterStatus{Connection: v1beta1.ConnectionStateConnected, AssignedBlueprint: si.Status.AssignedBlueprint,
-		DispatchedRevision: si.Status.DispatchedRevision, Health: si.Status.Health, Planes: si.Status.Planes, Rollout: si.Status.Rollout,
-		Requirements: si.Status.Requirements, Triggers: si.Status.Triggers}
+	out.Spec.Shared = si.Spec.Shared
+	s := &si.Status
+	out.Status = v1beta1.SpokeClusterStatus{Connection: v1beta1.ConnectionStateConnected, Health: s.Health, Shared: s.Shared, Triggers: s.Triggers}
+	if s.Phase != "" || s.Run != nil {
+		out.Status.Planes = []v1beta1.SpokeClusterPlane{{Name: v1beta1.SharedInfrastructurePlane, Phase: s.Phase, Outputs: s.Outputs, Components: s.Components, Sources: s.Sources, Run: s.Run}}
+	}
 	return out
 }
 
 // written is sc as the SharedInfrastructure it is, with what Patch and PatchStatus write of it.
 func written(sc *v1beta1.SpokeCluster) *v1beta1.SharedInfrastructure {
-	s := &sc.Status
-	return (&v1beta1.SharedInfrastructure{ObjectMeta: sc.ObjectMeta, Status: v1beta1.SharedInfrastructureStatus{AssignedBlueprint: s.AssignedBlueprint,
-		DispatchedRevision: s.DispatchedRevision, Health: s.Health, Planes: s.Planes, Rollout: s.Rollout, Requirements: s.Requirements, Triggers: s.Triggers}}).DeepCopy()
+	out := v1beta1.SharedInfrastructureStatus{Health: sc.Status.Health, Shared: sc.Status.Shared, Triggers: sc.Status.Triggers}
+	for _, p := range sc.Status.Planes {
+		out.Phase, out.Outputs, out.Components, out.Sources, out.Run = p.Phase, p.Outputs, p.Components, p.Sources, p.Run
+	}
+	return (&v1beta1.SharedInfrastructure{ObjectMeta: sc.ObjectMeta, Status: out}).DeepCopy()
 }
 
 // IsShared reports whether sc is shared infrastructure.
 func IsShared(sc *v1beta1.SpokeCluster) bool { return sc.Kind == v1beta1.SharedInfrastructureKind }
-
-// KindOf is what a status calls the kind of sc: "" for a cluster.
-func KindOf(sc *v1beta1.SpokeCluster) string {
-	if IsShared(sc) {
-		return sc.Kind
-	}
-	return ""
-}
 
 // As is o in the shape of a SpokeCluster, where it is one or shared infrastructure.
 func As(o client.Object) (*v1beta1.SpokeCluster, bool) {
