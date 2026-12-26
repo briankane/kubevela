@@ -162,6 +162,19 @@ func stepScope(ctx context.Context) (context.Context, bool) {
 	return renderscope.WithDefinition(ctx, sd.For(name)), true
 }
 
+// StepDefinition is the definition of the workflow step ctx runs, and whether ctx runs one.
+func StepDefinition(ctx context.Context) (renderscope.DefinitionRef, bool) {
+	if wfprovidertypes.RuntimeParamsFrom(ctx).ProcessContext == nil {
+		return renderscope.DefinitionRef{}, false
+	}
+	sctx, ok := stepScope(ctx)
+	if !ok {
+		return renderscope.DefinitionRef{}, false
+	}
+	s, _ := renderscope.From(sctx)
+	return s.Definition, true
+}
+
 // TenantStep reports whether ctx is a call from a workflow step of an
 // Application whose definition is tenant tier.
 func TenantStep(ctx context.Context) bool {
@@ -354,13 +367,11 @@ var kubeChecks = map[string]kubeCheck{
 			return err
 		}
 		if c.Filter != nil {
-			// deletes every object of the type matching the filter: for an
-			// Application outside vela-system, only where it may also list them
+			// deletes every object of the type matching the filter: only where
+			// it may also list them
 			t := renderscope.ListTargetOf(cli, c.Cluster, obj, c.Filter.Namespace)
-			if s, _ := renderscope.From(ctx); s.AppNamespace != oam.SystemDefinitionNamespace {
-				if err := renderscope.CheckRead(ctx, t); err != nil {
-					return err
-				}
+			if err := renderscope.CheckRead(ctx, t); err != nil {
+				return err
 			}
 			return renderscope.CheckWrite(ctx, t)
 		}

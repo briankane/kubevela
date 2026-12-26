@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -35,9 +36,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"time"
+
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	apitypes "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
@@ -84,7 +91,7 @@ func TestSharedSystemConfig(t *testing.T) {
 		}
 	}
 	legacy := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "legacy-registry", Namespace: sys,
-		Labels: map[string]string{apitypes.LabelConfigType: "registry"}}}
+		Labels: map[string]string{apitypes.LabelConfigCatalog: apitypes.VelaCoreConfig, apitypes.LabelConfigType: "registry"}}}
 	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
 		template("registry", configv1alpha1.ConfigTemplateScopeSystem),
 		template("tenant-db", configv1alpha1.ConfigTemplateScopeNamespace),
@@ -146,4 +153,160 @@ func TestAllowConfigAccessIgnoresTheUserWithTheGateOff(t *testing.T) {
 		},
 	}).Build()
 	require.ErrorContains(t, AllowConfigAccess(asAlice, cli, "get", "team-b", "db", "", "team-a"), "feature gate is off")
+}
+
+func TestConfigsAndTemplatesAreSharedDownTheTenantChain(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateApplication, false)
+	cfg := func(ns, name string, private bool) *configv1alpha1.Config {
+		c := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+		if private {
+			c.Labels = map[string]string{access.LabelPrivate: "true"}
+		}
+		return c
+	}
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{access.LabelTenant: "payments"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
+		cfg("vela-tenant-acme", "registry", false), cfg("vela-tenant-payments", "signing", true),
+		cfg("vela-tenant-risk", "scoring", false), cfg("vela-system", "mirror", false),
+	).Build()
+	ctx := context.Background()
+	for _, tc := range []struct {
+		from, ns, name string
+		shared         bool
+	}{
+		{"payments-api", "vela-tenant-acme", "registry", true},
+		{"payments-api", "vela-system", "mirror", true},
+		{"payments-api", "vela-tenant-payments", "signing", false},
+		{"payments-api", "vela-tenant-risk", "scoring", false},
+		{"plain", "vela-system", "mirror", false},
+	} {
+		err := AllowConfigAccess(ctx, cli, "get", tc.ns, tc.name, "", tc.from)
+		require.Equal(t, tc.shared, err == nil, "%s reading %s/%s: %v", tc.from, tc.ns, tc.name, err)
+	}
+	require.Error(t, AllowConfigAccess(ctx, cli, "create", "vela-tenant-acme", "registry", "", "payments-api"), "shared for reading only")
+
+	tmpl := &ResolvedTemplate{Name: "image-registry", Namespace: "vela-tenant-acme"}
+	got, err := AccessToTemplateFrom(ctx, cli, tmpl, "payments-api")
+	require.NoError(t, err)
+	require.Nil(t, got.Review, "a Tenant's template is usable below it")
+	tmpl.Private = true
+	got, err = AccessToTemplateFrom(ctx, cli, tmpl, "payments-api")
+	require.NoError(t, err)
+	require.NotNil(t, got.Review, "unless private")
+}
+
+// A namespace-sharing Config lets named namespaces read its namespace's Configs, legacy
+// Secrets and Config CRs alike, with no user to ask. Sensitive templates, and Configs whose
+// properties come from a Secret, are never shared, and writes never are.
+func TestAllowConfigAccessThroughSharing(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateApplication, false)
+	ctx := context.Background()
+	template := func(name string, sensitive bool) *configv1alpha1.ConfigTemplate {
+		return &configv1alpha1.ConfigTemplate{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "vela-system"},
+			Spec: configv1alpha1.ConfigTemplateSpec{Sensitive: sensitive, Scope: configv1alpha1.ConfigTemplateScopeSystem}}
+	}
+	cfg := func(name, tmpl string) *configv1alpha1.Config {
+		return &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-b"},
+			Spec: configv1alpha1.ConfigSpec{TemplateRef: &configv1alpha1.ConfigTemplateReference{Name: tmpl},
+				Properties: &runtime.RawExtension{Raw: []byte(`{}`)}}}
+	}
+	fromSecret := cfg("from-secret", "image-registry")
+	fromSecret.Spec.Properties = nil
+	fromSecret.Spec.PropertiesFrom = &configv1alpha1.PropertiesReference{SecretRef: configv1alpha1.SecretKeySelector{Name: "s"}}
+	sharing := cfg("sharing", accessrules.TemplateNamespaceSharing)
+	sharing.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"readableBy":{"namespaces":{"names":["team-a"]}},
+		"configs":[{"namespaces":{"names":["team-a"]},"templates":["image-registry","creds","dns"]}]}`)}
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team-a"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team-b"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team-c"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "platform-config", Labels: map[string]string{"platform": "true"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "locked", Annotations: map[string]string{accessrules.AnnotationIsolated: "true"}}},
+		template("image-registry", false), template("creds", true), template("dns", false),
+		cfg("registry", "image-registry"), cfg("token", "creds"), fromSecret, sharing,
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "legacy-dns", Namespace: "team-b",
+			Labels: map[string]string{apitypes.LabelConfigCatalog: apitypes.VelaCoreConfig, apitypes.LabelConfigType: "dns"}}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "legacy-local-registry", Namespace: "team-b",
+			Labels:      map[string]string{apitypes.LabelConfigCatalog: apitypes.VelaCoreConfig, apitypes.LabelConfigType: "image-registry"},
+			Annotations: map[string]string{apitypes.AnnotationConfigTemplateNamespace: "team-b"}}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "typed-only", Namespace: "team-b",
+			Labels: map[string]string{apitypes.LabelConfigType: "dns"}}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "legacy-sensitive-dns", Namespace: "team-b",
+			Labels:      map[string]string{apitypes.LabelConfigCatalog: apitypes.VelaCoreConfig, apitypes.LabelConfigType: "dns"},
+			Annotations: map[string]string{apitypes.AnnotationConfigSensitive: SensitiveAnnotationValue}}},
+		inNamespace(cfg("registry", "image-registry"), "locked"),
+		&configv1alpha1.ConfigTemplate{ObjectMeta: metav1.ObjectMeta{Name: "image-registry", Namespace: "team-b"}},
+		&configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Name: "local-registry", Namespace: "team-b"},
+			Spec: configv1alpha1.ConfigSpec{TemplateRef: &configv1alpha1.ConfigTemplateReference{Name: "image-registry", Namespace: "team-b"},
+				Properties: &runtime.RawExtension{Raw: []byte(`{}`)}}},
+		inNamespace(cfg("sharing", accessrules.TemplateNamespaceSharing), "locked", `{"configs":[{"namespaces":{"names":["team-a"]},"templates":["image-registry"]}]}`),
+		inNamespace(cfg("platform", accessrules.TemplateNamespaceAccess), "vela-system", `{"configs":{"rules":[{"name":"registry",
+			"namespaces":{"names":["team-b"]},"readableFrom":{"matchLabels":{"platform":"true"}},"templates":["image-registry"]}]}}`),
+	).Build()
+	prevRules, prevGrants := accessrules.Default, renderscope.DefaultGrants
+	accessrules.Default = accessrules.NewStore(func() client.Reader { return cli }, time.Second, nil)
+	renderscope.DefaultGrants = renderscope.NewGrants(func() client.Reader { return cli }, time.Second)
+	t.Cleanup(func() { accessrules.Default, renderscope.DefaultGrants = prevRules, prevGrants })
+
+	require.NoError(t, AllowConfigAccess(ctx, cli, "get", "team-b", "registry", "", "team-a"))
+	require.NoError(t, AllowConfigAccess(ctx, cli, "list", "team-b", "", "image-registry", "team-a"))
+	require.NoError(t, AllowConfigAccess(ctx, cli, "get", "team-b", "legacy-dns", "", "team-a"), "a legacy config Secret")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "team-b", "token", "", "team-a"), "a sensitive template")
+	require.Error(t, AllowConfigAccess(ctx, cli, "list", "team-b", "", "creds", "team-a"), "a sensitive template")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "team-b", "from-secret", "", "team-a"), "properties from a Secret")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "team-b", "registry", "", "team-c"), "not named")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "team-b", "missing", "", "team-a"))
+	require.Error(t, AllowConfigAccess(ctx, cli, "create", "team-b", "registry", "", "team-a"), "never a write")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "team-b", "legacy-sensitive-dns", "", "team-a"), "a legacy Secret marked sensitive")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "team-b", "local-registry", "", "team-a"),
+		"a rule's templates are vela-system's: a template of the same name in another namespace is not one of them")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "team-b", "legacy-local-registry", "", "team-a"),
+		"a legacy config made from team-b's own image-registry template")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "team-b", "typed-only", "", "team-a"),
+		"a Secret with a config type label but not the config catalog label is not a config")
+	require.Error(t, AllowConfigAccess(ctx, cli, "list", "team-b", "", "team-b/image-registry", "team-a"))
+
+	require.NoError(t, AllowConfigAccess(ctx, cli, "get", "team-b", "registry", "", "platform-config"), "an admin's namespace-access configs rule")
+	require.NoError(t, AllowConfigAccess(ctx, cli, "list", "team-b", "", "image-registry", "platform-config"))
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "team-b", "legacy-dns", "", "platform-config"), "the rule names image-registry only")
+
+	err := AllowConfigAccess(ctx, cli, "get", "locked", "registry", "", "team-a")
+	require.Error(t, err, "an isolated namespace shares nothing, its own sharing Config included")
+
+	// A list shared by template holds each config to what a read of it is.
+	require.Equal(t, []string{"registry"}, ReadableConfigs(ctx, cli, "team-b", "team-a",
+		[]string{"registry", "from-secret", "local-registry", "legacy-local-registry", "legacy-sensitive-dns"}))
+	require.Equal(t, []string{"a", "b"}, ReadableConfigs(ctx, cli, "team-a", "team-a", []string{"a", "b"}), "its own namespace")
+}
+
+// inNamespace moves cfg into namespace, with props when given.
+func inNamespace(cfg *configv1alpha1.Config, namespace string, props ...string) *configv1alpha1.Config {
+	cfg.Namespace = namespace
+	if len(props) > 0 {
+		cfg.Spec.Properties = &runtime.RawExtension{Raw: []byte(props[0])}
+	}
+	return cfg
+}
+
+func TestAProjectReadsAConfigItsIdentityMayGet(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateApplication, false)
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "risk-scoring", Labels: map[string]string{access.LabelTenant: "risk"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "scoring"}, Status: v1alpha1.ProjectStatus{Namespace: "risk-scoring", Phase: v1alpha1.NamespaceReady}},
+		&configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "data-warehouse", Name: "warehouse-dsn"}},
+		&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: "data-warehouse", Name: "vela-share:risk-scoring"},
+			Rules: []rbacv1.PolicyRule{{Verbs: []string{"get"}, APIGroups: []string{"config.oam.dev"}, Resources: []string{"configs"}, ResourceNames: []string{"warehouse-dsn"}}}},
+		&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "data-warehouse", Name: "vela-share:risk-scoring"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "vela-share:risk-scoring"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "risk-scoring", Name: access.ProjectServiceAccount}}},
+	).Build()
+	ctx := context.Background()
+	require.NoError(t, AllowConfigAccess(ctx, cli, "get", "data-warehouse", "warehouse-dsn", "", "risk-scoring"), "shared with scoring")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "data-warehouse", "other", "", "risk-scoring"), "only what the share names")
+	require.Error(t, AllowConfigAccess(ctx, cli, "get", "data-warehouse", "warehouse-dsn", "", "plain"), "not for a namespace in no Tenant")
 }

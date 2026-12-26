@@ -1,0 +1,1032 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: tenants.core.oam.dev
+spec:
+  group: core.oam.dev
+  names:
+    categories:
+    - oam
+    kind: Tenant
+    listKind: TenantList
+    plural: tenants
+    singular: tenant
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.parent
+      name: PARENT
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Tenant is an organisational group of projects (KEP-2.36), and
+          the access it may hand down (KEP-2.37).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: 'TenantSpec is an organisational group: its place in the
+              tree, its people and its ceiling.'
+            properties:
+              adminSessions:
+                description: AdminSessions are the session rules for assume-only admins
+                  taking tenant-admin, set by the level above.
+                properties:
+                  approval:
+                    description: Approval holds a session until its approvers approve
+                      it.
+                    properties:
+                      approvers:
+                        description: |-
+                          SessionApprovers are who may approve: the subjects named, the project's admins, and the role's own holders,
+                          any of them. A requester never approves their own session.
+                        properties:
+                          projectAdmins:
+                            type: boolean
+                          roleHolders:
+                            type: boolean
+                          subjects:
+                            items:
+                              description: |-
+                                Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                                or a value for non-objects such as user and group names.
+                              properties:
+                                apiGroup:
+                                  description: |-
+                                    apiGroup holds the API group of the referenced subject.
+                                    Defaults to "" for ServiceAccount subjects.
+                                    Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                                  type: string
+                                kind:
+                                  description: |-
+                                    kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                                    If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                                  type: string
+                                name:
+                                  description: name of the object being referenced.
+                                  type: string
+                                namespace:
+                                  description: |-
+                                    namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                                    the Authorizer should report an error.
+                                  type: string
+                              required:
+                              - kind
+                              - name
+                              type: object
+                              x-kubernetes-map-type: atomic
+                            minItems: 1
+                            type: array
+                        type: object
+                        x-kubernetes-validations:
+                        - message: name at least one approver
+                          rule: has(self.subjects) || (has(self.projectAdmins) &&
+                            self.projectAdmins) || (has(self.roleHolders) && self.roleHolders)
+                      count:
+                        default: 1
+                        description: Count is how many different approvers must approve.
+                        minimum: 1
+                        type: integer
+                      expiresAfter:
+                        default: 1h
+                        description: ExpiresAfter is how long a session waits for
+                          approval before it lapses.
+                        type: string
+                    required:
+                    - approvers
+                    type: object
+                  limits:
+                    description: Limits cap how many sessions open within a window.
+                    items:
+                      description: |-
+                        SessionLimit caps how many sessions of a role open within a window: per person and role, per person across
+                        roles, or for everyone together.
+                      properties:
+                        count:
+                          minimum: 1
+                          type: integer
+                        per:
+                          type: string
+                        scope:
+                          default: PersonAndRole
+                          enum:
+                          - PersonAndRole
+                          - Person
+                          - Role
+                          type: string
+                      required:
+                      - count
+                      - per
+                      type: object
+                    type: array
+                  maxDuration:
+                    description: MaxDuration is the longest a session may last; one
+                      hour when unset.
+                    type: string
+                  requireReason:
+                    description: RequireReason refuses a session that gives no reason.
+                    type: boolean
+                type: object
+              admins:
+                description: Admins change the Tenant's people and run its Projects
+                  and the Tenants below.
+                items:
+                  description: 'TenantAdmin is one of a Tenant''s admins: holding
+                    the role, or with Assume, taking tenant-admin for a session.'
+                  properties:
+                    assume:
+                      type: boolean
+                    subject:
+                      description: |-
+                        Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                        or a value for non-objects such as user and group names.
+                      properties:
+                        apiGroup:
+                          description: |-
+                            apiGroup holds the API group of the referenced subject.
+                            Defaults to "" for ServiceAccount subjects.
+                            Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                          type: string
+                        kind:
+                          description: |-
+                            kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                            If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                          type: string
+                        name:
+                          description: name of the object being referenced.
+                          type: string
+                        namespace:
+                          description: |-
+                            namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                            the Authorizer should report an error.
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      type: object
+                      x-kubernetes-map-type: atomic
+                  required:
+                  - subject
+                  type: object
+                type: array
+              allowedDestinations:
+                description: AllowedDestinations is the destination ceiling; envs
+                  may end in *.
+                items:
+                  description: 'DestinationSelector names envs on clusters: those
+                    it lists, and those its selector matches, now or when they join.'
+                  properties:
+                    clusterSelector:
+                      description: ClusterSelector selects clusters by label; {} is
+                        every cluster.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    clusters:
+                      description: Clusters are cluster names, local being the hub.
+                      items:
+                        minLength: 1
+                        type: string
+                      type: array
+                    envs:
+                      description: Envs are namespaces there.
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                  required:
+                  - envs
+                  type: object
+                  x-kubernetes-validations:
+                  - message: name clusters or a clusterSelector
+                    rule: (has(self.clusters) && size(self.clusters) > 0) || has(self.clusterSelector)
+                type: array
+              attributes:
+                additionalProperties:
+                  type: string
+                description: Attributes become context.tenant.attributes, merged with
+                  the ancestors'.
+                maxProperties: 32
+                type: object
+              blueprintRef:
+                description: |-
+                  BlueprintRef is the one blueprint this Tenant and everything below it follows, in place of the nearest Tenant's
+                  above or the hub's default. Only a hub admin sets it.
+                properties:
+                  name:
+                    type: string
+                  namespace:
+                    description: Namespace is the blueprint's, or the system namespace.
+                    type: string
+                  revision:
+                    description: Revision is the TenantBlueprintRevision, <name>-v<version>,
+                      or the newest published where empty.
+                    type: string
+                required:
+                - name
+                type: object
+              ceiling:
+                description: Ceiling is the most anything below may be granted, as
+                  role names. Never bound.
+                items:
+                  type: string
+                type: array
+              clusterScopedRules:
+                description: |-
+                  ClusterScopedRules take up rules of the Platform's cluster-scoped-access Config, by name, for every project
+                  below. A rule applies only where the Platform names this Tenant, or one above it.
+                items:
+                  type: string
+                type: array
+              deletionPolicy:
+                default: Retain
+                description: DeletionPolicy says what happens to a project namespace
+                  when its Project or Tenant goes.
+                enum:
+                - Retain
+                - Delete
+                type: string
+              grants:
+                description: Grants go to every project below, through the group vela:tenant:<name>.
+                items:
+                  type: string
+                type: array
+              localDefinitions:
+                items:
+                  description: LocalDefinitionKind is a kind of definition a project
+                    may author in its own namespace.
+                  enum:
+                  - component
+                  - trait
+                  - policy
+                  - workflowstep
+                  - source
+                  - operation
+                  type: string
+                type: array
+              members:
+                description: Members of every project below, at any depth.
+                items:
+                  description: Member gives a subject a project role to hold, roles
+                    to assume for a while, or both.
+                  properties:
+                    assume:
+                      description: Assume are roles the subject may assume in a session,
+                        within the role's session limits.
+                      items:
+                        description: ProjectRole is a role a member holds in a project.
+                        enum:
+                        - admin
+                        - developer
+                        - operator
+                        - viewer
+                        - author
+                        type: string
+                      type: array
+                    role:
+                      description: 'Role is held all the time; under standingGrants:
+                        false it is assumed instead.'
+                      enum:
+                      - admin
+                      - developer
+                      - operator
+                      - viewer
+                      - author
+                      type: string
+                    subject:
+                      description: |-
+                        Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                        or a value for non-objects such as user and group names.
+                      properties:
+                        apiGroup:
+                          description: |-
+                            apiGroup holds the API group of the referenced subject.
+                            Defaults to "" for ServiceAccount subjects.
+                            Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                          type: string
+                        kind:
+                          description: |-
+                            kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                            If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                          type: string
+                        name:
+                          description: name of the object being referenced.
+                          type: string
+                        namespace:
+                          description: |-
+                            namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                            the Authorizer should report an error.
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      type: object
+                      x-kubernetes-map-type: atomic
+                  required:
+                  - subject
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a member holds a role, may assume one, or both
+                    rule: has(self.role) || (has(self.assume) && size(self.assume)
+                      > 0)
+                type: array
+              namespace:
+                description: |-
+                  Namespace is an existing namespace holding the Tenant's shared Configs, Secrets and definitions, in place of
+                  vela-tenant-<tenant>, where its Projects and roles stay. It may be one of its own Projects'. A hub admin sets it.
+                type: string
+              operations:
+                description: Operations are the operation templates, by role, that
+                  every project below may run, its roles' impacts allowing.
+                items:
+                  type: string
+                type: array
+              parent:
+                description: Parent is the tenant above this one; empty for a top-level
+                  tenant.
+                type: string
+              platformNamespaceRules:
+                description: PlatformNamespaceRules take up rules of the Platform's
+                  platform-namespace-access Config in the same way.
+                items:
+                  type: string
+                type: array
+              projectNames:
+                description: ProjectNames are the patterns its Projects' names must
+                  match.
+                items:
+                  type: string
+                type: array
+              projectRoles:
+                additionalProperties:
+                  description: ProjectRoleSettings is what a project role carries
+                    beyond its fixed core.
+                  properties:
+                    approveImpact:
+                      description: |-
+                        ApproveImpact is what it approves of them, never one the same person started. Admins approve every impact and nobody
+                        else any, unless this says otherwise.
+                      items:
+                        description: OperationImpact is an operation template's declared
+                          impact.
+                        enum:
+                        - safe
+                        - disruptive
+                        - irreversible
+                        type: string
+                      type: array
+                    destinationAccess:
+                      items:
+                        description: DestinationAccess is direct access to a destination's
+                          env.
+                        enum:
+                        - logs
+                        - port-forward
+                        - exec
+                        type: string
+                      type: array
+                    operationImpact:
+                      description: OperationImpact is what the role runs of the operations
+                        its project is given. An empty list is nothing.
+                      items:
+                        description: OperationImpact is an operation template's declared
+                          impact.
+                        enum:
+                        - safe
+                        - disruptive
+                        - irreversible
+                        type: string
+                      type: array
+                    sessions:
+                      description: Sessions limit a session assuming the role.
+                      properties:
+                        approval:
+                          description: Approval holds a session until its approvers
+                            approve it.
+                          properties:
+                            approvers:
+                              description: |-
+                                SessionApprovers are who may approve: the subjects named, the project's admins, and the role's own holders,
+                                any of them. A requester never approves their own session.
+                              properties:
+                                projectAdmins:
+                                  type: boolean
+                                roleHolders:
+                                  type: boolean
+                                subjects:
+                                  items:
+                                    description: |-
+                                      Subject contains a reference to the object or user identities a role binding applies to.  This can either hold a direct API object reference,
+                                      or a value for non-objects such as user and group names.
+                                    properties:
+                                      apiGroup:
+                                        description: |-
+                                          apiGroup holds the API group of the referenced subject.
+                                          Defaults to "" for ServiceAccount subjects.
+                                          Defaults to "rbac.authorization.k8s.io" for User and Group subjects.
+                                        type: string
+                                      kind:
+                                        description: |-
+                                          kind of object being referenced. Values defined by this API group are "User", "Group", and "ServiceAccount".
+                                          If the Authorizer does not recognized the kind value, the Authorizer should report an error.
+                                        type: string
+                                      name:
+                                        description: name of the object being referenced.
+                                        type: string
+                                      namespace:
+                                        description: |-
+                                          namespace of the referenced object.  If the object kind is non-namespace, such as "User" or "Group", and this value is not empty
+                                          the Authorizer should report an error.
+                                        type: string
+                                    required:
+                                    - kind
+                                    - name
+                                    type: object
+                                    x-kubernetes-map-type: atomic
+                                  minItems: 1
+                                  type: array
+                              type: object
+                              x-kubernetes-validations:
+                              - message: name at least one approver
+                                rule: has(self.subjects) || (has(self.projectAdmins)
+                                  && self.projectAdmins) || (has(self.roleHolders)
+                                  && self.roleHolders)
+                            count:
+                              default: 1
+                              description: Count is how many different approvers must
+                                approve.
+                              minimum: 1
+                              type: integer
+                            expiresAfter:
+                              default: 1h
+                              description: ExpiresAfter is how long a session waits
+                                for approval before it lapses.
+                              type: string
+                          required:
+                          - approvers
+                          type: object
+                        limits:
+                          description: Limits cap how many sessions open within a
+                            window.
+                          items:
+                            description: |-
+                              SessionLimit caps how many sessions of a role open within a window: per person and role, per person across
+                              roles, or for everyone together.
+                            properties:
+                              count:
+                                minimum: 1
+                                type: integer
+                              per:
+                                type: string
+                              scope:
+                                default: PersonAndRole
+                                enum:
+                                - PersonAndRole
+                                - Person
+                                - Role
+                                type: string
+                            required:
+                            - count
+                            - per
+                            type: object
+                          type: array
+                        maxDuration:
+                          description: MaxDuration is the longest a session may last;
+                            one hour when unset.
+                          type: string
+                        requireReason:
+                          description: RequireReason refuses a session that gives
+                            no reason.
+                          type: boolean
+                      type: object
+                  type: object
+                type: object
+              selectorGrants:
+                description: SelectorGrants go to the projects below whose namespace
+                  matches, kept in step as labels change.
+                items:
+                  description: |-
+                    SelectorGrant grants roles to every project below the tenant whose namespace matches, as a definition's
+                    restrictions did: by name or glob, or by label. Either matching is enough. The roles are held to the ceiling like
+                    any grant.
+                  properties:
+                    grants:
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                    namespaceSelector:
+                      description: |-
+                        A label selector is a label query over a set of resources. The result of matchLabels and
+                        matchExpressions are ANDed. An empty label selector matches all objects. A null
+                        label selector matches no objects.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    namespaces:
+                      description: Namespaces are names or globs ("tenant-*").
+                      items:
+                        type: string
+                      type: array
+                  required:
+                  - grants
+                  type: object
+                  x-kubernetes-validations:
+                  - message: name namespaces or a namespaceSelector
+                    rule: has(self.namespaces) || has(self.namespaceSelector)
+                type: array
+              sets:
+                items:
+                  description: NamedSet is a named selection, granted by the role
+                    named after it.
+                  properties:
+                    kind:
+                      enum:
+                      - clusters
+                      type: string
+                    name:
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    selector:
+                      description: |-
+                        A label selector is a label query over a set of resources. The result of matchLabels and
+                        matchExpressions are ANDed. An empty label selector matches all objects. A null
+                        label selector matches no objects.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                  required:
+                  - kind
+                  - name
+                  - selector
+                  type: object
+                type: array
+              sharingRules:
+                description: SharingRules share this Tenant namespace's objects with
+                  other Tenants' projects; its own admins write them.
+                items:
+                  description: |-
+                    SharingRule shares a project's objects, or a Tenant namespace's, with projects in other Tenants. It binds only
+                    inside a connection the Platform wrote from the owner's Tenant to the receiver's, and only what that opens.
+                  properties:
+                    configMaps:
+                      items:
+                        type: string
+                      type: array
+                    configs:
+                      description: Configs, ConfigMaps and Secrets are names, globs
+                        allowed, shared for reading; a bare * shares the kind.
+                      items:
+                        type: string
+                      type: array
+                    objects:
+                      items:
+                        description: SharedObjects shares objects of a further kind,
+                          Kind.version[.group], by name with the verbs listed.
+                        properties:
+                          kind:
+                            type: string
+                          names:
+                            items:
+                              type: string
+                            minItems: 1
+                            type: array
+                          verbs:
+                            items:
+                              type: string
+                            minItems: 1
+                            type: array
+                        required:
+                        - kind
+                        - names
+                        - verbs
+                        type: object
+                      type: array
+                    secrets:
+                      items:
+                        type: string
+                      type: array
+                    with:
+                      description: |-
+                        SharingTargets are who a sharing rule reaches: Tenants (and every Tenant below each), or projects as
+                        <tenant>/<project>.
+                      properties:
+                        projects:
+                          items:
+                            type: string
+                          type: array
+                        tenants:
+                          items:
+                            type: string
+                          type: array
+                      type: object
+                  required:
+                  - with
+                  type: object
+                type: array
+              standingGrants:
+                default: true
+                description: StandingGrants false gives members assume on their role
+                  instead of the role.
+                type: boolean
+              targets:
+                description: Targets are reusable choices for topology that every
+                  project below can name.
+                items:
+                  description: Target is a named choice of an environment and some
+                    of its clusters, for topology to use. It grants nothing.
+                  properties:
+                    clusterSelector:
+                      description: |-
+                        A label selector is a label query over a set of resources. The result of matchLabels and
+                        matchExpressions are ANDed. An empty label selector matches all objects. A null
+                        label selector matches no objects.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    clusters:
+                      description: |-
+                        Clusters are cluster names, or set:<name>. With ClusterSelector, either takes a cluster in; with neither, it is
+                        every cluster of the environment.
+                      items:
+                        type: string
+                      type: array
+                    environment:
+                      description: |-
+                        Environment is one of the project's own, or <tenant>/<project>/<name> for another's it is granted. Absent, it is
+                        default. On a Tenant it is that of each project using the target.
+                      type: string
+                    name:
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 128
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              values:
+                description: |-
+                  Values are for the blueprint's planes, by their name in it, over the blueprint's own and those of the Tenants
+                  above. Only a hub admin sets them.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+            type: object
+          status:
+            description: TenantStatus is what the Tenant controller observed.
+            properties:
+              blueprint:
+                description: BlueprintStatus is what a Tenant follows and how it is
+                  doing.
+                properties:
+                  from:
+                    description: From is the Tenant that names the blueprint, or default.
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  planes:
+                    items:
+                      description: PlaneStatus is how a plane is doing in one of its
+                        scopes, over the places this Tenant sets up.
+                      properties:
+                        healthy:
+                          type: integer
+                        hidden:
+                          description: Hidden is set where the plane keeps all it
+                            makes in the scope from the Tenant's own people.
+                          type: boolean
+                        name:
+                          type: string
+                        places:
+                          type: integer
+                        revision:
+                          type: string
+                        scope:
+                          description: PlaneScopeName is where a plane's components
+                            are set up.
+                          type: string
+                        unhealthy:
+                          description: Unhealthy are the first ten that are not.
+                          items:
+                            description: UnhealthyPlace is a place a plane is not
+                              set up in yet, or no longer healthy in.
+                            properties:
+                              message:
+                                type: string
+                              place:
+                                description: Place is <cluster>/<namespace>.
+                                type: string
+                            required:
+                            - place
+                            type: object
+                          type: array
+                        warning:
+                          description: Warning says what the plane asked for and did
+                            not get, such as showing a Secret.
+                          type: string
+                      required:
+                      - healthy
+                      - name
+                      - places
+                      - scope
+                      type: object
+                    type: array
+                  revision:
+                    type: string
+                required:
+                - from
+                - name
+                - namespace
+                type: object
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              namespace:
+                description: 'Namespace holds the Tenant''s shared objects: spec.namespace
+                  once claimed, else vela-tenant-<tenant>.'
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              outsideCeiling:
+                items:
+                  description: ObjectProblem names something that no longer fits,
+                    and why.
+                  properties:
+                    kind:
+                      type: string
+                    name:
+                      type: string
+                    reason:
+                      type: string
+                  required:
+                  - kind
+                  - name
+                  - reason
+                  type: object
+                type: array
+              projects:
+                items:
+                  type: string
+                type: array
+              retired:
+                description: |-
+                  Retired are adopted namespaces still held after their Project went under Retain: nothing places into them
+                  until a hub admin adopts or releases them.
+                items:
+                  type: string
+                type: array
+            type: object
+        type: object
+        x-kubernetes-validations:
+        - message: a tenant cannot be its own parent
+          rule: '!has(self.spec) || !has(self.spec.parent) || self.spec.parent !=
+            self.metadata.name'
+    served: true
+    storage: true
+    subresources:
+      status: {}

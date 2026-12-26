@@ -102,6 +102,9 @@ func (m *manifest) key() string {
 type LiveDiffOption struct {
 	DryRun
 	Parser *appfile.Parser
+	// ApplicationOnly compares the Applications alone, for someone who may not read the definitions, which finding the
+	// Policy and Workflow objects they use needs.
+	ApplicationOnly bool
 }
 
 // LiveDiffObject wraps the objects for diff
@@ -118,6 +121,11 @@ func (l *LiveDiffOption) RenderlessDiff(ctx context.Context, base, comparor Live
 		var err error
 		var app *v1beta1.Application
 		switch {
+		case l.ApplicationOnly && obj.Application != nil:
+			app = obj.Application.DeepCopy()
+		case l.ApplicationOnly && obj.ApplicationRevision != nil:
+			app = obj.ApplicationRevision.Spec.Application.DeepCopy()
+			err = obj.ApplicationRevision.Spec.DecodeError()
 		case obj.Application != nil:
 			app = obj.Application.DeepCopy()
 			ctx = context.WithValue(ctx, oamutil.AppDefinitionNamespace, app.Namespace)
@@ -140,6 +148,9 @@ func (l *LiveDiffOption) RenderlessDiff(ctx context.Context, base, comparor Live
 		if appfileError != nil {
 			m.Data += "Error: " + appfileError.Error() + "\n"
 			return m, nil // nolint
+		}
+		if l.ApplicationOnly {
+			return m, nil
 		}
 		for _, policy := range af.ExternalPolicies {
 			if bs, err = marshalObject(policy); err == nil {

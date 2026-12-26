@@ -84,6 +84,9 @@ func admissionPlacements(a *Appfile) (namespaces []string, ok bool) {
 				return nil, false
 			}
 		}
+		if spec.Environment != "" || spec.Targets != nil {
+			return nil, false
+		}
 		if spec.Namespace != "" && !slices.Contains(namespaces, spec.Namespace) {
 			namespaces = append(namespaces, spec.Namespace)
 		}

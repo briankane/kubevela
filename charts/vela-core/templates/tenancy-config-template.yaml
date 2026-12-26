@@ -1,0 +1,17 @@
+{{- if .Values.tenancy.enabled }}
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata:
+  name: tenancy
+  namespace: {{ include "systemDefinitionNamespace" . }}
+  labels:
+    # Kept from projects, where a Config made from it does nothing.
+    access.oam.dev/private: "true"
+spec:
+  scope: namespace
+  sensitive: false
+  alias: Tenancy
+  description: What the Platform sets up for every Tenant. Only the Config named tenancy is read.
+  template: |
+{{ .Files.Get "config-templates/tenancy.cue" | indent 4 }}
+{{- end }}

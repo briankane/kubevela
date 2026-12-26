@@ -60,3 +60,23 @@ _endpoint: {ip: "10.0.0.8", port: 80, targetPort: 8080}
 	mocks: "vela/op": "#GetPlacementsFromTopologyPolicies": {}
 	expect: {phase: "failed", message: =~"parameter.port"}
 }
+
+"exports to every cluster of an environment": test.#WorkflowStepExec & _placements & {
+	definition: "export-service"
+	context: project: environments: {prod: {namespace: "shop-web-prod", clusters: ["eu", "us"]}, dev: {namespace: "shop-web-dev", clusters: ["eu"]}}
+	parameter: {ip: "10.0.0.1", port: 80, targetPort: 8080, environment: "prod"}
+	mocks: "vela/kube": "#Apply": $returns: value: {}
+	expect: {
+		phase: "succeeded"
+		calls: "vela/kube": {
+			"#Apply": [{$params: {cluster: "eu", value: metadata: namespace: "shop-web-prod"}}, {$params: {cluster: "us", value: metadata: namespace: "shop-web-prod"}}, {$params: {cluster: "eu", value: metadata: namespace: "shop-web-prod"}}, {$params: {cluster: "us", value: metadata: namespace: "shop-web-prod"}}] @contains()
+		}
+	}
+}
+
+"an environment the project does not have is refused": test.#WorkflowStepExec & _placements & {
+	definition: "export-service"
+	context: project: environments: {prod: {namespace: "shop-web-prod", clusters: ["eu", "us"]}, dev: {namespace: "shop-web-dev", clusters: ["eu"]}}
+	parameter: {ip: "10.0.0.1", port: 80, targetPort: 8080, environment: "qa"}
+	expect: {phase: "failed", message: =~"the project has no environment qa"}
+}

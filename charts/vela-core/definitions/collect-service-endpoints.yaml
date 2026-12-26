@@ -9,6 +9,7 @@ metadata:
   name: collect-service-endpoints
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  idempotent: true
   #{{ include "definitionRestrictions" (dict "name" "collect-service-endpoints" "kind" "WorkflowStepDefinition" "root" $) }}
   schematic:
     cue:

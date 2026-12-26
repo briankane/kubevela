@@ -330,6 +330,20 @@ definitionRestrictions:
     vela-cli:
       namespaces: ["vela-system"]
 
+## @section Access rule parameters
+
+## @descriptionStart
+## Access rules loosen the 1.12 confinement for the namespaces they match, without a --legacy-* flag:
+## namespace-access and cluster-scoped-access Configs, written by an administrator in the system
+## definition namespace, and namespace-sharing Configs, written in a tenant's own namespace by
+## someone who may update that Namespace. Without a Config of these templates nothing changes.
+## Access rules need the system definition namespace to be vela-system: only rules there take effect.
+## @descriptionEnd
+
+## @param accessRules.installConfigTemplates Install the namespace-access, cluster-scoped-access and namespace-sharing ConfigTemplates into the system definition namespace
+accessRules:
+  installConfigTemplates: true
+
 ## @section Legacy behaviour parameters
 
 ## @descriptionStart
@@ -655,6 +669,34 @@ kubeClient:
   qps: 400
   burst: 600
 
+## @param operations.enabled Operations (KEP-2.15): turns on the EnableOperations gate, which runs OperationTemplates against Applications and their components
+## @param operations.defaultServiceAccount The ServiceAccount, in an OperationTemplate's namespace, that its steps run as when it names none and the Operation is in no project. The chart creates it in the release's namespace; in any other, create it and bind what operations there need
+## @param operations.defaultServiceAccountRules [array] What the created account may do, in every namespace. Keep it to what the hub's templates need: whoever may invoke one needs none of it themselves
+## @param operations.maxDepth How many Operations may be above one that another dispatches, as a dispatch-operations step does. 0 lets none dispatch any
+## @param operations.requireDirectGrant Has whoever invokes a template need the invoke verb on each template it dispatches too. Off, only those that say requireDirectGrant ask for it
+## @param operations.authenticate Has Operations act as the account they run as in joined clusters too, where it must then be granted what they need, and allows templates that run as whoever invokes them (runAs.mode Invoker). Off, they reach joined clusters with KubeVela's own access, as Applications do
+## @param operations.runAsInvoker Runs every Operation as its invoker, whatever its template says. Needs operations.authenticate
+operations:
+  enabled: false
+  defaultServiceAccount: vela-operations
+  defaultServiceAccountRules:
+    - apiGroups: [""]
+      resources: ["pods", "pods/log", "services", "events"]
+      verbs: ["get", "list", "watch"]
+    - apiGroups: ["batch"]
+      resources: ["jobs", "cronjobs"]
+      verbs: ["get", "list", "watch"]
+    - apiGroups: ["apps"]
+      resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+      verbs: ["get", "list", "watch"]
+    - apiGroups: ["core.oam.dev"]
+      resources: ["applications"]
+      verbs: ["get", "list", "watch"]
+  maxDepth: 3
+  requireDirectGrant: false
+  authenticate: false
+  runAsInvoker: false
+
 ## @param authentication.enabled Enable authentication framework for applications
 ## SECURITY NOTE: When enabled WITH authentication.withUser=true, KubeVela impersonates the requesting user
 ## when deploying resources, ensuring that users cannot deploy resources beyond their RBAC permissions.
@@ -664,6 +706,37 @@ kubeClient:
 ## @param authentication.groupPattern Application authentication will impersonate as the request Group that matches the pattern
 ## @param authentication.verifyIdentity Act as an Application's identity only if the webhook's signature verifies, else as defaultUser. See "Application identity signatures"
 ## @param authentication.protectIdentityKeys Add a policy so only vela-core's ServiceAccount writes the identity keys ConfigMap. Only the policy needs Kubernetes 1.30+, older clusters skip it
+## @param tenancy.enabled Tenants, Projects and the access model (KEP-2.36, KEP-2.37): turns on the EnableTenants gate, the session minter and the cluster-gateway exchanger rule for vela-core
+## @param tenancy.projectMode Placement checks: off, enforce-where-defined (project namespaces held to their destinations) or required (Applications only in project namespaces)
+## @param tenancy.accessMode Access checks: off, audit (warned and logged) or enforce (refused, and KubeVela acts as the project)
+## @param tenancy.spokeEnforcement With accessMode enforce: enforce (a spoke whose credential cannot impersonate gets no env bindings) or hub-only
+## @param tenancy.maxSessionDuration The longest AccessSession on this hub
+## @param tenancy.installAccessRoles Write the access-roles Config on install, so projects may use the standard definitions until someone grants more. Set false where the chart is rendered rather than installed (Argo CD, helm template) for a hub that already runs KubeVela
+## @param tenancy.platform.adminMembers Who the Platform Tenant (the system namespace's people) starts with, each `group: <name>` or `user: <name>`: viewer always, operator, developer and admin through a session. Read only when KubeVela first writes the Platform; hub admins change it afterwards. A standing role above viewer, given later, skips the Platform's session rules.
+## @param tenancy.apiserver.replicas Replicas of vela-core apiserver, which serves vela.oam.dev (KEP-2.38)
+## @param tenancy.apiserver.resources.limits.cpu vela-core apiserver's cpu limit
+## @param tenancy.apiserver.resources.limits.memory vela-core apiserver's memory limit
+## @param tenancy.apiserver.resources.requests.cpu vela-core apiserver's cpu request
+## @param tenancy.apiserver.resources.requests.memory vela-core apiserver's memory request
+tenancy:
+  enabled: false
+  projectMode: enforce-where-defined
+  accessMode: audit
+  spokeEnforcement: enforce
+  maxSessionDuration: 8h
+  # Writes the access-roles Config on install: projects may use the standard definitions until someone grants more.
+  # Without one, every project may use everything. Set false where the chart is rendered rather than installed (Argo CD,
+  # helm template) for a hub that already runs KubeVela: every render there counts as an install.
+  installAccessRoles: true
+  platform:
+    adminMembers: []
+  # vela-core apiserver, serving vela.oam.dev (KEP-2.38).
+  apiserver:
+    replicas: 1
+    resources:
+      limits: {cpu: 500m, memory: 512Mi}
+      requests: {cpu: 50m, memory: 64Mi}
+
 authentication:
   enabled: false
   withUser: true

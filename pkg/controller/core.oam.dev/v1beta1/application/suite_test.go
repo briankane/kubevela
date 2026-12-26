@@ -53,6 +53,7 @@ import (
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	_ "github.com/oam-dev/kubevela/pkg/features" // Import to register feature gates
@@ -120,6 +121,9 @@ var _ = BeforeSuite(func() {
 	Expect(cfg).ToNot(BeNil())
 
 	err = v1beta1.SchemeBuilder.AddToScheme(testScheme)
+	Expect(err).NotTo(HaveOccurred())
+
+	err = v2alpha1.AddToScheme(testScheme)
 	Expect(err).NotTo(HaveOccurred())
 
 	err = scheme.AddToScheme(testScheme)

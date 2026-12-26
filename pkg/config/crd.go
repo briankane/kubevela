@@ -160,6 +160,8 @@ func DeletePropertiesSecretOf(ctx context.Context, cli client.Client, namespace,
 // is refused rather than overwritten. A companion of ours left over from a sensitive spec
 // is removed when the new spec has none. A legacy config of the name is adopted first, so
 // the Config takes over the Secret consumers read; one that cannot be adopted is refused.
+// Whoever may not read Secrets writes the Config alone, and the Config controller, which takes
+// over no Secret it does not own, decides.
 func UpsertConfigCR(ctx context.Context, cli client.Client, cfg *configv1alpha1.Config, properties *corev1.Secret) error {
 	// Checked before adoption, which writes, so a refusal leaves everything as it was.
 	if properties != nil {
@@ -168,6 +170,8 @@ func UpsertConfigCR(ctx context.Context, cli client.Client, cfg *configv1alpha1.
 		case err == nil && !IsPropertiesSecretOf(standing, cfg.Name):
 			return fmt.Errorf("fail to write the properties secret %s: secret %s/%s exists and is not the properties secret of config %s",
 				properties.Name, standing.Namespace, standing.Name, cfg.Name)
+		case apierrors.IsForbidden(err):
+			return fmt.Errorf("the template of %s is sensitive, which keeps its properties in a Secret, and you may not write one in %s: %w", cfg.Name, cfg.Namespace, err)
 		case err != nil && !apierrors.IsNotFound(err):
 			return err
 		}
@@ -192,7 +196,7 @@ func UpsertConfigCR(ctx context.Context, cli client.Client, cfg *configv1alpha1.
 		}); err != nil {
 			return fmt.Errorf("fail to write the properties secret %s: %w", properties.Name, err)
 		}
-	} else if err := DeletePropertiesSecretOf(ctx, cli, cfg.Namespace, cfg.Name); err != nil {
+	} else if err := DeletePropertiesSecretOf(ctx, cli, cfg.Namespace, cfg.Name); err != nil && !apierrors.IsForbidden(err) {
 		return fmt.Errorf("fail to remove the properties secret of config %s: %w", cfg.Name, err)
 	}
 	existing := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Name: cfg.Name, Namespace: cfg.Namespace}}
@@ -208,6 +212,9 @@ func UpsertConfigCR(ctx context.Context, cli client.Client, cfg *configv1alpha1.
 func adoptLegacyConfig(ctx context.Context, cli client.Client, ns, name string) error {
 	var secret corev1.Secret
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &secret); err != nil {
+		if apierrors.IsForbidden(err) {
+			return nil
+		}
 		return client.IgnoreNotFound(err)
 	}
 	// A migration mark is no proof of adoption: the Config it names may be gone, and MigrateConfig

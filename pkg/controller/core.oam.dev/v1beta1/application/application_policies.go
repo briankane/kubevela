@@ -86,7 +86,7 @@ const globalPoliciesCondition = "GlobalPolicies"
 func (h *AppHandler) ApplyApplicationScopeTransforms(ctx monitorContext.Context, app *v1beta1.Application) (monitorContext.Context, error) {
 	// The reconcile runs as the identity the webhook stamped on the stored Application. Whatever
 	// the transforms below do to the in-memory copy, it leaves them with that identity.
-	defer restoreIdentity(app, identityOf(app))
+	defer restoreWebhooksOwn(app, webhooksOwn(app))
 	appliedBefore := app.Status.AppliedApplicationPolicies
 	app.Status.AppliedApplicationPolicies = nil
 
@@ -542,7 +542,7 @@ func (h *AppHandler) UpdateApplicationMetadata(ctx monitorContext.Context, app *
 			// The identity is the webhook's to write. This reconcile's copy may be older than its
 			// last stamp, and writing it back would put a former author's identity, signature and
 			// all, over it.
-			if isIdentityAnnotation(k) {
+			if isWebhookAnnotation(k) {
 				continue
 			}
 			if existingValue, exists := currentApp.Annotations[k]; !exists || existingValue != v {
@@ -856,7 +856,7 @@ func (h *AppHandler) extractOutput(val cue.Value) (*PolicyOutput, []string, erro
 	}
 
 	var ignored []string
-	for _, key := range dropIdentityAnnotations(output.Annotations) {
+	for _, key := range dropWebhookAnnotations(output.Annotations) {
 		ignored = append(ignored, "annotations."+key)
 	}
 	return &output, ignored, nil
@@ -869,10 +869,19 @@ func identityProtected() bool {
 	return utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateApplication)
 }
 
-// isIdentityAnnotation reports whether key is one of the annotations the identity an Application
-// runs as is read from, and policies can neither set nor remove it (see identityProtected).
-func isIdentityAnnotation(key string) bool {
-	return identityProtected() && slices.Contains(auth.IdentityAnnotations, key)
+// webhookAnnotations are those policies can neither set nor remove, since only the mutating webhook
+// writes them: who last changed each component's type, and what the identity an Application runs as
+// is read from (see identityProtected).
+func webhookAnnotations() []string {
+	keys := []string{oam.AnnotationComponentTypeChangedBy}
+	if identityProtected() {
+		keys = append(keys, auth.IdentityAnnotations...)
+	}
+	return keys
+}
+
+func isWebhookAnnotation(key string) bool {
+	return slices.Contains(webhookAnnotations(), key)
 }
 
 // identityRemovable reports whether the policies' record may take key off the Application.
@@ -881,15 +890,15 @@ func isIdentityAnnotation(key string) bool {
 // Application that carries it cannot be updated until it is gone. Taking it off can only drop
 // the identity to the stamped user or the default user.
 func identityRemovable(key string) bool {
-	return !isIdentityAnnotation(key) || key == oam.AnnotationApplicationServiceAccountName
+	return !isWebhookAnnotation(key) || key == oam.AnnotationApplicationServiceAccountName
 }
 
-// dropIdentityAnnotations deletes the identity annotations from annotations and returns the keys
-// it deleted, sorted.
-func dropIdentityAnnotations(annotations map[string]string) []string {
+// dropWebhookAnnotations deletes the annotations only the mutating webhook writes from annotations
+// and returns the keys it deleted, sorted.
+func dropWebhookAnnotations(annotations map[string]string) []string {
 	var dropped []string
 	for key := range annotations {
-		if isIdentityAnnotation(key) {
+		if isWebhookAnnotation(key) {
 			delete(annotations, key)
 			dropped = append(dropped, key)
 		}
@@ -898,14 +907,11 @@ func dropIdentityAnnotations(annotations map[string]string) []string {
 	return dropped
 }
 
-// identityOf and restoreIdentity save and put back the identity annotations of app, absent ones
-// included, when they are protected.
-func identityOf(app *v1beta1.Application) map[string]*string {
+// webhooksOwn and restoreWebhooksOwn save and put back the annotations of app that only the mutating
+// webhook writes, absent ones included.
+func webhooksOwn(app *v1beta1.Application) map[string]*string {
 	saved := map[string]*string{}
-	if !identityProtected() {
-		return saved
-	}
-	for _, key := range auth.IdentityAnnotations {
+	for _, key := range webhookAnnotations() {
 		if value, ok := app.Annotations[key]; ok {
 			saved[key] = &value
 		} else {
@@ -915,7 +921,7 @@ func identityOf(app *v1beta1.Application) map[string]*string {
 	return saved
 }
 
-func restoreIdentity(app *v1beta1.Application, saved map[string]*string) {
+func restoreWebhooksOwn(app *v1beta1.Application, saved map[string]*string) {
 	for key, value := range saved {
 		if value != nil {
 			metav1.SetMetaDataAnnotation(&app.ObjectMeta, key, *value)
@@ -1106,7 +1112,7 @@ func applyMetadataToApp(app *v1beta1.Application, metadata map[string]interface{
 			app.Annotations = make(map[string]string)
 		}
 		for k, v := range annotations {
-			if !isIdentityAnnotation(k) {
+			if !isWebhookAnnotation(k) {
 				app.Annotations[k] = v
 			}
 		}
@@ -1904,7 +1910,7 @@ func applyPolicyResult(app *v1beta1.Application, result RenderedPolicyResult) {
 			app.Annotations = make(map[string]string)
 		}
 		for k, v := range policyOutput.Annotations {
-			if !isIdentityAnnotation(k) {
+			if !isWebhookAnnotation(k) {
 				app.Annotations[k] = v
 			}
 		}

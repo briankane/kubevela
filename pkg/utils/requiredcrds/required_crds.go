@@ -71,6 +71,13 @@ func config(plural, kind, version string) CRD {
 	}
 }
 
+func access(plural, kind string) CRD {
+	return CRD{
+		Plural:           plural,
+		GroupVersionKind: schema.GroupVersionKind{Group: "access.oam.dev", Version: "v1alpha1", Kind: kind},
+	}
+}
+
 func core(plural, kind, version string) CRD {
 	return CRD{
 		Plural:           plural,
@@ -105,6 +112,9 @@ var Required = []CRD{
 // rather than omitted so that adding a CRD to the chart forces a decision about
 // it: TestEveryChartCRDIsClassified fails on anything in neither list.
 var Optional = []CRD{
+	// Watched only with the EnableOperations gate on.
+	core("operations", "Operation", "v2alpha1"),
+	core("operationtemplates", "OperationTemplate", "v2alpha1"),
 	// Both callers of LoadExternalPackages sit behind a flag and log-and-continue
 	// on failure, so a missing CRD costs the cuex external package feature and
 	// nothing else.
@@ -112,6 +122,16 @@ var Optional = []CRD{
 		Plural:           "packages",
 		GroupVersionKind: schema.GroupVersionKind{Group: "cue.oam.dev", Version: "v1alpha1", Kind: "Package"},
 	},
+	// Watched only with the EnableTenants feature gate on.
+	core("tenants", "Tenant", "v1alpha1"),
+	core("projects", "Project", "v1alpha1"),
+	core("tenantplanes", "TenantPlane", "v1alpha1"),
+	core("tenantplanerevisions", "TenantPlaneRevision", "v1alpha1"),
+	core("tenantblueprints", "TenantBlueprint", "v1alpha1"),
+	core("tenantblueprintrevisions", "TenantBlueprintRevision", "v1alpha1"),
+	access("accessroles", "AccessRole"),
+	access("accesssessions", "AccessSession"),
+	access("accessapprovals", "AccessApproval"),
 }
 
 // Verify reports every required CRD the cluster does not serve.

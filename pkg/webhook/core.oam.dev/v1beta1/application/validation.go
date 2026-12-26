@@ -1035,11 +1035,18 @@ func (h *ValidatingHandler) ValidateCreate(ctx context.Context, app *v1beta1.App
 	if errs := h.ValidateEarlierTrackers(ctx, app); len(errs) > 0 {
 		return errs, nil
 	}
+	// Refused as its project: only the refusals, as for the requester's.
+	as := h.ValidateAccess(ctx, app)
+	if len(as.Errs) > 0 {
+		return as.Errs, as.Warnings
+	}
+	h = as.As
 	errs, warnings := h.validateSoundness(ctx, app, nil, req)
+	warnings = append(as.Warnings, warnings...)
 	if len(errs) > 0 {
 		return errs, warnings
 	}
-	return h.validateRendering(ctx, app), warnings
+	return as.Refuse(h.validateRendering(ctx, app)), warnings
 }
 
 // validateSoundness runs every check that can be made without rendering: whether
@@ -1169,13 +1176,22 @@ func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *
 	// A definition removed since is no rule that changed: the Application can no longer render,
 	// so its update is validated in full.
 	specUnchanged := apiequality.Semantic.DeepEqual(newApp.Spec, oldApp.Spec) && !h.usesMissingDefinition(ctx, newApp)
+	// An unchanged spec was checked when it was written: a finalizer or label update must never be held
+	// to a grant the project has lost since.
+	as := Access{As: h}
+	if !apiequality.Semantic.DeepEqual(newApp.Spec, oldApp.Spec) {
+		if as = h.ValidateAccess(ctx, newApp); len(as.Errs) > 0 {
+			return as.Errs, as.Warnings
+		}
+		h = as.As
+	}
 	errs, refusedDefinitions := h.validateRequester(ctx, newApp, oldApp, req)
 	if refusedDefinitions {
 		return errs, nil // only the refusals, as on create
 	}
 	errs = append(errs, h.ValidateImmutableFields(ctx, newApp, oldApp)...)
 	contentErrs, warnings := h.validateContent(ctx, newApp, oldApp)
-	warnings = append(workflowRestartWarnings(newApp, oldApp), warnings...)
+	warnings = append(append(as.Warnings, workflowRestartWarnings(newApp, oldApp)...), warnings...)
 	contentErrs, stored := withoutStoredProblems(contentErrs, specUnchanged, func() field.ErrorList {
 		storedErrs, _ := h.validateContent(ctx, oldApp, oldApp)
 		return storedErrs
@@ -1194,7 +1210,7 @@ func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *
 	renderErrs, stored := withoutStoredProblems(h.validateRendering(ctx, newApp), specUnchanged, func() field.ErrorList {
 		return h.validateRendering(ctx, oldApp)
 	})
-	return renderErrs, append(warnings, stored...)
+	return as.Refuse(renderErrs), append(warnings, stored...)
 }
 
 // usesMissingDefinition reports a type in app whose definition does not exist: a component, trait,

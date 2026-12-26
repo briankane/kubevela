@@ -52,6 +52,8 @@ type stepSources struct {
 	replicas int
 	revision string
 	recorded map[string]map[string]SourceResolutionStatus
+	// surface is what the steps run on, a workflow's when empty.
+	surface string
 	// sensitive are the fields of cfg marked +sensitive, and vault is where their pins go.
 	sensitive []string
 	vault     SensitivePins
@@ -80,7 +82,11 @@ func (m *memoryVault) Save(_ context.Context, run string, fields map[string]inte
 }
 
 func (s *stepSources) options() wftypes.ExpressionOptions {
-	return StepExpressions(func(step, stepType string) wfprocess.Context {
+	surface := s.surface
+	if surface == "" {
+		surface = SurfaceWorkflowStep
+	}
+	return StepExpressions(surface, func(step, stepType string) wfprocess.Context {
 		return velaprocess.NewContext(velaprocess.ContextData{
 			AppName: "checkout", Namespace: "team-a", StepName: step, AppRevisionName: s.revision,
 			SourceSensitivePaths: map[string][]string{"demo": s.sensitive},
@@ -160,6 +166,20 @@ func TestANewRevisionReadsItsSourcesAfresh(t *testing.T) {
 	out, err := s.eval(t, "2026-10-14T12:00:00Z", wfCtx, "first", props)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"m":"us-east"}`, out)
+}
+
+// An Operation's run goes on when its target has a new revision, and so do its sources.
+func TestAnOperationKeepsItsSourcesWhenItsTargetChanges(t *testing.T) {
+	s := &stepSources{surface: SurfaceOperationApplication, region: "eu-west", replicas: 3, revision: "checkout-v1", recorded: map[string]map[string]SourceResolutionStatus{}}
+	wfCtx := &runContext{data: map[string]string{}}
+	props := `{"m":"$(source.cfg.region)"}`
+	_, err := s.eval(t, "2026-10-14T12:00:00Z", wfCtx, "first", props)
+	require.NoError(t, err)
+
+	s.region, s.revision = "us-east", "checkout-v2"
+	out, err := s.eval(t, "2026-10-14T12:00:00Z", wfCtx, "second", props)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"m":"eu-west"}`, out)
 }
 
 // A value pinned when it was served stale says so to every later step that

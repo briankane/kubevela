@@ -739,7 +739,7 @@ func TestPrintApprev(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			printApprevs(tc.out, []v1beta1.ApplicationRevision{tc.apprev})
+			printApprevs(tc.out, []v1beta1.ApplicationRevision{tc.apprev}, true)
 			assert.Contains(t, strings.ReplaceAll(tc.out.String(), " ", ""), strings.ReplaceAll(tc.out.String(), " ", ""))
 			if tc.apprev.Spec.Compression.Type != compression.Uncompressed {
 				assert.Contains(t, tc.out.String(), "Compressed")

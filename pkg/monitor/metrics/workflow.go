@@ -79,6 +79,7 @@ func RegisterApplicationStatusMetrics() {
 	if feature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationStatusMetrics) {
 		statusMetrics := []prometheus.Collector{
 			ApplicationHealthStatus,
+			ApplicationAccessWithdrawn,
 			ApplicationPhase,
 			WorkflowPhase,
 		}

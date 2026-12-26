@@ -607,6 +607,9 @@ func topologyPlacement(pol v1beta1.AppPolicy) (*v1alpha1.Placement, error) {
 			return nil, err
 		}
 	}
+	if spec.Environment != "" || spec.Targets != nil {
+		return nil, fmt.Errorf("the policy names an environment or targets, which an addon's crates cannot follow: name its clusters")
+	}
 	// Read the selector the way the topology policy itself does, so the crate
 	// goes where the addon goes: the deprecated clusterSelector spelling counts
 	// only while the DeprecatedPolicySpec feature gate is on.

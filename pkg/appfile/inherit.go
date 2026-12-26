@@ -36,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/cue/upgrade"
 	"github.com/oam-dev/kubevela/pkg/definition/inherit"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 )
 
@@ -86,8 +87,9 @@ func resolveComponentChain(ctx context.Context, tmpl *Template, cd *v1beta1.Comp
 				current.Name, name)
 		}
 		tmpl.Ancestors = append(tmpl.Ancestors, inherit.Level{
-			Name:     name,
-			Template: upgradedTemplate(parent.Spec.Schematic.CUE.Template, name, upgrade.ComponentKind),
+			Name:       name,
+			Template:   upgradedTemplate(parent.Spec.Schematic.CUE.Template, name, upgrade.ComponentKind),
+			Definition: renderscope.DefinitionRef{Kind: v1beta1.ComponentDefinitionKind, Name: parent.Name, Namespace: parent.Namespace},
 		})
 		if tmpl.AncestorComponentDefinitions == nil {
 			tmpl.AncestorComponentDefinitions = map[string]*v1beta1.ComponentDefinition{}
@@ -141,8 +143,9 @@ func resolveTraitChain(ctx context.Context, tmpl *Template, td *v1beta1.TraitDef
 				current.Name, name)
 		}
 		tmpl.Ancestors = append(tmpl.Ancestors, inherit.Level{
-			Name:     name,
-			Template: upgradedTemplate(parent.Spec.Schematic.CUE.Template, name, upgrade.TraitKind),
+			Name:       name,
+			Template:   upgradedTemplate(parent.Spec.Schematic.CUE.Template, name, upgrade.TraitKind),
+			Definition: renderscope.DefinitionRef{Kind: v1beta1.TraitDefinitionKind, Name: parent.Name, Namespace: parent.Namespace},
 		})
 		if tmpl.AncestorTraitDefinitions == nil {
 			tmpl.AncestorTraitDefinitions = map[string]*v1beta1.TraitDefinition{}

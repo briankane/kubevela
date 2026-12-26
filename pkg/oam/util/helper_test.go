@@ -26,6 +26,7 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/test"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -480,7 +481,7 @@ func TestGetDefinitionError(t *testing.T) {
 
 	getFunc := func(ctx context.Context, key client.ObjectKey, obj client.Object) error {
 		ns := key.Namespace
-		if ns != "" {
+		if _, isNamespace := obj.(*corev1.Namespace); ns != "" || isNamespace {
 			return errNotFound
 		} else {
 			return errNeedNamespace

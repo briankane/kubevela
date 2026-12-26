@@ -53,7 +53,42 @@ func AuthCommandGroup(f velacmd.Factory, order string, streams util.IOStreams) *
 	cmd.AddCommand(NewListPrivilegesCommand(f, streams))
 	cmd.AddCommand(NewGrantPrivilegesCommand(f, streams))
 	cmd.AddCommand(NewRevokePrivilegesCommand(f, streams))
+	replacedBy := map[string]string{
+		"gen-kubeconfig":    "vela access kubeconfig",
+		"list-privileges":   "vela access list",
+		"grant-privileges":  "project membership on the Tenant or Project",
+		"revoke-privileges": "project membership on the Tenant or Project",
+	}
+	cmd.PersistentPreRun = func(c *cobra.Command, _ []string) {
+		if r, ok := replacedBy[c.Name()]; ok {
+			fmt.Fprintf(streams.ErrOut, "vela auth %s is deprecated: use %s.\n", c.Name(), r)
+		}
+	}
 	return cmd
+}
+
+// withSpokeRBACGrant adds vela access grant --spoke-rbac: grant-privileges as it is, for scripts that write a person's
+// RBAC into spokes. Capability otherwise comes from project membership, written on the Tenant or the Project.
+func withSpokeRBACGrant(access *cobra.Command, f velacmd.Factory, streams util.IOStreams) *cobra.Command {
+	grant := NewGrantPrivilegesCommand(f, streams)
+	grant.Use = "grant --spoke-rbac"
+	grant.Short = "Write a person's Kubernetes RBAC into clusters, as vela auth grant-privileges did."
+	grant.Long = "Write a person's Kubernetes RBAC into clusters, as vela auth grant-privileges did. These bindings belong to " +
+		"no project: membership of a project, written on the Tenant or the Project, is what reaches its destinations."
+	grant.Example = strings.ReplaceAll(grant.Example, "vela auth grant-privileges", "vela access grant --spoke-rbac")
+	var spokeRBAC bool
+	grant.Flags().BoolVar(&spokeRBAC, "spoke-rbac", false, "Required: say that this writes RBAC into clusters, outside any project.")
+	run := grant.Run
+	grant.Run = nil
+	grant.RunE = func(cmd *cobra.Command, args []string) error {
+		if !spokeRBAC {
+			return fmt.Errorf("vela access grant writes RBAC outside any project: pass --spoke-rbac to say so, or add the person to a project")
+		}
+		run(cmd, args)
+		return nil
+	}
+	access.AddCommand(grant)
+	return access
 }
 
 // GenKubeConfigOptions options for create kubeconfig
@@ -569,7 +604,7 @@ var (
 
 		Set --readonly to match the readonly privileges granted by vela auth grant-privileges
 		--readonly. This must match how the privileges were originally granted, otherwise the
-		wrong RoleBinding/ClusterRoleBinding will be targeted.
+		wrong RoleBinding/ClusterRoleBinding will be destinationed.
 
 		If multiple identity information are set, all the identity information will be
 		unbound from the intended privileges respectively.

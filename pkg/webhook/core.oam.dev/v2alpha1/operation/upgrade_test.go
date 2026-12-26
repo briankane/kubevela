@@ -1,0 +1,151 @@
+/*
+ Copyright 2026. The KubeVela Authors.
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+*/
+
+package operation
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	admissionv1 "k8s.io/api/admission/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+)
+
+func upgradeTemplate(name, addon, from, to string) *v2alpha1.OperationTemplate {
+	tmpl := newTemplate("vela-system", step("a", oamoperation.UpgradeStepType))
+	tmpl.Name = name
+	tmpl.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeAddon,
+		Hook: &v2alpha1.OperationHook{Upgrade: &v2alpha1.OperationUpgrade{Addon: addon, From: from, To: to}}}
+	tmpl.Spec.RunAs = &v2alpha1.OperationRunAs{ServiceAccountName: "offboarding"}
+	return tmpl
+}
+
+func kafkaUpgrade(app *v1beta1.Application) *v2alpha1.Operation {
+	return oamoperation.NewUpgrade("two", app, v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "kafka"},
+		v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-system", From: "1.0.0", To: "2.0.0", Revision: "r1"}, nil)
+}
+
+func kafkaAt(version string) *v1beta1.Application {
+	return &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "addon-kafka", UID: "live", Finalizers: []string{"app.oam.dev/resource-tracker-finalizer"},
+		Labels: map[string]string{"addons.oam.dev/name": "kafka", "addons.oam.dev/version": version}}}
+}
+
+func TestOnlyKubeVelaUpgradesAnAddon(t *testing.T) {
+	enforced(t)
+	two := upgradeTemplate("two", "kafka", "<2.0.0", ">=2.0.0")
+	two.Spec.RunAs.Requires = []v2alpha1.OperationAccess{{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}, ResourceNames: []string{"db"}}}
+	now := metav1.Now()
+	going := kafkaAt("2.0.0")
+	going.DeletionTimestamp = &now
+	for name, tc := range map[string]struct {
+		who     string
+		live    *v1beta1.Application
+		change  func(*v2alpha1.Operation)
+		refused string
+	}{
+		"as the Application controller starts it": {},
+		"by anyone else":            {who: "alice", refused: "only KubeVela writes it"},
+		"for another":               {change: func(op *v2alpha1.Operation) { op.Spec.Invoker.User = "alice" }, refused: "spec.invoker: Forbidden"},
+		"of one at another version": {live: kafkaAt("1.0.0"), refused: "addon kafka is not moving to version 2.0.0"},
+		"of one being removed":      {live: going, refused: "addon kafka is not moving to version 2.0.0"},
+		"of one there was":          {change: func(op *v2alpha1.Operation) { op.Spec.Upgrade.UID = "older" }, refused: "addon kafka is not moving"},
+		"of nothing":                {change: func(op *v2alpha1.Operation) { op.Spec.Target = nil }, refused: "it is of an addon"},
+		"of a Tenant":               {change: func(op *v2alpha1.Operation) { op.Spec.Target.Kind = v2alpha1.OperationTargetTenant }, refused: "it is of an addon"},
+		"that removes too":          {change: func(op *v2alpha1.Operation) { op.Spec.Removal = &v2alpha1.OperationRemoved{UID: "live"} }, refused: "nothing else happens to it"},
+		"that migrates too":         {change: func(op *v2alpha1.Operation) { op.Spec.Migration = &v2alpha1.OperationMove{From: "a", To: "b"} }, refused: "nothing else happens to it"},
+		"elsewhere":                 {change: func(op *v2alpha1.Operation) { op.Namespace = "payments-prod" }, refused: "it runs in vela-system"},
+		"on a joined cluster":       {change: func(op *v2alpha1.Operation) { op.Spec.Clusters = []string{"prod-us"} }, refused: "an addon's upgrade runs in the hub"},
+		"with a template not there": {change: func(op *v2alpha1.Operation) { op.Spec.Template = "none" }, refused: "no OperationTemplate none"},
+		"with another addon's":      {change: func(op *v2alpha1.Operation) { op.Spec.Template = "redis" }, refused: "OperationTemplate redis is not for the upgrade of addon kafka from 1.0.0 to 2.0.0"},
+		"with that of another move": {change: func(op *v2alpha1.Operation) { op.Spec.Template = "three" }, refused: "OperationTemplate three is not for the upgrade"},
+		"where its account may not": {change: func(op *v2alpha1.Operation) { op.Spec.Upgrade.Namespace = "elsewhere" }, refused: "which may not in elsewhere"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			op := kafkaUpgrade(kafkaAt("2.0.0"))
+			who := vela
+			if tc.who != "" {
+				who = tc.who
+			}
+			op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who, Groups: []string{"payments-oncall"}}
+			if tc.change != nil {
+				tc.change(op)
+			}
+			live := tc.live
+			if live == nil {
+				live = kafkaAt("2.0.0")
+			}
+			hub := reviewing(t, "system:serviceaccount:vela-system:offboarding", map[string]bool{"get secrets/db in vela-system": true},
+				live, two, upgradeTemplate("three", "kafka", ">=2.0.0", ">=3.0.0"), upgradeTemplate("redis", "redis", "", ""))
+			req := created(who, op)
+			req.Namespace = op.Namespace
+			resp := (&Validator{Client: hub, Live: hub, Decider: &grants{}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+			if tc.refused == "" {
+				require.True(t, resp.Allowed, resp.Result)
+				return
+			}
+			require.False(t, resp.Allowed)
+			require.Contains(t, resp.Result.Message, tc.refused)
+		})
+	}
+}
+
+func TestAnUpgradeIsAnsweredForByWhoeverMayUpgradeTheAddon(t *testing.T) {
+	enforced(t)
+	ask := func(may string) string {
+		was := kafkaUpgrade(kafkaAt("2.0.0"))
+		was.Spec.Invoker = &v2alpha1.OperationInvoker{User: vela}
+		tmpl := upgradeTemplate("two", "kafka", "", "")
+		tmpl.Spec.Workflow.Steps[0].Meta = &oamv1alpha1.WorkflowStepMeta{Impact: oamv1alpha1.StepImpactSafe}
+		was.Status = v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Template: taken(tmpl)}
+		is, now := was.DeepCopy(), metav1.Now().Rfc3339Copy()
+		is.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "ann", Time: &now, Force: true}
+		req := created("ann", is)
+		req.Namespace, req.Operation, req.SubResource, req.OldObject = "vela-system", admissionv1.Update, "status", created("ann", was).Object
+		hub := authorClient(t, map[string]bool{may: true}, tmpl)
+		resp := (&Validator{Client: hub, Live: hub, Decider: &grants{}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+		if resp.Allowed {
+			return ""
+		}
+		return resp.Result.Message
+	}
+	require.Empty(t, ask("update applications/addon-kafka in vela-system"))
+	require.Contains(t, ask("update applications/addon-redis in vela-system"), "ann may not update Addon kafka")
+	require.Contains(t, ask("delete applications/addon-kafka in vela-system"), "ann may not update Addon kafka")
+}
+
+func TestAnUpgradeIsCheckedWhenItIsWritten(t *testing.T) {
+	may := map[string]bool{"get workflowstepdefinitions/upgrade-addon in vela-system": true, "use serviceaccounts/offboarding in vela-system": true}
+	ask := func(noRevisions bool, tmpl *v2alpha1.OperationTemplate, there ...client.Object) string {
+		c := authorClient(t, may, append(there, stepDefinition("vela-system", oamoperation.UpgradeStepType, nil))...)
+		return (&TemplateValidator{Client: c, NoRevisions: noRevisions}).Handle(context.Background(), templateRequest(t, tmpl, nil)).Result.Message
+	}
+	two := upgradeTemplate("two", "kafka", "<2.0.0", ">=2.0.0")
+	require.Empty(t, ask(false, two, upgradeTemplate("three", "kafka", ">=2.0.0", ""), upgradeTemplate("redis", "redis", "", "")))
+	require.Contains(t, ask(false, two, upgradeTemplate("any", "kafka", "", "")), "OperationTemplate any is for some of the same upgrades of addon kafka")
+	require.Contains(t, ask(true, two), "this hub keeps no ApplicationRevisions")
+	two.Spec.Workflow.Steps[0].If = "$(context.upgrade.from.startsWith('1.') && 'local' in context.upgrade.clusters)"
+	require.Empty(t, ask(false, two))
+	two.Spec.Workflow.Steps[0].If = "$(context.upgrade.version == '2.0.0')"
+	require.Contains(t, ask(false, two), "version")
+}

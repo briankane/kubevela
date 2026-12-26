@@ -96,6 +96,8 @@ type Field struct {
 	pos token.Pos
 	// clause is the marker of the `if` body that declares the field.
 	clause string
+	// Exposed is the +expose marker.
+	Exposed bool
 	// UI are the field's `+ui:` hints.
 	UI UIHints
 	// Discriminators name the siblings whose values decide which conditional

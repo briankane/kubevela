@@ -38,6 +38,9 @@ func TestConsumableSurfacesDerivesFromResolvingSurfaces(t *testing.T) {
 			t.Errorf("%q is consumable but does not resolve; a definition could advertise "+
 				"a capability the controller does not have", surface)
 		}
+		if IsOperationStep(surface) {
+			t.Errorf("%q must not be nameable: a definition names workflowstep for it", surface)
+		}
 		if surface == SurfaceSource {
 			t.Error("source chaining is plumbing between sources, not a place an Application " +
 				"consumes a value, so it must not be nameable in consumableFrom")
@@ -45,9 +48,10 @@ func TestConsumableSurfacesDerivesFromResolvingSurfaces(t *testing.T) {
 	}
 
 	// Every resolving surface except chaining must be nameable, or a definition
-	// cannot restrict itself to a surface that genuinely works.
+	// cannot restrict itself to a surface that genuinely works. An Operation's
+	// steps are named as workflow steps.
 	for _, surface := range sourceReadingSurfaces {
-		if surface == SurfaceSource {
+		if surface == SurfaceSource || IsOperationStep(surface) {
 			continue
 		}
 		if !slices.Contains(ConsumableSurfaces, surface) {

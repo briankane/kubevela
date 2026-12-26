@@ -56,6 +56,8 @@ type SourceEngineOptions struct {
 	Types map[string]string
 	// Templates is definition type -> its CUE template.
 	Templates map[string]string
+	// Namespaces is definition type -> the namespace it is installed in.
+	Namespaces map[string]string
 	// Sensitive is definition type -> paths its schema marks +sensitive.
 	//
 	// Optional: any type not listed has its paths derived from its template. Supply
@@ -172,12 +174,13 @@ type CachePolicy struct {
 // writing to it.
 func (e *SourceEngine) CachePolicy(ctx context.Context, binding string) (CachePolicy, error) {
 	r := newSourceResolver(ctx, e.opts.Context, e.opts.Surface, sourceInputs{
-		Bindings:  e.opts.Bindings,
-		Types:     e.opts.Types,
-		Templates: e.opts.Templates,
-		Sensitive: e.opts.Sensitive,
-		Store:     NewReadOnlySourceCacheStore(e.opts.Store),
-		Compiler:  e.opts.Compiler,
+		Bindings:   e.opts.Bindings,
+		Types:      e.opts.Types,
+		Templates:  e.opts.Templates,
+		Namespaces: e.opts.Namespaces,
+		Sensitive:  e.opts.Sensitive,
+		Store:      NewReadOnlySourceCacheStore(e.opts.Store),
+		Compiler:   e.opts.Compiler,
 	})
 	sourceType := e.opts.Types[binding]
 	if sourceType == "" {
@@ -215,12 +218,13 @@ func (e *SourceEngine) Resolve(ctx context.Context, properties interface{}) (Sou
 		}
 	}
 	r := newSourceResolver(ctx, e.opts.Context, e.opts.Surface, sourceInputs{
-		Bindings:  e.opts.Bindings,
-		Types:     e.opts.Types,
-		Templates: e.opts.Templates,
-		Sensitive: e.opts.Sensitive,
-		Store:     e.opts.Store,
-		Compiler:  e.opts.Compiler,
+		Bindings:   e.opts.Bindings,
+		Types:      e.opts.Types,
+		Templates:  e.opts.Templates,
+		Namespaces: e.opts.Namespaces,
+		Sensitive:  e.opts.Sensitive,
+		Store:      e.opts.Store,
+		Compiler:   e.opts.Compiler,
 
 		ComponentReads: e.opts.ComponentReads,
 	})

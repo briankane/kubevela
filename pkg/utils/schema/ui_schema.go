@@ -62,6 +62,8 @@ type UIParameter struct {
 	SubParameters           []*UIParameter `json:"subParameters,omitempty"`
 	AdditionalParameter     *UIParameter   `json:"additionalParameter,omitempty"`
 	Additional              *bool          `json:"additional,omitempty"`
+	// Exposed marks a TenantPlane's parameter whose value the Tenant's own people are shown.
+	Exposed bool `json:"exposed,omitempty"`
 }
 
 // Condition control whether fields are enabled or disabled by certain conditions.

@@ -25,6 +25,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"cuelang.org/go/cue"
@@ -35,6 +37,9 @@ import (
 	apitypes "github.com/oam-dev/kubevela/apis/types"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/cue/process"
+	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 )
 
 func TestResolveSourceNode(t *testing.T) {
@@ -533,4 +538,35 @@ output: {image: 1, replicas: "two"}
 	var defErr *DefinitionError
 	require.True(t, errors.As(err, &defErr))
 	require.Len(t, defErr.Schema, 2, "one entry per field that does not fit")
+}
+
+// Whose an Application is reaches its properties as it reaches its templates (KEP-2.36), empty outside a project.
+func TestAnExpressionReadsTheTenantAndTheProject(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableCelExpressions, true)
+	in := map[string]interface{}{
+		"name":  "$(context.tenant.name)-$(context.project.name)",
+		"tier":  `$(context.tenant.attributes["tier"])`,
+		"where": `$(context.project.environments["prod"].namespace)`,
+		"on":    `$(context.project.environments["prod"].clusters)`,
+		"path":  "$(context.tenant.path)",
+	}
+	whose := tenancyctx.Info{
+		Tenant: tenancyctx.Tenant{Name: "payments", Path: []string{"acme", "payments"}, Attributes: map[string]string{"tier": "gold"}},
+		Project: tenancyctx.Project{Name: "api", Environments: map[string]tenancyctx.Environment{
+			"prod": {Namespace: "payments-api-prod", Clusters: []string{"eu", "us"}}}},
+	}
+	for _, surface := range []string{SurfaceComponent, SurfaceTrait, SurfaceWorkflowStep, SurfacePolicyRendered} {
+		pCtx := process.NewContext(process.ContextData{Namespace: "payments-api", CompName: "web", AppName: "app",
+			AppAnnotations: map[string]string{oam.AnnotationCelExpressions: "true"}, Ctx: tenancyctx.With(context.Background(), whose)})
+		out, err := ResolveSourceExpressions(pCtx, in, surface)
+		require.NoError(t, err, surface)
+		require.Equal(t, map[string]interface{}{"name": "payments-api", "tier": "gold", "where": "payments-api-prod",
+			"on": []interface{}{"eu", "us"}, "path": []interface{}{"acme", "payments"}}, out, surface)
+	}
+
+	outside := process.NewContext(process.ContextData{Namespace: "default", CompName: "web", AppName: "app",
+		AppAnnotations: map[string]string{oam.AnnotationCelExpressions: "true"}})
+	out, err := ResolveSourceExpressions(outside, map[string]interface{}{"name": "x$(context.project.name)"}, SurfaceComponent)
+	require.NoError(t, err)
+	require.Equal(t, map[string]interface{}{"name": "x"}, out)
 }

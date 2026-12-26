@@ -1,0 +1,56 @@
+# Templates that start others. Those in no module are granted to no project: one of them takes a grant of its own.
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-backup-part, namespace: vela-system}
+spec:
+  attach: {scope: Component}
+  workflow:
+    steps:
+      - {name: backup, type: e2e-backup}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-backup-guarded, namespace: vela-system}
+spec:
+  requireDirectGrant: true
+  attach: {scope: Component}
+  workflow:
+    steps:
+      - {name: backup, type: e2e-backup}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-backup-all, namespace: vela-system, labels: {definition.oam.dev/crate: workflow}}
+spec:
+  attach: {scope: Application}
+  workflow:
+    steps:
+      - {name: each, type: dispatch-operations, properties: {selector: {componentType: e2e-db}, template: e2e-backup-part}}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-backup-careful, namespace: vela-system, labels: {definition.oam.dev/crate: workflow}}
+spec:
+  attach: {scope: Application}
+  workflow:
+    steps:
+      - {name: each, type: dispatch-operations, properties: {selector: {componentType: e2e-db}, template: e2e-backup-guarded}}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-backup-spoke, namespace: vela-system, labels: {definition.oam.dev/crate: workflow}}
+spec:
+  attach: {scope: Application}
+  workflow:
+    steps:
+      - {name: each, type: dispatch-operations, properties: {selector: {componentType: e2e-db}, template: e2e-backup-part, cluster: spoke}}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-backup-nowhere, namespace: vela-system, labels: {definition.oam.dev/crate: workflow}}
+spec:
+  attach: {scope: Application}
+  workflow:
+    steps:
+      - {name: each, type: dispatch-operations, properties: {selector: {componentType: e2e-db}, template: e2e-backup-part, cluster: e2e-nowhere}}

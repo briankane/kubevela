@@ -64,6 +64,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 )
 
 func TestWorkflow(t *testing.T) {
@@ -1987,6 +1988,8 @@ func TestRenderedPolicySurfaceMatchesTheRender(t *testing.T) {
 		"clusterVersion": "clusterVersion.major",
 		"appLabels":      `appLabels["team"]`,
 		"appAnnotations": `appAnnotations["owner"]`,
+		"tenant":         "tenant.name",
+		"project":        `project.environments["prod"].namespace`,
 	}
 	skip := map[string]bool{"custom": true}
 
@@ -2005,6 +2008,7 @@ func TestRenderedPolicySurfaceMatchesTheRender(t *testing.T) {
 	}
 
 	af := &Appfile{
+		Context:         tenancyctx.With(context.Background(), surfaceTenancy),
 		Name:            "drift-app",
 		Namespace:       "drift-ns",
 		AppRevisionName: "drift-app-v3",
@@ -2405,6 +2409,10 @@ func TestFilterAndSetAnnotationsOwnValueBeatsInheritedSentinel(t *testing.T) {
 	}
 }
 
+// surfaceTenancy is whose the Application is in the tests that read every field a surface offers.
+var surfaceTenancy = tenancyctx.Info{Tenant: tenancyctx.Tenant{Name: "payments"},
+	Project: tenancyctx.Project{Name: "api", Environments: map[string]tenancyctx.Environment{"prod": {Namespace: "payments-api-prod", Clusters: []string{"eu"}}}}}
+
 // A step template runs against WorkflowContextData plus the step the workflow
 // engine adds. Every field its surface offers must reach a template and be set,
 // or admission would type an expression that reads nothing at run time.
@@ -2420,6 +2428,8 @@ func TestWorkflowStepTemplateSurfaceMatchesTheRender(t *testing.T) {
 		"clusterVersion": "clusterVersion.major",
 		"appLabels":      `appLabels["team"]`,
 		"appAnnotations": `appAnnotations["owner"]`,
+		"tenant":         "tenant.name",
+		"project":        `project.environments["prod"].namespace`,
 		"custom":         `custom.region`,
 	}
 	var lines []string
@@ -2442,7 +2452,7 @@ func TestWorkflowStepTemplateSurfaceMatchesTheRender(t *testing.T) {
 			oam.AnnotationWorkflowName:   "deploy",
 		},
 	}}
-	goCtx := context.WithValue(context.Background(), oam.PolicyAdditionalContextKey, map[string]interface{}{"region": "eu-west"})
+	goCtx := context.WithValue(tenancyctx.With(context.Background(), surfaceTenancy), oam.PolicyAdditionalContextKey, map[string]interface{}{"region": "eu-west"})
 	pCtx := process.NewContext(WorkflowContextData(goCtx, app, "drift-app-v3"))
 	wfprocess.NewStepRunTimeMeta().Fill(pCtx, []wfprocess.StepMetaKV{
 		wfprocess.WithName("probe-step"),
@@ -2504,6 +2514,13 @@ func TestRenderPolicyKeepsOutputNames(t *testing.T) {
 	assert.Equal(t, "guard", outputs["extra"].GetName())
 	assert.Equal(t, "test-ns", outputs["extra"].GetNamespace())
 	assert.Equal(t, "test-app", outputs["extra"].GetLabels()[oam.LabelAppName])
+}
+
+func TestWhoChangedATypeIsNotPassedToWhatItRenders(t *testing.T) {
+	af := &Appfile{AppAnnotations: map[string]string{oam.AnnotationComponentTypeChangedBy: `{"db":"ann"}`, "team": "shop"}}
+	obj := &unstructured.Unstructured{}
+	af.filterAndSetAnnotations(obj)
+	assert.Equal(t, map[string]string{"team": "shop"}, obj.GetAnnotations())
 }
 
 func TestFilteredKeysTrimEachEntry(t *testing.T) {

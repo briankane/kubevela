@@ -225,11 +225,14 @@ func printAppStatus(_ context.Context, c client.Client, ioStreams cmdutil.IOStre
 	if ready := readyConditionText(app); ready != "" {
 		table.AddRow("  Ready:", cmdutil.SanitizeTerminalLine(ready))
 	}
+	if lost := app.Status.GetCondition("AccessWithdrawn"); lost.Status == corev1.ConditionTrue {
+		table.AddRow("  Access:", cmdutil.SanitizeTerminalLine(lost.Message))
+	}
 	cmd.Printf("%s\n\n", table.String())
 	if err := printWorkflowStatus(c, ioStreams, appName, namespace, detail); err != nil {
 		return err
 	}
-	if err := loopCheckStatus(c, ioStreams, appName, namespace); err != nil {
+	if err := loopCheckStatus(newRevisionReader(velaC, c), ioStreams, appName, namespace); err != nil {
 		return err
 	}
 	// After Services: a source feeds components, so it reads as context for what
@@ -459,6 +462,9 @@ func loopCheckStatus(c client.Client, ioStreams cmdutil.IOStreams, appName strin
 		if comp.Message != "" {
 			ioStreams.Infof("      Message: %s\n", indentContinuations(cmdutil.SanitizeTerminal(comp.Message), "        "))
 		}
+		if m := comp.Migration; m != nil {
+			ioStreams.Infof("    Migration: %s\n", cmdutil.SanitizeTerminalLine(fmt.Sprintf("%s from %s to %s, by Operation %s", m.State, m.From, m.To, m.Operation)))
+		}
 		if len(comp.Details) > 0 {
 			ioStreams.Infof("      Status Details: \n")
 			for k, v := range comp.Details {
@@ -661,7 +667,7 @@ func printApplicationTree(c common.Args, cmd *cobra.Command, appName string, app
 		return err
 	}
 
-	clusterNameMapper, err := multicluster.NewClusterNameMapper(context.Background(), cli)
+	clusterNameMapper, err := clusterNames(ctx, c, cli, appNs)
 	if err != nil {
 		return errors.Wrapf(err, "failed to get cluster mapper")
 	}

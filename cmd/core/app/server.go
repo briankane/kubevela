@@ -32,6 +32,7 @@ import (
 
 	velaclient "github.com/kubevela/pkg/controller/client"
 	"github.com/kubevela/pkg/controller/sharding"
+	upstreamcuex "github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/meta"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"github.com/kubevela/pkg/util/profiling"
@@ -62,16 +63,24 @@ import (
 	"github.com/oam-dev/kubevela/cmd/core/app/hooks"
 	"github.com/oam-dev/kubevela/cmd/core/app/hooks/crdvalidation"
 	"github.com/oam-dev/kubevela/cmd/core/app/options"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/calls"
+	"github.com/oam-dev/kubevela/pkg/access/clusterscoped"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
 	addonservice "github.com/oam-dev/kubevela/pkg/addon/service"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/auth/signature"
 	"github.com/oam-dev/kubevela/pkg/cache"
+	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
+	oamv2alpha1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v2alpha1"
+	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	helmprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/logging"
@@ -79,8 +88,11 @@ import (
 	"github.com/oam-dev/kubevela/pkg/monitor/watcher"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/requiredcrds"
 	"github.com/oam-dev/kubevela/pkg/utils/servingcert"
@@ -114,6 +126,7 @@ func NewCoreCommand() *cobra.Command {
 		},
 	}
 
+	cmd.AddCommand(newAPIServerCommand())
 	flags := cmd.Flags()
 	namedFlagSets := coreOptions.Flags()
 	for _, flagSet := range namedFlagSets.FlagSets {
@@ -144,6 +157,13 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 	workerShard := sharding.EnableSharding && !sharding.IsMaster()
 	if err := checkAuthentication(utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateApplication),
 		workerShard, coreOptions.Webhook); err != nil {
+		klog.ErrorS(err, "Refusing to start")
+		return err
+	}
+	oamoperation.DefaultServiceAccount = coreOptions.Controller.DefaultOperationServiceAccount
+	oamoperation.MaxDepth = coreOptions.Controller.OperationMaxDepth
+	oamoperation.RequireDirectGrant = coreOptions.Controller.OperationRequireDirectGrant
+	if err := checkOperations(utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), workerShard, coreOptions.Webhook); err != nil {
 		klog.ErrorS(err, "Refusing to start")
 		return err
 	}
@@ -496,6 +516,45 @@ func checkAuthentication(authenticate, workerShard bool, webhook *config.Webhook
 			". Set the failure policy to Fail (admissionWebhooks.failurePolicy in the chart) or turn the gate off (authentication.enabled)")
 	}
 	return auth.CheckGroupPattern()
+}
+
+// checkOperations refuses to run with EnableOperations on where an Operation could be created without the webhook being
+// asked: it is the webhook alone that checks who may run one. A worker shard serves no webhook, since the master shard
+// does for every shard.
+func checkOperations(enabled, workerShard bool, webhook *config.WebhookConfig) error {
+	if enabled {
+		if err := checkOperationIdentity(); err != nil {
+			return err
+		}
+	}
+	const why = ": the webhook is what checks who may run an Operation, and against what"
+	switch {
+	case !enabled || workerShard:
+		return nil
+	case !webhook.UseWebhook:
+		return errors.New("the EnableOperations feature gate needs --use-webhook" + why +
+			". Turn the webhook on (admissionWebhooks.enabled in the chart) or the gate off (operations.enabled)")
+	case webhook.FailurePolicy == string(admissionregistrationv1.Ignore):
+		return errors.New("the EnableOperations feature gate does not go with --webhook-failure-policy=Ignore" + why +
+			". Set the failure policy to Fail (admissionWebhooks.failurePolicy in the chart) or turn the gate off (operations.enabled)")
+	}
+	return nil
+}
+
+// checkOperationIdentity refuses to run where an Operation's steps could have nobody to run as but the controller, or
+// the depth they may dispatch to makes no sense.
+func checkOperationIdentity() error {
+	authenticate := utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateOperation)
+	switch {
+	case oamoperation.MaxDepth < 0:
+		return fmt.Errorf("--operation-max-depth must be >= 0, got %d", oamoperation.MaxDepth)
+	case utilfeature.DefaultMutableFeatureGate.Enabled(features.OperationsRunAsInvoker) && !authenticate:
+		return errors.New("the OperationsRunAsInvoker feature gate needs AuthenticateOperation, which is what lets an Operation run as its invoker")
+	case oamoperation.DefaultServiceAccount == "" && !authenticate && !oamoperation.ProjectsRunSteps():
+		return errors.New("the EnableOperations feature gate needs --default-operation-service-account (operations.defaultServiceAccount in the chart): " +
+			"the account steps run as when their template names none")
+	}
+	return nil
 }
 
 // identityVerifyTimeout bounds reading the published keys when a signature names one this
@@ -867,7 +926,13 @@ func buildManagerOptions(ctx context.Context, coreOptions *options.CoreOptions) 
 		LeaseDuration:           &coreOptions.Server.LeaseDuration,
 		RenewDeadline:           &coreOptions.Server.RenewDeadline,
 		RetryPeriod:             &coreOptions.Server.RetryPeriod,
-		NewClient:               velaclient.DefaultNewControllerClient,
+		NewClient: func(config *rest.Config, options ctrlclient.Options) (ctrlclient.Client, error) {
+			c, err := velaclient.DefaultNewControllerClient(config, options)
+			if err != nil {
+				return nil, err
+			}
+			return clusterscoped.NewClient(c, clusterscoped.InForce{}), nil
+		},
 		NewCache: cache.BuildCache(ctx,
 			ctrlcache.Options{
 				Scheme:     scheme,
@@ -1025,7 +1090,64 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		klog.ErrorS(err, "Unable to setup the OAM controller")
 		return err
 	}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		if err := oamv2alpha1.Setup(manager, coreOptions.Controller.Args); err != nil {
+			klog.ErrorS(err, "Unable to setup the Operation controller")
+			return err
+		}
+	}
 	klog.InfoS("OAM controllers setup completed successfully")
+
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		klog.InfoS("Setting up vela-access")
+		_, opsErr := manager.GetRESTMapper().RESTMapping(velaaccess.OperationTemplateGVK.GroupKind(), velaaccess.OperationTemplateGVK.Version)
+		_, templatesErr := manager.GetRESTMapper().RESTMapping(velaaccess.ApplicationTemplateGVK.GroupKind(), velaaccess.ApplicationTemplateGVK.Version)
+		rolesConfig := &velaaccess.ConfigSource{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace}
+		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true, WithOperations: opsErr == nil, WithTemplates: templatesErr == nil, Config: rolesConfig}
+		if err := gen.SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup vela-access")
+			return err
+		}
+		// A render's provider calls are checked as the home of the definition making them.
+		check := &calls.Check{Reader: manager.GetClient(), Decider: access.Logged(access.Local{Reader: manager.GetClient()})}
+		velacuex.SetCallCheck(check.Call)
+		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
+		renderscope.DefaultGrants.Shared = tenancy.SharedObjects(manager.GetClient())
+		tenants := &tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Config: rolesConfig}
+		if err := tenants.SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the Tenant controller")
+			return err
+		}
+		if err := (&tenancyctrl.Publisher{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller publishing Tenant planes and blueprints")
+			return err
+		}
+		if err := (&tenancyctrl.Setup{Client: manager.GetClient(), Clusters: tenants}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller setting Tenants up")
+			return err
+		}
+		if err := (&velaaccess.Roles{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup vela-access roles")
+			return err
+		}
+		// vela-access-sessions runs in the manager here, but writes as its own identity, which alone may mint.
+		minterCfg := rest.CopyConfig(manager.GetConfig())
+		minterCfg.Impersonate = rest.ImpersonationConfig{UserName: sessions.Minter}
+		minter, err := ctrlclient.New(minterCfg, ctrlclient.Options{Scheme: manager.GetScheme(), Mapper: manager.GetRESTMapper()})
+		if err != nil {
+			return err
+		}
+		if err := (&velaaccess.Sessions{Reader: manager.GetClient(), Writer: minter}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup vela-access-sessions")
+			return err
+		}
+		if access.AccessMode == access.ModeEnforce {
+			klog.InfoS("Acting as the project for Applications in project namespaces (--access-mode=enforce)")
+			auth.ProjectIdentity = tenancy.ProjectIdentity(manager.GetClient())
+			// What a project made under a rule of the Platform's goes with it, though the rule was withdrawn since.
+			resourcekeeper.SetDeletesAsSelf(clusterscoped.ActsAsProject)
+		}
+	}
 
 	klog.InfoS("Setting up config controllers")
 	if err := configv1alpha1.Setup(manager, args); err != nil {

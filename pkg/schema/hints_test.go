@@ -17,6 +17,7 @@ limitations under the License.
 package schema
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -97,4 +98,24 @@ func TestGenerateShowWhen(t *testing.T) {
 	assert.Empty(t, uiParam(t, ps.UI, "unchecked").Conditions, "an expression outside the grammar shows the field")
 	ext := ps.OpenAPI.Properties["releaseName"].Value.Extensions[ExtensionUI]
 	assert.Equal(t, UIHints{ShowWhen: []string{`installWith == "vela"`}}, ext)
+}
+
+func TestExposeMarker(t *testing.T) {
+	ps, err := GenerateParameterSchemas(context.Background(), `parameter: {
+	// +usage=CPU for each destination
+	// +expose
+	// +ui:label=CPU
+	cpu: *"20" | string
+	// +usage=Which pool to bill
+	pool?: string
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cpu := ps.UI[0]; !cpu.Exposed || cpu.Description != "CPU for each destination" || cpu.Label != "CPU" {
+		t.Errorf("cpu is exposed, and the marker is not part of what it says: %+v", cpu)
+	}
+	if ps.UI[1].Exposed {
+		t.Error("pool is not marked")
+	}
 }

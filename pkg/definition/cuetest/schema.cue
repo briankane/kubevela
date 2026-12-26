@@ -427,7 +427,9 @@ _#case: {
 	// allowed, and their types, are those the context registry
 	// (pkg/definition/propexpr/context.cue) offers the definition's surface,
 	// less those the case determines itself, such as a component's
-	// componentType.
+	// componentType. context.tenant and context.project say whose namespace
+	// the Application is in, such as
+	// project: environments: prod: {namespace: "shop-prod", clusters: ["eu"]}.
 	context?: {...}
 	parameter?: {...}
 	// mocks answer the calls templates make to side-effecting providers, by

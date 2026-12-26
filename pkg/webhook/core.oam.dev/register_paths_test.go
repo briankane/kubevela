@@ -46,9 +46,9 @@ func TestWebhookPathsAreRegisteredEverywhere(t *testing.T) {
 		// registered in Go and in the chart but not in the debug script, so every
 		// local run admitted Configs unvalidated - the exact failure this test
 		// exists to catch, in the one group it was not looking at.
-		pathRegexp = `/(validating|mutating)-(core|config)-oam-dev-v1(beta1|alpha1)-[a-z]+`
+		pathRegexp = `/(validating|mutating)-(core|config)-oam-dev-v(1beta1|1alpha1|2alpha1)-[a-z]+`
 	)
-	goSources := []string{"v1beta1", "../config.oam.dev/v1alpha1"}
+	goSources := []string{"v1beta1", "v2alpha1", "../config.oam.dev/v1alpha1"}
 
 	re := regexp.MustCompile(pathRegexp)
 

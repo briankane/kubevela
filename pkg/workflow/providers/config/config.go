@@ -182,7 +182,10 @@ func templateAllowed(ctx context.Context, deps Deps, tmpl config.NamespacedName,
 	if waiting {
 		return config.PendingTemplateError(resolved, tmpl.Namespace, tmpl.Name, from)
 	}
-	access := config.AccessToTemplate(resolved, from)
+	access, err := config.AccessToTemplateFrom(asController, deps.Client, resolved, from)
+	if err != nil {
+		return err
+	}
 	if access.Review == nil || resolved.Grandfathers(client.ObjectKey{Namespace: ccp.Namespace, Name: ccp.Name}) {
 		return nil
 	}
@@ -451,6 +454,9 @@ func List(ctx context.Context, deps Deps, vars ListVars) ([]map[string]any, erro
 	if err != nil {
 		return nil, err
 	}
+	if from := deps.AppLabels[oam.LabelAppNamespace]; from != "" {
+		configs = readableConfigs(ctx, deps, vars.Namespace, from, configs)
+	}
 	contents := []map[string]any{}
 	for _, c := range configs {
 		contents = append(contents, map[string]any{
@@ -461,6 +467,26 @@ func List(ctx context.Context, deps Deps, vars ListVars) ([]map[string]any, erro
 		})
 	}
 	return contents, nil
+}
+
+// readableConfigs keeps those of configs, listed in namespace, that an
+// Application in from may read one by one.
+func readableConfigs(ctx context.Context, deps Deps, namespace, from string, configs []*config.Config) []*config.Config {
+	names := make([]string, 0, len(configs))
+	for _, c := range configs {
+		names = append(names, c.Name)
+	}
+	keep := map[string]bool{}
+	for _, n := range config.ReadableConfigs(ctx, deps.Client, namespace, from, names) {
+		keep[n] = true
+	}
+	out := configs[:0:0]
+	for _, c := range configs {
+		if keep[c.Name] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // ListConfig lists the config

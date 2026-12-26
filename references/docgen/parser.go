@@ -64,7 +64,9 @@ type ParseReference struct {
 	Remote         *FromCluster `json:"remote"`
 	Local          *FromLocal   `json:"local"`
 	DefinitionName string       `json:"definitionName"`
-	DisplayFormat  string
+	// Given are capabilities already read, documented as they are: the hub's definitions view gives no template.
+	Given         []types.Capability `json:"-"`
+	DisplayFormat string
 }
 
 func (ref *ParseReference) getCapabilities(ctx context.Context, c common.Args) ([]types.Capability, error) {
@@ -73,6 +75,8 @@ func (ref *ParseReference) getCapabilities(ctx context.Context, c common.Args) (
 		err  error
 	)
 	switch {
+	case ref.Given != nil:
+		caps = ref.Given
 	case ref.Local != nil:
 		lcaps := make([]*types.Capability, 0)
 		for _, path := range ref.Local.Paths {

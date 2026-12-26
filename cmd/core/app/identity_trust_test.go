@@ -25,8 +25,12 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	"sigs.k8s.io/yaml"
 
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+
 	"github.com/oam-dev/kubevela/cmd/core/app/config"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/features"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // render renders the vela-core chart with values, as a tool without access to the cluster
@@ -126,6 +130,16 @@ var _ = Describe("Authentication needs the webhook that stamps identities", func
 		})
 	})
 
+	It("and a depth that counts", func() {
+		DeferCleanup(func(account string, was int) {
+			oamoperation.DefaultServiceAccount, oamoperation.MaxDepth = account, was
+		},
+			oamoperation.DefaultServiceAccount, oamoperation.MaxDepth)
+		oamoperation.DefaultServiceAccount, oamoperation.MaxDepth = "vela-operations", -1
+		Expect(checkOperations(true, false, &config.WebhookConfig{UseWebhook: true, FailurePolicy: "Fail"})).
+			To(MatchError(ContainSubstring("--operation-max-depth must be >= 0")))
+	})
+
 	Describe("in the chart", func() {
 		It("refuses authentication without admission webhooks", func() {
 			err := renderChart(map[string]interface{}{
@@ -172,12 +186,95 @@ var _ = Describe("Authentication needs the webhook that stamps identities", func
 			Expect(err).To(MatchError(ContainSubstring("authentication.enabled does not go with admissionWebhooks.failurePolicy=Ignore")))
 		})
 
+		It("refuses Tenants with authentication, which leaves vela-core no right to write what they need", func() {
+			on := map[string]interface{}{"enabled": true}
+			Expect(renderChart(map[string]interface{}{"authentication": on, "tenancy": on})).To(MatchError(ContainSubstring("tenancy.enabled does not go with authentication.enabled yet")))
+			Expect(renderChart(map[string]interface{}{"tenancy": on})).To(Succeed())
+		})
+
 		It("renders that failure policy while authentication is off", func() {
 			Expect(renderChart(map[string]interface{}{"admissionWebhooks": map[string]interface{}{"failurePolicy": "Ignore"}})).To(Succeed())
 		})
 
 		It("renders without admission webhooks while authentication is off", func() {
 			Expect(renderChart(map[string]interface{}{"admissionWebhooks": map[string]interface{}{"enabled": false}})).To(Succeed())
+		})
+	})
+})
+
+var _ = Describe("Operations need the webhook that checks them", func() {
+	DescribeTable("at controller start",
+		func(enabled, workerShard, useWebhook bool, policy, refusal string) {
+			DeferCleanup(func(was string) { oamoperation.DefaultServiceAccount = was }, oamoperation.DefaultServiceAccount)
+			oamoperation.DefaultServiceAccount = "vela-operations"
+			err := checkOperations(enabled, workerShard, &config.WebhookConfig{UseWebhook: useWebhook, FailurePolicy: policy})
+			if refusal == "" {
+				Expect(err).NotTo(HaveOccurred())
+				return
+			}
+			Expect(err).To(MatchError(ContainSubstring(refusal)))
+			Expect(err).To(MatchError(ContainSubstring("EnableOperations")))
+		},
+		Entry("operations on, as the chart deploys it", true, false, true, "Fail", ""),
+		Entry("operations on, webhook off", true, false, false, "Fail", "--use-webhook"),
+		Entry("operations on, the webhook letting them in when it cannot be reached", true, false, true, "Ignore", "--webhook-failure-policy=Ignore"),
+		Entry("operations on, webhook off, in a worker shard, which serves none", true, true, false, "Ignore", ""),
+		Entry("operations off, webhook off", false, false, false, "Ignore", ""),
+	)
+
+	DescribeTable("and somebody for their steps to run as",
+		func(account string, authenticate, asInvoker bool, refusal string) {
+			DeferCleanup(func(was string) { oamoperation.DefaultServiceAccount = was }, oamoperation.DefaultServiceAccount)
+			oamoperation.DefaultServiceAccount = account
+			gates := func(a, i bool) {
+				Expect(utilfeature.DefaultMutableFeatureGate.SetFromMap(map[string]bool{
+					string(features.AuthenticateOperation): a, string(features.OperationsRunAsInvoker): i})).To(Succeed())
+			}
+			DeferCleanup(gates, false, false)
+			gates(authenticate, asInvoker)
+			err := checkOperations(true, false, &config.WebhookConfig{UseWebhook: true, FailurePolicy: "Fail"})
+			if refusal == "" {
+				Expect(err).NotTo(HaveOccurred())
+				return
+			}
+			Expect(err).To(MatchError(ContainSubstring(refusal)))
+		},
+		Entry("a default account", "vela-operations", false, false, ""),
+		Entry("none", "", false, false, "--default-operation-service-account"),
+		Entry("none, where such a template is refused at admission", "", true, false, ""),
+		Entry("the invoker, with authentication off", "vela-operations", false, true, "needs AuthenticateOperation"),
+		Entry("the invoker", "", true, true, ""),
+	)
+
+	Describe("in the chart", func() {
+		on := map[string]interface{}{"enabled": true}
+		It("refuses operations without admission webhooks, or with ones that let requests in", func() {
+			Expect(renderChart(map[string]interface{}{"operations": on, "admissionWebhooks": map[string]interface{}{"enabled": false}})).
+				To(MatchError(ContainSubstring("operations.enabled needs admissionWebhooks.enabled")))
+			Expect(renderChart(map[string]interface{}{"operations": on, "admissionWebhooks": map[string]interface{}{"failurePolicy": "Ignore"}})).
+				To(MatchError(ContainSubstring("operations.enabled does not go with admissionWebhooks.failurePolicy=Ignore")))
+		})
+
+		It("sends Operations and their templates to the webhook with either operations or tenancy on, failing closed from the start", func() {
+			for _, values := range []map[string]interface{}{{"operations": on}, {"tenancy": on}} {
+				rendered, err := render(values)
+				Expect(err).NotTo(HaveOccurred())
+				validating := &admissionregistrationv1.ValidatingWebhookConfiguration{}
+				Expect(yaml.Unmarshal([]byte(rendered["vela-core/templates/admission-webhooks/validatingWebhookConfiguration.yaml"]), validating)).To(Succeed())
+				policies := map[string]string{}
+				for _, hook := range validating.Webhooks {
+					policies[hook.Name] = string(*hook.FailurePolicy)
+				}
+				Expect(policies).To(HaveKeyWithValue("validating.core.oam.dev.v2alpha1.operations", "Fail"))
+				Expect(policies).To(HaveKeyWithValue("validating.core.oam.dev.v2alpha1.operationtemplates", "Fail"))
+				policies, err = applicationWebhookPolicies(values)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(policies).To(HaveKeyWithValue("mutating.core.oam.dev.v2alpha1.operations", "Fail"))
+				Expect(policies).To(HaveKeyWithValue("mutating.core.oam.dev.v2alpha1.operationtemplates", "Fail"))
+			}
+			policies, err := applicationWebhookPolicies(nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(policies).NotTo(HaveKey("mutating.core.oam.dev.v2alpha1.operations"))
 		})
 	})
 })

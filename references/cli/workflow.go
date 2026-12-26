@@ -446,7 +446,7 @@ func (w *WorkflowArgs) generateWorkflowInstance(ctx context.Context, cli client.
 		if w.App.Spec.Workflow != nil {
 			w.WorkflowInstance.Steps = w.App.Spec.Workflow.Steps
 		}
-		w.Operator = operation.NewApplicationWorkflowOperator(cli, w.Writer, w.App)
+		w.Operator = operation.NewApplicationWorkflowOperator(newRevisionReader(w.Args, cli), w.Writer, w.App)
 		w.StepOperator = operation.NewApplicationWorkflowStepOperator(cli, w.Writer, w.App)
 		w.ControllerLabels = map[string]string{"app.kubernetes.io/name": "vela-core"}
 	case instanceTypeWorkflowRun:
@@ -497,6 +497,11 @@ func (w *WorkflowArgs) printStepLogs(ctx context.Context, cli client.Client, ioS
 	if err != nil {
 		return errors.WithMessage(err, fmt.Sprintf("step [%s]", w.StepName))
 	}
+	return w.printLogs(ctx, cli, ioStreams, logConfig, []string{fmt.Sprintf(`stepSessionID="%s"`, w.StepID), fmt.Sprintf("%s/%s", w.WorkflowInstance.Namespace, w.WorkflowInstance.Name), "cue logs"})
+}
+
+// printLogs prints what logConfig points at. filters pick out the step's lines where they are in the controller's own logs.
+func (w *WorkflowArgs) printLogs(ctx context.Context, cli client.Client, ioStreams cmdutil.IOStreams, logConfig *wfTypes.LogConfig, filters []string) error {
 	if err := selectStepLogSource(logConfig); err != nil {
 		return err
 	}
@@ -505,7 +510,7 @@ func (w *WorkflowArgs) printStepLogs(ctx context.Context, cli client.Client, ioS
 		return w.printResourceLogs(ctx, cli, ioStreams, []wfTypes.Resource{{
 			Namespace:     types.DefaultKubeVelaNS,
 			LabelSelector: w.ControllerLabels,
-		}}, []string{fmt.Sprintf(`stepSessionID="%s"`, w.StepID), fmt.Sprintf("%s/%s", w.WorkflowInstance.Namespace, w.WorkflowInstance.Name), "cue logs"})
+		}}, filters)
 	case logConfig.Source != nil:
 		if len(logConfig.Source.Resources) > 0 {
 			return w.printResourceLogs(ctx, cli, ioStreams, logConfig.Source.Resources, nil)
@@ -583,23 +588,16 @@ func selectStepLogSource(logConfig *wfTypes.LogConfig) error {
 	return nil
 }
 
+// noPodFound is what the workflow engine's own lookup says of resources with no pods.
+const noPodFound = "no pod found"
+
 func (w *WorkflowArgs) printResourceLogs(ctx context.Context, cli client.Client, ioStreams cmdutil.IOStreams, resources []wfTypes.Resource, filters []string) error {
-	pods, err := wfUtils.GetPodListFromResources(ctx, cli, resources)
+	podList, err := podsOf(ctx, cli, resources)
 	if err != nil {
 		return err
 	}
-	podList := make([]querytypes.PodBase, 0)
-	for _, pod := range pods {
-		podBase := querytypes.PodBase{}
-		podBase.Metadata.Name = pod.Name
-		podBase.Metadata.Namespace = pod.Namespace
-		podList = append(podList, podBase)
-	}
-	if len(pods) == 0 {
-		return errors.New("no pod found")
-	}
 	var selectPod *querytypes.PodBase
-	if len(pods) > 1 {
+	if len(podList) > 1 {
 		selectPod, err = AskToChooseOnePod(podList)
 		if err != nil {
 			return err
@@ -612,7 +610,31 @@ func (w *WorkflowArgs) printResourceLogs(ctx context.Context, cli client.Client,
 		Args:   w.Args,
 		Output: w.Output,
 	}
+	if selectPod.Cluster != "" {
+		ctx = pkgmulticluster.WithCluster(ctx, selectPod.Cluster)
+	}
 	return l.printPodLogs(ctx, ioStreams, selectPod, filters)
+}
+
+// podsOf are the pods resources name, each with the cluster it is in.
+func podsOf(ctx context.Context, cli client.Client, resources []wfTypes.Resource) ([]querytypes.PodBase, error) {
+	var out []querytypes.PodBase
+	for _, resource := range resources {
+		pods, err := wfUtils.GetPodListFromResources(ctx, cli, []wfTypes.Resource{resource})
+		if err != nil && err.Error() != noPodFound {
+			return nil, err
+		}
+		for _, pod := range pods {
+			podBase := querytypes.PodBase{Cluster: resource.Cluster}
+			podBase.Metadata.Name = pod.Name
+			podBase.Metadata.Namespace = pod.Namespace
+			out = append(out, podBase)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New(noPodFound)
+	}
+	return out, nil
 }
 
 func (w *WorkflowArgs) checkWorkflowNotComplete() func(cmd *cobra.Command, args []string) {
