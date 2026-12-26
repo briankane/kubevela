@@ -428,6 +428,14 @@ definitionRestrictions:
 accessRules:
   installConfigTemplates: true
 
+## @section Application template parameters
+
+## @param applicationTemplates.enabled Publish Application templates to the hub and install them as Applications (KEP-2.9): turns on the EnableApplicationTemplates gate (Alpha)
+## @param applicationTemplates.protectVersions Add a policy so only vela-core's ServiceAccount creates the published versions of Application templates (ApplicationTemplateRevision). Set false to restore them from a backup, or while the controller runs outside the cluster. The policy needs Kubernetes 1.30+, older clusters skip it
+applicationTemplates:
+  enabled: false
+  protectVersions: true
+
 ## @section Legacy behaviour parameters
 
 ## @descriptionStart

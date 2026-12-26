@@ -328,6 +328,15 @@ webhooks:
     apiVersions: ["v1beta1"]
     resources: ["clusterrollouts", "clusterrollouts/status"]
     operations: ["CREATE", "UPDATE"]
+- name: applicationtemplaterevisions.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1alpha1-applicationtemplaterevisions
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1alpha1"]
+    resources: ["applicationtemplaterevisions"]
+    operations: ["DELETE"]
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail

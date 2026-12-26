@@ -187,6 +187,10 @@ func newAppFile(app *v1beta1.Application) *Appfile {
 		app: app,
 	}
 	for k, v := range app.Annotations {
+		// About this Application alone: an Application it deploys is not made from a template by that.
+		if k == oam.AnnotationControllerRequirement && v == oam.ControllerRequirementTemplates {
+			continue
+		}
 		file.AppAnnotations[k] = v
 	}
 	for k, v := range app.Labels {

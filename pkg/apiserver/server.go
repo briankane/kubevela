@@ -161,7 +161,7 @@ func Run(ctx context.Context, o *Options) error {
 
 // Storage is the group's resources.
 func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) map[string]rest.Storage {
-	return map[string]rest.Storage{
+	resources := map[string]rest.Storage{
 		"definitions": &registry.View{Resource: "definitions", Kind: "Definition",
 			Empty: func() runtime.Object { return &views.Definition{} }, EmptyList: func() runtime.Object { return &views.DefinitionList{} },
 			Items: func(ctx context.Context, ns string) ([]runtime.Object, error) {
@@ -294,4 +294,23 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) 
 		"configs": &registry.Configs{Write: w.Write},
 		"renders": &registry.Renders{Render: r.Render},
 	}
+	if utilfeature.DefaultFeatureGate.Enabled(features.EnableApplicationTemplates) {
+		resources["templates"] = &registry.View{Resource: "templates", Kind: "Template",
+			Empty: func() runtime.Object { return &views.Template{} }, EmptyList: func() runtime.Object { return &views.TemplateList{} },
+			One: func(ctx context.Context, ns, name string) (runtime.Object, error) { return v.Template(ctx, ns, name) },
+			Items: func(ctx context.Context, ns string) ([]runtime.Object, error) {
+				ts, err := v.Templates(ctx, ns)
+				out := make([]runtime.Object, 0, len(ts))
+				for i := range ts {
+					out = append(out, &ts[i])
+				}
+				return out, err
+			},
+			Columns: []registry.Column{
+				{Name: "Version", Cell: func(o runtime.Object) interface{} { return o.(*views.Template).Spec.Version }},
+				{Name: "Category", Cell: func(o runtime.Object) interface{} { return o.(*views.Template).Spec.Category }},
+				{Name: "Description", Cell: func(o runtime.Object) interface{} { return o.(*views.Template).Spec.Description }},
+			}}
+	}
+	return resources
 }

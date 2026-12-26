@@ -262,7 +262,7 @@ func (wo appWorkflowOperator) Rollback(ctx context.Context) error {
 			return fmt.Errorf("the latest revision %s: %w", revision.Name, err)
 		}
 
-		app.Spec = revision.Spec.Application.Spec
+		app.Spec = revision.Spec.Application.Spec.AsWritten()
 		if err := wo.cli.Update(ctx, app); err != nil {
 			return err
 		}
@@ -328,7 +328,7 @@ func (wo appWorkflowOperator) Rollback(ctx context.Context) error {
 	appKey := client.ObjectKeyFromObject(app)
 	// rollback application spec and freeze
 	controllerRequirement, err := kubevelaapp.FreezeApplication(ctx, wo.cli, app, func() {
-		app.Spec = rev.Spec.Application.Spec
+		app.Spec = rev.Spec.Application.Spec.AsWritten()
 		oam.SetPublishVersion(app, publishVersion)
 	})
 	if err != nil {

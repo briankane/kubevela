@@ -166,6 +166,19 @@ func listOCIRepositories(ctx context.Context, registryURL, username, password st
 	return listOCIRepositoriesWithScheme(ctx, registryURL, username, password, "https")
 }
 
+// ListOCIRepositories enumerates the repositories under reg's prefix, or
+// returns ErrOCICatalogAbsent where the registry has no way to.
+func ListOCIRepositories(ctx context.Context, reg Registry) ([]string, error) {
+	oci := reg.OCIChartSource()
+	if oci == nil {
+		return nil, errors.Errorf("registry %q is not an OCI registry", reg.Name)
+	}
+	if strings.HasPrefix(strings.ToLower(oci.URL), "http://") {
+		return listOCIRepositoriesWithPlainHTTP(ctx, oci.URL, oci.Username, oci.Token)
+	}
+	return listOCIRepositories(ctx, oci.URL, oci.Username, oci.Token)
+}
+
 func listOCIRepositoriesWithPlainHTTP(ctx context.Context, registryURL, username, password string) ([]string, error) {
 	return listOCIRepositoriesWithScheme(ctx, registryURL, username, password, "http")
 }
@@ -359,7 +372,7 @@ func isOCIFatalError(err error) bool {
 // not exist anywhere -- with the 401 or the malformed archive nowhere in the
 // message. Those surface as themselves.
 func (b *ociHelmBackend) classify(err error) error {
-	if err == nil || errors.Is(err, ErrNotExist) || errors.Is(err, ErrFetch) {
+	if err == nil || errors.Is(err, ErrNotExist) || errors.Is(err, ErrFetch) || errors.Is(err, ErrIsTemplate) {
 		return err
 	}
 	if isOCIFatalError(err) {
@@ -525,6 +538,9 @@ func (b *ociHelmBackend) listUIDataWithOrigin(ctx context.Context) ([]*UIData, c
 			continue
 		}
 		addon, err := b.loadUIData(ctx, name, versions[0])
+		if errors.Is(err, ErrIsTemplate) {
+			continue
+		}
 		if err != nil {
 			return nil, catalogOriginRegistryEnumeration, errors.Wrapf(err, "failed to load metadata for OCI addon %s", name)
 		}

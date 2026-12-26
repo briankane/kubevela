@@ -22,6 +22,7 @@ import (
 
 	controller "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	appcontroller "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1alpha1/applicationtemplaterevision"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/applicationrevision"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterplane"
@@ -46,6 +47,7 @@ func Register(mgr manager.Manager, args controller.Args) {
 	workflowstepdefinition.RegisterValidatingHandler(mgr)
 	sourcedefinition.RegisterValidatingHandler(mgr)
 	applicationrevision.RegisterValidatingHandler(mgr)
+	applicationtemplaterevision.RegisterValidatingHandler(mgr)
 	operation.RegisterValidatingHandler(mgr, appcontroller.DisableAllApplicationRevision)
 	operation.RegisterMutatingHandler(mgr)
 	clusterplane.Register(mgr)
