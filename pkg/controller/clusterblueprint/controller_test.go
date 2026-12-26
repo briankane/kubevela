@@ -400,7 +400,7 @@ func TestOrder(t *testing.T) {
 	net.Spec.Outputs = []v1beta1.ClusterPlaneOutput{{Name: "range", ValueFrom: v1beta1.ClusterPlaneOutputFrom{Component: "cni", FieldPath: "data.range"}}}
 	mon := in("mon", "", "net")
 	netIn := in("net", "")
-	netIn.Values = raw(`{"range":"10.9.0.0/16"}`)
+	netIn.Properties = raw(`{"range":"10.9.0.0/16"}`)
 	// Listed the wrong way round: the order is dependsOn's.
 	e.create(net, e.plane("mon", "2.0.0", "", cm("agent", `{"data":{"scrape":"$(context.planes.net.range)"}}`)), e.blueprint("1.0.0", mon, netIn))
 	e.follow("")

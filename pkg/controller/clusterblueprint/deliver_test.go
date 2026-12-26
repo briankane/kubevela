@@ -191,7 +191,7 @@ parameter: [string]: string`, "")
 		policy("sized", "override", `{"components":[{"name":"web","type":"cm","properties":{"data":{"size":"$(parameter.size)"}},"traits":[{"type":"beside","properties":{"b":"2"}}]}]}`),
 		policy("keep", "garbage-collect", `{"rules":[{"selector":{"componentNames":["kept"]},"strategy":"never"}]}`)}
 	bp := e.blueprint("1.0.0", in("app", ""))
-	bp.Spec.Planes[0].Values = raw(`{"size":"xl"}`)
+	bp.Spec.Planes[0].Properties = raw(`{"size":"xl"}`)
 	e.create(p, bp)
 	e.follow("")
 	e.pass()
@@ -381,7 +381,7 @@ func TestPlaneAdmission(t *testing.T) {
 	}
 	p := e.plane("app", "1.0.0", `v: *"1" | string`, cm("web", `{"data":{"v":"$(parameter.v)"}}`))
 	bp := e.blueprint("1.0.0", in("app", ""))
-	bp.Spec.Planes[0].Values = raw(`{"v":"no"}`)
+	bp.Spec.Planes[0].Properties = raw(`{"v":"no"}`)
 	e.create(p, bp)
 	e.follow("")
 	e.pass()
@@ -389,7 +389,7 @@ func TestPlaneAdmission(t *testing.T) {
 	require.Nil(t, e.spoke().Status.Planes[0].Run)
 	require.Nil(t, e.cm("web"))
 	for _, v := range []string{"2", "no"} {
-		e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.0."+strings.Replace(v, "no", "3", 1), func() { bp.Spec.Planes[0].Values = raw(`{"v":"` + v + `"}`) })
+		e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.0."+strings.Replace(v, "no", "3", 1), func() { bp.Spec.Planes[0].Properties = raw(`{"v":"` + v + `"}`) })
 		e.pass()
 		e.assign("std-v1.0." + strings.Replace(v, "no", "3", 1))
 		e.pass()

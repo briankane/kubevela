@@ -234,10 +234,10 @@ type ClusterBlueprintPlane struct {
 	// DependsOn names planes of this blueprint that are healthy on a cluster before this one is set up there.
 	// +optional
 	DependsOn []string `json:"dependsOn,omitempty"`
-	// Values are for every cluster following the blueprint, over the plane's own defaults.
+	// Properties are for every cluster following the blueprint, over the plane's own defaults.
 	// +optional
 	// +kubebuilder:pruning:PreserveUnknownFields
-	Values *runtime.RawExtension `json:"values,omitempty"`
+	Properties *runtime.RawExtension `json:"properties,omitempty"`
 }
 
 // ClusterRequirementUse is how many clusters meet a requirement.

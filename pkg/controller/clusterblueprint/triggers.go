@@ -260,7 +260,7 @@ func (t *Triggers) workOut(ctx context.Context, o engine.Owner, sc *v1beta1.Spok
 	if shared != nil {
 		// Values that can't be used are in its health, and it keeps the triggers it has.
 		var err error
-		if planes, err = withValues(planes, shared.Spec.Values); err != nil {
+		if planes, err = withProperties(planes, shared.Spec.Properties); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -312,8 +312,8 @@ func describe(entry *v1beta1.SpokeClusterTrigger, source engine.Source) {
 // triggerVars is what the triggers of a plane read for sc, and the cluster they start Operations on.
 func triggerVars(sc *v1beta1.SpokeCluster, spec v1beta1.ClusterPlaneSpec, p v1beta1.ClusterBlueprintPlane) (map[string]any, string, error) {
 	var values []byte
-	if p.Values != nil {
-		values = p.Values.Raw
+	if p.Properties != nil {
+		values = p.Properties.Raw
 	}
 	params, err := tenancy.PlaneParameter(spec.Parameter, values)
 	if err != nil {

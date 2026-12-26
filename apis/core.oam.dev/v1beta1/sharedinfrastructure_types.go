@@ -37,12 +37,12 @@ type SharedInfrastructureSpec struct {
 	// BlueprintRef names the ClusterBlueprint, in the same namespace. With no revision it starts on the newest published, and
 	// rollouts move it from there. With a revision it is pinned to that, and rollouts pass it over.
 	BlueprintRef BlueprintReference `json:"blueprintRef"`
-	// Values are for the planes' parameters, by the plane's name in the blueprint, over the blueprint's own. A change to them
+	// Properties are for the planes' parameters, by the plane's name in the blueprint, over the blueprint's own. A change to them
 	// is applied at once.
 	// +optional
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:Type=object
-	Values *runtime.RawExtension `json:"values,omitempty"`
+	Properties *runtime.RawExtension `json:"properties,omitempty"`
 	// DeletionPolicy is delete unless it is set.
 	// +optional
 	// +kubebuilder:default=delete

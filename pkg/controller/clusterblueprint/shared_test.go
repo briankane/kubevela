@@ -46,7 +46,7 @@ func (e *env) network(version string) (*v1beta1.ClusterPlane, *v1beta1.ClusterBl
 
 func (e *env) shared(name string, change func(si *v1beta1.SharedInfrastructure)) *v1beta1.SharedInfrastructure {
 	si := &v1beta1.SharedInfrastructure{ObjectMeta: metav1.ObjectMeta{Namespace: e.ns, Name: name, Labels: map[string]string{"region": "eu"}},
-		Spec: v1beta1.SharedInfrastructureSpec{BlueprintRef: v1beta1.BlueprintReference{Name: "network"}, Values: raw(`{"vpc":{"cidr":"10.0.0.0/16"}}`)}}
+		Spec: v1beta1.SharedInfrastructureSpec{BlueprintRef: v1beta1.BlueprintReference{Name: "network"}, Properties: raw(`{"vpc":{"cidr":"10.0.0.0/16"}}`)}}
 	if change != nil {
 		change(si)
 	}
@@ -116,7 +116,7 @@ func TestSharedInfrastructure(t *testing.T) {
 	require.Equal(t, v1beta1.SharedInfrastructureKind, e.spoke().Status.Requirements[0].Clusters[0].Kind)
 
 	// A change to its values is applied at once, over the blueprint's.
-	si.Spec.Values = raw(`{"vpc":{"cidr":"10.9.0.0/16"}}`)
+	si.Spec.Properties = raw(`{"vpc":{"cidr":"10.9.0.0/16"}}`)
 	require.NoError(t, e.Update(context.Background(), si))
 	e.settle("eu-net")
 	require.Equal(t, "10.9.0.0/16", e.cm("net").Data["cidr"])
@@ -161,10 +161,10 @@ func TestSharedInfrastructureThatCannotBeSetUp(t *testing.T) {
 	vpc, bp := e.network("1.0.0")
 	e.create(vpc, bp,
 		e.shared(e.ns, nil),
-		e.shared("typo", func(si *v1beta1.SharedInfrastructure) { si.Spec.Values = raw(`{"vcp":{"cidr":"10.0.0.0/16"}}`) }))
+		e.shared("typo", func(si *v1beta1.SharedInfrastructure) { si.Spec.Properties = raw(`{"vcp":{"cidr":"10.0.0.0/16"}}`) }))
 	e.settle(e.ns, "typo")
 	require.Contains(t, e.si(e.ns).Status.Health.Message, "has the same name")
-	require.Equal(t, "spec.values has values for planes the blueprint does not have: vcp", e.si("typo").Status.Health.Message)
+	require.Equal(t, "spec.properties names planes the blueprint does not have: vcp", e.si("typo").Status.Health.Message)
 	require.Nil(t, e.cm("net"))
 }
 

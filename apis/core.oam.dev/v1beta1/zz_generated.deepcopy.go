@@ -527,8 +527,8 @@ func (in *ClusterBlueprintPlane) DeepCopyInto(out *ClusterBlueprintPlane) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
-	if in.Values != nil {
-		in, out := &in.Values, &out.Values
+	if in.Properties != nil {
+		in, out := &in.Properties, &out.Properties
 		*out = new(runtime.RawExtension)
 		(*in).DeepCopyInto(*out)
 	}
@@ -2410,8 +2410,8 @@ func (in *SharedInfrastructureList) DeepCopyObject() runtime.Object {
 func (in *SharedInfrastructureSpec) DeepCopyInto(out *SharedInfrastructureSpec) {
 	*out = *in
 	out.BlueprintRef = in.BlueprintRef
-	if in.Values != nil {
-		in, out := &in.Values, &out.Values
+	if in.Properties != nil {
+		in, out := &in.Properties, &out.Properties
 		*out = new(runtime.RawExtension)
 		(*in).DeepCopyInto(*out)
 	}

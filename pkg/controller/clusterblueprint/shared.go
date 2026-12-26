@@ -82,14 +82,14 @@ func (r *Reconciler) takeDown(ctx context.Context, sc *v1beta1.SpokeCluster) (bo
 	return true, r.write(ctx, sc, next)
 }
 
-// withValues is planes with values, which are by the name of the plane, over the blueprint's own.
-func withValues(planes []v1beta1.ClusterBlueprintPlane, values *runtime.RawExtension) ([]v1beta1.ClusterBlueprintPlane, error) {
+// withProperties is planes with properties, which are by the name of the plane, over the blueprint's own.
+func withProperties(planes []v1beta1.ClusterBlueprintPlane, values *runtime.RawExtension) ([]v1beta1.ClusterBlueprintPlane, error) {
 	if values == nil || len(values.Raw) == 0 {
 		return planes, nil
 	}
 	var of map[string]json.RawMessage
 	if err := json.Unmarshal(values.Raw, &of); err != nil {
-		return nil, fmt.Errorf("spec.values: %w", err)
+		return nil, fmt.Errorf("spec.properties: %w", err)
 	}
 	out := slices.Clone(planes)
 	for i := range out {
@@ -98,16 +98,16 @@ func withValues(planes []v1beta1.ClusterBlueprintPlane, values *runtime.RawExten
 			continue
 		}
 		delete(of, out[i].Name)
-		if was := out[i].Values; was != nil && len(was.Raw) > 0 {
+		if was := out[i].Properties; was != nil && len(was.Raw) > 0 {
 			var err error
 			if over, err = jsonpatch.MergePatch(was.Raw, over); err != nil {
-				return nil, fmt.Errorf("spec.values.%s: %w", out[i].Name, err)
+				return nil, fmt.Errorf("spec.properties.%s: %w", out[i].Name, err)
 			}
 		}
-		out[i].Values = &runtime.RawExtension{Raw: over}
+		out[i].Properties = &runtime.RawExtension{Raw: over}
 	}
 	if len(of) > 0 {
-		return nil, fmt.Errorf("spec.values has values for planes the blueprint does not have: %s", strings.Join(slices.Sorted(maps.Keys(of)), ", "))
+		return nil, fmt.Errorf("spec.properties names planes the blueprint does not have: %s", strings.Join(slices.Sorted(maps.Keys(of)), ", "))
 	}
 	return out, nil
 }

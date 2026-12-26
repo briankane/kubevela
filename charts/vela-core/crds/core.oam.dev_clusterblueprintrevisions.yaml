@@ -74,6 +74,11 @@ spec:
                           maxLength: 63
                           pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                           type: string
+                        properties:
+                          description: Properties are for every cluster following
+                            the blueprint, over the plane's own defaults.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
                         ref:
                           description: |-
                             Ref names the ClusterPlane, in the blueprint's namespace, and its ClusterPlaneRevision. With no revision, publishing
@@ -89,11 +94,6 @@ spec:
                           required:
                           - name
                           type: object
-                        values:
-                          description: Values are for every cluster following the
-                            blueprint, over the plane's own defaults.
-                          type: object
-                          x-kubernetes-preserve-unknown-fields: true
                       required:
                       - name
                       - ref

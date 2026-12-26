@@ -182,7 +182,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		}
 		revision, want = rev.Name, inOrder(rev.Spec.Blueprint.Planes)
 		if shared != nil {
-			if want, err = withValues(want, shared.Spec.Values); err != nil {
+			if want, err = withProperties(want, shared.Spec.Properties); err != nil {
 				stays(sc, next, v1beta1.SpokeDegraded, err.Error())
 				return r.unmoved(ctx, sc, next, 0)
 			}
@@ -318,8 +318,8 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, pub 
 	}
 	spec := rev.Spec.Plane
 	var values []byte
-	if p.Values != nil {
-		values = p.Values.Raw
+	if p.Properties != nil {
+		values = p.Properties.Raw
 	}
 	params, err := tenancy.PlaneParameter(spec.Parameter, values)
 	if err != nil {

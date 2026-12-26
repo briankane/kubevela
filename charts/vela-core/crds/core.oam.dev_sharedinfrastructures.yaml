@@ -79,9 +79,9 @@ spec:
                 - delete
                 - orphan
                 type: string
-              values:
+              properties:
                 description: |-
-                  Values are for the planes' parameters, by the plane's name in the blueprint, over the blueprint's own. A change to them
+                  Properties are for the planes' parameters, by the plane's name in the blueprint, over the blueprint's own. A change to them
                   is applied at once.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true

@@ -95,7 +95,7 @@ func TestWhatOthersRequireStays(t *testing.T) {
 	}
 	require.True(t, ask(t, admissionv1.Update, "ann", vpc(), vpc(follow("network", "network-v1.9.0")), vpc(), cluster).Allowed)
 	require.True(t, ask(t, admissionv1.Update, "ann", vpc(), vpc(func(si *v1beta1.SharedInfrastructure) {
-		si.Spec.Values = &runtime.RawExtension{Raw: []byte(`{"vpc":{"cidr":"10.0.0.0/8"}}`)}
+		si.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"vpc":{"cidr":"10.0.0.0/8"}}`)}
 	}), vpc(), cluster).Allowed)
 	require.True(t, ask(t, admissionv1.Delete, clusterrequires.NamespaceController, vpc(), nil, vpc(), cluster).Allowed)
 	require.True(t, ask(t, admissionv1.Delete, "ann", vpc(), nil, vpc()).Allowed)
