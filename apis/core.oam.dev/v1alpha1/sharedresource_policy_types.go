@@ -36,6 +36,19 @@ func (in *SharedResourcePolicySpec) Type() string {
 // SharedResourcePolicyRule defines the rule for sharing resources
 type SharedResourcePolicyRule struct {
 	Selector ResourcePolicyRuleSelector `json:"selector"`
+	// RequireSame refuses to share a resource with an owner that wants it otherwise. Where it is not set, the resource stays
+	// as its owner wants it, and nothing says so.
+	RequireSame bool `json:"requireSame,omitempty"`
+}
+
+// RequiresSame reports whether the target resource can be shared only by those who want the same of it.
+func (in *SharedResourcePolicySpec) RequiresSame(manifest *unstructured.Unstructured) bool {
+	for _, rule := range in.Rules {
+		if rule.RequireSame && rule.Selector.Match(manifest) {
+			return true
+		}
+	}
+	return false
 }
 
 // FindStrategy return if the target resource should be shared

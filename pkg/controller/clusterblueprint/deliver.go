@@ -50,6 +50,7 @@ import (
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -487,11 +488,18 @@ func (e planeEvents) WithAnnotations(keysAndValues ...string) velaevent.Recorder
 	return e
 }
 
+// sharedPolicy has what more than one SharedInfrastructure makes belong to them all, as long as they want the same of it.
+var sharedPolicy = v1beta1.AppPolicy{Name: "vela-shared", Type: v1alpha1.SharedResourcePolicyType,
+	Properties: &runtime.RawExtension{Raw: []byte(`{"rules":[{"selector":{"oamTypes":["WORKLOAD","TRAIT"]},"requireSame":true}]}`)}}
+
 // wanted is the Application of d, all but its name.
 func (p *planesPass) wanted(d Delivery) (*v1beta1.Application, error) {
 	spec, err := clusterplane.Place(d.Spec, d.Namespace, p.cluster())
 	if err != nil {
 		return nil, err
+	}
+	if clusterrequires.IsShared(p.sc) {
+		spec.Policies = append(spec.Policies, sharedPolicy)
 	}
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: p.sc.Namespace, Labels: labelsFor(p.sc)}, Spec: spec}
 	app.Labels[LabelPlane], app.Labels[LabelPlaneRevision] = d.Plane, labelValue(d.Revision)

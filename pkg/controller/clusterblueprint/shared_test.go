@@ -208,6 +208,46 @@ func TestSharedInfrastructureOfAnother(t *testing.T) {
 	require.Contains(t, e.si("eu-net").Status.Health.Message, "used by gateway")
 }
 
+// Both make the Namespace-like object common, and each something of its own.
+func TestSharedInfrastructureThatMakesTheSame(t *testing.T) {
+	e := start(t).onHub()
+	both := func(mode string) func(si *v1beta1.SharedInfrastructure) {
+		return func(si *v1beta1.SharedInfrastructure) {
+			si.Spec.Plane.Components = []common.ApplicationComponent{cm("net", `{"name":"$(context.infrastructure.name)"}`), cm("common", `{"data":{"mode":"`+mode+`"}}`)}
+			si.Spec.Plane.Outputs = nil
+		}
+	}
+	e.create(e.shared("one", both("a")))
+	e.settle("one")
+	e.create(e.shared("two", both("a")), e.shared("three", both("b")))
+	e.settle("two", "three", "one")
+	for _, name := range []string{"one", "two"} {
+		require.Equal(t, v1beta1.SpokeHealthy, e.si(name).Status.Health.Status, "%s: %s", name, e.si(name).Status.Health.Message)
+	}
+	require.NotEqual(t, v1beta1.SpokeHealthy, e.si("three").Status.Health.Status)
+	require.Contains(t, e.si("three").Status.Health.Message, "ConfigMap "+e.ns+"/common is shared with "+e.ns+"/one-plane, which wants it otherwise: data.mode")
+	require.Equal(t, "a", e.cm("common").Data["mode"])
+
+	// Whoever is left has it.
+	require.NoError(t, e.Delete(context.Background(), e.si("one")))
+	e.settle("one", "two")
+	require.Nil(t, e.si("one"))
+	require.Nil(t, e.cm("one"))
+	require.NotNil(t, e.cm("common"))
+	require.Equal(t, v1beta1.SpokeHealthy, e.si("two").Status.Health.Status, e.si("two").Status.Health.Message)
+
+	// It is put right by an edit to either.
+	e.reshare("two", both("b"))
+	e.settle("two", "three")
+	require.Equal(t, "b", e.cm("common").Data["mode"])
+	require.Equal(t, v1beta1.SpokeHealthy, e.si("three").Status.Health.Status, e.si("three").Status.Health.Message)
+	for _, name := range []string{"two", "three"} {
+		require.NoError(t, e.Delete(context.Background(), e.si(name)))
+	}
+	e.settle("two", "three")
+	require.Nil(t, e.cm("common"), "the last one takes it along")
+}
+
 func TestSharedInfrastructureThatCannotBeSetUp(t *testing.T) {
 	for name, tc := range map[string]struct{ reads, says string }{
 		"parameter": {"$(parameter.cidr)", "parameter"},
