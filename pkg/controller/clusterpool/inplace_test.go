@@ -19,6 +19,7 @@ package clusterpool
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -228,4 +229,38 @@ func TestAReplacementThatIsCalledOff(t *testing.T) {
 	w.wants(was[0], func(in *v1beta1.SpokeClusterRollout) { in.Replace, in.PutBack = false, true })
 	w.watch(20, func() bool { return w.updated(2)() && len(w.spokes()) == 2 })
 	require.Equal(t, was, names(w.spokes()))
+}
+
+// Where a rollout wants several replaced, the one that has its replacement goes before the next, whichever the pool would pick otherwise.
+func TestTheOneThatWasReplacedGoesFirst(t *testing.T) {
+	w := growing(t, strategy("1", "0"))
+	was := names(w.spokes())
+	require.Len(t, was, 2)
+	// Of the same age here, so the pool would pick them by name.
+	first, next := was[1], was[0]
+	w.wants(first, func(in *v1beta1.SpokeClusterRollout) { in.Replace = true })
+	stands := func() bool {
+		for _, sc := range w.spokes() {
+			if sc.Annotations[v1beta1.AnnotationPoolMemberReplaces] == first {
+				return true
+			}
+		}
+		return false
+	}
+	for i := 0; i < 20 && !stands(); i++ {
+		w.turn(1)
+	}
+	require.True(t, stands())
+	w.wants(next, func(in *v1beta1.SpokeClusterRollout) { in.Replace = true })
+	for i := 0; i < 40 && len(w.pool().Status.Members) > 0; i++ {
+		w.turn(1)
+		if slices.ContainsFunc(w.pool().Status.Members, func(m v1beta1.ClusterPoolMember) bool {
+			return m.Name == next && m.Phase == v1beta1.PoolMemberLeaving
+		}) {
+			require.NotContains(t, names(w.spokes()), first)
+			return
+		}
+		require.NotNil(t, w.spokes())
+	}
+	t.Fatal("the next one never went")
 }

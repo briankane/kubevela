@@ -113,7 +113,8 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 	if err != nil {
 		return update{add: max(short, 0)}, err
 	}
-	var up, down []*member
+	// One that has its replacement goes before one that waits for it.
+	var replaced, up, down []*member
 	var says []string
 	available, current := 0, 0
 	for _, m := range staying {
@@ -128,6 +129,8 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 			if !is {
 				says = append(says, m.name+": "+why)
 			}
+		case is && slices.ContainsFunc(staying, func(o *member) bool { return o.spoke.Annotations[v1beta1.AnnotationPoolMemberReplaces] == m.name }):
+			replaced = append(replaced, m)
 		case is:
 			up = append(up, m)
 		default:
@@ -137,17 +140,18 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 			available++
 		}
 	}
-	if len(up)+len(down) == 0 {
+	old := len(replaced) + len(up)
+	if old+len(down) == 0 {
 		// The last of them are on their way out.
 		return update{add: min(short, max(size+surge-len(members), 0))}, nil
 	}
 	// One that is not available goes first, since nothing is lost by it, though not before there is one for it.
 	floor := size - unavailable
-	notYet := current - (available - len(up))
+	notYet := current - (available - old)
 	for _, from := range []struct {
 		members []*member
 		most    int
-	}{{down, len(staying) - floor - notYet}, {up, available - floor}} {
+	}{{down, len(staying) - floor - notYet}, {replaced, available - floor}, {up, available - floor - len(replaced)}} {
 		if from.most <= 0 {
 			continue
 		}
