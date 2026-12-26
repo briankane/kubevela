@@ -56,8 +56,6 @@ type SourceEngineOptions struct {
 	Types map[string]string
 	// Templates is definition type -> its CUE template.
 	Templates map[string]string
-	// Namespaces is definition type -> the namespace it is installed in.
-	Namespaces map[string]string
 	// Sensitive is definition type -> paths its schema marks +sensitive.
 	//
 	// Optional: any type not listed has its paths derived from its template. Supply
@@ -65,6 +63,11 @@ type SourceEngineOptions struct {
 	// safe default, since a caller that supplied templates and forgot the paths
 	// would otherwise get silent under-redaction.
 	Sensitive map[string][]string
+
+	// Namespaces maps a definition type to the namespace the definition is
+	// installed in. A type missing here is treated as installed outside the
+	// system definition namespace.
+	Namespaces map[string]string
 
 	// Store persists resolved values between reconciles. Nil resolves correctly
 	// and simply re-fetches every time.
@@ -177,13 +180,12 @@ type CachePolicy struct {
 // writing to it.
 func (e *SourceEngine) CachePolicy(ctx context.Context, binding string) (CachePolicy, error) {
 	r := newSourceResolver(ctx, e.opts.Context, e.opts.Surface, sourceInputs{
-		Bindings:   e.opts.Bindings,
-		Types:      e.opts.Types,
-		Templates:  e.opts.Templates,
-		Namespaces: e.opts.Namespaces,
-		Sensitive:  e.opts.Sensitive,
-		Store:      NewReadOnlySourceCacheStore(e.opts.Store),
-		Compiler:   e.opts.Compiler,
+		Bindings:  e.opts.Bindings,
+		Types:     e.opts.Types,
+		Templates: e.opts.Templates,
+		Sensitive: e.opts.Sensitive,
+		Store:     NewReadOnlySourceCacheStore(e.opts.Store),
+		Compiler:  e.opts.Compiler,
 	})
 	sourceType := e.opts.Types[binding]
 	if sourceType == "" {

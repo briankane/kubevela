@@ -231,13 +231,14 @@ func NewContext(data ContextData) process.Context {
 		data.SourceTemplates = map[string]string{}
 	}
 	ctx.PushData(ContextAppSourceTemplates, data.SourceTemplates)
-	if data.SourceNamespaces != nil {
-		ctx.PushData(ContextAppSourceNamespaces, data.SourceNamespaces)
-	}
 	if data.SourceSensitivePaths == nil {
 		data.SourceSensitivePaths = map[string][]string{}
 	}
 	ctx.PushData(ContextAppSourceSensitivePaths, data.SourceSensitivePaths)
+	if data.SourceNamespaces == nil {
+		data.SourceNamespaces = map[string]string{}
+	}
+	ctx.PushData(ContextAppSourceNamespaces, data.SourceNamespaces)
 	if data.SourceCacheStore != nil {
 		ctx.PushData(ContextAppSourceCacheStore, data.SourceCacheStore)
 	}
