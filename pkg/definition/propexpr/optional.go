@@ -170,7 +170,7 @@ func (s Schemas) canBeAbsent(ref template.Reference) (bool, error) {
 			return false, nil
 		}
 		return celengine.OptionalPath(field, ref.Path[1:])
-	case ComponentIdent:
+	case ComponentIdent, TriggersIdent:
 		// A missing value makes the reader wait rather than fail, so no default
 		// is owed.
 		return false, nil

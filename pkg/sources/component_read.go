@@ -289,3 +289,57 @@ func rawMayHoldExpression(raw []byte) bool {
 		}
 	}
 }
+
+// TriggerReads returns the paths of every triggers.<name>... read a component
+// makes, in its own properties and its traits', each once.
+func TriggerReads(comp common.ApplicationComponent) ([][]string, error) {
+	return RootReads(propexpr.TriggersIdent, componentBlobs(comp)...)
+}
+
+// ReadsSource reports whether a component's properties or traits read any
+// source.
+func ReadsSource(comp common.ApplicationComponent) bool {
+	reads, err := RootReads(propexpr.SourceIdent, componentBlobs(comp)...)
+	return err == nil && len(reads) > 0
+}
+
+func componentBlobs(comp common.ApplicationComponent) []*runtime.RawExtension {
+	blobs := []*runtime.RawExtension{comp.Properties}
+	for _, tr := range comp.Traits {
+		blobs = append(blobs, tr.Properties)
+	}
+	return blobs
+}
+
+// HoldsExpression reports whether raw may hold a $( ) expression.
+func HoldsExpression(raw *runtime.RawExtension) bool {
+	return raw != nil && rawMayHoldExpression(raw.Raw)
+}
+
+// RootReads returns the paths of every read of root in the blobs, each once.
+func RootReads(root string, blobs ...*runtime.RawExtension) ([][]string, error) {
+	seen := map[string]bool{}
+	var out [][]string
+	for _, raw := range blobs {
+		if raw == nil || len(raw.Raw) == 0 || !rawMayHoldExpression(raw.Raw) {
+			continue
+		}
+		plan, err := planJSON(raw.Raw)
+		var faults celengine.CheckErrors
+		switch {
+		case errors.As(err, &faults):
+			return nil, celexpr.ExplainFaults(err)
+		case err != nil:
+			//nolint:nilerr // malformed properties are reported by the consumer's own parsing
+			continue
+		}
+		for _, read := range plan.Reads(root) {
+			key := strings.Join(read.Path, "\x00")
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, read.Path)
+			}
+		}
+	}
+	return out, nil
+}

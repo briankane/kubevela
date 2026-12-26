@@ -53,3 +53,16 @@ data:
   denyCIDRs: |
     10.0.0.0/8
 ```
+
+# Application trigger kinds
+
+A resource-watcher trigger (`spec.triggers[].source.type: resource-watcher`) may
+watch only the kinds Configs of the `vela-core-trigger-kinds` ConfigTemplate
+allow. Configs in `vela-system` set the kinds for every namespace; with none,
+they are Secret and ConfigMap. A Config in another namespace narrows those for
+that namespace's Applications, and cannot widen them.
+
+```bash
+vela config create trigger-kinds --template vela-core-trigger-kinds --namespace vela-system \
+  'kinds=[{apiVersion: v1, kind: Secret}, {apiVersion: v1, kind: ConfigMap}, {apiVersion: apps/v1, kind: Deployment}]'
+```

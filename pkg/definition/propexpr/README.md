@@ -11,7 +11,7 @@ admission and render cannot disagree about what `context.x` means.
 | `context.cue` | the registry: field groups, composed into one type per surface |
 | `registry.go` | loads it (`//go:embed`); `ContextFor`, `SurfaceOffers`, `SurfaceDeclared`, `SurfacePlural`, `SurfaceNames` |
 | `context.go` | `ContextSchema`, a view over one surface's `cue.Value` |
-| `roots.go` | the `source` and `component` roots, and what a read of each looks like |
+| `roots.go` | the `source`, `component` and `triggers` roots, and what a read of each looks like |
 | `component_reads.go` | the placement calls a component read may make |
 | `optional.go` | which reads could be absent at render and carry no default |
 | `helpers.go` | the CUE context a schema is compiled in |
@@ -42,6 +42,7 @@ surfaces: {
 | `policy-rendered` | a PolicyDefinition with a CUE template |
 | `policy-default` | a built-in policy (`topology`, `override`), read off the appfile |
 | `policy-app` | an Application-scoped policy, rendered before the appfile exists |
+| `trigger` | a trigger's source properties, resolved on the hub before the trigger runs |
 
 Which of these may resolve a source is decided by `sourceReadingSurfaces` in
 `pkg/sources/source_surfaces.go`, not here. That list also contains `source`,

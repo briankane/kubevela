@@ -210,6 +210,7 @@ labels: {
 	operationComponent:      "step of an Operation on a component"
 	operationApplication:    "step of an Operation on an Application"
 	operationCluster:        "step of an Operation with no target"
+	trigger:                 "trigger"
 }
 
 plurals: {
@@ -223,6 +224,7 @@ plurals: {
 	operationComponent:      "steps of an Operation on a component"
 	operationApplication:    "steps of an Operation on an Application"
 	operationCluster:        "steps of an Operation with no target"
+	trigger:                 "triggers"
 }
 
 // surfaces are the call sites. Each is the readable context at that point.
@@ -325,6 +327,14 @@ surfaces: {
 	operationComponent: {
 		surfaces.operationApplication
 		#OperationTarget
+	}
+
+	// A trigger's source properties, resolved each reconcile once the appfile is
+	// built, before the trigger is handed to the engine. Its cluster is the hub,
+	// where a trigger watches and polls, and there is no delivery to read.
+	trigger: {
+		#AppIdentity
+		#ClusterIdentity
 	}
 }
 

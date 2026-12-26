@@ -163,5 +163,12 @@ var template string
 // Package is the provider package, registered with the compilers that should
 // offer it.
 var Package = runtime.Must(cuexruntime.NewInternalPackage(ProviderName, template, map[string]cuexruntime.ProviderFn{
-	"read-file": cuexruntime.GenericProviderFn[ReadFileParams, ReadFileReturns](ReadFile),
+	"read-file":      cuexruntime.GenericProviderFn[ReadFileParams, ReadFileReturns](ReadFile),
+	"chart-versions": cuexruntime.GenericProviderFn[providers.Params[ChartVersionsVars], providers.Returns[ChartVersionsResult]](ChartVersions),
+	"tags":           cuexruntime.GenericProviderFn[providers.Params[TagsVars], providers.Returns[TagsResult]](Tags),
+	"digest":         cuexruntime.GenericProviderFn[providers.Params[DigestVars], providers.Returns[DigestResult]](Digest),
+	"refs":           cuexruntime.GenericProviderFn[providers.Params[RefsVars], providers.Returns[Refs]](ListRefs),
+	"crate-versions": cuexruntime.GenericProviderFn[providers.Params[CrateVersionsVars], providers.Returns[ChartVersionsResult]](CrateVersions),
+	"addon-versions": cuexruntime.GenericProviderFn[providers.Params[AddonVersionsVars], providers.Returns[ChartVersionsResult]](AddonVersions),
+	"path-commit":    cuexruntime.GenericProviderFn[providers.Params[PathCommitVars], providers.Returns[PathCommitResult]](PathCommit),
 }))

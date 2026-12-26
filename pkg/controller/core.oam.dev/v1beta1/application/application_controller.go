@@ -72,6 +72,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/composition"
@@ -89,6 +90,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/scopecatalog"
 	"github.com/oam-dev/kubevela/pkg/scopeconfine"
+	"github.com/oam-dev/kubevela/pkg/sources"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/workflow"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
@@ -147,6 +149,8 @@ type Reconciler struct {
 	// ownWrites holds, per existing Application, the resourceVersion of the last copy a reconcile
 	// finished with, its own status write included. Nil turns the read-your-writes check off.
 	ownWrites *sync.Map
+	// triggers runs spec.triggers; nil when EnableApplicationTriggers is off.
+	triggers *appTriggers
 }
 
 type options struct {
@@ -185,6 +189,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			if r.ownWrites != nil {
 				r.ownWrites.Delete(req.NamespacedName)
 			}
+			if r.triggers != nil {
+				r.triggers.remove(req.NamespacedName)
+			}
 		}
 		return r.result(client.IgnoreNotFound(err)).ret()
 	}
@@ -219,7 +226,24 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		// Another controller owns it now; the series this one exported for it would otherwise
 		// stay until this controller restarts.
 		deleteApplicationMetrics(app.Name, app.Namespace)
+		if r.triggers != nil {
+			r.triggers.remove(req.NamespacedName)
+		}
 		return ctrl.Result{}, nil
+	}
+	// Triggers run while the Application exists and this controller owns it; a terminating one
+	// has no workflow left to restart.
+	if r.triggers != nil {
+		if app.GetDeletionTimestamp() == nil {
+			r.triggers.sync(app)
+			// Every surface of this reconcile reads `triggers` from here: policies,
+			// renders, workflow steps and the sources they resolve.
+			if len(app.Spec.Triggers) > 0 {
+				ctx = sources.WithTriggerScope(ctx, apptrigger.Scope(app))
+			}
+		} else {
+			r.triggers.remove(req.NamespacedName)
+		}
 	}
 	if r.waitOnlyOnAgent(ctx, app) {
 		return ctrl.Result{RequeueAfter: r.agentHealthInterval()}, nil
@@ -348,6 +372,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		return r.endWithNegativeCondition(logCtx, app, condition.ErrorCondition("Parsed", err), common.ApplicationRendering)
 	}
 	appFile.SourceCacheStore = newConfigAPISourceCacheStore(r.Client, sourceTemplateRefsByType(logCtx, r.Client, appFile)).forConsumer(app.Namespace)
+	// A trigger's properties may read sources, which are known from here.
+	if r.triggers != nil && len(app.Spec.Triggers) > 0 && app.GetDeletionTimestamp() == nil {
+		r.triggers.resolve(logCtx, app, appFile)
+	}
 	app.Status.SetConditions(condition.ReadyCondition("Parsed"))
 	r.recordRestrictionViolations(app, appvalidation.RestrictionViolations(logCtx, r.Client, app))
 	lost, err := appvalidation.WithdrawnAccess(logCtx, r.Client, appvalidation.RulesInForce(), app)
@@ -1318,7 +1346,8 @@ func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app
 	app.Status.Phase = phase
 	updateObservedGeneration(app)
 	syncReadyCondition(&app.Status, phase)
-	if oldApp, ok := originalAppFrom(ctx); ok && oldApp != nil {
+	oldApp, _ := originalAppFrom(ctx)
+	if oldApp != nil {
 		keepConditionTransitionTimes(&app.Status.ConditionedStatus, oldApp.Status.ConditionedStatus)
 		if equality.Semantic.DeepEqual(oldApp.Status, app.Status) {
 			return nil
@@ -1807,6 +1836,8 @@ func applicationUpdateNeedsReconcile(e ctrlEvent.UpdateEvent) bool {
 	newApp.Status.Services = old.Status.Services
 	// what Operations record is no concern of this controller's
 	newApp.Status.OperationStatus = old.Status.OperationStatus
+	// status.triggers is written by the trigger engine, from what the Application already says
+	newApp.Status.Triggers = old.Status.Triggers
 	// the resource version will be changed if the object is changed
 	// ignore this change and let reflect.DeepEqual to compare the rest of the object
 	newApp.ResourceVersion = old.ResourceVersion
@@ -1848,6 +1879,13 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		reconciler.ComponentAgentRenderInterval = args.ComponentAgentRenderInterval
 		reconciler.ComponentAgentHealthInterval = args.ComponentAgentHealthInterval
 		reconciler.agentWaits = &sync.Map{}
+	}
+	if feature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTriggers) {
+		t, err := newAppTriggers(mgr, reconciler.Recorder)
+		if err != nil {
+			return err
+		}
+		reconciler.triggers = t
 	}
 	return reconciler.SetupWithManager(mgr)
 }

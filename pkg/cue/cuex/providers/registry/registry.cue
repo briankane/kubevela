@@ -64,3 +64,124 @@ package registry
 		found:   true
 	}
 }
+
+// #ChartVersions lists a chart's versions in a Helm repository registry.
+//
+// Like the other listings below it reads a registry as the namespace it is
+// called for sees it: a registry not granted to that namespace is refused, and
+// a call with no namespace (outside a trigger) is too.
+#ChartVersions: {
+	#do:       "chart-versions"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of a Helm repository registry
+		registry: string
+		// +usage=The chart
+		chart: string
+	}
+	$returns?: {
+		versions: [...string]
+	}
+}
+
+// #Tags lists a repository's tags in an OCI registry.
+#Tags: {
+	#do:       "tags"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of an OCI registry
+		registry: string
+		// +usage=The repository within it
+		repository: string
+	}
+	$returns?: {
+		tags: [...string]
+	}
+}
+
+// #Digest is the manifest digest of one tag in an OCI registry.
+#Digest: {
+	#do:       "digest"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of an OCI registry
+		registry: string
+		// +usage=The repository within it
+		repository: string
+		// +usage=The tag
+		tag: string
+	}
+	$returns?: {
+		digest: string
+	}
+}
+
+// #Refs lists a git registry's branches and tags, each to its commit.
+#Refs: {
+	#do:       "refs"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of a git registry
+		registry: string
+	}
+	$returns?: {
+		// +usage=The branch the registry's URL names, or else the remote's default
+		branch: string
+		branches: [string]: string
+		tags: [string]:     string
+	}
+}
+
+// #CrateVersions lists a crate's published versions in a crate or addon
+// registry, as vela crate publish tags them.
+#CrateVersions: {
+	#do:       "crate-versions"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of the registry
+		registry: string
+		// +usage=The crate
+		crate: string
+	}
+	$returns?: {
+		versions: [...string]
+	}
+}
+
+// #AddonVersions lists an addon's versions in a versioned addon registry
+// (a Helm repository or OCI one). A git registry keeps one version of each
+// addon, and is refused.
+#AddonVersions: {
+	#do:       "addon-versions"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of the addon registry
+		registry: string
+		// +usage=The addon
+		addon: string
+	}
+	$returns?: {
+		versions: [...string]
+	}
+}
+
+// #PathCommit finds the newest commit on a git registry's branch that changed
+// a path, reading the last 100 commits of the branch.
+#PathCommit: {
+	#do:       "path-commit"
+	#provider: "registry"
+	$params: {
+		// +usage=Name of a git registry
+		registry: string
+		// +usage=The branch
+		ref: string
+		// +usage=A file or directory in the repository, such as deploy/prod
+		path: string
+	}
+	$returns?: {
+		// +usage=The newest commit that changed the path; empty if none within the commits read
+		commit: string
+		// +usage=The path's git object at the branch's tip
+		tree: string
+	}
+}

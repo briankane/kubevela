@@ -132,6 +132,8 @@ github.com/briankane/pkg v0.0.0-20261222213508-36426b680b53 h1:SRklkWRwUPlU/cmFX
 github.com/briankane/pkg v0.0.0-20261222213508-36426b680b53/go.mod h1:Iah36AOQVn0WNut6R++rVzt8KlriB8JyliuudW3pBH4=
 github.com/briankane/pkg v0.0.0-20261220041250-f5673850d046 h1:GA5kscxl9J/P6hSWFmyDvvCOIkvrfd5gtpkt1hhPUG4=
 github.com/briankane/pkg v0.0.0-20261220041250-f5673850d046/go.mod h1:+jbjDEsFVWuKB8Avq+0kRZJfG1Wh6C5dtnCS4vP5Zrs=
+github.com/briankane/pkg v0.0.0-20261223213629-44e91e2f3301 h1:V2pBYI5wiIHAoJFY0ry3r2KV/HRq+cnX+ex4NJdr1/A=
+github.com/briankane/pkg v0.0.0-20261223213629-44e91e2f3301/go.mod h1:x3uLNScrvKVcpyly8EfazbWRnX8XZZrb1dcWzsKFEzA=
 github.com/buger/jsonparser v1.1.1/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
 github.com/buger/jsonparser v1.1.2 h1:frqHqw7otoVbk5M8LlE/L7HTnIq2v9RX6EJ48i9AxJk=
 github.com/buger/jsonparser v1.1.2/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=

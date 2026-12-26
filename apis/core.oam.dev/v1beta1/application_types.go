@@ -112,6 +112,12 @@ type ApplicationSpec struct {
 	// - will have a context in annotation.
 	// - should mark "finish" phase in status.conditions.
 	Workflow *Workflow `json:"workflow,omitempty"`
+
+	// Triggers run an action when something happens: a change to an object in
+	// the Application's namespace, or a schedule. Needs the
+	// EnableApplicationTriggers feature gate.
+	// +optional
+	Triggers []ApplicationTrigger `json:"triggers,omitempty"`
 }
 
 // +kubebuilder:object:root=true

@@ -52,6 +52,7 @@ func resolveSourceNode(node interface{}, resolver *sourceResolver) (interface{},
 			return resolver.expressionContext(), nil
 		}),
 		propexpr.ComponentIdent: celengine.ResolverFunc(resolver.componentReadsFor),
+		propexpr.TriggersIdent:  celengine.ResolverFunc(resolver.triggerReadsFor),
 	}, celengine.TreeOptions{Unknown: componentPlaceholder, OnEvalError: waitOnMissingOutput})
 	return out, celexpr.ExplainFaults(err)
 }
@@ -61,7 +62,7 @@ func resolveSourceNode(node interface{}, resolver *sourceResolver) (interface{},
 // evaluation finds it missing.
 func waitOnMissingOutput(expr string, roots []string, err error) error {
 	for _, root := range roots {
-		if root == propexpr.ComponentIdent && missingFromOutput(err) {
+		if (root == propexpr.ComponentIdent || root == propexpr.TriggersIdent) && missingFromOutput(err) {
 			return ComponentReadNotReady{Reason: fmt.Sprintf("waiting for %s: %v", expr, err)}
 		}
 	}

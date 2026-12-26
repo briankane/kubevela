@@ -144,6 +144,10 @@ func (c ContextSchema) Key() string { return c.key }
 // ID tells apart two contexts that type an expression differently.
 func (c ContextSchema) ID() string { return c.Surface + c.id }
 
+// TriggerContext is what a trigger's source properties see: the Application,
+// and the hub as its cluster, since a trigger watches and polls from there.
+var TriggerContext = surfaceSchema("trigger")
+
 // field returns the declared type of a context field on this surface.
 func (c ContextSchema) field(name string) (cue.Value, bool) {
 	if v, ok := c.typed[name]; ok {

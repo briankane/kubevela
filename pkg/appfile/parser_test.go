@@ -1584,3 +1584,28 @@ func TestGenerateAppFileFromRevisionRefusesAnUndecodedRevision(t *testing.T) {
 	_, err := NewApplicationParser(nil).GenerateAppFileFromRevision(context.TODO(), appRev)
 	require.ErrorContains(t, err, "compressed spec of this ApplicationRevision cannot be used")
 }
+
+func TestPolicyExpressionsReadTriggers(t *testing.T) {
+	policy := func(props string) *Appfile {
+		return &Appfile{Name: "checkout", Namespace: "prod", Policies: []v1beta1.AppPolicy{{
+			Name: "env", Type: "override", Properties: &runtime.RawExtension{Raw: []byte(props)},
+		}}}
+	}
+	scoped := sources.WithTriggerScope(context.Background(), map[string]interface{}{
+		"new-image": map[string]interface{}{"tag": "1.4.0"},
+		"chart":     nil,
+	})
+
+	af := policy(`{"components":[{"properties":{"image":"api:$(triggers[\"new-image\"].tag)"}}]}`)
+	require.NoError(t, (&Parser{}).resolvePolicyExpressions(scoped, af))
+	require.JSONEq(t, `{"components":[{"properties":{"image":"api:1.4.0"}}]}`, string(af.Policies[0].Properties.Raw))
+
+	af = policy(`{"v":"$(triggers.chart.version)"}`)
+	err := (&Parser{}).resolvePolicyExpressions(scoped, af)
+	require.ErrorContains(t, err, "waiting for trigger chart")
+
+	// No scope, as in a dry run: left as written.
+	af = policy(`{"v":"$(triggers.chart.version)"}`)
+	require.NoError(t, (&Parser{}).resolvePolicyExpressions(context.Background(), af))
+	require.JSONEq(t, `{"v":"$(triggers.chart.version)"}`, string(af.Policies[0].Properties.Raw))
+}
