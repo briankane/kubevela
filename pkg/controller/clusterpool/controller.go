@@ -459,9 +459,9 @@ func selects(app *v1beta1.Application, of map[string]string) bool {
 	return false
 }
 
-// on is what Applications have on cluster, but for what is never removed. Their trackers say so: an Application's own
-// status starts empty with every run.
-func (r *Reconciler) on(ctx context.Context, cluster string) (map[client.ObjectKey][]v1beta1.ManagedResource, error) {
+// on is what Applications have on sc's cluster, but for what is never removed. Their trackers say so: an Application's own
+// status starts empty with every run. The cluster's own planes have trackers too, with sc's UID, and go with it.
+func (r *Reconciler) on(ctx context.Context, sc *v1beta1.SpokeCluster) (map[client.ObjectKey][]v1beta1.ManagedResource, error) {
 	var trackers v1beta1.ResourceTrackerList
 	if err := r.List(ctx, &trackers, client.HasLabels{oam.LabelAppName}); err != nil {
 		return nil, err
@@ -469,9 +469,12 @@ func (r *Reconciler) on(ctx context.Context, cluster string) (map[client.ObjectK
 	apps := map[client.ObjectKey][]v1beta1.ManagedResource{}
 	for i := range trackers.Items {
 		rt := &trackers.Items[i]
+		if rt.Labels[oam.LabelAppUID] == string(sc.UID) {
+			continue
+		}
 		app := client.ObjectKey{Namespace: rt.Labels[oam.LabelAppNamespace], Name: rt.Labels[oam.LabelAppName]}
 		for _, mr := range rt.Spec.ManagedResources {
-			if mr.Cluster == cluster && !mr.SkipGC {
+			if mr.Cluster == sc.Name && !mr.SkipGC {
 				apps[app] = append(apps[app], mr)
 			}
 		}
@@ -643,7 +646,7 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	if err != nil {
 		return false, err
 	}
-	there, err := r.on(ctx, m.name)
+	there, err := r.on(ctx, sc)
 	if err != nil {
 		return false, err
 	}

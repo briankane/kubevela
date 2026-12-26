@@ -101,8 +101,6 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 	}
 	w := &world{T: t, runs: map[string]int{}, time: time.Now()}
 	w.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(pool,
-		// What a blueprint has on a member is no Application's.
-		&v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: "planes"}},
 		// Anybody's label makes nothing the pool's.
 		&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "theirs", Labels: map[string]string{v1beta1.LabelClusterPool: "web"}}},
 		shop("shop", `{"clusterLabelSelector":{"pool":"web"}}`), shop("other", `{"clusterLabelSelector":{"pool":"batch"}}`), shop("named", `{"clusters":["local"]}`),
@@ -191,10 +189,11 @@ func (w *world) turn(n int) {
 		live := map[string]bool{}
 		for _, sc := range w.spokes() {
 			live[sc.Name] = true
-			planes := &v1beta1.ResourceTracker{}
-			require.NoError(w, w.Get(ctx, client.ObjectKey{Name: "planes"}, planes))
-			planes.Spec.ManagedResources = append(planes.Spec.ManagedResources, v1beta1.ManagedResource{ClusterObjectReference: common.ClusterObjectReference{Cluster: sc.Name}})
-			require.NoError(w, w.Update(ctx, planes))
+			// What a plane has on a member is recorded as an Application's is, with the SpokeCluster's UID.
+			plane := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: sc.Name + "-base", Labels: map[string]string{
+				oam.LabelAppName: sc.Name + "-base", oam.LabelAppNamespace: sc.Namespace, oam.LabelAppUID: string(sc.UID)}}}
+			plane.Spec.ManagedResources = []v1beta1.ManagedResource{{ClusterObjectReference: common.ClusterObjectReference{Cluster: sc.Name}}}
+			require.NoError(w, client.IgnoreAlreadyExists(w.Client.Create(ctx, plane)))
 			if sc.Status.Connection == "" {
 				sc.Status.Connection, sc.Status.Health = v1beta1.ConnectionStateConnected, &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeProgressing}
 			} else if sc.Status.Connection == v1beta1.ConnectionStateConnected {
